@@ -669,8 +669,8 @@ TOOL_NAMES = [t["name"] for t in TOOLS]
 # Settings › Permissions (4 Dec): "Ask Claude" at No access. The two tools that start something new are refused; the
 # answer to a question its person already approved, and the budget's figures, can still be read.
 OFF_TOOLS = ("ask_advisor", "request_more_budget")
-ADVISOR_OFF = ("asking Claude is turned off for you in Settings › Permissions (Model & compute, Ask Claude). Whoever "
-               "manages Logos can turn it back on there. Nothing was prepared or sent. Say so, and do not try again.")
+ADVISOR_OFF = ("asking Claude is turned off for you in Settings › Permissions (Model & compute, Ask Claude). Your "
+               "household admin, or whoever manages Logos, can turn it back on there. Nothing was prepared or sent. Say so, and do not try again.")
 
 
 def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[str, Any]]:

@@ -960,7 +960,7 @@ JOB_LABELS = {
     "morning-briefing-weekend-check": "Send a plain briefing if the weekend one failed",
     "rerun-after-outage": "Catch up on jobs missed while the AI computer was off",
     "model-watch": "Tell the group when the AI computer goes off or comes back",
-    "changes-daily": "What changed today (16:00)",
+    "changes-daily": "What changed today",
     "changes-week": "What changed this week (Sundays)",
     "changes-check": "Send a plain list if the changes post failed",
     "lists-mirror": "Copy the shared lists into the household notes",

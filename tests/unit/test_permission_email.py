@@ -166,7 +166,10 @@ def test_the_cells_offer_only_off_and_say_what_holds_them(env):
     ed = lambda ab, a: g[ab][a].get("edit") or {}
     assert ed("email.read", "alex")["options"] == ["none", "read"] and ed("email.read", "robin")["options"] == ["none", "read"]
     assert ed("calendar.from_email", "alex")["options"] == ["none", "suggest"]
-    assert "mail service" in ed("calendar.from_email", "alex")["applies"] and "not restarted" in ed("calendar.from_email", "alex")["applies"]
+    applies = ed("calendar.from_email", "alex")["applies"]
+    # One story (5 Dec): the agent keeps running, and its email-to-calendar routine stops at once (no "keeps running").
+    assert "mail service" in applies and "the agent keeps running" in applies and "stops at once" in applies
+    assert "finds nothing" not in applies and "job keeps running" not in applies
     assert "mail service" in ed("email.read", "alex")["applies"]
     # Robin's job is off in Settings › Email (the lower of the two wins: nothing here can turn it on).
     assert g["calendar.from_email"]["robin"]["level"] == "none" and "options" not in ed("calendar.from_email", "robin")
@@ -182,7 +185,7 @@ def test_the_cells_offer_only_off_and_say_what_holds_them(env):
     assert ed("email.read", "alex")["default"] == "read" and g["email.read"]["robin"]["level"] == "read"
     g = cells(p.derive(AGENTS, sorted(AGENTS), env, levels={"alex": {"calendar.from_email": "none"}}))
     c = g["calendar.from_email"]["alex"]
-    assert c["level"] == "none" and c["strength"] == "checked" and "still runs" in c["allows"] and c["note"] == "turned off here"
+    assert c["level"] == "none" and c["strength"] == "checked" and "job is stopped" in c["allows"] and c["note"] == "turned off here"
     assert g["email.read"]["alex"]["level"] == "read" and g["email.draft"]["alex"]["level"] == "suggest"
 
 

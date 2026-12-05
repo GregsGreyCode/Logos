@@ -639,9 +639,9 @@ def _cal_from_email(g: Agent, f: Facts) -> dict:
     lv = f.levels_of(g.name)
     if lv.get("calendar.from_email") == "none":
         why = ("it may not read email" if lv.get("email.read") == "none" else "turned off here")
-        return cell("none", "Takes no calendar events from email. Its email-to-calendar job still runs every 15 minutes, but the "
-                    "mail service gives it no email to look at, and email that comes meanwhile is never shown to it "
-                    "later. Turned off in Settings › Permissions.",
+        return cell("none", "Takes no calendar events from email. Its email-to-calendar job is stopped, the mail service gives "
+                    "it no email to look at, and email that comes meanwhile is never shown to it later. Turned off in "
+                    "Settings › Permissions.",
                     MAIL_SERVICE + " (`mail_for_calendar`, the permissions table: `calendar: none`)", src + "; " + TABLE,
                     note=why,
                     parts=[part("The mail service gives its email-to-calendar job no email.", "checked",
@@ -687,7 +687,7 @@ EDITABLE = {
     "email.draft": ("none", "suggest", "tell"),
     # Email, the rest (4 Dec): the mail service refuses a lowered agent. Reading is on or off (every tool refused; its
     # drafts and its calendar events from email go with it). Calendar events from email is on or off too: the mail service gives it
-    # no email at once; the agent's job stops with its next restart (the restart flow, permission_table.shape).
+    # no email at once, and the agent's job stops at once too (sync_routines, the household admin's rule of 4 Dec).
     "email.read": ("none", "read"),
     "calendar.from_email": ("none", "suggest"),
     # Lights & scenes (4 Dec): the house service refuses a lowered agent. Read is looking only (which lights are on);
@@ -768,8 +768,7 @@ APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and 
            "seconds); the agents keep running.")
 APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts.",
                    "calendar.from_email": "Applies at once: Logos rewrites the mail service's settings and restarts "
-                                          "that service only (a few seconds). The agent is not restarted: until it "
-                                          "is, its email-to-calendar job keeps running and finds nothing.",
+                                          "that service only (a few seconds); the agent keeps running.",
                    "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
                    "network.homelab": "Applies at once: Logos's homelab gate checks it at each call; nothing restarts. "
                                       "Lowering it to Read or No access also cancels the changes it already asked "

@@ -1,6 +1,6 @@
 // Signing out of Logos and chat on this device (4 Dec: it used to disconnect chat at every sign out, and signing back
 // in on your own phone needed the chat password and recovery key). Ask (chat kept unless ticked), keep, or disconnect:
-// Settings › Chat › When I sign out of Logos.
+// Settings › Chats & devices › When I sign out of Logos.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');

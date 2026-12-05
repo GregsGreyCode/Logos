@@ -910,7 +910,7 @@ function email(body, sub = '') {
       rows.push(setRow({ title: m.address || 'Your mailbox', labelFor: sw.input.id, short: d.drafts_lowered ? '' : words[m.drafts_state] || words.off,
         cls: 'mail-drafts', attrs: { 'data-box': m.id }, control: sw }));
       // Saving drafts lowered for your agent in Settings › Permissions: off and greyed, your own choice kept.
-      if (d.drafts_lowered) overrule(sw, true, { text: 'Turned off in Settings › Permissions by whoever manages Logos: '
+      if (d.drafts_lowered) overrule(sw, true, { text: 'Turned off in Settings › Permissions by an admin: '
         + `${who} saves no drafts in your mailbox until it is turned back on there. Your own choice is kept.` });
       if (m.kind === 'outlook' && !m.can_draft) {
         rows.push(actionRow({ title: 'Reconnect to allow drafts', short: `${m.address || 'This mailbox'} was connected read-only. Reading carries on either way.`,
@@ -1079,7 +1079,7 @@ function email(body, sub = '') {
     const was = calLowered;
     calLowered = !!c.lowered;
     if (!calPoll || calLowered || was) overrule(calSw, calLowered, { value: c.value, disabled: calLocked || !!calPoll,
-      text: 'Turned off in Settings › Permissions by whoever manages Logos: no dates are taken from your email until it is turned back on there. Your own choice is kept.' });
+      text: 'Turned off in Settings › Permissions by an admin: no dates are taken from your email until it is turned back on there. Your own choice is kept.' });
     return calRow;
   }
   async function setUpdates(on) {

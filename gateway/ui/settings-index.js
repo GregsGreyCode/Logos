@@ -161,7 +161,7 @@ export const ROWS = [
   {"p":"permissions","t":"Other: change","g":"Calendar","s":"others' events: their OK","v":"p","x":1},
   {"p":"permissions","t":"People's own calendars","g":"Calendar","v":"p","x":1},
   {"p":"permissions","t":"Change people's calendars","g":"Calendar","s":"their OK first","v":"p","x":1},
-  {"p":"permissions","t":"Suggestions from email","g":"Calendar","s":"trusted senders: added, with Undo","v":"p","x":1},
+  {"p":"permissions","t":"Calendar events from email","g":"Calendar","s":"trusted senders: added, with Undo","v":"p","x":1},
   {"p":"permissions","t":"Lights","g":"Lights & scenes","v":"p","x":1},
   {"p":"permissions","t":"Scenes","g":"Lights & scenes","v":"p","x":1},
   {"p":"permissions","t":"Quick commands","g":"Lights & scenes","s":"with Undo","v":"p","x":1},

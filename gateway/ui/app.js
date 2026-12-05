@@ -305,7 +305,7 @@ for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('cl
   if (how === 'drop') dropChat = true;
   else if (how === 'ask' && mx.saved()) {
     const a = await ask({ title: 'Sign out of Logos?', yes: 'Sign out',
-      text: 'Chat stays connected on this device, so signing back in will not need your chat password or recovery key. Settings › Chat can stop this question.',
+      text: 'Chat stays connected on this device, so signing back in will not need your chat password or recovery key. Settings › Chats & devices can stop this question.',
       check: 'Also disconnect chat on this device (do this on a shared computer)' });
     if (!a) return;
     dropChat = !!a.checked;

@@ -153,11 +153,12 @@ NO_ADMIN = ("Creating lists needs Home Assistant admin access: the Household Adm
 
 # Settings › Permissions, stage 2 (4 Dec): what a lowered agent is told, so it can say where to change it.
 LIGHTS_OFF = ("The lights are turned off for you in Settings › Permissions: you can neither see nor switch them. "
-              "Whoever manages Logos can change that there.")
-LIGHTS_LOOK_ONLY = ("You may look at the lights but not switch them: that is set in Settings › Permissions. Whoever "
-                    "manages Logos can change it there.")
-SCENES_OFF = ("Scenes are turned off for you in Settings › Permissions. Whoever manages Logos can change that there.")
-_THERE = "Whoever manages Logos can change that there."
+              "Your household admin, or whoever manages Logos, can change that there.")
+LIGHTS_LOOK_ONLY = ("You may look at the lights but not switch them: that is set in Settings › Permissions. Your "
+                    "household admin, or whoever manages Logos, can change it there.")
+SCENES_OFF = ("Scenes are turned off for you in Settings › Permissions. Your household admin, or whoever manages Logos, "
+              "can change that there.")
+_THERE = "Your household admin, or whoever manages Logos, can change that there."
 SWITCHES_OFF = (f"Switches and plugs are turned off for you in Settings › Permissions: you can neither see nor switch "
                 f"them. {_THERE}")
 SWITCHES_LOOK_ONLY = (f"You may look at the switches and plugs but not switch them: that is set in Settings › "
