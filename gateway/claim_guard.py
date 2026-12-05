@@ -13,9 +13,10 @@ service's own result, so it needs no check):
   can't…"), anything future or conditional ("I'll…", "if you…"), and a report of how things are ("The robot is
   docked.", "The kitchen lights are on.") claim nothing. Only what the agent says *it* did or is doing counts:
   "I've turned off the kitchen lights.", "Hoovering the hallway now.", "Done, lights off.", "J'ai éteint le salon."
-- :class:`Seen`: told each tool the turn calls (the run's own event stream), it says whether a family is
-  :meth:`~Seen.backed`: a tool of that family was called. The family is enough, not the arguments: this catches the
-  answer made of nothing, not a wrong room.
+- :class:`Seen`: told each tool the turn calls and each result (the run's own event stream), it says whether a
+  family is :meth:`~Seen.backed`: a tool of that family was called and did not fail (5 Dec: a command the house
+  service refused, "Not done: …", or that the run marks as failed, backs nothing). The family is enough, not the
+  arguments: this catches the answer made of nothing, not a wrong room.
 
 :func:`unbacked` puts them together: the first family claimed that nothing backs, or "". The caller then says
 :data:`COULD_NOT` instead of the claim. When the turn's events were not seen to the end (``Seen.complete`` false)
@@ -27,7 +28,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, FrozenSet, Iterable, List, Mapping, Optional, Set
+from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Set
 
 ENV = "LOGOS_SPEAKER_CLAIM_GUARD"
 OUTCOME = "unbacked"                    # the turn's outcome in the speaker's timings and metrics
@@ -45,7 +46,10 @@ def enabled(env: Optional[Mapping[str, str]] = None) -> bool:
 # ── which tool backs which family ────────────────────────────────────────────────────────────────────────────
 # By the tool's own name, whatever prefix the agent's MCP client gives it ("mcp__house__set_lights"). A scene sets
 # lights and a lamp may be on a plug, so lights, switches and scenes back one another: the guard is for the answer
-# made of nothing. Undoing a quick command puts lights, switches or a scene back. A robot's status backs nothing
+# made of nothing. (Looked at again on 5 Dec, to match the kind more closely: each cross is one a real answer makes:
+# "I've turned the lamp off" for a lamp on a plug (set_switches), a plug Home Assistant shows as a light
+# (set_lights), "I've dimmed the lights for a cosy mood" (a "scene" word, done with set_lights), a scene that turns a
+# plug on. Holding any of them back would mute a true answer, so they stay.) Undoing a quick command puts lights, switches or a scene back. A robot's status backs nothing
 # said to have been *done*.
 _BACKS = {
     "vacuum": ("clean_rooms", "vacuum_control"),
@@ -65,21 +69,43 @@ def families_of(tool: Any) -> FrozenSet[str]:
     return frozenset(f for f, tools in _BACKS.items() if name in tools)
 
 
+#: How the house service begins the result of a command it did not do (gateway/house_service.py handle), seen near the
+#: start of hermes's preview of it, however it is wrapped (``{"result": "Not done: …"}``).
+_NOT_DONE = re.compile(r"(?:^|[\s\"'{\[:])not done:", re.I)
+
+
+def failed_result(preview: Any) -> bool:
+    """A tool's result (hermes's first characters of it) says the command was not done."""
+    return bool(_NOT_DONE.search(str(preview or "")[:160]))
+
+
 class Seen:
-    """One turn's tool calls, by family only (never the calls). ``complete``: the run was followed to its end, so
-    "no call was seen" means no call was made."""
+    """One turn's tool calls, by tool name only (never the arguments or results). ``complete``: the run was followed
+    to its end, so "no call was seen" means no call was made. A call counts from when it starts (a first sentence
+    may be said while it runs) until its result says it failed."""
 
     def __init__(self) -> None:
-        self.families: Set[str] = set()
+        self.started: Dict[str, int] = {}
+        self.failed: Dict[str, int] = {}
         self.calls = 0
         self.complete = False
 
     def see(self, tool: Any, preview: Any = "") -> None:
         self.calls += 1
-        self.families |= families_of(tool)
+        name = _bare(tool)
+        self.started[name] = self.started.get(name, 0) + 1
 
-    def result(self, tool: Any, preview: Any = "") -> None:      # the same shape as speaker_privacy.Watch
-        return None
+    def result(self, tool: Any, preview: Any = "", failed: bool = False) -> None:
+        """A call's result (the same shape as speaker_privacy.Watch). ``failed``: the run marked it so."""
+        if failed or failed_result(preview):
+            name = _bare(tool)
+            self.failed[name] = min(self.failed.get(name, 0) + 1, self.started.get(name, 0))
+
+    @property
+    def families(self) -> Set[str]:
+        """The families a call of the turn backs: started, and not failed."""
+        return {f for f, tools in _BACKS.items()
+                if any(self.started.get(t, 0) > self.failed.get(t, 0) for t in tools)}
 
     def backed(self, family: str) -> bool:
         return family in self.families
@@ -279,7 +305,7 @@ _WHAT = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switc
 
 def retry_note(said: str, family: str) -> str:
     """For the agent's chat: the first answer was not said aloud, and the request was asked once more."""
-    return (f"Not said aloud: “{said.strip()}” No tool was called for {_WHAT.get(family, 'the house')} in that turn, "
+    return (f"Not said aloud: “{said.strip()}” No call for {_WHAT.get(family, 'the house')} went through in that turn, "
             f"so Logos asked once more, with thinking, in a fresh conversation. Nothing was changed by the first answer.")
 
 
@@ -290,5 +316,5 @@ def could_not(lang: str) -> str:
 def chat_note(said: str, family: str) -> str:
     """For the agent's chat, after its own post of the exchange: what was not said aloud, and why."""
     what = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switch or plug", "scene": "a scene"}.get(family, "the house")
-    return (f"Not said aloud: “{said.strip()}” No command for {what} was sent in that turn, so the speaker said "
+    return (f"Not said aloud: “{said.strip()}” No command for {what} went through in that turn, so the speaker said "
             f"“{COULD_NOT}” instead. Nothing was changed.")

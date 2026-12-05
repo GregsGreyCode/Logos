@@ -906,12 +906,14 @@ stayed docked. Logos now checks the one thing it knows for certain: which tools 
   report of how things are ("The robot is docked.", "The kitchen lights are on.") are left alone.
 - **What counts as done:** a call, in that same turn, of a tool of that kind (`clean_rooms` or `vacuum_control`;
   `set_lights`, `set_switches`, `activate_scene`, or undoing a quick command). Lights, switches and scenes back one
-  another (a scene sets lights; a lamp may be on a plug). Looking (`vacuum_status`, `list_lights`) is not doing. The
+  another (a scene sets lights; a lamp may be on a plug). Looking (`vacuum_status`, `list_lights`) is not doing.
+  A call whose result says it was not done (the house service's "Not done: …", or the run marks it failed) does
+  not count (5 Dec); while a call is still running it counts. The
   calls are read from the run's own events, the same ones the privacy check above uses, so it is that turn's calls
   and nothing else.
 - **What happens:** the speaker says "I couldn't do that just now. Try saying it again." instead, and the mic
   closes. The agent's chat gets a second post under its own: what it answered, that it was not said aloud, and that
-  no command was sent. Before that, the turn is asked once more (below).
+  no command went through. Before that, the turn is asked once more (below).
 - **Spoken as it comes:** a first sentence that makes such a claim with no call yet waits for the end of the turn
   (a second or two, for that sentence only). Every other answer is said exactly as before, with no delay.
 - **When the evidence is missing** (the run's events ended early), the answer is said as it is and the log says so:

@@ -91,6 +91,36 @@ def seen(*tools, complete=True):
     return s
 
 
+def test_a_command_that_failed_backs_nothing():
+    """5 Dec: a call counts while it runs, and no longer once its result says it was not done (the house service's
+    "Not done: …", however hermes wraps it) or the run marks it failed. Another call of the family that went through
+    still backs the claim."""
+    said = "Hoovering the hallway now."
+    s = seen("mcp__house__clean_rooms")
+    assert cg.unbacked(said, s) == ""                                               # started: counts while it runs
+    s.result("mcp__house__clean_rooms", '{"result": "Not done: The robot vacuum is on its dock already."}')
+    assert cg.unbacked(said, s) == "vacuum" and not cg.looks_unbacked(said, None)
+    s = seen("set_lights")
+    s.result("set_lights", "", failed=True)                                         # the run's own error flag
+    assert cg.unbacked("I've turned off the kitchen lights.", s) == "light"
+    s = seen("set_lights", "set_lights")                                            # one failed, one went through
+    s.result("set_lights", "Not done: None of those lights can change colour.")
+    s.result("set_lights", '{"result": "{\\"done\\": \\"off\\", \\"ids\\": []}"}')
+    assert cg.unbacked("I've turned off the kitchen lights.", s) == ""
+    s = seen("clean_rooms")
+    s.result("clean_rooms", '{"result": "{\\"started\\": \\"vacuum\\", \\"note\\": \\"Sent to the robot.\\"}"}')
+    assert cg.unbacked(said, s) == ""                                               # a result that went through
+    assert s.calls == 1 and seen().calls == 0
+
+
+def test_a_failed_call_still_counts_as_a_call_for_the_retry():
+    """A refusal after a call that failed ("I can't: the robot is on its dock") is the house's answer, not one made of
+    nothing: it is not asked again."""
+    s = seen("clean_rooms")
+    s.result("clean_rooms", "Not done: The robot vacuum is on its dock already.")
+    assert cg.retry_for("I can't hoover the hall: the robot is on its dock.", s) == ""
+
+
 def test_a_claim_with_no_call_is_unbacked_and_one_with_its_call_is_not():
     said = "Hoovering the hallway now."
     assert cg.unbacked(said, seen()) == "vacuum"

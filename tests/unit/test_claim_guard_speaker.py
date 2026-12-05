@@ -84,6 +84,26 @@ def test_a_claim_with_its_call_is_said(notes):
     assert said(out) == "Done, hall lights off." and notes == []
 
 
+def done(name, preview, failed=False):
+    return SimpleNamespace(type="tool_failed" if failed else "tool_completed", text="", tool=name, preview=preview,
+                           terminal=False)
+
+
+def test_a_claim_whose_command_failed_is_not_said(notes):
+    """5 Dec: the house service said "Not done", or the run marked the call failed: the claim is not said."""
+    _, out = ask([tool("mcp__house__clean_rooms"), done("mcp__house__clean_rooms", '{"result": "Not done: The robot '
+                 'vacuum is on its dock already."}'), ev("run_completed", CLAIM)])
+    assert said(out) == cg.COULD_NOT and notes[-1][3] == "vacuum"
+    vc._chains.clear()
+    _, out = ask([tool("mcp__house__set_lights"), done("mcp__house__set_lights", "", failed=True),
+                  ev("run_completed", "Done, hall lights off.")])
+    assert said(out) == cg.COULD_NOT and notes[-1][3] == "light"
+    vc._chains.clear()
+    _, out = ask([tool("mcp__house__set_lights"), done("mcp__house__set_lights", '{"result": "{\\"done\\": \\"off\\"}"}'),
+                  ev("run_completed", "Done, hall lights off.")])
+    assert said(out) == "Done, hall lights off."
+
+
 def test_an_answer_that_claims_nothing_is_untouched(notes):
     for words in ("The robot is docked and fully charged.", "I can't do that: the robot is not answering.",
                   "Which room would you like cleaned?", "It's twenty past nine."):
@@ -169,6 +189,9 @@ def test_the_first_sentence_waits_only_for_a_claim_no_call_backs():
     sent, _ = asyncio.run(run([("tool", ("clean_rooms", "")), ("delta", "Hoovering the hall now. "),
                                ("done", "Hoovering the hall now.")], cg.Seen()))
     assert sent == ["Hoovering the hall now."]
+    sent, _ = asyncio.run(run([("tool", ("clean_rooms", "")), ("tool_failed", ("clean_rooms", "")),
+                               ("delta", "Hoovering the hall now. "), ("done", "Hoovering the hall now.")], cg.Seen()))
+    assert sent == []                                                  # its command failed: the end of the turn decides
     sent, _ = asyncio.run(run([("delta", "Hoovering the hall now. "), ("done", "Hoovering the hall now.")], None))
     assert sent == ["Hoovering the hall now."]                         # no evidence kept: as before
 

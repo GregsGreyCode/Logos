@@ -468,6 +468,11 @@ async def collect(client: Any, text: str, *, session_id: str, wait: float = WAIT
             elif ev.type == "tool_completed":
                 if watch is not None:
                     watch.result(ev.tool, ev.preview)
+                if seen is not None:
+                    seen.result(ev.tool, ev.preview)
+            elif ev.type == "tool_failed":          # a command that failed backs no claim (claim_guard.Seen)
+                if seen is not None:
+                    seen.result(ev.tool, ev.preview, True)
             elif ev.type == "run_completed":
                 if seen is not None:
                     seen.complete = True
@@ -596,7 +601,7 @@ def rest_after(full: str, said: str) -> str:
 async def answer_deltas(client: Any, text: str, *, session_id: str, instructions: str, seen: Any = None):
     """The answer's text as it is written (hermes ``message.delta``), then ``("done", final)`` or ``("failed", "")``.
     Yields ``("delta", text)`` pieces, ``("tool", (name, preview))`` as the agent calls a tool and
-    ``("result", (name, preview of its result))`` as the tool completes. ``seen`` (a claim_guard.Seen) is told
+    ``("result", (name, preview of its result))`` as the tool completes (``("tool_failed", …)`` when the run marks it failed). ``seen`` (a claim_guard.Seen) is told
     when the run was followed to its end. Raises HermesError when the run cannot start."""
     run_id = await client.start_run(text, session_id=session_id, instructions=instructions)
     parts: list = []
@@ -608,6 +613,8 @@ async def answer_deltas(client: Any, text: str, *, session_id: str, instructions
             yield "tool", (ev.tool or "", ev.preview or "")
         elif ev.type == "tool_completed":
             yield "result", (ev.tool or "", ev.preview or "")
+        elif ev.type == "tool_failed":
+            yield "tool_failed", (ev.tool or "", ev.preview or "")
         elif ev.type == "run_completed":
             if seen is not None:
                 seen.complete = True
@@ -641,7 +648,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
         try:
             async for kind, piece in deltas:
                 await queue.put((kind, piece))
-                if kind not in ("delta", "tool", "result"):
+                if kind not in ("delta", "tool", "result", "tool_failed"):
                     return
             await queue.put(("failed", ""))
         except HermesError as e:
@@ -677,6 +684,12 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
             if kind == "result":
                 if watch is not None:
                     watch.result(*piece)
+                if seen is not None:
+                    seen.result(*piece)
+                continue
+            if kind == "tool_failed":           # a command that failed backs no claim (claim_guard.Seen)
+                if seen is not None:
+                    seen.result(*piece, True)
                 continue
             state["buf"] += piece
             if watch is not None and watch.held:
