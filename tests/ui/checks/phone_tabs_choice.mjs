@@ -22,7 +22,7 @@ ok(JSON.stringify(await tabs()) === '["Home","Agents","Calendar","Lists"]', `the
 ok(/Home, Agents, Calendar, Lists/.test(await page.locator('.tab-bar-pick').getAttribute('aria-label')), 'Settings › Home: one row showing what is on the bar');
 await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
 const picks = page.locator('.pick-panel .nav-edit-row');
-ok(await picks.count() === 11, `every screen can be chosen, People, Models and Claude Advisor for whoever manages Logos (${await picks.count()})`);
+ok(await picks.count() === 12, `every screen can be chosen (Skills too, with agents), People, Models and Claude Advisor for whoever manages Logos (${await picks.count()})`);
 ok(await picks.first().getAttribute('data-id') === 'home' && await picks.first().evaluate((r) => r.classList.contains('locked')), 'Home is on the bar and stays');
 await page.locator('.pick-panel .pick-body').screenshot({ path: `${process.argv[2]}/phone-tabs-choice-before.png` });
 

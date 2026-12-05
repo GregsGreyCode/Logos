@@ -70,7 +70,8 @@ export function setPhoneMode(mode) {
 
 // F51 (29-30 Nov): the phone's bottom bar, each person's own choice in Settings › Home ("phone_tabs": screen ids in
 // order). Home always comes first; up to five tabs, then your initial (the account panel). A screen not on the bar is
-// reachable from the account panel (app.js). People, Models and Claude Advisor only for whoever manages Logos.
+// reachable from the account panel (app.js). People, Models and Claude Advisor only for whoever manages Logos; Skills
+// (5 Dec) only for whoever has agents (`agents`), as Settings' Skills row was.
 export const DEFAULT_TABS = ['home', 'chat', 'calendar', 'lists'];
 export const MAX_TABS = 5;
 export const TAB_SCREENS = {
@@ -78,16 +79,26 @@ export const TAB_SCREENS = {
   lists: { name: 'Lists', icon: 'list' }, brain: { name: 'Brain', icon: 'doc' }, agents: { name: 'Routines', icon: 'clock' },
   noticeboard: { name: 'Notifications', icon: 'bell' }, settings: { name: 'Settings', icon: 'gear' },
   people: { name: 'People', icon: 'people', admin: true }, models: { name: 'Models', icon: 'chip', admin: true },
-  advisor: { name: 'Claude Advisor', icon: 'shield', admin: true },
+  advisor: { name: 'Claude Advisor', icon: 'shield', admin: true }, skills: { name: 'Skills', icon: 'store', agents: true },
 };
 const TABS_COPY = 'logos-phone-tabs';           // this browser's copy, so the bar is right before sign-in has answered
+// Whether this person has agents (app.js asks after sign-in), kept in this browser too, so Skills is in the menus at once.
+export const AGENTS_COPY = 'logos-has-agents';
+let withAgents = (() => { try { return localStorage.getItem(AGENTS_COPY) === '1'; } catch (e) { return false; } })();
+export const hasAgents = () => withAgents;
+export function setHasAgents(yes) {
+  withAgents = !!yes;
+  try { localStorage.setItem(AGENTS_COPY, withAgents ? '1' : '0'); } catch (e) { /* private window */ }
+}
+// A screen this person can open: whoever manages Logos for the admin ones, whoever has agents for Skills.
+export const mayOpen = (id, admin) => !!TAB_SCREENS[id] && (admin || !TAB_SCREENS[id].admin) && (!TAB_SCREENS[id].agents || withAgents);
 
 // The bar's screens, tidied: Home first, each once, only screens this person can open, at most five.
 export function phoneTabs(admin = true) {
   let list = getPref('phone_tabs', null);
   if (!Array.isArray(list)) { try { list = JSON.parse(localStorage.getItem(TABS_COPY) || 'null'); } catch (e) { list = null; } }
   if (!Array.isArray(list)) list = DEFAULT_TABS;
-  const ok = list.filter((t, i) => TAB_SCREENS[t] && t !== 'home' && list.indexOf(t) === i && (admin || !TAB_SCREENS[t].admin));
+  const ok = list.filter((t, i) => t !== 'home' && list.indexOf(t) === i && mayOpen(t, admin));
   const tabs = ['home', ...ok].slice(0, MAX_TABS);
   return tabs.length >= 2 ? tabs : DEFAULT_TABS;
 }

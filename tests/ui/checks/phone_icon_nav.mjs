@@ -92,8 +92,8 @@ for (const [w, hgt] of [[700, 900], [884, 1104], [1440, 900]]) {
     bar: getComputedStyle(document.querySelector('.tabbar')).display, top: getComputedStyle(document.querySelector('.topbar')).display,
     bell: document.querySelector('.topbar-bell').getBoundingClientRect().width,
   }));
-  ok(r.side && r.labels.slice(0, 8).join() === 'Home,Agents,Notifications,Calendar,Lists,Brain,Routines,Settings' && r.bar === 'none' && r.top === 'none' && r.bell === 0,
-    `${w}px: the side menu as before (${r.labels.slice(0, 8)}), no phone bars`);
+  ok(r.side && r.labels.slice(0, 9).join() === 'Home,Agents,Notifications,Calendar,Lists,Brain,Routines,Skills,Settings' && r.bar === 'none' && r.top === 'none' && r.bell === 0,
+    `${w}px: the side menu as before (${r.labels.slice(0, 9)}), no phone bars`);
   await page.close();
 }
 await browser.close();

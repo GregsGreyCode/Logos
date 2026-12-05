@@ -617,6 +617,36 @@ def _updates_now(d):
     return move(d)
 ADVISOR_POSTS = []         # Claude Advisor: what the budget buttons sent ([path, body]), at /__advisor_posts
 UPDATES_POSTS = []         # what the screen asked for: {} for Update now, {"to": ...} for Go back
+# Skills (5 Dec, a screen of its own): made-up skills for the agents above, a library, one request and a small store.
+def skills_fake(p, full):
+    ags = FAKE['/api/v2/agents']['agents']
+    me = next((a for a in ags if not a.get('shared')), ags[0])
+    if p == '/api/v2/skills':
+        if 'brief=1' in full: return {'library': 1}
+        return {'admin': True, 'agents': [{'name': a['name'], 'display_name': a['display_name'], 'yours': True} for a in ags], 'unreadable': [],
+                'skills': [{'agent': me['name'], 'name': 'bin-day', 'description': 'Work out which bin goes out this week.', 'made': _NOW - 9 * 86400, 'made_by': 'agent',
+                            'made_from': 1, 'changed': 0, 'changes': 0, 'used': _NOW - 600, 'loads': 3, 'files': 0, 'readable': True, 'shared_id': 'bin-day-1a2b3c', 'library_id': ''},
+                           {'agent': me['name'], 'name': 'plant-care', 'description': 'Remind about watering the plants, by kind.', 'made': _NOW - 4 * 86400, 'made_by': 'agent',
+                            'made_from': 2, 'changed': 0, 'changes': 0, 'used': 0, 'loads': 0, 'files': 0, 'readable': True, 'shared_id': '', 'library_id': ''}],
+                'library': [{'id': 'bin-day-1a2b3c', 'name': 'bin-day', 'description': 'Work out which bin goes out this week.', 'shared_by': 'sam', 'shared_by_name': 'Sam',
+                             'from_agent': me['name'], 'from_agent_name': me['display_name'], 'shared_at': _NOW - 86400, 'version': 1, 'taken': [], 'may_unshare': True}]}
+    if p == '/api/v2/skills/text': return {'text': '---\nname: plant-care\ndescription: Remind about watering the plants.\n---\n\n1. Ask which plants.\n2. Water weekly.\n', 'files': []}
+    if p.startswith('/api/v2/skills/library/'): return {'name': 'bin-day', 'description': 'Work out which bin goes out this week.', 'text': '# Bin day\n\nGreen one week, black the next.\n',
+                                                         'shared_by': 'sam', 'from_agent': me['name'], 'shared_at': _NOW - 86400, 'version': 1}
+    if p == '/api/v2/skills/wanted':
+        w = [{'id': 'a1b2c3d4e5', 'agent': me['name'], 'agent_name': me['display_name'], 'what': 'Track parcel deliveries from the tracking emails', 'why': 'Asked where a parcel was.',
+              'first_at': _NOW - 7200, 'last_at': _NOW - 3600, 'count': 2, 'again': False, 'may_settle': True, 'store': ''}]
+        return {'open': len(w)} if 'brief=1' in full else {'wanted': w}
+    if p == '/api/v2/skills/store':
+        sk = [{'slug': sl, 'name': n, 'description': de, 'category': c, 'icon': i, 'version': '1.0.0', 'author': 'Example authors', 'updated': '2026-11-20', 'in_library': ''}
+              for sl, n, de, c, i in [('house-plant-watering', 'House plant watering', 'A simple watering routine for the house plants you name.', 'home', '🪴'),
+                                      ('kitchen-unit-converter', 'Kitchen unit converter', 'Convert a recipe between cups, grams, millilitres and oven temperatures.', 'food', ''),
+                                      ('packing-list', 'Packing list', 'Build a packing list for a trip from where, how long and what for.', 'travel', '🧳'),
+                                      ('weekly-dinner-plan', 'Weekly dinner plan', 'Plan a week of dinners from what is already in the house.', 'food', '🍲')]]
+        if 'brief=1' in full: return {'set': True, 'may_add': True, 'count': len(sk)}
+        return {'set': True, 'name': 'Example skill store', 'may_add': True, 'skills': sk,
+                'categories': [{'name': 'food', 'count': 2}, {'name': 'home', 'count': 1}, {'name': 'travel', 'count': 1}]}
+    return None
 EXTRA = json.load(open(os.path.join(HERE, 'extra.json'))) if os.path.exists(os.path.join(HERE, 'extra.json')) else {}
 EXTRA.pop('/api/v2/updates', None)      # UPDATES above
 # The daily question's next run is always tomorrow at 10:00 on this machine's clock (as the browser shows it), whatever day
@@ -794,6 +824,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/calendar/login': return self.send(200, open(os.path.join(REPO, 'gateway/html/login.html'), 'rb').read(), 'text/html')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
+        if p.startswith('/api/v2/skills') and skills_fake(p, self.path) is not None: return self.send(200, json.dumps(skills_fake(p, self.path)).encode(), 'application/json')
         # The names every screen gets without the People screen (people_api.handle_names, 4 Dec).
         if p == '/api/v2/me/people': return self.send(200, json.dumps({'people': [{k: q.get(k) for k in ('username', 'display_name', 'is_you')}
             for q in EXTRA.get('/api/v2/people', {}).get('people', [])]}).encode(), 'application/json')

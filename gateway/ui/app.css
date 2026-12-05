@@ -3673,6 +3673,36 @@ a.skill-row:hover strong { text-decoration: underline; }
   .store-add { width: 100%; }
 }
 
+/* Skills, a screen of its own (5 Dec, skills.js): Store · In your home · Wanted switched at the top (the app's .tabs,
+   which every look restyles), then that part: the store's grid, the house's skills as the same cards, or the requests. */
+.skills-screen { --st-row-pad: 12px; --st-row-min: 60px; }
+.skills-screen > :not(.page-band, .skills-tabs) { width: 100%; max-width: 1040px; }
+.skills-tabs { align-self: flex-start; width: fit-content; max-width: 100%; box-sizing: border-box; overflow-x: auto; scrollbar-width: none; }
+.skills-tabs::-webkit-scrollbar { display: none; }
+.skills-tabs button { min-height: 40px; padding: 0 16px; white-space: nowrap; cursor: pointer; }
+.skills-tab-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; box-sizing: border-box;
+  background: var(--attn, var(--accent)); color: var(--attn-ink, #fff); font-size: var(--t-xs); font-weight: 700; }
+.skills-pane { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.skills-pane > .skill-store { gap: 16px; }
+.skills-home { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.skills-sec { gap: 12px; min-width: 0; }
+.skills-sec-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.skills-sec-head h2 { margin: 0; font: 600 var(--t-lg)/1.3 var(--font-display); overflow-wrap: anywhere; }
+.skills-sec-head p { margin: 0; }
+.skills-sec > .none { margin: 0; }
+.skill-card .store-card-by { white-space: normal; }
+.skill-card.locked { box-shadow: none; opacity: .85; }
+.skill-card.locked:hover { transform: none; border-color: inherit; }
+.skills-no-store { padding: 12px 16px; border-radius: var(--r-card); border: 1px dashed var(--line); background: var(--surface); }
+.skills-pane > .empty-state { margin-top: 12px; }
+.skills-page-one > .skills-one-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 599px) {
+  .skills-screen { padding-top: 14px; }
+  .skills-tabs { align-self: stretch; width: auto; }
+  .skill-card .store-card-about { -webkit-line-clamp: 2; }
+  .skills-tabs button { flex: 1 0 auto; justify-content: center; min-height: 44px; }
+}
+
 /* Big windows (28 Nov). One column for the whole chat: the messages, "… is thinking", the queue and note lines and the
    message box (attach, ask chips, text, mic, Send) share the same left and right edges, centred, wider on a wide screen.
    --pad is that column's inset; --sb is the message list's scroll bar (chat-mx sets it), taken off its right side so its

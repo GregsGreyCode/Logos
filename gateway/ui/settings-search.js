@@ -29,7 +29,9 @@ const startsAny = (list, tok) => list.some((w) => w.startsWith(tok));
 // The rows someone may see: the pages they have (`sections`: Settings' own list, {id, name, admin}; admin pages for
 // whoever manages Logos), each agent's page once per agent they may change (`agents`: [{name, display_name}]), a
 // row drawn at one width only (a phone's, a desktop's) at that width only, and a row for one admin capability (c: Logos
-// health on Notifications) to whoever has it (`can`: capability -> bool; without it, whoever manages Logos).
+// health on Notifications) to whoever has it (`can`: capability -> bool; without it, whoever manages Logos). A row with
+// "h" opens that address instead of its Settings page: Skills, a screen of its own since 5 Dec (its page stays listed
+// in Settings for this).
 export function entries({ sections = [], admin = false, can = null, agents = [], wide = true, rows = ROWS } = {}) {
   const out = [];
   const allowed = can || (() => admin);
@@ -40,7 +42,7 @@ export function entries({ sections = [], admin = false, can = null, agents = [],
     for (const a of agent ? agents : [null]) {
       const name = a ? a.display_name || a.name : page.name;
       const fill = (s) => (a ? String(s || '').split('{agent}').join(name) : s || '');
-      const href = a ? `#/agents/${encodeURIComponent(a.name)}/settings` : `#/settings/${r.p}`;
+      const href = a ? `#/agents/${encodeURIComponent(a.name)}/settings` : r.h || `#/settings/${r.p}`;
       const path = r.i ? [name] : [name, ...(r.u ? [fill(r.u)] : []), fill(r.t)];
       out.push({ title: r.i ? name : fill(r.t), path, href, intro: !!r.i, find: r.i ? '' : fill(r.t), under: r.u ? fill(r.u) : '',
         heading: fill(r.g), short: fill(r.s), more: fill(r.m), keep: fill(r.k) });

@@ -8,8 +8,8 @@
 // default at the bottom. Home's Edit opens the same editors ("Navbar…"): the bar on a phone, the side menu elsewhere.
 import { h, icon, ICONS, sheet } from './util.js';
 import { setRow } from './setting.js';
-import { phoneTabs, setPhoneTabs, DEFAULT_TABS, MAX_TABS, TAB_SCREENS } from './phone-layout.js';
-import { sideNav, setSideNav, SIDE_SCREENS } from './side-nav.js';
+import { phoneTabs, setPhoneTabs, DEFAULT_TABS, MAX_TABS, TAB_SCREENS, mayOpen } from './phone-layout.js';
+import { sideNav, setSideNav, sideScreens } from './side-nav.js';
 
 // Short names under the icons, where the screen's own name is too long for a tab.
 const SHORT = { noticeboard: 'Notices', advisor: 'Advisor' };
@@ -30,7 +30,7 @@ function drawBar(el, movable) {
 // which cannot be changed here (the editor says so).
 function drawSide(el, movable) {
   const item = (id, cls = '') => h('span', { class: `side-prev-item${cls}`, 'data-tab': id }, iconOf(id), h('span', {}, nameOf(id)));
-  const hidden = SIDE_SCREENS.length - movable.length;
+  const hidden = sideScreens().length - movable.length;
   el.replaceChildren(item('home'), ...movable.map((id) => item(id)),
     ...(hidden ? [h('span', { class: 'side-prev-item more', 'data-tab': 'more' }, icon(ICONS.chevron), h('span', {}, `More (${hidden})`))] : []),
     item('settings'));
@@ -44,7 +44,7 @@ const KINDS = {
     more: `On a phone, in this order: Home first, then up to ${MAX_TABS - 1} more, then your initial. The other screens are under your initial.`,
     topWords: 'Your phone’s bar, left to right. Your initial is always last.',
     restWords: 'Under your initial.',
-    screens: (admin) => Object.keys(TAB_SCREENS).filter((s) => s !== 'home' && (admin || !TAB_SCREENS[s].admin)),
+    screens: (admin) => Object.keys(TAB_SCREENS).filter((s) => s !== 'home' && mayOpen(s, admin)),
     read: (admin) => phoneTabs(admin).slice(1),
     save: (l) => setPhoneTabs(['home', ...l]),
     defaults: () => DEFAULT_TABS.slice(1),
@@ -56,12 +56,12 @@ const KINDS = {
     more: 'On a computer or tablet: Home first and Settings last, your screens between them in your order. The ones you take out are under More, just above Settings.',
     topWords: 'Your side menu, top to bottom.',
     restWords: 'Under More, just above Settings.',
-    screens: () => [...SIDE_SCREENS],
+    screens: () => sideScreens(),
     read: () => sideNav(),
     save: (l) => setSideNav(l),
-    defaults: () => [...SIDE_SCREENS],
+    defaults: () => sideScreens(),
     event: 'logos:side-nav', draw: drawSide,
-    says: (l) => `${['home', ...l].map(nameOf).join(', ')}${l.length < SIDE_SCREENS.length ? ', More' : ''}, Settings`,
+    says: (l) => `${['home', ...l].map(nameOf).join(', ')}${l.length < sideScreens().length ? ', More' : ''}, Settings`,
   },
 };
 

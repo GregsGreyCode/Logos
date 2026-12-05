@@ -19,7 +19,7 @@ import { healthPage, healthSummary } from './health.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerPrivateGroup } from './speaker-private.js';
 import { householdsPage, householdsSummary } from './households.js';
-import { skillsPage, skillsSummary, skillTitle, skillBack } from './skills.js';
+import { skillsSummary } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
 import { whoSeesWhatPage, whoSeesWhatLink } from './who-sees-what.js';
 import { outboxGroup } from './mail-outbox.js';
@@ -58,7 +58,9 @@ const SECTIONS = [
   { id: 'account', name: 'Your account', icon: 'user', group: null },
   // In the Agents group (drawn once the agents are known), and linked from People.
   { id: 'sites', name: 'Sites', icon: 'globe', group: null },
-  { id: 'skills', name: 'Skills', icon: 'doc', group: null },          // what the agents taught themselves; the shared library (30 Nov)
+  // Skills has a screen of its own since 5 Dec (#/skills, skills.js): its row in the Agents group opens it, and it stays
+  // here for the search (settings-index.js rows with an "h" open that screen).
+  { id: 'skills', name: 'Skills', icon: 'store', group: null },
   { id: 'permissions', name: 'Permissions', icon: 'lock', group: null },   // what each agent may read and do; editable by admins since 4 Dec
 ];
 // Screens of their own, listed here too so a phone reaches them from Settings (admin only).
@@ -1469,7 +1471,7 @@ function agentsGroup(agentsP, sitesP, id = null) {
       value: MOODS[mood[a.name]] || (a.running === false ? MOODS.off : a.model_up === false ? MOODS.unplugged : MOODS.asleep), cls: ' set-agent' })),
     ...(own ? [row({ href: `#/brain/${encodeURIComponent(own.name)}/about-me.md`, name: 'About me', glyph: 'user', value: 'How your agent answers you', cls: ' set-about-me' })] : []),
     ...(sites ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []),
-    ...(agents.length ? [row({ href: '#/settings/skills', name: 'Skills', glyph: 'doc', value: skillsSummary().catch(() => ''), cls: ' set-skills', current: id === 'skills' })] : []),
+    ...(agents.length ? [row({ href: '#/skills', name: 'Skills', glyph: 'store', value: skillsSummary().catch(() => ''), cls: ' set-skills' })] : []),
     ...(agents.length ? [row({ href: '#/settings/permissions', name: 'Permissions', glyph: 'lock', value: permissionsSummary().catch(() => ''), cls: ' set-permissions', current: id === 'permissions' })] : []));
     const nav = sec.closest('.set-index');
     if (nav) { nav.searchAgents = agents; filterIndex(nav); }
@@ -1599,14 +1601,12 @@ export async function settingsView(root, [section, sub], state) {
   };
   if (!wide && id) {
     // One header (28 Nov, as Home Assistant's sub-pages): the back arrow and the page's name in the top bar.
-    // A skill's own page (Settings › Skills › one skill) goes back to Skills.
     // A quick command's own page (Settings › Quick commands › one command) goes back to Quick commands.
-    const deep = (id === 'skills' || id === 'quick') && sub;
+    const deep = id === 'quick' && sub;
     // What's new after an update (whats-new.js): back to the screen the person was on before it.
     const afterUpdate = id === 'whatsnew' && sinceOf() && whatsNewBack();
     page.append(subpage(afterUpdate ? { title: sec.name, back: afterUpdate, backLabel: 'where you were' }
-      : deep && id === 'quick' ? { title: quickTitle(sub), back: '#/settings/quick', backLabel: 'Quick commands' }
-      : deep ? { title: skillTitle(sub), ...skillBack(sub) }
+      : deep ? { title: quickTitle(sub), back: '#/settings/quick', backLabel: 'Quick commands' }
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));
@@ -1646,7 +1646,6 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'households') done = householdsPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);
-  else if (id === 'skills') done = skillsPage(body, sub || '', wide);
   else if (id === 'permissions') done = permissionsPage(body);
   else if (id === 'privacy') done = whoSeesWhatPage(body);
   else if (id === 'updates') done = await updatesView(body, [], state, true);

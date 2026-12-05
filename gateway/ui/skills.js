@@ -1,23 +1,27 @@
-// Settings › Skills (30 Nov): what each agent taught itself, and the household's shared skills library
-// (gateway/skills_library.py, docs/skills.md). Your own agents' skills open in full; whoever manages Logos also sees
-// the other agents' skill names, never their text. Share runs the privacy check first: blocked says which rule on
-// which line and lets you edit; passed shows the exact text for a last yes. Agents search the library before
-// writing a skill of their own, and take a copy that is then theirs.
-// One line a skill (3 Dec): its name in words ("Birthday management", not "birthday-management") and a short
-// status; the line opens its own page with everything else (its id, who made it, its text) and its actions.
-// Wanted (5 Dec, gateway/skills_wanted.py): what an agent said it had no tool and no skill for, one line each, first on
-// the page when there is any; its own page has when and how many times, the agent's reason (its own people only), and
-// Done / Dismiss.
-// Skill store (5 Dec, gateway/skills_store.py, skill-store.js): a public catalogue people browse and add from; a line on
-// this page opens it. A request an agent made for a store skill says so under Wanted and opens that skill there.
-import { h, api, getJSON, when, loading, emptyState, ask } from './util.js';
-import { setRow, intro, group, actionRow, openRow, blocks, block, slot } from './setting.js';
-import { storePage, storeHref, STORE } from './skill-store.js';
+// Skills (30 Nov; its own screen since 5 Dec, "should probably be available as its own marketplace icon in the
+// navbar"): #/skills, in the side menu and on offer for the phone's bottom bar to whoever has agents (the rule
+// Settings' Skills row had). Three parts, switched at the top: Store (the skill store, skill-store.js: first when one
+// is set up), In your home (the household's shared skills library, gateway/skills_library.py, and what each agent
+// taught itself) and Wanted (gateway/skills_wanted.py). docs/skills.md.
+// Your own agents' skills open in full; whoever manages Logos also sees the other agents' skill names, never their
+// text. Share runs the privacy check first: blocked says which rule on which line and lets you edit; passed shows the
+// exact text for a last yes. Agents search the library before writing a skill of their own, and take a copy that is
+// then theirs. Each skill, request and store skill opens its own page (#/skills/<kind>~<id>), with its actions.
+// Old links (#/settings/skills/…) land here (app.js).
+import { h, api, getJSON, when, loading, emptyState, ask, subpage, isAdmin } from './util.js';
+import { setRow, group, actionRow, openRow, blocks } from './setting.js';
+import { storePage, storeHref, STORE, tile } from './skill-store.js';
 
 const PATH = '/api/v2/skills';
 const WANTED = `${PATH}/wanted`;
-const HREF = '#/settings/skills';
+export const HREF = '#/skills';
+const HOME = `${HREF}/home`;
+const WANTS = `${HREF}/wanted`;
+const PARTS = { store: 'Store', home: 'In your home', wanted: 'Wanted' };
+const WIDE = '(min-width: 600px)';                // the side menu, not the phone's top bar: a page's own back link
 let last = null;                                  // the list, kept for a skill's page
+let shop = null;                                  // the store in brief ({set, may_add, count}), kept for the switcher
+let wantedN = null;                               // how many requests are open, kept for the switcher
 
 const day = (ts) => (ts ? when(ts) : '');
 const sub = (s) => encodeURIComponent(s);
@@ -35,16 +39,18 @@ export function readable(name) {
 // The skill's name in words, from the address's last part: the phone's top bar shows it.
 export function skillTitle(part) {
   const [kind, name] = decodeURIComponent(part || '').split('~');
-  if (kind === 'store') return 'Skill store';
-  if (!name) return 'Skills';
+  if (kind === 'store') return 'Skill store';                 // its page has the skill's name, large
+  if (!name) return PARTS[kind] || 'Skills';
   if (kind === 'wanted') return 'Wanted';
   return readable(kind === 'shared' ? name.replace(/-[0-9a-f]{6}$/, '') : name);
 }
 
-// Where a skill's own page goes back to on a phone: a store skill to the store, anything else to Skills.
+// Where a page of one goes back to: a store skill to the store, a request to Wanted, a skill to In your home.
 export function skillBack(part) {
-  const [kind, name] = decodeURIComponent(part || '').split('~');
-  return kind === 'store' && name ? { back: STORE, backLabel: 'Skill store' } : { back: HREF, backLabel: 'Skills' };
+  const [kind] = decodeURIComponent(part || '').split('~');
+  if (kind === 'store') return { back: STORE, backLabel: 'Skill store' };
+  if (kind === 'wanted') return { back: WANTS, backLabel: 'Wanted' };
+  return { back: HOME, backLabel: 'In your home' };
 }
 
 // Facts, not judgements (3 Dec): how many times and when, from the agent's chat history and hermes's own
@@ -56,68 +62,140 @@ function madeOf(s, who) {
   return [by, day(s.made), s.made_from && `from ${s.made_from} conversation${s.made_from === 1 ? '' : 's'}`]
     .filter(Boolean).join(', ');
 }
-// The row's one line: shared or from the library, and how many times it was loaded.
-const statusOf = (s) => [s.shared_id ? 'Shared' : '', s.library_id ? 'From the library' : '', loadedOf(s)]
-  .filter(Boolean).join(' · ');
-
 const tags = (s) => [s.shared_id ? h('span', { class: 'chip-tag on' }, 'Shared') : null,
   s.library_id ? h('span', { class: 'chip-tag' }, 'From the library') : null].filter(Boolean);
 
-export function skillsPage(body, part, wide) {
+// The screen. #/skills opens on the Store when one is set up, else on In your home; #/skills/store, /home and /wanted
+// open that part; #/skills/<kind>~<id> a page of one.
+export function skillsView(root, rest) {
   let alive = true;
-  const [kind, ...rest] = decodeURIComponent(part || '').split('~');
+  const isAlive = () => alive;
   const stop = () => { alive = false; };
-  if (part && kind === 'store') { storePage(body, rest.join('~'), wide, () => alive); return stop; }
-  if (part && kind === 'shared') { libraryOne(body, rest.join('~'), wide, () => alive); return stop; }
-  if (part && kind === 'wanted') { wantedOne(body, rest.join('~'), wide, () => alive); return stop; }
-  if (part && kind) { skillOne(body, kind, rest.join('~'), wide, () => alive); return stop; }
-  const list = slot(loading('rows', 4));
-  body.replaceChildren(blocks({ cls: 'skills', attrs: { 'aria-label': 'Skills' } },
-    intro({ title: 'Skills', short: 'What the agents taught themselves, to do it again.',
-      more: 'What the agents taught themselves, to do something again the same way. Share one and it goes into the household’s library: every agent looks there before writing a skill of its own.' }),
-    ...list.nodes));
-  Promise.all([getJSON(PATH), wantedList(), getJSON(`${PATH}/store?brief=1`).catch(() => null)])
-    .then(([d, wanted, store]) => { if (alive) { last = d; draw(list, d, wanted, store); } })
-    .catch(() => list.fill(h('p', { class: 'none' }, 'The skills could not be loaded just now.')));
+  const part = (rest && rest[0]) || '';
+  let kind = '', more = [];
+  try { [kind, ...more] = decodeURIComponent(part).split('~'); } catch (e) { kind = ''; }
+  const wide = matchMedia(WIDE).matches;
+  if (more.length) {
+    if (!wide) subpage({ title: skillTitle(part), ...skillBack(part) });
+    const body = h('div', { class: 'skills-one-body' }, loading('rows', 3));
+    root.replaceChildren(h('div', { class: 'page skills-screen skills-page-one' }, body));
+    const id = more.join('~');
+    if (kind === 'store') storePage(body, id, wide, isAlive);
+    else if (kind === 'shared') libraryOne(body, id, wide, isAlive);
+    else if (kind === 'wanted') wantedOne(body, id, wide, isAlive);
+    else skillOne(body, kind, id, wide, isAlive);
+    return stop;
+  }
+  const tabs = h('div', { class: 'tabs skills-tabs', role: 'tablist', 'aria-label': 'Skills' });
+  const pane = h('div', { class: 'skills-pane', role: 'tabpanel' }, loading('cards', 3));
+  root.replaceChildren(h('div', { class: 'page skills-screen' }, h('header', { class: 'page-band' }, h('h1', {}, 'Skills')), tabs, pane));
+
+  let shown = null;
+  const choose = () => (PARTS[kind] ? kind : shop && shop.set ? 'store' : 'home');
+  function drawTabs() {
+    const on = choose();
+    const list = [...(shop && shop.set ? ['store'] : []), 'home', 'wanted'];
+    if (!list.includes(on)) list.unshift(on);                        // #/skills/store with none set: says so there
+    tabs.replaceChildren(...list.map((t) => h('button', { type: 'button', role: 'tab', class: `skills-tab skills-tab-${t}`, 'data-part': t,
+      'aria-selected': String(t === on), tabindex: t === on ? '0' : '-1', 'aria-controls': 'skills-pane',
+      onclick: () => { if (t !== on) location.hash = `${HREF}/${t}`; },
+      onkeydown: (e) => {
+        const i = list.indexOf(t) + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0);
+        if (i !== list.indexOf(t) && list[i]) { e.preventDefault(); location.hash = `${HREF}/${list[i]}`; }
+      } }, PARTS[t], t === 'wanted' && wantedN ? h('span', { class: 'skills-tab-n', 'aria-label': `${wantedN} open` }, String(wantedN)) : null)));
+    pane.id = 'skills-pane';
+    pane.setAttribute('aria-label', PARTS[on]);
+    if (on === shown) return;
+    shown = on;
+    if (on === 'store') storePage(pane, '', wide, isAlive);
+    else if (on === 'home') homePart(pane, isAlive);
+    else wantedPart(pane, isAlive);
+  }
+  const brief = () => Promise.all([
+    getJSON(`${PATH}/store?brief=1`).then((s) => { shop = s; }).catch(() => { if (!shop) shop = { set: false }; }),
+    getJSON(`${WANTED}?brief=1`).then((w) => { wantedN = (w && w.open) || 0; }).catch(() => {}),
+  ]);
+  // Known from before: at once, then again with what changed. Else as soon as the store and Wanted have answered.
+  if (shop && wantedN !== null) { drawTabs(); brief().then(() => { if (alive) drawTabs(); }); } else brief().then(() => { if (alive) drawTabs(); });
   return stop;
 }
 
 // What the agents were missing; [] when it cannot be read (the page then shows the rest as before).
 const wantedList = () => getJSON(WANTED).then((w) => (w && w.wanted) || []).catch(() => []);
 
-function draw(list, d, wanted = [], store = null) {
-  const lib = d.library || [];
-  const libRows = lib.length ? lib.map((e) => openRow({ title: readable(e.name), href: sharedHref(e.id), cls: 'skill-row', attrs: { 'data-shared': e.id },
-    short: [e.store ? `From the skill store, added by ${e.shared_by_name}` : `Shared by ${e.shared_by_name}`, e.household_name, day(e.shared_at)].filter(Boolean).join(' · ') }))
-    : [h('p', { class: 'none' }, 'Nothing shared yet. Open one of your agents’ skills and press Share.')];
-  const groups = (d.agents || []).map((a) => {
-    const mine = (d.skills || []).filter((s) => s.agent === a.name);
-    let rows;
-    if ((d.unreadable || []).includes(a.name)) rows = [h('p', { class: 'none' }, `${a.display_name}’s skills could not be read just now.`)];
-    else if (!mine.length) rows = [h('p', { class: 'none' }, 'No skills of its own yet.')];
-    else {
-      rows = mine.map((s) => (s.readable
-        ? openRow({ title: readable(s.name), short: statusOf(s), href: skillHref(s.agent, s.name), cls: 'skill-row', attrs: { 'data-skill': `${s.agent}~${s.name}` } })
-        : setRow({ title: readable(s.name), short: statusOf(s), cls: 'skill-row locked', attrs: { 'data-skill': `${s.agent}~${s.name}` } })));
-    }
-    return group(`${a.display_name}${a.yours ? '' : ' · names only'}`, { cls: 'skills-agent', label: a.display_name, attrs: { 'data-agent': a.name } }, ...rows);
-  });
-  const wantRows = wanted.map((w) => openRow({ title: w.what, href: wantedHref(w.id), cls: 'skill-row skill-wanted', attrs: { 'data-wanted': w.id },
-    short: [w.agent_name, w.store ? 'from the store' : '', asked(w), w.again ? 'asked again' : ''].filter(Boolean).join(' · ') }));
-  const want = wantRows.length ? [group('Wanted', { cls: 'skills-wanted', label: 'Wanted', note: 'What an agent was asked for and had no skill for.' }, ...wantRows)] : [];
-  // The store: a line for everyone when one is set; when none is, only for who could set one up or add from it.
-  const shop = store && (store.set || store.may_add) ? [group('', { cls: 'skills-store', label: 'Skill store' },
-    openRow({ title: 'Skill store', href: STORE, cls: 'skill-row skills-store-row',
-      short: store.set ? 'Browse skills other people published, and add one to your library.' : 'None set up yet.',
-      value: store.set && store.count ? `${store.count}` : '' }))] : [];
-  if (!groups.length && !lib.length && !want.length && !shop.length) {
-    list.fill(emptyState({ icon: 'bulb', heading: 'No skills yet', text: 'An agent writes a skill when it works out how to do something it will do again.' }));
-    return;
-  }
-  list.fill(...want, ...shop, group('Shared with the household', { cls: 'skills-library', label: 'Shared with the household' }, ...libRows), ...groups);
+// A card for a skill in the house: its tile, its name in words, one line; it opens the skill's own page (a skill another
+// person's agent made, names only, is not a link).
+function homeCard({ name, by, about, href, chips, attrs }) {
+  const kids = [h('span', { class: 'store-card-top' }, tile({ name: readable(name), slug: name }),
+    h('span', { class: 'store-card-head' }, h('strong', { class: 'store-card-name' }, readable(name)), h('span', { class: 'when store-card-by' }, by))),
+  h('span', { class: 'store-card-about' }, about || 'No description.'),
+  chips.length ? h('span', { class: 'store-card-foot' }, ...chips) : null];
+  const card = href ? h('a', { class: 'store-card skill-card', href, ...attrs }, ...kids) : h('div', { class: 'store-card skill-card locked', ...attrs }, ...kids);
+  return h('div', { role: 'listitem', class: 'store-cell' }, card);
+}
+const grid = (label, cards) => h('div', { class: 'store-grid skills-grid', role: 'list', 'aria-label': label }, ...cards);
+const chip = (words, on = false, cls = '') => h('span', { class: `chip-tag${on ? ' on' : ''}${cls ? ` ${cls}` : ''}` }, words);
+
+// In your home: the household's shared skills, then each agent's own, as cards.
+function homePart(pane, alive) {
+  pane.replaceChildren(loading('cards', 3));
+  getJSON(PATH).then((d) => { if (alive()) { last = d; drawHome(pane, d); } })
+    .catch(() => { if (alive()) pane.replaceChildren(h('p', { class: 'none' }, 'The skills could not be loaded just now.')); });
 }
 
-const backLink = (wide) => (wide ? h('a', { href: HREF, class: 'st-back skills-back' }, '‹ All skills') : null);
+function drawHome(pane, d) {
+  const lib = d.library || [];
+  const head = (title, note, cls) => h('header', { class: `skills-sec-head${cls ? ` ${cls}` : ''}` }, h('h2', {}, title), note ? h('p', { class: 'when' }, note) : null);
+  // No store: a short line on where one comes from (the details for whoever manages Logos).
+  const noStore = shop && !shop.set ? h('div', { class: 'skills-no-store', role: 'note' },
+    h('strong', {}, 'No skill store yet.'),
+    h('span', { class: 'when' }, isAdmin() ? ' A store is a catalogue of skills other people published, to read and add here. To set one up, give Logos its address: docs/skills.md, “The skill store”.'
+      : ' A store is a catalogue of skills other people published, to read and add here. Whoever manages Logos can set one up.')) : null;
+  const libCards = lib.map((e) => homeCard({ name: e.name, href: sharedHref(e.id), attrs: { 'data-shared': e.id }, about: e.description,
+    by: [e.store ? `From the skill store, added by ${e.shared_by_name}` : `Shared by ${e.shared_by_name}`, e.household_name, day(e.shared_at)].filter(Boolean).join(' · '),
+    chips: [e.store ? chip('From the store') : chip('Shared', true)] }));
+  const library = h('section', { class: 'skills-sec skills-library', 'aria-label': 'Shared with the household' },
+    head('Shared with the household', 'Every agent here looks in these before writing a skill of its own.'),
+    libCards.length ? grid('Shared with the household', libCards) : h('p', { class: 'none' }, 'Nothing shared yet. Open one of your agents’ skills and press Share.'));
+  const agents = (d.agents || []).map((a) => {
+    const mine = (d.skills || []).filter((s) => s.agent === a.name);
+    let body;
+    if ((d.unreadable || []).includes(a.name)) body = h('p', { class: 'none' }, `${a.display_name}’s skills could not be read just now.`);
+    else if (!mine.length) body = h('p', { class: 'none' }, 'No skills of its own yet.');
+    else {
+      body = grid(a.display_name, mine.map((s) => homeCard({ name: s.name, href: s.readable ? skillHref(s.agent, s.name) : null, about: s.description,
+        attrs: { 'data-skill': `${s.agent}~${s.name}` }, by: loadedOf(s), chips: tags(s) })));
+    }
+    return h('section', { class: 'skills-sec skills-agent', 'aria-label': a.display_name, 'data-agent': a.name },
+      head(`${a.display_name}${a.yours ? '' : ' · names only'}`, a.yours ? 'What it taught itself, to do something again the same way.' : 'Another person’s agent: its skills’ names, not their text.'), body);
+  });
+  if (!(d.agents || []).length && !lib.length) {
+    pane.replaceChildren(...[noStore, emptyState({ icon: 'bulb', heading: 'No skills yet', text: 'An agent writes a skill when it works out how to do something it will do again.' })].filter(Boolean));
+    return;
+  }
+  pane.replaceChildren(h('div', { class: 'skills-home' }, ...[noStore, library, ...agents].filter(Boolean)));
+}
+
+// Wanted: what an agent was asked for and had no skill for, one line each.
+function wantedPart(pane, alive) {
+  pane.replaceChildren(loading('rows', 3));
+  wantedList().then((wanted) => {
+    if (!alive()) return;
+    wantedN = wanted.length;
+    const n = document.querySelector('.skills-tab-wanted .skills-tab-n');
+    if (n && !wanted.length) n.remove();
+    if (!wanted.length) {
+      pane.replaceChildren(emptyState({ icon: 'bulb', heading: 'Nothing wanted', text: 'When an agent is asked for something it has no tool and no skill for, it notes it here for you to look at.' }));
+      return;
+    }
+    pane.replaceChildren(blocks(group('Wanted', { cls: 'skills-wanted', label: 'Wanted', note: 'What an agent was asked for and had no skill for.' },
+      ...wanted.map((w) => openRow({ title: w.what, href: wantedHref(w.id), cls: 'skill-row skill-wanted', attrs: { 'data-wanted': w.id },
+        short: [w.agent_name, w.store ? 'from the store' : '', asked(w), w.again ? 'asked again' : ''].filter(Boolean).join(' · ') })))));
+  });
+}
+
+// On a page of one at a desktop: back to the part it came from (a phone has the top bar's arrow).
+const backLink = (wide, to = HOME, words = 'In your home') => (wide ? h('a', { href: to, class: 'st-back skills-back' }, `‹ ${words}`) : null);
 
 async function listing() {
   if (!last) last = await getJSON(PATH).catch(() => null);
@@ -231,7 +309,7 @@ function libraryOne(body, id, wide, alive) {
           if (!await ask({ title: `Take ${readable(got.name)} out of the library?`, text: 'Agents that already took a copy keep theirs.', yes: 'Unshare', danger: true })) return;
           ev.target.disabled = true;
           const r = await api(`${PATH}/library/${sub(id)}/unshare`, { method: 'POST', body: {} }).catch(() => null);
-          if (r && r.ok) { last = null; location.hash = HREF; return; }
+          if (r && r.ok) { last = null; location.hash = HOME; return; }
           const out = r ? await r.json().catch(() => ({})) : {};
           msg.textContent = out.message || 'It could not be taken out just now.';
           ev.target.disabled = false;
@@ -243,7 +321,7 @@ function libraryOne(body, id, wide, alive) {
 // One wanted request: what, which agent, when and how many times, the agent's reason, and Done / Dismiss.
 async function wantedOne(body, id, wide, alive) {
   const box = h('section', { class: 'skill-one wanted-one', 'aria-label': 'Wanted' }, loading('rows', 3));
-  body.replaceChildren(blocks(h('div', { class: 'skill-wrap' }, backLink(wide) || '', box)));
+  body.replaceChildren(blocks(h('div', { class: 'skill-wrap' }, backLink(wide, WANTS, 'Wanted') || '', box)));
   const w = (await wantedList()).find((x) => x.id === id);
   if (!alive()) return;
   if (!w) { box.replaceChildren(h('p', { class: 'none' }, 'This request is not open any more.')); return; }
@@ -252,7 +330,7 @@ async function wantedOne(body, id, wide, alive) {
     if (question && !await ask(question)) return;
     ev.target.disabled = true;
     const r = await api(`${WANTED}/${sub(id)}/${how}`, { method: 'POST', body: {} }).catch(() => null);
-    if (r && r.ok) { location.hash = HREF; return; }
+    if (r && r.ok) { wantedN = null; location.hash = WANTS; return; }
     const out = r ? await r.json().catch(() => ({})) : {};
     msg.textContent = out.message || 'That could not be done just now.';
     ev.target.disabled = false;
@@ -274,7 +352,7 @@ async function wantedOne(body, id, wide, alive) {
     msg);
 }
 
-// "2 shared": the row's value in Settings (no agent's home is read for it). "· 1 wanted" when an agent was missing one.
+// "2 shared": the value on Settings' Skills row (no agent's home is read for it). "· 1 wanted" when an agent was missing one.
 export async function skillsSummary() {
   const [d, w] = await Promise.all([getJSON(`${PATH}?brief=1`), getJSON(`${WANTED}?brief=1`).catch(() => null)]);
   const shared = d.library ? `${d.library} shared` : 'None shared yet';

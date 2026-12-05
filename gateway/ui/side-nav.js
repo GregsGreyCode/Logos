@@ -3,18 +3,25 @@
 // opens in place), so every screen can still be reached. What only whoever manages Logos uses stays as it is, under
 // Manage. Chosen in Settings › Home › Sidebar or from Home's Edit (tab-bar-pick.js); kept with your login ("side_nav":
 // the screens shown, in order) and in this browser, so the menu is right before sign-in has answered.
+// Skills (5 Dec) joined the menu for whoever has agents: a menu chosen before then gets it once, at its end (the
+// "side_nav_skills" pref says it was done, so taking it out later keeps it out).
 import { h, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
+import { hasAgents } from './phone-layout.js';
 
-export const SIDE_SCREENS = ['chat', 'noticeboard', 'calendar', 'lists', 'brain', 'agents'];
+export const SIDE_SCREENS = ['chat', 'noticeboard', 'calendar', 'lists', 'brain', 'agents', 'skills'];
+// The ones this person can open: Skills only with agents.
+export const sideScreens = () => SIDE_SCREENS.filter((s) => s !== 'skills' || hasAgents());
 const SIDE_COPY = 'logos-side-nav';
 
 // The screens between Home and Settings, tidied: known ones, each once.
 export function sideNav() {
   let list = getPref('side_nav', null);
   if (!Array.isArray(list)) { try { list = JSON.parse(localStorage.getItem(SIDE_COPY) || 'null'); } catch (e) { list = null; } }
-  if (!Array.isArray(list)) return [...SIDE_SCREENS];
-  return list.filter((t, i) => SIDE_SCREENS.includes(t) && list.indexOf(t) === i);
+  const can = sideScreens();
+  if (!Array.isArray(list)) return can;
+  if (!list.includes('skills') && !getPref('side_nav_skills', false)) list = [...list, 'skills'];
+  return list.filter((t, i) => can.includes(t) && list.indexOf(t) === i);
 }
 
 // Keep a new menu: in use at once (drawn again); resolves to whether it was kept.
@@ -22,6 +29,7 @@ export function setSideNav(list) {
   const shown = list.filter((t, i) => SIDE_SCREENS.includes(t) && list.indexOf(t) === i);
   try { localStorage.setItem(SIDE_COPY, JSON.stringify(shown)); } catch (e) { /* private window */ }
   const saved = setPref('side_nav', shown);
+  setPref('side_nav_skills', true);
   window.dispatchEvent(new CustomEvent('logos:side-nav'));
   return saved;
 }
@@ -48,7 +56,10 @@ export function drawSide() {
   const shown = sideNav();
   for (const id of shown) { const a = links.querySelector(`a[data-view="${id}"]`); if (a) links.insertBefore(a, settings); }
   links.insertBefore(more, settings);
-  for (const id of SIDE_SCREENS.filter((s) => !shown.includes(s))) { const a = links.querySelector(`a[data-view="${id}"]`); if (a) list.append(a); }
+  const can = sideScreens();
+  for (const id of can.filter((s) => !shown.includes(s))) { const a = links.querySelector(`a[data-view="${id}"]`); if (a) list.append(a); }
+  // A screen this person cannot open (Skills without agents) is not shown anywhere.
+  for (const id of SIDE_SCREENS) { const a = links.querySelector(`a[data-view="${id}"]`); if (a) a.hidden = !can.includes(id); }
   more.hidden = !list.children.length;
   if (more.hidden) openMore(false);
   openHere();

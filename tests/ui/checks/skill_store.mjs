@@ -1,5 +1,5 @@
-// Settings › Skills › Skill store (5 Dec; gateway/skills_store.py, skill-store.js): a public catalogue laid out as a
-// store. A line on the Skills page opens it: a search box, a chip per category, a grid of cards (icon, name, one
+// Skills › Store (5 Dec; gateway/skills_store.py, skill-store.js; the Skills screen's first part when a store is set
+// up): a public catalogue laid out as a store: a search box, a chip per category, a grid of cards (icon, name, one
 // line, who published it, "In your library"). A card opens the skill: the whole text, the lines to look at first,
 // and "Add to home library" for who may (it asks, with a box to tick; only the text that was read is sent). A
 // request an agent made for a store skill opens it from Wanted. Made-up skills. Honours $PORT.
@@ -58,14 +58,16 @@ for (const phone of [true, false]) {
     return r.fulfill({ json: { ok: true, id: 'weekly-dinner-plan-9f8e7d', version: 1, unchanged: false, closed: 1 } });
   });
 
-  // From the Skills page.
-  await page.goto(`${BASE}/#/settings/skills`); await page.waitForTimeout(2000);
-  const row = page.locator('.skills-store-row');
-  ok(await row.count() === 1 && /Skill store/.test(await row.textContent()) && /Browse skills other people published/.test(await row.textContent()), `${n}: a Skill store line on the Skills page`);
+  // The Skills screen opens on it (an old Settings › Skills link too).
+  await page.goto(`${BASE}/#/skills`); await page.waitForTimeout(2000);
+  ok(page.url().endsWith('#/skills') && (await page.locator('.skills-tabs [role=tab]').first().textContent()).trim() === 'Store'
+    && (await page.locator('.skills-tab-store').getAttribute('aria-selected')) === 'true', `${n}: with a store set up, the Skills screen opens on it, its tab first`);
+  await tap(page.locator('.skills-tab-home')); await page.waitForTimeout(1200);
   ok(/From the skill store, added by Alex/.test(await page.locator('.skills-library [data-shared="packing-list-0a1b2c"]').textContent()), `${n}: a skill that came from the store says so in the library`);
+  await tap(page.locator('.skills-tab-wanted')); await page.waitForTimeout(1200);
   ok(/from the store/.test(await page.locator('[data-wanted="c3d4e5f6a7"]').textContent()), `${n}: a request for a store skill says so under Wanted`);
-  await tap(row.locator('.st-open')); await page.waitForTimeout(1200);
-  ok(page.url().endsWith('#/settings/skills/store'), `${n}: it opens the store`);
+  await tap(page.locator('.skills-tab-store')); await page.waitForTimeout(1200);
+  ok(page.url().endsWith('#/skills/store'), `${n}: its tab has its own address`);
 
   // The store: a hero, a search box, chips, a grid of cards.
   const shop = page.locator('.skill-store');
@@ -110,7 +112,7 @@ for (const phone of [true, false]) {
 
   // One skill.
   await tap(shop.locator('.store-card[data-slug="weekly-dinner-plan"]')); await page.waitForTimeout(1200);
-  ok(/#\/settings\/skills\/store(~|%7E)weekly-dinner-plan$/.test(page.url()), `${n}: a card opens the skill's own page`);
+  ok(/#\/skills\/store(~|%7E)weekly-dinner-plan$/.test(page.url()), `${n}: a card opens the skill's own page`);
   const det = page.locator('.store-one');
   ok((await det.locator('.store-title').textContent()).trim() === 'Weekly dinner plan' && /by Example authors · Food · version 1\.0\.0 · updated 2026-11-20/.test(await det.locator('.store-facts').textContent()), `${n}: its name, who published it, category, version and date`);
   ok(await det.locator('.store-tile.big').count() === 1, `${n}: a large icon`);
@@ -124,8 +126,8 @@ for (const phone of [true, false]) {
   const add = det.locator('.store-add');
   ok(await add.isVisible() && /Add to home library/.test(await add.textContent()) && (await add.boundingBox()).height >= 44, `${n}: Add to home library, 44 px`);
   ok(await noStyle() && (await det.locator('.store-pre').boundingBox()).width <= W, `${n}: nothing sideways, long lines wrap`);
-  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings/skills/store"]').isVisible() && /Skill store/.test(await page.locator('#screen-name').textContent()), `${n}: back goes to the store`);
-  else ok(await det.locator('.skills-back[href="#/settings/skills/store"]').isVisible(), `${n}: a link back to the store`);
+  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/skills/store"]').isVisible() && /Skill store/.test(await page.locator('#screen-name').textContent()), `${n}: back goes to the store`);
+  else ok(await det.locator('.skills-back[href="#/skills/store"]').isVisible(), `${n}: a link back to the store`);
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}skill-store-one-${n}.png`, fullPage: phone });
 
   // Adding asks, wants the box ticked, and sends only the hash of what was read.
@@ -141,43 +143,43 @@ for (const phone of [true, false]) {
   ok(sent.length === 1 && sent[0].method === 'POST' && /store\/weekly-dinner-plan\/add$/.test(sent[0].url) && JSON.stringify(sent[0].body) === '{"sha":"abc123abc123abc123ab"}', `${n}: ticked: one POST with the hash of the text that was read`);
   ok(/Added to the home library/.test(await det.locator('.store-msg').textContent()) && /the request for it is closed/.test(await det.locator('.store-msg').textContent()), `${n}: it says it was added, and that the agent's request is closed`);
   ok(await det.locator('.store-add').count() === 0 && /In your library/.test(await det.locator('.store-have').textContent())
-    && (await det.locator('.store-open-lib').getAttribute('href')) === '#/settings/skills/shared~weekly-dinner-plan-9f8e7d', `${n}: then "In your library", a link to the library's copy, and no Add`);
+    && (await det.locator('.store-open-lib').getAttribute('href')) === '#/skills/shared~weekly-dinner-plan-9f8e7d', `${n}: then "In your library", a link to the library's copy, and no Add`);
 
   // A skill the checks stop; and someone who may not add.
   const base = one;
   one = (slug) => ({ ...base(slug), problems: [{ line: 7, rule: 'a phone number' }] });
-  await page.goto(`${BASE}/#/settings/skills/store~door-helper`); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/skills/store~door-helper`); await page.waitForTimeout(1200);
   ok(await det.locator('.store-add').count() === 0 && /cannot be added as it is/.test(await det.locator('.store-problems').textContent()) && /Line 7: a phone number/.test(await det.locator('.store-problems').textContent()), `${n}: a skill the checks stop has no Add, and says which line and why`);
   one = (slug) => ({ ...base(slug), warnings: [], may_add: false });
-  await page.goto(`${BASE}/#/settings/skills/store~packing-list`); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/skills/store~packing-list`); await page.waitForTimeout(1200);
   ok(await det.locator('.store-add').count() === 0 && /household’s admin, or whoever manages Logos, can add it/.test(await det.locator('.store-ask').textContent()), `${n}: someone who may not add is told who can`);
   ok(/Nothing in it looks like a command/.test(await look.textContent()) && /read it anyway/.test(await look.textContent()) && !(await look.evaluate((e) => e.classList.contains('some'))), `${n}: with nothing to look at it says so, and to read it anyway`);
   one = base;
-  await page.goto(`${BASE}/#/settings/skills/store~nope`); await page.waitForTimeout(1000);
+  await page.goto(`${BASE}/#/skills/store~nope`); await page.waitForTimeout(1000);
   ok(/could not be opened/.test(await det.textContent()), `${n}: a skill the store does not have says so`);
 
   // From Wanted to the store.
-  await page.goto(`${BASE}/#/settings/skills/wanted~c3d4e5f6a7`); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/skills/wanted~c3d4e5f6a7`); await page.waitForTimeout(1200);
   const w = page.locator('.wanted-one');
   ok(/From the store/.test(await w.locator('.wanted-store').textContent()) && /found this in the skill store and asked for it/.test(await w.locator('.wanted-note').textContent()), `${n}: a request for a store skill says where it is from, and that the agent did not read it`);
-  ok((await w.locator('.wanted-open-store a').getAttribute('href')) === '#/settings/skills/store~weekly-dinner-plan', `${n}: with a line that opens that skill in the store`);
+  ok((await w.locator('.wanted-open-store a').getAttribute('href')) === '#/skills/store~weekly-dinner-plan', `${n}: with a line that opens that skill in the store`);
 
   // The library's copy says where it came from.
   await page.route(/\/api\/v2\/skills\/library\/[^/]+$/, (r) => r.fulfill({ json: { id: 'packing-list-0a1b2c', name: 'packing-list', description: 'Build a packing list.', text: TEXT, version: 1, shared_by: 'alex', shared_at: now - 86400, from_agent: '', skill: 'packing-list', store: 'packing-list', store_author: 'Example authors' } }));
-  await page.goto(`${BASE}/#/settings/skills/shared~packing-list-0a1b2c`); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/skills/shared~packing-list-0a1b2c`); await page.waitForTimeout(1200);
   ok(/From the skill store/.test(await page.locator('.skill-by').textContent()) && /Added by Alex · published by Example authors/.test(await page.locator('.skill-by').textContent()), `${n}: the library's copy says it is from the store, who added it and who published it`);
 
   // No store set; a store that cannot be read.
   store = { set: false, may_add: true, how: 'No skill store is set up. Whoever manages Logos sets LOGOS_SKILLS_STORE_URL in the dashboard’s environment.' };
-  await page.goto(`${BASE}/#/settings/skills/store`); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/skills/store`); await page.waitForTimeout(1200);
   ok(/No skill store is set up/.test(await shop.textContent()) && /LOGOS_SKILLS_STORE_URL/.test(await shop.textContent()) && !(await shop.locator('.store-search').isVisible()), `${n}: with no store set, who could set one is told how, and there is no search box`);
-  await page.goto(`${BASE}/#/settings/skills`); await page.waitForTimeout(1200);
-  ok(/None set up yet/.test(await page.locator('.skills-store-row').textContent()), `${n}: the Skills page says none is set up, to who could set one`);
-  store = { set: false, may_add: false };
-  await page.reload(); await page.waitForTimeout(1800);
-  ok(await page.locator('.skills-store-row').count() === 0 && await page.locator('.skills-library').count() === 1, `${n}: anyone else sees no store line, the page as before`);
+  await page.goto(`${BASE}/#/skills`); await page.waitForTimeout(1200);
+  ok(await page.locator('.skills-tab-store').count() === 0 && (await page.locator('.skills-tab-home').getAttribute('aria-selected')) === 'true',
+    `${n}: with none set up the screen opens on In your home, with no Store tab`);
+  ok(/No skill store yet/.test(await page.locator('.skills-no-store').textContent()) && /docs\/skills\.md/.test(await page.locator('.skills-no-store').textContent()),
+    `${n}: and a line on where a store comes from, with where to read how for whoever manages Logos`);
   store = { set: true, may_add: true, error: 'The store could not be reached just now (URLError).', skills: [], categories: [] };
-  await page.goto(`${BASE}/#/settings/skills/store`); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/skills/store`); await page.waitForTimeout(1200);
   ok(/The store could not be read/.test(await shop.textContent()) && /could not be reached just now/.test(await shop.textContent()) && await shop.getByRole('button', { name: 'Try again' }).isVisible(), `${n}: a store that cannot be read says why, with Try again`);
   store = { set: true, name: 'Example skill store', may_add: true, skills: SKILLS(), categories: CATS };
   await tap(shop.getByRole('button', { name: 'Try again' })); await page.waitForTimeout(900);

@@ -89,7 +89,8 @@ const listed = await (async () => {
   await page.waitForSelector('.set-index a.set-skills', { timeout: 8000 }).catch(() => {});
   const hrefs = await page.$$eval('.set-index a[href]:not(.set-elsewhere):not(.set-about-me)', (as) => [...new Set(as.map((a) => a.getAttribute('href')))]);
   await ctx.close();
-  return hrefs;
+  // Settings' own pages: not a screen of its own a row opens (Skills, since 5 Dec: skills_screen.mjs and the skills checks).
+  return hrefs.filter((x) => x.startsWith('#/settings') || x.startsWith('#/agents/'));
 })();
 ok(listed.length >= 18 && listed.includes('#/settings/calendar') && listed.some((h) => /^#\/agents\/.+\/settings$/.test(h)),
   `the Settings list leads to every page, the energy budget's and each agent's own too (${listed.length})`);

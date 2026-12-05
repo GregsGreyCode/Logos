@@ -1,4 +1,4 @@
-// Settings › Skills › Skill store (5 Dec; gateway/skills_store.py, docs/skills.md): a public catalogue of skills,
+// Skills › Store (5 Dec; gateway/skills_store.py, docs/skills.md; its own screen since 5 Dec, skills.js): a public catalogue of skills,
 // laid out as a store: a search box, a chip per category, a grid of cards (an icon, the name, one line, who
 // published it, "In your library" when it is). A card opens the skill's own page: the whole text to read first,
 // every line that looks like a command, a link or contact with something outside listed above it, and "Add to home
@@ -7,7 +7,7 @@
 import { h, api, getJSON, loading, emptyState, ask } from './util.js';
 
 const PATH = '/api/v2/skills/store';
-const SKILLS = '#/settings/skills';
+const SKILLS = '#/skills';
 export const STORE = `${SKILLS}/store`;
 export const storeHref = (slug) => `${SKILLS}/${encodeURIComponent(`store~${slug}`)}`;
 const title = (c) => (c ? c.charAt(0).toUpperCase() + c.slice(1) : '');
@@ -16,7 +16,7 @@ let view = { q: '', cat: '' };                    // what was searched and picke
 let fromOne = false;                              // the last store page shown was a skill's: coming back keeps the search
 
 // The tile: the skill's emoji, or its first letter on a colour worked out from its name (the same one every time).
-function tile(s, big = false) {
+export function tile(s, big = false) {
   let n = 0;
   for (const c of s.slug || s.name || '') n = (n * 31 + c.charCodeAt(0)) % 8;
   return h('span', { class: `store-tile${big ? ' big' : ''}${s.icon ? ' emoji' : ''}`, 'aria-hidden': 'true', 'data-hue': String(n) },
@@ -50,7 +50,6 @@ export function storePage(body, slug, wide, alive) {
   const tools = h('div', { class: 'store-tools' }, search, chips);
   const name = h('span', { class: 'when store-from' });
   const page = h('section', { class: 'skill-store', 'aria-label': 'Skill store' },
-    wide ? h('a', { href: SKILLS, class: 'st-back skills-back' }, '‹ All skills') : null,
     h('header', { class: 'store-hero' },
       h('div', { class: 'store-hero-text' }, h('h2', { class: 'store-title' }, 'Skill store'), name,
         h('p', { class: 'store-lead' }, 'Skills other people published. Read one before you add it: your agents will follow what it says.'))),

@@ -66,6 +66,8 @@ try {
       <a href="#/lists" data-view="lists" data-icon="list"><span class="nav-label">Lists</span></a>
       <a href="#/brain" data-view="brain" data-icon="doc"><span class="nav-label">Brain</span></a>
       <a href="#/agents" data-view="agents" data-icon="clock"><span class="nav-label">Routines</span></a>
+      <!-- Skills (5 Dec): the skill store, the household's skills and what the agents asked for; only with agents (side-nav.js). -->
+      <a href="#/skills" data-view="skills" data-icon="store" hidden><span class="nav-label">Skills</span></a>
       <a href="#/settings" data-view="settings" data-icon="gear"><span class="nav-label">Settings</span></a>
       <span class="nav-group admin-only" hidden><span class="nav-group-name">Manage</span><span class="beta-tag" title="People, Models and Claude Advisor may still change">Beta</span></span>
       <a class="admin-only" hidden href="#/people" data-view="people" data-icon="people"><span class="nav-label">People</span></a>
@@ -99,6 +101,7 @@ try {
     <a hidden class="sheet-row admin-only" href="#/people" data-view="people" data-icon="people">People</a>
     <!-- Routines: what the agents do on their own; on a phone only here (Lists became a tab, 29 Nov). -->
     <a class="sheet-row" href="#/agents" data-view="agents" data-icon="clock">Routines</a>
+    <a hidden class="sheet-row agents-only" href="#/skills" data-view="skills" data-icon="store">Skills</a>
     <a class="sheet-row" href="#/settings" data-view="settings" data-icon="gear">Settings</a>
     <button type="button" class="sheet-row logout-btn danger-text" data-icon="logout">Sign out</button>
   </div>

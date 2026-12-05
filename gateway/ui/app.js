@@ -11,9 +11,10 @@ import { modelsView } from './models.js';
 import { updatesView } from './updates.js';
 import { advisorView } from './advisor.js';
 import { settingsView } from './settings.js';
+import { skillsView } from './skills.js';
 import { adoptPrefs, getPref } from './prefs.js';
 import * as notices from './notices.js';
-import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS } from './phone-layout.js';
+import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS, hasAgents, setHasAgents, AGENTS_COPY } from './phone-layout.js';
 import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
@@ -26,13 +27,13 @@ import * as push from './push.js';
 import * as reach from './reach.js';
 
 const views = { home: homeView, chat: chatView, brain: brainView, calendar: calendarView, lists: listsView, noticeboard: noticeboardView, agents: agentsView,
-  models: modelsView, people: peopleView, updates: updatesView, advisor: advisorView, settings: settingsView, vault: vaultView };
+  models: modelsView, people: peopleView, updates: updatesView, advisor: advisorView, settings: settingsView, vault: vaultView, skills: skillsView };
 const root = document.getElementById('view');
 let slideNext = null;               // 'left' or 'right': the next screen slides in (swipeTabs, below)
 let cleanup = null;
 
 const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calendar', lists: 'Lists', noticeboard: 'Notifications', agents: 'Routines', models: 'Models',
-  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault' };
+  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault', skills: 'Skills' };
 // Your initial, last in the phone's tab bar (29 Nov), lights up on the screens in the account panel that no tab
 // lights (route, below): Settings and what only whoever manages Logos uses; Routines only when there is no Agents
 // tab (which it lights, as it always has); since F51 (30 Nov) also a screen taken off the bar.
@@ -69,7 +70,8 @@ function drawTabs(admin) {
   // People also for a household admin (people_view, the rule the People screen and its API use), as on a desktop.
   for (const r of sheet.querySelectorAll('.sheet-row[data-view]:not(.extra)')) {
     const allowed = admin || (r.dataset.view === 'people' && can('people_view'));
-    r.hidden = tabs.includes(r.dataset.view) || (r.classList.contains('admin-only') && !allowed);
+    // Skills (5 Dec): for whoever has agents, as on a desktop.
+    r.hidden = tabs.includes(r.dataset.view) || (r.classList.contains('admin-only') && !allowed) || (r.classList.contains('agents-only') && !hasAgents());
   }
 }
 drawTabs(false);
@@ -225,6 +227,8 @@ async function route() {
   shownHash = location.hash;
   // Updates now lives in Settings (ST1); old links still work.
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
+  // Skills left Settings for a screen of its own (5 Dec); old links still work.
+  if (/^#\/settings\/skills(\/|$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/settings/skills', '#/skills'));
   // Files is called Vault (4 Dec); old links still work. #/vault/<agent> is that agent's Vault (#/vault alone: yours).
   const vaultTo = vaultLink(location.hash);
   if (vaultTo) history.replaceState(history.state, '', vaultTo);
@@ -311,7 +315,7 @@ for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('cl
     dropChat = !!a.checked;
   }
   clearCache();                                   // nothing of yours stays on a shared computer (23 Nov)
-  try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); } catch (e) { /* fine */ }
+  try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); localStorage.removeItem(AGENTS_COPY); } catch (e) { /* fine */ }
   if (dropChat) await mx.forget().catch(() => {}); else mx.rest();
   await api('/auth/logout', { method: 'POST' }).catch(() => {});
   location.href = loginPath();
@@ -425,6 +429,16 @@ window.addEventListener('logos:phone-tabs', () => { drawTabs(isAdmin()); lightTa
 drawSide();
 rememberSide();
 window.addEventListener('logos:side-nav', () => drawSide());
+// Skills is in the menus for whoever has agents (5 Dec): asked once signed in; the menus follow if that changed.
+getJSON('/api/v2/agents').then((d) => {
+  const yes = !!((d && d.agents) || []).length;
+  if (yes === hasAgents()) return;
+  setHasAgents(yes);
+  rememberTabs(isAdmin()); rememberSide();
+  // Everything that draws a menu follows (the menus here, Settings › Home's small previews).
+  window.dispatchEvent(new CustomEvent('logos:phone-tabs'));
+  window.dispatchEvent(new CustomEvent('logos:side-nav'));
+}).catch(() => {});
 for (const el of document.querySelectorAll('.sheet-who .who')) el.textContent = shown;
 for (const el of document.querySelectorAll('.sheet-who .role')) el.textContent = roleWord();
 for (const el of document.querySelectorAll('.avatar')) el.textContent = (shown || '?').trim().charAt(0).toUpperCase();

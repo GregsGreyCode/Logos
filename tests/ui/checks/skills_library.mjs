@@ -1,7 +1,8 @@
-// Settings › Skills (30 Nov): what each agent taught itself, and the household's shared library. A Skills row in
-// Settings' Agents group with how many are shared; the page lists the library, then each agent's own skills (another
-// person's agent: names only, nothing to open), one line each, named in words ("Plant care": 3 Dec); a skill opens on
-// its own page with its id, who made it and when (phone: back to Skills, its name in the top bar); Share runs the
+// Skills › In your home (30 Nov; a screen of its own since 5 Dec): what each agent taught itself, and the household's
+// shared library. A Skills row in Settings' Agents group with how many are shared opens the screen; with no store set up
+// it opens on In your home: the library, then each agent's own skills (another person's agent: names only, nothing to
+// open), a card each, named in words ("Plant care": 3 Dec); a skill opens on its own page with its id, who made it and
+// when (phone: back to In your home, its name in the top bar); Share runs the
 // check, a blocked one says which rule on which line and opens an editor, a passed one shows the exact text before the
 // last Share; a shared skill can be unshared after a question. Made-up skills. Honours $PORT.
 import { createRequire } from 'module';
@@ -37,6 +38,7 @@ for (const phone of [true, false]) {
   const sent = { check: [], share: [], unshare: 0 };
   await page.route('**/api/v2/skills?brief=1', (r) => r.fulfill({ json: { library: 2 } }));
   await page.route('**/api/v2/skills', (r) => r.fulfill({ json: LIST }));
+  await page.route('**/api/v2/skills/store?brief=1', (r) => r.fulfill({ json: { set: false, may_add: true } }));
   await page.route('**/api/v2/skills/text?*', (r) => r.fulfill({ json: { agent: 'gary', name: 'plant-care', text: PLANT, files: ['references/ferns.md'] } }));
   await page.route('**/api/v2/skills/check', (r) => {
     const b = JSON.parse(r.request().postData()); sent.check.push(b);
@@ -49,32 +51,33 @@ for (const phone of [true, false]) {
   await page.route('**/api/v2/skills/library/meal-plan-d4e5f6/unshare', (r) => { sent.unshare += 1; return r.fulfill({ json: { ok: true } }); });
 
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
-  const row = page.locator('a.set-row[href="#/settings/skills"]');
+  const row = page.locator('a.set-row[href="#/skills"]');
   ok(await row.count() === 1 && /Skills/.test(await row.textContent()), `${n}: a Skills row in Settings`);
   ok(/2 shared/.test(await row.locator('.set-value').textContent()), `${n}: it says how many are shared`);
   await tap(row); await page.waitForTimeout(1200);
-  ok(page.url().endsWith('#/settings/skills'), `${n}: the row opens the Skills page`);
-  ok(await page.locator('.skills-library .skill-row').count() === 2, `${n}: the household's library first, one row per shared skill`);
-  ok(/Bin day/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"] .st-title').textContent())
-    && /Shared by Gary/.test(await page.locator('.skill-row[data-shared="bin-day-a1b2c3"]').textContent()), `${n}: a shared skill named in words, and who shared it`);
-  ok(/Shared by Béla · The Rivers/.test(await page.locator('.skill-row[data-shared="meal-plan-d4e5f6"]').textContent()), `${n}: with several households on show, whose household each is`);
+  ok(page.url().endsWith('#/skills'), `${n}: the row opens the Skills screen`);
+  ok((await page.locator('.skills-tab-home').getAttribute('aria-selected')) === 'true', `${n}: no store set up: it opens on In your home`);
+  ok(await page.locator('.skills-library .skill-card').count() === 2, `${n}: the household's library first, a card per shared skill`);
+  ok(/Bin day/.test(await page.locator('.skill-card[data-shared="bin-day-a1b2c3"] .store-card-name').textContent())
+    && /Shared by Gary/.test(await page.locator('.skill-card[data-shared="bin-day-a1b2c3"]').textContent()), `${n}: a shared skill named in words, and who shared it`);
+  ok(/Shared by Béla · The Rivers/.test(await page.locator('.skill-card[data-shared="meal-plan-d4e5f6"]').textContent()), `${n}: with several households on show, whose household each is`);
   const gary = page.locator('.skills-agent[data-agent="gary"]');
-  ok(await gary.locator('.skill-row a.st-open').count() === 2 && /Shared/.test(await gary.locator('[data-skill="gary~bin-day"]').textContent()), `${n}: your agent's skills, the shared one marked`);
+  ok(await gary.locator('a.skill-card').count() === 2 && /Shared/.test(await gary.locator('[data-skill="gary~bin-day"]').textContent()), `${n}: your agent's skills, the shared one marked`);
   ok(/not loaded yet/.test(await gary.locator('[data-skill="gary~plant-care"]').textContent())
-    && (await gary.locator('[data-skill="gary~plant-care"] .st-title').textContent()) === 'Plant care', `${n}: one line: its name in words, and facts`);
+    && (await gary.locator('[data-skill="gary~plant-care"] .store-card-name').textContent()) === 'Plant care', `${n}: one line: its name in words, and facts`);
   ok(/loaded 4×, last \d/.test(await gary.locator('[data-skill="gary~bin-day"]').textContent()), `${n}: how many times it was loaded, and when last`);
-  ok(!/not needed|unused|stale|not used/i.test(await page.locator('.st-blocks.skills').textContent()), `${n}: facts, no judgements`);
+  ok(!/not needed|unused|stale|not used/i.test(await page.locator('.skills-home').textContent()), `${n}: facts, no judgements`);
   const bela = page.locator('.skills-agent[data-agent="bela"]');
-  ok(/names only/.test(await bela.locator('h2').textContent()) && await bela.locator('a').count() === 0 && await bela.locator('.skill-row.locked').count() === 1,
+  ok(/names only/.test(await bela.locator('h2').textContent()) && await bela.locator('a').count() === 0 && await bela.locator('.skill-card.locked').count() === 1,
     `${n}: another person's agent: the name and line only, nothing to open`);
   ok(/No skills of its own yet/.test(await page.locator('.skills-agent[data-agent="household"]').textContent()), `${n}: an agent with none says so`);
-  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings"]').isVisible(), `${n}: a back arrow to Settings`);
+  if (phone) ok(!(await page.locator('.topbar .topbar-back').count()), `${n}: a screen of its own: no back arrow`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/skills-${n}.png`, fullPage: phone });
 
   // One skill: its text and Share.
-  await tap(gary.locator('[data-skill="gary~plant-care"] .st-open')); await page.waitForTimeout(1000);
-  ok(page.url().endsWith('#/settings/skills/gary~plant-care') || page.url().endsWith('#/settings/skills/gary%7Eplant-care'), `${n}: a skill opens on its own page`);
+  await tap(gary.locator('[data-skill="gary~plant-care"]')); await page.waitForTimeout(1000);
+  ok(page.url().endsWith('#/skills/gary~plant-care') || page.url().endsWith('#/skills/gary%7Eplant-care'), `${n}: a skill opens on its own page`);
   ok(/Water the plants/.test(await page.locator('.skill-one').textContent()) && /# Plants/.test(await page.locator('.skill-text').textContent()), `${n}: its text`);
   ok(/by the background curator, .+, from 2 conversations/.test(await page.locator('.skill-one .skill-made').textContent())
     && /not yet/.test(await page.locator('.skill-one .skill-loaded').textContent())
@@ -82,8 +85,8 @@ for (const phone of [true, false]) {
     `${n}: the skill's page: Made (by whom, when, from how many conversations), Loaded, Changed`);
   ok(/1 file \(references\/ferns\.md\): only the text above is shared/.test(await page.locator('.skill-one').textContent()), `${n}: its extra files are named, and not shared`);
   ok(/plant-care/.test(await page.locator('.skill-one .skill-id').textContent()), `${n}: its page keeps its id`);
-  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings/skills"]').isVisible() && /Plant care/.test(await page.locator('#screen-name').textContent()), `${n}: back goes to Skills; the top bar names the skill`);
-  else ok(await page.locator('.skills-back').isVisible(), `${n}: a link back to all skills`);
+  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/skills/home"]').isVisible() && /Plant care/.test(await page.locator('#screen-name').textContent()), `${n}: back goes to In your home; the top bar names the skill`);
+  else ok(await page.locator('.skills-back[href="#/skills/home"]').isVisible(), `${n}: a link back to In your home`);
   if (phone) {
     const b = await page.locator('.skill-share').boundingBox();
     ok(b && b.height >= 36, `${n}: Share is a 36 px target (a small button on its row)`);
@@ -113,12 +116,12 @@ for (const phone of [true, false]) {
   ok(sent.share.length === 1 && await page.locator('.skill-text').first().isVisible(), `${n}: Cancel shares nothing`);
 
   // A shared skill: its text, Unshare after a question.
-  await page.goto(`${BASE}/#/settings/skills/shared~meal-plan-d4e5f6`); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/skills/shared~meal-plan-d4e5f6`); await page.waitForTimeout(1200);
   ok(/Look in the fridge/.test(await page.locator('.skill-text').textContent()) && /Béla from Béla's agent/.test(await page.locator('.skill-one .skill-by').textContent()) && /version 1/.test(await page.locator('.skill-one').textContent()), `${n}: a shared skill opens with who shared it`);
   await tap(page.locator('.skill-unshare')); await page.waitForTimeout(400);
   ok(/Agents that already took a copy keep theirs/.test(await page.locator('.ask-panel').textContent()), `${n}: Unshare asks first, and says copies stay`);
   await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(800);
-  ok(sent.unshare === 1 && page.url().endsWith('#/settings/skills'), `${n}: then takes it out and goes back to Skills`);
+  ok(sent.unshare === 1 && page.url().endsWith('#/skills/home'), `${n}: then takes it out and goes back to In your home`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();
 }
