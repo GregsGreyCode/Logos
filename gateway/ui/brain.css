@@ -179,6 +179,9 @@
 html.be-open, html.be-open body { overflow: hidden; }
 .be-phone { position: fixed; left: 0; right: 0; top: 0; height: 100dvh; z-index: 60; display: flex; flex-direction: column;
   background: var(--ground); color: var(--ink); padding-top: env(safe-area-inset-top); }
+/* the editor itself is fitted to the visible part (above the keyboard); behind it, the whole screen is covered too, so
+   the page underneath never shows (or takes a tap) below the toolbar when the keyboard is shorter or closes */
+.be-phone::before { content: ''; position: fixed; inset: 0; min-height: 100lvh; z-index: -1; background: var(--ground); }
 .be-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 56px; padding: 4px 10px;
   border-bottom: 1px solid var(--line); background: var(--surface); }
 .be-close { min-height: 44px; min-width: 44px; padding: 0 8px; border: 0; background: none; color: var(--accent-text); font: inherit; font-weight: 600; font-size: 16px; cursor: pointer; }

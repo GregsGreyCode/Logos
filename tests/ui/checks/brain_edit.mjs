@@ -64,6 +64,28 @@ const tb1 = await page.locator('.be-tools').boundingBox();
 ok(tb1 && Math.abs(tb1.y + tb1.height - (H - 340)) <= 2, `phone toolbar: sits on top of the keyboard (${tb1 && Math.round(tb1.y + tb1.height)} vs ${H - 340})`);
 const tbw = await page.locator('.be-tools').evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
 ok(tbw, 'phone toolbar: fits the width');
+// Below the toolbar (where the keyboard is, or would be if it is shorter or closes) the page behind must not show
+// through or take a tap: every point there hits the editor, and the editor paints its own ground there.
+const below = await page.evaluate(([w, h, top]) => {
+  const be = document.querySelector('.be-phone'); const bad = [];
+  for (let y = top + 4; y < h; y += 24) for (const x of [4, w / 2, w - 4]) {
+    const el = document.elementFromPoint(x, y);
+    if (!el || !be.contains(el)) bad.push(`${Math.round(x)},${Math.round(y)}: ${el ? el.className || el.tagName : 'nothing'}`);
+  }
+  return bad;
+}, [W, H, H - 340]);
+ok(below.length === 0, `phone editor: nothing of the page behind below the toolbar (${below.slice(0, 3).join('; ') || 'none'})`);
+const ground = await page.evaluate(() => getComputedStyle(document.querySelector('.be-phone'), '::before').backgroundColor);
+const shot = await page.screenshot({ clip: { x: 0, y: H - 300, width: W, height: 280 } });
+const px = await page.evaluate(async (b64) => {
+  const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data; const seen = new Set();
+  for (let i = 0; i < d.length; i += 4 * 97) seen.add(`${d[i]},${d[i + 1]},${d[i + 2]}`);
+  return [...seen];
+}, shot.toString('base64'));
+ok(px.length === 1 && ground.replace(/\s/g, '') === `rgb(${px[0]})`, `phone editor: one plain colour below the toolbar, the editor's ground (${px.slice(0, 4).join(' | ')} vs ${ground})`);
 await page.screenshot({ path: `${OUT}/brain-edit-phone-keyboard.png` });
 await page.evaluate(() => window.__kb(0)); await page.waitForTimeout(250);
 await page.screenshot({ path: `${OUT}/brain-edit-phone.png` });
