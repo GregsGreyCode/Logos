@@ -27,14 +27,16 @@ const words = (text) => normal(text).split(' ').filter(Boolean);
 const startsAny = (list, tok) => list.some((w) => w.startsWith(tok));
 
 // The rows someone may see: the pages they have (`sections`: Settings' own list, {id, name, admin}; admin pages for
-// whoever manages Logos), each agent's page once per agent they may change (`agents`: [{name, display_name}]), and a
-// row drawn at one width only (a phone's, a desktop's) at that width only.
-export function entries({ sections = [], admin = false, agents = [], wide = true, rows = ROWS } = {}) {
+// whoever manages Logos), each agent's page once per agent they may change (`agents`: [{name, display_name}]), a
+// row drawn at one width only (a phone's, a desktop's) at that width only, and a row for one admin capability (c: Logos
+// health on Notifications) to whoever has it (`can`: capability -> bool; without it, whoever manages Logos).
+export function entries({ sections = [], admin = false, can = null, agents = [], wide = true, rows = ROWS } = {}) {
   const out = [];
+  const allowed = can || (() => admin);
   for (const r of rows) {
     const agent = r.p === 'agent';
     const page = agent ? { name: '' } : sections.find((s) => s.id === r.p);
-    if (!page || (page.admin && !admin) || (r.v === 'd' && !wide) || (r.v === 'p' && wide)) continue;
+    if (!page || (page.admin && !admin) || (r.c && !allowed(r.c)) || (r.v === 'd' && !wide) || (r.v === 'p' && wide)) continue;
     for (const a of agent ? agents : [null]) {
       const name = a ? a.display_name || a.name : page.name;
       const fill = (s) => (a ? String(s || '').split('{agent}').join(name) : s || '');

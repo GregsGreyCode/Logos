@@ -1540,7 +1540,7 @@ function index(state, id, extra = {}) {
       h('button', { type: 'button', class: 'set-row set-danger', onclick: () => { const b = document.querySelector('.logout-btn'); if (b) b.click(); } },
         h('span', { class: 'set-icon' }, icon(ICONS.logout)), h('span', { class: 'set-name' }, 'Sign out'))),
     versionLine(state));
-  nav.searchWith = { sections: SECTIONS.filter((s) => !s.admin || can(s.admin)), admin, wide: matchMedia(WIDE).matches };
+  nav.searchWith = { sections: SECTIONS.filter((s) => !s.admin || can(s.admin)), admin, can, wide: matchMedia(WIDE).matches };
   filterIndex(nav);
   return nav;
 }

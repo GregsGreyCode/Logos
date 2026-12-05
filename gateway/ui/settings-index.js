@@ -2,7 +2,8 @@
 // tests/ui/checks/settings_index.mjs (WRITE=1 tests/ui/run.sh settings_index), which fails when a page has a row that
 // is not here. p: the page (a Settings page's id, or "agent": each agent's own page, its name as {agent}), t: the row's
 // title, u: the row it is under, g: its section's heading, s: its short line, k: lines that stay, m: its ⓘ words,
-// i: the page's own introduction, v: drawn at a desktop (d) or a phone (p) only, x: added by hand (kept when written).
+// i: the page's own introduction, v: drawn at a desktop (d) or a phone (p) only, x: added by hand (kept when written),
+// c: shown only to whoever has that admin capability (set by hand, kept when written).
 export const ROWS = [
   {"p":"account","t":"Username","g":"Your account","s":"It never changes."},
   {"p":"account","t":"Name","g":"Your account","s":"Shown in Logos. Your name in chats stays as it was."},
@@ -45,7 +46,7 @@ export const ROWS = [
   {"p":"notifications","t":"Problems with an agent","g":"Logos and home","s":"An agent is not running, or the AI computer is off.","m":"An agent is not running, the AI computer is off, or a phone is behind on a brain."},
   {"p":"notifications","t":"Homelab alerts","g":"Logos and home","s":"A Home widget needs a look: a service down, a disk full."},
   {"p":"notifications","t":"Brain changes","g":"Logos and home","s":"Pages your agents changed, and pages with two copies to tidy up."},
-  {"p":"notifications","t":"Logos health","g":"Logos and home","s":"A check in Settings › Health starts failing.","m":"A check in Settings › Health (backups, the model server, the disk, the agents) starts failing: a phone alert, once per check, when it turns red. Quiet: no alert (the page still shows it)."},
+  {"p":"notifications","t":"Logos health","c":"health","g":"Logos and home","s":"A check in Settings › Health starts failing.","m":"A check in Settings › Health (backups, the model server, the disk, the agents) starts failing: a phone alert, once per check, when it turns red. Quiet: no alert (the page still shows it)."},
   {"p":"notifications","t":"Logos updates","g":"Logos and home","s":"A new version of Logos is ready to install."},
   {"p":"notifications","t":"Things agents tell each other","g":"Agent conversations","s":"News one agent passes to another; no answer expected."},
   {"p":"notifications","t":"Questions","g":"Agent conversations","s":"One agent asks another, or its person, something."},

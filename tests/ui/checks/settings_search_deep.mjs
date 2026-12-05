@@ -94,3 +94,13 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
   await ctx.close();
 }
 await browser.close();
+
+// A row for one admin capability (Notifications › Logos health: Health's alert) is found only by whoever has it.
+{
+  const { entries, search } = await import('../../../gateway/ui/settings-search.js');
+  const sections = [{ id: 'notifications', name: 'Notifications' }];
+  const health = (can) => search('logos health', entries({ sections, can })).some((e) => e.title === 'Logos health');
+  ok(health((c) => c === 'health'), 'Logos health is found by whoever has the health capability');
+  ok(!health((c) => c === 'updates'), 'and not by anyone else, a household admin included');
+  ok(!health(null), 'nor by someone who manages nothing');
+}

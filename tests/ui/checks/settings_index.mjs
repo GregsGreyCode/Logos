@@ -164,13 +164,20 @@ const { ROWS } = await import(`${pathToFileURL(INDEX).href}?${Date.now()}`);
 const have = new Map(ROWS.map((r) => [keyOf(r), r]));
 if (process.env.WRITE) {
   const keep = ROWS.filter((r) => r.x && !found.has(keyOf(r)));
-  const all = [...fresh, ...keep];
+  // A row's capability (c) is set by hand: kept, right after the title as written there.
+  const all = [...fresh, ...keep].map((r) => {
+    const c = have.get(keyOf(r))?.c;
+    if (!c || r.c) return r;
+    const { p, t, ...rest } = r;
+    return t === undefined ? { p, c, ...rest } : { p, t, c, ...rest };
+  });
   fs.writeFileSync(INDEX, `${[
     '// Every row of every Settings page, for the Settings search (settings-search.js). Written from the pages themselves by',
     '// tests/ui/checks/settings_index.mjs (WRITE=1 tests/ui/run.sh settings_index), which fails when a page has a row that',
     '// is not here. p: the page (a Settings page\'s id, or "agent": each agent\'s own page, its name as {agent}), t: the row\'s',
     '// title, u: the row it is under, g: its section\'s heading, s: its short line, k: lines that stay, m: its ⓘ words,',
-    '// i: the page\'s own introduction, v: drawn at a desktop (d) or a phone (p) only, x: added by hand (kept when written).',
+    '// i: the page\'s own introduction, v: drawn at a desktop (d) or a phone (p) only, x: added by hand (kept when written),',
+    '// c: shown only to whoever has that admin capability (set by hand, kept when written).',
     'export const ROWS = [',
     ...all.map((r) => `  ${JSON.stringify(r)},`),
     '];',
