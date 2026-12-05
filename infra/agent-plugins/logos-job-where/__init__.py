@@ -121,9 +121,9 @@ def wants_origin(args) -> bool:
 
 
 def origin_here():
-    """This conversation as a job origin, or None when the call was not made in a chat."""
+    """This conversation as a job origin, or None when the call was not made in a Logos chat."""
     platform, chat, thread, user = session()
-    if not platform or not chat:
+    if platform != "matrix" or not chat:             # Logos's chats are Matrix; a terminal session is no place to speak
         return None
     origin = {"platform": platform, "chat_id": chat, "chat_name": chat, "thread_id": thread,
               "user_id": user or None, "scope_id": None}

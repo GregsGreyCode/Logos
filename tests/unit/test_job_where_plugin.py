@@ -100,10 +100,11 @@ def test_the_same_origin_is_not_written_again(world):
 
 
 def test_a_job_run_or_a_call_outside_a_chat_sets_no_origin(world):
-    world["at"] = ("", "", None, "")
     job(world, "j1", "origin")
-    out = run({"action": "update", "job_id": "j1", "deliver": "origin"}, {"success": True, "job": shown()})
-    assert world["saved"] == []
+    for at in (("", "", None, ""), ("local", "terminal-1", None, "someone")):      # a job's run; a terminal session
+        world["at"] = at
+        out = run({"action": "update", "job_id": "j1", "deliver": "origin"}, {"success": True, "job": shown()})
+        assert world["saved"] == []
     assert out["job"]["delivers_to"] == "the main chat with your person"
 
 
