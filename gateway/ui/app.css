@@ -3785,7 +3785,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 .lists-top:not(:has(> :not(.lists-msg:empty, [hidden]))) { display: none; }      /* only when there is something to say (and nothing else in it) */
 .lists-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 .lists-sec-head > .label { margin: 0; }
-.lists-new { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.lists-new { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0; }
 .lists-new .icon { width: 16px; height: 16px; }
 .lists-body { display: flex; flex-direction: column; gap: 26px; }
 .lists-sec { display: flex; flex-direction: column; gap: 10px; }
