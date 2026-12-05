@@ -85,6 +85,10 @@
       pointer-events: none;
     }
     .logo-img { filter: hue-rotate(var(--hue-deg, 0deg)) brightness(1.15); }
+    /* While the page finds out whether you are signed in (before the form shows): the logo breathes lightly. */
+    @keyframes logo-breathe { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+    .logo-wrap:not(.logo-up) .logo-img { animation: logo-breathe 1.8s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .logo-wrap:not(.logo-up) .logo-img { animation: none; } }
 
     /* ── Splash → login reveal ─────────────────────────────────────────
        max-height reserves the space so the logo floats up naturally.

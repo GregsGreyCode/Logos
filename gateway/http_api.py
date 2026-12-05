@@ -168,16 +168,25 @@ async def _handle_options(request: web.Request) -> web.Response:
     return web.Response(status=204)
 
 
+from gateway import shell_files  # noqa: E402  (the app's own files: compressed, and named early in the page)
+
+_UI_DIR = Path(__file__).parent / "ui"
+
+
+def _app_html() -> str:
+    """The app's page, naming the scripts its first screen needs so the browser asks for them at once."""
+    return shell_files.app_page(_read_html("app.html"), _UI_DIR)
+
+
 async def _handle_app(request: web.Request) -> web.Response:
     """GET / — the v2 dashboard (gateway/html/app.html plus the modules under gateway/ui/)."""
     from gateway.auth.db import is_setup_completed
     if not is_setup_completed():
         raise web.HTTPFound("/login")
-    html = _read_html("app.html")
+    html = _app_html()
     if on_calendar_host(request.headers.get("Host", "")):    # the Calendar app's own host: "/" is that app
         html = calendar_host_entry_html(html)
-    return web.Response(text=html, content_type="text/html",
-                        headers={"Cache-Control": "no-store", "Vary": "Host"})
+    return shell_files.page(request, html, {"Cache-Control": "no-store", "Vary": "Host"})
 
 
 from gateway.calendar_app import (  # noqa: E402
@@ -192,15 +201,14 @@ async def _handle_calendar_app(request: web.Request) -> web.Response:
     if not is_setup_completed():
         raise web.HTTPFound("/login")
     own = on_calendar_host(request.headers.get("Host", ""))   # there, /calendar is inside that host's one app
-    return web.Response(text=(calendar_host_entry_html if own else calendar_entry_html)(_read_html("app.html")), content_type="text/html",
-                        headers={"Cache-Control": "no-store"})
+    return shell_files.page(request, (calendar_host_entry_html if own else calendar_entry_html)(_app_html()), {"Cache-Control": "no-store"})
 
 
 async def _handle_calendar_login(request: web.Request) -> web.Response:
     """GET /calendar/login — the sign-in page for the Calendar app; it returns to /calendar."""
     make = calendar_host_login_html if on_calendar_host(request.headers.get("Host", "")) else calendar_login_html
     html = make(_read_html("login.html").replace("__VERSION_LABEL__", _VERSION_LABEL))
-    return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+    return shell_files.page(request, html, {"Cache-Control": "no-store"})
 
 
 async def _handle_calendar_slash(request: web.Request) -> web.Response:
@@ -211,8 +219,7 @@ async def _handle_login_page(request: web.Request) -> web.Response:
     html = _read_html("login.html").replace("__VERSION_LABEL__", _VERSION_LABEL)
     if on_calendar_host(request.headers.get("Host", "")):    # the Calendar app's own host: its sign-in, its manifest
         html = calendar_host_login_html(html)
-    return web.Response(text=html, content_type="text/html",
-                        headers={"Cache-Control": "no-store"})
+    return shell_files.page(request, html, {"Cache-Control": "no-store"})
 
 
 
@@ -584,11 +591,11 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     # The self-hosted fonts (ui/vendor/fonts): aiohttp's file responses use their own table, which lacks .woff2.
     from aiohttp import web_fileresponse as _wf
     getattr(_wf, "CONTENT_TYPES", None) and _wf.CONTENT_TYPES.add_type("font/woff2", ".woff2")
-    app.router.add_static("/ui", str(Path(__file__).parent / "ui"), show_index=False)
+    shell_files.add(app, "/ui", _UI_DIR, versions=True)                 # compressed for a browser that accepts it (5 Dec)
 
     async def _handle_sw(request):
         # F37: the service worker, at the site's root so it may handle the whole app.
-        return web.FileResponse(Path(__file__).parent / "ui" / "sw.js",
+        return web.FileResponse(_UI_DIR / "sw.js",
                                 headers={"Content-Type": "text/javascript", "Cache-Control": "no-cache"})
     app.router.add_get("/sw.js", _handle_sw)
     # Addresses of the old v1 dashboard (removed in S6.8): bookmarks lead to the dashboard.
@@ -630,7 +637,7 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     if _static_dir.exists():
         import mimetypes as _mimetypes
         _mimetypes.add_type("application/manifest+json", ".webmanifest")   # Add to Home screen
-        app.router.add_static("/static", str(_static_dir), show_index=False)
+        shell_files.add(app, "/static", _static_dir)
 
 
 async def start_http_api(runner: Any, port: int = 8091) -> None:

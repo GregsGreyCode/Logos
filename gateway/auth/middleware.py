@@ -115,6 +115,19 @@ def _login_for(path: str) -> str:
     return "/calendar/login" if path == "/calendar" else "/login"
 
 
+_APP_PAGES = ("/", "/calendar")
+
+
+def _opens_app(request: web.Request) -> bool:
+    """Someone opening the app whose 15-minute session ran out, but who signed in on this device within the week
+    (the csrf cookie lasts as long as the refresh token and is cleared on signing out). They get the app's page,
+    which is code and holds no data; the app's first question is answered 401, it refreshes the session and goes
+    on (ui/util.js api), or goes to the sign-in page when the refresh is refused. Until 5 Dec this went to the
+    sign-in page first, which refreshed and came back: a whole extra page on every opening after 15 minutes."""
+    return (request.method == "GET" and request.path in _APP_PAGES and bool(request.cookies.get("csrf_token"))
+            and "text/html" in request.headers.get("Accept", ""))
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
     """Global middleware: public paths pass through; everything else requires a valid session."""
@@ -135,6 +148,8 @@ async def auth_middleware(request: web.Request, handler):
         return await handler(request)
 
     user = get_user_from_request(request)
+    if user in (TOKEN_EXPIRED, None) and _opens_app(request):
+        return await handler(request)
     if user is TOKEN_EXPIRED:
         # Token present but expired — client should refresh, not re-authenticate
         accept = request.headers.get("Accept", "")

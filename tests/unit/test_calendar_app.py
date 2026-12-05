@@ -184,7 +184,7 @@ def test_unset_every_address_answers_as_before(monkeypatch):
 
 def A_page():
     from gateway import http_api as A
-    return A._read_html("app.html")
+    return A._app_html()             # the page as it is sent: its scripts named, under the build's name (5 Dec)
 
 
 def test_set_the_calendar_host_is_the_calendar_app_and_the_main_host_is_untouched(monkeypatch):

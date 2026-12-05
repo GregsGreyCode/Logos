@@ -4,7 +4,9 @@
 // Matrix), so that with the server out of reach (Tailscale off, 23 Nov) the app still opens and
 // says so, instead of the browser's own error page. The network always comes first: the copy is used
 // only when the server does not answer, so the app never runs old code while the server is there.
-const SHELL = 'logos-shell-1';
+// (What makes opening quick is not this copy but the browser's own: the app's files have their build's name in
+// their address and are kept for good under it, so asking "the network" for one is answered on the spot.)
+const SHELL = 'logos-shell-2';   // 2 (5 Dec): the files moved under their build's name; the copies kept at the plain addresses go
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('logos-shell-') && k !== SHELL) await caches.delete(k);
@@ -27,6 +29,15 @@ self.addEventListener('fetch', (e) => {
       if (r.ok && !r.redirected && r.type === 'basic') {
         const c = await caches.open(SHELL);
         await c.put(key, r.clone());
+        // The app's files are asked for under their build's name (/ui/v/<name>/…, gateway/shell_files.py). When a
+        // new build's first script has arrived, the copies kept from earlier builds are no longer needed.
+        const build = (url.pathname.match(/^\/ui\/v\/([0-9a-f]+)\/app\.js$/) || [])[1];
+        if (build) e.waitUntil((async () => {
+          for (const k of await c.keys()) {
+            const other = (new URL(k.url).pathname.match(/^\/ui\/v\/([0-9a-f]+)\//) || [])[1];
+            if (other && other !== build) await c.delete(k);
+          }
+        })());
       }
       return r;
     });

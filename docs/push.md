@@ -102,6 +102,8 @@ would stay for agents, since it needs no keys on the phone.
 
 ## Not for the chat you are reading; muting one chat (1 Dec 2026)
 
+- **The worker also keeps a copy of the app** for when the server is out of reach; what makes opening quick is
+  the browser's own copy (docs/opening.md).
 - **The chat on screen gets no notification.** When a push arrives, the service worker (`gateway/ui/sw.js`)
   asks each Logos window that is on screen, over a `MessageChannel` with a 450 ms limit, whether it shows
   that very chat and has the focus (`push.js` `showing`). If one says yes, nothing is shown. Chrome asks a
