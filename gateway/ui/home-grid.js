@@ -26,7 +26,7 @@ export const MIN = {
   services: { compact: [280, 112], full: [280, 112] },      // two services; narrower cuts the names
   servers: { compact: [270, 72], full: [300, 144] },        // one server; full: its three meters
   proxmox: { compact: [220, 136], full: [340, 96] },        // two guests: rows (compact), or cards two by two (full)
-  backups: { compact: [240, 130], full: [240, 130] },       // two backups
+  backups: { compact: [250, 130], full: [250, 130] },       // two backups; one ran days ago shows its weekday: "Wednesday · failed", the widest, needs 250 (5 Dec)
   adblock: { compact: [160, 128], full: [240, 160] },       // the ring and its words; full: and the top blocked
   playing: { compact: [270, 72], full: [210, 160] },        // one thing playing: a line (compact), or poster, bar and times (full)
   downloads: { compact: [270, 96], full: [270, 120] },      // two downloads
