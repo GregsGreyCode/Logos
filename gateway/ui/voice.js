@@ -13,7 +13,7 @@ import { h, api, getJSON, icon, ICONS, ask } from './util.js';
 
 export const MAX_RECORD_S = 30 * 60;
 export const WAVE_BARS = 48;                    // the shape kept with a sent voice message
-const PENDING = 'logos.voice.pending';          // jobs not yet delivered: [{agent, job, at, seconds, wave}]
+const PENDING = 'logos.voice.pending';          // jobs not yet delivered: [{agent, job, at, kind, seconds, wave}]
 const KEEP_MS = 25 * 60000;
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -48,7 +48,9 @@ export function voiceBar(v, extra = '') {
 // onSettled(): that is over (words delivered, or it failed). onRecording(true|false): the microphone is on or off.
 // onAudio(blob, seconds): instead of turning it into words, hand the recording over (Settings › Your voice), with the
 // browser's own clean-up switched off (raw: true) so the voice is heard as it is.
-export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}, onTranscribing = () => {}, onSettled = () => {}, onRecording: told = () => {}, maxSeconds = MAX_RECORD_S, onAudio = null, raw = false }) {
+// kind: which box the recording belongs to ('' the chat and Home's Ask, 'brain' the Brain's request box), so words
+// picked up after a reload go back to the box they were spoken into, not to the chat.
+export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}, onTranscribing = () => {}, onSettled = () => {}, onRecording: told = () => {}, maxSeconds = MAX_RECORD_S, onAudio = null, raw = false, kind = '' }) {
   const agent = () => (typeof agentOf === 'function' ? agentOf() : agentOf);       // a name, or something that gives it
   // While a voice message to an agent is recorded, the house speaker ignores that agent's name (28 Nov:
   // someone said their agent's wake word into their phone and the speaker answered): told now, again every few seconds, and when
@@ -207,7 +209,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.job) throw new Error(d.message || 'That did not go. Try again.');
       job = d.job;
-      addPending({ agent: agent(), job, at: Date.now(), ...meta });
+      addPending({ agent: agent(), job, at: Date.now(), kind, ...meta });
       const text = await waitFor(job);
       clearInterval(ticker);
       last = null; dropPending(job);
@@ -243,7 +245,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
 
   // Words from a recording made before the page was reloaded.
   async function resume() {
-    for (const p of readPending().filter((x) => x.agent === agent() && Date.now() - x.at < KEEP_MS)) {
+    for (const p of readPending().filter((x) => x.agent === agent() && (x.kind || '') === kind && Date.now() - x.at < KEEP_MS)) {
       setBusy(true); say('Picking up your recording…'); onTranscribing({ seconds: p.seconds || 0, wave: p.wave || [] });
       try { const text = await waitFor(p.job); dropPending(p.job); await deliver(text, { seconds: p.seconds || 0, wave: p.wave || [] }); }
       catch (e) { dropPending(p.job); if (!destroyed) say(e.message === 'left' ? '' : e.message); }

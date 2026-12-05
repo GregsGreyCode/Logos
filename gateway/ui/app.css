@@ -197,6 +197,10 @@ tr:last-child td { border-bottom: 0; }
 .ask-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .ask-row textarea { flex: 1 1 280px; resize: vertical; }
 .ask .result { font-size: 14px; } .ask .result p { margin: 0 0 6px; }
+/* What a voice note to the Brain was heard as (brain.js, 5 Dec) */
+.ask-heard { margin: 0; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.ask-heard[hidden] { display: none; }
+.ask-heard-label { color: var(--muted); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .tool { min-height: 36px; min-width: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-small);
   background: var(--raised); color: var(--ink); font-weight: 600; }

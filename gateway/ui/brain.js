@@ -9,6 +9,7 @@
 import { h, api, getJSON, when, markdown, none, loading, icon, ICONS, noteTitle, focusIfKeyboard, discardChanges, sheet } from './util.js';
 import { agentBar } from './agents-void.js';
 import { keepDraft } from './drafts.js';
+import { createRecorder } from './voice.js';
 import { resolver, sections, itemsIn, folderOf } from './brain-links.js';
 import { buildTree, brainTree, crumbs, folderName, pageTitle, ago, bi } from './brain-tree.js';
 
@@ -96,6 +97,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   let tree = index ? buildTree(index) : null;
   const pinned = (path) => shelf.pins.includes(path);
   const treeUI = brainTree({ agent: agent.name, link, folderLink, pinned });
+  let askVoice = null;               // the request box's recorder (askBox)
 
   // What the address asks for: a page, or a folder ('' = the whole brain)
   let pagePath = null, at = '';
@@ -271,17 +273,17 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   }
 
   // ── add or change by asking the agent ──────────────────────────────────
+  // By voice too (5 Dec): the chat's recorder (voice.js). The words show under the box ("You said: …"), so you can
+  // see what was heard, and go as the request; a typed draft in the box is left as it is.
   function askBox(page) {
     const id = 'ask-brain';
     const input = h('textarea', { id, rows: '1', placeholder: `Ask ${agent.display_name} to add or change something…`, title: 'For example: the table is booked for 7:30' });
+    const heard = h('p', { class: 'ask-heard', hidden: true });
     const out = h('div', { class: 'result' });
     const go = h('button', { type: 'submit', class: 'btn ask-go', 'aria-label': 'Add to brain', title: 'Add to brain' }, h('span', { class: 'btn-words' }, 'Add to brain'), icon(ICONS.send));
     input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight + 2, 160)}px`; });
     const kept = keepDraft(input, `brain:${agent.name}`);       // kept as it is typed (drafts.js)
-    return h('form', { class: 'ask', onsubmit: async (e) => {
-      e.preventDefault();
-      const text = input.value.trim();
-      if (!text) return;
+    const file = async (text, spoken = false) => {
       go.disabled = true;
       out.textContent = `${agent.display_name} is filing it…`;
       const where = page ? `I am looking at the brain page "${page}". Put it there if it belongs there, otherwise wherever it fits. ` : '';
@@ -290,16 +292,35 @@ export async function brainView(root, [agentArg, ...pathParts]) {
           `Please file this in my brain now. ${where}Then tell me in one or two lines exactly which page you changed and what you wrote. Do not ask me questions.\n\n${text}`,
           (t) => { if (t) out.replaceChildren(...markdown(t)); });
         out.replaceChildren(...markdown(reply || 'Done.'));
-        input.value = ''; kept.clear();
+        if (!spoken) { input.value = ''; kept.clear(); }
         await refreshIndex(true);
         if (page) await showPage(page, true);
       } catch (err) {
         out.textContent = `Could not do that: ${err.message}`;
       }
       go.disabled = false;
+    };
+    if (askVoice) askVoice.destroy();                          // one box on screen, one recorder
+    const voice = askVoice = createRecorder({ agent: agent.name, kind: 'brain',
+      say: (t) => { out.replaceChildren(typeof t === 'string' ? document.createTextNode(t) : t); },
+      onBusy: (b) => { go.disabled = b; },
+      onWords: (text) => {
+        heard.replaceChildren(h('span', { class: 'ask-heard-label' }, 'You said: '), `“${text}”`);
+        heard.hidden = false;
+        return file(text, true);
+      } });
+    voice.mic.hidden = !agent.voice;                           // an agent without voice has no microphone
+    const form = h('form', { class: 'ask', onsubmit: (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text || go.disabled) return;
+      heard.hidden = true;
+      file(text);
     } },
     h('label', { for: id, class: 'sr' }, `Tell ${agent.display_name} what to add or change`),
-    h('div', { class: 'ask-row' }, input, go), out);
+    h('div', { class: 'ask-row' }, input, voice.mic, go), voice.bar, heard, out);
+    voice.resume();
+    return form;
   }
 
   // ── the desktop's right side with no page open: this week's changes ─────────────────────────────────────
@@ -568,5 +589,5 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     if (alive) article.replaceChildren(h('div', { class: 'notice' }, 'This brain could not be read.'));
     if (alive) browse.replaceChildren(h('div', { class: 'notice' }, 'This brain could not be read.'));
   }
-  return () => { alive = false; clearTimeout(timer); };
+  return () => { alive = false; clearTimeout(timer); if (askVoice) askVoice.destroy(); askVoice = null; };
 }
