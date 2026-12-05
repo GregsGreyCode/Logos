@@ -272,9 +272,6 @@ export async function agentsView(root, [agentArg, sub]) {
       h('span', { class: 'row-meta' }, schedule(j.schedule), ' · ',
         j.last_run ? h('span', { class: j.last_ok ? 'ok' : 'bad' }, `${j.last_ok ? '✓' : '✕ failed'} ${runTime(j.last_run)}`) : 'not yet run'));
 
-    const m = st.model || {};                   // a status without its model (or reach) still draws the page
-    st.reach = st.reach || { allowed: [], blocked: [] };
-    const kv = (k, v, cls) => h('div', { class: 'row-item' }, h('span', { class: `row-meta ${cls || ''}` }, k), h('span', { class: 'row-main' }, v));
     detail.replaceChildren(...[                  // (a null would print as the word "null")
       h('div', { class: 'routines-top' },
         h('p', { class: 'routines-intro' }, `What ${agent.display_name} does on its own.`),

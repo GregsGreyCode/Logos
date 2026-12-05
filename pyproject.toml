@@ -35,10 +35,7 @@ include = ["logos_cli", "logos_cli.*", "gateway", "gateway.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = [
-    "integration: marks tests that need a live sandbox or service",
-]
-addopts = "-m 'not integration' -n auto"
+addopts = "-n auto"
 filterwarnings = [
     # aiohttp transports call self._loop in __del__ after the test event loop has
     # been torn down; this is a known aiohttp/asyncio cleanup race, not a real bug.

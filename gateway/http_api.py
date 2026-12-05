@@ -41,10 +41,6 @@ _hermes_home: Path = Path(
     os.environ.get("LOGOS_HOME")
     or str(Path.home() / ".logos")
 )
-_INSTANCE_NAME = (
-    os.environ.get("LOGOS_INSTANCE_NAME")
-    or "Hermes"
-)
 
 try:
     # Read directly from pyproject.toml — immune to stale installed metadata
