@@ -101,11 +101,13 @@ export function householdsPage(body) {
       after: steps });
   }
 
-  // Phase 4: the household's add-ons, each a switch. Home Assistant and the speaker are the first household's alone.
+  // Phase 4: the household's add-ons, each a switch. Home Assistant is the first household's alone, the speaker the
+  // household it belongs to (x.blocked says which this household cannot turn on, and why; one already on can go off).
   const LISTS = { live: 'Lists are in Home Assistant.', prepared: 'Lists are kept by Logos until Home Assistant is on.', off: '' };
   function addonRows(x) {
     return (data.addons || []).map((a) => {
-      const blocked = !x.first && a.first_only;
+      const why = x.blocked ? x.blocked[a.id] : (!x.first && a.first_only);
+      const blocked = why && !x.addons[a.id] ? why : '';
       const short = blocked ? a.first_only : a.id === 'lists' && x.addons.lists && LISTS[x.lists_mode] ? h('span', { class: 'hh-lists-mode' }, LISTS[x.lists_mode]) : '';
       const sw = toggle({ id: `hh-${x.id}-${a.id}`, label: `${a.label} for ${x.name}`, checked: !!x.addons[a.id], disabled: !!blocked,
         onChange: async (on, e) => {

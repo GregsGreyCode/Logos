@@ -125,6 +125,7 @@ def listing(rt: Any, env: Mapping[str, str]) -> Dict[str, Any]:
         out.append({"setup": setup if state in ("setting_up", "needs_attention") else [],"id": hid, "name": h.get("name") or hid, "first": hid == hh.FIRST,
                     "agent": agent, "agent_name": str(agents[agent].get("display_name") or agent) if agent else "",
                     "agent_state": state, "addons": addons, "lists_mode": hh.lists_mode(addons),
+                    "blocked": hh.blocked(data, hid, env),
                     "admins": admins,
                     "members": [{"username": p, "display_name": names.get(p, p), "household_admin": p in admins}
                                 for p in hh.members(homes, hid)]})
@@ -280,7 +281,7 @@ async def handle_patch(request: web.Request) -> web.Response:
         if "name" in b:
             hh.rename(d, hid, b["name"])
         if isinstance(b.get("addons"), dict):
-            hh.set_addons(d, hid, b["addons"])
+            hh.set_addons(d, hid, b["addons"], _env(request.app))
         hh.find(d, hid)
     bad, _ = await _change(request, fn)
     if bad:

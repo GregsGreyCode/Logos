@@ -342,15 +342,16 @@ def move(data: dict, username: str, hid: str) -> None:
             h["admins"] = [u for u in h["admins"] if u != username]
 
 
-def set_addons(data: dict, hid: str, changes: Mapping[str, Any]) -> Dict[str, bool]:
+def set_addons(data: dict, hid: str, changes: Mapping[str, Any], env: Optional[Mapping[str, str]] = None) -> Dict[str, bool]:
+    """Change a household's add-ons. One it cannot have (:func:`blocked`) cannot be turned on; it can be turned off.
+    ``env``: where the speaker's household is configured (none: the first household's, as before)."""
     h = find(data, hid)
     unknown = set(changes) - set(ADDONS)
     if unknown:
         raise HouseholdError("Unknown add-on: " + ", ".join(sorted(unknown)))
-    if hid != FIRST:
-        for k, why in FIRST_ONLY.items():
-            if changes.get(k):
-                raise HouseholdError(why)
+    for k, why in blocked(data, hid, env).items():
+        if changes.get(k):
+            raise HouseholdError(why)
     now = addons_of(data, hid)
     now.update({k: bool(v) for k, v in changes.items()})
     h["addons"] = now
@@ -416,9 +417,33 @@ def fit_owners(agent: dict, env: Mapping[str, str]) -> None:
         cal["free_busy"] = busy
 
 
-#: Add-ons only the first household can have for now: they need the Home Assistant and the speaker on this machine.
+#: Add-ons only one household can have for now: Home Assistant (the first household's) and the house speaker (the
+#: household it belongs to: :func:`speaker_home`, the first unless configured otherwise).
 FIRST_ONLY = {"house": "Needs its own Home Assistant: not possible yet for another household.",
               "voice": "Needs its own speaker: not possible yet for another household."}
+
+
+def speaker_home(data: Optional[Mapping[str, Any]], env: Optional[Mapping[str, str]] = None) -> str:
+    """The household the house speaker belongs to, for its add-on: the one configured (``LOGOS_SPEAKER_HOUSEHOLD``,
+    else ``"speaker"`` in ``data``, the households file), when that household exists; else the first."""
+    ids = {h.get("id") for h in (data or {}).get("households") or [] if isinstance(h, dict)} if data else {FIRST}
+    for raw in ((env or {}).get(SPEAKER_ENV), (data or {}).get("speaker")):
+        hid = str(raw or "").strip()
+        if hid and ID_RE.match(hid) and hid in ids:
+            return hid
+    return FIRST
+
+
+def blocked(data: Optional[Mapping[str, Any]], hid: str, env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
+    """The add-ons this household cannot turn on, with why: Home Assistant for any but the first, the speaker for any
+    but the one the speaker belongs to (:func:`speaker_home`)."""
+    out = {}
+    if hid != FIRST:
+        out["house"] = FIRST_ONLY["house"]
+    if hid != speaker_home(data, env):
+        out["voice"] = FIRST_ONLY["voice"] if speaker_home(data, env) == FIRST else \
+            "The house speaker belongs to another household."
+    return out
 
 
 def person_home(data: Mapping[str, Any], username: str, first_owners: Iterable[str]) -> Optional[str]:

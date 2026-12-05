@@ -479,6 +479,45 @@ def test_add_ons_change_nothing_without_the_file_and_switch_parts_off_with_it(ap
     assert api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"nope": True}})[0] == 400
 
 
+def test_the_speaker_add_on_goes_with_the_speakers_household():
+    """The speaker's add-on is for the household the speaker belongs to (configured, else the first): with one
+    household, or none configured, as before."""
+    two = {"households": [{"id": hh.FIRST, "name": "Home", "addons": {}}, {"id": "rivers", "name": "The Rivers", "addons": {}}],
+           "people": {}}
+    assert hh.blocked(two, hh.FIRST) == {} and set(hh.blocked(two, "rivers")) == {"house", "voice"}
+    assert hh.blocked(two, "rivers")["voice"] == hh.FIRST_ONLY["voice"]                 # the wording as before
+    with pytest.raises(hh.HouseholdError):
+        hh.set_addons(two, "rivers", {"voice": True})
+    # The speaker given to the Rivers: they can turn it on; the first household can turn it off, not on again.
+    for env, data in (({hh.SPEAKER_ENV: "rivers"}, two), ({}, {**two, "speaker": "rivers"})):
+        data = json.loads(json.dumps(data))
+        assert hh.speaker_home(data, env) == "rivers" and set(hh.blocked(data, "rivers", env)) == {"house"}
+        assert hh.set_addons(data, "rivers", {"voice": True}, env)["voice"] is True
+        assert "belongs to another household" in hh.blocked(data, hh.FIRST, env)["voice"]
+        assert hh.set_addons(data, hh.FIRST, {"voice": False}, env)["voice"] is False
+        with pytest.raises(hh.HouseholdError):
+            hh.set_addons(data, hh.FIRST, {"voice": True}, env)
+        with pytest.raises(hh.HouseholdError):
+            hh.set_addons(data, "rivers", {"house": True}, env)                     # Home Assistant stays the first's
+    # A configured household that does not exist: the first, as before.
+    assert hh.speaker_home(two, {hh.SPEAKER_ENV: "nowhere"}) == hh.FIRST and hh.speaker_home(None) == hh.FIRST
+
+
+def test_the_speaker_add_on_through_the_page(api):
+    env = api["env"]
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    d = api["call"]("GET", "/api/v2/households")[1]
+    assert [x["blocked"] for x in d["households"]][0] == {}
+    assert set(d["households"][1]["blocked"]) == {"house", "voice"}
+    assert api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"voice": True}})[0] == 400
+    data = hh.read(env)
+    data["speaker"] = "rivers"
+    hh.write(env, data)
+    code, d = api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"voice": True}})
+    assert code == 200 and d["households"][1]["addons"]["voice"] is True and set(d["households"][1]["blocked"]) == {"house"}
+    assert "voice" in d["households"][0]["blocked"]
+
+
 def test_prepared_lists_are_kept_by_logos(api):
     from gateway import prepared_lists as pl
     from gateway import households_api
