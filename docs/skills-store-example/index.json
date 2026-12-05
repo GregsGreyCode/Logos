@@ -1,0 +1,55 @@
+{
+  "name": "Example skill store",
+  "skills": [
+    {
+      "slug": "weekly-dinner-plan",
+      "name": "Weekly dinner plan",
+      "description": "Plan a week of dinners from what is already in the house, with one short shopping list.",
+      "category": "food",
+      "version": "1.0.0",
+      "author": "Logos examples",
+      "updated": "2026-11-20",
+      "icon": "🍲"
+    },
+    {
+      "slug": "packing-list",
+      "name": "Packing list",
+      "description": "Build a packing list for a trip from where, how long and what for, then trim it.",
+      "category": "travel",
+      "version": "1.2.0",
+      "author": "Logos examples",
+      "updated": "2026-10-02",
+      "icon": "🧳"
+    },
+    {
+      "slug": "house-plant-watering",
+      "name": "House plant watering",
+      "description": "Work out a simple watering routine for the house plants your person names.",
+      "category": "home",
+      "version": "1.0.1",
+      "author": "Logos examples",
+      "updated": "2026-09-14",
+      "icon": "🪴"
+    },
+    {
+      "slug": "meeting-notes-summary",
+      "name": "Meeting notes summary",
+      "description": "Turn rough notes from a meeting into a short summary with decisions and actions.",
+      "category": "work",
+      "version": "2.0.0",
+      "author": "Logos examples",
+      "updated": "2026-11-28",
+      "icon": "📝"
+    },
+    {
+      "slug": "kitchen-unit-converter",
+      "name": "Kitchen unit converter",
+      "description": "Convert a recipe between cups, grams, millilitres and oven temperatures.",
+      "category": "food",
+      "version": "1.1.0",
+      "author": "Logos examples",
+      "updated": "2026-08-30",
+      "icon": "⚖️"
+    }
+  ]
+}

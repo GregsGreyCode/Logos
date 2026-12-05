@@ -137,10 +137,13 @@ class Store:
                 if e.get("state", OPEN) == OPEN
                 or now - max(float(e.get("state_at") or 0), float(e.get("last_at") or 0)) < KEEP_DAYS * _DAY}
 
-    def want(self, agent: str, what: str, why: str = "", household: Optional[str] = None, now: float = 0.0) -> dict:
+    def want(self, agent: str, what: str, why: str = "", household: Optional[str] = None, now: float = 0.0,
+             store: str = "") -> dict:
         """Note that ``agent`` wanted ``what``. -> ``{"result", "entry"}``; result: ``new``, ``again`` (counted on the
         request it already made), ``reopened`` (it was marked done), ``set_aside`` (its people dismissed it),
-        ``too_many`` (this agent's open requests, or its new ones today), ``full``. Texts are cleaned and cut here."""
+        ``too_many`` (this agent's open requests, or its new ones today), ``full``. Texts are cleaned and cut here.
+        ``store``: the slug of a skill in the skill store it asked for (gateway/skills_store.py); the same slug is
+        the same request, whatever the words."""
         now = now or time.time()
         what, why = clean(what, MAX_WHAT), clean(why, MAX_WHY)
         with self._lock:
@@ -150,7 +153,7 @@ class Store:
             for k, e in sorted(mine, key=lambda x: -float(x[1].get("last_at") or 0)):
                 state = e.get("state", OPEN)
                 recent = now - float(e.get("last_at") or 0) < (MERGE_DAYS if state == OPEN else KEEP_DAYS) * _DAY
-                if recent and same(what, e.get("what", "")):
+                if recent and (e.get("store") == store if store or e.get("store") else same(what, e.get("what", ""))):
                     hit = (k, e)
                     break
             if hit:
@@ -180,6 +183,8 @@ class Store:
             e = {"agent": agent, "what": what, "why": why, "first_at": now, "last_at": now, "count": 1, "state": OPEN}
             if household is not None:
                 e["household"] = household
+            if store:
+                e["store"] = store
             wanted[k] = e
             self._save(wanted)
             return {"result": "new", "entry": {"id": k, **e}}
@@ -207,6 +212,22 @@ class Store:
             e.pop("again", None)
             self._save(wanted)
             return {"id": wid, **e}
+
+    def settle_store(self, slug: str, by: str, mine: Any, now: float = 0.0) -> int:
+        """Mark done every open request for this store skill by an agent ``mine(agent)`` lets through (it was added
+        to their household's library). Returns how many."""
+        now = now or time.time()
+        with self._lock:
+            wanted = self._pruned(self._load(), now)
+            n = 0
+            for e in wanted.values():
+                if e.get("store") == slug and e.get("state", OPEN) == OPEN and mine(e.get("agent") or ""):
+                    e.update(state=DONE, state_by=by, state_at=now)
+                    e.pop("again", None)
+                    n += 1
+            if n:
+                self._save(wanted)
+            return n
 
 
 # ── what the agent is told ───────────────────────────────────────────────────────────────────
@@ -311,7 +332,8 @@ async def handle_list(request: Any) -> Any:
         {"id": e["id"], "agent": e["agent"], "agent_name": agents[e["agent"]]["display_name"], "what": e.get("what", ""),
          "why": e.get("why", "") if agents[e["agent"]]["yours"] else "",
          "first_at": e.get("first_at", 0), "last_at": e.get("last_at", 0), "count": int(e.get("count") or 1),
-         "again": bool(e.get("again")), "may_settle": _may_settle(user, agents[e["agent"]])} for e in rows]})
+         "again": bool(e.get("again")), "may_settle": _may_settle(user, agents[e["agent"]]),
+         **({"store": e["store"]} if e.get("store") else {})} for e in rows]})
 
 
 async def handle_settle(request: Any) -> Any:
@@ -335,6 +357,20 @@ async def handle_settle(request: Any) -> Any:
         return sl._no(404, "not_found")
     await asyncio.to_thread(sl._audit, user, "skill_wanted_" + state, id=wid, agent=got["agent"])
     return web.json_response({"ok": True})
+
+
+async def store_added(request: Any, slug: str, home: Optional[str], by: str) -> int:
+    """A store skill went into a household's library (``home``; None with no households at all): the open requests
+    for it by that household's agents are done. Never raises; returns how many."""
+    import asyncio
+    from gateway import skills_library as sl
+    try:
+        scope = await sl._scope(request)
+        mine = (lambda agent: (scope.where.agent(agent) or "") == (home or "")) if scope.walls else (lambda agent: True)
+        return await asyncio.to_thread(_store(request).settle_store, slug, by, mine)
+    except Exception as e:
+        logger.warning("skills wanted: requests for a store skill were not closed (%s)", type(e).__name__)
+        return 0
 
 
 def register(app: Any) -> None:

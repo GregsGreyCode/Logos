@@ -58,6 +58,8 @@ logger = logging.getLogger(__name__)
 AGENT_PATH = "/api/v2/skills-library"           # the agents' one path (POST {agent, token, action, ...})
 TOKEN_ENV = "LOGOS_SKILLS_TOKEN"
 URL_ENV = "LOGOS_SKILLS_URL"
+STORE_ENV = "LOGOS_SKILLS_STORE_URL"             # the dashboard's: where the skill store is (gateway/skills_store.py)
+STORE_FLAG = "LOGOS_SKILLS_STORE"                # the agents': "1" when a store is set, so the plugin offers its two store tools
 FILE = "skills-library.json"                     # in ~/.config/logos
 MAX_TEXT = 30_000                                # characters of one shared skill
 MAX_ENTRIES = 300
@@ -537,6 +539,8 @@ class Library:
                         "from_agent": e.get("from_agent", ""), "skill": e.get("skill", ""),
                         "shared_by": v.get("by") or e.get("shared_by", ""), "first_shared": e.get("shared_at", 0),
                         "shared_at": v.get("at", 0), "version": v.get("v", 1), "household": e.get("household"),
+                        **({"store": e["store"], "store_sha": e.get("store_sha", ""), "store_author": e.get("store_author", "")}
+                           if e.get("store") else {}),
                         "taken": sorted({t.get("agent") for t in e.get("taken") or [] if t.get("agent")})})
         return sorted(out, key=lambda e: -float(e["shared_at"] or 0))
 
@@ -547,7 +551,8 @@ class Library:
         v = (e.get("versions") or [{}])[-1]
         return {"id": sid, "name": e.get("name", ""), "description": e.get("description", ""), "text": v.get("text", ""),
                 "version": v.get("v", 1), "shared_by": v.get("by", ""), "shared_at": v.get("at", 0),
-                "from_agent": e.get("from_agent", ""), "skill": e.get("skill", ""), "household": e.get("household")}
+                "from_agent": e.get("from_agent", ""), "skill": e.get("skill", ""), "household": e.get("household"),
+                **({"store": e["store"], "store_author": e.get("store_author", "")} if e.get("store") else {})}
 
     def adopt(self, home_of: Any) -> int:
         """Give each skill shared before households had libraries of their own the household of who shared it
@@ -571,7 +576,7 @@ class Library:
     def find(self, agent: str, skill: str) -> Optional[str]:
         """The library id of this agent's skill, when it was shared."""
         for sid, e in self._load().items():
-            if e.get("from_agent") == agent and e.get("skill") == skill:
+            if e.get("from_agent") == agent and e.get("skill") == skill and not e.get("store"):
                 return sid
         return None
 
@@ -581,7 +586,8 @@ class Library:
         now = now or time.time()
         with self._lock:
             skills = self._load()
-            sid = next((k for k, e in skills.items() if e.get("from_agent") == agent and e.get("skill") == skill), None)
+            sid = next((k for k, e in skills.items() if e.get("from_agent") == agent and e.get("skill") == skill
+                        and not e.get("store")), None)
             if sid is None:
                 if len(skills) >= MAX_ENTRIES:
                     raise ValueError("the library is full")
@@ -596,6 +602,38 @@ class Library:
                 return {"id": sid, "version": last.get("v", 1), "unchanged": True}
             v = int(last.get("v") or 0) + 1
             e["versions"] = (e["versions"] + [{"v": v, "text": text, "by": by, "agent": agent, "at": now}])[-MAX_VERSIONS:]
+            e["name"], e["description"] = name, about
+            self._save(skills)
+            return {"id": sid, "version": v, "unchanged": False}
+
+    def add_store(self, *, slug: str, text: str, by: str, household: Optional[str] = None,
+                  meta: Optional[Mapping[str, Any]] = None, now: float = 0.0) -> dict:
+        """A skill a person added from the skill store (gateway/skills_store.py): no agent wrote it (``from_agent``
+        is ""), ``store`` is its slug there. One per household: adding it again there adds a version."""
+        head = front_matter(text) or {}
+        name, about = str(head.get("name") or slug), " ".join(str(head.get("description") or "").split())[:300]
+        meta = meta or {}
+        now = now or time.time()
+        with self._lock:
+            skills = self._load()
+            sid = next((k for k, e in skills.items() if e.get("store") == slug and (e.get("household") or "") == (household or "")), None)
+            if sid is None:
+                if len(skills) >= MAX_ENTRIES:
+                    raise ValueError("the library is full")
+                sid = f"{name}-{secrets.token_hex(3)}"
+                skills[sid] = {"name": name, "description": about, "from_agent": "", "skill": slug, "store": slug,
+                               "shared_by": by, "shared_at": now, "versions": [], "taken": []}
+            e = skills[sid]
+            if household is not None:
+                e["household"] = household
+            e["store_sha"], e["store_author"] = str(meta.get("sha") or ""), str(meta.get("author") or "")[:40]
+            e["store_version"] = str(meta.get("version") or "")[:16]
+            last = (e["versions"] or [{}])[-1]
+            if last.get("text") == text:
+                self._save(skills)
+                return {"id": sid, "version": last.get("v", 1), "unchanged": True}
+            v = int(last.get("v") or 0) + 1
+            e["versions"] = (e["versions"] + [{"v": v, "text": text, "by": by, "agent": "", "at": now}])[-MAX_VERSIONS:]
             e["name"], e["description"] = name, about
             self._save(skills)
             return {"id": sid, "version": v, "unchanged": False}
@@ -798,7 +836,7 @@ async def handle_list(request: Any) -> Any:
         return _no(503, "no_backend")
     agents = await _agents(request, user)
     entries = [e for e in await asyncio.to_thread(lib.entries) if scope.sees(e)]
-    shared = {(e["from_agent"], e["skill"]): e["id"] for e in entries}
+    shared = {(e["from_agent"], e["skill"]): e["id"] for e in entries if not e.get("store")}
     rows, unreadable = [], []
 
     async def one(name: str) -> None:
@@ -823,7 +861,7 @@ async def handle_list(request: Any) -> Any:
     if several:
         from gateway import households as hh
         hdata = hh.read(getattr(runtime, "env", None) or os.environ)
-    lib_rows = [{**e, "from_agent_name": names.get(e["from_agent"]) or e["from_agent"],
+    lib_rows = [{**e, "from_agent_name": "the skill store" if e.get("store") else names.get(e["from_agent"]) or e["from_agent"],
                  "shared_by_name": people.get(e["shared_by"]) or e["shared_by"],
                  # whoever sees more than one household's skills is told whose each is
                  **({"household_name": _household_name(hdata, e.get("household"))} if several else {}),
@@ -967,8 +1005,8 @@ TURNED_OFF_TELL = ("The household's skills library is turned off for you in Sett
 
 
 async def handle_agent(request: Any) -> Any:
-    """POST /api/v2/skills-library {agent, token, action: search|take|want, query?, id?, what?, why?} (the plugin's
-    three tools)."""
+    """POST /api/v2/skills-library {agent, token, action: search|take|want|store_search|store_request, query?, id?,
+    what?, why?, slug?} (the plugin's tools)."""
     import asyncio
     from aiohttp import web
     from gateway import agent_chat
@@ -995,6 +1033,8 @@ async def handle_agent(request: Any) -> Any:
         found = await asyncio.to_thread(lib.search, str(body.get("query") or "")[:200], 8, scope.sees)
         names = {}
         for e in found:
+            if e.get("store"):
+                names[e["from_agent"]] = "the skill store (added by one of your people)"
             if e["from_agent"] not in names:
                 a = await asyncio.to_thread(runtime.load, e["from_agent"]) if e["from_agent"] in await asyncio.to_thread(runtime.defined) else {}
                 names[e["from_agent"]] = str((a or {}).get("display_name") or e["from_agent"])
@@ -1004,8 +1044,9 @@ async def handle_agent(request: Any) -> Any:
              "shared": time.strftime("%Y-%m-%d", time.localtime(float(e["shared_at"] or 0))),
              "yours": e["from_agent"] == agent} for e in found],
             "tell": "" if found else "Nothing in the household's library matches. Write your own skill if it is worth keeping; "
-                                     "if you were asked for something you have no tool and no skill for, say what "
-                                     "was missing with skills_library_want."})
+                                     "if you were asked for something you have no tool and no skill for, "
+                                     + ("look in the skill store with skills_store_search, and if nothing fits there either, "
+                                        if _store_set(request) else "") + "say what was missing with skills_library_want."})
     if action == "take":
         sid = str(body.get("id") or "")
         got = await asyncio.to_thread(lib.get, sid) if _ID.fullmatch(sid) else None
@@ -1013,10 +1054,24 @@ async def handle_agent(request: Any) -> Any:
             return web.json_response({"error": "not_found", "tell": "There is no shared skill with that id. Search again."}, status=404)
         await asyncio.to_thread(lib.took, sid, agent, int(got["version"]))
         return web.json_response({"id": sid, "name": got["name"], "version": got["version"], "text": got["text"]})
+    if action in ("store_search", "store_request"):          # the skill store: look and ask, never fetch (gateway/skills_store.py)
+        from gateway import skills_store
+        if action == "store_search":
+            return await skills_store.agent_search(request, agent, body, scope)
+        return await skills_store.agent_request(request, runtime, agent, body, scope)
     if action == "want":                                     # nothing fits: say what was missing (gateway/skills_wanted.py)
         from gateway import skills_wanted
         return await skills_wanted.agent_wants(request, runtime, agent, body, scope)
     return _no(400, "bad_request")
+
+
+def _store_set(request: Any) -> bool:
+    """Whether a skill store is set for this install (gateway/skills_store.py). Never raises."""
+    try:
+        from gateway import skills_store
+        return skills_store.catalogue(request) is not None
+    except Exception:
+        return False
 
 
 def register(app: Any) -> None:
@@ -1028,5 +1083,6 @@ def register(app: Any) -> None:
     app.router.add_get("/api/v2/skills/library/{id}", handle_library_text)
     app.router.add_post("/api/v2/skills/library/{id}/unshare", require_csrf(handle_unshare))
     app.router.add_post(AGENT_PATH, handle_agent)
-    from gateway import skills_wanted
+    from gateway import skills_store, skills_wanted
+    skills_store.register(app)                              # before the library's own {id} paths: fixed words first
     skills_wanted.register(app)

@@ -371,7 +371,7 @@ NOT_ABOUT_YOU = {
     "widgets_admin": "the household's servers and cameras", "whats_new_details": "release notes",
     "voice_timings": "how long each step took, no words", "speaker_button": "the shared speaker",
     "house_switches": "the home's switches and plugs", "health": "the server's checks, nobody's things",
-    "skills_unshare_any": "the shared library", "skills_wanted": "what the agents said they had no skill for", "homelab_approve": "the household agent's homelab requests",
+    "skills_unshare_any": "the shared library", "skills_wanted": "what the agents said they had no skill for", "skills_store_add": "skills added from the skill store", "homelab_approve": "the household agent's homelab requests",
 }
 
 

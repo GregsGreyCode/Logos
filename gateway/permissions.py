@@ -1400,6 +1400,9 @@ def _skills_take(g: Agent, f: Facts) -> dict:
                        part("When nothing fits, it can note what it was missing in one line, for its people to see "
                             "in Settings › Skills; nothing is fetched for it.", "checked",
                             "wanted skills (gateway/skills_wanted.py: privacy check, length and count limits)"),
+                       part("With a skill store set, it sees the store's names and one line each and can ask a person "
+                            "for one; it never reads or adds a store skill itself.", "checked",
+                            "skill store (gateway/skills_store.py: only the dashboard fetches; adding needs a person)"),
                        part("Looks in the library before writing its own skill.", "told",
                             "the plugin's instructions (infra/agent-plugins, `logos-skills-library`)")])
 

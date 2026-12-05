@@ -231,7 +231,7 @@ def test_the_plugins_third_tool_posts_one_short_line(monkeypatch):
             self.tools.append(kw["name"])
     ctx = Ctx()
     p.register(ctx)
-    assert ctx.tools == ["skills_library_search", "skills_library_take", "skills_library_want"]
+    assert ctx.tools[:3] == ["skills_library_search", "skills_library_take", "skills_library_want"]
 
 
 def test_the_soul_says_when_to_use_it_without_a_line_to_say():

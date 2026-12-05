@@ -19,7 +19,7 @@ import { healthPage, healthSummary } from './health.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerPrivateGroup } from './speaker-private.js';
 import { householdsPage, householdsSummary } from './households.js';
-import { skillsPage, skillsSummary, skillTitle } from './skills.js';
+import { skillsPage, skillsSummary, skillTitle, skillBack } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
 import { whoSeesWhatPage, whoSeesWhatLink } from './who-sees-what.js';
 import { outboxGroup } from './mail-outbox.js';
@@ -1606,7 +1606,7 @@ export async function settingsView(root, [section, sub], state) {
     const afterUpdate = id === 'whatsnew' && sinceOf() && whatsNewBack();
     page.append(subpage(afterUpdate ? { title: sec.name, back: afterUpdate, backLabel: 'where you were' }
       : deep && id === 'quick' ? { title: quickTitle(sub), back: '#/settings/quick', backLabel: 'Quick commands' }
-      : deep ? { title: skillTitle(sub), back: '#/settings/skills', backLabel: 'Skills' }
+      : deep ? { title: skillTitle(sub), ...skillBack(sub) }
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));

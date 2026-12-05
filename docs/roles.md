@@ -82,6 +82,7 @@ Each capability is tagged with where it applies:
 | `voice_tuning` | `voice_learn.py`, `voice_id.py` | Wake word tuning and its reset: the household the speaker belongs to (as `speaker_button`). Each person's voice-print progress: that person's household (whoever manages Logos sees everyone, with each one's household named). |
 | `skills_unshare_any` | `skills_library.py` | The household the skill was shared in (each household has its own library); for one shared before 4 Dec, its sharer's. |
 | `skills_wanted` | `skills_wanted.py` | The household of the agent that said what it was missing. |
+| `skills_store_add` | `skills_store.py` | The household of the person adding: the skill goes into that household's library. |
 | `agents_all` | `agent_settings_api.py`, `dashboard_api.py` (timeline, can_power), `http_api.py` (chat), `skills_library.py` | The agent's household: a household agent's own; a person's agent's owners' when they are all in one household; none otherwise. |
 | `sites_all` | `network_api.py` | The agent's household, as above. |
 | `advisor_budgets` | `dashboard_api.py` | The household of the person whose log or budget it is (a household admin's own budget included). The advisor service takes the change from the dashboard with who made it and what was checked (docs/advisor.md). |
@@ -123,6 +124,7 @@ member of a household can be made its admin; moving them out of the household (o
 | `voice_tuning` | household | See the household's people's voice-print progress; tune or reset the speaker's wake words (the speaker's own household). | `POST /api/v2/voice-learn/wake/reset` | `voice_id.py`, `voice_learn.py` |
 | `skills_unshare_any` | household | Take any skill shared in the household out of its skills library. | – | `skills_library.py` |
 | `skills_wanted` | household | Set aside or close what the household's agents said they had no skill for (Settings › Skills, Wanted). | – | `skills_wanted.py` |
+| `skills_store_add` | household | Add a skill from the skill store to the household's skills library (Settings › Skills, Skill store). | – | `skills_store.py` |
 | `agents_all` | household | Open, change, stop and start every agent of the household, read their timelines and skills, and chat with its private agents. | – | `agent_settings_api.py`, `dashboard_api.py`, `http_api.py`, `skills_library.py` |
 | `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |
 | `advisor_budgets` | household | See a household member's Claude Advisor spending (figures only, never questions or answers) and raise or reset their budget. | – | `dashboard_api.py` |

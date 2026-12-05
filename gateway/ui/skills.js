@@ -8,8 +8,11 @@
 // Wanted (5 Dec, gateway/skills_wanted.py): what an agent said it had no tool and no skill for, one line each, first on
 // the page when there is any; its own page has when and how many times, the agent's reason (its own people only), and
 // Done / Dismiss.
+// Skill store (5 Dec, gateway/skills_store.py, skill-store.js): a public catalogue people browse and add from; a line on
+// this page opens it. A request an agent made for a store skill says so under Wanted and opens that skill there.
 import { h, api, getJSON, when, loading, emptyState, ask } from './util.js';
 import { setRow, intro, group, actionRow, openRow, blocks, block, slot } from './setting.js';
+import { storePage, storeHref, STORE } from './skill-store.js';
 
 const PATH = '/api/v2/skills';
 const WANTED = `${PATH}/wanted`;
@@ -32,9 +35,16 @@ export function readable(name) {
 // The skill's name in words, from the address's last part: the phone's top bar shows it.
 export function skillTitle(part) {
   const [kind, name] = decodeURIComponent(part || '').split('~');
+  if (kind === 'store') return 'Skill store';
   if (!name) return 'Skills';
   if (kind === 'wanted') return 'Wanted';
   return readable(kind === 'shared' ? name.replace(/-[0-9a-f]{6}$/, '') : name);
+}
+
+// Where a skill's own page goes back to on a phone: a store skill to the store, anything else to Skills.
+export function skillBack(part) {
+  const [kind, name] = decodeURIComponent(part || '').split('~');
+  return kind === 'store' && name ? { back: STORE, backLabel: 'Skill store' } : { back: HREF, backLabel: 'Skills' };
 }
 
 // Facts, not judgements (3 Dec): how many times and when, from the agent's chat history and hermes's own
@@ -57,6 +67,7 @@ export function skillsPage(body, part, wide) {
   let alive = true;
   const [kind, ...rest] = decodeURIComponent(part || '').split('~');
   const stop = () => { alive = false; };
+  if (part && kind === 'store') { storePage(body, rest.join('~'), wide, () => alive); return stop; }
   if (part && kind === 'shared') { libraryOne(body, rest.join('~'), wide, () => alive); return stop; }
   if (part && kind === 'wanted') { wantedOne(body, rest.join('~'), wide, () => alive); return stop; }
   if (part && kind) { skillOne(body, kind, rest.join('~'), wide, () => alive); return stop; }
@@ -65,7 +76,8 @@ export function skillsPage(body, part, wide) {
     intro({ title: 'Skills', short: 'What the agents taught themselves, to do it again.',
       more: 'What the agents taught themselves, to do something again the same way. Share one and it goes into the household’s library: every agent looks there before writing a skill of its own.' }),
     ...list.nodes));
-  Promise.all([getJSON(PATH), wantedList()]).then(([d, wanted]) => { if (alive) { last = d; draw(list, d, wanted); } })
+  Promise.all([getJSON(PATH), wantedList(), getJSON(`${PATH}/store?brief=1`).catch(() => null)])
+    .then(([d, wanted, store]) => { if (alive) { last = d; draw(list, d, wanted, store); } })
     .catch(() => list.fill(h('p', { class: 'none' }, 'The skills could not be loaded just now.')));
   return stop;
 }
@@ -73,10 +85,10 @@ export function skillsPage(body, part, wide) {
 // What the agents were missing; [] when it cannot be read (the page then shows the rest as before).
 const wantedList = () => getJSON(WANTED).then((w) => (w && w.wanted) || []).catch(() => []);
 
-function draw(list, d, wanted = []) {
+function draw(list, d, wanted = [], store = null) {
   const lib = d.library || [];
   const libRows = lib.length ? lib.map((e) => openRow({ title: readable(e.name), href: sharedHref(e.id), cls: 'skill-row', attrs: { 'data-shared': e.id },
-    short: [`Shared by ${e.shared_by_name}`, e.household_name, day(e.shared_at)].filter(Boolean).join(' · ') }))
+    short: [e.store ? `From the skill store, added by ${e.shared_by_name}` : `Shared by ${e.shared_by_name}`, e.household_name, day(e.shared_at)].filter(Boolean).join(' · ') }))
     : [h('p', { class: 'none' }, 'Nothing shared yet. Open one of your agents’ skills and press Share.')];
   const groups = (d.agents || []).map((a) => {
     const mine = (d.skills || []).filter((s) => s.agent === a.name);
@@ -91,13 +103,18 @@ function draw(list, d, wanted = []) {
     return group(`${a.display_name}${a.yours ? '' : ' · names only'}`, { cls: 'skills-agent', label: a.display_name, attrs: { 'data-agent': a.name } }, ...rows);
   });
   const wantRows = wanted.map((w) => openRow({ title: w.what, href: wantedHref(w.id), cls: 'skill-row skill-wanted', attrs: { 'data-wanted': w.id },
-    short: [w.agent_name, asked(w), w.again ? 'asked again' : ''].filter(Boolean).join(' · ') }));
+    short: [w.agent_name, w.store ? 'from the store' : '', asked(w), w.again ? 'asked again' : ''].filter(Boolean).join(' · ') }));
   const want = wantRows.length ? [group('Wanted', { cls: 'skills-wanted', label: 'Wanted', note: 'What an agent was asked for and had no skill for.' }, ...wantRows)] : [];
-  if (!groups.length && !lib.length && !want.length) {
+  // The store: a line for everyone when one is set; when none is, only for who could set one up or add from it.
+  const shop = store && (store.set || store.may_add) ? [group('', { cls: 'skills-store', label: 'Skill store' },
+    openRow({ title: 'Skill store', href: STORE, cls: 'skill-row skills-store-row',
+      short: store.set ? 'Browse skills other people published, and add one to your library.' : 'None set up yet.',
+      value: store.set && store.count ? `${store.count}` : '' }))] : [];
+  if (!groups.length && !lib.length && !want.length && !shop.length) {
     list.fill(emptyState({ icon: 'bulb', heading: 'No skills yet', text: 'An agent writes a skill when it works out how to do something it will do again.' }));
     return;
   }
-  list.fill(...want, group('Shared with the household', { cls: 'skills-library', label: 'Shared with the household' }, ...libRows), ...groups);
+  list.fill(...want, ...shop, group('Shared with the household', { cls: 'skills-library', label: 'Shared with the household' }, ...libRows), ...groups);
 }
 
 const backLink = (wide) => (wide ? h('a', { href: HREF, class: 'st-back skills-back' }, '‹ All skills') : null);
@@ -202,7 +219,8 @@ function libraryOne(body, id, wide, alive) {
     const msg = h('p', { class: 'when', role: 'status' });
     box.replaceChildren(h('h2', { class: 'skill-name' }, readable(got.name), h('span', { class: 'chip-tag on' }, 'Shared')),
       group('', { label: 'About this skill' },
-        setRow({ title: 'Shared by', short: `${e.shared_by_name || got.shared_by} from ${e.from_agent_name || got.from_agent}`, cls: 'skill-by' }),
+        got.store ? setRow({ title: 'From the skill store', short: [`Added by ${e.shared_by_name || got.shared_by}`, got.store_author ? `published by ${got.store_author}` : ''].filter(Boolean).join(' · '), cls: 'skill-by' })
+          : setRow({ title: 'Shared by', short: `${e.shared_by_name || got.shared_by} from ${e.from_agent_name || got.from_agent}`, cls: 'skill-by' }),
         setRow({ title: 'Id', short: got.name, cls: 'skill-id' }),
         setRow({ title: 'History', short: [day(got.shared_at), `version ${got.version || 1}`, (e.taken || []).length ? `taken by ${e.taken.length}` : 'not taken yet'].filter(Boolean).join(' · ') })),
       h('div', { class: 'st-content skill-content' },
@@ -239,13 +257,16 @@ async function wantedOne(body, id, wide, alive) {
     msg.textContent = out.message || 'That could not be done just now.';
     ev.target.disabled = false;
   }
-  box.replaceChildren(h('h2', { class: 'skill-name wanted-what' }, w.what, w.again ? h('span', { class: 'chip-tag' }, 'Asked again') : ''),
+  box.replaceChildren(h('h2', { class: 'skill-name wanted-what' }, w.what, w.store ? h('span', { class: 'chip-tag on wanted-store' }, 'From the store') : '',
+    w.again ? h('span', { class: 'chip-tag' }, 'Asked again') : ''),
     group('', { label: 'About this request' },
       setRow({ title: 'Agent', short: w.agent_name, cls: 'wanted-agent' }),
       setRow({ title: 'Asked', short: w.count > 1 ? `${w.count}×, first ${day(w.first_at)}, last ${day(w.last_at)}` : day(w.first_at), cls: 'wanted-asked' }),
       w.again ? setRow({ title: 'Asked again', short: 'It came up again after it was marked done.', cls: 'wanted-again' }) : null),
     w.why ? h('div', { class: 'st-content skill-content wanted-why' }, h('p', {}, w.why)) : '',
-    h('p', { class: 'when wanted-note' }, `${w.agent_name} had no tool and no skill for this, and the household’s library had none. Nothing was fetched or changed.`),
+    h('p', { class: 'when wanted-note' }, w.store ? `${w.agent_name} found this in the skill store and asked for it. It saw the name and one line, not the skill; nothing was fetched or changed.`
+      : `${w.agent_name} had no tool and no skill for this, and the household’s library had none. Nothing was fetched or changed.`),
+    w.store ? group('', { label: 'In the store' }, openRow({ title: 'Open in the skill store', short: 'Read it there, then add it to your library or not.', href: storeHref(w.store), cls: 'skill-row wanted-open-store' })) : '',
     w.may_settle ? group('', { label: 'Settle' },
       actionRow({ title: 'Done', short: 'A skill or a tool covers it now.', label: 'Done', btnCls: 'wanted-done', onClick: (ev) => settle(ev, 'done') }),
       actionRow({ title: 'Dismiss', short: `Set it aside. ${w.agent_name} is told not to ask for it again.`, label: 'Dismiss', danger: true, btnCls: 'wanted-dismiss',

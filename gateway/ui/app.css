@@ -3599,6 +3599,80 @@ a.skill-row:hover strong { text-decoration: underline; }
 .skill-row .st-open .st-text { flex: 1 1 0; min-width: 0; }
 .wanted-what { overflow-wrap: anywhere; }
 
+/* The skill store (5 Dec, skill-store.js): a store, not a settings list. A search box and category chips over a
+   grid of cards; a skill's own page has the whole text, with what to look at first above it. */
+.settings-body:has(> .skill-store) { max-width: 1040px; }
+/* Beside a store page the "read more" panel has nothing to say: the grid takes its room. */
+.settings-layout.st-panel-on:has(> .settings-body > .skill-store) { grid-template-columns: 290px minmax(0, 1fr); }
+.settings-layout.st-panel-on:has(> .settings-body > .skill-store) > .st-panel { display: none; }
+.settings-layout.st-panel-on:has(> .settings-body > .skill-store) > .settings-body { max-width: 1040px; }
+.skill-store { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.store-hero { display: flex; align-items: flex-start; gap: 16px; padding: 20px; border-radius: var(--r-card);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 22%, var(--surface)), var(--surface) 70%);
+  border: var(--card-border); min-width: 0; }
+.store-hero-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.store-title { margin: 0; font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
+.store-from:empty { display: none; }
+.store-lead { margin: 0; max-width: 62ch; }
+.store-tools { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.store-search { width: 100%; min-height: var(--ctl); padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: var(--surface); color: var(--ink); font-size: var(--t-lg); }
+.store-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.store-chip { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl-sm); padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); white-space: nowrap; }
+.store-chip.on { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); font-weight: 600; }
+.store-chip-n { color: var(--muted); font-size: var(--t-xs); font-weight: 400; }
+.store-count { margin: 0; }
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; min-width: 0; }
+.store-grid > .store-none, .store-grid > .none, .store-grid > .skel-rows, .store-grid > :not(.store-cell) { grid-column: 1 / -1; }
+.store-cell { display: flex; min-width: 0; }
+.store-card { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0; padding: 14px; border-radius: var(--r-card);
+  border: var(--card-border); background: var(--card-bg); box-shadow: var(--card-shadow); color: var(--ink); text-decoration: none;
+  transition: border-color .15s, transform .15s; }
+.store-card:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .store-card { transition: none; } .store-card:hover { transform: none; } }
+.store-card-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.store-card-head { display: flex; flex-direction: column; min-width: 0; }
+.store-card-name { font-size: var(--t-lg); line-height: 1.25; overflow-wrap: anywhere; }
+.store-card-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.store-card-about { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
+.store-card-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.store-tile { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; font: 600 22px/1 var(--font-display);
+  color: #fff; background: hsl(var(--tile-h, 245) 55% 48%); }
+.store-tile.emoji { background: var(--chip); font-size: 26px; }
+.store-tile.big { width: 72px; height: 72px; border-radius: 18px; font-size: 34px; }
+.store-tile.big.emoji { font-size: 40px; }
+.store-tile[data-hue="0"] { --tile-h: 245; } .store-tile[data-hue="1"] { --tile-h: 200; } .store-tile[data-hue="2"] { --tile-h: 160; }
+.store-tile[data-hue="3"] { --tile-h: 25; } .store-tile[data-hue="4"] { --tile-h: 340; } .store-tile[data-hue="5"] { --tile-h: 280; }
+.store-tile[data-hue="6"] { --tile-h: 95; } .store-tile[data-hue="7"] { --tile-h: 0; }
+.store-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
+.store-state:empty { display: none; }
+.store-add { min-height: var(--ctl); }
+.store-msg:empty { display: none; }
+.store-msg { margin: 0; }
+.store-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; font: 600 var(--t-lg)/1.3 var(--font-display); }
+.store-look { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: var(--r-card); border: var(--card-border); background: var(--surface); min-width: 0; }
+.store-look.some { background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
+.store-look p { margin: 0; }
+.store-warns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.store-warn { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.store-warn-what { font-weight: 600; font-size: var(--t-sm); }
+.store-warn-text { display: block; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--ground) 55%, transparent); color: var(--ink);
+  font: 12.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.store-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.store-pre { max-height: none; }
+.store-open-lib { color: var(--accent-text); }
+@media (max-width: 640px) {
+  .store-hero { padding: 16px; }
+  .store-hero.one { flex-direction: column; }
+  .store-title { font-size: 1.3rem; }
+  .store-grid { grid-template-columns: 1fr; }
+  .store-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .store-chips::-webkit-scrollbar { display: none; }
+  .store-chip { min-height: var(--ctl); flex: none; }
+  .store-add { width: 100%; }
+}
+
 /* Big windows (28 Nov). One column for the whole chat: the messages, "… is thinking", the queue and note lines and the
    message box (attach, ask chips, text, mic, Send) share the same left and right edges, centred, wider on a wide screen.
    --pad is that column's inset; --sb is the message list's scroll bar (chat-mx sets it), taken off its right side so its

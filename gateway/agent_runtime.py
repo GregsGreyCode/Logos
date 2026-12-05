@@ -1211,9 +1211,15 @@ class AgentRuntime:
             cur[sk.TOKEN_ENV] = sk.token_for(agent["name"], key=at.key(self.env))
             cur[sk.URL_ENV] = self.skills_url()
             cur["LOGOS_AGENT_NAME"] = agent["name"]
+            # A skill store is set (gateway/skills_store.py): the plugin offers its two store tools. Never the address.
+            if str(self.env.get(sk.STORE_ENV) or os.environ.get(sk.STORE_ENV) or "").strip():
+                cur[sk.STORE_FLAG] = "1"
+            else:
+                cur.pop(sk.STORE_FLAG, None)
         else:
             cur.pop(sk.TOKEN_ENV, None)
             cur.pop(sk.URL_ENV, None)
+            cur.pop(sk.STORE_FLAG, None)
         cur["TZ"] = cur["HERMES_TIMEZONE"] = agent.get("timezone", "UTC")
         cur.setdefault("API_SERVER_KEY", secrets.token_urlsafe(32))
         mg = _sibling("model_gateway")
