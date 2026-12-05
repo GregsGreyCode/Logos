@@ -22,7 +22,7 @@ signature. Nothing secret is stored on the server and nothing travels that could
   time?". Yes goes straight to the phone's own prompt. No is remembered on that device; you can still add it later.
 - **Later:** Settings › Sign-in › **Add this device**. If you typed your password more than five minutes ago,
   it is asked once more.
-- **Signing in:** the login page shows **Sign in with fingerprint or face** above the password form, on a
+- **Signing in:** the login page shows **Sign in with fingerprint or face** under the password form, on a
   device that has such a check.
 - **Settings › Sign-in** lists your devices (name, when added, when last used). A line opens it: rename, or
   remove. A removed device stops working at its next try; the login page tells it so.

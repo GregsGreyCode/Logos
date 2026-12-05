@@ -70,8 +70,8 @@ try {
   await loginPage(page);
   ok(await button(page).isVisible(), 'phone: the login page offers "Sign in with fingerprint or face"');
   ok((await button(page).textContent()).includes('Sign in with fingerprint or face'), 'phone: in those words');
-  const order = await page.evaluate(() => { const b = document.querySelector('#passkey-btn').getBoundingClientRect(), f = document.querySelector('#identifier').getBoundingClientRect(); return { above: b.bottom <= f.top, h: b.height, wide: document.documentElement.scrollWidth > innerWidth + 1 }; });
-  ok(order.above && order.h >= 43.5 && !order.wide, `phone: above the password form, a 44 px target, nothing sideways (${JSON.stringify(order)})`);
+  const order = await page.evaluate(() => { const b = document.querySelector('#passkey-btn').getBoundingClientRect(), f = document.querySelector('form button[type=submit]').getBoundingClientRect(); return { above: b.top >= f.bottom, h: b.height, wide: document.documentElement.scrollWidth > innerWidth + 1 }; });
+  ok(order.above && order.h >= 43.5 && !order.wide, `phone: under the password form's own button, a 44 px target, nothing sideways (${JSON.stringify(order)})`);
   ok(await page.locator('#identifier').isVisible() && await page.locator('#password').isVisible() && await page.locator('form button[type=submit]').isVisible(), 'phone: the password form is all still there');
   await page.screenshot({ path: `${OUT}/passkeys-login-phone.png` });
   // No passkey on this device yet: the prompt ends with nothing, and the page says what to do.
@@ -118,6 +118,9 @@ try {
   ok(/Android phone/.test(line) && /This device/.test(line) && /not used yet/.test(line), `phone: the device is listed, marked "This device" ("${line.trim()}")`);
   const fit = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth > innerWidth + 1, add: !!document.querySelector('.pk-add'), pw: !!document.querySelector('.pk-password-row a[href="#/settings/account"]') }));
   ok(!fit.wide && fit.add && fit.pw, `phone: with Add this device and the way to the password, nothing sideways (${JSON.stringify(fit)})`);
+  // The › of the Password row sits beside its words, not on a line of its own under them (5 Dec, on a phone).
+  const beside = await page.evaluate(() => { const r = document.querySelector('.pk-password-row'); const t = r.querySelector('.st-text').getBoundingClientRect(), c = r.querySelector('.st-caret').getBoundingClientRect(); return c.top < t.bottom && c.left >= t.right - 1; });
+  ok(beside, 'phone: the Password row has its › beside the words');
   await page.screenshot({ path: `${OUT}/passkeys-settings-phone.png` });
   // Rename.
   await page.locator('.pk-row .st-open').click(); await page.waitForSelector('#pk-name');

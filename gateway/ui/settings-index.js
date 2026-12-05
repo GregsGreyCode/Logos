@@ -198,7 +198,7 @@ export const ROWS = [
   {"p":"permissions","t":"Ask Claude","g":"Model & compute","s":"each question approved","v":"p","x":1},
   {"p":"signin","s":"Sign in with your fingerprint or face instead of your password.","m":"Add a device and it signs you in to Logos with its own fingerprint, face or screen lock: one touch, nothing to type. Each device is added once, on that device. Your password still works, and is how you get back in with a new or lost phone.","x":1},
   {"p":"signin","t":"Add this device","s":"Then its fingerprint or face signs you in here.","x":1},
-  {"p":"signin","t":"Password","g":"Password","s":"Still works everywhere. Change it in Your account.","x":1},
+  {"p":"signin","t":"Password","g":"Password","s":"Still works. Change it in Your account.","x":1},
   {"p":"privacy","t":"Chats with your agent","g":"Who could see your things","x":1},
   {"p":"privacy","t":"Your agent’s notes and files","g":"Who could see your things","x":1},
   {"p":"privacy","t":"Your own calendar","g":"Who could see your things","s":"see and change; read in full; busy times only; only if in your household","x":1},

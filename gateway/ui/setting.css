@@ -129,6 +129,8 @@
   font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .st-open:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
 .st-open .st-text { flex: 1 1 auto; }
+/* Nothing but the › after the words: they give way (and clip) so the › stays on their line, never under them. */
+.st-open .st-text:nth-last-child(2) { flex: 1 1 0; }
 .st-open .st-title { font-weight: 600; }
 .st-clip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .st-value { flex: 0 1 auto; max-width: 45%; color: var(--muted); }

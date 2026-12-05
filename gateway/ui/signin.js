@@ -46,7 +46,7 @@ export function signInPage(body) {
     intro({ title: 'Sign-in', short: 'Sign in with your fingerprint or face instead of your password.',
       more: 'Add a device and it signs you in to Logos with its own fingerprint, face or screen lock: one touch, nothing to type. Each device is added once, on that device. Your password still works, and is how you get back in with a new or lost phone.' }),
     ...list.nodes, ...addSlot.nodes,
-    group('Password', { label: 'Password' }, openRow({ title: 'Password', short: 'Still works everywhere. Change it in Your account.', href: '#/settings/account', cls: 'pk-password-row' }))));
+    group('Password', { label: 'Password' }, openRow({ title: 'Password', short: 'Still works. Change it in Your account.', href: '#/settings/account', cls: 'pk-password-row' }))));
 
   function open(p) {
     const name = h('input', { id: 'pk-name', type: 'text', value: p.name, maxlength: '40', autocomplete: 'off' });
