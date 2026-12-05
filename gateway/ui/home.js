@@ -1179,7 +1179,7 @@ export async function homeView(root, rest, state) {
     return true;
   }
   // Phone layout (28 Nov): "Same as computer" or "Separate" (5 Dec words), in the edit bar on a phone (and in
-  // Settings › Home). Home redraws at once on a phone; on a desktop nothing there changes.
+  // Settings › Layout). Home redraws at once on a phone; on a desktop nothing there changes.
   const phoneSeg = h('div', { class: 'home-phone-mode', role: 'group', 'aria-label': 'Phone layout', hidden: true },
     h('span', { class: 'home-phone-label' }, 'Phone layout:'),
     h('span', { class: 'widget-size' }, ...[['same', 'Same as computer'], ['own', 'Separate']].map(([k, label]) => h('button', {
@@ -1187,7 +1187,7 @@ export async function homeView(root, rest, state) {
       onclick: () => { if (phoneMode() === k) return; setPhoneMode(k); phoneNote.textContent = ''; drawPhoneSeg(); if (phoneScreen.matches) relayout(); } }, label))),
     h('span', { class: 'home-phone-note', role: 'status' }));
   const phoneNote = phoneSeg.querySelector('.home-phone-note');
-  // On a phone only (2 Dec: on a desktop it changed nothing you could see); Settings › Home has it everywhere.
+  // On a phone only (2 Dec: on a desktop it changed nothing you could see); Settings › Layout has it everywhere.
   const drawPhoneSeg = () => {
     phoneSeg.hidden = !editing || !phoneScreen.matches;
     for (const b of phoneSeg.querySelectorAll('button')) { const on = b.dataset.mode === phoneMode(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
@@ -1431,6 +1431,12 @@ export async function homeView(root, rest, state) {
     editFoot));
   addKinds((peek('/api/v2/widgets') || {}).v?.widgets);     // known from last time: in place at once
   applyWidgets();
+  // #/home?edit=1 (5 Dec, Settings › Layout › Arrange Home): Home opens in its Edit; the link is then plain #/home again,
+  // so going back or reloading shows Home as usual.
+  if (new URLSearchParams(location.hash.split('?')[1] || '').has('edit')) {
+    history.replaceState(history.state, '', '#/home');
+    setEditing(true);
+  }
   swr('/api/v2/widgets', 5 * MIN, (d) => {
     if (!alive || !d || d.error) return;
     const fresh = (d.widgets || []).filter((k) => !SECS[k.id]);

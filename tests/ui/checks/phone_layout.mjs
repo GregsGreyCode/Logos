@@ -2,7 +2,7 @@
 // desktop's then. The switch is in Home's Edit on a phone only (on a desktop it changed nothing you could see).
 // Home's phone layout (28 Nov; 5 Dec words): "Same as computer" (the desktop's widgets, sizes and order) or "Separate" (a list of its
 // own: which widgets, their order, Compact or Full each). Switched in Home's Edit, on a phone and on a desktop, and in
-// Settings › Home: one pref. The first switch to Separate copies what the phone showed; switching back keeps the list, so
+// Settings › Layout: one pref. The first switch to Separate copies what the phone showed; switching back keeps the list, so
 // switching again restores it; editing one never touches the other.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -91,7 +91,7 @@ await dp.goto(`${BASE}#/home`); await dp.waitForTimeout(2500);
 const deskShown = await dp.$$eval('.home-widgets > .home-widget:not(.off)', (els) => els.map((e) => e.dataset.widget));
 ok(deskShown.includes(gone) && await dp.locator('.home-widgets.free').count() === 1, 'desktop: the grid, with the widget the phone took off');
 await dp.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await dp.waitForTimeout(600);
-ok(await dp.locator('.home-phone-mode').isHidden(), 'desktop Edit: no phone switch in the bar (Settings › Home has it)');
+ok(await dp.locator('.home-phone-mode').isHidden(), 'desktop Edit: no phone switch in the bar (Settings › Layout has it)');
 ok(await dp.locator('.home-widget .widget-step').count() === 0, 'desktop Edit: no Up and Down (widgets are dragged on the grid)');
 await dp.screenshot({ path: `${out}/home-desktop-edit-switch.png` });
 const phone0 = JSON.stringify(store.widget_phone);
@@ -101,9 +101,9 @@ ok(store.widget_sizes?.[gone] === 'compact' && Array.isArray(store.widgets) && !
 ok(JSON.stringify(store.widget_phone) === phone0, 'and never change the phone\'s own list');
 await dp.locator('.home-edit-link:visible, .home-edit-foot:visible').click(); await dp.waitForTimeout(300);
 
-// ── Settings › Home: the same pref ──
-await page.goto(`${BASE}#/settings/home`); await page.waitForTimeout(1500);
-ok(await page.locator('.st-pick[data-choice="phone_layout"]').getAttribute('data-value') === 'own', 'Settings › Home shows Separate, as switched on Home');
+// ── Settings › Layout: the same pref ──
+await page.goto(`${BASE}#/settings/layout`); await page.waitForTimeout(1500);
+ok(await page.locator('.st-pick[data-choice="phone_layout"]').getAttribute('data-value') === 'own', 'Settings › Layout shows Separate, as switched on Home');
 await page.locator('.st-pick[data-choice="phone_layout"]').click(); await page.waitForTimeout(300);
 await page.locator('.pick-panel .st-option', { hasText: 'Same as computer' }).click(); await page.waitForTimeout(500);
 ok(store.phone_layout === 'same', 'Settings: Same as computer (from the row\'s sheet) saves the same pref');
@@ -112,18 +112,30 @@ await page.goto(`${BASE}#/home`); await page.reload(); await page.waitForTimeout
 ok(!ids(await shown()).includes('weather') && ids(await shown()).includes(gone), 'and Home on the phone follows the desktop again');
 await edit();
 ok(await pressed() === 'same', 'with Same as computer on in its Edit bar');
-const onHome = (await shown()).length;
+// 5 Dec: the page is Layout (it holds no widgets, so the list shows no count beside it), and an old link still lands.
 await page.goto(`${BASE}#/settings`); await page.waitForTimeout(1500);
-{ const n = onHome, said = await page.locator('.set-row[href="#/settings/home"] .set-value').textContent();
-  ok(said === `${n} widgets`, `the Settings list says how many widgets Home shows (${said}, ${n} on Home)`); }
-// A fresh login on the desktop: Settings › Home shows Separate; Same as computer and back copies what the phone would show.
+{ const row = page.locator('.set-row[href="#/settings/layout"]');
+  ok(await row.locator('.set-name').textContent() === 'Layout', 'the Settings list has Layout');
+  ok(!((await row.locator('.set-value').textContent().catch(() => '')) || '').trim(), 'with nothing beside it (no widget count)');
+  ok(!(await page.locator('.set-row .set-name', { hasText: /^Home$/ }).count()), 'and no Home row'); }
+await page.goto(`${BASE}#/settings/home`); await page.waitForTimeout(1500);
+ok(page.url().endsWith('#/settings/layout') && await page.locator('.st-pick[data-choice="phone_layout"]').isVisible(), 'an old #/settings/home link opens Layout');
+// Arrange Home: on a phone, in "Your phone", under Phone layout; it opens Home in its Edit.
+{ const rows = await page.$$eval('.st-group', (gs) => gs.map((g) => [g.querySelector('.st-h')?.textContent, [...g.querySelectorAll('.st-title')].map((t) => t.textContent)]));
+  ok(JSON.stringify(rows) === JSON.stringify([['Your phone', ['Phone layout', 'Arrange Home', 'Bottom bar']], ['Your computer', ['Sidebar']]]), `the phone's Layout page: ${JSON.stringify(rows)}`); }
+await page.locator('.arrange-home a').click(); await page.waitForTimeout(2000);
+ok(page.url().endsWith('#/home') && await page.locator('.home-widgets.editing').count() === 1, 'Arrange Home opens Home, arranging (and the link is plain #/home again)');
+await page.locator('.home-edit-link:visible').click(); await page.waitForTimeout(300);
+// A fresh login on the desktop: Settings › Layout shows Separate; Same as computer and back copies what the phone would show.
 for (const k of Object.keys(store)) delete store[k];
-await dp.goto(`${BASE}#/settings/home`); await dp.reload(); await dp.waitForTimeout(1500);
-ok(await dp.locator('select[name="phone_layout"]').inputValue() === 'own', 'a fresh login: Settings › Home shows Separate (a dropdown on a desktop)');
+await dp.goto(`${BASE}#/settings/layout`); await dp.reload(); await dp.waitForTimeout(1500);
+ok(await dp.locator('select[name="phone_layout"]').inputValue() === 'own', 'a fresh login: Settings › Layout shows Separate (a dropdown on a desktop)');
 await dp.locator('select[name="phone_layout"]').selectOption('same'); await dp.waitForTimeout(300);
 await dp.locator('select[name="phone_layout"]').selectOption('own'); await dp.waitForTimeout(500);
 ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), 'switched in Settings (on a desktop), the phone\'s list starts as its cloned view');
-ok(await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent() === `${cloned.length} widgets`, `and the list beside counts the desktop\'s widgets (${await dp.locator('.set-row[href="#/settings/home"] .set-value').textContent()} vs ${cloned.length})`);
+// On a computer, Arrange Home is under "Your computer": Home's Edit there arranges the computer's Home.
+{ const rows = await dp.$$eval('.settings-body .st-group', (gs) => gs.map((g) => [g.querySelector('.st-h')?.textContent, [...g.querySelectorAll('.st-title')].map((t) => t.textContent)]));
+  ok(JSON.stringify(rows) === JSON.stringify([['Your phone', ['Phone layout', 'Bottom bar']], ['Your computer', ['Arrange Home', 'Sidebar']]]), `the computer's Layout page: ${JSON.stringify(rows)}`); }
 // ── 1 Dec: a change made on a phone that shows the desktop's layout gives it its own; the desktop stays ──
 {
   const st2 = { phone_layout: 'same' };

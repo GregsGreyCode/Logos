@@ -1,4 +1,4 @@
-// Settings › Home › Bottom bar and Sidebar (F51; 3 Dec: the bottom bar's row "doesn't look great until you tap and
+// Settings › Layout › Bottom bar and Sidebar (F51; 3 Dec: the bottom bar's row "doesn't look great until you tap and
 // it opens the pop-up"). Each row shows the menu itself, small: the phone's bottom bar (the chosen screens' icons in
 // order, each with a short name, then your initial) or the desktop's side menu (Home, your screens, More, Settings).
 // Tapping it (or the row) opens the editor, the same on a phone (a sheet) and a desktop (a dialog): the same small menu
@@ -187,7 +187,7 @@ export function openNavEditor(kind, admin) {
     h('div', { class: 'nav-edit-foot' }, reset, note), live].filter(Boolean) });
 }
 
-// A row of Settings › Home: the menu, small, opening its editor.
+// A row of Settings › Layout: the menu, small, opening its editor.
 function navRow(kind, admin) {
   const K = KINDS[kind];
   const mini = h('span', { class: kind === 'side' ? 'side-prev' : 'bar-prev', 'aria-hidden': 'true' });

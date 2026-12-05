@@ -38,7 +38,7 @@ const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calenda
 // lights (route, below): Settings and what only whoever manages Logos uses; Routines only when there is no Agents
 // tab (which it lights, as it always has); since F51 (30 Nov) also a screen taken off the bar.
 
-// The phone's tab bar (29 Nov), in order: since F51 (30 Nov) each person's own, chosen in Settings › Home
+// The phone's tab bar (29 Nov), in order: since F51 (30 Nov) each person's own, chosen in Settings › Layout
 // (phone-layout.js phoneTabs: Home first, up to five; Home, Agents, Calendar, Lists until changed). Each is a screen
 // from NAMES with its icon; `also` are the screens that light it up too, unless they have a tab of their own. Your
 // initial (the account panel) always comes last, after these; Notifications are the bell in the top bar. A screen
@@ -229,6 +229,8 @@ async function route() {
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
   // Skills left Settings for a screen of its own (5 Dec); old links still work.
   if (/^#\/settings\/skills(\/|$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/settings/skills', '#/skills'));
+  // Settings › Home is called Layout (5 Dec); old links still work.
+  if (/^#\/settings\/home(\/|\?|$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/settings/home', '#/settings/layout'));
   // Files is called Vault (4 Dec); old links still work. #/vault/<agent> is that agent's Vault (#/vault alone: yours).
   const vaultTo = vaultLink(location.hash);
   if (vaultTo) history.replaceState(history.state, '', vaultTo);
@@ -435,7 +437,7 @@ getJSON('/api/v2/agents').then((d) => {
   if (yes === hasAgents()) return;
   setHasAgents(yes);
   rememberTabs(isAdmin()); rememberSide();
-  // Everything that draws a menu follows (the menus here, Settings › Home's small previews).
+  // Everything that draws a menu follows (the menus here, Settings › Layout's small previews).
   window.dispatchEvent(new CustomEvent('logos:phone-tabs'));
   window.dispatchEvent(new CustomEvent('logos:side-nav'));
 }).catch(() => {});

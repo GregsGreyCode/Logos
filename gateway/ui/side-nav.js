@@ -1,7 +1,7 @@
 // The desktop's side menu, each person's own (3 Dec, with the phone's bottom bar): Home always first and Settings
 // always last; the screens between them in your order; the ones you take out sit under More, just above Settings (it
 // opens in place), so every screen can still be reached. What only whoever manages Logos uses stays as it is, under
-// Manage. Chosen in Settings › Home › Sidebar or from Home's Edit (tab-bar-pick.js); kept with your login ("side_nav":
+// Manage. Chosen in Settings › Layout › Sidebar or from Home's Edit (tab-bar-pick.js); kept with your login ("side_nav":
 // the screens shown, in order) and in this browser, so the menu is right before sign-in has answered.
 // Skills (5 Dec) joined the menu for whoever has agents: a menu chosen before then gets it once, at its end (the
 // "side_nav_skills" pref says it was done, so taking it out later keeps it out).

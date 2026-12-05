@@ -1,4 +1,4 @@
-// F51 (30 Nov): choose your phone's bottom bar in Settings › Home. Home stays first; put screens on (up to five),
+// F51 (30 Nov): choose your phone's bottom bar in Settings › Layout. Home stays first; put screens on (up to five),
 // move them up or down, Reset (3 Dec: the editor of tab-bar-pick.js, + and − instead of ticks). The bar follows at once; a screen taken off the bar is under your initial, which lights
 // up on it; without an Agents tab, Routines lights your initial instead. A saved choice is drawn on opening.
 import { createRequire } from 'module';
@@ -16,10 +16,10 @@ const lit = () => page.evaluate(() => ({ tab: [...document.querySelectorAll('.ta
   acct: document.getElementById('acct-btn').getAttribute('aria-current') === 'page' }));
 const panel = () => page.$$eval('#acct-sheet .sheet-row[data-view]', (rs) => rs.filter((r) => !r.hidden).map((r) => r.dataset.view));
 
-await page.goto(`${base}/#/settings/home`); await page.waitForTimeout(1800);
+await page.goto(`${base}/#/settings/layout`); await page.waitForTimeout(1800);
 ok(JSON.stringify(await tabs()) === '["Home","Agents","Calendar","Lists"]', `the bar starts as Home, Agents, Calendar, Lists (${await tabs()})`);
 // One row (3 Dec): the bar itself, small, opening the editor.
-ok(/Home, Agents, Calendar, Lists/.test(await page.locator('.tab-bar-pick').getAttribute('aria-label')), 'Settings › Home: one row showing what is on the bar');
+ok(/Home, Agents, Calendar, Lists/.test(await page.locator('.tab-bar-pick').getAttribute('aria-label')), 'Settings › Layout: one row showing what is on the bar');
 await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
 const picks = page.locator('.pick-panel .nav-edit-row');
 ok(await picks.count() === 12, `every screen can be chosen (Skills too, with agents), People, Models and Claude Advisor for whoever manages Logos (${await picks.count()})`);
@@ -56,7 +56,7 @@ ok((await page.evaluate(() => location.hash)).startsWith('#/lists') && (await li
 await page.screenshot({ path: `${process.argv[2]}/phone-tabs-choice-lists.png` });
 
 // Reset
-await page.goto(`${base}/#/settings/home`); await page.waitForTimeout(1200);
+await page.goto(`${base}/#/settings/layout`); await page.waitForTimeout(1200);
 await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
 await page.getByRole('button', { name: 'Reset to default' }).click(); await page.waitForTimeout(300);
 ok(JSON.stringify(await tabs()) === '["Home","Agents","Calendar","Lists"]', `Reset brings back the usual bar (${await tabs()})`);

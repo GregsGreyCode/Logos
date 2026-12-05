@@ -1,4 +1,4 @@
-// Settings › Home › Bottom bar and Sidebar (3 Dec: the row "doesn't look great until you tap and it opens the
+// Settings › Layout › Bottom bar and Sidebar (3 Dec: the row "doesn't look great until you tap and it opens the
 // pop-up"). Each row shows the menu itself, small, in order; tapping it opens the editor (sheet on a phone, dialog on a
 // desktop) with the same small menu on top, the screens in the menu to drag (or move with the arrow keys / ↑ ↓) and take
 // out, the rest to put in, a note when the bar is full, Reset to default. The real menu follows at once; the choice is
@@ -49,7 +49,7 @@ async function touchDrag(page, from, to) {
   const rowBar = () => page.$$eval('.tab-bar-row .bar-prev .bar-prev-tab', (ts) => ts.map((t) => t.dataset.tab || 'me').join());
   const topBar = () => page.$$eval('.pick-panel .bar-prev .bar-prev-tab', (ts) => ts.map((t) => t.dataset.tab || 'me').join());
   const onBar = () => page.$$eval('.pick-panel .nav-edit-list.on .nav-edit-row', (rs) => rs.map((r) => r.dataset.id).join());
-  await page.goto(`${base}/#/settings/home`); await page.waitForTimeout(1800);
+  await page.goto(`${base}/#/settings/layout`); await page.waitForTimeout(1800);
   ok(await rowBar() === 'home,chat,calendar,lists,me', `phone: the row shows the bar, icons in order, your initial last (${await rowBar()})`);
   ok(await page.locator('.tab-bar-row .bar-prev .avatar').textContent() === 'G', 'phone: your initial at the end of the small bar');
   const pr = await page.locator('.tab-bar-row .bar-prev').boundingBox(), tt = await page.locator('.tab-bar-row .st-title').boundingBox();
@@ -115,7 +115,7 @@ async function touchDrag(page, from, to) {
   const under = () => page.$$eval('.nav-more-list a', (as) => as.map((a) => a.dataset.view).join());
   const rowSide = () => page.$$eval('.side-nav-row .side-prev .side-prev-item', (ts) => ts.map((t) => t.dataset.tab).join());
   const inSide = () => page.$$eval('.pick-panel .nav-edit-list.on .nav-edit-row', (rs) => rs.map((r) => r.dataset.id).join());
-  await page.goto(`${base}/#/settings/home`); await page.waitForTimeout(1800);
+  await page.goto(`${base}/#/settings/layout`); await page.waitForTimeout(1800);
   const bar = await page.locator('.tab-bar-row .bar-prev').boundingBox(), title = await page.locator('.tab-bar-row .st-title').boundingBox();
   ok(bar.x > title.x + 200 && Math.abs(bar.y - title.y) < 40, 'desktop: the small bar sits on the right of the row');
   ok(await page.$$eval('.tab-bar-row .bar-prev .bar-prev-tab', (ts) => ts.map((t) => t.dataset.tab || 'me').join()) === 'home,chat,calendar,lists,me', 'desktop: the bar row in order');

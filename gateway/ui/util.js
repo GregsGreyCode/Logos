@@ -79,6 +79,7 @@ export const ICONS = {
   pause: ['M9 6v12', 'M15 6v12'],
   play: ['M8 5.5v13l10.5-6.5z'],
   beside: ['M3 5h18v14H3z', 'M12 5v14'],               // two chats side by side (28 Nov)
+  layout: ['M4 4h16v16H4z', 'M4 9h16', 'M9 9v11'],         // a page's parts: a bar along the top, a side menu (Settings › Layout, 5 Dec)
   close: ['M6 6l12 12', 'M18 6L6 18'],
   trash: ['M5 7h14', 'M10 7V4h4v3', 'M7 7l1 13h8l1-13'],
   // Settings rows (F45)

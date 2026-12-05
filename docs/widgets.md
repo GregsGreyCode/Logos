@@ -104,6 +104,11 @@ foot of Home instead, and a long press on any widget also starts Edit. While arr
 **Done** takes Edit's place; on a desktop **Tidy up** and **Reset layout** sit beside it, and the band stays at the top
 as you scroll.
 
+**Settings › Layout › Arrange Home** (5 Dec) opens Home already in Edit (`#/home?edit=1`; the address is plain `#/home`
+again once it opens). It sits under *Your phone* on a phone and under *Your computer* on a wider screen, since Edit
+arranges the Home of the screen you are on. The Layout page also has Phone layout, the phone's Bottom bar and the
+computer's Sidebar; it was called Settings › Home until 5 Dec, and old `#/settings/home` links open it.
+
 ## Moving a widget
 
 While arranging, the whole widget is what you pick up, not only its ⠿ handle: anywhere on it except its own controls
@@ -122,7 +127,7 @@ widget now, not a fixed bar, since 2 Dec.)
 
 On a wide screen (1100 px and up) Home is a 12-column grid. In Edit: drag a widget (from anywhere on it) to anywhere,
 resize it by its corner (double-click the corner: as tall as its content again), and the others make room and pack upward.
-The layout is each person's own (`widget_grid`). With Settings › Home › Phone layout **Same as computer**, the phone's
+The layout is each person's own (`widget_grid`). With Settings › Layout › Phone layout **Same as computer**, the phone's
 order follows it, reading down then across, in a single column. The default is **Separate**: the phone keeps a separate
 order that the desktop never moves.
 

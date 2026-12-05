@@ -6,7 +6,7 @@ import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
-import { phoneMode, setPhoneMode, phoneList, desktopOrder, addAskOnce, PHONE_MAX } from './phone-layout.js';
+import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
 import { tabBarRow, sideBarRow } from './tab-bar-pick.js';
 import { reset as resetTips } from './tips.js';
 import { updatesView } from './updates.js';
@@ -37,7 +37,9 @@ const SECTIONS = [
   // Grouped by what a page is about (4 Dec; before, "You" held eleven pages, household ones among them, Quick commands
   // sat apart from Switches and plugs, and Tips and What's new stood among the settings).
   { id: 'appearance', name: 'Appearance', icon: 'palette', group: 'You' },
-  { id: 'home', name: 'Home', icon: 'home', group: 'You' },               // the phone's layout (28 Nov)
+  // Layout (5 Dec; "Home" before, though it held no widgets): the phone's Home layout, Arrange Home, the bottom bar and
+  // the sidebar. Old #/settings/home links land here (app.js).
+  { id: 'layout', name: 'Layout', icon: 'layout', group: 'You' },
   { id: 'notifications', name: 'Notifications', icon: 'bell', group: 'You' },     // phone alerts and muting by kind (30 Nov)
   { id: 'privacy', name: 'Who can see what', icon: 'eye', group: 'You' },     // what others can see about you (4 Dec)
   { id: 'email', name: 'Email', icon: 'mail', group: 'Connected' },
@@ -153,21 +155,26 @@ function appearance() {
 // "Full: …", "Calm: …": what each choice of a row does, for its "more".
 const optionWords = (says) => Object.entries(says).map(([k, t]) => h('p', {}, h('strong', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `), t));
 
-// Home on a phone (28 Nov): the computer's layout, or one of its own. The same switch as in Home's Edit (phone-layout.js).
-// The words (5 Dec: "Phone: Its own … makes no sense"): "Same as computer" or "Separate", under "Phone layout".
-function homePage(admin) {
+// Layout (5 Dec; was "Home"): how Home and the menus are laid out, per kind of device. Home on a phone (28 Nov): the
+// computer's layout, or one of its own, the same switch as in Home's Edit (phone-layout.js); in words (5 Dec) "Same as
+// computer" or "Separate". Arrange Home opens Home in its Edit, in the group of the device you are on: Home's Edit
+// arranges the Home of this screen (a phone's, below PHONE_MAX; a computer's above), so it is not offered for the other.
+function layoutPage(admin) {
   const note = savedNote();
   const pickLayout = (value) => say(note, setPhoneMode(value));
-  return [group('Your phone', { label: 'Phone layout', after: note },
-    setRow({ title: 'Phone layout', short: 'Which widgets Home shows on your phone.',
+  const onPhone = matchMedia(`(max-width: ${PHONE_MAX}px)`).matches;
+  const arrange = () => openRow({ title: 'Arrange Home', short: 'Choose and order the widgets Home shows.', href: '#/home?edit=1', cls: 'arrange-home' });
+  return [group('Your phone', { label: 'Your phone', after: note },
+    setRow({ title: 'Phone layout', short: "Home on your phone: the computer's widgets, or separate ones.",
       more: optionWords({ 'same as computer': "The phone shows the computer's widgets, at the same sizes, in the same order (down, then across).",
         separate: "The phone has its own widgets, order and sizes. Arrange them with Edit on Home, on the phone. The computer's Home stays as it is." }),
       control: choice({ name: 'phone_layout', label: 'Phone layout', value: phoneMode(), onPick: pickLayout,
         options: [{ value: 'same', label: 'Same as computer', short: "The computer's widgets, in its order" },
           { value: 'own', label: 'Separate', short: 'Arranged with Edit on Home, on the phone' }] }) }),
+    onPhone ? arrange() : null,
     // F51: your phone's bottom bar, and (3 Dec) the side menu of a computer or tablet, each shown as it is (tab-bar-pick.js).
     tabBarRow(admin)),
-  group('Your computer', sideBarRow(admin))];
+  group('Your computer', onPhone ? null : arrange(), sideBarRow(admin))];
 }
 
 function tips() {
@@ -1376,14 +1383,6 @@ function statusOf(id, state) {
     const name = (LOOKS.find((l) => l.id === look) || {}).name || look;
     return v(`${{ glass: 'Glass', hud: 'HUD', warm: 'Warm' }[look] || name} · ${{ dark: 'Dark', light: 'Light', auto: 'Auto' }[mode] || mode}`);
   }
-  // What Home shows here (5 Dec): "6 widgets". A phone counts its own list when it has one. (A list from before Ask was a
-  // widget gets it first, as Home would.)
-  if (id === 'home') {
-    return addAskOnce().then(() => {
-      const n = (matchMedia(`(max-width: ${PHONE_MAX}px)`).matches && phoneMode() === 'own' ? phoneList() : desktopOrder()).length;
-      return v(`${n} widget${n === 1 ? '' : 's'}`);
-    });
-  }
   if (id === 'matrix') return v(state.me.matrix_id ? (mx.saved() ? 'Connected' : 'Not connected') : '');
   if (id === 'notifications') return push.status().then((st) => (st === 'on'
     ? v(Number(getPref('notify_mute_until', 0)) > Date.now() / 1000 ? 'Paused' : getPref('alerts', 'who') === 'private' ? 'On · private' : 'On')
@@ -1637,7 +1636,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'matrix') body.replaceChildren(blocks(...matrix(state)));
   else if (id === 'notifications') body.replaceChildren(blocks(...notifications(state, sub || '')));
   else if (id === 'tips') body.replaceChildren(blocks(...tips()));
-  else if (id === 'home') body.replaceChildren(blocks(...homePage(isAdmin())));
+  else if (id === 'layout') body.replaceChildren(blocks(...layoutPage(isAdmin())));
   else if (id === 'metrics') body.replaceChildren(blocks(...metricsPage()));
   else if (id === 'email') done = email(body, sub || '');
   else if (id === 'speaker') done = speaker(body);

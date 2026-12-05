@@ -19,7 +19,7 @@ Everything stays in the house. There is no outside skill hub or marketplace (the
 
 Skills has a screen of its own (5 Dec; it was a page in Settings until then): `#/skills`, with a shopping-bag icon
 in the side menu on a computer, in the account panel (your initial) on a phone, and on offer for the phone's bottom
-bar (Settings › Home › Bottom bar). It is there for whoever has agents, the rule Settings' Skills row had; that row
+bar (Settings › Layout › Bottom bar). It is there for whoever has agents, the rule Settings' Skills row had; that row
 is still in Settings' Agents group, with how many skills are shared, and opens the screen. Old links
 (`#/settings/skills/…`) land on it.
 

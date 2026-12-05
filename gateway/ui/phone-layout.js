@@ -2,7 +2,7 @@
 // "Separate": a list of its own (which widgets, their order, Compact or Full each), kept with your login (the "widget_phone"
 // pref: [{id, size}]). Switching to Separate the first time starts from what the phone showed; switching back keeps the list,
 // so switching again brings it back. The phone's layout is the one below 1100 px, where the desktop grid stops (home-grid.js).
-// Home's Edit and Settings › Home both switch it.
+// Home's Edit and Settings › Layout both switch it.
 import { getPref, setPref } from './prefs.js';
 
 export const PHONE_MAX = 1099;              // px: below the desktop grid
@@ -62,13 +62,13 @@ export const saveOwn = (list) => setPref('widget_phone', list.map(({ id, size })
 // Switch. The first time to Separate, the phone's list starts as a copy of what it shows now. In use at once (both prefs are
 // set before anything is sent); resolves to whether it was kept.
 export function setPhoneMode(mode) {
-  addAskOnce();                 // a copy of a list from before Ask was a widget has it too (Settings › Home, before Home is opened)
+  addAskOnce();                 // a copy of a list from before Ask was a widget has it too (Settings › Layout, before Home is opened)
   const copy = mode === 'own' && !ownList() ? saveOwn(clonedList()) : Promise.resolve(true);
   const set = setPref('phone_layout', mode === 'own' ? 'own' : 'same');
   return Promise.all([copy, set]).then((r) => r.every(Boolean));
 }
 
-// F51 (29-30 Nov): the phone's bottom bar, each person's own choice in Settings › Home ("phone_tabs": screen ids in
+// F51 (29-30 Nov): the phone's bottom bar, each person's own choice in Settings › Layout ("phone_tabs": screen ids in
 // order). Home always comes first; up to five tabs, then your initial (the account panel). A screen not on the bar is
 // reachable from the account panel (app.js). People, Models and Claude Advisor only for whoever manages Logos; Skills
 // (5 Dec) only for whoever has agents (`agents`), as Settings' Skills row was.
