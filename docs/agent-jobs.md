@@ -49,7 +49,8 @@ which follow their job).
 
 - A time someone chose in **Agents › Routines** (briefing, weekly digest, what changed) is kept as chosen.
 - In an agent's definition: `consolidation.schedule`, `digest.schedule`, `changes.daily|week|check`, and for
-  any of Logos's jobs a `schedules:` map:
+  the model jobs above, `lists-mirror` and `changes-check` a `schedules:` map (the other jobs, such as brain-commit,
+  brain-index, model-watch and the briefings, do not read it):
 
   ```yaml
   schedules:

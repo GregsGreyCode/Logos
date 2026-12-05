@@ -11,8 +11,8 @@ The logos-vault plugin keeps every photo and document sent to the agent in /opt/
 - anything else, or a scan with no text layer: just who sent it, when and what it is (a scan is read in a later
   phase, when it can be rendered to an image).
 
-Then the retention (phase 3): files are kept 90 days after they were last sent unless pinned on the Files screen,
-then 30 days in the graveyard, then removed for good; and a small thumbnail of each photo for the Files screen.
+Then the retention (phase 3): files are kept 90 days after they were last sent unless pinned on the Vault screen,
+then 30 days in the graveyard, then removed for good; and a small thumbnail of each photo for the Vault screen.
 
 Three files per run at most, only one that needs the model (a big image takes minutes at the model's speed). A file that fails three times gets a
 note saying so. If the model server is off, nothing is counted and the next run tries again. The original is
@@ -130,7 +130,7 @@ VENV_PYTHON = os.environ.get("LOGOS_VAULT_HELPER_PYTHON", "/opt/hermes/.venv/bin
 HELPER = r'''
 import base64, io, json, sys
 kind, path, side = sys.argv[1], sys.argv[2], int(sys.argv[3])
-quality = 70 if side <= 400 else 88               # a thumbnail for the Files screen, or a photo for the model
+quality = 70 if side <= 400 else 88               # a thumbnail for the Vault screen, or a photo for the model
 if kind == "pdf":
     from pypdf import PdfReader
     pages = []
@@ -308,13 +308,13 @@ def save_meta(meta):
     os.replace(tmp, path)
 
 
-# What the digest itself changes in a meta. Everything else (pinned, deleted, restored: the Files screen; a new
+# What the digest itself changes in a meta. Everything else (pinned, deleted, restored: the Vault screen; a new
 # sending: the plugin) may have changed on disk while a photo was being read, so only these are written back.
 OWN = ("state", "tries", "last_error", "note", "title", "digested_at")
 
 
 def save_progress(meta, keys=OWN):
-    """Write the digest's own fields into the meta as it is on disk now, so a Pin or a Delete made from the Files
+    """Write the digest's own fields into the meta as it is on disk now, so a Pin or a Delete made from the Vault
     screen while a file was being read is kept. A file deleted meanwhile stays deleted (it comes back read)."""
     path = META / f"{meta['id']}.json"
     try:
@@ -374,10 +374,10 @@ def run(conf=None, limit=MAX_PER_RUN):
 
 
 # ── phase 3: 90 days, then 30 in the graveyard; pinned files stay; thumbnails ─────────────────
-# Files are kept for 90 days after they were last sent, unless someone pinned them on the Files screen. Then they
-# go to the graveyard (vault/graveyard/, left out of the backups) for 30 days, where the Files screen can bring
+# Files are kept for 90 days after they were last sent, unless someone pinned them on the Vault screen. Then they
+# go to the graveyard (vault/graveyard/, left out of the backups) for 30 days, where the Vault screen can bring
 # them back, and then they are removed for good: the original, its note, its thumbnail and its meta. A file
-# deleted on the Files screen goes to the same graveyard. While a file is in the graveyard its note is out of the
+# deleted on the Vault screen goes to the same graveyard. While a file is in the graveyard its note is out of the
 # brain (in vault/graveyard/notes/), so the agent no longer finds it; restored, the note goes back.
 KEEP_DAYS = 90
 GRAVE_DAYS = 30
@@ -472,7 +472,7 @@ def tidy(now=None):
 
 
 def thumbs(limit=THUMBS_PER_RUN):
-    """A small picture of each photo for the Files screen (vault/thumbs/<id>.jpg); no model needed."""
+    """A small picture of each photo for the Vault screen (vault/thumbs/<id>.jpg); no model needed."""
     made = 0
     for p in sorted(META.glob("*.json")) if META.is_dir() else []:
         if made >= limit:

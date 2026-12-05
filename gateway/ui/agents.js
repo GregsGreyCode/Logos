@@ -1,7 +1,7 @@
 // Routines (22 Nov; it replaces the agent's About page): what an agent does on its own, in plain
 // words. The built-in ones (morning briefing, weekly digest, what changed) are switched and timed here,
 // kept by Logos through every deploy; the ones you asked your agent for can be paused or deleted (to
-// add or change one, ask the agent); the rest work behind the scenes. Its model and reach fold away.
+// add or change one, ask the agent); the rest work behind the scenes, read only in the "Agent managed routines" fold.
 import { modelName, h, api, getJSON, none, loading, icon, ICONS, shortName, when, ask, dialog, reveal, focusIfKeyboard } from './util.js';
 import * as mx from './mx.js';
 import { agentBar, baseMood, MOODS } from './agents-void.js';

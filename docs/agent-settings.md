@@ -12,9 +12,9 @@ Routines · Settings) or the **Settings** button on its Routines page. The addre
 | Chat | Its name; "show what it heard" (the text of each voice note before the answer, `voice_echo`); its name at the house speaker (`speaker_name`, waking to "Hey <name>"); "Think before answering at the speaker" (`speaker_think`, used at once, no restart) | Name: 1-40 ordinary characters, not what another agent or a person is called. Speaker name: one or two words of letters, not a wake word another agent has nor a person's name. Its speaker voice stays in Settings › Speaker (linked). A new name is used at once (see "Agents renaming themselves") |
 
 One more lives on another page: **Calendar events from email** (C6, `mail: {calendar: true}`), in
-Settings › Email, for an agent that reads its person's mail and has their calendar. Only that person, or whoever
-manages Logos, may change it (not another owner of a shared agent). Flipping the switch saves it here and starts the
-same restart as "Save and restart" (it waits for any reply, one agent at a time, about a minute); the page says so
+Settings › Email, for an agent that reads its person's mail and has their calendar. Only that person, whoever
+manages Logos, or an admin of the agent's household may change it (not another owner of a shared agent). Flipping the
+switch saves it here and starts the same restart as **Restart now** (it waits for any reply, one agent at a time, about a minute); the page says so
 and follows it. The agent's definition stays the default; a `mail: {calendar: …}` in a `.local.yaml` wins and the
 switch shows it as fixed. The `mail-calendar` job is put in or taken out when the agent is recreated
 (`ensure_jobs`), so `gateway/agent_runtime.py` needs no change for it.
@@ -114,10 +114,6 @@ POST /api/v2/agents/{name}/start                     start it again
 POST /api/v2/agent-rename/ask                        from an agent's plugin: {agent, token, name, wake_name?}
 POST /api/v2/agent-rename/{id}/{confirm|dismiss}     one of the agent's own people
 ```
-
-Stop and start (F12): whoever manages Logos may stop or start any agent, a household admin any agent of
-their household (`agents_all`), anyone else only an agent whose `owners` name them; an agent with no
-owner list is for admins only.
 
 Stop and start (F12): whoever manages Logos may stop or start any agent, a household admin any agent of
 their household (`agents_all`), anyone else only an agent whose `owners` name them; an agent with no

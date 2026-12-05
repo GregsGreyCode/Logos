@@ -335,8 +335,8 @@ PLUGINS_OFF = (
     ("speaker.say", ("none",), "logos-speaker-say"),
 )
 #: The routines: ``(managed job, cell, the levels at which the job is not installed, whose agent: "person",
-#: "household" or "" for both)``. A job is left out while any of its cells is at such a level, and comes back with the
-#: restart after the cell is raised. Only jobs that could do nothing but be refused are here: the briefing still has
+#: "household" or "" for both)``. A job is left out while any of its cells is at such a level, and comes back once
+#: the cell is raised: at once in a running agent (sync_permission_jobs), else with its next start. Only jobs that could do nothing but be refused are here: the briefing still has
 #: the weather without a calendar, and the noticeboard check must go on answering what the agent was asked.
 JOB_CELLS = (
     ("mail-calendar", "email.read", ("none",), ""),

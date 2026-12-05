@@ -400,8 +400,8 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
         else:
             new["speaker_think"] = body["speaker_think"]
     if "mail_calendar" in body:
-        # C6, from Settings › Email: the person whose mail it is, or whoever manages Logos (not another owner of a
-        # shared agent: it is about that person's mail).
+        # C6, from Settings › Email: the person whose mail it is, whoever manages Logos or an admin of the agent's
+        # household (``admin``; not another owner of a shared agent: it is about that person's mail).
         refuse_locked("mail_calendar")
         person = mail_calendar_person(agent)
         if not person:

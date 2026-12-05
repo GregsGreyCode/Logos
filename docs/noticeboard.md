@@ -204,8 +204,7 @@ routine's name and when it runs, and a tap opens its options:
   household agent): their times or day, saved at once; the switch turns it on or off;
 - **asked for** (set up through the agent): how to change it (ask the agent) and Delete; the switch
   pauses and resumes it.
-- **Behind the scenes:** folded away; read-only.
-- **About:** the agent's model and what it can reach, folded away.
+- **Agent managed routines (n):** how the agent keeps itself going, folded away; read-only.
 
 **Where choices are kept:** `~/.logos/routines.json` (`gateway/agent_runtime.py`), outside git. They
 are laid over the agent's definition whenever it is loaded, so every deploy keeps them. A change

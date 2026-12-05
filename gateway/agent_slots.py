@@ -14,8 +14,8 @@ minutes. Slot 0 keeps the times as written; the others move a few minutes on.
 - Daily and weekly jobs: 0, 20 or 40 minutes after the written time (then 10, 30, 50 …), on the same day.
 - Morning briefings keep each person's chosen time; only when two agents' briefings would go at the
   same minute does the later slot's move 3 minutes on.
-- Jobs that never call the model (brain-commit, brain-index, lists-mirror, model-watch, the plain
-  fallbacks …) keep their times. An explicit schedule (``schedules: {job: "cron"}`` in an agent's yaml,
+- Jobs that never call the model (brain-commit, brain-index, lists-mirror, model-watch …) keep their times;
+  the plain fallbacks follow their job (changes-check moves with the slot, as what changed does). An explicit schedule (``schedules: {job: "cron"}`` in an agent's yaml,
   or a time chosen in Agents › Routines) always wins.
 """
 from __future__ import annotations
