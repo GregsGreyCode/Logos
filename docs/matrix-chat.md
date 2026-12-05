@@ -12,6 +12,14 @@ verified itself, restored history with the recovery key, and used threads).
 conversation for the main room, and a message posted inside a real Matrix thread keeps that thread's
 id, so hermes runs it as its own session. "New conversation" in the dashboard will start a thread.
 
+**Which conversations there are comes from the server (5 Dec).** The list was worked out from the
+room's loaded messages (the last 200 or so), so a conversation whose last reply was further back
+was missing after a reload, until enough visits had loaded more. The chat now asks the server
+(`GET /_matrix/client/v1/rooms/<room>/threads`: each conversation's first message, reply count and
+last reply) and, for an opened conversation, its own messages (`/relations/<first message>/m.thread`).
+The loaded messages still count too, and a server without the list leaves it as it was
+(`gateway/ui/chat-mx.js` `askThreads`, `askReplies`; `tests/ui/checks/convs_from_server.mjs`).
+
 **Verified devices only (M5).** hermes has no switch for it: it shares keys with unverified devices on
 purpose. But every decrypted message carries the sending device's trust from the Matrix library
 (`event["mautrix"]["trust_state"]`: unverified 0, cross-signed by its owner 100 (TOFU), 200, verified

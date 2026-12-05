@@ -61,6 +61,12 @@ window.__mx.addFarThread = (roomId, title, sender, wait = 0, replies = 2) => { c
   window.__mx.far[root.id] = { root, wait, asked: 0 };
   for (let i = 0; i < replies; i++) { const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: `Reply ${i + 1} in ${title}`, 'm.relates_to': { rel_type: 'm.thread', event_id: root.id } }, i % 2 ? ME : GA); ev.threadRootId = root.id; r.events.push(ev); emit('Room.timeline', ev, r); }
   return root.id; };
+// A conversation none of whose messages the page holds (convs_from_server): the server lists it (its first message, how
+// many replies, when the last was) and gives its messages when it is opened.
+window.__mx.listed = {};
+window.__mx.addListedThread = (roomId, title, sender, replies = 2, daysAgo = 3) => { const root = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: title }, sender || ME, 60 * 24 * daysAgo);
+  const evs = []; for (let i = 0; i < replies; i++) { const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: `Old reply ${i + 1} in ${title}`, 'm.relates_to': { rel_type: 'm.thread', event_id: root.id } }, i % 2 ? ME : GA, 60 * 24 * daysAgo - 5 - i); ev.threadRootId = root.id; evs.push(ev); }
+  window.__mx.listed[root.id] = { root, evs }; window.__mx.far[root.id] = { root, wait: 0, asked: 0 }; return root.id; };
 // The library losing your newest message from the room (chat_sent_stays), and getting it back where it was.
 window.__mx.dropLastMine = (roomId) => { const r = client.getRoom(roomId); const i = r.events.map((e) => e.s).lastIndexOf(ME); if (i < 0) return -1; window.__mx.dropped = [i, r.events.splice(i, 1)[0]]; return i; };
 window.__mx.restoreMine = (roomId) => { const r = client.getRoom(roomId); const [i, ev] = window.__mx.dropped || []; if (!ev) return; r.events.splice(i, 0, ev); window.__mx.dropped = null; emit('Room.timeline', ev, r); };
@@ -118,7 +124,11 @@ const client = {
   getAccessToken: () => 'tok',
   fetchRoomEvent: async (roomId, id) => { const f = window.__mx.far[id]; if (!f) throw new Error('M_NOT_FOUND'); f.asked += 1;
     if (f.wait) await new Promise((ok) => setTimeout(ok, f.wait)); if (f.gone) throw new Error('M_NOT_FOUND'); return f.root; },
-  getEventMapper: () => (raw) => raw,
+  getEventMapper: () => (raw) => raw?.__ev || raw,
+  createThreadListMessagesRequest: async (roomId) => { window.__mx.listAsked = (window.__mx.listAsked || 0) + 1; if (window.__mx.noThreadList) throw new Error('M_UNRECOGNIZED');
+    return { chunk: Object.values(window.__mx.listed).filter((t) => t.root.room === roomId).map((t) => ({ event_id: t.root.id, origin_server_ts: t.root.ts, __ev: t.root,
+      unsigned: { 'm.relations': { 'm.thread': { count: t.evs.length, latest_event: { origin_server_ts: Math.max(t.root.ts, ...t.evs.map((e) => e.ts)) } } } } })) }; },
+  relations: async (roomId, id) => ({ events: [...((window.__mx.listed[id] || {}).evs || [])].reverse() }),
   uploadContent: async (blob, opts) => { const id = `mxc://test/up${Object.keys(window.__mx.blobs ||= {}).length}`; window.__mx.blobs[id] = URL.createObjectURL(blob); (window.__mx.uploads ||= []).push({ id, opts, size: blob.size }); return { content_uri: id }; },
   setPusher: async (p) => { (window.__mx.pushers ||= []).push(p); return {}; },
   // A reaction appears in the chat as it does from the server; a take-back is accepted but, as on Gary's phone

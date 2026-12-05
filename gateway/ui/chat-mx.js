@@ -707,6 +707,49 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     }
     if (alive) redraw();
   }
+  // Which conversations there are is asked of the server, not worked out from the messages this page happens to hold
+  // (5 Dec: after a reload only "Main conversation" was listed; "Daily question" and another appeared after going to
+  // another chat and back a few times, each visit loading 200 more messages, until their last replies were among
+  // them). The server lists each conversation with its first message, how many replies and when the last one was.
+  const listed = new Map();                // thread root id -> { count, last }, as the server says
+  async function askThreads() {
+    if (!room || group || !c.createThreadListMessagesRequest) return;
+    try {
+      // The server gives them by when each began, newest first, 50 at a time: a few pages, so one begun long ago and
+      // still in use is found (the 30-day rule is applied to its last reply, in threadsNow).
+      const chunk = [];
+      for (let from = null, page = 0; page < 4; page++) {
+        const res = await c.createThreadListMessagesRequest(room.roomId, from, 50);
+        chunk.push(...(res?.chunk || []));
+        from = res?.next_batch || null;
+        if (!from || !(res?.chunk || []).length) break;
+      }
+      const toEvent = c.getEventMapper();
+      for (const raw of chunk) {
+        const sum = raw?.unsigned?.['m.relations']?.['m.thread'];
+        if (!raw?.event_id || !sum) continue;
+        listed.set(raw.event_id, { count: sum.count || 1, last: sum.latest_event?.origin_server_ts || raw.origin_server_ts || 0 });
+        if (room.findEventById(raw.event_id) || typeof farRoots.get(raw.event_id) === 'object') continue;
+        try {
+          const ev = toEvent(raw);
+          if (ev.isEncrypted?.() && c.decryptEventIfNeeded) await c.decryptEventIfNeeded(ev);
+          farRoots.set(raw.event_id, ev);
+        } catch (e) { /* asked for by itself when listed (rootOf) */ }
+      }
+    } catch (e) { return; }                // a server without the list: the conversations among the loaded messages, as before
+    if (alive) redraw();
+  }
+  // An opened conversation's own messages come from the server too: the ones further back than the page holds
+  // would be missing from it (only its first message and whatever recent replies were loaded).
+  let farReplies = [];                     // this conversation's messages the room's loaded part does not hold
+  async function askReplies() {
+    if (!room || !threadId || isNew || !c.relations) return;
+    try {
+      const res = await c.relations(room.roomId, threadId, 'm.thread', null, { limit: 100 });
+      farReplies = (res?.events || []).filter((e) => e && e.getId && e.getId() !== threadId);
+    } catch (e) { return; }
+    if (alive) redraw();
+  }
   function thinking(text) {
     const box = h('div', { class: 'mx-steps' }, loading());
     const d = h('details', { class: 'mx-think', ontoggle: async () => {
@@ -951,8 +994,13 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   function threadsNow() {
     if (!room) return [];
     const since = Date.now() - THREAD_DAYS * 86400000;
-    const list = [...replyMap].map(([id, r]) => ({ id, root: rootOf(id), count: r.count, last: r.last }))
-      .filter((t) => !t.root?.isDecryptionFailure() && !(briefs.has(t.id) && t.count <= 1) && t.last >= since)
+    const ids = new Set([...replyMap.keys(), ...listed.keys()]);
+    const most = (id, k) => Math.max(replyMap.get(id)?.[k] || 0, listed.get(id)?.[k] || 0);
+    // A scheduled message nobody answered is not a conversation: known from the loaded messages (briefs), or, for one
+    // only the server listed, from its first message being a job's.
+    const brief = (t) => briefs.has(t.id) || (!replyMap.has(t.id) && !!cronJob(t.root));
+    const list = [...ids].map((id) => ({ id, root: rootOf(id), count: most(id, 'count'), last: most(id, 'last') }))
+      .filter((t) => !t.root?.isDecryptionFailure() && !(brief(t) && t.count <= 1) && t.last >= since)
       // Its first message still on its way: the title it had last time; one never listed waits for it (a scheduled
       // message nobody answered is not a conversation, and only its first message says so). Not to be had: "Conversation".
       .filter((t) => t.root || keptTitles[t.id] || farRoots.get(t.id) === 'failed')
@@ -960,7 +1008,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       .sort((a, b) => b.last - a.last);
     let changed = false;
     for (const t of list) if (t.known && keptTitles[t.id] !== t.title) { keptTitles[t.id] = t.title; changed = true; }
-    if (Object.keys(keptTitles).length > 60) for (const id of Object.keys(keptTitles)) if (!replyMap.has(id)) { delete keptTitles[id]; changed = true; }
+    if (Object.keys(keptTitles).length > 60) for (const id of Object.keys(keptTitles)) if (!ids.has(id)) { delete keptTitles[id]; changed = true; }
     if (changed) keep(`chat.titles.${room.roomId}`, keptTitles);
     return list;
   }
@@ -998,18 +1046,22 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
 
   // The events of what is on screen: the main timeline, or one thread (its first message, then the replies).
   function eventsNow() {
-    const all = keepMine(room.getLiveTimeline().getEvents());
-    if (!threadId || isNew) return all;
+    const held = keepMine(room.getLiveTimeline().getEvents());
+    if (!threadId || isNew) return held;
+    const have = new Set(held.map((e) => e.getId()));
+    const far = farReplies.filter((e) => !have.has(e.getId()));
+    const all = far.length ? [...far, ...held].sort((a, b) => a.getTs() - b.getTs()) : held;
     const rootEv = all.find((e) => e.getId() === threadId) || rootOf(threadId);
     // A reaction, an edit or a take-back carries no conversation of its own (the library gives it none), so the ones
     // about a message of this conversation come along (3 Dec: a 👍 inside a conversation was sent and never shown).
-    const here = new Set([threadId, ...all.filter((e) => e.threadRootId === threadId).map((e) => e.getId())]);
+    const farIds = new Set(far.map((e) => e.getId()));
+    const here = new Set([threadId, ...all.filter((e) => e.threadRootId === threadId || farIds.has(e.getId())).map((e) => e.getId())]);
     const about = (e) => {
       if (e.getType() === 'm.room.redaction') return true;
       const rel = e.getContent()['m.relates_to'] || e.getWireContent()?.['m.relates_to'];
       return !!rel && (rel.rel_type === 'm.annotation' || rel.rel_type === 'm.replace') && here.has(rel.event_id);
     };
-    return [rootEv, ...all.filter((e) => e.getId() !== threadId && (e.threadRootId === threadId || about(e)))].filter(Boolean);
+    return [rootEv, ...all.filter((e) => e.getId() !== threadId && (e.threadRootId === threadId || farIds.has(e.getId()) || about(e)))].filter(Boolean);
   }
   // What you sent from this page stays on it (1 Dec: a message to an agent went from the chat as it was sent, and
   // came back only after a refresh; the server had it, the agent answered it). The library's own copy of each one is kept
@@ -1495,6 +1547,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       : [none(`None in the last ${ARCHIVE_DAYS} days.`)]));
   }).catch(() => archive.replaceChildren(none('Could not list them just now.')));
 
+  askThreads(); askReplies();                // the list and an opened conversation's messages: from the server, drawn when they come
   // Enough history for 30 days of conversations (a few pages back at most).
   if (room) {
     for (let i = 0; i < 4; i++) {
