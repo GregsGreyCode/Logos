@@ -209,14 +209,26 @@ def test_the_deploy_tools_can_load_it_without_aiohttp():
 # ── an exchange at the house speaker (2 Dec) ─────────────────────────────────────────────────
 
 def test_the_plugin_says_when_a_message_is_a_speaker_exchange(monkeypatch):
-    """logos-speaker-chat posts through the same send; its org.logos.speaker mark goes along with the words."""
+    """logos-speaker-chat posts through the same send; its org.logos.speaker mark goes along with the words.
+
+    Each note goes to the thread pool and is never waited on, so notes can finish in any order:
+    match them by event id, not by position (the first one is held back to prove it)."""
+    import time
     p = load_plugin()
-    notes = []
-    monkeypatch.setattr(p, "note", lambda event_id, text, conf, **kw: notes.append((event_id, kw.get("speaker"))))
+    notes = {}
+
+    def note(event_id, text, conf, **kw):
+        if event_id == "$1":
+            time.sleep(0.05)
+        notes[event_id] = kw.get("speaker")
+    monkeypatch.setattr(p, "note", note)
 
     class Adapter:
+        sent = 0
+
         async def _send_room_message(self, chat_id, content):
-            return "$new"
+            Adapter.sent += 1
+            return f"${Adapter.sent}"
     p.patch(Adapter, {p.TOKEN_ENV: "t", p.URL_ENV: "http://x/api/v2/alert-text", p.AGENT_ENV: "house"})
 
     async def run():
@@ -226,9 +238,8 @@ def test_the_plugin_says_when_a_message_is_a_speaker_exchange(monkeypatch):
         await a._send_room_message("!r", {"msgtype": "m.text", "body": "🔊 Heard at the house speaker: …",
                                           p.SPEAKER_KEY: {"heard": "what's on", "late": True}})
         await a._send_room_message("!r", {"msgtype": "m.text", "body": "Hello"})
-        await asyncio.sleep(0.05)
-    asyncio.run(run())
-    assert notes == [("$new", {"who": "Alex", "late": False}), ("$new", {"who": "", "late": True}), ("$new", None)]
+    asyncio.run(run())                                                    # waits for the thread pool on the way out
+    assert notes == {"$1": {"who": "Alex", "late": False}, "$2": {"who": "", "late": True}, "$3": None}
 
 
 def test_the_plugin_sends_the_speaker_field(monkeypatch):
