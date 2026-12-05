@@ -69,6 +69,7 @@ def adapter_class():
             return reacts_to in self.prompts
 
         async def _resolve_message_context(self, room_id, sender, event_id, body, content, relates, mention_claimed=False):
+            self.relations = getattr(self, "relations", []) + [relates]
             if not (self.gate or mention_claimed):
                 return None
             return body, True, "dm", None, "Gary", types.SimpleNamespace(chat_id=room_id, user_id=sender)
@@ -241,3 +242,30 @@ def test_hermes_marks_and_replies_land_on_the_real_message(rx):
     run(a._send_reaction(ROOM, "$q#again-123", "👀"))
     a._apply_relation_metadata({}, reply_to="$q#again-123", metadata=None)
     assert sent == {"reaction": "$q", "reply_to": "$q"}
+
+
+def test_a_reaction_in_a_side_conversation_stays_in_it(rx, monkeypatch):
+    """5 Dec: 🔁 on a message in a side conversation sent it again into the main chat."""
+    cls = adapter_class()
+    a, eid = sent_reply(rx, cls)
+    thread = {"rel_type": "m.thread", "event_id": "$root", "m.in_reply_to": {"event_id": "$other"}}
+    messages = {"$q": (GARY, {"msgtype": "m.text", "body": "Send it here", "m.relates_to": thread}),
+                eid: (BOT, {"msgtype": "m.text", "body": REPLY, "m.relates_to": thread}),
+                "$main": (GARY, {"msgtype": "m.text", "body": "In the main chat"})}
+
+    async def message(adapter, room_id, event_id):
+        return messages[event_id]
+    monkeypatch.setattr(rx, "_message", message)
+    kept = {"rel_type": "m.thread", "event_id": "$root"}            # the conversation only, not what it replied to
+    assert run(a._handle_choice_picker_reaction(ROOM, "$q", "🔁", GARY)) is True
+    assert a.relations[-1] == kept and a.handled[-1].text == "Send it here"
+    assert run(a._handle_choice_picker_reaction(ROOM, eid, next(iter(rx.COMMANDS)), GARY)) is True
+    assert a.relations[-1] == kept
+    assert run(a._handle_choice_picker_reaction(ROOM, "$main", "🔁", GARY)) is True
+    assert a.relations[-1] == {}
+
+    async def broken(*_a):
+        raise RuntimeError("gone")
+    monkeypatch.setattr(rx, "_message", broken)                      # not readable: the main chat, as before
+    assert run(a._handle_choice_picker_reaction(ROOM, eid, next(iter(rx.COMMANDS)), GARY)) is True
+    assert a.relations[-1] == {}

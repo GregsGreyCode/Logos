@@ -168,15 +168,14 @@ def _authorized(adapter, source) -> bool:
         return False
 
 
-async def _own_text(adapter, room_id: str, event_id: str, sender: str):
-    """The text of ``sender``'s own message ``event_id``, fetched and decrypted; None otherwise."""
+async def _message(adapter, room_id: str, event_id: str):
+    """(sender, content) of the message ``event_id``, fetched and decrypted; None when it cannot be read."""
     from mautrix.types import EventID, EventType, RoomID
     client = getattr(adapter, "_client", None)
     if client is None:
         return None
     evt = await client.get_event(RoomID(room_id), EventID(event_id))
-    if str(getattr(evt, "sender", "")) != sender:
-        return None                                   # only its sender may send it again
+    who = str(getattr(evt, "sender", ""))
     if getattr(evt, "type", None) == EventType.ROOM_ENCRYPTED:
         crypto = getattr(client, "crypto", None)
         if crypto is None:
@@ -184,6 +183,30 @@ async def _own_text(adapter, room_id: str, event_id: str, sender: str):
         evt = await crypto.decrypt_megolm_event(evt)
     content = evt.content
     content = content if isinstance(content, dict) else (content.serialize() if hasattr(content, "serialize") else {})
+    return who, content
+
+
+async def _conversation(adapter, room_id: str, event_id: str) -> dict:
+    """The conversation the message ``event_id`` is in, as the relation hermes reads it from: empty for the main
+    chat. A reaction's turn was built with no relation at all, so 🔁 on a message in a side conversation sent it
+    again into the main chat, and the answer came there (5 Dec: asked to "deliver in this conversation", the agent
+    then meant the main chat). Only the conversation is passed on, never what the message replied to."""
+    try:
+        found = await _message(adapter, room_id, event_id)
+        rel = (found[1].get("m.relates_to") or {}) if found else {}
+        if rel.get("rel_type") == "m.thread" and rel.get("event_id"):
+            return {"rel_type": "m.thread", "event_id": str(rel["event_id"])}
+    except Exception as e:
+        logger.info("reactions: could not tell the message's conversation (%s)", type(e).__name__)
+    return {}
+
+
+async def _own_text(adapter, room_id: str, event_id: str, sender: str):
+    """The text of ``sender``'s own message ``event_id``, fetched and decrypted; None otherwise."""
+    found = await _message(adapter, room_id, event_id)
+    if not found or found[0] != sender:
+        return None                                   # only its sender may send it again
+    content = found[1]
     if content.get("msgtype") not in ("m.text",) or (content.get("m.relates_to") or {}).get("rel_type") == "m.replace":
         return None
     return str(content.get("body") or "") or None
@@ -199,12 +222,13 @@ async def resend(adapter, room_id: str, event_id: str, sender: str) -> bool:
     if not body:
         return False
     content = {"msgtype": "m.text", "body": body}
-    ctx = await adapter._resolve_message_context(room_id, sender, event_id, body, content, {}, mention_claimed=True)
+    where = await _conversation(adapter, room_id, event_id)
+    ctx = await adapter._resolve_message_context(room_id, sender, event_id, body, content, where, mention_claimed=True)
     if ctx is None or not _authorized(adapter, ctx[5]):
         _log("refused", room=room_id[:12])
         return True
     fresh = f"{event_id}{AGAIN}{int(time.time() * 1000)}"
-    event = await adapter._build_inbound_event(room_id, sender, fresh, body, content, {}, ctx=ctx)
+    event = await adapter._build_inbound_event(room_id, sender, fresh, body, content, where, ctx=ctx)
     if event is not None:
         _log("resend", room=room_id[:12])
         await adapter.handle_message(event)
@@ -223,7 +247,8 @@ async def on_reaction(adapter, room_id: str, reacts_to: str, key: str, sender: s
     content = {"msgtype": "m.text", "body": body}
     # The reaction addresses the agent as plainly as an @mention would (group rooms ask for one).
     # hermes takes the message text from this context, not from what _build_inbound_event is given.
-    ctx = await adapter._resolve_message_context(room_id, sender, reacts_to, body, content, {}, mention_claimed=True)
+    where = await _conversation(adapter, room_id, reacts_to)      # the answer belongs where the message is
+    ctx = await adapter._resolve_message_context(room_id, sender, reacts_to, body, content, where, mention_claimed=True)
     if ctx is None:
         return True
     display_name, source = ctx[4], ctx[5]
@@ -234,7 +259,7 @@ async def on_reaction(adapter, room_id: str, reacts_to: str, key: str, sender: s
     if command:
         # The turn's id is the reacted message's: hermes puts its 👀 / ✅ on it. An id of no real
         # event showed in Element X as two "Unsupported event" lines (22 Nov).
-        event = await adapter._build_inbound_event(room_id, sender, reacts_to, body, content, {}, ctx=ctx)
+        event = await adapter._build_inbound_event(room_id, sender, reacts_to, body, content, where, ctx=ctx)
         if event is not None:
             event.reply_to_message_id = reacts_to
             event.reply_to_text = text
