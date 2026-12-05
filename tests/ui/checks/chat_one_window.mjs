@@ -1,5 +1,5 @@
 // One window runs the chat (1 Dec): the installed app and a Chrome tab on one computer each ran it on the same
-// encryption store, and Mira's library refused two of Béré's messages as replays ("Duplicate message index").
+// encryption store, and Mira's library refused two of Béla's messages as replays ("Duplicate message index").
 // Part 1, the real mx.js lock, two windows of one browser profile: the second does not start the chat and says so;
 // its "Use here" takes the chat, and the first stops its own and says so. Part 2, the bar on the dashboard.
 import { createRequire } from 'module';
@@ -54,7 +54,7 @@ await c2.close(); await a.close();
 
 // Part 2: the dashboard's bar.
 const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
-await page.goto(`${base}/#/chat/greg`); await page.waitForTimeout(2000);
+await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(2000);
 ok(await page.locator('.elsewhere-bar').count() === 0, 'no bar while this window has the chat');
 await page.evaluate(() => window.__mx.goElsewhere()); await page.waitForTimeout(300);
 const bar = page.locator('.elsewhere-bar');

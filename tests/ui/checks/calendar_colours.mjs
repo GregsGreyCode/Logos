@@ -39,7 +39,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await btn.click(); await page.waitForTimeout(250);
   await page.locator('.cal-types-pick[data-part="edit"]').click(); await page.waitForTimeout(250);   // 3 Dec: the colours are in Edit an event type
   const rows = await page.locator('.cal-colour-row').allInnerTexts();
-  ok(rows.map((t) => t.trim()).join() === 'Yours,Household,Other,Béré', `${n}: a picker for each calendar (${rows.map((t) => t.trim())})`);
+  ok(rows.map((t) => t.trim()).join() === 'Yours,Household,Other,Béla', `${n}: a picker for each calendar (${rows.map((t) => t.trim())})`);
   await pick(page, 'other', '#ff00aa'); await page.waitForTimeout(300);
   ok(JSON.stringify(kept) === JSON.stringify({ other: '#ff00aa' }), `${n}: the pick is saved with your login (${JSON.stringify(kept)})`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);

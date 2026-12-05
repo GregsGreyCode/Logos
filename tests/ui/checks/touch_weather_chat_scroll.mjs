@@ -17,7 +17,7 @@ const dk = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 await dk.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await dk.waitForTimeout(1800);
 ok(await dk.evaluate(() => getComputedStyle(document.querySelector('.home-weather')).userSelect !== 'none'), 'desktop: text can still be selected');
 // 3. chat stays at the newest message as it grows
-await dk.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await dk.waitForTimeout(2500);
+await dk.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await dk.waitForTimeout(2500);
 await dk.evaluate(() => { const log = document.querySelector('.chat .log'); for (let i = 0; i < 40; i++) { const d = document.createElement('div'); d.style.height = '60px'; d.textContent = 'filler ' + i; log.append(d); } });
 await dk.waitForTimeout(300);
 const gap = await dk.evaluate(() => { const l = document.querySelector('.chat .log'); return l.scrollHeight - l.scrollTop - l.clientHeight; });

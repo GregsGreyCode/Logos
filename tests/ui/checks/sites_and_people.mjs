@@ -22,7 +22,7 @@ for (const phone of [true, false]) {
   ok(await page.locator('#view table:not(.audit-grid)').count() === 0, `${n}: People: no table`);
   const people = page.locator('section[aria-label="People"] .set-row');
   ok(await people.count() === 2 && await people.locator('.set-icon').count() === 2 && await people.locator('.set-chevron').count() === 2, `${n}: each person a row: icon, name, chevron`);
-  ok(/@greg · you/.test(await people.first().locator('.set-value').textContent()), `${n}: with a status line`);
+  ok(/@gary · you/.test(await people.first().locator('.set-value').textContent()), `${n}: with a status line`);
   ok(await page.locator('section[aria-label="Invited"] .set-row.two-line').count() === 1, `${n}: invited people in the same row style`);
   ok(!(await page.locator('form[aria-label="Add a person"]').isVisible()) && await page.getByRole('button', { name: 'Add a person' }).isVisible(), `${n}: Add a person is a button`);
   ok(await page.locator('.network-sites').count() === 0, `${n}: the sites are no longer listed in full here`);
@@ -37,36 +37,36 @@ for (const phone of [true, false]) {
   await tap(sitesRow); await page.waitForTimeout(1800);
   ok(page.url().endsWith('#/settings/sites'), `${n}: the row opens the Sites page`);
   // 3 Dec (lists one line each): a group per agent; a site opens its details, where it is taken away or a deny lifted.
-  const greg = page.locator('section[data-agent="greg"]'), home = page.locator('section[data-agent="household"]');
-  ok(await greg.count() === 1 && await home.count() === 1, `${n}: grouped by agent`);
-  ok(/13 allowed, 1 denied/.test(await greg.locator('.st-h').textContent()), `${n}: each with its count`);
-  ok(await greg.locator('.site-row').count() === 10, `${n}: ten rows, then…`);
-  const more = greg.locator('.sites-more');
-  ok(/4 more/.test(await greg.locator('.st-row', { has: page.locator('.sites-more') }).textContent()), `${n}: "4 more"`);
+  const gary = page.locator('section[data-agent="gary"]'), home = page.locator('section[data-agent="household"]');
+  ok(await gary.count() === 1 && await home.count() === 1, `${n}: grouped by agent`);
+  ok(/13 allowed, 1 denied/.test(await gary.locator('.st-h').textContent()), `${n}: each with its count`);
+  ok(await gary.locator('.site-row').count() === 10, `${n}: ten rows, then…`);
+  const more = gary.locator('.sites-more');
+  ok(/4 more/.test(await gary.locator('.st-row', { has: page.locator('.sites-more') }).textContent()), `${n}: "4 more"`);
   await tap(more); await page.waitForTimeout(200);
-  ok(await greg.locator('.site-row').count() === 14, `${n}: then all of them`);
-  ok(/Allowed once · until/.test(await greg.locator('.site-once').textContent()) && /Denied · until/.test(await greg.locator('.site-deny').textContent()), `${n}: allowed once and denied say until when`);
+  ok(await gary.locator('.site-row').count() === 14, `${n}: then all of them`);
+  ok(/Allowed once · until/.test(await gary.locator('.site-once').textContent()) && /Denied · until/.test(await gary.locator('.site-deny').textContent()), `${n}: allowed once and denied say until when`);
   await page.locator('.sites-tools input').fill('tracker'); await page.waitForTimeout(200);
   ok(await page.locator('.site-row').count() === 1 && /tracker\.example\.net/.test(await page.locator('.site-row').textContent()), `${n}: the search finds a site`);
   await page.locator('.sites-tools input').fill(''); await page.waitForTimeout(200);
-  ok(await greg.locator('button', { hasText: 'Remove' }).count() === 0, `${n}: no Remove on the page itself: one line a site`);
+  ok(await gary.locator('button', { hasText: 'Remove' }).count() === 0, `${n}: no Remove on the page itself: one line a site`);
   if (phone) await page.screenshot({ path: `${OUT}/sites-edit-${n}.png`, fullPage: true });
   else await page.screenshot({ path: `${OUT}/sites-edit-${n}.png` });
-  await tap(greg.locator('.site-row', { hasText: 'site01.example.org' }).locator('.st-open')); await page.waitForTimeout(300);
+  await tap(gary.locator('.site-row', { hasText: 'site01.example.org' }).locator('.st-open')); await page.waitForTimeout(300);
   await tap(page.locator('.pick-panel').getByRole('button', { name: /^Remove site01/ })); await page.waitForTimeout(400);
-  ok(sent.some((s) => s.startsWith('/api/v2/network-sites/greg/remove') && s.includes('site01.example.org')), `${n}: Remove takes it away`);
-  await tap(greg.locator('.site-deny .st-open')); await page.waitForTimeout(300);
+  ok(sent.some((s) => s.startsWith('/api/v2/network-sites/gary/remove') && s.includes('site01.example.org')), `${n}: Remove takes it away`);
+  await tap(gary.locator('.site-deny .st-open')); await page.waitForTimeout(300);
   await tap(page.locator('.pick-panel').getByRole('button', { name: /^Lift/ })); await page.waitForTimeout(400);
-  ok(sent.some((s) => s.startsWith('/api/v2/network-sites/greg/undeny') && s.includes('tracker.example.net')), `${n}: Lift ends the deny early`);
+  ok(sent.some((s) => s.startsWith('/api/v2/network-sites/gary/undeny') && s.includes('tracker.example.net')), `${n}: Lift ends the deny early`);
   const addSite = async (v) => {
-    await tap(greg.locator('.site-add-open')); await page.waitForTimeout(300);
+    await tap(gary.locator('.site-add-open')); await page.waitForTimeout(300);
     const add = page.locator('.pick-panel .site-add');
     await add.locator('input').fill(v); await tap(add.getByRole('button', { name: 'Add' })); await page.waitForTimeout(400);
   };
   await addSite('https://news.example.com/today');
-  ok(sent.some((s) => s.startsWith('/api/v2/network-sites/greg/add') && s.includes('"host":"news.example.com"') && s.includes('"port":443')), `${n}: Add sends the site's name alone`);
+  ok(sent.some((s) => s.startsWith('/api/v2/network-sites/gary/add') && s.includes('"host":"news.example.com"') && s.includes('"port":443')), `${n}: Add sends the site's name alone`);
   // A refusal is said as the server says it.
-  await page.route('**/network-sites/greg/add', (r) => r.fulfill({ status: 400, json: { error: 'refused', message: 'nas.local cannot be allowed: a name inside a home network.' } }));
+  await page.route('**/network-sites/gary/add', (r) => r.fulfill({ status: 400, json: { error: 'refused', message: 'nas.local cannot be allowed: a name inside a home network.' } }));
   await addSite('nas.local');
   ok(/cannot be allowed: a name inside a home network/.test(await page.locator('.pick-panel [role=status]').last().textContent()), `${n}: a site that may not be allowed says why`);
   await tap(page.locator('.pick-panel .pick-close')); await page.waitForTimeout(300);
@@ -80,7 +80,7 @@ for (const phone of [true, false]) {
   const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
   page.on('pageerror', (e) => errs.push(e.message));
   await page.route('**/api/v2/network', (r) => r.fulfill({ json: { requests: [], is_admin: false, agents: [
-    { name: 'household', display_name: 'Household agent', yours: true, people: ['greg', 'bere'], always: [{ host: 'weather.example.org', port: 443, by: 'bere' }], once: [], deny: [] }] } }));
+    { name: 'household', display_name: 'Household agent', yours: true, people: ['gary', 'bela'], always: [{ host: 'weather.example.org', port: 443, by: 'bela' }], once: [], deny: [] }] } }));
   await page.goto(`${BASE}/#/settings/sites`); await page.waitForTimeout(1800);
   ok(await page.locator('section.site-agent').count() === 1 && await page.locator('.site-row').count() === 1, 'member: their one agent, its sites in view');
   await page.close();

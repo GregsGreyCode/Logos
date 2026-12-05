@@ -11,7 +11,7 @@ const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 // "Restart now" (the agent's banner, with a change waiting for a restart) asks first ("Restart …?"): a confirm on top
 // of the agent's settings.
 async function pending(page) {
-  await page.route('**/api/v2/agents/greg/settings', async (r) => {
+  await page.route('**/api/v2/agents/gary/settings', async (r) => {
     if (r.request().method() !== 'GET') return r.continue();
     const res = await r.fetch(); r.fulfill({ response: res, json: { ...(await res.json()), pending: true } });
   });
@@ -36,11 +36,11 @@ for (const [label, opts, want] of SIZES) {
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await pending(page);
-  await page.goto(`${BASE}/#/agents/greg/settings`); await page.waitForTimeout(1800);
+  await page.goto(`${BASE}/#/agents/gary/settings`); await page.waitForTimeout(1800);
   const { width: W, height: H } = opts.viewport;
   const panel = await openAsk(page);
   ok(await panel.isVisible() && /Restart/.test(await panel.innerText()), `${label}: the confirm opens on top of the page`);
-  ok(page.url().endsWith('#/agents/greg/settings'), `${label}: without leaving the page`);
+  ok(page.url().endsWith('#/agents/gary/settings'), `${label}: without leaving the page`);
   const b = await panel.boundingBox();
   const grip = await page.locator('.ask-panel .dialog-grip').isVisible();
   if (want === 'sheet') {
@@ -105,7 +105,7 @@ for (const [label, opts, want] of SIZES) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   await pending(page);
-  await page.goto(`${BASE}/#/agents/greg/settings`); await page.waitForTimeout(1800);
+  await page.goto(`${BASE}/#/agents/gary/settings`); await page.waitForTimeout(1800);
   const panel = await openAsk(page);
   ok(await panel.evaluate((el) => getComputedStyle(el).animationName) === 'none', 'reduced motion: the sheet does not slide in');
   await ctx.close();
@@ -116,7 +116,7 @@ for (const [label, opts, want] of SIZES) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const atBottom = async (sel) => { const b = await page.locator(sel).boundingBox(); return b && Math.abs(b.y + b.height - 844) <= 1.5; };
-  await page.goto(`${BASE}/#/agents/greg`); await page.waitForTimeout(1800);
+  await page.goto(`${BASE}/#/agents/gary`); await page.waitForTimeout(1800);
   await page.locator('button', { hasText: '+ New routine' }).tap(); await page.waitForTimeout(400);
   ok(await atBottom('.ask-panel[aria-label="New routine"]') && await page.locator('.ask-panel[aria-label="New routine"] .dialog-grip').isVisible(), 'New routine: a sheet from the bottom');
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);

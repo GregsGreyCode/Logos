@@ -17,9 +17,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const now = () => Date.now() / 1000;
   let timers = [
-    { id: 'p1', label: 'pasta', kind: 'timer', duration: 480, end: now() + 300, left: 300, state: 'running', who: 'greg', where: 'speaker' },
+    { id: 'p1', label: 'pasta', kind: 'timer', duration: 480, end: now() + 300, left: 300, state: 'running', who: 'gary', where: 'speaker' },
     { id: 'e1', label: 'eggs', kind: 'timer', duration: 360, end: now() - 5, left: 0, state: 'ringing', who: '', where: 'speaker', rang_at: now() - 5 },
-    { id: 'b1', label: '', kind: 'timer', duration: 600, end: now() + 400, left: 400, state: 'paused', who: 'greg', where: '' },
+    { id: 'b1', label: '', kind: 'timer', duration: 600, end: now() + 400, left: 400, state: 'paused', who: 'gary', where: '' },
   ];
   const posts = [];
   const listing = () => ({ state: timers.some((t) => t.state === 'ringing') ? 'needs' : 'ok', timers, now: now(), at: now(),
@@ -42,7 +42,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
         else if (m[2] === 'resume' && t) { t.state = 'running'; t.end = now() + t.left; }
       } else {
         const secs = body.seconds || 420;
-        timers.push({ id: `n${timers.length}`, label: body.label || '', kind: 'timer', duration: secs, end: now() + secs, left: secs, state: 'running', who: 'greg', where: '' });
+        timers.push({ id: `n${timers.length}`, label: body.label || '', kind: 'timer', duration: secs, end: now() + secs, left: secs, state: 'running', who: 'gary', where: '' });
       }
     }
     return r.fulfill({ json: listing() });
@@ -100,8 +100,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 {
   const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
   const now = () => Date.now() / 1000;
-  let timers = [{ id: 'p1', label: 'pasta', kind: 'timer', duration: 480, end: now() + 300, left: 300, state: 'running', who: 'greg', where: '' },
-    { id: 'r1', label: 'rice', kind: 'timer', duration: 600, end: now() + 500, left: 500, state: 'running', who: 'greg', where: '' }];
+  let timers = [{ id: 'p1', label: 'pasta', kind: 'timer', duration: 480, end: now() + 300, left: 300, state: 'running', who: 'gary', where: '' },
+    { id: 'r1', label: 'rice', kind: 'timer', duration: 600, end: now() + 500, left: 500, state: 'running', who: 'gary', where: '' }];
   const listing = () => ({ state: 'ok', timers: JSON.parse(JSON.stringify(timers)), now: now(), at: now(), summary: `${timers.length} running` });
   const posts = []; let looking = 0, looked = 0;
   await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();

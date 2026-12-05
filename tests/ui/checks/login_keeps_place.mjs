@@ -10,7 +10,7 @@ const fn = src.match(/function keepHash\(\) \{[^\n]*\}/);
 ok(!!fn, 'the login page has keepHash');
 const keep = (hash) => new Function('location', `${fn[0]}; return keepHash();`)({ hash });
 ok(keep('#/chat/room/!hTfw642zHuebo9BSK6_qwVbfQKTf41q6cy2jhntq71Y') === '#/chat/room/!hTfw642zHuebo9BSK6_qwVbfQKTf41q6cy2jhntq71Y', 'a notification\'s chat address is kept');
-ok(keep('#/chat/greg/group/%21abc%3Aserver') === '#/chat/greg/group/%21abc%3Aserver', 'an encoded one too');
+ok(keep('#/chat/gary/group/%21abc%3Aserver') === '#/chat/gary/group/%21abc%3Aserver', 'an encoded one too');
 ok(keep('') === '', 'no address: nothing added');
 for (const bad of ['#javascript:alert(1)', '#//evil.example/x', '#/a b', '#/x"onload=1', "#/x'y", '#/<script>']) ok(keep(bad) === '', `not carried over: ${bad}`);
 ok((src.match(/appHome\(\) \+ keepHash\(\)/g) || []).length === 3, 'all three ways past the login page keep it (already signed in, signed in, set up)');

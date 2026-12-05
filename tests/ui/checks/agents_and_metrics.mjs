@@ -19,9 +19,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.route('**/api/v2/widgets', (r) => r.fulfill({ json: { widgets: [{ id: 'agents', name: 'Agents today', who: 'home', refresh: 60, set_up: true, can_set_up: true, fields: [],
     about: 'What each of your agents did today.' }] } }));
   await page.route('**/api/v2/widgets/agents', (r) => r.fulfill({ json: { state: 'ok', summary: 'AI computer on', at: now, model_up: true, items: [
-    { agent: 'greg', name: "Greg's agent", ready: true, messages: 6, last: now - 1800, total: 120 },
+    { agent: 'gary', name: "Gary's agent", ready: true, messages: 6, last: now - 1800, total: 120 },
     { agent: 'household', name: 'Household agent', ready: true, messages: 0, last: now - 86400 * 2, total: 40 },
-    { agent: 'bere', name: "Béré's agent", ready: false, messages: 0, last: 0, total: 3 }] } }));
+    { agent: 'bela', name: "Béla's agent", ready: false, messages: 0, last: 0, total: 3 }] } }));
   await page.route('**/api/v2/metrics', async (r) => {
     if (r.request().method() === 'PUT') {
       const b = r.request().postDataJSON(); puts.push(b);

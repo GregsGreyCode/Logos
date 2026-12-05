@@ -16,8 +16,8 @@ const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const put = (body) => fetch(`${BASE}/api/v2/permissions`, { method: 'PUT', body: JSON.stringify(body) }).then((r) => r.json());
 const reset = (how = {}) => put({ reset: true, ...how });
-const lower = (cell, level, agent = 'greg') => put({ changes: [{ agent, cell, level }] });
-const BANNER = '.perm-restart-banner[data-agent="greg"]';
+const lower = (cell, level, agent = 'gary') => put({ changes: [{ agent, cell, level }] });
+const BANNER = '.perm-restart-banner[data-agent="gary"]';
 
 async function goto(page) {
   await page.goto(`${BASE}/#/settings/permissions`);
@@ -43,7 +43,7 @@ for (const phone of [false, true]) {
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
-  const cellSel = (ab) => (phone ? `.perm-value[data-ability="${ab}"]` : `.perm-cell[data-ability="${ab}"][data-agent="greg"]`);
+  const cellSel = (ab) => (phone ? `.perm-value[data-ability="${ab}"]` : `.perm-cell[data-ability="${ab}"][data-agent="gary"]`);
 
   // 1. Nothing lowered: no banner. A change that is nothing to the agent's sandbox (timers): still none.
   await reset();
@@ -65,8 +65,8 @@ for (const phone of [false, true]) {
   if (!phone) await page.locator('.perm-change').click();
   const applies = page.locator('.perm-edit-sheet .perm-applies');
   const said = await applies.innerText();
-  ok(/^Applies at once/.test(said) && /follow at its next restart, whatever it is for/.test(said) && /routine for calendar events from email stops at once/.test(said) && /Greg's agent/.test(said) && await applies.getAttribute('data-restart') === 'follows',
-    `${name}: the form says it applies at once and that Greg's agent must restart for its tools, its routine stopping at once ("${said.slice(0, 60)}…")`);
+  ok(/^Applies at once/.test(said) && /follow at its next restart, whatever it is for/.test(said) && /routine for calendar events from email stops at once/.test(said) && /Gary's agent/.test(said) && await applies.getAttribute('data-restart') === 'follows',
+    `${name}: the form says it applies at once and that Gary's agent must restart for its tools, its routine stopping at once ("${said.slice(0, 60)}…")`);
   await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
   await page.locator('.perm-edit-sheet .fs-save').click();
   await page.waitForTimeout(700);
@@ -75,7 +75,7 @@ for (const phone of [false, true]) {
   const banner = page.locator(BANNER);
   ok(await banner.isVisible() && await state(page) === 'waiting', `${name}: a banner for the agent appears`);
   const status = await banner.locator('.apply-status').innerText();
-  ok(status === "3 changes are waiting for Greg's agent to restart", `${name}: it says "N changes are waiting for <agent> to restart" ("${status}")`);
+  ok(status === "3 changes are waiting for Gary's agent to restart", `${name}: it says "N changes are waiting for <agent> to restart" ("${status}")`);
   ok(await banner.locator('.perm-wait-list li').count() === 3 && /Email › Read: No access is in force; its tools follow/.test(await banner.locator('.perm-wait-list').innerText()),
     `${name}: and lists each change, in the page's words`);
   const note = await banner.locator('.apply-note').innerText();
@@ -97,13 +97,13 @@ for (const phone of [false, true]) {
   await page.evaluate(() => scrollTo(0, 0));
   await banner.locator('.perm-restart-now').click();
   const sure = page.locator('.ask-panel').last();
-  ok(/Restart Greg's agent\?/.test(await sure.innerText()) && /about a minute/.test(await sure.innerText()), `${name}: Restart now asks first and says what it costs`);
+  ok(/Restart Gary's agent\?/.test(await sure.innerText()) && /about a minute/.test(await sure.innerText()), `${name}: Restart now asks first and says what it costs`);
   await sure.locator('.ask-no').click(); await page.waitForTimeout(300);
   ok(await state(page) === 'waiting', `${name}: Cancel restarts nothing`);
   await banner.locator('.perm-restart-now').click();
   await page.locator('.ask-panel button[type="submit"]').last().click();
   ok(await until(page, 'restarting', 3000), `${name}: it shows the restart under way`);
-  ok(/Restarting Greg's agent with the new permissions/.test(await banner.locator('.apply-status').innerText()) && await banner.locator('.apply-bar').isVisible()
+  ok(/Restarting Gary's agent with the new permissions/.test(await banner.locator('.apply-status').innerText()) && await banner.locator('.apply-bar').isVisible()
     && await banner.locator('button').count() === 0, `${name}: with progress, and no button to press twice`);
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}permissions-restart-running.png` });
   ok(await until(page, 'done'), `${name}: it ends`);
@@ -120,7 +120,7 @@ for (const phone of [false, true]) {
   ok(await state(page) === 'waiting' && /1 change is waiting/.test(await banner.locator('.apply-status').innerText()), `${name}: raising a cell back waits for the restart as well ("1 change is waiting")`);
   await banner.locator('.perm-restart-discard').click();
   const drop = page.locator('.ask-panel').last();
-  ok(/Discard the change waiting for Greg's agent\?/.test(await drop.innerText()) && /Email › Read back to No access/.test(await drop.innerText()) && /Nothing restarts/.test(await drop.innerText()),
+  ok(/Discard the change waiting for Gary's agent\?/.test(await drop.innerText()) && /Email › Read back to No access/.test(await drop.innerText()) && /Nothing restarts/.test(await drop.innerText()),
     `${name}: Discard says what goes back to what, and that nothing restarts`);
   await drop.locator('button[type="submit"]').click();
   await page.waitForTimeout(700);
@@ -129,7 +129,7 @@ for (const phone of [false, true]) {
   ok(/No access/.test(await page.locator(cellSel('email.read')).innerText()), `${name}: the cell is back to what the agent runs with`);
 
   // 5. In the middle of a reply: not restarted, said so, "Restart when idle" offered; pressed, it waits, then restarts.
-  await reset({ busy: ['greg'] });
+  await reset({ busy: ['gary'] });
   await lower('web.search', 'none');
   await goto(page);
   await banner.locator('.perm-restart-now').click();
@@ -140,11 +140,11 @@ for (const phone of [false, true]) {
   ok(await inView(page, `${BANNER} .perm-restart-idle`) && !(await sideways(page)), `${name}: on screen, nothing sideways`);
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}permissions-restart-busy.png` });
   await banner.locator('.perm-restart-idle').click();
-  ok(await until(page, 'waiting', 3000) && /Waiting for Greg's agent to be idle/.test(await banner.locator('.apply-status').innerText()), `${name}: pressed, it waits for the agent to be idle`);
+  ok(await until(page, 'waiting', 3000) && /Waiting for Gary's agent to be idle/.test(await banner.locator('.apply-status').innerText()), `${name}: pressed, it waits for the agent to be idle`);
   ok(await until(page, 'done') && /1 change is now in force/.test(await banner.locator('.apply-status').innerText()), `${name}: then restarts, and the change is in force`);
 
   // 6. It does not come back: the changes stay waiting, the banner says why, and it can be tried again.
-  await reset({ fail: ['greg'] });
+  await reset({ fail: ['gary'] });
   await lower('web.search', 'none');
   await goto(page);
   await banner.locator('.perm-restart-now').click();
@@ -182,7 +182,7 @@ for (const phone of [false, true]) {
   await goto(page);
   ok(await page.locator('.perm-restart-banner').count() === 0, `${name}: raised back: it runs again at once, still no banner`);
   // The agent is not running: the routine waits for its next restart, and the banner says so.
-  await reset({ stopped: ['greg'] });
+  await reset({ stopped: ['gary'] });
   await lower('calendar.own_read', 'none');
   await goto(page);
   ok(await state(page) === 'waiting' && /its routine follows/.test(await banner.locator('.perm-wait-list').innerText()), `${name}: an agent that is not running keeps its routine waiting, and the banner says "its routine follows"`);

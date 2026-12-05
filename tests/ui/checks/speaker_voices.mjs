@@ -32,7 +32,7 @@ for (const phone of [true, false]) {
   ok(/Northern English/.test(await home.locator('.speaker-lang[data-lang="en"]').textContent())
     && /Tom/.test(await home.locator('.speaker-lang[data-lang="fr"]').textContent()), `${n}: with the voice for each`);
   ok(/either of you/i.test(await home.textContent()) && /last answered/.test(await home.locator('.speaker-status').textContent()), `${n}: shared, and when it last answered, under its name`);
-  ok(/Not on the speaker yet/.test(await page.locator('section[aria-label="Greg\'s agent\'s voice"]').textContent()), `${n}: an agent not on the speaker says so`);
+  ok(/Not on the speaker yet/.test(await page.locator('section[aria-label="Gary\'s agent\'s voice"]').textContent()), `${n}: an agent not on the speaker says so`);
   const fits = await page.$$eval('.speaker-lang', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
   ok(fits, `${n}: every line fits the screen`);
   if (phone) await page.screenshot({ path: `${OUT}/speaker-${n}.png`, fullPage: true });

@@ -9,7 +9,7 @@ const out = process.argv[2] || '.';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const GROUP = '#/chat/household/group/' + encodeURIComponent('!group:test');
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
-const G = '@greg:test', B = '@bere:test', HH = '@household-agent:test';
+const G = '@gary:test', B = '@bela:test', HH = '@household-agent:test';
 
 for (const [tag, opts, menuSel] of [
   ['desktop', { viewport: { width: 1440, height: 900 } }, '.chat-head .side-reopen'],
@@ -27,24 +27,24 @@ for (const [tag, opts, menuSel] of [
   const removable = (side) => side.locator('.group-member').evaluateAll((rows) => rows.filter((r) => r.querySelector('.group-remove'))
     .map((r) => r.querySelector('.conv-title').textContent));
 
-  // 1. A moderator (50) under the household agent (100): Remove for Béré, not for the agent above, not for yourself.
+  // 1. A moderator (50) under the household agent (100): Remove for Béla, not for the agent above, not for yourself.
   {
     const { ctx, page, errs, side } = await open(null);
-    ok(JSON.stringify(await removable(side)) === JSON.stringify(['Béré']), `${tag}: Remove only beside whom you may remove (${await removable(side)})`);
-    const btn = side.locator('.group-member', { hasText: 'Béré' }).locator('.group-remove');
+    ok(JSON.stringify(await removable(side)) === JSON.stringify(['Béla']), `${tag}: Remove only beside whom you may remove (${await removable(side)})`);
+    const btn = side.locator('.group-member', { hasText: 'Béla' }).locator('.group-remove');
     const b = await btn.boundingBox();
     ok(b && b.height >= 36 && b.x + b.width <= opts.viewport.width, `${tag}: Remove is a full-size button on the screen`);
     await page.screenshot({ path: `${out}/group-remove-${tag}-panel.png` });
     await btn.click(); await page.waitForTimeout(400);
     const dlg = page.locator('.ask-panel');
-    ok(await dlg.isVisible() && /Remove Béré from this group\?/.test(await dlg.innerText()), `${tag}: Remove asks first`);
+    ok(await dlg.isVisible() && /Remove Béla from this group\?/.test(await dlg.innerText()), `${tag}: Remove asks first`);
     await dlg.locator('.ask-no').click(); await page.waitForTimeout(300);
     ok(!(await page.evaluate(() => (window.__mx.kicked || []).length)), `${tag}: Cancel removes nobody`);
     await btn.click(); await page.waitForTimeout(400);
     await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(1200);
-    ok(await page.evaluate(() => JSON.stringify(window.__mx.kicked || [])) === JSON.stringify([['!group:test', '@bere:test']]), `${tag}: yes removes Béré from the group`);
-    ok((await side.innerText()).includes('Béré is removed from this group.') && !(await side.locator('.group-member', { hasText: 'Béré' }).count()),
-      `${tag}: says so, and Béré leaves the list`);
+    ok(await page.evaluate(() => JSON.stringify(window.__mx.kicked || [])) === JSON.stringify([['!group:test', '@bela:test']]), `${tag}: yes removes Béla from the group`);
+    ok((await side.innerText()).includes('Béla is removed from this group.') && !(await side.locator('.group-member', { hasText: 'Béla' }).count()),
+      `${tag}: says so, and Béla leaves the list`);
     ok(errs.length === 0, `${tag}: no page errors ${errs.join('|')}`);
     await ctx.close();
   }
@@ -52,7 +52,7 @@ for (const [tag, opts, menuSel] of [
   // 2. You made the group (100), the household agent below you: the agent the room is set up for needs the box ticked.
   {
     const { ctx, page, errs, side } = await open({ users: { [G]: 100, [HH]: 50 }, kick: 50 });
-    ok(JSON.stringify(await removable(side)) === JSON.stringify(['Béré', 'Household agent']), `${tag}: with more power, the agent can be removed too (${await removable(side)})`);
+    ok(JSON.stringify(await removable(side)) === JSON.stringify(['Béla', 'Household agent']), `${tag}: with more power, the agent can be removed too (${await removable(side)})`);
     const btn = side.locator('.group-member', { hasText: 'Household agent' }).locator('.group-remove');
     await btn.click(); await page.waitForTimeout(400);
     const dlg = page.locator('.ask-panel');
@@ -66,7 +66,7 @@ for (const [tag, opts, menuSel] of [
     ok(await page.evaluate(() => JSON.stringify(window.__mx.kicked || [])) === JSON.stringify([['!group:test', '@household-agent:test']]), `${tag}: ticked, the agent is removed`);
     // The server saying no (power taken away meanwhile): said plainly, nobody removed.
     await page.evaluate(() => { window.__mx.kickFails = true; });
-    await side.locator('.group-member', { hasText: 'Béré' }).locator('.group-remove').click(); await page.waitForTimeout(300);
+    await side.locator('.group-member', { hasText: 'Béla' }).locator('.group-remove').click(); await page.waitForTimeout(300);
     await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(600);
     ok(/no longer have the power/.test(await side.innerText()), `${tag}: a refusal from the server is said plainly`);
     ok(errs.length === 0, `${tag}: no page errors ${errs.join('|')}`);
@@ -79,7 +79,7 @@ for (const [tag, opts, menuSel] of [
   {
     const kept = { users_default: 0, kick: 50, invite: 0, ban: 100, redact: 100, state_default: 100 };
     let { ctx, side, errs } = await open({ ...kept, users: { [HH]: 100, [G]: 50 } });
-    ok(JSON.stringify(await removable(side)) === JSON.stringify(['Béré']), `${tag}: a household admin may remove a member, not the household agent (${await removable(side)})`);
+    ok(JSON.stringify(await removable(side)) === JSON.stringify(['Béla']), `${tag}: a household admin may remove a member, not the household agent (${await removable(side)})`);
     ok(errs.length === 0, `${tag}: no page errors ${errs.join('|')}`);
     await ctx.close();
     ({ ctx, side, errs } = await open({ ...kept, users: { [HH]: 100, [G]: 50, [B]: 50 } }));

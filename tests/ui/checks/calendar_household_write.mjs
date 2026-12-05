@@ -1,7 +1,7 @@
 // 30 Nov: people in one household may change each other's own calendars themselves on the Calendar screen
-// (Béré may write in Greg's). The calendar service says which ones in can_change; here the fake answers as it would
-// for a household member: Béré's calendar is in can_change and her events come without read_only. The form then
-// offers "Béré's calendar", and her event has Change and Cancel. Phone and desktop. Honours $PORT.
+// (Béla may write in Gary's). The calendar service says which ones in can_change; here the fake answers as it would
+// for a household member: Béla's calendar is in can_change and her events come without read_only. The form then
+// offers "Béla's calendar", and her event has Change and Cancel. Phone and desktop. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -17,7 +17,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   const sent = [];
   await page.route('**/api/v2/calendar?*', async (r) => {
     const res = await r.fetch(); const d = await res.json();
-    d.can_change = ['personal', 'household', 'other', 'bere'];
+    d.can_change = ['personal', 'household', 'other', 'bela'];
     d.events = (d.events || []).map(({ read_only, ...e }) => e);
     r.fulfill({ json: d });
   });
@@ -30,16 +30,16 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await (touch ? ev.tap() : ev.click()); await page.waitForTimeout(300);
   const dlg = page.locator('.cal-panel:not(.cal-day-popup)');
   ok(await dlg.locator('button', { hasText: 'Change' }).count() === 1 && await dlg.locator('button', { hasText: 'Cancel event' }).count() === 1,
-    `${n}: an event in Béré's calendar can be changed and cancelled`);
+    `${n}: an event in Béla's calendar can be changed and cancelled`);
   await dlg.locator('.cal-x').click(); await page.waitForTimeout(200);
 
   await page.locator('.cal-day-popup .cal-card-add').click(); await page.waitForTimeout(300);
   const opts = await page.$$eval('#cal-f-cal option', (os) => os.map((o) => o.textContent));
-  ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household', 'Other', "Béré's calendar"]), `${n}: the form offers Béré's calendar too (${opts})`);
+  ok(JSON.stringify(opts) === JSON.stringify(['Your calendar', 'Household', 'Other', "Béla's calendar"]), `${n}: the form offers Béla's calendar too (${opts})`);
   await page.fill('#cal-f-title', 'Dinner');
-  await page.selectOption('#cal-f-cal', 'bere');
+  await page.selectOption('#cal-f-cal', 'bela');
   await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
-  ok(sent.length === 1 && sent[0].calendar === 'bere' && sent[0].title === 'Dinner', `${n}: adding to it sends calendar "bere" (${JSON.stringify(sent[0] || {})})`);
+  ok(sent.length === 1 && sent[0].calendar === 'bela' && sent[0].title === 'Dinner', `${n}: adding to it sends calendar "bela" (${JSON.stringify(sent[0] || {})})`);
   ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
   await page.unrouteAll({ behavior: 'ignoreErrors' });     // (the months fetched ahead may still be coming)
   await ctx.close();

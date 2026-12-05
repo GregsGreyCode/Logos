@@ -30,7 +30,7 @@ for (const [label, vp] of [['phone', { viewport: { width: 412, height: 915 }, is
   const page = await browser.newPage(vp);
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.route('**/api/v2/me/prefs', (r) => r.fulfill({ json: {} }));
-  await page.goto(`${base}/#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(2500);
   const bell = page.locator('.chat-mute-btn').first();
   for (const muted of [false, true]) {
     if (muted) { await bell.click(); await page.waitForTimeout(300); await page.locator('.mute-item', { hasText: 'For 1 hour' }).click(); await page.waitForTimeout(400); }

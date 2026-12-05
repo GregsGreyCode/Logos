@@ -14,7 +14,7 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   await page.close();
 }
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(3000);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(3000);
 // Chat in the view pill shows or hides the chats (30 Nov: one control; no icon of its own beside it).
 const pill = page.locator('.chat-head .agent-menu > summary');
 const viaPill = async () => { await pill.click(); await page.waitForTimeout(200); await page.locator('.chat-head .agent-tab-chats').click(); await page.waitForTimeout(600); };

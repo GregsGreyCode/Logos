@@ -8,9 +8,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const base = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const now = Date.now() / 1000;
-const NAMES = { greg: "Alex's agent", bere: "Sam's agent", household: 'Household agent' };
-const msg = (id) => ({ id, ts: now - (200 - id) * 1800, from: id % 2 ? 'bere' : 'household', to: 'greg', from_name: NAMES[id % 2 ? 'bere' : 'household'],
-  to_name: NAMES.greg, kind: 'fyi', text: `Note number ${id}`, urgent: false, status: 'delivered', answer: null, to_mine: true, from_mine: id % 2 === 0 });
+const NAMES = { gary: "Alex's agent", bela: "Sam's agent", household: 'Household agent' };
+const msg = (id) => ({ id, ts: now - (200 - id) * 1800, from: id % 2 ? 'bela' : 'household', to: 'gary', from_name: NAMES[id % 2 ? 'bela' : 'household'],
+  to_name: NAMES.gary, kind: 'fyi', text: `Note number ${id}`, urgent: false, status: 'delivered', answer: null, to_mine: true, from_mine: id % 2 === 0 });
 const LIVE = 11500;
 
 async function open(opts, hash) {

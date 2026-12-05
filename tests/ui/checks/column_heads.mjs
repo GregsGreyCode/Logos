@@ -10,7 +10,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const bottom = (page, s) => page.evaluate((s) => { const e = [...document.querySelectorAll(s)].find((x) => x.offsetParent); return e ? Math.round(e.getBoundingClientRect().bottom) : null; }, s);
 for (const w of [1440, 1920]) {
   const page = await (await browser.newContext({ viewport: { width: w, height: 900 } })).newPage();
-  await page.goto(`${BASE}#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`${BASE}#/chat/gary`); await page.waitForTimeout(2500);
   const [col, head] = [await bottom(page, '#chat-side .col-head'), await bottom(page, 'section.chat .chat-head')];
   ok(col != null && head != null && Math.abs(col - head) <= 1, `${w} chat: the chats list's head ends where the chat's does (${col} / ${head})`);
   const words = await page.locator('#chat-side .col-head').innerText().catch(() => '');

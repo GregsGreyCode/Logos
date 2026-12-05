@@ -10,9 +10,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const OUT = process.argv[2] || '.';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
-const MAIL = { agent: 'greg', outlook_ready: true, is_admin: false, signin: null,
+const MAIL = { agent: 'gary', outlook_ready: true, is_admin: false, signin: null,
   mailboxes: [{ id: 'aaaa0001', kind: 'gmail', address: 'someone@mail.example', exclude: [], health: { synced: new Date().toISOString(), error: null } }],
-  calendar: { agent: 'greg', person: 'greg', value: false, default: false, locked: null, pending: false, apply: { state: 'idle' } } };
+  calendar: { agent: 'gary', person: 'gary', value: false, default: false, locked: null, pending: false, apply: { state: 'idle' } } };
 
 for (const [n, mob] of [['desktop', false], ['phone', true]]) {
   const ctx = await browser.newContext({ viewport: mob ? { width: 412, height: 915 } : { width: 1440, height: 900 }, isMobile: mob, hasTouch: mob });
@@ -50,12 +50,12 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
 
   // Three levels: Settings › Agents › an agent › a row of its page.
   got = await search('cont win');
-  const agentHit = got.find(([t, p]) => t === 'Context window' && p.startsWith("Greg's agent"));
-  ok(!!agentHit && agentHit[1] === "Greg's agent › Context window" && agentHit[2] === '#/agents/greg/settings', `${n}: a row on an agent's own page, its path the agent's name (${JSON.stringify(agentHit)})`);
+  const agentHit = got.find(([t, p]) => t === 'Context window' && p.startsWith("Gary's agent"));
+  ok(!!agentHit && agentHit[1] === "Gary's agent › Context window" && agentHit[2] === '#/agents/gary/settings', `${n}: a row on an agent's own page, its path the agent's name (${JSON.stringify(agentHit)})`);
   ok(got.filter(([t]) => t === 'Context window').length === 2, `${n}: once for each agent one may change`);
-  await tap(page.locator('.set-hit', { hasText: "Greg's agent › Context window" }));
+  await tap(page.locator('.set-hit', { hasText: "Gary's agent › Context window" }));
   await page.waitForTimeout(900);
-  ok(page.url().endsWith('#/agents/greg/settings'), `${n}: the result opens that page`);
+  ok(page.url().endsWith('#/agents/gary/settings'), `${n}: the result opens that page`);
   const inView = (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).catch(() => false);
   await page.waitForSelector('.window-row.st-found', { timeout: 4000 }).catch(() => {});
   ok(await page.locator('.window-row.st-found').count() === 1 && await inView('.window-row'), `${n}: scrolled to the row, and it is highlighted`);
@@ -76,8 +76,8 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
   ok(await sw.isVisible() && !(await sw.isChecked()), `${n}: a switch, off as the agent's file says`);
   await tap(page.locator('.mail-calendar label.switch'));
   await page.waitForTimeout(700);
-  ok(sent.some(([m, p, b]) => m === 'PUT' && p === '/api/v2/agents/greg/settings' && b && JSON.parse(b).mail_calendar === true)
-    && sent.some(([m, p]) => m === 'POST' && p === '/api/v2/agents/greg/settings/apply'), `${n}: turning it on saves it as the agent's setting, then restarts the agent (${JSON.stringify(sent)})`);
+  ok(sent.some(([m, p, b]) => m === 'PUT' && p === '/api/v2/agents/gary/settings' && b && JSON.parse(b).mail_calendar === true)
+    && sent.some(([m, p]) => m === 'POST' && p === '/api/v2/agents/gary/settings/apply'), `${n}: turning it on saves it as the agent's setting, then restarts the agent (${JSON.stringify(sent)})`);
   ok(/about a minute/.test(await page.locator('.mail-cal-note').textContent()), `${n}: "applies in about a minute" (${await page.locator('.mail-cal-note').textContent()})`);
   await page.screenshot({ path: `${OUT}/email-dates-switch-on-${n}.png` });
   await page.waitForTimeout(3600);

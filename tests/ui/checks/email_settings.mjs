@@ -5,7 +5,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-const S = { agent: 'greg', outlook_ready: false, is_admin: true, mailboxes: [], signin: null };
+const S = { agent: 'gary', outlook_ready: false, is_admin: true, mailboxes: [], signin: null };
 const sent = [];
 await page.route('**/api/v2/mail**', async (route) => {
   const r = route.request(), u = new URL(r.url()), body = r.postData() ? JSON.parse(r.postData()) : null;
@@ -27,11 +27,11 @@ ok(await page.locator('.topbar .topbar-back').count() + await page.locator('.set
 await page.getByRole('button', { name: 'Gmail' }).tap(); await page.waitForTimeout(300);
 ok(await page.locator('a[href="https://myaccount.google.com/apppasswords"]').count() === 1, 'Gmail: links straight to App passwords');
 await page.screenshot({ path: process.argv[2] + '/mail-gmail.png' });
-await page.fill('#mail-addr', 'greg@gmail.example'); await page.fill('#mail-pw', 'wrong wrong wron');
+await page.fill('#mail-addr', 'gary@gmail.example'); await page.fill('#mail-pw', 'wrong wrong wron');
 await page.getByRole('button', { name: 'Connect' }).tap(); await page.waitForTimeout(400);
 ok((await page.locator('[role=status]').allInnerTexts()).join(' ').includes('did not accept'), 'a wrong password says why');
 await page.fill('#mail-pw', 'abcd efgh ijkl mnop'); await page.getByRole('button', { name: 'Connect' }).tap(); await page.waitForTimeout(600);
-ok(await page.locator('.mail-card', { hasText: 'greg@gmail.example' }).count() === 1, 'connected: the address and how it is doing');
+ok(await page.locator('.mail-card', { hasText: 'gary@gmail.example' }).count() === 1, 'connected: the address and how it is doing');
 await page.screenshot({ path: process.argv[2] + '/mail-connected0.png' });
 // 3 Dec (one line a mailbox): tapping it opens its details, private senders and Disconnect in a sheet.
 await page.locator('.mail-card .st-open').tap(); await page.waitForTimeout(300);
@@ -49,9 +49,9 @@ await page.fill('#mail-app', '1a2b3c4d-1111-2222-3333-444455556666'); await page
 await page.getByRole('button', { name: 'Get a sign-in code' }).tap(); await page.waitForTimeout(800);
 ok(await page.locator('.mail-code', { hasText: 'ABCD1234' }).count() === 1, 'the code to type at Microsoft');
 await page.screenshot({ path: process.argv[2] + '/mail-code.png' });
-S.signin = { state: 'connected' }; S.mailboxes = [{ id: 'bbbb0002', kind: 'outlook', address: 'greg@hotmail.example', exclude: [] }];
+S.signin = { state: 'connected' }; S.mailboxes = [{ id: 'bbbb0002', kind: 'outlook', address: 'gary@hotmail.example', exclude: [] }];
 await page.waitForTimeout(3800);
-ok(await page.locator('.mail-card', { hasText: 'greg@hotmail.example' }).count() === 1, 'it carries on by itself once signed in');
+ok(await page.locator('.mail-card', { hasText: 'gary@hotmail.example' }).count() === 1, 'it carries on by itself once signed in');
 // someone who does not manage Logos
 S.mailboxes = []; S.signin = null; S.outlook_ready = false; S.is_admin = false;
 await page.reload(); await page.waitForTimeout(1500);

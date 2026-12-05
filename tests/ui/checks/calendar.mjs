@@ -49,8 +49,8 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   ok(calls.filter((c) => c === calls[0]).length === 1, `one call for the month shown (${calls.join(', ')})`);
   ok(calls.length === 13, `then six months either side, fetched ahead (${calls.length})`);
   const chips = await page.$$eval('.cal-legend .cal-chip:not(.cal-colours)', (els) => els.map((e) => e.textContent.trim()));
-  ok(JSON.stringify(chips) === JSON.stringify(['Yours', 'Household', 'Other', 'Béré']), `a switch per calendar, yours first: ${chips}`);
-  // A phone's month names the events (28 Nov: dots did not say what was on), at most two lines each (Béré,
+  ok(JSON.stringify(chips) === JSON.stringify(['Yours', 'Household', 'Other', 'Béla']), `a switch per calendar, yours first: ${chips}`);
+  // A phone's month names the events (28 Nov: dots did not say what was on), at most two lines each (Béla,
   // 30 Nov: "Anniv…" said nothing), inside the cell.
   ok(await page.locator('.cal-day.today .cal-pill[data-i]').count() >= 2, 'a phone month shows the day\'s events by name');
   const cut = await page.$$eval('.cal-day.today .cal-pill[data-i]:not(.span)', (els) => els.every((e) => e.getBoundingClientRect().height <= 27 && e.getBoundingClientRect().right <= e.closest('.cal-day').getBoundingClientRect().right + 1));
@@ -82,9 +82,9 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   await page.locator(`${CARD} .cal-event`, { hasText: 'Call Jo' }).tap(); await page.waitForTimeout(300);
   const dlg = page.locator(EVENT);
   const dtext = await dlg.innerText();
-  ok(dtext.includes('When') && (await dlg.locator('.cal-owner').innerText()) === 'Béré\'s calendar' && !/read.only|not change|can see it/i.test(dtext), 'an event in full says whose: "Béré\'s calendar", no read-only wording');
+  ok(dtext.includes('When') && (await dlg.locator('.cal-owner').innerText()) === 'Béla\'s calendar' && !/read.only|not change|can see it/i.test(dtext), 'an event in full says whose: "Béla\'s calendar", no read-only wording');
   ok(await dlg.locator('button', { hasText: 'Change' }).count() === 0 && await dlg.locator('button', { hasText: 'Cancel event' }).count() === 0, 'no Change or Cancel on someone else\'s');
-  ok((await page.locator(`${CARD} .cal-event`, { hasText: 'Call Jo' }).locator('.cal-ev-who').innerText()) === 'Béré\'s calendar'
+  ok((await page.locator(`${CARD} .cal-event`, { hasText: 'Call Jo' }).locator('.cal-ev-who').innerText()) === 'Béla\'s calendar'
     && (await page.locator(`${CARD} .cal-event`, { hasText: 'Rubbish bins' }).locator('.cal-ev-who').innerText()) === 'Household', 'the day\'s card says whose the same way');
   // One close: ✕ in the top-right corner, in line with the title, labelled Close; no other Close button.
   const x = await dlg.locator('.cal-x').boundingBox(), pb = await dlg.boundingBox(), tb = await dlg.locator('.cal-panel-title h2').boundingBox();

@@ -109,7 +109,7 @@ const visible = (page) => page.evaluate(() => document.dispatchEvent(new Event('
   // Bottom corners on a chat: above its box, not over it.
   for (const corner of ['br', 'bl']) {
     await page.evaluate((cn) => import('/ui/notices.js').then((n) => n.setCorner(cn)), corner);
-    await page.goto(`${BASE}/#/chat/greg`); await page.waitForTimeout(1500);
+    await page.goto(`${BASE}/#/chat/gary`); await page.waitForTimeout(1500);
     await page.evaluate(() => import('/ui/notices.js').then((n) => n.show('t9', { text: ['On a chat'] })));
     await page.waitForTimeout(2300);                               // measured again within two seconds
     b = (await cards(page))[0];
@@ -143,7 +143,7 @@ const visible = (page) => page.evaluate(() => document.dispatchEvent(new Event('
   await server(ctx, saved, version);
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  for (const hash of ['#/home', '#/chat/greg']) {
+  for (const hash of ['#/home', '#/chat/gary']) {
     await page.goto(`${BASE}/${hash}`); await page.waitForTimeout(1500);
     await page.evaluate(() => import('/ui/notices.js').then((n) => { n.show('a', { text: ['First'], dismiss: () => {} }); n.show('b', { tone: 'warn', text: ['Second'] }); }));
     await page.waitForTimeout(300);
@@ -234,7 +234,7 @@ const visible = (page) => page.evaluate(() => document.dispatchEvent(new Event('
   ok(await line.isVisible() && /Chat is open in the Logos app/.test(await line.textContent()) && await line.locator('button', { hasText: 'Use here' }).count() === 1,
     `elsewhere: Home's Messages says it quietly, with Use here ("${await line.textContent().catch(() => '')}")`);
   await page.screenshot({ path: `${OUT}/desk/screen-notices-home-line.png` });
-  await page.goto(`${BASE}/#/chat/greg`); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/chat/gary`); await page.waitForTimeout(1200);
   const bar = page.locator('.screen-notes > .elsewhere-bar');
   ok(await bar.isVisible() && /in the Logos app/.test(await bar.textContent()), 'elsewhere: the bar on the chat\'s screen, saying where');
   await page.screenshot({ path: `${OUT}/desk/screen-notices-elsewhere.png` });

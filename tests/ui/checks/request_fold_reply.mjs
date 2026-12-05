@@ -7,9 +7,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const base = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const now = Date.now() / 1000;
-const long = 'Could you remind Greg to look at the idea of a shared shopping list that both of us can tick off from our phones, '
+const long = 'Could you remind Gary to look at the idea of a shared shopping list that both of us can tick off from our phones, '
   + 'with the aisles grouped the way the big supermarket lays them out, and a way to say who is going to the shops this week?';
-const req = { id: 41, ts: now - 600, from: 'bere', to: 'greg', from_name: "Béré's agent", to_name: "Greg's agent", kind: 'reminder',
+const req = { id: 41, ts: now - 600, from: 'bela', to: 'gary', from_name: "Béla's agent", to_name: "Gary's agent", kind: 'reminder',
   text: long, urgent: false, status: 'open', to_mine: true, from_mine: false, expires_at: now + 80000 };
 
 for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, false, 'desk']]) {

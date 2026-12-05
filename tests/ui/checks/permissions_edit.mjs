@@ -49,15 +49,15 @@ await reset();
   await openArea(page, 'calendar');
   await openArea(page, 'devices');
   const cell = (a, ab) => page.locator(`.perm-cell[data-agent="${a}"][data-ability="${ab}"]`);
-  ok(await cell('greg', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-can')) && await cell('greg', 'calendar.own_write').locator('.perm-can-mark').count() === 1,
+  ok(await cell('gary', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-can')) && await cell('gary', 'calendar.own_write').locator('.perm-can-mark').count() === 1,
     'desktop: an editable cell is marked');
-  ok(/can be changed/.test(await cell('greg', 'calendar.own_write').getAttribute('aria-label')), 'desktop: and says so to a screen reader');
-  ok(!(await cell('greg', 'devices.never').evaluate((e) => e.classList.contains('perm-can'))) && !(await cell('greg', 'calendar.people_write').evaluate((e) => e.classList.contains('perm-can'))),
+  ok(/can be changed/.test(await cell('gary', 'calendar.own_write').getAttribute('aria-label')), 'desktop: and says so to a screen reader');
+  ok(!(await cell('gary', 'devices.never').evaluate((e) => e.classList.contains('perm-can'))) && !(await cell('gary', 'calendar.people_write').evaluate((e) => e.classList.contains('perm-can'))),
     'desktop: cells of other areas, and the fixed ones, are not');
-  await cell('greg', 'calendar.people_write').click();
+  await cell('gary', 'calendar.people_write').click();
   await page.waitForTimeout(250);
   ok(/Not changeable here: .*noticeboard/s.test(await page.locator('.st-panel .perm-details').innerText()), 'desktop: a calendar cell not editable here says why');
-  await cell('greg', 'calendar.own_write').click();
+  await cell('gary', 'calendar.own_write').click();
   await page.waitForTimeout(250);
   const change = page.locator('.st-panel .perm-change');
   ok(await change.count() === 1, 'desktop: the details of an editable cell offer Change…');
@@ -84,39 +84,39 @@ await reset();
   const toast = page.locator('.perm-toast');
   ok(await sheet.count() === 0 && await toast.isVisible() && /now Suggest/.test(await toast.innerText()) && await toast.locator('.perm-undo').count() === 1,
     `desktop: saved, a toast with Undo (${(await toast.innerText().catch(() => '')).replace(/\s+/g, ' ')})`);
-  ok((await cell('greg', 'calendar.own_write').innerText()).startsWith('Suggest') && await cell('greg', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-changed')),
+  ok((await cell('gary', 'calendar.own_write').innerText()).startsWith('Suggest') && await cell('gary', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-changed')),
     'desktop: the cell shows the new level, marked changed');
-  ok(/Greg's agent, Own calendar: change: Act and tell → Suggest/.test(await page.locator('.perm-changes').innerText().catch(() => '')), 'desktop: in Recent changes');
+  ok(/Gary's agent, Own calendar: change: Act and tell → Suggest/.test(await page.locator('.perm-changes').innerText().catch(() => '')), 'desktop: in Recent changes');
   await page.screenshot({ path: `${OUT}/permissions-edit-desktop-saved.png` });
   const undoPut = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('/api/v2/permissions'));
   await toast.locator('.perm-undo').click();
   const undoBody = JSON.parse((await undoPut).postData());
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'calendar.own_write').innerText()).startsWith('Act and tell') && /Put back/.test(await toast.innerText()), 'desktop: Undo puts it back');
+  ok((await cell('gary', 'calendar.own_write').innerText()).startsWith('Act and tell') && /Put back/.test(await toast.innerText()), 'desktop: Undo puts it back');
   ok(undoBody.undo === true, 'desktop: and is sent as an Undo (the agent\'s people are told "put back")');
   // A calendar not read is not changed either: one change, one Undo.
-  await cell('greg', 'calendar.household_read').click();
+  await cell('gary', 'calendar.household_read').click();
   await page.waitForTimeout(250);
   await page.locator('.st-panel .perm-change').click();
   await page.waitForTimeout(300);
   await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
   await page.locator('.perm-edit-sheet .fs-save').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'calendar.household_write').innerText()).startsWith('No access') && /1 more/.test(await toast.innerText()),
+  ok((await cell('gary', 'calendar.household_write').innerText()).startsWith('No access') && /1 more/.test(await toast.innerText()),
     'desktop: lowering Household: read to No access lowers Household: change too, and says so');
   await toast.locator('.perm-undo').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'calendar.household_write').innerText()).startsWith('Act and tell') && (await cell('greg', 'calendar.household_read').innerText()).startsWith('Read'),
+  ok((await cell('gary', 'calendar.household_write').innerText()).startsWith('Act and tell') && (await cell('gary', 'calendar.household_read').innerText()).startsWith('Read'),
     'desktop: one Undo puts both back');
   // Lights & scenes (4 Dec): Lights takes No access, Read or Act and tell; lights that may not be switched take the
   // scenes and the quick commands with them, and one Undo puts all three back.
   ok(await page.locator('.perm-fold[data-fold="lights"] .perm-can-tag').count() === 1, 'desktop: the Lights & scenes header says "can change"');
   await openArea(page, 'lights');
   await openArea(page, 'devices');
-  ok(await cell('greg', 'lights.lights').evaluate((e) => e.classList.contains('perm-can'))
-    && await cell('greg', 'devices.switches').evaluate((e) => e.classList.contains('perm-can'))
-    && !(await cell('greg', 'devices.never').evaluate((e) => e.classList.contains('perm-can'))), 'desktop: Lights is marked, and Switches and plugs (4 Dec); the never-list stays fixed');
-  await cell('greg', 'lights.lights').click();
+  ok(await cell('gary', 'lights.lights').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('gary', 'devices.switches').evaluate((e) => e.classList.contains('perm-can'))
+    && !(await cell('gary', 'devices.never').evaluate((e) => e.classList.contains('perm-can'))), 'desktop: Lights is marked, and Switches and plugs (4 Dec); the never-list stays fixed');
+  await cell('gary', 'lights.lights').click();
   await page.waitForTimeout(250);
   await page.locator('.st-panel .perm-change').click();
   await page.waitForTimeout(300);
@@ -128,25 +128,25 @@ await reset();
   await page.screenshot({ path: `${OUT}/desk/permissions-edit-lights.png` });
   await page.locator('.perm-edit-sheet .fs-save').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'lights.lights').innerText()).startsWith('Read') && (await cell('greg', 'lights.scenes').innerText()).startsWith('No access')
-    && (await cell('greg', 'lights.quick').innerText()).startsWith('No access') && /2 more/.test(await toast.innerText()),
+  ok((await cell('gary', 'lights.lights').innerText()).startsWith('Read') && (await cell('gary', 'lights.scenes').innerText()).startsWith('No access')
+    && (await cell('gary', 'lights.quick').innerText()).startsWith('No access') && /2 more/.test(await toast.innerText()),
     'desktop: Lights at Read takes Scenes and Quick commands to No access too, and says so');
   ok((await cell('household', 'lights.lights').innerText()).startsWith('Act and tell'), 'desktop: no other agent is touched');
   await page.screenshot({ path: `${OUT}/desk/permissions-edit-lights-saved.png` });
   await toast.locator('.perm-undo').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'lights.lights').innerText()).startsWith('Act and tell') && (await cell('greg', 'lights.scenes').innerText()).startsWith('Act and tell')
-    && (await cell('greg', 'lights.quick').innerText()).startsWith('Act and tell'), 'desktop: one Undo puts all three back');
+  ok((await cell('gary', 'lights.lights').innerText()).startsWith('Act and tell') && (await cell('gary', 'lights.scenes').innerText()).startsWith('Act and tell')
+    && (await cell('gary', 'lights.quick').innerText()).startsWith('Act and tell'), 'desktop: one Undo puts all three back');
   // Lists (4 Dec): each kind of list on its own, No access, Read or Act and tell; nothing else goes with it.
   ok(await page.locator('.perm-fold[data-fold="lists"] .perm-can-tag').count() === 1, 'desktop: the Lists header says "can change"');
   await openArea(page, 'lists');
-  ok(await cell('greg', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))
-    && await cell('greg', 'lists.personal').evaluate((e) => e.classList.contains('perm-can'))
+  ok(await cell('gary', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('gary', 'lists.personal').evaluate((e) => e.classList.contains('perm-can'))
     && await cell('household', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))
     && !(await cell('household', 'lists.personal').evaluate((e) => e.classList.contains('perm-can')))
-    && !(await cell('bere', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))),
+    && !(await cell('bela', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))),
     'desktop: both Lists cells are marked where the agent has the lists; the household agent has no personal ones to lower');
-  await cell('greg', 'lists.household').click();
+  await cell('gary', 'lists.household').click();
   await page.waitForTimeout(250);
   await page.locator('.st-panel .perm-change').click();
   await page.waitForTimeout(300);
@@ -160,24 +160,24 @@ await reset();
   await page.screenshot({ path: `${OUT}/desk/permissions-edit-lists.png` });
   await page.locator('.perm-edit-sheet .fs-save').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'lists.household').innerText()).startsWith('Read') && (await cell('greg', 'lists.personal').innerText()).startsWith('Act and tell')
+  ok((await cell('gary', 'lists.household').innerText()).startsWith('Read') && (await cell('gary', 'lists.personal').innerText()).startsWith('Act and tell')
     && (await cell('household', 'lists.household').innerText()).startsWith('Act and tell') && !/more/.test(await toast.innerText()),
     'desktop: Household lists at Read leaves its personal lists, and every other agent, alone');
   await page.screenshot({ path: `${OUT}/desk/permissions-edit-lists-saved.png` });
   await toast.locator('.perm-undo').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'lists.household').innerText()).startsWith('Act and tell'), 'desktop: Undo puts it back');
+  ok((await cell('gary', 'lists.household').innerText()).startsWith('Act and tell'), 'desktop: Undo puts it back');
   // Speaker (4 Dec): answering, speaking up and private things aloud, each on or off; "Speaks to guests" stays as it is.
   ok(await page.locator('.perm-fold[data-fold="speaker"] .perm-can-tag').count() === 1, 'desktop: the Speaker header says "can change"');
   await openArea(page, 'speaker');
-  ok(await cell('greg', 'speaker.answers').evaluate((e) => e.classList.contains('perm-can'))
-    && await cell('greg', 'speaker.say').evaluate((e) => e.classList.contains('perm-can'))
+  ok(await cell('gary', 'speaker.answers').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('gary', 'speaker.say').evaluate((e) => e.classList.contains('perm-can'))
     && await cell('household', 'speaker.private').evaluate((e) => e.classList.contains('perm-can'))
     && !(await cell('household', 'speaker.guests').evaluate((e) => e.classList.contains('perm-can')))
-    && !(await cell('greg', 'speaker.guests').evaluate((e) => e.classList.contains('perm-can')))
-    && !(await cell('bere', 'speaker.answers').evaluate((e) => e.classList.contains('perm-can'))),
+    && !(await cell('gary', 'speaker.guests').evaluate((e) => e.classList.contains('perm-can')))
+    && !(await cell('bela', 'speaker.answers').evaluate((e) => e.classList.contains('perm-can'))),
     'desktop: the three Speaker cells are marked for agents on the speaker; Speaks to guests is not, nor an agent that is not there');
-  await cell('greg', 'speaker.answers').click();
+  await cell('gary', 'speaker.answers').click();
   await page.waitForTimeout(250);
   await page.locator('.st-panel .perm-change').click();
   await page.waitForTimeout(300);
@@ -191,14 +191,14 @@ await reset();
   await page.screenshot({ path: `${OUT}/desk/permissions-edit-speaker.png` });
   await page.locator('.perm-edit-sheet .fs-save').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'speaker.answers').innerText()).startsWith('No access') && (await cell('greg', 'speaker.say').innerText()).startsWith('Act and tell')
-    && (await cell('greg', 'speaker.guests').innerText()).startsWith('No access')
+  ok((await cell('gary', 'speaker.answers').innerText()).startsWith('No access') && (await cell('gary', 'speaker.say').innerText()).startsWith('Act and tell')
+    && (await cell('gary', 'speaker.guests').innerText()).startsWith('No access')
     && (await cell('household', 'speaker.answers').innerText()).startsWith('Act and tell') && !/more/.test(await toast.innerText()),
     'desktop: answering off leaves its speaking up, and every other agent, alone');
   await page.screenshot({ path: `${OUT}/desk/permissions-edit-speaker-saved.png` });
   await toast.locator('.perm-undo').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'speaker.answers').innerText()).startsWith('Act and tell'), 'desktop: Undo puts answering back');
+  ok((await cell('gary', 'speaker.answers').innerText()).startsWith('Act and tell'), 'desktop: Undo puts answering back');
   // Speaks to guests, the household agent's: not changeable, and its details say why.
   await cell('household', 'speaker.guests').click();
   await page.waitForTimeout(250);
@@ -210,13 +210,13 @@ await reset();
   // Calendar's "Calendar events from email" on its own, held by the mail service with no restart of the agent.
   await openArea(page, 'email');
   await openArea(page, 'calendar');
-  ok(await cell('greg', 'email.read').evaluate((e) => e.classList.contains('perm-can'))
-    && await cell('greg', 'calendar.from_email').evaluate((e) => e.classList.contains('perm-can'))
+  ok(await cell('gary', 'email.read').evaluate((e) => e.classList.contains('perm-can'))
+    && await cell('gary', 'calendar.from_email').evaluate((e) => e.classList.contains('perm-can'))
     && !(await cell('household', 'email.read').evaluate((e) => e.classList.contains('perm-can')))
-    && !(await cell('bere', 'email.read').evaluate((e) => e.classList.contains('perm-can')))
-    && !(await cell('greg', 'email.send').evaluate((e) => e.classList.contains('perm-can'))),
+    && !(await cell('bela', 'email.read').evaluate((e) => e.classList.contains('perm-can')))
+    && !(await cell('gary', 'email.send').evaluate((e) => e.classList.contains('perm-can'))),
     'desktop: Read and Calendar events from email are marked for the agent with email; not the household agent, one without email, or Send');
-  await cell('greg', 'email.read').click();
+  await cell('gary', 'email.read').click();
   await page.waitForTimeout(250);
   await page.locator('.st-panel .perm-change').click();
   await page.waitForTimeout(300);
@@ -228,16 +228,16 @@ await reset();
   await page.screenshot({ path: `${OUT}/desk/permissions-edit-email.png` });
   await page.locator('.perm-edit-sheet .fs-save').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'email.read').innerText()).startsWith('No access') && (await cell('greg', 'email.draft').innerText()).startsWith('No access')
-    && (await cell('greg', 'calendar.from_email').innerText()).startsWith('No access') && (await cell('greg', 'calendar.own_write').innerText()).startsWith('Act and tell'),
+  ok((await cell('gary', 'email.read').innerText()).startsWith('No access') && (await cell('gary', 'email.draft').innerText()).startsWith('No access')
+    && (await cell('gary', 'calendar.from_email').innerText()).startsWith('No access') && (await cell('gary', 'calendar.own_write').innerText()).startsWith('Act and tell'),
     'desktop: reading off takes its drafts and its calendar events from email with it, and leaves its calendar');
   ok(/2 more|and 2/.test(await toast.innerText()), `desktop: the toast says two more went with it (${(await toast.innerText()).replace(/\n/g, ' ')})`);
   await page.screenshot({ path: `${OUT}/desk/permissions-edit-email-saved.png` });
   await toast.locator('.perm-undo').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'email.read').innerText()).startsWith('Read') && (await cell('greg', 'email.draft').innerText()).startsWith('Suggest')
-    && (await cell('greg', 'calendar.from_email').innerText()).startsWith('Suggest'), 'desktop: one Undo puts all three back');
-  await cell('greg', 'calendar.from_email').click();
+  ok((await cell('gary', 'email.read').innerText()).startsWith('Read') && (await cell('gary', 'email.draft').innerText()).startsWith('Suggest')
+    && (await cell('gary', 'calendar.from_email').innerText()).startsWith('Suggest'), 'desktop: one Undo puts all three back');
+  await cell('gary', 'calendar.from_email').click();
   await page.waitForTimeout(250);
   await page.locator('.st-panel .perm-change').click();
   await page.waitForTimeout(300);
@@ -247,17 +247,17 @@ await reset();
   await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
   await page.locator('.perm-edit-sheet .fs-save').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'calendar.from_email').innerText()).startsWith('No access') && (await cell('greg', 'email.read').innerText()).startsWith('Read')
-    && (await cell('greg', 'email.draft').innerText()).startsWith('Suggest') && !/more/.test(await toast.innerText()),
+  ok((await cell('gary', 'calendar.from_email').innerText()).startsWith('No access') && (await cell('gary', 'email.read').innerText()).startsWith('Read')
+    && (await cell('gary', 'email.draft').innerText()).startsWith('Suggest') && !/more/.test(await toast.innerText()),
     'desktop: the calendar events from email off leaves reading and drafts alone');
-  await cell('greg', 'calendar.from_email').click();
+  await cell('gary', 'calendar.from_email').click();
   await page.waitForTimeout(250);
   ok(/still runs/.test(await page.locator('.st-panel').innerText()), 'desktop: its details say the job still runs but is given no email');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   await toast.locator('.perm-undo').click();
   await page.waitForTimeout(600);
-  ok((await cell('greg', 'calendar.from_email').innerText()).startsWith('Suggest'), 'desktop: Undo puts the calendar events from email back');
+  ok((await cell('gary', 'calendar.from_email').innerText()).startsWith('Suggest'), 'desktop: Undo puts the calendar events from email back');
   // The rest (4 Dec), one cell at a time: open its sheet, see its levels and what applies it, turn it off, Undo.
   const lower = async (area, ability, agent, levels, applies, offWords, { to = 'none', back, also = [] } = {}) => {
     await openArea(page, area);
@@ -296,32 +296,32 @@ await reset();
     await page.waitForTimeout(200);
   };
   // Websites: search and pages on or off (the web reader); the sites its people chose and asking them stay theirs.
-  await lower('web', 'web.search', 'greg', ['none', 'read'], /web reader/, /cannot search the web or read web pages/, { back: 'read' });
+  await lower('web', 'web.search', 'gary', ['none', 'read'], /web reader/, /cannot search the web or read web pages/, { back: 'read' });
   await fixed('web', 'web.search', 'household', /./);
-  await fixed('web', 'web.always', 'greg', /Not changeable here: .*Settings › Sites/s);
-  await fixed('web', 'web.ask', 'greg', /Not changeable here: .*sandbox/s);
+  await fixed('web', 'web.always', 'gary', /Not changeable here: .*Settings › Sites/s);
+  await fixed('web', 'web.ask', 'gary', /Not changeable here: .*sandbox/s);
   // Timers: the agent's own timer tool on or off, asked at each call; the household agent's too.
-  await lower('timers', 'timers.timers', 'greg', ['none', 'tell'], /each time the agent uses its timer tool; nothing restarts/, /People still set them at the speaker/, { back: 'tell' });
+  await lower('timers', 'timers.timers', 'gary', ['none', 'tell'], /each time the agent uses its timer tool; nothing restarts/, /People still set them at the speaker/, { back: 'tell' });
   await lower('timers', 'timers.timers', 'household', ['none', 'tell'], /nothing restarts/, /Timers card/, { back: 'tell' });
   // Agent-to-agent: each kind of message it sends, on or off (the noticeboard). Questions off takes the calendar ask too.
-  await lower('agents', 'agents.messages', 'greg', ['none', 'tell'], /noticeboard/, /still reads what it is sent and answers/, { back: 'tell' });
-  await lower('agents', 'agents.requests', 'bere', ['none', 'suggest'], /noticeboard/, /still answers what it is asked/, { back: 'suggest' });
-  await lower('agents', 'agents.shared_change', 'greg', ['none', 'suggest'], /noticeboard/, /person can still make the change/, { back: 'suggest' });
+  await lower('agents', 'agents.messages', 'gary', ['none', 'tell'], /noticeboard/, /still reads what it is sent and answers/, { back: 'tell' });
+  await lower('agents', 'agents.requests', 'bela', ['none', 'suggest'], /noticeboard/, /still answers what it is asked/, { back: 'suggest' });
+  await lower('agents', 'agents.shared_change', 'gary', ['none', 'suggest'], /noticeboard/, /person can still make the change/, { back: 'suggest' });
   await fixed('agents', 'agents.shared_change', 'household', /./);
-  await fixed('calendar', 'calendar.people_write', 'greg', /Not changeable here: .*Questions and reminders/s);
+  await fixed('calendar', 'calendar.people_write', 'gary', /Not changeable here: .*Questions and reminders/s);
   // Skills: the household's library on or off (asked at each call); its own skills and sharing stay as they are.
-  await lower('skills', 'skills.library', 'greg', ['none', 'tell'], /each time the agent searches the library or takes a skill; nothing restarts/, /own skills.*untouched/, { back: 'tell' });
-  await fixed('skills', 'skills.own', 'greg', /Not changeable here: .*inside its sandbox/s);
-  await fixed('skills', 'skills.share', 'greg', /Only a person shares a skill/);
+  await lower('skills', 'skills.library', 'gary', ['none', 'tell'], /each time the agent searches the library or takes a skill; nothing restarts/, /own skills.*untouched/, { back: 'tell' });
+  await fixed('skills', 'skills.own', 'gary', /Not changeable here: .*inside its sandbox/s);
+  await fixed('skills', 'skills.share', 'gary', /Only a person shares a skill/);
   // Home network: the household agent's homelab menu (to Read: no requests for a change) and its alerts; never the network itself.
   await lower('network', 'network.homelab', 'household', ['none', 'read', 'suggest'], /homelab gate checks it at each call; nothing restarts/, /cannot ask for a change/, { to: 'read', back: 'suggest' });
   await lower('network', 'network.alerts', 'household', ['none', 'read'], /nothing restarts, so no alert from the homelab is missed/, /admins still get every alert/, { back: 'read' });
-  await fixed('network', 'network.homelab', 'greg', /Only the household agent/);
+  await fixed('network', 'network.homelab', 'gary', /Only the household agent/);
   await fixed('network', 'network.network', 'household', /Why it is fixed/);
   // Model: asking Claude on or off (the advisor, no restart); the local model is its brain, a paid one never.
-  await lower('model', 'model.advisor', 'greg', ['none', 'suggest'], /advisor reads at each call; nothing restarts/, /Advisor screen is untouched/, { back: 'suggest' });
-  await fixed('model', 'model.local', 'greg', /Not changeable here: .*brain/s);
-  await fixed('model', 'model.paid', 'greg', /Why it is fixed/);
+  await lower('model', 'model.advisor', 'gary', ['none', 'suggest'], /advisor reads at each call; nothing restarts/, /Advisor screen is untouched/, { back: 'suggest' });
+  await fixed('model', 'model.local', 'gary', /Not changeable here: .*brain/s);
+  await fixed('model', 'model.paid', 'gary', /Why it is fixed/);
   await fixed('model', 'model.advisor', 'household', /never asks the advisor/);
   ok(errs.length === 0, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
@@ -482,7 +482,7 @@ for (const phone of [false, true]) {
   await openArea(page, 'calendar');
   ok(await page.locator('.perm-can, .perm-can-tag, .perm-changes').count() === 0, `non-admin ${n}: no edit marks`);
   ok(/Read only/.test(await page.locator('.st-intro').innerText()), `non-admin ${n}: the top note says read only`);
-  await (phone ? page.locator('.perm-value[data-ability="calendar.own_write"]').tap() : page.locator('.perm-cell[data-agent="greg"][data-ability="calendar.own_write"]').click());
+  await (phone ? page.locator('.perm-value[data-ability="calendar.own_write"]').tap() : page.locator('.perm-cell[data-agent="gary"][data-ability="calendar.own_write"]').click());
   await page.waitForTimeout(400);
   ok(await page.locator('.perm-edit-sheet, .perm-change, .perm-details input').count() === 0, `non-admin ${n}: its details have no way to change it`);
   ok(errs.length === 0, `non-admin ${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
@@ -504,7 +504,7 @@ const TWO = (d) => ({ ...d, households: [{ id: 'household', name: 'Household' },
   const pick = page.locator('.perm-household select');
   ok(await pick.isVisible(), 'desktop, two households: a picker at the top');
   const cols = () => page.$$eval('#perm-area-calendar thead th.perm-agent', (els) => els.map((e) => e.textContent.trim()).join('|'));
-  ok(await cols() === "Greg's agent|Household agent|Béré's agent", 'desktop: the first household\'s agents');
+  ok(await cols() === "Gary's agent|Household agent|Béla's agent", 'desktop: the first household\'s agents');
   await page.screenshot({ path: `${OUT}/permissions-households-desktop.png` });
   await pick.selectOption('rivers');
   await page.waitForTimeout(700);
@@ -537,7 +537,7 @@ const TWO = (d) => ({ ...d, households: [{ id: 'household', name: 'Household' },
 // The server gives Sam his household only (gateway/permissions.py households_for) with admin true for it; the page shows
 // no picker, his household's agents with the cells he may lower, and Settings has none of the Logos-only rows.
 const HH_CAPS = ['permissions_edit', 'speaker_button', 'voice_tuning', 'skills_unshare_any', 'agents_all', 'sites_all', 'advisor_budgets', 'homelab_approve'];
-const SAM_ME = { username: 'sam', display_name: 'Sam', role: 'user', admins: ['Greg'], admin_capabilities: [], logos_admin: false,
+const SAM_ME = { username: 'sam', display_name: 'Sam', role: 'user', admins: ['Gary'], admin_capabilities: [], logos_admin: false,
   household_admin: [{ id: 'rivers', name: 'The Rivers' }], household_capabilities: { rivers: HH_CAPS }, prefs: {}, version: {} };
 for (const phone of [false, true]) {
   const n = phone ? 'phone' : 'desktop';

@@ -32,7 +32,7 @@ for (const phone of [true, false]) {
     ok(await hold.locator('select').inputValue() === 'household', `${n}: Hold talks to Home by default (a dropdown)`);
     ok(await dbl.locator('select').inputValue() === 'nothing', `${n}: a double press does nothing by default (a dropdown)`);
     const opts = await hold.locator('option').allTextContents();
-    ok(JSON.stringify(opts) === JSON.stringify(['Talk to Household agent', "Talk to Greg's agent", 'Nothing']), `${n}: Hold: Home, another agent, or nothing (${opts})`);
+    ok(JSON.stringify(opts) === JSON.stringify(['Talk to Household agent', "Talk to Gary's agent", 'Nothing']), `${n}: Hold: Home, another agent, or nothing (${opts})`);
   }
   const fits = await sec.evaluate((s) => [...s.querySelectorAll('.st-row')].every((r) => r.getBoundingClientRect().right <= innerWidth + 0.5));
   ok(fits, `${n}: every row fits the screen`);

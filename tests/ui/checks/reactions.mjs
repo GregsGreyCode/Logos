@@ -7,7 +7,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
 
 const mine = page.locator('.mx-turn.me').first();
 const chip = () => mine.locator('.mx-react', { hasText: '🔁' });
@@ -27,7 +27,7 @@ ok(await chip().count() === 1 && sent === 2, 'and it can be put back, which asks
 
 // Inside a conversation (3 Dec): a reaction carries no thread of its own, and was sent but never shown there.
 const root = await page.evaluate(() => window.__mx.addThread('!dm:test', 'Plan the weekend', 'Here is a plan.'));
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg/thread/${encodeURIComponent(root)}`); await page.waitForTimeout(1500);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary/thread/${encodeURIComponent(root)}`); await page.waitForTimeout(1500);
 for (const who of ['agent', 'me']) {
   const t = page.locator(`.mx-turn.${who}`).last();
   await t.locator('.mx-react-open').evaluate((b) => b.click()); await page.waitForTimeout(300);

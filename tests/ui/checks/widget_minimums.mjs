@@ -44,7 +44,7 @@ for (const size of ['compact', 'full']) {
     if (msgs && msgs.hidden) {
       msgs.hidden = false;
       const box = msgs.querySelector('.home-msgs'), compact = msgs.classList.contains('size-compact');
-      box.innerHTML = ['Household agent', "Greg's agent"].map((t) => `<a class="home-msg" href="#"><span class="home-msg-head"><strong>${t}</strong><span class="when">10 min</span></span>${compact ? '' : '<span class="home-msg-text">The bins go out tonight, recycling this week.</span>'}</a>`).join('');
+      box.innerHTML = ['Household agent', "Gary's agent"].map((t) => `<a class="home-msg" href="#"><span class="home-msg-head"><strong>${t}</strong><span class="when">10 min</span></span>${compact ? '' : '<span class="home-msg-text">The bins go out tonight, recycling this week.</span>'}</a>`).join('');
     }
     // Ask as it is for an agent with voice (the stand-in's has none): the microphone beside the box, its widest.
     const mic = document.querySelector('[data-widget="ask"] .mic-btn');

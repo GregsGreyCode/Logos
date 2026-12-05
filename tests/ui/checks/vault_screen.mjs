@@ -98,7 +98,7 @@ ok(await desk.locator('.vault-sort').inputValue() === 'new', 'desktop: and newes
 const photo = desk.locator('.file-row[data-id="a00000000001"]');
 ok(await photo.locator('.file-pic img').count() === 1, 'desktop: a photo shows its picture');
 ok(await desk.locator('.file-row[data-id="a00000000002"] .file-pic svg').count() === 1, 'desktop: a document shows its kind');
-ok(/From Béré/.test(await photo.locator('.file-by').innerText()) && (await photo.locator('.file-col-size').innerText()) === '2.3 MB'
+ok(/From Béla/.test(await photo.locator('.file-by').innerText()) && (await photo.locator('.file-col-size').innerText()) === '2.3 MB'
   && (await photo.locator('.file-col-type').innerText()) === 'Photo', 'desktop: who sent it, then its type and size in columns');
 ok((await desk.locator('.file-row[data-id="a00000000003"] .file-flag.soon').innerText()) === 'Expires in 6 days', 'desktop: a file near its 90 days says when it expires');
 ok(await desk.locator('.file-row[data-id="a00000000002"] .file-flag').count() === 0, 'desktop: a newer file says nothing about expiring');

@@ -1,8 +1,8 @@
 // Settings › Who can see what (4 Dec: a table): what others can see about you, from your own setup (/api/v2/me/visibility,
 // as serve.py answers it with the real table, gateway/visibility_facts.py COLUMNS × ROWS).
 // Phone (412) and desktop (1440): in the You group of the list, under Quick commands and above Tips; a desktop draws the
-// grid (your things × who), a phone the "Who" picker over a list; the columns named from your own data (Béré, her
-// agent, the household agent, Béré as your household's admin, You managing Logos); your own facts under a row (your
+// grid (your things × who), a phone the "Who" picker over a list; the columns named from your own data (Béla, her
+// agent, the household agent, Béla as your household's admin, You managing Logos); your own facts under a row (your
 // calendars and with whom, your mailbox, your voice print, the Advisor); an answer (or a row's title, or Enter on it)
 // opens its full sentence, aria-expanded; What leaves this machine and the honest server note always in view; linked
 // from Your account and from Permissions; no sideways scrolling, no errors. The cells a setting decides (worked out by
@@ -47,7 +47,7 @@ for (const mob of [true, false]) {
   if (!mob) {
     await page.screenshot({ path: `${OUT}/who-list-desktop.png` });
     const heads = await page.$$eval('.wsw-grid thead th[data-col]', (ths) => ths.map((t) => [t.dataset.col, t.querySelector('.wsw-col-who').textContent]));
-    ok(JSON.stringify(heads) === JSON.stringify([['household', 'Béré'], ['agents', "Béré's agent"], ['home', 'Your household’s agent'], ['hh_admin', 'Béré'], ['logos', 'You']]),
+    ok(JSON.stringify(heads) === JSON.stringify([['household', 'Béla'], ['agents', "Béla's agent"], ['home', 'Your household’s agent'], ['hh_admin', 'Béla'], ['logos', 'You']]),
       `${size}: the columns by name (${heads.map((x) => x[1]).join(' | ')})`);
     ok(await page.locator('.wsw-grid thead th[data-col="home"] .wsw-col-title').textContent() === 'Household agent', `${size}: the household agent's column is titled by its name`);
     const cell = (r, c) => text(`.wsw-grid tr[data-row="${r}"] td[data-col="${c}"] .wsw-short`);
@@ -65,19 +65,19 @@ for (const mob of [true, false]) {
     const ag = page.locator('.wsw-grid tr[data-row="calendar"] td[data-col="agents"] .wsw-cell');
     await ag.click();
     const agDet = page.locator('.wsw-grid tr[data-row="calendar"] + tr .wsw-detail');
-    ok(/Worked out from your current settings/.test(await agDet.innerText()) && await agDet.locator('a[href="#/settings/permissions?agent=bere&cell=calendar.people_read"]').count() === 1,
+    ok(/Worked out from your current settings/.test(await agDet.innerText()) && await agDet.locator('a[href="#/settings/permissions?agent=bela&cell=calendar.people_read"]').count() === 1,
       `${size}: an opened config cell says so and links to where it is set`);
     await page.screenshot({ path: `${OUT}/who-live-open-desktop.png` });
     await ag.click();
     const pc = page.locator('.wsw-grid tr[data-row="private_cals"] td[data-col="household"] .wsw-cell');
     ok(await text('.wsw-grid tr[data-row="private_cals"] td[data-col="household"] .wsw-short') === '1 of 2 shared', `${size}: Calendars you add: 1 of 2 shared, from the calendars file`);
     await pc.click();
-    ok(/Football: Béré/.test(await text('.wsw-grid tr[data-row="private_cals"] + tr .wsw-detail')) && await page.locator('.wsw-grid tr[data-row="private_cals"] + tr .wsw-detail a[href="#/calendar"]').count() === 1,
+    ok(/Football: Béla/.test(await text('.wsw-grid tr[data-row="private_cals"] + tr .wsw-detail')) && await page.locator('.wsw-grid tr[data-row="private_cals"] + tr .wsw-detail a[href="#/calendar"]').count() === 1,
       `${size}: and says with whom, linking to the Calendar`);
     await pc.click();
     const rows = await page.locator('.wsw-grid tr.wsw-r').count();
     ok(rows >= 15 && await page.locator('.wsw-grid td .wsw-cell').count() === rows * 5, `${size}: ${rows} rows, five answers each`);
-    ok(/Football: Béré · Gym: only you/.test(await text('.wsw-grid tr[data-row="private_cals"] th')) && /1 mailbox connected/.test(await text('.wsw-grid tr[data-row="email"] th'))
+    ok(/Football: Béla · Gym: only you/.test(await text('.wsw-grid tr[data-row="private_cals"] th')) && /1 mailbox connected/.test(await text('.wsw-grid tr[data-row="email"] th'))
       && /Learning/.test(await text('.wsw-grid tr[data-row="voice_print"] th')) && /On for you/.test(await text('.wsw-grid tr[data-row="advisor"] th')),
     `${size}: your own facts under the rows (your calendars and with whom, your mailbox, voice print, Advisor)`);
     // A cell opens its sentence; again closes it; Enter on a focused cell opens it too; a row's title opens all five.
@@ -106,7 +106,7 @@ for (const mob of [true, false]) {
     const pick = (name) => tap(page.locator('.wsw-pick', { hasText: new RegExp(`^${name}$`) }));
     const tabs = await page.$$eval('.wsw-pick', (bs) => bs.map((b) => b.textContent));
     ok(JSON.stringify(tabs) === JSON.stringify(['Household', 'Agents', 'Household agent', 'Admin', 'Logos']), `${size}: Who: ${tabs.join(' · ')}`);
-    ok(await page.locator('.wsw-pick[aria-selected="true"]').textContent() === 'Household' && /Béré/.test(await text('.wsw-pick-who')), `${size}: Household first, by name`);
+    ok(await page.locator('.wsw-pick[aria-selected="true"]').textContent() === 'Household' && /Béla/.test(await text('.wsw-pick-who')), `${size}: Household first, by name`);
     const what = (r) => text(`.wsw-list .wsw-item[data-row="${r}"] .wsw-item-what .wsw-short`);
     ok(await what('calendar') === 'see and change' && await what('email') === '✗', `${size}: your things and what they see`);
     ok(await page.locator('.wsw-list .wsw-unknown').count() === 0, `${size}: no "—" left`);
@@ -122,7 +122,7 @@ for (const mob of [true, false]) {
     await page.screenshot({ path: `${OUT}/who-live-phone-agents-open.png` });
     await tap(agItem);
     await pick('Household');
-    ok(/Football: Béré · Gym: only you/.test(await text('.wsw-list .wsw-item[data-row="private_cals"]')), `${size}: your own calendars and with whom`);
+    ok(/Football: Béla · Gym: only you/.test(await text('.wsw-list .wsw-item[data-row="private_cals"]')), `${size}: your own calendars and with whom`);
     await page.screenshot({ path: `${OUT}/who-phone-household.png` });
     await pick('Household agent');
     ok(await what('calendar') === 'busy times only' && /Your household’s agent/.test(await text('.wsw-pick-who')), `${size}: the household agent picked, by its name: busy times only`);
@@ -132,7 +132,7 @@ for (const mob of [true, false]) {
       `${size}: tapping one opens its sentence`);
     await page.screenshot({ path: `${OUT}/who-phone-home-open.png` });
     await pick('Admin');
-    ok(await what('email') === 'mailbox count only' && /Béré/.test(await text('.wsw-pick-who')), `${size}: Admin picked: your household's admin, by name`);
+    ok(await what('email') === 'mailbox count only' && /Béla/.test(await text('.wsw-pick-who')), `${size}: Admin picked: your household's admin, by name`);
     await page.screenshot({ path: `${OUT}/who-phone-admin.png` });
     await pick('Logos');
     ok(/You/.test(await text('.wsw-pick-who')) && await what('signin') === 'sign-in email', `${size}: Logos picked: you manage Logos`);

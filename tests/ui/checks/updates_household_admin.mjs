@@ -13,7 +13,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const setState = (s) => fetch(`${BASE}/__updates/${s}`);
 const posts = async () => (await fetch(`${BASE}/__updates_posts`)).json();
 const SIZES = [['phone', { width: 390, height: 844 }, true], ['desk', { width: 1440, height: 900 }, false]];
-const ME = { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Greg'], admin_capabilities: [], prefs: {}, version: { commit: 'abc1234' } };
+const ME = { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Gary'], admin_capabilities: [], prefs: {}, version: { commit: 'abc1234' } };
 const HOUSEHOLD_ADMIN = { ...ME, logos_admin: false, household_admin: [{ id: 'household', name: 'Household' }],
   household_capabilities: { household: ['updates', 'permissions_edit', 'people_view'] } };
 const MEMBER = { ...ME, logos_admin: false, household_admin: [], household_capabilities: {} };

@@ -16,10 +16,10 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt } });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(BASE + '#/chat/greg'); await page.waitForTimeout(2500);
+  await page.goto(BASE + '#/chat/gary'); await page.waitForTimeout(2500);
   const mainBell = await box(page, '.chat-head .chat-mute-btn');
   const mainPill = await box(page, '.chat-head .agent-menu > summary');
-  await page.goto(BASE + '#/chat/greg/thread/new'); await page.waitForTimeout(2500);
+  await page.goto(BASE + '#/chat/gary/thread/new'); await page.waitForTimeout(2500);
   const head = await box(page, '.chat-head');
   const pad = await page.locator('.chat-head').first().evaluate((el) => parseFloat(getComputedStyle(el).paddingRight));
   const title = await box(page, '.chat-head h1.mx-thread-title .mx-conv-title');   // the words, not the h1 that fills the row
@@ -42,7 +42,7 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   await toggle();
   ok(await shown() === before, `${tag}: and again puts it back`);
   if (w === 1440) {
-    await page.goto(BASE + '#/chat/greg/thread/new'); await page.waitForTimeout(2500);
+    await page.goto(BASE + '#/chat/gary/thread/new'); await page.waitForTimeout(2500);
     await page.screenshot({ path: `${process.argv[2]}/desk/chat-header-thread-${tag}.png` });
     // "+ New" on the CHATS line, as "+ New group" on Agents; under the pointer too, as it is right after a click.
     const lab = await box(page, '.side .col-head .label');

@@ -13,12 +13,12 @@ def _soon():
     now = datetime.datetime.now()
     return min(now + datetime.timedelta(minutes=40), now.replace(hour=23, minute=59, second=0, microsecond=0)).strftime('%Y-%m-%d %H:%M')
 def _home_today():
-    return {'date': d, 'busy': [], 'calendars': {'bere': 'Béré', 'household': 'Household'}, 'events': [
-      {'id': 'bere/call-jo.ics', 'start': f'{d} 15:00', 'end': f'{d} 15:30', 'title': 'Call Jo', 'calendar': 'bere', 'read_only': True},
+    return {'date': d, 'busy': [], 'calendars': {'bela': 'Béla', 'household': 'Household'}, 'events': [
+      {'id': 'bela/call-jo.ics', 'start': f'{d} 15:00', 'end': f'{d} 15:30', 'title': 'Call Jo', 'calendar': 'bela', 'read_only': True},
       {'start': _soon(), 'title': 'Dinner with Jo', 'calendar': 'household'},
-      {'start': f'{t} 21:00', 'title': 'Quiz night', 'calendar': 'bere', 'location': 'https://maps.app.goo.gl/abc'},
-      {'start': f'{t} 21:00', 'title': 'Quiz night drinks', 'calendar': 'bere'},
-      {'start': f'{t}', 'all_day': True, 'title': "Sam's birthday", 'calendar': 'bere'},
+      {'start': f'{t} 21:00', 'title': 'Quiz night', 'calendar': 'bela', 'location': 'https://maps.app.goo.gl/abc'},
+      {'start': f'{t} 21:00', 'title': 'Quiz night drinks', 'calendar': 'bela'},
+      {'start': f'{t}', 'all_day': True, 'title': "Sam's birthday", 'calendar': 'bela'},
       {'start': f'{t}', 'all_day': True, 'title': 'Rubbish bins', 'calendar': 'household'}]}
 def _fresh():
     global today, tom, d, t
@@ -26,15 +26,15 @@ def _fresh():
     today = datetime.date.today(); tom = today + datetime.timedelta(days=1)
     d, t = today.isoformat(), tom.isoformat()
     FAKE['/api/v2/home']['today'] = _home_today()
-    for _job in (EXTRA.get('/api/v2/agents/greg/status') or {}).get('jobs', []):
+    for _job in (EXTRA.get('/api/v2/agents/gary/status') or {}).get('jobs', []):
         if _job.get('name') == 'daily-question': _job['next_run'] = datetime.datetime.combine(tom, datetime.time(10)).astimezone().isoformat()
 AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household', 'household': n == 'household'}
 FAKE = {
-  '/api/v2/me': {'username': 'greg', 'display_name': 'Greg', 'role': 'admin', 'admins': ['Greg'], 'matrix_id': '@greg:test', 'look': 'default', 'prefs': {'widgets': ['weather', 'next', 'messages', 'coming', 'lights', 'lists'], 'tips_seen': ['home', 'agents', 'chat', 'notifications', 'routines'], 'lists_open': ['personal/Video games', 'shared/Shopping list', 'shared/To do']}, 'agent_colours': {'greg': '#6d74ff', 'household': '#5fd49a', 'bere': '#a35bd6'}, 'version': {'commit': 'abc1234', 'date': 1795392000}},
-  '/api/v2/home': {'me': 'greg', 'agent': {'name': 'greg', 'display_name': "Greg's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
+  '/api/v2/me': {'username': 'gary', 'display_name': 'Gary', 'role': 'admin', 'admins': ['Gary'], 'matrix_id': '@gary:test', 'look': 'default', 'prefs': {'widgets': ['weather', 'next', 'messages', 'coming', 'lights', 'lists'], 'tips_seen': ['home', 'agents', 'chat', 'notifications', 'routines'], 'lists_open': ['personal/Video games', 'shared/Shopping list', 'shared/To do']}, 'agent_colours': {'gary': '#6d74ff', 'household': '#5fd49a', 'bela': '#a35bd6'}, 'version': {'commit': 'abc1234', 'date': 1795392000}},
+  '/api/v2/home': {'me': 'gary', 'agent': {'name': 'gary', 'display_name': "Gary's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
     'today': _home_today()},
   '/api/v2/noticeboard': {'waiting': [], 'log': []},
-  '/api/v2/agents': {'agents': [{**AG('household', 'Household agent', '@household-agent:test'), 'home_room': '!group:test', 'household_id': 'household'}, AG('greg', "Greg's agent", '@greg-agent:test')], 'others': [AG('bere', "Béré's agent", '@bere-agent:test')]},
+  '/api/v2/agents': {'agents': [{**AG('household', 'Household agent', '@household-agent:test'), 'home_room': '!group:test', 'household_id': 'household'}, AG('gary', "Gary's agent", '@gary-agent:test')], 'others': [AG('bela', "Béla's agent", '@bela-agent:test')]},
   '/api/v2/activity': {'working': [], 'model_up': True},
   '/api/v2/agents/identity-resets': {'resets': []},
   '/api/v2/notifications': {'items': [], 'seen_until': 0},
@@ -44,7 +44,7 @@ FAKE = {
 sys.path.insert(0, REPO)
 from gateway import notify_prefs as _np                # standard library only
 sys.path.insert(0, HERE)
-import brain_fixture as BRAIN                          # Greg's made-up brain (Brain phase 1, 4 Dec)
+import brain_fixture as BRAIN                          # Gary's made-up brain (Brain phase 1, 4 Dec)
 FAKE['/api/v2/notifications/settings'] = _np.settings_for({}, True, widgets=[('services', 'Services'), ('backups', 'Backups')])
 # Settings › Permissions (3 Dec): the grid as the real derivation draws it (gateway/permissions.py, standard library
 # only), from made-up definitions: a person's agent with mail, the household agent, and an agent with no calendar.
@@ -55,14 +55,14 @@ except ImportError:                 # this server runs on the standard library: 
     import types as _types
     sys.modules['aiohttp'] = _types.ModuleType('aiohttp')
 _PERM_AGENTS = {
-  'greg': {'display_name': "Greg's agent", 'owners': ['greg'], 'noticeboard': True, 'speaker_name': 'Finn', 'speaker_voice': 'en_GB-alan-medium',
-           'calendar': {'enabled': True, 'person': 'greg'}, 'mail': {'enabled': True, 'person': 'greg', 'calendar': True},
+  'gary': {'display_name': "Gary's agent", 'owners': ['gary'], 'noticeboard': True, 'speaker_name': 'Finn', 'speaker_voice': 'en_GB-alan-medium',
+           'calendar': {'enabled': True, 'person': 'gary'}, 'mail': {'enabled': True, 'person': 'gary', 'calendar': True},
            'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch', 'vacuum']}, 'web': {'enabled': True},
-           'advisor': {'enabled': True, 'person': 'greg'}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
-  'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['greg', 'bere'], 'noticeboard': True, 'speaker_name': 'Home',
-                'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}, 'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch', 'vacuum']},
+           'advisor': {'enabled': True, 'person': 'gary'}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
+  'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['gary', 'bela'], 'noticeboard': True, 'speaker_name': 'Home',
+                'calendar': {'enabled': True, 'free_busy': {'gary': 'Gary', 'bela': 'Béla'}}, 'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch', 'vacuum']},
                 'homelab_alerts': {'enabled': True}, 'homelab': {'enabled': True, 'changes': True}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
-  'bere': {'display_name': "Béré's agent", 'owners': ['bere'], 'noticeboard': True, 'web': {'enabled': True},
+  'bela': {'display_name': "Béla's agent", 'owners': ['bela'], 'noticeboard': True, 'web': {'enabled': True},
            'house': {'enabled': True, 'domains': ['light', 'scene']}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},
 }
 _NOWHERE = os.path.join(HERE, 'no-such-home')
@@ -80,14 +80,14 @@ with open(os.open(os.path.join(_PERM_CONFIG, 'logos', 'house-vacuum.json'), os.O
     json.dump({'entity': 'vacuum.example_robot', 'room_names': {'3': 'Study'}, 'hide_rooms': [4],
                'presets': {'After dinner': {'rooms': ['Kitchen', 'Hall'], 'mode': 'hoover'}}}, _f)
 _PERM_ENV = {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _PERM_CONFIG, 'LOGOS_HOME': _tempfile.mkdtemp(prefix='logos-perm-')}
-_PERM_SHOWN = {'household': ['greg', 'household', 'bere'], 'rivers': ['sam']}
+_PERM_SHOWN = {'household': ['gary', 'household', 'bela'], 'rivers': ['sam']}
 def perm_grid(hid='household'):
     hid = hid if hid in _PERM_SHOWN else 'household'
     data = _pt.load(_PERM_ENV, hid)
     waiting = {n: w for n in _PERM_SHOWN[hid] for w in [_pt.waiting(data, n, _perm.role_of(_PERM_AGENTS[n]))] if w}
-    out = _perm.derive(_PERM_AGENTS, _PERM_SHOWN[hid], _PERM_ENV, {'greg': {'logos_net_example_org_443': {}}},
+    out = _perm.derive(_PERM_AGENTS, _PERM_SHOWN[hid], _PERM_ENV, {'gary': {'logos_net_example_org_443': {}}},
                        levels=_pt.in_force(data), waiting=waiting)
-    for _a in out['agents']: _a['yours'] = _a['name'] in ('greg', 'household')
+    for _a in out['agents']: _a['yours'] = _a['name'] in ('gary', 'household')
     out.update(admin=True, household=hid, households=[{'id': 'household', 'name': 'Household'}],
                changes=data['log'][-10:][::-1])
     # The restart flow (4 Dec): what waits for each agent to restart, and how a restart from the page is going.
@@ -140,7 +140,7 @@ def perm_put(body):
         steps = _perm.plan(grid, body.get('changes') if isinstance(body.get('changes'), list) else [body], data['agents'])
     except _perm.Refusal as e:
         return 400, {'error': 'refused', 'message': str(e)}
-    done = [e for s in steps for e in [_pt.put(data, s['agent'], s['cell'], s['level'], s['base'], 'greg')] if e]
+    done = [e for s in steps for e in [_pt.put(data, s['agent'], s['cell'], s['level'], s['base'], 'gary')] if e]
     _pt.save(_PERM_ENV, hid, data)
     # As the gateway (permissions.sync_routines): the running agent's routines are matched at once.
     for _n in sorted({e['agent'] for e in done} - _PERM_STOPPED):
@@ -161,39 +161,39 @@ FAKE['/api/v2/permissions'] = perm_grid()
 # Settings › Who can see what (4 Dec): the signed-in person's own setup, as gateway/visibility_api.py answers it, with
 # the real table of who can see what (gateway/visibility_facts.py COLUMNS × ROWS, standard library only).
 # The cells a setting decides come from gateway/visibility_live.py, worked out from a made-up configuration (the agents,
-# the household with Béré as its admin, Greg's two added calendars, Football shared with Béré) by the same functions the
+# the household with Béla as its admin, Gary's two added calendars, Football shared with Béla) by the same functions the
 # services use.
 from gateway import visibility_facts as _vf_facts, visibility_live as _vf_live, households as _vf_hh, calendar_host as _vf_ch
 import tempfile as _vf_tmp
 _VF_DIR = _vf_tmp.mkdtemp(prefix='logos-ui-visibility-')
 _VF_ENV = {'HOME': _VF_DIR, 'XDG_CONFIG_HOME': os.path.join(_VF_DIR, 'config'), 'LOGOS_HOME': os.path.join(_VF_DIR, 'logos')}
 _VF_AGENTS = {
-    'greg': {'display_name': "Greg's agent", 'owners': ['greg'], 'calendar': {'enabled': True, 'person': 'greg'},
-             'mail': {'enabled': True, 'person': 'greg'}, 'advisor': {'enabled': True, 'person': 'greg'}},
-    'bere': {'display_name': "Béré's agent", 'owners': ['bere'], 'calendar': {'enabled': True, 'person': 'bere'},
-             'mail': {'enabled': True, 'person': 'bere'}},
-    'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['greg', 'bere'],
-                  'calendar': {'enabled': True, 'free_busy': {'greg': 'Greg', 'bere': 'Béré'}}}}
-_vf_hh.write(_VF_ENV, {'households': [{'id': 'household', 'name': 'Home', 'agent': 'household', 'addons': {}, 'admins': ['bere']}], 'people': {}})
+    'gary': {'display_name': "Gary's agent", 'owners': ['gary'], 'calendar': {'enabled': True, 'person': 'gary'},
+             'mail': {'enabled': True, 'person': 'gary'}, 'advisor': {'enabled': True, 'person': 'gary'}},
+    'bela': {'display_name': "Béla's agent", 'owners': ['bela'], 'calendar': {'enabled': True, 'person': 'bela'},
+             'mail': {'enabled': True, 'person': 'bela'}},
+    'household': {'display_name': 'Household agent', 'role': 'household', 'owners': ['gary', 'bela'],
+                  'calendar': {'enabled': True, 'free_busy': {'gary': 'Gary', 'bela': 'Béla'}}}}
+_vf_hh.write(_VF_ENV, {'households': [{'id': 'household', 'name': 'Home', 'agent': 'household', 'addons': {}, 'admins': ['bela']}], 'people': {}})
 os.makedirs(os.path.dirname(_vf_ch.extras_file(_VF_ENV)), exist_ok=True)
 with open(_vf_ch.extras_file(_VF_ENV), 'w') as _f:
-    json.dump({'greg': [{'key': 'football-ab12', 'name': 'Football', 'shared_with': ['bere']}, {'key': 'gym-cd34', 'name': 'Gym'}]}, _f)
-_VF_SETUP = _vf_live.Setup('greg', _VF_AGENTS, {n: a['owners'] for n, a in _VF_AGENTS.items()}, _VF_ENV,
-                           {'greg': 'Greg', 'bere': 'Béré'}, ['greg'], True)
+    json.dump({'gary': [{'key': 'football-ab12', 'name': 'Football', 'shared_with': ['bela']}, {'key': 'gym-cd34', 'name': 'Gym'}]}, _f)
+_VF_SETUP = _vf_live.Setup('gary', _VF_AGENTS, {n: a['owners'] for n, a in _VF_AGENTS.items()}, _VF_ENV,
+                           {'gary': 'Gary', 'bela': 'Béla'}, ['gary'], True)
 FAKE['/api/v2/me/visibility'] = {
-    'me': {'username': 'greg', 'display_name': 'Greg', 'is_admin': True}, 'admins': ['Greg'], 'you_manage': True,
+    'me': {'username': 'gary', 'display_name': 'Gary', 'is_admin': True}, 'admins': ['Gary'], 'you_manage': True,
     'columns': _vf_facts.COLUMNS, 'rows': _vf_live.apply(_vf_facts.page_rows({_c: 'household' for _c in (
         'permissions_edit', 'voice_tuning', 'agents_all', 'sites_all', 'advisor_budgets', 'people_view', 'household_admins')} | {'metrics': 'logos', 'people': 'logos', 'roles': 'logos', 'password_reset': 'logos'}),
         _vf_live.live_cells(_VF_SETUP)),
-    'household_admins': ['Béré'], 'you_household_admin': False, 'others_agents': ["Béré's agent"],
-    'agents': [{'name': 'greg', 'display_name': "Greg's agent", 'household': False, 'own': True, 'shared_with': []},
-               {'name': 'household', 'display_name': 'Household agent', 'household': True, 'own': False, 'shared_with': ['Béré']}],
-    'household': {'name': 'Home', 'others': ['Béré'], 'walls': True},
-    'email': {'mailboxes': 1, 'kinds': ['outlook'], 'drafts': 0, 'agent': "Greg's agent"},
+    'household_admins': ['Béla'], 'you_household_admin': False, 'others_agents': ["Béla's agent"],
+    'agents': [{'name': 'gary', 'display_name': "Gary's agent", 'household': False, 'own': True, 'shared_with': []},
+               {'name': 'household', 'display_name': 'Household agent', 'household': True, 'own': False, 'shared_with': ['Béla']}],
+    'household': {'name': 'Home', 'others': ['Béla'], 'walls': True},
+    'email': {'mailboxes': 1, 'kinds': ['outlook'], 'drafts': 0, 'agent': "Gary's agent"},
     'voice': {'enrolled': True, 'state': 'learning'}, 'advisor': {'on': True}, 'alerts': {'private': True},
-    'calendar': {'has': True, 'mine': [{'name': 'Football', 'shared_with': ['Béré'], 'agents_too': []},
+    'calendar': {'has': True, 'mine': [{'name': 'Football', 'shared_with': ['Béla'], 'agents_too': []},
                                        {'name': 'Gym', 'shared_with': [], 'agents_too': []}],
-                 'shared_with_you': [{'name': 'Choir', 'owner': 'Béré'}]},
+                 'shared_with_you': [{'name': 'Choir', 'owner': 'Béla'}]},
 }
 # Settings › Calendar (F52): the energy budget on, so its page is drawn in full (checks/settings_consistency.mjs);
 # checks/calendar_energy.mjs answers it for itself, starting off.
@@ -217,10 +217,10 @@ FAKE['/api/v2/models/local'] = {'can_change': True, 'queue': {'waiting': 2, 'run
     'checks': [{'level': 'warn', 'text': "The model PC still runs 3 slots: set --parallel 1 in config.yaml and Restart the model, "
                                          "so the window isn't split. Logos runs one reply at a time either way."}],
     'hardware': {'gpu': 'RTX 4080 Super', 'vram_gb': 16},
-    'want': {_SWAP_MODEL: {'agents': ['greg', 'household'], 'uses': 65536, 'load': 135168}},
+    'want': {_SWAP_MODEL: {'agents': ['gary', 'household'], 'uses': 65536, 'load': 135168}},
     'loaded': [{'key': _SWAP_MODEL, 'name': _SWAP_MODEL, 'quantization': 'Q4_K_M', 'size_gb': 21.2, 'params': '', 'max_context': 135168, 'moe': True,
       'server': 'llama-swap',
-      'contexts': [{'agent': 'greg', 'gets': 101376, 'runs': 101376, 'fixed': False, 'restart': False},
+      'contexts': [{'agent': 'gary', 'gets': 101376, 'runs': 101376, 'fixed': False, 'restart': False},
                    {'agent': 'household', 'gets': 101376, 'runs': 118784, 'fixed': False, 'restart': True}],
       'instances': [{'id': _SWAP_MODEL, 'context_length': 135168, 'parallel': 3, 'flash_attention': True, 'offload_kv_cache_to_gpu': True,
                      'kv_cache_type': 'q8_0', 'n_cpu_moe': 25, 'eval_batch_size': 2048}],
@@ -237,7 +237,7 @@ _spec = importlib.util.spec_from_file_location('tts', os.path.join(REPO, 'gatewa
 FAKE['/api/v2/speaker'] = {'on': True, 'problem': '', 'voices': [{'id': i, 'name': n, 'accent': a, 'who': w, 'lang': TTS.language(i)} for i, (n, a, w) in TTS.VOICES.items()],
   'agents': [{'name': 'household', 'display_name': 'Household agent', 'shared': True, 'speaks': True, 'voice': TTS.DEFAULT_VOICE, 'default': TTS.DEFAULT_VOICE,
               'voice_fr': 'fr_FR-tom-medium', 'default_fr': 'fr_FR-tom-medium', 'set_by': None},
-             {'name': 'greg', 'display_name': "Greg's agent", 'shared': False, 'speaks': False, 'voice': TTS.DEFAULT_VOICE, 'default': TTS.DEFAULT_VOICE,
+             {'name': 'gary', 'display_name': "Gary's agent", 'shared': False, 'speaks': False, 'voice': TTS.DEFAULT_VOICE, 'default': TTS.DEFAULT_VOICE,
               'voice_fr': 'fr_FR-tom-medium', 'default_fr': 'fr_FR-tom-medium', 'set_by': None}],
   'installed': [{'code': 'en', 'name': 'English'}, {'code': 'fr', 'name': 'French'}],
   'more': [{'code': 'de', 'name': 'German'}, {'code': 'es', 'name': 'Spanish'}, {'code': 'it', 'name': 'Italian'}]}
@@ -266,7 +266,7 @@ def switches_put(body):
 FAKE['/api/v2/speaker/button'] = {'household': 'household', 'press': 'Stops what is playing', 'hold': 'household', 'double': 'nothing',
   'can_change': True, 'options': {
     'hold': [{'value': 'household', 'label': 'Talk to Household agent', 'short': "The household's agent"},
-             {'value': 'greg', 'label': "Talk to Greg's agent", 'short': 'Answers only its own people'},
+             {'value': 'gary', 'label': "Talk to Gary's agent", 'short': 'Answers only its own people'},
              {'value': 'nothing', 'label': 'Nothing', 'short': 'Holding it does nothing'}],
     'double': [{'value': 'nothing', 'label': 'Nothing', 'short': 'A double press does nothing'},
                {'value': 'stop_timers', 'label': 'Stop all timers', 'short': 'Ringing or not, every timer of the household'},
@@ -317,12 +317,12 @@ def _quick():
 FAKE['/api/v2/quick-commands'], FAKE['/api/v2/quick-commands/house'], _QUICK_DESK = _quick()
 _b = io.BytesIO(); _w = wave.open(_b, 'wb'); _w.setframerate(22050); _w.setsampwidth(2); _w.setnchannels(1); _w.writeframes(b'\0\0' * 66150); _w.close(); SAMPLE = _b.getvalue()
 # Sites the agents may reach (E6): made-up sites, enough of them for "Show more" (28 Nov).
-_SITE = lambda h, **kw: {'host': h, 'port': 443, 'by': 'greg', 'at': 1795300000, **kw}
+_SITE = lambda h, **kw: {'host': h, 'port': 443, 'by': 'gary', 'at': 1795300000, **kw}
 FAKE['/api/v2/network'] = {'requests': [], 'is_admin': True, 'agents': [
-  {'name': 'greg', 'display_name': "Greg's agent", 'yours': True, 'people': ['greg'],
+  {'name': 'gary', 'display_name': "Gary's agent", 'yours': True, 'people': ['gary'],
    'always': [_SITE(f'site{i:02d}.example.org') for i in range(1, 13)], 'once': [_SITE('docs.example.com', until=int(datetime.datetime.now().timestamp()) + 3000)],
    'deny': [_SITE('tracker.example.net', until=int(datetime.datetime.now().timestamp()) + 5 * 86400)]},
-  {'name': 'household', 'display_name': 'Household agent', 'yours': True, 'people': ['greg', 'bere'],
+  {'name': 'household', 'display_name': 'Household agent', 'yours': True, 'people': ['gary', 'bela'],
    'always': [_SITE('weather.example.org')], 'once': [], 'deny': []}]}
 # Settings › Household words (28 Nov): made-up names (checks/household_words.mjs answers its own PUTs).
 FAKE['/api/v2/household-words'] = {'max': 100, 'words': [
@@ -334,7 +334,7 @@ FAKE['/api/v2/household-words/names'] = {'names': [{'name': 'Carnac', 'from': 'p
 # Settings › Households (F50): the one household, as on an install that never made a second (checks/households.mjs).
 FAKE['/api/v2/households'] = {'walls': True, 'saved': False, 'outside': [], 'addons': [], 'households': [
   {'id': 'household', 'name': 'Household', 'first': True, 'agent': 'household', 'agent_name': 'Household agent', 'agent_state': 'running',
-   'addons': {}, 'lists_mode': 'live', 'members': [{'username': 'bere', 'display_name': 'Béré'}, {'username': 'greg', 'display_name': 'Greg'}]}]}
+   'addons': {}, 'lists_mode': 'live', 'members': [{'username': 'bela', 'display_name': 'Béla'}, {'username': 'gary', 'display_name': 'Gary'}]}]}
 # People (F38): an admin's view with someone invited and someone removed, one person's page, the admin actions.
 import time as _time
 _NOW = int(_time.time())
@@ -342,14 +342,14 @@ PEOPLE = {
   # Admin actions (4 Dec: a table on a wide screen, lines on a phone; grouped by day; each opens its detail).
   '/api/v2/people/audit': {'actions': [
     {'at': _NOW - 60, 'action': 'invite_accepted', 'by': 'Ann', 'by_username': 'ann', 'about': 'Ann', 'about_username': 'ann', 'detail': {}},
-    {'at': _NOW - 600, 'action': 'admin_set_password', 'by': 'Greg', 'by_username': 'greg', 'about': 'Bob', 'about_username': 'bob', 'detail': {}},
-    {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Greg', 'by_username': 'greg', 'about': 'Ann', 'about_username': 'ann',
+    {'at': _NOW - 600, 'action': 'admin_set_password', 'by': 'Gary', 'by_username': 'gary', 'about': 'Bob', 'about_username': 'bob', 'detail': {}},
+    {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Gary', 'by_username': 'gary', 'about': 'Ann', 'about_username': 'ann',
      'detail': {'set_up': ['chat', 'calendar', 'household agent'], 'until': _NOW + 6 * 86400}},
-    {'at': _NOW - 86400 - 100, 'action': 'update_user', 'by': 'Greg', 'by_username': 'greg', 'about': 'Bob', 'about_username': 'bob',
+    {'at': _NOW - 86400 - 100, 'action': 'update_user', 'by': 'Gary', 'by_username': 'gary', 'about': 'Bob', 'about_username': 'bob',
      'detail': {'role': 'member'}},
-    {'at': _NOW - 86400 - 7200, 'action': 'household_admin_set', 'by': 'Greg', 'by_username': 'greg', 'about': 'Cléo', 'about_username': 'cleo',
+    {'at': _NOW - 86400 - 7200, 'action': 'household_admin_set', 'by': 'Gary', 'by_username': 'gary', 'about': 'Cléo', 'about_username': 'cleo',
      'detail': {'household': 'Household'}},
-    {'at': _NOW - 3 * 86400, 'action': 'person_removed', 'by': 'Greg', 'by_username': 'greg', 'about': 'Dan', 'about_username': 'dan', 'detail': {}},
+    {'at': _NOW - 3 * 86400, 'action': 'person_removed', 'by': 'Gary', 'by_username': 'gary', 'about': 'Dan', 'about_username': 'dan', 'detail': {}},
     {'at': _NOW - 40 * 86400, 'action': 'setup_wipe', 'by': '', 'by_username': '', 'about': '', 'about_username': '', 'detail': {}}]},
   '/api/v2/people/ann': {'username': 'ann', 'display_name': 'Ann', 'is_admin': False, 'is_you': False, 'created_at': (_NOW - 3600) * 1000,
     'last_login': (_NOW - 60) * 1000, 'state': 'active', 'busy': None, 'email': 'ann@example.org', 'removable': True, 'not_removable_because': None,
@@ -359,33 +359,33 @@ PEOPLE = {
               {'id': 'agent', 'label': 'Their agent', 'state': 'ok', 'detail': 'Running'},
               {'id': 'household', 'label': 'Household agent', 'state': 'failed', 'detail': 'It did not come back; see Agents'}],
     'visibility': {'own_agent': 'ann', 'uses': [{'name': 'ann', 'display_name': "Ann's agent", 'shared_with': [], 'household': False},
-                                                {'name': 'household', 'display_name': 'Household agent', 'shared_with': ['Greg'], 'household': True}],
-                   'reach': ['Chats in Logos: only with the people it is set to answer', 'Calendars: their own and Household (read and change), Greg (read only)'],
+                                                {'name': 'household', 'display_name': 'Household agent', 'shared_with': ['Gary'], 'household': True}],
+                   'reach': ['Chats in Logos: only with the people it is set to answer', 'Calendars: their own and Household (read and change), Gary (read only)'],
                    'reach_rows': [{'area': 'Chats in Logos', 'what': 'Only with the people it is set to answer'},
-                                  {'area': 'Calendars', 'what': "Their own and their household's (read and change), Greg (read only)"},
+                                  {'area': 'Calendars', 'what': "Their own and their household's (read and change), Gary (read only)"},
                                   {'area': 'Never', 'what': "Your home network, the internet directly, the other agents' brains"}],
                    'seen_by': [{'what': "Ann's agent: its chats and its brain", 'who': ['Ann'], 'note': 'Admins get no exception.'},
-                               {'what': 'Their own calendar', 'who': ['Greg: read and change'],
+                               {'what': 'Their own calendar', 'who': ['Gary: read and change'],
                                 'note': 'Only the people of their household, never another household. Which agents read it: Settings › Who can see what.'}]},
     # 4 Dec: their role, household, what the viewer may change, the admin actions about them.
-    'role': 'user', 'household_admin': [], 'household': {'id': 'household', 'name': 'Household', 'admins': ['bere']},
+    'role': 'user', 'household_admin': [], 'household': {'id': 'household', 'name': 'Household', 'admins': ['bela']},
     'can': {'role': True, 'household_admin': True, 'password_reset': True},
-    'history': [{'at': _NOW - 60, 'action': 'invite_accepted', 'by': 'Ann'}, {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Greg'}]},
+    'history': [{'at': _NOW - 60, 'action': 'invite_accepted', 'by': 'Ann'}, {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Gary'}]},
   '/api/v2/people/cleo': {'username': 'cleo', 'display_name': 'Cléo', 'is_admin': False, 'is_you': False, 'state': 'invited', 'busy': None, 'steps': [],
     'visibility': {'own_agent': None, 'uses': [], 'reach': [], 'seen_by': []}, 'invite': {'expires_at': _NOW + 6 * 86400, 'options': {}},
     'removable': False, 'not_removable_because': 'Cancel the invitation instead.'},
   '/api/v2/people/dan': {'username': 'dan', 'display_name': 'Dan', 'is_admin': False, 'is_you': False, 'state': 'removed', 'busy': None, 'steps': [],
-    'visibility': None, 'removed': {'removed_at': _NOW - 7200, 'delete_after': _NOW + 29 * 86400, 'notes': [], 'agent': 'dan', 'by': 'Greg'}},
+    'visibility': None, 'removed': {'removed_at': _NOW - 7200, 'delete_after': _NOW + 29 * 86400, 'notes': [], 'agent': 'dan', 'by': 'Gary'}},
 }
-# Added to the people list (extra.json has Greg and Béré): what only an admin sees.
+# Added to the people list (extra.json has Gary and Béla): what only an admin sees.
 PEOPLE_ADMIN = {'is_admin': True,
     'invited': [{'username': 'cleo', 'display_name': 'Cléo', 'state': 'invited', 'invite_expires': _NOW + 6 * 86400}],
     'removed': [{'username': 'dan', 'display_name': 'Dan', 'state': 'removed', 'delete_after': _NOW + 29 * 86400}],
     'offers': {'chat': True, 'calendar': True, 'household': True, 'email': True, 'matrix_server': 'test'}}
 PEOPLE_POST = {'/api/v2/people': (201, {'username': 'ella', 'token': 'TESTTOKEN-not-a-secret', 'expires_at': _NOW + 7 * 86400}),
-               '/auth/reset/check': (200, {'display_name': 'Ann', 'username': 'ann', 'reset_by': 'Greg', 'expires_at': _NOW + 86400, 'min_password': 10}),
+               '/auth/reset/check': (200, {'display_name': 'Ann', 'username': 'ann', 'reset_by': 'Gary', 'expires_at': _NOW + 86400, 'min_password': 10}),
                '/auth/reset/accept': (200, {'ok': True, 'username': 'ann'}),
-               '/auth/invite/check': (200, {'display_name': 'Ella', 'username': 'ella', 'invited_by': 'Greg', 'expires_at': _NOW + 7 * 86400,
+               '/auth/invite/check': (200, {'display_name': 'Ella', 'username': 'ella', 'invited_by': 'Gary', 'expires_at': _NOW + 7 * 86400,
                                             'min_password': 10, 'chat_id': '@ella:test', 'calendar': True}),
                '/auth/invite/accept': (200, {'ok': True, 'username': 'ella', 'steps': [{'id': 'account', 'label': 'Account', 'state': 'ok', 'detail': 'Signed in for the first time'},
                                                                                      {'id': 'chat', 'label': 'Chat account (the Logos chat)', 'state': 'ok', 'detail': '@ella:test'}]})}
@@ -395,19 +395,19 @@ def _cal_events():
     E = lambda i, cal, title, start, end, **kw: {'id': f'{cal}/{i}.ics', 'calendar': cal, 'title': title, 'start': start, 'end': end,
                                                'all_day': len(start) == 10, 'location': '', 'notes': '', 'repeats': False, **kw}
     return [
-        E('call-jo', 'bere', 'Call Jo', f'{d} 15:00', f'{d} 15:30', read_only=True),
+        E('call-jo', 'bela', 'Call Jo', f'{d} 15:00', f'{d} 15:30', read_only=True),
         E('bins', 'household', 'Rubbish bins', D(0), D(1), repeats=True, notes='Green bin this week.'),
         E('dentist', 'personal', 'Dentist', f'{D(1)} 10:30', f'{D(1)} 11:15', location='12 High Street https://maps.app.goo.gl/abc', notes='Bring the form.'),
         E('standup', 'personal', 'Standup', f'{D(1)} 09:00', f'{D(1)} 09:15'),
         E('lunch', 'household', 'Lunch with Jo', f'{D(1)} 12:30', f'{D(1)} 14:00'),
-        E('violin', 'bere', 'Violin lesson', f'{D(1)} 17:00', f'{D(1)} 18:00', read_only=True),
+        E('violin', 'bela', 'Violin lesson', f'{D(1)} 17:00', f'{D(1)} 18:00', read_only=True),
         # Long words, places and notes (made up): the Day view shows them whole (27 Nov).
         E('parents', 'household', "Parents' evening at Exampleton Primary: Year 3 reading progress and the spring trip to the science museum",
           f'{D(1)} 18:30', f'{D(1)} 19:45', location='Exampleton Primary School, Main Hall (use the side gate on Sample Lane after 6 pm)',
           notes='Bring the signed trip form and the reading record.\nAsk about the after-school chess club and whether there is still a place on Thursdays.\nParking is full by 6:15, so walk if it is dry.'),
         E('boiler', 'personal', 'Boiler service: engineer arriving some time between eight and noon, please leave the side door unlocked',
           f'{D(1)} 08:00', f'{D(1)} 12:00', notes='Reference BX-40417. Call the office if nobody has turned up by 11:30.'),
-        E('sam-bday', 'bere', "Sam's birthday", D(3), D(4), repeats=True, read_only=True),
+        E('sam-bday', 'bela', "Sam's birthday", D(3), D(4), repeats=True, read_only=True),
         E('away', 'household', 'Weekend away', D(5), D(7), location='Sampleville'),
         # Several days, across a week's end (28 Nov: one bar across them in the month).
         E('guests', 'household', 'Jo staying', D(-2), D(5)),
@@ -416,23 +416,23 @@ def _cal_events():
         E('dinner', 'personal', 'Team dinner', f'{D(9)} 19:30', f'{D(9)} 22:00'),
         # Timed, over several days ("Ends on"): one bar too (an agent's request, 30 Nov).
         E('trip', 'personal', 'Work trip', f'{D(8)} 18:00', f'{D(10)} 11:00', location='1 Example Street, Exampleton'),
-        E('flight', 'bere', 'Flight to Lyon', f'{D(12)} 07:10', f'{D(12)} 09:55', read_only=True),
+        E('flight', 'bela', 'Flight to Lyon', f'{D(12)} 07:10', f'{D(12)} 09:55', read_only=True),
     ]
 def calendar_range(q):
     a, b = q.get('start', [d])[0], q.get('end', [d])[0]
     ev = [e for e in _cal_events() if e['start'][:10] <= b and (e['end'] or e['start'])[:10] >= a]
-    return {'start': a, 'end': b, 'today': d, 'agent': 'greg', 'can_change': ['personal', 'household', 'other'] + [t['key'] for t in TYPES], 'busy': [],
+    return {'start': a, 'end': b, 'today': d, 'agent': 'gary', 'can_change': ['personal', 'household', 'other'] + [t['key'] for t in TYPES], 'busy': [],
             'events': ev + [e for t in TYPES for e in t['events'] if a <= d <= b],
             'calendars': [{'key': 'personal', 'name': 'Your own calendar', 'busy_only': False}, {'key': 'household', 'name': 'Household', 'busy_only': False},
                           {'key': 'other', 'name': 'Other', 'busy_only': False}]
                          + [{'key': t['key'], 'name': t['name'], 'busy_only': False, 'extra': True, 'colour': t['colour'], 'mine': True} for t in TYPES]
-                         + [{'key': 'bere', 'name': 'Béré', 'busy_only': False}]}
+                         + [{'key': 'bela', 'name': 'Béla', 'busy_only': False}]}
 # Event types (3 Dec): the calendars a person adds on the Calendar screen, kept until ?reset=1. A new one gets two
 # made-up events today, so deleting it has something to move or delete; TYPE_POSTS is what the page sent.
 TYPES, TYPE_POSTS = [], []
 def types_out():
-    return {'types': [{k: t[k] for k in ('key', 'name', 'colour', 'shared_with', 'agents_too')} | {'owner': 'greg', 'mine': True} for t in TYPES],
-            'people': [{'username': 'greg', 'name': 'Greg', 'agent': True}, {'username': 'bere', 'name': 'Béré', 'agent': True},
+    return {'types': [{k: t[k] for k in ('key', 'name', 'colour', 'shared_with', 'agents_too')} | {'owner': 'gary', 'mine': True} for t in TYPES],
+            'people': [{'username': 'gary', 'name': 'Gary', 'agent': True}, {'username': 'bela', 'name': 'Béla', 'agent': True},
                        {'username': 'sam', 'name': 'Sam', 'agent': True}, {'username': 'jo', 'name': 'Jo', 'agent': False},
                        {'username': 'robin', 'name': 'Robin', 'agent': True}, {'username': 'alexandra', 'name': 'Alexandra', 'agent': True}]}
 def types_change(what, b):
@@ -453,22 +453,22 @@ def types_change(what, b):
     if b.get('events') == 'count': return 200, {'calendar': t['key'], 'events': len(t['events'])}
     TYPES.remove(t)
     return 200, {'calendar': t['key'], 'events': len(t['events']), **({'moved_to': b['to']} if b.get('events') == 'move' else {'deleted': True}), **types_out()}
-# Agent settings (E6): Greg's agent, its soul, two models, the chat settings; a restart that goes well.
+# Agent settings (E6): Gary's agent, its soul, two models, the chat settings; a restart that goes well.
 SOUL = "# General\n\nYou are a peer assistant.\n\n## Avoid\n\nNo emojis. No sycophancy.\n"
-FAKE['/api/v2/agents/greg/settings'] = {'name': 'greg', 'display_name': "Greg's agent", 'shared': False, 'pending': False, 'apply': {'state': 'idle'},
+FAKE['/api/v2/agents/gary/settings'] = {'name': 'gary', 'display_name': "Gary's agent", 'shared': False, 'pending': False, 'apply': {'state': 'idle'},
   'soul': {'text': SOUL, 'default': SOUL, 'custom': False, 'limit': 8000, 'total': 24000, 'total_limit': 40000,
-           'history': [{'id': '20261127T101500Z-ab12', 'ts': 1795342500, 'by': 'greg', 'chars': 40, 'what': 'edited'},
+           'history': [{'id': '20261127T101500Z-ab12', 'ts': 1795342500, 'by': 'gary', 'chars': 40, 'what': 'edited'},
                        {'id': '20261127T101459Z-cd34', 'ts': 1795342499, 'by': '', 'chars': len(SOUL), 'what': 'default'}]},
   'changes': [{'ts': 1795342600, 'by': 'robin', 'by_name': 'Robin', 'action': 'stop'},
-              {'ts': 1795342500, 'by': 'greg', 'by_name': 'Greg', 'what': ['soul', 'model']}],
+              {'ts': 1795342500, 'by': 'gary', 'by_name': 'Gary', 'what': ['soul', 'model']}],
   'model': {'default': 'qwen/qwen3.6-35b-a3b', 'context_length': 65536, 'vision': True, 'local': True, 'custom': False, 'locked': None, 'server_up': True,
             'definition': {'default': 'qwen/qwen3.6-35b-a3b', 'context_length': 65536}, 'context_choices': [16384, 32768, 65536, 96512, 131072],
             'choices': [{'id': 'qwen/qwen3.6-35b-a3b', 'vision': True, 'max_context': 262144, 'loaded': True, 'loaded_context': 96512},
                         {'id': 'google/gemma-3-12b', 'vision': True, 'max_context': 131072, 'loaded': False, 'loaded_context': None}]},
-  'chat': {'display_name': {'value': "Greg's agent", 'default': "Greg's agent", 'locked': None},
+  'chat': {'display_name': {'value': "Gary's agent", 'default': "Gary's agent", 'locked': None},
            'voice_echo': {'value': False, 'default': False, 'locked': None}}}
 # The Household agent's settings too (one agent bar, 28 Nov: switching agent on Settings keeps you on Settings).
-FAKE['/api/v2/agents/household/settings'] = {**FAKE['/api/v2/agents/greg/settings'], 'name': 'household', 'display_name': 'Household agent', 'shared': True,
+FAKE['/api/v2/agents/household/settings'] = {**FAKE['/api/v2/agents/gary/settings'], 'name': 'household', 'display_name': 'Household agent', 'shared': True,
   'chat': {'display_name': {'value': 'Household agent', 'default': 'Household agent', 'locked': None},
            'voice_echo': {'value': False, 'default': False, 'locked': None},
            'speaker_think': {'value': 'asked', 'default': 'asked', 'locked': None}}}
@@ -496,9 +496,9 @@ FAKE['/api/v2/voice/timings'] = {'days': 7, 'turns': 46, 'paths': {
     'timer': {'turns': 4, 'fillers': 0, 'answer_s': {'p50': 0.2, 'p90': 0.4, 'n': 4}, 'first_s': {'p50': 0.2, 'p90': 0.4, 'n': 4}}},
   'daily': [{'day': f'2026-11-{d:02d}', 'turns': 4 + d % 3, 'first_p50': 1.8, 'answer_p50': 4.0 + (d % 4)} for d in range(27, 31)]
            + [{'day': f'2026-12-0{d}', 'turns': 5, 'first_p50': 1.7, 'answer_p50': 5.1 - d * 0.5} for d in range(1, 4)]}
-FAKE['/api/v2/agents/greg/settings/soul/20261127T101500Z-ab12'] = {'text': SOUL + "\nKeep it short.\n"}
-FAKE['/api/v2/agents/greg/settings/apply'] = {'state': 'done', 'message': "Greg's agent is back, with the new settings.", 'seconds': 58, 'started': 1, 'finished': 59,
-  'by': 'greg', 'lines': ['model: not checked or loaded (--no-model-load)', 'greg: Ready']}
+FAKE['/api/v2/agents/gary/settings/soul/20261127T101500Z-ab12'] = {'text': SOUL + "\nKeep it short.\n"}
+FAKE['/api/v2/agents/gary/settings/apply'] = {'state': 'done', 'message': "Gary's agent is back, with the new settings.", 'seconds': 58, 'started': 1, 'finished': 59,
+  'by': 'gary', 'lines': ['model: not checked or loaded (--no-model-load)', 'gary: Ready']}
 # S6.6 Activity (30 Nov): made-up runs, as gateway/run_timeline.view answers: times, kinds and outcomes only.
 # The dashboard (30 Nov): ?days=1|7|30; today's and yesterday's nine runs as before, then made-up earlier days (the
 # same every time), the range before in short, messages per day and the AI computer's numbers.
@@ -531,13 +531,13 @@ def _timeline(agent, display, admin_view=False, days=2):
     shown = sorted([r for r in runs if r['start'] >= since], key=lambda r: -r['start'])
     before = [[r['start'], r['seconds'], r['kind'], r['outcome'], r['tools'], r['label']] for r in runs if r['start'] < since]
     return {'agent': agent, 'display_name': display, 'days': days, 'admin_view': admin_view, 'today': {'messages': 7}, 'since': since,
-            'agents': [{'name': 'bere', 'display_name': "Béré's agent", 'yours': False}, {'name': 'greg', 'display_name': "Greg's agent", 'yours': True},
+            'agents': [{'name': 'bela', 'display_name': "Béla's agent", 'yours': False}, {'name': 'gary', 'display_name': "Gary's agent", 'yours': True},
                        {'name': 'household', 'display_name': 'Household agent', 'yours': True}],
             'runs': shown, 'before': before,
             'checks': {key(0): 212, key(1): 288, **{key(n): 280 for n in range(2, 2 * days)}},
             'daily': {key(n): {'messages': 7 if n == 0 else 4 + n % 5} for n in range(2 * days)},
             'model': {key(n): {'off_min': 95.0 if n % 6 == 0 else 0.0, 'served': 40, 'waited': 6, 'wait_s': 40.0 * (3 + n % 4), 'wait_max': 30.0 + n} for n in range(2 * days)}}
-TIMELINES = {'greg': ("Greg's agent", False), 'household': ('Household agent', False), 'bere': ("Béré's agent", True)}
+TIMELINES = {'gary': ("Gary's agent", False), 'household': ('Household agent', False), 'bela': ("Béla's agent", True)}
 # Settings › Updates (30 Nov): one answer per state, chosen with GET /__updates/<state> (checks/updates_screen.mjs);
 # "current" (up to date, the last update done) by default. Times in all three shapes the screen has to read: epoch
 # seconds (the old fixture, shown as 21 Jan 1970 until 30 Nov), ISO (what logos-deploy writes) and epoch ms.
@@ -563,8 +563,8 @@ UPDATES = {
   'waiting': {'running': False, 'output': _OUT, 'history': _HIST,
               'status': {'state': 'done', 'before': '1111111aaaa', 'after': '2222222bbbb', 'started': _iso(hours=3, minutes=5), 'finished': int(_now.timestamp() * 1000) - 3 * 3600 * 1000},
               'plan': {'before': '2222222bbbb', 'after': '3333333cccc', 'commits': _COMMITS, 'changed': 14,
-                       'plan': {'package': False, 'image': True, 'units': False, 'dashboard': True, 'agents': ['greg', 'household']},
-                       'steps': _STEPS, 'running': ['greg', 'household'], 'keep': {}, 'clear': []}},
+                       'plan': {'package': False, 'image': True, 'units': False, 'dashboard': True, 'agents': ['gary', 'household']},
+                       'steps': _STEPS, 'running': ['gary', 'household'], 'keep': {}, 'clear': []}},
   'running': {'running': True, 'output': _OUT[:5], 'history': _HIST,
               'status': {'state': 'running', 'before': '2222222bbbb', 'after': '3333333cccc', 'started': _iso(minutes=1), 'steps': _STEPS, 'step': 1}},
   'done': {'running': False, 'output': _OUT + ['', 'Health:', '  dashboard: OK', '  household: Ready', '', 'Updated.'], 'history': [
@@ -621,7 +621,7 @@ EXTRA = json.load(open(os.path.join(HERE, 'extra.json'))) if os.path.exists(os.p
 EXTRA.pop('/api/v2/updates', None)      # UPDATES above
 # The daily question's next run is always tomorrow at 10:00 on this machine's clock (as the browser shows it), whatever day
 # and zone the checks run in (a fixed date turned into "next Monday" once it had passed; 10:00 UTC read 20:00 at UTC+10).
-for _job in (EXTRA.get('/api/v2/agents/greg/status') or {}).get('jobs', []):
+for _job in (EXTRA.get('/api/v2/agents/gary/status') or {}).get('jobs', []):
     if _job.get('name') == 'daily-question':
         import datetime as _dt
         _t = _dt.date.today() + _dt.timedelta(days=1)
@@ -696,17 +696,17 @@ def _vfile(fid, name, mime, days_ago, size, who, caption='', title='', **kw):
             'caption': caption, 'seen': [{'at': at, 'from': who}], 'state': 'done', 'title': title or name, **kw}
 def _vault_start():
     return {m['id']: m for m in [
-        _vfile('a00000000001', 'IMG_2041.jpg', 'image/jpeg', 2, 2_400_000, 'Béré', 'the bin rota', 'Bin rota for December'),
-        _vfile('a00000000002', 'School trip letter.pdf', 'application/pdf', 20, 182_000, 'Greg', '', 'School trip to the museum'),
-        _vfile('a00000000003', 'Boiler service.pdf', 'application/pdf', 84, 96_000, 'Greg', 'receipt', 'Boiler service receipt'),
-        _vfile('a00000000004', 'Lease.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 120, 48_000, 'Greg', '', 'Flat lease', pinned=True),
-        _vfile('a00000000005', 'Screenshot.png', 'image/png', 100, 310_000, 'Béré', '', 'Parcel tracking', state='expired', expired_at=_NOW - 9 * 86400, state_before='done'),
+        _vfile('a00000000001', 'IMG_2041.jpg', 'image/jpeg', 2, 2_400_000, 'Béla', 'the bin rota', 'Bin rota for December'),
+        _vfile('a00000000002', 'School trip letter.pdf', 'application/pdf', 20, 182_000, 'Gary', '', 'School trip to the museum'),
+        _vfile('a00000000003', 'Boiler service.pdf', 'application/pdf', 84, 96_000, 'Gary', 'receipt', 'Boiler service receipt'),
+        _vfile('a00000000004', 'Lease.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 120, 48_000, 'Gary', '', 'Flat lease', pinned=True),
+        _vfile('a00000000005', 'Screenshot.png', 'image/png', 100, 310_000, 'Béla', '', 'Parcel tracking', state='expired', expired_at=_NOW - 9 * 86400, state_before='done'),
         # 4 Dec, the Vault's overview by type: one of each other kind, made up
-        _vfile('a00000000006', 'Budget 2027.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 5, 64_000, 'Greg', 'next year', 'Household budget 2027'),
-        _vfile('a00000000007', 'Meter readings.csv', 'text/csv', 9, 3_000, 'Béré', '', 'Meter readings'),
-        _vfile('a00000000008', 'Voice memo.m4a', 'audio/mp4', 12, 1_200_000, 'Béré', 'shopping list', 'Voice memo'),
-        _vfile('a00000000009', 'Holiday photos.zip', 'application/zip', 30, 8_400_000, 'Greg', '', 'Holiday photos'),
-        _vfile('a0000000000a', 'Router settings.json', 'application/json', 40, 2_000, 'Greg', '', 'Router settings'),
+        _vfile('a00000000006', 'Budget 2027.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 5, 64_000, 'Gary', 'next year', 'Household budget 2027'),
+        _vfile('a00000000007', 'Meter readings.csv', 'text/csv', 9, 3_000, 'Béla', '', 'Meter readings'),
+        _vfile('a00000000008', 'Voice memo.m4a', 'audio/mp4', 12, 1_200_000, 'Béla', 'shopping list', 'Voice memo'),
+        _vfile('a00000000009', 'Holiday photos.zip', 'application/zip', 30, 8_400_000, 'Gary', '', 'Holiday photos'),
+        _vfile('a0000000000a', 'Router settings.json', 'application/json', 40, 2_000, 'Gary', '', 'Router settings'),
         _vfile('a0000000000b', 'Warranty.txt', 'text/plain', 3, 1_000, 'Sam', 'kettle warranty', 'Kettle warranty'),
     ]}
 VAULT = _vault_start()
@@ -741,7 +741,7 @@ def vault_post(path):
     if not m or m.group(1) not in VAULT:
         return None
     try:
-        new, _ = _vf.changed_meta(VAULT[m.group(1)], m.group(2), 'greg', _NOW)
+        new, _ = _vf.changed_meta(VAULT[m.group(1)], m.group(2), 'gary', _NOW)
     except _vf.VaultError as e:
         return 400, {'error': 'files_unavailable', 'message': str(e)}
     VAULT[m.group(1)] = new
@@ -828,9 +828,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'reset=1' in self.path: HEALTH.update(running=False, wait_s=0, ran_at=_NOW - 3600, by='schedule'); HEALTH_RUNS.clear()
             elif HEALTH['running']: HEALTH.update(running=False, wait_s=55, ran_at=_NOW, by='app')   # the run ends at the next ask
             return self.send(200, json.dumps({**HEALTH, 'runs': len(HEALTH_RUNS)}).encode(), 'application/json')
-        # Greg's brain (Brain phase 1, 4 Dec): a made-up nested brain answering as gateway/brain_api.py does
+        # Gary's brain (Brain phase 1, 4 Dec): a made-up nested brain answering as gateway/brain_api.py does
         if p == '/__brain_reset': BRAIN.reset(); return self.send(200, b'{}', 'application/json')
-        if p.startswith('/api/v2/agents/greg/brain'):
+        if p.startswith('/api/v2/agents/gary/brain'):
             import urllib.parse as _u
             got = BRAIN.get(p, {k: v[0] for k, v in _u.parse_qs(self.path.partition('?')[2]).items()}, self.headers)
             if got:
@@ -915,7 +915,7 @@ class H(http.server.BaseHTTPRequestHandler):
             code, out = (perm_restart if p.endswith('/restart') else perm_discard)(body)
             return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.endswith('/settings/apply'):
-            return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Greg's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
+            return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Gary's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
         self.send(200, b'{}', 'application/json')
     def do_PUT(self):
         if self.path in ('/api/v2/people/ann/role', '/api/v2/people/ann/household-admin'):     # 4 Dec
@@ -925,9 +925,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 ann['role'] = body.get('role'); ann['is_admin'] = body.get('role') == 'admin'
                 return self.send(200, json.dumps({'ok': True, 'username': 'ann', 'role': ann['role'], 'changed': True}).encode(), 'application/json')
             ann['household_admin'] = ['Household'] if body.get('on') else []
-            ann['household']['admins'] = ['ann', 'bere'] if body.get('on') else ['bere']
+            ann['household']['admins'] = ['ann', 'bela'] if body.get('on') else ['bela']
             return self.send(200, json.dumps({'ok': True, 'username': 'ann', 'household': ann['household'], 'on': body.get('on')}).encode(), 'application/json')
-        if self.path.startswith('/api/v2/agents/greg/brain/'):
+        if self.path.startswith('/api/v2/agents/gary/brain/'):
             got = BRAIN.put(self.path.split('?')[0], json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
             if got: return self.send(got[0], json.dumps(got[1]).encode(), 'application/json')
         if self.path == '/api/v2/permissions':
@@ -951,7 +951,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps({'languages': on}).encode(), 'application/json')
         if self.path.endswith('/settings'):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
-            out = json.loads(json.dumps(FAKE['/api/v2/agents/greg/settings']))
+            out = json.loads(json.dumps(FAKE['/api/v2/agents/gary/settings']))
             if 'soul' in body: out['soul'].update(text=body['soul'], custom=True)
             if 'voice_echo' in body: out['chat']['voice_echo']['value'] = bool(body['voice_echo'])
             if 'speaker_think' in body:
@@ -964,9 +964,9 @@ class H(http.server.BaseHTTPRequestHandler):
             pending = bool(set(body) - {'display_name', 'speaker_name', 'speaker_think', 'confirm'})   # speaker_think: read per turn
             return self.send(200, json.dumps({**out, 'pending': pending, 'changed': sorted(body), 'warnings': []}).encode(), 'application/json')
         self.send(200, b'{"routines": {}}', 'application/json')
-# The household's group levels (gateway/household_room_power.desired): Greg and Béré its household admins.
+# The household's group levels (gateway/household_room_power.desired): Gary and Béla its household admins.
 ROOM_LEVELS_WANT = {'household': 'household', 'room_id': '!group:test', 'agent_id': '@household-agent:test',
-                    'want': {'users': {'@greg:test': 50, '@bere:test': 50}, 'rules': {'admin_level': 50, 'at_most': {'kick': 50, 'invite': 50},
+                    'want': {'users': {'@gary:test': 50, '@bela:test': 50}, 'rules': {'admin_level': 50, 'at_most': {'kick': 50, 'invite': 50},
                              'kept_above': ['ban', 'redact', 'state_default'], 'events': 'raised',
                              'defaults': {'kick': 50, 'ban': 50, 'redact': 50, 'invite': 0, 'state_default': 50, 'events_default': 0, 'users_default': 0}}}}
 ROOM_LEVELS = {'asked': 0, 'applied': []}

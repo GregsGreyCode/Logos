@@ -18,11 +18,11 @@ for (const [label, opts] of sizes) {
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const press = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
   const shot = (name) => page.screenshot({ path: `${process.argv[2]}/${opts.isMobile ? '' : 'desk/'}mail-reach-${name}-${label}.png` });
-  const S = { agent: 'greg', agent_name: 'Quill', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
+  const S = { agent: 'gary', agent_name: 'Quill', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
     { id: 'aaaa0001', kind: 'gmail', address: 'alex@gmail.example', exclude: [], health: { synced: '2026-12-04T09:00:00Z', error: null },
       drafts: true, can_draft: true, drafts_state: 'on', can_send: true }] };
   const D = {
-    k1: { agent: 'greg', reply_from: 'Sam', inbox: 'alex@gmail.example', to: ['sam@example.org'], cc: [], bcc: [], subject: 'Re: Dinner on Friday', text: 'Yes, Friday works.\n\nAlex',
+    k1: { agent: 'gary', reply_from: 'Sam', inbox: 'alex@gmail.example', to: ['sam@example.org'], cc: [], bcc: [], subject: 'Re: Dinner on Friday', text: 'Yes, Friday works.\n\nAlex',
       v: 1, state: 'saved', why: '', can_send: true, outside: [], due: null, replying_to: { from: 'Sam', address: 'sam@example.org', subject: 'Dinner on Friday', date: '2026-12-03T18:00:00Z' } },
     k2: { agent: 'someone-else', reply_from: 'Lea', inbox: 'alex@gmail.example', to: ['lea@example.org'], cc: [], bcc: [], subject: 'Re: The invoice', text: 'Attached as asked.',
       v: 1, state: 'saved', why: '', can_send: true, outside: [], due: null, replying_to: null },
@@ -82,7 +82,7 @@ for (const [label, opts] of sizes) {
   await closeSheet();
 
   // 2. The chat with the agent that saved it.
-  await page.goto(`${BASE}#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`${BASE}#/chat/gary`); await page.waitForTimeout(2500);
   const strip = page.locator('.chat-drafts .chat-draft');
   ok(await strip.count() === 1 && /A reply to Sam is ready to send/.test(await strip.first().textContent()), `${label}: the chat has a line for the draft this agent saved, and not for another agent's (${await strip.count()})`);
   const box = await page.evaluate(() => { const a = document.querySelector('.chat-draft-open').getBoundingClientRect(), f = document.querySelector('form.composer, .chat form').getBoundingClientRect();
@@ -91,7 +91,7 @@ for (const [label, opts] of sizes) {
   ok(!opts.isMobile || box.h >= 43.5, `${label}: "Open draft" is a 44 px target (${Math.round(box.h)})`);
   await shot('chat');
   await press(page.locator('.chat-draft-open').first()); await page.waitForTimeout(900);
-  ok(await sheetOpen('Re: Dinner on Friday') && /^#\/chat\/greg/.test(await page.evaluate(() => location.hash)), `${label}: "Open draft" opens the same sheet, over the chat`);
+  ok(await sheetOpen('Re: Dinner on Friday') && /^#\/chat\/gary/.test(await page.evaluate(() => location.hash)), `${label}: "Open draft" opens the same sheet, over the chat`);
   await shot('chat-sheet');
 
   // 3. Send with a five-minute wait: the sheet says when, and may be closed.

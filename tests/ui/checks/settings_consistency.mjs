@@ -28,17 +28,17 @@ const now = Math.floor(Date.now() / 1000);
 const SUMMARY = { samples: 60, learned: 55, speaker: 55, threshold: 0.56, speaker_threshold: 0.52, own: [0.81, 0.93], others: 120, others_top: 0.43,
   tested_others: 0, state: 'learning', progress: { labelled: 23, days: 2, window: 20, hits: 19, rate: 0.95, held: 2, ready: false, missing: ['27 more commands at the speaker'] } };
 const SKILLS = { admin: true,
-  agents: [{ name: 'greg', display_name: "Greg's agent", yours: true }, { name: 'household', display_name: 'Household agent', yours: true },
-    { name: 'bere', display_name: "Béré's agent", yours: false }],
+  agents: [{ name: 'gary', display_name: "Gary's agent", yours: true }, { name: 'household', display_name: 'Household agent', yours: true },
+    { name: 'bela', display_name: "Béla's agent", yours: false }],
   skills: [
-    { agent: 'greg', name: 'bin-day', description: 'Work out which bin goes out this week, from the council calendar and the last collection.', made: now - 9 * 86400, changed: now - 3 * 86400, used: now - 600, files: 0, readable: true, shared_id: 'bin-day-a1b2c3', library_id: '' },
-    { agent: 'greg', name: 'birthday-management', description: 'Remember birthdays and remind a week ahead.', made: now - 2 * 86400, changed: now - 2 * 86400, used: 0, files: 1, readable: true, shared_id: '', library_id: '' },
-    { agent: 'bere', name: 'piano-practice', description: 'Plan a week of piano practice.', made: now - 5 * 86400, changed: now - 86400, used: now - 7200, files: 0, readable: false, shared_id: '', library_id: '' }],
+    { agent: 'gary', name: 'bin-day', description: 'Work out which bin goes out this week, from the council calendar and the last collection.', made: now - 9 * 86400, changed: now - 3 * 86400, used: now - 600, files: 0, readable: true, shared_id: 'bin-day-a1b2c3', library_id: '' },
+    { agent: 'gary', name: 'birthday-management', description: 'Remember birthdays and remind a week ahead.', made: now - 2 * 86400, changed: now - 2 * 86400, used: 0, files: 1, readable: true, shared_id: '', library_id: '' },
+    { agent: 'bela', name: 'piano-practice', description: 'Plan a week of piano practice.', made: now - 5 * 86400, changed: now - 86400, used: now - 7200, files: 0, readable: false, shared_id: '', library_id: '' }],
   unreadable: [],
-  library: [{ id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', from_agent: 'greg', skill: 'bin-day', shared_by: 'greg', shared_by_name: 'Greg',
-    from_agent_name: "Greg's agent", shared_at: now - 3 * 86400, first_shared: now - 3 * 86400, version: 2, taken: ['bere'], may_unshare: true }] };
+  library: [{ id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', from_agent: 'gary', skill: 'bin-day', shared_by: 'gary', shared_by_name: 'Gary',
+    from_agent_name: "Gary's agent", shared_at: now - 3 * 86400, first_shared: now - 3 * 86400, version: 2, taken: ['bela'], may_unshare: true }] };
 const SKILL_TEXT = '---\nname: bin-day\ndescription: Work out which bin goes out.\n---\n# Bins\n\nGreen one week, black the next.\n';
-const MAIL = { agent: 'greg', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
+const MAIL = { agent: 'gary', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
   { id: 'aaaa0001', kind: 'outlook', address: 'someone@mail.example', exclude: ['mybank.example'], health: { synced: new Date(Date.now() - 3600e3).toISOString(), error: null } }] };
 const HISTORY = [{ day: '2026-12-01', label: 'Monday 1 December', items: ['Settings rows are one line each, with the rest on demand.', 'Quick commands for the lights.'] }];
 
@@ -53,12 +53,12 @@ async function open(mob) {
   await json('**/api/v2/voice-learn', { on: true, available: true, admin: true,
     clips: [{ id: 'a1b2c3d4e5f60718', at: now - 300, heard: 'turn of the kitchen lights', said: null, agent: 'household', wake: 'name', outcome: 'ok', signals: ['repeated'], seconds: 1.8, misheard: true }],
     doing: { week: '2026-W49', turns: 42, misheard: 3, rate: 0.071, wake_misses: 2, kept: 1 }, proposals: [{ key: 'k1', word: 'Zoé', heard_as: 'zoey', count: 2 }], rules: { days: 90 } });
-  await json('**/api/v2/voice-learn/wake', { phrases: [{ id: 'hey_quill', phrase: 'Hey Quill', agent: 'greg', base: 0.1, threshold: 0.08, boost: 1, lowest: 0.07, highest: 0.25,
+  await json('**/api/v2/voice-learn/wake', { phrases: [{ id: 'hey_quill', phrase: 'Hey Quill', agent: 'gary', base: 0.1, threshold: 0.08, boost: 1, lowest: 0.07, highest: 0.25,
     wakes: 31, misses: 4, false: 0, maybes: 6, why: 'missed', recent: [] }] });
   await json('**/api/v2/skills?brief=1', { library: 1 });
   await json('**/api/v2/skills', SKILLS);
-  await json('**/api/v2/skills/text?*', { agent: 'greg', name: 'bin-day', text: SKILL_TEXT, files: [] });
-  await json('**/api/v2/skills/library/*', { id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', text: SKILL_TEXT, version: 2, shared_by: 'greg', shared_at: now - 86400, from_agent: 'greg', skill: 'bin-day' });
+  await json('**/api/v2/skills/text?*', { agent: 'gary', name: 'bin-day', text: SKILL_TEXT, files: [] });
+  await json('**/api/v2/skills/library/*', { id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', text: SKILL_TEXT, version: 2, shared_by: 'gary', shared_at: now - 86400, from_agent: 'gary', skill: 'bin-day' });
   await json('**/api/v2/mail', MAIL);
   await json('**/api/v2/metrics', { enabled: false });
   await json('**/api/v2/whats-new/history?*', { groups: HISTORY, days: 30 });

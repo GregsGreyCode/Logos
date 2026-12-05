@@ -102,7 +102,7 @@ const ASK = '.home-widget[data-widget="ask"]';
   // Asking still opens the agent's chat
   await page.fill('#home-ask', 'What is on tomorrow?');
   await page.locator('#home-ask').press('Enter'); await page.waitForTimeout(800);
-  ok(/^#\/chat\/greg/.test(await page.evaluate(() => location.hash)), `desktop: Enter asks, in the agent's chat (${await page.evaluate(() => location.hash)})`);
+  ok(/^#\/chat\/gary/.test(await page.evaluate(() => location.hash)), `desktop: Enter asks, in the agent's chat (${await page.evaluate(() => location.hash)})`);
   ok(errs.length === 0, `desktop: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }

@@ -116,9 +116,9 @@ for (const [vw, vh, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.locator('[data-widget="agents"] .w-agent').first().click({ force: true }).catch(() => {}); await page.waitForTimeout(300);
   ok(page.url().endsWith('#/home'), `${n}: while arranging, tapping an agent does not open its chat`);
   await edit(page);                                                           // Done
-  ok(await page.locator('[data-widget="agents"] a.w-agent[href="#/chat/greg"]').count() === 1, `${n}: each agent is a link to its chat`);
+  ok(await page.locator('[data-widget="agents"] a.w-agent[href="#/chat/gary"]').count() === 1, `${n}: each agent is a link to its chat`);
   await page.locator('[data-widget="agents"] a.w-agent').first().click(); await page.waitForTimeout(500);
-  ok(/#\/chat\/greg/.test(page.url()), `${n}: tapping Greg's agent in Agents today (Compact) opens its chat (${page.url().split('#')[1]})`);
+  ok(/#\/chat\/gary/.test(page.url()), `${n}: tapping Gary's agent in Agents today (Compact) opens its chat (${page.url().split('#')[1]})`);
   await page.goto(URL_HOME); await page.waitForTimeout(2500);
   ok(await page.locator('.home-weather-place.compact').count() === 2, `${n}: after a reload Home opens on your sizes`);
 

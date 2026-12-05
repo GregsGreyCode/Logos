@@ -37,7 +37,7 @@ for (const [tag, opts, menuSel] of [
   // The agent chat has no logo in its header any more (28 Nov); the group keeps its picture, right after ‹.
   ok(await pic.isVisible() && grp.pic && grp.back && grp.pic.l > grp.back.l && grp.pic.l - grp.back.r <= 24 && !agent.pic,
     `${tag}: the group picture right after ‹; no agent logo in an agent chat's header (${grp.pic?.l} / ${agent.pic ? 'agent logo shown' : 'none'})`);
-  ok((await page.locator('.chat-head .group-who').innerText()).includes('Béré'), `${tag}: who is in it, under the name`);
+  ok((await page.locator('.chat-head .group-who').innerText()).includes('Béla'), `${tag}: who is in it, under the name`);
   const nameText = await page.locator('.chat-head .group-title .mark-name').evaluate((e) => e.scrollWidth <= e.clientWidth + 1);
   ok(nameText, `${tag}: the group's name is not cut`);
   ok(await page.locator('.nav-links a[aria-current="page"], .tabbar a[aria-current="page"]').filter({ visible: true }).first().evaluate((a) => a.getAttribute('aria-label') || a.innerText).then((t) => /Agents/.test(t)),   // the phone's tabs are icons (29 Nov)
@@ -62,12 +62,12 @@ for (const [tag, opts, menuSel] of [
   // ≡: members, Invite, Leave.
   await page.locator(menuSel || '.chat-head .conv-btn').click(); await page.waitForTimeout(700);
   const side = page.locator('#chat-side');
-  ok(await side.getByText('In this group').isVisible() && (await side.innerText()).includes('Béré'), `${tag}: ≡ opens the group's panel with its members`);
+  ok(await side.getByText('In this group').isVisible() && (await side.innerText()).includes('Béla'), `${tag}: ≡ opens the group's panel with its members`);
   await side.getByText('+ Invite someone').click(); await page.waitForTimeout(500);
   const pick = side.locator('.group-invite-pick').first();
-  ok(await pick.count() === 1 && (await pick.innerText()).includes("Greg's agent"), `${tag}: Invite lists who is not in it yet`);
+  ok(await pick.count() === 1 && (await pick.innerText()).includes("Gary's agent"), `${tag}: Invite lists who is not in it yet`);
   await pick.click(); await page.waitForTimeout(300);
-  ok(await page.evaluate(() => JSON.stringify(window.__mx.invited || [])) === JSON.stringify([['!group:test', '@greg-agent:test']]), `${tag}: Invite invites them to the group`);
+  ok(await page.evaluate(() => JSON.stringify(window.__mx.invited || [])) === JSON.stringify([['!group:test', '@gary-agent:test']]), `${tag}: Invite invites them to the group`);
   const leave = side.locator('.group-leave');
   await leave.click(); await page.waitForTimeout(200);
   ok(/Tap again/.test(await leave.innerText()) && !(await page.evaluate(() => (window.__mx.left || []).length)), `${tag}: Leave asks once more before leaving`);

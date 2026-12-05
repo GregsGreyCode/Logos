@@ -14,7 +14,7 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 const asked = []; page.on('request', (r) => { if (r.url().includes('reloaded=')) asked.push(r.url().split('reloaded=')[1]); });
 
 // 1. The chat's box, across a reload.
-await page.goto(`${base}/#/chat/greg`); await page.waitForTimeout(2500);
+await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(2500);
 const words = 'Half a message about the dentist,\nand a second line';
 await page.fill('#chat-input', words); await page.waitForTimeout(600);
 await page.reload(); await page.waitForTimeout(2500);
@@ -26,9 +26,9 @@ const atEnd = await page.locator('.log').evaluate((el) => el.scrollHeight - el.s
 ok(atEnd, 'the chat still shows its latest messages');
 await page.screenshot({ path: `${process.argv[2]}/draft-restored.png` });
 // another conversation has its own box
-await page.goto(`${base}/#/chat/greg/thread/new`); await page.waitForTimeout(1500);
+await page.goto(`${base}/#/chat/gary/thread/new`); await page.waitForTimeout(1500);
 ok(await page.inputValue('#chat-input') === '', 'a different conversation starts with its own empty box');
-await page.goto(`${base}/#/chat/greg`); await page.waitForTimeout(1500);
+await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(1500);
 ok(await page.inputValue('#chat-input') === words, 'and going back to the first one, its words are there');
 // sent: forgotten
 await page.locator('.send-btn').click(); await page.waitForTimeout(600);
@@ -52,8 +52,8 @@ ok(asked.includes('chat-stall'), `and the server is told why (reloaded=${asked.j
 
 // 3. A reply to a request, typed on Home: put back with its card open after a reload, gone once sent.
 const t = Date.now() / 1000;
-const req = { id: 77, ts: t - 600, from: 'bere', to: 'greg', from_name: "Béré's agent", to_name: "Greg's agent", kind: 'reminder',
-  text: 'Remind Greg about the bins on Friday', urgent: false, status: 'open', to_mine: true, from_mine: false, expires_at: t + 80000 };
+const req = { id: 77, ts: t - 600, from: 'bela', to: 'gary', from_name: "Béla's agent", to_name: "Gary's agent", kind: 'reminder',
+  text: 'Remind Gary about the bins on Friday', urgent: false, status: 'open', to_mine: true, from_mine: false, expires_at: t + 80000 };
 let answered = false;
 await page.route(/\/api\/v2\/noticeboard(\?.*)?$/, (r) => r.fulfill({ json: { waiting: answered ? [] : [req], log: [req] } }));
 await page.route('**/api/v2/noticeboard/*/answer', (r) => { answered = true; r.fulfill({ json: { ok: true, delegated: false } }); });

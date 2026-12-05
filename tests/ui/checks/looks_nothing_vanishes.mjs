@@ -5,7 +5,7 @@
 // then each look × mode is put on the page and the visible buttons, links, fields, radios, switches, tabs and headings
 // are listed by a stable key (aria-label, text, id, name, title or class). Anything shown in glass dark and not in another
 // look (display none, no size, visibility hidden, outside the page, cut off by a parent, or covered by something else) is
-// a FAIL, but for the few in ALLOW. Each look is also picked once with the real control, Settings › Appearance, as Greg did.
+// a FAIL, but for the few in ALLOW. Each look is also picked once with the real control, Settings › Appearance, as Gary did.
 // Visible buttons with nothing visible in them (no words, no picture) fail too: `.btn .icon { display: none }` once
 // left an empty circle.
 import { createRequire } from 'module';
@@ -25,9 +25,9 @@ const ALLOW = [
 ];
 const allowed = (route, key, look) => ALLOW.some((a) => a.route.test(route) && a.key.test(key) && (!a.look || a.look === look));
 
-const MAIN = ['home', 'chat', 'chat/greg', 'calendar/month', 'calendar/list', 'lists', 'brain/greg', 'brain/greg/projects/House/',
-  'brain/greg/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents',
-  'agents/greg', 'agents/greg/settings', 'agents/greg/activity', 'agents/household/vault', 'people', 'settings'];
+const MAIN = ['home', 'chat', 'chat/gary', 'calendar/month', 'calendar/list', 'lists', 'brain/gary', 'brain/gary/projects/House/',
+  'brain/gary/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents',
+  'agents/gary', 'agents/gary/settings', 'agents/gary/activity', 'agents/household/vault', 'people', 'settings'];
 const EXTRA_SETTINGS = ['settings/notifications/services', 'settings/quick/new', 'settings/permissions#open'];
 // Something to do on a screen before it is read: Permissions with an area opened.
 const PREP = { 'settings/permissions#open': async (page) => { await page.locator('.perm-fold').first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300); } };
@@ -150,7 +150,7 @@ async function runViewport(vpName, viewport) {
     ok(!lost.length, `${vpName} ${route}: everything shown in glass dark is shown in every look${lost.length ? ' — ' + lost.join(' | ') : ''}`);
     if (lost.length) problems.push(`${vpName} ${route}`);
   }
-  // The real control, as Greg did: Settings › Appearance, each look picked (and each of its modes), and nothing on that page or
+  // The real control, as Gary did: Settings › Appearance, each look picked (and each of its modes), and nothing on that page or
   // on Home is lost against glass dark.
   const real = {};
   for (const route of ['settings/appearance', 'home']) { await visit(page, route); await setLook(page, BASE_LOOK); real[route] = await page.evaluate(snapshot); }

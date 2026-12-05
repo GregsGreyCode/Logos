@@ -14,7 +14,7 @@ for (const [label, opts] of sizes) {
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const press = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
-  const S = { agent: 'greg', agent_name: 'Quill', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
+  const S = { agent: 'gary', agent_name: 'Quill', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
     { id: 'aaaa0001', kind: 'gmail', address: 'alex@gmail.example', exclude: [], health: { synced: '2026-12-04T09:00:00Z', error: null },
       drafts: true, can_draft: true, drafts_state: 'on', can_send: true },
     { id: 'bbbb0001', kind: 'outlook', address: 'alex@hotmail.example', exclude: [], health: { synced: '2026-12-04T09:00:00Z', error: null },

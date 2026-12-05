@@ -73,12 +73,12 @@ for (const phone of [true, false]) {
   const fold = page.locator('.perm-fold[data-fold="devices"]');
   if (await fold.getAttribute('aria-expanded') !== 'true') { await tap(fold); await page.waitForTimeout(250); }
   ok(await fold.locator('.perm-can-tag').count() === 1, `${n}: Switches & devices says "can change"`);
-  const sel = phone ? '.perm-value[data-ability="devices.switches"]' : '.perm-cell[data-agent="greg"][data-ability="devices.switches"]';
+  const sel = phone ? '.perm-value[data-ability="devices.switches"]' : '.perm-cell[data-agent="gary"][data-ability="devices.switches"]';
   const cell = page.locator(sel).first();
   ok(await cell.evaluate((e) => e.classList.contains('perm-can')), `${n}: the Switches and plugs cell can be changed`);
   ok(/Switches and plugs/.test(await page.locator('.perm-area[data-area="devices"], .perm-fold[data-fold="devices"] ~ *').first().innerText().catch(() => 'Switches and plugs'))
     && !(await page.locator('body').innerText()).includes('Switches and fans'), `${n}: named Switches and plugs, no more "and fans"`);
-  const never = page.locator(phone ? '.perm-value[data-ability="devices.never"]' : '.perm-cell[data-agent="greg"][data-ability="devices.never"]').first();
+  const never = page.locator(phone ? '.perm-value[data-ability="devices.never"]' : '.perm-cell[data-agent="gary"][data-ability="devices.never"]').first();
   ok(!(await never.evaluate((e) => e.classList.contains('perm-can'))), `${n}: locks, alarms and heating stay fixed`);
   await tap(cell); await page.waitForTimeout(350);
   if (!phone) { await page.locator('.st-panel .perm-change').click(); await page.waitForTimeout(300); }

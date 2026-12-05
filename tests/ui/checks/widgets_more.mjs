@@ -20,8 +20,8 @@ const DATA = {
     { name: 'Photos to NAS', ran: now - 3 * 86400, ok: false, detail: 'failed' }, { name: 'Logos export', ran: now - 7200, ok: true, detail: '' }] },
   adblock: { state: 'ok', summary: 'Pi-hole', at: now, percent: 23, blocked: 4812, total: 20940, top: ['ads.example', 'telemetry.example'] },
   playing: { state: 'ok', summary: '2 playing', at: now, items: [
-    { title: '[Film title]', where: 'Living room TV', who: 'Béré', paused: false, position: 3720, length: 6420, percent: 58 },
-    { title: '[Series] · S2 E4', where: "Greg's laptop", who: 'Greg', paused: true, position: 600, length: 2800, percent: 21 }] },
+    { title: '[Film title]', where: 'Living room TV', who: 'Béla', paused: false, position: 3720, length: 6420, percent: 58 },
+    { title: '[Series] · S2 E4', where: "Gary's laptop", who: 'Gary', paused: true, position: 600, length: 2800, percent: 21 }] },
   downloads: { state: 'needs', summary: '1 stalled', at: now, upcoming: 4, items: [
     { title: '[Episode] S01E05', app: 'sonarr', percent: 72, left: '00:04:00', waiting: false, stalled: false },
     { title: '[Film]', app: 'radarr', percent: 0, left: '', waiting: true, stalled: false },

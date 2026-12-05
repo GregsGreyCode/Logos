@@ -11,13 +11,13 @@ const tileValue = (page, label) => page.locator(`.act-tile[aria-label="${label}"
 const hash = (page) => decodeURIComponent(page.url().split('#')[1] || '');
 
 const desk = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
-await desk.goto(`${base}/#/agents/greg/activity`); await desk.waitForTimeout(1800);
+await desk.goto(`${base}/#/agents/gary/activity`); await desk.waitForTimeout(1800);
 const labels = await desk.locator('.act-tile-label').allInnerTexts();
 ok(['Runs', 'Failure rate', 'Typical time', 'Slowest run', 'Waiting for the AI', 'AI computer off'].every((l) => labels.includes(l)),
   `tiles: ${labels.join(', ')}`);
 ok(await desk.locator('.act-tile .act-trend').count() >= 5 && /vs the 7 days before/.test(await desk.locator('.act-tiles').innerText()), 'tiles: each compared with the 7 days before');
 const runs7 = Number((await tileValue(desk, 'Runs')).replace(/,/g, ''));
-ok(runs7 === await desk.evaluate(async () => (await (await fetch('/api/v2/agents/greg/timeline?days=7')).json()).runs.length), `tiles: runs counts the range (${runs7})`);
+ok(runs7 === await desk.evaluate(async () => (await (await fetch('/api/v2/agents/gary/timeline?days=7')).json()).runs.length), `tiles: runs counts the range (${runs7})`);
 const titles = await desk.locator('.act-chart > h2').allInnerTexts();
 ok(['Runs by day', 'Failures by day', 'Busy hours', 'How long runs take'].every((t) => titles.includes(t)), `charts: ${titles.join(', ')}`);
 const named = await desk.$$eval('.act-chart svg[role="img"]', (els) => els.every((e) => e.getAttribute('aria-label') && e.querySelector('title')));
@@ -58,21 +58,21 @@ ok(/vs yesterday|Same as yesterday/.test(await desk.locator('.act-tiles').innerT
 ok(await desk.locator('.run-day').count() === 1, 'range: Today lists today');
 
 // A link with filters opens as it was left.
-await desk.goto(`${base}/#/agents/greg/activity?range=30&problems=1`); await desk.reload(); await desk.waitForTimeout(1800);
+await desk.goto(`${base}/#/agents/gary/activity?range=30&problems=1`); await desk.reload(); await desk.waitForTimeout(1800);
 ok(await desk.locator('.act-seg.on').innerText() === '30 days' && await desk.locator('.act-chip', { hasText: 'Only problems' }).getAttribute('aria-pressed') === 'true',
   'link: a filtered view can be shared');
 const probs = await desk.locator('.run-outcome').allInnerTexts();
 ok(probs.length && probs.every((p) => ['Failed', 'Missed', 'Queued'].includes(p)), `link: only problems (${[...new Set(probs)].join(', ')})`);
 
 // The admin: every agent side by side.
-await desk.goto(`${base}/#/agents/greg/activity`); await desk.reload(); await desk.waitForTimeout(1500);
+await desk.goto(`${base}/#/agents/gary/activity`); await desk.reload(); await desk.waitForTimeout(1500);
 await desk.locator('.activity-agents .chip-pill', { hasText: 'All agents' }).click(); await desk.waitForTimeout(1200);
 const rowsAll = await desk.locator('.act-all tbody tr').count();
 ok(rowsAll === 3 && /all=1/.test(hash(desk)), `admin: All agents side by side (${rowsAll})`);
 await desk.screenshot({ path: `${out}/desk/activity-all.png`, fullPage: true });
 
 // Light theme.
-await desk.goto(`${base}/#/agents/greg/activity`); await desk.reload(); await desk.waitForTimeout(1500);
+await desk.goto(`${base}/#/agents/gary/activity`); await desk.reload(); await desk.waitForTimeout(1500);
 await desk.evaluate(() => document.documentElement.setAttribute('data-theme', 'light')); await desk.waitForTimeout(200);
 const fill = await desk.$eval('.act-chart .mark.k1', (e) => getComputedStyle(e).fill);
 ok(fill === 'rgb(42, 120, 214)', `light: the chart takes the light colours (${fill})`);

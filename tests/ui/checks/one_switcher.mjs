@@ -8,8 +8,8 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const out = process.argv[2] || '.';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}/`;
 const GROUP = '#/chat/household/group/' + encodeURIComponent('!group:test');
-const SCREENS = [['chat', '#/chat/greg', 'Chat'], ['brain', '#/brain/greg', 'Brain'], ['routines', '#/agents/greg', 'Routines'],
-  ['settings', '#/agents/greg/settings', 'Settings'], ['group', GROUP, null]];
+const SCREENS = [['chat', '#/chat/gary', 'Chat'], ['brain', '#/brain/gary', 'Brain'], ['routines', '#/agents/gary', 'Routines'],
+  ['settings', '#/agents/gary/settings', 'Settings'], ['group', GROUP, null]];
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const near = (a, b, d = 2) => a != null && b != null && Math.abs(a - b) <= d;
 
@@ -66,7 +66,7 @@ for (const [tag, opts] of [
     const g = names.findIndex((n) => /Group/.test(n)), lastAgent = names.findIndex((n) => /Household agent/.test(n));
     const ticked = await pop.locator('.switch-item.on .switch-text strong').allTextContents();
     ok(names.length >= 3 && lastAgent > -1 && g > lastAgent, `${tag} ${name}: ▾ lists the agents, then the groups (${names.join(', ')})`);
-    ok(ticked.length === 1 && ticked[0] === (view ? "Greg's agent" : 'Household Group'), `${tag} ${name}: the one you are in is ticked (${ticked})`);
+    ok(ticked.length === 1 && ticked[0] === (view ? "Gary's agent" : 'Household Group'), `${tag} ${name}: the one you are in is ticked (${ticked})`);
     const box = await pop.boundingBox();
     ok(box && box.x >= 0 && box.x + box.width <= opts.viewport.width, `${tag} ${name}: the list fits on the screen`);
     if (name === 'routines') await page.screenshot({ path: `${out}/one-switcher-${tag}-routines-open.png` });
@@ -75,7 +75,7 @@ for (const [tag, opts] of [
     ok(await page.evaluate(() => location.hash) === want, `${tag} ${name}: picking an agent keeps you in the same view (${await page.evaluate(() => location.hash)})`);
   }
   // Ctrl+K opens the switcher in a chat and in a group.
-  for (const hash of ['#/chat/greg', GROUP]) {
+  for (const hash of ['#/chat/gary', GROUP]) {
     await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForTimeout(2000);
     await page.keyboard.press('Control+k'); await page.waitForTimeout(300);
     ok(await page.locator('.agent-bar-pop:not([hidden])').count() === 1, `${tag} ${hash.includes('group') ? 'group' : 'chat'}: Ctrl+K opens the switcher`);
@@ -83,7 +83,7 @@ for (const [tag, opts] of [
   }
   if (tag === 'phone') {
     // The phone chat's + says what it is; the Chats list is Chat in the view pill (30 Nov), not a ☰ Chats chip.
-    await page.evaluate(() => { location.hash = '#/chat/greg'; }); await page.waitForTimeout(2000);
+    await page.evaluate(() => { location.hash = '#/chat/gary'; }); await page.waitForTimeout(2000);
     const chips = await page.locator('.mx-chips').innerText();
     ok(/New/.test(chips) && /Main/.test(chips) && !/Chats/.test(chips), `phone chat: + New and Main have words, no ☰ Chats chip (${chips.replace(/\s+/g, ' ')})`);
   }

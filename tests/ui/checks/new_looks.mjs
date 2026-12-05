@@ -30,7 +30,7 @@ for (const look of ['glass', 'hud', 'warm', 'paper', 'pop']) {
   }
 }
 ok(new Set(Object.values(grounds)).size >= 8, `the looks are visibly different from each other (${new Set(Object.values(grounds)).size} grounds)`);
-for (const look of ['paper', 'pop']) for (const r of ['home', 'chat/greg', 'noticeboard', 'brain/greg', 'settings']) {
+for (const look of ['paper', 'pop']) for (const r of ['home', 'chat/gary', 'noticeboard', 'brain/gary', 'settings']) {
   await page.evaluate((l) => { document.documentElement.dataset.look = l; document.documentElement.dataset.theme = 'light'; }, look);
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/` + r); await page.waitForTimeout(1500);
   await page.evaluate((l) => { document.documentElement.dataset.look = l; }, look); await page.waitForTimeout(200);

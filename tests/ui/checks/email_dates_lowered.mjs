@@ -9,10 +9,10 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const OUT = process.argv[2] || '.';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
-const MAIL = (lowered) => ({ agent: 'greg', outlook_ready: true, is_admin: false, signin: null, drafts_lowered: lowered,
+const MAIL = (lowered) => ({ agent: 'gary', outlook_ready: true, is_admin: false, signin: null, drafts_lowered: lowered,
   mailboxes: [{ id: 'aaaa0001', kind: 'gmail', address: 'someone@mail.example', exclude: [], drafts: true, can_draft: true, drafts_state: 'on',
     health: { synced: new Date().toISOString(), error: null } }],
-  calendar: { agent: 'greg', person: 'greg', value: true, default: false, locked: null, pending: false, lowered, apply: { state: 'idle' } } });
+  calendar: { agent: 'gary', person: 'gary', value: true, default: false, locked: null, pending: false, lowered, apply: { state: 'idle' } } });
 // What a switch shows: checked, disabled, greyed, and the line it is described by.
 const seen = (page, id) => page.evaluate((id) => {
   const el = document.getElementById(id); if (!el) return null;

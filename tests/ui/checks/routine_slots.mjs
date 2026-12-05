@@ -9,16 +9,16 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 const job = (id, name, label, schedule) => ({ id, name, label, schedule, managed: true, active: true, last_run: '2026-12-04T03:20:10', last_ok: true });
-await page.route('**/api/v2/agents/greg/routines', (r) => r.fulfill({ json: { routines: {
+await page.route('**/api/v2/agents/gary/routines', (r) => r.fulfill({ json: { routines: {
   briefing: { enabled: true, weekdays: '07:00', weekends: '09:00', runs: { weekdays: '07:03', weekends: '09:03' } },
   digest: { enabled: true, day: 0, time: '18:20' } } } }));
-await page.route('**/api/v2/agents/greg/status', (r) => r.fulfill({ json: { jobs: [
+await page.route('**/api/v2/agents/gary/status', (r) => r.fulfill({ json: { jobs: [
   job('a1', 'mail-calendar', 'Look for dates in new email', '5,20,35,50 * * * *'),
   job('a2', 'noticeboard-check', 'Read the noticeboard', '*/10 * * * *'),
   job('a3', 'brain-index', 'Refresh the brain index', '50 * * * *'),
   job('a4', 'consolidate', 'Tidy the brain (nightly)', '20 3 * * *')],
   model: { name: 'qwen', local: true, up: true, paid_providers: [] }, budget: {}, reach: { allowed: [], blocked: [] } } }));
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/greg`); await page.waitForTimeout(2000);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/gary`); await page.waitForTimeout(2000);
 const sum = await page.locator('.routine', { hasText: 'Morning briefing' }).locator('.routine-sum').textContent();
 ok(sum === 'Weekdays 07:00 (sent 07:03), weekends 09:00 (sent 09:03)', `a moved briefing says when it is sent (${sum})`);
 const dig = await page.locator('.routine', { hasText: 'Weekly digest' }).locator('.routine-sum').textContent();

@@ -11,13 +11,13 @@ const errs = [];
 const PHONE = { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true };
 const DESK = { viewport: { width: 1440, height: 900 } };
 
-// Something wrong: two updates waiting, a mailbox not refreshing, Greg's agent not running.
+// Something wrong: two updates waiting, a mailbox not refreshing, Gary's agent not running.
 async function broken(page) {
   await page.route('**/api/v2/updates?check=1', (r) => r.fulfill({ json: { plan: { commits: [{ sha: 'a' }, { sha: 'b' }] } } }));
-  await page.route('**/api/v2/mail', (r) => r.fulfill({ json: { agent: 'greg', mailboxes: [{ id: 'b1', kind: 'gmail', address: 'me@example.org', exclude: [], health: { error: 'login refused' } }] } }));
+  await page.route('**/api/v2/mail', (r) => r.fulfill({ json: { agent: 'gary', mailboxes: [{ id: 'b1', kind: 'gmail', address: 'me@example.org', exclude: [], health: { error: 'login refused' } }] } }));
   await page.route('**/api/v2/agents', (r) => r.fulfill({ json: { agents: [
     { name: 'household', display_name: 'Household agent', running: true, model_up: true, model_loaded: true, shared: true },
-    { name: 'greg', display_name: "Greg's agent", running: false, model_up: true, shared: false }], others: [] } }));
+    { name: 'gary', display_name: "Gary's agent", running: false, model_up: true, shared: false }], others: [] } }));
 }
 
 for (const phone of [true, false]) {
@@ -38,8 +38,8 @@ for (const phone of [true, false]) {
   ok(await card.isVisible(), `${n}: something wrong: "Needs attention" at the top`);
   const lines = await card.locator('.set-attention-link').allTextContents();
   ok(lines.length === 3 && lines.some((l) => /2 updates waiting/.test(l)) && lines.some((l) => /me@example.org is not refreshing/.test(l))
-    && lines.some((l) => /Greg's agent is not running/.test(l)), `${n}: one line each (${lines.join(' | ')})`);
-  ok(await card.locator('a[href="#/settings/updates"]').count() === 1 && await card.locator('a[href="#/agents/greg/settings"]').count() === 1, `${n}: each line links to its page`);
+    && lines.some((l) => /Gary's agent is not running/.test(l)), `${n}: one line each (${lines.join(' | ')})`);
+  ok(await card.locator('a[href="#/settings/updates"]').count() === 1 && await card.locator('a[href="#/agents/gary/settings"]').count() === 1, `${n}: each line links to its page`);
   ok(await page.locator('.set-row', { hasText: 'Email' }).locator('.set-value.attention').count() === 1, `${n}: the row keeps its tint`);
   if (phone) await page.screenshot({ path: `${OUT}/settings-attention-${n}.png`, fullPage: true });
   else await page.screenshot({ path: `${OUT}/settings-attention-${n}.png` });
@@ -57,7 +57,7 @@ for (const phone of [true, false]) {
   const agents = page.locator('section[aria-label="Agents"]');
   const arows = await agents.locator('.set-agent').allTextContents();
   ok(arows.length === 2 && arows.every((t) => /Asleep|Awake|Unplugged|Not running|Thinking|Waiting on you|Waking up/.test(t)), `${n}: an Agents group, each with its state (${arows.join(' | ')})`);
-  ok(await agents.locator('a[href="#/agents/greg/settings"]').count() === 1, `${n}: each opens that agent's settings`);
+  ok(await agents.locator('a[href="#/agents/gary/settings"]').count() === 1, `${n}: each opens that agent's settings`);
   ok(/14 allowed, 1 denied/.test(await agents.locator('.set-sites').textContent()), `${n}: and Sites, summed up in one row`);
 
   // 4. Search: by name and by value.
@@ -98,19 +98,19 @@ for (const role of ['admin', 'user']) {
   const ctx = await browser.newContext(PHONE);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errs.push(e.message));
-  await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const j = await res.json(); r.fulfill({ json: { ...j, role, admins: ['Greg'] } }); });
+  await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const j = await res.json(); r.fulfill({ json: { ...j, role, admins: ['Gary'] } }); });
   await page.route('**/api/v2/mail', (r) => r.fulfill({ json: { agent: null, mailboxes: [] } }));
   await page.route('**/api/v2/speaker', async (r) => { const res = await r.fetch(); const j = await res.json(); r.fulfill({ json: { ...j, on: false, problem: '' } }); });
   await page.goto(`${BASE}/#/settings/email`); await page.waitForTimeout(1800);
   const es = page.locator('.empty-state');
   ok(/does not read email yet/.test(await es.textContent()), `${role}: Email: an empty state says what is going on`);
   if (role === 'admin') ok(await es.getByRole('link', { name: 'Set it up' }).count() === 1 && await es.locator('.empty-ask').count() === 0, 'admin: gets "Set it up"');
-  else ok((await es.locator('.empty-ask').textContent()) === 'Ask Greg to turn it on.' && await es.locator('.btn').count() === 0, `member: gets "Ask Greg" (${await es.locator('.empty-ask').textContent().catch(() => '')})`);
+  else ok((await es.locator('.empty-ask').textContent()) === 'Ask Gary to turn it on.' && await es.locator('.btn').count() === 0, `member: gets "Ask Gary" (${await es.locator('.empty-ask').textContent().catch(() => '')})`);
   await page.screenshot({ path: `${OUT}/empty-email-${role}.png` });
   await page.goto(`${BASE}/#/settings/speaker`); await page.waitForTimeout(1800);
   const sp = page.locator('.speaker-off .empty-state');
   ok(/speaker voices are off/.test(await sp.textContent()), `${role}: Speaker off: said once, at the top`);
-  ok(role === 'admin' ? await sp.getByRole('button', { name: 'How to turn them on' }).count() === 1 : /Ask Greg to switch them on/.test(await sp.textContent()), `${role}: with the action that suits`);
+  ok(role === 'admin' ? await sp.getByRole('button', { name: 'How to turn them on' }).count() === 1 : /Ask Gary to switch them on/.test(await sp.textContent()), `${role}: with the action that suits`);
   ok(await page.locator('.speaker-agent').count() === 2, `${role}: and the voices can still be chosen`);
   await ctx.close();
 }

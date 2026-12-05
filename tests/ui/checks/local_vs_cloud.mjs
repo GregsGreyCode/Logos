@@ -29,7 +29,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.route('**/api/v2/models', async (r) => {
     const res = await r.fetch(); const d = await res.json();
-    d.agents = [AGENT('greg', "Greg's agent", 60_000_000, 2_000_000), AGENT('household', 'Household agent', 30_000_000, 1_000_000)];
+    d.agents = [AGENT('gary', "Gary's agent", 60_000_000, 2_000_000), AGENT('household', 'Household agent', 30_000_000, 1_000_000)];
     await r.fulfill({ json: d });
   });
   let put = null;
@@ -64,7 +64,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const proj = await page.locator(`${card} .cost-projected`).textContent().catch(() => '');
   ok(/^Projected for November: electricity £12\.96; Haiku 5\.5 £4\.62, Sonnet 5\.5 £72\.57, Opus 5\.5 £145\.15/.test(proj), `${n}: projected month (${proj})`);
   const agents = await page.locator(`${card} .cost-agents li`).allTextContents();
-  ok(agents.length === 2 && /^Greg's agent 60M in · 2M out · 67 %/.test(agents[0]), `${n}: each agent's share this month (${agents[0]})`);
+  ok(agents.length === 2 && /^Gary's agent 60M in · 2M out · 67 %/.test(agents[0]), `${n}: each agent's share this month (${agents[0]})`);
   f = await facts(page);
   ok(/^87\.4M/.test(f['Tokens in'] || ''), `${n}: month tokens (${f['Tokens in']})`);
   await page.getByRole('button', { name: /^Since / }).click();

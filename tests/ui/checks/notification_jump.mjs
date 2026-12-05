@@ -35,7 +35,7 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
   ok(r.found && r.scrolled >= 3, `${name}: it went back through the room for it (${r.scrolled} scrollbacks)`);
   ok(r.found && r.inView && Math.abs(r.off) < viewport.height * 0.2, `${name}: the message is on screen, in the middle (${r.off} px off centre)`);
   ok(r.found && r.lit, `${name}: and lit`);
-  ok(r.hash === '#/chat/greg', `${name}: the address loses ?event= once there (${r.hash})`);
+  ok(r.hash === '#/chat/gary', `${name}: the address loses ?event= once there (${r.hash})`);
   await shot('found');
   // A newer message arrives: the chat stays where it is (no jump to the bottom).
   await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'A newer reply, just now.' }));
@@ -63,7 +63,7 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
 
   // 3. A message it cannot find: the newest, and a short line saying so.
   await page.goto(`${BASE}#/home`); await page.waitForTimeout(600);
-  await page.goto(`${BASE}#/chat/greg?event=${encodeURIComponent('$not-here')}`);
+  await page.goto(`${BASE}#/chat/gary?event=${encodeURIComponent('$not-here')}`);
   await page.waitForTimeout(2000);
   r = await page.evaluate(() => { const log = document.querySelector('section.chat .log') || document.querySelector('.log');
     return { atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, note: document.querySelector('.mx-note')?.textContent || '', hash: location.hash }; });
@@ -78,14 +78,14 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
     return e ? [e.getId(), e.threadRootId] : null; });
   if (threadReply) {
     await page.goto(`${BASE}#/home`); await page.waitForTimeout(600);
-    await page.goto(`${BASE}#/chat/greg?event=${encodeURIComponent(threadReply[0])}`); await page.waitForTimeout(1500);
+    await page.goto(`${BASE}#/chat/gary?event=${encodeURIComponent(threadReply[0])}`); await page.waitForTimeout(1500);
     r = await where(page, threadReply[0]);
-    ok(r.found && r.inView && r.hash === `#/chat/greg/thread/${encodeURIComponent(threadReply[1])}`, `${name}: a reply in a conversation opens that conversation at it (${r.hash})`);
+    ok(r.found && r.inView && r.hash === `#/chat/gary/thread/${encodeURIComponent(threadReply[1])}`, `${name}: a reply in a conversation opens that conversation at it (${r.hash})`);
   } else ok(false, `${name}: the fixture's conversation reply`);
 
   // 4. Plain chat (no ?event=): still opens at the newest, no line.
   await page.goto(`${BASE}#/home`); await page.waitForTimeout(600);
-  await page.goto(`${BASE}#/chat/greg`); await page.waitForTimeout(1500);
+  await page.goto(`${BASE}#/chat/gary`); await page.waitForTimeout(1500);
   r = await page.evaluate(() => { const log = document.querySelector('section.chat .log') || document.querySelector('.log');
     return { atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, note: document.querySelector('.mx-note')?.textContent || '' }; });
   ok(r.atBottom && !r.note, `${name}: without ?event= the chat opens at the newest as before`);

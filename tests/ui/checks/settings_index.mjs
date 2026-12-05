@@ -52,13 +52,13 @@ const heading = (g) => !!g && exact.has(g) && !NAMES.has(g);
 const dropped = new Set();
 
 // ── made-up answers, so every page draws its rows (as tests/ui/checks/settings_consistency.mjs) ──────────────────────
-const MAIL = { agent: 'greg', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
+const MAIL = { agent: 'gary', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
   { id: 'aaaa0001', kind: 'outlook', address: 'someone@mail.example', exclude: ['mybank.example'], health: { synced: new Date(Date.now() - 3600e3).toISOString(), error: null } }],
-calendar: { agent: 'greg', person: 'greg', value: false, default: false, locked: null, pending: false, apply: { state: 'idle' } } };
+calendar: { agent: 'gary', person: 'gary', value: false, default: false, locked: null, pending: false, apply: { state: 'idle' } } };
 const SUMMARY = { samples: 60, learned: 55, speaker: 55, threshold: 0.56, speaker_threshold: 0.52, own: [0.81, 0.93], others: 120, others_top: 0.43,
   tested_others: 0, state: 'learning', progress: { labelled: 23, days: 2, window: 20, hits: 19, rate: 0.95, held: 2, ready: false, missing: ['27 more commands at the speaker'] } };
-const SKILLS = { admin: true, agents: [{ name: 'greg', display_name: "Greg's agent", yours: true }],
-  skills: [{ agent: 'greg', name: 'bin-day', description: 'Which bin goes out this week.', made: now - 9 * 86400, changed: now - 3 * 86400, used: now - 600, files: 0, readable: true, shared_id: '', library_id: '' }],
+const SKILLS = { admin: true, agents: [{ name: 'gary', display_name: "Gary's agent", yours: true }],
+  skills: [{ agent: 'gary', name: 'bin-day', description: 'Which bin goes out this week.', made: now - 9 * 86400, changed: now - 3 * 86400, used: now - 600, files: 0, readable: true, shared_id: '', library_id: '' }],
   unreadable: [], library: [] };
 const QUICK = { household: 'household', enabled: true, house: true, window_s: 120,
   recent: [{ id: 'a1', at: now - 20, phrase: 'turn off the kitchen lights', does: 'kitchen lights off', who: 'sam', agent: 'household', undone: false, can_undo: true }],
@@ -141,7 +141,7 @@ for (const [size, mob] of [['desktop', false], ['phone', true]]) {
     const fill = (s) => (got.agent && p === 'agent' ? s.split(got.agent).join('{agent}') : s);
     for (const r of got.rows) {
       if (!r.intro && !written(r.t)) { if (exact.has(r.t)) dropped.add(r.t); continue; }     // a line of data, not a setting
-      // The short line and the heading only when they are the code's own words (not "2 kept", "Greg's agent · 13 allowed").
+      // The short line and the heading only when they are the code's own words (not "2 kept", "Gary's agent · 13 allowed").
       const row = { p, t: r.intro ? '' : fill(r.t), u: fill(r.u), g: heading(r.g) ? r.g : '', s: written(r.s) || r.intro ? fill(r.s) : '', k: fill(r.k), m: fill(r.m), i: r.intro ? 1 : 0 };
       const key = keyOf(row);
       const had = found.get(key);

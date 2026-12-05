@@ -25,7 +25,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const said = (await page.locator('.page [role=status]').allTextContents()).join('|'); ok(said.includes('$1 to $200'), `${n}: an amount over the limit is refused with the limits (${said})`);
   await other.fill('40'); await holiday.locator('.raise-form button[type=submit]').click(); await page.waitForTimeout(400);
   const posts = await page.evaluate((b) => fetch(`${b}/__advisor_posts`).then((r) => r.json()), base);
-  ok(JSON.stringify(posts) === JSON.stringify([['/api/v2/advisor-budget/bere/raise', { dollars: 25 }], ['/api/v2/advisor-budget/bere/raise', { dollars: 40 }]]),
+  ok(JSON.stringify(posts) === JSON.stringify([['/api/v2/advisor-budget/bela/raise', { dollars: 25 }], ['/api/v2/advisor-budget/bela/raise', { dollars: 40 }]]),
     `${n}: $25 and $40 went to the budget call (${JSON.stringify(posts)})`);
   // Each change repaints the screen 1.2 s later (advisor.js budgetBox): measured mid-repaint, the button was detached
   // and boundingBox gave null (4 Dec, a busy machine). Measure once the repaints are done, and again if one lands.

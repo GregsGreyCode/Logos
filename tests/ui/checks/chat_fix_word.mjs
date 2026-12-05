@@ -21,10 +21,10 @@ for (const phone of [true, false]) {
     if (body.word === 'Nope') return r.fulfill({ status: 400, json: { error: 'refused', message: '“Sam” is a household word itself, so it is never changed.' } });
     return r.fulfill({ json: body.undo ? { undone: true } : { created: true, moved_from: '', word: body.word } });
   });
-  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
   await page.evaluate(() => {
-    window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Ask Zoey about Sunday lunch', 'org.logos.voice': { seconds: 3 } }, '@greg:test');
-    window.__mx.addEvent('!dm:test', { msgtype: 'm.notice', body: '🎙️ "Tell Leena the soup is ready"' }, '@greg-agent:test');
+    window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Ask Zoey about Sunday lunch', 'org.logos.voice': { seconds: 3 } }, '@gary:test');
+    window.__mx.addEvent('!dm:test', { msgtype: 'm.notice', body: '🎙️ "Tell Leena the soup is ready"' }, '@gary-agent:test');
   });
   await page.waitForTimeout(800);
   const echo = page.locator('.mx-turn', { hasText: 'What it heard' }).last();
@@ -78,7 +78,7 @@ for (const phone of [true, false]) {
   ok(await form.isVisible() && await form.locator('input[type="text"]').nth(0).inputValue() === '', `${n}: it opens the sheet to type the word`);
   await tap(form.locator('.fs-cancel')); await page.waitForTimeout(300);
   // An ordinary reply has no such action.
-  await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Done, Lina knows.' }, '@greg-agent:test'));
+  await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Done, Lina knows.' }, '@gary-agent:test'));
   await page.waitForTimeout(600);
   await tap(page.locator('.mx-turn', { hasText: 'Done, Lina knows.' }).last().locator('.msg')); await page.waitForTimeout(400);
   ok(await page.locator('.mx-picker .mx-fix').count() === 0 && await page.locator('.mx-turn', { hasText: 'Done, Lina knows.' }).last().locator('button.mx-w').count() === 0,

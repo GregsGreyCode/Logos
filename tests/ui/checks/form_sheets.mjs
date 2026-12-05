@@ -19,7 +19,7 @@ const PLACES = [
   { name: 'a household word', href: '#/settings/words', open: '.hw-add', sheet: '.hw-sheet', field: '.hw-sheet input >> nth=0' },
   { name: 'a list item', href: '#/lists', open: '.list-text >> nth=0', sheet: '.list-edit-sheet', field: '#list-edit-text' },
   { name: 'a calendar event', href: '#/calendar', open: '.cal-add', sheet: '.cal-editor', field: '#cal-f-title' },
-  { name: 'the agent\'s name', href: '#/agents/greg/settings', open: '.chat-name-open', sheet: '.chat-name-sheet', field: '#chat-name' },
+  { name: 'the agent\'s name', href: '#/agents/gary/settings', open: '.chat-name-open', sheet: '.chat-name-sheet', field: '#chat-name' },
 ];
 
 for (const [label, phone] of [['phone', true], ['desktop', false]]) {

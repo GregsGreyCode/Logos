@@ -10,7 +10,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const out = process.argv[2] || '.';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const GROUP = '#/chat/household/group/' + encodeURIComponent('!group:test');
-const ROOM = '!group:test', G = '@greg:test', B = '@bere:test';
+const ROOM = '!group:test', G = '@gary:test', B = '@bela:test';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 // The room a person made, as continuwuity's private_chat preset gives it in version 12 (creators not in "users").
 const MADE = { users_default: 0, events_default: 0, state_default: 50, ban: 50, kick: 50, redact: 50, invite: 0,
@@ -40,13 +40,13 @@ for (const [tag, opts, menuSel] of [
   const sent = (page) => page.evaluate(() => window.__mx.state || []);
   const panel = async (page) => { await page.locator(menuSel).click(); await page.waitForTimeout(700); return page.locator('#chat-side'); };
 
-  // 1. You made the group: Béré (a household admin) goes to 50, the rules to what Logos keeps; once.
+  // 1. You made the group: Béla (a household admin) goes to 50, the rules to what Logos keeps; once.
   {
     const { ctx, page, errs } = await open(MADE, G);
     const s = await sent(page);
     ok(s.length === 1 && s[0][0] === ROOM && s[0][1] === 'm.room.power_levels' && s[0][3] === '', `${tag}: the creator's chat sends the levels once (${s.length})`);
     const c = (s[0] || [])[2] || {};
-    ok(JSON.stringify(c.users) === JSON.stringify({ [B]: 50 }), `${tag}: Béré at 50; you (the creator) and the agent not listed (${JSON.stringify(c.users)})`);
+    ok(JSON.stringify(c.users) === JSON.stringify({ [B]: 50 }), `${tag}: Béla at 50; you (the creator) and the agent not listed (${JSON.stringify(c.users)})`);
     ok(c.kick === 50 && c.invite === 0 && c.ban === 100 && c.redact === 100 && c.state_default === 100
       && c.events['m.room.name'] === 100 && c.events['m.reaction'] === 0 && c.events['m.room.power_levels'] === 100, `${tag}: remove at 50, the rest kept above`);
     const srv = await server();
@@ -62,7 +62,7 @@ for (const [tag, opts, menuSel] of [
     await ctx.close();
   }
 
-  // 2. Béré made it and you are at 0: nothing sent, nothing even asked.
+  // 2. Béla made it and you are at 0: nothing sent, nothing even asked.
   {
     const { ctx, page, errs } = await open(MADE, B);
     ok((await sent(page)).length === 0 && (await server()).asked === 0, `${tag}: without the power, nothing is sent or asked`);

@@ -15,7 +15,7 @@ await page.route('**/api/v2/me/prefs', (r) => { puts.push(r.request().postDataJS
 await page.route('**/api/v2/push/mentions', (r) => { mentions.push(r.request().postDataJSON()); r.fulfill({ json: { kept: 1 } }); });
 const lastMutes = () => [...puts].reverse().find((p) => 'chat_mutes' in p)?.chat_mutes;
 
-await page.goto(`${base}/#/chat/greg`); await page.waitForTimeout(2500);
+await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(2500);
 const bell = page.locator('.chat-mute-btn').first();
 ok(await bell.isVisible() && (await bell.getAttribute('aria-label')) === 'Mute this chat', 'the chat\'s header has a bell: Mute this chat');
 await bell.tap(); await page.waitForTimeout(300);
@@ -53,10 +53,10 @@ await page.locator('.mute-item', { hasText: 'Only when I\'m mentioned' }).click(
 ok(await page.locator('.chat-head .chat-mute-btn').isVisible(), 'muted: the struck-through bell shows in its header');
 ok((lastMutes() || {})['!group:test']?.mode === 'mentions' && (lastMutes() || {})['!group:test']?.until === 0, 'a group: only when mentioned, until turned back on');
 ok((await page.locator('.chat-mute-btn').first().getAttribute('aria-label')).startsWith('Only when you\'re mentioned'), 'its bell says so');
-// A message naming Béré tells Logos whom it names (never the words).
-await page.fill('#chat-input', 'Béré, can you take the bins out?'); await page.locator('.send-btn').click(); await page.waitForTimeout(600);
-ok(mentions.length === 1 && JSON.stringify(mentions[0].users) === '["@bere:test"]' && !JSON.stringify(mentions[0]).includes('bins'),
-  `the page tells Logos it names Béré (${JSON.stringify(mentions)})`);
+// A message naming Béla tells Logos whom it names (never the words).
+await page.fill('#chat-input', 'Béla, can you take the bins out?'); await page.locator('.send-btn').click(); await page.waitForTimeout(600);
+ok(mentions.length === 1 && JSON.stringify(mentions[0].users) === '["@bela:test"]' && !JSON.stringify(mentions[0]).includes('bins'),
+  `the page tells Logos it names Béla (${JSON.stringify(mentions)})`);
 await page.fill('#chat-input', 'Nothing for anyone in particular'); await page.locator('.send-btn').click(); await page.waitForTimeout(600);
 ok(mentions.length === 1, 'a message naming no one: nothing told');
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);

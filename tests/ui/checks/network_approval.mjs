@@ -11,19 +11,19 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const now = Date.now() / 1000;
 const unknown = { known: false, domain: 'example.org', about: 'Not a site Logos knows.', rec: 'ask', recommend: 'Unknown: ask the agent',
   advice: 'Ask the agent what it needs it for before allowing it.' };
-const ask = { id: 'net:abc123', kind: 'network', type: 'needs', ts: now - 60, agent: 'greg', who: "Greg's agent", rid: 'abc123',
-  host: 'shop.example.org', port: 443, title: "Greg's agent wants to reach shop.example.org", text: 'Not a site Logos knows. Unknown: ask the agent.',
-  site: unknown, agents: [{ agent: 'greg', who: "Greg's agent", rid: 'abc123', asker: { kind: 'chat', text: 'Your chat “Train times to Lyon” · using curl' } }],
+const ask = { id: 'net:abc123', kind: 'network', type: 'needs', ts: now - 60, agent: 'gary', who: "Gary's agent", rid: 'abc123',
+  host: 'shop.example.org', port: 443, title: "Gary's agent wants to reach shop.example.org", text: 'Not a site Logos knows. Unknown: ask the agent.',
+  site: unknown, agents: [{ agent: 'gary', who: "Gary's agent", rid: 'abc123', asker: { kind: 'chat', text: 'Your chat “Train times to Lyon” · using curl' } }],
   link: '#/noticeboard' };
 const models = { known: true, domain: 'models.dev', about: 'A public catalogue of AI models and their prices.', rec: 'not_needed', recommend: 'Not needed',
   advice: 'The agent software reads it; Logos gives every agent its own copy.' };
 const bg = { kind: 'background', text: "The agent software itself, in the background: not the agent's choice" };
-const group = { id: 'net:g1', kind: 'network', type: 'needs', ts: now - 30, agent: 'greg', who: "Greg's agent and Household agent", rid: 'g1',
-  host: 'models.dev', port: 443, title: "Greg's agent and Household agent want to reach models.dev", text: 'A public catalogue of AI models and their prices. Not needed.',
-  site: models, agents: [{ agent: 'greg', who: "Greg's agent", rid: 'g1', asker: bg }, { agent: 'household', who: 'Household agent', rid: 'g2', asker: bg }],
+const group = { id: 'net:g1', kind: 'network', type: 'needs', ts: now - 30, agent: 'gary', who: "Gary's agent and Household agent", rid: 'g1',
+  host: 'models.dev', port: 443, title: "Gary's agent and Household agent want to reach models.dev", text: 'A public catalogue of AI models and their prices. Not needed.',
+  site: models, agents: [{ agent: 'gary', who: "Gary's agent", rid: 'g1', asker: bg }, { agent: 'household', who: 'Household agent', rid: 'g2', asker: bg }],
   link: '#/noticeboard' };
-const done = { id: 'netlog:greg:pypi.org:1', kind: 'network_done', type: 'update', ts: now - 3600, agent: 'greg', who: "Greg's agent",
-  title: "Greg's agent · pypi.org", text: 'You allowed it from now on' };
+const done = { id: 'netlog:gary:pypi.org:1', kind: 'network_done', type: 'update', ts: now - 3600, agent: 'gary', who: "Gary's agent",
+  title: "Gary's agent · pypi.org", text: 'You allowed it from now on' };
 let decided = false;
 for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, false, 'desk']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
@@ -32,21 +32,21 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, fals
   const posts = [];
   await page.route('**/api/v2/notifications', (r) => r.fulfill({ json: { items: decided ? [done] : [group, ask, done], seen_until: 0, read_ids: [] } }));
   await page.route('**/api/v2/network/*/*', (r) => { posts.push(new URL(r.request().url()).pathname); decided = true;
-    r.fulfill({ json: { ok: true, decision: 'always', agents: ['greg'], host: 'shop.example.org', port: 443 } }); });
+    r.fulfill({ json: { ok: true, decision: 'always', agents: ['gary'], host: 'shop.example.org', port: 443 } }); });
   await page.goto(`${base}/#/noticeboard`); await page.waitForTimeout(2500);
   const cards = page.locator('.notifications .network-ask');
   ok(await cards.count() === 2, `${tag}: two questions, the grouped one a single card (${await cards.count()})`);
   const g = cards.filter({ hasText: 'models.dev' });
   const gt = await g.textContent();
-  ok(gt.includes("Greg's agent and Household agent want to reach models.dev"), `${tag}: one card names both agents`);
+  ok(gt.includes("Gary's agent and Household agent want to reach models.dev"), `${tag}: one card names both agents`);
   ok(gt.includes('A public catalogue of AI models') && gt.includes('Not needed'), `${tag}: what the site is, and Not needed`);
   ok(gt.includes("Both: The agent software itself, in the background") && (await g.locator('.net-asker').count()) === 1, `${tag}: who is really asking: the agent software, said once`);
   ok(await g.locator('.net-rec.rec-no').count() === 1, `${tag}: the recommendation stands out`);
-  ok(JSON.stringify(await g.locator('.net-why').allTextContents()) === JSON.stringify(["Ask Greg's agent why", 'Ask Household agent why']),
+  ok(JSON.stringify(await g.locator('.net-why').allTextContents()) === JSON.stringify(["Ask Gary's agent why", 'Ask Household agent why']),
     `${tag}: ask each agent why`);
   const card = cards.filter({ hasText: 'shop.example.org' });
   const text = await card.textContent();
-  ok(text.includes("Greg's agent wants to reach shop.example.org") && text.includes('Train times to Lyon'), `${tag}: it says who, which site and what for`);
+  ok(text.includes("Gary's agent wants to reach shop.example.org") && text.includes('Train times to Lyon'), `${tag}: it says who, which site and what for`);
   ok(text.includes('Not a site Logos knows') && (await card.locator('.net-domain').textContent()) === 'example.org', `${tag}: an unknown site, its registered name shown`);
   ok(text.includes('Unknown: ask the agent'), `${tag}: unknown means ask the agent`);
   const labels = await card.locator('button').allTextContents();
@@ -80,8 +80,8 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, fals
     sessionStorage.setItem = (k, v) => { window.__handed = v; o(k, v); }; });
   await page.locator('.network-ask .net-why').click(); await page.waitForTimeout(800);
   const handed = JSON.parse(await page.evaluate(() => window.__handed) || 'null');
-  ok(handed && handed.agent === 'greg' && handed.text.includes('shop.example.org') && !handed.draft, `ask why: the question goes to the agent's chat (${handed && handed.text})`);
-  ok(page.url().includes('#/chat/greg'), `ask why: the chat opens (${page.url()})`);
+  ok(handed && handed.agent === 'gary' && handed.text.includes('shop.example.org') && !handed.draft, `ask why: the question goes to the agent's chat (${handed && handed.text})`);
+  ok(page.url().includes('#/chat/gary'), `ask why: the chat opens (${page.url()})`);
   ok(errs.length === 0, `ask why: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
@@ -90,12 +90,12 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, fals
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const removed = [];
-  await page.route('**/api/v2/people', (r) => r.fulfill({ json: { is_admin: true, people: [{ username: 'greg', display_name: 'Greg', is_you: true, is_admin: true, agents: { greg: true } }],
-    agents: [{ name: 'greg', display_name: "Greg's agent" }] } }));
+  await page.route('**/api/v2/people', (r) => r.fulfill({ json: { is_admin: true, people: [{ username: 'gary', display_name: 'Gary', is_you: true, is_admin: true, agents: { gary: true } }],
+    agents: [{ name: 'gary', display_name: "Gary's agent" }] } }));
   await page.route('**/api/v2/network', (r) => r.fulfill({ json: { is_admin: true, requests: [], agents: [
-    { name: 'greg', display_name: "Greg's agent", yours: true, people: ['greg'], always: [{ host: 'pypi.org', port: 443, by: 'greg', at: now }],
-      once: [{ host: 'example.org', port: 8443, by: 'greg', at: now, until: now + 3000 }], deny: [] },
-    { name: 'household', display_name: 'Household agent', yours: false, people: ['greg', 'bere'], always: [], once: [], deny: [] }] } }));
+    { name: 'gary', display_name: "Gary's agent", yours: true, people: ['gary'], always: [{ host: 'pypi.org', port: 443, by: 'gary', at: now }],
+      once: [{ host: 'example.org', port: 8443, by: 'gary', at: now, until: now + 3000 }], deny: [] },
+    { name: 'household', display_name: 'Household agent', yours: false, people: ['gary', 'bela'], always: [], once: [], deny: [] }] } }));
   await page.route('**/api/v2/network-sites/*/remove', (r) => { removed.push(r.request().postData()); r.fulfill({ json: { ok: true } }); });
   await page.goto(`${base}/#/people`); await page.waitForTimeout(2000);
   // One row on People (28 Nov), opening its own page.

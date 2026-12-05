@@ -63,7 +63,7 @@ await drag(240); await page.waitForTimeout(1500);
 ok(count.feed > before, `Notifications asked again (${count.feed - before})`);
 
 // 5. not inside a chat
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
 await drag(240, { hold: true, y0: 400 });
 ok(await page.locator('.ptr.on').count() === 0, 'in a chat, pulling down does not start a refresh');
 await touch('touchEnd');

@@ -1,7 +1,7 @@
 // The Calendar feels fast, and its key sits under it (27 Nov). With a slow server (1.2 s an answer):
 // a first visit shows a light placeholder, not an empty screen; what this device kept draws at once; an old
 // kept copy is replaced in place when the fresh one comes, keeping the picked day and an open event; the
-// months either side are fetched ahead, so Later is instant. The key (Yours / Household / Béré) is under the
+// months either side are fetched ahead, so Later is instant. The key (Yours / Household / Béla) is under the
 // month grid (and the list) on a phone, over the grid on a desktop.
 import { createRequire } from 'module';
 import fs from 'fs';

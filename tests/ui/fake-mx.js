@@ -1,5 +1,5 @@
-// F36 harness: a DM with Greg's agent and the Household Group (Greg, Béré, the household agent).
-const ME = '@greg:test', BERE = '@bere:test', HH = '@household-agent:test', GA = '@greg-agent:test';
+// F36 harness: a DM with Gary's agent and the Household Group (Gary, Béla, the household agent).
+const ME = '@gary:test', BELA = '@bela:test', HH = '@household-agent:test', GA = '@gary-agent:test';
 let n = 0; const handlers = new Map();
 class Ev {
   constructor(room, type, content, sender, ago = 0) { this.room = room; this.t = type; this.c = content; this.s = sender; this.id = `$e${++n}`; this.ts = Date.now() - ago * 60000 + n; this.red = false; }
@@ -9,15 +9,15 @@ class Ev {
 }
 // The household agent renamed (checks/household_agent_name.mjs): the cookie fake_hh_name, as the rename sets its Matrix name.
 const HH_NAME = decodeURIComponent((document.cookie.match(/(?:^|;\s*)fake_hh_name=([^;]+)/) || [])[1] || '') || 'Household agent';
-const NAMES = { [ME]: 'Greg', [BERE]: 'Béré', [HH]: HH_NAME, [GA]: 'Greg agent' };
+const NAMES = { [ME]: 'Gary', [BELA]: 'Béla', [HH]: HH_NAME, [GA]: 'Gary agent' };
 // Power levels (group Remove, 4 Dec): localStorage 'fake.pl' = {"<room id>": {"users": {...}, "kick": 50}} before the page
 // draws; by default the Household Group was made by the household agent (100) and you are a moderator there (50).
 // Members' powerLevel is worked out as the library does (users, else users_default).
-const PL = { '!group:test': { users: { '@household-agent:test': 100, '@greg:test': 50 }, users_default: 0, kick: 50 } };
+const PL = { '!group:test': { users: { '@household-agent:test': 100, '@gary:test': 50 }, users_default: 0, kick: 50 } };
 const CREATOR = { '!group:test': '@household-agent:test' };
 try { Object.assign(PL, JSON.parse(localStorage.getItem('fake.pl') || '{}')); } catch (e) {}
 // Who made a room and its version (household group levels, 4 Dec): localStorage 'fake.create' = {"<room id>": {"sender":
-// "@greg:test", "room_version": "12"}}. Version 12: the creator outranks everyone and is not in "users".
+// "@gary:test", "room_version": "12"}}. Version 12: the creator outranks everyone and is not in "users".
 const CREATE = {};
 try { Object.assign(CREATE, JSON.parse(localStorage.getItem('fake.create') || '{}')); } catch (e) {}
 for (const [id, c] of Object.entries(CREATE)) if (c.sender) CREATOR[id] = c.sender;
@@ -36,18 +36,18 @@ const G = '!group:test', D = '!dm:test';
 const gev = [
   new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'Hermes — changes-daily' }, HH, 30),
   new Ev(G, 'm.room.message', { msgtype: 'm.text', body: '**What changed this week**\n' + Array.from({ length: 16 }, (_, i) => `- **Item ${i + 1}:** something that changed in the agents or the home servers this week.`).join('\n') }, HH, 29),
-  new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'Shall we do pasta tonight?' }, BERE, 10),
-  new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'And buy bread on the way' }, BERE, 9),
+  new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'Shall we do pasta tonight?' }, BELA, 10),
+  new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'And buy bread on the way' }, BELA, 9),
   new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'Yes!' }, ME, 8),
   new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'Reminder: the green bin goes out tonight, and the recycling too.' }, HH, 3),
 ];
 const dev = [new Ev(D, 'm.room.message', { msgtype: 'm.text', body: 'hi' }, ME, 5), new Ev(D, 'm.room.message', { msgtype: 'm.text', body: 'Your dentist moved to Thursday at 10:30; I updated the calendar.' }, GA, 4)];
 dev.push(new Ev(D, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: dev[0].id, key: '✅' } }, GA, 3));
-const rooms = [mkRoom(D, '', [ME, GA], dev), mkRoom(G, 'Household Group', [ME, BERE, HH], gev), mkRoom('!inv:test', 'Holiday planning', [BERE, HH], [], 'invite')];
+const rooms = [mkRoom(D, '', [ME, GA], dev), mkRoom(G, 'Household Group', [ME, BELA, HH], gev), mkRoom('!inv:test', 'Holiday planning', [BELA, HH], [], 'invite')];
 const emit = (name, ...a) => (handlers.get(name) || []).forEach((f) => f(...a));
 window.__mx = { sent: [], stateFails: localStorage.getItem('fake.stateFails') === '1' };
 // Tests may add more group chats before the page draws: localStorage 'fake.groups' = N.
-try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0; i < k; i++) { const id = `!g${i}:test`; rooms.push(mkRoom(id, `Group ${i + 1}${i % 3 === 0 ? ' trip' : ''}`, [ME, BERE, HH], [new Ev(id, 'm.room.message', { msgtype: 'm.text', body: `Plan number ${i + 1}` }, BERE, 60 + i)])); } } catch (e) {}
+try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0; i < k; i++) { const id = `!g${i}:test`; rooms.push(mkRoom(id, `Group ${i + 1}${i % 3 === 0 ? ' trip' : ''}`, [ME, BELA, HH], [new Ev(id, 'm.room.message', { msgtype: 'm.text', body: `Plan number ${i + 1}` }, BELA, 60 + i)])); } } catch (e) {}
 window.__mx.addEvent = (roomId, content, sender) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', content, sender || GA); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
 // A message of yours in a given send state (the library's local echo): 'sending', or 'sent' (the server has it, no echo yet).
 // A conversation (thread) of its own: your first message, then the agent's reply in it.
@@ -121,7 +121,7 @@ const client = {
   getEventMapper: () => (raw) => raw,
   uploadContent: async (blob, opts) => { const id = `mxc://test/up${Object.keys(window.__mx.blobs ||= {}).length}`; window.__mx.blobs[id] = URL.createObjectURL(blob); (window.__mx.uploads ||= []).push({ id, opts, size: blob.size }); return { content_uri: id }; },
   setPusher: async (p) => { (window.__mx.pushers ||= []).push(p); return {}; },
-  // A reaction appears in the chat as it does from the server; a take-back is accepted but, as on Greg's phone
+  // A reaction appears in the chat as it does from the server; a take-back is accepted but, as on Gary's phone
   // (23 Nov, an encrypted room), the reaction is never marked redacted: the page must drop it itself.
   sendEvent: async (roomId, type, content) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, type, content, ME); r.events.push(ev);
     (window.__mx.events ||= []).push([type, content]); emit('Room.timeline', ev, r); return { event_id: ev.id }; },

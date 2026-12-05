@@ -8,7 +8,7 @@ const out = process.argv[2] || '.';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 for (const w of [900, 1440, 1920]) {
   const page = await (await browser.newContext({ viewport: { width: w, height: 900 } })).newPage();
-  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
   await page.evaluate(() => { document.querySelector('.mx-thinking').hidden = false; });
   const m = await page.evaluate(() => {
     const L = (s) => { const e = [...document.querySelectorAll(s)].filter((x) => x.offsetParent).pop(); return e ? Math.round(e.getBoundingClientRect().left) : null; };

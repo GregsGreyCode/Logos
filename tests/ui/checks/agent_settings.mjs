@@ -18,22 +18,22 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const reqs = []; page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/')) reqs.push(`${r.method()} ${new URL(r.url()).pathname} ${r.postData() || ''}`); });
-  const puts = () => reqs.filter((r) => r.startsWith('PUT /api/v2/agents/greg/settings'));
+  const puts = () => reqs.filter((r) => r.startsWith('PUT /api/v2/agents/gary/settings'));
   const banner = page.locator('.apply-banner');
   const savedOn = (row) => page.locator(`${row} .st-saved`).innerText().catch(() => '');
   // Reached from the agent's Routines page.
-  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/greg`); await page.waitForTimeout(1500);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/gary`); await page.waitForTimeout(1500);
   const link = page.locator('.routines-top a', { hasText: 'Settings' });
   ok(await link.isVisible(), `${label}: Routines links to the agent's settings`);
   await link.click(); await page.waitForTimeout(1500);
-  ok(page.url().endsWith('#/agents/greg/settings'), `${label}: it opens #/agents/greg/settings`);
+  ok(page.url().endsWith('#/agents/gary/settings'), `${label}: it opens #/agents/gary/settings`);
   const heads = await page.$$eval('.agent-settings .st-group > .st-h', (els) => els.map((e) => e.textContent));
   ok(heads.join('|') === 'Personality|Model|Chat|Changes', `${label}: four sections, no Apply section (${heads})`);
   // Changes (4 Dec): who changed what, and when; the latest in view, the rest in a sheet.
   ok(/Stopped · .* · by Robin/.test(await page.locator('.agent-changes .st-short').innerText()), `${label}: the latest change, by whom`);
   await page.locator('.agent-changes .st-open').click(); await page.waitForTimeout(400);
   const changeRows = await page.locator('.agent-change').allInnerTexts();
-  ok(changeRows.length === 2 && /Instructions, Model/.test(changeRows[1]) && /by Greg/.test(changeRows[1]), `${label}: the Changes sheet lists them (${changeRows.length})`);
+  ok(changeRows.length === 2 && /Instructions, Model/.test(changeRows[1]) && /by Gary/.test(changeRows[1]), `${label}: the Changes sheet lists them (${changeRows.length})`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   ok(await page.locator('.apply-go, .apply-save').count() === 0 && await page.locator('.agent-settings button', { hasText: /^Save( and restart)?$/ }).count() === 0,
     `${label}: no Save or "Save and restart" at the bottom`);
@@ -49,16 +49,16 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   }
 
   // A name: typed in its form sheet, kept with its Save (Enter), used at once: "Saved.", and no banner.
-  ok(/Greg's agent/.test(await page.locator('.chat-name-open').innerText()), `${label}: its name, as the row's value`);
+  ok(/Gary's agent/.test(await page.locator('.chat-name-open').innerText()), `${label}: its name, as the row's value`);
   await page.locator('.chat-name-open').click(); await page.waitForTimeout(300);
   const nameSheet = page.locator('.form-sheet.chat-name-sheet');
-  ok(await nameSheet.locator('#chat-name').inputValue() === "Greg's agent", `${label}: its name opens in a form sheet`);
+  ok(await nameSheet.locator('#chat-name').inputValue() === "Gary's agent", `${label}: its name opens in a form sheet`);
   ok(await nameSheet.locator('.fs-save').isDisabled(), `${label}: its Save greyed until the name changes`);
-  await nameSheet.locator('#chat-name').fill("Greg's helper");
+  await nameSheet.locator('#chat-name').fill("Gary's helper");
   ok(!(await nameSheet.locator('.fs-save').isDisabled()), `${label}: and on once it has`);
   await nameSheet.locator('#chat-name').press('Enter'); await page.waitForTimeout(500);
-  ok(puts().some((r) => r.includes('"display_name":"Greg\'s helper"')) && await nameSheet.count() === 0, `${label}: Enter saves it and closes the sheet`);
-  ok(/Greg's helper/.test(await page.locator('.chat-name-open').innerText()) && (await savedOn('.chat-name-row')) === 'Saved.', `${label}: the row shows it, "Saved."`);
+  ok(puts().some((r) => r.includes('"display_name":"Gary\'s helper"')) && await nameSheet.count() === 0, `${label}: Enter saves it and closes the sheet`);
+  ok(/Gary's helper/.test(await page.locator('.chat-name-open').innerText()) && (await savedOn('.chat-name-row')) === 'Saved.', `${label}: the row shows it, "Saved."`);
   ok(!(await banner.isVisible()), `${label}: a new name is used at once: no banner`);
   // Typed and closed without saving: asked first.
   await page.locator('.chat-name-open').click(); await page.waitForTimeout(300);
@@ -76,7 +76,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await page.locator('label.switch:has(#chat-echo)').click(); await page.waitForTimeout(500);
   ok(puts().length === before + 1 && puts().at(-1).includes('"voice_echo":true'), `${label}: a switch is saved the moment it is turned`);
   ok(/Saved/.test(await savedOn('.agent-chat .st-row:has(#chat-echo)')), `${label}: its row says Saved`);
-  ok(await banner.isVisible() && /Saved\. Applies when Greg's (agent|helper) restarts/.test(await banner.innerText()) && await banner.locator('.apply-restart', { hasText: 'Restart now' }).isVisible(),
+  ok(await banner.isVisible() && /Saved\. Applies when Gary's (agent|helper) restarts/.test(await banner.innerText()) && await banner.locator('.apply-restart', { hasText: 'Restart now' }).isVisible(),
     `${label}: the banner: "Saved. Applies when … restarts · Restart now" (${await banner.innerText().catch(() => '')})`);
   // 4 Dec: a card at the bottom right, over the page (a phone: across the bottom, above the tab bar), so nothing moves.
   const card = await banner.boundingBox(), vp = page.viewportSize(), first = await page.locator('.agent-settings .st-layout').boundingBox();
@@ -141,7 +141,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await banner.locator('.apply-restart').click();
   ok(await until(async () => await page.locator('.ask-panel').isVisible() && (await page.locator('.ask-panel').innerText()).includes('about a minute')), `${label}: Restart now asks first, saying how long`);
   await page.locator('.ask-panel button[type=submit]').click();
-  ok(await until(() => reqs.some((r) => r.startsWith('POST /api/v2/agents/greg/settings/apply'))), `${label}: then restarts the agent`);
+  ok(await until(() => reqs.some((r) => r.startsWith('POST /api/v2/agents/gary/settings/apply'))), `${label}: then restarts the agent`);
   ok(await until(async () => (await banner.innerText()).includes('Recreating') && await banner.locator('.apply-bar').isVisible()), `${label}: the banner shows the progress (${await banner.innerText()})`);
   ok(await page.locator('.soul-row .soul-edit').isDisabled() && await page.locator('#chat-echo').isDisabled(), `${label}: nothing can be changed meanwhile`);
   // back after its next look (4 Dec: a fixed 2.6 s was too short on a busy machine)

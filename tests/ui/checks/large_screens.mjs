@@ -8,7 +8,7 @@ for (const [w, hgt, cols] of [[1440, 900, 2], [1920, 1080, 3], [2560, 1440, 4]])
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(2200);
   const xs = new Set(await page.$$eval('.home-widgets > .home-widget:not([hidden]):not(.off)', (els) => els.map((e) => Math.round(e.getBoundingClientRect().left))));
   ok(xs.size === cols, `${w}: Home in ${cols} columns (${xs.size})`);
-  for (const hash of ['#/home', '#/chat', '#/noticeboard', '#/agents/greg', '#/settings', '#/chat/greg']) {
+  for (const hash of ['#/home', '#/chat', '#/noticeboard', '#/agents/gary', '#/settings', '#/chat/gary']) {
     await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/` + hash); await page.waitForTimeout(1200);
     const over = await page.evaluate(() => { const vw = document.documentElement.clientWidth;
       return [...document.querySelectorAll('.void-groups, .feed-days, .routine-cards, .settings-body, .home-widgets, .agent-cards, .page-band > *:last-child')]

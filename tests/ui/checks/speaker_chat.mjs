@@ -7,10 +7,10 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
 const post = (heard, answer, late) => page.evaluate(([heard, answer, late]) => window.__mx.addEvent('!dm:test', {
   msgtype: late ? 'm.text' : 'm.notice', body: `🔊 Heard at the house speaker:\n> “${heard}”\n\n${answer}`,
-  'org.logos.speaker': { heard, late } }, '@greg-agent:test'), [heard, answer, late]);
+  'org.logos.speaker': { heard, late } }, '@gary-agent:test'), [heard, answer, late]);
 await post("What's on tomorrow?", 'The **dentist** at ten, then nothing until the evening.', false);
 await page.waitForTimeout(800);
 const turn = page.locator('.mx-turn', { hasText: 'dentist at ten' }).last();
@@ -25,7 +25,7 @@ await page.waitForTimeout(800);
 ok(await page.locator('.mx-turn', { hasText: 'pasta on Monday' }).last().locator('.mx-speaker-label').innerText() === 'Heard at the house speaker · answered here',
   'an answer that came too late for the speaker says it was answered here');
 // Someone else's message carrying the field is shown as it is: only an agent's speaker posts get the card.
-await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'just text', 'org.logos.speaker': { heard: 'fake' } }, '@greg:test'));
+await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'just text', 'org.logos.speaker': { heard: 'fake' } }, '@gary:test'));
 await page.waitForTimeout(800);
 ok(await page.locator('.mx-turn', { hasText: 'just text' }).last().locator('.mx-speaker').count() === 0, "a person's message is never shown as a speaker exchange");
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);

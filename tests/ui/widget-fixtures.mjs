@@ -21,8 +21,8 @@ export const DATA = {
     { name: 'Photos to NAS', ran: now - 3 * 86400, ok: false, detail: 'failed' }, { name: 'Logos export', ran: now - 7200, ok: true, detail: '' }] },
   adblock: { state: 'ok', summary: 'Pi-hole', at: now, percent: 23, blocked: 4812, total: 20940, top: ['ads.example', 'telemetry.example'] },
   playing: { state: 'ok', summary: '2 playing', at: now, items: [
-    { title: '[Film title]', where: 'Living room TV', who: 'Béré', paused: false, position: 3720, length: 6420, percent: 58 },
-    { title: '[Series] · S2 E4', where: "Greg's laptop", who: 'Greg', paused: true, position: 600, length: 2800, percent: 21 }] },
+    { title: '[Film title]', where: 'Living room TV', who: 'Béla', paused: false, position: 3720, length: 6420, percent: 58 },
+    { title: '[Series] · S2 E4', where: "Gary's laptop", who: 'Gary', paused: true, position: 600, length: 2800, percent: 21 }] },
   downloads: { state: 'needs', summary: '1 stalled', at: now, upcoming: 4, items: [
     { title: '[Episode] S01E05', app: 'sonarr', percent: 72, left: '00:04:00', waiting: false, stalled: false },
     { title: '[Film]', app: 'radarr', percent: 0, left: '', waiting: true, stalled: false },
@@ -35,9 +35,9 @@ export const DATA = {
   network: { state: 'ok', summary: 'Speedtest Tracker', at: now, down: 512, up: 96, ping: 9, tested: '2026-11-23 07:00:00' },
   cameras: { state: 'ok', summary: '2 cameras', at: now, items: [{ name: 'front_door', label: 'person', at: Math.max(now - 3600, new Date().setHours(0, 1, 0, 0) / 1000) }, { name: 'hallway', label: '', at: null }] },
   agents: { state: 'ok', summary: 'AI computer on', at: now, model_up: true, items: [
-    { agent: 'greg', name: "Greg's agent", ready: true, messages: 6, last: now - 1800, total: 120 },
+    { agent: 'gary', name: "Gary's agent", ready: true, messages: 6, last: now - 1800, total: 120 },
     { agent: 'household', name: 'Household agent', ready: true, messages: 0, last: now - 86400 * 2, total: 40 },
-    { agent: 'bere', name: "Béré's agent", ready: false, messages: 0, last: 0, total: 3 }] },
+    { agent: 'bela', name: "Béla's agent", ready: false, messages: 0, last: 0, total: 3 }] },
 };
 const day = (code, high, low, rain) => ({ code, high, low, rain });
 export const PLACES = [

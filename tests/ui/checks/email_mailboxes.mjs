@@ -13,8 +13,8 @@ for (const [label, opts] of sizes) {
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const press = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
-  const S = { agent: 'greg', agent_name: 'Quill', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
-    { id: 'aaaa0001', kind: 'outlook', address: 'greg@hotmail.example', exclude: ['mybank.example'], health: { synced: '2026-11-27T09:00:00Z', error: null },
+  const S = { agent: 'gary', agent_name: 'Quill', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
+    { id: 'aaaa0001', kind: 'outlook', address: 'gary@hotmail.example', exclude: ['mybank.example'], health: { synced: '2026-11-27T09:00:00Z', error: null },
       drafts: false, can_draft: false, drafts_state: 'off' }] };
   const sent = [];
   await page.route('**/api/v2/mail**', async (route) => {
@@ -50,11 +50,11 @@ for (const [label, opts] of sizes) {
   ok(await page.locator('.mail-card').count() === 1, `${label}: Back returns to the mailboxes`);
   await press(page.getByRole('button', { name: 'Add another mailbox' })); await page.waitForTimeout(300);
   await press(page.getByRole('button', { name: 'Gmail' })); await page.waitForTimeout(300);
-  await page.fill('#mail-addr', 'greg@gmail.example'); await page.fill('#mail-pw', 'abcd efgh ijkl mnop');
+  await page.fill('#mail-addr', 'gary@gmail.example'); await page.fill('#mail-pw', 'abcd efgh ijkl mnop');
   await press(page.getByRole('button', { name: 'Connect' })); await page.waitForTimeout(700);
   const cards = page.locator('.mail-card');
-  ok(await cards.count() === 2 && await cards.nth(0).getByText('greg@hotmail.example').count() === 1
-     && await cards.nth(1).getByText('greg@gmail.example').count() === 1, `${label}: the second mailbox is added, not swapped in`);
+  ok(await cards.count() === 2 && await cards.nth(0).getByText('gary@hotmail.example').count() === 1
+     && await cards.nth(1).getByText('gary@gmail.example').count() === 1, `${label}: the second mailbox is added, not swapped in`);
   ok((await cards.nth(1).innerText()).includes('Gmail') && (await cards.nth(0).innerText()).includes('Outlook.com'),
     `${label}: Gmail and Outlook side by side`);
   // private senders belong to one mailbox: its details open in a sheet (3 Dec: one line a mailbox)
@@ -73,11 +73,11 @@ for (const [label, opts] of sizes) {
   // Reply drafts: a switch each, and Reconnect in view for the Outlook mailbox connected read-only.
   const dg = page.locator('.mail-drafts-group');
   ok(await dg.isVisible() && await dg.locator('.mail-drafts').count() === 2, `${label}: Reply drafts, one line a mailbox`);
-  ok(await page.getByRole('switch', { name: 'Let Quill save drafts in greg@gmail.example' }).count() === 1
+  ok(await page.getByRole('switch', { name: 'Let Quill save drafts in gary@gmail.example' }).count() === 1
      && !(await page.locator('#mail-drafts-cccc0002').isChecked()), `${label}: "Let Quill save drafts" switch, off at first`);
-  const rc = page.getByRole('button', { name: 'Reconnect greg@hotmail.example to allow drafts' });
+  const rc = page.getByRole('button', { name: 'Reconnect gary@hotmail.example to allow drafts' });
   await rc.scrollIntoViewIfNeeded();
-  ok(await rc.isVisible() && await page.getByRole('button', { name: /Reconnect greg@gmail/ }).count() === 0,
+  ok(await rc.isVisible() && await page.getByRole('button', { name: /Reconnect gary@gmail/ }).count() === 0,
     `${label}: Reconnect to allow drafts is a visible button, for the read-only Outlook mailbox only`);
   await press(page.locator('label.switch:has(#mail-drafts-cccc0002)')); await page.waitForTimeout(500);
   const dp = sent.find(([m, p]) => m === 'PUT' && p.endsWith('/drafts'));
@@ -93,11 +93,11 @@ for (const [label, opts] of sizes) {
   S.signin = null; await page.reload(); await page.waitForTimeout(1200);
   // disconnect only one of them
   await press(page.locator('.mail-card').nth(0).locator('.st-open')); await page.waitForTimeout(300);
-  await press(page.getByRole('button', { name: 'Disconnect greg@hotmail.example' })); await page.waitForTimeout(300);
-  ok(await page.locator('.ask-layer').getByText('Disconnect greg@hotmail.example?').count() === 1, `${label}: Disconnect names the mailbox`);
+  await press(page.getByRole('button', { name: 'Disconnect gary@hotmail.example' })); await page.waitForTimeout(300);
+  ok(await page.locator('.ask-layer').getByText('Disconnect gary@hotmail.example?').count() === 1, `${label}: Disconnect names the mailbox`);
   await press(page.locator('.ask-layer').last().getByRole('button', { name: 'Disconnect', exact: true })); await page.waitForTimeout(600);
   ok(sent.some(([m, p]) => m === 'DELETE' && p.endsWith('?box=aaaa0001')) && await page.locator('.mail-card').count() === 1
-     && await page.locator('.mail-card').getByText('greg@gmail.example').count() === 1, `${label}: only that mailbox goes`);
+     && await page.locator('.mail-card').getByText('gary@gmail.example').count() === 1, `${label}: only that mailbox goes`);
   ok(errs.length === 0, `${label}: no page errors ${errs.join('|')}`);
   await ctx.close();
 }

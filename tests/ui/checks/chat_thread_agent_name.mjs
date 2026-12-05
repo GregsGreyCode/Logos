@@ -12,10 +12,10 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
   const ctx = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(BASE + '#/chat/greg'); await page.waitForTimeout(2500);
+  await page.goto(BASE + '#/chat/gary'); await page.waitForTimeout(2500);
   const agent = (await page.locator('.chat-head h1').first().textContent()).trim();   // the main conversation's (hidden) heading: the agent's name
   ok(agent.length > 0, `${name}: the main conversation names its agent ("${agent}")`);
-  await page.goto(BASE + '#/chat/greg/thread/new'); await page.waitForTimeout(2500);
+  await page.goto(BASE + '#/chat/gary/thread/new'); await page.waitForTimeout(2500);
   const r = await page.evaluate(() => {
     const seen = (el) => { if (!el) return null; const b = el.getBoundingClientRect(), s = getComputedStyle(el);
       return { text: el.textContent.trim(), w: b.width, h: b.height, t: b.top, b: b.bottom, l: b.left, r: b.right, size: parseFloat(s.fontSize),

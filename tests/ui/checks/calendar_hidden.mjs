@@ -32,24 +32,24 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   kept = null; puts = 0;
   await watchPrefs(page);
   // A switch from before, kept only in this browser.
-  await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('logos-cal-hidden', '["bere"]'); } });
+  await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('logos-cal-hidden', '["bela"]'); } });
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
-  ok(await pressed(page, 'Béré') === 'false', `${n}: the calendar switched off in this browser is still off`);
-  ok(JSON.stringify(kept) === '["bere"]', `${n}: it is moved to your login (${JSON.stringify(kept)})`);
+  ok(await pressed(page, 'Béla') === 'false', `${n}: the calendar switched off in this browser is still off`);
+  ok(JSON.stringify(kept) === '["bela"]', `${n}: it is moved to your login (${JSON.stringify(kept)})`);
   ok(await local(page) === null, `${n}: and forgotten in this browser once saved`);
   await page.locator('.cal-legend .cal-chip', { hasText: 'Household' }).first().click(); await page.waitForTimeout(300);
-  ok(JSON.stringify([...(kept || [])].sort()) === '["bere","household"]', `${n}: switching Household off is saved with your login (${JSON.stringify(kept)})`);
+  ok(JSON.stringify([...(kept || [])].sort()) === '["bela","household"]', `${n}: switching Household off is saved with your login (${JSON.stringify(kept)})`);
   await page.reload(); await page.waitForTimeout(1200);
-  ok(await pressed(page, 'Household') === 'false' && await pressed(page, 'Béré') === 'false', `${n}: both stay off on the next visit`);
+  ok(await pressed(page, 'Household') === 'false' && await pressed(page, 'Béla') === 'false', `${n}: both stay off on the next visit`);
   const before = puts;
-  await page.locator('.cal-legend .cal-chip', { hasText: 'Béré' }).first().click(); await page.waitForTimeout(300);
-  ok(JSON.stringify(kept) === '["household"]' && puts === before + 1, `${n}: switching Béré back on is saved too (${JSON.stringify(kept)})`);
+  await page.locator('.cal-legend .cal-chip', { hasText: 'Béla' }).first().click(); await page.waitForTimeout(300);
+  ok(JSON.stringify(kept) === '["household"]' && puts === before + 1, `${n}: switching Béla back on is saved too (${JSON.stringify(kept)})`);
   // Another device: nothing in its browser, the login's switches apply.
   const other = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch });
   const page2 = await other.newPage();
   await watchPrefs(page2);
   await page2.goto(`${BASE}/#/calendar`); await page2.waitForTimeout(1200);
-  ok(await pressed(page2, 'Household') === 'false' && await pressed(page2, 'Béré') === 'true', `${n}: another device shows the same switches`);
+  ok(await pressed(page2, 'Household') === 'false' && await pressed(page2, 'Béla') === 'true', `${n}: another device shows the same switches`);
   await other.close();
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await ctx.close();

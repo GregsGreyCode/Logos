@@ -19,7 +19,7 @@ const pulses = (page) => page.evaluate((HEAD) => {
 for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }],
   ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]]) {
   for (const [kind, hash, room, ask, agentId] of [
-    ['agent chat', '#/chat/greg', '!dm:test', { msgtype: 'm.text', body: 'What is on tomorrow?' }, '@greg-agent:test'],
+    ['agent chat', '#/chat/gary', '!dm:test', { msgtype: 'm.text', body: 'What is on tomorrow?' }, '@gary-agent:test'],
     ['group', '#/chat/household/group/' + encodeURIComponent('!group:test'), '!group:test',
       { msgtype: 'm.text', body: 'Household agent: what is for dinner?', 'm.mentions': { user_ids: ['@household-agent:test'] } }, '@household-agent:test']]) {
     const ctx = await browser.newContext(opts); const page = await ctx.newPage();
@@ -27,7 +27,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
     await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/` + hash); await page.waitForTimeout(2500);
     const idle = await pulses(page);
     ok(idle.head === 0 && idle.row === 0 && (kind === 'group' || !idle.headSeen), `${tag} ${kind}: no agent logo in the header, and nothing pulses while the agent rests`);
-    await page.evaluate(([room, ask]) => window.__mx.addEvent(room, ask, '@greg:test'), [room, ask]); await page.waitForTimeout(1200);
+    await page.evaluate(([room, ask]) => window.__mx.addEvent(room, ask, '@gary:test'), [room, ask]); await page.waitForTimeout(1200);
     const busy = await pulses(page);
     ok(busy.head === 0 && busy.row === 1, `${tag} ${kind}: while it works, only the thinking row's mark pulses (${busy.head}, ${busy.row})`);
     await page.waitForTimeout(900);
@@ -44,8 +44,8 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
 }
 // Reduced motion: no pulsing at all.
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }); const page = await ctx.newPage();
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
-await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Anything else?' }, '@greg:test')); await page.waitForTimeout(1200);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
+await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Anything else?' }, '@gary:test')); await page.waitForTimeout(1200);
 const still = await pulses(page);
 ok(still.head === 0 && still.row === 0, 'reduced motion: the marks do not pulse');
 await browser.close();

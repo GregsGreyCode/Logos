@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
-const PAGE = '#/brain/greg/projects/House/Kitchen%20refit/Quotes.md';
+const PAGE = '#/brain/gary/projects/House/Kitchen%20refit/Quotes.md';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
@@ -56,12 +56,12 @@ await page.locator('.doc-head.editing .btn', { hasText: 'Cancel' }).click(); awa
 ok(await page.locator('.doc-head .btn', { hasText: 'Edit' }).isVisible(), 'Cancel returns to the page');
 // the phone keeps a search on top of the tree
 const phone = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
-await phone.goto(`${BASE}/#/brain/greg`); await phone.waitForTimeout(2500);
+await phone.goto(`${BASE}/#/brain/gary`); await phone.waitForTimeout(2500);
 ok(await phone.locator('.bt-search-input').isVisible(), 'phone: search stays at the top');
 // The phone Brain has the desktop's structure (UI review, 28 Nov; at 390 the picker, search and ask box were doubled or cut).
 const p390 = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 p390.on('pageerror', (e) => errs.push(e.message));
-await p390.goto(`${BASE}/#/brain/greg`); await p390.waitForTimeout(2500);
+await p390.goto(`${BASE}/#/brain/gary`); await p390.waitForTimeout(2500);
 ok(await p390.locator('.agent-bar-switch:visible').count() === 1, `390: one agent picker (${await p390.locator('.agent-bar-switch:visible').count()})`);
 const searches = p390.locator('input[type="search"]:visible');
 ok(await searches.count() === 1, `390: one search box (${await searches.count()})`);

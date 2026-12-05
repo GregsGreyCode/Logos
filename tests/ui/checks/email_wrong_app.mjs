@@ -5,7 +5,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-const S = { agent: 'greg', outlook_ready: true, is_admin: true, mailbox: null, signin: null };
+const S = { agent: 'gary', outlook_ready: true, is_admin: true, mailbox: null, signin: null };
 const msg = 'Microsoft has no app with that ID that personal accounts can use. Check that you copied the Application (client) ID, not the Directory (tenant) ID just under it.';
 await page.route('**/api/v2/mail**', async (route) => {
   const r = route.request(), u = new URL(r.url());

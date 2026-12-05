@@ -7,13 +7,13 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const base = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const now = Date.now() / 1000;
-const NAMES = { greg: "Alex's agent", bere: "Sam's agent", household: 'Household agent' };
+const NAMES = { gary: "Alex's agent", bela: "Sam's agent", household: 'Household agent' };
 const msg = (id, ago, from, to, text, status, answer = null) => ({ id, ts: now - ago, from, to, from_name: NAMES[from], to_name: NAMES[to],
-  kind: 'question', text, urgent: false, status, answer, to_mine: to !== 'bere', from_mine: from !== 'bere' });
+  kind: 'question', text, urgent: false, status, answer, to_mine: to !== 'bela', from_mine: from !== 'bela' });
 const start = () => [
-  msg(12, 600, 'bere', 'greg', 'Is Saturday dinner still on, and should I bring anything for the table this time?', 'replied', 'Yes, at seven'),
-  msg(11, 4000, 'greg', 'household', 'Add the bin days to the household calendar', 'accepted', 'Done'),
-  msg(10, 90000, 'household', 'bere', 'The boiler service is booked for Thursday', 'delivered'),
+  msg(12, 600, 'bela', 'gary', 'Is Saturday dinner still on, and should I bring anything for the table this time?', 'replied', 'Yes, at seven'),
+  msg(11, 4000, 'gary', 'household', 'Add the bin days to the household calendar', 'accepted', 'Done'),
+  msg(10, 90000, 'household', 'bela', 'The boiler service is booked for Thursday', 'delivered'),
 ];
 const LIVE = 10000 + 1500;
 
@@ -26,7 +26,7 @@ async function open(opts, hash) {
   await page.goto(`${base}/${hash}`); await page.waitForTimeout(2500);
   return { ctx, page, s, errs };
 }
-const arrive = (s) => s.log.unshift(msg(13, 5, 'household', 'greg', 'Movie night on Friday?', 'replied', 'Sounds good'));
+const arrive = (s) => s.log.unshift(msg(13, 5, 'household', 'gary', 'Movie night on Friday?', 'replied', 'Sounds good'));
 
 // A desktop: the list and the column both refresh; only the new rows fade in; open rows stay open.
 {

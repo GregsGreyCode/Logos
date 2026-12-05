@@ -1,4 +1,4 @@
-// A Matrix sync that stopped by itself is noticed (23 Nov: after a dashboard restart Greg's phone
+// A Matrix sync that stopped by itself is noticed (23 Nov: after a dashboard restart Gary's phone
 // caught up once and never synced again). The real mx.js watchdog, with a stand-in client and clock.
 // Recovered in steps (1 Dec): a kick (cut the poll, retry now), then a fresh sync loop, and a reload only as the
 // last resort, and never while something is typed.

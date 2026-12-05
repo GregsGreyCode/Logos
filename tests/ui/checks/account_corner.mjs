@@ -31,7 +31,7 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   await page.mouse.click(w / 2, hgt / 2); await page.waitForTimeout(200);
   ok(!(await sheet.isVisible()), `${w}: a click elsewhere closes it`);
   // It does not sit over what each screen has at the end of its title band.
-  for (const hash of ['#/home', '#/chat', '#/chat/greg', '#/noticeboard', '#/noticeboard/log', '#/calendar', '#/lists', '#/brain', '#/agents',
+  for (const hash of ['#/home', '#/chat', '#/chat/gary', '#/noticeboard', '#/noticeboard/log', '#/calendar', '#/lists', '#/brain', '#/agents',
     '#/settings', '#/settings/appearance', '#/people', '#/models', '#/advisor', '#/updates']) {
     await page.goto(`${base}/${hash}`); await page.waitForTimeout(1500);
     const hit = await page.evaluate(() => {

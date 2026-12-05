@@ -34,7 +34,7 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   ok(folds >= 12 && await page.locator('.perm-fold[aria-expanded="false"]').count() === folds && await page.locator('.perm-grid').count() === 0,
     `${w}: every area a header, all closed at first (${folds})`);
   const calSum = await page.locator('.perm-fold[data-fold="calendar"] .perm-sum').innerText();
-  ok(/Greg's: Act and tell/.test(calSum) && /Household: Act and tell/.test(calSum) && /\d+ told to the AI/.test(calSum), `${w}: a closed area sums up each agent's highest level and the told cells (${calSum})`);
+  ok(/Gary's: Act and tell/.test(calSum) && /Household: Act and tell/.test(calSum) && /\d+ told to the AI/.test(calSum), `${w}: a closed area sums up each agent's highest level and the told cells (${calSum})`);
   ok(await page.locator('.perm-fold[data-fold="calendar"]').evaluate((b) => b.tagName === 'BUTTON' && b.getAttribute('aria-controls') === 'perm-area-calendar'),
     `${w}: the header is a real button that controls its area`);
   if (w === 1440) await page.screenshot({ path: `${OUT}/permissions-${w}-closed.png` });
@@ -61,23 +61,23 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   ok(['Email', 'Calendar', 'Lights & scenes', 'Lists', 'Brain', 'Timers', 'Speaker', 'Websites', 'Skills', 'Agent-to-agent', 'Home network', 'Model & compute']
     .every((a) => heads.includes(a)), `${w}: the areas (${heads.join(', ')})`);
   const cols = await page.$$eval('.perm-grid', (gs) => [...gs[0].querySelectorAll('thead th.perm-agent')].map((e) => e.textContent.trim()));
-  ok(cols.join('|') === "Greg's agent|Household agent|Béré's agent", `${w}: the agents across, yours first (${cols.join(', ')})`);
+  ok(cols.join('|') === "Gary's agent|Household agent|Béla's agent", `${w}: the agents across, yours first (${cols.join(', ')})`);
   const words = await page.$$eval('.perm-cell .perm-level-name', (els) => [...new Set(els.map((e) => e.textContent))]);
   ok(words.length >= 4 && words.every((x) => LEVELS.includes(x)), `${w}: every cell one level of the scale (${words.join(', ')})`);
   const cell = (agent, ability) => page.locator(`.perm-cell[data-agent="${agent}"][data-ability="${ability}"]`);
-  ok((await cell('greg', 'email.read').innerText()).startsWith('Read') && (await cell('household', 'email.read').innerText()).startsWith('No access'),
+  ok((await cell('gary', 'email.read').innerText()).startsWith('Read') && (await cell('household', 'email.read').innerText()).startsWith('No access'),
     `${w}: mail read by the person's own agent, not by the household's`);
-  ok(/in chat only/.test(await cell('greg', 'email.draft').innerText()), `${w}: drafts say "in chat only"`);
-  ok((await cell('greg', 'email.send').innerText()).startsWith('Suggest'), `${w}: Send is Suggest (E3 step 2: the agent prepares, its person presses Send)`);
-  ok(await cell('greg', 'email.delete').locator('.perm-str-locked').count() === 1 && await cell('household', 'web.search').locator('.perm-str-locked').count() === 1,
+  ok(/in chat only/.test(await cell('gary', 'email.draft').innerText()), `${w}: drafts say "in chat only"`);
+  ok((await cell('gary', 'email.send').innerText()).startsWith('Suggest'), `${w}: Send is Suggest (E3 step 2: the agent prepares, its person presses Send)`);
+  ok(await cell('gary', 'email.delete').locator('.perm-str-locked').count() === 1 && await cell('household', 'web.search').locator('.perm-str-locked').count() === 1,
     `${w}: what the sandbox makes impossible shows a lock`);
   // How strongly it holds: a mark in every cell, named in its label and tooltip; a key.
   const allCells = await page.locator('.perm-cell').count();
   const marked = await page.locator('.perm-cell .perm-str').count();
   ok(allCells > 40 && marked === allCells, `${w}: every cell has a strength mark (${marked} of ${allCells})`);
-  const lbl = await cell('greg', 'calendar.own_write').getAttribute('aria-label');
-  ok(/Told/.test(lbl) && await cell('greg', 'calendar.own_write').locator('.perm-str-told').count() === 1, `${w}: the mark is in the cell's words too (${lbl})`);
-  ok(/Told: Only an instruction/.test(await cell('greg', 'calendar.own_write').locator('.perm-str').getAttribute('title')), `${w}: with a tooltip`);
+  const lbl = await cell('gary', 'calendar.own_write').getAttribute('aria-label');
+  ok(/Told/.test(lbl) && await cell('gary', 'calendar.own_write').locator('.perm-str-told').count() === 1, `${w}: the mark is in the cell's words too (${lbl})`);
+  ok(/Told: Only an instruction/.test(await cell('gary', 'calendar.own_write').locator('.perm-str').getAttribute('title')), `${w}: with a tooltip`);
   const legend = (await page.locator('.perm-key .perm-legend').innerText()).replace(/\s+/g, ' ');
   ok(['Locked', 'Checked', 'Setting', 'Told'].every((x) => legend.includes(x)), `${w}: a key to the marks`);
   // The filter: only the cells told to the AI.
@@ -111,7 +111,7 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   ok(/Household agent: Websites · Search and read the web/.test(await page.locator('.st-panel .st-panel-title').innerText()), `${w}: the panel names the agent and the ability`);
   ok(await cell('household', 'web.search').evaluate((e) => e.classList.contains('perm-current')), `${w}: the cell shown is marked`);
   // A cell with a Checked part and a Told part lists both.
-  await cell('greg', 'calendar.household_write').click();
+  await cell('gary', 'calendar.household_write').click();
   await page.waitForTimeout(300);
   const parts = await page.$$eval('.st-panel .perm-part', (els) => els.map((e) => e.querySelector('.perm-str').dataset.strength));
   ok(parts.includes('checked') && parts.includes('told'), `${w}: each part with its own strength (${parts})`);
@@ -149,7 +149,7 @@ ok((await page.locator('#screen-name').textContent()) === 'Permissions', 'phone:
 ok(await page.locator('.perm-grid').count() === 0, 'phone: no grid');
 const seg = page.locator('.perm-seg .perm-seg-btn');
 ok(await seg.count() === 3, `phone: an agent switch, one button per agent (${await seg.count()})`);
-ok(/Greg's agent/.test(await page.locator('.perm-seg [aria-selected="true"]').innerText()), 'phone: on your own agent first');
+ok(/Gary's agent/.test(await page.locator('.perm-seg [aria-selected="true"]').innerText()), 'phone: on your own agent first');
 // 4 Dec: on a phone, opening an area lower down jumped the page somewhere else. The tapped header stays put.
 {
   const folds = page.locator('.perm-fold');

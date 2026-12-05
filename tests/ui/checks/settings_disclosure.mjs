@@ -34,11 +34,11 @@ async function open(mob, p) {
     doing: { week: '2026-W49', turns: 4, misheard: 0, rate: 0, wake_misses: 0, kept: 0 }, proposals: [], rules: { days: 90 } } }));
   await page.route('**/api/v2/voice-learn/wake', (r) => r.fulfill({ json: { phrases: [] } }));
   // The agent's page with a change saved and waiting for a restart: the banner offers Restart now, with what it costs.
-  if (p === 'agent') await page.route('**/api/v2/agents/greg/settings', async (r) => {
+  if (p === 'agent') await page.route('**/api/v2/agents/gary/settings', async (r) => {
     if (r.request().method() !== 'GET') return r.continue();
     const res = await r.fetch(); r.fulfill({ response: res, json: { ...(await res.json()), pending: true } });
   });
-  await page.goto(`${BASE}/${p === 'agent' ? '#/agents/greg/settings' : `#/settings/${p}`}`);
+  await page.goto(`${BASE}/${p === 'agent' ? '#/agents/gary/settings' : `#/settings/${p}`}`);
   // Each page fills in as its answers come: wait for its rows to settle.
   await page.waitForFunction(() => document.querySelectorAll('.st-row').length > 0, null, { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(p === 'notifications' ? 3500 : 1500);

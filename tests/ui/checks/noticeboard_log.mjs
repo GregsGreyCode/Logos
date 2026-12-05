@@ -11,18 +11,18 @@ const now = Date.now() / 1000;
 const long = 'Could you remind Alex to look at the idea of a shared shopping list that both of us can tick off from our phones, '
   + 'with the aisles grouped the way the big supermarket lays them out, and a way to say who is going to the shops this week?';
 const msg = (id, ago, from, to, kind, text, status, answer = null, extra = {}) => ({ id, ts: now - ago, from, to,
-  from_name: { greg: "Alex's agent", bere: "Sam's agent", household: 'Household agent' }[from],
-  to_name: { greg: "Alex's agent", bere: "Sam's agent", household: 'Household agent' }[to],
-  kind, text, urgent: false, status, answer, to_mine: to === 'greg' || to === 'household', from_mine: from === 'greg' || from === 'household', ...extra });
+  from_name: { gary: "Alex's agent", bela: "Sam's agent", household: 'Household agent' }[from],
+  to_name: { gary: "Alex's agent", bela: "Sam's agent", household: 'Household agent' }[to],
+  kind, text, urgent: false, status, answer, to_mine: to === 'gary' || to === 'household', from_mine: from === 'gary' || from === 'household', ...extra });
 // Household request, 30 Nov: a request still waiting on another agent says when it will be seen and how many wait ahead.
 const WAIT = "Sam's agent checks for messages every 10 minutes, so it should see this within about 10 minutes. 2 requests are waiting ahead of it.";
 const log = [
-  msg(47, 120, 'greg', 'bere', 'question', 'Lunch on Sunday?', 'open', null, { expires_at: now + 86000, wait: { state: 'ok', ahead: 2, text: WAIT } }),
-  msg(46, 300, 'bere', 'greg', 'question', 'Is Saturday dinner still on?', 'open', null, { expires_at: now + 80000, wait: { state: 'ok', ahead: 0, text: 'not for you' } }),
-  msg(45, 900, 'bere', 'greg', 'reminder', long, 'replied', 'That should be a feature request, not a reminder'),
-  msg(44, 4000, 'greg', 'household', 'shared_change', 'Add the bin days to the household calendar', 'accepted', 'Done: every Monday from next week'),
-  msg(43, 90000, 'household', 'bere', 'fyi', 'The boiler service is booked for Thursday morning', 'delivered'),
-  msg(42, 200000, 'greg', 'bere', 'question', 'Do you want the window seat?', 'expired'),
+  msg(47, 120, 'gary', 'bela', 'question', 'Lunch on Sunday?', 'open', null, { expires_at: now + 86000, wait: { state: 'ok', ahead: 2, text: WAIT } }),
+  msg(46, 300, 'bela', 'gary', 'question', 'Is Saturday dinner still on?', 'open', null, { expires_at: now + 80000, wait: { state: 'ok', ahead: 0, text: 'not for you' } }),
+  msg(45, 900, 'bela', 'gary', 'reminder', long, 'replied', 'That should be a feature request, not a reminder'),
+  msg(44, 4000, 'gary', 'household', 'shared_change', 'Add the bin days to the household calendar', 'accepted', 'Done: every Monday from next week'),
+  msg(43, 90000, 'household', 'bela', 'fyi', 'The boiler service is booked for Thursday morning', 'delivered'),
+  msg(42, 200000, 'gary', 'bela', 'question', 'Do you want the window seat?', 'expired'),
 ];
 
 for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, false, 'desk']]) {

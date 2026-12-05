@@ -1,6 +1,6 @@
 """A made-up brain for the screen checks (Brain phase 1, 4 Dec): about 200 pages in nested folders, links between
 them, a daily folder big enough to group by month and a recipes folder big enough for "Newest 10 · Show all". Served
-by serve.py for Greg's agent, answering as gateway/brain_api.py does (listing with an ETag, pages, search, backlinks,
+by serve.py for Gary's agent, answering as gateway/brain_api.py does (listing with an ETag, pages, search, backlinks,
 changes, pins and recent). Nothing in it is real."""
 import datetime
 import hashlib
@@ -114,10 +114,10 @@ def index():
 
 
 def get(path, query, headers):
-    """(status, body or None, extra headers) for a GET under /api/v2/agents/greg/brain, else None."""
+    """(status, body or None, extra headers) for a GET under /api/v2/agents/gary/brain, else None."""
     import sys
     from gateway import brain_reader as b
-    base = "/api/v2/agents/greg/brain"
+    base = "/api/v2/agents/gary/brain"
     if path == base:
         idx = index()
         tag = f'"{idx["version"]}"'
@@ -162,7 +162,7 @@ def get(path, query, headers):
 
 
 def put(path, body):
-    if path == "/api/v2/agents/greg/brain/pins":
+    if path == "/api/v2/agents/gary/brain/pins":
         p = str(body.get("path") or "")
         SHELF["pins"] = [x for x in SHELF["pins"] if x != p] + ([p] if body.get("pinned") else [])
         return 200, {"pins": SHELF["pins"]}

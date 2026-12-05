@@ -22,7 +22,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const warn = await page.locator('section[aria-label^="Local model on"] li.check.warn').allTextContents();
   ok(warn.some((t) => t.includes('The model PC still runs 3 slots: set --parallel 1 in config.yaml and Restart the model')), `${n}: the 3-slot warning (${warn.join(' | ')})`);
   ok(/^3 · they split the one window/.test(f['Parallel slots'] || ''), `${n}: the slots, with what they do (${f['Parallel slots']})`);
-  ok(f['Context: greg'] === '101,376 tokens', `${n}: an agent's context (${f['Context: greg']})`);
+  ok(f['Context: gary'] === '101,376 tokens', `${n}: an agent's context (${f['Context: gary']})`);
   ok(/^101,376 tokens · runs with 118,784 until restarted \(scripts\/logos-agent up household\)/.test(f['Context: household'] || ''), `${n}: one still on another number says how to restart it (${f['Context: household']})`);
   const body = await page.evaluate(() => document.body.innerText);
   ok(/Now: 1 running, 2 waiting \(one at a time: the house speaker first, then messages in order, scheduled jobs last\)/.test(body), `${n}: the queue, one at a time`);

@@ -37,7 +37,7 @@ const soon = new Date(Date.now() + 40 * 60000), tmr = new Date(Date.now() + 8640
 const today = ymd(new Date());
 const CASES = {
   coming: [{ start: `${ymd(soon)} ${hm(soon)}`, title: 'Call with a rather long name that will not fit on one line at all, not even on a wide desktop Home with room to spare', calendar: 'household' }],
-  tomorrow: [{ start: `${ymd(tmr)} 09:00`, title: 'Standup', calendar: 'bere' }],
+  tomorrow: [{ start: `${ymd(tmr)} 09:00`, title: 'Standup', calendar: 'bela' }],
   nothing: [],
 };
 for (const [w, hgt, mob, name] of sizes) for (const [label, events] of Object.entries(CASES)) {
@@ -59,7 +59,7 @@ for (const [w, hgt, mob, name] of sizes) for (const [label, events] of Object.en
     ok(await line.locator('.dot.household').count() === 1, `${name}: in its calendar's colour`);
     ok(await line.locator('.home-next-what').evaluate((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis'), `${name}: a long title is cut with …, the time still in view`);
   } else if (label === 'tomorrow') {
-    ok(text === 'Tomorrow 09:00 Standup' && await line.locator('.dot.bere').count() === 1, `${name}: nothing more today: tomorrow's first instead ("${text}")`);
+    ok(text === 'Tomorrow 09:00 Standup' && await line.locator('.dot.bela').count() === 1, `${name}: nothing more today: tomorrow's first instead ("${text}")`);
   } else ok(text === 'Nothing more today' && await line.locator('.dot').count() === 0, `${name}: nothing at all: says so, no empty box ("${text}")`);
   await page.screenshot({ path: `${process.argv[2]}/next-compact-${label}-${name}.png`, clip: { x: Math.max(0, box.x - 16), y: Math.max(0, box.y - 16), width: Math.min(w - Math.max(0, box.x - 16), box.width + 32), height: box.height + 32 } });
   await page.close();

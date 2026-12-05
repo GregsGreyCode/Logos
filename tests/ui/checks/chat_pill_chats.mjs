@@ -11,7 +11,7 @@ for (const [w, hgt, mobile, tag] of [[1024, 768, false, 'desk'], [412, 915, true
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(BASE + '#/chat/greg'); await page.waitForTimeout(3000);
+  await page.goto(BASE + '#/chat/gary'); await page.waitForTimeout(3000);
   const tap = (l) => (mobile ? l.tap() : l.click());
   const pill = page.locator('.chat-head .agent-menu > summary');
   const item = page.locator('.chat-head .agent-tab-chats');
@@ -39,10 +39,10 @@ for (const [w, hgt, mobile, tag] of [[1024, 768, false, 'desk'], [412, 915, true
     ok(await listShown() === start, `${tag}: tapped again, back as it was`);
   }
   // From another view, Chat opens the chat (a link, as before).
-  await page.goto(BASE + '#/agents/greg/settings'); await page.waitForTimeout(1800);
+  await page.goto(BASE + '#/agents/gary/settings'); await page.waitForTimeout(1800);
   await tap(page.locator('.agent-menu > summary')); await page.waitForTimeout(250);
   const chatLink = page.locator('.agent-menu-list a.agent-tab', { hasText: 'Chat' });
-  ok(await chatLink.getAttribute('href') === '#/chat/greg' && await page.locator('.agent-tab-chats').count() === 0, `${tag}: elsewhere Chat is the link to the chat`);
+  ok(await chatLink.getAttribute('href') === '#/chat/gary' && await page.locator('.agent-tab-chats').count() === 0, `${tag}: elsewhere Chat is the link to the chat`);
   ok(errs.length === 0, `${tag}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }

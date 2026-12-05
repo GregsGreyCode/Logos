@@ -28,7 +28,7 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   const onAgents = Object.fromEntries(await page.$$eval('.void-field .agent-mark', (els) => els.map((e) => [e.dataset.agent, e.querySelector('.mark-label > span').textContent])));
   const band = await page.locator('.void-band > h1').boundingBox(), list = await page.locator('.void-groups').boundingBox();
   ok(band && band.x - (list.x + list.width) <= 44, `the Agents title sits on the left of its column like every screen's (${band && Math.round(band.x - list.x - list.width)}px in)`);
-  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/greg`); await page.waitForTimeout(2000);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/gary`); await page.waitForTimeout(2000);
   const onRoutines = Object.fromEntries(await page.$$eval('.agent-card', (els) => els.map((e) => [(e.getAttribute('href') || e.querySelector('a[href]').getAttribute('href')).split('/').pop(), e.querySelector('.status').textContent])));
   ok(Object.keys(onRoutines).length >= 2 && Object.entries(onRoutines).every(([k, v]) => v === onAgents[k] && !/^Running$/.test(v)),
     `Routines uses the Agents screen's words (${JSON.stringify(onRoutines)} vs ${JSON.stringify(onAgents)})`);

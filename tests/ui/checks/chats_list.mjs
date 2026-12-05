@@ -14,7 +14,7 @@ ok(await rows().count() === 12, 'Show more shows all 12');
 // (unread chats come first now, so the agents' chats are past the first 8 until Show more)
 ok(await page.locator('.void-group.with-pic .agent-mark').count() >= 1 && await page.locator('.void-avatar.group').count() >= 1, 'each chat has its picture (agent mark or group icon)');
 await page.locator('.void-filters .chip', { hasText: 'Agents' }).tap(); await page.waitForTimeout(300);
-ok(await rows().count() === 1 && (await rows().first().innerText()).includes("Greg's agent"), 'Agents: only agent chats');
+ok(await rows().count() === 1 && (await rows().first().innerText()).includes("Gary's agent"), 'Agents: only agent chats');
 await page.locator('.void-filters .chip', { hasText: 'Groups' }).tap(); await page.waitForTimeout(300);
 ok(await rows().count() === 8, 'Groups: groups (first 8)');
 await page.locator('.void-filters .chip', { hasText: 'All' }).tap(); await page.waitForTimeout(300);

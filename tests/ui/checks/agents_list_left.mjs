@@ -19,9 +19,9 @@ for (const [w, hgt] of [[1440, 900], [1920, 1080]]) {
   ok(near(list.x, nav.x + nav.width) && list.y < 2 && near(list.height, hgt), `${w}: the chats list is a full-height column at the left, by the menu (${Math.round(list.x)}, ${Math.round(list.width)} wide)`);
   ok(field.x >= list.x + list.width, `${w}: the agents float to its right`);
   await page.screenshot({ path: `${out}/wide/agents-list-left-${w}.png` });
-  // Into Greg's agent's chat from the list: its own chats list is pinned in the same place.
-  await page.locator('.void-groups a.void-group', { hasText: "Greg's agent" }).click(); await page.waitForTimeout(2500);
-  ok(/#\/chat\/greg/.test(page.url()), `${w}: a row opens its chat (${page.url().split('#')[1]})`);
+  // Into Gary's agent's chat from the list: its own chats list is pinned in the same place.
+  await page.locator('.void-groups a.void-group', { hasText: "Gary's agent" }).click(); await page.waitForTimeout(2500);
+  ok(/#\/chat\/gary/.test(page.url()), `${w}: a row opens its chat (${page.url().split('#')[1]})`);
   const side = await box(page, '#chat-side');
   ok(side && near(side.x, list.x) && near(side.width, list.width), `${w}: the chat's list has the same left edge and width (${side && Math.round(side.x)}/${Math.round(list.x)}, ${side && Math.round(side.width)}/${Math.round(list.width)}): it does not move`);
   const bg = await page.evaluate(() => getComputedStyle(document.querySelector('#chat-side')).backgroundColor);

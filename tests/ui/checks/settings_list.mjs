@@ -21,7 +21,7 @@ const groupRows = (p, title) => p.$$eval('.set-index .set-group', (gs, t) => {
 const LOGOS = ["What's new", 'Tips', 'Updates', 'Households', 'Metrics', 'Health'];   // Health: logos doctor's checks (4 Dec)
 const logosOrder = await groupRows(page, 'Logos');
 ok(JSON.stringify(logosOrder) === JSON.stringify(LOGOS), `the Logos group in order, for an admin (${logosOrder.join(', ')})`);
-ok(await page.locator('.set-profile', { hasText: 'Greg' }).count() === 1, 'your name and initial at the top');
+ok(await page.locator('.set-profile', { hasText: 'Gary' }).count() === 1, 'your name and initial at the top');
 const look = await page.locator('.set-row', { hasText: 'Appearance' }).locator('.set-value').textContent();
 ok(/^(Glass|HUD|Warm) · (Dark|Light|Auto)$/.test(look), `each row says what it is set to (Appearance: ${look})`);
 // The You group's order (4 Dec, the household admin's): Who can see what under Quick commands, above Tips.

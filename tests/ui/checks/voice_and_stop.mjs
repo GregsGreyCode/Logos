@@ -13,12 +13,12 @@ async function open(hash, mob = true) {
   const page = await ctx.newPage();
   const state = { errs: [], posts: [], gets: 0, fail: 0, text: 'Hello, this is what I said.' };
   page.on('pageerror', (e) => state.errs.push(e.message));
-  await page.route('**/api/v2/agents/greg/voice?job=1', (r) => {
+  await page.route('**/api/v2/agents/gary/voice?job=1', (r) => {
     state.posts.push(r.request().postDataBuffer()?.length || 0);
     if (state.fail > 0) { state.fail -= 1; return r.fulfill({ status: 503, json: { error: 'voice_unreachable', message: 'The voice service did not answer.' } }); }
     return r.fulfill({ status: 202, json: { job: 'job1' } });
   });
-  await page.route('**/api/v2/agents/greg/voice/job1', (r) => { state.gets += 1; return r.fulfill({ json: state.gets < 2 ? { state: 'working' } : { state: 'done', text: state.text } }); });
+  await page.route('**/api/v2/agents/gary/voice/job1', (r) => { state.gets += 1; return r.fulfill({ json: state.gets < 2 ? { state: 'working' } : { state: 'done', text: state.text } }); });
   await page.route('**/api/v2/home', async (r) => { const res = await r.fetch(); const d = await res.json();
     if (d.agent) Object.assign(d.agent, { matrix: true, voice: true }); await r.fulfill({ json: d }); });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/${hash}`); await page.waitForTimeout(2500);
@@ -26,7 +26,7 @@ async function open(hash, mob = true) {
 }
 
 // ── the chat ──────────────────────────────────────────────────────────────────────────────────
-let { page, ctx, state } = await open('#/chat/greg');
+let { page, ctx, state } = await open('#/chat/gary');
 const send = page.locator('form.composer .send-btn');
 ok(await page.locator('form.composer .mic-btn').count() === 1, 'the chat has a microphone button of its own');
 ok(await send.isDisabled() && (await send.getAttribute('aria-label')) === 'Send', 'with the box empty and the agent idle, Send rests');
@@ -112,14 +112,14 @@ await page.fill('#home-ask', '');
 await page.locator('.home-ask .mic-btn').click(); await page.waitForTimeout(1800);
 ok(await page.locator('.home-ask .rec-bar').isVisible(), 'the microphone works there too');
 await page.locator('.home-ask .rec-done').click(); await page.waitForTimeout(4500);
-ok(page.url().endsWith('#/chat/greg'), `finishing a recording on Home opens your agent's own chat (${page.url().split('/').slice(-2).join('/')}), not the archive`);
+ok(page.url().endsWith('#/chat/gary'), `finishing a recording on Home opens your agent's own chat (${page.url().split('/').slice(-2).join('/')}), not the archive`);
 const heard = await page.evaluate(() => window.__mx.sent.map(([, c]) => c).filter((c) => c['org.logos.voice']));
 ok(heard.length === 1 && heard[0].body === 'Hello, this is what I said.', 'and its words are sent there as a voice message, with no Send');
 ok(await page.locator('.mx-turn.me .mx-voice-bar').count() >= 1, 'which shows as a voice bubble with its transcript');
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(2000);
 await page.fill('#home-ask', 'Is the dentist still on Thursday?');
 await page.locator('#home-ask').press('Enter'); await page.waitForTimeout(3500);
-ok(page.url().endsWith('#/chat/greg') && (await page.evaluate(() => window.__mx.sent.map(([, c]) => c.body))).includes('Is the dentist still on Thursday?'), 'a typed question still goes to the same chat and is sent');
+ok(page.url().endsWith('#/chat/gary') && (await page.evaluate(() => window.__mx.sent.map(([, c]) => c.body))).includes('Is the dentist still on Thursday?'), 'a typed question still goes to the same chat and is sent');
 ok(state.errs.length === 0, `no page errors ${state.errs.join('|')}`);
 await ctx.close();
 await browser.close();

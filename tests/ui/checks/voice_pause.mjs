@@ -14,10 +14,10 @@ for (const mob of [true, false]) {
   const page = await ctx.newPage();
   const errs = [], posts = []; let gets = 0;
   page.on('pageerror', (e) => errs.push(e.message));
-  await page.route('**/api/v2/agents/greg/voice?job=1', (r) => { posts.push(r.request().postDataBuffer()?.length || 0); return r.fulfill({ status: 202, json: { job: 'job1' } }); });
-  await page.route('**/api/v2/agents/greg/voice/job1', (r) => { gets += 1; return r.fulfill({ json: gets < 2 ? { state: 'working' } : { state: 'done', text: 'One message, with a pause in it.' } }); });
+  await page.route('**/api/v2/agents/gary/voice?job=1', (r) => { posts.push(r.request().postDataBuffer()?.length || 0); return r.fulfill({ status: 202, json: { job: 'job1' } }); });
+  await page.route('**/api/v2/agents/gary/voice/job1', (r) => { gets += 1; return r.fulfill({ json: gets < 2 ? { state: 'working' } : { state: 'done', text: 'One message, with a pause in it.' } }); });
   await page.route('**/api/v2/home', async (r) => { const res = await r.fetch(); const d = await res.json(); if (d.agent) Object.assign(d.agent, { matrix: true, voice: true }); await r.fulfill({ json: d }); });
-  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
 
   await page.locator('form.composer .mic-btn').click(); await page.waitForTimeout(2300);
   const pause = page.locator('.rec-bar .rec-pause');

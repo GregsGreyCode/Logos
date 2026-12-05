@@ -16,7 +16,7 @@ async function open() {
   const logged = []; page.on('request', (r) => { const m = r.url().match(/[?&](resynced|reloaded)=([a-z-]+)/); if (m) logged.push(`${m[1]}=${m[2]}`); });
   let loads = 0; page.on('load', () => { loads += 1; });
   await page.clock.install();
-  await page.goto(`${base}/#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(2500);
   await page.evaluate(() => { window.__unloads = 0; window.addEventListener('beforeunload', () => { window.__unloads += 1; }); });
   return { page, errs, logged, loads: () => loads };
 }

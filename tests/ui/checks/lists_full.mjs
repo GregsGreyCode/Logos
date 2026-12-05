@@ -1,4 +1,4 @@
-// A fuller To-do (Lists) widget, chosen in Edit, each person's own (23 Nov): his stays compact, Béré's full.
+// A fuller To-do (Lists) widget, chosen in Edit, each person's own (23 Nov): his stays compact, Béla's full.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -32,7 +32,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(2500);
 
   ok(await page.locator('.home-lists-row .home-list-card:not(.full)').count() === 2 && await page.locator('.home-list-card.full').count() === 0,
-    `${n}: by default it is the compact tiles, as Greg has it (a tile per list, empty ones left out)`);
+    `${n}: by default it is the compact tiles, as Gary has it (a tile per list, empty ones left out)`);
   ok(/pasta · lemon · something sweet · \+1/.test(await page.locator('.home-list-items').first().textContent()), `${n}: with the first three things`);
 
   // Edit: the switch is in the widget's bar
@@ -59,7 +59,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // Someone whose choice is already Full opens Home on it
   saved = { lists: 'full' };
   await page.reload(); await page.waitForTimeout(2500);
-  ok(await page.locator('.home-list-card.full').count() === 2, `${n}: Béré's Full is how Home opens for her`);
+  ok(await page.locator('.home-list-card.full').count() === 2, `${n}: Béla's Full is how Home opens for her`);
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await page.close();
 }

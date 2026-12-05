@@ -17,12 +17,12 @@ await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2500);
 ok(await page.locator('section[aria-label="Invited"] .set-row', { hasText: 'Cléo' }).count() === 1, 'someone invited is listed under Invited');
 ok(/^Until /.test(await page.locator('section[aria-label="Invited"] .set-value').first().textContent()), 'with how long their link works');
 ok(/Restorable until/.test(await page.locator('section[aria-label="Removed"] .set-row', { hasText: 'Dan' }).textContent()), 'someone removed: restorable until a date');
-// Admin actions on a phone (4 Dec): one line each ("Greg removed Dan"), under its day; no table; a line opens its detail.
+// Admin actions on a phone (4 Dec): one line each ("Gary removed Dan"), under its day; no table; a line opens its detail.
 const audit = page.locator('section[aria-label="Admin actions"]');
 ok(/Every change an admin made to people, newest first/.test(await audit.textContent()), 'admin actions: says plainly what it is');
 ok(await audit.locator('.audit-phone .audit-li').count() === 7 && !(await audit.locator('.audit-grid').isVisible()), 'phone: one line each, not a table');
 ok(await audit.locator('.audit-day-title').evaluateAll((e) => e.map((x) => x.textContent).slice(0, 2).join('|')) === 'Today|Yesterday', 'grouped by day: Today, Yesterday');
-ok(/Greg removed Dan/.test(await audit.locator('.audit-li[data-action="person_removed"]').textContent()), 'a line reads as a sentence');
+ok(/Gary removed Dan/.test(await audit.locator('.audit-li[data-action="person_removed"]').textContent()), 'a line reads as a sentence');
 ok(/reset all accounts/.test(await audit.locator('.audit-li[data-action="setup_wipe"]').textContent()), 'the old Start again rows stay readable');
 await audit.locator('.audit-li[data-action="person_invited"] .audit-item').tap(); await page.waitForTimeout(200);
 ok(/Also set up.*chat, calendar, household agent/.test(await audit.locator('.audit-li[data-action="person_invited"] .audit-li-detail').textContent()), 'a line opens its detail');
@@ -59,7 +59,7 @@ ok(await page.locator('.pp-steps tbody tr', { hasText: 'Household agent' }).loca
 ok(await page.getByRole('button', { name: 'Run the setup again' }).count() === 1, 'and the setup can be run again');
 ok(await page.locator('section[aria-label="Who can see what is theirs"] tbody tr').count() === 2, 'who can see what is theirs');
 const whoSees = await page.locator('section[aria-label="Who can see what is theirs"]').textContent();
-ok(/Greg: read and change/.test(whoSees) && !/read only/.test(whoSees), 'their household reads and changes their calendar (as calendar_host.py gives it)');
+ok(/Gary: read and change/.test(whoSees) && !/read only/.test(whoSees), 'their household reads and changes their calendar (as calendar_host.py gives it)');
 ok(/never another household/.test(whoSees), 'and says the household walls (behind a tap)');
 await page.locator('section[aria-label="Who can see what is theirs"] summary').nth(1).tap(); await page.waitForTimeout(200);
 ok(await page.locator('section[aria-label="Who can see what is theirs"] details[open]').count() === 1, 'a long sentence opens on a tap');
@@ -155,12 +155,12 @@ page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: 
 page.on('pageerror', (e) => errs.push(e.message));
 const asked = [];
 page.on('request', (r) => { if (/\/api\/v2\/people(\/|$)/.test(new URL(r.url()).pathname)) asked.push(r.url()); });
-await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Greg'],
+await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Gary'],
   admin_capabilities: [], logos_admin: false, household_admin: [], household_capabilities: {}, prefs: {}, version: {} } }));
-for (const hash of ['#/people', '#/people/greg', '#/people/ann']) {
+for (const hash of ['#/people', '#/people/gary', '#/people/ann']) {
   await page.goto('about:blank'); await page.goto(`${BASE}/${hash}`); await page.waitForTimeout(1500);
   const text = await page.locator('main, body').first().textContent();
-  ok(/Only your household’s admin sees People/.test(text) && /Ask Greg/.test(text), `member on ${hash}: only the household's admin`);
+  ok(/Only your household’s admin sees People/.test(text) && /Ask Gary/.test(text), `member on ${hash}: only the household's admin`);
   ok(await page.locator('.people-list, .person-page .card, .people-add').count() === 0, `member on ${hash}: no list, no page`);
 }
 ok(asked.length === 0, `a member's screen never asks for /api/v2/people ${asked.join(' ')}`);
@@ -171,7 +171,7 @@ await page.close();
 // no inviting, no Invited or Removed, no admin actions: those stay whoever manages Logos's.
 page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', (e) => errs.push(e.message));
-await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Greg'],
+await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Gary'],
   admin_capabilities: [], logos_admin: false, household_admin: [{ id: 'household', name: 'Household' }],
   household_capabilities: { household: ['permissions_edit', 'people_view'] }, prefs: {}, version: {} } }));
 await page.route('**/api/v2/people', (r) => r.fulfill({ json: { is_admin: false, agents: [{ name: 'ann', display_name: "Ann's agent" }],
@@ -189,7 +189,7 @@ page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: 
 page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}/reset#GOODRESET`); await page.waitForTimeout(1200);
 ok(!page.url().includes('#'), 'reset: the secret leaves the address bar at once');
-ok(/Ann, choose a new password/.test(await page.locator('#hello').textContent()) && /Greg reset your password/.test(await page.locator('#by').textContent()),
+ok(/Ann, choose a new password/.test(await page.locator('#hello').textContent()) && /Gary reset your password/.test(await page.locator('#by').textContent()),
   'reset: it greets them and says who reset it');
 await page.locator('#pw').fill('a long password'); await page.locator('#pw2').fill('a long password');
 await page.locator('#go').tap(); await page.waitForTimeout(800);

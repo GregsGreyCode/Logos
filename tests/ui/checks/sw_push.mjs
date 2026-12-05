@@ -24,7 +24,7 @@ function worker(wins) {
 // A window: on screen or not, and what it answers (or never answers).
 const win = (visibilityState, answer) => ({ visibilityState, got: [],
   postMessage(msg, ports) { this.got.push(msg); if (msg.type === 'logos-showing' && answer !== undefined && ports) ports[0].postMessage(answer); } });
-const msg = { title: "Greg's agent", body: 'Done.', room: '!dm:test', link: '#/chat/room/!dm:test' };
+const msg = { title: "Gary's agent", body: 'Done.', room: '!dm:test', link: '#/chat/room/!dm:test' };
 
 { const { api } = worker([]);
   ok(api.shouldShow(msg, []) === true, 'pure: no window on screen: shown');
@@ -73,7 +73,7 @@ const { chromium } = require('playwright-core');
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
 await page.bringToFront();
 const ans = (room, link) => page.evaluate(async ([room, link]) => { const p = await import('/ui/push.js');
   // (headless Chrome may not report focus: stand in for a focused page)

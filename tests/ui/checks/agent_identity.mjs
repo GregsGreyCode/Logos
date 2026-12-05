@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}/`;
-const GA = '@greg-agent:test';
+const GA = '@gary-agent:test';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 
 async function open(viewport, mobile, { identity = {}, resets = [] }) {
@@ -18,7 +18,7 @@ async function open(viewport, mobile, { identity = {}, resets = [] }) {
   await ctx.route('**/api/v2/agents/identity-resets', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ resets: served.resets }) }));
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(BASE + '#/chat/greg'); await page.waitForTimeout(2500);
+  await page.goto(BASE + '#/chat/gary'); await page.waitForTimeout(2500);
   return { ctx, page, errs, served };
 }
 const line = (page) => page.evaluate(() => {
@@ -27,7 +27,7 @@ const line = (page) => page.evaluate(() => {
   return { text: el.textContent.trim(), shown: !el.hidden && s.display !== 'none' && b.width > 0 && b.height > 0, w: b.width, l: b.left, r: b.right };
 });
 const calls = (page) => page.evaluate(() => ({ pinned: window.__mx.pinned || [], withdrawn: window.__mx.withdrawn || [] }));
-const rec = (master, at = 100) => ({ agent: 'greg', matrix_id: GA, master_key: master, reset_at: at, reset_by: '' });
+const rec = (master, at = 100) => ({ agent: 'gary', matrix_id: GA, master_key: master, reset_at: at, reset_by: '' });
 
 for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }, false], ['phone', { width: 390, height: 844 }, true]]) {
   // 1. Nothing changed: no line, nothing pinned.
@@ -62,7 +62,7 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
     const vw = viewport.width;
     ok(l && l.shown && /security identity changed and Logos didn't make this change\. Ask whoever manages Logos\./.test(l.text),
       `${name}: a change Logos did not make: the line ("${l && l.text}")`);
-    ok(l && /^Greg's agent's security/.test(l.text), `${name}: ... naming the agent`);
+    ok(l && /^Gary's agent's security/.test(l.text), `${name}: ... naming the agent`);
     ok(l && l.l >= 0 && l.r <= vw + 1, `${name}: ... on screen, not sideways`);
     ok(!c.pinned.length && !c.withdrawn.length, `${name}: ... and it is not accepted`);
     ok(!errs.length, `${name}: no page errors (${errs.join('; ')})`);

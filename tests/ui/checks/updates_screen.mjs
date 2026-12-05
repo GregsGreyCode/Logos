@@ -60,7 +60,7 @@ for (const size of SIZES) {
   ok(changes.length === 10 && changes[0] === 'A calmer Updates screen', `${tag}: ten changes in plain words, newest first (${changes[0]})`);
   ok(await page.locator('.upd-more').innerText() === 'and 2 more', `${tag}: and 2 more`);
   const restarts = await page.locator('.upd-restart .set-name').allInnerTexts();
-  ok(restarts.includes("Greg's agent") && restarts.includes('Household agent') && restarts.includes('The dashboard') && restarts.some((r) => /agent image/.test(r)),
+  ok(restarts.includes("Gary's agent") && restarts.includes('Household agent') && restarts.includes('The dashboard') && restarts.some((r) => /agent image/.test(r)),
     `${tag}: what will restart, agents by name (${restarts.join(', ')})`);
   ok(/about a minute without replies/.test(await page.locator('.upd-restart').innerText()), `${tag}: with how long`);
   ok(!/1970/.test(await page.locator('.upd').innerText()), `${tag}: epoch milliseconds read right too`);

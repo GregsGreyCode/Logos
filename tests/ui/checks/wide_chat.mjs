@@ -20,7 +20,7 @@ const near = (a, b) => a != null && b != null && Math.abs(a - b) <= 4;
 for (const w of [1280, 1440, 1920, 2560]) {
   const page = await (await browser.newContext({ viewport: { width: w, height: 900 } })).newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`${BASE}#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`${BASE}#/chat/gary`); await page.waitForTimeout(2500);
   await page.evaluate(() => { document.querySelector('.mx-thinking').hidden = false; });
   const side = await page.locator('#chat-side').isVisible();
   if (w < 1400) ok(!side, `${w}px: the chats list is not pinned (it slides away as before)`);
@@ -65,7 +65,7 @@ for (const w of [1280, 1440, 1920, 2560]) {
     await page.locator('.bar-beside').click(); await page.waitForTimeout(500);
     ok(await page.locator('.switch-beside-head').isVisible(), '1920px: "Open beside" opens the list of chats');
     await page.locator('.agent-bar-pop:visible .switch-item', { hasText: 'Household Group' }).click(); await page.waitForTimeout(2500);
-    ok(/#\/chat\/greg\?beside=household\/group\//.test(page.url()), `1920px: the address keeps both chats (${page.url().split('#')[1]})`);
+    ok(/#\/chat\/gary\?beside=household\/group\//.test(page.url()), `1920px: the address keeps both chats (${page.url().split('#')[1]})`);
     ok(await page.locator('section.chat').count() === 2 && await page.locator('.chat-pane.beside .group-switch').isVisible(), '1920px: the group opens beside the agent chat');
     await page.reload(); await page.waitForTimeout(2500);
     ok(await page.locator('.chat-pane.beside section.chat').isVisible(), '1920px: a reload keeps both');
@@ -96,7 +96,7 @@ for (const w of [1280, 1440, 1920, 2560]) {
     ok(await page.locator('.chat-pane.beside section.chat').isHidden() && await page.locator('.chat-pane.first section.chat').isVisible(), '1500px: the chat beside hides, the first stays');
     await page.setViewportSize({ width: 1920, height: 900 }); await page.waitForTimeout(300);
     await page.locator('.pane-close').click(); await page.waitForTimeout(2000);
-    ok(page.url().endsWith('#/chat/greg') && await page.locator('section.chat').count() === 1, `1920px: ✕ closes the chat beside (${page.url().split('#')[1]})`);
+    ok(page.url().endsWith('#/chat/gary') && await page.locator('section.chat').count() === 1, `1920px: ✕ closes the chat beside (${page.url().split('#')[1]})`);
   }
   ok(errs.length === 0, `${w}px: no page errors ${errs.join('|')}`);
   await page.context().close();

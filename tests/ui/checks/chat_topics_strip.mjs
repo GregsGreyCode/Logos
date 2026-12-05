@@ -10,7 +10,7 @@ const BASE = `http://127.0.0.1:${process.env.PORT || 8779}/`;
 for (const w of [320, 390]) {
   const page = await browser.newPage({ viewport: { width: w, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(BASE + '#/chat/greg'); await page.waitForTimeout(2500);
+  await page.goto(BASE + '#/chat/gary'); await page.waitForTimeout(2500);
   await page.evaluate(() => { for (const t of ['Dentist on Thursday', 'Holiday ideas for spring', 'Boiler service quote', 'Birthday present for Alex']) window.__mx.addThread('!dm:test', t, 'Sure.'); });
   await page.waitForTimeout(1200);
   const geo = () => page.evaluate(() => {

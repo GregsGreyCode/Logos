@@ -35,7 +35,7 @@ await chk.close();
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 // someone else on this browser
 const p2 = await ctx.newPage();
-await p2.addInitScript(() => { try { localStorage.setItem('logos.cache.feed', JSON.stringify({ t: Date.now(), v: { items: [{ id: 'x', kind: 'brain', type: 'update', ts: Date.now() / 1000, title: 'SOMEONE ELSES' }], waiting: [] } })); localStorage.setItem('logos.cache.owner', 'bere'); } catch (e) {} });
+await p2.addInitScript(() => { try { localStorage.setItem('logos.cache.feed', JSON.stringify({ t: Date.now(), v: { items: [{ id: 'x', kind: 'brain', type: 'update', ts: Date.now() / 1000, title: 'SOMEONE ELSES' }], waiting: [] } })); localStorage.setItem('logos.cache.owner', 'bela'); } catch (e) {} });
 await p2.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/noticeboard`); await p2.waitForTimeout(300);
 ok(!(await p2.content()).includes('SOMEONE ELSES'), 'another person\'s kept copy is never shown');
 await browser.close();

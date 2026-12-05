@@ -13,8 +13,8 @@ const resetPerms = () => fetch(`${BASE}/api/v2/permissions`, { method: 'PUT', bo
 const grid = await (await fetch(`${BASE}/api/v2/permissions`)).json();
 const ability = grid.areas.find((a) => a.id === 'devices').abilities.find((ab) => ab.id === 'devices.vacuum');
 ok(ability && ability.name === 'Robot vacuum', 'the grid has a Robot vacuum row under Switches & devices');
-ok(ability.cells.greg.level === 'tell' && ability.cells.household.level === 'tell' && ability.cells.bere.level === 'none',
-  `given by the definition: greg and the household agent, not bere (${ability.cells.greg.level}, ${ability.cells.household.level}, ${ability.cells.bere.level})`);
+ok(ability.cells.gary.level === 'tell' && ability.cells.household.level === 'tell' && ability.cells.bela.level === 'none',
+  `given by the definition: gary and the household agent, not bela (${ability.cells.gary.level}, ${ability.cells.household.level}, ${ability.cells.bela.level})`);
 ok(!JSON.stringify(ability).includes('example_robot'), 'the robot\'s Home Assistant id is nowhere in what the page gets');
 
 for (const phone of [true, false]) {
@@ -31,13 +31,13 @@ for (const phone of [true, false]) {
   const fold = page.locator('.perm-fold[data-fold="devices"]');
   if (await fold.getAttribute('aria-expanded') !== 'true') { await tap(fold); await page.waitForTimeout(250); }
   ok((await page.locator('body').innerText()).includes('Robot vacuum'), `${n}: the row is named Robot vacuum`);
-  const cell = page.locator(phone ? '.perm-value[data-ability="devices.vacuum"]' : '.perm-cell[data-agent="greg"][data-ability="devices.vacuum"]').first();
+  const cell = page.locator(phone ? '.perm-value[data-ability="devices.vacuum"]' : '.perm-cell[data-agent="gary"][data-ability="devices.vacuum"]').first();
   ok(await cell.evaluate((e) => e.classList.contains('perm-can')), `${n}: the Robot vacuum cell can be changed`);
-  const never = page.locator(phone ? '.perm-value[data-ability="devices.never"]' : '.perm-cell[data-agent="greg"][data-ability="devices.never"]').first();
+  const never = page.locator(phone ? '.perm-value[data-ability="devices.never"]' : '.perm-cell[data-agent="gary"][data-ability="devices.never"]').first();
   ok(!(await never.evaluate((e) => e.classList.contains('perm-can'))), `${n}: locks, alarms and heating stay fixed`);
   if (!phone) {
-    const bere = page.locator('.perm-cell[data-agent="bere"][data-ability="devices.vacuum"]').first();
-    ok(!(await bere.evaluate((e) => e.classList.contains('perm-can'))), `${n}: an agent not given the robot has nothing to lower`);
+    const bela = page.locator('.perm-cell[data-agent="bela"][data-ability="devices.vacuum"]').first();
+    ok(!(await bela.evaluate((e) => e.classList.contains('perm-can'))), `${n}: an agent not given the robot has nothing to lower`);
   }
   await tap(cell); await page.waitForTimeout(350);
   if (!phone) { await page.locator('.st-panel .perm-change').click(); await page.waitForTimeout(300); }
@@ -54,10 +54,10 @@ for (const phone of [true, false]) {
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}vacuum-permission-${n}.png` });
   await tap(sheet.locator('.fs-save')); await page.waitForTimeout(700);
   const put = ((puts[puts.length - 1] || {}).changes || [])[0];
-  ok(put && put.agent === 'greg' && put.cell === 'devices.vacuum' && put.level === 'read', `${n}: saved as Read for that agent (${JSON.stringify(put)})`);
+  ok(put && put.agent === 'gary' && put.cell === 'devices.vacuum' && put.level === 'read', `${n}: saved as Read for that agent (${JSON.stringify(put)})`);
   const after = await (await fetch(`${BASE}/api/v2/permissions`)).json();
   const now = after.areas.find((a) => a.id === 'devices').abilities.find((ab) => ab.id === 'devices.vacuum').cells;
-  ok(now.greg.level === 'read' && now.household.level === 'tell', `${n}: in force for that agent only (${now.greg.level}, ${now.household.level})`);
+  ok(now.gary.level === 'read' && now.household.level === 'tell', `${n}: in force for that agent only (${now.gary.level}, ${now.household.level})`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: nothing sideways`);
   ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
   await ctx.close();

@@ -11,7 +11,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]]) {
   const page = await (await browser.newContext(opts)).newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/greg`); await page.waitForTimeout(2500);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
   const msg = page.locator('.log .msg.assistant').last();
   if (tag === 'phone') await msg.tap({ position: { x: 20, y: 12 } }); else await msg.click({ position: { x: 20, y: 12 } });
   await page.waitForTimeout(400);
