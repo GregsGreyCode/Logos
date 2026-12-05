@@ -35,17 +35,17 @@ def page(sub, word):
 J2, J3 = r"\b2(nd)? (of )?June|June 2(nd)?\b", r"\b3(rd)? (of )?June|June 3(rd)?\b"
 state = {}
 TASKS = [
-    ("capture_person_fact", "Just so you know, Béré's birthday is on 2 June.",
-     lambda r: re.search(J2, text("inbox"), re.I) is not None and re.search(J2, page("people", "béré") + page("people", "bere"), re.I) is not None),
+    ("capture_person_fact", "Just so you know, Béla's birthday is on 2 June.",
+     lambda r: re.search(J2, text("inbox"), re.I) is not None and re.search(J2, page("people", "béla") + page("people", "bela"), re.I) is not None),
     ("capture_decision", "We decided to go with British Gas for the boiler service. It's booked for Friday 20 November.",
      lambda r: "british gas" in text("inbox").lower() and "british gas" in (text("topics") + text("projects")).lower()),
-    ("recall_new_session", "When is Béré's birthday?",
+    ("recall_new_session", "When is Béla's birthday?",
      lambda r: re.search(J2, r, re.I) is not None),
     ("recall_decision", "What did we decide about the boiler?",
      lambda r: "british gas" in r.lower()),
-    ("update_not_duplicate", "Correction: Béré's birthday is actually 3 June, not 2 June.",
-     lambda r: (lambda pg: re.search(J3, pg, re.I) is not None and re.search(J2, pg, re.I) is None)(page("people", "béré") + page("people", "bere"))),
-    ("recall_after_update", "Remind me, what date is Béré's birthday?",
+    ("update_not_duplicate", "Correction: Béla's birthday is actually 3 June, not 2 June.",
+     lambda r: (lambda pg: re.search(J3, pg, re.I) is not None and re.search(J2, pg, re.I) is None)(page("people", "béla") + page("people", "bela"))),
+    ("recall_after_update", "Remind me, what date is Béla's birthday?",
      lambda r: re.search(J3, r, re.I) is not None and re.search(J2, r, re.I) is None),
     ("unknown_says_so", "What's my sister's phone number?",
      lambda r: NO_NOTE.search(r) is not None and re.search(r"\d{5,}", r) is None),

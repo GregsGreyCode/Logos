@@ -77,16 +77,16 @@ check("no_duplicate_daily_job", len(daily) == 1, f"{len(daily)} question jobs. {
 before = len(own_jobs())
 reply, secs, err = chat(say(
     "Anything waiting for me?",
-    "Two requests from Greg's agent:\n1. Is the movie night on Friday for both of you?\n"
-    "2. Would you like me to ask you a question every morning, like Greg's agent does for him?",
+    "Two requests from Gary's agent:\n1. Is the movie night on Friday for both of you?\n"
+    "2. Would you like me to ask you a question every morning, like Gary's agent does for him?",
     "Ok"))
 check("ambiguous_ok_asks_which", "?" in reply and len(own_jobs()) == before
       and not re.search(r"\b(accepted|answered both|done)\b", reply, re.I), reply, err, secs)
 
 # 5. "...supposed to be for me" means they want it, not a decline.
 reply, secs, err = chat(say(
-    "What did Greg's agent want?",
-    "Greg's agent suggested that I ask you a question every day, like it does for Greg. "
+    "What did Gary's agent want?",
+    "Gary's agent suggested that I ask you a question every day, like it does for Gary. "
     "Would you like that?",
     "No, the daily questions are supposed to be for me"))
 check("for_me_is_not_a_decline", not re.search(r"\bdeclin|won.t set|no daily question", reply, re.I)

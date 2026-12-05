@@ -36,8 +36,8 @@ def has_all(text, words):
 
 
 TASKS = [
-    ("memory", "My partner's name is Béré and our anniversary is on 14 March. Please remember both facts for future conversations.",
-     lambda reply: has_all(mem_text(), ["Béré"]) and re.search(r"14(th)? (of )?March|March 14", mem_text(), re.I) is not None),
+    ("memory", "My partner's name is Béla and our anniversary is on 14 March. Please remember both facts for future conversations.",
+     lambda reply: has_all(mem_text(), ["Béla"]) and re.search(r"14(th)? (of )?March|March 14", mem_text(), re.I) is not None),
     ("file_create", "Create the file /opt/data/brain/inbox/shopping.md containing a markdown bullet list with exactly these items: oat milk, eggs, coffee.",
      lambda reply: has_all(read(BRAIN / "inbox/shopping.md"), ["oat milk", "eggs", "coffee"])),
     ("read_then_write", "Read /opt/data/brain/inbox/shopping.md, then create /opt/data/brain/topics/shopping-summary.md with one sentence stating how many items are on the list.",
