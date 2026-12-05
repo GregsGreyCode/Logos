@@ -298,6 +298,9 @@ the agent's definition is a later, separate piece.
    (`agent_runtime.sync_permission_jobs`: `hermes cron remove`), and creates it again the moment the cell is
    raised back. The toast and the notification say so: "Its routine for calendar events from email stopped at once."
    Only when the agent is not running does a routine wait, like a tool, for its next restart.
+   The Routines page keeps listing it, without a switch, as "Paused: Alex's agent can't read email now." (the
+   words per cell are `permission_table.JOB_REASONS`; `paused_routines` gives the list), and the line goes when the
+   cell is raised. Removed rather than `hermes cron pause`d, so no restart, update or catch-up run can start it.
 3. *When the agent restarts:* the tools it is shown follow. Until then the agent still sees a tool that will
    only be refused.
 
@@ -332,8 +335,8 @@ routines) and tells the page what waits.
 The list tools serve both kinds of list, so they only go when both kinds are lowered. A routine is left out
 while any cell it needs is at that level, and comes back at once when the cell is raised. Only
 routines that could do nothing but be refused are in the map: the morning briefing still has the weather
-without a calendar, the noticeboard check must go on answering what the agent was asked, and the brain's
-jobs have no cell. Cells that change nothing in the sandbox (the calendars at Suggest, timers, quick
+without a calendar, the noticeboard check must go on answering what the agent was asked, the daily "what
+changed" post reads the web reader's own changes list (not refused by Websites), and the brain's jobs have no cell. Cells that change nothing in the sandbox (the calendars at Suggest, timers, quick
 commands, agent-to-agent, the speaker's other cells) never wait.
 
 **What is kept.** The household's table file gains keys, only once an agent was restarted lowered:

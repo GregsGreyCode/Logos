@@ -2245,6 +2245,8 @@ html.dialog-open { overflow: hidden; }
 .routine-more[hidden] { display: none; }
 .routine-more .routine-fields { padding-left: 0; }
 .routine.off .routine-title strong { color: var(--muted); }
+.routine-paused .routine-sum { overflow: visible; white-space: normal; }
+.routine-paused .routine-head { min-height: 40px; }
 @media (max-width: 599px) { .routine-more { padding-left: 0; } }
 [data-anim="off"] .routine-chev { transition: none; }
 

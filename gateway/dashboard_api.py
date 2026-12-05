@@ -1205,6 +1205,19 @@ def routines_view(runtime: Any, name: str) -> dict:
     return out
 
 
+def routines_paused(runtime: Any, name: str) -> List[dict]:
+    """The routines Settings › Permissions paused for this agent (permission_table.paused_routines): shown on the
+    Routines page as "Paused: <agent> can't read email now" while the job itself is out of the agent (it cannot fire),
+    and back by themselves when the access is."""
+    from gateway import permission_table as pt
+    try:
+        agent = runtime.load(name)
+    except Exception:
+        return []
+    has = (lambda job: runtime.has_permission_job(agent, job)) if hasattr(runtime, "has_permission_job") else None
+    return pt.paused_routines(runtime.env, name, "household" if agent.get("role") == "household" else "person", has)
+
+
 def routines_choice(body: Mapping[str, Any], allowed: Mapping[str, Any]) -> dict:
     """The dashboard's change, checked and turned into the definition's own keys."""
     out: Dict[str, Any] = {}
@@ -1273,7 +1286,7 @@ async def handle_routines(request: web.Request) -> web.Response:
         return web.json_response({"error": "no_runtime"}, status=503)
     allowed = await asyncio.to_thread(routines_view, runtime, name)
     if request.method == "GET":
-        return web.json_response({"routines": allowed})
+        return web.json_response({"routines": allowed, "paused": await asyncio.to_thread(routines_paused, runtime, name)})
     try:
         choice = routines_choice(await request.json(), allowed)
     except (ValueError, KeyError, TypeError):
@@ -1289,7 +1302,8 @@ async def handle_routines(request: web.Request) -> web.Response:
         return web.json_response({"error": "agent_unreachable", "saved": True,
                                   "message": "Saved; the agent will use it when it next starts."}, status=202)
     auth_db.write_audit_log(user["id"], "agent_routines", target_type="agent", target_id=name, ip_address=request.remote)
-    return web.json_response({"routines": await asyncio.to_thread(routines_view, runtime, name)})
+    return web.json_response({"routines": await asyncio.to_thread(routines_view, runtime, name),
+                              "paused": await asyncio.to_thread(routines_paused, runtime, name)})
 
 
 async def handle_job_action(request: web.Request) -> web.Response:

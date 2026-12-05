@@ -29,5 +29,20 @@ await page.locator('.routine', { hasText: 'Birthday' }).locator('button', { hasT
 await page.locator('.ask-panel button[type=submit]').tap(); await page.waitForTimeout(400);
 ok(reqs.some((r) => r.includes('/jobs/ea3114aa4471/remove')), 'Delete asks, then deletes');
 await page.screenshot({ path: process.argv[2] + '/routines2.png' });
+// Settings › Permissions took the agent's email away (5 Dec): its routine is paused, says why in plain words, and has
+// no switch (it comes back by itself); one the running agent still has says when it stops.
+const PAUSED = [{ job: 'mail-calendar', name: 'calendar events from email', cell: 'email.read', why: "can't read email now", waits: false },
+  { job: 'plan-kinds', name: 'kinds of plan', cell: 'calendar.own_write', why: "can't change the calendar now", waits: true }];
+await page.route('**/api/v2/agents/gary/routines', (r) => r.fulfill({ json: { routines: { briefing: { enabled: true, weekdays: '07:00', weekends: '09:00' } }, paused: PAUSED } }));
+await page.reload(); await page.waitForTimeout(2000);
+const mail = page.locator('.routine-paused', { hasText: 'Calendar events from email' });
+const mailTxt = await mail.innerText();
+ok(mailTxt.includes("Paused: Gary's agent can't read email now.") || /Paused: \S.* can't read email now\./.test(mailTxt), `paused, in plain words (${mailTxt.replace(/\n/g, ' / ')})`);
+ok(mailTxt.includes('starts again by itself'), 'says it comes back by itself');
+ok(await mail.locator('.switch, input').count() === 0, 'no switch on a paused one');
+ok((await page.locator('.routine-paused', { hasText: 'Kinds of plan' }).innerText()).includes('It stops when'), 'one still running says when it stops');
+const box = await mail.boundingBox();
+ok(box && box.x >= 0 && box.x + box.width <= 412 + 1, 'fits a phone');
+await page.screenshot({ path: process.argv[2] + '/routines-paused.png' });
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);
 await browser.close();

@@ -360,6 +360,49 @@ _JOB_CELL_IDS = frozenset(r[1] for r in JOB_CELLS)
 JOB_NAMES = {"mail-calendar": "calendar events from email", "plan-kinds": "kinds of plan", "lists-mirror": "the lists' copy in its brain"}
 
 
+#: Why such a routine is paused, after the agent's name on the Routines page ("Paused: Alex can't read email now").
+#: One for every cell of :data:`JOB_CELLS` (tested).
+JOB_REASONS = {
+    "email.read": "can't read email now",
+    "calendar.from_email": "can't take dates from email now",
+    "calendar.own_read": "can't see the calendar now",
+    "calendar.own_write": "can't change the calendar now",
+    "calendar.household_read": "can't see the household calendar now",
+    "calendar.household_write": "can't change the household calendar now",
+    "lists.household": "can't use the shared lists now",
+}
+
+
+def why_paused(levels: Optional[Mapping[str, str]], job: str, role: str = "person") -> str:
+    """The cell that leaves ``job`` out at these levels (the first in :data:`JOB_CELLS`' order), or "" when none does."""
+    lv = levels or {}
+    return next((cell for j, cell, at, whose in JOB_CELLS if j == job and whose in ("", role) and lv.get(cell) in at), "")
+
+
+def paused_routines(env: Mapping[str, str], agent: str, role: str = "person", has: Any = None) -> List[Dict[str, Any]]:
+    """The routines Settings › Permissions has paused for one agent, for the Routines page: ``[{"job", "name", "cell",
+    "why", "waits"}]`` in :data:`JOB_CELLS`' order. ``has(job)``: whether the agent's definition gives it that routine
+    at all (one it never had is not "paused"). ``waits``: chosen, but the running agent still has the job (it could
+    not be reached; it stops with its next start). Nothing is deleted: raising the cell brings the job back. Never
+    raises."""
+    try:
+        chosen = sandbox_levels(env, agent)
+        ran: Dict[str, str] = {}
+        for hid in households(env):
+            ran.update(routine_levels(load(env, hid), agent))
+        off, running_off = set(shape(chosen, role)["jobs"]), set(shape(ran, role)["jobs"])
+        out = []
+        for job in dict.fromkeys(j for j, *_ in JOB_CELLS):
+            if job not in off or (has is not None and not has(job)):
+                continue
+            cell = why_paused(chosen, job, role)
+            out.append({"job": job, "name": JOB_NAMES[job], "cell": cell, "why": JOB_REASONS.get(cell, "can't do this now"),
+                        "waits": job not in running_off})
+        return out
+    except Exception:
+        return []
+
+
 def _job_part(cells: Optional[Mapping[str, str]]) -> Dict[str, str]:
     return {c: v for c, v in (cells or {}).items() if c in _JOB_CELL_IDS}
 

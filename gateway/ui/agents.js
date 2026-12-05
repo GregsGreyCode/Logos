@@ -267,6 +267,16 @@ export async function agentsView(root, [agentArg, sub]) {
           h('div', { class: 'row' }, del)] });
       cards.push(c.card);
     }
+    // Paused by Settings › Permissions (5 Dec): the job is out of the agent, so it cannot run and find nothing; it
+    // comes back by itself when that access does (gateway/permission_table.paused_routines). Nothing to switch here.
+    for (const p of rt.paused || []) {
+      const title = p.name.charAt(0).toUpperCase() + p.name.slice(1);
+      cards.push(h('section', { class: 'card routine off routine-paused', 'aria-label': title },
+        h('div', { class: 'routine-head' }, h('span', { class: 'routine-title' }, h('strong', {}, title),
+          h('span', { class: 'when routine-sum' }, `Paused: ${agent.display_name} ${p.why}.`),
+          h('span', { class: 'when' }, p.waits ? `It stops when ${agent.display_name} next starts.`
+            : 'It starts again by itself when that is turned back on in Settings › Permissions.')))));
+    }
     const behindRow = (j) => h('div', { class: 'row-item' },
       h('span', { class: 'row-main' }, j.label),
       h('span', { class: 'row-meta' }, schedule(j.schedule), ' · ',
