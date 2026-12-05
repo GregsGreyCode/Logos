@@ -144,7 +144,10 @@ every 10 minutes, in the agent: vault_digest.py ──► notes, then tidy (rete
   (`vault/previews/<id>.jpg`, at most 2000 pixels), and opening the photo on the Vault screen shows that copy,
   since most browsers cannot show HEIC; Download still gives the original. The model reads it as a JPEG, and a
   HEIC photo handed to the web reader (`file_request`) goes as a JPEG too. A HEIC kept before this was readable
-  is read again once. In chat, a browser that can read HEIC (Safari) sends the photo as a JPEG.
+  is read again once. In chat a HEIC photo is sent as a JPEG: made by the browser where it can read HEIC
+  (Safari), else by the dashboard (`POST /api/v2/media/heic-jpeg`, `gateway/heic_preview.py`: a throwaway
+  agent-image container with no network and nothing mounted, nothing kept). A HEIC photo already in a chat is
+  shown the same way; one that cannot be read is a "Photo (HEIC)" tile that saves the original.
 - **Safe paths:** the browser names a file by its id (12 hex characters) only. The id is looked up in the vault's
   own meta; the path there must be `files/<yyyy>/<mm>/<id><ext>`, must resolve inside the vault and must not be a
   link. Ids and paths reach the helper container as variables, never in its script. A change (Pin, Delete,

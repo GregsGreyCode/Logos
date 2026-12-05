@@ -1,8 +1,9 @@
 // Voice notes, images and files in a chat (22 Nov: so Element X is not needed to hear or see
 // them). In an encrypted room a file is encrypted on its own (AES-CTR, the key in the message, which is
 // itself end-to-end encrypted): this browser downloads the ciphertext through Logos and decrypts it
-// here, as Element does. Nothing readable passes through the server. Sending works the same way back.
-import { h, icon, ICONS } from './util.js';
+// here, as Element does. Nothing readable passes through the server (but for an iPhone photo this browser cannot
+// show: it is handed to the dashboard to be made a JPEG, below). Sending works the same way back.
+import { h, icon, ICONS, api } from './util.js';
 
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const unb64 = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (String(s).length % 4)) % 4)), (c) => c.charCodeAt(0));
@@ -42,21 +43,50 @@ async function download(c, mxc) {
   return r.arrayBuffer();
 }
 // An object URL for the file in a message's content (encrypted: content.file; plain: content.url).
-export function mediaUrl(c, content, thumb = false) {
+// ``raw``: the file as it was sent (an iPhone photo is otherwise made a JPEG for this browser, if it cannot show it).
+export function mediaUrl(c, content, thumb = false, { raw = false } = {}) {
   const enc = thumb ? (content.info && content.info.thumbnail_file) || content.file : content.file;
   const plain = thumb ? (content.info && content.info.thumbnail_url) || content.url : content.url;
   const mxc = enc ? enc.url : plain;
   if (!mxc) return Promise.reject(new Error('no file'));
-  if (!cache.has(mxc)) {
-    cache.set(mxc, (async () => {
+  const key = raw ? `${mxc}#raw` : mxc;
+  if (!cache.has(key)) {
+    cache.set(key, (async () => {
       let data = await download(c, mxc);
       if (enc) data = await decryptAttachment(data, enc);
       const type = (thumb && content.info && content.info.thumbnail_info && content.info.thumbnail_info.mimetype)
         || (content.info && content.info.mimetype) || 'application/octet-stream';
-      return URL.createObjectURL(new Blob([data], { type }));
-    })().catch((e) => { cache.delete(mxc); throw e; }));
+      let blob = new Blob([data], { type });
+      if (!raw && isHeic(content) && /^image\//.test(type)) blob = await viewable(blob);
+      const u = URL.createObjectURL(blob);
+      if (blob.type === 'image/jpeg' && !/^image\/jpe?g$/i.test(type)) converted.add(u);
+      return u;
+    })().catch((e) => { cache.delete(key); throw e; }));
   }
-  return cache.get(mxc);
+  return cache.get(key);
+}
+
+// An iPhone (HEIC) photo (5 Dec): most browsers (all but Safari) cannot show one, so the dashboard makes a JPEG
+// of it (gateway/heic_preview.py) to show and to send. Its original bytes are given there only for that.
+const HEIC = /\.(heic|heif)$/i;
+const HEIC_TYPE = /^image\/hei[cf]/i;
+const converted = new Set();                   // object URLs of a JPEG made from a HEIC photo
+export const isHeic = (content) => HEIC_TYPE.test((content.info && content.info.mimetype) || (content.file && content.file.mimetype) || '')
+  || HEIC.test(content.body || '');
+const decodes = (blob) => createImageBitmap(blob).then((b) => { b.close?.(); return true; }, () => false);
+export async function serverJpeg(blob) {
+  try {
+    const r = await api('/api/v2/media/heic-jpeg', { method: 'POST', raw: blob, headers: { 'Content-Type': 'application/octet-stream' } });
+    if (!r.ok) return null;
+    const j = await r.blob();
+    return j.size ? new Blob([j], { type: 'image/jpeg' }) : null;
+  } catch (e) { return null; }
+}
+async function viewable(blob) {
+  if (await decodes(blob)) return blob;        // Safari
+  const j = await serverJpeg(blob);
+  if (!j) throw new Error('a HEIC photo this browser cannot show');
+  return j;
 }
 
 const size = (n) => (!n ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -103,9 +133,18 @@ export function imageThumb(c, content) {
   if (w && hgt) img.style.aspectRatio = `${w} / ${hgt}`;
   const box = h('button', { type: 'button', class: 'mx-img-box', 'aria-label': `Open the image${content.body ? `: ${content.body}` : ''}` }, img);
   mediaUrl(c, content, true).then((u) => { img.src = u; }).catch(() => mediaUrl(c, content).then((u) => { img.src = u; }))
-    .catch(() => box.replaceChildren(h('em', { class: 'when' }, 'This image could not be opened.')));
+    .catch(() => { if (isHeic(content)) box.replaceWith(heicTile(c, content)); else box.replaceChildren(h('em', { class: 'when' }, 'This image could not be opened.')); });
   box.addEventListener('click', (e) => { e.stopPropagation(); viewer(c, content); });
   return box;
+}
+
+// An iPhone photo no JPEG could be made of: a tile that says so, and a tap saves the photo as it was sent.
+function heicTile(c, content) {
+  const card = fileCard(c, { ...content, info: { ...(content.info || {}), mimetype: 'image/heic' } }, 'm.file', { raw: true });
+  card.classList.add('mx-heic');
+  card.querySelector('.mx-file-ico').replaceChildren('📷');
+  card.querySelector('.when').textContent = 'Photo (HEIC) · tap to save';
+  return card;
 }
 
 // Full screen: the image fitted to the screen; pinch or double-tap to zoom, Save, and ✕ (or a tap on the
@@ -125,12 +164,12 @@ function viewer(c, content) {
   img.addEventListener('touchstart', (e) => { y0 = e.touches.length === 1 && img.classList.contains('zoomed') === false ? e.touches[0].clientY : null; }, { passive: true });
   img.addEventListener('touchend', (e) => { if (y0 !== null && e.changedTouches[0].clientY - y0 > 120) close(); y0 = null; });
   img.addEventListener('dblclick', () => img.classList.toggle('zoomed'));
-  mediaUrl(c, content).then((u) => { img.src = u; save.href = u; }).catch(() => { img.replaceWith(h('p', { class: 'when' }, 'This image could not be opened.')); });
+  mediaUrl(c, content).then((u) => { img.src = u; save.href = u; if (converted.has(u)) save.download = (content.body || 'photo').replace(HEIC, '') + '.jpg'; }).catch(() => { img.replaceWith(h('p', { class: 'when' }, 'This image could not be opened.')); });
   document.body.append(layer);
 }
 
 // A file or a video: its name and size; a tap opens it (a video plays in the bubble).
-export function fileCard(c, content, kind) {
+export function fileCard(c, content, kind, { raw = false } = {}) {
   const name = content.body || 'A file';
   const card = h('button', { type: 'button', class: 'mx-file' },
     h('span', { class: 'mx-file-ico', 'aria-hidden': 'true' }, kind === 'm.video' ? '▶' : icon(ICONS.file)),
@@ -139,7 +178,7 @@ export function fileCard(c, content, kind) {
     e.stopPropagation();
     card.disabled = true;
     try {
-      const u = await mediaUrl(c, content);
+      const u = await mediaUrl(c, content, false, { raw });
       if (kind === 'm.video') card.replaceWith(h('video', { class: 'mx-video', src: u, controls: '', autoplay: '', playsinline: '' }));
       else { const a = h('a', { href: u, download: name, target: '_blank', rel: 'noopener' }); document.body.append(a); a.click(); a.remove(); }
     } catch (err) { card.querySelector('.when').textContent = 'This file could not be opened.'; }
@@ -159,9 +198,9 @@ export function sendPrepared(c, roomId, content, { threadId = null, extra = {} }
   const msg = { ...content, ...extra };
   return threadId ? c.sendMessage(roomId, threadId, msg) : c.sendMessage(roomId, msg);
 }
-// An iPhone (HEIC) photo: most browsers cannot show one, so where this browser can read it (Safari) it is sent
-// as a JPEG; elsewhere it goes as it is, as a photo (the agent turns it into a picture it can see).
-const HEIC = /\.(heic|heif)$/i;
+// An iPhone (HEIC) photo: most browsers cannot show one, so it is sent as a JPEG: made here where this browser
+// can read it (Safari), else by the dashboard (5 Dec); if neither can, it goes as it is, as a photo (the agent
+// turns it into a picture it can see, and the bubble shows a "Photo (HEIC)" tile).
 export async function asJpeg(file) {
   if (!(/^image\/hei[cf]/i.test(file.type) || HEIC.test(file.name || ''))) return file;
   try {
@@ -173,6 +212,8 @@ export async function asJpeg(file) {
     const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.9));
     if (blob) return new File([blob], (file.name || 'photo').replace(HEIC, '') + '.jpg', { type: 'image/jpeg' });
   } catch (e) { /* this browser cannot read HEIC */ }
+  const j = await serverJpeg(file);
+  if (j) return new File([j], (file.name || 'photo').replace(HEIC, '') + '.jpg', { type: 'image/jpeg' });
   return file.type ? file : new File([file], file.name, { type: 'image/heic' });
 }
 export async function prepareFile(c, roomId, file) {

@@ -522,6 +522,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _agent_identity.register(app)
     from gateway import vault_files as _vault_files        # F47 phase 3: an agent's Files (its vault), pin, delete, restore
     _vault_files.register(app)
+    from gateway import heic_preview as _heic_preview      # an iPhone (HEIC) photo as a JPEG, for a chat in any browser
+    _heic_preview.register(app)
     from gateway import push as _push                   # F37: phone notifications; its /_matrix/push route goes first
     _push.register(app, hermes_home)
     from gateway import activity as _activity           # what each agent did today (counts only)
