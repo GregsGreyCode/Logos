@@ -489,9 +489,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const beside = sideBits.openBeside || null;
   // A thread (any conversation but the main one) has the main one's "Chat ▾" pill at the right end, after the bell, where
   // it had a ≡ beside the title (2 Dec: the bell and "a DIFFERENT hamburger-style menu button sit glued right after
-  // the title"). Chat in it does what ≡ did: shows or hides the Chats list. Wide screens only: a phone keeps its ☰ Chats chip.
+  // the title"). Chat in it does what ≡ did: shows or hides the Chats list. On a phone too (5 Dec: there a thread had a
+  // bell where the main conversation has ⋯, so the two tops differed); the phone's ☰ Chats chip stays as well.
   const threadPill = threadId && !group && sideBits.chats ? viewPill(agent, 'chat', sideBits.chats) : null;
-  if (threadPill) threadPill.classList.add('wide-only');
   const headBar = threadId ? null : group
     ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true, beside })
     : agentBar(agent, 'chat', mxAgents, { tools, hotkey: true, beside, chats: pillChats });
@@ -603,12 +603,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // A group's header has no room for a bell (its name and who is in it; at every size): there only the struck-through bell
     // shows while it is muted (a tap opens the menu), and the menu is in the group's panel (≡) and the Chats list.
     // An agent's chat (5 Dec): muting is in the ⋯ menu at the right end, and the header shows the struck-through bell
-    // only while the chat is muted, as a group's does. A thread on a phone has no ⋯ (its ☰ Chats chip instead), so
-    // there the bell stays (.mute-also-in-menu, app.css).
+    // only while the chat is muted, as a group's does; a thread the same, at every size.
     const pill = headBar ? headBar.viewMenu : threadPill;
     const inMenu = !group && !!(pill && pill.setMute);
-    const bell = muteButton(room.roomId, { onlyWhenMuted: !!group || (inMenu && pill !== threadPill) });
-    if (inMenu) { off.push(pill.setMute(room.roomId)); if (pill === threadPill) muteSlot.classList.add('mute-also-in-menu'); }
+    const bell = muteButton(room.roomId, { onlyWhenMuted: !!group || inMenu });
+    if (inMenu) off.push(pill.setMute(room.roomId));
     muteSlot.replaceChildren(bell.el); off.push(bell.stop, closeMuteMenu);
     off.push(viewingRoom(room.roomId));
     const backToIt = () => { if (alive && document.visibilityState === 'visible') clearRoom(room.roomId); };

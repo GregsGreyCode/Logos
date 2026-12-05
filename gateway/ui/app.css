@@ -3543,6 +3543,12 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
   .chat-head.thread-head > h1.mx-thread-title { flex: 1 1 auto; min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-head.thread-head > .agent-menu { flex: none; }
 }
+/* On a phone (5 Dec) a thread's top is the main conversation's bar: as tall, its ⋯ as far from the edge and the top
+   (.in-agent .agent-bar above), not in the corner of the screen. */
+@media (max-width: 599px) {
+  .in-agent .chat > .chat-head.thread-head { min-height: 52px; padding: env(safe-area-inset-top) 12px 0 4px; box-sizing: border-box; }
+  .in-agent .chat > .chat-head.thread-head > .agent-menu { flex: none; margin-left: auto; }
+}
 .chat-head.with-bar { flex-wrap: nowrap; padding: 0; gap: 0; min-height: 0; border-bottom: 0; background: transparent; }
 @media (min-width: 600px) {
   .agent-bar.one-bar { min-height: 68px; padding: 0 24px 0 16px; background: var(--surface); border-bottom: 1px solid var(--line); z-index: 35; }
@@ -4099,7 +4105,6 @@ button.run-row { cursor: pointer; }
 .agent-mute-icon { display: inline-flex; flex: none; }
 .agent-mute-icon .icon { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .one-bar > .chat-mute-slot + .agent-menu, .one-bar > .chat-mute-slot:has(.chat-mute-btn:not([hidden])) { margin-left: 6px; }
-@media (min-width: 600px) { .mute-also-in-menu .chat-mute-btn:not(.muted) { display: none; } }
 
 /* Settings search, every row deep (settings-search.js): a result is the row's title and where it is. */
 .set-hits[hidden] { display: none; }
