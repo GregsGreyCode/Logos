@@ -1,6 +1,6 @@
 // A birthday in a phone's month (4-5 Dec: "🎂 Sam" is short, but with a name of four words the cake stood alone on
-// its line and the name was cut on the next). At 360 and 390 px: in the month a birthday is the cake and the first
-// name, the name starting on the cake's line and going on over the second when it is long; the month is 4px from
+// its line and the name was cut on the next). At 360 and 390 px: in the month a birthday is the first name and
+// then the cake ("Sam 🎂"), going on over the second line when the name is long; the month is 4px from
 // the screen's edges. In List and a day's sheet the whole name shows, wrapping as any title; opened, it is there in
 // full. Home's lines are one line as before. A desktop is as it was: the whole title in the month. The names are
 // made up. Honours $PORT.
@@ -54,15 +54,12 @@ for (const [n, vp, touch] of [['phone-360', { width: 360, height: 800 }, true], 
   const m = await lines(pill);
   if (touch) {
     ok(m.n === 2, `${n} month: the long first name goes over two lines (${m.n})`);
-    const firstLine = await pill.evaluate((el) => { const t = el.querySelector('.cal-bday-short').firstChild, r = document.createRange();
-      const top = (i, j) => { r.setStart(t, i); r.setEnd(t, j); return Math.round(r.getClientRects()[0].top); };
-      const name = t.data.indexOf('A'); return top(name, name + 2) === top(0, name - 1); });
-    ok(firstLine, `${n} month: the name starts on the cake's line`);
     const short = await lines(page.locator(`.cal-day[data-day="${day}"] .cal-pill`, { hasText: 'Bo' }).first());
     ok(short.n === 1 && !short.cut, `${n} month: a short birthday is whole on one line ("${short.text}")`);
     const edge = await page.locator('.cal-month').evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, innerWidth - r.right]; });
     ok(edge.every((x) => x >= 2 && x <= 6), `${n} month: 4px from each edge of the screen (${edge.map(Math.round)})`);
-    ok(m.text === '🎂 Alexandrina', `${n} month: the cake and the first name ("${m.text}")`);
+    ok(m.text === 'Alexandrina 🎂', `${n} month: the first name, then the cake ("${m.text}")`);
+    ok(short.text === 'Bo 🎂', `${n} month: a short one too ("${short.text}")`);
     ok((await pill.getAttribute('title')) === TITLE, `${n} month: the whole name is still its title`);
   } else {
     ok(m.text === TITLE, `${n} month: the whole title, as before ("${m.text}")`);

@@ -260,10 +260,11 @@ const YEARLY = {
 const NO_ENERGY = ['other', 'birthdays', 'anniversaries'];
 const yearlyOf = (e) => { const y = e && YEARLY[e.calendar]; return y && e[y.field] ? y : null; };
 // A birthday in a phone's month (5 Dec: "🎂" and a name of four words left the cake alone on its line): whether an
-// event is one, and its title with the first name only for a month's small cell ("🎂 Sam"); the whole name stays
+// event is one, and its title for a month's small cell: the first name only, then the cake ("Sam 🎂": 5 Dec); the whole name stays
 // in the lists and where it is opened.
 const isBirthday = (e) => yearlyOf(e) === YEARLY.birthdays;
-const shortBirthday = (e) => { const n = String(e.birthday || '').trim(); return n ? String(e.title || '').replace(n, n.split(/\s+/)[0]) : e.title || ''; };
+const shortBirthday = (e) => { const n = String(e.birthday || '').trim(), t = String(e.title || '');
+  return (n ? t.replace(n, n.split(/\s+/)[0]) : t).replace(/^🎂\s*(.+)$/u, '$1 🎂'); };
 // Its year: a birthday's "Born 6 December 1986" and "40 that day"; an anniversary's "Since 6 December 1986" and
 // "40 years that day".
 function bornOf(e) {

@@ -169,8 +169,8 @@
   .cal-num { font-size: 13px; line-height: 20px; align-self: center; }
   .cal-pill { -webkit-line-clamp: 2; font-size: 10px; line-height: 13px; padding: 0 3px; border-radius: 3px; border-left-width: 2px; overflow-wrap: break-word; hyphens: auto; }
   .cal-pill.span, .cal-pill.gap, .cal-pill.lane { height: 14px; padding-block: 0; }
-  /* A birthday (5 Dec): the cake and the first name ("🎂 Sam"). The name starts on the cake's line and, when it is
-     too long for it, goes on over the second (before, a long name left the cake alone on the first line). */
+  /* A birthday (5 Dec): the first name, then the cake ("Sam 🎂"). A name too long for the line goes on over the
+     second, broken where the line ends. */
   .cal-pill.bday { word-break: break-all; hyphens: manual; }
   .cal-pill.bday .cal-bday-full { display: none; }
   .cal-pill.bday .cal-bday-short { display: inline; }
