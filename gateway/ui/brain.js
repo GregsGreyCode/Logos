@@ -3,17 +3,18 @@
 //   folded, a folder's name steps into it (breadcrumb above, Back to come out), its arrow peeks inside.
 //   Page: breadcrumb, title, sections that fold (a long page opens mostly folded) with an outline to jump, links
 //   between pages that work ([[Page]] and relative .md links; a missing one dashed), "Linked from N pages", and the
-//   "ask the agent" box. On a desktop the tree stays on the left and Edit works as before; a phone shows one or the
-//   other (the address says which) and does not edit yet.
+//   "ask the agent" box. On a desktop the tree stays on the left; a phone shows one or the other (the address says which).
+//   Edit (phase 2, 5 Dec; brain-edit.js): the same editor on a phone (the whole screen) and a desktop, saving as you
+//   type, merging with changes made meanwhile; to-dos tick on the page itself; a new page goes in any folder.
 // Addresses: #/brain/<agent> (the whole brain), #/brain/<agent>/<folder>/ (a folder), #/brain/<agent>/<path>.md (a page).
-import { h, api, getJSON, when, markdown, none, loading, icon, ICONS, noteTitle, focusIfKeyboard, discardChanges, sheet } from './util.js';
+import { h, api, getJSON, when, markdown, none, loading, icon, ICONS, noteTitle, focusIfKeyboard, sheet } from './util.js';
 import { agentBar } from './agents-void.js';
 import { keepDraft } from './drafts.js';
 import { createRecorder } from './voice.js';
 import { resolver, sections, itemsIn, folderOf } from './brain-links.js';
 import { buildTree, brainTree, crumbs, folderName, pageTitle, ago, bi } from './brain-tree.js';
+import { openEditor, readPageDraft, dropPageDraft, armTodos, todoLines, toggleTodo } from './brain-edit.js';
 
-const NEW_IN = [['projects', 'Projects'], ['people', 'People'], ['topics', 'Topics']];
 const LONG_PAGE = 1800;            // characters of a page's body above which it opens mostly folded
 const phone = () => window.matchMedia('(max-width: 599px)').matches;
 
@@ -186,29 +187,37 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     }).filter(Boolean);
   }
 
+  // New page (phase 2): in the folder you are looking at (or any other), on a phone too. The editor opens on it.
   function newPageForm() {
     const title = h('input', { id: 'np-title', type: 'text', placeholder: 'Title', maxlength: '80' });
-    const folder = h('select', { id: 'np-folder' }, NEW_IN.map(([v, l]) => h('option', { value: v }, l)));
-    const note = h('div', { class: 'result when' });
+    const folder = h('select', { id: 'np-folder' });
+    const note = h('div', { class: 'result when', role: 'status' });
+    const fillFolders = (pick) => {
+      const all = index ? index.folders : [];
+      folder.replaceChildren(h('option', { value: '' }, 'The top of the brain'),
+        ...all.map((f) => h('option', { value: f }, f.split('/').map((_, i, a) => folderName(a.slice(0, i + 1).join('/'))).join(' › '))));
+      folder.value = all.includes(pick) ? pick : '';
+      hint();
+    };
+    const hint = () => { note.textContent = /^(inbox|daily)(\/|$)/.test(folder.value) ? `${agent.display_name} writes in this folder too.` : ''; };
+    folder.addEventListener('change', hint);
     const form = h('form', { class: 'new-page', hidden: true, onsubmit: async (e) => {
       e.preventDefault();
       if (!title.value.trim()) { note.textContent = 'Give the page a title.'; title.focus(); return; }
-      const r = await api(`${base}/page`, { method: 'POST', body: { folder: folder.value, title: title.value } });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) { note.textContent = out.message || 'Could not create the page.'; return; }
+      const r = await api(`${base}/page`, { method: 'POST', body: { folder: folder.value, title: title.value } }).catch(() => null);
+      const out = r ? await r.json().catch(() => ({})) : {};
+      if (!r || !r.ok) { note.textContent = out.message || 'Could not create the page.'; return; }
       memo.index.delete(agent.name);
       location.hash = `${link(out.path)}?edit`;
     } },
     h('label', { for: 'np-title', class: 'field-label' }, 'New page title'), title,
-    h('label', { for: 'np-folder', class: 'field-label' }, 'Goes under'), folder,
+    h('label', { for: 'np-folder', class: 'field-label' }, 'Goes in'), folder,
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn small-btn' }, 'Create'),
       h('button', { type: 'button', class: 'btn quiet small-btn', onclick: () => { form.hidden = true; opener.hidden = false; } }, 'Cancel')),
     note);
-    const here = () => { const top = (pagePath || at).split('/')[0]; return NEW_IN.some(([f]) => f === top) ? top : NEW_IN[0][0]; };
-    // Desktop only until phone editing comes (phase 2): a phone has no editor yet.
-    const opener = h('button', { type: 'button', class: 'btn mx-new brain-new wide-only', onclick: () => form.openFor(here()) }, icon(ICONS.plus), ' New page');
-    form.openFor = (f) => { folder.value = f; form.hidden = false; opener.hidden = true; focusIfKeyboard(title); };
-    return h('div', { class: 'wide-only bt-new' }, opener, form);
+    const opener = h('button', { type: 'button', class: 'btn mx-new brain-new', onclick: () => form.openFor(pagePath ? folderOf(pagePath) : at) }, icon(ICONS.plus), ' New page');
+    form.openFor = (f) => { fillFolders(f); form.hidden = false; opener.hidden = true; focusIfKeyboard(title); };
+    return h('div', { class: 'bt-new' }, opener, form);
   }
 
   function pinButton(path, label) {
@@ -382,6 +391,10 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     const body = d.text.replace(/^# .*\n?/, '');
     const opts = { link: linkFor(d.path) };
     const { intro, parts, heads } = sections(body);
+    // To-dos tick on the page: each part knows how many of the page's to-dos come before its first
+    const todosBefore = [0];
+    [intro, ...parts.map((x) => x.body)].forEach((t, i) => todosBefore.push(todosBefore[i] + todoLines(t).length));
+    const tick = (k, words) => tickTodo(d, k, words);
     const key = `${agent.name}:${d.path}`;
     const long = body.length > LONG_PAGE;
     const kept = foldsOf(key);
@@ -394,7 +407,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
       const btn = h('button', { type: 'button', class: 'fold-head', 'aria-expanded': String(open.has(n)), 'aria-controls': id },
         h('span', { class: `bt-chev-icon${open.has(n) ? ' open' : ''}`, 'aria-hidden': 'true' }, bi('chevron')),
         h('span', { class: 'fold-title' }, plainWords(s.title)), count);
-      const fill = () => { if (!holder.childElementCount) holder.replaceChildren(...(s.body.trim() ? markdown(s.body, opts) : [h('p', { class: 'when' }, 'Nothing under this heading yet.')])); };
+      const fill = () => { if (!holder.childElementCount) { holder.replaceChildren(...(s.body.trim() ? markdown(s.body, opts) : [h('p', { class: 'when' }, 'Nothing under this heading yet.')])); armTodos(holder, todosBefore[n + 1], tick); } };
       const set = (on) => {
         if (on) { open.add(n); fill(); } else open.delete(n);
         holder.hidden = !on; count.hidden = on; btn.setAttribute('aria-expanded', String(on));
@@ -422,17 +435,20 @@ export async function brainView(root, [agentArg, ...pathParts]) {
       if (target) { target.scrollIntoView({ block: 'start', behavior: 'smooth' }); target.focus({ preventScroll: true }); }
     };
     const backlinks = h('section', { class: 'bt-backlinks', hidden: true, 'aria-label': 'Pages that link here' });
+    const introEl = h('div', { class: 'doc-intro' }, ...(body.trim() ? markdown(intro, opts) : [h('p', { class: 'when' }, 'This page is empty.')]));
+    armTodos(introEl, 0, tick);
     head.replaceChildren(crumbs(folderOf(d.path), folderLink, { lastIsLink: true }),
       h('div', { class: 'doc-title-row' }, h('h1', {}, noteTitle(d.title)),
         h('div', { class: 'doc-tools' },
           heads && heads.length > 1 ? h('button', { type: 'button', class: 'icon-btn bt-outline', 'aria-label': 'Outline: jump to a section', title: 'Outline', onclick: () => outline(heads, openSection) }, bi('outline')) : null,
           pinButton(d.path, noteTitle(d.title)),
-          h('button', { type: 'button', class: 'btn quiet small wide-only', onclick: () => edit(d) }, icon(ICONS.pencil), ' Edit'))),
-      d.modified ? h('p', { class: 'doc-meta' }, icon(ICONS.clock), ` Changed ${ago(d.modified)}`) : null);
+          h('button', { type: 'button', class: 'btn quiet small bt-edit', 'aria-label': 'Edit this page', onclick: () => edit(d) }, icon(ICONS.pencil), h('span', { class: 'btn-words' }, ' Edit')))),
+      d.modified ? h('p', { class: 'doc-meta' }, icon(ICONS.clock), ` Changed ${ago(d.modified)}${d.last_by ? ` by ${d.last_by === 'agent' ? agent.display_name : d.last_by}` : ''}`) : null,
+      draftNotice(d));
     article.replaceChildren(head,
       ask || askBox(d.path),
       h('div', { class: 'doc-body' },
-        ...(body.trim() ? markdown(intro, opts) : [h('p', { class: 'when' }, 'This page is empty.')]),
+        introEl,
         ...foldEls.map((f) => f.el),
         parts.length > 1 ? h('div', { class: 'fold-foot' }, allBtn) : null,
         backlinks),
@@ -455,104 +471,47 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     }).catch(() => {});
   }
 
-  // ── edit a page by hand (desktop; unchanged until phase 2) ─────────────
-  function edit(d) {
-    const area = h('textarea', { id: 'page-text', class: 'editor', spellcheck: 'true' });
-    area.value = d.text;
-    const preview = h('div', { class: 'preview', 'aria-label': 'Preview' });
-    const note = h('div', { class: 'result when' });
-    // Save greyed until the text changed, Cancel asks before changes are lost, the bar with both stays in view on a
-    // phone (3 Dec: "users need to be able to see that there is a save button").
-    let saveBtn = null;
-    const changed = () => area.value !== d.text;
-    const paint = () => {
-      preview.replaceChildren(...markdown(area.value, { link: linkFor(d.path) }));
-      if (saveBtn && !saveBtn.dataset.busy) saveBtn.disabled = !changed();
-    };
-    area.addEventListener('input', paint);
-    paint();
-    let beforeTidy = null;
+  // ── edit a page by hand (phase 2: brain-edit.js) ───────────────────────────────────────────────────────────
+  let editor = null;
+  function edit(d, draft = readPageDraft(agent.name, d.path)) {
+    if (editor) return;
+    if (draft && draft.text === d.text) { dropPageDraft(agent.name, d.path); draft = null; }
+    pagePath = d.path; at = folderOf(d.path); setMode();
+    editor = openEditor({ agent, base, page: { ...d }, draft, mount: article, linkFor, pages: () => (index ? index.pages : []),
+      onClose: async ({ kept }) => {
+        editor = null;
+        if (!alive) return;
+        await refreshIndex(true).catch(() => {});
+        if (alive && pagePath === d.path) await showPage(d.path);
+        if (kept && alive) article.querySelector('.bt-draft')?.scrollIntoView({ block: 'nearest' });
+      } });
+  }
 
-    // Wrap or prefix the selected lines, the way a formatting button would.
-    const selection = () => [area.selectionStart, area.selectionEnd];
-    const replace = (start, end, text, selStart = start, selEnd = start + text.length) => {
-      area.setRangeText(text, start, end, 'preserve');
-      area.setSelectionRange(selStart, selEnd);
-      area.focus();
-      paint();
-    };
-    const wrapIn = (mark) => () => {
-      const [s, e] = selection();
-      const picked = area.value.slice(s, e) || 'text';
-      replace(s, e, `${mark}${picked}${mark}`, s + mark.length, s + mark.length + picked.length);
-    };
-    const prefix = (mark) => () => {
-      const [s, e] = selection();
-      const from = area.value.lastIndexOf('\n', s - 1) + 1;
-      const to = area.value.indexOf('\n', e) === -1 ? area.value.length : area.value.indexOf('\n', e);
-      const lines = area.value.slice(from, to).split('\n')
-        .map((l) => (l.trim() ? mark + l.replace(/^(#{1,6}\s+|[-*]\s+(\[[ x]\]\s+)?)/, '') : l));
-      replace(from, to, lines.join('\n'));
-    };
-    const tool = (label, title, fn) => h('button', { type: 'button', class: 'tool', title, 'aria-label': title, onclick: fn }, label);
+  // Words typed in the editor and not saved yet (a lost signal, a closed tab): offered back on the page.
+  function draftNotice(d) {
+    const draft = readPageDraft(agent.name, d.path);
+    if (!draft || draft.text === d.text) { if (draft) dropPageDraft(agent.name, d.path); return null; }
+    const box = h('div', { class: 'notice bt-draft', role: 'status' },
+      h('span', {}, `You have changes to this page not saved yet, from ${when(Math.round(draft.at / 1000))}.`),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'btn small', onclick: () => edit(d, draft) }, 'Keep editing'),
+        h('button', { type: 'button', class: 'btn quiet small', onclick: () => { dropPageDraft(agent.name, d.path); box.remove(); } }, 'Discard')));
+    return box;
+  }
 
-    const undo = h('button', { type: 'button', class: 'tool', hidden: true, onclick: () => {
-      if (beforeTidy == null) return;
-      area.value = beforeTidy; beforeTidy = null; undo.hidden = true; note.textContent = 'Tidy-up undone.'; paint();
-    } }, 'Undo tidy');
-    const tidy = h('button', { type: 'button', class: 'tool accent', title: 'Let the model fix headings, lists and spacing. It may not change what the notes say.' }, 'Tidy formatting');
-    tidy.addEventListener('click', async () => {
-      let [s, e] = selection();
-      if (s === e) { s = 0; e = area.value.length; }
-      const part = area.value.slice(s, e);
-      tidy.disabled = true;
-      note.textContent = s === 0 && e === area.value.length ? 'Tidying the whole page…' : 'Tidying the selected text…';
-      const r = await api(`${base}/reformat`, { method: 'POST', body: { text: part } });
-      const out = await r.json().catch(() => ({}));
-      tidy.disabled = false;
-      if (!r.ok) { note.textContent = out.message || 'Could not tidy that.'; return; }
-      beforeTidy = area.value;
-      replace(s, e, out.text);
-      undo.hidden = false;
-      note.textContent = 'Tidied. Check it reads right, then Save. Nothing is saved until you do.';
-    });
-
-    const save = h('button', { type: 'button', class: 'btn fs-save', disabled: '' }, 'Save');
-    saveBtn = save;
-    save.addEventListener('click', async () => {
-      if (!changed()) return;
-      save.disabled = true; save.dataset.busy = '1';
-      note.textContent = 'Saving…';
-      const r = await api(`${base}/page`, { method: 'PUT', body: { path: d.path, text: area.value, modified: d.modified } });
-      const out = await r.json().catch(() => ({}));
-      delete save.dataset.busy;
-      if (!r.ok) {
-        save.disabled = false;
-        note.textContent = out.message || 'Could not save.';
-        return;
-      }
-      await refreshIndex(true);
-      showPage(d.path);
-    });
-
-    const cancel = h('button', { type: 'button', class: 'btn quiet small fs-cancel', onclick: async () => {
-      if (changed() && !await discardChanges()) return;
-      showPage(d.path);
-    } }, 'Cancel');
-    save.classList.add('small');
-    article.replaceChildren(
-      h('div', { class: 'doc-head editing' }, h('h1', {}, noteTitle(d.title)), h('span', { class: 'doc-state' }, 'Editing'),
-        h('div', { class: 'doc-actions' }, cancel, save)),
-      h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Formatting' },
-        h('div', { class: 'seg', role: 'group', 'aria-label': 'Format the selection' },
-          tool('B', 'Bold', wrapIn('**')), tool('H', 'Heading', prefix('## ')), tool('List', 'Bullet list', prefix('- ')),
-          tool('To-do', 'To-do item', prefix('- [ ] ')), tool('Code', 'Code', wrapIn('`'))), tidy, undo),
-      h('div', { class: 'edit-split' },
-        h('div', {}, h('label', { for: 'page-text', class: 'label' }, 'Markdown'), area),
-        h('div', {}, h('div', { class: 'label' }, 'How it will look'), preview)),
-      note,
-      h('p', { class: 'when' }, 'Select text and press a button to format it. "Tidy formatting" works on the selection, or the whole page if nothing is selected. If the agent changes this page while you edit, your save is refused so nothing is lost.'));
-    area.focus();
+  // A to-do ticked on the page: that one line saved (merged with anything changed meanwhile, like any save).
+  async function tickTodo(d, k, words) {
+    const t = toggleTodo(d.text, k, words);
+    if (!t) { edit(d); return false; }                    // not the line it looks like: let them do it in the editor
+    let r, out;
+    try {
+      r = await api(`${base}/page`, { method: 'PUT', body: { path: d.path, text: t.text, base_text: d.text, base_version: d.version, editing: false } });
+      out = await r.json().catch(() => ({}));
+    } catch (e) { return false; }
+    if (!r.ok) { if (alive && pagePath === d.path) await showPage(d.path, true); return false; }
+    d.text = out.merged ? out.text : t.text; d.version = out.version;
+    if (out.merged && alive && pagePath === d.path) { await showPage(d.path, true); return false; }
+    return true;
   }
 
   // ── the listing: drawn from the copy kept since the last visit, then asked again ─────────────────────────
@@ -581,13 +540,14 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     if (!alive) return () => {};
     route(); setMode(); drawNav();
     if (pagePath && startEditing) {
-      const d = await getJSON(`${base}/page?path=${encodeURIComponent(pagePath)}`);
-      if (alive) { pageData = d; edit(d); }
+      history.replaceState(history.state, '', location.href.replace(/\?edit$/, ''));    // a reload shows the page
+      await showPage(pagePath);
+      if (alive && pageData && pageData.path === pagePath) edit(pageData);
     } else if (pagePath) await showPage(pagePath);
     else showOverview();
   } catch (e) {
     if (alive) article.replaceChildren(h('div', { class: 'notice' }, 'This brain could not be read.'));
     if (alive) browse.replaceChildren(h('div', { class: 'notice' }, 'This brain could not be read.'));
   }
-  return () => { alive = false; clearTimeout(timer); if (askVoice) askVoice.destroy(); askVoice = null; };
+  return () => { alive = false; clearTimeout(timer); if (askVoice) askVoice.destroy(); askVoice = null; if (editor) editor.leave(); };
 }

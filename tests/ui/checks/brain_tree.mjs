@@ -82,7 +82,7 @@ await phone.waitForTimeout(400);
 ok(/Linked from 4 pages/.test(await phone.locator('.bt-backlinks').innerText()), `phone: "Linked from 4 pages" (${(await phone.locator('.bt-backlinks').innerText().catch(() => '')).split('\n')[0]})`);
 ok(await phone.locator('.bt-backlinks .bl-link', { hasText: 'Notes of' }).count() === 1, 'phone: a daily note that links here is listed');
 await noObsidian(phone, 'phone page');
-ok(await phone.locator('.doc .wide-only').first().isHidden(), 'phone: no Edit yet (phase 2)');
+ok(await phone.locator('.doc-tools .bt-edit').isVisible(), 'phone: Edit on the page (phase 2)');
 // pin it, then it is on top of the brain
 await phone.locator('.doc-tools .bt-pin').click(); await phone.waitForTimeout(400);
 ok(await phone.locator('.doc-tools .bt-pin').getAttribute('aria-pressed') === 'true', 'phone: a page can be pinned');

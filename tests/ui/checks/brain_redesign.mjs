@@ -1,6 +1,7 @@
 // The Brain, redesigned to match the rest (24 Nov): the band is the title, the chat's agent switcher and the Chat | Brain |
 // Routines pill; search and one "New page" button head the page list; the page has Edit (pencil) on the right and the "ask the
-// agent" box docked at the bottom like the chat's; editing has Cancel and Save in the title row and a segmented toolbar.
+// agent" box docked at the bottom like the chat's; editing has a segmented toolbar. Brain phase 2 (5 Dec): editing saves as you type,
+// so the title row has whether it is saved and Done (brain_edit.mjs has the rest).
 // Brain phase 1 (4 Dec): the page list is the tree (brain_tree.mjs); search results take its place in the left column.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -37,7 +38,7 @@ ok(await page.locator('.brain-new').isVisible() && (await page.locator('.brain-n
 ok(await page.locator('.tree-add').count() === 0, 'page list: no + on every section');
 await page.locator('.brain-new').click(); await page.waitForTimeout(400);
 ok(await page.locator('.new-page:not([hidden])').isVisible() && !(await page.locator('.brain-new').isVisible()), 'New page opens the form in place');
-ok(await page.locator('#np-folder').inputValue() === 'projects', 'New page: the form opens on the section of the page you are on');
+ok(await page.locator('#np-folder').inputValue() === 'projects/House/Kitchen refit', `New page: the form opens on the folder of the page you are on (${await page.locator('#np-folder').inputValue()})`);
 await page.locator('.new-page .btn', { hasText: 'Cancel' }).click(); await page.waitForTimeout(300);
 ok(await page.locator('.brain-new').isVisible(), 'Cancel brings the button back');
 const edit = page.locator('.doc-head .btn', { hasText: 'Edit' });
@@ -47,13 +48,13 @@ ok(ask.y + ask.height >= Math.min(doc.y + doc.height, 900) - 40, `page: the ask 
 const send = await page.locator('.doc .ask-go').boundingBox();
 ok(Math.abs(send.width - 44) <= 2 && Math.abs(send.height - 44) <= 2, `page: a round icon send button (${Math.round(send.width)}px)`);
 await edit.click(); await page.waitForTimeout(700);
-ok(await page.locator('.doc-head.editing .doc-actions .btn', { hasText: 'Save' }).isVisible() && await page.locator('.doc-head.editing .doc-actions .btn', { hasText: 'Cancel' }).isVisible(), 'editing: Cancel and Save in the title row');
-ok(await page.locator('.toolbar .seg .tool').count() === 5, 'editing: the formatting buttons are one segmented control');
+ok(await page.locator('.doc-head.editing .doc-actions .btn', { hasText: 'Done' }).isVisible() && (await page.locator('.doc-head.editing .be-state').innerText()).includes('Saved'), 'editing: "Saved" and Done in the title row');
+ok(await page.locator('.toolbar .seg .tool').count() >= 5, 'editing: the formatting buttons are one segmented control');
 ok((await page.locator('.doc-head.editing h1').innerText()).startsWith('Editing') === false, 'editing: the page keeps its title (a small "Editing" tag says the state)');
 const head = await page.locator('.doc-head.editing').evaluate((el) => getComputedStyle(el).flexDirection);
 ok(head === 'row', `editing: the title row stays a row (${head})`);
-await page.locator('.doc-head.editing .btn', { hasText: 'Cancel' }).click(); await page.waitForTimeout(500);
-ok(await page.locator('.doc-head .btn', { hasText: 'Edit' }).isVisible(), 'Cancel returns to the page');
+await page.locator('.doc-head.editing .btn', { hasText: 'Done' }).click(); await page.waitForTimeout(700);
+ok(await page.locator('.doc-head .btn', { hasText: 'Edit' }).isVisible(), 'Done returns to the page');
 // the phone keeps a search on top of the tree
 const phone = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 await phone.goto(`${BASE}/#/brain/gary`); await phone.waitForTimeout(2500);

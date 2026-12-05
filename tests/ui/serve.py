@@ -1097,6 +1097,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if p.startswith('/auth/lock'):
             code, out = lock_api('POST', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.locked_out(p): return
+        if p.startswith('/api/v2/agents/gary/brain/'):               # Brain phase 2 (5 Dec): new pages, "editing" notes
+            got = BRAIN.post(p, body)
+            if got: return self.send(got[0], json.dumps(got[1]).encode(), 'application/json')
         if p.startswith('/auth/passkeys'):
             code, out = passkeys_api('POST', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
         if PASSKEYS['on'] and p in ('/auth/login', '/auth/logout', '/auth/refresh'):

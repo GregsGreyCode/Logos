@@ -94,6 +94,8 @@ def _pages():
 
 PAGES = _pages()
 SHELF = {"pins": [], "recent": []}
+# Brain phase 2 (5 Dec): saves as the real one does them (brain_merge), each counted, with a history per page
+SAVES = {"puts": [], "editing": [], "history": {}}
 
 
 def index():
@@ -130,9 +132,18 @@ def get(path, query, headers):
         if not p or p.get("conflict"):
             return 404, {"error": "no_page", "message": "There is no page there."}, {}
         rel = p["path"]
+        if query.get("rev"):
+            old = next((c for c in SAVES["history"].get(rel, []) if c["rev"] == query["rev"]), None)
+            if not old:
+                return 404, {"error": "no_page"}, {}
+            return 200, {"path": rel, "title": p["title"], "text": old["text"], "rev": old["rev"],
+                         "version": hashlib.sha256(old["text"].encode()).hexdigest()}, {}
         SHELF["recent"] = ([rel] + [x for x in SHELF["recent"] if x != rel])[:12]
         return 200, {"path": rel, "folder": rel.rsplit("/", 1)[0] if "/" in rel else "", "title": p["title"], "text": p["text"],
-                     "modified": p["modified"], "version": hashlib.sha256(p["text"].encode()).hexdigest()}, {}
+                     "modified": p["modified"], "version": hashlib.sha256(p["text"].encode()).hexdigest(),
+                     "last_by": p.get("last_by"), "key": rel in b.KEY_PAGES, "agent_managed": b.agent_managed(rel)}, {}
+    if path == base + "/history":
+        return 200, {"path": query.get("path", ""), "changes": SAVES["history"].get(query.get("path", ""), [])[::-1]}, {}
     if path == base + "/shelf":
         return 200, SHELF, {}
     if path == base + "/changes":
@@ -161,7 +172,40 @@ def get(path, query, headers):
     return None
 
 
+def _remember(path, text, who):
+    hist = SAVES["history"].setdefault(path, [])
+    hist.append({"rev": hashlib.sha1(f"{len(hist)}{text}".encode()).hexdigest()[:12], "when": int(time.time()), "who": who,
+                 "added": 1, "removed": 0, "path": path, "text": text})
+
+
 def put(path, body):
+    from gateway import brain_merge, brain_reader as b
+    if path == "/api/v2/agents/gary/brain/page":
+        p = PAGES.get(str(body.get("path") or ""))
+        if not p or p.get("conflict"):
+            return 404, {"error": "no_page", "message": "There is no page there."}
+        SAVES["puts"].append({k: body.get(k) for k in ("path", "text", "base_version", "editing")})
+        mine, now = brain_merge.norm(body.get("text", "")), p["text"]
+        try:
+            b.check_key_page(p["path"], mine)
+        except b.KeyPage as e:
+            return 400, {"error": "key_page", "message": str(e)}
+        base = body.get("base_text")
+        expect = body.get("base_version") or hashlib.sha256(str(base).encode()).hexdigest()
+        out = {"ok": True, "path": p["path"]}
+        if hashlib.sha256(now.encode()).hexdigest() != expect:
+            m = brain_merge.merge3(base or "", now, mine)
+            if not m["clean"]:
+                return 409, {"error": "conflict", "message": "Changed on the same lines.", "parts": m["parts"], "theirs_text": now,
+                             "version": hashlib.sha256(now.encode()).hexdigest()}
+            mine = m["text"]
+            out.update(merged=True, text=mine)
+        if not _remember_once(p["path"]):
+            _remember(p["path"], now, "agent")
+        p.update(text=mine, modified=int(time.time()), last_by="Gary")
+        _remember(p["path"], mine, "Gary")
+        out.update(version=hashlib.sha256(mine.encode()).hexdigest(), modified=p["modified"])
+        return 200, out
     if path == "/api/v2/agents/gary/brain/pins":
         p = str(body.get("path") or "")
         SHELF["pins"] = [x for x in SHELF["pins"] if x != p] + ([p] if body.get("pinned") else [])
@@ -169,5 +213,37 @@ def put(path, body):
     return None
 
 
+def _remember_once(path):
+    return bool(SAVES["history"].get(path))
+
+
+def post(path, body):
+    if path == "/api/v2/agents/gary/brain/editing":
+        SAVES["editing"].append({"path": body.get("path"), "open": body.get("open")})
+        return 200, {"ok": True}
+    if path == "/api/v2/agents/gary/brain/page":
+        from gateway import brain_reader as b
+        try:
+            rel = b.new_page_path(str(body.get("folder") or ""), str(body.get("title") or ""))
+        except b.BrainError as e:
+            return 400, {"error": "not_created", "message": str(e)}
+        if rel in PAGES:
+            return 400, {"error": "not_created", "message": "A page with that name already exists."}
+        title = " ".join(str(body["title"]).split())
+        PAGES[rel] = {"path": rel, "title": title, "modified": int(time.time()), "text": f"# {title}\n\n"}
+        return 200, {"ok": True, "path": rel, "modified": PAGES[rel]["modified"]}
+    if path == "/api/v2/agents/gary/brain/__agent_edit":       # the checks: the agent changes a page meanwhile
+        p = PAGES[body["path"]]
+        p.update(text=body["text"], modified=int(time.time()))
+        return 200, {"ok": True}
+    if path == "/api/v2/agents/gary/brain/__saves":
+        return 200, {"puts": SAVES["puts"], "editing": SAVES["editing"]}
+    return None
+
+
 def reset():
+    global PAGES
     SHELF["pins"], SHELF["recent"] = [], []
+    PAGES.clear()
+    PAGES.update(_pages())
+    SAVES.update(puts=[], editing=[], history={})
