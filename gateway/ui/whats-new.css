@@ -19,7 +19,7 @@
   .wn-ok { flex: 0 0 auto; }
 }
 .wn-page { margin: 0; gap: 18px; }
-.wn-switch { margin-top: 8px; }
+.wn-switch { margin-bottom: 8px; }   /* first on the page (5 Dec), a little apart from the changes under it */
 /* After an update (#/settings/whatsnew?since=…): what is new since this device's last version, first and highlighted. */
 /* Its words line up with the headings outside it ("Earlier", "After updates"): the box reaches out by its own padding and
    border (4 Dec: "Today" in the box sat 17 px to the right of "Yesterday" under it). */

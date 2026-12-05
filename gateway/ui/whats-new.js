@@ -179,7 +179,8 @@ export function start() {
 }
 
 // Settings › What's new: the last 30 days, the same words, for everyone. One line at the top (3 Dec); the days'
-// changes are content (.st-content), not settings; the switch is a row at the foot, as on every Settings page.
+// changes are content (.st-content), not settings; the switch comes first, above the changes (5 Dec: easy to find
+// without scrolling past 30 days of them), and stays put while they load.
 // After an update (#/settings/whatsnew?since=<the version before>): "New since your last update" first, highlighted,
 // with "Small fixes and improvements" when nothing there is worth a line, and Done back to where the person was.
 export function whatsNewPage(body) {
@@ -188,7 +189,8 @@ export function whatsNewPage(body) {
   const back = since ? returnRoute() : '';
   const top = () => intro({ title: "What's new", short: since ? 'Logos was updated. Here is what changed.' : 'What changed in Logos over the last 30 days.' });
   const done = () => { try { sessionStorage.removeItem(BACK_KEY); } catch (e) { /* none */ } location.hash = back || '#/home'; };
-  body.replaceChildren(blocks(top(), loading('rows', 4)));
+  const sw = showSwitch();
+  body.replaceChildren(blocks(top(), sw, loading('rows', 4)));
   getJSON(withZone('/api/v2/whats-new/history', since ? { since } : {})).then((d) => {
     if (!alive) return;
     const groups = (d && d.groups) || [];
@@ -199,17 +201,16 @@ export function whatsNewPage(body) {
     fresh.length ? h('div', { class: 'wn-body' }, ...lines(fresh, 0, { details: true })) : h('p', { class: 'wn-small' }, 'Small fixes and improvements.')) : '';
     // Read: the morning sheet need not say it again (whats_new.py: this version is seen).
     if (since && d && d.commit) post('/api/v2/whats-new/seen', { commit: d.commit });
-    body.replaceChildren(blocks(top(), freshBlock,
+    body.replaceChildren(blocks(top(), sw, freshBlock,
       groups.length ? block('wn-body wn-page st-content', since ? h('h2', { class: 'wn-earlier' }, 'Earlier') : '', ...lines(groups, 0, { details: true }))
-        : since ? '' : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' })),
-      showSwitch()));
+        : since ? '' : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' }))));
   }).catch(() => {
     if (alive) body.replaceChildren(blocks(emptyState({ icon: 'update', heading: 'Could not load what changed', text: 'Try again in a moment.' })));
   });
   return () => { alive = false; };
 }
 
-// Settings › Notifications (and the foot of Settings › What's new): the pop-up after updates, on or off. A group of
+// Settings › Notifications (and the top of Settings › What's new): the pop-up after updates, on or off. A group of
 // its own, under its heading.
 export function showSwitch({ title = 'After updates' } = {}) {
   const note = h('p', { class: 'when appearance-note', role: 'status' });

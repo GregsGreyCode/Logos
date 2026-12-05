@@ -28,6 +28,13 @@ async function setup(viewport, phone, look = null) {
   return { ctx, page, errs, s };
 }
 const panel = (page) => page.locator('.wn-panel');
+// Settings › What's new: the "After updates" switch sits above the list of changes, in the page and on screen.
+const switchFirst = (page) => page.evaluate(() => {
+  const sw = document.querySelector('.settings-body .wn-switch');
+  const list = document.querySelector('.settings-body .wn-fresh') || document.querySelector('.settings-body .wn-page');
+  if (!sw || !list) return false;
+  return !!(sw.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) && sw.getBoundingClientRect().bottom <= list.getBoundingClientRect().top;
+});
 
 // ── a phone ──
 {
@@ -63,7 +70,8 @@ const panel = (page) => page.locator('.wn-panel');
   ok(page.url().endsWith('#/settings/whatsnew') && await panel(page).count() === 0, 'See everything opens Settings › What\'s new');
   const pageText = await page.locator('.settings-body').innerText();
   ok(/friday 27 november/i.test(pageText) && pageText.includes('Phone: the bottom bar is yours to choose'), 'which lists the last 30 days');
-  ok(pageText.includes("Show what's new after updates"), 'with the switch at its foot');
+  ok(pageText.includes("Show what's new after updates"), 'with the switch');
+  ok(await switchFirst(page), 'the switch comes first, above the changes');
   await page.screenshot({ path: `${OUT}/whats-new-page-phone.png`, fullPage: false });
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);
   await ctx.close();
@@ -93,6 +101,8 @@ const panel = (page) => page.locator('.wn-panel');
   ok(await page.getByText("Show what's new after updates").count() === 1, "Settings › Notifications › Show what's new after updates");
   await page.evaluate(() => { location.hash = '#/settings/whatsnew'; }); await page.waitForTimeout(1500);
   ok(await page.locator('.set-row[href="#/settings/whatsnew"]').count() === 1, "Settings lists What's new");
+  ok(await switchFirst(page), 'desktop: the switch comes first, above the changes');
+  await page.screenshot({ path: `${OUT}/whats-new-page-desktop.png` });
   ok(errs.length === 0, `desktop: no page errors ${errs.join('|')}`);
   await ctx.close();
 }
