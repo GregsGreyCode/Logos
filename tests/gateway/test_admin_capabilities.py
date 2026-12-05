@@ -1037,6 +1037,26 @@ def test_any_admin_updates_logos_and_a_member_never(upd):
     assert upd.started[-1] == ("1111111", "Greg")
 
 
+def test_a_household_admin_is_told_plainly_why_logos_cannot_update(upd, monkeypatch):
+    """logos-deploy's refusal names files on the server: whoever manages Logos reads it as it is, a household
+    admin only that Logos has local changes and who sorts it."""
+    u = upd.u
+    why = "Tracked files have local changes; commit or discard them first:\n M gateway/example.py"
+    monkeypatch.setattr(u, "check_plan", lambda to=None: {"refused": why})
+    go = lambda user, method, path, body=None: hit(upd.routes, user, method, path, body)
+    for user in (ANN, SAM):
+        s, d = go(user, "GET", "/api/v2/updates?check=1&fresh=1")
+        assert s == 200 and d["plan"]["refused"] == u.LOCAL_CHANGES and "example.py" not in json.dumps(d)
+    s, d = go(GREG, "GET", "/api/v2/updates?check=1&fresh=1")
+    assert d["plan"]["refused"] == why
+    monkeypatch.setattr(u, "start", lambda to=None, by="": "systemd-run: unit /run/x failed")
+    s, d = go(ANN, "POST", "/api/v2/updates")
+    assert s == 409 and d["error"] == u.CANNOT_UPDATE
+    assert go(GREG, "POST", "/api/v2/updates")[1]["error"].startswith("systemd-run")
+    assert u.plain_refusal("An update is already running.") == "An update is already running."
+    assert u.plain_refusal("Could not check for updates: timed out") == u.NOT_CHECKED
+    assert u.plain_refusal("Local v2 has commits that origin/v2 does not; not updating.") == u.LOCAL_CHANGES
+
 def test_who_started_an_update_is_kept_with_it(upd):
     u = upd.u
     assert u.by_name({"display_name": "Sam\nRivers", "username": "sam"}) == "Sam Rivers"

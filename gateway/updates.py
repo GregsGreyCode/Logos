@@ -223,7 +223,7 @@ def start(to: Optional[str] = None, by: str = "") -> Optional[str]:
     """Start the update (or, with ``to``, go back to that commit), started by ``by``. Returns an error message,
     or None when it started."""
     if unit_active():
-        return "An update is already running."
+        return RUNNING
     if to:
         plan = back_plan(to)
         if plan.get("refused"):
@@ -234,6 +234,27 @@ def start(to: Optional[str] = None, by: str = "") -> Optional[str]:
     if r.returncode != 0:
         return (r.stderr or r.stdout or "systemd-run failed").strip()
     return None
+
+
+# Why an update cannot go, as a household admin is told it (4 Dec: they may install updates, but logos-deploy's
+# reasons name files, branches and commits on the server, and only whoever manages Logos can act on them).
+LOCAL_CHANGES = "Logos has local changes; whoever manages Logos needs to sort it."
+CANNOT_UPDATE = "Logos can't update just now; whoever manages Logos needs to sort it."
+NOT_CHECKED = "Could not check for updates just now. Try again later."
+RUNNING = "An update is already running."
+
+
+def plain_refusal(reason: str) -> str:
+    """logos-deploy's reason, in words without a file name, path or command (for a household admin)."""
+    text = str(reason or "")
+    if text == RUNNING:
+        return text
+    if text.startswith("Could not check for updates"):
+        return NOT_CHECKED
+    if ("local changes" in text or "differs from the one in" in text or "does not; not updating" in text
+            or "This checkout is on" in text):
+        return LOCAL_CHANGES
+    return CANNOT_UPDATE
 
 
 @rbac.require_admin("updates")
@@ -257,6 +278,8 @@ async def handle_get(request: web.Request) -> web.Response:
             cached = (loop.time(), await asyncio.to_thread(check_plan))
             request.app["updates_plan"] = cached
         out["plan"] = cached[1]
+        if not full and isinstance(out["plan"], dict) and out["plan"].get("refused"):
+            out["plan"] = {**out["plan"], "refused": plain_refusal(out["plan"]["refused"])}
         if full:
             cache = request.app.setdefault("updates_back", {})
             out["back"] = await asyncio.to_thread(back_options, out["history"], out["status"], cache)
@@ -292,7 +315,8 @@ async def handle_start(request: web.Request) -> web.Response:
                                  status=403)
     error = await asyncio.to_thread(start, to or None, by_name(user))
     if error:
-        return web.json_response({"error": error}, status=409)
+        full = rbac.is_admin(user, "updates_back")
+        return web.json_response({"error": error if full else plain_refusal(error)}, status=409)
     request.app.pop("updates_plan", None)
     logger.info("updates: %s by %s", f"going back to {to}" if to else "started", user.get("username"))
     return web.json_response({"started": True})
