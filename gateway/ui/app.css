@@ -3888,8 +3888,9 @@ a.skill-row:hover strong { text-decoration: underline; }
    The handle on a phone too (2 Dec: "lists can't be re-ordered, they should be able to be"): a finger on it drags
    the card up or down the column, as the items' grips do. */
 /* The handle is the outermost thing on the right of the head (4 Dec: where a thumb holds a phone; a desktop the same).
-   One hook puts it on the left instead, for a left-handed setting later: the class "handles-left" on <html>. */
-html.handles-left .list-head > .list-handle { order: -1; margin: -4px 0 -4px -6px; }
+   Settings › Layout › Phone hand: Left (5 Dec) puts it on the left on a phone: the class "handles-left" on <html>
+   (appearance.js setHand). The other thumb controls it moves are with "Phone hand: Left" at the end of this file. */
+@media (max-width: 1099px) { html.handles-left .list-head > .list-handle { order: -1; margin: -4px 0 -4px -6px; } }
 .list-handle { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: -4px -6px -4px 0;
   padding: 0; border: 0; border-radius: var(--r-ctl); background: none; color: var(--muted); font-size: 18px; line-height: 1;
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; opacity: .55; }
@@ -3903,7 +3904,6 @@ html.handles-left .list-head > .list-handle { order: -1; margin: -4px 0 -4px -6p
   .lists-board > .list-card { align-self: start; min-width: 0; }
   .lists-sec > .empty-state, .lists-sec > .lists-note { max-width: 760px; }
   .list-handle { width: 32px; height: 32px; margin: -4px -6px -4px 0; }
-  html.handles-left .list-head > .list-handle { margin: -4px 0 -4px -6px; }
   .list-head { cursor: grab; }
   .list-head :is(button, a, input) { cursor: pointer; }
   /* New list just after the Yours heading (2 Dec: at the far right it sat ~800 px from the heading and the cards,
@@ -4136,3 +4136,17 @@ button.run-row { cursor: pointer; }
 .mail-outbox-acts { display: inline-flex; gap: 6px; flex: none; }
 .mail-outbox-acts .btn { min-height: 36px; white-space: nowrap; }
 @media (max-width: 720px) { .mail-outbox-acts .btn { min-height: 44px; } .mail-outbox-row.waiting { flex-wrap: wrap; } }
+
+/* Phone hand: Left (5 Dec; Settings › Layout; appearance.js setHand puts "handles-left" on <html>). On a phone the thumb
+   controls come to the left: a list's handle (with the lists, above), the "New list" button, the Calendar's round Add,
+   and Home's edit buttons over a picked widget. A computer keeps them where they are. Right (the default) changes nothing. */
+@media (max-width: 819px) {         /* wider, New list already sits just after the heading, on the left */
+  html.handles-left .lists-sec-head { flex-direction: row-reverse; }
+  html.handles-left .lists-sec-head > .lists-new { margin-left: 0; margin-right: auto; }
+}
+@media (max-width: 1099px) {
+  html.handles-left .cal-tools .btn.small.cal-add { right: auto; left: 16px; }
+  html.handles-left .home-widgets.editing:not(.free) > .home-widget > .widget-pill { right: auto; left: 4px; justify-content: flex-start; }
+  /* and the picked widget's name moves to the right, out from under them */
+  html.handles-left .home-widgets.editing:not(.free) > .home-widget:is(.picked, :focus-within):not(.dragging, .lifted) > .widget-tag { left: auto; right: 4px; }
+}

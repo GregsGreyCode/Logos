@@ -521,8 +521,8 @@ export async function listsView(root, rest, state) {
       style: theirs ? null : `--owner: ${ownerColour(personal ? 'personal' : 'household', me.username)}` },
       personal ? (person.trim()[0] || '?').toUpperCase() : icon(ICONS.home));
     // The head never wraps: whose it is at the top left, the name (the fold button), how many are left, the pin, and
-    // the handle outermost on the right, where a thumb holds a phone (4 Dec; one hook can put it on the left for a
-    // left-handed setting later: html.handles-left, app.css). Share / Make mine and Delete are at the foot of the open card.
+    // the handle outermost on the right, where a thumb holds a phone (4 Dec; on a phone, Settings › Layout › Phone hand:
+    // Left puts it on the left: html.handles-left, app.css). Share / Make mine and Delete are at the foot of the open card.
     const foot = h('div', { class: 'list-foot' }, pinWords,
       !data.personal ? null
         : !personal && l.movable === false

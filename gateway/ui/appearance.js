@@ -93,6 +93,15 @@ export function setMotion(motion, names) {
 // Animations of the screens themselves (slides, swipes, fades, loading): on or off, apart from the agents' movement.
 export function setAnimations(value) { root.dataset.anim = value === 'off' ? 'off' : 'on'; }
 
+// Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): with "left" the thumb controls of a phone (handles to
+// drag, the round Add button, Home's edit buttons) are on the left. One class on <html>, "handles-left"; the CSS does the rest.
+// Remembered on this device too, so the page opens with them on the right side.
+export function setHand(value) {
+  const left = value === 'left';
+  root.classList.toggle('handles-left', left);
+  try { localStorage.setItem('logos-hand', left ? 'left' : 'right'); } catch (e) { /* private window */ }
+}
+
 export function current() {
   return { look: root.dataset.look || 'glass', mode: root.dataset.mode || 'dark' };
 }
@@ -160,6 +169,7 @@ export function adopt(me) {
   agentColours = { ...((me && me.agent_colours) || {}) };
   setMotion(p.motion || 'calm', p.names || 'always');   // names shown unless you choose on hover (23 Nov)
   setAnimations(p.animations || 'on');
+  setHand(p.hand || 'right');
   if (me && me.look) apply(me.look);
   else { paintColours(); paintBars(); }
   // Warm & personal gives each login one of its two colours, blue or amber, from the login's letters, so two people

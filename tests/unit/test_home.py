@@ -256,6 +256,13 @@ def test_where_on_screen_messages_appear_is_one_of_four_corners():
     assert not any(d._pref_ok("update_reload", v) for v in ("", "always", True, None))
 
 
+def test_phone_hand_is_right_or_left():
+    # Settings › Layout › Phone hand (5 Dec): left moves the thumb controls to the left on a phone
+    from gateway import dashboard_api as d
+    assert d._pref_ok("hand", "right") and d._pref_ok("hand", "left")
+    assert not any(d._pref_ok("hand", v) for v in ("", "Left", "both", True, None))
+
+
 def test_widget_and_place_preferences_are_checked():
     from gateway import dashboard_api as d
     assert d._pref_ok("widgets", ["next", "weather"]) and d._pref_ok("widgets", [])

@@ -158,7 +158,9 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # How long a reply you Send from Logos waits before it leaves (4 Dec): seconds; Undo or Send now meanwhile
          "mail_send_wait": ("0", "10", "30", "60", "300", "600", "1800"),
          # Private requests at the speaker go to your own chat with Home (4 Dec; gateway/speaker_private.py): on unless off
-         "speaker_private": ("on", "off")}
+         "speaker_private": ("on", "off"),
+         # Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): "left" moves thumb controls to the left
+         "hand": ("right", "left")}
 # ST2: your own colours, any "#rrggbb" (the page keeps text readable whatever is picked); "" = the look's own
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

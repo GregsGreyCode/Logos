@@ -48,6 +48,8 @@ try {
   if (look === 'hud') mode = 'dark';
   d.dataset.look = look; d.dataset.mode = mode;
   d.dataset.theme = mode === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : mode;
+  // Phone hand (5 Dec): left-handed, the thumb controls are on the left from the first paint
+  if (localStorage.getItem('logos-hand') === 'left') d.classList.add('handles-left');
 } catch (e) {}
 </script>
 </head>

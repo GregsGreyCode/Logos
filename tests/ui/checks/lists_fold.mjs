@@ -78,7 +78,8 @@ for (const phone of [true, false]) {
   ok(head.c.h <= 52, `${n}: the head is one row (${Math.round(head.c.h)} px)`);
   await page.evaluate(() => document.documentElement.classList.add('handles-left')); await page.waitForTimeout(100);
   const left = await card('Shopping list').locator('.list-head').evaluate((el) => ({ h: el.querySelector('.list-handle').getBoundingClientRect().left, b: el.querySelector('.list-owner').getBoundingClientRect().left }));
-  ok(left.h < left.b, `${n}: one hook (html.handles-left) puts the handle on the left`);
+  // Settings › Layout › Phone hand: Left (5 Dec): on a phone only (tests/ui/checks/phone_hand.mjs)
+  ok(phone ? left.h < left.b : left.h > left.b, `${n}: one hook (html.handles-left) puts the handle on the left ${phone ? 'on a phone' : 'on a phone only'}`);
   await page.evaluate(() => document.documentElement.classList.remove('handles-left'));
 
   // Whose it is
