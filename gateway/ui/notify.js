@@ -155,7 +155,7 @@ export async function countNew() {
 export const markSeen = () => api('/api/v2/notifications/seen', { method: 'POST' }).catch(() => {});
 
 // One notification read (a tap, 22 Nov). A chat message is also marked read in Matrix, up to it, so
-// it clears in the chat, on the phone and in Element X too.
+// it clears in the chat, on the phone and in another Matrix app too.
 export async function markRead(item) {
   const done = api('/api/v2/notifications/read', { method: 'POST', body: { ids: [item.id] } }).catch(() => {});
   if (item.kind === 'chat' && item.room && item.event) {

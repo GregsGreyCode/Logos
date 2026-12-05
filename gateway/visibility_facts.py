@@ -43,7 +43,7 @@ _BRAIN_NO_ADMIN = cell(NO, "Your agent’s brain and files open only for the peo
                        "dashboard_api.py:1222 (_brain → _agent_or_404); vault_files.py:13-14, 440-442")
 _MAIL_COUNT = cell("mailbox count only", "How many mailboxes you connected and how many may save drafts (Settings › Permissions), "
                                          "never their addresses. No page reads email: only your own agent reads yours.",
-                   "permissions.py:1649 (an admin sees every agent of the household), 276-277 and the drafts cell: mailboxes "
+                   "permissions.py:1821-1828 (an admin sees every agent of the household), 282-283 and the drafts cell: mailboxes "
                    "counted, never an address; mail_connect.py:249, 303, 349, 382, 396, 416 (always the signed-in person); "
                    "mail_service.py:1-4 (agents only, their own person)", "permissions_edit")
 _CALS_IF_SHARED = cell("only if shared", "Only the calendars you added and shared with them; the rest are yours alone.",
@@ -73,8 +73,8 @@ _SETTINGS = cell("see and change", "Your agent’s settings page is open to them
 _PERMISSIONS = cell("lower it", "Settings › Permissions: they can take an ability away (calendar, email drafts, lights …) or "
                                 "give it back, never more than the agent was set up with. You get a notification saying who "
                                 "changed what.",
-                    "permissions.py:1902-1904 (PUT: require_admin); 1499 _options and 1704: never above what its definition "
-                    "gives; 1938-1945 and permission_notices.py:1-11: the agent's people are told, once a save",
+                    "permissions.py:2144-2146 (PUT: require_admin); 1612 _options: never above what its definition "
+                    "gives; 2183-2188 and permission_notices.py:1-11: the agent's people are told, once a save",
                     "permissions_edit")
 _VOICE_FIGURES = cell("progress figures", "How far along your voice print is, as numbers: how many commands and days it has "
                                           "learned from. Never your recordings: a voice print keeps no audio.",
@@ -131,7 +131,7 @@ _NO_PAGES = cell(NO, "Agents open no Logos page: they hold no sign-in, and their
 _SHARED_ONLY = cell("only if you share it", "Only people you share your agent with see this, as you do; nobody else in your "
                                             "household does.",
                     "agent_chat.py:170-171 may_use on its owners (agent_settings_api.py:72, dashboard_api.py:939-945, "
-                    "permissions.py:1715-1716, network_api.py:198-200)")
+                    "permissions.py:1829-1830, network_api.py:198-200)")
 _NOT_LISTS_ADMIN = cell(NO, "There is no admin exception for lists: your own lists open only for you and your own agent.",
                         "dashboard_api.py:2769-2782 and home.py:682-695 (lists_agent: an agent whose one owner is you); "
                         "dashboard_api.py:95-105 _visible_agents and agent_chat.py:156-171 (may_use, no admin case); "

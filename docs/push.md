@@ -5,7 +5,8 @@ for each new message that Matrix says should notify you (your agents' replies an
 people and agents in your groups), and for the other kinds of notification set to **Alert** in Settings ›
 Notifications: requests (renames, homelab approvals), sites an agent wants to reach, a speaker safety alert
 or voice print, permission and agent changes, event alerts and reminders, timers, calendar suggestions,
-birthdays, agent problems and homelab widget problems (`push.send_to`). iPhone is not supported
+birthdays, agent problems, homelab widget problems, changes to your account, drafts to send (and a reply
+that was not sent) and, for whoever manages Logos, Logos health (`push.send_to`). iPhone is not supported
 for now (22 Nov).
 
 A notification says **who** wrote (and the group's name). For an **agent's** reply it also says

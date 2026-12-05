@@ -5,8 +5,8 @@ It is worked out from the rules in force now (stage 1, 3 Dec). Since stage 2 (4 
 Logos, or a household admin for their own household (`permissions_edit`), can lower an agent's calendar permissions, its lights and scenes, its lists, the speaker, its email
 (reading, drafts, calendar events from email) and its web search on the page, and the calendar, house or mail service,
 the web reader (or Logos itself, for the speaker) enforces them. Since the rest of stage 2 (4 Dec) the same goes
-for its timers, what it sends other agents, the household's skills library, the homelab menu and alerts, and
-Ask Claude. The other cells are read only, and each says why.
+for its timers, what it sends other agents, the household's skills library, the homelab menu and alerts,
+Ask Claude, switches and plugs, and the robot vacuum. The other cells are read only, and each says why.
 
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
   every agent on the dashboard (one household at a time when there are several); a household admin sees
@@ -213,8 +213,8 @@ with its reason), or it says in its details why it cannot be changed here.
 
 ### What is still not editable, and why
 
-- **Fixed rules** (locked, never a setting): sending email (only a person sends, from their own screen) or deleting it; switches, locks, alarms, heating,
-  covers and cameras; the home network and its devices; a paid model as an agent's brain ("the brain stays
+- **Fixed rules** (locked, never a setting): sending email (only a person sends, from their own screen) or deleting it; locks, alarms, heating,
+  covers and cameras (switches and plugs and the robot vacuum are cells of their own since 4 Dec); the home network and its devices; a paid model as an agent's brain ("the brain stays
   local"); sharing a skill; and, for the household agent, reading email or web pages, the advisor and a
   person's own calendar. Nothing on this page can raise them.
 - **Inside the agent's own sandbox** (no service of Logos stands between the agent and it, and changing it

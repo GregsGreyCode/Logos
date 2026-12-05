@@ -1,7 +1,7 @@
 # Homelab safety (F27): the gate every agent action on the homelab goes through
 
 **What F27 asks for** (backlog, raised 16 Nov): keep the home network and the homelab safe from an
-agent's bad decision. Agents may read; every change needs the Household Admin's approval; the
+agent's bad decision. Agents may read; every change needs the approval of whoever manages Logos (a Logos admin; a household admin cannot approve); the
 service enforces it, not the model; no other agent gets homelab access (they ask through the
 noticeboard).
 
@@ -16,7 +16,7 @@ noticeboard).
 | **The gate: a fixed menu, reads at once, changes approved in Logos, everything logged** | **Built here, off by default** (`gateway/homelab_gate.py`) |
 | Lowering the gate | Built (4 Dec): the household admin can lower it in Settings › Permissions; waiting requests are then cancelled |
 | A separate homelab agent in its own sandbox | Not built: the gate is the household agent's for now (see Questions) |
-| What the menu holds, and the homelab side of each change | Not built: needs the Household Admin (see Questions) |
+| What the menu holds, and the homelab side of each change | Not built: needs whoever manages Logos (see Questions) |
 
 ## How the gate works
 
@@ -94,7 +94,7 @@ it), never in git. `192.0.2.x` stands for homelab addresses:
    card, the Notifications updates and the audit log. Nothing has been called (practice mode).
 4. When it looks right, set `"live": true`. No restart needed: the menu is read on every call.
 
-## Questions for the Household Admin
+## Questions for whoever manages Logos
 
 - **Which actions** belong on the menu, and what on the homelab carries each change out?
 - **A separate homelab agent** in its own sandbox (as the backlog proposed), or the household agent

@@ -1,7 +1,7 @@
 # Homelab alerts: what the household agent knows of the homelab's alerts
 
 The homelab's alerts (Mimir's Alertmanager) and job notices such as the weekly patcher's went only
-to the Household Admin's phone through Pushover. The household agent now keeps a copy, so in the Home chat "is
+to the phone of whoever manages Logos through Pushover. The household agent now keeps a copy, so in the Home chat "is
 anything wrong with the homelab?" or "did the patching go through?" gets a real answer. Pushover
 is unchanged: this is a second receiver, not a replacement.
 
@@ -27,7 +27,7 @@ agent never gets it, whatever its definition says).
   text, never post alerts to the group chat on its own.
 - Acting on the homelab is not done here: that goes only through the homelab gate, with each change
   approved by an admin (docs/homelab-safety.md, F27).
-- Not done (yet): waking the agent for a critical alert. Pushover already does that for the Household Admin;
+- Not done (yet): waking the agent for a critical alert. Pushover already does that for whoever manages Logos;
   posting into the Home chat on its own is a separate decision.
 
 ## Connecting the homelab
