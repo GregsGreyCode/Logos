@@ -68,6 +68,29 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   await page.locator('.composer textarea').first().fill('and this one');
   await sendIt(); await page.waitForTimeout(1200);
   ok(await page.locator('.log .msg.user').last().locator('.mx-quote').isVisible(), `${tag}: a reply to the message just above shows its quote`);
+  // In your own bubble the quote's line and box show (5 Dec: the line was the accent colour on an accent bubble, so
+  // nothing set the quote apart). Just sent, and for a reply of yours that comes from the server (as after a reload);
+  // in every look. A tap on it shows the message it answers, as on an agent's.
+  const firstId = await page.locator('.log .msg.user').first().getAttribute('data-ev');
+  await page.evaluate((id) => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'a reply of mine from the server',
+    'm.relates_to': { 'm.in_reply_to': { event_id: id } } }, '@gary:test'), firstId);
+  await page.waitForTimeout(600);
+  const fromServer = page.locator('.log .msg.user', { hasText: 'a reply of mine from the server' });
+  ok(await fromServer.locator('.mx-quote').isVisible(), `${tag}: a reply of yours from the server shows its quote`);
+  const quoteShows = () => page.evaluate(() => [...document.querySelectorAll('.log .msg.user .mx-quote')].every((q) => {
+    const s = getComputedStyle(q), b = getComputedStyle(q.closest('.msg'));
+    const boxAlpha = Number((s.backgroundColor.match(/[\d.]+(?=\)$)/) || [1])[0]);
+    return q.offsetHeight > 20 && parseFloat(s.borderLeftWidth) >= 3 && s.borderLeftColor !== b.backgroundColor
+      && s.borderLeftColor === b.color && s.backgroundColor !== b.backgroundColor && boxAlpha >= 0.15; }));
+  const lookNow = await page.evaluate(() => { const d = document.documentElement.dataset; return [d.look, d.theme, d.mode]; });
+  for (const [look, theme] of [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 'light'], ['warm', 'dark'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark']]) {
+    await page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = t; }, [look, theme]); await page.waitForTimeout(150);
+    ok(await quoteShows(), `${tag}: ${look} ${theme}: the quote in your own bubble has a line and a box that show on it`);
+  }
+  await page.evaluate(([l, t, m]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = m; }, lookNow);
+  await fromServer.locator('.mx-quote').click(); await page.waitForTimeout(200);
+  ok(await page.locator('.log .msg.user').first().evaluate((el) => el.classList.contains('flash')), `${tag}: a tap on your own quote shows the message it answers`);
+  await page.waitForTimeout(1300);
   if (tag === 'desktop') await page.screenshot({ path: `${out}/desk/reply_and_tap.png` });
   ok(!errs.length, `${tag}: no page errors (${errs.join('; ').slice(0, 120)})`);
 }
