@@ -565,3 +565,33 @@ def test_a_plug_and_lights_in_one_request_and_one_undo(tmp_path, env):
     assert ha.state(PLUG)[0] == "on" and ha.state("light.kitchen_ceiling") == ("on", 60)
     # Asking about a plug is the agent's to answer (list_switches), not a quick command.
     assert not f.attempt("household", "is the heater plug on", "chat:1").handled
+
+
+def test_a_robot_vacuums_own_switches_are_not_offered(env):
+    # Some vacuum integrations give the robot plain switches ("find the robot", "Kitchen selected for cleaning"),
+    # not marked as its settings. Any switch on the same Home Assistant device as a vacuum is left out; a plug on
+    # a device of its own stays; one ticked before stays too, so it can be unticked.
+    robot, find, kitchen = "vacuum.example_robot", "switch.example_robot_find", "switch.example_robot_kitchen"
+    states = STATES + [{"entity_id": robot, "state": "docked", "attributes": {"friendly_name": "Robot"}},
+                       {"entity_id": find, "state": "off", "attributes": {"friendly_name": "Robot find"}},
+                       {"entity_id": kitchen, "state": "on", "attributes": {"friendly_name": "Kitchen selected"}}]
+
+    def ws_devices(url, token, types):
+        areas, entities, _ = ws(url, token, types)
+        entities = [{**e, "device_id": "dev-plug" if e["entity_id"] == PLUG else None} for e in entities]
+        entities += [{"entity_id": e, "device_id": "dev-robot", "platform": "demo"} for e in (robot, find, kitchen)]
+        return [areas, entities, [{"id": "dev-robot", "area_id": None}, {"id": "dev-plug", "area_id": None}]]
+
+    def listed(ticked):
+        house_host.save_switches(env, ticked)
+        c = config(env)
+        svc = hs.Service(hs.HomeAssistant(HAS["url"], HAS["token"], http=HA(states), ws=ws_devices), c["agents"],
+                         log=lambda m: None, sleep=lambda s: None, switches=c.get("switches") or ())
+        out = svc.all_switches()
+        return [r["id"] for r in out["switches"]], out["gone"]
+
+    ids, gone = listed([])
+    assert find not in ids and kitchen not in ids and PLUG in ids and PUMP in ids and gone == []
+    ids, gone = listed([kitchen])
+    assert kitchen in ids and find not in ids and gone == []
+    assert hs.entity_areas([], [{"entity_id": find, "device_id": "d"}], [])[find]["device"] == "d"

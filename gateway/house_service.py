@@ -270,15 +270,17 @@ def ws_commands(url: str, token: str, types: List[Any], timeout: float = 10.0) -
 
 def entity_areas(areas: List[Dict[str, Any]], entities: List[Dict[str, Any]],
                  devices: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    """From the three registries: {entity id: {"area": name or "", "platform", "hidden", "category"}}. An entity's
-    own area wins over its device's. ``category`` is Home Assistant's entity category ("config" or "diagnostic" for
-    a device's own settings, such as a speaker's mute switch; "" for the thing itself)."""
+    """From the three registries: {entity id: {"area": name or "", "platform", "hidden", "category", "device"}}. An
+    entity's own area wins over its device's. ``category`` is Home Assistant's entity category ("config" or
+    "diagnostic" for a device's own settings, such as a speaker's mute switch; "" for the thing itself). ``device``:
+    the Home Assistant device it belongs to ("" for none), so a robot vacuum's own switches can be told apart."""
     names = {a.get("area_id"): str(a.get("name") or "") for a in areas}
     of_device = {d.get("id"): d.get("area_id") for d in devices}
     return {str(e.get("entity_id")): {"area": names.get(e.get("area_id") or of_device.get(e.get("device_id")), ""),
                                       "platform": str(e.get("platform") or ""),
                                       "hidden": bool(e.get("hidden_by")),
-                                      "category": str(e.get("entity_category") or "")} for e in entities}
+                                      "category": str(e.get("entity_category") or ""),
+                                      "device": str(e.get("device_id") or "")} for e in entities}
 
 
 class HomeAssistant:
@@ -1086,14 +1088,19 @@ class Service:
         """Every switch and plug Home Assistant has, for the admin's pick-list (Settings › Switches and plugs): name,
         room, state and whether it is ticked. Only ever answered to Logos's own settings token. A device's own
         settings (a speaker's mute, a child lock: Home Assistant's "config" and "diagnostic" entities) and switches
-        hidden in Home Assistant are left out: they are not things in the home to switch."""
+        hidden in Home Assistant are left out: they are not things in the home to switch. So is every switch on the same
+        Home Assistant device as a robot vacuum (5 Dec): "find the robot", "this room is selected for cleaning" are
+        the robot's own settings, which some integrations do not mark as such. The robot vacuum's cleaning never uses
+        them (it names rooms by number, ``room_clean``)."""
         where = self.ha.registry() or {}
+        robots = {str(r.get("device") or "") for eid, r in where.items() if eid.startswith("vacuum.")} - {""}
         ticked = set(self.switches)
         rows = []
         for s in self.ha.states():
             eid = str(s.get("entity_id") or "")
             r = where.get(eid) or {}
-            if not SWITCH_ID_RE.fullmatch(eid) or r.get("hidden") or r.get("category"):
+            if not SWITCH_ID_RE.fullmatch(eid) or r.get("hidden") or r.get("category") \
+                    or (r.get("device") in robots and eid not in ticked):    # one ticked before stays, to untick
                 continue
             rows.append({"id": eid, "name": House.name(s), "room": str(r.get("area") or ""),
                          "state": str(s.get("state") or ""), "ticked": eid in ticked})

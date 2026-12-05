@@ -271,8 +271,12 @@ plugs. Nothing is ticked to begin with, so after an update Logos switches none u
 
 - **The pick-list.** Settings › Switches and plugs (the household's admin, capability `house_switches`) shows every
   `switch` Home Assistant has, by room, with its name and whether it is on. A device's own settings (Home Assistant's
-  "config" and "diagnostic" entities, such as a child lock) and switches hidden there are not offered. Ticks are saved
-  together with Save.
+  "config" and "diagnostic" entities, such as a child lock) and switches hidden there are not offered. Nor is any
+  switch on the same Home Assistant device as a robot vacuum (5 Dec): some vacuum integrations give the robot plain
+  switches ("find the robot", "<room> selected for cleaning") that are its own settings, not plugs. The robot vacuum's
+  cleaning does not use them (it sends room numbers, see The robot vacuum); one ticked before stays listed, so it can
+  be unticked. Above the list, "Turned on here means Logos may switch it"; the line under each name says whether the
+  device is on now ("It's on now"). Ticks are saved together with Save.
 - **Where the list is kept.** `~/.config/logos/house-switches.json` on the machine (mode 0600), with who changed what
   for the last 20 changes. Never in the repository, and never in an agent's home. `logos-agent up` and a Save put it in
   the house service's config (`switches`), and a Save restarts that service alone (a few seconds).
