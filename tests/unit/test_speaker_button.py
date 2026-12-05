@@ -65,6 +65,18 @@ def test_the_choices_and_the_defaults(tmp_path):
     assert sb.chosen({"hold": "gone-agent", "double": "quick:forgotten"}, opts) == {"hold": "household", "double": "nothing"}
 
 
+def test_hold_leaves_out_an_agent_not_allowed_to_answer_at_the_speaker(tmp_path):
+    """Settings › Permissions, "Answers at the speaker" at No access: a hold would only be refused, so it is not
+    offered; the page is told why it is missing (its display name)."""
+    from gateway import permission_table as pt
+    env = {"HOME": str(tmp_path)}
+    pt.save(env, "household", {"agents": {"greg": {"speaker.answers": "none"}}, "log": []})
+    opts = sb.options(AGENTS, "household", env, [], lambda: ["sam"])
+    assert [o["value"] for o in opts["hold"]] == ["household", "nothing"]
+    assert sb.turned_off(AGENTS, "household", env, lambda: ["sam"]) == ["Finn"]
+    assert sb.chosen({"hold": "greg"}, opts)["hold"] == "household"          # a saved choice since turned off: the default
+
+
 def test_saved_privately_and_read_back(tmp_path):
     env = {"HOME": str(tmp_path)}
     assert sb.load(env, "household") == {}

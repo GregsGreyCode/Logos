@@ -96,10 +96,10 @@ def household_agent(agents: Mapping[str, Mapping[str, Any]], hid: str) -> str:
     return hh.household_agents(agents).get(hid) or hh.agent_name(hid)
 
 
-def speaking_agents(agents: Mapping[str, Mapping[str, Any]], hid: str, env: Mapping[str, str],
-                    first_owners=lambda: ()) -> List[str]:
-    """The agents a hold may talk to: the household's own first, then the household's agents that speak at the
-    speaker (a voice or a wake word of their own)."""
+def _household_speakers(agents: Mapping[str, Mapping[str, Any]], hid: str, env: Mapping[str, str],
+                        first_owners=lambda: ()) -> List[str]:
+    """The household's agents on the speaker: its own first, then those that speak at the speaker (a voice or a wake
+    word of their own)."""
     from gateway import fast_home_api, households as hh, tts_host, wake_host
     home = household_agent(agents, hid)
     out = [home] if home in agents else []
@@ -113,6 +113,25 @@ def speaking_agents(agents: Mapping[str, Mapping[str, Any]], hid: str, env: Mapp
         except Exception:
             continue
     return out
+
+
+def _answers_off(env: Mapping[str, str], name: str) -> bool:
+    """"Answers at the speaker" at No access in Settings › Permissions: a hold would only be refused."""
+    from gateway import permission_table
+    return permission_table.speaker_off(env, name, "answers")
+
+
+def speaking_agents(agents: Mapping[str, Mapping[str, Any]], hid: str, env: Mapping[str, str],
+                    first_owners=lambda: ()) -> List[str]:
+    """The agents a hold may talk to: the household's own first, then the household's agents that speak at the
+    speaker; less any whose "Answers at the speaker" is turned off (it would only say it may not answer)."""
+    return [n for n in _household_speakers(agents, hid, env, first_owners) if not _answers_off(env, n)]
+
+
+def turned_off(agents: Mapping[str, Mapping[str, Any]], hid: str, env: Mapping[str, str],
+               first_owners=lambda: ()) -> List[str]:
+    """The display names of the household's speaker agents left out of Hold: "Answers at the speaker" is off."""
+    return [display(agents, n) for n in _household_speakers(agents, hid, env, first_owners) if _answers_off(env, n)]
 
 
 def display(agents: Mapping[str, Mapping[str, Any]], name: str) -> str:
@@ -187,7 +206,8 @@ def state(app: Any, hid: str) -> Dict[str, Any]:
     env = _env(app)
     agents = _agents(rt) if rt is not None else {}
     opts = options(agents, hid, env, _phrases(app, hid), _first(rt))
-    return {"household": hid, "press": PRESS_TEXT, **chosen(load(env, hid), opts), "options": opts}
+    return {"household": hid, "press": PRESS_TEXT, **chosen(load(env, hid), opts), "options": opts,
+            "hold_off": turned_off(agents, hid, env, _first(rt))}
 
 
 def speaker_household(app: Any) -> Optional[str]:

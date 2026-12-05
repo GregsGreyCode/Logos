@@ -42,7 +42,9 @@ export function speakerButtonGroup() {
       setRow({ title: 'Press', short: data.press || 'Stops what is playing', cls: 'speaker-button-press',
         more: 'One press stops what the speaker is doing: an answer, music, an announcement, or a timer ringing. It is the speaker’s own, so it cannot be changed here.' }),
       pickRow('hold', 'Hold', ['Hold the button for a second, then speak: no name needed. The speaker says “Yes?” in the agent’s voice and listens.',
-        'Someone’s own agent still answers only its people, as when its name is said.']),
+        'Someone’s own agent still answers only its people, as when its name is said.',
+        // Agents whose "Answers at the speaker" is off are not offered (they would only refuse): say why they are missing.
+        ...((data.hold_off || []).length ? [`Not offered: ${data.hold_off.join(', ')}. ${data.hold_off.length === 1 ? 'It is' : 'They are'} not allowed to answer at the speaker (Settings › Permissions).`] : [])]),
       pickRow('double', 'Double press', ['Two quick presses. Stop all timers stops every timer of the household, ringing or not. '
         + 'A quick command is done as if it was said at the speaker (Settings › Quick commands lists them).']));
     sec.hidden = false;
