@@ -297,9 +297,9 @@ new MutationObserver(() => labelTables(root)).observe(root, { childList: true, s
 
 for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('click', async () => {
   // Chat stays connected on this device unless asked (4 Dec): your own phone should not need the chat password and
-  // recovery key after every sign out. On a shared computer, tick the box (or Settings › Chat › Disconnect).
+  // recovery key after every sign out. On a shared computer, tick the box (or Settings › Chats & devices › Disconnect).
   let dropChat = false;
-  const how = getPref('signout_chat', 'ask');       // Settings › Chat › When I sign out of Logos
+  const how = getPref('signout_chat', 'ask');       // Settings › Chats & devices › When I sign out of Logos
   if (how === 'drop') dropChat = true;
   else if (how === 'ask' && mx.saved()) {
     const a = await ask({ title: 'Sign out of Logos?', yes: 'Sign out',

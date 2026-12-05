@@ -121,7 +121,7 @@ async function save(choice) {
   return !!(r && r.ok);
 }
 
-// The look and light-or-dark controls, shown in Settings › Look.
+// The look and light-or-dark controls, shown in Settings › Appearance (its first group, Look).
 export function lookControls() {
   const note = h('p', { class: 'when appearance-note', role: 'status' });
   const modeBox = h('div', { class: 'look-mode' });

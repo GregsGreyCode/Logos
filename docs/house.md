@@ -25,12 +25,13 @@ service's log (`docker logs logos-house`) says which agent made each change.
   only as a fallback).
 - The service calls Home Assistant with its own **non-admin** account (`logos-household`).
   Home Assistant cannot limit a user to some devices, so the limits live in the service:
-  - only the domains in the definition (`light`, `scene`, `todo`), minus `exclude`;
+  - only the domains in the definition (`light`, `scene`, `todo`, `switch`, `vacuum`), minus `exclude`;
   - a room, zone or group with an excluded (or never-allowed) member is switched light by light,
     never as a whole, and its Hue scenes are not offered; a Home Assistant scene is offered only
     when everything it sets is an allowed light or room;
-  - only `light.turn_on`, `light.turn_off`, `scene.turn_on`, `todo.add_item`, `todo.update_item`
-    and `todo.remove_item` can ever be called to change something (`SERVICES` in
+  - only `light.turn_on`, `light.turn_off`, `scene.turn_on`, `switch.turn_on`, `switch.turn_off`,
+    `vacuum.start`, `vacuum.pause`, `vacuum.stop`, `vacuum.return_to_base`, `vacuum.send_command`,
+    `todo.add_item`, `todo.update_item` and `todo.remove_item` can ever be called to change something (`SERVICES` in
     `gateway/house_service.py`); `todo.get_items`, a read, is called by the service itself to show a
     list. Nothing the agent sends is passed on as a service name or as raw data. The one exception is `create_list`, which uses
     a separate, optional admin login for a single kind of call (see [Creating lists](#creating-lists));
@@ -135,8 +136,8 @@ note names a light or room: the word "big lamp" with the note "Lounge floor lamp
 
 It falls through to the agent, untouched, when: two lights or rooms could be meant ("the desk lamp" with two of
 them), a word is unknown, there is more than a command ("…and remind me", "…in 10 minutes"), there is no room
-("turn off the lights"), or it is not a light: locks, alarms, covers and garage doors, heating, and (until the
-house service allows them) switches and fans always go to the agent.
+("turn off the lights"), or it is not a light: locks, alarms, covers and garage doors, heating and fans always go
+to the agent, and so does anything about a switch or plug other than on, off or toggle (see Switches and plugs below).
 
 **Permissions.** Logos calls the house service **as the agent** (its own token): the same domains, `exclude`
 list and checks as the agent's own `set_lights`. The index it matches against is the service's `fast_index` (not

@@ -23,7 +23,7 @@ browsers are verified.
 `gateway/ui/vendor/matrix/`: matrix-js-sdk 45.1.0 as one ES module (esbuild), and the encryption module
 @matrix-org/matrix-sdk-crypto-wasm 18.9.2 (the version the SDK pins), with gzip copies and a
 `MANIFEST` of sha256 checksums (checked by `tests/unit/test_vendor_matrix.py`; `--check` re-verifies).
-About 2.4 MB is downloaded once, then cached. The page maps the encryption module with an import map:
+About 2 MB is downloaded once, then cached. The page maps the encryption module with an import map:
 
 ```html
 <script type="importmap">{"imports":{"@matrix-org/matrix-sdk-crypto-wasm":"/ui/vendor/matrix/crypto/index.mjs"}}</script>
@@ -69,7 +69,7 @@ A group is a Matrix room you share with at least one of your agents and someone 
 Household Group. Logos adds no group mechanism of its own; the dashboard just shows the rooms that
 already exist.
 
-- **Where:** the Conversations list under the floating agents holds each agent's chat and each group,
+- **Where:** the Chats list under the floating agents holds each agent's chat and each group,
   newest first, with its last message and an unread count (22 Nov). A group opens at
   `#/chat/<agent>/group/<room id>`, where the agent is the first of yours in the room. Notifications
   for a group message name the group and link to it.
@@ -93,11 +93,11 @@ already exist.
 - **An agent's chat that is a shared room:** with no two-person room with an agent, its chat opens the
   busiest room you share with it; there every message carries the agent in `m.mentions`, so it still
   answers.
-- **New group** (F36 part 2): "+ New group" in Conversations asks for a name, people and agents (at
+- **New group** (F36 part 2): "+ New group" at the top of Chats asks for a name, people and agents (at
   least one agent). It creates an encrypted room and invites them. An agent joins by itself when
   someone allowed to use it invites it (hermes `_on_invite`). A private agent therefore joins only
   when its owner adds it, and in a group it still answers only its owner. People see the invitation
-  at the top of their Conversations, with Join and Decline.
+  at the top of their Chats, with Join and Decline.
 - **Remove someone** (4 Dec): the group's panel (≡) has **Remove** beside each member you have the Matrix power to
   remove: your power level is at least the room's `kick` level (50 unless the room says otherwise) and above theirs
   (`mayRemove` in `chat-mx.js`; the library's own member levels, room creators included). It asks first; an invited

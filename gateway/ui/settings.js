@@ -1,6 +1,6 @@
-// Settings (ST1): one screen for everything you set for yourself. A grouped list of sections (SECTIONS below:
-// Look, Your account, Notifications, Chats & devices, Permissions, Updates and the rest; some only for whoever
-// manages Logos). Each section is its own address (#/settings/devices…), so it can be linked to.
+// Settings (ST1): one screen for everything you set for yourself. A grouped list of sections (SECTIONS below, in
+// the groups You, Connected, Voice and home and Logos: Appearance, Notifications, Chats & devices, Permissions,
+// Updates and the rest; some only for admins). Each section is its own address (#/settings/devices…), so it can be linked to.
 import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
@@ -1585,8 +1585,8 @@ function gather(state) {
 export async function settingsView(root, [section, sub], state) {
   const known = SECTIONS.filter((s) => !s.admin || can(s.admin));
   const wide = matchMedia(WIDE).matches;
-  // A phone opens on the list; a wider screen opens on Look beside it. Old links still land
-  // (#/settings/chat went under Look on 22 Nov).
+  // A phone opens on the list; a wider screen opens on Appearance beside it. Old links still land
+  // (#/settings/chat went under Appearance on 22 Nov).
   const id = known.some((s) => s.id === section) ? section : (section === 'chat' ? 'appearance' : (wide ? 'appearance' : null));
   const page = h('div', { class: `page settings${id ? '' : ' at-index'}` });
   const body = h('div', { class: 'settings-body' });

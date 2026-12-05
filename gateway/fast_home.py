@@ -471,7 +471,8 @@ def match(text: Any, cat: Catalogue) -> Optional[Match]:
 
 def quick_ok(m: Match) -> bool:
     """Whether a match is something a quick command does: lights (anything a light takes), and the ticked switches
-    and plugs on, off, toggled or asked about. A brightness or a colour for a switch is not, nor any other device."""
+    and plugs on, off or toggled. A question about a plug is not (its ``asked`` is in ``extra``: the agent answers it),
+    nor a brightness or a colour for a switch, nor any other device."""
     ids = [l for t in m.targets for l in t.lights]
     if not ids or all(i.startswith("light.") for i in ids):
         return bool(ids)

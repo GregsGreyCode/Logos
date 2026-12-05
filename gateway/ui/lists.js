@@ -3,7 +3,8 @@
 // with a small round badge at its top left: your initial on a list only you see, a little house on the household's.
 // The Lists screen (28 Nov): your personal lists (only you see them) and the shared ones (everyone in the household;
 // also in the Home Assistant app where the lists are kept there, else Logos-kept prepared lists). Everything goes through your own agent's house key (/api/v2/lists, gateway/home.py), so the
-// house service decides exactly as it does for the agent. Add, tick, edit and remove items; make, move and delete lists.
+// house service decides exactly as it does for the agent; while that agent is lowered, and for Delete and Make mine
+// (which only it may do), Logos's own dashboard key is used instead. Add, tick, edit and remove items; make, move and delete lists.
 // A wide screen (29 Nov: "in the home page we can move widgets but not the lists yet"): each section is a board of
 // cards in columns, packed like Home's two columns, and the cards are dragged into your order by their handle (or the head
 // of the card, with a mouse), or moved with the arrow keys on the handle. The order is yours, kept with your login (the
