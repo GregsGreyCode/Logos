@@ -63,7 +63,22 @@ PAID_PROVIDERS = {
 #: local-only: no fallbacks, no paid models, no provider keys. Not a setting: changing this
 #: is a design decision, with its own review.
 BRAIN_STAYS_LOCAL = True
-LOCAL_ONLY_PROVIDERS = ("lmstudio",)
+LOCAL_ONLY_PROVIDERS = ("lmstudio",)   # the config key for any local model server: llama-swap or LM Studio
+
+
+def local_chat_url(model: Mapping[str, Any], bind: str) -> str:
+    """Where a one-off call to an agent's own local model goes (the page reader, Tidy formatting): the
+    model guard in front of the model server when the agent goes through the model gateway (so it waits
+    its turn behind the agents' replies), else the model server itself. Never the gateway, which could
+    reach a paid provider. "" when the agent has no local model. ``bind``: the guard's address
+    (:meth:`ModelGateway.bind_address`), only read when the gateway is on."""
+    if str(model.get("provider") or "") not in LOCAL_ONLY_PROVIDERS or not model.get("default"):
+        return ""
+    if model.get("gateway"):
+        return f"http://{bind}:{GUARD_PORT}/v1/chat/completions"
+    if model.get("base_url"):
+        return str(model["base_url"]).rstrip("/") + "/chat/completions"
+    return ""
 #: OpenShell provider profiles that would give the sandbox a cloud model key of its own.
 MODEL_PROVIDER_PROFILES = {"anthropic", "openai", "openrouter", "gemini", "google", "nous", "xai",
                            "deepseek", "mistral", "groq", "together", "fireworks"}

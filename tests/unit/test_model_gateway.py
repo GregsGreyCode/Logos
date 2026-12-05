@@ -345,6 +345,16 @@ def test_every_agent_in_the_repo_is_local_only():
         assert mg.local_only_problems(path.stem, definition) == [], path.name
 
 
+def test_one_off_calls_go_to_the_local_model_server_whatever_it_is():
+    """The page reader and Tidy formatting: the model guard when the gateway is on, else the server itself."""
+    local = {"provider": "lmstudio", "default": "qwen-local", "base_url": "http://192.0.2.117:8080/v1"}
+    assert mg.local_chat_url(local, "") == "http://192.0.2.117:8080/v1/chat/completions"
+    assert mg.local_chat_url({**local, "gateway": True}, "172.17.0.1") == "http://172.17.0.1:8094/v1/chat/completions"
+    assert mg.local_chat_url({"provider": "anthropic", "default": "claude-x"}, "172.17.0.1") == ""   # never paid
+    assert mg.local_chat_url({**local, "default": ""}, "") == ""
+    assert mg.local_chat_url({"provider": "lmstudio", "default": "m"}, "") == ""                    # nowhere to send it
+
+
 def test_a_slow_local_model_is_not_cut_off_mid_reply():
     cfg = mg.build_config({"greg": agent()}, {"greg": "sk-bf-x"}, {}, "http://172.17.0.1:8094")
     net = cfg["providers"]["lm-studio"]["network_config"]

@@ -503,6 +503,45 @@ def test_reading_someone_elses_brain_is_a_404(run):
     assert run("u-bere", "/api/v2/agents/greg/brain/page?path=README.md")[0] == 404
 
 
+def test_tidy_formatting_asks_the_agents_local_model(monkeypatch):
+    """Tidy formatting goes to the agent's local model server (llama-swap or LM Studio; which address:
+    test_model_gateway's local_chat_url test); an agent with no local model is told so."""
+    monkeypatch.setattr(dashboard_api, "auth_db", FakeDb())
+    asked = []
+
+    async def model(request):
+        asked.append((await request.json())["model"])
+        return web.json_response({"choices": [{"message": {"content": "# Trip\n\n- tickets\n"}}]})
+
+    async def flow(definition):
+        monkeypatch.setattr(dashboard_api.agent_chat, "sync_definitions", lambda rt, db: {"greg": ["greg"]})
+        monkeypatch.setitem(DEFS, "greg", definition)
+        server = web.Application()
+        server.router.add_post("/v1/chat/completions", model)
+        async with TestServer(server) as fake:
+            definition["model"] = {k: (v.replace("PORT", str(fake.port)) if isinstance(v, str) else v)
+                                   for k, v in definition["model"].items()}
+
+            @web.middleware
+            async def as_user(request, handler):
+                request["current_user"] = {"sub": "u-greg", "role": "user"}
+                return await handler(request)
+            app = web.Application(middlewares=[as_user])
+            app["sandbox_backend"] = Backend()
+            dashboard_api.register(app)
+            async with TestClient(TestServer(app)) as client:
+                client.session.cookie_jar.update_cookies({"csrf_token": "t"})
+                r = await client.post("/api/v2/agents/greg/brain/reformat", json={"text": "#Trip\n\n* tickets\n"},
+                                      headers={"X-CSRF-Token": "t"})
+                return r.status, await r.json()
+
+    local = {"provider": "lmstudio", "default": "qwen-local", "base_url": "http://127.0.0.1:PORT/v1"}
+    status, body = asyncio.run(flow({"owners": ["greg"], "model": dict(local)}))
+    assert (status, body.get("text"), asked) == (200, "# Trip\n\n- tickets\n", ["qwen-local"])
+    status, body = asyncio.run(flow({"owners": ["greg"], "model": {"provider": "anthropic", "default": "claude-x"}}))
+    assert (status, body["error"]) == (400, "no_local_model")
+
+
 def test_reformat_result_must_keep_the_content():
     ok = dashboard_api.reformat_is_sane
     before = "boiler service 20 November british gas\nbooked 9am cost 85"

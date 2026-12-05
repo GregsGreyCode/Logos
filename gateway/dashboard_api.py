@@ -1416,9 +1416,10 @@ def reformat_is_sane(before: str, after: str) -> bool:
 async def handle_brain_reformat(request: web.Request) -> web.Response:
     """POST /api/v2/agents/{name}/brain/reformat  {"text": "..."}  ->  {"text": "..."}
 
-    One model call that tidies Markdown formatting and nothing else. It goes straight to the
-    agent's local model server, not through the agent, so it has no tools and no memory and
-    cannot change anything: the person sees the result in the editor and decides whether to save.
+    One model call that tidies Markdown formatting and nothing else. It goes to the agent's local
+    model (model_gateway.local_chat_url: the model guard, or the model server itself), not through
+    the agent, so it has no tools and no memory and cannot change anything: the person sees the
+    result in the editor and decides whether to save.
     """
     import aiohttp
     _name, info, _user_ = await _agent_or_404(request)
@@ -1431,8 +1432,14 @@ async def handle_brain_reformat(request: web.Request) -> web.Response:
     if len(text) > REFORMAT_MAX_CHARS:
         return web.json_response({"error": "too_long", "message":
                                   f"Select a shorter part (up to {REFORMAT_MAX_CHARS:,} characters)."}, status=400)
+    from gateway import model_gateway
     model = info["definition"].get("model") or {}
-    if model.get("provider") != "lmstudio" or not model.get("base_url"):
+    bind = ""
+    if model.get("gateway"):
+        runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+        bind = await asyncio.to_thread(model_gateway.ModelGateway(runtime).bind_address) if runtime else ""
+    url = model_gateway.local_chat_url(model, bind) if bind or not model.get("gateway") else ""
+    if not url:
         return web.json_response({"error": "no_local_model", "message":
                                   "Tidying needs a local model, and this agent has none."}, status=400)
     # reasoning_effort "none": a formatting pass needs no deliberation, and with it a local
@@ -1441,7 +1448,7 @@ async def handle_brain_reformat(request: web.Request) -> web.Response:
             "messages": [{"role": "system", "content": REFORMAT_SYSTEM}, {"role": "user", "content": text}]}
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=180)) as s:
-            async with s.post(str(model["base_url"]).rstrip("/") + "/chat/completions", json=body) as r:
+            async with s.post(url, json=body) as r:
                 r.raise_for_status()
                 out = (await r.json())["choices"][0]["message"].get("content") or ""
     except Exception as e:

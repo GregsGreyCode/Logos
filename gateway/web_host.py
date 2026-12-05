@@ -51,6 +51,8 @@ import secrets
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from gateway import model_gateway
+
 NETWORK = "logos-web"
 SEARXNG = "logos-searxng"
 SEARXNG_VOLUME = "logos-searxng"
@@ -69,7 +71,6 @@ WEATHER_ENV = "LOGOS_WEATHER_URL"
 CHANGES_TOKEN_ENV = "LOGOS_CHANGES_TOKEN"
 CHANGES_ENV = "LOGOS_CHANGES_URL"
 ATTACH_ENV = "LOGOS_ATTACH_URL"                 # POST /attachment: pictures for file_request, from the vault plugin
-GUARD_PORT = 8094                        # gateway/model_gateway.py: the model guard, in front of the local model server
 DOCMOST_FILE = "docmost"                     # in ~/.config/logos: the reader's own Docmost login and page
 GITHUB_TOKEN_FILE = "github-changes-token"   # in ~/.config/logos; read-only, Logos + homelab-infra only
 # What /changes can report. live_git: the checkout this machine runs, to mark PRs live or not.
@@ -279,13 +280,8 @@ def page_reader(agents: Mapping[str, Mapping[str, Any]], bind: str) -> dict:
     for name in sorted(agents):
         a = agents[name]
         m = a.get("model") or {}
-        if not uses_web(a) or m.get("provider") != "lmstudio" or not m.get("default"):
-            continue
-        if m.get("gateway"):
-            url = f"http://{bind}:{GUARD_PORT}/v1/chat/completions"
-        elif m.get("base_url"):
-            url = str(m["base_url"]).rstrip("/") + "/chat/completions"
-        else:
+        url = model_gateway.local_chat_url(m, bind) if uses_web(a) else ""
+        if not url:
             continue
         return {"model": str(m["default"]), "model_url": url, "never": never}
     return {"model": "", "model_url": "", "never": never}
