@@ -1224,6 +1224,38 @@ def routines_choice(body: Mapping[str, Any], allowed: Mapping[str, Any]) -> dict
     return out
 
 
+def briefing_runs(runtime: Any, skip: str) -> Dict[str, dict]:
+    """{agent: the times its briefings run} for every agent but ``skip``. One agent's choice can move another's
+    briefing (one that would go at the same minute as an earlier slot's goes a few minutes later)."""
+    if not hasattr(runtime, "briefing_times"):
+        return {}
+    out: Dict[str, dict] = {}
+    for other in runtime.defined():
+        if other == skip:
+            continue
+        try:
+            out[other] = runtime.briefing_times(other, runtime.load(other))
+        except Exception:
+            continue
+    return out
+
+
+def refresh_moved_briefings(runtime: Any, skip: str, before: Mapping[str, dict]) -> List[str]:
+    """Put back the routines of every other agent whose briefing time changed since ``before`` (briefing_runs),
+    so its jobs run when its Routines card says. Returns their names; one that cannot be reached is skipped
+    (it puts its jobs back when it next starts)."""
+    moved = []
+    for other, runs in briefing_runs(runtime, skip).items():
+        if runs == before.get(other):
+            continue
+        try:
+            runtime.refresh_routines(other)
+            moved.append(other)
+        except Exception as e:
+            logger.warning("routines: %s (moved by %s): %s", other, skip, e)
+    return moved
+
+
 async def handle_routines(request: web.Request) -> web.Response:
     """GET /api/v2/agents/{name}/routines — the built-in jobs this agent has, as people may set them.
     PUT with {briefing|digest|changes: {...}} keeps the choice and puts those jobs back at once."""
@@ -1239,7 +1271,10 @@ async def handle_routines(request: web.Request) -> web.Response:
         choice = routines_choice(await request.json(), allowed)
     except (ValueError, KeyError, TypeError):
         return web.json_response({"error": "bad_request", "message": "That time or day could not be used."}, status=400)
+    before = await asyncio.to_thread(briefing_runs, runtime, name) if "briefing" in choice else None
     await asyncio.to_thread(ar.save_routines, runtime.env, name, choice)
+    if before is not None:
+        await asyncio.to_thread(refresh_moved_briefings, runtime, name, before)
     try:
         await asyncio.to_thread(runtime.refresh_routines, name)
     except Exception as e:

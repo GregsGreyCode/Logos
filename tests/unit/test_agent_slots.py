@@ -172,3 +172,27 @@ def test_routines_page_shows_the_times_the_jobs_run(repo):
     assert view["briefing"]["weekdays"] == "07:00" and view["briefing"]["runs"] == {"weekdays": "07:03", "weekends": "09:03"}
     assert "runs" not in dashboard_api.routines_view(r, "greg")["briefing"]
     assert dashboard_api.routines_view(r, "greg")["digest"]["time"] == "18:20"
+
+
+def test_moving_one_briefing_puts_back_the_jobs_of_an_agent_it_moved(repo):
+    """greg (earlier slot) moves his weekday briefing away from 07:00: bere's, which went at 07:03 to avoid
+    his, now goes at her own 07:00, and her jobs are put back at once (not only her Routines card)."""
+    from gateway import agent_runtime as ar
+    household_repo(repo, greg="matrix: {enabled: true}\ncalendar: {enabled: true, person: alex}\n",
+                   bere="matrix: {enabled: true}\ncalendar: {enabled: true, person: sam}\n")
+    runner = FakeRunner(listing=running("bere", "greg", "house"))
+    r = rt(repo, runner)
+    r.slot("bere")
+    before = dashboard_api.briefing_runs(r, "greg")
+    assert before["bere"]["weekdays"] == "3 7 * * 1-5" and "greg" not in before
+    ar.save_routines(r.env, "greg", {"briefing": {"enabled": True, "weekdays": "30 6 * * 1-5",
+                                                  "weekends": "0 9 * * 0,6"}})
+    runner.calls.clear()
+    assert dashboard_api.refresh_moved_briefings(r, "greg", before) == ["bere"]
+    jobs = created(runner)
+    assert (jobs["morning-briefing"], jobs["morning-briefing-weekend"]) == ("0 7 * * 1-5", "3 9 * * 0,6")
+    assert dashboard_api.routines_view(r, "bere")["briefing"].get("runs") == {"weekends": "09:03"}
+    # Nothing moved: nobody else's jobs are touched.
+    runner.calls.clear()
+    assert dashboard_api.refresh_moved_briefings(r, "greg", dashboard_api.briefing_runs(r, "greg")) == []
+    assert created(runner) == {}
