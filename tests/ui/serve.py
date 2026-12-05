@@ -788,6 +788,97 @@ CAL_HOST_ENV = {'LOGOS_CALENDAR_HOST': 'calendar.example.org'}
 import base64 as _pk_b64, secrets as _pk_secrets
 PASSKEYS = {'on': False, 'list': [], 'recent': False, 'signed_out': False, 'challenges': {}, 'n': 0}
 PK_PASSWORD = 'correct horse battery'
+# The app lock (checks/app_lock.mjs; gateway/auth/app_lock.py is the real one, tests/gateway/test_app_lock.py its tests):
+# this one device's lock (when, opened with a fingerprint or the PIN), whether this one session is on it and locked, the
+# person's PIN and the wrong ones typed. While locked every /api/ path answers 423, counted in 'refused';
+# POST /__passkeys {lock: {locked: true}} is "the time away has passed". It works with passkeys off too (a PIN lock).
+LOCK = {'device': None, 'bound': False, 'locked': False, 'pin': '', 'fails': 0, 'refused': 0, 'seen': 0, 'hidden': 0}
+LOCK_MODES = ('always', '5', '15', '60')
+def _lock_state():
+    d = LOCK['device'] if LOCK['bound'] else None
+    return {'mode': d['mode'] if d else '', 'method': d['method'] if d else '', 'locked': bool(d and LOCK['locked']), 'device': 'ld_1' if d else '',
+            'passkey': (d or {}).get('passkey') or '', 'has_pin': bool(LOCK['pin']), 'pin_left': max(0, 5 - LOCK['fails']), 'modes': list(LOCK_MODES),
+            'passkeys': PASSKEYS['on'], 'named': True}
+def _is_locked(): return not PASSKEYS['signed_out'] and _lock_state()['locked']
+def _lock_refusal():
+    now = _lock_state()
+    return 423, {'error': 'locked', 'message': 'Logos is locked.', 'method': now['method'], 'has_pin': now['has_pin'], 'pin_left': now['pin_left']}
+def _lock_password(body):
+    if body.get('password'):
+        if body['password'] != PK_PASSWORD: return _pk_no('invalid_password', 'That is not your password.', 403)
+        PASSKEYS['recent'] = True
+    if not PASSKEYS['recent']: return _pk_no('password_needed', 'Type your password first.', 403)
+    return None
+def lock_api(method, p, body, origin):
+    if PASSKEYS['signed_out']: return 401, {'error': 'unauthenticated'}
+    now = _lock_state()
+    if p == '/auth/lock' and method == 'GET': return 200, now
+    if p == '/auth/lock/seen':
+        if now['locked']: return _lock_refusal()
+        if body.get('hidden'):
+            LOCK['hidden'] += 1
+            if now['mode'] == 'always': LOCK['locked'] = True
+        else: LOCK['seen'] += 1
+        return 200, {'ok': True, 'mode': now['mode']}
+    if p == '/auth/lock/begin':
+        if not PASSKEYS['on']: return _pk_no('passkeys_off', 'Fingerprint sign-in is not switched on for this Logos.', 404)
+        want = now['passkey'] if now['method'] == 'finger' else body.get('passkey')
+        row = next((x for x in PASSKEYS['list'] if x['id'] == want), None)
+        if not row or (now['locked'] and now['method'] != 'finger'): return _pk_no('not_here', 'This device has no fingerprint sign-in to lock Logos with. Add it in Settings › Sign-in first.', 404)
+        handle, challenge = _pk_begin('lock', origin); PASSKEYS['challenges'][handle] += (row['id'],)
+        return 200, {'handle': handle, 'publicKey': {'challenge': challenge, 'rpId': urllib.parse.urlsplit(origin).hostname or 'localhost', 'timeout': 300000,
+                                                    'userVerification': 'required', 'allowCredentials': [{'type': 'public-key', 'id': row['credential_id']}]}}
+    if p == '/auth/lock/finish':
+        kept = PASSKEYS['challenges'].get(str(body.get('handle') or ''))
+        if not _pk_answer_ok(body, 'lock', origin): return _pk_no('challenge_unusable', 'That took too long, or was already used. Try again.', 400)
+        row = next((x for x in PASSKEYS['list'] if x['id'] == kept[3]), None)
+        mode = body.get('mode')
+        if mode is not None and mode not in LOCK_MODES: return _pk_no('bad_mode', 'Choose one of the times offered.', 400)
+        if now['locked'] and (mode is not None or now['method'] != 'finger'): return _lock_refusal()
+        if not row or row['credential_id'] != body['credential'].get('id'): return _pk_no('passkey_refused', "That is not this device's fingerprint sign-in.", 401)
+        if mode is None and now['method'] != 'finger': return _pk_no('not_here', 'Not a fingerprint lock.', 404)
+        row['last_used_at'] = int(_time.time())
+        if mode is not None: LOCK['device'] = {'mode': mode, 'method': 'finger', 'passkey': row['id']}
+        LOCK.update(bound=True, locked=False); return 200, _lock_state()
+    if p == '/auth/lock/pin/unlock':
+        mode = body.get('mode')
+        if mode is not None and mode not in LOCK_MODES: return _pk_no('bad_mode', 'Choose one of the times offered.', 400)
+        if now['locked'] and mode is not None: return _lock_refusal()
+        if mode is None and not now['mode']: return _pk_no('not_locked', 'Logos is not locked on this device.', 409)
+        if not LOCK['pin']: return _pk_no('no_pin', 'You have no PIN code yet. Set one in Settings › Sign-in.', 404)
+        if LOCK['fails'] >= 5: return 403, {'error': 'pin_locked_out', 'message': 'Too many wrong PIN codes. Use your password instead.', 'pin_left': 0}
+        if body.get('pin') != LOCK['pin']:
+            LOCK['fails'] += 1; left = 5 - LOCK['fails']
+            if left <= 0: return 403, {'error': 'pin_locked_out', 'message': 'Too many wrong PIN codes. Use your password instead.', 'pin_left': 0}
+            return 401, {'error': 'wrong_pin', 'pin_left': left, 'message': f"That is not your PIN code. {left} {'try' if left == 1 else 'tries'} left."}
+        LOCK['fails'] = 0
+        if mode is not None: LOCK['device'] = {'mode': mode, 'method': 'pin', 'passkey': ''}
+        LOCK.update(bound=True, locked=False); return 200, _lock_state()
+    if now['locked']: return _lock_refusal()
+    if p == '/auth/lock/pin':
+        no = _lock_password(body)
+        if no: return no
+        if method == 'DELETE':
+            LOCK['pin'] = ''
+            if (LOCK['device'] or {}).get('method') == 'pin': LOCK.update(device=None, bound=False)
+            return 200, _lock_state()
+        pin = body.get('pin')
+        if not (isinstance(pin, str) and re.fullmatch(r'[0-9]{4,8}', pin)): return _pk_no('bad_pin', 'A PIN code is 4 to 8 digits.', 400)
+        if len(set(pin)) == 1 or pin in '0123456789' or pin in '9876543210': return _pk_no('weak_pin', 'Choose a PIN code that is not one digit repeated or a run like 1234.', 400)
+        LOCK.update(pin=pin, fails=0); return 200, _lock_state()
+    if p == '/auth/lock/device':
+        d = LOCK['device']
+        known = bool(d) and (body.get('device') == 'ld_1' or (d['method'] == 'finger' and body.get('passkey') == d['passkey']))
+        if known and not LOCK['bound']: LOCK.update(bound=True, locked=False)
+        return 200, {**_lock_state(), 'known': known}
+    if p == '/auth/lock' and method == 'PUT':
+        mode = body.get('mode')
+        if mode != '' and mode not in LOCK_MODES: return _pk_no('bad_mode', 'Choose one of the times offered.', 400)
+        if not now['mode']: return (_pk_no('proof_needed', 'Give your fingerprint or PIN code to turn this on.', 403) if mode else (200, now))
+        if mode == '': LOCK.update(device=None, bound=False)
+        else: LOCK['device']['mode'] = mode
+        return 200, _lock_state()
+    return 404, {}
 def _pk_text(b): return _pk_b64.urlsafe_b64encode(b).rstrip(b'=').decode()
 def _pk_bytes(t): return _pk_b64.urlsafe_b64decode(str(t) + '=' * (-len(str(t)) % 4))
 def _pk_no(error, message, code): return code, {'error': error, 'message': message}
@@ -814,6 +905,7 @@ def passkeys_api(method, p, body, origin):
         row = next((x for x in PASSKEYS['list'] if x['credential_id'] == body['credential'].get('id')), None)
         if not row: return _pk_no('passkey_unknown', "This device's fingerprint sign-in is not on an account here any more. Sign in with your password; you can add it again in Settings › Sign-in.", 401)
         row['last_used_at'] = int(_time.time()); PASSKEYS.update(signed_out=False, recent=False)
+        d = LOCK['device']; LOCK.update(bound=bool(d and d['method'] == 'finger' and d['passkey'] == row['id']), locked=False, fails=0)   # a new session, started with this passkey
         return 200, {'user': {'username': 'gary'}, 'setup_required': False}
     if PASSKEYS['signed_out']: return _pk_no('unauthenticated', 'Sign in again.', 403)
     public = lambda x: {k: x.get(k) for k in ('id', 'name', 'created_at', 'last_used_at')}
@@ -847,7 +939,9 @@ def passkeys_api(method, p, body, origin):
         if not name: return _pk_no('name_needed', 'Give it a name.', 400)
         row['name'] = name; return 200, {'passkey': public(row)}
     if method == 'DELETE':
-        PASSKEYS['list'].remove(row); return 200, {'ok': True, 'left': len(PASSKEYS['list'])}
+        PASSKEYS['list'].remove(row)
+        if (LOCK['device'] or {}).get('passkey') == row['id']: LOCK.update(device=None, bound=False)
+        return 200, {'ok': True, 'left': len(PASSKEYS['list'])}
     return 404, {}
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -875,6 +969,9 @@ class H(http.server.BaseHTTPRequestHandler):
             html = html.replace('<head>', '<head><script type="importmap">{"imports": {"/ui/mx.js": "/ui/__fake-mx.js", "@matrix-org/matrix-sdk-crypto-wasm": "/ui/vendor/matrix/crypto/index.mjs"}}</script>', 1)
             return self.send(200, html.encode(), 'text/html')
         if p == '/sw.js': return self.send(200, open(os.path.join(UI, 'sw.js'), 'rb').read(), 'text/javascript')
+        if p == '/auth/lock':
+            code, out = lock_api('GET', p, {}, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if self.locked_out(p): return
         if p.startswith('/auth/passkeys'):
             code, out = passkeys_api('GET', p, {}, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/auth/me' and PASSKEYS['on']:            # with passkeys on, this stand-in also knows signed in from signed out
@@ -993,15 +1090,21 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/__passkeys':
             if body.get('reset'): PASSKEYS.update(list=[], recent=False, signed_out=False, challenges={}, n=0, origins=None)
+            if body.get('reset'): LOCK.update(device=None, bound=False, locked=False, pin='', fails=0, refused=0, seen=0, hidden=0)
+            if isinstance(body.get('lock'), dict): LOCK.update({k: body['lock'][k] for k in ('locked', 'refused', 'seen', 'hidden', 'pin', 'fails') if k in body['lock']})
             PASSKEYS.update({k: body[k] for k in ('on', 'recent', 'signed_out', 'origins') if k in body})
-            return self.send(200, json.dumps({k: PASSKEYS[k] for k in ('on', 'recent', 'signed_out')} | {'passkeys': [x['name'] for x in PASSKEYS['list']]}).encode(), 'application/json')
+            return self.send(200, json.dumps({k: PASSKEYS[k] for k in ('on', 'recent', 'signed_out')} | {'passkeys': [x['name'] for x in PASSKEYS['list']], 'lock': {**{k: LOCK[k] for k in ('refused', 'seen', 'hidden', 'fails', 'bound')}, **_lock_state()}}).encode(), 'application/json')
+        if p.startswith('/auth/lock'):
+            code, out = lock_api('POST', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if self.locked_out(p): return
         if p.startswith('/auth/passkeys'):
             code, out = passkeys_api('POST', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
         if PASSKEYS['on'] and p in ('/auth/login', '/auth/logout', '/auth/refresh'):
             if p == '/auth/logout': PASSKEYS.update(signed_out=True, recent=False); return self.send(204, b'', 'application/json')
             if p == '/auth/refresh': return self.send(401 if PASSKEYS['signed_out'] else 200, b'{}', 'application/json')
             if body.get('password') != PK_PASSWORD: return self.send(401, b'{"error": "invalid_credentials"}', 'application/json')
-            PASSKEYS.update(signed_out=False, recent=True); return self.send(200, json.dumps({'user': {'username': 'gary'}, 'setup_required': False}).encode(), 'application/json')
+            PASSKEYS.update(signed_out=False, recent=True); LOCK.update(bound=False, locked=False, fails=0)      # a new session, on no device yet
+            return self.send(200, json.dumps({'user': {'username': 'gary'}, 'setup_required': False}).encode(), 'application/json')
         if p == '/auth/reset/check' and body.get('token') != 'GOODRESET': return self.send(410, json.dumps({'error': 'reset_unusable', 'message': 'This link cannot be used.'}).encode(), 'application/json')
         if p == '/auth/invite/check' and body.get('token') != 'GOODTOKEN': return self.send(410, json.dumps({'error': 'invite_unusable', 'message': 'This invitation link cannot be used.'}).encode(), 'application/json')
         if p.startswith('/api/v2/lists/'):
@@ -1034,16 +1137,29 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.endswith('/settings/apply'):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Gary's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
         self.send(200, b'{}', 'application/json')
+    def locked_out(self, p):
+        """True (and 423 sent) for a path that carries someone's data while this session is locked."""
+        if not (_is_locked() and (p.startswith('/api/') or p.startswith('/auth/passkeys/') or p in ('/auth/passkeys', '/auth/me'))): return False
+        if p in ('/auth/passkeys/status', '/auth/passkeys/login/begin', '/auth/passkeys/login/finish'): return False
+        LOCK['refused'] += 1
+        self.send(423, json.dumps(_lock_refusal()[1]).encode(), 'application/json'); return True
     def pk_origin(self):
         return self.headers.get('Origin') or f"http://{self.headers.get('Host', 'localhost')}"
     def _pk_change(self, method):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if p == '/auth/lock/pin' and method == 'DELETE':
+            code, out = lock_api('DELETE', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
         if not p.startswith('/auth/passkeys/'): return self.send_error(501, 'Unsupported method')      # as before these two existed
+        if self.locked_out(p): return
         code, out = passkeys_api(method, p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
     def do_PATCH(self): return self._pk_change('PATCH')
     def do_DELETE(self): return self._pk_change('DELETE')
     def do_PUT(self):
+        if self.path in ('/auth/lock', '/auth/lock/pin'):
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            code, out = lock_api('PUT', self.path, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if self.locked_out(self.path.split('?')[0]): return
         if self.path in ('/api/v2/people/ann/role', '/api/v2/people/ann/household-admin'):     # 4 Dec
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             ann = PEOPLE['/api/v2/people/ann']

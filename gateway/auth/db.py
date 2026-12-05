@@ -372,6 +372,8 @@ def _run_migrations() -> None:
             # 4 Dec: which sessions still count. A new password moves it on and so signs out every other device
             # at once, not only when its 15-minute session runs out (end_sessions; access tokens carry "sv").
             "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0",
+            # 5 Dec: a session's own name, the same through its refreshes (the app lock, gateway/auth/app_lock.py).
+            "ALTER TABLE refresh_tokens ADD COLUMN sid TEXT",
         ):
             try:
                 conn.execute(stmt)
@@ -587,6 +589,45 @@ def _run_migrations() -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id)")
+        # 5 Dec: the app lock (gateway/auth/app_lock.py). A device a person locked (when: "always", or the minutes
+        # away "5", "15", "60"; with what: "finger", that passkey, or "pin"); which session is on which such device,
+        # when it was last seen in use and whether it is locked now; a person's PIN (hashed like a password, never
+        # the digits); and the wrong PINs a session has typed. The lock is the server's: a locked session is refused
+        # here, not hidden there.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS lock_devices (
+                id          TEXT PRIMARY KEY,
+                user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                mode        TEXT NOT NULL,
+                method      TEXT NOT NULL,
+                passkey_id  TEXT NOT NULL DEFAULT '',
+                created_at  INTEGER NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS session_locks (
+                sid         TEXT PRIMARY KEY,
+                user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                device_id   TEXT NOT NULL,
+                active_at   INTEGER NOT NULL,
+                locked      INTEGER NOT NULL DEFAULT 0,
+                created_at  INTEGER NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_pins (
+                user_id     TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                pin_hash    TEXT NOT NULL,
+                set_at      INTEGER NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pin_fails (
+                sid         TEXT PRIMARY KEY,
+                fails       INTEGER NOT NULL DEFAULT 0,
+                at          INTEGER NOT NULL
+            )
+        """)
         # F38: what was set up for each person added from the dashboard, step by step (shown on their page).
         conn.execute("""
             CREATE TABLE IF NOT EXISTS people_setup (
@@ -1273,6 +1314,9 @@ def delete_user(user_id: str) -> bool:
         conn.execute("DELETE FROM refresh_tokens WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM user_settings WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM passkeys WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM session_locks WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM lock_devices WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM user_pins WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         return conn.total_changes > 0
 
@@ -1322,15 +1366,16 @@ def store_refresh_token(
     expires_at: int,
     ip: Optional[str] = None,
     ua: Optional[str] = None,
+    sid: Optional[str] = None,
 ) -> str:
     tid = _new_id("rtk")
     now = int(time.time())
     with _conn() as conn:
         conn.execute(
             """INSERT INTO refresh_tokens
-               (id, user_id, token_hash, issued_at, expires_at, ip_address, user_agent)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (tid, user_id, token_hash, now, expires_at, ip, ua),
+               (id, user_id, token_hash, issued_at, expires_at, ip_address, user_agent, sid)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (tid, user_id, token_hash, now, expires_at, ip, ua, sid or None),
         )
     return tid
 
@@ -1443,12 +1488,127 @@ def rename_passkey(user_id: str, passkey_id: str, name: str) -> bool:
 def remove_passkey(user_id: str, passkey_id: str) -> bool:
     with _conn() as conn:
         cur = conn.execute("DELETE FROM passkeys WHERE id = ? AND user_id = ?", (passkey_id, user_id))
+        # A fingerprint lock goes with the passkey it is opened by.
+        conn.execute("DELETE FROM lock_devices WHERE user_id = ? AND passkey_id = ? AND method = 'finger'", (user_id, passkey_id))
         return cur.rowcount == 1
 
 
 def count_passkeys(user_id: str) -> int:
     with _conn() as conn:
         return int(conn.execute("SELECT COUNT(*) FROM passkeys WHERE user_id = ?", (user_id,)).fetchone()[0])
+
+
+# ── The app lock (gateway/auth/app_lock.py) ─────────────────────────────────
+
+def get_lock_device(user_id: str, device_id: str) -> Optional[dict]:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM lock_devices WHERE id = ? AND user_id = ?", (device_id, user_id)).fetchone()
+    return dict(row) if row else None
+
+
+def lock_device_for_passkey(user_id: str, passkey_id: str) -> Optional[dict]:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM lock_devices WHERE user_id = ? AND passkey_id = ? AND method = 'finger'",
+                           (user_id, passkey_id)).fetchone()
+    return dict(row) if row else None
+
+
+def set_lock_device(user_id: str, device_id: Optional[str], mode: str, method: str, passkey_id: str = "") -> str:
+    """A device's lock, made or changed; its id."""
+    with _conn() as conn:
+        if device_id and conn.execute("UPDATE lock_devices SET mode = ?, method = ?, passkey_id = ? WHERE id = ? AND user_id = ?",
+                                      (mode, method, passkey_id, device_id, user_id)).rowcount:
+            return device_id
+        device_id = _new_id("ld")
+        conn.execute("INSERT INTO lock_devices (id, user_id, mode, method, passkey_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                     (device_id, user_id, mode, method, passkey_id, int(time.time())))
+    return device_id
+
+
+def set_lock_mode(user_id: str, device_id: str, mode: str) -> None:
+    with _conn() as conn:
+        conn.execute("UPDATE lock_devices SET mode = ? WHERE id = ? AND user_id = ?", (mode, device_id, user_id))
+
+
+def remove_lock_device(user_id: str, device_id: str) -> None:
+    with _conn() as conn:
+        conn.execute("DELETE FROM lock_devices WHERE id = ? AND user_id = ?", (device_id, user_id))
+
+
+def get_session_lock(sid: str) -> Optional[dict]:
+    """The session's row with its device's lock: ``lock_mode`` is None when that device is locked no more."""
+    with _conn() as conn:
+        row = conn.execute("""SELECT s.*, d.mode AS lock_mode, d.method AS method, d.passkey_id AS passkey_id
+                              FROM session_locks s
+                              LEFT JOIN lock_devices d ON d.id = s.device_id AND d.user_id = s.user_id
+                              WHERE s.sid = ?""", (sid,)).fetchone()
+    return dict(row) if row else None
+
+
+def bind_session_lock(sid: str, user_id: str, device_id: str, keep_days: int = 30) -> None:
+    """This session is on that locked device, in use and unlocked as of now. Rows long unused are swept."""
+    now = int(time.time())
+    with _conn() as conn:
+        conn.execute("DELETE FROM session_locks WHERE active_at < ?", (now - keep_days * 86400,))
+        conn.execute("DELETE FROM pin_fails WHERE at < ?", (now - keep_days * 86400,))
+        conn.execute("""INSERT INTO session_locks (sid, user_id, device_id, active_at, locked, created_at)
+                        VALUES (?, ?, ?, ?, 0, ?)
+                        ON CONFLICT(sid) DO UPDATE SET user_id = excluded.user_id, device_id = excluded.device_id,
+                                                       active_at = excluded.active_at, locked = 0""",
+                     (sid, user_id, device_id, now, now))
+
+
+def touch_session_lock(sid: str, locked: Optional[bool] = None) -> None:
+    """Seen in use now; with ``locked`` given, locked or unlocked as of now too."""
+    now = int(time.time())
+    with _conn() as conn:
+        if locked is None:
+            conn.execute("UPDATE session_locks SET active_at = ? WHERE sid = ?", (now, sid))
+        elif locked:
+            conn.execute("UPDATE session_locks SET locked = 1 WHERE sid = ?", (sid,))
+        else:
+            conn.execute("UPDATE session_locks SET locked = 0, active_at = ? WHERE sid = ?", (now, sid))
+
+
+def get_pin_hash(user_id: str) -> Optional[str]:
+    with _conn() as conn:
+        row = conn.execute("SELECT pin_hash FROM user_pins WHERE user_id = ?", (user_id,)).fetchone()
+    return row[0] if row else None
+
+
+def set_pin(user_id: str, pin_hash: str) -> None:
+    with _conn() as conn:
+        conn.execute("""INSERT INTO user_pins (user_id, pin_hash, set_at) VALUES (?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET pin_hash = excluded.pin_hash, set_at = excluded.set_at""",
+                     (user_id, pin_hash, int(time.time())))
+
+
+def clear_pin(user_id: str) -> bool:
+    """The person's PIN is gone, and with it every lock of theirs that only the PIN opens. True when there was one."""
+    with _conn() as conn:
+        had = conn.execute("DELETE FROM user_pins WHERE user_id = ?", (user_id,)).rowcount > 0
+        conn.execute("DELETE FROM lock_devices WHERE user_id = ? AND method = 'pin'", (user_id,))
+    return had
+
+
+def pin_fails(sid: str) -> int:
+    with _conn() as conn:
+        row = conn.execute("SELECT fails FROM pin_fails WHERE sid = ?", (sid,)).fetchone()
+    return int(row[0]) if row else 0
+
+
+def note_pin_fail(sid: str) -> int:
+    """One more wrong PIN typed in this session; how many now."""
+    with _conn() as conn:
+        conn.execute("""INSERT INTO pin_fails (sid, fails, at) VALUES (?, 1, ?)
+                        ON CONFLICT(sid) DO UPDATE SET fails = fails + 1, at = excluded.at""", (sid, int(time.time())))
+        return int(conn.execute("SELECT fails FROM pin_fails WHERE sid = ?", (sid,)).fetchone()[0])
+
+
+def forget_pin_fails(sid: str) -> None:
+    with _conn() as conn:
+        conn.execute("DELETE FROM pin_fails WHERE sid = ?", (sid,))
+
 
 
 # ── User Settings ───────────────────────────────────────────────────────────

@@ -354,3 +354,32 @@
 .health-fail { color: var(--bad); }
 .health-skip { color: var(--muted, inherit); opacity: .6; }
 .health-row-fail .st-title { color: var(--bad); }
+
+/* The app lock (app-lock.js, 5 Dec): the lock screen, and everything else on the page not drawn while it is up. */
+html.app-locked body > :not(.lock-screen) { display: none !important; }
+.lock-screen { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; overflow-y: auto;
+  padding: calc(16px + env(safe-area-inset-top)) 24px calc(16px + env(safe-area-inset-bottom)); background: var(--ground); color: var(--ink); }
+.lock-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 340px; margin: auto; text-align: center; }
+.lock-body { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.lock-logo { width: 64px; height: 64px; margin-bottom: 4px; }
+.lock-title { margin: 0; font-size: 1.35rem; font-weight: 600; }
+.lock-short { margin: 0 0 6px; }
+.lock-unlock { width: 100%; min-height: 48px; font-weight: 600; }
+.lock-msg { min-height: 2.6em; margin: 0; font-size: var(--t-sm, 13px); color: var(--muted); }
+.lock-password, .lock-other { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--accent-text, var(--ink)); font: inherit;
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lock-screen button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 8px; }
+/* The PIN: dots for what is typed (never the digits), and a pad of large keys. */
+.lock-dots { display: flex; justify-content: center; gap: 12px; min-height: 16px; }
+.lock-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); box-sizing: border-box; }
+.lock-dot.on { background: var(--ink); border-color: var(--ink); }
+.lock-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; max-width: 280px; }
+.lock-key { min-height: 60px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 1.5rem; font-weight: 500; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.lock-key:active { background: var(--raised); }
+.lock-key-back { font-size: 1.25rem; background: none; border-color: transparent; }
+.lock-pad.out .lock-key { opacity: .4; pointer-events: none; }
+.lock-pin-ok { max-width: 280px; }
+/* Settings › Sign-in: a PIN typed into a form is shown as dots, without being a password field (nothing offers to save it). */
+.pin-input { -webkit-text-security: disc; letter-spacing: .3em; font-variant-numeric: tabular-nums; }
+.pin-pw-box:not([hidden]) { display: grid; gap: 6px; }

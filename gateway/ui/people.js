@@ -24,6 +24,8 @@ const ACTIONS = {
   person_role_set: 'changed the role of', household_admin_set: 'made a household admin:', household_admin_unset: 'made no longer a household admin:',
   password_reset_link: 'made a password reset link for', password_reset_done: 'chose a new password',
   passkey_added: 'added fingerprint sign-in on a device', passkey_removed: 'removed fingerprint sign-in from a device',
+  app_lock_on: 'turned the app lock on for a device', app_lock_off: 'turned the app lock off for a device',
+  app_lock_pin_set: 'set a PIN code for the app lock', app_lock_pin_removed: 'had the app lock PIN code removed', app_lock_pin_locked_out: 'typed a wrong app lock PIN code five times',
 };
 
 // Everyone in one row style (28 Nov): icon, name, a status line under it, and a chevron when it opens a page.

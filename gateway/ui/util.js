@@ -201,7 +201,7 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-function csrf() {
+export function csrf() {
   const m = document.cookie.match(/(?:^|; )csrf_token=([^;]+)/);
   return m ? decodeURIComponent(m[1]) : '';
 }
@@ -287,6 +287,11 @@ export function refreshSession() {
   return refreshing;
 }
 
+// The app lock (app-lock.js, 5 Dec): the server answers 423 to a session it has locked. The lock screen is put up
+// (once, whoever asked), and the request is made again when the fingerprint has been given. app-lock.js sets this.
+let lockGate = null;
+export function setLockGate(fn) { lockGate = fn; }
+
 // fetch with the session cookie; refreshes an expired session once, else goes to the login page.
 export async function api(path, opts = {}, retried = false) {
   const headers = { ...(opts.headers || {}) };
@@ -303,6 +308,10 @@ export async function api(path, opts = {}, retried = false) {
     throw e;
   }
   reach.ok();
+  if (r.status === 423 && lockGate) {
+    const why = await r.clone().json().catch(() => ({}));
+    if (why.error === 'locked') { await lockGate(why); return api(path, opts, retried); }
+  }
   if (r.status === 401) {
     // A refresh that finished just before this 401 arrived also counts: try once more either way.
     if (!retried) { await refreshSession(); return api(path, opts, true); }

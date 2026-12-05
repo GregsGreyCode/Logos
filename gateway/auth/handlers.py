@@ -3,6 +3,8 @@
 import logging
 import time
 
+from typing import Optional
+
 from aiohttp import web
 
 import gateway.auth.db as auth_db
@@ -15,6 +17,7 @@ from gateway.auth.tokens import (
     clear_auth_cookies,
     hash_refresh_token,
     issue_access_token,
+    new_sid,
     issue_refresh_token,
     set_auth_cookies,
 )
@@ -241,17 +244,20 @@ async def handle_login(request: web.Request) -> web.Response:
     return resp
 
 
-def issue_session(request: web.Request, user: dict) -> tuple[str, str]:
+def issue_session(request: web.Request, user: dict, sid: str = "") -> tuple[str, str]:
     """A new session for ``user`` beside the ones they have (another device stays signed in): (access token, raw
-    refresh token). The one kind of session there is: a password sign-in and a passkey sign-in both end here."""
+    refresh token). The one kind of session there is: a password sign-in and a passkey sign-in both end here.
+    ``sid`` names it (one is made when not given) and stays the same through its refreshes."""
+    sid = sid or new_sid()
     access_token          = issue_access_token(user["id"], user["email"], user["role"],
-                                               user.get("session_version") or 0)
+                                               user.get("session_version") or 0, sid)
     raw_refresh, rtk_hash = issue_refresh_token()
     auth_db.store_refresh_token(
         user["id"], rtk_hash,
         expires_at=int(time.time()) + REFRESH_TOKEN_TTL,
         ip=request.remote or "unknown",
         ua=request.headers.get("User-Agent"),
+        sid=sid,
     )
     auth_db.update_last_login(user["id"])
     return access_token, raw_refresh
@@ -295,14 +301,17 @@ async def handle_refresh(request: web.Request) -> web.Response:
 
     # Rotate: revoke old token, issue new pair
     auth_db.revoke_refresh_token(token_hash)
+    # The session keeps its name through the refresh (one from before sessions had names gets one now).
+    sid                      = stored.get("sid") or new_sid()
     new_access               = issue_access_token(user["id"], user["email"], user["role"],
-                                                  user.get("session_version") or 0)
+                                                  user.get("session_version") or 0, sid)
     raw_new_refresh, new_hash = issue_refresh_token()
     auth_db.store_refresh_token(
         user["id"], new_hash,
         expires_at=now + REFRESH_TOKEN_TTL,
         ip=request.remote,
         ua=request.headers.get("User-Agent"),
+        sid=sid,
     )
 
     resp = web.json_response({"ok": True})
@@ -353,6 +362,7 @@ async def handle_users_me_patch(request: web.Request) -> web.Response:
         if not user_row or not verify_password(user_row["password_hash"], current_password):
             return web.json_response({"error": "invalid_current_password"}, status=403)
         auth_db.update_user(user_payload["sub"], password_hash=hash_password(new_password))
+        _app_lock_password_changed(user_payload["sub"], request)
         # A new password signs out every other device at once (its refresh token revoked, its session
         # turned away by the middleware); this device gets a fresh session and stays signed in.
         fresh = _new_session(request, user_row)
@@ -367,14 +377,22 @@ async def handle_users_me_patch(request: web.Request) -> web.Response:
     return resp
 
 
+def _app_lock_password_changed(user_id: str, request: web.Request, by: Optional[str] = None) -> None:
+    """A new password removes the person's app-lock PIN (gateway/auth/app_lock.py)."""
+    from gateway.auth import app_lock
+    app_lock.password_changed(user_id, request, by)
+
+
 def _new_session(request: web.Request, user: dict) -> tuple[str, str]:
     """End every session of ``user`` and start one for this request: (access token, raw refresh token)."""
     now = int(time.time())
     sv = auth_db.end_sessions(user["id"])
-    access = issue_access_token(user["id"], user["email"], user["role"], sv)
+    # This device keeps its session's name, so an app lock it has stays on it (gateway/auth/app_lock.py).
+    sid = str((request.get("current_user") or {}).get("sid") or "") or new_sid()
+    access = issue_access_token(user["id"], user["email"], user["role"], sv, sid)
     raw_refresh, rtk_hash = issue_refresh_token()
     auth_db.store_refresh_token(user["id"], rtk_hash, expires_at=now + REFRESH_TOKEN_TTL,
-                                ip=request.remote, ua=request.headers.get("User-Agent"))
+                                ip=request.remote, ua=request.headers.get("User-Agent"), sid=sid)
     return access, raw_refresh
 
 
@@ -470,6 +488,7 @@ async def handle_users_patch(request: web.Request) -> web.Response:
         if _too_short(new_pw):
             return _too_short_response()
         auth_db.update_user(target_id, password_hash=hash_password(new_pw))
+        _app_lock_password_changed(target_id, request, by=request["current_user"].get("sub"))
         # Every session of theirs ends at once, on every device (refresh tokens and live access tokens).
         own = caller.get("sub") == target_id
         fresh = _new_session(request, auth_db.get_user_by_id(target_id)) if own else None

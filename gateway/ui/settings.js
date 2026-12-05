@@ -43,7 +43,7 @@ const SECTIONS = [
   { id: 'layout', name: 'Layout', icon: 'layout', group: 'You' },
   { id: 'notifications', name: 'Notifications', icon: 'bell', group: 'You' },     // phone alerts and muting by kind (30 Nov)
   { id: 'privacy', name: 'Who can see what', icon: 'eye', group: 'You' },     // what others can see about you (4 Dec)
-  { id: 'signin', name: 'Sign-in', icon: 'lock', group: 'You', when: () => passkeysOn },   // fingerprint or face (passkeys, 5 Dec); only when Logos has them set up
+  { id: 'signin', name: 'Sign-in', icon: 'lock', group: 'You' },   // fingerprint or face (passkeys, when Logos has them set up) and the app lock (5 Dec)
   { id: 'email', name: 'Email', icon: 'mail', group: 'Connected' },
   { id: 'calendar', name: 'Calendar', icon: 'calendar', group: 'Connected' },     // F52: the energy budget
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'Connected' },
@@ -75,7 +75,6 @@ const ELSEWHERE = [
 ];
 const WIDE = '(min-width: 820px)';
 // Which sections this person sees: an admin one only with its capability, and one with `when` only while that holds.
-let passkeysOn = false;          // set from /api/v2/me each time Settings opens (settingsView)
 const visible = (s) => (!s.admin || can(s.admin)) && (!s.when || s.when());
 
 const heading = (text) => h('h2', { class: 'label' }, text);
@@ -1594,7 +1593,6 @@ function gather(state) {
 }
 
 export async function settingsView(root, [section, sub], state) {
-  passkeysOn = !!state.me.passkeys;
   const known = SECTIONS.filter(visible);
   const wide = matchMedia(WIDE).matches;
   // A phone opens on the list; a wider screen opens on Appearance beside it. Old links still land

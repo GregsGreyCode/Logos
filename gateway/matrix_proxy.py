@@ -46,6 +46,11 @@ async def handle(request: web.Request) -> web.StreamResponse:
     user = get_user_from_request(request)
     if user is None or user is TOKEN_EXPIRED or not _still_active(user):
         return _try_again("Sign in to Logos again; this retries by itself.")
+    # The app lock (gateway/auth/app_lock.py): while this session is locked no chat is passed on either. "Try
+    # again", like an expired session, so the browser's chat device is not signed out by it.
+    from gateway.auth import app_lock
+    if app_lock.is_locked(user):
+        return _try_again("Logos is locked on this device; this retries by itself once it is unlocked.")
     if not request.path.startswith(ALLOWED):
         return web.json_response({"errcode": "M_NOT_FOUND", "error": "Not passed on by Logos"}, status=404)
     base = await asyncio.to_thread(matrix_url, request.app)

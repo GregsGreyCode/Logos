@@ -139,10 +139,11 @@ class Challenges:
         while len(self._kept) >= self.cap:                     # many strangers asking: the oldest go first
             del self._kept[next(iter(self._kept))]
 
-    def new(self, kind: str, challenge: bytes, user_id: str = "") -> str:
+    def new(self, kind: str, challenge: bytes, user_id: str = "", note: str = "") -> str:
         self._sweep()
         handle = secrets.token_urlsafe(24)
-        self._kept[handle] = {"kind": kind, "challenge": challenge, "user_id": user_id, "until": self.clock() + self.ttl}
+        self._kept[handle] = {"kind": kind, "challenge": challenge, "user_id": user_id, "note": note,
+                              "until": self.clock() + self.ttl}
         return handle
 
     def take(self, handle: Any, kind: str) -> Optional[dict]:
@@ -204,9 +205,7 @@ def enabled(app: Any) -> bool:
 def note_password(app: Any, access_token: Optional[str]) -> None:
     """The person behind this session typed their password just now. Never raises."""
     try:
-        st = state_of(app)
-        if st.config is not None:
-            st.recent.note(access_token)
+        state_of(app).recent.note(access_token)      # also with passkeys off: the app lock's PIN asks the same
     except Exception:
         pass
 
@@ -327,28 +326,44 @@ async def handle_login_finish(request: web.Request) -> web.Response:
         if row:
             _audit(request, row["user_id"], "passkey_refused", passkey=row["id"], why="account not active")
         return _refuse("passkey_unknown", GONE, 401)
-    wa = _lib()
-    try:
-        handle = ((credential.get("response") or {}).get("userHandle")) or ""
-        if handle and _unb64(handle) != user["id"].encode():
-            raise ValueError("the passkey names another account")
-        checked = wa.verify_authentication_response(
-            credential=credential, expected_challenge=kept["challenge"], expected_rp_id=st.config.rp_id,
-            expected_origin=list(st.config.origins), credential_public_key=row["public_key"],
-            credential_current_sign_count=int(row.get("sign_count") or 0), require_user_verification=True)
-    except Exception as e:                # the library's refusals, and anything malformed
-        logger.warning("passkeys: a sign-in was refused (%s: %s)", type(e).__name__, str(e)[:160])
-        _audit(request, user["id"], "passkey_refused", passkey=row["id"], why=str(e)[:160])
+    if not check_assertion(request, st.config, kept["challenge"], credential, row, user):
         return _refuse("passkey_refused", REFUSED, 401)
-    auth_db.use_passkey(row["id"], checked.new_sign_count)
     from gateway.auth.handlers import _user_public, issue_session
-    access, raw_refresh = issue_session(request, user)
+    from gateway.auth.tokens import new_sid
+    sid = new_sid()
+    access, raw_refresh = issue_session(request, user, sid)
+    # The session is on this passkey's device: if that device has the app lock on, it applies to it, unlocked now.
+    device = auth_db.lock_device_for_passkey(user["id"], row["id"])
+    if device:
+        auth_db.bind_session_lock(sid, user["id"], device["id"])
     auth_db.write_audit_log(user["id"], "login", target_type="passkey", target_id=row["id"],
                             metadata={"how": "passkey"}, ip_address=request.remote)
     setup_required = user["role"] == "admin" and not auth_db.is_setup_completed()
     resp = web.json_response({"user": _user_public(user), "setup_required": setup_required})
     set_auth_cookies(resp, access, raw_refresh)
     return resp
+
+
+def check_assertion(request: web.Request, config: Config, challenge: bytes, credential: dict, row: Mapping[str, Any],
+                    user: Mapping[str, Any]) -> bool:
+    """What the device signed is right for this passkey (``row``) of this person: the library's checks (origin,
+    relying party, challenge, signature, the person verified, the counter moved on), and that the passkey does not
+    name another account. True, with the passkey's counter and last use kept; else False, logged and audited."""
+    wa = _lib()
+    try:
+        handle = ((credential.get("response") or {}).get("userHandle")) or ""
+        if handle and _unb64(handle) != user["id"].encode():
+            raise ValueError("the passkey names another account")
+        checked = wa.verify_authentication_response(
+            credential=credential, expected_challenge=challenge, expected_rp_id=config.rp_id,
+            expected_origin=list(config.origins), credential_public_key=row["public_key"],
+            credential_current_sign_count=int(row.get("sign_count") or 0), require_user_verification=True)
+    except Exception as e:                # the library's refusals, and anything malformed
+        logger.warning("passkeys: a fingerprint check was refused (%s: %s)", type(e).__name__, str(e)[:160])
+        _audit(request, user["id"], "passkey_refused", passkey=row["id"], why=str(e)[:160])
+        return False
+    auth_db.use_passkey(row["id"], checked.new_sign_count)
+    return True
 
 
 # ── signed in ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -361,7 +376,7 @@ async def handle_list(request: web.Request) -> web.Response:
     rows = auth_db.list_passkeys(user["id"]) if st.config is not None else []
     return web.json_response({"enabled": st.config is not None, "passkeys": [_public(r) for r in rows],
                               "origins": list(st.config.origins) if st.config else [],
-                              "password_recent": st.recent.has(request.cookies.get("access_token")),
+                              "password_recent": st.config is not None and st.recent.has(request.cookies.get("access_token")),
                               "max": MAX_PASSKEYS, "suggested_name": device_word(request.headers.get("User-Agent"))})
 
 

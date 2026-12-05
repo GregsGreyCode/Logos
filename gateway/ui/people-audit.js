@@ -22,6 +22,11 @@ const KINDS = {
   password_reset_done: ['chose a new password', 'chose a new password', 'lock', 'role', 'roles'],
   passkey_added: ['added fingerprint sign-in', 'added fingerprint sign-in on a device', 'lock', 'role', 'roles'],
   passkey_removed: ['removed fingerprint sign-in', 'removed fingerprint sign-in from a device', 'lock', 'role', 'roles'],
+  app_lock_on: ['turned the app lock on', 'turned the app lock on for a device', 'lock', 'role', 'roles'],
+  app_lock_off: ['turned the app lock off', 'turned the app lock off for a device', 'lock', 'role', 'roles'],
+  app_lock_pin_set: ['set an app lock PIN', 'set a PIN code for the app lock', 'lock', 'role', 'roles'],
+  app_lock_pin_removed: ['app lock PIN removed', 'had the app lock PIN code removed', 'lock', 'role', 'roles'],
+  app_lock_pin_locked_out: ['wrong app lock PIN five times', 'typed a wrong app lock PIN code five times', 'lock', 'role', 'roles'],
   household_admin_set: ['made household admin', 'made household admin:', 'shield', 'role', 'roles'],
   household_admin_unset: ['no longer household admin', 'took household admin away from', 'shield', 'role', 'roles'],
   person_removed: ['removed', 'removed', 'trash', 'remove', 'removals'],
@@ -31,7 +36,7 @@ const KINDS = {
 };
 const FILTERS = [['all', 'All'], ['people', 'People'], ['roles', 'Roles & passwords'], ['removals', 'Removals']];
 const PAGE = 12;
-const SELF = new Set(['invite_accepted', 'password_reset_done', 'passkey_added', 'passkey_removed']);   // done by the person themselves: no About
+const SELF = new Set(['invite_accepted', 'password_reset_done', 'passkey_added', 'passkey_removed', 'app_lock_on', 'app_lock_off', 'app_lock_pin_set', 'app_lock_pin_locked_out']);   // done by the person themselves: no About
 
 function kindOf(a) {
   const k = KINDS[a.action];

@@ -73,3 +73,14 @@ export const here = () => mem(HERE) || '';
 export const setHere = (id) => mem(HERE, id || null);
 export const declined = () => mem(DECLINED) === 'no';
 export const decline = () => mem(DECLINED, 'no');
+// The sign-in page asks for the fingerprint by itself on a device that has a passkey (one touch, nothing to find).
+// Not straight after the person chose to sign out, or "Use password instead" at the app lock: those leave this note
+// of when, and the sign-in page does not ask for the next half minute (however many times it is loaded meanwhile).
+const NO_AUTO = 'logos.passkey.noauto', NO_AUTO_MS = 30000;
+export const skipAuto = () => mem(NO_AUTO, String(Date.now()));
+export const skippingAuto = () => {
+  const at = Number(mem(NO_AUTO) || 0);
+  if (at && Date.now() - at < NO_AUTO_MS && Date.now() >= at) return true;
+  if (at) mem(NO_AUTO, null);
+  return false;
+};

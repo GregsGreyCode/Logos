@@ -678,6 +678,7 @@ async def handle_password_reset(request: web.Request) -> web.Response:
     token = pp.new_token()
     expires = int(time.time()) + days * 86400
     auth_db.update_user(user["id"], password_hash=hash_password(pp.new_token()))     # a password nobody knows
+    _pin_goes(user["id"], request)
     auth_db.end_sessions(user["id"])
     auth_db.create_password_reset(user["id"], pp.hash_token(token), me["id"], expires)
     # Their passkeys (fingerprint sign-in, gateway/auth/passkeys.py) are not deleted by this: how many stay is noted.
@@ -724,6 +725,7 @@ async def handle_reset_accept(request: web.Request) -> web.Response:
     if not auth_db.use_password_reset(token_hash):
         return _refuse(RESET_GONE, 410, "reset_unusable")
     auth_db.update_user(user["id"], password_hash=hash_password(password))
+    _pin_goes(user["id"], request)
     password = None                                         # noqa: F841 — not kept
     sv = auth_db.end_sessions(user["id"])
     auth_db.write_audit_log(user["id"], "password_reset_done", target_type="user", target_id=user["id"],
@@ -885,3 +887,9 @@ def register(app: web.Application) -> None:
     app.router.add_post("/auth/invite/check", handle_invite_check)
     app.router.add_post("/auth/invite/accept", handle_invite_accept)
     app.on_startup.append(_startup)
+
+
+def _pin_goes(user_id: str, request: web.Request) -> None:
+    """A new password (a reset link made, or used) removes the person's app-lock PIN (gateway/auth/app_lock.py)."""
+    from gateway.auth import app_lock
+    app_lock.password_changed(user_id, request, (request.get("current_user") or {}).get("sub"))
