@@ -14,7 +14,8 @@ Two parts:
   is sent: Quiet and Off send none, a pause holds them back. A birthday alerts no earlier than the person's
   morning (``morning_time``, ``morning_time_weekend`` on Saturday and Sunday). The first look at a person only notes
   what is there: no flood after an update. A widget, or an agent, alerts at most once in ``COOLDOWN_SECONDS``
-  (30 Nov): a service that keeps dropping out does not buzz the phone every time.
+  (30 Nov): a service that keeps dropping out does not buzz the phone every time. The Backups widget is looked at
+  here too, hourly (widgets.check_in_background), so a failed or late backup alerts though nobody opens Home.
 """
 from __future__ import annotations
 
@@ -195,6 +196,12 @@ async def watch_once(app: Any, now: Optional[float] = None) -> int:
     store = app.get("push_store")
     if store is None:
         return 0
+    widgets = app.get("widgets")
+    if widgets is not None:
+        try:                                       # backups: noticed even when nobody opens Home
+            await widgets.check_in_background()
+        except Exception as e:
+            logger.info("notifications: background widget check failed (%s)", type(e).__name__)
     now = now or time.time()
     alerted, sent = state(app)["alerted"], 0
     cooling = state(app).setdefault("cooldown", {})

@@ -146,6 +146,33 @@ def test_needs_goes_to_notifications_for_who_may_see_it(tmp_path):
     assert len(ws.needs(is_admin=True)) == 2
 
 
+def test_backups_are_looked_at_hourly_without_home_open(tmp_path, monkeypatch):
+    """Nobody opens Home: the watch's round still looks at Backups (hourly), so a failed export reaches
+    Notifications (and a phone alert) for whoever manages Logos. Other widgets wait for Home."""
+    t = {"now": 1_000_000.0}
+    looks = []
+
+    def export():
+        looks.append(t["now"])
+        return {"ran": int(t["now"] - 3600), "ok": False}                   # last night's export failed
+    monkeypatch.setattr(w, "logos_export_status", export)
+    ws = w.Widgets(tmp_path / "widgets.json", clock=lambda: t["now"])
+
+    async def rounds():
+        try:
+            assert await ws.check_in_background() == ["backups"]
+            t["now"] += 120
+            assert await ws.check_in_background() == []                     # the next round: not again yet
+            t["now"] += w.BACKGROUND_EVERY
+            assert await ws.check_in_background() == ["backups"]
+        finally:
+            if ws.session is not None:
+                await ws.session.close()
+    asyncio.run(rounds())
+    assert len(looks) == 2 and set(ws.cache) == {"backups"}
+    assert [i["title"] for i in ws.needs(is_admin=True)] == ["Backups: Logos export: failed"]
+    assert ws.needs(is_admin=False) == []
+
 # ── HTTP: who sees and sets what; a secret never comes back out ──────────────────────────────
 
 @pytest.fixture

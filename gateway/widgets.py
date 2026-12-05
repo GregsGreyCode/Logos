@@ -726,6 +726,10 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
 # The widgets whose check can say "needs a look" (state "needs"): each has its own line in Settings ›
 # Notifications (Alert / Quiet / Off, notify_prefs.py), reached from the widget's Alerts… link in Home › Edit.
 PROBLEM_KINDS = ("services", "servers", "backups", "downloads", "energy", "network")
+# Looked at in the background too (Widgets.check_in_background), not only when Home is open: a failed or late
+# backup is noticed though nobody looks. Hourly: a backup runs nightly, and the check only reads.
+BACKGROUND_KINDS = ("backups",)
+BACKGROUND_EVERY = 3600
 
 
 def problem_widgets(is_admin: bool, path: Optional[Path] = None) -> List[Tuple[str, str]]:
@@ -869,6 +873,21 @@ class Widgets:
         if c.get("error"):
             out.update(stale=True, error=c["error"])         # the last copy, dimmed, with its age
         return out
+
+    async def check_in_background(self, every: float = BACKGROUND_EVERY) -> List[str]:
+        """The few widgets whose problem must reach Notifications even when nobody opens Home (BACKGROUND_KINDS):
+        fetched again when their last look is older than ``every`` (notify_watch calls this on its round).
+        Returns the ids looked at."""
+        looked = []
+        for kid in BACKGROUND_KINDS:
+            kind = KINDS[kid]
+            if not self.conf(kind.conf_id) and not needs_no_setup(kind):
+                continue
+            if self.clock() - float((self.cache.get(kid) or {}).get("tried") or 0) < every:
+                continue
+            await self.get(kind, force=True)
+            looked.append(kid)
+        return looked
 
     def needs(self, is_admin: bool) -> List[dict]:
         """Lines for Notifications: widgets whose last copy needs someone (no fetching here)."""

@@ -14,7 +14,7 @@ up (whoever manages Logos): there it shows a dashed card saying what it shows. O
 | **Services** | everyone at home | One per line: `Name, http://address`. Any answer counts as up (a login page too); an error 5xx or no answer is down. |
 | **Servers** | whoever manages Logos | Proxmox's address, an API token and its secret (below). |
 | **Proxmox** (VMs and containers) | whoever manages Logos | Nothing more: it uses the Servers setup. |
-| **Backups** | whoever manages Logos | Nothing: Logos's own nightly export always; Proxmox's backup runs once Servers is set up. Failed, or late (Logos over 26 h, Proxmox over 8 days), needs you. |
+| **Backups** | whoever manages Logos | Nothing: Logos's own nightly export always; Proxmox's backup runs once Servers is set up. Failed, or late (Logos over 26 h, Proxmox over 8 days), needs you. Looked at every hour even when nobody opens Home, so a failed or late backup still alerts. |
 | **Ad blocking** | everyone at home | Pi-hole (6+, an app password) or AdGuard Home (its admin login), and the address. |
 | **Now playing** | everyone at home | Jellyfin (an API key) or Plex (an X-Plex-Token), and the address. |
 | **Downloads** | everyone at home | Sonarr and/or Radarr: address and API key (Settings › General). A stalled download needs you. |

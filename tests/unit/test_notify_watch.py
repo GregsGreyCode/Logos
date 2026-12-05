@@ -302,3 +302,17 @@ def test_a_calendar_write_forgets_everyones_calendar_notifications():
     app = {"calendar_cache": {"alex": 1}, "notify_calendar_cache": {"alex": (0, [{"id": "cal-draft-1"}]), "sam": (0, [])}}
     _calendar_changed(app)
     assert app["calendar_cache"] == {} and app["notify_calendar_cache"] == {}
+
+
+def test_each_round_also_looks_at_the_background_widgets(watch):
+    app, _feed, _sent = watch
+    rounds = []
+
+    class Widgets:
+        async def check_in_background(self):
+            rounds.append(1)
+            raise RuntimeError("never stops the watch")
+    app["widgets"] = Widgets()
+    run(app)
+    run(app)
+    assert len(rounds) == 2
