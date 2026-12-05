@@ -97,7 +97,7 @@ export function signInPage(body) {
   function open(p) {
     const name = h('input', { id: 'pk-name', type: 'text', value: p.name, maxlength: '40', autocomplete: 'off' });
     const facts = [`Added ${when(p.created_at)}`, p.last_used_at ? `last used ${when(p.last_used_at)}` : 'not used yet'].join(' · ');
-    const remove = actionRow({ title: 'Remove this device', short: 'Its fingerprint stops signing you in to Logos. Your password still works.', label: 'Remove', danger: true,
+    const remove = actionRow({ title: 'Remove this device', short: 'Its fingerprint stops signing you in to Logos. Your password still works, and you can add the device again.', label: 'Remove', danger: true,
       btnCls: 'pk-remove', btnAttrs: { 'aria-label': `Remove ${p.name}` },
       onClick: async (ev) => {
         ev.target.disabled = true;
@@ -144,9 +144,13 @@ export function signInPage(body) {
         short: 'This device has no fingerprint, face or screen lock that Logos can use here. Open Logos on the phone you want to add.' })));
     } else if (mine.length >= (data.max || 10)) {
       addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', short: `You have ${mine.length} already. Remove one you no longer use first.` })));
+    } else if (hasHere) {
+      // 5 Dec: offering to add it once more, under a device just added, read oddly: not offered. If its
+      // fingerprint sign-in stops working: remove the device above, and Add this device is back.
+      addSlot.fill();
     } else {
-      addSlot.fill(group('', { label: 'Add this device' }, actionRow({ title: hasHere ? 'Add this device again' : 'Add this device', label: 'Add', btnCls: 'pk-add',
-        short: hasHere ? 'Already added. Add it again only if its fingerprint sign-in stopped working.' : 'Then its fingerprint or face signs you in here.',
+      addSlot.fill(group('', { label: 'Add this device' }, actionRow({ title: 'Add this device', label: 'Add', btnCls: 'pk-add',
+        short: 'Then its fingerprint or face signs you in here.',
         onClick: async (ev) => {
           ev.target.disabled = true; msg.textContent = '';
           const fresh = await getJSON(PATH).catch(() => data);                 // whether the password was typed lately, as of now

@@ -120,7 +120,7 @@ try {
   const line = await page.locator('.pk-row').first().textContent();
   ok(/Android phone/.test(line) && /This device/.test(line) && /not used yet/.test(line), `phone: the device is listed, marked "This device" ("${line.trim()}")`);
   const fit = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth > innerWidth + 1, add: !!document.querySelector('.pk-add'), pw: !!document.querySelector('.pk-password-row a[href="#/settings/account"]') }));
-  ok(!fit.wide && fit.add && fit.pw, `phone: with Add this device and the way to the password, nothing sideways (${JSON.stringify(fit)})`);
+  ok(!fit.wide && !fit.add && fit.pw, `phone: no Add this device once it is added (5 Dec), the way to the password, nothing sideways (${JSON.stringify(fit)})`);
   // The › of the Password row sits beside its words, not on a line of its own under them (5 Dec, on a phone).
   const beside = await page.evaluate(() => { const r = document.querySelector('.pk-password-row'); const t = r.querySelector('.st-text').getBoundingClientRect(), c = r.querySelector('.st-caret').getBoundingClientRect(); return c.top < t.bottom && c.left >= t.right - 1; });
   ok(beside, 'phone: the Password row has its › beside the words');
@@ -130,7 +130,11 @@ try {
   await page.fill('#pk-name', 'Gary’s Pixel'); await page.locator('.ask-panel .fs-save').click(); await page.waitForTimeout(700);
   ok(/Gary’s Pixel/.test(await page.locator('.pk-row').first().textContent()), 'phone: renamed');
   // Add it again: it was not typed lately any more, so the password is asked; the device says it is there already.
+  // (The page no longer offers Add for a device it knows is added, so it is made to forget which one this is,
+  // as after site data was cleared: then the device itself says it is there already.)
   await server({ recent: false });
+  await page.evaluate(() => localStorage.removeItem('logos.passkey.here'));
+  await page.reload(); await page.waitForSelector('.pk-add', { timeout: 8000 }).catch(() => {});
   await page.locator('.pk-add').click(); await page.waitForSelector('.ask-panel #ask-pw', { timeout: 5000 }).catch(() => {});
   ok(await page.locator('.ask-panel #ask-pw').count() === 1, 'phone: adding later asks for the password first');
   await page.waitForTimeout(600);
