@@ -152,7 +152,7 @@ def note_up(agent: str, env: Optional[Mapping[str, str]] = None, at: Optional[fl
     try:
         folder = _up_marks(env)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / _SAFE.sub("-", agent)).write_text(f"{at if at is not None else time.time():.0f}\n")
+        (folder / _SAFE.sub("-", agent)).write_text(f"{int(at if at is not None else time.time())}\n")
     except OSError:
         pass
 
@@ -168,7 +168,7 @@ def note_fresh(agent: str, device: str, env: Optional[Mapping[str, str]] = None,
     try:
         mark = _fresh_mark(agent, device, env)
         mark.parent.mkdir(parents=True, exist_ok=True)
-        mark.write_text(f"{at if at is not None else time.time():.0f}\n")
+        mark.write_text(f"{int(at if at is not None else time.time())}\n")     # never rounded up: a mark in the future is not yet used
     except OSError:
         pass
 
