@@ -93,7 +93,10 @@ run, the page shows a single row instead: **The checks**, "Could not run (…)",
   step 3); only where each one is kept.
 - Only messages a person sent count for the fresh start. A scheduled message's delivery and a speaker
   exchange are also written into the room's conversation, but nobody sent them: they do not pass the
-  reset plugin, so they stay in the old conversation until a person next writes there.
+  reset plugin, so they stay in the old conversation until a person next writes there. They are told apart
+  by the chat's message id, which they lack. A person's message stored without one still counts when the
+  agent answered it (its reply comes next); one the agent never answered, or one that came in mid-reply,
+  is not seen.
 - The brain tidy's last run is lost when the agent is set up again (`logos-agent up`, most deploys: the jobs
   are made again), and hermes keeps only its newest job runs. Until the tidy is next due the line then
   says "not due since the agent was last set up", not that it never ran. The tidy calls the model only

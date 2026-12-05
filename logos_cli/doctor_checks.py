@@ -184,14 +184,32 @@ try:
     c = db("state.db")
     if c:
         chat = "('matrix', 'telegram')"
-        # Only what a person sent: hermes also writes "user" rows nobody sent into a room's conversation (a scheduled
-        # message's delivery, a speaker exchange: its delivery mirror), which never pass the reset plugin and so
-        # stay in the old conversation by design. Those carry no message id of the chat platform.
-        sent = " and m.platform_message_id is not null" if any(
-            r[1] == "platform_message_id" for r in c.execute("pragma table_info(messages)")) else ""
+        # Only what a person sent. hermes also writes "user" rows nobody sent into a room's conversation (its delivery
+        # mirror: a scheduled message's delivery, a speaker exchange, a fast home action), which never pass the reset
+        # plugin and so stay in the old conversation by design. A mirror carries no message id of the chat platform;
+        # a person's message nearly always does. One without (the platform gave none) still counts when it was a turn
+        # the agent answered: the next row of its conversation is the agent's, and it does not sit inside another turn
+        # (after a tool row, a tool call, or a person's message still unanswered), where a mirror can land. A typed
+        # row (display_kind: a notice hermes made itself) never counts. Metadata only: no content is read.
+        cols = {r[1] for r in c.execute("pragma table_info(messages)")}
+        sent = "1"
+        if "platform_message_id" in cols:
+            tc = "tool_calls is not null" if "tool_calls" in cols else "null"
+            kind = "display_kind" if "display_kind" in cols else "null"
+            sent = ("(pid is not null or (nrole = 'assistant' and coalesce(kind, '') = '' and"
+                    " coalesce(prole, '') != 'tool' and not (coalesce(prole, '') = 'assistant' and coalesce(ptc, 0))"
+                    " and not (coalesce(prole, '') = 'user' and ppid is not null)))")
+            rows = ("(select session_id, role, timestamp, platform_message_id pid, " + kind + " kind, "
+                    "lag(role) over w prole, lag(platform_message_id) over w ppid, lag(" + tc + ") over w ptc, "
+                    "lead(role) over w nrole from messages "
+                    "where session_id in (select session_id from messages where timestamp >= ?) "
+                    "window w as (partition by session_id order by id))")
+            args = (boundary, boundary, boundary)
+        else:
+            rows, args = "messages", (boundary, boundary)
         after, stale = c.execute(
-            "select count(*), coalesce(sum(s.started_at < ?), 0) from messages m join sessions s on s.id = m.session_id "
-            "where m.role = 'user' and m.timestamp >= ? and s.source in " + chat + sent, (boundary, boundary)).fetchone()
+            "select count(*), coalesce(sum(s.started_at < ?), 0) from " + rows + " m join sessions s on s.id = m.session_id "
+            "where m.role = 'user' and m.timestamp >= ? and s.source in " + chat + " and " + sent, args).fetchone()
         last = c.execute("select max(started_at) from sessions where source in " + chat).fetchone()[0]
         out["sessions"] = {"messages_since": int(after or 0), "in_old_session": int(stale or 0),
                            "last_started": float(last or 0)}
@@ -520,7 +538,8 @@ def check_secret_files(ctx: Context) -> Result:
 def check_fresh_start(ctx: Context) -> List[Result]:
     """Per running agent with ``session_reset``: hermes has the reset on, the first chat message after
     the boundary (03:00) started a new conversation, and the 02:30 brain tidy (consolidate) ran.
-    Only messages a person sent count (the probe leaves out hermes's delivery mirrors)."""
+    Only messages a person sent count (the probe leaves out hermes's delivery mirrors, and counts a message
+    without the chat platform's id only when it was a turn the agent answered)."""
     out: List[Result] = []
     for name, agent in ctx.running():
         label = f"Fresh start {name}"

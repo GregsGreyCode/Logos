@@ -464,6 +464,53 @@ def test_probe_counts_only_messages_a_person_sent(tmp_path):
     assert json.loads(p.stdout)["sessions"] == {"messages_since": 2, "in_old_session": 0, "last_started": 1100.0}
 
 
+def _run_probe_on(tmp_path, rows):
+    """The probe over a made-up state.db: sessions 'old' (before the 1000.0 boundary) and 'new' (after); *rows* are
+    (id, session, role, timestamp, platform id, display_kind, has tool calls). Content is always empty."""
+    h = tmp_path / "data"
+    h.mkdir()
+    s = sqlite3.connect(h / "state.db")
+    s.execute("create table sessions (id, source, user_id, started_at, ended_at)")
+    s.execute("create table messages (id integer primary key, session_id, role, timestamp, content, tool_calls, "
+              "platform_message_id, display_kind)")
+    s.executemany("insert into sessions values (?, 'matrix', '', ?, null)", [("old", 500.0), ("new", 1100.0)])
+    s.executemany("insert into messages values (?, ?, ?, ?, '', ?, ?, ?)",
+                  [(i, sid, role, ts, "[]" if calls else None, pid, kind) for i, sid, role, ts, pid, kind, calls in rows])
+    s.commit()
+    s.close()
+    p = subprocess.run([sys.executable, "-c", dc.PROBE, "[]", "1000.0"], capture_output=True, text=True,
+                       env={**os.environ, "LOGOS_DOCTOR_HOME": str(h)}, timeout=30)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)["sessions"]
+
+
+def test_probe_counts_a_message_without_an_id_that_the_agent_answered(tmp_path):
+    """A person's message the platform gave no id still counts: the agent answered it (its row comes next)."""
+    rows = [(1, "old", "user", 600.0, "$e0", None, False), (2, "old", "assistant", 601.0, None, None, False),
+            (3, "old", "user", 1150.0, None, None, False),                   # a person's, no id, went to the old one
+            (4, "old", "assistant", 1151.0, None, None, True), (5, "old", "tool", 1152.0, None, None, False),
+            (6, "old", "assistant", 1153.0, None, None, False),
+            (7, "new", "user", 1200.0, None, None, False), (8, "new", "assistant", 1201.0, None, None, False)]
+    assert _run_probe_on(tmp_path, rows) == {"messages_since": 2, "in_old_session": 1, "last_started": 1100.0}
+
+
+def test_probe_still_leaves_out_mirrors_and_notices_without_an_id(tmp_path):
+    """No false alarms: mirrors at a turn boundary, mirrors landing inside a running turn, and hermes's own typed
+    notices are not a person's message, even when an agent row follows them."""
+    rows = [(1, "old", "user", 600.0, "$e0", None, False), (2, "old", "assistant", 601.0, None, None, False),
+            (3, "old", "user", 1150.0, None, None, False),                   # scheduled message's mirror, unanswered
+            (4, "old", "user", 1160.0, None, None, False),                   # speaker exchange's mirror, unanswered
+            (5, "new", "user", 1200.0, "$e1", None, False),                  # a person's turn ...
+            (6, "new", "user", 1201.0, None, None, False),                   # ... a mirror lands before the reply
+            (7, "new", "assistant", 1202.0, None, None, True), (8, "new", "tool", 1203.0, None, None, False),
+            (9, "new", "user", 1204.0, None, None, False),                   # ... or between tool rows
+            (10, "new", "assistant", 1205.0, None, None, True),
+            (11, "new", "user", 1206.0, None, None, False),                  # ... or after a tool call
+            (12, "new", "assistant", 1207.0, None, None, False),
+            (13, "new", "user", 1300.0, None, "internal_notification", False),  # hermes's own notice turn
+            (14, "new", "assistant", 1301.0, None, None, False)]
+    assert _run_probe_on(tmp_path, rows) == {"messages_since": 1, "in_old_session": 0, "last_started": 1100.0}
+
 def test_probe_runs_in_a_no_network_read_only_helper(world):
     ctx = world.ctx(answers(probe=_probe()))
     ctx.probe("alex", ctx.rt.load("alex"))
