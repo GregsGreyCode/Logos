@@ -1060,8 +1060,8 @@ READ_ONLY = ("This mailbox was connected read-only: reconnect it in Settings ›
 # What mail_thread says about drafts for the inbox the conversation is in (``drafts_here``).
 DRAFTS_HERE = {
     "on": ("You can never send email. Drafts are on for this inbox: when your person wants a reply, save it with "
-           "mail_save_draft; it waits in their Drafts for them to check and send themselves (from Settings › Email "
-           "in Logos, or their own mail app)."),
+           "mail_save_draft; it waits in their Drafts for them to check and send themselves (Drafts to send, in "
+           "Settings › Email in Logos, or their own mail app). Say \"I've drafted it\", never that you will send it."),
     "off": DRAFT_NOTE + " Saving drafts in this inbox is off (your person can turn it on in Settings › Email).",
     "reconnect": DRAFT_NOTE + (" This inbox was connected read-only: to have drafts saved there, your person "
                                "reconnects it in Settings › Email."),
@@ -1572,9 +1572,10 @@ class Service:
         self.log(f"{agent} mail_save_draft: saved in {r['box']}")
         out = {"saved": True, "sent": False, "inbox": self.address(r["box"]), "to": saved.get("to") or "",
                "subject": saved.get("subject") or "",
-               "note": ("Saved in your person's Drafts, NOT sent. Tell them it is in the Drafts of "
-                        f"{self.address(r['box'])} to check, change and send themselves: in Logos (Settings › Email, "
-                        "Drafts to send) or in their own mail app. Only they can send it. Never say it was sent.")}
+               "note": ("Saved in your person's Drafts, NOT sent. Tell them: \"I've drafted it. It's in Drafts to "
+                        "send in Logos (Settings › Email): press Send when you're happy\" (also in the Drafts of "
+                        f"{self.address(r['box'])}, for their own mail app). Only they can send it. Never say it "
+                        "was sent or that you will send it.")}
         if saved.get("cc"):
             out["cc"] = saved["cc"]
         if saved.get("link"):
