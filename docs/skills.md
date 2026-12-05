@@ -184,7 +184,24 @@ skills/<slug>/SKILL.md     front matter with name and description, then the inst
 ```
 
 `slug` is lower-case letters, digits, dots, dashes and underscores. `author` is a label, not a person's name.
-`icon` is an emoji. `docs/skills-store-example` in the repository is a small one, with five generic skills.
+`icon` is an emoji. `docs/skills-store-example` in the repository is a small one, with five generic skills, for
+trying the page. Keep `name:` and `description:` in a skill's front matter on one line each, with no ": " inside
+(it is read as YAML).
+
+**The Logos skills store (5 Dec).** The repository ships a real store too: `skills-store/` at its top, called
+"Logos skills", with skills written for a Logos household agent and the tools it really has (the week ahead from
+the calendar and the energy budget, a meal plan onto the shopping list, a trip packing list, birthdays and gifts,
+dates and jobs from an email, a weekly house reset, tidying a brain page, a decision helper, bills and renewals,
+getting ready for guests, a bedtime check of the lights and plugs). Each asks before it writes anything. A test
+(`tests/unit/test_logos_skills_store.py`) reads it through the store reader and checks every skill would pass the
+checks for adding, names only tools the agents have, and matches the index. To use it, either:
+
+```
+LOGOS_SKILLS_STORE_URL=/path/to/your/logos/checkout/skills-store
+LOGOS_SKILLS_STORE_URL=https://raw.githubusercontent.com/GregsGreyCode/Logos/v2/skills-store
+```
+
+The folder follows the checkout you deploy from; the raw GitHub address follows the `v2` branch as pushed.
 
 **Setting one up.** In the dashboard's environment (`~/.logos/.env`), then restart the dashboard:
 
@@ -255,8 +272,9 @@ Not built: publishing a skill to a store from Logos, counts or scores, and any k
 | `POST /api/v2/skills/store/{slug}/add` `{sha}` | into the household's library: `{id, version, unchanged, closed}`; 403 for who may not, 409 when the text is not the one read, 422 with `problems` when the checks stop it |
 
 Code: `gateway/skills_library.py`, `gateway/skills_wanted.py`, `gateway/skills_store.py`, `gateway/ui/skills.js`,
-`gateway/ui/skill-store.js`, `infra/agent-plugins/logos-skills-library/`; tests: `tests/unit/test_skills_library.py`,
-`tests/unit/test_skills_wanted.py`, `tests/unit/test_skills_store.py`, `tests/ui/checks/skills_library.mjs`,
+`gateway/ui/skill-store.js`, `infra/agent-plugins/logos-skills-library/`, the store `skills-store/`; tests:
+`tests/unit/test_skills_library.py`, `tests/unit/test_skills_wanted.py`, `tests/unit/test_skills_store.py`,
+`tests/unit/test_logos_skills_store.py`, `tests/ui/checks/skills_library.mjs`,
 `tests/ui/checks/skills_wanted.mjs`, `tests/ui/checks/skill_store.mjs`.
 
 **Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos, or a household admin for their household, can turn an agent's use of the

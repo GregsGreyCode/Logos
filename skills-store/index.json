@@ -1,0 +1,115 @@
+{
+  "name": "Logos skills",
+  "skills": [
+    {
+      "slug": "week-ahead",
+      "name": "The week ahead",
+      "description": "Look at the coming week's calendar and energy budget, and give one short plan with free time and clashes.",
+      "category": "plans",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🗓️"
+    },
+    {
+      "slug": "meal-plan-shopping",
+      "name": "Meal plan and shopping list",
+      "description": "Plan the week's dinners around the calendar, then put only what is missing on the shopping list.",
+      "category": "food",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🍲"
+    },
+    {
+      "slug": "trip-packing",
+      "name": "Trip packing list",
+      "description": "Build a packing list for a trip from the dates, the weather there and what it is for, and keep it as a list.",
+      "category": "travel",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🧳"
+    },
+    {
+      "slug": "birthday-gifts",
+      "name": "Birthdays and gifts",
+      "description": "See whose birthday or anniversary is coming up, think of gift ideas, and keep them private until the day.",
+      "category": "family",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🎁"
+    },
+    {
+      "slug": "dates-from-email",
+      "name": "Dates and jobs from an email",
+      "description": "Find the dates and jobs in an email your person points at, and offer them as calendar drafts and personal to-dos.",
+      "category": "mail",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "📬"
+    },
+    {
+      "slug": "house-reset",
+      "name": "Weekly house reset",
+      "description": "Make a short weekly house reset list of jobs, shared out fairly, on the to-do list.",
+      "category": "home",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🧹"
+    },
+    {
+      "slug": "tidy-brain-page",
+      "name": "Tidy a brain page",
+      "description": "Turn a messy note in your brain into a clean page, keeping every fact, and change it only after a yes.",
+      "category": "notes",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🗂️"
+    },
+    {
+      "slug": "decision-note",
+      "name": "Decision helper",
+      "description": "Help your person think through a choice with options, pros and cons, and keep the decision in a brain page.",
+      "category": "notes",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "⚖️"
+    },
+    {
+      "slug": "bills-and-renewals",
+      "name": "Bills and renewals",
+      "description": "Put bills, renewals and yearly checks in the Household calendar with a reminder before each one.",
+      "category": "money",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🧾"
+    },
+    {
+      "slug": "guest-prep",
+      "name": "Getting ready for guests",
+      "description": "Get ready for visitors with the visit in the calendar, a shopping list, jobs to do and the weather.",
+      "category": "home",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🛏️"
+    },
+    {
+      "slug": "bedtime-check",
+      "name": "Bedtime house check",
+      "description": "At bedtime, say which lights and plugs are still on and turn off the ones your person names.",
+      "category": "home",
+      "version": "1.0.0",
+      "author": "Logos",
+      "updated": "2026-12-05",
+      "icon": "🌙"
+    }
+  ]
+}
