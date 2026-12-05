@@ -7,11 +7,15 @@ import { h, api, getJSON, loading, emptyState } from './util.js';
 import { intro, group, setRow, actionRow, blocks, slot, toggle } from './setting.js';
 
 const PATH = '/api/v2/house/switches';
-const says = (s) => (s.state === 'on' ? 'On now' : s.state === 'off' ? 'Off now' : 'Not answering now');
+// The line under a name is the device itself; the switch beside it is whether Logos may switch it (5 Dec: "toggle
+// off · On now" read as a contradiction), so the key above the list says which is which.
+const says = (s) => (s.state === 'on' ? 'It’s on now' : s.state === 'off' ? 'It’s off now' : 'Not answering now');
+const KEY = 'Turned on here means Logos may switch it.';
 
 export function switchesPage(body) {
   let alive = true, data = null, picked = new Set(), saved = new Set(), busy = false;
   const msg = h('p', { class: 'when sw-msg', role: 'status' });
+  const key = h('p', { class: 'when sw-key', hidden: true }, KEY);
   const list = slot(group('Switches and plugs', { label: 'Switches and plugs', list: h('div', { class: 'rows' }, loading('rows', 4)) }));
   const save = actionRow({ title: 'None chosen', short: 'Nothing to save.', label: 'Save', cls: 'sw-save', btnCls: 'sw-save-btn',
     onClick: () => put() });
@@ -21,8 +25,8 @@ export function switchesPage(body) {
     intro({ title: 'Switches and plugs', short: 'The switches and plugs Logos may turn on and off.',
       more: ['Logos switches only what is ticked here: an agent asked in chat, a quick command at the speaker, a routine. Any other switch is refused by Logos itself, whatever asks. None is ticked to begin with.',
         'On and off only. Tick what is safe to switch without anyone looking at it. What each agent may do with these is in Settings › Permissions, under Switches and plugs.',
-        'Settings of a device (a child lock, a speaker’s mute) and switches hidden in Home Assistant are not offered here.'] }),
-    ...list.nodes, foot));
+        'Settings of a device (a child lock, a speaker’s mute, a robot vacuum’s own switches) and switches hidden in Home Assistant are not offered here.'] }),
+    key, ...list.nodes, foot));
 
   const changes = () => [...picked].filter((x) => !saved.has(x)).length + [...saved].filter((x) => !picked.has(x)).length;
   function count() {
@@ -42,6 +46,7 @@ export function switchesPage(body) {
       } }) });
   function draw() {
     if (!alive || !data) return;
+    key.hidden = true;
     if (!data.ready) {
       foot.hidden = true;
       list.fill(group('', { label: 'Switches and plugs' }, emptyState({ icon: 'plug', heading: 'The switches could not be read',
@@ -70,6 +75,7 @@ export function switchesPage(body) {
     }
     list.fill(groups);
     foot.hidden = false;
+    key.hidden = false;
     count();
   }
   function take(d) {

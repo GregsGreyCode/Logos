@@ -35,7 +35,12 @@ for (const phone of [true, false]) {
   const heads = await page.locator('.sw-room .st-h').allTextContents();
   ok(heads.join('|') === 'Living room|Office|No room', `${n}: by room, those in no room last (${heads.join('|')})`);
   const plug = page.locator('.sw-row[data-id="switch.example_plug"]');
-  ok(/Example plug/.test(await plug.textContent()) && /Off now/.test(await plug.textContent()), `${n}: a row says its name and whether it is on`);
+  ok(/Example plug/.test(await plug.textContent()) && /It’s off now/.test(await plug.textContent()), `${n}: a row says its name and whether it is on`);
+  ok(/It’s on now/.test(await page.locator('.sw-row[data-id="switch.example_lamp_plug"]').textContent()), `${n}: one on says it is on now`);
+  const key = page.locator('.sw-key');
+  ok(await key.isVisible() && /Turned on here means Logos may switch it/.test(await key.innerText()), `${n}: above the list, what a switch turned on means`);
+  const kb = await key.boundingBox(), fb = await page.locator('.sw-room').first().boundingBox();
+  ok(kb && fb && kb.y + kb.height <= fb.y + 1, `${n}: the key is above the rooms`);
   ok(!/switch\.example/.test(await page.locator('.st-blocks').innerText()), `${n}: names only, no entity ids on the page`);
   const save = page.locator('.sw-save-btn');
   ok(await save.isDisabled() && /None chosen/.test(await page.locator('.sw-save').textContent()), `${n}: Save waits for a change`);
@@ -98,6 +103,28 @@ for (const phone of [true, false]) {
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: nothing sideways on Permissions`);
   ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
   await ctx.close();
+}
+// All five looks on a 360 px phone (5 Dec): the key and the "It's on now" lines show, nothing spills sideways.
+await resetTicks(['switch.example_plug']);
+for (const look of ['glass', 'hud', 'warm', 'paper', 'pop']) {
+  for (const theme of look === 'hud' ? ['dark'] : ['light', 'dark']) {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+    await page.goto(`${BASE}/#/settings/switches`); await page.waitForSelector('.sw-row', { timeout: 8000 }).catch(() => {});
+    await page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = t; }, [look, theme]);
+    await page.waitForTimeout(300);
+    const t = `360 ${look} ${theme}`;
+    ok(await page.locator('.sw-key').isVisible() && await page.locator('.sw-row').count() === 4, `${t}: the key and the four rows`);
+    const fit = await page.locator('.sw-row').evaluateAll((els) => els.every((e) => {
+      const r = e.getBoundingClientRect(), sw = e.querySelector('.switch').getBoundingClientRect(), s = e.querySelector('.st-short');
+      return sw.right <= r.right + 1 && sw.left >= 0 && s && s.getBoundingClientRect().right <= sw.left + 1;
+    }));
+    ok(fit, `${t}: each row's line stays beside its switch, inside the row`);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1) && !errs.length, `${t}: nothing sideways, no page errors`);
+    await page.screenshot({ path: `${OUT}/switches-look-${look}-${theme}.png`, fullPage: true });
+    await ctx.close();
+  }
 }
 await resetTicks(); await resetPerms();
 await browser.close();
