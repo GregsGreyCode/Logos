@@ -76,7 +76,7 @@ export async function peopleView(root, [who], state) {
     }
     if (!alive) return;
     const page = (p) => `#/people/${encodeURIComponent(p.username)}`;     // the server lists only the people you may open
-    const line = (p) => [`@${p.username}`, p.is_you ? 'you' : p.signed_in_before ? '' : 'not signed in yet', p.is_admin ? 'manages Logos' : '',
+    const line = (p) => [`@${p.username}`, p.is_you ? 'you' : p.signed_in_before ? '' : 'not signed in yet', p.is_admin ? 'Logos admin' : '',
       (p.household_admin || []).length ? `household admin of ${p.household_admin.join(', ')}` : '', STATE[p.state] || '', (() => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name); return uses.length ? `uses ${uses.join(', ')}` : 'no agents'; })()]
       .filter(Boolean).join(' · ');
     everyone.replaceChildren(h('h2', { class: 'set-group-title' }, 'People'),
@@ -223,7 +223,7 @@ async function personView(root, username, state) {
 
   function roleChips(p) {
     const chips = [];
-    if (p.is_admin) chips.push(h('span', { class: 'pp-chip pp-chip-logos' }, 'Manages Logos'));
+    if (p.is_admin) chips.push(h('span', { class: 'pp-chip pp-chip-logos' }, 'Logos admin'));
     for (const n of p.household_admin || []) chips.push(h('span', { class: 'pp-chip pp-chip-hh' }, `Household admin · ${n}`));
     if (!chips.length) chips.push(h('span', { class: 'pp-chip' }, 'Member'));
     if (p.is_you) chips.push(h('span', { class: 'pp-chip pp-chip-you' }, 'You'));

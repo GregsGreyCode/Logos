@@ -73,7 +73,7 @@ ok(await page.locator('section[aria-label="Admin actions about them"] tbody tr')
 const roleBox = page.locator('section[aria-label="Role and sign-in"]');
 ok(await roleBox.locator('.pp-seg-btn[aria-pressed="true"]', { hasText: 'Member' }).count() === 1, 'their role: Member is chosen');
 await roleBox.getByRole('button', { name: 'Logos admin' }).tap(); await page.waitForTimeout(800);
-ok(await page.locator('.pp-chip', { hasText: 'Manages Logos' }).count() === 1, 'made a Logos admin: the chip says so');
+ok(await page.locator('.pp-chip', { hasText: 'Logos admin' }).count() === 1, 'made a Logos admin: the chip says so');
 await page.locator('section[aria-label="Role and sign-in"]').getByRole('button', { name: 'Member' }).tap(); await page.waitForTimeout(800);
 const sw = page.locator('section[aria-label="Role and sign-in"] .pp-switch');
 ok((await sw.getAttribute('aria-checked')) === 'false', 'household admin: off');

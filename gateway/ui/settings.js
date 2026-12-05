@@ -1532,7 +1532,7 @@ function index(state, id, extra = {}) {
     h('a', { href: '#/settings/account', class: 'set-profile', 'aria-current': id === 'account' ? 'page' : null },
       h('span', { class: 'set-avatar', 'aria-hidden': 'true' }, (shownName || '?').trim().charAt(0).toUpperCase()),
       h('span', { class: 'set-who' }, h('strong', {}, shownName),
-        h('span', { class: 'when' }, `${state.me.username} · ${roleWord()}`)),
+        h('span', { class: 'when' }, roleWord())),
       h('span', { class: 'set-chevron' }, icon(ICONS.chevron))),
     group('You', shown('You').map(sectionRow)),
     group('Connected', shown('Connected').map(sectionRow)),
