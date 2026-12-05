@@ -486,6 +486,9 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     app.router.add_get("/auth/registration-status", handle_registration_status)
     app.router.add_post("/auth/logout",  handle_logout)
     app.router.add_post("/auth/refresh", handle_refresh)
+    # Fingerprint or face sign-in (passkeys): off unless configured (gateway/auth/passkeys.py, docs/passkeys.md).
+    from gateway.auth import passkeys as _passkeys
+    _passkeys.register(app)
 
     # ── First-run setup ────────────────────────────────────────────────────
     from gateway import setup_handlers as _sh

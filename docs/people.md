@@ -37,6 +37,10 @@ an admin setting one). A new password signs that person out of their other devic
 on stays signed in (when whoever manages Logos resets it, every device of theirs is signed out: below). Ten wrong passwords in a row lock the
 account for 15 minutes; when the lock runs out the count starts again.
 
+**Fingerprint or face sign-in** (passkeys, 5 Dec) is beside the password, not instead of it, and is off until two
+settings are made: [passkeys.md](passkeys.md). Removing someone stops their passkeys at once; restoring them within
+the 30 days brings them back. A password reset keeps them.
+
 ### The template
 
 The new agent is like the first people's agents (`agents/<name>.yaml`): the general soul, the noticeboard, voice notes, web

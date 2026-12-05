@@ -228,22 +228,33 @@ async def handle_login(request: web.Request) -> web.Response:
         auth_db.update_user(user["id"], password_hash=hash_password(password))
 
     # Issue tokens
-    access_token             = issue_access_token(user["id"], user["email"], user["role"],
-                                                  user.get("session_version") or 0)
-    raw_refresh, rtk_hash    = issue_refresh_token()
-    auth_db.store_refresh_token(
-        user["id"], rtk_hash,
-        expires_at=int(time.time()) + REFRESH_TOKEN_TTL,
-        ip=ip,
-        ua=request.headers.get("User-Agent"),
-    )
-    auth_db.update_last_login(user["id"])
+    access_token, raw_refresh = issue_session(request, user)
     auth_db.write_audit_log(user["id"], "login", ip_address=ip)
+    # The password was typed just now: for a few minutes this session may add a passkey without typing it again
+    # (gateway/auth/passkeys.py; kept by Logos, never taken from the page's word).
+    from gateway.auth import passkeys
+    passkeys.note_password(request.app, access_token)
 
     setup_required = user["role"] == "admin" and not auth_db.is_setup_completed()
     resp = web.json_response({"user": _user_public(user), "setup_required": setup_required})
     set_auth_cookies(resp, access_token, raw_refresh)
     return resp
+
+
+def issue_session(request: web.Request, user: dict) -> tuple[str, str]:
+    """A new session for ``user`` beside the ones they have (another device stays signed in): (access token, raw
+    refresh token). The one kind of session there is: a password sign-in and a passkey sign-in both end here."""
+    access_token          = issue_access_token(user["id"], user["email"], user["role"],
+                                               user.get("session_version") or 0)
+    raw_refresh, rtk_hash = issue_refresh_token()
+    auth_db.store_refresh_token(
+        user["id"], rtk_hash,
+        expires_at=int(time.time()) + REFRESH_TOKEN_TTL,
+        ip=request.remote or "unknown",
+        ua=request.headers.get("User-Agent"),
+    )
+    auth_db.update_last_login(user["id"])
+    return access_token, raw_refresh
 
 
 async def handle_logout(request: web.Request) -> web.Response:

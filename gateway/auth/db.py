@@ -570,6 +570,23 @@ def _run_migrations() -> None:
                 revoked_at  INTEGER
             )
         """)
+        # 5 Dec: passkeys (fingerprint or face sign-in, gateway/auth/passkeys.py). One row per device a person added:
+        # the credential's id and public key (nothing secret: the private key never leaves the device), the counter
+        # the device sends with each sign-in, and the name the person gave it. Rows go with the account.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS passkeys (
+                id            TEXT PRIMARY KEY,
+                user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                credential_id TEXT UNIQUE NOT NULL,
+                public_key    BLOB NOT NULL,
+                sign_count    INTEGER NOT NULL DEFAULT 0,
+                transports    TEXT,
+                name          TEXT NOT NULL,
+                created_at    INTEGER NOT NULL,
+                last_used_at  INTEGER
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id)")
         # F38: what was set up for each person added from the dashboard, step by step (shown on their page).
         conn.execute("""
             CREATE TABLE IF NOT EXISTS people_setup (
@@ -1255,6 +1272,7 @@ def delete_user(user_id: str) -> bool:
     with _conn() as conn:
         conn.execute("DELETE FROM refresh_tokens WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM user_settings WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM passkeys WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         return conn.total_changes > 0
 
@@ -1360,6 +1378,77 @@ def renew_sessions(user_id: str) -> int:
         conn.execute("UPDATE users SET session_version = COALESCE(session_version, 0) + 1 WHERE id = ?", (user_id,))
         row = conn.execute("SELECT session_version FROM users WHERE id = ?", (user_id,)).fetchone()
     return int(row[0] or 0) if row else 0
+
+
+# ── Passkeys (gateway/auth/passkeys.py) ─────────────────────────────────────
+
+def _passkey_row(row) -> Optional[dict]:
+    if not row:
+        return None
+    d = dict(row)
+    d["public_key"] = bytes(d["public_key"])
+    try:
+        d["transports"] = json.loads(d.get("transports") or "[]")
+    except ValueError:
+        d["transports"] = []
+    return d
+
+
+def add_passkey(user_id: str, credential_id: str, public_key: bytes, sign_count: int, transports: list,
+                name: str) -> Optional[dict]:
+    """Keep a new passkey. None when that credential is already kept (for anyone)."""
+    pid = _new_id("pk")
+    try:
+        with _conn() as conn:
+            conn.execute("""INSERT INTO passkeys (id, user_id, credential_id, public_key, sign_count, transports, name,
+                            created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                         (pid, user_id, credential_id, sqlite3.Binary(public_key), int(sign_count or 0),
+                          json.dumps([str(t) for t in transports or []][:8]), name, int(time.time())))
+    except sqlite3.IntegrityError:
+        return None
+    return get_passkey(user_id, pid)
+
+
+def list_passkeys(user_id: str) -> list:
+    with _conn() as conn:
+        rows = conn.execute("SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at, rowid", (user_id,)).fetchall()
+    return [_passkey_row(r) for r in rows]
+
+
+def get_passkey(user_id: str, passkey_id: str) -> Optional[dict]:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM passkeys WHERE id = ? AND user_id = ?", (passkey_id, user_id)).fetchone()
+    return _passkey_row(row)
+
+
+def get_passkey_by_credential(credential_id: str) -> Optional[dict]:
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM passkeys WHERE credential_id = ?", (credential_id,)).fetchone()
+    return _passkey_row(row)
+
+
+def use_passkey(passkey_id: str, sign_count: int) -> None:
+    """A sign-in with it succeeded: its counter and when it was last used."""
+    with _conn() as conn:
+        conn.execute("UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?",
+                     (int(sign_count or 0), int(time.time()), passkey_id))
+
+
+def rename_passkey(user_id: str, passkey_id: str, name: str) -> bool:
+    with _conn() as conn:
+        cur = conn.execute("UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?", (name, passkey_id, user_id))
+        return cur.rowcount == 1
+
+
+def remove_passkey(user_id: str, passkey_id: str) -> bool:
+    with _conn() as conn:
+        cur = conn.execute("DELETE FROM passkeys WHERE id = ? AND user_id = ?", (passkey_id, user_id))
+        return cur.rowcount == 1
+
+
+def count_passkeys(user_id: str) -> int:
+    with _conn() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM passkeys WHERE user_id = ?", (user_id,)).fetchone()[0])
 
 
 # ── User Settings ───────────────────────────────────────────────────────────

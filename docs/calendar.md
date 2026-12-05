@@ -447,6 +447,10 @@ For whoever runs the machine (the names are examples):
 4. **Phone:** in Chrome open `https://calendar.example.org`, sign in, and install it from the offer on the Calendar
    screen or Chrome's menu.
 
+If fingerprint sign-in is on ([passkeys.md](passkeys.md)), add this address to `LOGOS_PASSKEY_ORIGINS` too, and
+use the part both addresses share as `LOGOS_PASSKEY_RP_ID`; otherwise the Calendar app's sign-in page offers the
+password only.
+
 What that host serves (`gateway/calendar_app.py`):
 
 - `/` is the Calendar app: the one dashboard page, opening on the Calendar, with
