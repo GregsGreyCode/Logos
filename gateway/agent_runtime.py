@@ -671,7 +671,14 @@ class AgentRuntime:
         # What its people chose in the dashboard (Agents › Settings, story E6), kept outside git
         # (gateway/agent_settings.py); under the .local.yaml files, so a hand edit there still wins.
         if settings:
-            merge(agent, _sibling("agent_settings").overlay(self.env, name))
+            chosen = _sibling("agent_settings").overlay(self.env, name)
+            fixed = (agent.get("matrix") or {}).get("display_name")
+            was = agent.get("display_name")
+            merge(agent, chosen)
+            # A name its people chose is its name in the chats too (5 Dec: a renamed household agent's messages
+            # still came from "Household"): it replaces a chat name fixed in the definition, robot kept.
+            if fixed and chosen.get("display_name") and chosen["display_name"] != was:
+                agent["matrix"]["display_name"] = f"{chosen['display_name']} \U0001F916"
         # Untracked overrides, so personal values (Matrix users and rooms) stay out of git:
         # agents/all.local.yaml applies to every agent (for example the model in use right now,
         # see `scripts/logos-models local use`), then agents/<name>.local.yaml to this one

@@ -538,3 +538,17 @@ def test_think_before_answering_at_the_speaker_applies_without_a_restart(client,
     assert s == 400 and "Only when asked or Always" in out["message"]
     (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"speaker_think": "asked"}))
     assert s == 200 and S.overlay(env, "alpha") == {}              # back to the default: nothing kept
+
+
+def test_a_chosen_name_is_the_chat_name_too_over_one_fixed_in_the_definition(repo, env):
+    """5 Dec: a renamed household agent's messages still came from the chat name fixed in its definition."""
+    from gateway import matrix_host as mh
+    path = repo / "agents" / "alpha.yaml"
+    path.write_text(path.read_text() + '\nmatrix:\n  display_name: "Fixed \\U0001F916"\n')
+    r = runtime(repo, env)
+    assert mh.agent_display_name(r.load("alpha")) == "Fixed \U0001F916"            # not renamed: as the definition says
+    S.save_overlay(env, "alpha", {"display_name": "Juno"})
+    assert mh.agent_display_name(r.load("alpha")) == "Juno \U0001F916"
+    assert mh.agent_display_name(r.load("alpha", settings=False)) == "Fixed \U0001F916"
+    (repo / "agents" / "alpha.local.yaml").write_text('matrix:\n  display_name: "By hand"\n')
+    assert mh.agent_display_name(r.load("alpha")) == "By hand"                        # a hand edit on the machine wins
