@@ -23,7 +23,8 @@ it was about. With the chat as the job's origin (the room, the one person in it,
 direct chat) hermes writes each delivered message into that chat's own conversation. Only for an
 agent with exactly one person (a household room has several: left as it is). A job the agent made
 itself in that chat has an origin already, but without "direct chat", which sent its copy to an
-old, unused conversation: that is filled in too.
+old, unused conversation: that is filled in too. So is a job set to "origin" that has none (one
+changed to it after it was made, 5 Dec): hermes sends it to the home room, as it does "matrix".
 """
 import json
 import os
@@ -115,7 +116,7 @@ def origin():
                     and not had.get("thread_id") and not had.get("chat_type")):
                 update_job(job["id"], {"origin": {**had, "chat_type": "dm"}})
                 done.append(job.get("name") or job["id"])
-        elif job.get("deliver") == "matrix":
+        elif job.get("deliver") in ("matrix", "origin"):     # "origin" with none: hermes sends to the home room too
             update_job(job["id"], {"origin": dict(theirs)})
             done.append(job.get("name") or job["id"])
     print(f"job origins set: {', '.join(sorted(done)) or 'none'}")

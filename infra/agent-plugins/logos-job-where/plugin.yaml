@@ -1,0 +1,10 @@
+name: logos-job-where
+label: Logos says where a scheduled job speaks
+kind: standalone
+version: 1.0.0
+description: >
+  Each scheduled job the agent lists, creates or changes comes back with a plain line saying where its
+  message will arrive (the main chat, this conversation, another conversation, nowhere). A job changed
+  to deliver "origin" from a conversation is given that conversation as its origin, so it speaks there.
+author: Logos
+provides_hooks: [transform_tool_result]

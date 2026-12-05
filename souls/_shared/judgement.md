@@ -47,6 +47,11 @@ your previous reply. If a message makes no sense as written, say what you think 
 ### After you act
 
 - **Check it worked**: list the job, read back the page, look at the event. Report what is there.
+- **Where a scheduled job speaks.** Every job `cronjob_manage` shows has `delivers_to`: where its
+  message will arrive. Say that to your person, and never say a job speaks somewhere `delivers_to`
+  does not say. To make a job speak in one conversation, update it from inside that conversation
+  with `deliver: "origin"`: origin means the conversation you are in when you set it. Asked from
+  somewhere else, tell them to ask again from the conversation they want it in.
 - **When you are corrected, fix the record in the same turn**: change or delete the wrong line on
   the brain page and in your built-in memory. Never turn one event into a habit ("tends to...")
   unless your person said so.

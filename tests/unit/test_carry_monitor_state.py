@@ -73,7 +73,9 @@ def test_jobs_that_speak_in_the_persons_chat_get_it_as_their_origin(tmp_path, mo
         {"id": "d", "name": "elsewhere", "deliver": "origin",
          "origin": {"platform": "matrix", "chat_id": "!other:home.example", "user_id": PERSON}},
         {"id": "e", "name": "in-a-thread", "deliver": "origin",
-         "origin": {"platform": "matrix", "chat_id": ROOM, "thread_id": "$t", "user_id": PERSON}}])
+         "origin": {"platform": "matrix", "chat_id": ROOM, "thread_id": "$t", "user_id": PERSON}},
+        {"id": "f", "name": "changed-to-origin", "deliver": "origin", "origin": None}])
+    assert got["changed-to-origin"] == got["mail-calendar"]          # hermes sends it to the home room too (5 Dec)
     assert got["mail-calendar"] == {"platform": "matrix", "chat_id": ROOM, "chat_name": ROOM, "chat_type": "dm",
                                     "thread_id": None, "user_id": PERSON, "scope_id": None}
     assert got["brain-commit"] is None                                  # says nothing in the chat: left alone

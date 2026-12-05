@@ -83,3 +83,16 @@ and the copy was dropped ("Mirror: no session found", 4 Dec). So after the jobs 
 `carry_monitor_state.py origin` gives every job that speaks in a person's own chat that chat as its
 origin (the room, the one person, a direct chat). An agent with several people in its home room (the
 household agent) is left as it is.
+
+**A job that speaks in one conversation (5 Dec).** A person can ask their agent, from inside a
+conversation, to send a job's message there (their daily question in its own conversation, not the
+main chat). The agent updates the job with `deliver: "origin"`. hermes alone did not do it, twice
+over: it records an origin only when a job is created, and with flat scheduled messages it drops the
+conversation of every origin. The agent plugin `infra/agent-plugins/logos-job-where` does both: an
+update to `origin` made in a conversation makes that conversation the job's origin, and at send
+time a target that names a conversation keeps it (the copy goes to that conversation's own record).
+It also adds `delivers_to` to every job the cron tool shows ("the main chat with your person", "this
+conversation (not the main chat)", "another conversation … it began: …", "nowhere: …"), worked
+out as hermes does at send time, so the agent can say where a job speaks and not guess from the
+word `origin`. A job set to `origin` with none is given the main chat by `carry_monitor_state.py
+origin`, where hermes sent it anyway.
