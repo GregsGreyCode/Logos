@@ -16,19 +16,50 @@ if [ -z "${CHROME:-}" ]; then
   [ -n "$CHROME" ] || CHROME="$(command -v google-chrome || command -v chromium || true)"
 fi
 [ -n "$CHROME" ] || { echo "No Chrome found: set CHROME"; exit 2; }
-export CHROME OUT PORT
-# The checks talk to 127.0.0.1:8779; another server already there would answer instead of this one.
-if curl -s -o /dev/null "http://127.0.0.1:$PORT/"; then echo "Port $PORT is already in use: stop what is listening there first."; exit 2; fi
-python3 "$HERE/serve.py" "$REPO" "$PORT" > "$OUT/serve.log" 2>&1 &
-SERVER=$!; trap 'kill $SERVER 2>/dev/null' EXIT
-for _ in $(seq 1 50); do curl -sf "http://127.0.0.1:$PORT/" >/dev/null && break; sleep 0.1; done
+export CHROME OUT
+# Several check files at a time (5 Dec: one after another, the 226 files took most of an hour). Each worker has a
+# fake server of its own on its own port, since the checks change what the server holds; a check file still
+# runs from start to end against one server, as before.
+#   JOBS=1 tests/ui/run.sh          one at a time, as it used to be
+cores="$(nproc 2>/dev/null || echo 2)"
+JOBS="${JOBS:-$(( cores > 7 ? 6 : cores > 2 ? cores - 1 : 1 ))}"
 checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=($(cd "$HERE/checks" && ls *.mjs | sed 's/\.mjs$//'))
-failed=0; total=0
-for c in "${checks[@]}"; do
-  out="$(node "$HERE/checks/$c.mjs" "$OUT" 2>&1)"
-  p=$(grep -c '^PASS' <<<"$out"); f=$(grep -cE '^FAIL|Error' <<<"$out"); total=$((total + p))
-  if [ "$f" -gt 0 ] || [ "$p" -eq 0 ]; then failed=$((failed + 1)); echo "✗ $c ($p passed)"; grep -E '^FAIL|Error' <<<"$out" | head -5 | sed 's/^/    /'
-  else echo "✓ $c ($p)"; fi
+[ "$JOBS" -le "${#checks[@]}" ] || JOBS=${#checks[@]}
+RES="$(mktemp -d)"; pids=()
+trap 'kill "${pids[@]}" $(cat "$RES"/server.* 2>/dev/null) 2>/dev/null; rm -rf "$RES"' EXIT
+# The checks talk to 127.0.0.1:$PORT and up; another server already there would answer instead of this one.
+for w in $(seq 0 $((JOBS - 1))); do
+  if curl -s -o /dev/null "http://127.0.0.1:$((PORT + w))/"; then echo "Port $((PORT + w)) is already in use: stop what is listening there first (or set PORT)."; exit 2; fi
 done
-echo "$total checks passed; $failed of ${#checks[@]} files failed"
-[ "$failed" -eq 0 ]
+worker() {
+  local w=$1 port=$((PORT + $1)) i c out p f
+  python3 "$HERE/serve.py" "$REPO" "$port" > "$OUT/serve.$w.log" 2>&1 &
+  echo $! > "$RES/server.$w"
+  for _ in $(seq 1 50); do curl -sf "http://127.0.0.1:$port/" >/dev/null && break; sleep 0.1; done
+  for i in "${!checks[@]}"; do
+    [ $((i % JOBS)) -eq "$w" ] || continue
+    c="${checks[$i]}"
+    out="$(PORT=$port node "$HERE/checks/$c.mjs" "$OUT" 2>&1)"
+    p=$(grep -c '^PASS' <<<"$out"); f=$(grep -cE '^FAIL|Error' <<<"$out")
+    if [ "$f" -gt 0 ] || [ "$p" -eq 0 ]; then
+      { echo "✗ $c ($p passed)"; grep -E '^FAIL|Error' <<<"$out" | head -5 | sed 's/^/    /'; } | tee "$RES/failed.$i"
+      echo "$c" > "$RES/again.$i"
+    else echo "✓ $c ($p)"; fi
+    echo "$p" > "$RES/passed.$i"
+  done
+  kill "$(cat "$RES/server.$w")" 2>/dev/null
+}
+for w in $(seq 0 $((JOBS - 1))); do worker "$w" & pids+=($!); done
+wait "${pids[@]}"
+total=0; for f in "$RES"/passed.*; do [ -e "$f" ] && total=$((total + $(cat "$f"))); done
+failed=$(ls "$RES"/failed.* 2>/dev/null | wc -l)
+echo "$total checks passed; $failed of ${#checks[@]} files failed ($JOBS at a time)"
+[ "$failed" -gt 0 ] || exit 0
+if [ "$JOBS" -gt 1 ]; then
+  # With the machine busy a check's fixed waits can run out (5 Dec: 4 of 226 failed six at a time, and all four
+  # passed alone). What failed is run once more, one file at a time; only what fails then has failed.
+  echo; echo "Again, one at a time:"
+  JOBS=1 "$0" $(cat "$RES"/again.*); exit $?
+fi
+echo; echo "Failed:"; cat "$RES"/failed.*
+exit 1
