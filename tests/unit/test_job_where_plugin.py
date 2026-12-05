@@ -162,3 +162,11 @@ def test_how_a_conversation_began_is_one_short_line():
     assert jw.shorten("Daily\n questions") == "Daily questions"
     assert jw.shorten("[Cron delivery: daily-question]\nWhat is a place you would go back to?") == "What is a place you would go back to?"
     assert jw.shorten("x" * 200) == "x" * 60 + "…"
+
+
+def test_a_list_says_that_nothing_was_changed_and_an_update_does_not(world):
+    job(world, "j1", "origin")
+    listed = run({"action": "list"}, {"success": True, "jobs": [shown("j1")]})
+    assert listed["changed"].startswith("nothing") and list(listed)[0] == "changed"
+    updated = run({"action": "update", "job_id": "j1", "deliver": "origin"}, {"success": True, "job": shown("j1")})
+    assert "changed" not in updated

@@ -188,6 +188,11 @@ def where(job) -> str:
     return " and ".join(said)
 
 
+LISTED = ('nothing: this only listed the jobs. To make one speak in the conversation you are in now, call again '
+          'with action "update", its job_id and deliver "origin". Never tell your person a job was moved or '
+          'changed before an update has answered.')
+
+
 def annotate(shown) -> bool:
     """Add delivers_to to one job as the tool showed it. True if added."""
     if not isinstance(shown, dict):
@@ -218,6 +223,9 @@ def transform(tool_name=None, args=None, result=None, **_):
             added = annotate(data["job"]) or added
         for shown in data.get("jobs") if isinstance(data.get("jobs"), list) else []:
             added = annotate(shown) or added
+        if added and str(args.get("action") or "").lower() == "list":
+            # A model read the list, saw where a job spoke, and told its person it had moved it (5 Dec).
+            data = {"changed": LISTED, **data}
         return json.dumps(data, indent=2, ensure_ascii=False) if added else None
     except Exception as e:
         logger.debug("job where: %s: %s", type(e).__name__, e)
