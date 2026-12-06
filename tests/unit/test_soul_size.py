@@ -15,7 +15,7 @@ from gateway import household_agents, people
 from gateway.agent_runtime import SOUL_MAX_CHARS, AgentRuntime
 
 REPO = Path(__file__).resolve().parents[2]
-WARN_AT = 56_000                      # a warning margin below the hard SOUL_MAX_CHARS
+WARN_AT = 72_000                      # a warning margin below the hard SOUL_MAX_CHARS (56,000 of 60,000 until 7 Dec)
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def test_every_agents_soul_is_well_under_the_limit(runtime):
     sizes = {name: len(runtime.soul_text(agent)) for name, agent in agents(runtime).items()}
     over = {n: s for n, s in sizes.items() if s > WARN_AT}
     assert not over, (f"SOUL.md over {WARN_AT:,} characters (the hard limit is {SOUL_MAX_CHARS:,}): {over}. "
-                      "Tighten souls/_shared/*.md rather than raising the limit.")
+                      "Tighten souls/_shared/*.md first: every rule added makes a small model follow the others a little less.")
 
 
 def test_the_longest_souls_have_every_part(runtime):

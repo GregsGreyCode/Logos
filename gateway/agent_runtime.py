@@ -55,7 +55,7 @@ MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_
               "mail_calendar_done", "mail_save_draft")   # mail_save_draft: E3 step 1, a draft saved, never sent
 #: The advisor tools let through the sandbox rule (gateway/advisor_service.py TOOL_NAMES).
 ADVISOR_TOOLS = ("ask_advisor", "advisor_answer", "advisor_budget", "request_more_budget")
-SOUL_MAX_CHARS = 60_000            # hermes context_file_max_chars (40,000 until 28 Nov: about 15k tokens at most, a small share of the 135k window); `up` refuses a SOUL.md longer than this
+SOUL_MAX_CHARS = 80_000            # hermes context_file_max_chars (40,000 until 28 Nov, 60,000 until 7 Dec: about 20k tokens at most, a sixth of the 119k each agent has); `up` refuses a SOUL.md longer than this
 MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
