@@ -581,6 +581,7 @@ def short_tools(definition: Mapping[str, Any]) -> list:
         out += [w for d, w in (("light", "the lights"), ("scene", "scenes"), ("switch", "switches and plugs"),
                                ("vacuum", "the robot vacuum"), ("todo", "the shared lists")) if d in domains]
     out.append("timers")
+    out.append("routines")                     # 6 Dec, gateway/routines.py: its tools say what they are
     cal = (definition or {}).get("calendar") or {}
     if isinstance(cal, Mapping) and cal.get("enabled"):
         out.append("reading the calendar")
@@ -966,6 +967,9 @@ async def handle_converse(request: "Any") -> "Any":
     stats: Stats = request.app["voice_stats"]
     measured: dict = {}
     learn: dict = {"who": None, "done": False}       # for gateway/voice_learn.py, after the turn
+    # A routine whose last step asks the agent (6 Dec, gateway/routines_api.py): the request, what Logos already
+    # answered for its other steps, and the note that tells the agent what this is.
+    routine: dict = {"ask": "", "said": "", "note": ""}
 
     def learned(outcome: str, said: str, intent: str = "") -> None:
         if learn["done"]:
@@ -1030,6 +1034,8 @@ async def handle_converse(request: "Any") -> "Any":
                 offered[session_id] = time.monotonic()
         if lang == "fr" and outcome != speaker_privacy.OUTCOME:
             said = FRENCH.get(said, said)
+        if routine["said"]:                                       # a routine's steps Logos did, before the agent's part
+            said = f"{routine['said']} {said}"
         # Read out in this agent's voice (V1.2), marked for Home Assistant's phrase cache (V3.3).
         speech = speaker_voice.said(request.app, agent, said)
         if measured:
@@ -1135,14 +1141,33 @@ async def handle_converse(request: "Any") -> "Any":
     if refused:
         return answer("refused", refused, "refused")
 
+    # Routines (6 Dec; gateway/routines_api.py): a request that is exactly one of this agent's phrases ("it's
+    # tea time") starts its steps at once, without the agent. After the voice checks (it is said to this agent), and
+    # before the quick commands: a phrase that is both starts the routine.
+    from gateway import routines_api
+    auto = await routines_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition),
+                                            device, who.username if who is not None and who.known else "", lang)
+    if auto.ask_agent:
+        # Its last step is the agent's ("ask_agent"): the turn goes on below exactly as any spoken request does, with
+        # the step's fixed request in place of the phrase. What Logos already did and answered is said first.
+        routine.update(ask=auto.ask_agent, said=auto.reply, note=auto.handover)
+        logger.info("voice: routine by %s via %s: its last step goes to the agent", agent, device[:12])
+    if auto.handled:
+        took = time.monotonic() - started
+        stats.observe(agent, "quick-command", "fast", "ok", took)
+        logger.info("voice: routine by %s via %s in %.2fs", agent, device[:12], took)
+        learned("ok", auto.reply, auto.intent)
+        record("quick", "ok")
+        return web.json_response({"speech": speaker_voice.said(request.app, agent, auto.reply),
+                                  "conversation_id": session_id, "agent": agent, "continue": False})
     # Quick commands (1 Dec; gateway/fast_home_api.py): "kitchen lights off" is done at once, without the
     # agent (which need not even be running), answered in a few words, and the conversation closes: a one-time
     # command. "Undo" / "no, the lounge" within two minutes puts it back. A yes or no to "Want me to remember …?"
     # (asked at the end of the agent's last answer in this session) is answered here too. Anything else goes on.
     from gateway import fast_home_api
-    quick = await fast_home_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition),
-                                           device, who.username if who is not None and who.known else "", lang,
-                                           session_id)
+    quick = fast_home_api.Result() if routine["ask"] else await fast_home_api.at_speaker(
+        request.app, agent, definition, without_wake(text, agent, definition),
+        device, who.username if who is not None and who.known else "", lang, session_id)
     if quick.handled:
         took = time.monotonic() - started
         stats.observe(agent, "quick-command", "fast", "ok", took)
@@ -1155,7 +1180,7 @@ async def handle_converse(request: "Any") -> "Any":
                                   "conversation_id": session_id, "agent": agent, "continue": quick.ask})
     # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
     # Counted too (/metrics), to see which kinds are worth adding as quick commands (3 Dec).
-    if fast_home.homeish(text):
+    if fast_home.homeish(text) and not routine["ask"]:
         stats.missed[agent] = stats.missed.get(agent, 0) + 1
         # "timer words": it also mentioned a timer or an alarm and the timers did not take it either (3 Dec: one such
         # turn of 13 words could not be told apart from a lights one).
@@ -1194,7 +1219,7 @@ async def handle_converse(request: "Any") -> "Any":
     except Exception as e:
         logger.warning("voice: waking the model failed: %s", e)
 
-    timing["thinking"] = thinks(definition, text)                    # the agent's setting, or the person asked
+    timing["thinking"] = thinks(definition, routine["ask"] or text)   # the agent's setting, or the person asked
     timing["stream"] = bool(body.get("stream")) and streaming_on()     # the integration takes pieces, and it is on
     measured.update(model=model_of(definition),
                     turn="first" if await is_first(client, session_id) else "followup")
@@ -1205,13 +1230,13 @@ async def handle_converse(request: "Any") -> "Any":
     instructions = " ".join(p for p in (voice_id.instructions(INSTRUCTIONS, who), voice_id.learning_line(definition, who),
                                         presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else "",
                                         THINK_RULE if timing["thinking"] else SHORT_RULE, language_rule(heard, lang),
-                                        quick.handover) if p)
+                                        quick.handover, routine["note"]) if p)
     # A short prompt and the speaker's tools only, when the words are about what those tools do (5 Dec, above).
     full_instructions = instructions
-    timing["short"] = short_mode(text, timing["thinking"])
+    timing["short"] = short_mode(routine["ask"] or text, timing["thinking"])
     if timing["short"]:
         instructions = f"{short_head(definition, agent)} {instructions}"
-    asked = voice_id.tagged(without_wake(text, agent, definition), who)
+    asked = voice_id.tagged(routine["ask"] or without_wake(text, agent, definition), who)
     # D2 enforced (3 Dec, gateway/speaker_privacy.py): a turn that used a private tool while private details may not
     # be said is not spoken, whatever the model wrote; the instruction above stays too.
     watch = speaker_privacy.Watch(definition, private_ok)
@@ -1302,6 +1327,7 @@ async def handle_converse(request: "Any") -> "Any":
     # Spoken as it comes (above, "speaking sooner"): a line of JSON per piece.
     resp = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
     await resp.prepare(request)
+    said_first, routine["said"] = routine["said"], ""        # a routine's own answer: said now, the agent's after it
 
     async def send(words: str, filler: bool) -> None:
         if timing["first_at"] is None:
@@ -1310,6 +1336,8 @@ async def handle_converse(request: "Any") -> "Any":
         line = {"type": "speech", "speech": speaker_voice.said(request.app, agent, words), **({"filler": True} if filler else {})}
         await resp.write((json.dumps(line) + "\n").encode())
 
+    if said_first:
+        await send(said_first, False)
     from gateway.hermes_client import HermesError
     try:
         outcome, words, early, filler_said = await speak_as_it_comes(

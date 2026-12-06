@@ -776,6 +776,9 @@ class Timer:
     finished: Optional[float] = None  # stopped, or rang out
     how: str = ""                     # "stopped", "rang_out", "cancelled"
     said: str = ""                    # the label with its accents, for saying it ("pâtes")
+    # A routine's timer step (6 Dec, gateway/routines.py): what comes after it. Such a timer does not ring:
+    # when it ends it is done, and the steps kept here are run (gateway/routines_api.py). Cancelled, they are not.
+    then: Optional[Dict[str, Any]] = None
 
     def remaining(self, now: float) -> float:
         if self.state == PAUSED:
@@ -793,9 +796,10 @@ class Timer:
 
 @dataclass
 class Event:
-    """What :meth:`Store.tick` found: a timer started ringing (``first``), rings again, or rang out."""
+    """What :meth:`Store.tick` found: a timer started ringing (``first``), rings again, or rang out; or (6 Dec) an
+    routine's timer ended, and its next steps are due (``then``)."""
     timer: Timer
-    kind: str                         # "ring" or "rang_out"
+    kind: str                         # "ring", "rang_out" or "then"
     first: bool = False
 
 
@@ -872,14 +876,15 @@ class Store:
 
     def add(self, seconds: int, label: str = "", who: str = "", where: str = "", agent: str = "",
             household: str = "", lang: str = "en", kind: str = "timer", end: Optional[float] = None,
-            said: str = "") -> Timer:
+            said: str = "", then: Optional[Mapping[str, Any]] = None) -> Timer:
         now = self.clock()
         with self.lock:
             if len(self.live(household)) >= MAX_TIMERS:
                 raise ValueError("too many timers")
             t = Timer(id=secrets.token_hex(5), label=str(label or "")[:40], duration=int(seconds),
                       end=end if end is not None else now + int(seconds), who=who, where=where, agent=agent,
-                      household=household, lang=lang, kind=kind, created=now, said=str(said or label or "")[:40])
+                      household=household, lang=lang, kind=kind, created=now, said=str(said or label or "")[:40],
+                      then=dict(then) if then else None)
             self.timers[t.id] = t
             self.save()
             return t
@@ -949,13 +954,18 @@ class Store:
 
     def tick(self) -> List[Event]:
         """What is due now: timers that end (ringing from now), ringing ones to say again, ringing ones that have
-        rung for ``RING_FOR_S`` (then done). Old finished ones are dropped."""
+        rung for ``RING_FOR_S`` (then done), a routine's timer whose next steps are due. Old finished ones are
+        dropped."""
         now = self.clock()
         out: List[Event] = []
         changed = False
         with self.lock:
             for t in list(self.timers.values()):
-                if t.state == RUNNING and t.end <= now:
+                if t.state == RUNNING and t.end <= now and t.then:
+                    t.state, t.finished, t.how = DONE, now, "continued"      # a routine's: no ring, its steps go on
+                    out.append(Event(t, "then"))
+                    changed = True
+                elif t.state == RUNNING and t.end <= now:
                     t.state, t.rang_at, t.last_ring, t.rings = RINGING, now, now, 1
                     out.append(Event(t, "ring", first=True))
                     changed = True

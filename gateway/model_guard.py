@@ -561,6 +561,7 @@ SHORT_MARK = "You are answering at the house speaker with a short set of tools" 
 #: The tools a short speaker turn keeps (hermes names an MCP server's tools ``mcp_<server>_<tool>``).
 SPEAKER_TOOLS = frozenset({
     "set_timer", "list_timers", "cancel_timer", "undo_quick_command",                    # logos-fast-home
+    "list_routines", "routine_options", "create_routine", "change_routine", "delete_routine",   # the same plugin (6 Dec)
     "mcp_calendar_list_events", "mcp_calendar_list_calendars", "mcp_calendar_find_free_time",   # reading only
     "mcp_logos_web_weather",
 })

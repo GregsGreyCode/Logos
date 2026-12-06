@@ -271,6 +271,26 @@
 .qc-targets .st-option input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .qc-targets .st-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }
 .qc-btns { display: inline-flex; gap: 6px; align-items: center; }
+/* Routines (6 Dec): the page's groups by how a routine starts ("At a time", "When you say") and the page of a
+   routine that starts with a phrase (routines.js). */
+.ro-group { margin-top: 18px; }
+.ro-at-a-time { margin: 6px 0 2px; }
+.ro-by-agent { font-style: italic; }
+.ro-kinds { display: flex; flex-direction: column; gap: 6px; }
+.ro-kind { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.ro-kind:disabled { opacity: 0.55; cursor: default; }
+.ro-kind:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.ro-targets { border: 0; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; }
+.ro-target { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.ro-run .st-short { overflow-wrap: anywhere; }
+.ro-step-up, .ro-step-down { min-width: 32px; padding-left: 8px; padding-right: 8px; }
+.ro-row .st-short, .ro-sentence { overflow-wrap: anywhere; }
+.ro-off .st-title, .ro-off .st-short { opacity: 0.6; }
+.ro-page { display: flex; flex-direction: column; gap: 8px; }
+.ro-head { margin-bottom: 4px; }
+.ro-btns-wrap, .ro-step .qc-btns { flex-wrap: wrap; justify-content: flex-end; }
+.ro-form input[type="number"] { max-width: 8em; }
 .qc-lights .st-pick-value { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A person's own switch overruled in Settings › Permissions (setting.js overrule): off and greyed, the reason under it. */

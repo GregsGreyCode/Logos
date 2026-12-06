@@ -27,6 +27,14 @@ told (a note in it, as for scheduled messages), so "did you turn the kitchen off
   chat is answered by Logos the same way (``op: try``), without the model; the tools ``set_timer``, ``list_timers``
   and ``cancel_timer`` (``op: timer``) let the agent set one itself. They ring on the house speaker and on the phone.
 
+- **Routines that start with a phrase** (6 Dec, gateway/routines_api.py): "it's tea time": a 3 minute timer, then
+  "Your teas are ready" is said; also a scene, lights, an item on a household list, a wait. A phrase written in the
+  chat is answered by Logos the same way (``op: try``); when the routine's last step is the agent's own
+  (``ask_agent``) the message goes on to the model with a note saying what to do (the same note a correction
+  uses). The tools ``list_routines``, ``routine_options``, ``create_routine``, ``change_routine`` and
+  ``delete_routine`` (``op: routine``) let the agent make one when a person asks. Logos checks and keeps them; a
+  line a routine says in the chat arrives with the speaker's posts and is posted as an ordinary message.
+
 Anything Logos does not recognise, or any trouble reaching it, and the message goes on to the agent as
 before. Nothing here logs the words.
 """
@@ -113,6 +121,81 @@ CANCEL_TIMER = {
     },
 }
 
+_STEPS = {
+    "type": "array", "minItems": 1, "maxItems": 8,
+    "description": (
+        "What it does, in order; each step is {kind, ...}. Done by Logos at once: "
+        "timer {seconds, label?} (visible, 5 s to 12 h; the next step waits for it); "
+        "wait {seconds} (5 s to 1 h, nothing shown); "
+        "say {text} (one plain line on the speaker that heard the phrase; in the chat a message); "
+        "scene {scene, room?} (a scene by its name); "
+        "lights {targets: [room or light names], on, brightness?} (lights and ticked switches only); "
+        "list_add {list, item} (one item on a household list). "
+        "Done by you, so slower: ask_agent {text} (a fixed request handed to you as if they had said it; only as the "
+        "last step, once, and not after a timer or a wait). Take every scene, room, light and list name from "
+        "routine_options: never guess one."),
+    "items": {"type": "object", "properties": {
+        "kind": {"type": "string", "enum": ["timer", "wait", "say", "scene", "lights", "list_add", "ask_agent"]},
+        "seconds": {"type": "integer", "minimum": 5, "maximum": 43200},
+        "label": {"type": "string", "description": "A timer's, one to three words: 'tea'."},
+        "text": {"type": "string", "description": "say: the line (200 characters). ask_agent: the request (300)."},
+        "scene": {"type": "string"}, "room": {"type": "string"},
+        "targets": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10},
+        "on": {"type": "boolean"}, "brightness": {"type": "integer", "minimum": 1, "maximum": 100},
+        "list": {"type": "string"}, "item": {"type": "string"}},
+        "required": ["kind"], "additionalProperties": False},
+}
+_PHRASES = {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string"},
+            "description": "The words that start it, as the person says them: [\"it's tea time\", \"tea time\"]. "
+                           "Only the whole request counts, never part of a longer sentence."}
+LIST_ROUTINES = {
+    "name": "list_routines",
+    "description": ("Your routines that start when someone says a phrase: each with its id, whether it is on, and "
+                    "what it does as a sentence. Routines that start at a time are your scheduled jobs: for 'what "
+                    "routines do we have?' answer from both, never from memory. Also use it before changing or "
+                    "deleting one."),
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+ROUTINE_OPTIONS = {
+    "name": "routine_options",
+    "description": ("What a routine's steps may name here, right now: the house's scenes, rooms and lights, and the "
+                    "household's lists, by name; and what you may not use now, with why. Call it before "
+                    "create_routine or change_routine with a scene, lights or list_add step."),
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+CREATE_ROUTINE = {
+    "name": "create_routine",
+    "description": (
+        "Make a routine that starts when someone says a phrase, only when a person asks for one: 'when I say it's "
+        "tea time, start a 3 minute timer and then say your teas are ready'. From then on Logos does its steps at "
+        "once when the phrase is said at the speaker or written in your chat. (A routine that starts at a time is a "
+        "scheduled job, not this.) It exists only if this answers done: true; otherwise say it was not made and why. "
+        "Afterwards tell them what it does and that they can see and change it on the Routines page."),
+    "parameters": {
+        "type": "object",
+        "properties": {"name": {"type": "string", "description": "A short name, e.g. 'Tea time'. Optional."},
+                       "phrases": _PHRASES, "steps": _STEPS},
+        "required": ["phrases", "steps"], "additionalProperties": False,
+    },
+}
+CHANGE_ROUTINE = {
+    "name": "change_routine",
+    "description": ("Change one of those routines, only when a person asks: its `id` from list_routines, and only "
+                    "what changes (name, enabled true or false, phrases, steps: the whole new list). Changed only if "
+                    "this answers done: true."),
+    "parameters": {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "enabled": {"type": "boolean"},
+                       "phrases": _PHRASES, "steps": _STEPS},
+        "required": ["id"], "additionalProperties": False,
+    },
+}
+DELETE_ROUTINE = {
+    "name": "delete_routine",
+    "description": "Delete one of those routines, only when a person asks: its `id` from list_routines.",
+    "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"],
+                   "additionalProperties": False},
+}
 
 def settings() -> dict:
     got = {k: os.environ.get(k, "") for k in (TOKEN_ENV, URL_ENV, AGENT_ENV)}
@@ -334,6 +417,34 @@ def cancel_timer(args, **_kw) -> str:
     return _timer("cancel", args)
 
 
+def _routine(action: str, args) -> str:
+    args = {k: v for k, v in (args or {}).items() if k in ("id", "name", "enabled", "phrases", "steps")}
+    out = _post({"op": "routine", "action": action, **args})
+    if not out:
+        return json.dumps({"done": False, "tell": "Logos did not answer, so no routine was made or changed. Say so."})
+    return json.dumps(out)
+
+
+def list_routines(args, **_kw) -> str:
+    return _routine("list", {})
+
+
+def routine_options(args, **_kw) -> str:
+    return _routine("options", {})
+
+
+def create_routine(args, **_kw) -> str:
+    return _routine("create", {k: v for k, v in (args or {}).items() if k != "id"})
+
+
+def change_routine(args, **_kw) -> str:
+    return _routine("change", args)
+
+
+def delete_routine(args, **_kw) -> str:
+    return _routine("delete", {"id": (args or {}).get("id")})
+
+
 # ── the speaker's quick commands, posted in the home room ───────────────────────────────────
 
 def _speaker_chat():
@@ -366,7 +477,9 @@ def _poll_forever(give_up: float = 900.0) -> None:
         for p in posts:
             try:
                 chat = _speaker_chat()
-                if chat is not None:
+                if chat is not None and p.get("plain") and hasattr(chat, "post_plain"):
+                    chat.post_plain(str(p.get("answer") or ""), room=str(p.get("room") or ""))   # a routine's line
+                elif chat is not None:
                     chat.post(str(p.get("heard") or ""), str(p.get("answer") or ""), False, who=str(p.get("who") or ""))
             except Exception as e:
                 logger.info("fast home: the speaker exchange was not posted (%s)", type(e).__name__)
@@ -384,6 +497,11 @@ def register(ctx):
                                    (CANCEL_TIMER, cancel_timer, "⏹️")):
         ctx.register_tool(name=schema["name"], toolset="logos_timers", schema=schema, handler=handler,
                           check_fn=available, emoji=emoji)
+    for schema, handler in ((LIST_ROUTINES, list_routines), (ROUTINE_OPTIONS, routine_options),
+                            (CREATE_ROUTINE, create_routine), (CHANGE_ROUTINE, change_routine),
+                            (DELETE_ROUTINE, delete_routine)):
+        ctx.register_tool(name=schema["name"], toolset="logos_timers", schema=schema, handler=handler,
+                          check_fn=available, emoji="🔁")
     if available() and not _poller["started"]:
         _poller["started"] = True
         threading.Thread(target=_poll_forever, daemon=True, name="logos-fast-home-poll").start()

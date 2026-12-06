@@ -66,3 +66,8 @@ which follow their job).
 digest, what changed) with the slot already applied, and under *Agent managed routines* each job's
 schedule as hermes has it ("Every 15 minutes, from :05"). Inside a sandbox, `hermes cron list` shows the
 same.
+
+On that page these are the **At a time** group. Since 6 Dec it has a second group, **When you say**: routines
+that start with a phrase ("it's tea time": a timer, then a line said on the speaker), whose steps Logos does
+itself, at once. They are not scheduled jobs: see [routines.md](routines.md), which also says how the two fit
+together.

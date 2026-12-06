@@ -315,6 +315,43 @@ def _quick():
     scenes = sorted(house['scenes'], key=lambda x: (x['room'].lower(), x['name'].lower()))
     return out, {'targets': targets, 'scenes': scenes, 'reachable': True}, desk
 FAKE['/api/v2/quick-commands'], FAKE['/api/v2/quick-commands/house'], _QUICK_DESK = _quick()
+# Routines that start with a phrase (6 Dec): Gary's agent has three, made by the real model (gateway/routines.py) as
+# the gateway answers them: a timer then a line; one that is off, with a phrase that is also a quick command (the page
+# warns); and one with a scene, lights and a last step for the agent, with two runs kept (one with a step that
+# failed). Made-up scenes, rooms and lists. Changes are answered by the check's own stand-in (checks/routines_said.mjs).
+def _routines():
+    import tempfile
+    from gateway import routines as _ro
+    who = "Gary's agent"
+    with tempfile.TemporaryDirectory() as d:
+        st = _ro.Store({'HOME': d}, 'gary', clock=lambda: 1795300000.0)
+        tea = st.create({'name': 'Tea time', 'trigger': {'kind': 'phrase', 'phrases': ["it's tea time", 'tea time']},
+                         'steps': [{'kind': 'timer', 'seconds': 180, 'label': 'tea'}, {'kind': 'say', 'text': 'Your teas are ready'}]},
+                        {'kind': 'agent', 'name': 'gary'})
+        eggs = st.create({'name': 'Eggs', 'enabled': False, 'trigger': {'kind': 'phrase', 'phrases': ['start the eggs', 'film night']},
+                          'steps': [{'kind': 'say', 'text': 'Eggs in.'}, {'kind': 'timer', 'seconds': 390, 'label': 'eggs'}, {'kind': 'say', 'text': 'Eggs are done.'}]},
+                         {'kind': 'person', 'name': 'gary'})
+        movie = st.create({'name': 'Movie time', 'trigger': {'kind': 'phrase', 'phrases': ['movie time']},
+                           'steps': [{'kind': 'scene', 'scene': 'scene.lounge_relax', 'name': 'Relax', 'room': 'Lounge'},
+                                     {'kind': 'lights', 'entities': ['area.kitchen'], 'names': {'area.kitchen': 'Kitchen'}, 'what': 'kitchen light', 'on': False},
+                                     {'kind': 'ask_agent', 'text': 'what is on tonight'}]},
+                          {'kind': 'person', 'name': 'gary'})
+        r1 = st.run_start(movie['id'], 'speaker', 'phrase', movie['steps'])
+        st.run_step(movie['id'], r1, 0, 'done'); st.run_step(movie['id'], r1, 1, 'failed', 'the house refused it or did not answer')
+        st.run_step(movie['id'], r1, 2, 'handed')
+        r2 = st.run_start(movie['id'], 'chat', 'phrase', movie['steps'])
+        for i, o in enumerate(('done', 'done', 'handed')): st.run_step(movie['id'], r2, i, o)
+        rows = [{**_ro.view(tea, who), 'warnings': [], 'runs': []},
+                {**_ro.view(eggs, who), 'warnings': ['“film night” is also a quick command (Relax in the lounge · scene). This routine is done instead.'], 'runs': []},
+                {**_ro.view(movie, who), 'warnings': [], 'runs': st.runs(movie['id'])}]
+    listing = {'routines': rows, 'agent': who, 'kinds': {'triggers': sorted(_ro.TRIGGERS), 'steps': sorted(_ro.STEPS)},
+               'limits': {'routines': _ro.MAX_ROUTINES, 'phrases': _ro.MAX_PHRASES, 'steps': _ro.MAX_STEPS, 'name': _ro.MAX_NAME, 'phrase': _ro.MAX_PHRASE, 'say': _ro.MAX_SAY,
+                          'label': _ro.MAX_LABEL, 'ask': _ro.MAX_ASK, 'item': _ro.MAX_ITEM, 'targets': _ro.MAX_TARGETS, 'timer_min': _ro.MIN_TIMER_S,
+                          'timer_max': _ro.MAX_TIMER_S, 'wait_min': _ro.MIN_WAIT_S, 'wait_max': _ro.MAX_WAIT_S}}
+    house = FAKE['/api/v2/quick-commands/house']
+    options = {'scenes': house['scenes'], 'targets': [{**t, 'dimmable': True} for t in house['targets']], 'lists': ['Shopping list', 'To do'], 'off': {}}
+    return listing, options
+FAKE['/api/v2/agents/gary/routines/spoken'], FAKE['/api/v2/agents/gary/routines/spoken/options'] = _routines()
 _b = io.BytesIO(); _w = wave.open(_b, 'wb'); _w.setframerate(22050); _w.setsampwidth(2); _w.setnchannels(1); _w.writeframes(b'\0\0' * 66150); _w.close(); SAMPLE = _b.getvalue()
 # Sites the agents may reach (E6): made-up sites, enough of them for "Show more" (28 Nov).
 _SITE = lambda h, **kw: {'host': h, 'port': 443, 'by': 'gary', 'at': 1795300000, **kw}

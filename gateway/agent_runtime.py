@@ -1025,6 +1025,8 @@ class AgentRuntime:
             notes = hh.config_dir(self.env) / hh.NOTES_FILE      # facts about this home, never in git
             if notes.exists() and notes.read_text().strip():
                 text = text.rstrip() + "\n\n### About this home's lights\n\n" + notes.read_text().strip() + "\n"
+        if _sibling("fast_home_api").uses_quick(agent) and (self.repo / "souls/_shared/routines.md").exists():
+            text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/routines.md").read_text()   # 6 Dec
         if _sibling("alerts_host").uses_alerts(agent) and (self.repo / "souls/_shared/alerts.md").exists():
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/alerts.md").read_text()
         if _sibling("homelab_gate").uses_gate(agent) and (self.repo / "souls/_shared/homelab.md").exists():

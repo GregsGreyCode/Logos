@@ -307,12 +307,14 @@ class Timers:
         return got
 
     def start(self, seconds: int, label: str, household: str, who: str = "", agent: str = "",
-              lang: str = "en") -> tm.Timer:
+              lang: str = "en", where: str = "", then: Optional[Mapping[str, Any]] = None) -> tm.Timer:
+        """A timer started by Logos itself (Home, an agent's tool, a routine's timer step). ``where``: the
+        speaker it was asked at; ``then``: a routine's steps that follow it (gateway/routines_api.py)."""
         lab = tm.clean_label(tm.normalise(label)) if label else ""
         if lab is None:
             lab = tm.normalise(label)[:40]
-        t = self.store.add(int(seconds), lab, who=who, agent=agent, household=household, lang=lang,
-                           said=tm.original_words(label, lab) if lab else "")
+        t = self.store.add(int(seconds), lab, who=who, where=where, agent=agent, household=household, lang=lang,
+                           said=tm.original_words(label, lab) if lab else "", then=then)
         self._changed()
         return t
 
@@ -599,6 +601,9 @@ async def _loop(app: Any) -> None:
             for ev in svc.store.tick():
                 if ev.kind == "ring":
                     asyncio.ensure_future(ring(app, ev.timer, ev.first))
+                elif ev.kind == "then":             # a routine's timer ended: its next steps (6 Dec)
+                    from gateway import routines_api
+                    asyncio.ensure_future(routines_api.after_timer(app, ev.timer))
                 else:
                     logger.info("timers: rang out unanswered")
             if was_ringing and await asyncio.to_thread(_stop_heard, since):
