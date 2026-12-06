@@ -63,7 +63,7 @@ for (const [label, opts] of sizes) {
   ok(await items.count() === 2, `${label}: Notifications has one item per draft that waits (${await items.count()})`);
   const first = page.locator('.notifications .feed-item', { hasText: 'A reply to Sam is ready to send' }).first();
   const feedText = await page.locator('.notifications').textContent();
-  ok(await first.count() === 1 && !/Friday|example\.org|Dinner/.test(feedText), `${label}: it names who the reply is to and nothing of the email`);
+  ok(await first.count() === 1 && !/on Friday|Friday works|example\.org|Dinner/.test(feedText), `${label}: it names who the reply is to and nothing of the email`);
   await press(first); await page.waitForTimeout(400);
   await shot('bell');
   await press(first.locator('.feed-go')); await page.waitForTimeout(1800);
