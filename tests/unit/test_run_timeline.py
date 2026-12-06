@@ -326,6 +326,8 @@ def api(home, monkeypatch):
         async def flow():
             app = web.Application(middlewares=[as_user])
             app["sandbox_backend"] = Backend()
+            if getattr(go, "records", None) is not None:      # what handled each request (gateway/request_record.py)
+                app["request_records"] = go.records
             dashboard_api.register(app)
             async with TestClient(TestServer(app)) as client:
                 r = await client.get(path)
@@ -345,6 +347,32 @@ def test_endpoint_for_a_person_and_for_the_admin(api):
     assert status == 200 and body["days"] == run_timeline.MAX_DAYS
     assert [(a["name"], a["yours"]) for a in body["agents"]] == [("alex", True), ("household", True)]
     assert SECRET not in json.dumps(body)
+
+
+def test_endpoint_puts_the_request_records_beside_the_runs(api):
+    """6 Dec: a spoken request Logos did itself is a row of its own; one the agent took is still its one row."""
+    from gateway import request_record as rr
+    b = run_timeline.build(api_raw(api), NOW + 3600)
+    spoken = next(r for r in b["runs"] if r["kind"] == "voice")
+    store = rr.Records(None, clock=lambda: NOW + 3600)
+    store.add(rr.speaker_record(agent="household", device="kitchen", at=spoken["start"] - 2, seconds=5.0, tried=["timer"],
+                                end="ok", handed=True, model="on"))
+    store.add(rr.speaker_record(agent="household", device="kitchen", at=NOW - 1800, seconds=0.3, tried=["timer", "quick_command"],
+                                handler="quick_command", end="logos"))
+    store.add(rr.speaker_record(agent="alex", device="kitchen", at=NOW - 900, seconds=0.3, tried=["timer"], handler="timer",
+                                end="logos"))                                   # another agent's: not in this timeline
+    api.records = store
+    status, body = api("u-sam", "/api/v2/agents/household/timeline?days=2")
+    voice = [r for r in body["runs"] if r["kind"] == "voice"]
+    assert status == 200 and sorted(r.get("detail") for r in voice) == ["Answered by Household agent", "Done by Logos (quick command)"]
+    quick = next(r for r in voice if r["handled"] == "logos")
+    assert quick["seconds"] == 0.3 and quick["steps"][-1] == "Answer: said aloud" and quick["label"] == "House speaker"
+    assert SECRET not in json.dumps(body)
+
+
+def api_raw(api):
+    api("u-sam", "/api/v2/agents/household/timeline?days=2")
+    return run_timeline.read(None, "household", 2)
 
 
 def test_endpoint_admin_view_of_an_agent_that_is_not_theirs(api, monkeypatch):

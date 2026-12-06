@@ -4,6 +4,11 @@ A run is one piece of work: a chat reply, a scheduled job, a noticeboard check, 
 For each one the timeline shows when it started, how long it took, what kind of run it was, how it ended (done,
 failed, queued until the AI computer is back, stopped, missed, still working) and how many tools it used.
 
+6 Dec: a request at the house speaker, and a chat message Logos answered itself, also say what handled them (Logos's
+fixed commands, or the agent) and open to their stages in order. That comes from Logos's own record of each request
+(gateway/request_record.py: fixed words and numbers, never what was said), joined to these runs by
+``request_record.with_runs`` so a spoken request the agent took is still one row.
+
 30 Nov: times, kind and outcome only. No message, no prompt, no tool arguments: the household admin sees
 every agent's timeline, and must not read anyone's conversations through it. Then (30 Nov, "both"): the count in the
 row, and which tools in plain words ("calendar, mail, web search") when you open one of your own runs. So the reader
@@ -38,7 +43,8 @@ SAME_REQUEST_SECONDS = 120   # messages sent this close together, before any ans
 MATCH_SECONDS = 180         # a scheduled run and its hermes session start within this of each other
 FINISH_WORDS = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
 NOTICEBOARD_JOBS = ("noticeboard-check", "noticeboard-urgent")
-OUTCOMES = ("done", "failed", "queued", "stopped", "missed", "working")
+OUTCOMES = ("done", "failed", "queued", "stopped", "missed", "working", "skipped")   # skipped: a request not answered, by design
+LOGOS_SOURCE = "logos"       # a row from a request's record (gateway/request_record.py SOURCE), not from hermes's sessions
 # Tools in words, for "Used: …" (exact names, then the start of an MCP server's tools: hermes names them mcp_<server>_<tool>).
 # Anything else is spelled out in words from its own name (30 Nov: "a tool" said nothing): "todo_write" -> "todo write",
 # "mcp_weather_get_forecast" -> "weather: get forecast". Names are shown only on the viewer's own runs.
@@ -327,6 +333,7 @@ def build(raw: Mapping[str, Any], now: float, stops: Optional[List[float]] = Non
 
 KIND_WORDS = {"chat": "Chat reply", "noticeboard": "Noticeboard", "voice": "House speaker", "voice_check": "Speaker check",
               "other": "Asked by Logos", "job": "Scheduled job"}
+LOGOS_CHAT = "Chat message"          # one Logos answered itself: there was no reply by the agent
 
 
 def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str, Any]], may_use: bool,
@@ -344,6 +351,11 @@ def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str
     - ``used``: the tools in words, in order of first use (30 Nov), only on the person's own runs: every run of
       an agent that is theirs alone (``own_agent``); on a shared agent, only their own conversations. Otherwise None,
       the admin's view of someone else's agent included: they see the count alone.
+    - A request's record (6 Dec; ``handled``, ``detail``, ``steps``: who handled it, in one line, and its stages)
+      goes with its row to whoever may see the row: it holds fixed words only. A spoken request is a speaker run,
+      seen as speaker runs are. A chat message Logos answered itself is a conversation, and Logos keeps no name
+      with it: so it is shown on an agent that is the person's alone (every chat there is theirs) and to the
+      admin, and on a shared agent to nobody else.
     """
     out: List[dict] = []
     for r in built.get("runs") or []:
@@ -351,13 +363,16 @@ def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str
         conversation = r["kind"] == "chat" or (r["kind"] == "noticeboard" and not scheduled)
         where = visible({"id": r.get("sid", ""), "source": r.get("source", ""),
                          "user_id": f"@{r['who']}:x" if r.get("who") else ""}) if may_use and r.get("sid") else None
+        by_logos = r.get("source") == LOGOS_SOURCE
+        if by_logos and conversation:
+            where = "matrix" if own_agent else None
         if not admin and not (may_use and (where is not None or not conversation)):
             continue
         if scheduled:
             name = (jobs.get(r.get("job", "")) or {}).get("name") or ""
             label = job_label(name) if name and (managed(name) or may_use) else "A routine someone asked for"
         else:
-            label = KIND_WORDS.get(r["kind"], "Run")
+            label = LOGOS_CHAT if by_logos and conversation else KIND_WORDS.get(r["kind"], "Run")
         link = None
         if where == "web":
             cid = chat_id(r["sid"])
@@ -366,10 +381,16 @@ def view(built: Mapping[str, Any], *, agent: str, jobs: Mapping[str, Mapping[str
             link = f"#/chat/{agent}"
         names = may_use and (own_agent or (conversation and where in ("web", "matrix", "telegram")))
         end = r.get("end") or r["start"]
-        out.append({"start": int(r["start"]), "seconds": max(0, int(round(end - r["start"]))) if r["outcome"] != "working" else None,
+        took = max(0.0, end - r["start"])
+        request = r.get("request") if isinstance(r.get("request"), Mapping) else None
+        out.append({"start": int(r["start"]),
+                    # What Logos does itself takes well under a second: said to a tenth, not as "0 s".
+                    "seconds": (round(took, 1) if by_logos and took < 10 else int(round(took))) if r["outcome"] != "working" else None,
                     "kind": r["kind"] if r["kind"] != "voice_check" else "voice", "label": label, "outcome": r["outcome"],
                     "why": r.get("why") or "", "tools": int(r.get("tools") or 0), "open": link,
-                    "used": [str(w) for w in r.get("used") or []] if names else None})
+                    "used": [str(w) for w in r.get("used") or []] if names else None,
+                    **({"handled": str(request.get("handled") or ""), "detail": str(request.get("detail") or ""),
+                        "steps": [str(s) for s in request.get("steps") or []]} if request else {})})
     return {"runs": out, "checks": dict(built.get("checks") or {})}
 
 

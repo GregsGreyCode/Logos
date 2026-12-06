@@ -28,6 +28,12 @@ Where it runs:
   exchange goes (4 Dec, ``room``): a private request of a recognised voice, the person's own chat with Home
   (gateway/speaker_private.py).
 
+- **What happened to a request** (6 Dec, gateway/request_record.py): each chat message that comes here
+  (``op: try``) leaves a record of what took it: one of Logos's fixed handlers, or the agent (waiting, when the
+  model is known to be off). ``op: requests`` gives the agent its own last records in plain words, for "why
+  didn't that work?" (its ``recent_requests`` tool). A speaker exchange Logos did itself is handed over marked
+  ``by: logos``, and so is the reply to a chat message it answered, for the chat's small "Done by Logos".
+
     POST /api/v2/fast-home   {agent, op, ...}   Authorization: Bearer <the agent's fast-home token>
     GET  /api/v2/quick-commands                 the signed-in person's household: switch, phrases, last actions
     PUT  /api/v2/quick-commands  {enabled}
@@ -1089,8 +1095,11 @@ class FastHome:
     # the speaker's exchanges, for the agent's chat
 
     def queue_post(self, agent: str, heard: str, answer: str, who: str = "", hold: bool = False,
-                   plain: bool = False, room: str = "") -> None:
+                   plain: bool = False, room: str = "", by: str = "") -> None:
         """A speaker exchange for the agent's plugin to post in its chat (its own client: encrypted).
+
+        ``by`` (6 Dec): ``logos`` when Logos itself did what was asked (a quick command, a timer, a routine): the
+        chat marks the exchange "Done by Logos". Not for a turn that was not done, nor a note about the agent's.
 
         ``plain`` (6 Dec): not an exchange but a line of its own, a routine's ``say`` step in the chat
         (gateway/routines_api.py): ``answer`` is posted as an ordinary message, in ``room`` (the chat the
@@ -1108,6 +1117,8 @@ class FastHome:
                 post["hold"] = True
             if plain:
                 post.update(plain=True, room=str(room or ""))
+            if by == "logos":
+                post["by"] = "logos"
             posts.append(post)
             quick = [p for p in posts if not p.get("hold")][-10:]
             held = [p for p in posts if p.get("hold")][-HOLD_MAX:]
@@ -1135,7 +1146,7 @@ class FastHome:
             if any(p.get("hold") for p in stored):
                 self._save_held()
         return [{"heard": p["heard"], "answer": f"{when_heard(p['at'], now)} {p['answer']}", "who": p.get("who", ""),
-                 "at": p["at"]} if p.get("hold") else p for p in got]
+                 "at": p["at"], **({"by": p["by"]} if p.get("by") else {})} if p.get("hold") else p for p in got]
 
     async def wait_posts(self, agent: str, wait: float = WAIT_S) -> List[Dict[str, Any]]:
         self.polled[agent] = self.clock()
@@ -1278,7 +1289,7 @@ async def at_speaker(app: Any, agent: str, definition: Mapping[str, Any], words:
     # Posted in the agent's chat like a timer's answer; not a question back (its answer is, with the request), nor
     # a personal list's in a chat that is not its person's own.
     if out.handled and not out.ask and not out.private:
-        fast.queue_post(agent, out.asked or words, out.reply, who)
+        fast.queue_post(agent, out.asked or words, out.reply, who, by="logos")
     return out
 
 
@@ -1328,29 +1339,53 @@ async def handle_agent(request: Any) -> Any:
         text = str(body.get("text") or "")
         context = offer_context(agent, chat_id=str(body.get("chat_id") or "")) or f"chat:{agent}:"
         who = await asyncio.to_thread(_who_of, fast.env, str(body.get("user_id") or ""))
+        # What took it, for its record (6 Dec, gateway/request_record.py): the handlers looked at, never the words.
+        from gateway import request_record
+        began, tried = time.time(), ["timer"]
+
+        async def answered(result: Any, handler: str = "", by_routine: bool = False) -> Any:
+            """The plugin's answer, with ``by: logos`` when Logos did it itself; the record is kept on the way."""
+            done = bool(result.handled) and bool(handler)
+            model = None if done else await _model_now(request.app, fast, agent)
+            request_record.keep(request.app, request_record.chat_record(
+                agent=agent, at=began, seconds=time.time() - began, tried=tried, handler=handler if done or by_routine else "",
+                asked=bool(getattr(result, "ask", False)), handed_by_routine=by_routine, model=model))
+            return web.json_response({**result.as_dict(), **({"by": "logos"} if done else {})})
+
         # Timers first ("set a timer for 10 minutes"), answered by Logos without the model, like the lights.
         from gateway import timers_api
         timed = await timers_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
         if timed.handled:
-            return web.json_response(timed.as_dict())
+            return await answered(timed, "timer")
         # Routines (6 Dec, gateway/routines_api.py): a phrase that starts one, before the lists and the lights
         # (a phrase that is both starts the routine).
         from gateway import routines_api
+        tried.append("routine")
         auto = await routines_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
         if auto.handled or auto.ask_agent:     # its last step is the agent's: the message goes on, with what to do
-            return web.json_response(auto.as_dict())
+            return await answered(auto, "routine", by_routine=not auto.handled)
         # In a person's own agent's chat, whoever writes is that person (the chat lets in no one else).
         from gateway import house_host
         mine = who or house_host.list_owner(await asyncio.to_thread(fast.definition, agent))
+        tried.append("list")
         listed = await asyncio.to_thread(fast.lists.attempt, agent, text, context, mine)
         if listed.handled:
             listed.note = listed.note or fast._note(who, text, listed.reply)
-            return web.json_response(listed.as_dict())
+            return await answered(listed, "list")
+        tried += ["quick_command", "scene"]
         out = await asyncio.to_thread(fast.attempt, agent, text, context, who)
         if out.handled:
             logger.info("chat: fast-home %s by %s%s", out.intent, agent,
                         f" ({out.to_ha_s * 1000:.0f} ms to Home Assistant)" if out.to_ha_s is not None else "")
-        return web.json_response(out.as_dict())
+        return await answered(out, request_record.handler_of(out.intent) if out.handled else "")
+    if op == "requests":                  # the agent's recent_requests: what handled its last requests, and why
+        from gateway import request_record
+        try:
+            definition = await asyncio.to_thread(fast.definition, agent)
+        except Exception:
+            definition = {}
+        name = str(definition.get("display_name") or agent)
+        return web.json_response(request_record.for_agent(request.app.get(request_record.KEY), agent, name))
     if op in ("offer", "learn"):          # "learn": an older plugin; it is asked first all the same, never saved
         context = offer_context(agent, str(body.get("chat_id") or ""), str(body.get("session_id") or ""))
         question = await asyncio.to_thread(fast.offer, agent, str(body.get("phrase") or ""), body.get("call") or {},
@@ -1369,6 +1404,18 @@ async def handle_agent(request: Any) -> Any:
         return web.json_response({"done": out.handled or out.intent == "undo_handover", "reply": out.reply,
                                   "handover": out.handover})
     return web.json_response({"error": "bad_request"}, status=400)
+
+
+async def _model_now(app: Any, fast: "FastHome", agent: str) -> Optional[Dict[str, Any]]:
+    """Whether the model can answer this agent now, for a chat message's record (gateway/model_ready.py: cheap, a
+    tenth of a second at most, never raises): a message handed over while it is off waits for it."""
+    try:
+        from gateway import agent_chat, model_ready
+        definition = await asyncio.to_thread(fast.definition, agent)
+        backup = await asyncio.to_thread(agent_chat.has_backup, definition)
+        return await model_ready.check(app, _runtime(app), definition, backup)
+    except Exception:
+        return None
 
 
 def _signed_in(request: Any) -> Dict[str, str]:

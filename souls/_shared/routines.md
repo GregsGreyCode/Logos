@@ -1,6 +1,6 @@
 ## Routines
 
-A routine is what starts it, then steps. People see them all on the Routines page.
+A routine is what starts it, then steps.
 
 - **Starts at a time** ("every morning at 7"): a scheduled job, set up as before with `cronjob_manage`.
 - **Starts when someone says a phrase** (to you at the speaker or in your chat; the whole request
@@ -29,3 +29,5 @@ Steps of a phrase routine, in order:
 - Asked for something no step covers (locks, heating, a personal list, starting on an event): say
   plainly that a routine cannot do that yet, and note it with `skills_library_want` so the
   household admin sees what was asked for.
+- "Why didn't that work?", "who did that?": call `recent_requests` and answer from it, never from
+  a guess. It has the way and the reason, never the words.

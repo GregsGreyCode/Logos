@@ -186,7 +186,7 @@ def test_english_keeps_the_instructions_as_they_were(home):
 
 
 def test_the_speakers_own_lines_have_french_versions():
-    assert set(vc.FRENCH) == {vc.SLOW, vc.OFF, vc.DOWN, vc.FAILED}
+    assert set(vc.FRENCH) == {vc.SLOW, vc.DOWN, vc.FAILED}      # the model-off lines: tests/unit/test_request_record.py
     from gateway import speech_lang
     assert all(speech_lang.detect(t) == "fr" for t in vc.FRENCH.values())
 
@@ -465,7 +465,7 @@ def test_the_ai_computer_off_the_turn_is_held_for_the_agent_and_not_logged(home,
     links = ChatLinks(FakeClient([]))
     f = _fast(home)
     out, app = _turn(links, HEARD, fast=f)
-    assert tts.unmark(out["speech"])[0] == vc.OFF and links._client.started == []
+    assert tts.unmark(out["speech"])[0] == vc.model_off_line("en", "model_off", "Home") and links._client.started == []
     assert matrix == []                                                                 # Logos sends nothing itself
     assert f.held("household") == 1
     assert stat.S_IMODE(_held_file(home).stat().st_mode) == 0o600                       # kept on disk, Logos only

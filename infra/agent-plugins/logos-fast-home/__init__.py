@@ -35,6 +35,16 @@ told (a note in it, as for scheduled messages), so "did you turn the kitchen off
   ``delete_routine`` (``op: routine``) let the agent make one when a person asks. Logos checks and keeps them; a
   line a routine says in the chat arrives with the speaker's posts and is posted as an ordinary message.
 
+- **What handled a request** (6 Dec, gateway/request_record.py): Logos keeps, for each request at the speaker and
+  each chat message that comes through here, which layer took it (Logos's fixed commands, or the agent) and how it
+  ended, in fixed words, never what was said. The tool ``recent_requests`` (``op: requests``) reads this agent's own
+  last ones, so "why didn't that work?" is answered from the record and not from a guess.
+- **"Done by Logos"**: a reply Logos gave in the chat is sent by this agent's own client, so it looks like the
+  agent's. It is marked as it is sent (``org.logos.by: logos`` in the message; :func:`patch`, the same small wrap of
+  the Matrix adapter's send that logos-alert-text uses) and the Logos chat shows a small "Done by Logos" under it.
+  A speaker exchange Logos did itself carries the same word in ``org.logos.speaker`` (logos-speaker-chat's post).
+  Never delays or stops a message: when the mark cannot be made the message goes out as before.
+
 Anything Logos does not recognise, or any trouble reaching it, and the message goes on to the agent as
 before. Nothing here logs the words.
 """
@@ -71,6 +81,10 @@ _MORE_HELP = re.compile(r"\s*(?:is there )?(?:anything|something) else(?: (?:i c
                         r"\s*(?:can|may|shall) i (?:help|do) (?:you )?(?:with )?anything else[^.?!]*\?\s*$|"
                         r"\s*(?:autre chose|y a-t-il autre chose|je peux faire autre chose)[^.?!]*\?\s*$", re.I)
 _poller = {"started": False}
+BY_KEY = "org.logos.by"     # on a chat reply Logos gave itself: the Logos chat shows "Done by Logos" (gateway/ui/chat-mx.js)
+MARK_S = 60.0               # a reply not sent by then is not marked any more
+ADAPTER_MODULE_SUFFIX = "platforms__matrix.adapter"
+_logos_replies: dict = {}   # (the chat, the reply's words) -> when Logos gave it: marked as it is sent
 
 SCHEMA = {
     "name": "undo_quick_command",
@@ -197,6 +211,18 @@ DELETE_ROUTINE = {
                    "additionalProperties": False},
 }
 
+RECENT_REQUESTS = {
+    "name": "recent_requests",
+    "description": (
+        "What happened to the last few requests made to you at the house speaker and in your chats: for each, when, "
+        "where, what handled it (Logos's fixed commands without the AI, or you) and how it ended, with the reason "
+        "when it was not answered (the AI computer was off or busy with a game, you could not be reached, no fixed "
+        "command matched, a permission is off). Use it when someone asks why something did not work, why you did "
+        "not answer, or what did a thing. It holds no words: never what was said, only the way each request went."),
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+
+
 def settings() -> dict:
     got = {k: os.environ.get(k, "") for k in (TOKEN_ENV, URL_ENV, AGENT_ENV)}
     if all(got.values()):
@@ -287,6 +313,8 @@ async def admitted(session_key=None, platform=None, source=None, message_id=None
     out = await asyncio.to_thread(_post, {"op": "try", "text": words, "chat_id": source.get("chat_id") or "",
                                           "user_id": source.get("user_id") or ""})
     if out.get("handled") and out.get("reply"):
+        if out.get("by") == "logos":
+            expect_reply(source.get("chat_id") or "", out["reply"])     # marked "Done by Logos" as it is sent
         if out.get("note"):
             threading.Thread(target=_tell, args=(str(session_key or ""), source, out["note"]), daemon=True,
                              name="logos-fast-home-tell").start()
@@ -445,6 +473,79 @@ def delete_routine(args, **_kw) -> str:
     return _routine("delete", {"id": (args or {}).get("id")})
 
 
+def recent_requests(args, **_kw) -> str:
+    out = _post({"op": "requests"})
+    if not out:
+        return json.dumps({"done": False, "tell": "Logos did not answer, so there is no record to read. Say so; do "
+                                                  "not guess what happened."})
+    return json.dumps(out)
+
+
+# ── "Done by Logos" on a chat reply Logos gave ───────────────────────────────────────────────
+
+def _plain(text) -> str:
+    """A message's words without a quoted reply above them ("> …" lines), spaces evened out."""
+    lines = str(text or "").splitlines()
+    while lines and lines[0].startswith(">"):
+        lines.pop(0)
+    return " ".join(" ".join(lines).split())
+
+
+def expect_reply(chat_id, reply) -> None:
+    with _lock:
+        now = time.monotonic()
+        for k in [k for k, t in _logos_replies.items() if now - t > MARK_S]:
+            del _logos_replies[k]
+        if chat_id and reply:
+            _logos_replies[(str(chat_id), _plain(reply))] = now
+
+
+def mark(chat_id, content) -> bool:
+    """Put :data:`BY_KEY` on the message when it is the reply Logos just gave in this chat. Never raises."""
+    try:
+        if not isinstance(content, dict) or content.get("msgtype") not in ("m.text", "m.notice"):
+            return False
+        with _lock:
+            at = _logos_replies.pop((str(chat_id), _plain(content.get("body"))), None)
+        if at is None or time.monotonic() - at > MARK_S:
+            return False
+        content[BY_KEY] = "logos"
+        return True
+    except Exception:
+        return False
+
+
+def _find_adapter_class():
+    for name, mod in list(sys.modules.items()):
+        if name.endswith(ADAPTER_MODULE_SUFFIX) and hasattr(mod, "MatrixAdapter"):
+            return mod.MatrixAdapter
+    return None
+
+
+def patch(cls) -> None:
+    if getattr(cls, "_logos_done_by", False) or not hasattr(cls, "_send_room_message"):
+        return
+    original = cls._send_room_message
+
+    async def _send_room_message(self, chat_id, msg_content, *args, **kwargs):
+        mark(chat_id, msg_content)                    # before sending: the mark is part of the message
+        return await original(self, chat_id, msg_content, *args, **kwargs)
+
+    cls._send_room_message = _send_room_message
+    cls._logos_done_by = True
+    logger.info("Matrix: replies Logos gives itself are marked as done by Logos")
+
+
+def _patch_when_loaded(timeout: float = 600.0) -> None:
+    end = time.time() + timeout
+    while time.time() < end:
+        cls = _find_adapter_class()
+        if cls is not None:
+            patch(cls)
+            return
+        time.sleep(0.2)
+
+
 # ── the speaker's quick commands, posted in the home room ───────────────────────────────────
 
 def _speaker_chat():
@@ -480,7 +581,14 @@ def _poll_forever(give_up: float = 900.0) -> None:
                 if chat is not None and p.get("plain") and hasattr(chat, "post_plain"):
                     chat.post_plain(str(p.get("answer") or ""), room=str(p.get("room") or ""))   # a routine's line
                 elif chat is not None:
-                    chat.post(str(p.get("heard") or ""), str(p.get("answer") or ""), False, who=str(p.get("who") or ""))
+                    said = (str(p.get("heard") or ""), str(p.get("answer") or ""), False)
+                    if p.get("by") == "logos":          # Logos did it itself: the chat says so
+                        try:
+                            chat.post(*said, who=str(p.get("who") or ""), by="logos")
+                            continue
+                        except TypeError:               # an older logos-speaker-chat: posted without the mark
+                            pass
+                    chat.post(*said, who=str(p.get("who") or ""))
             except Exception as e:
                 logger.info("fast home: the speaker exchange was not posted (%s)", type(e).__name__)
 
@@ -502,6 +610,13 @@ def register(ctx):
                             (DELETE_ROUTINE, delete_routine)):
         ctx.register_tool(name=schema["name"], toolset="logos_timers", schema=schema, handler=handler,
                           check_fn=available, emoji="🔁")
+    ctx.register_tool(name="recent_requests", toolset="logos_timers", schema=RECENT_REQUESTS, handler=recent_requests,
+                      check_fn=available, emoji="🧾")
+    cls = _find_adapter_class()
+    if cls is not None:
+        patch(cls)
+    elif available():
+        threading.Thread(target=_patch_when_loaded, daemon=True, name="logos-fast-home-mark").start()
     if available() and not _poller["started"]:
         _poller["started"] = True
         threading.Thread(target=_poll_forever, daemon=True, name="logos-fast-home-poll").start()

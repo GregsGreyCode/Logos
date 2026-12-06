@@ -12,6 +12,9 @@ deleting it.
 
 ## Entries
 
+- [Who does what](./who-does-what.md): the two layers that handle a request (Logos's fixed code, and
+  the agent with the model), the checks between them, the order a spoken request and a chat message
+  are tried in, and how to see what happened to one. In plain words, for a household admin.
 - [Hermes API client](./hermes-client.md) — the upstream hermes v0.23.1 endpoints and
   SSE events `gateway/hermes_client.py` uses (with upstream file:line), and how Logos reaches port 8642 inside the sandbox
   (an `openshell forward service` per agent).

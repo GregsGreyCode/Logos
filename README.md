@@ -161,6 +161,11 @@ repository, so the speaker cannot be set up from this repository alone.
 - Agents are described in `agents/<name>.yaml`, with machine-specific values in an untracked
   `agents/<name>.local.yaml`.
 
+- A request is first tried by **Logos itself** (fixed code, no model: timers, the time, quick commands
+  for the lights, lists, routines) and only then handed to the **agent**, which needs the model. Which
+  of the two handled a request, and why one was not answered, is recorded and shown:
+  [who does what](docs/architecture/who-does-what.md).
+
 More detail is in [docs/architecture/](docs/architecture/).
 
 ## Why v2

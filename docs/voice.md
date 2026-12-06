@@ -271,6 +271,8 @@ agent, a small Home Assistant integration kept in the private repo `logos-voice-
 - **Never a long wait:** after 45 seconds the speaker says the answer will be in the chat; the
   agent carries on and posts the answer there when it is ready (below).
 - **The words are never logged:** only the agent, the device, the outcome and how long it took.
+- **What handled it is kept** (6 Dec): Logos itself or the agent, each stage, and how it ended, in
+  fixed words ("What handled a request", below).
 
 ### Why the first question was slow, and what keeps it fast
 
@@ -390,6 +392,42 @@ and without thinking, and a chart of the typical times per day; whoever manages 
 `voice timing:` line in the gateway log, and `/metrics`: `logos_voice_e2e_seconds{path,stage,thinking}`
 (a histogram of the last 7 days). `GET /api/v2/voice/timings?days=7` gives the summary as JSON.
 
+### What handled a request, and why one was not answered (6 Dec)
+
+A request at the speaker is done either by Logos itself (a timer, the time, a routine, a list, a quick
+command: fixed code, no model) or by the agent, which needs the model. It was not obvious which, or
+why a request failed: a scene asked for in words the quick commands did not know went to the agent,
+the model was off because a game was running on the AI computer, and the speaker said only "My model
+is switched off right now." The whole picture is in
+[architecture/who-does-what.md](architecture/who-does-what.md); the speaker's part:
+
+- **A record per request** (`gateway/request_record.py`; 14 days, in `request-records.jsonl` beside the
+  timings, readable by Logos only): what handled it (`logos`, `agent`, `nobody`), the stages it went
+  through (`heard`, `wake`, `logos`, `agent`, `answer`), how it ended and, when it was not answered, a
+  fixed reason (`model_off_game`, `model_off`, `agent_down`, `permission_off`, …). Fixed words and
+  numbers only: never the words heard, the answer, a person's name, or a scene's, a light's or a list
+  item's name. Why listening stopped is not in it: Home Assistant decides that and does not tell Logos.
+- **The model is checked before the hand-over** (`gateway/model_ready.py`). Logos asks what it already
+  has: the model guard's own state (`/guard/health`) and what the AI computer's watcher last reported
+  (`model_pc.view`: a game running, the model server stopped). At most a tenth of a second is spent on
+  it, the answer is reused for five seconds, and a check that fails or is late changes nothing: the
+  turn goes on as before. When the model cannot answer, one line is said at once, in English or
+  French, with the called agent's name:
+
+  | Logos knows | The speaker says |
+  | --- | --- |
+  | a game is running | "I couldn't do that myself, and the AI computer is busy with a game, so Home can't work it out right now." |
+  | the model server does not answer, no game known | "I couldn't do that myself, and the AI computer is off, so Home can't work it out right now." |
+
+  The same lines replace "My model is switched off right now. Try again in a few minutes." when the
+  model server is only found off at the load (`agent_chat.wake_model`). What follows is unchanged: the
+  request is noted in the agent's chat ("Not done: the AI computer is busy with a game." or "… is
+  off.", "In the chat" below), and it is not answered later: spoken requests are not queued. With the
+  model on, nothing changes.
+- **Where it shows**: the agent's Activity (one line per request, "House speaker · Done by Logos
+  (quick command) · 0.3 s"; open it for the stages), "done by Logos" on the exchanges Logos posts in
+  the chat, and the agent's `recent_requests` tool for "why didn't that work?".
+
 ### In the chat (V1.3, 27 Nov)
 
 Every exchange at the speaker also shows in the agent's chat: its main Matrix room (`home_room`, where
@@ -429,6 +467,7 @@ its scheduled messages go; for Home, the room everyone in the household shares),
       > “turn on the kitchen”
 
       At 14:02. Not done: the AI computer is off.     (or: Not done: Home could not be reached.)
+                                                      (or: Not done: the AI computer is busy with a game.)
 
   Logos hands the post to the agent's `logos-fast-home` plugin, as a quick command's is, and the
   agent's own client sends it, encrypted, like every other message in its chat. While the agent is
@@ -1362,7 +1401,7 @@ pipeline, still set to English in Home Assistant.
   (`gateway/speech_lang.py`: a count of the commonest short words of each language, accents as a
   tie-break; English when unclear). `voice/converse` then tells the agent "They spoke French: reply
   in French." (only then: the English instructions stay as they were, so the warm prompt holds), and
-  the speaker's own lines (the answer will be in the chat, the model is off) are in French too.
+  the speaker's own lines (the answer will be in the chat, the AI computer is off) are in French too.
 - **Reading it:** a French answer is read by the agent's French voice. Settings › Speaker › **In
   French** chooses it per agent (four Piper voices: Siwis and Jessica, women; Tom and Pierre, men);
   until someone chooses, `speaker_voice_fr:` in the definition, else Tom for an agent with a man's

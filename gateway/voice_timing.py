@@ -82,7 +82,16 @@ def pct(values: List[float], p: float) -> Optional[float]:
 
 
 class Timings:
-    """The last week's turn times: in memory, and appended to a file so a restart keeps them."""
+    """The last week's turn times: in memory, and appended to a file so a restart keeps them.
+
+    The keeping itself (rows with an ``at``, cleaned on the way in, cut back by age and count, an owner-only
+    file) is shared with what happened to each request (gateway/request_record.py, 7 Dec), which sets its own
+    ``keep_s``, ``max_rows``, ``clean`` and ``what``."""
+
+    keep_s = KEEP_S
+    max_rows = MAX_ROWS
+    clean = staticmethod(clean)
+    what = "voice timings"
 
     def __init__(self, path: Optional[Path] = None, clock=time.time) -> None:
         self.path = path
@@ -98,20 +107,20 @@ class Timings:
             lines = self.path.read_text().splitlines()
         except OSError:
             return
-        cut = self.clock() - KEEP_S
-        for line in lines[-MAX_ROWS:]:
+        cut = self.clock() - self.keep_s
+        for line in lines[-self.max_rows:]:
             try:
                 row = json.loads(line)
             except ValueError:
                 continue
             if isinstance(row, dict) and float(row.get("at") or 0) >= cut:
-                self.rows.append(clean(row))
+                self.rows.append(self.clean(row))
 
     def add(self, row: Mapping[str, Any]) -> Dict[str, Any]:
-        rec = clean({"at": self.clock(), **dict(row)})
+        rec = self.clean({"at": self.clock(), **dict(row)})
         with self._lock:
-            cut = self.clock() - KEEP_S
-            self.rows = [r for r in self.rows if r["at"] >= cut][-(MAX_ROWS - 1):] + [rec]
+            cut = self.clock() - self.keep_s
+            self.rows = [r for r in self.rows if r["at"] >= cut][-(self.max_rows - 1):] + [rec]
             self._writes += 1
             if self.path is not None:
                 try:
@@ -125,7 +134,7 @@ class Timings:
                             f.write(json.dumps(rec) + "\n")
                     os.chmod(self.path, 0o600)
                 except OSError as e:
-                    logger.info("voice timings: not kept (%s)", type(e).__name__)
+                    logger.info("%s: not kept (%s)", self.what, type(e).__name__)
         return rec
 
     def recent(self, days: float = 7) -> List[Dict[str, Any]]:

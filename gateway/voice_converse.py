@@ -32,6 +32,11 @@ words here and speaks what comes back.
 - **One token for the speaker**, made on first start in ``~/.config/logos/voice-converse.token``
   (0600). Home Assistant holds a copy. Nothing else can use this path.
 - **The words are never logged**: only the agent, the device, how long it took and the outcome.
+- **What handled each request is kept** (6 Dec, gateway/request_record.py): Logos itself (a timer, the time, a
+  routine, a list, a quick command) or the agent, each stage it went through and how it ended, in fixed words.
+  Before a request is handed to the agent Logos looks whether the model can answer at all
+  (gateway/model_ready.py); when the AI computer is off, or busy with a game, it says so at once, with that
+  reason. Activity shows each request; the agent can read its own (``recent_requests``).
 - **How fast it answers is measured** (``/metrics``, 27 Nov: to watch it improve with a better
   GPU). Every spoken turn goes into ``logos_voice_turn_seconds`` (agent, model, first turn of the day
   or a follow-up, outcome). A fixed check asks the same two questions every night at
@@ -72,7 +77,6 @@ PROBE_AT_ENV = "LOGOS_VOICE_PROBE_AT"
 PROBE_AT = "04:30"
 
 SLOW = "That's taking me a while. I'll put the answer in our chat."
-OFF = "My model is switched off right now. Try again in a few minutes."
 DOWN = "I can't reach my agent right now. Try again in a minute."
 FAILED = "Sorry, something went wrong while I was working that out."
 #: An agent whose "Answers at the speaker" is at No access in Settings › Permissions, reached all the same (the
@@ -85,10 +89,32 @@ TURNED_OFF = {"en": "I don't have permission to answer at the speaker. Your hous
 #: The same, for someone who spoke French.
 FRENCH = {
     SLOW: "Ça me prend un moment. Je mettrai la réponse dans notre conversation.",
-    OFF: "Mon modèle est éteint pour le moment. Réessaie dans quelques minutes.",
     DOWN: "Je n'arrive pas à joindre mon agent. Réessaie dans une minute.",
     FAILED: "Désolé, quelque chose s'est mal passé.",
 }
+
+#: Logos could not do it itself and the agent cannot think: the AI computer is off, or busy with a game (6 Dec;
+#: gateway/model_ready.py knows which). Said at once, with the reason Logos actually knows, in place of "My model
+#: is switched off right now. Try again in a few minutes.", which named neither the layer that tried nor the reason.
+#: Nothing is promised for later: a spoken request is not answered when the model is back, it is noted in the
+#: agent's chat as not done (:func:`post_not_done`). By the record's reason (gateway/request_record.py).
+MODEL_OFF_LINES = {
+    "model_off_game": {
+        "en": "I couldn't do that myself, and the AI computer is busy with a game, so {name} can't work it out right now.",
+        "fr": "Je n'ai pas pu le faire moi-même, et l'ordinateur de l'IA est occupé par un jeu : {name} ne peut pas "
+              "s'en occuper pour l'instant."},
+    "model_off": {
+        "en": "I couldn't do that myself, and the AI computer is off, so {name} can't work it out right now.",
+        "fr": "Je n'ai pas pu le faire moi-même, et l'ordinateur de l'IA est éteint : {name} ne peut pas s'en occuper "
+              "pour l'instant."},
+}
+
+
+def model_off_line(lang: str, reason: str, name: str) -> str:
+    """The one line said when a request had to go to the agent and the model cannot answer."""
+    lines = MODEL_OFF_LINES.get(reason) or MODEL_OFF_LINES["model_off"]
+    return lines.get(lang, lines["en"]).format(name=name or "the agent")
+
 
 INSTRUCTIONS = (
     "This message was spoken aloud to the house speaker and your reply will be read out by a "
@@ -582,6 +608,7 @@ def short_tools(definition: Mapping[str, Any]) -> list:
                                ("vacuum", "the robot vacuum"), ("todo", "the shared lists")) if d in domains]
     out.append("timers")
     out.append("routines")                     # 6 Dec, gateway/routines.py: its tools say what they are
+    out.append("what happened to the last requests")    # 6 Dec, recent_requests (gateway/request_record.py)
     cal = (definition or {}).get("calendar") or {}
     if isinstance(cal, Mapping) and cal.get("enabled"):
         out.append("reading the calendar")
@@ -814,7 +841,8 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
 # ("At 14:02. Not done: …"). Logos never sends it itself: it holds no keys for the room, so it could only send it
 # unencrypted (3 Dec: "hold the speaker posts encrypted"). The words are never logged.
 UNBACKED_NOTE_AFTER_S = 3.0
-NOT_DONE = {"off": "Not done: the AI computer is off.", "down": "Not done: {name} could not be reached."}
+NOT_DONE = {"off": "Not done: the AI computer is off.", "game": "Not done: the AI computer is busy with a game.",
+            "down": "Not done: {name} could not be reached."}
 
 
 def not_done_text(why: str, agent_name: str) -> str:
@@ -908,7 +936,7 @@ async def _basics(app: Any, agent: str, definition: Mapping[str, Any], text: str
 
 async def handle_converse(request: "Any") -> "Any":
     from aiohttp import web
-    from gateway import agent_chat
+    from gateway import agent_chat, model_ready, request_record
 
     if not authorised(request.headers.get("Authorization", "")):
         raise web.HTTPUnauthorized(text='{"error":"unauthorised"}', content_type="application/json")
@@ -961,6 +989,8 @@ async def handle_converse(request: "Any") -> "Any":
                     started - answered)
         # Home Assistant woke the speaker by itself: if these words start with an agent's name, ours missed it.
         await _wake_signals(runtime, text, None, False)
+        request_record.keep(request.app, request_record.speaker_record(
+            agent=agent, device=device, at=asked_at, seconds=time.time() - asked_at, end="no_wake_word", said=False))
         return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
                                   "agent": agent, "continue": False})
 
@@ -985,8 +1015,34 @@ async def handle_converse(request: "Any") -> "Any":
 
     # End-to-end timing (3 Dec; gateway/voice_timing.py): numbers only, one record per turn.
     timing: dict = {"heard": None, "thinking": False, "stream": False, "filler": False, "first_at": None}
+    # What handled this request and how it ended (6 Dec; gateway/request_record.py): fixed words and numbers only.
+    # ``tried``: the fixed handlers looked at so far; ``handed``: the agent was given the words; ``seens``: the tool
+    # calls of each pass of its turn (counted, never named).
+    rr: dict = {"tried": [], "reason": "", "model": "", "handed": False, "seens": [], "sounded": False,
+                "logos_first": False}
 
-    def record(path: str, outcome: str) -> None:
+    def wake_kind() -> str:
+        if fresh:
+            if (detection or {}).get("id") in wake_host.stop_ids():
+                return "stop_word"
+            return "button" if (detection or {}).get("how") == "button" else "name"
+        return "follow_up" if wake_host.in_use() else "other"       # other: Home Assistant woke the speaker itself
+
+    def request_recorded(path: str, outcome: str, handler: str, asked: bool, said: bool) -> None:
+        try:
+            end = ("logos" if handler else "refused" if path == "refused" else "not_for_me" if outcome == "not_for_me"
+                   else path if path in ("off", "down") else outcome)
+            request_record.keep(request.app, request_record.speaker_record(
+                agent=agent, device=device, at=asked_at, seconds=time.time() - asked_at, wake=wake_kind(),
+                speech_s=(timing["heard"] or {}).get("speech") if isinstance(timing["heard"], Mapping) else None,
+                tried=rr["tried"], handler=handler, asked=asked, sounded=rr["sounded"], end=end, reason=rr["reason"],
+                model=rr["model"], filler=timing["filler"], tools=sum(s.calls for s in rr["seens"]), said=said,
+                logos_first=rr["logos_first"], handed=rr["handed"]))
+        except Exception as e:                      # never the speaker's problem
+            logger.info("request record: not kept (%s)", type(e).__name__)
+
+    def record(path: str, outcome: str, handler: str = "", asked: bool = False, said: bool = True) -> None:
+        request_recorded(path, outcome, handler, asked, said)
         try:
             from gateway import voice_timing
             store = request.app.get("voice_timings")
@@ -1009,7 +1065,7 @@ async def handle_converse(request: "Any") -> "Any":
             chains.pop(device, None)                # not said to it: silence, the mic closed
             logger.info("voice: %s via %s: not meant for it, not answered", agent, device[:12])
             learned(outcome, str(words or ""))
-            record(path, "not_for_me")
+            record(path, "not_for_me", said=False)
             return {"speech": "", "conversation_id": session_id, "agent": agent, "continue": False}
         if outcome == "ok" and handed_over(words):
             outcome, words = "failed", FAILED                # the hand-over could not be made: never said as it is
@@ -1043,7 +1099,7 @@ async def handle_converse(request: "Any") -> "Any":
         logger.info("voice: %s via %s: %s in %.1fs (%s)", agent, device[:12], outcome, time.monotonic() - started, lang)
         chains[device] = (followups, time.monotonic())          # when this answer was given: the follow-up window
         learned(outcome, said)
-        record(path, outcome)
+        record(path, outcome, said=bool(speech))
         return {"speech": speech, "said": said, "conversation_id": session_id, "agent": agent,
                 "continue": outcome == "ok" and keep_listening(text, said, followups)}
 
@@ -1059,7 +1115,9 @@ async def handle_converse(request: "Any") -> "Any":
         stats.observe(agent, "quick-command", "fast", "ok", took)
         logger.info("voice: %s by %s via %s in %.2fs", got.intent, agent, device[:12], took)
         learned("ok", got.reply, got.intent)
-        record("basic" if str(got.intent or "").startswith("basic_") else "timer", "ok")
+        basic_one = str(got.intent or "").startswith("basic_")
+        record("basic" if basic_one else "timer", "ok", handler="basic" if basic_one else "timer", asked=got.ask,
+               said=bool(got.reply))
         if got.ask:
             chains[device] = (followups, time.monotonic())     # "The pasta one or the eggs one?": the answer is heard
         return web.json_response({"speech": speaker_voice.said(request.app, agent, got.reply) if got.reply else "",
@@ -1068,6 +1126,7 @@ async def handle_converse(request: "Any") -> "Any":
     # A timer ringing: "stop", "OK", "thanks" stop it at once, before anything else (2 Dec). Woken by the stop
     # word itself (a wake word only while one rings): that stopped it already, whatever was said after (3 Dec).
     timers_svc = request.app.get("timers")
+    rr["tried"].append("timer")
     det = wake_host.last_detection(asked_at) if fresh else None
     if det and det.get("id") in wake_host.stop_ids():
         return timer_answer(timers_api.stop_at_speaker(request.app, device))
@@ -1105,6 +1164,7 @@ async def handle_converse(request: "Any") -> "Any":
         return timer_answer(timed)
     # The time, the date, the speaker's volume, and "stop"/"never mind" with nothing to stop (3 Dec;
     # gateway/speaker_basics.py): what Home Assistant's local intents answered at once, answered here, for anyone.
+    rr["tried"].append("basic")
     basic = await _basics(request.app, agent, definition, text, device, lang, session_id)
     if basic is not None:
         stats.basics[basic.intent] = stats.basics.get(basic.intent, 0) + 1
@@ -1118,6 +1178,7 @@ async def handle_converse(request: "Any") -> "Any":
     from gateway import permission_table
     if permission_table.speaker_off(os.environ, agent, "answers"):
         logger.info("voice: %s via %s: turned off at the speaker in Permissions, not answered", agent, device[:12])
+        rr["reason"] = "permission_off"
         return answer("refused", TURNED_OFF.get(lang, TURNED_OFF["en"]), "refused")
     # Words that claim to be someone whose voice this clearly is not (gateway/impostor.py, 27 Nov).
     suspect, extra = await check_claim(request.app, session_id, text, who, agent, definition)
@@ -1145,19 +1206,21 @@ async def handle_converse(request: "Any") -> "Any":
     # tea time") starts its steps at once, without the agent. After the voice checks (it is said to this agent), and
     # before the quick commands: a phrase that is both starts the routine.
     from gateway import routines_api
+    rr["tried"].append("routine")
     auto = await routines_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition),
                                             device, who.username if who is not None and who.known else "", lang)
     if auto.ask_agent:
         # Its last step is the agent's ("ask_agent"): the turn goes on below exactly as any spoken request does, with
         # the step's fixed request in place of the phrase. What Logos already did and answered is said first.
         routine.update(ask=auto.ask_agent, said=auto.reply, note=auto.handover)
+        rr["logos_first"] = True
         logger.info("voice: routine by %s via %s: its last step goes to the agent", agent, device[:12])
     if auto.handled:
         took = time.monotonic() - started
         stats.observe(agent, "quick-command", "fast", "ok", took)
         logger.info("voice: routine by %s via %s in %.2fs", agent, device[:12], took)
         learned("ok", auto.reply, auto.intent)
-        record("quick", "ok")
+        record("quick", "ok", handler="routine", said=bool(auto.reply))
         return web.json_response({"speech": speaker_voice.said(request.app, agent, auto.reply),
                                   "conversation_id": session_id, "agent": agent, "continue": False})
     # Quick commands (1 Dec; gateway/fast_home_api.py): "kitchen lights off" is done at once, without the
@@ -1165,6 +1228,8 @@ async def handle_converse(request: "Any") -> "Any":
     # command. "Undo" / "no, the lounge" within two minutes puts it back. A yes or no to "Want me to remember …?"
     # (asked at the end of the agent's last answer in this session) is answered here too. Anything else goes on.
     from gateway import fast_home_api
+    if not routine["ask"]:
+        rr["tried"] += ["list", "quick_command", "scene"]
     quick = fast_home_api.Result() if routine["ask"] else await fast_home_api.at_speaker(
         request.app, agent, definition, without_wake(text, agent, definition),
         device, who.username if who is not None and who.known else "", lang, session_id)
@@ -1173,7 +1238,7 @@ async def handle_converse(request: "Any") -> "Any":
         stats.observe(agent, "quick-command", "fast", "ok", took)
         logger.info("voice: fast-home %s by %s via %s in %.2fs", quick.intent, agent, device[:12], took)
         learned("ok", quick.reply, quick.intent)
-        record("quick", "ok")
+        record("quick", "ok", handler=request_record.handler_of(quick.intent), asked=quick.ask, said=bool(quick.reply))
         if quick.ask:                                   # "Which room: …?" / "Which list: …?": the answer is heard
             chains[device] = (followups, time.monotonic())
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
@@ -1181,6 +1246,7 @@ async def handle_converse(request: "Any") -> "Any":
     # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
     # Counted too (/metrics), to see which kinds are worth adding as quick commands (3 Dec).
     if fast_home.homeish(text) and not routine["ask"]:
+        rr["sounded"] = True
         stats.missed[agent] = stats.missed.get(agent, 0) + 1
         # "timer words": it also mentioned a timer or an alarm and the timers did not take it either (3 Dec: one such
         # turn of 13 words could not be told apart from a lights one).
@@ -1195,12 +1261,19 @@ async def handle_converse(request: "Any") -> "Any":
             asyncio.ensure_future(asyncio.to_thread(_not_understood, fast, agent, without_wake(text, agent, definition),
                                                     definition))
 
-    def not_done(why: str) -> "web.Response":
-        # The agent never got the words: Logos puts them in its chat, so the request is not lost (3 Dec).
+    def not_done(why: str, reason: str = "") -> "web.Response":
+        # The agent never got the words: Logos puts them in its chat, so the request is not lost (3 Dec). Not
+        # answered later: a line in the chat says it was not done, and why. ``reason``: why the model cannot
+        # answer, as gateway/model_ready.py knows it (a game, or plainly off).
+        rr["reason"] = "agent_down" if why == "down" else (reason or model_ready.OFF)
+        if why == "off":
+            rr["model"] = "off"
         asyncio.ensure_future(post_not_done(request.app, links.runtime, agent, definition,
-                                            without_wake(text, agent, definition), why,
+                                            without_wake(text, agent, definition),
+                                            "game" if rr["reason"] == model_ready.GAME else why,
                                             who.username if who is not None and who.known else ""))
-        return answer(why, DOWN if why == "down" else OFF, why)
+        name = str(definition.get("speaker_name") or definition.get("display_name") or agent)
+        return answer(why, DOWN if why == "down" else model_off_line(lang, rr["reason"], name), why)
 
     try:
         await links.health(agent)
@@ -1209,15 +1282,30 @@ async def handle_converse(request: "Any") -> "Any":
         logger.warning("voice: %s unreachable: %s", agent, e)
         return not_done("down")
 
+    # Can the model answer at all? Asked first, cheaply (6 Dec; gateway/model_ready.py: the model guard's own
+    # state and the AI computer's watcher, reused for a few seconds, a tenth of a second at most): when it is off, or
+    # busy with a game, the person hears so at once, with that reason, instead of waiting for a load that will not
+    # come. Not known is not "off": the turn goes on as before.
+    try:
+        backup = await asyncio.to_thread(agent_chat.has_backup, definition)
+    except Exception:
+        backup = False
+    ready = await model_ready.check(request.app, links.runtime, definition, backup)
+    if ready["on"] is False:
+        logger.info("voice: %s via %s: not handed over, the model cannot answer (%s)", agent, device[:12], ready["reason"])
+        return not_done("off", ready["reason"])
     # A local model that was unloaded is loaded first, as for the web chat.
+    woken_up = False
     try:
         async for payload in agent_chat.wake_model(
-                definition.get("model") or {}, links.runtime.runner.http,
-                backup=await asyncio.to_thread(agent_chat.has_backup, definition)):
+                definition.get("model") or {}, links.runtime.runner.http, backup=backup):
             if payload.get("error_type") == agent_chat.MODEL_OFF:
-                return not_done("off")
+                return not_done("off", model_ready.why_off(request.app))
+        woken_up = True
     except Exception as e:
         logger.warning("voice: waking the model failed: %s", e)
+    rr["handed"] = True
+    rr["model"] = "on" if ready["on"] or (woken_up and model_ready.local_only(definition, backup)) else "unknown"
 
     timing["thinking"] = thinks(definition, routine["ask"] or text)   # the agent's setting, or the person asked
     timing["stream"] = bool(body.get("stream")) and streaming_on()     # the integration takes pieces, and it is on
@@ -1245,7 +1333,12 @@ async def handle_converse(request: "Any") -> "Any":
     speaker_privacy.TURNS.start(agent, session_id, watch)       # the plugin's chat post asks it: held → it alerts
     # The speaker never says a house action happened when the turn sent nothing (4 Dec, gateway/claim_guard.py).
     from gateway import claim_guard
-    seen = claim_guard.Seen()
+
+    def new_seen() -> "claim_guard.Seen":
+        rr["seens"].append(claim_guard.Seen())          # each pass's tool calls, counted for the request's record
+        return rr["seens"][-1]
+
+    seen = new_seen()
 
     def backed(outcome: str, words: str) -> tuple:
         """(outcome, words) as they may be said: a claim no tool call of this turn backs becomes the honest line."""
@@ -1311,13 +1404,13 @@ async def handle_converse(request: "Any") -> "Any":
         outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                        seen=seen)
         if timing["short"] and outcome == "ok" and handed_over(words):
-            instructions, seen = over(), claim_guard.Seen()
+            instructions, seen = over(), new_seen()
             outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                            seen=seen, wait=max(1.0, WAIT_S - (time.monotonic() - started)))
         family = once_more(outcome, words)
         if family:
             instructions = afresh(family, words)
-            session_id, seen = session_for(agent, device), claim_guard.Seen()
+            session_id, seen = session_for(agent, device), new_seen()
             speaker_privacy.TURNS.start(agent, session_id, watch)
             outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                            seen=seen, wait=max(1.0, WAIT_S - (time.monotonic() - started)))
@@ -1347,7 +1440,7 @@ async def handle_converse(request: "Any") -> "Any":
         logger.warning("voice: could not start a run: %s", e)
         outcome, words, early, filler_said = "down", DOWN, "", False
     if timing["short"] and outcome == "ok" and handed_over(words) and not early:
-        instructions, seen = over(), claim_guard.Seen()           # "[need more]" was never said (it starts with "[")
+        instructions, seen = over(), new_seen()           # "[need more]" was never said (it starts with "[")
         try:
             outcome, words, early, again = await speak_as_it_comes(
                 answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
@@ -1361,7 +1454,7 @@ async def handle_converse(request: "Any") -> "Any":
     family = once_more(outcome, words)
     if family:
         instructions = afresh(family, words)
-        session_id, seen = session_for(agent, device), claim_guard.Seen()
+        session_id, seen = session_for(agent, device), new_seen()
         speaker_privacy.TURNS.start(agent, session_id, watch)
         await send(filler_for(lang, True), True)                 # "Let me think."
         try:
@@ -1488,6 +1581,8 @@ def register(app: "Any") -> None:
     token()  # made now, so it can be copied into Home Assistant before the first request
     app["voice_stats"] = Stats()
     app["voice_offered"] = {}
+    from gateway import model_ready
+    model_ready._state(app)      # whether the model can answer, as last asked: made now, not on a started app
     app.router.add_post(PATH, handle_converse)
     app.on_startup.append(_start_probe)
     app.on_cleanup.append(_stop_probe)
