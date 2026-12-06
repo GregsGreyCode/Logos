@@ -214,6 +214,7 @@ def test_lights_list_each_rooms_scenes_and_set_one(monkeypatch):
     rooms = {r["room"]: r for r in home.lights(object(), "household", post=post)["rooms"]}
     assert rooms["Lounge"]["scenes"] == ["Movie", "Relax"] and "scenes" not in rooms["Hall"]      # by room, whatever the capitals
     assert rooms["Lounge"]["recent"] == ["Relax"]                         # set lately, and still one of its scenes
+    assert ("list_scenes", {"recent": True}) in calls                     # asked for by name: no special token needed
     assert home.set_scene(object(), "household", "Relax", "Lounge", post=post) == {"activated": {"scene": "Relax", "room": "Lounge"}}
     assert calls[-1] == ("activate_scene", {"scene": "Relax", "room": "Lounge"})
     refuse.append(1)                                     # no scenes for this agent: the rooms are still listed

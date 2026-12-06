@@ -1299,12 +1299,15 @@ class Service:
             out["speaker_room"] = str(((self.ha.registry() or {}).get(speaker) or {}).get("area") or "")
         return out
 
-    def list_scenes(self, agent: str, room: str = "", person: bool = False) -> Dict[str, Any]:
+    def list_scenes(self, agent: str, room: str = "", person: bool = False, recent: bool = False) -> Dict[str, Any]:
+        """``recent`` (Logos's own screens ask for it; never in the agents' tool list): each room also says which of
+        its scenes were set lately."""
         self._need(agent, "scene", person=person)
         h = self.house(agent)
         by_room: Dict[str, List[str]] = {}
         # For Logos's own screens (6 Dec): each room's scenes set lately, newest first (Home's room sheet leads with them).
-        lately = self.recent.load() if person and self.recent is not None else {}
+        # Asked for by name: the screens use the agent's own token unless something is lowered for it in Permissions.
+        lately = self.recent.load() if (recent or person) and self.recent is not None else {}
         used: Dict[str, List[Tuple[float, str]]] = {}
         for eid, s in h.scenes.items():
             a = s.get("attributes") or {}
@@ -2483,7 +2486,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
                                                  quick=args.get("quick") is True, rgb=args.get("rgb"),
                                                  able_only=args.get("able_only") is True, person=person),
             "fast_index": lambda: svc.fast_index(agent, str(args.get("speaker") or ""), person=person),
-            "list_scenes": lambda: svc.list_scenes(agent, args.get("room") or "", person=person),
+            "list_scenes": lambda: svc.list_scenes(agent, args.get("room") or "", person=person,
+                                                   recent=args.get("recent") is True),
             "activate_scene": lambda: svc.activate_scene(agent, args.get("scene") or "", args.get("room") or "",
                                                          quick=args.get("quick") is True, person=person),
             "list_switches": lambda: svc.list_switches(agent, args.get("room") or "", person=person),

@@ -96,7 +96,8 @@ are the house's own, by room (`list_scenes`); a room with neither scenes nor col
 A room with more than six scenes leads with the ones set lately there (up to six, newest first, whoever set them: this
 sheet, an agent or a quick command), and keeps the rest behind **All N scenes**, which adds them below. Until a scene
 has been set in the room, every scene is shown. The house service notes when each scene was last set (ids and times
-only, `.scenes-recent.json` beside the personal lists); nothing else is kept.
+only, `.scenes-recent.json` beside the personal lists); nothing else is kept. Home asks for that order
+by name (`list_scenes` with `recent: true`); an agent's own list of scenes does not have it.
 
 `GET /api/v2/home/lights` gives each room `can` (`colour` or `white`, absent for none), `lights` (the ones that can:
 `{name, can, on, rgb? | kelvin?}`) and `now` (`{rgb}` or `{kelvin}` of its first lit one). `POST /api/v2/home/lights

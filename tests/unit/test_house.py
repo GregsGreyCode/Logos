@@ -289,6 +289,13 @@ def test_the_scenes_set_lately_lead_a_rooms_list_for_logos_own_screens(tmp_path)
     rows = {r["room"]: r for r in svc.list_scenes("household", person=True)["scenes"]}
     assert rows["Kitchen"]["recent"] == ["Relax", "Bright"] and "recent" not in rows["Living Room"]
     assert all("recent" not in r for r in svc.list_scenes("household")["scenes"])     # an agent's list is as before
+    # Logos's screens ask by name: they come with the agent's own token unless something is lowered for it (7 Dec)
+    asked = {r["room"]: r for r in svc.list_scenes("household", recent=True)["scenes"]}
+    assert asked["Kitchen"]["recent"] == ["Relax", "Bright"]
+    text = lambda args: hs.handle_rpc(svc, "household", {"id": 1, "method": "tools/call", "params": {
+        "name": "list_scenes", "arguments": args}})["result"]["content"][0]["text"]
+    assert json.loads(text({"recent": True}))["scenes"][0]["recent"] == ["Relax", "Bright"]    # over the wire, the agent's own token
+    assert "recent" not in text({})
     kept = json.loads((tmp_path / ".scenes-recent.json").read_text())["scenes"]
     assert set(kept) == {"scene.kitchen_relax", "scene.kitchen_bright"}               # ids and times, nothing else
     assert oct((tmp_path / ".scenes-recent.json").stat().st_mode & 0o777) == "0o600"

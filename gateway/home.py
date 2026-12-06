@@ -600,7 +600,7 @@ def lights(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
     # Scenes (6 Dec): each room's saved scenes, by name, for the room's sheet on Home. A house without scenes, or an
     # agent that may not have them, simply has none here.
     try:
-        listed = rpc_result((post or _post)(host.url(), _call("list_scenes", {}), token)).get("scenes")
+        listed = rpc_result((post or _post)(host.url(), _call("list_scenes", {"recent": True}), token)).get("scenes")
     except Exception:
         listed = None
     by_room = {str(g.get("room") or "").strip().lower(): g
