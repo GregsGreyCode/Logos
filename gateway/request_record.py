@@ -15,7 +15,8 @@ timings (gateway/voice_timing.py, whose keeping this shares), owner-only::
 
     {"id": "r1765000000123-4", "at": 1765000000.1, "where": "speaker", "device": "pe1", "agent": "household",
      "handled_by": "nobody", "outcome": "not_answered", "reason": "model_off_game", "seconds": 0.4,
-     "path": [{"stage": "heard", "outcome": "ok", "seconds": 2.1},
+     "path": [{"stage": "heard", "outcome": "ok", "seconds": 2.1, "listened": 9.2, "stopped": "pause",
+               "trimmed": 6.1, "why": "quieter"},
               {"stage": "wake", "outcome": "name"},
               {"stage": "logos", "outcome": "no_match", "tried": ["timer", "basic", "routine", "list", "quick_command"],
                "reason": "sounded_like_one"},
@@ -27,8 +28,11 @@ timings (gateway/voice_timing.py, whose keeping this shares), owner-only::
 - ``handled_by``: ``logos`` (the fixed layer did it), ``agent`` (it was handed to the agent), ``nobody``.
 - ``path``: the stages, in order, each only when it happened (the same shape as a routine's run,
   gateway/routines.py: ``outcome`` and, when not done, a fixed ``reason``):
-  ``heard`` (speech to text; ``seconds`` of speech when Logos's own speech to text heard it. Why listening
-  stopped is not here: Home Assistant decides that and does not tell Logos),
+  ``heard`` (speech to text; when Logos's own speech to text heard it: ``seconds`` of speech in what was kept,
+  ``listened``: seconds of audio Home Assistant sent, ``stopped``: ``pause``, or ``limit`` when the audio ran to
+  Home Assistant's limit of about 15 s (worked out from the length: Home Assistant decides when to stop and does
+  not say why), ``trimmed``: seconds dropped from the end before the words were made, 0 when none, and ``why``:
+  ``quieter`` or ``other_voice`` than the request; gateway/stt.py ``find_trim``),
   ``wake`` (by ``name``, a held ``button``, a ``follow_up`` without the name, the ``stop_word`` of a ringing timer;
   ``other`` where Home Assistant's own wake word wakes the speaker and Logos cannot tell which),
   ``logos`` (the handlers ``tried``, and the ``handler`` that took it, or ``no_match``),
@@ -81,6 +85,9 @@ OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_an
 REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
            "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word")
 MODEL = ("on", "off", "unknown")
+#: The heard stage's own words (gateway/stt.py ``listening``): why listening stopped, and why its end was dropped.
+STOPPED = ("pause", "limit")
+TRIM_WHY = ("quieter", "other_voice")
 _AGENT = re.compile(r"[a-z0-9_-]{1,64}")
 _DEVICE = re.compile(r"[^A-Za-z0-9_.:-]")
 _NUM = (int, float)
@@ -105,6 +112,15 @@ def _stage(raw: Any) -> Optional[Dict[str, Any]]:
     sec = _seconds(raw.get("seconds"))
     if sec is not None:
         out["seconds"] = sec
+    if name == "heard":
+        for key in ("listened", "trimmed"):
+            sec = _seconds(raw.get(key))
+            if sec is not None:
+                out[key] = sec
+        if raw.get("stopped") in STOPPED:
+            out["stopped"] = raw["stopped"]
+        if raw.get("why") in TRIM_WHY and out.get("trimmed"):
+            out["why"] = raw["why"]
     if name == "logos":
         if raw.get("handler") in HANDLERS:
             out["handler"] = raw["handler"]
@@ -209,7 +225,8 @@ AGENT_ENDS = {
 
 
 def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: str = "name",
-                   speech_s: Optional[float] = None, tried: Any = (), handler: str = "", asked: bool = False,
+                   speech_s: Optional[float] = None, listening: Optional[Mapping[str, Any]] = None,
+                   tried: Any = (), handler: str = "", asked: bool = False,
                    sounded: bool = False, end: str = "", reason: str = "", model: str = "", filler: bool = False,
                    tools: int = 0, said: bool = True, logos_first: bool = False, handed: bool = False) -> Dict[str, Any]:
     """One spoken request's record from what the turn knows as it ends.
@@ -218,8 +235,12 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
     ``reason``), ``no_wake_word``, ``off`` or ``down`` (not ``handed``: the agent never got it), or how the agent's
     turn ended (``handed``; :data:`AGENT_ENDS`). ``tried``: the fixed handlers looked at, in order. ``sounded``: it sounded like a quick
     command and none matched. ``logos_first``: a routine's own steps were done before its last one went to the
-    agent."""
-    path: List[Dict[str, Any]] = [{"stage": "heard", "outcome": "ok", **({"seconds": speech_s} if speech_s else {})},
+    agent. ``listening``: Logos's speech to text row for these words (gateway/stt.py ``listening``: how long was
+    listened to, why it stopped, what was dropped from the end); only its fixed keys are taken."""
+    listened = {k: listening[k] for k in ("listened", "stopped", "trimmed", "why")
+                if listening.get(k) is not None} if isinstance(listening, Mapping) else {}
+    path: List[Dict[str, Any]] = [{"stage": "heard", "outcome": "ok", **({"seconds": speech_s} if speech_s else {}),
+                                   **listened},
                                   {"stage": "wake", "outcome": "none" if end == "no_wake_word" else wake}]
     tried = [t for t in tried if t in HANDLERS]
     if end == "logos":
@@ -295,10 +316,23 @@ WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "fol
               "stop_word": "Woken by “stop” while a timer rang", "none": "No wake word",
               "other": "Woken by Home Assistant's own wake word, or a follow-up"}
 MODEL_WORDS = {"on": "the AI computer was on", "off": "the AI computer was off", "unknown": ""}
+STOPPED_WORDS = {"pause": "stopped at a pause", "limit": "stopped at the limit"}
+TRIM_WORDS = {"quieter": "quieter than the request", "other_voice": "a different voice from the request"}
 
 
 def _why(reason: str, name: str) -> str:
     return REASON_WORDS.get(reason, "").format(name=name)
+
+
+def _listened(s: Mapping[str, Any]) -> str:
+    """The heard stage's second sentence: ". Listened 9.2 s, stopped at the limit; dropped the last 6.1 s (quieter
+    than the request)"; empty when Logos's own speech to text did not hear it."""
+    if not s.get("listened"):
+        return ""
+    stopped = STOPPED_WORDS.get(s.get("stopped"), "")
+    why = TRIM_WORDS.get(s.get("why"), "")
+    return (f". Listened {s['listened']:g} s" + (f", {stopped}" if stopped else "")
+            + (f"; dropped the last {s['trimmed']:g} s" + (f" ({why})" if why else "") if s.get("trimmed") else ""))
 
 
 def _handler(rec: Mapping[str, Any]) -> str:
@@ -334,7 +368,8 @@ def steps(rec: Mapping[str, Any], name: str) -> List[str]:
     for s in rec.get("path") or []:
         stage, outcome, why = s.get("stage"), s.get("outcome"), _why(str(s.get("reason") or ""), name)
         if stage == "heard":
-            out.append(f"Heard: {s['seconds']:g} s of speech" if s.get("seconds") else "Heard by the speaker")
+            out.append((f"Heard: {s['seconds']:g} s of speech" if s.get("seconds") else "Heard by the speaker")
+                       + _listened(s))
         elif stage == "wake":
             out.append(WAKE_WORDS.get(outcome, ""))
         elif stage == "logos":

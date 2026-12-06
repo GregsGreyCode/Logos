@@ -406,7 +406,9 @@ is switched off right now." The whole picture is in
   through (`heard`, `wake`, `logos`, `agent`, `answer`), how it ended and, when it was not answered, a
   fixed reason (`model_off_game`, `model_off`, `agent_down`, `permission_off`, …). Fixed words and
   numbers only: never the words heard, the answer, a person's name, or a scene's, a light's or a list
-  item's name. Why listening stopped is not in it: Home Assistant decides that and does not tell Logos.
+  item's name. When Logos's own speech to text heard it, the `heard` stage also says how long was
+  listened to, whether that ran to Home Assistant's limit, and what was dropped from the end ("When
+  a TV keeps the speaker listening", below).
 - **The model is checked before the hand-over** (`gateway/model_ready.py`). Logos asks what it already
   has: the model guard's own state (`/guard/health`) and what the AI computer's watcher last reported
   (`model_pc.view`: a game running, the model server stopped). At most a tenth of a second is spent on
@@ -427,6 +429,87 @@ is switched off right now." The whole picture is in
 - **Where it shows**: the agent's Activity (one line per request, "House speaker · Done by Logos
   (quick command) · 0.3 s"; open it for the stages), "done by Logos" on the exchanges Logos posts in
   the chat, and the agent's `recent_requests` tool for "why didn't that work?".
+
+### When a TV keeps the speaker listening (6 Dec, not yet tried on the real speaker)
+
+Home Assistant decides when you have finished speaking: it waits for silence, a full second of
+speech starts its count again, and it gives up after about 15 seconds. A TV in the room is speech,
+so the speaker goes on listening after "turn on the lights", and the words Logos gets are the
+request with the TV's words on the end. Every fixed command needs the whole sentence and nothing
+else (quick commands, timers, the time, routines, lists), so such a request went to the agent, and
+the answer was late or wrong.
+
+**What Logos does about it.** Its own speech to text (`gateway/stt.py`, `find_trim`) drops what came
+after the request before it makes the words, so the fixed commands see the request alone, and the
+voice print is not made from the TV either. It looks at loudness and voices, never at words, so it
+is the same in English and French:
+
+1. It looks for a **pause** after the request: 0.6 s that is at least 20 dB under the request's
+   loud level.
+2. It drops what follows the pause only when that is clearly **not you going on**:
+   - **quieter**: nothing after the pause comes back within 15 dB of the request, not even for
+     0.2 s; or
+   - **another voice**: what follows is at least 3 dB quieter and the voice model (CAM++, the one
+     the voice prints use) scores it under 0.15 against the request. Both sides need 2 s of sound
+     for this, so a short request is judged by loudness alone.
+3. Otherwise the pause was yours, everything is kept, and the next pause is asked the same.
+4. Nothing is dropped unless at least 2.5 s follow the pause: with no TV, Home Assistant stops
+   about a second after your last word, and a soft last word must never be taken for the TV.
+
+**What it cannot fix.**
+
+- **The wait.** Home Assistant still decides when to stop listening, so with a TV on the answer can
+  still take up to about 15 seconds to start. Only the words are put right.
+- **A TV about as loud as you.** Then there is no pause and no difference to find, and everything
+  is kept, as before. A TV less than about 20 dB quieter than you is mostly kept too (the table
+  below).
+- **The speaker levels its sound** ("What the speaker sends", below): its audio chip raises quiet
+  sound towards the level of speech, so a TV that is much quieter in the room arrives less so, and
+  more so the longer it goes on. The loudness test therefore drops less on the real speaker than
+  the figures below suggest; how much less is not known until it is tried there.
+- **The proper fix is not built**: Logos ending the turn itself, as soon as it has a whole command,
+  through the Home Assistant integration. That would also end the wait.
+
+**The values, and why.** Wrongly cutting you off is worse than keeping TV words, so each leans
+towards keeping (the constants `TRIM_…` in `gateway/stt.py`, each with its reason). Measured 6 Dec on
+this dev machine with the image's 120 reference clips made to sound like the speaker (read
+sentences, not commands; the "TV" is two other readers), not with the real speaker:
+
+| What was played | Dropped |
+| --- | --- |
+| One person, a whole sentence, then Home Assistant's wait | nothing, in 120 of 120 (with a 10 dB pause and a 1 s minimum, half lost their soft last words) |
+| A person who pauses 0.9 s and goes on as loud, then 5 s of quiet room | the room only; no word lost in 119 |
+| The same, going on 6 dB softer | words lost in 2 of 119 |
+| The same, going on 9 dB softer | words lost in 10 of 119 |
+| The same three, followed by another voice 8 dB under instead of the room | the other voice dropped in 34 of 357; words lost once (a person 9 dB softer taken for another voice) |
+| A 3 s request, a 0.8 s gap, then another voice 25 dB under it | dropped in 120 of 120 |
+| The same, 20 dB under | dropped in 114 of 120 (102 quieter, 12 another voice) |
+| The same, 15 dB under | dropped in 42 of 120, all by the voice |
+| The same, 10 dB under | dropped in 36 of 120, all by the voice |
+| The same, 6 dB under | dropped in 11 of 120 |
+| The same, 3 dB under or as loud | kept, 120 of 120 |
+| Another voice all along, under the request and after it: 20 dB under | dropped in 113 of 120 |
+| The same, 15 dB under | dropped in 20 of 120 |
+
+So today it reliably drops only a TV that arrives about 20 dB quieter than the request, and one in
+three of those that are 10 to 15 dB quieter. The loudness test costs under 2 ms. The voice
+comparison costs 50 to 90 ms and is made at most twice a request, only when there is a pause with
+2.5 s after it: at most about 0.2 s (0.19 s measured) on a request that had a TV behind it, nothing
+on one that had not. When the TV is dropped, less is turned into words, which saves more.
+
+**In the record.** The `heard` stage of the request's record (above) has `listened` (seconds of
+audio Home Assistant sent), `stopped` (`pause`, or `limit` when it ran to 14.5 s or more: worked out
+from the length, Home Assistant does not say why it stopped), `trimmed` (seconds dropped, 0 when
+none) and `why` (`quieter` or `other_voice`). Activity shows it in the opened request: "Heard: 2.1 s
+of speech. Listened 14.9 s, stopped at the limit; dropped the last 11.6 s (quieter than the
+request)". `docker logs logos-stt` says the same in numbers. These are there only when Logos's own
+speech to text heard the request and someone in the house has a voice print (that is how its
+figures reach the record today).
+
+**Switching it off.** Add `STT_TRIM=0` to `~/.config/logos/speaker` and run
+`scripts/logos-agent up household`: the container is made again and says "what follows a request is
+kept (STT_TRIM=0)" as it starts. The record still says how long was listened to. Without the line
+it is on.
 
 ### In the chat (V1.3, 27 Nov)
 

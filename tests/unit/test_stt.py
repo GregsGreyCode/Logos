@@ -117,7 +117,7 @@ def env_for(tmp_path, text=None):
 def test_off_unless_the_speaker_file_names_a_port(tmp_path):
     assert stt_host.settings(env_for(tmp_path)) is None
     assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\n")) is None
-    assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\n")) == {"bind": "192.0.2.20", "port": 10300}
+    assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\n")) == {"bind": "192.0.2.20", "port": 10300, "trim": True}
     with pytest.raises(stt_host.SttError):
         stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10200\n"))     # the speaker voices' port
     with pytest.raises(stt_host.SttError):
@@ -158,7 +158,7 @@ def test_up_puts_wyoming_on_the_lan_and_the_dashboards_door_on_loopback(tmp_path
                  "-p 192.0.2.20:10300:10300", f"-p 127.0.0.1:{stt_host.HTTP_PORT}:{stt_host.HTTP_PORT}",
                  "stt.py:/app/stt.py:ro", "voiceprint.py:/app/voiceprint.py:ro", "--memory 2g", "logos-stt:2"):
         assert part in run, part
-    assert f"STT_TOKEN={stt_host.token(env)}" in run
+    assert f"STT_TOKEN={stt_host.token(env)}" in run and "STT_TRIM=1" in run          # dropping a TV's words: on
     assert f"192.0.2.20:{stt_host.HTTP_PORT}" not in run                     # the token's door is never on the LAN
     assert probed == [("192.0.2.20", 10300)]
 
@@ -200,3 +200,160 @@ def test_the_cohort_door_takes_a_channel():
         assert call(base + "/cohort?channel=nope")[0] == 400
     finally:
         server.shutdown()
+
+
+# ── Dropping what came after the request (6 Dec) ─────────────────────────────────────────────
+
+def sound(seconds, db, seed=0):
+    """Something like speech: noise that swells four times a second (syllables), its loud parts near ``db`` dBFS."""
+    import numpy as np
+    n = int(seconds * vp.RATE)
+    t = np.arange(n) / vp.RATE
+    wave = np.random.default_rng(seed).standard_normal(n) * (0.55 + 0.45 * np.sin(2 * np.pi * 4 * t))
+    return (wave * 10 ** (db / 20)).astype(np.float32)
+
+
+def room(seconds, db=-55, seed=9):
+    import numpy as np
+    return (np.random.default_rng(seed).standard_normal(int(seconds * vp.RATE)) * 10 ** (db / 20)).astype(np.float32)
+
+
+def take(*parts):
+    import numpy as np
+    return np.concatenate(parts)
+
+
+def kept_s(audio, unlike=None):
+    keep, why = stt.find_trim(audio, unlike)
+    return round(keep / vp.RATE, 1), why
+
+
+def test_a_quieter_tail_after_a_pause_is_dropped():
+    audio = take(sound(2.0, -12), room(0.8), sound(6.0, -32, seed=1))          # the request, a pause, a TV 20 dB down
+    assert kept_s(audio) == (2.3, "quieter")                                    # the request and 0.3 s of the pause
+    assert stt.listening(audio, *stt.find_trim(audio)) == {"listened": 8.8, "stopped": "pause", "trimmed": 6.5, "why": "quieter"}
+
+
+def test_a_tv_murmuring_on_under_the_request_still_leaves_a_pause():
+    import numpy as np
+    tv = sound(9.0, -38, seed=1)                                                # never silent, 26 dB under the person
+    audio = tv + np.concatenate([sound(2.0, -12), np.zeros(7 * vp.RATE, dtype=np.float32)])
+    assert kept_s(audio) == (2.3, "quieter")
+    nearer = sound(9.0, -27, seed=1) + np.concatenate([sound(2.0, -12), np.zeros(7 * vp.RATE, dtype=np.float32)])
+    assert kept_s(nearer) == (9.0, "")                                          # 15 dB under: no real gap, all kept
+
+
+def test_a_tv_straight_after_the_request_with_no_silence_between():
+    audio = take(sound(2.0, -12), sound(6.0, -38, seed=1))                      # the level drops and stays down:
+    assert kept_s(audio) == (2.3, "quieter")                                    # that is the pause
+
+
+def test_the_person_pausing_and_going_on_is_kept_whole():
+    audio = take(sound(1.5, -12), room(0.9), sound(2.0, -14, seed=1), room(0.4))
+    assert kept_s(audio) == (round(len(audio) / vp.RATE, 1), "")
+    one_word = take(sound(1.5, -12), room(0.9), sound(0.25, -15, seed=1), room(1.2))     # "... off", then the wait
+    assert kept_s(one_word) == (round(len(one_word) / vp.RATE, 1), "")
+    softer = take(sound(1.5, -12), room(0.9), sound(3.0, -22, seed=1), room(0.4))        # 10 dB softer: still them
+    assert kept_s(softer) == (round(len(softer) / vp.RATE, 1), "")
+    last_word = take(sound(2.0, -12), room(0.7), sound(0.4, -30, seed=1), room(1.0))     # a soft last word, then
+    assert kept_s(last_word) == (4.1, "")                                                # Home Assistant's wait
+
+
+def test_the_pause_after_the_person_went_on_is_the_one_cut_at():
+    audio = take(sound(1.5, -12), room(0.9), sound(2.0, -12, seed=1), room(0.8), sound(5.0, -35, seed=2))
+    assert kept_s(audio) == (4.7, "quieter")
+
+
+def test_without_a_pause_everything_is_kept():
+    assert kept_s(take(sound(8.0, -12))) == (8.0, "")
+    assert kept_s(take(sound(2.0, -12), room(0.4), sound(6.0, -12, seed=1))) == (8.4, "")   # a gap, too short
+    assert kept_s(take(room(3.0), room(3.0, seed=3))) == (6.0, "")              # nothing but the room: nothing to compare
+    assert kept_s(take(sound(0.2, -12), room(1.0), sound(5.0, -35, seed=1))) == (6.2, "")   # a click is not a request
+    assert kept_s(take(sound(2.0, -12), room(1.4))) == (3.4, "")                # only Home Assistant's own wait after it
+    assert stt.find_trim(room(0.0)) == (0, "")
+
+
+def test_quiet_audio_is_left_alone():
+    audio = take(sound(2.0, -48), room(0.8, -90), sound(6.0, -70, seed=1))      # too quiet to trust the measure
+    assert kept_s(audio) == (8.8, "")
+
+
+def test_another_voice_counts_only_with_a_tail_that_is_also_quieter():
+    audio = take(sound(3.0, -12), room(0.8), sound(6.0, -18, seed=1))           # 6 dB down: not clearly quieter
+    asked = []
+
+    def unlike(score):
+        return lambda a, b: asked.append((len(a) / vp.RATE, len(b) / vp.RATE)) or score
+
+    assert kept_s(audio) == (9.8, "")                                           # by loudness alone: kept
+    assert kept_s(audio, unlike(0.02)) == (3.3, "other_voice")
+    assert asked == [(3.0, 4.0)]                                                # the request against the start of the rest
+    assert kept_s(audio, unlike(0.3)) == (9.8, "") and kept_s(audio, unlike(None)) == (9.8, "")
+    assert kept_s(audio, unlike(stt.TRIM_VOICE_UNLIKE)) == (9.8, "")
+    as_loud = take(sound(3.0, -12), room(0.8), sound(6.0, -12, seed=1))
+    asked.clear()
+    assert kept_s(as_loud, unlike(0.0)) == (9.8, "") and asked == []            # as loud as the request: never asked
+    pauses = take(sound(3.0, -12), *[part for k in range(4) for part in (room(0.8), sound(2.5, -18, seed=k))])
+    assert kept_s(pauses, unlike(0.5))[1] == "" and len(asked) == stt.TRIM_VOICE_TRIES   # a TV full of pauses: two looks
+    asked.clear()
+    short = take(sound(1.0, -12), room(0.8), sound(6.0, -18, seed=1))           # too little of the request to tell
+    assert kept_s(short, unlike(0.0)) == (7.8, "") and asked == []
+
+
+def test_audio_that_ran_to_the_limit_says_so():
+    audio = take(sound(2.0, -12), room(0.8), sound(12.2, -32, seed=1))
+    keep, why = stt.find_trim(audio)
+    assert stt.listening(audio, keep, why) == {"listened": 15.0, "stopped": "limit", "trimmed": 12.7, "why": "quieter"}
+    assert stt.listening(audio[:int(14.4 * vp.RATE)], keep, why)["stopped"] == "pause"
+    whole = stt.listening(audio, len(audio), "")
+    assert whole == {"listened": 15.0, "stopped": "limit", "trimmed": 0.0}      # nothing dropped: no why
+
+
+class DeafEars(stt.Ears):
+    """The models left out: the words are how long the audio was, the embedding its length."""
+
+    def transcribe(self, audio):
+        return f"{len(audio) / vp.RATE:.1f}"
+
+    def embed(self, audio):
+        return [float(len(audio))]
+
+
+def pcm_of(audio):
+    import numpy as np
+    return (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+
+
+def test_the_words_and_the_voice_are_made_from_the_request_alone():
+    audio = take(sound(2.0, -12), room(0.8), sound(6.0, -32, seed=1))
+    text, emb, q = DeafEars("", "", "").hear(pcm_of(audio), vp.RATE, 2, 1)
+    assert text == "2.3" and q["listened"] == 8.8 and q["stopped"] == "pause" and q["trimmed"] == 6.5 and q["why"] == "quieter"
+    assert 1.5 <= q["speech"] <= 2.4 and emb and emb[0] < 2.5 * vp.RATE         # the TV is in neither
+    h = stt.Heard()
+    h.add(text, emb, q, now=10)
+    row = h.find(now=11)[0]                                                    # as the dashboard gets it (GET /heard)
+    assert (row["listened"], row["stopped"], row["trimmed"], row["why"]) == (8.8, "pause", 6.5, "quieter")
+
+
+def test_switched_off_everything_is_kept_and_the_listening_is_still_recorded():
+    audio = take(sound(2.0, -12), room(0.8), sound(6.0, -32, seed=1))
+    text, _, q = DeafEars("", "", "", trim=False).hear(pcm_of(audio), vp.RATE, 2, 1)
+    assert text == "8.8" and q["listened"] == 8.8 and q["stopped"] == "pause" and q["trimmed"] == 0.0 and "why" not in q
+
+
+def test_a_fault_while_looking_for_the_pause_keeps_everything(monkeypatch):
+    def broken(audio, unlike=None):
+        raise RuntimeError("no")
+    monkeypatch.setattr(stt, "find_trim", broken)
+    audio = take(sound(2.0, -12), room(0.8), sound(6.0, -32, seed=1))
+    text, _, q = DeafEars("", "", "").hear(pcm_of(audio), vp.RATE, 2, 1)
+    assert text == "8.8" and q["trimmed"] == 0.0
+
+
+def test_the_switch_is_in_the_speaker_file_and_on_by_default(tmp_path):
+    assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\nSTT_TRIM=0\n"))["trim"] is False
+    assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\nSTT_TRIM=1\n"))["trim"] is True
+    rt = Runtime()
+    env = env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\nSTT_TRIM=0\n")
+    assert stt_host.SttHost(rt, env, probe=lambda a: True).up() is True
+    assert "STT_TRIM=0" in " ".join(next(a for a in rt.argvs if a[:2] == ["docker", "run"]))

@@ -626,7 +626,7 @@ def _request_rows(admin_view=False):
         R(35, 0.3, 'voice', 'House speaker', 'done', 'logos', 'Done by Logos (quick command)',
           [heard, name, 'Logos did it: quick command', 'Answer: said aloud']),
         R(34, 7, 'voice', 'House speaker', 'done', 'agent', 'Answered by Household agent',
-          [heard, name, 'Logos tried: timer, time, date or volume, routine, list, quick command, scene. None matched',
+          [heard + '. Listened 14.9 s, stopped at the limit; dropped the last 11.6 s (quieter than the request)', name, 'Logos tried: timer, time, date or volume, routine, list, quick command, scene. None matched',
            'Handed to Household agent; the AI computer was on; “One moment.” said first; 2 tools used; it answered', 'Answer: said aloud'], tools=2),
         R(33, 0.4, 'voice', 'House speaker', 'failed', 'nobody', 'Not answered: the AI computer was busy with a game',
           [heard, name, 'Logos tried: timer, time, date or volume, routine, list, quick command, scene. None matched: it sounded like a quick command',
