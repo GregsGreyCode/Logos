@@ -480,6 +480,9 @@ def is_full(first: bytes) -> bool:
     return FULL.lower() in first.lower()
 
 
+EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")     # reasoning levels, least to most
+
+
 def fix_reasoning(path: str, body: bytes, options_for) -> bytes:
     """Make a chat request's ``reasoning_effort`` one the model can take.
 
@@ -488,8 +491,10 @@ def fix_reasoning(path: str, body: bytes, options_for) -> bytes:
     "reasoning 'medium' not supported" and falls back to its default. It refuses "on" and
     "off" in this field outright. So for such a model: "none" (off) passes, and any level is
     dropped, which leaves the model's default (on), exactly what happened before, without the
-    warning. Anything else passes untouched. ``options_for(model)`` returns the published
-    options, or [] when unknown."""
+    warning. A model whose template takes only some levels (llama-server publishes them: Qwen4 takes
+    low, high and xhigh, and answers 400 to "medium") gets the nearest one it takes, the higher of
+    two equally near (6 Dec). Anything else passes untouched. ``options_for(model)`` returns the
+    published options, or [] when unknown."""
     if not path.split("?", 1)[0].endswith("/chat/completions") or b"reasoning_effort" not in body:
         return body
     try:
@@ -500,9 +505,16 @@ def fix_reasoning(path: str, body: bytes, options_for) -> bytes:
     if not isinstance(effort, str) or effort == "none":
         return body
     options = set(options_for(str(req.get("model") or "")) or [])
-    if not options or not options <= {"off", "on"}:
+    if not options:
         return body
-    del req["reasoning_effort"]
+    if options <= {"off", "on"}:
+        del req["reasoning_effort"]
+        return json.dumps(req).encode()
+    levels = [e for e in EFFORTS if e in options]
+    if effort in options or effort not in EFFORTS or not levels:
+        return body
+    at = EFFORTS.index(effort)
+    req["reasoning_effort"] = min(levels, key=lambda e: (abs(EFFORTS.index(e) - at), -EFFORTS.index(e)))
     return json.dumps(req).encode()
 
 
@@ -732,16 +744,19 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 conn.close()
         running = [r for r in (get("/running").get("running") or []) if r.get("state") == "ready"]
         listed = {str(m.get("id")): m for m in get("/v1/models").get("data", []) if isinstance(m, dict)}
-        windows, par = [], []
+        windows, par, efforts = [], [], {}
         for r in running:
             windows.append(int((listed.get(str(r.get("model"))) or {}).get("context_length") or 0))
             m = re.search(r"(?:^|\s)(?:-np|--parallel)[\s=]+(\d+)", str(r.get("cmd") or ""))
             try:            # the server's own count first: /running's command line may be stale (4 Dec)
-                total = int(get(f"/upstream/{r.get('model')}/props").get("total_slots") or 0)
-            except (OSError, ValueError, AttributeError, http.client.HTTPException):
+                props = get(f"/upstream/{r.get('model')}/props")
+                total = int(props.get("total_slots") or 0)
+                caps = props.get("chat_template_caps") or {}        # the reasoning levels its template takes
+                efforts[str(r.get("model"))] = [str(e) for e in caps.get("reasoning_effort_levels") or []]
+            except (OSError, ValueError, AttributeError, TypeError, http.client.HTTPException):
                 total = 0
             par.append(total or (int(m.group(1)) if m else 1))
-        options["by_model"] = {}
+        options["by_model"] = efforts
         options["window"] = max(windows or [0])
         options["parallel"] = max(par or [0])
 
@@ -777,7 +792,10 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     fit_slots()
                 except (OSError, ValueError, http.client.HTTPException):
                     pass                            # unknown: requests pass unchanged
-        return options["by_model"].get(model, [])
+        known = options["by_model"]
+        if model not in known:                          # the model gateway may put its provider's name first
+            model = next((k for k in known if model.endswith("/" + k)), model)
+        return known.get(model, [])
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"

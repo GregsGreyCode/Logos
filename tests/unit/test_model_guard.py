@@ -268,6 +268,21 @@ def test_the_guard_health_reports_an_off_server():
         g.shutdown()
 
 
+def test_fix_reasoning_gives_the_nearest_level_a_model_takes():
+    path = "/v1/chat/completions"
+
+    def fix(effort, levels):
+        body = {"model": "qwen/four", "reasoning_effort": effort, "messages": []}
+        return json.loads(model_guard.fix_reasoning(path, json.dumps(body).encode(), lambda m: levels)).get("reasoning_effort")
+    qwen4 = ["low", "high", "xhigh"]                       # what llama-server publishes for Qwen4's template
+    assert fix("medium", qwen4) == "high"                  # equally near low and high: the higher
+    assert fix("minimal", qwen4) == "low" and fix("max", qwen4) == "xhigh"
+    assert fix("low", qwen4) == "low" and fix("xhigh", qwen4) == "xhigh"       # one it takes: untouched
+    assert fix("none", qwen4) == "none"                    # off stays off (the house speaker)
+    assert fix("medium", []) == "medium"                   # levels unknown: untouched
+    assert fix("odd", qwen4) == "odd"                      # not a level this knows: untouched
+
+
 def test_fix_reasoning_only_touches_on_off_models():
     opts = {"qwen/q": ["off", "on"], "graded/m": ["off", "minimal", "low"]}.get
     path = "/v1/chat/completions"
