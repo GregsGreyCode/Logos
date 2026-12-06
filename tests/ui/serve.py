@@ -606,6 +606,29 @@ def _timeline(agent, display, admin_view=False, days=2):
             'daily': {key(n): {'messages': 7 if n == 0 else 4 + n % 5} for n in range(2 * days)},
             'model': {key(n): {'off_min': 95.0 if n % 6 == 0 else 0.0, 'served': 40, 'waited': 6, 'wait_s': 40.0 * (3 + n % 4), 'wait_max': 30.0 + n} for n in range(2 * days)}}
 TIMELINES = {'gary': ("Gary's agent", False), 'household': ('Household agent', False), 'bela': ("Béla's agent", True)}
+# What handled each request (6 Dec, gateway/request_record.py): with GET /__timeline/requests the household agent's
+# timeline also has today's requests at the house speaker and a chat message Logos answered, each with who handled
+# it and its stages, as run_timeline.view answers them; /__timeline/plain puts it back (checks/request_record.mjs).
+TIMELINE_REQUESTS = [False]
+def _request_rows(admin_view=False):
+    now = int(datetime.datetime.now().timestamp())
+    R = lambda ago, seconds, kind, label, outcome, handled, detail, steps, tools=0, why='', open=None: {
+        'start': now - ago, 'seconds': seconds, 'kind': kind, 'label': label, 'outcome': outcome, 'why': why, 'tools': tools,
+        'open': None if admin_view else open, 'used': None if admin_view else [], 'handled': handled, 'detail': detail, 'steps': steps}
+    heard, name = 'Heard: 2.1 s of speech', 'Woken by its name'
+    return [
+        R(35, 0.3, 'voice', 'House speaker', 'done', 'logos', 'Done by Logos (quick command)',
+          [heard, name, 'Logos did it: quick command', 'Answer: said aloud']),
+        R(34, 7, 'voice', 'House speaker', 'done', 'agent', 'Answered by Household agent',
+          [heard, name, 'Logos tried: timer, time, date or volume, routine, list, quick command, scene. None matched',
+           'Handed to Household agent; the AI computer was on; “One moment.” said first; 2 tools used; it answered', 'Answer: said aloud'], tools=2),
+        R(33, 0.4, 'voice', 'House speaker', 'failed', 'nobody', 'Not answered: the AI computer was busy with a game',
+          [heard, name, 'Logos tried: timer, time, date or volume, routine, list, quick command, scene. None matched: it sounded like a quick command',
+           'Not handed to Household agent: the AI computer was busy with a game', 'Answer: said aloud'], why='model_off_game'),
+        R(32, 0, 'voice', 'House speaker', 'skipped', 'nobody', 'Not answered: it was heard without the wake word',
+          ['Heard by the speaker', 'No wake word', 'Answer: nothing said'], why='no_wake_word'),
+        R(31, 0.2, 'chat', 'Chat message', 'done', 'logos', 'Done by Logos (timer)',
+          ['Logos did it: timer', 'Answer: in the chat'], open='#/chat/household')]
 # Settings › Updates (30 Nov): one answer per state, chosen with GET /__updates/<state> (checks/updates_screen.mjs);
 # "current" (up to date, the last update done) by default. Times in all three shapes the screen has to read: epoch
 # seconds (the old fixture, shown as 21 Jan 1970 until 30 Nov), ISO (what logos-deploy writes) and epoch ms.
@@ -1087,6 +1110,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'reset=1' in self.path: ADVISOR_POSTS.clear()
             return self.send(200, json.dumps(ADVISOR_POSTS).encode(), 'application/json')
         if p == '/__updates_posts': return self.send(200, json.dumps(UPDATES_POSTS).encode(), 'application/json')
+        if p.startswith('/__timeline/'): TIMELINE_REQUESTS[0] = p.endswith('/requests'); return self.send(200, b'{}', 'application/json')
         if p.startswith('/__updates/'): UPDATES_STATE[0] = p.rsplit('/', 1)[1]; UPDATES_POSTS.clear(); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/updates/back':
             to = (re.search(r'[?&]to=([0-9a-f]+)', self.path) or [None, ''])[1]
@@ -1136,7 +1160,10 @@ class H(http.server.BaseHTTPRequestHandler):
         if m and m.group(1) in TIMELINES:
             q = dict(x.split('=', 1) for x in (self.path.split('?', 1)[1].split('&') if '?' in self.path else []) if '=' in x)
             days = max(1, min(30, int(q.get('days') or 3)))
-            return self.send(200, json.dumps(_timeline(m.group(1), *TIMELINES[m.group(1)], days=days)).encode(), 'application/json')
+            tl = _timeline(m.group(1), *TIMELINES[m.group(1)], days=days)
+            if TIMELINE_REQUESTS[0] and m.group(1) == 'household':
+                tl['runs'] = sorted(_request_rows() + tl['runs'], key=lambda r: -r['start'])
+            return self.send(200, json.dumps(tl).encode(), 'application/json')
         if p == '/api/v2/me/visibility':                 # its words name the household agent (visibility_facts.named)
             v = FAKE[p]
             return self.send(200, json.dumps({**v, **_vf_facts.named(v['columns'], v['rows'], self.hh_name() or 'Household agent')}).encode(), 'application/json')

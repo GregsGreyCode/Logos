@@ -1,0 +1,454 @@
+"""What handled each request, and what happened to it (6 Dec): fixed words and numbers only, never what was said.
+
+A request is handled in one of two ways. **Logos does it itself**, with fixed code and no model: timers, the
+time, the volume, quick commands for lights and scenes, list commands, routines that start with a phrase.
+Or **the agent does it**, which needs the model on the AI computer. It was not obvious which of the two took a
+request, or why one failed (6 Dec: a light scene asked of the speaker was not recognised as a quick command,
+went to the agent, the model was off because a game was running, and nobody was told why). So every request
+now leaves a record of the way it went, and each place that shows requests can show it
+(docs/architecture/who-does-what.md).
+
+One record per request that reaches Logos at the house speaker (gateway/voice_converse.py) and per chat
+message the fast path looks at (the agents' logos-fast-home plugin's ``op: try``, gateway/fast_home_api.py),
+kept :data:`KEEP_S` (14 days, at most :data:`MAX_ROWS`) in ``request-records.jsonl`` beside the speaker's
+timings (gateway/voice_timing.py, whose keeping this shares), owner-only::
+
+    {"id": "r1765000000123-4", "at": 1765000000.1, "where": "speaker", "device": "pe1", "agent": "household",
+     "handled_by": "nobody", "outcome": "not_answered", "reason": "model_off_game", "seconds": 0.4,
+     "path": [{"stage": "heard", "outcome": "ok", "seconds": 2.1},
+              {"stage": "wake", "outcome": "name"},
+              {"stage": "logos", "outcome": "no_match", "tried": ["timer", "basic", "routine", "list", "quick_command"],
+               "reason": "sounded_like_one"},
+              {"stage": "agent", "outcome": "not_handed", "model": "off", "reason": "model_off_game"},
+              {"stage": "answer", "outcome": "said"}]}
+
+- ``where``: ``speaker`` or ``chat``. ``device``: the speaker, cut short as the log has it. ``agent``: the
+  agent's own name in ``agents/`` (never a person's).
+- ``handled_by``: ``logos`` (the fixed layer did it), ``agent`` (it was handed to the agent), ``nobody``.
+- ``path``: the stages, in order, each only when it happened (the same shape as a routine's run,
+  gateway/routines.py: ``outcome`` and, when not done, a fixed ``reason``):
+  ``heard`` (speech to text; ``seconds`` of speech when Logos's own speech to text heard it. Why listening
+  stopped is not here: Home Assistant decides that and does not tell Logos),
+  ``wake`` (by ``name``, a held ``button``, a ``follow_up`` without the name, the ``stop_word`` of a ringing timer;
+  ``other`` where Home Assistant's own wake word wakes the speaker and Logos cannot tell which),
+  ``logos`` (the handlers ``tried``, and the ``handler`` that took it, or ``no_match``),
+  ``agent`` (handed over or not; ``model`` on, off or unknown; ``filler``: "One moment." was said; ``tools``: a
+  count), ``answer`` (``said``, ``chat``, ``nothing``).
+- ``outcome`` and ``reason``: how it ended for the person, from :data:`OUTCOMES` and :data:`REASONS`.
+
+**Never in a record**: the words heard, the answer, a person's name, a list item, a scene's or a light's name.
+:func:`clean` lets through only the keys and words listed in this file, numbers, and an agent's and a speaker's
+identifier; a scene the quick commands did not recognise is ``no_match``, not its name. So whoever manages
+Logos can see every agent's records, as they see every agent's runs (gateway/run_timeline.py), and learn only
+which layer answered and how it ended.
+
+Shown: in Activity (:func:`with_runs`, merged with the speaker runs it already had), to the agent itself
+(:func:`for_agent`, its ``recent_requests`` tool: "why didn't that work?"), and as a small "Done by Logos" on
+what Logos posted or answered in the chat (the plugins' ``org.logos.speaker`` ``by`` and ``org.logos.by``).
+"""
+from __future__ import annotations
+
+import itertools
+import logging
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional
+
+from gateway import voice_timing
+
+logger = logging.getLogger(__name__)
+
+FILE = "request-records.jsonl"
+KEEP_S = 14 * 86400
+MAX_ROWS = 4000
+KEY = "request_records"
+
+WHERE = ("speaker", "chat")
+HANDLED_BY = ("logos", "agent", "nobody")
+STAGES = ("heard", "wake", "logos", "agent", "answer")
+#: The fixed handlers, in the words a record keeps. ``basic``: the time, the date, the volume, a stop.
+HANDLERS = ("timer", "basic", "routine", "list", "quick_command", "scene")
+STAGE_OUTCOMES = {
+    "heard": ("ok",),
+    "wake": ("name", "button", "follow_up", "stop_word", "other", "none"),
+    "logos": ("done", "asked", "no_match", "handed"),
+    "agent": ("answered", "handed", "waiting", "not_handed", "not_reached", "not_for_me", "slow", "held", "not_said",
+              "failed"),
+    "answer": ("said", "chat", "nothing"),
+}
+OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_answered", "not_for_me", "refused")
+REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
+           "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word")
+MODEL = ("on", "off", "unknown")
+_AGENT = re.compile(r"[a-z0-9_-]{1,64}")
+_DEVICE = re.compile(r"[^A-Za-z0-9_.:-]")
+_NUM = (int, float)
+_ids = itertools.count(1)
+
+
+def _seconds(v: Any) -> Optional[float]:
+    if isinstance(v, _NUM) and not isinstance(v, bool) and 0 <= v < 86400:
+        return round(float(v), 2)
+    return None
+
+
+def _stage(raw: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(raw, Mapping) or raw.get("stage") not in STAGES:
+        return None
+    name = raw["stage"]
+    out: Dict[str, Any] = {"stage": name,
+                           "outcome": raw.get("outcome") if raw.get("outcome") in STAGE_OUTCOMES[name] else "ok"
+                           if name == "heard" else STAGE_OUTCOMES[name][-1]}
+    if raw.get("reason") in REASONS:
+        out["reason"] = raw["reason"]
+    sec = _seconds(raw.get("seconds"))
+    if sec is not None:
+        out["seconds"] = sec
+    if name == "logos":
+        if raw.get("handler") in HANDLERS:
+            out["handler"] = raw["handler"]
+        tried = [t for t in (raw.get("tried") or []) if t in HANDLERS] if isinstance(raw.get("tried"), (list, tuple)) else []
+        if tried:
+            out["tried"] = list(dict.fromkeys(tried))
+    if name == "agent":
+        if raw.get("model") in MODEL:
+            out["model"] = raw["model"]
+        if raw.get("filler"):
+            out["filler"] = True
+        tools = raw.get("tools")
+        if isinstance(tools, int) and not isinstance(tools, bool) and 0 < tools < 1000:
+            out["tools"] = tools
+    return out
+
+
+def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """Only the known keys and the known words, numbers rounded: nothing that was said can get in."""
+    at = row.get("at")
+    at = round(float(at), 1) if isinstance(at, _NUM) and not isinstance(at, bool) else round(time.time(), 1)
+    rid = str(row.get("id") or "")
+    agent = str(row.get("agent") or "")
+    out: Dict[str, Any] = {
+        "id": rid if re.fullmatch(r"r[0-9]{1,16}-[0-9]{1,9}", rid) else f"r{int(at * 1000)}-{next(_ids)}",
+        "at": at,
+        "where": row.get("where") if row.get("where") in WHERE else "speaker",
+        "agent": agent if _AGENT.fullmatch(agent) else "",
+        "handled_by": row.get("handled_by") if row.get("handled_by") in HANDLED_BY else "nobody",
+        "outcome": row.get("outcome") if row.get("outcome") in OUTCOMES else "not_answered",
+        "path": [s for s in (_stage(p) for p in (row.get("path") or [])[:12]) if s] if isinstance(row.get("path"), (list, tuple)) else [],
+    }
+    device = str(row.get("device") or "")
+    device = "" if _DEVICE.search(device) or len(device) > 80 else device[:12]     # an identifier, or nothing
+    if device and out["where"] == "speaker":
+        out["device"] = device
+    if row.get("reason") in REASONS:
+        out["reason"] = row["reason"]
+    sec = _seconds(row.get("seconds"))
+    if sec is not None:
+        out["seconds"] = sec
+    return out
+
+
+class Records(voice_timing.Timings):
+    """The last fortnight's requests: in memory, and appended to a file so a restart keeps them."""
+
+    keep_s = KEEP_S
+    max_rows = MAX_ROWS
+    clean = staticmethod(clean)
+    what = "request records"
+
+    def of(self, agent: str, days: float = 14) -> List[Dict[str, Any]]:
+        """One agent's records, oldest first."""
+        return [r for r in self.recent(days) if r["agent"] == agent]
+
+
+def register(app: Any, path: Optional[Path] = None) -> None:
+    app[KEY] = Records(path if path is not None else voice_timing.home() / FILE)
+    from gateway import model_ready
+    model_ready._state(app)                      # made now: a started app's keys are not added to
+
+
+def keep(app: Any, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """Add one record; never raises (a record not kept is never the request's problem)."""
+    try:
+        store: Optional[Records] = app.get(KEY)
+        return store.add(row) if store is not None else None
+    except Exception as e:
+        logger.info("request records: not kept (%s)", type(e).__name__)
+        return None
+
+
+# ── making one ────────────────────────────────────────────────────────────────────────────────
+
+def handler_of(intent: str, default: str = "quick_command") -> str:
+    """The fixed handler behind an answer's ``intent`` (the handlers' own short words, never a name)."""
+    i = str(intent or "")
+    if i.startswith("basic_"):
+        return "basic"
+    if i.startswith("timer") or i.startswith("alarm"):
+        return "timer"
+    if i == "routine":
+        return "routine"
+    if i.startswith("list"):
+        return "list"
+    if i.startswith("scene"):
+        return "scene"
+    return default if default in HANDLERS else "quick_command"
+
+
+#: How a turn the agent took ended (voice_converse's outcome) -> (the agent stage, the record's outcome, why).
+AGENT_ENDS = {
+    "ok": ("answered", "answered", ""),
+    "slow": ("slow", "in_chat", "took_too_long"),
+    "private_held": ("held", "in_chat", "private"),            # gateway/speaker_privacy.py OUTCOME
+    "unbacked": ("not_said", "not_answered", "not_backed"),     # gateway/claim_guard.py OUTCOME
+    "failed": ("failed", "not_answered", "agent_failed"),
+    "down": ("not_reached", "not_answered", "agent_down"),
+    "not_for_me": ("not_for_me", "not_for_me", ""),
+}
+
+
+def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: str = "name",
+                   speech_s: Optional[float] = None, tried: Any = (), handler: str = "", asked: bool = False,
+                   sounded: bool = False, end: str = "", reason: str = "", model: str = "", filler: bool = False,
+                   tools: int = 0, said: bool = True, logos_first: bool = False, handed: bool = False) -> Dict[str, Any]:
+    """One spoken request's record from what the turn knows as it ends.
+
+    ``end``: ``logos`` (the fixed ``handler`` took it; ``asked``: it asked something back), ``refused`` (with the
+    ``reason``), ``no_wake_word``, ``off`` or ``down`` (not ``handed``: the agent never got it), or how the agent's
+    turn ended (``handed``; :data:`AGENT_ENDS`). ``tried``: the fixed handlers looked at, in order. ``sounded``: it sounded like a quick
+    command and none matched. ``logos_first``: a routine's own steps were done before its last one went to the
+    agent."""
+    path: List[Dict[str, Any]] = [{"stage": "heard", "outcome": "ok", **({"seconds": speech_s} if speech_s else {})},
+                                  {"stage": "wake", "outcome": "none" if end == "no_wake_word" else wake}]
+    tried = [t for t in tried if t in HANDLERS]
+    if end == "logos":
+        path.append({"stage": "logos", "outcome": "asked" if asked else "done", "handler": handler, "tried": tried})
+        path.append({"stage": "answer", "outcome": "said" if said else "nothing"})
+        return {"where": "speaker", "agent": agent, "device": device, "at": at, "seconds": seconds, "path": path,
+                "handled_by": "logos", "outcome": "asked" if asked else "done"}
+    if tried:
+        path.append({"stage": "logos", "outcome": "handed", "handler": "routine", "tried": tried} if logos_first else
+                    {"stage": "logos", "outcome": "no_match", "tried": tried,
+                     **({"reason": "sounded_like_one"} if sounded else {})})
+    row: Dict[str, Any] = {"where": "speaker", "agent": agent, "device": device, "at": at, "seconds": seconds, "path": path}
+    if end == "no_wake_word":
+        row.update(handled_by="nobody", outcome="not_for_me", reason="no_wake_word")
+    elif end == "refused":
+        row.update(handled_by="nobody", outcome="refused", reason=reason or "voice_not_allowed")
+    elif end in ("off", "down") and not handed:
+        why = reason or ("agent_down" if end == "down" else "model_off")
+        path.append({"stage": "agent", "outcome": "not_reached" if end == "down" else "not_handed", "reason": why,
+                     **({"model": "off"} if end == "off" else {})})
+        row.update(handled_by="nobody", outcome="not_answered", reason=why)
+    else:
+        stage, outcome, why = AGENT_ENDS.get(end, AGENT_ENDS["failed"])
+        path.append({"stage": "agent", "outcome": stage, "model": model or "unknown", "filler": filler, "tools": tools,
+                     **({"reason": why} if why else {})})
+        row.update(handled_by="agent", outcome=outcome, **({"reason": why} if why else {}))
+    path.append({"stage": "answer", "outcome": "chat" if row["outcome"] == "in_chat" else "said" if said else "nothing"})
+    return row
+
+
+def chat_record(*, agent: str, at: float, seconds: float, tried: Any = (), handler: str = "", asked: bool = False,
+                handed_by_routine: bool = False, model: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """One chat message's record, as the fast path saw it: done by Logos, or handed to the agent (``waiting`` when
+    the model is known to be off: the agent answers when it is back, docs/model-downtime.md)."""
+    tried = [t for t in tried if t in HANDLERS]
+    row: Dict[str, Any] = {"where": "chat", "agent": agent, "at": at, "seconds": seconds}
+    if handler and not handed_by_routine:
+        row.update(handled_by="logos", outcome="asked" if asked else "done",
+                   path=[{"stage": "logos", "outcome": "asked" if asked else "done", "handler": handler, "tried": tried},
+                         {"stage": "answer", "outcome": "chat"}])
+        return row
+    off = bool(model) and model.get("on") is False
+    reason = str((model or {}).get("reason") or "model_off") if off else ""
+    row.update(handled_by="agent", outcome="waiting" if off else "handed", **({"reason": reason} if off else {}),
+               path=[{"stage": "logos", "outcome": "handed", "handler": "routine", "tried": tried} if handed_by_routine else
+                     {"stage": "logos", "outcome": "no_match", "tried": tried},
+                     {"stage": "agent", "outcome": "waiting" if off else "handed",
+                      "model": "off" if off else "on" if model and model.get("on") else "unknown",
+                      **({"reason": reason} if off else {})}])
+    return row
+
+
+# ── in words ────────────────────────────────────────────────────────────────────────────────
+
+HANDLER_WORDS = {"timer": "timer", "basic": "time, date or volume", "routine": "routine", "list": "list",
+                 "quick_command": "quick command", "scene": "scene"}
+REASON_WORDS = {
+    "model_off_game": "the AI computer was busy with a game",
+    "model_off": "the AI computer was off",
+    "agent_down": "{name} could not be reached",
+    "agent_failed": "something went wrong while {name} worked on it",
+    "took_too_long": "it took too long to say aloud",
+    "private": "it was private, so not said aloud",
+    "not_backed": "{name} said something was done that it had not done, so it was not said",
+    "no_match": "no fixed command matched",
+    "sounded_like_one": "it sounded like a quick command, and none matched",
+    "permission_off": "answering at the speaker is turned off for {name} in Permissions",
+    "voice_not_allowed": "{name} answers only its own people at the speaker",
+    "no_wake_word": "it was heard without the wake word",
+}
+WHERE_WORDS = {"speaker": "House speaker", "chat": "Chat message"}
+WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "follow_up": "A follow-up, without its name",
+              "stop_word": "Woken by “stop” while a timer rang", "none": "No wake word",
+              "other": "Woken by Home Assistant's own wake word, or a follow-up"}
+MODEL_WORDS = {"on": "the AI computer was on", "off": "the AI computer was off", "unknown": ""}
+
+
+def _why(reason: str, name: str) -> str:
+    return REASON_WORDS.get(reason, "").format(name=name)
+
+
+def _handler(rec: Mapping[str, Any]) -> str:
+    for s in rec.get("path") or []:
+        if s.get("stage") == "logos" and s.get("handler"):
+            return HANDLER_WORDS.get(s["handler"], "")
+    return ""
+
+
+def detail(rec: Mapping[str, Any], name: str) -> str:
+    """How it went, in one short line: "Done by Logos (quick command)", "Answered by Home", "Not answered: the AI
+    computer was busy with a game". ``name``: the agent's display name."""
+    outcome, why = rec.get("outcome"), _why(str(rec.get("reason") or ""), name)
+    kind = _handler(rec)
+    if rec.get("handled_by") == "logos":
+        return f"Logos asked which one ({kind})" if outcome == "asked" else f"Done by Logos ({kind})"
+    if outcome == "answered":
+        return f"Answered by {name}"
+    if outcome == "in_chat":
+        return f"Answered by {name} in the chat: {why}"
+    if outcome == "handed":
+        return f"Handed to {name}"
+    if outcome == "waiting":
+        return f"Waiting for {name}: {why}"
+    if outcome == "not_for_me":
+        return f"Not answered: {why or f'it was not meant for {name}'}"
+    return f"Not answered: {why}" if why else "Not answered"
+
+
+def steps(rec: Mapping[str, Any], name: str) -> List[str]:
+    """The stages in order, a plain line each."""
+    out: List[str] = []
+    for s in rec.get("path") or []:
+        stage, outcome, why = s.get("stage"), s.get("outcome"), _why(str(s.get("reason") or ""), name)
+        if stage == "heard":
+            out.append(f"Heard: {s['seconds']:g} s of speech" if s.get("seconds") else "Heard by the speaker")
+        elif stage == "wake":
+            out.append(WAKE_WORDS.get(outcome, ""))
+        elif stage == "logos":
+            tried = ", ".join(HANDLER_WORDS[t] for t in s.get("tried") or [] if t in HANDLER_WORDS)
+            kind = HANDLER_WORDS.get(s.get("handler"), "")
+            if outcome == "no_match":
+                out.append(f"Logos tried: {tried or 'its fixed commands'}. None matched"
+                           + (": it sounded like a quick command" if s.get("reason") == "sounded_like_one" else ""))
+            elif outcome == "handed":
+                out.append(f"Logos started the {kind}; its last step is {name}'s")
+            else:
+                out.append(f"Logos {'asked which one' if outcome == 'asked' else 'did it'}: {kind}")
+        elif stage == "agent":
+            if outcome == "not_handed":
+                out.append(f"Not handed to {name}: {why}")
+            elif outcome == "not_reached":
+                out.append(f"Not handed over: {why}")
+            elif outcome == "waiting":
+                out.append(f"Waiting for {name}: {why}; it answers when the AI computer is back")
+            else:
+                bits = [MODEL_WORDS.get(s.get("model"), ""), "“One moment.” said first" if s.get("filler") else "",
+                        f"{s['tools']} tool{'' if s['tools'] == 1 else 's'} used" if s.get("tools") else ""]
+                end = {"answered": "it answered", "handed": "", "not_for_me": "it took it as not meant for it",
+                       "slow": why, "held": why, "not_said": why, "failed": why}.get(outcome, "")
+                out.append(f"Handed to {name}" + "".join(f"; {b}" for b in bits + [end] if b))
+        elif stage == "answer":
+            out.append({"said": "Answer: said aloud", "chat": "Answer: in the chat", "nothing": "Answer: nothing said"}.get(outcome, ""))
+    return [line for line in out if line]
+
+
+# ── Activity: beside the runs it already shows ─────────────────────────────────────────────────
+
+SOURCE = "logos"               # a row that comes from a record, not from hermes's own sessions
+MATCH_BEFORE_S, MATCH_AFTER_S = 10.0, 90.0
+#: A record's outcome as the timeline's own word and why (gateway/run_timeline.py; ``skipped``: not answered,
+#: and not a failure).
+PILL = {"done": "done", "asked": "done", "answered": "done", "in_chat": "done", "handed": "done", "waiting": "queued",
+        "not_for_me": "skipped", "refused": "skipped", "not_answered": "failed"}
+
+
+def _shown(rec: Mapping[str, Any], name: str) -> Dict[str, Any]:
+    return {"handled": rec.get("handled_by"), "detail": detail(rec, name), "steps": steps(rec, name)}
+
+
+def with_runs(runs: List[Dict[str, Any]], records: List[Mapping[str, Any]], name: str) -> List[Dict[str, Any]]:
+    """The agent's runs with its request records put in, so nothing is counted twice:
+
+    - a spoken request the agent took already has a run (its ``voice-…`` session, read from hermes): the record
+      is joined to the nearest such run that started within :data:`MATCH_AFTER_S` of it, which then says who
+      handled it and shows its stages. When the record knows the answer was not said (not meant for it, not
+      backed by a call), the row says that;
+    - a spoken request the agent never got (Logos did it; the AI computer was off; the agent was down; refused)
+      has no run: it becomes a row of its own;
+    - a chat message Logos answered becomes a row of its own; one handed to the agent is its "Chat reply" run
+      already, and adds nothing.
+    """
+    out = [dict(r) for r in runs]
+    voice = [r for r in out if r.get("kind") == "voice" and r.get("source") != SOURCE]
+    used: set = set()
+    for rec in sorted(records, key=lambda r: r["at"]):
+        pill = PILL.get(rec.get("outcome"), "failed")
+        if rec.get("where") == "chat":
+            if rec.get("handled_by") != "logos":
+                continue
+        elif rec.get("handled_by") == "agent":
+            near = [r for r in voice if id(r) not in used and -MATCH_BEFORE_S <= r["start"] - rec["at"] <= MATCH_AFTER_S]
+            if near:
+                run = min(near, key=lambda r: abs(r["start"] - rec["at"]))
+                used.add(id(run))
+                run["request"] = _shown(rec, name)
+                if pill != "done":
+                    run["outcome"], run["why"] = pill, str(rec.get("reason") or "")
+                continue
+        secs = float(rec.get("seconds") or 0)
+        tools = sum(int(s.get("tools") or 0) for s in rec.get("path") or [] if s.get("stage") == "agent")
+        out.append({"start": rec["at"], "end": rec["at"] + secs, "kind": "voice" if rec.get("where") == "speaker" else "chat",
+                    "job": "", "sid": "", "source": SOURCE, "who": "", "outcome": pill,
+                    "why": str(rec.get("reason") or "") if pill in ("failed", "queued", "skipped") else "",
+                    "tools": tools, "used": [], "request": _shown(rec, name)})
+    out.sort(key=lambda r: r["start"], reverse=True)
+    return out
+
+
+# ── for the agent: "why didn't that work?" ───────────────────────────────────────────────────
+
+FOR_AGENT = 8
+TELL = ("These are the last requests made to you at the house speaker and in your chats, newest first, and what "
+        "handled each: Logos (fixed commands, no AI) or you. Answer from them, not from a guess. They hold no words: "
+        "you can say which way a request went and why it was or was not answered, never what was said. If nothing "
+        "here fits what they mean, say you have no record of it.")
+NONE_TELL = "There is no record of a recent request to you. Say so; do not guess what happened."
+
+
+def _ago(seconds: float) -> str:
+    s = max(0, int(seconds))
+    if s < 90:
+        return "a moment ago" if s < 20 else f"{s} seconds ago"
+    if s < 5400:
+        return f"{round(s / 60)} minutes ago"
+    if s < 36 * 3600:
+        return f"{round(s / 3600)} hours ago"
+    return f"{round(s / 86400)} days ago"
+
+
+def for_agent(store: Optional[Records], agent: str, name: str, now: Optional[float] = None,
+              limit: int = FOR_AGENT) -> Dict[str, Any]:
+    """The agent's ``recent_requests`` tool: its own speaker's and chats' last records, in plain fixed words
+    (``name``: its own display name, as the lines call it)."""
+    now = time.time() if now is None else now
+    rows = store.of(agent)[-max(1, min(20, int(limit))):][::-1] if store is not None else []
+    if not rows:
+        return {"done": True, "requests": [], "tell": NONE_TELL}
+    return {"done": True, "tell": TELL,
+            "requests": [{"when": time.strftime("%H:%M", time.localtime(r["at"])), "ago": _ago(now - r["at"]),
+                          "where": "the house speaker" if r["where"] == "speaker" else "the chat",
+                          "handled_by": {"logos": "Logos, without the AI", "agent": "you", "nobody": "nobody"}[r["handled_by"]],
+                          "what_happened": detail(r, name), "steps": steps(r, name)} for r in rows]}

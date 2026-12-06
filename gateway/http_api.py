@@ -538,6 +538,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _voice_converse.register(app)
     from gateway import voice_timing as _voice_timing    # how long each speaker turn took, end to end (numbers only)
     _voice_timing.register(app, hermes_home / _voice_timing.FILE)
+    from gateway import request_record as _request_record    # what handled each request and how it ended (fixed words only)
+    _request_record.register(app, hermes_home / _request_record.FILE)
     from gateway import health as _health                # Settings › Health: logos doctor's checks in plain words
     _health.register(app, hermes_home / _health.FILE)
     from gateway import speaker_voice as _speaker_voice  # Voice V1.2: each agent in its own voice on the speaker

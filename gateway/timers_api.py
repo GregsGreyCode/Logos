@@ -689,7 +689,7 @@ async def at_speaker(app: Any, agent: str, definition: Mapping[str, Any], words:
     if out.handled:
         fast = app.get("fast_home")
         if fast is not None and not out.ask:
-            fast.queue_post(agent, words, out.reply, who)      # posted in the agent's chat, like a quick command
+            fast.queue_post(agent, words, out.reply, who, by="logos")      # posted in the agent's chat, like a quick command
     return out
 
 

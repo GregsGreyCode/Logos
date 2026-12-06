@@ -35,6 +35,9 @@ so it is end-to-end encrypted like any of its replies:
   their switch (Settings › Speaker › "Private requests go to my chat with Home") is on and they have joined that chat
   (gateway/speaker_private.py); then the exchange is posted there, and that chat's conversation is told, instead of the
   home room. No room (or no answer): the home room, as before.
+- **Done by Logos** (6 Dec): an exchange Logos did itself (a quick command, a timer, a routine: handed over by
+  logos-fast-home with ``by: logos``) carries ``by: "logos"`` in ``org.logos.speaker``, and the Logos chat adds
+  "done by Logos" to its label. The agent's own answers carry nothing.
 - **Phone alerts follow Settings › Notifications › At the house speaker** (2 Dec): the post goes through
   the adapter's send, which logos-alert-text wraps; its note to Logos carries ``org.logos.speaker``'s who,
   late and held, so Logos never alerts the person who was there (unless the answer came late or was held as
@@ -164,9 +167,10 @@ def header_for(who: str, held: bool = False) -> str:
     return f"🔊 {who} at the house speaker:" if who else HEADER
 
 
-def content_for(heard: str, answer: str, late: bool, to_html=None, who: str = "", held: bool = False) -> dict:
+def content_for(heard: str, answer: str, late: bool, to_html=None, who: str = "", held: bool = False,
+                by: str = "") -> dict:
     """The Matrix message: the words heard, quoted, then the answer. A notice (quiet) unless the speaker said the
-    answer is in the chat: it came late, or it was held as private."""
+    answer is in the chat: it came late, or it was held as private. ``by``: ``logos`` when Logos did it itself."""
     heard = heard_of(heard)
     answer = str(answer or "").strip()[:MAX_ANSWER]
     body = f"{header_for(who, held)}\n> “{heard}”\n\n{answer}"
@@ -183,7 +187,8 @@ def content_for(heard: str, answer: str, late: bool, to_html=None, who: str = ""
                  f"<blockquote>“{html.escape(heard)}”</blockquote>{answer_html}")
     return {"msgtype": "m.text" if late or held else "m.notice", "body": body,
             "format": "org.matrix.custom.html", "formatted_body": formatted,
-            KEY: {"heard": heard, "late": bool(late), **({"held": True} if held else {}), **({"who": who} if who else {})}}
+            KEY: {"heard": heard, "late": bool(late), **({"held": True} if held else {}), **({"who": who} if who else {}),
+                  **({"by": "logos"} if by == "logos" else {})}}
 
 
 def mirror_text(heard: str, answer: str, who: str = "", held: bool = False, own: bool = False) -> str:
@@ -252,13 +257,14 @@ def _mirror(runner, room: str, heard: str, answer: str, who: str = "", held: boo
         logger.info("speaker chat: could not tell the chat conversation (%s)", type(e).__name__)
 
 
-async def _held_then_send(adapter, room: str, heard: str, answer: str, late: bool, who: str, session_id: str) -> tuple:
+async def _held_then_send(adapter, room: str, heard: str, answer: str, late: bool, who: str, session_id: str,
+                          by: str = "") -> tuple:
     """Ask Logos whether the answer was held as private and where it goes (off the loop), then post; returns
     ``(held, the room it was posted in)``."""
     held, own = False, ""
     if session_id and all(logos_settings().values()):
         held, own = await asyncio.get_running_loop().run_in_executor(None, ask_route, session_id)
-    content = content_for(heard, answer, late, getattr(adapter, "_markdown_to_html", None), who, held)
+    content = content_for(heard, answer, late, getattr(adapter, "_markdown_to_html", None), who, held, by)
     if own:
         content[KEY]["own"] = True
         try:
@@ -271,8 +277,9 @@ async def _held_then_send(adapter, room: str, heard: str, answer: str, late: boo
     return held, room
 
 
-def post(heard: str, answer: str, late: bool, conf=None, runner=None, who: str = "", session_id: str = "") -> bool:
-    """Hand the post to the gateway's loop; never waits for it."""
+def post(heard: str, answer: str, late: bool, conf=None, runner=None, who: str = "", session_id: str = "",
+         by: str = "") -> bool:
+    """Hand the post to the gateway's loop; never waits for it. ``by``: ``logos`` for an exchange Logos did itself."""
     conf = conf or settings()
     room = conf.get(ROOM_ENV, "")
     if not room:
@@ -284,7 +291,7 @@ def post(heard: str, answer: str, late: bool, conf=None, runner=None, who: str =
     if adapter is None or loop is None or not loop.is_running():
         logger.info("speaker chat: Matrix is not connected; not posted")
         return False
-    fut = asyncio.run_coroutine_threadsafe(_held_then_send(adapter, room, heard, answer, late, who, session_id), loop)
+    fut = asyncio.run_coroutine_threadsafe(_held_then_send(adapter, room, heard, answer, late, who, session_id, by), loop)
 
     def done(f):
         e = f.exception()

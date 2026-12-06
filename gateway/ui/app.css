@@ -2961,6 +2961,7 @@ html.dialog-open { overflow: hidden; }
 .mx-speaker .mx-voice-mic { background: var(--line); }
 .mx-speaker-label { display: block; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 .mx-speaker-heard { display: block; font-style: italic; line-height: 1.45; overflow-wrap: anywhere; }
+.mx-by-logos { display: block; margin-top: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 /* What speech-to-text heard, word by word (4 Dec): a tap on a word opens Fix a word (chat-fix.js). */
 .mx-echo { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
 .mx-w { all: unset; cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; }
@@ -4056,6 +4057,7 @@ button.run-row { cursor: pointer; }
 .run-more { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 0 0 10px calc(3.2em + 12px); }
 .run-more[hidden] { display: none; }
 .run-used { margin: 0; font-size: var(--t-sm); color: var(--ink); }
+.run-steps { flex: 1 0 100%; margin: 0; padding-left: 1.3em; font-size: var(--t-sm); color: var(--ink); line-height: 1.5; }
 .run-open { font-size: var(--t-sm); color: var(--accent-text); }
 @media (max-width: 599px) { .run-more { padding-left: 0; } }
 .run-time { white-space: nowrap; min-width: 3.2em; font-variant-numeric: tabular-nums; color: var(--muted); font-size: var(--t-sm); }

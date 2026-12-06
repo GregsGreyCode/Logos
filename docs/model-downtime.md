@@ -18,6 +18,7 @@ fallback: agents wait, and nothing is lost. People see this as "the AI computer 
 | A message waited over 12 hours | A short note instead of an answer: ask again if you still need it. |
 | Scheduled jobs | The weekly digest runs again the same day; the nightly brain tidy before 09:00. The morning briefing has already sent its plain version at 07:15. |
 | Noticeboard requests | Checked again every half hour until the agent has read them. |
+| A request at the house speaker | Logos tries it itself first (timers, quick commands, lists, routines work without the model). What it cannot do would go to the agent: it looks whether the model can answer (`gateway/model_ready.py`: the guard's state and the AI computer's watcher) and says one line at once, with the reason it knows: "... the AI computer is busy with a game, so Home can't work it out right now." or "... the AI computer is off, ...". The request is noted in the agent's chat as not done; it is **not** answered later (docs/voice.md, "What handled a request") |
 | Web chat (dashboard) | The message waits on the page (keep it open) and is sent by itself when the model server is back. The Logos logo shows it on every screen: grey while the AI computer is off. |
 
 ## The parts

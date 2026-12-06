@@ -556,7 +556,7 @@ async def at_speaker(app: Any, agent: str, definition: Mapping[str, Any], words:
     out = await attempt(app, agent, definition, words, where=device, who=who, lang=lang)
     fast = app.get("fast_home")
     if out.handled and fast is not None:
-        fast.queue_post(agent, words, out.reply, who)
+        fast.queue_post(agent, words, out.reply, who, by="logos")
     return out
 
 

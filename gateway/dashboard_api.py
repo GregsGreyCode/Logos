@@ -993,8 +993,12 @@ async def handle_timeline(request: web.Request) -> web.Response:
 
     Its people see it (on a shared agent: their own conversations, and its jobs); whoever manages Logos sees every
     agent's, as times, kinds and outcomes only (30 Nov). ``agents`` lists whose timelines this person may open.
-    Finished days come from gateway/activity_history.py; one read of the agent's records per load at most."""
-    from gateway import activity_history as ah, run_timeline
+    Finished days come from gateway/activity_history.py; one read of the agent's records per load at most.
+
+    6 Dec: requests at the house speaker and chat messages Logos answered itself come from Logos's own record of
+    each request (gateway/request_record.py), joined to the runs so nothing is counted twice; who sees which row is
+    still decided by ``run_timeline.view``."""
+    from gateway import activity_history as ah, request_record, run_timeline
     from gateway import households_api
     user = _user(request)
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
@@ -1041,6 +1045,9 @@ async def handle_timeline(request: web.Request) -> web.Response:
         runs = past + [r for r in runs if ah.day_of(r["start"]) == today_key]
         checks = {**past_checks, **{k: n for k, n in checks.items() if k == today_key}}
         jobs = {**past_jobs, **jobs}
+    records = request.app.get(request_record.KEY)
+    if records is not None:                                    # what handled each request, beside the runs
+        runs = request_record.with_runs(runs, records.of(name), out["display_name"])
     sole_owner = owners is not None and len(owners) == 1
     prefix = conversation_prefix(user["id"])
     seen = run_timeline.view(

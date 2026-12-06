@@ -21,6 +21,7 @@ export const OUTCOMES = {
   stopped: { word: 'Stopped', cls: '' },
   missed: { word: 'Missed', cls: 'wait' },
   working: { word: 'Working…', cls: 'good' },
+  skipped: { word: 'Not answered', cls: '' },   // a request nobody was meant to answer, or was allowed to: not a failure
 };
 const WHY = { ai_off: 'the AI computer was off', no_reply: 'no answer came' };
 // Kinds of run, in the charts' fixed colour order (a kind keeps its colour whatever is filtered).
@@ -85,20 +86,25 @@ const keep = (s) => (r) => (!s.kinds.size || s.kinds.has(r.kind)) && (!s.outcome
 
 // A row opens (tap or click) when there is more to it: which tools it used, in words, on your own runs (30 Nov:
 // the count in the row, the names when opened; never what they were asked), and its chat when it is yours.
+// A request at the house speaker, or a chat message Logos answered itself (6 Dec, gateway/request_record.py), says
+// what handled it ("Done by Logos (quick command)", "Answered by Home", "Not answered: the AI computer was busy
+// with a game") and opens to its stages in order: fixed words from the gateway, never what was said.
 const opened = new Set();                  // rows left open across the minute's refresh
 function runRow(r) {
   const o = OUTCOMES[r.outcome] || OUTCOMES.failed;
-  const why = r.outcome === 'queued' ? 'runs when the AI computer is back' : r.outcome === 'failed' ? WHY[r.why] || '' : '';
-  const meta = [took(r.seconds), tools(r.tools), why].filter(Boolean).join(' · ');
+  const why = r.detail ? '' : r.outcome === 'queued' ? 'runs when the AI computer is back' : r.outcome === 'failed' ? WHY[r.why] || '' : '';
+  const meta = [r.detail, took(r.seconds), tools(r.tools), why].filter(Boolean).join(' · ');
   const words = `${hhmm(r.start)} ${r.label}: ${o.word}${meta ? `, ${meta}` : ''}`;
   const cells = [h('span', { class: 'run-time' }, hhmm(r.start)),
     h('span', { class: 'run-what' }, h('span', { class: 'run-label' }, r.label), meta ? h('span', { class: 'run-meta' }, meta) : null),
     h('span', { class: `pill run-outcome ${o.cls}` }, o.word)];
   const used = (r.used || []).length ? h('p', { class: 'run-used' }, `Used: ${r.used.join(', ')}`) : null;
-  if (!used && !r.open) return h('div', { class: `run-item kind-${r.kind}`, role: 'listitem' }, h('div', { class: 'run-row', 'aria-label': words }, ...cells));
+  const stages = (r.steps || []).length ? h('ol', { class: 'run-steps', 'aria-label': 'What happened, in order' }, r.steps.map((line) => h('li', {}, line))) : null;
+  if (!used && !r.open && !stages) return h('div', { class: `run-item kind-${r.kind}`, role: 'listitem' }, h('div', { class: 'run-row', 'aria-label': words }, ...cells));
   const key = `${r.start} ${r.label}`;
   const more = h('div', { class: 'run-more', hidden: !opened.has(key) },
-    used || (r.tools ? null : h('p', { class: 'run-used' }, 'No tools used.')),
+    stages,
+    used || (r.tools || stages ? null : h('p', { class: 'run-used' }, 'No tools used.')),
     r.open ? h('a', { class: 'run-open', href: r.open }, 'Open the chat ›') : null);
   const btn = h('button', { type: 'button', class: 'run-row opens', 'aria-expanded': String(opened.has(key)), 'aria-label': words }, ...cells);
   btn.addEventListener('click', () => {

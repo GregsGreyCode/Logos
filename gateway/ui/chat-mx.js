@@ -845,9 +845,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     } else if (fromAgent && content['org.logos.speaker'] && typeof content['org.logos.speaker'].heard === 'string') {
       // Said through the house speaker (V1.3, logos-speaker-chat): the words heard, then the agent's answer.
       // Who spoke is not known, so it is the agent's message quoting them, never shown as someone's own.
+      // "done by Logos" (6 Dec): Logos did it itself, without the agent (a quick command, a timer, a routine).
       const sp = content['org.logos.speaker'], all = String(content.body || ''), cut = all.indexOf('\n\n');
       body = [h('div', { class: 'mx-speaker' }, h('span', { class: 'mx-voice-mic', 'aria-hidden': 'true' }, icon(ICONS.mic)),
-        h('div', {}, h('span', { class: 'mx-speaker-label' }, `${typeof sp.who === 'string' && sp.who ? `${sp.who} at the house speaker` : 'Heard at the house speaker'}${sp.held ? ' · private, not said aloud' : sp.late ? ' · answered here' : ''}`),
+        h('div', {}, h('span', { class: 'mx-speaker-label' }, `${typeof sp.who === 'string' && sp.who ? `${sp.who} at the house speaker` : 'Heard at the house speaker'}${sp.held ? ' · private, not said aloud' : sp.late ? ' · answered here' : ''}${sp.by === 'logos' ? ' · done by Logos' : ''}`),
           h('q', { class: 'mx-speaker-heard' }, ...heardWords(sp.heard, ev.getId())))),
       ...markdown(cut >= 0 ? all.slice(cut + 2) : all)];
       heardText = sp.heard;
@@ -860,6 +861,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     } else {
       const plainBody = stripReplyFallback(String(content.body || ''));
       body = mine ? [plainBody] : markdown(plainBody);
+      // A chat message Logos answered itself, without the agent (6 Dec; the agent's logos-fast-home plugin marks
+      // the reply as it sends it): said quietly under it, so it is plain which of the two answered.
+      if (fromAgent && content['org.logos.by'] === 'logos') body.push(h('span', { class: 'mx-by-logos' }, 'Done by Logos'));
     }
     const inReplyTo = content['m.relates_to']?.['m.in_reply_to']?.event_id;
     // An agent marks every answer as a reply to the message it answers: a quote of the message just above
