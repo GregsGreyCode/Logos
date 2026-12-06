@@ -95,6 +95,26 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   await page.evaluate(([l, t, m]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = m; }, lookNow);
   await fromServer.locator('.mx-quote').click(); await page.waitForTimeout(200);
   ok(await page.locator('.log .msg.user').first().evaluate((el) => el.classList.contains('flash')), `${tag}: a tap on your own quote shows the message it answers`);
+  // A voice message of your own is all words, each a button (a tap fixes it): on a phone a hold on a word still
+  // brings the row, so it can be replied to (6 Dec); the Fix sheet does not open with it.
+  if (tag === 'phone') {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Book the dentist and ask about Sunday', 'org.logos.voice': { seconds: 3 } }, '@gary:test'));
+    await page.waitForTimeout(800);
+    const word = page.locator('.mx-turn.me .mx-voice-words button.mx-w', { hasText: 'dentist' });
+    const at = await word.boundingBox();
+    const ev = { pointerType: 'touch', pointerId: 7, isPrimary: true, bubbles: true, clientX: at.x + 5, clientY: at.y + 5 };
+    await word.dispatchEvent('pointerdown', ev); await page.waitForTimeout(600);
+    const again = page.locator('.mx-turn.me .mx-voice-words button.mx-w', { hasText: 'dentist' });
+    await again.dispatchEvent('pointerup', ev); await page.waitForTimeout(300);
+    ok(await page.locator('.mx-picker .mx-reply').isVisible(), `${tag}: a hold on a word of your own voice message brings its row`);
+    ok(await page.locator('input[id^="fx-heard-"]').count() === 0, `${tag}: and no Fix sheet`);
+    await page.locator('.mx-picker .mx-reply').click(); await page.waitForTimeout(200);
+    ok(/Book the dentist/.test(await bar.innerText()), `${tag}: Reply quotes your own voice message`);
+    await page.locator('.mx-reply-x').click();
+    await again.tap(); await page.waitForTimeout(400);
+    ok(await page.locator('input[id^="fx-heard-"]').isVisible(), `${tag}: a tap on the word still opens Fix a word`);
+  }
   await page.waitForTimeout(1300);
   if (tag === 'desktop') await page.screenshot({ path: `${out}/desk/reply_and_tap.png` });
   ok(!errs.length, `${tag}: no page errors (${errs.join('; ').slice(0, 120)})`);

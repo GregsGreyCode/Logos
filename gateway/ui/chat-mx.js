@@ -986,12 +986,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape);
   off.push(() => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); });
   function longPress(el, fire) {
-    let t = null, x = 0, y = 0;
+    let t = null, x = 0, y = 0, held = 0;
     const stop = () => { clearTimeout(t); t = null; };
+    el.addEventListener('click', (e) => { if (Date.now() - held < 700 && e.target.closest('.mx-w')) { e.stopPropagation(); e.preventDefault(); } }, true);
     el.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' || e.target.closest('a, button, summary')) return;
+      // A heard word (a button: a tap fixes it) still takes the hold (6 Dec: on a phone a voice message of your own,
+      // all words, had no way to its row, so no Reply to it); the tap that ends the hold then fixes nothing.
+      if (e.pointerType === 'mouse' || e.target.closest('a, button:not(.mx-w), summary')) return;
       x = e.clientX; y = e.clientY; stop();
-      t = setTimeout(() => { t = null; navigator.vibrate?.(10); fire(); }, 450);
+      t = setTimeout(() => { t = null; held = Date.now(); navigator.vibrate?.(10); fire(); }, 450);
     });
     el.addEventListener('pointermove', (e) => { if (t && Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => el.addEventListener(n, stop));
