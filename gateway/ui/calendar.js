@@ -14,6 +14,7 @@ import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
 import { installHint } from './calendar-app.js';
+import { movableAdd } from './calendar-add-move.js';
 import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySettings, TAG_WORDS, TAGS } from './energy.js';
 
 const MIN = 60000;
@@ -1137,6 +1138,9 @@ export async function calendarView(root, rest, state) {
     try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* fine */ }
     load();
   });
+  // On a phone, held and dragged, the round Add goes where you leave it (6 Dec; calendar-add-move.js): before the click
+  // below, so the release after a hold adds nothing.
+  const stillAdd = movableAdd(addBtn);
   addBtn.addEventListener('click', () => editor(null, view === 'month' ? selected : day, addBtn));
   // On a phone, a swipe across the month moves to the next or the last one.
   function swipe(el) {
@@ -1605,7 +1609,7 @@ export async function calendarView(root, rest, state) {
   state.refresh = () => { loadDrafts(); return load(true); };
   loadDrafts();
   await load();
-  return () => { alive = false; closeJump(); window.removeEventListener('scroll', scrolled); phone.removeEventListener('change', onPhone); keySize.disconnect(); placeNav(); document.removeEventListener('keydown', onKey); if (card) card.close(); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
+  return () => { alive = false; stillAdd(); closeJump(); window.removeEventListener('scroll', scrolled); phone.removeEventListener('change', onPhone); keySize.disconnect(); placeNav(); document.removeEventListener('keydown', onKey); if (card) card.close(); for (const l of document.querySelectorAll('.cal-layer')) l.remove(); };
 }
 
 // ── Home's Month widget (27 Nov): this month small; a tap opens the Calendar. Full: today's events under it;

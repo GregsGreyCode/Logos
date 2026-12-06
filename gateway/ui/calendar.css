@@ -316,14 +316,18 @@
   .cal-tools .cal-today { order: 2; flex: none; min-height: 36px; }
   .cal-views { order: 3; flex: 1 1 100%; }
   .cal-views button { flex: 1 1 0; justify-content: center; padding: 0 6px; min-height: 32px; }
-  /* Add is a round button over the bottom right, in reach of the thumb (an agent's request, 4 Dec). On 3 Dec it
+  /* Add is a round button over the bottom right corner, in reach of the thumb (an agent's request, 4 Dec). On 3 Dec it
      had gone to the end of the row because it hid "+1 more" in the last week: so the page keeps room under its
-     last line (below), enough to scroll anything out from under the button. 6 Dec (a person's drawing on a
-     screenshot): one button's width in from the corner and a little lower, where the thumb lands without a stretch. */
-  .cal-tools .btn.small.cal-add { position: fixed; z-index: 15; right: 72px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 10px);
+     last line (below), enough to scroll anything out from under the button. (6 Dec: moved a button's width in for a
+     day, then back: the corner is the place to start from, and each person drags it where they like, below.) */
+  .cal-tools .btn.small.cal-add { position: fixed; z-index: 15; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
     width: 56px; height: 56px; min-height: 56px; padding: 0; margin: 0; border-radius: 50%; justify-content: center; gap: 0; font-size: 0;
     box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
   .cal-tools .btn.small.cal-add .icon { width: 26px; height: 26px; }
+  /* Held, it comes loose and follows the finger to where you want it (a request, 6 Dec; calendar-add-move.js keeps
+     the place with your login and sets left/top itself). No page scroll or text menu starts from a press on it. */
+  .cal-tools .btn.small.cal-add { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .cal-tools .btn.small.cal-add.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }
   .page.calendar { padding-bottom: 88px; }
   .cal-legend { margin-left: -16px; padding-left: 16px; }
   .cal-views button { min-width: 0; }

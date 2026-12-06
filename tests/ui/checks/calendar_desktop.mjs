@@ -160,7 +160,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
           && t.top >= top.top && t.bottom <= top.bottom, oneLine: t.height < line * 1.5,
         noName: !name.offsetParent, today: getComputedStyle(document.querySelector('.cal-today')).display === 'none',
         row2: vw.top >= top.bottom && vw.top - top.bottom < 24,
-        add: ad.right <= innerWidth - 12 && ad.left > innerWidth / 2 && ad.bottom <= bar.top - 8 && ad.top > innerHeight / 2 && Math.round(ad.width) === 56 && Math.round(ad.height) === 56
+        add: ad.right <= innerWidth - 12 && ad.left > innerWidth / 2 && ad.bottom <= bar.top - 12 && ad.top > innerHeight / 2 && Math.round(ad.width) === 56 && Math.round(ad.height) === 56
           && getComputedStyle(document.querySelector('.cal-add')).position === 'fixed' && document.querySelector('.cal-add').getAttribute('aria-label') === 'Add an event',
         th: Math.round(t.height), lh: line, wide: document.documentElement.scrollWidth > innerWidth + 1, text: document.querySelector('.cal-title').textContent };
     });

@@ -316,6 +316,12 @@ def _pref_ok(key: str, value: Any) -> bool:
         # The Calendar screen's switches, kept with your login (F53): the calendar keys you switched off, each once
         return (isinstance(value, list) and len(value) <= 40 and len(set(value)) == len(value)
                 and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) for k in value))
+    if key == "calendar_add_at":
+        # Where a phone's round Add on the Calendar was dragged to (6 Dec; gateway/ui/calendar-add-move.js): its centre
+        # as fractions of the screen's width and height; None puts it back where the style sheet has it
+        return value is None or (isinstance(value, dict) and set(value) == {"x", "y"}
+                                 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
+                                         for v in value.values()))
     if key == "whats_new_seen":
         # The version last shown in What's new, and the days it was shown and looked for (gateway/whats_new.py)
         from gateway.whats_new import valid_state

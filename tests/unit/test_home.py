@@ -868,3 +868,10 @@ def test_signout_chat_pref_values():
     from gateway import dashboard_api as d
     assert all(d._pref_ok("signout_chat", v) for v in ("ask", "keep", "drop"))
     assert not any(d._pref_ok("signout_chat", v) for v in ("", "always", True, None))
+
+
+def test_where_the_calendars_add_button_was_dragged_to_is_two_fractions_or_nothing():
+    from gateway import dashboard_api as d
+    assert all(d._pref_ok("calendar_add_at", v) for v in (None, {"x": 0, "y": 1}, {"x": 0.25, "y": 0.613}))
+    assert not any(d._pref_ok("calendar_add_at", v) for v in ("", {}, {"x": 0.5}, {"x": 0.5, "y": 1.2}, {"x": -0.1, "y": 0.5},
+                                                              {"x": True, "y": 0.5}, {"x": "0.5", "y": 0.5}, {"x": 0.5, "y": 0.5, "z": 1}, [0.5, 0.5]))

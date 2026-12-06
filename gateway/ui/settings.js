@@ -184,6 +184,12 @@ function layoutPage(admin) {
         onPick: (v) => { setHand(v); say(note, setPref('hand', v)); },
         options: [{ value: 'right', label: 'Right', short: 'Thumb controls on the right' },
           { value: 'left', label: 'Left', short: 'Thumb controls on the left' }] }) }),
+    // The Calendar's round Add, once dragged somewhere on a phone (6 Dec; calendar-add-move.js): back to its usual corner.
+    getPref('calendar_add_at', null) ? (() => {
+      const row = actionRow({ title: 'Calendar’s Add button', short: 'You moved it. Hold it and drag to move it again.', label: 'Put back', cls: 'cal-add-back',
+        onClick: () => { say(note, setPref('calendar_add_at', null)); row.button.disabled = true; } });
+      return row;
+    })() : null,
     // F51: your phone's bottom bar, and (3 Dec) the side menu of a computer or tablet, each shown as it is (tab-bar-pick.js).
     tabBarRow(admin)),
   group('Your computer', onPhone ? null : arrange(), sideBarRow(admin))];
