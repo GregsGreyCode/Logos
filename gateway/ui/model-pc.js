@@ -90,17 +90,17 @@ function linkSheet(repaint) {
   const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The line to paste into PowerShell on the PC', 'data-fs-ignore': '' });
   formSheet({ title: 'Link the model PC', save: 'Make the line', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
     body: [h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
-      h('p', { class: 'when' }, 'Logos makes a token for the PC and shows one line to paste into PowerShell there, once. A PC linked before stops being linked: paste the new line on it.'),
+      h('p', { class: 'when' }, 'Logos shows one line to paste into PowerShell on the PC, once. It installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher and links the PC. Windows asks once to let the local network reach the model. A PC linked before stops being linked: paste the new line on it.'),
       line],
     onSave: async ({ msg }) => {
       let url;
       try { url = new URL(where.value); } catch (e) { return 'That is not an address.'; }
       if (!/^https?:$/.test(url.protocol)) return 'An address starting with http:// or https:// is needed.';
-      const r = await send('POST', `${PATH}/link`);
-      if (!r.ok || !r.out.token) return r.out.error || 'Could not make the token.';
-      line.value = `Set-Content C:\\llama\\logos-link.json '${JSON.stringify({ url: url.origin, token: r.out.token })}'`;
+      const r = await send('POST', `${PATH}/link`, { url: url.origin });
+      if (!r.ok || !r.out.line) return r.out.error || 'Could not make the line.';
+      line.value = r.out.line;
       line.hidden = false; where.readOnly = true;
-      msg.textContent = 'Copy this line now: it is not shown again. The watcher picks it up within 10 seconds.';
+      msg.textContent = 'Copy this line now: it is not shown again. The PC shows here within 10 seconds of it finishing.';
       line.focus(); line.select();
       repaint();
       return null;
