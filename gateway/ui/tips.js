@@ -48,7 +48,7 @@ export const SETS = [
   // ---------------------------------------------------------------- A chat with an agent
   { key: 'chat', screen: 'chat', steps: [
     { title: 'Type or speak', text: 'Write a message, or tap the microphone and talk. Tap ■ to send it, or the bin to throw it away.', at: '.mic-btn' },
-    { title: 'Tap a message', text: 'Tap or hold a message for emoji, Reply and Copy. ❓ asks your agent to explain more, 🔁 to try again.' },
+    { title: 'Tap a message', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.' },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
   { key: 'chat.phone', screen: 'chat', only: 'phone', steps: [
@@ -61,7 +61,7 @@ export const SETS = [
   ] },
   { key: 'chat.2', screen: 'chat', news: true, steps: [
     { title: 'Tap to record', text: 'A voice message is a tap, not a hold: tap the microphone, talk, then tap ■ to send it.', at: '.mic-btn' },
-    { title: 'Tap a message', text: 'Tap or hold a message for emoji, Reply and Copy. ❓ asks your agent to explain more, 🔁 to try again.' },
+    { title: 'Tap a message', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.' },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
   // ---------------------------------------------------------------- A group chat
