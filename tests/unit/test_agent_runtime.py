@@ -1769,3 +1769,12 @@ def test_plan_kinds_monitor_runs_the_model_only_when_a_new_event_waits():
     one = m.fingerprint({"waiting": 2, "fingerprint": "ab"}, "")
     assert one == m.fingerprint({"waiting": 2, "fingerprint": "ab"}, one)          # the same events: no new run
     assert one != m.fingerprint({"waiting": 2, "fingerprint": "cd"}, one)
+
+
+def test_the_soul_limit_follows_the_agents_context():
+    """One character for each token of context, never under the floor: a larger window allows more (7 Dec)."""
+    from gateway.agent_runtime import SOUL_MAX_CHARS, soul_max_chars
+    assert soul_max_chars(118_784) == 118_784
+    assert soul_max_chars(262_144) == 262_144
+    assert soul_max_chars(65_536) == SOUL_MAX_CHARS == 80_000
+    assert soul_max_chars(0) == soul_max_chars(None) == soul_max_chars("x") == SOUL_MAX_CHARS

@@ -48,6 +48,17 @@ RUNNING = ("waiting", "restarting")
 CHAT_KEYS = ("display_name", "voice_echo", "speaker_name", "speaker_think")
 
 
+
+def _soul_most(runtime, name, agent) -> int:
+    """The most characters this agent's SOUL.md may have: it follows the agent's context (agent_runtime.soul_max_chars),
+    the context `up` last gave it, as remembered beside the model's window; nothing is asked of the model server."""
+    from gateway import agent_runtime as ar
+    try:
+        seen = json.loads(runtime.model_windows_file().read_text())      # what `up` last gave this agent
+        return ar.soul_max_chars(seen.get(f"agent {name}") or (agent.get("model") or {}).get("context_length"))
+    except Exception:
+        return ar.SOUL_MAX_CHARS
+
 def _err(status: int, error: str, message: str = "", **extra) -> web.Response:
     return web.json_response({"error": error, "message": message, **extra}, status=status)
 
@@ -326,7 +337,7 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         "name": name, "display_name": str(agent.get("display_name") or name),
         "shared": owners is None or len(owners) > 1,
         "soul": {"text": own, "default": S.default_soul(runtime.repo, agent), "custom": S.soul_file(env, name) is not None,
-                 "limit": S.SOUL_LIMIT, "total": total, "total_limit": ar.SOUL_MAX_CHARS,
+                 "limit": S.SOUL_LIMIT, "total": total, "total_limit": _soul_most(runtime, name, agent),
                  "history": S.history(env, name)},
         "changes": S.changes(env, name),
         "model": {"default": str(m.get("default") or ""), "context_length": int(m.get("context_length") or 0),
@@ -372,8 +383,9 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
     if soul_op and soul_op[0] == "save":
         own = S.own_soul(runtime.repo, env, agent)
         total = len(runtime.soul_text(agent)) - len(own.rstrip()) + len(soul_op[1].rstrip())
-        if total > ar.SOUL_MAX_CHARS:
-            raise S.Invalid(f"With the shared rules that comes to {total:,} characters; the most is {ar.SOUL_MAX_CHARS:,}. Shorten it.")
+        most = _soul_most(runtime, name, agent)
+        if total > most:
+            raise S.Invalid(f"With the shared rules that comes to {total:,} characters; the most is {most:,}. Shorten it.")
 
     names = {k: body[k] for k in ("display_name", "speaker_name") if k in body}
     if names:

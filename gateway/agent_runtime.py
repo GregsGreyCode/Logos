@@ -56,6 +56,17 @@ MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_
 #: The advisor tools let through the sandbox rule (gateway/advisor_service.py TOOL_NAMES).
 ADVISOR_TOOLS = ("ask_advisor", "advisor_answer", "advisor_budget", "request_more_budget")
 SOUL_MAX_CHARS = 80_000            # hermes context_file_max_chars (40,000 until 28 Nov, 60,000 until 7 Dec: about 20k tokens at most, a sixth of the 119k each agent has); `up` refuses a SOUL.md longer than this
+
+
+def soul_max_chars(context_tokens: Any = 0) -> int:
+    """The most characters an agent's SOUL.md may have: one for each token of the agent's context, and
+    never under SOUL_MAX_CHARS. At about four characters a token that is a quarter of the context, so a model
+    with a larger window allows more without anybody editing a number (7 Dec; a fixed 60,000 before)."""
+    try:
+        return max(SOUL_MAX_CHARS, int(context_tokens or 0))
+    except (TypeError, ValueError):
+        return SOUL_MAX_CHARS
+
 MAX_TURNS = 40      # model calls in one task, any task (chat, voice, scheduled)
 LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time",
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
@@ -856,7 +867,7 @@ class AgentRuntime:
         # The whole SOUL.md, never cut: hermes caps context files at 20,000 characters for a 64k window
         # and drops the middle of a longer one (keeping 70% head, 20% tail), so rules vanished
         # silently once the shared rules passed it (20 Nov, 21.8k-23.8k). ~24k chars is ~6k tokens.
-        cfg["context_file_max_chars"] = SOUL_MAX_CHARS
+        cfg["context_file_max_chars"] = soul_max_chars((agent.get("model") or {}).get("context_length"))
         # Scheduled messages arrive as written: no "Cronjob Response: <name> (job_id: ...)" header and
         # "To stop or manage this job..." footer around them in the chat.
         # mirror_delivery: what a job sends to a chat is also written into that chat's session, so
@@ -2218,9 +2229,11 @@ class AgentRuntime:
         else:
             print("model: not checked or loaded (--no-model-load)")
         soul = self.soul_text(agent)
-        if len(soul) > SOUL_MAX_CHARS:
-            raise AgentRuntimeError(f"SOUL.md is {len(soul)} characters, over {SOUL_MAX_CHARS}: hermes would cut "
-                                    "the middle of it. Shorten the rules or raise SOUL_MAX_CHARS.")
+        most = soul_max_chars(agent["model"].get("context_length"))
+        if len(soul) > most:
+            raise AgentRuntimeError(f"SOUL.md is {len(soul)} characters, over {most}: hermes would cut the middle of it. "
+                                    "Shorten the rules, or give the agent a larger context (the limit is one character "
+                                    "for each token of it, and at least SOUL_MAX_CHARS).")
         self.put(home, "SOUL.md", soul)
         if nb.uses_noticeboard(agent):
             try:
