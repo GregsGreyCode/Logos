@@ -392,6 +392,10 @@ def test_a_long_uncommon_bare_name_has_the_second_check():
     assert wake.second_check(kept[0]) and not wake.second_check(kept[1])
     assert wake.second_check({"phrase": "Hey Finn"})                 # a phrase with a call: always
     assert wake.bare("Alexa") and not wake.bare("Hey Alexa")
+    w = wake.willing_phrase(kept[0])                                 # more willing still: the words decide
+    assert (w["threshold"], w["boost"]) == (wake.BARE_LENIENT_THRESHOLD, wake.BARE_LENIENT_BOOST)
+    w = wake.willing_phrase({"phrase": "Hey Finn", "threshold": 0.1, "boost": 1.0})
+    assert (w["threshold"], w["boost"]) == (wake.LENIENT_THRESHOLD, wake.LENIENT_BOOST)
 
 
 def test_the_second_check_of_a_bare_name_wants_the_name_itself():

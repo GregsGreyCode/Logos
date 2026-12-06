@@ -62,6 +62,10 @@ MIN_THRESHOLD, MAX_THRESHOLD = 0.05, 0.95
 # speaker wakes only if the words have the name in them. The audio is sent marked as a check, so nothing of it
 # is kept there and it never reaches the voice prints.
 LENIENT_THRESHOLD, LENIENT_BOOST = 0.05, 2.5
+# A bare name with the second check (second_check, below): its willing spotter is more willing still, since
+# speech-to-text then has to have written the name itself (6 Dec: at 0.05 it stayed silent on 2 to 4 of one
+# person's 10 "Alexa", each of which speech-to-text wrote correctly).
+BARE_LENIENT_THRESHOLD, BARE_LENIENT_BOOST = 0.02, 4.0
 CHECK_S = 2.0                # the audio sent: the name ends about now
 CHECK_TIMEOUT_S = 2.5
 CHECK_NAME = "logos-wake-check"   # Wyoming transcribe name: gateway/stt.py answers words only
@@ -181,6 +185,13 @@ def second_check(p: Mapping) -> bool:
     gateway/wake_host.py for a name that is long and no ordinary word, like "Alexa"); "Finn" or "Home" said in a
     conversation must not wake anything (28 Nov), so those wake only when the first spotter is sure."""
     return not bare(p["phrase"]) or p.get("check") is True
+
+
+def willing_phrase(p: Mapping) -> dict:
+    """The phrase as the second check's willing spotter listens for it."""
+    t, b = (BARE_LENIENT_THRESHOLD, BARE_LENIENT_BOOST) if bare(p["phrase"]) and second_check(p) else \
+        (LENIENT_THRESHOLD, LENIENT_BOOST)
+    return dict(p, threshold=min(p["threshold"], t), boost=max(p.get("boost", BOOST), b))
 
 
 def says_bare(text: str, phrase: str) -> bool:
@@ -526,8 +537,7 @@ class Spotter:
         self.kws = spotter(kfile)
         self.lenient = None
         if self.check_address:
-            willing = [dict(p, threshold=min(p["threshold"], LENIENT_THRESHOLD), boost=max(p["boost"], LENIENT_BOOST))
-                       for p in self.phrases]
+            willing = [willing_phrase(p) for p in self.phrases]
             lfile = os.path.join(self.tmp_dir, "keywords-willing.txt")
             with open(lfile, "w") as f:
                 f.write("\n".join(keyword_lines(willing, self.encode)) + "\n")
