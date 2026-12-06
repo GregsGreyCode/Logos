@@ -597,7 +597,32 @@ def lights(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
             if now:
                 room["now"] = {k: now[k] for k in ("rgb", "kelvin") if k in now}
         rooms.append(room)
+    # Scenes (6 Dec): each room's saved scenes, by name, for the room's sheet on Home. A house without scenes, or an
+    # agent that may not have them, simply has none here.
+    try:
+        listed = rpc_result((post or _post)(host.url(), _call("list_scenes", {}), token)).get("scenes")
+    except Exception:
+        listed = None
+    by_room = {str(g.get("room") or "").strip().lower(): [str(n) for n in g.get("scenes") or [] if n]
+               for g in (listed if isinstance(listed, list) else []) if isinstance(g, Mapping)}
+    for room in rooms:
+        names = by_room.get(str(room.get("room") or "").strip().lower())
+        if names:
+            room["scenes"] = names
     return {"rooms": rooms}
+
+
+def set_scene(runtime: Any, agent: str, scene: str, room: str, post=None) -> Dict[str, Any]:
+    """Home's Lights widget: switch ``room`` to one of its saved scenes, by the names :func:`lights` gave."""
+    from gateway import house_host
+    host = house_host.HouseHost(runtime)
+    token = getattr(host, "screen_token", host.token_for)(agent)
+    if not token:
+        return {"error": "no_house"}
+    try:
+        return rpc_result((post or _post)(host.url(), _call("activate_scene", {"scene": scene, "room": room}), token))
+    except Exception as e:
+        return {"error": "house_unavailable", "message": str(e)[:200]}
 
 
 def _light_colour(l: Mapping[str, Any]) -> Dict[str, Any]:

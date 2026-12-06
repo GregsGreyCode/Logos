@@ -1985,6 +1985,16 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .home-colour-swatch[aria-pressed="true"] .home-colour-name { font-weight: 600; }
 .home-colour-swatch:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .home-colour-note:empty { display: none; }
+/* Scenes (6 Dec): a room's saved scenes in its sheet, above the colours; a room with scenes and no colour has a plain
+   button with three dots. */
+.home-light-colour.scenes { background: var(--surface) radial-gradient(circle, var(--muted) 1.7px, transparent 2.2px) center / 7px 7px repeat-x content-box; padding: 0 2px; }
+.home-scenes { display: flex; flex-wrap: wrap; gap: 8px; }
+.home-scene { min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+  color: var(--ink); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.home-scene[aria-pressed="true"] { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text); font-weight: 600; }
+.home-scene:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.home-sheet-label { margin: 14px 0 8px; }
+.home-sheet-label:first-child { margin-top: 0; }
 /* Home is yours to arrange (22 Nov): Edit Home, drag by the handle, ✕ to take off, Add to put back. */
 .home-widgets { display: flex; flex-direction: column; gap: 22px; }
 .home-widget.off { display: none !important; }

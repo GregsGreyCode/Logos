@@ -188,6 +188,37 @@ def test_lights_say_which_rooms_take_a_colour_and_send_one(monkeypatch):
     assert calls[-1] == {"targets": ["Lounge"], "on": True, "kelvin": 4000, "able_only": True}
 
 
+def test_lights_list_each_rooms_scenes_and_set_one(monkeypatch):
+    """6 Dec: Home's Lights widget offers a room's saved scenes in the room's sheet."""
+    from gateway import house_host
+
+    class Host:
+        def __init__(self, rt): pass
+        def token_for(self, name): return "tok"
+        def url(self): return "http://house/mcp"
+    monkeypatch.setattr(house_host, "HouseHost", Host)
+    calls, refuse = [], []
+
+    def post(url, body, token):
+        req = json.loads(body)
+        calls.append((req["params"]["name"], req["params"]["arguments"]))
+        if req["params"]["name"] == "list_lights":
+            return tool({"rooms": [{"room": "Lounge", "kind": "room", "on": "0 of 1", "lights": [{"name": "Lamp", "state": "off"}]},
+                                   {"room": "Hall", "kind": "room", "on": "0 of 1", "lights": [{"name": "Bulb", "state": "off"}]}]})
+        if req["params"]["name"] == "list_scenes":
+            if refuse:
+                return {"result": {"isError": True, "content": [{"type": "text", "text": "No scenes here."}]}}
+            return tool({"scenes": [{"room": "lounge", "scenes": ["Movie", "Relax"]}, {"room": "Garden", "scenes": ["Party"]}]})
+        return tool({"activated": {"scene": "Relax", "room": "Lounge"}})
+    rooms = {r["room"]: r for r in home.lights(object(), "household", post=post)["rooms"]}
+    assert rooms["Lounge"]["scenes"] == ["Movie", "Relax"] and "scenes" not in rooms["Hall"]      # by room, whatever the capitals
+    assert home.set_scene(object(), "household", "Relax", "Lounge", post=post) == {"activated": {"scene": "Relax", "room": "Lounge"}}
+    assert calls[-1] == ("activate_scene", {"scene": "Relax", "room": "Lounge"})
+    refuse.append(1)                                     # no scenes for this agent: the rooms are still listed
+    assert [r["room"] for r in home.lights(object(), "household", post=post)["rooms"]] == ["Lounge", "Hall"]
+    assert all("scenes" not in r for r in home.lights(object(), "household", post=post)["rooms"])
+
+
 def test_the_shared_lists_are_read_live_and_ticked_off_or_put_back(monkeypatch):
     from gateway import house_host
 

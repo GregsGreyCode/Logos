@@ -2796,8 +2796,9 @@ async def handle_calendar_drafts(request: web.Request) -> web.Response:
 
 
 async def handle_home_lights(request: web.Request) -> web.Response:
-    """GET /api/v2/home/lights — rooms and how many lights are on; POST {targets, on, brightness?, rgb? | kelvin?}
-    switches them (a colour or white only reaches the lights that can take it).
+    """GET /api/v2/home/lights — rooms, how many lights are on, and each room's scenes; POST {targets, on,
+    brightness?, rgb? | kelvin?} switches them (a colour or white only reaches the lights that can take it);
+    POST {scene, room} sets one of a room's scenes.
     Through the house service as the household agent (or your own), with its limits."""
     from gateway import home
     user = _user(request)
@@ -2809,6 +2810,18 @@ async def handle_home_lights(request: web.Request) -> web.Response:
     if request.method == "POST":
         try:
             body = await request.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict) and "scene" in body:      # one of a room's saved scenes (6 Dec): {scene, room}
+            scene, room = body.get("scene"), body.get("room")
+            if not (isinstance(scene, str) and isinstance(room, str) and scene.strip() and room.strip()
+                    and len(scene) <= 80 and len(room) <= 60):
+                return web.json_response({"error": "bad_request"}, status=400)
+            out = await asyncio.to_thread(home.set_scene, runtime, name, scene.strip(), room.strip())
+            if out.get("error"):
+                return web.json_response(out, status=502)
+            return web.json_response(await asyncio.to_thread(home.lights, runtime, name))
+        try:
             targets = [str(t)[:60] for t in body["targets"]][:20]
             on = body["on"]
             level = body.get("brightness")

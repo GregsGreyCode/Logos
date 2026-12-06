@@ -471,7 +471,26 @@ export async function homeView(root, rest, state) {
           h('span', { class: 'st-option-text' }, h('strong', {}, o.label), h('span', { class: 'when block' }, o.sub)),
           h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓')))) : null;
     draw();
-    sheet({ title: `${room.room}: colour`, body: [grid, note, pick] });
+    // Scenes (6 Dec): the room's saved scenes lead the sheet; one tap sets it. A room with scenes and no colour has
+    // the scenes alone.
+    const scenes = room.scenes || [];
+    const sceneNote = h('p', { class: 'when home-colour-note', role: 'status' });
+    const sceneBox = scenes.length ? h('div', { class: 'home-scenes', role: 'group', 'aria-label': 'Scenes' }, scenes.map((name) => h('button', {
+      type: 'button', class: 'home-scene', 'aria-pressed': 'false', 'data-scene': name,
+      onclick: async (e) => {
+        const b = e.currentTarget;
+        sceneNote.textContent = ''; lightsNote.textContent = '';
+        for (const x of sceneBox.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
+        const r = await api('/api/v2/home/lights', { method: 'POST', body: { scene: name, room: room.room } }).catch(() => null);
+        const d = r ? await r.json().catch(() => ({})) : {};
+        if (!r || !r.ok) { b.setAttribute('aria-pressed', 'false'); sceneNote.textContent = d.message || 'The lights did not answer just now.'; return; }
+        for (const x of grid.querySelectorAll('button')) x.setAttribute('aria-pressed', 'false');   // the scene chose the colours
+        if (alive && d.rooms) { if (lightsHeld) lightsLast = d; else drawLights(d); }
+      } }, name))) : null;
+    const can = room.can === 'colour' || room.can === 'white';
+    const head = (t) => (scenes.length && can ? h('h3', { class: 'label home-sheet-label' }, t) : null);
+    sheet({ title: scenes.length ? room.room : `${room.room}: colour`,
+      body: [...(scenes.length ? [head('Scenes'), sceneBox, sceneNote] : []), ...(can ? [head('Colour'), grid, note, pick] : [])] });
   }
   let lightsData = null;
   // Compact: smaller pills with the room's name only (how bright still shows as the fill).
@@ -531,13 +550,16 @@ export async function homeView(root, rest, state) {
         show(pct);
         clearTimeout(tile._t); tile._t = setTimeout(() => (pct ? switchLights([r.room], true, pct) : switchLights([r.room], false)), 500);
       });
-      if (r.can !== 'colour' && r.can !== 'white') return tile;
+      const can = r.can === 'colour' || r.can === 'white', scenes = (r.scenes || []).length > 0;
+      if (!can && !scenes) return tile;
       // The colour button: beside the pill (not in it, so a tap on it never switches the room), showing its colour now.
-      const shown = r.on ? nowRgb(r.now) : null;
+      // It opens the room's sheet: its scenes (6 Dec) and its colours. A room with scenes and no colour has it too.
+      const shown = can && r.on ? nowRgb(r.now) : null;
+      const what = can && scenes ? 'scenes and colour' : can ? 'colour' : 'scenes';
       tile.classList.add('has-colour');
       return h('div', { class: 'home-light-cell' }, tile,
-        h('button', { type: 'button', class: `home-light-colour ${shown ? 'now' : r.can}`, 'aria-label': `${r.room} colour`, title: 'Colour',
-          style: shown ? `background: ${css(shown)}` : null, onclick: () => colourSheet(r) }));
+        h('button', { type: 'button', class: `home-light-colour ${shown ? 'now' : can ? r.can : 'scenes'}`, 'aria-label': `${r.room} ${what}`,
+          title: what[0].toUpperCase() + what.slice(1), style: shown ? `background: ${css(shown)}` : null, onclick: () => colourSheet(r) }));
     }));
   }
   const showLights = () => swr('/api/v2/home/lights', 0, (d) => { if (alive) drawLights(d); }, { error: 'x' });   // kept, but always asked again
