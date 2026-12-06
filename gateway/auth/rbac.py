@@ -115,7 +115,8 @@ _CAPS = (
                ("GET /api/v2/metrics", "PUT /api/v2/metrics")),
     Capability("models", LOGOS, "Reload or unload models on the model server, set its hardware, and see every "
                "agent's model spend and the power cost.",
-               ("POST /api/v2/models/local/{action}", "GET /api/v2/models/local-cost", "PUT /api/v2/models/local-cost")),
+               ("POST /api/v2/models/local/{action}", "GET /api/v2/models/local-cost", "PUT /api/v2/models/local-cost",
+                "GET /api/v2/models/pc", "PUT /api/v2/models/pc", "POST /api/v2/models/pc/{action}")),
     Capability("outlook_app", LOGOS, "Register the Outlook app that everyone's Outlook mailbox connects through.",
                ("PUT /api/v2/mail/outlook-app",)),
     Capability("widgets_admin", LOGOS, "Set up Home widgets, and see the servers, Proxmox, backups, network and "

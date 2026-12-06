@@ -16,6 +16,17 @@ The local model server (LM Studio), which the gateway passes local model calls o
                                            for something else. Restarts the agents (about 2 minutes)
   scripts/logos-models local use default   back to the model in each agent's definition
 
+The model PC's own settings (docs/model-pc.md): which models llama-swap serves there, and how. The PC's
+watcher applies a change within about 10 seconds and restarts llama-swap by itself:
+  scripts/logos-models pc                          the models, and what the PC last reported
+  scripts/logos-models pc set <id> key=value ...   add a model or change one: model= mmproj= window=
+                                                   parallel= gpu_layers= n_cpu_moe= kv_cache= thinking=
+  scripts/logos-models pc copy <id> <new id> key=value ...   a copy of a model with some settings changed
+  scripts/logos-models pc remove <id>              take a model off the PC's list (its files stay)
+  scripts/logos-models pc restart                  restart llama-swap on the PC
+  scripts/logos-models pc files                    the .gguf files the PC has
+  scripts/logos-models pc link <Logos address>     link the PC: prints one line to paste into PowerShell there
+
 Paid providers are switched on by API keys in ~/.config/logos/models.env, for example:
   ANTHROPIC_API_KEY=sk-ant-...
 An agent may use one only if its definition lists it under model.allow, and never beyond its
@@ -117,9 +128,73 @@ def local(args):
     return 0
 
 
+def _pairs(args):
+    out = {}
+    for a in args:
+        k, sep, v = a.partition("=")
+        if not sep or not k:
+            sys.exit(f"{a}: write key=value")
+        out[k] = None if k == "n_cpu_moe" and v in ("", "none") else v
+    return out
+
+
+def pc(args):
+    """The model PC's settings (gateway/model_pc.py): the same file the dashboard reads."""
+    import time
+    mp = _load("model_pc")
+    try:
+        if args[:1] == ["set"] and len(args) >= 2:
+            old = next((m for m in mp.load().get("models") or [] if m.get("id") == args[1]), {})
+            mp.put_model({**old, **_pairs(args[2:]), "id": args[1]})
+        elif args[:1] == ["copy"] and len(args) >= 3:
+            old = next((m for m in mp.load().get("models") or [] if m.get("id") == args[1]), None)
+            if old is None:
+                sys.exit(f"{args[1]} is not on the PC's list")
+            mp.put_model({**old, **_pairs(args[3:]), "id": args[2]})
+        elif args[:1] == ["remove"] and len(args) == 2:
+            mp.remove_model(args[1])
+        elif args[:1] == ["restart"] and len(args) == 1:
+            mp.ask_restart(); print("restart asked for: the PC does it within about 10 seconds")
+        elif args[:1] == ["link"] and len(args) == 2:
+            url = args[1].rstrip("/")
+            if not url.startswith(("http://", "https://")) or any(c in url for c in "'\"` $;|&"):
+                sys.exit("give the address the PC reaches Logos at, for example http://192.0.2.10:8091")
+            token = mp.new_token()
+            print("On the model PC, paste this one line into PowerShell (it is shown only now):\n")
+            print("Set-Content C:\\llama\\logos-link.json '" + '{"url":"%s","token":"%s"}' % (url, token) + "'\n")
+            return 0
+        elif args[:1] == ["files"] and len(args) == 1:
+            for f in mp.view()["files"]:
+                print(f"{f['size'] / 2**30:6.1f} GB  {f['path']}")
+            return 0
+        elif args:
+            print(__doc__); return 2
+    except ValueError as e:
+        sys.exit(str(e))
+    v = mp.view()
+    if not v["linked"]:
+        print("the PC is not linked: scripts/logos-models pc link <Logos address>")
+    elif not v["seen_at"]:
+        print("linked; the PC's watcher has not called yet")
+    else:
+        ago = int(time.time() - v["seen_at"])
+        state = "a game is running, the model is off" if v["game"] else ("llama-swap running" if v["running"] else "llama-swap not running")
+        print(f"PC heard {ago} s ago ({state}); settings {'applied' if v['applied'] else 'not applied yet'}"
+              + ("" if v["heard"] else "; QUIET: is the watcher running?"))
+        if v["error"]:
+            print(f"the PC left out: {v['error']}")
+    for m in v["models"]:
+        extra = "" if m["n_cpu_moe"] is None else f", experts of {m['n_cpu_moe']} layers on the CPU"
+        print(f"  {m['id']}: window {m['window']}, {m['parallel']} slot(s), thinking {m['thinking']}, KV {m['kv_cache']}{extra}")
+        print(f"      {m['model']}" + (f"\n      {m['mmproj']}" if m["mmproj"] else ""))
+    return 0
+
+
 def main(argv):
     if len(argv) >= 2 and argv[1] == "local":
         return local(argv[2:])
+    if len(argv) >= 2 and argv[1] == "pc":
+        return pc(argv[2:])
     if len(argv) != 2 or argv[1] not in ("up", "status", "down"):
         print(__doc__); return 0 if len(argv) > 1 and argv[1] in ("-h", "--help") else 2
     art = _load("agent_runtime")
