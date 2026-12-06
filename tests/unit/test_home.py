@@ -208,10 +208,12 @@ def test_lights_list_each_rooms_scenes_and_set_one(monkeypatch):
         if req["params"]["name"] == "list_scenes":
             if refuse:
                 return {"result": {"isError": True, "content": [{"type": "text", "text": "No scenes here."}]}}
-            return tool({"scenes": [{"room": "lounge", "scenes": ["Movie", "Relax"]}, {"room": "Garden", "scenes": ["Party"]}]})
+            return tool({"scenes": [{"room": "lounge", "scenes": ["Movie", "Relax"], "recent": ["Relax", "Gone"]},
+                                    {"room": "Garden", "scenes": ["Party"]}]})
         return tool({"activated": {"scene": "Relax", "room": "Lounge"}})
     rooms = {r["room"]: r for r in home.lights(object(), "household", post=post)["rooms"]}
     assert rooms["Lounge"]["scenes"] == ["Movie", "Relax"] and "scenes" not in rooms["Hall"]      # by room, whatever the capitals
+    assert rooms["Lounge"]["recent"] == ["Relax"]                         # set lately, and still one of its scenes
     assert home.set_scene(object(), "household", "Relax", "Lounge", post=post) == {"activated": {"scene": "Relax", "room": "Lounge"}}
     assert calls[-1] == ("activate_scene", {"scene": "Relax", "room": "Lounge"})
     refuse.append(1)                                     # no scenes for this agent: the rooms are still listed

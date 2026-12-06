@@ -475,7 +475,12 @@ export async function homeView(root, rest, state) {
     // the scenes alone.
     const scenes = room.scenes || [];
     const sceneNote = h('p', { class: 'when home-colour-note', role: 'status' });
-    const sceneBox = scenes.length ? h('div', { class: 'home-scenes', role: 'group', 'aria-label': 'Scenes' }, scenes.map((name) => h('button', {
+    // A long list (more than SCENES_SHOWN) leads with the scenes set lately in this room, by anyone, newest first, and
+    // keeps the rest behind "All N scenes". With nothing set lately yet, or a short list, every scene is shown.
+    const SCENES_SHOWN = 6;
+    const recent = (room.recent || []).filter((n) => scenes.includes(n)).slice(0, SCENES_SHOWN);
+    const folded = scenes.length > SCENES_SHOWN && recent.length > 0;
+    const sceneButton = (name) => h('button', {
       type: 'button', class: 'home-scene', 'aria-pressed': 'false', 'data-scene': name,
       onclick: async (e) => {
         const b = e.currentTarget;
@@ -486,7 +491,16 @@ export async function homeView(root, rest, state) {
         if (!r || !r.ok) { b.setAttribute('aria-pressed', 'false'); sceneNote.textContent = d.message || 'The lights did not answer just now.'; return; }
         for (const x of grid.querySelectorAll('button')) x.setAttribute('aria-pressed', 'false');   // the scene chose the colours
         if (alive && d.rooms) { if (lightsHeld) lightsLast = d; else drawLights(d); }
-      } }, name))) : null;
+      } }, name);
+    const sceneBox = scenes.length ? h('div', { class: 'home-scenes', role: 'group', 'aria-label': 'Scenes' }, (folded ? recent : scenes).map(sceneButton)) : null;
+    if (folded) {
+      sceneBox.append(h('button', { type: 'button', class: 'home-scene home-scene-all', 'aria-expanded': 'false',
+        onclick: () => {                                      // the rest, after the ones already shown (nothing moves under a finger)
+          const all = sceneBox.querySelector('.home-scene-all');
+          all.replaceWith(...scenes.filter((n) => !recent.includes(n)).map(sceneButton));
+          const first = sceneBox.children[recent.length]; if (first) first.focus();
+        } }, `All ${scenes.length} scenes`));
+    }
     const can = room.can === 'colour' || room.can === 'white';
     const head = (t) => (scenes.length && can ? h('h3', { class: 'label home-sheet-label' }, t) : null);
     sheet({ title: scenes.length ? room.room : `${room.room}: colour`,

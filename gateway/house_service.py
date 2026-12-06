@@ -141,6 +141,7 @@ LIST_NAME_MAX = 40
 LIST_NAME_RE = re.compile(r"(?:[^\W_]|[ '\u2019&-])+")      # letters (any language), digits, spaces, ' & -
 CREATE_PER_DAY = 5              # new lists per agent in 24 hours
 CREATE_WAIT = 5.0               # seconds to wait for the new list to show up in Home Assistant's states
+RECENT_SCENES = 6                # a room's scenes set lately, as many as Home's room sheet leads with
 PERSON_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")    # a dashboard username: the name of its file
 PERSONAL_LISTS_MAX = 50         # personal lists one person may have
 PERSONAL_ITEMS_MAX = 500        # items on one personal list
@@ -493,6 +494,53 @@ class PersonalLists:
                 os.close(dfd)
         except OSError:
             pass
+
+
+# ── the scenes set lately (6 Dec) ─────────────────────────────────────────────
+
+class RecentScenes:
+    """When each scene was last set, by anyone (Home's Lights widget, an agent, a quick command): one small JSON file,
+    ``{"scenes": {entity id: epoch seconds}}``. Home's room sheet leads with a room's latest ones. Ids and times only.
+    A file that cannot be read or written never fails a call: there is simply nothing recent."""
+    FILE = ".scenes-recent.json"        # a dot first: never a person's lists file (PERSON_RE)
+    KEEP = 300
+
+    def __init__(self, root: str, clock: Callable[[], float] = time.time):
+        self.root, self.clock = root, clock
+        self.lock = threading.Lock()
+
+    def _path(self) -> str:
+        return os.path.join(self.root, self.FILE)
+
+    def load(self) -> Dict[str, float]:
+        try:
+            with open(self._path(), encoding="utf-8") as f:
+                rows = (json.load(f) or {}).get("scenes") or {}
+            return {str(k): float(v) for k, v in rows.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return {}
+
+    def note(self, eid: str) -> None:
+        with self.lock:
+            rows = self.load()
+            rows[eid] = round(self.clock(), 1)
+            rows = dict(sorted(rows.items(), key=lambda kv: kv[1])[-self.KEEP:])
+            try:
+                os.makedirs(self.root, mode=0o700, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(dir=self.root, prefix=".scenes.", suffix=".tmp")
+                try:
+                    os.fchmod(fd, 0o600)
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        json.dump({"scenes": rows}, f)
+                    os.replace(tmp, self._path())
+                except BaseException:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                    raise
+            except OSError:
+                pass
 
 
 # ── what the house looks like ────────────────────────────────────────────────
@@ -1009,7 +1057,8 @@ class Service:
     def __init__(self, ha: HomeAssistant, agents: Dict[str, Dict[str, Any]], log: Callable[[str], None] = print,
                  sleep: Callable[[float], None] = time.sleep, lists_admin: Optional[ListMaker] = None,
                  clock: Callable[[], float] = time.time, personal: Optional[PersonalLists] = None,
-                 switches: Any = (), settings_token: str = "", vacuum: Any = None):
+                 switches: Any = (), settings_token: str = "", vacuum: Any = None,
+                 recent: Optional[RecentScenes] = None):
         """``switches``: the entity ids ticked in Settings › Switches and plugs (the config's ``switches``).
         ``settings_token``: Logos's own, for that screen's list of every switch (never an agent's).
         ``vacuum``: the machine's robot vacuum config (the config's ``vacuum``); with none, or one that cannot be
@@ -1024,6 +1073,7 @@ class Service:
         self.settings_token = str(settings_token or "")
         self.lists_admin, self.clock = lists_admin, clock
         self.personal = personal                       # None: no personal lists (no volume for them)
+        self.recent = recent                           # None: nowhere to keep which scenes were set lately
         self._lists_lock = personal.lock if personal is not None else threading.RLock()
         self._created: Dict[str, List[float]] = {}     # agent -> when it created lists (rate limit)
         self._create_lock = threading.Lock()
@@ -1253,16 +1303,28 @@ class Service:
         self._need(agent, "scene", person=person)
         h = self.house(agent)
         by_room: Dict[str, List[str]] = {}
-        for s in h.scenes.values():
+        # For Logos's own screens (6 Dec): each room's scenes set lately, newest first (Home's room sheet leads with them).
+        lately = self.recent.load() if person and self.recent is not None else {}
+        used: Dict[str, List[Tuple[float, str]]] = {}
+        for eid, s in h.scenes.items():
             a = s.get("attributes") or {}
             where = str(a.get("group_name") or "")
             if room and norm(where) != norm(room):
                 continue
-            by_room.setdefault(where or "Other", []).append(str(a.get("name") or House.name(s)))
+            name = str(a.get("name") or House.name(s))
+            by_room.setdefault(where or "Other", []).append(name)
+            if eid in lately:
+                used.setdefault(where or "Other", []).append((lately[eid], name))
         if room and not by_room:
             raise Refused(f"No scenes for '{room}'.")
         self.log(f"{agent} list_scenes{' ' + room if room else ''}")
-        return {"scenes": [{"room": r, "scenes": sorted(n)} for r, n in sorted(by_room.items())]}
+        out = []
+        for r, n in sorted(by_room.items()):
+            row: Dict[str, Any] = {"room": r, "scenes": sorted(n)}
+            if used.get(r):
+                row["recent"] = list(dict.fromkeys(name for _, name in sorted(used[r], reverse=True)))[:RECENT_SCENES]
+            out.append(row)
+        return {"scenes": out}
 
     def activate_scene(self, agent: str, scene: str, room: str = "", quick: bool = False,
                        person: bool = False) -> Dict[str, Any]:
@@ -1277,6 +1339,8 @@ class Service:
                 v = light_view(h.lights[l])
                 before.append({"id": l, **{k: v[k] for k in ("state", "brightness", "kelvin", "rgb") if k in v}})
         self.ha.service("scene", "turn_on", {"entity_id": eid})
+        if self.recent is not None:
+            self.recent.note(eid)
         a = h.scenes[eid].get("attributes") or {}
         self.log(f"{agent} activate_scene {eid}" + (" (quick)" if quick else ""))
         out: Dict[str, Any] = {"activated": {"scene": str(a.get("name") or h.name(h.scenes[eid])),
@@ -2553,6 +2617,7 @@ def main() -> None:
     lists_dir = os.environ.get("HOUSE_LISTS", "")      # the logos-lists volume; without it, no personal lists
     svc = Service(ha, config["agents"], log=lambda m: print(m, flush=True), lists_admin=admin,
                   personal=PersonalLists(lists_dir) if lists_dir else None,
+                  recent=RecentScenes(lists_dir) if lists_dir else None,
                   switches=config.get("switches") or (), settings_token=config.get("settings_token") or "",
                   vacuum=config.get("vacuum"))
     port = int(os.environ.get("HOUSE_PORT", "8098"))

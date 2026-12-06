@@ -93,6 +93,11 @@ A room's saved scenes (6 Dec) are in the same sheet, above the colours: one tap 
 open. A room with scenes and no colour has the button too (three dots), and its sheet has the scenes alone. The scenes
 are the house's own, by room (`list_scenes`); a room with neither scenes nor colour has no button, as before.
 
+A room with more than six scenes leads with the ones set lately there (up to six, newest first, whoever set them: this
+sheet, an agent or a quick command), and keeps the rest behind **All N scenes**, which adds them below. Until a scene
+has been set in the room, every scene is shown. The house service notes when each scene was last set (ids and times
+only, `.scenes-recent.json` beside the personal lists); nothing else is kept.
+
 `GET /api/v2/home/lights` gives each room `can` (`colour` or `white`, absent for none), `lights` (the ones that can:
 `{name, can, on, rgb? | kelvin?}`) and `now` (`{rgb}` or `{kelvin}` of its first lit one). `POST /api/v2/home/lights
 {targets, on: true, rgb: [r, g, b]}` (each 0–255) or `{..., kelvin}` (2000–6500), never both, never with `on: false`:

@@ -11,7 +11,9 @@ const ROOMS = { rooms: [
     lights: [{ name: 'TV Strip', can: 'colour', on: true, rgb: [0, 70, 255] }, { name: 'Ceiling', can: 'white', on: true, kelvin: 2700 }] },
   { room: 'Hall', on: 0, of: 2, brightness: null, scenes: ['Evening', 'Nightlight'] },
   { room: 'Bedroom', on: 0, of: 1, brightness: null, can: 'white', lights: [{ name: 'Bedside', can: 'white', on: false }] },
-  { room: 'Kitchen', on: 1, of: 4, brightness: 80 }] };
+  { room: 'Kitchen', on: 1, of: 4, brightness: 80 },
+  { room: 'Study', on: 0, of: 1, brightness: null, scenes: ['Bright', 'Concentrate', 'Dimmed', 'Energise', 'Miami', 'Nightlight', 'Read', 'Relax', 'Tokyo'], recent: ['Read', 'Tokyo'] },
+  { room: 'Attic', on: 0, of: 1, brightness: null, scenes: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] }] };
 
 for (const [name, mob] of [['phone', true], ['desktop', false]]) {
   const ctx = await browser.newContext(mob ? { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
@@ -69,6 +71,19 @@ for (const [name, mob] of [['phone', true], ['desktop', false]]) {
   ok(await page.locator('.ask-panel .home-colour-note', { hasText: 'There is no scene like that.' }).count() === 1, `${name}: a refusal is said in the sheet`);
   ok(await page.locator('.ask-panel .home-scene[aria-pressed="true"]').count() === 0, `${name}: and nothing stays marked`);
   fail = false;
+  await close();
+
+  // A long list: the scenes set lately lead, newest first; the rest wait behind "All N scenes".
+  await open('Study scenes');
+  ok(JSON.stringify(await names()) === '["Read","Tokyo","All 9 scenes"]', `${name}: a long list leads with the scenes set lately (${JSON.stringify(await names())})`);
+  await page.screenshot({ path: `${process.argv[2]}/lights-scenes-recent-${name}.png` });
+  await page.locator('.ask-panel .home-scene-all').click(); await page.waitForTimeout(300);
+  ok(JSON.stringify(await names()) === '["Read","Tokyo","Bright","Concentrate","Dimmed","Energise","Miami","Nightlight","Relax"]', `${name}: "All 9 scenes" adds the rest after them, each once`);
+  await page.locator('.ask-panel .home-scene', { hasText: 'Miami' }).click(); await page.waitForTimeout(500);
+  ok(JSON.stringify(posts.at(-1)) === '{"scene":"Miami","room":"Study"}', `${name}: a scene from the rest is set the same way`);
+  await close();
+  await open('Attic scenes');
+  ok((await names()).length === 8 && await page.locator('.ask-panel .home-scene-all').count() === 0, `${name}: a long list with nothing set lately shows every scene`);
   await close();
 
   await open('Bedroom colour');

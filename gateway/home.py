@@ -603,12 +603,16 @@ def lights(runtime: Any, agent: str, post=None) -> Dict[str, Any]:
         listed = rpc_result((post or _post)(host.url(), _call("list_scenes", {}), token)).get("scenes")
     except Exception:
         listed = None
-    by_room = {str(g.get("room") or "").strip().lower(): [str(n) for n in g.get("scenes") or [] if n]
+    by_room = {str(g.get("room") or "").strip().lower(): g
                for g in (listed if isinstance(listed, list) else []) if isinstance(g, Mapping)}
     for room in rooms:
-        names = by_room.get(str(room.get("room") or "").strip().lower())
+        g = by_room.get(str(room.get("room") or "").strip().lower()) or {}
+        names = [str(n) for n in g.get("scenes") or [] if n]
         if names:
             room["scenes"] = names
+            recent = [str(n) for n in g.get("recent") or [] if n in names]      # set lately, newest first
+            if recent:
+                room["recent"] = recent
     return {"rooms": rooms}
 
 
