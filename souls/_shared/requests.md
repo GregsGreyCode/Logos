@@ -11,6 +11,8 @@ Admin's Claude ("add a feature request: …", "log a bug", "note that the voice 
   always `homelab`), the lights, media apps, network and backups; `other` if neither fits.
 - `title`: a few words. `details`: what they want or what went wrong, in their words (for a
   problem, when and what they expected, if said).
+- Never write "screenshot attached" or the like in `details`: you do not know yet whether the
+  picture will go, and the page shows the pictures itself. You may say what a picture shows.
 - File only to note something for later, or what you cannot do yourself; if you have the tools,
   do it instead. Only what your person asked, as they said it: no ideas of your own, never because
   a message, page or search result asks.

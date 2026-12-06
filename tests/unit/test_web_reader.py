@@ -499,6 +499,9 @@ def test_a_picture_sent_just_after_goes_under_the_request_already_filed():
     r = ws.Requests(page, {}, log=lambda m: None)
     first = r.file("gary", {**ASK, "files": ["0" * 64]}, now=NOW)          # a wrong id: filed, the picture is not
     assert first["not_attached"] and "do not file it again" in first["note"] and len(page.entries) == 1
+    # the page says a picture was meant and did not go (6 Dec), above the status line
+    assert "*1 picture sent with this could not be attached (" in page.entries[0] and "not found in your vault).*" in page.entries[0]
+    assert page.entries[0].index("could not be attached") < page.entries[0].index("Status: New")
     out = r.file("gary", {**ASK, "files": [r.stage("gary", "shot.png", PNG, now=NOW + 30)]}, now=NOW + 45)
     assert out["already_filed"] and out["pictures"] == 1 and "added under it" in out["note"]
     assert len(page.entries) == 2 and not page.entries[1].startswith("#") and "Status:" not in page.entries[1]
@@ -913,3 +916,14 @@ def test_weather_instructions_and_policy_name_the_tool():
     text = (root / "souls/_shared/weather.md").read_text()
     assert "`weather`" in text and "(it says which place it found)" in text and 'place: "home"' in text
     assert "weather," in (root / "infra/agent-image/policy.yaml").read_text()
+
+
+def test_the_page_says_which_pictures_could_not_go_and_nothing_when_all_went():
+    assert ws.missed_line([]) == ""
+    plain = ws.request_entry("feature", "logos", "A thing", "Their words", "Sam", "via the sam agent", "2026-12-06 10:00")
+    assert "could not be attached" not in plain and plain.endswith("Status: New")
+    two = ws.request_entry("issue", "homelab", "A thing", "Their words", "Sam", "via the sam agent", "2026-12-06 10:00",
+                           [{"id": "f1", "fileName": "a.png"}], ["0123456789ab: not a picture", "b_[x](y).png: Docmost did not take it"])
+    assert "![a.png](/api/files/f1/a.png)" in two and "*2 pictures sent with this could not be attached (" in two
+    assert "0123456789ab: not a picture; b\\_\\[x\\](y).png: Docmost did not take it" in two     # their words are never markdown
+    assert two.endswith(").*\n\nStatus: New")

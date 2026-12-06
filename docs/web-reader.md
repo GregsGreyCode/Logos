@@ -123,7 +123,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
     allows that one path, and `LOGOS_ATTACH_URL` holds its address. The plugin then swaps each id
     for the ref it gets back. The reader keeps a staged picture in memory for 15 minutes, for that
     agent only. Filing uploads it to the Requests page (`/api/files/upload`) and shows it under the
-    entry. A picture that cannot go is listed in `not_attached`, and the request is still filed.
+    entry. A picture that cannot go is listed in `not_attached`, and the request is still filed. The entry on the page then says so too, in one line above its status ("1 picture sent with this could not be attached", with why), so a reader knows a picture was meant.
   - Sessions change the backlog page (`DOCMOST_BACKLOG_PAGE`) only with `scripts/logos-backlog`
     (one change per run, compare-and-swap, backups): see `docs/backlog.md`.
 

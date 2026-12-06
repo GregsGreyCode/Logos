@@ -292,7 +292,8 @@ FILE_REQUEST = {
                  "description": "logos: the agents, chat, dashboard. homelab: servers, media, network, backups."},
         "title": {"type": "string", "description": "A short name for it, at most 100 characters."},
         "details": {"type": "string", "description": ("What they want or what went wrong, in their words: what "
-                                                       "happened, when, and what they expected. At most 1500 characters.")},
+                                                       "happened, when, and what they expected. Do not write that a picture is "
+                                                       "attached: the page shows the pictures itself. At most 1500 characters.")},
         "files": {"type": "array", "maxItems": 5, "items": {"type": "string"},
                   "description": ("Screenshots or photos your person sent for this request, to show on the page with it: "
                                   "the vault id of each (the 12 letters and digits in \"[Kept in your vault: ... (id ...)]\", "
@@ -957,15 +958,28 @@ def picture_name(name: str, ext: str) -> str:
 
 
 def request_entry(kind: str, area: str, title: str, details: str, person: str, agent_label: str, when: str,
-                  pictures: Optional[List[Dict[str, str]]] = None) -> str:
-    """The markdown added to the page for one request; ``pictures`` (Docmost attachments) shown under it."""
+                  pictures: Optional[List[Dict[str, str]]] = None, missed: Optional[List[str]] = None) -> str:
+    """The markdown added to the page for one request; ``pictures`` (Docmost attachments) shown under it.
+
+    ``missed`` (6 Dec): the pictures that could not go, each with why. A request said "Screenshot attached" in its
+    own words and no picture was on the page, with nothing to say one had been meant: so the page says it."""
     body = "  \n".join(l.rstrip() for l in str(details or "").strip().splitlines())[:1500]   # keep their line breaks
     body = re.sub(r"(?m)^(#+)", r"\\\1", body)            # their words, never a heading of their own
     area_name = {"logos": "Logos", "homelab": "Homelab", "other": "Other"}[area]
     shown = "".join(f"![{p['fileName']}](/api/files/{urllib.parse.quote(p['id'])}/{urllib.parse.quote(p['fileName'])})\n\n"
                     for p in pictures or [])
+    shown += missed_line(missed or [])
     return (f"### {title}\n\n**{'Feature' if kind == 'feature' else 'Issue'}** · **{area_name}** · {when} · "
             f"asked by {person} ({agent_label})\n\n{body}\n\n{shown}Status: New")
+
+
+def missed_line(missed: List[str]) -> str:
+    """One line for the page: how many pictures were sent with a request and could not go, and why each."""
+    if not missed:
+        return ""
+    why = "; ".join(re.sub(r"([\\`*_\[\]<>#|!])", r"\\\1", one_line(m, 170)) for m in missed)
+    return (f"*{len(missed)} picture{'' if len(missed) == 1 else 's'} sent with this could not be attached "
+            f"({why}).*\n\n")
 
 
 def pictures_entry(title: str, when: str, pictures: List[Dict[str, str]]) -> str:
@@ -1065,7 +1079,7 @@ class Requests:
                 del self._recent[k]
             earlier = self._recent.get(same)
             entry = (request_entry(kind, area, title, details, self.people.get(agent, agent),
-                                   f"via the {agent} agent", t.strftime("%Y-%m-%d %H:%M"), pictures)
+                                   f"via the {agent} agent", t.strftime("%Y-%m-%d %H:%M"), pictures, missed)
                      if earlier is None else pictures_entry(title, earlier[1], pictures) if pictures else "")
             try:
                 if entry:
