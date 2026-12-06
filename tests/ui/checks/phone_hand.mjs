@@ -47,10 +47,10 @@ for (const hand of [null, 'left']) {
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${tag}: Lists: nothing spills sideways`);
   await page.screenshot({ path: `${OUT}/hand-lists-${tag}.png` });
 
-  // Calendar: the round Add over the bottom corner
+  // Calendar: the round Add over the bottom, one button's width in from the corner (6 Dec)
   await page.goto(`${BASE}/#/calendar`); await page.waitForSelector('.cal-add'); await page.waitForTimeout(600);
   const add = await box(page, '.cal-add');
-  ok(hand === 'left' ? onLeft(add) && add.l <= 20 : onRight(add) && add.w - add.r <= 20, `${tag}: Calendar's round Add is at the bottom ${tag} (${Math.round(add.l)}–${Math.round(add.r)})`);
+  ok(hand === 'left' ? onLeft(add) && Math.abs(add.l - 72) <= 2 : onRight(add) && Math.abs(add.w - add.r - 72) <= 2, `${tag}: Calendar's round Add is at the bottom ${tag} (${Math.round(add.l)}–${Math.round(add.r)})`);
   await page.screenshot({ path: `${OUT}/hand-calendar-${tag}.png` });
 
   // Home, in Edit: a picked widget's buttons

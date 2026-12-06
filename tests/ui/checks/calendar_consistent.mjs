@@ -54,7 +54,7 @@ for (const [w, hgt] of [[412, 915], [600, 900], [720, 900], [920, 1100], [1100, 
         // a phone's round Add: 56 px, over the bottom right corner, clear of the tab bar
         addRound: (() => { const a = box(add), bar = document.querySelector('.tabbar'), bt = bar ? box(bar).top : innerHeight;
           return getComputedStyle(add).position === 'fixed' && Math.round(a.width) === 56 && Math.round(a.height) === 56 && parseFloat(getComputedStyle(add).fontSize) === 0
-            && innerWidth - a.right >= 12 && innerWidth - a.right <= 24 && bt - a.bottom >= 12 && bt - a.bottom <= 24; })(),
+            && innerWidth - a.right >= 68 && innerWidth - a.right <= 76 && bt - a.bottom >= 8 && bt - a.bottom <= 16; })(),   // 6 Dec: one button in from the corner, a little lower
         noCalendarTitle: [...document.querySelectorAll('.page.calendar h1')].every((h) => box(h).width <= 1),
         order: H.bottom <= K.top + 1 && K.bottom <= N.top + 1 && N.bottom <= D.top + 1 && D.bottom <= B.top + 1,
         draftsShown: vis(drafts) && /To add\?/.test(drafts.textContent) && vis(note),
@@ -97,7 +97,7 @@ for (const [w, hgt] of [[412, 915], [600, 900], [720, 900], [920, 1100], [1100, 
     }, v);
     ok(r.head && r.headRow, `${tag}: the header row has ${w < 600 ? 'Month · List (‹ month › in the top bar)' : '‹ month ›, Month · List and Add'} on one line`);
     ok(r.arrows, `${tag}: ‹ and › hug the month's name`);
-    if (w < 600) ok(r.addWords && r.addRound, `${tag}: Add is a round button over the bottom right corner, above the tab bar`);
+    if (w < 600) ok(r.addWords && r.addRound, `${tag}: Add is a round button over the bottom right, one button in from the corner, above the tab bar`);
     else ok(r.addWords, `${tag}: "+ Add" is a visible button in the header row`);
     ok(r.noCalendarTitle, `${tag}: no separate "Calendar" title on the page (the top bar or the side bar names it)`);
     ok(r.order && r.draftsShown, `${tag}: header row, then the calendars, then what is said and the drafts, then the ${v}`);

@@ -4145,7 +4145,7 @@ button.run-row { cursor: pointer; }
   html.handles-left .lists-sec-head > .lists-new { margin-left: 0; margin-right: auto; }
 }
 @media (max-width: 1099px) {
-  html.handles-left .cal-tools .btn.small.cal-add { right: auto; left: 16px; }
+  html.handles-left .cal-tools .btn.small.cal-add { right: auto; left: 72px; }
   html.handles-left .home-widgets.editing:not(.free) > .home-widget > .widget-pill { right: auto; left: 4px; justify-content: flex-start; }
   /* and the picked widget's name moves to the right, out from under them */
   html.handles-left .home-widgets.editing:not(.free) > .home-widget:is(.picked, :focus-within):not(.dragging, .lifted) > .widget-tag { left: auto; right: 4px; }
