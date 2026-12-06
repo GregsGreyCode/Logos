@@ -1462,7 +1462,9 @@ speaker -> Home Assistant (speech-to-text: logos-stt, Parakeet) -> /api/v2/voice
   only it hears is sent to Logos speech-to-text, and the speaker wakes if the words have the name in them. A
   phrase with a call ("Hey Juno") always has it. A bare name has it only when it is one word of five letters or
   more that is not a common English or French word ("Alexa"; not "Juno" or "Home"), and then speech-to-text must
-  have written the name itself, not a word like it (6 Dec: one person's "Alexa" woke the speaker 6 times in 16,
+  have written the name itself, not a word like it. Because that is so strict, the second spotter listens
+  for a bare name more willingly still (threshold 0.02 and boost 4.0, against 0.05 and 2.5 for a phrase with a
+  call) (6 Dec: one person's "Alexa" woke the speaker 6 times in 16,
   though speech-to-text wrote "Alexa" all 16 times; bare names had no second check until then). `names.json`
   marks such a name `"check": true`, and `docker logs logos-wake` lists it with ", second check".
 - **Following a change.** The names go into `~/.local/state/logos/wake/names.json` on every
@@ -1646,8 +1648,8 @@ month); the dashboard's own to `signals.json` beside it. Once a day at most per 
 takes one step: 0.02 off the threshold (then +0.25 boost) after at least three misses on at least two
 different days and twice as many misses as false wakes; the other way after as many false wakes. The
 evidence of a step is not used again. Hard limits: never below 0.07 (the second check's spotter is 0.05),
-a bare name never below 0.15 (it wakes without the second check), never more than 0.08 below or 0.15 above
-what the agent's `speaker_wake` says, boost between 1.0 and 2.0 (the second check's is 2.5). The values go
+a bare name never below 0.15 (most wake without the second check), never more than 0.08 below or 0.15 above
+what the agent's `speaker_wake` says, boost between 1.0 and 2.0 (the second check's is 2.5, or 4.0 for a bare name). The values go
 into `names.json`, which the wake service reads again (no restart). The tuning belongs to the speaker's
 household (`LOGOS_SPEAKER_HOUSEHOLD`, or `"speaker"` in the households file; else the household of the agent
 that answers it): its household admins (`voice_tuning`) and whoever manages Logos see each name's values, limits and recent
