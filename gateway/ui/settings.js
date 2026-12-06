@@ -226,7 +226,7 @@ function metricsPage() {
   const top = intro({ title: 'Metrics', short: 'Prometheus or Grafana at home can read how the agents are doing.',
     keep: 'Numbers only: never a message, a person, a room or a key.',
     more: ['Which agents are running, how many messages each sent today, and whether the AI computer answers: agent names, counts, times, and 0 or 1 for "is it running". Scheduled jobs: how often they ran, Logos’s own by name, a routine someone asked for by a code, never its name. Prometheus must send the token; without it the address does not exist.',
-      'Also the model guard, vault, disk, jobs, brain, sync, noticeboard, model PC, cost and speaker numbers. The full list is in the repository\'s docs; some of them are:',
+      'Also the model guard, vault, disk, jobs, brain, noticeboard, model PC, cost and speaker numbers. The full list is in the repository\'s docs; some of them are:',
       h('p', { class: 'mono' }, 'logos_agent_up · logos_agent_messages_today · logos_agent_messages_total · logos_agent_last_message_timestamp_seconds · logos_model_up · logos_widget_needs · logos_info')] });
   function showOff() {
     box.fill(top, group('Metrics', { after: msg },

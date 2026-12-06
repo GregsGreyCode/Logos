@@ -298,7 +298,7 @@ const dayWord = (ts) => {
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long' });
 };
 const KIND_LABEL = { network: 'Network', network_done: 'Network', rename: 'Agent', rename_done: 'Agent', homelab: 'Homelab', homelab_done: 'Homelab', widget: 'Home widget', chat: 'Message', brain: 'Brain', ai: 'AI computer', agents: 'Agent conversations', advisor: 'Claude Advisor',
-  budget: 'Claude Advisor', conflict: 'Brain', agent_down: 'Agent', sync: 'Sync', permissions: 'Permissions' };
+  budget: 'Claude Advisor', conflict: 'Brain', agent_down: 'Agent', permissions: 'Permissions' };
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function feedRow(i, TYPES, onOpen, opens = null) {
   // A message's title already says who wrote it, so its second line is just the words.
