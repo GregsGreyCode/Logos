@@ -972,7 +972,8 @@ def test_the_plugin_tool_and_its_wiring(monkeypatch, tmp_path):
     p.register(ctx)
     assert set(hooks) == {"post_gateway_admission", "pre_llm_call", "post_tool_call", "transform_llm_output",
                           "post_llm_call"}
-    assert set(tools) == {"undo_quick_command", "set_timer", "list_timers", "cancel_timer"}
+    assert set(tools) == {"undo_quick_command", "set_timer", "list_timers", "cancel_timer", "list_automations",
+                          "create_automation", "change_automation", "delete_automation"}
     off = _plugin(monkeypatch, tmp_path, conf=False)
     assert asyncio.run(off.admitted(text="hall off", source={})) is None
 

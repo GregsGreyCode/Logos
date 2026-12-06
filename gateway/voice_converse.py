@@ -581,6 +581,7 @@ def short_tools(definition: Mapping[str, Any]) -> list:
         out += [w for d, w in (("light", "the lights"), ("scene", "scenes"), ("switch", "switches and plugs"),
                                ("vacuum", "the robot vacuum"), ("todo", "the shared lists")) if d in domains]
     out.append("timers")
+    out.append("automations")                     # 6 Dec, gateway/automations.py: its tools say what they are
     cal = (definition or {}).get("calendar") or {}
     if isinstance(cal, Mapping) and cal.get("enabled"):
         out.append("reading the calendar")
@@ -1135,6 +1136,20 @@ async def handle_converse(request: "Any") -> "Any":
     if refused:
         return answer("refused", refused, "refused")
 
+    # Automations (6 Dec; gateway/automations_api.py): a request that is exactly one of this agent's phrases ("it's
+    # tea time") starts its steps at once, without the agent. After the voice checks (it is said to this agent), and
+    # before the quick commands: a phrase that is both starts the automation.
+    from gateway import automations_api
+    auto = await automations_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition),
+                                            device, who.username if who is not None and who.known else "", lang)
+    if auto.handled:
+        took = time.monotonic() - started
+        stats.observe(agent, "quick-command", "fast", "ok", took)
+        logger.info("voice: automation by %s via %s in %.2fs", agent, device[:12], took)
+        learned("ok", auto.reply, auto.intent)
+        record("quick", "ok")
+        return web.json_response({"speech": speaker_voice.said(request.app, agent, auto.reply),
+                                  "conversation_id": session_id, "agent": agent, "continue": False})
     # Quick commands (1 Dec; gateway/fast_home_api.py): "kitchen lights off" is done at once, without the
     # agent (which need not even be running), answered in a few words, and the conversation closes: a one-time
     # command. "Undo" / "no, the lounge" within two minutes puts it back. A yes or no to "Want me to remember …?"

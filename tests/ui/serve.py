@@ -315,6 +315,26 @@ def _quick():
     scenes = sorted(house['scenes'], key=lambda x: (x['room'].lower(), x['name'].lower()))
     return out, {'targets': targets, 'scenes': scenes, 'reachable': True}, desk
 FAKE['/api/v2/quick-commands'], FAKE['/api/v2/quick-commands/house'], _QUICK_DESK = _quick()
+# Automations (6 Dec): Gary's agent has two, made by the real model (gateway/automations.py) as the gateway answers
+# them; the second is off and one of its phrases is also a quick command (the page warns). Changes are answered by
+# the check's own stand-in (checks/automations.mjs).
+def _automations():
+    import tempfile
+    from gateway import automations as _au
+    with tempfile.TemporaryDirectory() as d:
+        st = _au.Store({'HOME': d}, 'gary')
+        tea = st.create({'name': 'Tea time', 'trigger': {'kind': 'phrase', 'phrases': ["it's tea time", 'tea time']},
+                         'steps': [{'kind': 'timer', 'seconds': 180, 'label': 'tea'}, {'kind': 'say', 'text': 'Your teas are ready'}]},
+                        {'kind': 'agent', 'name': 'gary'})
+        eggs = st.create({'name': 'Eggs', 'enabled': False, 'trigger': {'kind': 'phrase', 'phrases': ['start the eggs', 'film night']},
+                          'steps': [{'kind': 'say', 'text': 'Eggs in.'}, {'kind': 'timer', 'seconds': 390, 'label': 'eggs'}, {'kind': 'say', 'text': 'Eggs are done.'}]},
+                         {'kind': 'person', 'name': 'gary'})
+        rows = [{**_au.view(tea), 'warnings': []},
+                {**_au.view(eggs), 'warnings': ['“film night” is also a quick command (Relax in the lounge · scene). This automation is done instead.']}]
+    return {'automations': rows, 'kinds': {'triggers': sorted(_au.TRIGGERS), 'steps': sorted(_au.STEPS)},
+            'limits': {'automations': _au.MAX_AUTOMATIONS, 'phrases': _au.MAX_PHRASES, 'steps': _au.MAX_STEPS, 'name': _au.MAX_NAME, 'phrase': _au.MAX_PHRASE, 'say': _au.MAX_SAY,
+                       'label': _au.MAX_LABEL, 'timer_min': _au.MIN_TIMER_S, 'timer_max': _au.MAX_TIMER_S}}
+FAKE['/api/v2/agents/gary/automations'] = _automations()
 _b = io.BytesIO(); _w = wave.open(_b, 'wb'); _w.setframerate(22050); _w.setsampwidth(2); _w.setnchannels(1); _w.writeframes(b'\0\0' * 66150); _w.close(); SAMPLE = _b.getvalue()
 # Sites the agents may reach (E6): made-up sites, enough of them for "Show more" (28 Nov).
 _SITE = lambda h, **kw: {'host': h, 'port': 443, 'by': 'gary', 'at': 1795300000, **kw}

@@ -66,3 +66,7 @@ which follow their job).
 digest, what changed) with the slot already applied, and under *Agent managed routines* each job's
 schedule as hermes has it ("Every 15 minutes, from :05"). Inside a sandbox, `hermes cron list` shows the
 same.
+
+The same page has an **Automations** section (6 Dec): things Logos does at once when a phrase is said
+("it's tea time": a timer, then a line said on the speaker). They are not scheduled jobs and do not use
+the model: see [automations.md](automations.md).

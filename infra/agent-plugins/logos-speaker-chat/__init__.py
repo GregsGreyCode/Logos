@@ -302,6 +302,53 @@ def post(heard: str, answer: str, late: bool, conf=None, runner=None, who: str =
     return True
 
 
+PLAIN_MAX = 400
+PLAIN_NOTE = ("[Logos: one of your automations said this in the chat just now, by itself: “{text}”. It is done; "
+              "nothing is left for you to do.]")
+_ROOM_ID = re.compile(r"^![^\s:]{1,120}:\S{1,120}$")
+
+
+def post_plain(text: str, room: str = "", conf=None, runner=None) -> bool:
+    """A line of its own, as an ordinary message (6 Dec: an automation's ``say`` step in the chat, handed over by
+    Logos through logos-fast-home): in ``room`` (the chat it was started in) or the home room, and that chat's
+    conversation is told. Never waits for it; the words are not logged."""
+    text = " ".join(str(text or "").split())[:PLAIN_MAX]
+    conf = conf or settings()
+    room = room if _ROOM_ID.match(str(room or "")) else conf.get(ROOM_ENV, "")
+    if not text or not room:
+        logger.info("speaker chat: no words or no room; the line was not posted")
+        return False
+    runner = runner if runner is not None else _runner()
+    adapter = _matrix_adapter(runner) if runner is not None else None
+    loop = getattr(runner, "_gateway_loop", None)
+    if adapter is None or loop is None or not loop.is_running():
+        logger.info("speaker chat: Matrix is not connected; the line was not posted")
+        return False
+    fut = asyncio.run_coroutine_threadsafe(_send(adapter, room, {"msgtype": "m.text", "body": text}), loop)
+
+    def done(f):
+        e = f.exception()
+        if e is not None:
+            logger.warning("speaker chat: the line was not posted (%s)", type(e).__name__)
+            return
+        logger.info("speaker chat: an automation's line was posted")
+        threading.Thread(target=_tell_plain, args=(runner, room, text), daemon=True, name="logos-speaker-mirror").start()
+
+    fut.add_done_callback(done)
+    return True
+
+
+def _tell_plain(runner, room: str, text: str) -> None:
+    try:
+        from gateway.mirror import mirror_to_session
+        sid = room_session(runner, room)
+        if sid:
+            mirror_to_session("matrix", room, PLAIN_NOTE.format(text=text), source_label="logos-speaker-chat",
+                              role="user", session_id=sid)
+    except Exception as e:
+        logger.info("speaker chat: could not tell the chat conversation (%s)", type(e).__name__)
+
+
 def started(session_id=None, turn_id=None, **_):
     if turn_id is None or not is_speaker_session(session_id, settings().get(AGENT_ENV, "")):
         return None

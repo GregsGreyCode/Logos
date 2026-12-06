@@ -27,6 +27,12 @@ told (a note in it, as for scheduled messages), so "did you turn the kitchen off
   chat is answered by Logos the same way (``op: try``), without the model; the tools ``set_timer``, ``list_timers``
   and ``cancel_timer`` (``op: timer``) let the agent set one itself. They ring on the house speaker and on the phone.
 
+- **Automations** (6 Dec, gateway/automations_api.py): a phrase that starts steps ("it's tea time": a 3 minute timer,
+  then "Your teas are ready" is said). A phrase written in the chat is answered by Logos the same way (``op: try``);
+  the tools ``list_automations``, ``create_automation``, ``change_automation`` and ``delete_automation`` (``op:
+  automation``) let the agent make one when a person asks. Logos checks and keeps them; a line an automation says in
+  the chat arrives with the speaker's posts and is posted as an ordinary message.
+
 Anything Logos does not recognise, or any trouble reaching it, and the message goes on to the agent as
 before. Nothing here logs the words.
 """
@@ -111,6 +117,63 @@ CANCEL_TIMER = {
         "properties": {"label": {"type": "string"}, "id": {"type": "string"}, "all": {"type": "boolean"}},
         "additionalProperties": False,
     },
+}
+
+_STEPS = {
+    "type": "array", "minItems": 1, "maxItems": 6,
+    "description": ("What it does, in order. Two kinds exist today: {kind: 'timer', seconds, label?} starts a visible "
+                    "timer (5 seconds to 12 hours; label is one to three words like 'tea') that the next step waits "
+                    "for; {kind: 'say', text} says one plain line on the speaker that heard the phrase (in the chat: "
+                    "a message). Nothing else: it cannot switch lights or run anything in Home Assistant."),
+    "items": {"type": "object", "properties": {
+        "kind": {"type": "string", "enum": ["timer", "say"]},
+        "seconds": {"type": "integer", "minimum": 5, "maximum": 43200},
+        "label": {"type": "string"},
+        "text": {"type": "string", "description": "The line to say, plain words, at most 200 characters."}},
+        "required": ["kind"], "additionalProperties": False},
+}
+_PHRASES = {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string"},
+            "description": "The words that start it, as the person says them: [\"it's tea time\", \"tea time\"]. "
+                           "Only the whole request counts, never part of a longer sentence."}
+LIST_AUTOMATIONS = {
+    "name": "list_automations",
+    "description": ("The automations of this agent: each a phrase that starts steps (a timer, a line said), with its "
+                    "id, whether it is on, and what it does as a sentence. Use it for 'what automations do we have?' "
+                    "and before changing or deleting one. Never answer that from memory."),
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+CREATE_AUTOMATION = {
+    "name": "create_automation",
+    "description": (
+        "Make an automation, only when a person asks for one: 'when I say it's tea time, start a 3 minute timer and "
+        "then say your teas are ready'. From then on Logos does it at once when the phrase is said at the speaker or "
+        "written in your chat, without you. It exists only if this answers done: true; otherwise say it was not made "
+        "and why. Afterwards tell them what it does and that they can see and change it on the Routines page, under "
+        "Automations."),
+    "parameters": {
+        "type": "object",
+        "properties": {"name": {"type": "string", "description": "A short name, e.g. 'Tea time'. Optional."},
+                       "phrases": _PHRASES, "steps": _STEPS},
+        "required": ["phrases", "steps"], "additionalProperties": False,
+    },
+}
+CHANGE_AUTOMATION = {
+    "name": "change_automation",
+    "description": ("Change one automation, only when a person asks: its `id` from list_automations, and only what "
+                    "changes (name, enabled true or false, phrases, steps: the whole new list). Changed only if this "
+                    "answers done: true."),
+    "parameters": {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "enabled": {"type": "boolean"},
+                       "phrases": _PHRASES, "steps": _STEPS},
+        "required": ["id"], "additionalProperties": False,
+    },
+}
+DELETE_AUTOMATION = {
+    "name": "delete_automation",
+    "description": "Delete one automation, only when a person asks: its `id` from list_automations.",
+    "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"],
+                   "additionalProperties": False},
 }
 
 
@@ -334,6 +397,30 @@ def cancel_timer(args, **_kw) -> str:
     return _timer("cancel", args)
 
 
+def _automation(action: str, args) -> str:
+    args = {k: v for k, v in (args or {}).items() if k in ("id", "name", "enabled", "phrases", "steps")}
+    out = _post({"op": "automation", "action": action, **args})
+    if not out:
+        return json.dumps({"done": False, "tell": "Logos did not answer, so no automation was made or changed. Say so."})
+    return json.dumps(out)
+
+
+def list_automations(args, **_kw) -> str:
+    return _automation("list", {})
+
+
+def create_automation(args, **_kw) -> str:
+    return _automation("create", {k: v for k, v in (args or {}).items() if k != "id"})
+
+
+def change_automation(args, **_kw) -> str:
+    return _automation("change", args)
+
+
+def delete_automation(args, **_kw) -> str:
+    return _automation("delete", {"id": (args or {}).get("id")})
+
+
 # ── the speaker's quick commands, posted in the home room ───────────────────────────────────
 
 def _speaker_chat():
@@ -366,7 +453,9 @@ def _poll_forever(give_up: float = 900.0) -> None:
         for p in posts:
             try:
                 chat = _speaker_chat()
-                if chat is not None:
+                if chat is not None and p.get("plain") and hasattr(chat, "post_plain"):
+                    chat.post_plain(str(p.get("answer") or ""), room=str(p.get("room") or ""))   # an automation's line
+                elif chat is not None:
                     chat.post(str(p.get("heard") or ""), str(p.get("answer") or ""), False, who=str(p.get("who") or ""))
             except Exception as e:
                 logger.info("fast home: the speaker exchange was not posted (%s)", type(e).__name__)
@@ -384,6 +473,10 @@ def register(ctx):
                                    (CANCEL_TIMER, cancel_timer, "⏹️")):
         ctx.register_tool(name=schema["name"], toolset="logos_timers", schema=schema, handler=handler,
                           check_fn=available, emoji=emoji)
+    for schema, handler in ((LIST_AUTOMATIONS, list_automations), (CREATE_AUTOMATION, create_automation),
+                            (CHANGE_AUTOMATION, change_automation), (DELETE_AUTOMATION, delete_automation)):
+        ctx.register_tool(name=schema["name"], toolset="logos_timers", schema=schema, handler=handler,
+                          check_fn=available, emoji="🔁")
     if available() and not _poller["started"]:
         _poller["started"] = True
         threading.Thread(target=_poll_forever, daemon=True, name="logos-fast-home-poll").start()
