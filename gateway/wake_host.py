@@ -172,7 +172,30 @@ def phrases_of(name: str, definition: Mapping[str, Any]) -> List[dict]:
         except (TypeError, ValueError):
             raise WakeError(f"agents/{name}.yaml: speaker_wake: {phrase!r} needs a number, like 0.3")
         out.append({"phrase": phrase, "agent": name, "threshold": threshold})
+        if checked_bare(phrase):
+            out[-1]["check"] = True
     return out
+
+
+CHECK_LETTERS = 5                       # a bare name this long, and no ordinary word, may have the second check
+
+
+def checked_bare(phrase: str) -> bool:
+    """Whether a bare name may wake through the second check (gateway/wake.py second_check): one word of at least
+    :data:`CHECK_LETTERS` letters that is not a common English or French word ("Alexa"; not "Finn", "Mira" or
+    "Home"). 6 Dec: "Alexa" from one person of the house woke the speaker 6 times in 16 though speech-to-text
+    wrote "Alexa" every time. Short names sound like too many words, and an ordinary word is said in conversation."""
+    words = phrase.split()
+    word = _id(phrase)
+    if len(words) != 1 or len(word) < CHECK_LETTERS or not word.isalpha():
+        return False
+    try:
+        from gateway import household_words
+        common = household_words.common_words()
+        return bool(common) and word not in common
+    except Exception as e:                  # no list: no second check for a bare name
+        logger.warning("wake words: common words not read: %s", type(e).__name__)
+        return False
 
 
 def all_phrases(definitions: Mapping[str, Mapping[str, Any]]) -> List[dict]:

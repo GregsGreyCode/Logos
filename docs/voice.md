@@ -1419,6 +1419,13 @@ speaker -> Home Assistant (speech-to-text: logos-stt, Parakeet) -> /api/v2/voice
   stricter: one word is easier to say by accident). Home has only "Hey Home": "home" is too
   common a word (it woke on ordinary speech, below). A higher threshold wakes less readily. A
   phrase two agents claim wakes neither. Accents are dropped ("Zoé" is "Zoe").
+- **The second check, and which names get it.** Beside the spotter runs a second, far more willing one. What
+  only it hears is sent to Logos speech-to-text, and the speaker wakes if the words have the name in them. A
+  phrase with a call ("Hey Juno") always has it. A bare name has it only when it is one word of five letters or
+  more that is not a common English or French word ("Alexa"; not "Juno" or "Home"), and then speech-to-text must
+  have written the name itself, not a word like it (6 Dec: one person's "Alexa" woke the speaker 6 times in 16,
+  though speech-to-text wrote "Alexa" all 16 times; bare names had no second check until then). `names.json`
+  marks such a name `"check": true`, and `docker logs logos-wake` lists it with ", second check".
 - **Following a change.** The names go into `~/.local/state/logos/wake/names.json` on every
   `scripts/logos-agent up` and when the dashboard starts; `logos-wake` reads it again whenever it
   changes (no restart). `docker logs logos-wake` lists the names it now listens for.

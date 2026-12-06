@@ -378,6 +378,32 @@ def test_the_name_is_found_in_what_speech_to_text_heard():
     assert wake.says_name("hey mira", "Hey Mira") and not wake.says_name("a mirror", "Hey Mira")
 
 
+def test_a_long_uncommon_bare_name_has_the_second_check():
+    """6 Dec: "Alexa" from one person of the house woke the speaker 6 times in 16 though speech-to-text wrote
+    "Alexa" every time: a bare name had no second check at all."""
+    from gateway import wake, wake_host
+    rows = wake_host.phrases_of("household", {"speaker_name": "Alexa", "speaker_wake": {"Alexa": 0.25}})
+    assert rows == [{"phrase": "Alexa", "agent": "household", "threshold": 0.25, "check": True}]
+    for name in ("Finn", "Mira", "Home", "Computer", "Maison"):     # short, or an ordinary word: first spotter only
+        assert "check" not in wake_host.phrases_of("a", {"speaker_name": name, "speaker_wake": [name]})[0], name
+    assert "check" not in wake_host.phrases_of("a", {"speaker_name": "Alexa", "speaker_wake": ["Hey Alexa"]})[0]
+    kept = wake.clean_phrases(rows + [{"phrase": "Finn", "agent": "g", "check": "yes"}])
+    assert kept[0]["check"] is True and "check" not in kept[1]
+    assert wake.second_check(kept[0]) and not wake.second_check(kept[1])
+    assert wake.second_check({"phrase": "Hey Finn"})                 # a phrase with a call: always
+    assert wake.bare("Alexa") and not wake.bare("Hey Alexa")
+
+
+def test_the_second_check_of_a_bare_name_wants_the_name_itself():
+    from gateway import wake
+    for heard in ("Alexa.", "Alexa?", "alexa", "Alexa. Alexa", "so, Alexa", "a lexa", "Alexa's"):
+        assert wake.heard_name(heard, "Alexa"), heard
+    for heard in ("", "Alex", "Alexander", "a lexus", "Alexis said", "I like that", "election"):
+        assert not wake.heard_name(heard, "Alexa"), heard
+    assert not wake.says_bare("fine", "Finn") and wake.says_name("fin", "Finn")     # says_name stays as it was
+    assert wake.heard_name("hey fin", "Hey Finn")                                    # and a call's check too
+
+
 def test_the_check_address_and_audio_for_it():
     from gateway import wake
     assert wake.check_address({"WAKE_CHECK": "192.0.2.5:10300"}) == ("192.0.2.5", 10300)

@@ -14,7 +14,7 @@ Where a miss or a false wake is seen, as numbers only (phrase id, when, levels; 
 :data:`MIN_EVENTS` misses on two different days and twice as many misses as false wakes; stricter after as
 many false wakes against misses. The evidence used for a step is not used again. Never past
 :func:`bounds`: never as willing as the second check's spotter (wake.LENIENT_*), a bare name never below
-:data:`BARE_FLOOR` (it wakes without the second check), and never more than :data:`MAX_DROP` /
+:data:`BARE_FLOOR` (most wake without the second check), and never more than :data:`MAX_DROP` /
 :data:`MAX_RISE` from what the agent's definition says. The result goes into names.json
 (gateway/wake_host.py write_names, through :func:`apply`), which the wake service reads again.
 

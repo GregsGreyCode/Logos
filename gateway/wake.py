@@ -103,6 +103,8 @@ def clean_phrases(rows: Iterable) -> List[dict]:
         out.append({"id": pid, "phrase": phrase, "agent": agent,
                     "threshold": min(max(threshold, MIN_THRESHOLD), MAX_THRESHOLD),
                     "boost": min(max(boost, 0.1), 10.0)})
+        if row.get("check") is True:
+            out[-1]["check"] = True       # a bare name that may have the second check (second_check, below)
     return out
 
 
@@ -165,6 +167,35 @@ def says_name(text: str, phrase: str) -> bool:
                     return True
         return False
     return bool(heard) and all(any(like(sound(n), h) for h in pairs) for n in names)
+
+
+def bare(phrase: str) -> bool:
+    """A name on its own ("Finn"), no call before it ("Hey Finn")."""
+    words = spell(phrase).split()
+    return bool(words) and len(words) == len(name_words(phrase))
+
+
+def second_check(p: Mapping) -> bool:
+    """Whether a phrase the first spotter was not sure of may still wake through the second check. A phrase with a
+    call ("Hey Finn"): always. A bare name: only when names.json marks it (``"check": true``, set by
+    gateway/wake_host.py for a name that is long and no ordinary word, like "Alexa"); "Finn" or "Home" said in a
+    conversation must not wake anything (28 Nov), so those wake only when the first spotter is sure."""
+    return not bare(p["phrase"]) or p.get("check") is True
+
+
+def says_bare(text: str, phrase: str) -> bool:
+    """The second check for a bare name: speech-to-text must have heard the name itself, not a word like it. Each
+    word of the name must sound the same as a heard word, or as two heard words run together ("a lexa")."""
+    heard = [w.strip("'").lower() for w in spell(text).split() if w.strip("'")]
+    heard = [w[:-2] if w.endswith("'s") else w for w in heard]
+    pairs = {sound(h) for h in heard + [a + b for a, b in zip(heard, heard[1:])]}
+    names = name_words(phrase)
+    return bool(heard) and all(sound(n) in pairs for n in names)
+
+
+def heard_name(text: str, phrase: str) -> bool:
+    """What the second check asks of the words speech-to-text heard, for this phrase."""
+    return says_bare(text, phrase) if bare(phrase) else says_name(text, phrase)
 
 
 def float_to_pcm(samples) -> bytes:
@@ -501,7 +532,8 @@ class Spotter:
             with open(lfile, "w") as f:
                 f.write("\n".join(keyword_lines(willing, self.encode)) + "\n")
             self.lenient = spotter(lfile)
-        print("wake words: " + ", ".join(f"{p['phrase']} -> {p['agent']} (#{p['threshold']:g})"
+        print("wake words: " + ", ".join(f"{p['phrase']} -> {p['agent']} (#{p['threshold']:g}"
+                                          f"{', second check' if bare(p['phrase']) and second_check(p) else ''})"
                                           for p in self.phrases)
               + (f"; second check through {self.check_address[0]}:{self.check_address[1]}" if self.lenient else ""),
               flush=True)
@@ -588,7 +620,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             self.hits = []
             first = sorted({h[1] for h in hits if h[2] == "first"})
             willing = sorted({h[1] for h in hits if h[2] == "willing"})
-            by_words = [pid for pid in willing if words and says_name(words, self.listen[pid]["phrase"])]
+            by_words = [pid for pid in willing if words and heard_name(words, self.listen[pid]["phrase"])]
             row = {"at": time.strftime("%H:%M:%S"), "s": cut["s"], "loud": cut["loud"], "room": cut["room"],
                    "raise": bool(self.gain.on), "fixed": self.gain.fixed, "heard": words, "first": first, "willing": willing,
                    "wake": (first or by_words or [None])[0]}
@@ -698,8 +730,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                     p = self.listen.get(pid)
                     if sure or p is None or time.monotonic() < self.lquiet_until:
                         continue
-                    if len(spell(p["phrase"]).split()) == len(name_words(p["phrase"])):
-                        continue              # a bare name ("Finn") wakes only when the first spotter is sure
+                    if not second_check(p):
+                        continue              # a bare name like "Finn" wakes only when the first spotter is sure
                     if testing:               # the stretch's own words decide, in _report
                         self.hits.append((self.samples / rate, pid, "willing"))
                         continue
@@ -707,7 +739,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                     started = time.monotonic()
                     words = await check(spotter.check_address, float_to_pcm([x for a in self.recent for x in a]), rate)
                     took = time.monotonic() - started
-                    if words is not None and says_name(words, p["phrase"]):
+                    if words is not None and heard_name(words, p["phrase"]):
                         await self._detect(pid, p, rate, f"second check, {took:.2f} s")
                     else:
                         maybes[pid] = time.monotonic()
