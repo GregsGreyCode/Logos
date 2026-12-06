@@ -10,7 +10,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 for (const [w, hgt, mob, name] of [[390, 844, true, 'phone'], [412, 915, true, 'phone412'], [900, 1000, false, 'tablet'], [1440, 900, false, 'desk'], [1920, 1080, false, 'wide']]) {
   const page = await browser.newPage({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob, deviceScaleFactor: 2 });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.tips_seen = ['home', 'agents', 'chat', 'notifications', 'routines']; await route.fulfill({ json: d }); });
+  await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.tips_seen = ['home', 'home.phone', 'home.2', 'agents', 'chat', 'notifications', 'routines']; await route.fulfill({ json: d }); });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(2200);
   const btn = page.locator('.home-edit-link');
   if (mob) {

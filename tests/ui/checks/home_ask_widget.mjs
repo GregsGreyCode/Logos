@@ -9,7 +9,7 @@ const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
 const URL_HOME = `http://127.0.0.1:${process.env.PORT || 8779}/#/home`;
-const TIPS = ['home', 'agents', 'chat', 'notifications', 'routines'];
+const TIPS = ['home', 'home.phone', 'home.2', 'agents', 'chat', 'notifications', 'routines'];
 const OLD = ['weather', 'next', 'messages', 'coming', 'lights', 'lists'];       // a list chosen before Ask was a widget
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 

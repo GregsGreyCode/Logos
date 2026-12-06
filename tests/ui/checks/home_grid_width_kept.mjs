@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const URL_HOME = `http://127.0.0.1:${process.env.PORT || 8779}/#/home`;
-const TIPS = ['home', 'agents', 'chat', 'notifications', 'routines'];
+const TIPS = ['home', 'home.phone', 'home.2', 'agents', 'chat', 'notifications', 'routines'];
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 
 // The widgets Home shows, to arrange them by hand: two columns of half width, not what Tidy gives at 1600 (four columns)

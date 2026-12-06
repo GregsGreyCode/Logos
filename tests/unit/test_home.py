@@ -390,8 +390,22 @@ def test_choices_are_kept_and_laid_over_the_definition(tmp_path):
 def test_tips_seen_is_a_list_of_known_screens():
     from gateway.dashboard_api import _pref_ok
     assert _pref_ok("tips_seen", []) and _pref_ok("tips_seen", ["home", "routines"])
-    assert not _pref_ok("tips_seen", ["home", "home"]) and not _pref_ok("tips_seen", ["elsewhere"])
-    assert not _pref_ok("tips_seen", "home")
+    assert not _pref_ok("tips_seen", ["home", "home"]) and not _pref_ok("tips_seen", "home")
+    # sets of tips are added over time (gateway/ui/tips.js SETS): any short name is kept, so a newer page's list is never refused
+    assert _pref_ok("tips_seen", ["home", "home.phone", "chat.2", "brainPage", "elsewhere"])
+    assert not any(_pref_ok("tips_seen", v) for v in (["Home"], ["home.phone.x"], ["a b"], [""], [1], ["x" * 60], ["<b>"], ["k%d" % i for i in range(201)]))
+
+
+def test_every_set_of_tips_is_seen_in_the_screen_checks_stand_in_and_valid_for_the_server():
+    """A new set of tips shows a card over its screen in every screen check unless the stand-in server says it was seen."""
+    import re
+    from pathlib import Path
+    from gateway.dashboard_api import _pref_ok
+    repo = Path(__file__).resolve().parents[2]
+    keys = re.findall(r"\{ key: '([^']+)', screen: '", (repo / "gateway/ui/tips.js").read_text())
+    assert len(keys) >= 20 and len(set(keys)) == len(keys) and _pref_ok("tips_seen", keys)
+    fixture = re.search(r"'tips_seen': \[([^\]]*)\]", (repo / "tests/ui/serve.py").read_text()).group(1)
+    assert sorted(re.findall(r"'([^']+)'", fixture)) == sorted(keys)
 
 
 # ── The Calendar screen (27 Nov) ─────────────────────────────────────────────────────────

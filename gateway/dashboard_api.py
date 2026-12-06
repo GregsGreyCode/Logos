@@ -165,6 +165,7 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _CAL_KEY = re.compile(r"^[a-z0-9_-]{1,40}$")
+_TIP_KEY = re.compile(r"^[a-z][A-Za-z0-9]{0,29}(\.[a-z0-9]{1,20})?$")
 
 
 # Home's widgets, each person's own choice (22 Nov); the calendar is always there.
@@ -178,7 +179,7 @@ MAX_WEATHER_PLACES = 8
 # The Lists screen: at most this many lists kept in your order (more than anyone has)
 MAX_LISTS_ORDER = 200
 # F41: the screens whose first-visit tips someone has seen (gateway/ui/tips.js)
-TIP_SCREENS = ("home", "agents", "chat", "notifications", "routines")
+TIP_SCREENS = ("home", "agents", "chat", "notifications", "routines")      # the first ones; now any short name (_TIP_KEY)
 # F51: the screens a phone's bottom bar can hold (gateway/ui/app.js TAB_ICON): Home always first, 2 to 5 of them
 # before your initial (30 Nov)
 PHONE_TAB_SCREENS = ("home", "chat", "calendar", "lists", "brain", "agents", "noticeboard", "settings", "people", "models", "advisor")
@@ -238,7 +239,11 @@ def _pref_ok(key: str, value: Any) -> bool:
         from gateway.widgets import KINDS          # F42: the homelab widgets too
         return isinstance(value, list) and len(value) == len(set(value)) and all(w in WIDGETS or w in KINDS for w in value)
     if key == "tips_seen":
-        return isinstance(value, list) and len(value) == len(set(value)) and all(t in TIP_SCREENS for t in value)
+        # The sets of tips someone has seen (gateway/ui/tips.js SETS: "home", "home.phone", "chat.2", …). Any short
+        # names, not a fixed list (6 Dec): a page newer or older than this server must never have its list refused,
+        # or dropped whole on the next read, which showed every tip again.
+        return (isinstance(value, list) and len(value) <= 200 and len(value) == len(set(map(str, value)))
+                and all(isinstance(t, str) and bool(_TIP_KEY.match(t)) for t in value))
     if key == "phone_tabs":
         return (isinstance(value, list) and 2 <= len(value) <= 5 and all(isinstance(t, str) and t in PHONE_TAB_SCREENS for t in value)
                 and len(value) == len(set(value)) and value[0] == "home")

@@ -2294,6 +2294,7 @@ html.dialog-open { overflow: hidden; }
 .tip-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
 .tip-dots span.on { background: var(--accent-text); }
 .tip-target { outline: 2px solid var(--accent-text); outline-offset: 4px; border-radius: var(--r-card); transition: outline-color .2s; }
+.tip-target.tip-round { border-radius: 50%; }      /* a round button (the Calendar's Add, a microphone) keeps its shape while it is pointed at */
 [data-anim="off"] .tip-card { animation: none; }
 
 /* F40 Settings › Email */
