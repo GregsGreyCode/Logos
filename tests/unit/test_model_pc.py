@@ -156,3 +156,42 @@ def test_the_watcher_builds_the_command_itself_and_checks_what_it_is_sent():
     assert model_pc.SYNC_PATH in ps
     assert re.search(r"\$models\.Count -gt 0", ps)                                  # an empty list never rewrites config.yaml
     assert not re.search(r"192\.168\.|10\.\d+\.\d+\.\d+", ps)                        # public repo: no real address
+
+
+def test_the_setup_line_fetches_the_script_from_this_logos_and_passes_the_address_and_token():
+    token = "a" * 43
+    line = model_pc.setup_line("http://192.0.2.10:8091/", token)
+    assert line == ("& ([scriptblock]::Create((irm 'http://192.0.2.10:8091/api/v2/model-pc/setup.ps1'))) "
+                    f"-Url 'http://192.0.2.10:8091' -Token '{token}'")
+    assert model_pc.setup_line("https://logos.example.org", token).count("'https://logos.example.org'") == 1
+
+
+@pytest.mark.parametrize("url", ["", "ftp://192.0.2.10", "http://192.0.2.10'; calc; '", "http://192.0.2.10 -x",
+                                 "http://192.0.2.10/$(calc)", "http://192.0.2.10/`calc`", "http://a/b;c"])
+def test_the_setup_line_refuses_an_address_that_could_break_out_of_its_quotes(url):
+    with pytest.raises(ValueError):
+        model_pc.setup_line(url, "a" * 43)
+
+
+@pytest.mark.parametrize("token", ["", "short", "a" * 19, "a" * 30 + "'", "a" * 30 + " b", "a" * 30 + ";"])
+def test_the_setup_line_refuses_a_token_logos_did_not_make(token):
+    with pytest.raises(ValueError):
+        model_pc.setup_line("http://192.0.2.10:8091", token)
+
+
+def test_a_new_token_fits_the_setup_line(tmp_path):
+    token = model_pc.new_token(tmp_path / "pc.json")
+    assert token in model_pc.setup_line("http://192.0.2.10:8091", token)
+
+
+def test_the_scripts_served_are_the_repos_files_and_hold_no_token():
+    from pathlib import Path
+    root = Path(model_pc.__file__).resolve().parents[1] / "infra" / "gpu-pc"
+    for served, name in model_pc.SCRIPTS.items():
+        text = (root / name).read_text()
+        assert text.startswith(f"# {name}:"), served
+        assert f"/api/v2/model-pc/{served}" in model_pc.SCRIPT_PATHS
+    setup = (root / "logos-pc-setup.ps1").read_text()
+    assert "/api/v2/model-pc/watch.ps1" in setup and "logos-link.json" in setup
+    assert "RemoteAddress LocalSubnet" in setup               # the firewall opens to the local network only
+    assert "config.yaml" not in setup.split("param(")[1]       # the setup never writes llama-swap's config

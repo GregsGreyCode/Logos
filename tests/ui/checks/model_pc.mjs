@@ -90,7 +90,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await sheet.waitFor();
   await sheet.getByRole('button', { name: 'Make the line' }).click(); await page.waitForTimeout(400);
   const line = await sheet.locator('.pc-line').inputValue();
-  ok(/^Set-Content C:\\llama\\logos-link\.json '\{"url":"http:\/\/127\.0\.0\.1:\d+","token":"made-up-token-for-the-check"\}'$/.test(line), `${n}: the line to paste (${line.slice(0, 60)}…)`);
+  ok(/^& \(\[scriptblock\]::Create\(\(irm 'http:\/\/127\.0\.0\.1:\d+\/api\/v2\/model-pc\/setup\.ps1'\)\)\) -Url 'http:\/\/127\.0\.0\.1:\d+' -Token 'made-up-token-for-the-check'$/.test(line), `${n}: the line to paste sets the PC up and links it (${line.slice(0, 50)}…)`);
+  ok(/installs what runs the model/.test(await sheet.innerText()), `${n}: the sheet says what the line does`);
   ok(/not shown again/.test(await sheet.innerText()), `${n}: it says the line is shown once`);
   await sheet.screenshot({ path: `${OUT}/model-pc-link-${n}.png` });
   ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);

@@ -280,7 +280,18 @@ async def handle_action(request: Any) -> Any:
     """POST /api/v2/models/pc/{restart|link|unlink} — restart llama-swap, or make (or forget) the PC's token."""
     from aiohttp import web
     path, action = request.app["model_pc_path"], request.match_info["action"]
-    token = None
+    token, url = None, ""
+    if action == "link":                 # the address the PC reaches Logos at, checked before the old token is dropped
+        try:
+            body = await request.json() if request.can_read_body else {}
+        except ValueError:
+            body = {}
+        url = str((body or {}).get("url") or "") if isinstance(body, dict) else ""
+        if url:
+            try:
+                setup_line(url, "x" * 20)
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
     if action == "restart":
         await asyncio.to_thread(ask_restart, path)
     elif action == "link":
@@ -292,13 +303,46 @@ async def handle_action(request: Any) -> Any:
     out = await asyncio.to_thread(view, path)
     if token:
         out["token"] = token
+        if url:
+            out["line"] = setup_line(url, token)      # sets the PC up and links it (infra/gpu-pc/logos-pc-setup.ps1)
     return web.json_response(out)
+
+
+# The two scripts the PC needs, served to it by its own Logos so setting a PC up is one pasted line (7 Dec).
+# They are the files in the public repo, with nothing of this household in them, so they need no token; the
+# token is in the pasted line and never in what is served.
+SCRIPTS = {"setup.ps1": "logos-pc-setup.ps1", "watch.ps1": "logos-gpu-watch.ps1"}
+SCRIPT_PATHS = tuple(f"/api/v2/model-pc/{name}" for name in SCRIPTS)
+
+
+def setup_line(url: str, token: str) -> str:
+    """The line to paste into PowerShell on the PC: fetch the setup script from this Logos and run it with
+    Logos's address and the PC's token. The address and the token are checked, since they go inside quotes."""
+    url = str(url or "").strip().rstrip("/")
+    if not re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~/\-]*)?", url):
+        raise ValueError("An address like http://192.0.2.10:8091 is needed.")
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,200}", str(token or "")):
+        raise ValueError("That is not a token Logos made.")
+    return (f"& ([scriptblock]::Create((irm '{url}/api/v2/model-pc/setup.ps1'))) "
+            f"-Url '{url}' -Token '{token}'")
+
+
+async def handle_script(request: Any) -> Any:
+    from aiohttp import web
+    name = SCRIPTS.get(request.path.rsplit("/", 1)[-1])
+    path = Path(__file__).resolve().parents[1] / "infra" / "gpu-pc" / (name or "")
+    if not name or not path.is_file():
+        raise web.HTTPNotFound()
+    return web.Response(text=await asyncio.to_thread(path.read_text), content_type="text/plain", charset="utf-8",
+                        headers={"Cache-Control": "no-store"})
 
 
 def register(app: Any, path: Optional[Path] = None) -> None:
     from gateway.auth.middleware import require_csrf
     app["model_pc_path"] = path or config_path()
     app.router.add_post(SYNC_PATH, handle_sync)
+    for script in SCRIPT_PATHS:
+        app.router.add_get(script, handle_script)
     app.router.add_get("/api/v2/models/pc", handle_get)
     app.router.add_put("/api/v2/models/pc", require_csrf(handle_put))
     app.router.add_post("/api/v2/models/pc/{action}", require_csrf(handle_action))

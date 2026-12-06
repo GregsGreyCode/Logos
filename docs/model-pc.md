@@ -8,13 +8,31 @@ or a restart was asked for. Nothing is typed on the PC to add a model, change a 
 
 ## Setting it up (once)
 
-1. Copy `infra/gpu-pc/logos-gpu-watch.ps1` to `C:\llama` on the PC and start it (its first lines say
-   how; if an older copy runs already: `schtasks /End /TN "Logos GPU watch"`, then `/Run`).
-2. On the Logos machine: `scripts/logos-models pc link http://<Logos address>:8091`. It prints one line;
-   paste it into PowerShell on the PC. It writes `C:\llama\logos-link.json` with Logos's address and
-   the PC's token, and the watcher picks it up within 10 seconds.
-3. Give Logos the models (below). Until Logos holds at least one, the PC's own `config.yaml` is left
-   alone; the first one written from Logos keeps a copy as `config.yaml.before-logos`.
+One line pasted into PowerShell on the PC does all of it (7 Dec):
+
+1. In Logos: **Models › Model PC › Link the PC** (or `scripts/logos-models pc link http://<Logos address>:8091`).
+   It shows the line once.
+2. Paste it into PowerShell on the PC. It fetches `infra/gpu-pc/logos-pc-setup.ps1` from your own Logos and
+   runs it with Logos's address and the PC's token. That script:
+   - downloads llama.cpp (CUDA 13 for an NVIDIA card with driver 580 or newer, CUDA 12 for an older driver,
+     Vulkan for any other card) and llama-swap from their GitHub releases into `C:\llama`, unless they are
+     there already (`-Update` at the end of the line fetches the newest);
+   - fetches the watcher from Logos and makes it start when you sign in;
+   - writes `C:\llama\logos-link.json` (Logos's address and the PC's token);
+   - adds a Windows Firewall rule so the local network, and only it, reaches the model server on port 8080.
+     This is the one step that asks for an administrator.
+   It is safe to run again, and never touches `config.yaml` or the model files.
+3. Put a model file (`.gguf`) on the PC and give Logos the model (below). Until Logos holds at least one, the
+   PC's own `config.yaml` is left alone; the first one written from Logos keeps a copy as
+   `config.yaml.before-logos`.
+
+The two scripts are served at `/api/v2/model-pc/setup.ps1` and `/api/v2/model-pc/watch.ps1` without a sign-in:
+they are the files in this repo and hold nothing of the household. The token is only in the pasted line. The
+line is fetched over the address you give, so on plain `http://` anyone on the same network could alter it in
+passing: use it on a network you trust, or give an `https://` address.
+
+Not tried on a PC that had nothing installed (7 Dec): the script was written without a Windows machine to run
+it on. A PC set up by hand can still be linked with the `Set-Content` line `scripts/logos-models pc link` prints.
 
 ## Using it
 
