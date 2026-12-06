@@ -1,0 +1,304 @@
+"""The model PC's settings, kept in Logos (6 Dec).
+
+The PC that runs the local model (llama-swap, docs/llama-swap.md) has a small watcher,
+``infra/gpu-pc/logos-gpu-watch.ps1``. Every 10 seconds it asks Logos, at ``POST /api/v2/model-pc/sync``,
+which models llama-swap should serve and with which settings, writes llama-swap's ``config.yaml`` from the
+answer and restarts llama-swap when that changed or when someone asked for a restart. So a model is added,
+changed or restarted from Logos (Models page, or ``scripts/logos-models pc``) and nothing is typed on the PC.
+
+- **Settings, never a command.** Logos sends fields (a model file, a window, a thinking level…). The
+  watcher builds llama-server's command line itself, from those fields only, and only for ``.gguf`` files
+  that exist on the PC. Whoever controls Logos can choose which model runs, not which program.
+- **The PC calls Logos**, never the other way: nothing new listens on the PC.
+- **Its own token.** The link is off until whoever manages Logos makes a token (shown once; Logos keeps
+  only its hash, in ``~/.config/logos/model-pc.json``, owner-only; what the PC last reported is in
+  ``model-pc-seen.json`` beside it). A wrong token, or no link: 404.
+- **An empty list changes nothing.** Until Logos holds at least one model, the watcher leaves the PC's
+  own ``config.yaml`` alone.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional
+
+from gateway.auth import rbac
+
+CONFIG_FILE = "model-pc.json"
+SYNC_PATH = "/api/v2/model-pc/sync"
+QUIET_AFTER = 45                       # seconds without a call from the watcher before the PC counts as quiet
+MAX_MODELS, MAX_FILES = 24, 400
+
+THINKING = ("default", "off", "low", "high", "xhigh")
+KV_CACHE = ("f16", "q8_0", "q4_0")
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}")
+_BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML could read as more than a path
+
+
+def config_path(env: Optional[Mapping[str, str]] = None) -> Path:
+    env = os.environ if env is None else env
+    base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME", str(Path.home())), ".config")
+    return Path(base) / "logos" / CONFIG_FILE
+
+
+def seen_path(path: Optional[Path] = None) -> Path:
+    """What the watcher last reported, apart from the settings (so its calls never write over a change)."""
+    path = path or config_path()
+    return path.with_name(path.stem + "-seen.json")
+
+
+def load(path: Optional[Path] = None) -> Dict[str, Any]:
+    try:
+        data = json.loads((path or config_path()).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(data: Mapping[str, Any], path: Optional[Path] = None) -> None:
+    path = path or config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)
+
+
+# ── one model's settings ─────────────────────────────────────────────────────────────────────
+
+def _int(v: Any, name: str, low: int, high: int) -> int:
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise ValueError(f"{name}: a number is needed")
+    try:
+        n = int(v)
+    except ValueError:
+        raise ValueError(f"{name}: a number is needed") from None
+    if not low <= n <= high:
+        raise ValueError(f"{name}: between {low} and {high}")
+    return n
+
+
+def _gguf(v: Any, name: str, needed: bool) -> str:
+    s = str(v or "").strip()
+    if not s:
+        if needed:
+            raise ValueError(f"{name}: the model file is needed")
+        return ""
+    if len(s) > 400 or _BAD_PATH.search(s) or not s.lower().endswith(".gguf"):
+        raise ValueError(f"{name}: a path to a .gguf file, without quotes or special characters")
+    return s
+
+
+def clean(entry: Mapping[str, Any]) -> Dict[str, Any]:
+    """One model's settings, checked. Raises ValueError with words for the person."""
+    if not isinstance(entry, Mapping):
+        raise ValueError("a model's settings are needed")
+    mid = str(entry.get("id") or "").strip()
+    if not _ID.fullmatch(mid):
+        raise ValueError("id: letters, digits and . _ / - only, at most 80")
+    thinking = str(entry.get("thinking") or "default")
+    if thinking not in THINKING:
+        raise ValueError("thinking: one of " + ", ".join(THINKING))
+    kv = str(entry.get("kv_cache") or "q8_0")
+    if kv not in KV_CACHE:
+        raise ValueError("kv_cache: one of " + ", ".join(KV_CACHE))
+    moe = entry.get("n_cpu_moe")
+    return {
+        "id": mid,
+        "model": _gguf(entry.get("model"), "model", True),
+        "mmproj": _gguf(entry.get("mmproj"), "mmproj", False),
+        "window": _int(entry.get("window", 135168), "window", 2048, 1048576),
+        "parallel": _int(entry.get("parallel", 1), "parallel", 1, 8),
+        "gpu_layers": _int(entry.get("gpu_layers", 99), "gpu_layers", 0, 999),
+        "n_cpu_moe": None if moe in (None, "") else _int(moe, "n_cpu_moe", 0, 999),
+        "kv_cache": kv,
+        "thinking": thinking,
+    }
+
+
+def clean_all(entries: Any) -> List[Dict[str, Any]]:
+    if not isinstance(entries, list) or len(entries) > MAX_MODELS:
+        raise ValueError(f"a list of at most {MAX_MODELS} models is needed")
+    out = [clean(e) for e in entries]
+    ids = [e["id"] for e in out]
+    if len(set(ids)) != len(ids):
+        raise ValueError("two models have the same id")
+    return out
+
+
+def revision(conf: Mapping[str, Any]) -> str:
+    """Changes whenever the models' settings do: what the watcher compares with what it last applied."""
+    return hashlib.sha256(json.dumps(conf.get("models") or [], sort_keys=True).encode()).hexdigest()[:16]
+
+
+# ── the store ────────────────────────────────────────────────────────────────────────────────
+
+def set_models(entries: Any, path: Optional[Path] = None) -> Dict[str, Any]:
+    conf = load(path)
+    conf["models"] = clean_all(entries)
+    save(conf, path)
+    return conf
+
+
+def put_model(entry: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
+    """Add a model, or replace the one with the same id."""
+    one = clean(entry)
+    conf = load(path)
+    models = [m for m in conf.get("models") or [] if m.get("id") != one["id"]] + [one]
+    return set_models(models, path)
+
+
+def remove_model(model_id: str, path: Optional[Path] = None) -> Dict[str, Any]:
+    conf = load(path)
+    return set_models([m for m in conf.get("models") or [] if m.get("id") != model_id], path)
+
+
+def ask_restart(path: Optional[Path] = None) -> int:
+    conf = load(path)
+    conf["restart"] = int(conf.get("restart") or 0) + 1
+    save(conf, path)
+    return conf["restart"]
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_token(path: Optional[Path] = None) -> str:
+    """Link the PC (or link it again): a new token, returned once. Only its hash is kept."""
+    conf = load(path)
+    token = secrets.token_urlsafe(32)
+    conf.update(hash=_hash(token), since=int(time.time()))
+    save(conf, path)
+    return token
+
+
+def unlink(path: Optional[Path] = None) -> None:
+    conf = load(path)
+    for k in ("hash", "since"):
+        conf.pop(k, None)
+    save(conf, path)
+    try:
+        seen_path(path).unlink()
+    except OSError:
+        pass
+
+
+def token_ok(conf: Mapping[str, Any], header: str) -> bool:
+    if not conf.get("hash"):
+        return False
+    scheme, _, token = (header or "").partition(" ")
+    return scheme.lower() == "bearer" and bool(token) and hmac.compare_digest(_hash(token.strip()), str(conf["hash"]))
+
+
+def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the watcher said about the PC, cut to what Logos shows (never trusted for anything else)."""
+    files = []
+    for f in (body.get("files") or [])[:MAX_FILES]:
+        if isinstance(f, Mapping) and isinstance(f.get("path"), str) and not _BAD_PATH.search(f["path"]):
+            try:
+                files.append({"path": f["path"][:400], "size": int(f.get("size") or 0)})
+            except (TypeError, ValueError):
+                continue
+    return {"at": int(time.time()), "files": files,
+            "applied": str(body.get("applied") or "")[:32],
+            "restart": int(body.get("restart") or 0) if str(body.get("restart") or "0").lstrip("-").isdigit() else 0,
+            "running": bool(body.get("running")), "game": str(body.get("game") or "")[:80],
+            "error": str(body.get("error") or "")[:300], "watcher": str(body.get("watcher") or "")[:20]}
+
+
+def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
+    """The watcher's call: keep what it reported, answer what the PC should run."""
+    conf = load(path)
+    save(_report(body if isinstance(body, Mapping) else {}), seen_path(path))   # its own file: a call never writes over a change
+    return {"models": conf.get("models") or [], "revision": revision(conf), "restart": int(conf.get("restart") or 0)}
+
+
+def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, Any]:
+    """For the Models page and the command line: never the token or its hash."""
+    conf = load(path)
+    seen = load(seen_path(path))
+    now = time.time() if now is None else now
+    rev, restart = revision(conf), int(conf.get("restart") or 0)
+    heard = bool(seen.get("at")) and now - int(seen["at"]) <= QUIET_AFTER
+    has_models = bool(conf.get("models"))
+    return {"linked": bool(conf.get("hash")), "since": conf.get("since"),
+            "models": conf.get("models") or [], "revision": rev,
+            "heard": heard, "seen_at": seen.get("at"),
+            "applied": bool(seen) and (not has_models or seen.get("applied") == rev) and int(seen.get("restart") or 0) >= restart,
+            "running": bool(seen.get("running")), "game": seen.get("game") or "", "error": seen.get("error") or "",
+            "files": seen.get("files") or [], "watcher": seen.get("watcher") or "",
+            "choices": {"thinking": list(THINKING), "kv_cache": list(KV_CACHE)}}
+
+
+# ── the HTTP side ────────────────────────────────────────────────────────────────────────────
+
+async def handle_sync(request: Any) -> Any:
+    """POST /api/v2/model-pc/sync — the watcher on the model PC. Its own token; anything else: 404."""
+    from aiohttp import web
+    path = request.app["model_pc_path"]
+    if not token_ok(load(path), request.headers.get("Authorization", "")):
+        raise web.HTTPNotFound()
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    return web.json_response(await asyncio.to_thread(sync, body if isinstance(body, dict) else {}, path))
+
+
+@rbac.require_admin("models", body=None)
+async def handle_get(request: Any) -> Any:
+    """GET /api/v2/models/pc — the PC's models and settings, and what the watcher last reported."""
+    from aiohttp import web
+    return web.json_response(await asyncio.to_thread(view, request.app["model_pc_path"]))
+
+
+@rbac.require_admin("models", body=None)
+async def handle_put(request: Any) -> Any:
+    """PUT /api/v2/models/pc {models: [...]} — the whole list; the PC applies it within about 10 s."""
+    from aiohttp import web
+    path = request.app["model_pc_path"]
+    try:
+        body = await request.json()
+        await asyncio.to_thread(set_models, (body or {}).get("models") if isinstance(body, dict) else None, path)
+    except (ValueError, TypeError) as e:
+        return web.json_response({"error": str(e) or "bad request"}, status=400)
+    return web.json_response(await asyncio.to_thread(view, path))
+
+
+@rbac.require_admin("models", body=None)
+async def handle_action(request: Any) -> Any:
+    """POST /api/v2/models/pc/{restart|link|unlink} — restart llama-swap, or make (or forget) the PC's token."""
+    from aiohttp import web
+    path, action = request.app["model_pc_path"], request.match_info["action"]
+    token = None
+    if action == "restart":
+        await asyncio.to_thread(ask_restart, path)
+    elif action == "link":
+        token = await asyncio.to_thread(new_token, path)             # shown now, never again
+    elif action == "unlink":
+        await asyncio.to_thread(unlink, path)
+    else:
+        raise web.HTTPNotFound()
+    out = await asyncio.to_thread(view, path)
+    if token:
+        out["token"] = token
+    return web.json_response(out)
+
+
+def register(app: Any, path: Optional[Path] = None) -> None:
+    from gateway.auth.middleware import require_csrf
+    app["model_pc_path"] = path or config_path()
+    app.router.add_post(SYNC_PATH, handle_sync)
+    app.router.add_get("/api/v2/models/pc", handle_get)
+    app.router.add_put("/api/v2/models/pc", require_csrf(handle_put))
+    app.router.add_post("/api/v2/models/pc/{action}", require_csrf(handle_action))

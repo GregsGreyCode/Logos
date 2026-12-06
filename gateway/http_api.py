@@ -584,6 +584,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _metrics.register(app)
     from gateway import local_cost as _local_cost       # Models › Local vs cloud: the usage and energy ledger
     _local_cost.register(app)
+    from gateway import model_pc as _model_pc           # the model PC's settings: its watcher asks Logos what to run
+    _model_pc.register(app)
     from gateway import matrix_proxy as _matrix_proxy   # M1: the browser's Matrix device reaches the server here
     _matrix_proxy.register(app)
     from gateway import updates as _updates

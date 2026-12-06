@@ -39,6 +39,7 @@ _PUBLIC_PATHS = frozenset({
     "/favicon.ico",
     "/sw.js",          # F37: the service worker (code, no data); the browser fetches it to update
     "/metrics",        # Prometheus: off unless switched on in Settings; checks its own bearer token (gateway/metrics.py)
+    "/api/v2/model-pc/sync",  # the model PC's watcher asking what to run; checks its own token (gateway/model_pc.py)
     "/api/v2/voice/converse",  # the house speaker (Home Assistant); checks its own token (gateway/voice_converse.py)
     "/api/v2/voice/button",  # the house speaker's button (Home Assistant); checks the same token (gateway/speaker_button.py)
     "/api/v2/voice/speakers",  # the speakers' timer sync (Home Assistant); checks the same token (gateway/speaker_timers.py)

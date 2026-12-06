@@ -19,6 +19,9 @@ which LM Studio's API cannot set.
 
 ## On the model PC (Windows)
 
+Once the PC is linked to Logos, its `config.yaml` is written from Logos and nobody edits it by hand:
+[model-pc.md](model-pc.md). The steps below are the first install, and what the file means.
+
 1. From <https://github.com/ggml-org/llama.cpp/releases>: `llama-…-bin-win-cuda-<ver>-x64.zip`
    and the matching `cudart-llama-bin-win-cuda-<ver>-x64.zip` (CUDA 13 needs driver 580 or
    newer; otherwise 12.4). From <https://github.com/mostlygeek/llama-swap/releases>:
