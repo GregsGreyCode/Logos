@@ -230,6 +230,37 @@ FAKE['/api/v2/models/local'] = {'can_change': True, 'queue': {'waiting': 2, 'run
                'requests_processing': 1, 'requests_deferred': 0}}]}]}
 # Models › Local vs cloud (28 Nov): made-up figures from gateway/local_cost.Ledger.summary (Haiku cheaper than the
 # electricity today; Sonnet and Opus dearer). checks/local_vs_cloud.mjs.
+# Models › Model PC (7 Dec, gateway/model_pc.py view): the PC's models kept in Logos, and what its watcher last
+# said. Made-up paths. checks/model_pc.mjs changes it: /__model_pc {reset|set} puts it back or sets fields.
+def _model_pc():
+    lib = r'C:\models\example'
+    one = lambda mid, **kw: {'id': mid, 'model': lib + r'\Model-A-Q4_K_M.gguf', 'mmproj': lib + r'\mmproj-Model-A.gguf', 'window': 135168,
+                             'parallel': 1, 'gpu_layers': 99, 'n_cpu_moe': 25, 'kv_cache': 'q8_0', 'thinking': 'default', **kw}
+    return {'linked': True, 'since': 1796500000, 'revision': 'aaaa', 'heard': True, 'seen_at': _time.time() - 6, 'applied': True,
+            'running': True, 'game': '', 'error': '', 'watcher': '2',
+            'models': [one('example/model-a'), one('example/model-a-low', thinking='low')],
+            'files': [{'path': lib + r'\Model-A-Q4_K_M.gguf', 'size': 21 * 2**30}, {'path': lib + r'\mmproj-Model-A.gguf', 'size': 9 * 2**28},
+                      {'path': lib + r'\Model-B-Q4_K_M.gguf', 'size': 17 * 2**30}, {'path': lib + r'\mmproj-Model-B.gguf', 'size': 9 * 2**28}],
+            'choices': {'thinking': ['default', 'off', 'low', 'high', 'xhigh'], 'kv_cache': ['f16', 'q8_0', 'q4_0']}}
+MODEL_PC = {'v': None, 'asked': []}
+def model_pc_api(method, p, body):
+    if MODEL_PC['v'] is None: MODEL_PC['v'] = _model_pc()
+    v = MODEL_PC['v']
+    if method == 'GET':
+        if v.get('seen_at'): v['seen_at'] = _time.time() - 6
+        return 200, v
+    if method == 'PUT':
+        models = body.get('models')
+        if not isinstance(models, list) or any(not str(m.get('model') or '').lower().endswith('.gguf') for m in models):
+            return 400, {'error': 'model: a path to a .gguf file, without quotes or special characters'}
+        v.update(models=models, applied=False); MODEL_PC['asked'].append(['put', [m['id'] for m in models]])
+        return 200, v
+    action = p.rsplit('/', 1)[-1]
+    MODEL_PC['asked'].append([action])
+    if action == 'restart': v['applied'] = False; return 200, v
+    if action == 'link': v.update(linked=True); return 200, {**v, 'token': 'made-up-token-for-the-check'}
+    return 404, {}
+
 FAKE['/api/v2/models/local-cost'] = json.loads(r'''{"as_of":"2026-11-28T12:00:00+00:00","since":"2026-11-10T09:00:00+00:00","month":"November 2026","today":{"tokens":{"prompt":4600000,"cached":3450000,"completion":159000},"requests":150,"busy_s":3900.0,"long_requests":2,"energy":{"answering_kwh":0.81,"loaded_kwh":1.58,"answering_s":10800,"loaded_s":50400},"local":{"answering":0.2025,"loaded":0.395,"total":0.5975},"cloud":[{"model":"haiku-5.5","label":"Claude Haiku 5.5","usd":0.2695,"cost":0.212905,"saved":-0.384595},{"model":"sonnet-5.5","label":"Claude Sonnet 5.5","usd":4.235,"cost":3.34565,"saved":2.74815},{"model":"opus-5.5","label":"Claude Opus 5.5","usd":8.47,"cost":6.6913,"saved":6.0938}],"by_who":{"person":{"requests":120,"prompt":4000000,"cached":3000000,"completion":150000,"busy_s":3600.0},"speaker":{"requests":30,"prompt":600000,"cached":450000,"completion":9000,"busy_s":300.0}},"cache_measured":true,"days_without_cache":0,"energy_measured":true},"this_month":{"tokens":{"prompt":87400000,"cached":65550000,"completion":3021000},"requests":2850,"busy_s":74100.0,"long_requests":38,"energy":{"answering_kwh":15.39,"loaded_kwh":30.02,"answering_s":205200,"loaded_s":957600},"local":{"answering":3.8475,"loaded":7.505,"total":11.3525},"cloud":[{"model":"haiku-5.5","label":"Claude Haiku 5.5","usd":5.1205,"cost":4.045195,"saved":-7.307305},{"model":"sonnet-5.5","label":"Claude Sonnet 5.5","usd":80.465,"cost":63.56735,"saved":52.21485},{"model":"opus-5.5","label":"Claude Opus 5.5","usd":160.93,"cost":127.1347,"saved":115.7822}],"by_who":{"person":{"requests":2280,"prompt":76000000,"cached":57000000,"completion":2850000,"busy_s":68400.0},"speaker":{"requests":570,"prompt":11400000,"cached":8550000,"completion":171000,"busy_s":5700.0}},"cache_measured":true,"days_without_cache":0,"energy_measured":true},"all":{"tokens":{"prompt":87400000,"cached":65550000,"completion":3021000},"requests":2850,"busy_s":74100.0,"long_requests":38,"energy":{"answering_kwh":15.39,"loaded_kwh":30.02,"answering_s":205200,"loaded_s":957600},"local":{"answering":3.8475,"loaded":7.505,"total":11.3525},"cloud":[{"model":"haiku-5.5","label":"Claude Haiku 5.5","usd":5.1205,"cost":4.045195,"saved":-7.307305},{"model":"sonnet-5.5","label":"Claude Sonnet 5.5","usd":80.465,"cost":63.56735,"saved":52.21485},{"model":"opus-5.5","label":"Claude Opus 5.5","usd":160.93,"cost":127.1347,"saved":115.7822}],"by_who":{"person":{"requests":2280,"prompt":76000000,"cached":57000000,"completion":2850000,"busy_s":68400.0},"speaker":{"requests":570,"prompt":11400000,"cached":8550000,"completion":171000,"busy_s":5700.0}},"cache_measured":true,"days_without_cache":0,"energy_measured":true},"projected":{"local":12.9612,"cloud":[{"model":"haiku-5.5","label":"Claude Haiku 5.5","cost":4.6184,"saved":-8.3428},{"model":"sonnet-5.5","label":"Claude Sonnet 5.5","cost":72.5749,"saved":59.6137},{"model":"opus-5.5","label":"Claude Opus 5.5","cost":145.1497,"saved":132.1886}],"from_days":6.5},"settings":{"price_per_kwh":0.25,"currency":"GBP","usd_rate":0.79,"baseline_watts":null,"baseline_used":30,"baseline_from":"measured","idle_measured_watts":30},"prices":{"as_of":"2026-11","models":[{"model":"haiku-5.5","label":"Claude Haiku 5.5","input":0.1,"output":0.5,"cache_read":0.01,"assumed":["cache_read"],"long":{"over":100000,"input":0.5,"output":2.5,"cache_read":0.05}},{"model":"sonnet-5.5","label":"Claude Sonnet 5.5","input":2.0,"output":10.0,"cache_read":0.1,"assumed":[]},{"model":"opus-5.5","label":"Claude Opus 5.5","input":4.0,"output":20.0,"cache_read":0.2,"assumed":[]}]}}''')
 # Settings › House speaker: the real list of voices (gateway/tts.py is stdlib only), and a silent three-second sample.
 import importlib.util, io, wave
@@ -996,6 +1027,10 @@ class H(http.server.BaseHTTPRequestHandler):
         _fresh()
         FAKE['/api/v2/home']['today'] = _home_today()
         p = self.path.split('?')[0]
+        if p == '/api/v2/models/pc':
+            code, out = model_pc_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__model_pc':
+            return self.send(200, json.dumps(MODEL_PC['asked']).encode(), 'application/json')
         if p in ('/', '/calendar'):
             html = open(os.path.join(REPO, 'gateway/html/app.html')).read()
             sys.path.insert(0, REPO) if REPO not in sys.path else None
@@ -1125,6 +1160,10 @@ class H(http.server.BaseHTTPRequestHandler):
             ROOM_LEVELS.update(asked=0, applied=[]); return self.send(200, b'{}', 'application/json')
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if p == '/__model_pc':
+            MODEL_PC.update(v=_model_pc(), asked=[]); MODEL_PC['v'].update(body.get('set') or {}); return self.send(200, b'{}', 'application/json')
+        if p.startswith('/api/v2/models/pc/'):
+            code, out = model_pc_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__passkeys':
             if body.get('reset'): PASSKEYS.update(list=[], recent=False, signed_out=False, challenges={}, n=0, origins=None)
             if body.get('reset'): LOCK.update(device=None, bound=False, locked=False, pin='', fails=0, refused=0, seen=0, hidden=0)
@@ -1196,6 +1235,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_PATCH(self): return self._pk_change('PATCH')
     def do_DELETE(self): return self._pk_change('DELETE')
     def do_PUT(self):
+        if self.path.split('?')[0] == '/api/v2/models/pc':
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            code, out = model_pc_api('PUT', self.path, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path in ('/auth/lock', '/auth/lock/pin'):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = lock_api('PUT', self.path, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')

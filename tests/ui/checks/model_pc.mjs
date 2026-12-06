@@ -1,0 +1,100 @@
+// Models › Model PC (7 Dec): the PC's models and settings kept in Logos (gateway/ui/model-pc.js). The card says
+// whether the PC is there and has applied the list; a model is changed, copied, added and removed in a form whose
+// file pickers offer the PC's own .gguf files; the restart is asked for; linking shows the line once; a game, a
+// quiet PC, a left-out model and an unlinked PC each say so.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const reset = (set = {}) => fetch(`${BASE}/__model_pc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reset: true, set }) });
+const asked = async () => (await fetch(`${BASE}/__model_pc`)).json();
+const SEC = 'section[aria-label="Model PC"]';
+
+for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'desktop']]) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
+  const page = await ctx.newPage();
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const open = async () => { await page.goto('about:blank'); await page.goto(`${BASE}/#/models`); await page.waitForSelector(SEC); await page.waitForTimeout(400); };
+  const text = () => page.locator(SEC).innerText();
+
+  await reset(); await open();
+  let t = await text();
+  ok(/Running with these settings \(heard \d+ s ago\)/.test(t), `${n}: the PC is there and has applied the list (${t.split('\n')[2]})`);
+  ok(/135,168-token window · one reply at a time · thinking: the model's own · experts of 25 layers on the CPU · KV cache Q8_0 · sees photos/.test(t), `${n}: a model's settings in words`);
+  ok(/thinking: low/.test(t) && /Model-A-Q4_K_M\.gguf/.test(t), `${n}: the second model, and the file by its name only`);
+  ok(!/C:\\models/.test(t), `${n}: no folder paths on the card`);
+  ok(/Logos sends settings, never a command/.test(t), `${n}: what Logos can do on the PC, in a line`);
+  const local = await page.locator('section[aria-label^="Local model on"]').innerText().catch(() => '');
+  ok(/settings under Model PC below/.test(local) && !/Changes to config\.yaml need llama-swap restarted/.test(local), `${n}: the local model card points here, not at config.yaml`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-${n}.png` });
+
+  // Change one: the thinking level; the name cannot be changed; saving sends the whole list.
+  await page.getByRole('button', { name: 'Change example/model-a-low' }).click();
+  const sheet = page.locator('.pc-sheet');
+  await sheet.waitFor();
+  ok(await sheet.locator('[name="id"]').getAttribute('readonly') !== null, `${n}: an existing model keeps its name`);
+  ok((await sheet.locator('[name="model"] option').allTextContents()).some((o) => /Model-B-Q4_K_M\.gguf \(17\.0 GB\)/.test(o)), `${n}: the PC's model files are offered, with their size`);
+  ok(!(await sheet.locator('[name="model"] option').allTextContents()).some((o) => /mmproj/i.test(o)), `${n}: the photo files are not offered as models`);
+  ok(/Saving restarts the model server/.test(await sheet.innerText()), `${n}: the form says saving restarts the model server`);
+  await sheet.screenshot({ path: `${OUT}/model-pc-form-${n}.png` });
+  await sheet.locator('[name="thinking"]').selectOption('off');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
+  t = await text();
+  ok(/thinking: off/.test(t) && /Applying the settings/.test(t), `${n}: the change shows, and the PC is applying it`);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['put', ['example/model-a', 'example/model-a-low']]), `${n}: the whole list was sent`);
+
+  // A copy needs a new name; a taken one is refused in the form.
+  await page.getByRole('button', { name: 'Copy example/model-a', exact: true }).click();
+  await sheet.waitFor();
+  ok(await sheet.locator('[name="id"]').inputValue() === 'example/model-a-copy', `${n}: a copy starts with a new name`);
+  await sheet.locator('[name="id"]').fill('example/model-a');
+  await sheet.getByRole('button', { name: 'Save' }).click(); await page.waitForTimeout(300);
+  ok(/Another model already has that name/.test(await sheet.innerText()), `${n}: a name already used is refused`);
+  await sheet.locator('[name="id"]').fill('example/model-a-wide');
+  await sheet.locator('[name="window"]').fill('262144');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
+  ok(/262,144-token window/.test(await text()), `${n}: the copy is on the list`);
+
+  // Remove asks first.
+  await page.getByRole('button', { name: 'Remove example/model-a-wide' }).click();
+  ok(/Its files stay on the PC/.test(await page.locator('.ask-panel').last().innerText()), `${n}: removing says the files stay`);
+  await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(500);
+  ok(!/262,144/.test(await text()), `${n}: removed`);
+
+  // Restart asks first, then says the PC does it.
+  await page.getByRole('button', { name: 'Restart the model server' }).click();
+  await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(400);
+  ok(/Asked: the PC restarts it within about 10 seconds/.test(await text()), `${n}: the restart is asked for`);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['restart']), `${n}: the restart reached the server`);
+
+  // What the PC is doing, in the status.
+  await reset({ game: 'ExampleGame' }); await open();
+  ok(/A game is running on the PC, so the model is off/.test(await text()), `${n}: a game says so`);
+  await reset({ heard: false, seen_at: Date.now() / 1000 - 3600 }); await open();
+  ok(/Not heard from since/.test(await text()), `${n}: a quiet PC says so`);
+  await reset({ error: 'example/model-b: the model file is not on this PC' }); await open();
+  ok(/The PC left out: example\/model-b: the model file is not on this PC/.test(await text()), `${n}: a model the PC left out`);
+
+  // Not linked: one line and the way in; linking shows the line once.
+  await reset({ linked: false, models: [], seen_at: null, heard: false, files: [] }); await open();
+  t = await text();
+  ok(/Not linked/.test(t) && /Until then the PC uses its own config\.yaml/.test(t), `${n}: an unlinked PC says what linking does`);
+  ok(await page.getByRole('button', { name: 'Add a model' }).count() === 0, `${n}: nothing to add before linking`);
+  await page.getByRole('button', { name: 'Link the PC' }).click();
+  await sheet.waitFor();
+  await sheet.getByRole('button', { name: 'Make the line' }).click(); await page.waitForTimeout(400);
+  const line = await sheet.locator('.pc-line').inputValue();
+  ok(/^Set-Content C:\\llama\\logos-link\.json '\{"url":"http:\/\/127\.0\.0\.1:\d+","token":"made-up-token-for-the-check"\}'$/.test(line), `${n}: the line to paste (${line.slice(0, 60)}…)`);
+  ok(/not shown again/.test(await sheet.innerText()), `${n}: it says the line is shown once`);
+  await sheet.screenshot({ path: `${OUT}/model-pc-link-${n}.png` });
+  ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
+  await ctx.close();
+}
+await reset();
+await browser.close();

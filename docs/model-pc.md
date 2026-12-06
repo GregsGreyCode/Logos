@@ -18,6 +18,15 @@ or a restart was asked for. Nothing is typed on the PC to add a model, change a 
 
 ## Using it
 
+**On the Models page** (7 Dec; for whoever manages Logos): the **Model PC** card lists the models with their settings
+in words and says whether the PC is there and has applied them ("Running with these settings", "A game is running on
+the PC, so the model is off", "Not heard from since …"). Change, Copy and Remove on each model, Add a model (its file
+pickers offer the `.gguf` files the PC reported), Restart the model server, and Link the PC (the line to paste is shown
+once). Saving a change restarts the model server on the PC within about 10 seconds. Code: `gateway/ui/model-pc.js`,
+screen check `tests/ui/checks/model_pc.mjs`.
+
+The same from the command line:
+
 ```shell
 scripts/logos-models pc                    # the models, and what the PC last reported
 scripts/logos-models pc files              # the .gguf files the PC has

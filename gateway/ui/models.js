@@ -1,6 +1,8 @@
 // Models screen: is everything that answers up, who answers each agent right now, and what
 // the paid fallbacks have cost this month. All figures come from the model gateway's records.
 import { h, getJSON, api, none, loading, modelName, ask, formSheet } from './util.js';
+import { modelPc } from './model-pc.js';
+let pcManaged = false;                 // the model PC's config.yaml is written from Logos (model-pc.js)
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -251,6 +253,10 @@ function serverBlock(srv, canChange, repaint) {
       } }, srv.kind === 'llama-swap' ? 'Restart the model' : 'Reload with Logos settings'), status));
   }
   if (srv.kind === 'llama-swap') {
+    if (pcManaged) {                 // 7 Dec: the settings are kept in Logos; nobody edits config.yaml
+      foot.append(h('p', { class: 'when config-note' }, 'llama-swap runs this model with the settings under Model PC below. Change them there: the PC restarts the model server by itself.'));
+      return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
+    }
     foot.append(h('p', { class: 'when' }, 'llama-swap runs this model with the settings in config.yaml on that PC (window, slots, GPU layers, experts, KV cache). Change them there; the card above shows what is running.'));
     // llama-swap does not say whether it watches its config (4 Dec): the plain rule instead.
     foot.append(h('p', { class: 'when config-note' }, 'Changes to config.yaml need llama-swap restarted: "Restart the model" reloads it with the settings llama-swap already read, unless llama-swap runs with -watch-config (the GPU watch script starts it so).'));
@@ -440,11 +446,15 @@ export async function modelsView(root) {
           a.over ? h('div', { class: 'bad' }, 'Over the limit: paid answers would stop before month end') : null));
     });
 
+    const pc = d.all_agents ? await modelPc(() => paint()) : { linked: false, node: null };
+    if (!alive) return;
+    pcManaged = pc.linked;
     const sections = [
       h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')),
       d.error ? h('div', { class: 'notice' }, d.error) : null,
       h('section', { 'aria-label': 'Status' }, h('div', { class: 'cards tiles wide-only' }, tiles), statusLine(d)),
       await localModel(() => paint()),
+      pc.node,
       h('section', { 'aria-label': 'Agents' },
         h('h2', { class: 'label' }, paidOn ? `Who answers, and spend in ${d.month}` : 'Who answers'),
         h('div', { class: 'table-box' }, h('table', { class: paidOn ? 'plain wide' : 'plain' },

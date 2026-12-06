@@ -8,6 +8,8 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const OUT = process.argv[2] || 'out';
 const URL = `http://127.0.0.1:${process.env.PORT || 8779}/#/models`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
+// 7 Dec: with the model PC linked the card points at Models › Model PC instead (checks/model_pc.mjs); this is the PC nobody linked.
+await fetch(`http://127.0.0.1:${process.env.PORT || 8779}/__model_pc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reset: true, set: { linked: false, models: [] } }) });
 
 for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'desktop']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
