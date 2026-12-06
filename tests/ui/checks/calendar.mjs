@@ -182,6 +182,55 @@ const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() +
   await ctx.close();
 }
 
+// ── Phone: the month from edge to edge of the screen (6 Dec, a person asked) ────────────────────────────────
+// At 320, 360 and 412 wide the month starts at the screen's left edge and ends at its right one, with no side
+// border or rounded corner there; its seven days are as wide as each other, the weekday names over them; nothing
+// in a day (its number, an event, a bar over several days) is outside the screen or its day's padding; the rows
+// over the month keep the page's 16px; nothing spills sideways. At 600 wide it is as it was: inside the page, bordered.
+for (const w of [320, 360, 412]) {
+  const { ctx, page, errs } = await open({ width: w, height: 800 }, true);
+  await page.goto(BASE + '#/calendar'); await page.waitForTimeout(1500);
+  const m = await page.evaluate(() => {
+    const box = (e) => e.getBoundingClientRect(), month = document.querySelector('.cal-month'), r = box(month), cs = getComputedStyle(month);
+    const days = [...month.querySelectorAll('.cal-day')], week = days.slice(0, 7).map(box), dows = [...month.querySelectorAll('.cal-dow')].map(box);
+    const inside = (sel) => [...month.querySelectorAll(sel)].every((e) => { const b = box(e); return b.width === 0 || (b.left >= 0 && b.right <= innerWidth); });
+    // Words in the first and the last day of a week keep off the screen's edge: the day's own padding, and the event's.
+    const off = days.filter((d, i) => i % 7 === 0 || i % 7 === 6).flatMap((d) => [...d.querySelectorAll('.cal-num, .cal-pill:not(.span):not(.gap):not(.lane)')].map((e) => {
+      const b = box(e); return b.width ? Math.min(b.left, innerWidth - b.right) : 9; }));
+    const views = box(document.querySelector('.cal-views'));
+    return { left: r.left, right: r.right, vw: innerWidth, side: [cs.borderLeftWidth, cs.borderRightWidth], radius: cs.borderTopLeftRadius,
+      widths: week.map((b) => b.width), first: week[0].left, last: week[6].right,
+      dows: dows.length === 7 && dows.every((b, i) => Math.abs(b.left - week[i].left) <= 1 && Math.abs(b.right - week[i].right) <= 1),
+      inside: inside('.cal-day, .cal-dow, .cal-pill, .cal-num'), off: Math.min(9, ...off), views: [views.left, innerWidth - views.right],
+      spill: document.documentElement.scrollWidth > innerWidth };
+  });
+  ok(Math.abs(m.left) < 0.5 && Math.abs(m.right - m.vw) < 0.5, `${w}: the month runs from edge to edge of the screen (${m.left} to ${m.right} of ${m.vw})`);
+  ok(m.side.every((x) => x === '0px') && m.radius === '0px', `${w}: no side borders, square corners (${m.side}, ${m.radius})`);
+  ok(Math.max(...m.widths) - Math.min(...m.widths) <= 1 && Math.abs(m.first) < 0.5 && Math.abs(m.last - m.vw) < 0.5,
+    `${w}: seven days of one width, the first at the left edge and the last at the right (${m.widths.map((x) => Math.round(x * 10) / 10)})`);
+  ok(m.dows, `${w}: the weekday names are over their days`);
+  ok(m.inside, `${w}: every day, number and event is inside the screen`);
+  ok(m.off >= 2, `${w}: words in the first and last day keep off the screen's edge (${m.off}px)`);
+  ok(m.views.every((x) => Math.abs(x - 16) <= 1), `${w}: Month · List keeps the page's 16px a side (${m.views})`);
+  ok(!m.spill, `${w}: nothing spills sideways`);
+  ok(errs.length === 0, `${w}: no script errors (${errs.join('; ')})`);
+  await page.screenshot({ path: `${OUT}/calendar-edge-${w}.png` });
+  if (w !== 320) {
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; document.documentElement.dataset.mode = 'light'; });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${OUT}/calendar-edge-${w}-light.png` });
+  }
+  await ctx.close();
+}
+{
+  const { ctx, page } = await open({ width: 600, height: 900 }, true);
+  await page.goto(BASE + '#/calendar'); await page.waitForTimeout(1500);
+  const m = await page.locator('.cal-month').evaluate((el) => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return { left: r.left, right: innerWidth - r.right, border: cs.borderLeftWidth, radius: parseFloat(cs.borderTopLeftRadius) }; });
+  ok(m.left >= 12 && m.right >= 12 && m.border === '1px' && m.radius > 0, `600 wide: the month is inside the page, bordered and rounded, as before (${m.left}, ${m.right})`);
+  await ctx.close();
+}
+
 // ── Desktop ─────────────────────────────────────────────────────────────────────────────────
 {
   const { ctx, page, errs, calls } = await open({ width: 1440, height: 900 }, false);

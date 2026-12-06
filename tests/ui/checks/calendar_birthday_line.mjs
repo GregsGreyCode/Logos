@@ -1,7 +1,7 @@
 // A birthday in a phone's month (4-5 Dec: "🎂 Sam" is short, but with a name of four words the cake stood alone on
 // its line and the name was cut on the next). At 360 and 390 px: in the month a birthday is the first name and
-// then the cake ("Sam 🎂"), going on over the second line when the name is long, the cake beside its last line; the month is 4px from
-// the screen's edges. In List and a day's sheet the whole name shows, wrapping as any title; opened, it is there in
+// then the cake ("Sam 🎂"), going on over the second line when the name is long, the cake beside its last line; the month runs from
+// edge to edge of the screen (6 Dec). In List and a day's sheet the whole name shows, wrapping as any title; opened, it is there in
 // full. Home's lines are one line as before. A desktop is as it was: the whole title in the month. The names are
 // made up. Honours $PORT.
 import { createRequire } from 'module';
@@ -68,7 +68,7 @@ for (const [n, vp, touch] of [['phone-360', { width: 360, height: 800 }, true], 
     const short = await lines(page.locator(`.cal-day[data-day="${day}"] .cal-pill`, { hasText: 'Bo' }).first());
     ok(short.n === 1 && !short.cut, `${n} month: a short birthday is whole on one line ("${short.text}")`);
     const edge = await page.locator('.cal-month').evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, innerWidth - r.right]; });
-    ok(edge.every((x) => x >= 2 && x <= 6), `${n} month: 4px from each edge of the screen (${edge.map(Math.round)})`);
+    ok(edge.every((x) => Math.abs(x) < 0.5), `${n} month: from edge to edge of the screen (${edge.map(Math.round)})`);
     ok(m.text.replace(/\s+/g, ' ') === 'Alexandrina 🎂', `${n} month: the first name, then the cake ("${m.text}")`);
     ok(short.text.replace(/\s+/g, ' ') === 'Bo 🎂', `${n} month: a short one too ("${short.text}")`);
     ok((await pill.getAttribute('title')) === TITLE, `${n} month: the whole name is still its title`);

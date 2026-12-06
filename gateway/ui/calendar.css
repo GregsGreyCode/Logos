@@ -299,8 +299,10 @@
 /* Phone: a compact month (dots instead of titles), the picked day under it; the week as a list of days. */
 @media (max-width: 599px) {
   .page.calendar { padding: 12px 16px 24px; gap: 12px; }
-  /* The month reaches nearly to the screen's edges (5 Dec), so each day is a little wider: 4px a side, not 16px. */
-  .cal-month { margin-inline: -12px; }
+  /* The month runs from edge to edge of the screen (5 Dec: 4px a side, not 16px; 6 Dec, a person asked: none), so
+     each day has all the width there is. Touching the screen's edges it has no side borders and square corners:
+     the screen's own edge is the line. The rows over it (Month · List, the calendars) keep the page's 16px. */
+  .cal-month { margin-inline: -16px; border-inline: 0; border-radius: 0; }
   /* The header row (28 Nov; 3 Dec): ‹ November 2026 › is in the top bar, so the row is Today (once you have
      stepped away), Month · List and a compact Add. */
   .page.calendar { gap: 8px; padding-top: 8px; }
