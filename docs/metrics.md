@@ -48,8 +48,7 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 | `logos_job_runs_24h{agent,job}`, `logos_job_failures_24h{agent,job}` | runs in the last day, and those that failed (a script job exits cleanly when the model is off, so those show as successful) |
 | `logos_brain_pages{agent}`, `logos_brain_bytes{agent}` | pages in the brain and the disk it uses (with history) |
 | `logos_brain_last_commit_timestamp_seconds{agent}` | when the brain was last saved to its history |
-| `logos_brain_sync_conflicts{agent}` | Syncthing conflict copies waiting to be sorted out (Syncthing is being retired) |
-| `logos_sync_up`, `logos_sync_devices_behind{agent}` | Syncthing answers; phones behind on a brain (a count: never a phone's name) |
+| `logos_brain_sync_conflicts{agent}` | conflict copies waiting to be sorted out, left from when brains were synced to phones |
 | `logos_noticeboard_open_requests{agent}` | requests waiting on the agent's person |
 | `logos_model_up` | 1 when the AI computer answers (absent with no local model) |
 | `logos_model_server_up{server}`, `logos_model_gpu_*`, `logos_model_*_tokens_*`, `logos_model_request_seconds{who}` … | the model PC's own numbers (llama-swap, llama-server) and the guard's per-request times: see docs/llama-swap.md, "Numbers for Prometheus and Grafana", and the Grafana dashboard docs/grafana/logos-model.json |

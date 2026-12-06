@@ -65,7 +65,6 @@ python -m pytest -q tests
 | What an agent may read, write or reach | `infra/agent-image/policy.yaml` |
 | The agent image | `infra/agent-image/Dockerfile` |
 | Brain layout and rules | `infra/brain-template/`, `infra/agent-jobs/` |
-| Brain sync to devices | `scripts/logos-sync`, `docs/brain-sync.md` |
 | Gateway HTTP API | `gateway/http_api.py` and the `*_handlers.py` modules |
 | Login, accounts, sessions | `gateway/auth/` |
 | Dashboard | `gateway/html/app.html` and the modules in `gateway/ui/` (no build step) |

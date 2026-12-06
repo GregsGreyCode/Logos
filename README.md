@@ -80,8 +80,6 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
   links and "Linked from" lists, on the phone as well as the desktop (editing and new pages on a wide
   screen only, for now). Each night the agent tidies it, and a weekly digest sums up what
   changed.
-- **Obsidian** (being retired). [Syncthing](https://syncthing.net) shares each brain with its owner's
-  devices; the Brain screen is replacing it.
 - **Vault.** Photos and documents sent to an agent are kept, with a note about each in the brain.
 
 ### The household
@@ -196,7 +194,7 @@ rebuilt the rest for one household, phone first.
   photos ([docs/llama-swap.md](docs/llama-swap.md)).
 - HTTPS for the dashboard and Matrix, for example with [Tailscale](https://tailscale.com).
   Phone alerts and adding it to your home screen need it.
-- Optional: Home Assistant, DAVx5, Obsidian with Syncthing (being retired), a mail account, an
+- Optional: Home Assistant, DAVx5, a mail account, an
   Anthropic API key (Advisor only), and the homelab services the widgets read.
 
 ## Install
@@ -274,7 +272,7 @@ turns that on).
 | Chat | [matrix.md](docs/matrix.md), [matrix-chat.md](docs/matrix-chat.md), [push.md](docs/push.md) |
 | People | [people.md](docs/people.md), [passkeys.md](docs/passkeys.md) (fingerprint or face sign-in), [app-lock.md](docs/app-lock.md) (lock Logos on a device), [agent-settings.md](docs/agent-settings.md) |
 | Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md) |
-| Memory | [brain-sync.md](docs/brain-sync.md), [vault.md](docs/vault.md) |
+| Memory | [vault.md](docs/vault.md) |
 | Agents together | [noticeboard.md](docs/noticeboard.md) |
 | Voice | [voice.md](docs/voice.md) |
 | Outside world | [web-reader.md](docs/web-reader.md), [network-approvals.md](docs/network-approvals.md), [mail.md](docs/mail.md), [advisor.md](docs/advisor.md) |
@@ -315,7 +313,6 @@ Logos stands on other people's open-source work:
   **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** and
   **[NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)**: speech.
 - **[Home Assistant](https://www.home-assistant.io)**: lights, lists and the speaker.
-- **[Syncthing](https://syncthing.net)** and **[Obsidian](https://obsidian.md)**: brains on your own devices.
 - **[aiohttp](https://github.com/aio-libs/aiohttp)**, **[marked.js](https://github.com/markedjs/marked)**,
   **[SQLite](https://www.sqlite.org)**, **[Tailwind CSS](https://tailwindcss.com)** and
   **[Alpine.js](https://alpinejs.dev)**: the gateway and dashboard.

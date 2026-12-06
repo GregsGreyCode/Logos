@@ -9,7 +9,7 @@ photo and document into the agent's own vault the moment it arrives:
 
 The id is the start of the file's SHA-256, so the same file sent twice is kept once (the second sending is
 added to ``seen``). The vault is in the agent's own home volume: private to that agent, never in its brain
-(which Syncthing, being retired, carries to phones; the notes about each file are in brain/files/ and do sync), never shared with another agent. A background job
+(the notes about each file are in brain/files/), never shared with another agent. A background job
 (infra/agent-jobs/vault_digest.py) reads each file and writes a note about it into the brain's files/ folder.
 
 The agent is told, in that turn, that the file was kept, so it knows to look in brain/files/ before ever

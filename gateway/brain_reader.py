@@ -34,7 +34,7 @@ INDEX_SECONDS = 10                      # the page listing is kept this long per
 CHANGES_SECONDS = 60                    # this week's changes (git) are kept this long
 MAX_BACKLINKS = 50
 _SAFE_PATH = re.compile(r"^[^/\x00][^\x00]*\.md$")
-# Syncthing keeps both versions when a page changed in two places before they synced: the other
+# Syncthing (retired 6 Dec) kept both versions when a page changed in two places before they synced: the other
 # one as "<name>.sync-conflict-<date>-<time>-<device>.md" next to it.
 _CONFLICT = re.compile(r"\.sync-conflict-\d{8}-\d{6}-[A-Z0-9]+(?=\.md$)")
 

@@ -1880,7 +1880,6 @@ HOUSE_SERVICES = (
     ("logos-calendar", "Calendar server", "the calendars the phones sync", "http://127.0.0.1:5232/"),
     ("logos-calendar-service", "Calendar service", "how agents use the calendars", "http://{bind}:8095/health"),
     ("logos-house", "House service", "how the household agent works the lights", "http://{bind}:8098/health"),
-    ("logos-sync", "Syncthing", "brains to the phones (being retired)", "http://127.0.0.1:8384/rest/noauth/health"),
     ("logos-mail", "Mail service", "how agents read their person's email", "http://{bind}:8099/health"),
     ("logos-advisor", "Claude Advisor", "questions to Claude, approved first", "http://{bind}:8100/health"),
     ("logos-alerts", "Homelab alerts", "what the household agent knows of the homelab's alerts", "http://{bind}:8102/health"),
@@ -2252,7 +2251,6 @@ async def handle_advisor_budget(request: web.Request) -> web.Response:
 # you have not read, from Matrix) and the noticeboard. "New" is anything after the last time you opened
 # it (seen_until, kept with your login, so the phone and the desktop agree).
 NOTIFY_DAYS = 7
-SYNC_CHECK_SECONDS = 300           # Syncthing is asked at most every five minutes
 AI_EVENTS_MAX = 60
 
 
@@ -2423,24 +2421,6 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
             items.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
                           "title": f"{a['definition'].get('display_name') or name} is not running",
                           "text": "It cannot answer or run its jobs. The Household Admin can start it again.", "link": f"#/agents/{name}"})
-    # Phones that have fallen behind on a brain (Syncthing asleep on Android): a problem (21 Nov).
-    if runtime is not None:
-        cache = request.app.setdefault("sync_behind", {})
-        if now - cache.get("at", 0) > SYNC_CHECK_SECONDS:
-            from gateway import sync_status
-            try:
-                cache["rows"] = await asyncio.to_thread(sync_status.behind, runtime.runner, now)
-            except Exception:
-                cache["rows"] = []
-            cache["at"] = now
-        for b in cache.get("rows") or []:
-            if b["agent"] not in agents:
-                continue
-            shown = str(agents[b["agent"]]["definition"].get("display_name") or b["agent"])
-            items.append({"id": f"sync:{b['agent']}:{b['device']}", "kind": "sync", "type": "problem", "ts": now,
-                          "agent": b["agent"], "device": b["device"], "last_seen": b["last_seen"], "missing": b["missing"],
-                          "title": f"{b['device']} is behind on {shown}'s brain",
-                          "text": "Open Syncthing on it, and set its battery use to Unrestricted so Android stops pausing it."})
     events = ai_events(request.app)
     for e in events:
         if e["ts"] >= since:

@@ -179,8 +179,7 @@ def watched(item: Mapping[str, Any]) -> Optional[str]:
 
 
 def cooldown_key(item: Mapping[str, Any], group: str) -> Optional[str]:
-    """What a problem's cool-down is counted by: its widget, or its agent (the AI computer and a phone behind on a
-    brain count by agent too, or as the AI computer). None: no cool-down (calendar suggestions, birthdays)."""
+    """What a problem's cool-down is counted by: its widget, or its agent (the AI computer counts as itself). None: no cool-down (calendar suggestions, birthdays)."""
     if group.startswith("widget:"):
         return group
     if group == "agent_problems":

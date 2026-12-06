@@ -77,17 +77,17 @@ def test_house_services_only_where_their_container_exists():
 
     class Rt:
         def run(self, argv, check=True):
-            return "logos-matrix\nlogos-sync\nsomething-else\n"
+            return "logos-matrix\nlogos-mail\nsomething-else\n"
 
         def phases(self):
             return {"gary": "Ready", "bela": "Provisioning"}
 
     def http(url, timeout=3):
-        if "8384" in url:
-            raise OSError("refused")                       # Syncthing down
+        if "8099" in url:
+            raise OSError("refused")                       # the mail service down
         raise urllib.error.HTTPError(url, 401, "", {}, None)   # Matrix answers (a 401 is still up)
 
     got = {s["name"]: s["up"] for s in d._house_services(Rt(), http, "172.17.0.1")}
-    assert got == {"Matrix": True, "Syncthing": False}            # no calendar containers here
+    assert got == {"Matrix": True, "Mail service": False}            # no calendar containers here
     assert d._sandboxes(Rt(), {"gary": {}, "bela": {}, "household": {}}) == {
         "bela": False, "gary": True, "household": False}

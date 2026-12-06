@@ -201,7 +201,7 @@ def test_a_widget_or_an_agent_alerts_at_most_once_in_half_an_hour(watch):
     assert len(sent) == 2
     # per agent, and kept across a restart
     a1 = {"id": "down:alex", "kind": "agent_down", "type": "problem", "agent": "alex", "title": "Alex agent is not running"}
-    a2 = {"id": "sync:alex:Phone", "kind": "sync", "type": "problem", "agent": "alex", "title": "Phone is behind"}
+    a2 = {"id": "down:alex:again", "kind": "agent_down", "type": "problem", "agent": "alex", "title": "Alex agent is still not running"}
     b1 = {"id": "down:house", "kind": "agent_down", "type": "problem", "agent": "house", "title": "House agent is not running"}
     feed["items"] = [svc, a1]
     run(app, now=t + 4000)

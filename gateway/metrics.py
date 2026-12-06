@@ -215,11 +215,7 @@ def render(rows: List[dict], model: Optional[bool], needs: Mapping[str, bool], v
     metric("logos_brain_pages", "gauge", "Pages in the agent's brain.", [({"agent": a}, b["pages"]) for a, b in br.items()])
     metric("logos_brain_bytes", "gauge", "Disk the agent's brain uses (with its history).", [({"agent": a}, b.get("kb", 0) * 1024) for a, b in br.items()])
     metric("logos_brain_last_commit_timestamp_seconds", "gauge", "When the brain was last saved to its history (0: never).", [({"agent": a}, b.get("last_commit", 0)) for a, b in br.items()])
-    metric("logos_brain_sync_conflicts", "gauge", "Conflict copies Syncthing made in the brain (the same page changed in two places).", [({"agent": a}, b.get("conflicts", 0)) for a, b in br.items()])
-    if x.get("sync_up") is not None:
-        metric("logos_sync_up", "gauge", "1 when Syncthing (the brains' sync to phones) answers.", [({}, int(bool(x["sync_up"])))])
-    if x.get("sync_behind") is not None:
-        metric("logos_sync_devices_behind", "gauge", "Phones that lack some of the brain's changes and have been quiet for hours.", [({"agent": a}, n) for a, n in sorted(x["sync_behind"].items())])
+    metric("logos_brain_sync_conflicts", "gauge", "Conflict copies left in the brain from when it was synced to phones (the same page changed in two places).", [({"agent": a}, b.get("conflicts", 0)) for a, b in br.items()])
     metric("logos_noticeboard_open_requests", "gauge", "Requests waiting on the agent's person (questions, shared changes, reminders).", [({"agent": a}, n) for a, n in sorted((x.get("requests") or {}).items())])
     metric("logos_widget_needs", "gauge", "1 when the Home widget's last check needs someone.", [({"widget": k}, int(v)) for k, v in sorted(needs.items())])
     return "\n".join(out) + "\n"
@@ -229,26 +225,14 @@ REQUEST_KINDS = ("question", "shared_change", "reminder")
 
 
 async def gather_extra(app: web.Application, runtime: Any, rows: List[dict]) -> Dict[str, Any]:
-    """Jobs, brains, Syncthing and the noticeboard; whatever cannot be read is left out, never invented."""
-    from gateway import agent_stats, sync_status
-    out: Dict[str, Any] = {"jobs": {}, "brain": {}, "sync_up": None, "sync_behind": None, "requests": {}}
+    """Jobs, brains and the noticeboard; whatever cannot be read is left out, never invented."""
+    from gateway import agent_stats
+    out: Dict[str, Any] = {"jobs": {}, "brain": {}, "requests": {}}
     if runtime is None:
         return out
     for r in rows:
         out["jobs"][r["agent"]] = await asyncio.to_thread(agent_stats.jobs, runtime, r["agent"])
         out["brain"][r["agent"]] = await asyncio.to_thread(agent_stats.brain, runtime, r["agent"])
-    try:
-        up = bool(await asyncio.to_thread(sync_status.api_key, runtime.runner))
-        out["sync_up"] = up
-        if up:
-            behind = await asyncio.to_thread(sync_status.behind, runtime.runner, time.time())
-            counts = {r["agent"]: 0 for r in rows}
-            for b in behind:
-                if b.get("agent") in counts:
-                    counts[b["agent"]] += 1
-            out["sync_behind"] = counts
-    except Exception:
-        pass
     client = app.get("noticeboard_client")
     if client is None:
         try:

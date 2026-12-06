@@ -1496,7 +1496,7 @@ class AgentRuntime:
                            f'"{slots.job_schedule(agent, job, "*/15 * * * *", slot)}" "$(cat)"',
                      input=logos_job(self.jobs_dir / "plan_kinds.md"))
         else:
-            # The shared lists live in Home Assistant; a copy goes in the household brain for Obsidian. No model.
+            # The shared lists live in Home Assistant; a copy goes in the household brain. No model.
             self.sbx(name, f'{HERMES} cron create --name lists-mirror --no-agent --script lists_mirror.py '
                            f'--timezone {tz} --deliver local "{slots.job_schedule(agent, job, "*/15 * * * *", slot)}"')
         return True

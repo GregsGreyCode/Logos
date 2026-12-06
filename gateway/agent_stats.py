@@ -6,7 +6,7 @@ minutes so a frequent scrape costs nothing:
 - jobs: the agent's own Python reads hermes's job list and run history (``cron/jobs.json`` and ``cron/executions.db``,
   opened immutable, so it needs no write to a read-only volume): per job, when it last ran, last succeeded, whether the
   last run failed, and how many runs and failures there were in the last 24 hours;
-- brain: pages, disk, the last commit's time and Syncthing conflict copies (alpine/git, on the brain volume).
+- brain: pages, disk, the last commit's time and conflict copies left from syncing (alpine/git, on the brain volume).
 """
 from __future__ import annotations
 

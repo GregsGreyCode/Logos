@@ -121,7 +121,7 @@ GROUPS: List[Dict[str, Any]] = [
     # problem, never one per refresh.
     {"id": "agent_problems", "name": "Problems with an agent",
      "short": "An agent is not running, or the AI computer is off.",
-     "text": "An agent is not running, the AI computer is off, or a phone is behind on a brain.",
+     "text": "An agent is not running, or the AI computer is off.",
      "levels": PUSHED, "default": QUIET},
     {"id": "homelab", "name": "Homelab alerts",
      "text": "A Home widget needs a look: a service down, a disk full.", "levels": PUSHED, "default": QUIET},
@@ -148,7 +148,7 @@ FEED_KIND = {
     "speaker_claim": "speaker",
     "voiceprint": "voice",
     "permissions": "permissions", "account": "account",
-    "agent_down": "agent_problems", "ai": "agent_problems", "sync": "agent_problems",
+    "agent_down": "agent_problems", "ai": "agent_problems",
     "widget": "homelab",
     "calendar_draft": "calendar_suggestions", "birthday": "birthdays", "timer": "timers",
     "mail_draft": "mail_drafts", "mail_not_sent": "mail_not_sent",

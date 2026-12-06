@@ -307,9 +307,8 @@ function feedRow(i, TYPES, onOpen, opens = null) {
   // Only Problem and Message carry a label: an Update needs none, and every "needs" row sits under the Needs you heading,
   // so a "Needs you" chip on it only repeated the heading (UI review, 28 Nov).
   const chip = type === 'problem' || type === 'message' ? h('span', { class: `feed-type type-${type}` }, TYPES[type] || type) : null;
-  const time = i.kind === 'agent_down' || i.kind === 'sync' ? 'Now' : i.dayOnly ? '' : hhmm(i.ts);
-  const detail = i.kind === 'sync' ? `Last synced ${i.last_seen ? when(i.last_seen).toLowerCase() : 'never'} · `
-    + `${i.missing} change${i.missing === 1 ? '' : 's'} waiting. ${i.text}` : (i.text || '');
+  const time = i.kind === 'agent_down' ? 'Now' : i.dayOnly ? '' : hhmm(i.ts);
+  const detail = i.text || '';
   const second = [i.outcome, source && source !== i.title ? source : '', detail].filter(Boolean).join(' · ');
   // A tap opens it in place (the whole text, and a way to go to it) and marks it read (22 Nov).
   const go = i.link ? h('a', { href: i.link, class: 'btn small feed-go' }, i.kind === 'chat' ? 'Open the chat' : i.kind === 'brain' ? 'Open the page'

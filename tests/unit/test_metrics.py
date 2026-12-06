@@ -393,12 +393,12 @@ def test_brain_sync_and_noticeboard_numbers_and_the_helpers_are_read_only():
     assert agent_stats.parse_brain("") is None and agent_stats.parse_jobs("nonsense") is None and agent_stats.parse_jobs("[1]") is None
     a = ROWS[0]["agent"]
     text = metrics.render(ROWS, None, {}, {}, None, None, {"brain": {a: {"pages": 5, "kb": 780, "last_commit": 100, "conflicts": 2}, "x": None},
-                                                            "sync_up": True, "sync_behind": {a: 1}, "requests": {a: 3}})
+                                                            "requests": {a: 3}})
     for line in (f'logos_brain_pages{{agent="{a}"}} 5', f'logos_brain_bytes{{agent="{a}"}} 798720', f'logos_brain_sync_conflicts{{agent="{a}"}} 2',
-                 f'logos_brain_last_commit_timestamp_seconds{{agent="{a}"}} 100', "logos_sync_up 1", f'logos_sync_devices_behind{{agent="{a}"}} 1',
+                 f'logos_brain_last_commit_timestamp_seconds{{agent="{a}"}} 100',
                  f'logos_noticeboard_open_requests{{agent="{a}"}} 3'):
         assert line in text, line
-    assert "logos_sync_up" not in metrics.render(ROWS, None, {}, {}) and "logos_job_" not in metrics.render(ROWS, None, {}, {})
+    assert "logos_sync" not in text and "logos_job_" not in metrics.render(ROWS, None, {}, {})
     seen = []
 
     class R:

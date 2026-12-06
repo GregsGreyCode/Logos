@@ -30,7 +30,6 @@ logos/
 │   ├── logos-deploy          bring a machine up to date with v2 (plan, rollback, history)
 │   ├── logos-models          the model gateway and LM Studio
 │   ├── logos-calendar        the calendar server and people
-│   ├── logos-sync            Syncthing for the brains (Obsidian on the phones)
 │   ├── logos-eval            agent evals against the bench agent
 │   └── logos-backup-export   the nightly export for the offsite backup
 │

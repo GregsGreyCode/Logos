@@ -422,12 +422,12 @@ list in their brain (`souls/_shared/lists.md`).
   rest goes in the item's description, shown when it is opened, with an optional due date.
   Local To-do lists take both; the Shopping list takes titles only (the service says so). A list
   per subject (for example "Wedding") is better than tags in titles.
-- **Obsidian gets a copy.** The household agent's `lists-mirror` job (no model, every 15
+- **The household brain gets a copy.** The household agent's `lists-mirror` job (no model, every 15
   minutes, `infra/agent-jobs/lists_mirror.py`) writes the open items to `lists.md` in the
-  household brain, which Syncthing carries to both phones. It says it is a copy: edits there are
-  overwritten. It is rewritten only when the lists change.
+  household brain; Home shows it when Home Assistant cannot be reached. It says it is a copy: edits
+  there are overwritten. It is rewritten only when the lists change.
 - **Not synced the other way, on purpose:** two copies edited in two places conflict (the same
-  reason Docmost and Obsidian are not synced). Alexa's shopping list cannot be reached (Amazon
+  reason Docmost is not synced). Alexa's shopping list cannot be reached (Amazon
   closed that API in July 2024).
 
 ## Creating lists

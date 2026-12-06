@@ -38,9 +38,8 @@ photo or document ──► Matrix ──► agent (hermes) ──► logos-vaul
 
 - In the agent's **own home volume** (`logos-home-<name>`): private to that agent. Robin's files never reach
   Alex's agent. The household agent's vault is the household's, like its chat.
-- The **originals are not in the brain**, so Syncthing does not carry them to phones. The **notes are**
-  (they are brain pages, as every note is), so they show on the Brain screen beside the agent's other pages,
-  and in Obsidian while Syncthing runs (it is being retired).
+- The **originals are not in the brain**. The **notes are** (they are brain pages, as every note is), so
+  they show on the Brain screen beside the agent's other pages.
 - Nothing leaves the household: the vision model is the local one, through the model gateway.
 - To switch it off for an agent: `vault: false` in `agents/<name>.yaml`.
 

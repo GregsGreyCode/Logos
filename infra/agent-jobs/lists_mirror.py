@@ -1,8 +1,8 @@
-"""A read-only copy of the shared lists in the household brain, for Obsidian.
+"""A read-only copy of the shared lists in the household brain.
 
 The shared lists (shopping, to-do) live in Home Assistant. Every quarter of an hour, with no model,
 this asks the house service for them (the same list_items the agents use) and writes them to
-``/opt/data/brain/lists.md``, which Syncthing carries to both phones. The page says it is a copy:
+``/opt/data/brain/lists.md``, which Home shows when Home Assistant cannot be reached. The page says it is a copy:
 an edit made there is overwritten. It is rewritten only when the lists changed, so the brain's git
 history stays quiet. Prints nothing; never fails. Standard library only.
 """

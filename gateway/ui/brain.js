@@ -270,7 +270,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   }
 
   function drawConflicts() {
-    // Two versions of a page (changed in two places before Syncthing synced them; it keeps both)
+    // Two versions of a page (changed in two places while brains were synced to phones; both were kept)
     // (shown at the top of the brain only: Notifications has them too)
     const conflicts = (index && !pagePath && !at && index.conflicts) || [];
     conflictsBox.hidden = !conflicts.length;

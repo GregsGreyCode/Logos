@@ -24,7 +24,7 @@ All are gauges, with `service_name="logos"`.
 | --- | --- | --- |
 | `logos_model_server_up` | | 1 when the local model server answers |
 | `logos_model_server_ready` | | 1 when the agents' model is loaded there |
-| `logos_service_up` | `service` | 1 when that service answers: `model_gateway`, `model_guard`, `voice`, `noticeboard`, `dashboard`, and where they run, `matrix`, `calendar_server`, `calendar_service`, `syncthing`, `house_service`, `mail_service`, `claude_advisor`, `homelab_alerts`, `embedder` |
+| `logos_service_up` | `service` | 1 when that service answers: `model_gateway`, `model_guard`, `voice`, `noticeboard`, `dashboard`, and where they run, `matrix`, `calendar_server`, `calendar_service`, `house_service`, `mail_service`, `claude_advisor`, `homelab_alerts`, `embedder` |
 | `logos_agent_sandbox_running` | `agent` | 1 when the agent's sandbox is Ready (OpenShell) |
 | `logos_agent_can_answer` | `agent` | 0 when nothing would answer its next message |
 | `logos_agent_on_paid_fallback` | `agent` | 1 while a paid model would answer |
