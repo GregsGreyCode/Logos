@@ -303,13 +303,13 @@ def post(heard: str, answer: str, late: bool, conf=None, runner=None, who: str =
 
 
 PLAIN_MAX = 400
-PLAIN_NOTE = ("[Logos: one of your automations said this in the chat just now, by itself: “{text}”. It is done; "
+PLAIN_NOTE = ("[Logos: one of your routines said this in the chat just now, by itself: “{text}”. It is done; "
               "nothing is left for you to do.]")
 _ROOM_ID = re.compile(r"^![^\s:]{1,120}:\S{1,120}$")
 
 
 def post_plain(text: str, room: str = "", conf=None, runner=None) -> bool:
-    """A line of its own, as an ordinary message (6 Dec: an automation's ``say`` step in the chat, handed over by
+    """A line of its own, as an ordinary message (6 Dec: a routine's ``say`` step in the chat, handed over by
     Logos through logos-fast-home): in ``room`` (the chat it was started in) or the home room, and that chat's
     conversation is told. Never waits for it; the words are not logged."""
     text = " ".join(str(text or "").split())[:PLAIN_MAX]
@@ -331,7 +331,7 @@ def post_plain(text: str, room: str = "", conf=None, runner=None) -> bool:
         if e is not None:
             logger.warning("speaker chat: the line was not posted (%s)", type(e).__name__)
             return
-        logger.info("speaker chat: an automation's line was posted")
+        logger.info("speaker chat: a routine's line was posted")
         threading.Thread(target=_tell_plain, args=(runner, room, text), daemon=True, name="logos-speaker-mirror").start()
 
     fut.add_done_callback(done)

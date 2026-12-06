@@ -268,7 +268,7 @@ turns that on).
 | --- | --- |
 | Chat | [matrix.md](docs/matrix.md), [matrix-chat.md](docs/matrix-chat.md), [push.md](docs/push.md) |
 | People | [people.md](docs/people.md), [passkeys.md](docs/passkeys.md) (fingerprint or face sign-in), [app-lock.md](docs/app-lock.md) (lock Logos on a device), [agent-settings.md](docs/agent-settings.md) |
-| Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [automations.md](docs/automations.md), [widgets.md](docs/widgets.md) |
+| Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md) |
 | Memory | [brain-sync.md](docs/brain-sync.md), [vault.md](docs/vault.md) |
 | Agents together | [noticeboard.md](docs/noticeboard.md) |
 | Voice | [voice.md](docs/voice.md) |

@@ -67,6 +67,7 @@ digest, what changed) with the slot already applied, and under *Agent managed ro
 schedule as hermes has it ("Every 15 minutes, from :05"). Inside a sandbox, `hermes cron list` shows the
 same.
 
-The same page has an **Automations** section (6 Dec): things Logos does at once when a phrase is said
-("it's tea time": a timer, then a line said on the speaker). They are not scheduled jobs and do not use
-the model: see [automations.md](automations.md).
+On that page these are the **At a time** group. Since 6 Dec it has a second group, **When you say**: routines
+that start with a phrase ("it's tea time": a timer, then a line said on the speaker), whose steps Logos does
+itself, at once. They are not scheduled jobs: see [routines.md](routines.md), which also says how the two fit
+together.

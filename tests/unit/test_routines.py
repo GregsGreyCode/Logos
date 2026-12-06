@@ -1,6 +1,7 @@
-"""Automations (6 Dec): a phrase, then steps (a timer, a line said). gateway/automations.py (what one may be, kept
-per agent) and gateway/automations_api.py (started at the speaker and in the chat before the model, the steps after a
-timer, the page's routes, the agent's tools). Every name, phrase and address here is made up."""
+"""Routines that start when you say something (6 Dec): a phrase, then steps (a timer, a wait, a line said, a scene,
+lights, a list item, a request for the agent). gateway/routines.py (what one may be, kept per agent, its last runs)
+and gateway/routines_api.py (started at the speaker and in the chat before the model, each step with the executor
+Logos already had, the page's routes, the agent's tools). Every name, phrase, room and address here is made up."""
 from __future__ import annotations
 
 import asyncio
@@ -13,8 +14,8 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from gateway import automations as au
-from gateway import automations_api as api
+from gateway import routines as ro
+from gateway import routines_api as api
 from gateway import fast_home_api
 from gateway import timers as tm
 from gateway import timers_api
@@ -35,7 +36,7 @@ def env(tmp_path):
 
 
 def store(tmp_path, agent="household"):
-    return au.Store(env(tmp_path), agent)
+    return ro.Store(env(tmp_path), agent)
 
 
 # ── what one may be ──────────────────────────────────────────────────────────────────────────
@@ -44,11 +45,11 @@ def test_the_tea_example_is_kept_and_reads_as_a_sentence(tmp_path):
     a = store(tmp_path).create(TEA, {"kind": "agent", "name": "household"})
     assert a["enabled"] is True and a["by"] == {"kind": "agent", "name": "household"} and a["at"] == a["changed"]
     assert a["steps"] == TEA["steps"] and a["trigger"] == TEA["trigger"]
-    assert au.sentence(a) == ("When someone says “it's tea time” or “tea time”: 3 minute tea timer, "
+    assert ro.sentence(a) == ("When you say “it's tea time” or “tea time”: 3 minute tea timer, "
                               "then say “Your teas are ready”")
-    path = tmp_path / ".config/logos/agents/household/automations.json"
+    path = tmp_path / ".config/logos/agents/household/routines.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
-    assert json.loads(path.read_text())["automations"][0]["id"] == a["id"]
+    assert json.loads(path.read_text())["routines"][0]["id"] == a["id"]
     assert store(tmp_path, "gary-agent").all() == []                         # each agent has its own
 
 
@@ -58,11 +59,11 @@ def test_the_tea_example_is_kept_and_reads_as_a_sentence(tmp_path):
 ])
 def test_a_timer_step_in_words(seconds, label, words):
     step = {"kind": "timer", "seconds": seconds, **({"label": label} if label else {})}
-    assert au.step_words(step) == words
+    assert ro.step_words(step) == words
 
 
 @pytest.mark.parametrize("change, why", [
-    ({"trigger": {"kind": "time", "at": "07:00"}}, "not a way an automation can start"),
+    ({"trigger": {"kind": "time", "at": "07:00"}}, "not a way a routine like this can start"),
     ({"trigger": {"kind": "phrase", "phrases": []}}, "at least one phrase"),
     ({"trigger": {"kind": "phrase", "phrases": ["tea"] * 2 + [f"tea {i}" for i in range(8)]}}, "At most 8 phrases"),
     ({"trigger": {"kind": "phrase", "phrases": ["yes"]}}, "how a question is answered"),
@@ -75,8 +76,9 @@ def test_a_timer_step_in_words(seconds, label, words):
     ({"trigger": {"kind": "phrase", "phrases": ["tea <b>time</b>"]}}, "plain words only"),
     ({"trigger": {"kind": "phrase", "phrases": ["tea time"], "also": 1}}, "does not have “also”"),
     ({"steps": []}, "at least one step"),
-    ({"steps": [{"kind": "say", "text": "x"}] * 7}, "at most 6 steps"),
-    ({"steps": [{"kind": "scene", "scene": "scene.relax"}]}, "not a step an automation can do"),
+    ({"steps": [{"kind": "say", "text": "x"}] * 9}, "at most 8 steps"),
+    ({"steps": [{"kind": "shell", "run": "true"}]}, "not a step a routine can do"),
+    ({"steps": [{"kind": "lock", "lock": "lock.front_door"}]}, "not a step a routine can do"),
     ({"steps": [{"kind": "timer", "seconds": 4}]}, "between 5 seconds and 12 hours"),
     ({"steps": [{"kind": "timer", "seconds": 12 * 3600 + 1}]}, "between 5 seconds and 12 hours"),
     ({"steps": [{"kind": "timer", "seconds": True}]}, "needs its length"),
@@ -95,7 +97,7 @@ def test_a_timer_step_in_words(seconds, label, words):
 ])
 def test_anything_else_is_refused_and_nothing_is_stored(tmp_path, change, why):
     st = store(tmp_path)
-    with pytest.raises(au.Invalid) as e:
+    with pytest.raises(ro.Invalid) as e:
         st.create({**TEA, **change}, GARY)
     assert why in str(e.value)
     assert st.all() == [] and not st.path.exists()
@@ -106,18 +108,18 @@ def test_a_length_may_be_given_in_words_and_a_name_is_made_from_the_phrase(tmp_p
                                 "steps": [{"kind": "timer", "duration": "6 and a half minutes", "label": "The eggs"}]}, GARY)
     assert a["name"] == "Eggs on" and a["trigger"]["phrases"] == ["Eggs on!"]
     assert a["steps"] == [{"kind": "timer", "seconds": 390, "label": "eggs"}]
-    assert au.sentence(a) == "When someone says “Eggs on!”: eggs timer of 6 minutes and 30 seconds"
+    assert ro.sentence(a) == "When you say “Eggs on!”: eggs timer of 6 minutes and 30 seconds"
 
 
 def test_who_made_it_must_be_an_agent_or_a_person(tmp_path):
     for by in ({}, {"kind": "admin", "name": "gary"}, {"kind": "person", "name": "Gary Example"}, None):
-        with pytest.raises(au.Invalid):
+        with pytest.raises(ro.Invalid):
             store(tmp_path).create(TEA, by)
 
 
 def test_change_keeps_what_is_not_named_and_delete_removes_it(tmp_path):
     clock = Clock()
-    st = au.Store(env(tmp_path), "household", clock=clock)
+    st = ro.Store(env(tmp_path), "household", clock=clock)
     a = st.create(TEA, GARY)
     clock.t += 50
     b = st.change(a["id"], {"enabled": False, "id": "someone-elses", "by": {"kind": "person", "name": "bela"}})
@@ -125,7 +127,7 @@ def test_change_keeps_what_is_not_named_and_delete_removes_it(tmp_path):
     assert b["steps"] == a["steps"] and b["name"] == "Tea time" and b["changed"] == a["at"] + 50
     c = st.change(a["id"], {"steps": [{"kind": "timer", "seconds": 240, "label": "tea"}, TEA["steps"][1]]})
     assert c["steps"][0]["seconds"] == 240 and c["enabled"] is False
-    with pytest.raises(au.Invalid):
+    with pytest.raises(ro.Invalid):
         st.change(a["id"], {"steps": [{"kind": "lights", "on": True}]})
     assert st.get(a["id"])["steps"][0]["seconds"] == 240                              # a refused change changes nothing
     with pytest.raises(KeyError):
@@ -133,25 +135,25 @@ def test_change_keeps_what_is_not_named_and_delete_removes_it(tmp_path):
     assert st.delete(a["id"]) is True and st.delete(a["id"]) is False and st.all() == []
 
 
-def test_a_phrase_starts_one_automation_only_and_there_is_a_limit(tmp_path):
+def test_a_phrase_starts_one_routine_only_and_there_is_a_limit(tmp_path):
     st = store(tmp_path)
     st.create(TEA, GARY)
-    with pytest.raises(au.Invalid) as e:
+    with pytest.raises(ro.Invalid) as e:
         st.create({"trigger": {"kind": "phrase", "phrases": ["Tea time, please!"]}, "steps": TEA["steps"]}, GARY)
-    assert "already starts another automation: Tea time" in str(e.value)
-    for i in range(au.MAX_AUTOMATIONS - 1):
+    assert "already starts another routine: Tea time" in str(e.value)
+    for i in range(ro.MAX_ROUTINES - 1):
         st.create({"trigger": {"kind": "phrase", "phrases": [f"routine {chr(97 + i // 26)}{chr(97 + i % 26)} go"]},
                    "steps": [{"kind": "say", "text": "Done"}]}, GARY)
-    with pytest.raises(au.Invalid) as e:
+    with pytest.raises(ro.Invalid) as e:
         st.create({"trigger": {"kind": "phrase", "phrases": ["one too many"]}, "steps": TEA["steps"]}, GARY)
-    assert "too many" in str(e.value) and len(st.all()) == au.MAX_AUTOMATIONS
+    assert "too many" in str(e.value) and len(st.all()) == ro.MAX_ROUTINES
 
 
 def test_a_stored_row_that_no_longer_passes_is_not_shown_and_never_runs(tmp_path):
     st = store(tmp_path)
     good = st.create(TEA, GARY)
     data = json.loads(st.path.read_text())
-    data["automations"] += [
+    data["routines"] += [
         {**good, "id": "a1111111111", "steps": [{"kind": "shell", "run": "true"}],
          "trigger": {"kind": "phrase", "phrases": ["do the thing"]}},
         {**good, "id": "../../etc", "trigger": {"kind": "phrase", "phrases": ["another thing"]}},
@@ -207,7 +209,7 @@ def test_said_at_the_speaker_the_timer_starts_and_its_line_is_said_there_when_it
     app, t, f, clock, said = _app(tmp_path, monkeypatch)
     api.store(app, "household").create(TEA, GARY)
     out = asyncio.run(api.at_speaker(app, "household", HOUSEHOLD, "It's tea time.", "pe1", who="gary"))
-    assert out.handled and out.reply == "Tea timer, 3 minutes, starting now." and out.intent == "automation"
+    assert out.handled and out.reply == "Tea timer, 3 minutes, starting now." and out.intent == "routine"
     (timer,) = t.store.live("household")
     assert (timer.duration, timer.label, timer.where, timer.who, timer.agent) == (180, "tea", "pe1", "gary", "household")
     assert timer.then["steps"] == [{"kind": "say", "text": "Your teas are ready"}] and timer.then["name"] == "Tea time"
@@ -270,7 +272,7 @@ def test_written_in_the_chat_the_line_is_posted_there(tmp_path, monkeypatch):
     api.store(app, "household").create(TEA, GARY)
     out = asyncio.run(api.in_chat(app, "household", "it's tea time", "!tea:example.org", "bela"))
     assert out.handled and out.reply == "Tea timer, 3 minutes, starting now."
-    assert "the automation “Tea time”" in out.note and "bela said “it's tea time”" in out.note
+    assert "the routine “Tea time”" in out.note and "bela said “it's tea time”" in out.note
     (timer,) = t.store.live("household")
     assert timer.where == "" and timer.who == "bela" and f.posts.get("household") is None
     clock.t += 180
@@ -321,7 +323,7 @@ def test_too_many_timers_is_said_and_an_agent_out_of_a_sandbox_has_none(tmp_path
     for _ in range(tm.MAX_TIMERS):
         t.store.add(600, household="household")
     out = asyncio.run(api.at_speaker(app, "household", HOUSEHOLD, "tea time", "pe1"))
-    assert out.handled and out.reply == "That's too many timers at once."
+    assert out.handled and out.reply == "That's too many timers at once. One step could not be done: the chat says why."
     assert asyncio.run(api.attempt(app, "household", {**HOUSEHOLD, "sandbox": False}, "tea time")).handled is False
 
 
@@ -359,7 +361,7 @@ def test_at_the_speaker_without_the_agent_and_a_longer_request_still_goes_to_it(
     assert len(links._client.started) == 1 and len(t.store.live("household")) == 1
 
 
-def test_a_phrase_that_is_also_a_quick_command_starts_the_automation_and_the_page_warns(speaker_home, tmp_path, monkeypatch):  # noqa: F811
+def test_a_phrase_that_is_also_a_quick_command_starts_the_routine_and_the_page_warns(speaker_home, tmp_path, monkeypatch):  # noqa: F811
     app, t, f, clock, said = _app(tmp_path, monkeypatch)
     cat = f.catalogue("household")
     lib = f.library("household")
@@ -397,7 +399,7 @@ def test_people_read_make_change_and_delete_with_the_routines_access_rule(tmp_pa
             no_csrf = (await c.post(url, json=TEA)).status
             made = await (await c.post(url, json=TEA, headers=hd)).json()
             aid = made["id"]
-            bad = await c.post(url, json={**TEA, "steps": [{"kind": "scene", "scene": "x"}],
+            bad = await c.post(url, json={**TEA, "steps": [{"kind": "shell", "run": "x"}],
                                           "trigger": {"kind": "phrase", "phrases": ["scene time"]}}, headers=hd)
             off = await (await c.put(f"{url}/{aid}", json={"enabled": False, "name": "Tea"}, headers=hd)).json()
             clash = await c.put(f"{url}/{aid}", json={"trigger": {"kind": "phrase", "phrases": ["set a timer for 2 minutes"]}}, headers=hd)
@@ -412,17 +414,18 @@ def test_people_read_make_change_and_delete_with_the_routines_access_rule(tmp_pa
             return empty, no_csrf, made, (bad.status, await bad.json()), off, (clash.status, await clash.json()), gone, \
                 other, not_json, stranger, deleted, twice
     empty, no_csrf, made, bad, off, clash, gone, other, not_json, stranger, deleted, twice = asyncio.run(run())
-    assert empty["automations"] == [] and empty["kinds"] == {"triggers": ["phrase"], "steps": ["say", "timer"]}
+    assert empty["routines"] == [] and empty["kinds"] == {
+        "triggers": ["phrase"], "steps": ["ask_agent", "lights", "list_add", "say", "scene", "timer", "wait"]}
     assert empty["limits"]["timer_min"] == 5 and empty["limits"]["timer_max"] == 43200
     assert no_csrf == 403
-    (a,) = made["automations"]
-    assert a["by"] == {"kind": "person", "name": "gary"} and a["sentence"].startswith("When someone says “it's tea time”")
+    (a,) = made["routines"]
+    assert a["by"] == {"kind": "person", "name": "gary"} and a["sentence"].startswith("When you say “it's tea time”")
     assert a["warnings"] == [] and a["id"] == made["id"]
     assert bad[0] == 409 and "not a step" in bad[1]["message"]
-    assert off["automations"][0]["enabled"] is False and off["automations"][0]["name"] == "Tea"
+    assert off["routines"][0]["enabled"] is False and off["routines"][0]["name"] == "Tea"
     assert clash[0] == 409 and "already a timer command" in clash[1]["message"]
     assert gone == 404 and other == 404 and not_json == 409 and stranger == [404, 404]
-    assert deleted["automations"] == [] and twice == 404
+    assert deleted["routines"] == [] and twice == 404
 
 
 # ── the agent's tools ────────────────────────────────────────────────────────────────────────
@@ -431,19 +434,19 @@ def test_the_agent_makes_lists_changes_and_deletes_its_own(tmp_path, monkeypatch
     app, t, f, clock, said = _app(tmp_path, monkeypatch)
     op = lambda body: asyncio.run(api.agent_op(app, "household", body))            # noqa: E731
     none = op({"action": "list"})
-    assert none["done"] and none["automations"] == [] and "none yet" in none["tell"]
+    assert none["done"] and none["routines"] == [] and "No routine starts with a phrase yet" in none["tell"]
     made = op({"action": "create", "name": "Tea time", "phrases": ["it's tea time"],
                "steps": [{"kind": "timer", "seconds": 180, "label": "tea"}, {"kind": "say", "text": "Your teas are ready"}]})
-    assert made["done"] and "Routines page, under Automations" in made["tell"]
-    assert made["automation"]["by"] == {"kind": "agent", "name": "household"}
+    assert made["done"] and "the Routines page, under “When you say”" in made["tell"]
+    assert made["routine"]["by"] == {"kind": "agent", "name": "household"}
     assert "3 minute tea timer, then say “Your teas are ready”" in made["tell"]
     listed = op({"action": "list"})
-    assert [a["sentence"] for a in listed["automations"]] == [made["automation"]["sentence"]]
+    assert [a["sentence"] for a in listed["routines"]] == [made["routine"]["sentence"]]
     refused = op({"action": "create", "phrases": ["lights time"], "steps": [{"kind": "lights", "on": True}]})
     assert refused["done"] is False and "Not saved" in refused["tell"] and "Nothing was made" in refused["tell"]
-    assert len(op({"action": "list"})["automations"]) == 1
+    assert len(op({"action": "list"})["routines"]) == 1
     changed = op({"action": "change", "id": made["id"], "enabled": False})
-    assert changed["done"] and "(it is off)" in changed["tell"] and changed["automation"]["steps"] == made["automation"]["steps"]
+    assert changed["done"] and "(it is off)" in changed["tell"] and changed["routine"]["steps"] == made["routine"]["steps"]
     assert op({"action": "change", "id": "a0000000000", "enabled": True})["done"] is False
     assert op({"action": "delete", "id": made["id"]})["done"] is True
     assert op({"action": "delete", "id": made["id"]})["done"] is False and op({"action": "nonsense"})["done"] is False
@@ -472,31 +475,31 @@ def test_the_agents_door_the_chat_and_the_plugins_tools(tmp_path, monkeypatch):
         fast_home_api.register(app)
         out = []
         async with TestClient(TestServer(app)) as c:
-            for body, tok in (({"agent": "household", "op": "automation", "action": "create", "phrases": ["tea time"],
+            for body, tok in (({"agent": "household", "op": "routine", "action": "create", "phrases": ["tea time"],
                                 "steps": TEA["steps"]}, "good"),
                               ({"agent": "household", "op": "try", "text": "Tea time!", "chat_id": "!r:example.org"}, "good"),
-                              ({"agent": "household", "op": "automation", "action": "list"}, "bad")):
+                              ({"agent": "household", "op": "routine", "action": "list"}, "bad")):
                 r = await c.post(fast_home_api.PATH, json=body, headers={"Authorization": f"Bearer {tok}"})
                 out.append((r.status, await r.json()))
         return out
     (s1, made), (s2, chat), (s3, _) = asyncio.run(run())
     assert s1 == 200 and made["done"] and s3 == 403
-    assert s2 == 200 and chat["handled"] and chat["reply"] == "Tea timer, 3 minutes, starting now." and "automation" in chat["note"]
+    assert s2 == 200 and chat["handled"] and chat["reply"] == "Tea timer, 3 minutes, starting now." and "routine" in chat["note"]
 
     p = _plugin(monkeypatch, tmp_path)
     sent = []
     monkeypatch.setattr(p, "_post", lambda body, timeout=4.0, conf=None: sent.append(body) or {"done": True})
-    p.list_automations({"evil": 1})
-    p.create_automation({"phrases": ["tea time"], "steps": TEA["steps"], "id": "x", "by": "me"})
-    p.change_automation({"id": "a1", "enabled": False})
-    p.delete_automation({"id": "a1", "name": "x"})
-    assert sent == [{"op": "automation", "action": "list"},
-                    {"op": "automation", "action": "create", "phrases": ["tea time"], "steps": TEA["steps"]},
-                    {"op": "automation", "action": "change", "id": "a1", "enabled": False},
-                    {"op": "automation", "action": "delete", "id": "a1"}]
+    p.list_routines({"evil": 1})
+    p.create_routine({"phrases": ["tea time"], "steps": TEA["steps"], "id": "x", "by": "me"})
+    p.change_routine({"id": "a1", "enabled": False})
+    p.delete_routine({"id": "a1", "name": "x"})
+    assert sent == [{"op": "routine", "action": "list"},
+                    {"op": "routine", "action": "create", "phrases": ["tea time"], "steps": TEA["steps"]},
+                    {"op": "routine", "action": "change", "id": "a1", "enabled": False},
+                    {"op": "routine", "action": "delete", "id": "a1"}]
     monkeypatch.setattr(p, "_post", lambda body, timeout=4.0, conf=None: {})
-    assert json.loads(p.create_automation({"phrases": ["x"], "steps": []})) == {
-        "done": False, "tell": "Logos did not answer, so no automation was made or changed. Say so."}
+    assert json.loads(p.create_routine({"phrases": ["x"], "steps": []})) == {
+        "done": False, "tell": "Logos did not answer, so no routine was made or changed. Say so."}
 
 
 def test_a_line_for_the_chat_is_posted_as_an_ordinary_message(tmp_path, monkeypatch):
@@ -555,22 +558,26 @@ def test_the_speaker_chat_plugin_posts_the_line_and_tells_the_conversation(tmp_p
 # ── what the agents are told, and where the tools are kept ───────────────────────────────────
 
 def test_the_agents_rules_say_what_exists_and_where_it_is_seen():
-    soul = (REPO / "souls/_shared/automations.md").read_text()
-    for needed in ("create_automation", "list_automations", "change_automation", "delete_automation",
-                   "done: true", "Routines page, under Automations", "cannot switch lights", "only when a\nperson asks"):
+    soul = (REPO / "souls/_shared/routines.md").read_text()
+    assert "utomation" not in soul
+    for kind in ro.STEPS:
+        assert f"| `{kind}` |" in soul, kind
+    for needed in ("create_routine", "list_routines", "change_routine", "delete_routine",
+                   "routine_options", "done: true", "cronjob_manage", "answer from both", "never from memory",
+                   "only when a person asks", "skills_library_want", "on the Routines page", "you, so slower"):
         assert needed.replace("\n", " ") in " ".join(soul.split()), needed
 
 
 def test_the_tools_are_the_plugins_and_a_short_speaker_turn_keeps_them():
     import yaml
     from gateway import model_guard as mg
-    names = ["list_automations", "create_automation", "change_automation", "delete_automation"]
+    names = ["list_routines", "routine_options", "create_routine", "change_routine", "delete_routine"]
     plugin = yaml.safe_load((REPO / "infra/agent-plugins/logos-fast-home/plugin.yaml").read_text())
     assert all(n in plugin["provides_tools"] for n in names)
     assert all(mg.speaker_tool({"name": n}) for n in names)
 
 
 def test_the_kinds_in_the_docs_are_the_kinds_in_the_code():
-    doc = (REPO / "docs/automations.md").read_text()
-    for kind in list(au.TRIGGERS) + list(au.STEPS):
+    doc = (REPO / "docs/routines.md").read_text()
+    for kind in list(ro.TRIGGERS) + list(ro.STEPS):
         assert f"`{kind}`" in doc

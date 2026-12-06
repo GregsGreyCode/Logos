@@ -76,7 +76,7 @@ def test_a_turn_that_thinks_or_the_switch_off_keeps_the_whole_prompt():
 def test_the_short_prompt_starts_with_the_mark_and_says_what_it_can_do():
     head = vc.short_head(HOME, "household", now=datetime(2026, 12, 5, 19, 30))
     assert head.startswith(vc.SHORT_MARK)
-    assert "the lights, scenes, switches and plugs, the robot vacuum, the shared lists, timers, automations and " \
+    assert "the lights, scenes, switches and plugs, the robot vacuum, the shared lists, timers, routines and " \
            "reading the calendar" in head
     assert "You are Home" in head and "Saturday 5 December 2026, 19:30" in head
     assert f"reply with exactly {vc.NEED_MORE} and nothing else" in head
@@ -86,11 +86,11 @@ def test_the_short_prompt_starts_with_the_mark_and_says_what_it_can_do():
 def test_the_short_prompt_names_only_what_this_agent_has():
     head = vc.short_head({"name": "juno", "role": "person", "web": {"enabled": True}}, "juno",
                          now=datetime(2026, 12, 5, 9, 0))
-    assert ": timers, automations and the weather." in head and "lights" not in head.split(".")[0] and "You are juno" in head
+    assert ": timers, routines and the weather." in head and "lights" not in head.split(".")[0] and "You are juno" in head
     head = vc.short_head({"name": "household", "role": "household", "web": {"enabled": True}}, "household")
     assert "weather" not in head.split(".")[0]                  # the household agent never has the web reader
     lights = vc.short_head({"house": {"enabled": True}}, "x").split(".")[0]
-    assert lights.endswith(": the lights, scenes, timers and automations")# the house's default domains: lights and scenes
+    assert lights.endswith(": the lights, scenes, timers and routines")# the house's default domains: lights and scenes
 
 
 def test_the_guard_and_the_speaker_agree_on_the_mark():

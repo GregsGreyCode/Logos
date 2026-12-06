@@ -2,7 +2,9 @@
 // words. The built-in ones (morning briefing, weekly digest, what changed) are switched and timed here,
 // kept by Logos through every deploy; the ones you asked your agent for can be paused or deleted (to
 // add or change one, ask the agent); the rest work behind the scenes, read only in the "Agent managed routines" fold.
-// 6 Dec: under them, Automations (automations.js): what Logos does at once when a phrase is said to the agent.
+// 6 Dec: a routine is what starts it, then steps, and the page groups them by how they start: "At a time" (all of the
+// above, done by the agent) and "When you say" (routines.js: a phrase, then steps Logos does at once). A later "When
+// something happens" would be a third group here.
 import { modelName, h, api, getJSON, none, loading, icon, ICONS, shortName, when, ask, dialog, reveal, focusIfKeyboard } from './util.js';
 import * as mx from './mx.js';
 import { agentBar, baseMood, MOODS } from './agents-void.js';
@@ -49,9 +51,9 @@ function schedule(s) {
 }
 
 export async function agentsView(root, [agentArg, sub, third]) {
-  if (agentArg && sub === 'automations' && third) {   // 6 Dec: one automation's own page, or a new one (automations.js)
-    const { automationView } = await import('./automations.js');
-    return automationView(root, agentArg, third);
+  if (agentArg && sub === 'routines' && third) {   // 6 Dec: one routine's own page, or a new one (routines.js)
+    const { routineView } = await import('./routines.js');
+    return routineView(root, agentArg, third);
   }
   if (agentArg && sub === 'settings') {             // E6: the agent's settings page (agent-settings.js)
     const { agentSettingsView } = await import('./agent-settings.js');
@@ -118,7 +120,7 @@ export async function agentsView(root, [agentArg, sub, third]) {
 
   const note = h('p', { class: 'when', role: 'status' });
   const say = (t) => { note.textContent = t; };
-  let automations = null;                   // the Automations section, made once (it loads itself)
+  let routines = null;                   // the "When you say" group, made once (it loads itself)
 
   // One routine (23 Nov: one list; whether it is built in or asked for only changes how it is
   // changed): a switch, its name and when, and a tap opens what can be done with it.
@@ -224,7 +226,7 @@ export async function agentsView(root, [agentArg, sub, third]) {
     }
     if (!alive) return;
     const R = rt.routines || {};
-    if (!automations) automations = (await import('./automations.js')).automationsSection(agent);
+    if (!routines) routines = (await import('./routines.js')).whenYouSay(agent);
     const cards = [];
     // A built-in routine: its times in the card; a change is saved at once.
     const builtIn = (key, title, fields, value, summary, cfg) => {
@@ -297,13 +299,15 @@ export async function agentsView(root, [agentArg, sub, third]) {
           // On a phone the cards are hidden: Stop or Start sits here instead.
           (() => { const b = powerButton(agent); if (b) b.classList.add('phone-only'); return b; })())),
       st.jobs == null ? h('div', { class: 'notice' }, `${agent.display_name} did not answer, so the ones you asked for could not be listed.`) : null,
+      h('div', { class: 'ro-at-a-time' }, h('h2', { class: 'st-h' }, 'At a time'),
+        h('p', { class: 'when st-hnote ro-by ro-by-agent' }, `Started by the clock. Done by ${agent.display_name}.`)),
       cards.length ? h('div', { class: 'routine-cards' }, ...cards)
         : none(`Nothing yet. Tap + New routine, or ask ${agent.display_name} to remind you of something.`),
       note,
-      automations,
       h('details', { class: 'routines-fold' }, h('summary', {}, `Agent managed routines (${behind.length})`),
         h('p', { class: 'when' }, 'How the agent keeps itself going. Nothing to set here.'),
         h('div', { class: 'rows' }, ...behind.map(behindRow))),
+      routines,
     ].filter(Boolean));
     reveal(detail);
   }

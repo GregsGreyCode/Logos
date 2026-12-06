@@ -1092,9 +1092,9 @@ class FastHome:
                    plain: bool = False, room: str = "") -> None:
         """A speaker exchange for the agent's plugin to post in its chat (its own client: encrypted).
 
-        ``plain`` (6 Dec): not an exchange but a line of its own, an automation's ``say`` step in the chat
-        (gateway/automations_api.py): ``answer`` is posted as an ordinary message, in ``room`` (the chat the
-        automation was started in) or the agent's home room.
+        ``plain`` (6 Dec): not an exchange but a line of its own, a routine's ``say`` step in the chat
+        (gateway/routines_api.py): ``answer`` is posted as an ordinary message, in ``room`` (the chat the
+        routine was started in) or the agent's home room.
 
         ``hold``: a turn the agent could not take (gateway/voice_converse.py). Nothing else posts it (3 Dec:
         "hold the speaker posts encrypted": Logos holds no keys for the agent's room), so it waits until the plugin
@@ -1321,9 +1321,9 @@ async def handle_agent(request: Any) -> Any:
     if op == "timer":                     # the agent's set_timer / list_timers / cancel_timer (gateway/timers_api.py)
         from gateway import timers_api
         return web.json_response(await timers_api.agent_op(request.app, agent, body))
-    if op == "automation":                # the agent's list / create / change / delete (gateway/automations_api.py)
-        from gateway import automations_api
-        return web.json_response(await automations_api.agent_op(request.app, agent, body))
+    if op == "routine":                # the agent's list / create / change / delete (gateway/routines_api.py)
+        from gateway import routines_api
+        return web.json_response(await routines_api.agent_op(request.app, agent, body))
     if op == "try":
         text = str(body.get("text") or "")
         context = offer_context(agent, chat_id=str(body.get("chat_id") or "")) or f"chat:{agent}:"
@@ -1333,11 +1333,11 @@ async def handle_agent(request: Any) -> Any:
         timed = await timers_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
         if timed.handled:
             return web.json_response(timed.as_dict())
-        # Automations (6 Dec, gateway/automations_api.py): a phrase that starts one, before the lists and the lights
-        # (a phrase that is both starts the automation).
-        from gateway import automations_api
-        auto = await automations_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
-        if auto.handled:
+        # Routines (6 Dec, gateway/routines_api.py): a phrase that starts one, before the lists and the lights
+        # (a phrase that is both starts the routine).
+        from gateway import routines_api
+        auto = await routines_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
+        if auto.handled or auto.ask_agent:     # its last step is the agent's: the message goes on, with what to do
             return web.json_response(auto.as_dict())
         # In a person's own agent's chat, whoever writes is that person (the chat lets in no one else).
         from gateway import house_host
