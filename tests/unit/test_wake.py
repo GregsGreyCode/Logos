@@ -530,3 +530,19 @@ def test_an_old_words_file_is_deleted_at_start(tmp_path):
     assert wake_host.TEST_WORDS_FILE == wake.TEST_LOG
     assert wake_host.drop_test_words(env) is True and not (folder / wake.TEST_LOG).exists()
     assert wake_host.drop_test_words(env) is False
+
+
+def test_clips_are_kept_only_while_turned_on_and_at_most_twenty(tmp_path):
+    """7 Dec: the audio before a detection, kept only while clips.json's time is ahead (a test, then gone)."""
+    import json as _json
+    import time as _time
+    from gateway import wake as w
+    pcm = b"\0\0" * 1600
+    assert w.keep_clip(str(tmp_path), pcm, 16000, {"heard": "x"}) is None and not (tmp_path / w.CLIPS_DIR).exists()
+    (tmp_path / w.CLIPS_FILE).write_text(_json.dumps({"until": _time.time() + 60}))
+    for i in range(w.CLIPS_MAX + 3):
+        assert w.keep_clip(str(tmp_path), pcm, 16000, {"heard": "alexa turn"}, now=1_796_000_000 + i)
+    wavs = sorted((tmp_path / w.CLIPS_DIR).glob("*.wav"))
+    assert len(wavs) == w.CLIPS_MAX and all(p.with_suffix(".json").exists() for p in wavs)
+    (tmp_path / w.CLIPS_FILE).write_text(_json.dumps({"until": _time.time() - 1}))
+    assert w.keep_clip(str(tmp_path), pcm, 16000, {}) is None

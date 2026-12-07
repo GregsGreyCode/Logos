@@ -561,6 +561,39 @@ def info_event(phrases: Sequence[Mapping]):
                                   installed=True, version="1", models=models)]).event()
 
 
+CLIPS_FILE = "clips.json"     # 7 Dec: {"until": epoch}: while ahead, each detection keeps the audio before it
+CLIPS_DIR = "clips"
+CLIPS_MAX = 20
+
+
+def keep_clip(state: str, pcm: bytes, rate: int, row: Mapping, now: Optional[float] = None) -> Optional[str]:
+    """While ``clips.json`` says so (a test the Household Admin turned on), keep the ``CHECK_S`` of audio before a
+    detection as a .wav with what was heard in it, to see whether the start of the command is in it (the wake stage
+    takes it and speech-to-text never gets it). At most ``CLIPS_MAX``; none once the time is up. Never raises."""
+    import wave
+    try:
+        if not test_mode(os.path.join(state, CLIPS_FILE), now):
+            return None
+        folder = os.path.join(state, CLIPS_DIR)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        stem = time.strftime("%H%M%S", time.localtime(now)) + f"-{int(((now or time.time()) % 1) * 1000):03d}"
+        with wave.open(os.path.join(folder, stem + ".wav"), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)
+        with open(os.path.join(folder, stem + ".json"), "w") as f:
+            json.dump(dict(row), f)
+        old = sorted(n for n in os.listdir(folder) if n.endswith(".wav"))
+        for n in old[:-CLIPS_MAX]:
+            for ext in (".wav", ".json"):
+                try:
+                    os.remove(os.path.join(folder, n[:-4] + ext))
+                except OSError:
+                    pass
+        return stem
+    except (OSError, ValueError) as e:
+        print(f"wake words: could not keep a clip: {e}", flush=True)
+        return None
+
+
 def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events_path: str = "",
                  test_rows: Optional[TestLog] = None):
     quiet_path = quiet_path or os.path.join(os.path.dirname(heard_path), QUIET_FILE)
@@ -676,6 +709,16 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             print(f"heard {p['phrase']!r} -> {p['agent']} ({how}) at {at_ms / 1000:.2f} s into the stream; "
                   f"{self.gain.levels()}", flush=True)
             await self.write_event(Detection(name=reported_name(self.names, pid), timestamp=at_ms).event())
+            if test_mode(os.path.join(os.path.dirname(heard_path), CLIPS_FILE)):      # 7 Dec: after the detection is sent
+                import asyncio
+                upto = self.recent + ([getattr(self, "last_audio", [])] if how.startswith("threshold") else [])
+                asyncio.ensure_future(self._clip(float_to_pcm([x for a in upto for x in a]), how, at_ms, rate))
+
+        async def _clip(self, pcm: bytes, how: str, at_ms: int, rate: int) -> None:
+            words = await check(spotter.check_address, pcm, rate, timeout=8.0) if spotter.check_address else None
+            stem = keep_clip(os.path.dirname(heard_path), pcm, rate,
+                             {"how": how, "at_ms": at_ms, "seconds": round(len(pcm) / 2 / rate, 2), "heard": words})
+            print(f"wake words: clip {stem} kept; heard in it: {words!r}", flush=True)
 
         async def handle_event(self, event) -> bool:
             if Describe.is_type(event.type):
@@ -713,6 +756,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                     if cut is not None:
                         import asyncio
                         asyncio.ensure_future(self._report(cut, rate))
+                self.last_audio = audio      # 7 Dec: a threshold detection comes before this chunk is kept (clips)
                 self.stream.accept_waveform(rate, audio)
                 sure = False
                 while self.kws.is_ready(self.stream):
