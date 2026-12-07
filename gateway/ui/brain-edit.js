@@ -12,6 +12,7 @@
 //   - While the editor is open the brain holds a note saying so; the agent's rules tell it to leave that page alone.
 // Also here: ticking a to-do on the page itself (the same safe save, one line), and a page's history.
 import { h, api, getJSON, markdown, icon, ICONS, noteTitle, sheet, dialog, when } from './util.js';
+import { tip } from './setting.js';
 // The editor's own icons (24-unit stroke paths, as util.js ICONS)
 const EI = {
   undo: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'],
@@ -303,13 +304,13 @@ export function openEditor({ agent, base, page, draft = null, mount, linkFor, pa
       tool(bi('todo'), 'To-do item', prefix('- [ ] ')), tool('[[ ]]', 'Link a page', linkPicker, 'be-link'),
       ...(onPhone ? [] : [tool('1.', 'Numbered list', prefix('1. ')), tool('Code', 'Code', wrapIn('`'))])),
     ...(onPhone ? [tool('⋯', 'More: numbered list, quote, code, tidy, history', more, 'be-more')]
-      : [undoBtn, redoBtn, tool('Tidy formatting', 'Let the model fix headings, lists and spacing. It may not change what the notes say.', tidy, 'accent'),
+      : [undoBtn, redoBtn, tool('Tidy formatting', 'Let the AI fix headings, lists and spacing, never what the notes say.', tidy, 'accent'),
         tool('History', 'Who changed this page, and earlier versions', () => showHistory({ agent, base, page, restore }))]));
 
   // ── what the editor looks like ─────────────────────────────────────────────────────────────────────────────
   const closeBtn = h('button', { type: 'button', class: onPhone ? 'be-close' : 'btn small be-done', onclick: () => leave(true) }, onPhone ? 'Close' : 'Done');
-  const about = page.key ? `A key page: ${agent.display_name} reads it to know how to work with you. Change it freely; it cannot be emptied.`
-    : page.agent_managed ? `${agent.display_name} writes in this folder too. Your changes are kept; it adds to them.` : '';
+  const about = page.key ? `A key page: ${agent.display_name} reads it to know how to work with you. It cannot be emptied.`
+    : page.agent_managed ? `${agent.display_name} writes here too; your changes are kept.` : '';
   let root;
   if (onPhone) {
     const writeTab = h('button', { type: 'button', class: 'be-tab', 'aria-pressed': 'true' }, 'Write');
@@ -340,7 +341,8 @@ export function openEditor({ agent, base, page, draft = null, mount, linkFor, pa
         h('div', {}, h('label', { for: 'page-text', class: 'label' }, 'Markdown'), area),
         h('div', {}, h('div', { class: 'label' }, 'How it will look'), preview)),
       note,
-      h('p', { class: 'when' }, `Saves as you type. If ${agent.display_name} changes this page meanwhile, both changes are kept; when you both changed the same lines you pick what to keep.`));
+      (() => { const t = tip('Saving', `If ${agent.display_name} changes this page meanwhile, both changes are kept; when you both changed the same lines you pick what to keep.`);
+        return [h('p', { class: 'when be-saves' }, 'Saves as you type. ', t.btn), t.more]; })());
     mount.replaceChildren(root);
   }
 
@@ -402,8 +404,8 @@ export async function showHistory({ agent, base, page, restore }) {
   const close = sheet({ title: 'History', body });
   let d;
   try { d = await getJSON(`${base}/history?path=${encodeURIComponent(page.path)}`); } catch (e) { body.replaceChildren(h('p', { class: 'none' }, 'The history could not be read.')); return; }
-  if (!d.changes.length) { body.replaceChildren(h('p', { class: 'none' }, 'No history yet: changes are saved into it as they are made.')); return; }
-  body.replaceChildren(h('p', { class: 'when' }, 'Tap a change to see the page as it was then.'),
+  if (!d.changes.length) { body.replaceChildren(h('p', { class: 'none' }, 'No history yet.')); return; }
+  body.replaceChildren(
     ...d.changes.map((c, i) => h('button', { type: 'button', class: 'be-hist-row', onclick: async () => {
       let was;
       try { was = await getJSON(`${base}/page?path=${encodeURIComponent(c.path || page.path)}&rev=${c.rev}`); } catch (e) { return; }
