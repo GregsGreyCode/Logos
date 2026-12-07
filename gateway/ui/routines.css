@@ -31,6 +31,12 @@
 .rc-fold .icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform .15s ease; }
 .rc-fold[aria-expanded="false"] .icon { transform: none; }
 .rc-cards { display: flex; flex-direction: column; gap: 10px; }
+/* Under All (7 Dec): a routine more than one agent has is one row, marked and counted; the others fill rows of the
+   same columns. One column on a phone, where the mark and the count hold them together. */
+.rc-rows { gap: 14px; }
+.rc-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; min-width: 0; }
+.rc-same { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-left: 10px; border-left: 3px solid var(--accent-text); }
+.rc-same-n { margin: 0; font-size: var(--t-xs); }
 .rc-empty { display: flex; flex-direction: column; gap: 8px; margin: 0; }
 .rc-empty p { margin: 0; }
 
@@ -84,8 +90,8 @@
   .rc-page { padding-bottom: 88px; }                      /* the last card scrolls out from under it */
 }
 @media (min-width: 1000px) {
-  .rc-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; align-items: start; }
-  .rc-lists > :not(.rc-group) { grid-column: 1 / -1; }
+  .rc-lists:not(.rc-all) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; align-items: start; }
+  .rc-lists:not(.rc-all) > :not(.rc-group) { grid-column: 1 / -1; }
 }
 
 /* ── the builder ── */

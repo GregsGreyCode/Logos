@@ -40,11 +40,25 @@ for (const phone of [true, false]) {
   ok(/Built in · Gary's agent/.test(await card('Save brain history').textContent()), `${n}: marked as built in, with whose they are`);
   ok(await page.locator('.rc-group .st-info').count() === 2 && await page.locator('.rc-group .st-more:not([hidden])').count() === 0, `${n}: the explanations are behind ⓘ`);
 
-  // The same routine of more than one agent: separate cards, side by side (7 Dec).
+  // The same routine of more than one agent: separate cards, together (7 Dec); under All one row that says how many
+  // agents have it, across the page on a computer, and what only one agent has is not marked.
   const order = await page.$$eval('.rc-time .rc-card', (els) => els.map((e) => `${e.querySelector('.rc-name').textContent}|${e.dataset.agent}`));
   const at = (x) => order.indexOf(x);
   ok(at('Morning briefing|bela') === at('Morning briefing|gary') + 1 && at('Weekly digest|household') === at('Weekly digest|gary') + 1,
     `${n}: Morning briefing and Weekly digest of different agents are next to each other (${order.slice(0, 6).join(', ')})`);
+  const same = await page.$$eval('.rc-same', (els) => els.map((e) => ({ label: e.getAttribute('aria-label'), says: e.querySelector('.rc-same-n').textContent,
+    names: [...e.querySelectorAll('.rc-name')].map((x) => x.textContent), agents: [...e.querySelectorAll('.rc-card')].map((x) => x.dataset.agent),
+    tops: [...e.querySelectorAll('.rc-card')].map((x) => Math.round(x.getBoundingClientRect().top)) })));
+  const brief = same.find((g) => g.names[0] === 'Morning briefing');
+  ok(brief && brief.says === `${new Set(brief.agents).size} agents` && brief.agents.includes('gary') && brief.agents.includes('bela'),
+    `${n}: the Morning briefings are one row that says how many agents (${brief && brief.says}: ${brief && brief.agents})`);
+  ok(same.every((g) => new Set(g.agents).size > 1 && new Set(g.names.map((x) => x.toLowerCase())).size === 1), `${n}: a row is only what more than one agent has (${same.map((g) => g.label).join('; ')})`);
+  if (!phone) ok(same.every((g) => g.agents.length > 4 || new Set(g.tops).size === 1), `${n}: its cards are on one line (${JSON.stringify(brief && brief.tops)})`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${n}: no sideways scroll with the rows`);
+  await page.screenshot({ path: `${OUT}/routines-all-rows-${n}.png`, fullPage: true });
+  await tap(page.locator('.rc-chip[data-agent=gary]')); await page.waitForTimeout(200);
+  ok(await page.locator('.rc-same').count() === 0, `${n}: one agent's list has no such rows`);
+  await tap(page.locator('.rc-chip[data-agent=all]')); await page.waitForTimeout(200);
 
   // Search (7 Dec): over every card's words; a group with nothing that matches goes, and both come back when cleared.
   const all = await page.locator('.rc-card').count();

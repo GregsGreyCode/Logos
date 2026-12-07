@@ -452,11 +452,44 @@ export async function routinesHome(root) {
 
   // ── drawing ──
   // One routine more than one agent has (Weekly digest for yours and the household's): each its own card, as each has
-  // its own time, switch and who may change it, but side by side (7 Dec), where the first of that name is.
-  const together = (items) => {
-    const first = new Map();
-    items.forEach((it, i) => { if (!first.has(it.name)) first.set(it.name, i); });
-    return items.map((it, i) => [it, i]).sort((a, b) => first.get(a[0].name) - first.get(b[0].name) || a[1] - b[1]).map(([it]) => it);
+  // its own time, switch and who may change it, but together, where the first of that name is. Under All (7 Dec:
+  // "align the duplicated ones on the same row so that it's clear how many agents have the same or very close named
+  // routine") they are one row that says how many agents, and the rest fill rows of the same columns.
+  // A name as it is compared: "Weekly digest", "weekly-digests" and "The weekly digest" are one; so is one letter's
+  // difference in a longer name, but not another number ("Reminder 1", "Reminder 2").
+  const nameKey = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+    .filter((w) => !['the', 'a', 'an', 'my', 'our', 'your'].includes(w)).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)).join(' ');
+  const oneOff = (a, b) => {
+    if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 6 || a.replace(/\D+/g, ' ') !== b.replace(/\D+/g, ' ')) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return a.length === b.length ? a.slice(i + 1) === b.slice(i + 1) : a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+  };
+  // What an admin sees of someone else's has no name of its own ("A routine of …"): never the same as another.
+  const clusters = (items) => {
+    const out = [];
+    for (const it of items) {
+      const key = /\brc-unnamed\b/.test(it.cls || '') ? '' : nameKey(it.name);
+      const c = key && out.find((x) => x.keys.some((k) => k === key || oneOff(k, key)));
+      if (c) { c.items.push(it); c.keys.push(key); } else out.push({ keys: key ? [key] : [], items: [it] });
+    }
+    return out.map((c) => c.items);
+  };
+  const together = (items) => clusters(items).flat();
+  // Rows under All: one for each routine that more than one agent has, and one for each run of the others between.
+  const rows = (items) => {
+    const out = [];
+    for (const c of clusters(items)) {
+      const n = new Set(c.map((it) => it.agent.name)).size;
+      if (n > 1) out.push({ n, items: c });
+      else if (out.length && !out[out.length - 1].n) out[out.length - 1].items.push(...c);
+      else out.push({ n: 0, items: [...c] });
+    }
+    return out.map((r) => {
+      const row = h('div', { class: 'rc-row' }, ...r.items.map(card));
+      return r.n ? h('div', { class: 'rc-same', role: 'group', 'aria-label': `${r.items[0].name}: ${r.n} agents` },
+        h('p', { class: 'when rc-same-n' }, `${r.n} agents`), row) : row;
+    });
   };
   // Every word a card shows, to search in.
   const matches = (it) => !words || [it.name, it.when, it.does, it.who, it.last ? lastWords(it.last) : '']
@@ -479,7 +512,7 @@ export async function routinesHome(root) {
     const more = tip(title, ...tipLines);
     const closed = !words && folded().includes(cls);
     const body = h('div', { class: 'rc-group-body', id: `${cls}-body`, hidden: closed || null },
-      more.more, items.length ? h('div', { class: 'rc-cards' }, ...items.map(card)) : empty);
+      more.more, !items.length ? empty : several() ? h('div', { class: 'rc-cards rc-rows' }, ...rows(items)) : h('div', { class: 'rc-cards' }, ...items.map(card)));
     const fold = h('button', { type: 'button', class: 'rc-fold', 'aria-expanded': String(!closed), 'aria-controls': `${cls}-body`,
       onclick: () => {
         const open = body.hidden;
@@ -492,6 +525,7 @@ export async function routinesHome(root) {
   }
   function draw() {
     drawFilter();
+    list.classList.toggle('rc-all', several());        // rows across the page, not the two columns
     const shown = agents.filter((a) => !only || a.name === only);
     const said = together(shown.flatMap(spokenItems).filter(matches));
     // Built in ones of the agent's own last; the rest as they come (built-in times, then ones asked for, then paused).
