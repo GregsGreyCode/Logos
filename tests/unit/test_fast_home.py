@@ -188,6 +188,23 @@ def test_the_matcher_understands_many_phrasings(text, action, entities, extra):
         assert getattr(m, k) == v
 
 
+@pytest.mark.parametrize("text, action, entities", [
+    ("Time on hall", "on", ["area.hall"]),                     # 7 Dec: "turn" clipped after the wake word
+    ("Sound on the kitchen", "on", ["area.kitchen"]),
+    ("Turn of kitchen", "off", ["area.kitchen"]),
+    ("tone off the lounge lights", "off", ["area.lounge"]),
+])
+def test_a_misheard_turn_is_put_right_when_the_rest_is_a_clear_command(text, action, entities):
+    m = fh.match(text, catalogue())
+    assert m is not None and m.action == action and m.entities == entities, text
+
+
+@pytest.mark.parametrize("text", ["time on the attic", "sound on", "leave on the hall", "what on the kitchen",
+                                  "time of the kitchen", "sound off the front door", "time on tomorrow"])
+def test_a_turn_sound_alike_never_makes_an_unclear_command(text):
+    assert fh.match(text, catalogue()) is None, text
+
+
 @pytest.mark.parametrize("text, entities, confidence", [
     ("turn the kitchn lights on", ["area.kitchen"], 0.9),
     ("bedrom lights off", ["area.bedroom"], 0.9),

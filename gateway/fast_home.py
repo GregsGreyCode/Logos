@@ -428,9 +428,25 @@ def targets_of(phrase: str, cat: Catalogue) -> Tuple[List[Target], float]:
     return out, conf
 
 
+# 7 Dec: right after the wake word the start of "turn" is often clipped and the speech-to-text writes a
+# sound-alike ("Time on balcony", "Sound on the balcony", "Turn of kitchen"). Only these words, only followed by
+# on/off, and the rest must still name a light or room exactly: anything else goes to the agent as before.
+_TURNISH = ("time", "sound", "tone", "ton", "tom", "tim", "term", "tern", "ten", "torn", "tune", "tuned", "turned",
+            "turns", "tan", "town", "learn", "burn", "earn", "tour", "tool", "done")
+_MISHEARD_TURN = re.compile(rf"^(?:(?:{'|'.join(_TURNISH)}) (?P<v>on|off)|turn (?P<of>of)) ")   # one guess, never two
+
+
+def heard_as_turn(s: str) -> str:
+    """``s`` with a misheard "turn" (and "of" for "off" after it) put right, or ``s`` unchanged."""
+    m = _MISHEARD_TURN.match(s)
+    if not m:
+        return s
+    return "turn " + ("off" if m.group("of") else m.group("v")) + " " + s[m.end():]
+
+
 def match(text: Any, cat: Catalogue) -> Optional[Match]:
     """A confident, unambiguous quick command, or None (then the agent handles it, untouched)."""
-    s = normalise(text)
+    s = heard_as_turn(normalise(text))
     if not s or len(s.split()) > MAX_WORDS:
         return None
     for kind, pat in _GRAMMAR:
