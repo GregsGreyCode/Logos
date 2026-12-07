@@ -102,7 +102,7 @@ function budgetBox(d, refresh, part = 'all') {      // part: 'mine' (asking for 
 // Ask Claude yourself (7 Dec): your own question, typed here and sent by you. The same checks as for an agent's
 // question are made on the server, and it comes out of your budget; the answer appears under it and in the log.
 function askBox(d, state, refresh) {
-  const text = h('textarea', { id: 'adv-ask', rows: '4', maxlength: 8000, placeholder: 'Ask Claude something. Write it so it stands on its own.' });
+  const text = h('textarea', { id: 'adv-ask', rows: '4', maxlength: 8000, placeholder: 'Ask Claude anything. It knows nothing about you or your chats, so put in everything it needs.' });
   text.value = state.draft || '';
   text.addEventListener('input', () => { state.draft = text.value; });
   const pick = h('select', { 'aria-label': 'Model', class: 'adv-model' }, MODELS.map(([v, n, what]) =>
