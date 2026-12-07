@@ -356,8 +356,15 @@ def revision(conf: Mapping[str, Any]) -> str:
 
 # ── the store ────────────────────────────────────────────────────────────────────────────────
 
-def set_models(entries: Any, path: Optional[Path] = None) -> Dict[str, Any]:
+class Stale(Exception):
+    """The list changed since the page read it (a download finished, or another admin saved)."""
+
+
+def set_models(entries: Any, path: Optional[Path] = None, expect: Optional[str] = None) -> Dict[str, Any]:
     conf = load(path)
+    # 7 Dec review: a save made from an older copy of the list would drop what was added since.
+    if expect is not None and expect != revision(conf):
+        raise Stale()
     conf["models"] = clean_all(entries)
     save(conf, path)
     return conf
@@ -540,12 +547,18 @@ async def handle_get(request: Any) -> Any:
 
 @rbac.require_admin("models", body=None)
 async def handle_put(request: Any) -> Any:
-    """PUT /api/v2/models/pc {models: [...]} — the whole list; the PC applies it within about 10 s."""
+    """PUT /api/v2/models/pc {models: [...], revision?} — the whole list; the PC applies it within about 10 s.
+    With the revision the page read, a list that changed since is refused (409, with the list as it is now)."""
     from aiohttp import web
     path = request.app["model_pc_path"]
     try:
         body = await request.json()
-        await asyncio.to_thread(set_models, (body or {}).get("models") if isinstance(body, dict) else None, path)
+        body = body if isinstance(body, dict) else {}
+        expect = body.get("revision")
+        await asyncio.to_thread(set_models, body.get("models"), path, None if expect is None else str(expect))
+    except Stale:
+        return web.json_response({**await asyncio.to_thread(view, path),
+                                  "error": "The list changed meanwhile: try again."}, status=409)
     except (ValueError, TypeError) as e:
         return web.json_response({"error": str(e) or "bad request"}, status=400)
     return web.json_response(await asyncio.to_thread(view, path))

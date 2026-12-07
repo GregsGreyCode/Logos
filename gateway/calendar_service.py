@@ -95,6 +95,17 @@ def same_thing(a: str, b: str) -> bool:
     return len(x & y) >= 2 and (x <= y or y <= x)
 
 
+def same_event(a: str, b: str, a_start: Any = None, b_start: Any = None) -> bool:
+    """An event already in the calendar is this one (7 Dec review): the same thing (see same_thing), and when one title
+    is a single naming word ("Work", "Dentist") inside the other's longer one, at the same time too. "Work" and "Work
+    Christmas drinks" on one day are two events."""
+    if not same_thing(a, b):
+        return False
+    if title_words(a) == title_words(b) or min(len(thing_words(a)), len(thing_words(b))) >= 2:
+        return True
+    return bool(a_start) and a_start == b_start
+
+
 class Yearly:
     """One kind of yearly date kept in its own shared calendar, changed only with its own tools: the marker this
     service writes on each, the year it began (when known), and how it is titled and spoken of."""
@@ -194,14 +205,45 @@ def fold(line: str) -> str:
     return "\r\n".join(out)
 
 
+def local_zone(tz: Any) -> bool:
+    """A zone with clock changes worth naming (TZID): not UTC, not a bare offset."""
+    return isinstance(tz, ZoneInfo) and tz.key not in ("UTC", "Etc/UTC", "GMT", "Etc/GMT")
+
+
+def vtimezone(tz: ZoneInfo) -> Any:
+    """The VTIMEZONE for ``tz``, which a TZID needs beside it (RFC 5545)."""
+    from vobject.icalendar import TimezoneComponent, getTzid, registerTzid
+    comp = TimezoneComponent(tzinfo=tz)
+    comp.tzid.value = tz.key            # the image's vobject (0.9.9) would name a ZoneInfo by its abbreviation
+    # Known to vobject by that name, as a parsed VTIMEZONE is: otherwise it looks the name up in pytz while writing,
+    # and keeps that for every later read, whose repeats then miss the clock changes.
+    known = getTzid(tz.key, False)
+    if known is None or hasattr(known, "localize"):
+        registerTzid(tz.key, comp.tzinfo)
+    return comp
+
+
+def is_utc(tzinfo: Any) -> bool:
+    from vobject.icalendar import tzinfo_eq, utc
+    return tzinfo_eq(tzinfo, utc)
+
+
 def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, location: str = "",
                 notes: str = "", now: Optional[dt.datetime] = None, energy: str = "", who: Optional[List[str]] = None,
-                rrule: str = "", alert: Optional[int] = None, reminder: bool = False, by: str = "") -> str:
+                rrule: str = "", alert: Optional[int] = None, reminder: bool = False, by: str = "",
+                tz: Any = None) -> str:
     now = now or dt.datetime.now(dt.timezone.utc)
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Logos//calendar service//EN", "BEGIN:VEVENT",
-             f"UID:{uid}", f"DTSTAMP:{stamp(now)}"]
+    # 7 Dec review: a timed series is written in the person's zone (TZID), not UTC, so 18:00 stays 18:00 after
+    # the clocks change. A one-off event stays in UTC.
+    zoned = bool(rrule) and not all_day and local_zone(tz)
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Logos//calendar service//EN",
+             *(vtimezone(tz).serialize().strip().split("\r\n") if zoned else []),
+             "BEGIN:VEVENT", f"UID:{uid}", f"DTSTAMP:{stamp(now)}"]
     if all_day:
         lines += [f"DTSTART;VALUE=DATE:{start.strftime('%Y%m%d')}", f"DTEND;VALUE=DATE:{end.strftime('%Y%m%d')}"]
+    elif zoned:
+        local = lambda w: as_utc(w, tz).astimezone(tz).strftime("%Y%m%dT%H%M%S")
+        lines += [f"DTSTART;TZID={tz.key}:{local(start)}", f"DTEND;TZID={tz.key}:{local(end)}"]
     else:
         lines += [f"DTSTART:{stamp(start)}", f"DTEND:{stamp(end)}"]
     if rrule:
@@ -333,7 +375,7 @@ def parse_repeat(repeat: Any, start: Any, all_day: bool, tz: ZoneInfo, every: An
             raise Refused("'until' is before the first time.")
         if all_day:
             parts.append(f"UNTIL={last:%Y%m%d}")
-        else:   # the end of that day where the person lives, in UTC (RFC 5545 with a UTC start)
+        else:   # the end of that day where the person lives, in UTC (RFC 5545, with a UTC or a TZID start)
             end_of_day = dt.datetime.combine(last, dt.time(23, 59, 59), tzinfo=tz)
             parts.append("UNTIL=" + stamp(end_of_day))
         words.append(f"until {last:%Y-%m-%d}")
@@ -1192,8 +1234,10 @@ class Service:
         # It is private (an event type's name can say something private): the speaker privacy filter
         # (gateway/speaker_privacy.py) holds a spoken answer that listed one while private details may not be said.
         # "private_calendars" leads the output so the gateway sees it in hermes's short preview of the result.
+        # "shared": shared with them to change (7 Dec review: its alerts ring them too, calendar_alerts).
         more = lambda v: {"extra": True, "private": True, "colour": str(v.get("colour") or ""),
-                          **({"mine": True} if me and v.get("owner") == me else {})} if v.get("extra") else {}
+                          **({"mine": True} if me and v.get("owner") == me else {}),
+                          **({"shared": True} if me and me in (v.get("shared_with") or []) else {})} if v.get("extra") else {}
         listed = ([{"name": k, "shows": v["label"], "access": "suggest only (propose_event: your person adds it)"
                     if v.get("suggest") else access, **more(v)} for k, v in (a.get("full") or {}).items()]
                   + [{"name": k, "shows": v["label"], "access": "read only (see, never change)", **more(v)}
@@ -1311,7 +1355,7 @@ class Service:
         self._put(cal["path"] + urllib.parse.quote(name),
                   build_event(uid, title[:MAX_TEXT], s, e, s_day, str(location or "")[:MAX_TEXT],
                               str(notes or "")[:MAX_TEXT], self.clock(), tag, who, rule, alert_min, reminder,
-                              self._by(agent)))
+                              self._by(agent), tz))
         self.log(f"{agent} add_event {calendar}/{name}" + (" (repeating)" if rule else "") + (" (reminder)" if reminder else ""))
         out: Dict[str, Any] = {"added": {"id": f"{calendar}/{name}", "calendar": calendar, "title": title,
                                          "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if s_day else e, tz),
@@ -1326,17 +1370,19 @@ class Service:
         if rule:
             out["added"]["repeats"] = rule_words
             out["added"]["note"] = "A repeating event: from now on only your person can change or cancel it, on the Calendar screen."
-        elif close_drafts:
+        elif close_drafts and not self.agents[agent].get("editor"):
+            # 7 Dec review: not from the person's own Calendar screen; their drafts stay in Notifications for them.
             closed = self._close_matching_drafts(agent, show(s, tz)[:10], title, out["added"]["id"])
             if closed:
-                out["drafts_closed"] = closed
-                out["note"] = ("This was already a draft waiting for your person: it is marked added. Next time use "
-                               "accept_draft on the draft instead of add_event.")
+                out["drafts_closed"] = [d for d, _ in closed]
+                names = ", ".join(f"'{t}'" for _, t in closed)
+                out["note"] = (f"This was taken for the draft {names} waiting for your person: it is marked added. "
+                               "Next time use accept_draft on the draft instead of add_event.")
         return {**out, **warned}
 
-    def _close_matching_drafts(self, agent: str, day: str, title: str, event_id: str) -> List[str]:
-        """Open drafts this event stands for: same person, same day, a word of the title in common (1 Dec:
-        told yes, the agent added the deliveries anew and the drafts stayed waiting in his notifications)."""
+    def _close_matching_drafts(self, agent: str, day: str, title: str, event_id: str) -> List[Tuple[str, str]]:
+        """(id, title) of the open drafts this event stands for: same person, same day, a word of the title in common
+        (1 Dec: told yes, the agent added the deliveries anew and the drafts stayed waiting in his notifications)."""
         try:
             person = self._owner(agent)
         except Refused:
@@ -1349,7 +1395,7 @@ class Service:
             if words & {w for w in re.findall(r"[a-z0-9]{4,}", str(r["title"]).lower()) if w not in _COMMON_WORDS}:
                 self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, automatic = 0, decided = ? WHERE id = ?",
                                 (event_id, self.clock().timestamp(), r["id"]))
-                closed.append(r["id"])
+                closed.append((r["id"], str(r["title"])))
         return closed
 
     def _load_single(self, path: str, series: bool = False):
@@ -1423,9 +1469,12 @@ class Service:
             # The one opened is moved by as many days as asked (at the new time); every other one with it.
             occ, _ = parse_when(occurrence, tz)
             day = lambda w: w.astimezone(tz).date() if isinstance(w, dt.datetime) else w
-            first = day(old_s) + (day(s) - day(occ))
             span = e - s
-            s = first if all_day else dt.datetime.combine(first, s.astimezone(tz).time(), tz)
+            if occ == s and not switched:
+                s = old_s                           # 7 Dec review: its start unchanged, so the series is not moved
+            else:
+                first = day(old_s) + (day(s) - day(occ))
+                s = first if all_day else dt.datetime.combine(first, s.astimezone(tz).time(), tz)
             e = s + span
         if series and (s != old_s or switched):
             # Moved: the single changed or skipped dates no longer line up with it (2 Dec).
@@ -1448,15 +1497,34 @@ class Service:
         if "dtend" not in ev.contents:
             ev.contents.pop("duration", None)
             ev.add("dtend")
+        # 7 Dec review: a timed series not moved keeps its own zone (a phone's TZID, or UTC as Logos wrote them
+        # before), so its skipped and changed dates still line up. One made or moved here is written in the person's
+        # zone (TZID), so it keeps its time when the clocks change. A one-off event is written in UTC.
+        repeating = not all_day and (bool(rule) or (series and not stopped))
+        kept = (old_s.tzinfo if repeating and series and isinstance(old_s, dt.datetime) and old_s.tzinfo is not None
+                and s == old_s and not switched else None)
+        zone = tz if repeating and kept is None and local_zone(tz) else None
         for prop, value in ((ev.dtstart, s), (ev.dtend, e)):
             if all_day:
                 prop.value = value.date() if isinstance(value, dt.datetime) else value
                 prop.params.pop("TZID", None)
                 prop.params["VALUE"] = ["DATE"]
+            elif kept is not None and not is_utc(kept):
+                prop.params.pop("VALUE", None)
+                prop.value = as_utc(value, tz).astimezone(kept)     # vobject writes its TZID as before
+            elif zone is not None:
+                prop.params.pop("VALUE", None)
+                prop.params.pop("X-VOBJ-ORIGINAL-TZID", None)
+                prop.params["TZID"] = [zone.key]
+                prop.value = as_utc(value, tz).astimezone(zone).replace(tzinfo=None)
             else:
-                prop.params.pop("TZID", None)       # written in UTC from now on
+                prop.params.pop("TZID", None)       # written in UTC
                 prop.params.pop("VALUE", None)
                 prop.value = vutc(as_utc(value, tz))
+        if zone is not None:
+            vtz = vtimezone(zone)
+            if not any(str(v.tzid.value) == zone.key for v in cal.contents.get("vtimezone", [])):
+                cal.add(vtz)
         if switched and not all_day:
             ev.contents.pop("transp", None)         # a timed event is busy again, like one added that way
         if title:
@@ -1760,7 +1828,8 @@ class Service:
         lo, hi = ((dt.date.fromisoformat(day) + dt.timedelta(days=d)).isoformat() for d in (-7, 7))
         same = [r for r in self.drafts.run("SELECT * FROM drafts WHERE person = ? AND substr(start, 1, 10) BETWEEN ? AND ? "
                                            "AND status IN ('open', 'added', 'discarded')", (person, lo, hi))
-                if same_thing(r["title"], title) and (r["start"][:10] == day or (address and r["sender"] == address))
+                if same_event(r["title"], title, r["start"], show(s, tz))
+                and (r["start"][:10] == day or (address and r["sender"] == address))
                 and not r["replaces"]]
         if same:
             r = sorted(same, key=lambda r: (("discarded", "open", "added").index(r["status"]), r["start"][:10] == day))[-1]
@@ -1804,8 +1873,14 @@ class Service:
                                 "Tell your person in one line what changed."}
             return {"already": self._draft_out(r, tz), "note": "This is already in the calendar; nothing new was made."}
         # Already in the calendar without a draft (added by hand or by an agent): nothing new is asked about
+        # 7 Dec review: only in the calendars the draft could go in (not someone else's, Birthdays or Anniversaries),
+        # never a yearly one, and one word inside a longer title ("Dentist", "Dentist appointment for Sam") only at the
+        # same time.
+        full = self.agents[agent].get("full") or {}
         try:
-            there = [e for e in self.list_events(agent, day, day).get("events") or [] if same_thing(e.get("title") or "", title)]
+            there = [e for e in self.list_events(agent, day, day).get("events") or []
+                     if e.get("calendar") in full and e.get("calendar") not in YEARLY and not e.get("read_only")
+                     and e.get("rule") != "yearly" and same_event(e.get("title") or "", title, e.get("start"), show(s, tz))]
         except Refused:
             there = []
         if there:

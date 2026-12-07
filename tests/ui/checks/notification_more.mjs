@@ -53,6 +53,12 @@ const d = until && new Date(until.notify_mute_until * 1000);
 const want = d && ((d.getDay() === 0 || d.getDay() === 6) ? [9, 10] : [6, 40]);
 ok(d && d > new Date() && d - new Date() < 36 * 3600e3 && d.getHours() === want[0] && d.getMinutes() === want[1],
   `"Until tomorrow morning" ends at that day's morning (${d && d.toString().slice(0, 21)})`);
+// 7 Dec review: its option says that morning's time (a weekend's on a Friday night), and stays chosen.
+await pause.locator('.notify-pause .st-pick').tap(); await page.waitForTimeout(300);
+const mOpt = page.locator('.pick-panel .st-option:has(input[value="morning"])');
+const wantAt = want && want.map((x) => String(x).padStart(2, '0')).join(':');
+ok((await mOpt.innerText()).includes(`Until ${wantAt}`) && await mOpt.locator('input').isChecked(), `the option says ${wantAt} and is the one chosen`);
+await page.keyboard.press('Escape'); await page.waitForTimeout(200);
 const morn = await page.evaluate(async () => {
   const { morning } = await import('/ui/settings.js');
   const t = { weekday: '06:40', weekend: '09:10' };

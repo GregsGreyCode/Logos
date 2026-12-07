@@ -232,6 +232,18 @@ def test_a_correction_is_the_gold_label_and_repeated_mishearings_become_househol
     assert hw.load(hw.path(env)) == []                                    # removed: never proposed again
 
 
+def test_removing_a_learned_word_keeps_what_the_admin_typed(env):
+    # 7 Dec review: the word was in Settings › Household words already: nothing learned, so nothing to take back
+    hw.save(hw.path(env), [{"word": "Zoé", "heard_as": ["zoey"]}])
+    vl.learn_words("call zoey", "call Zoé", env)
+    assert vl.learn_words("ring zoey back", "ring Zoé back", env) == []
+    assert [x for x in vl.proposals(env) if x["added"]] == []
+    hw.save(hw.path(env), [{"word": "Zoé", "heard_as": ["Zoë"]}])
+    vl.learn_words("call zoey", "call Zoé", env)                              # appended to the admin's word
+    (p,) = [x for x in vl.proposals(env) if x["added"]]
+    assert vl.remove_proposal(p["key"], env) and hw.load(hw.path(env)) == [{"word": "Zoé", "heard_as": ["Zoë"]}]
+
+
 def test_learned_words_are_capped(env, monkeypatch):
     monkeypatch.setattr(vl, "MAX_PROPOSALS", 1)
     for _ in range(2):
@@ -390,6 +402,30 @@ def test_each_person_sees_plays_and_changes_only_their_own_clips(db, monkeypatch
     assert got["on"] is True and [c["heard"] for c in got["clips"]] == ["call zoey"]
     assert status == 200 and ctype == "audio/wav" and riff == b"RIFF" and bad == 404
     assert fixed["clip"]["said"] == "call Zoé" and fixed["clip"]["misheard"]
+
+
+def test_learned_words_are_only_for_their_household(db, monkeypatch):
+    # 7 Dec review: everyone's learned words were shown, and anyone could take one out of another household's list
+    from gateway import household_words_api as hwa
+
+    def household_for(app, user, asked=""):
+        mine = {"alex": "north", "sam": "south"}[user["username"]]
+        if asked and asked != mine:
+            raise hwa.NoHousehold("That is not your household's list.")
+        return {"id": mine, "name": "", "choices": [], "several": True}
+    monkeypatch.setattr(hwa, "household_for", household_for)
+    monkeypatch.setattr(hwa, "_env_of", lambda app: os.environ)
+    for _ in range(2):
+        vl.learn_words("call zoey", "call Zoé", household="north")
+    (key,) = [p["key"] for p in vl.proposals() if p["added"]]
+
+    async def steps(c):
+        got = await (await c.get("/v")).json()
+        return got["proposals"], (await c.delete(f"/v/words/{key}")).status
+    assert api(steps, monkeypatch, user="sam") == ([], 404)
+    assert hw.load(hw.path(None, "north")) == [{"word": "Zoé", "heard_as": ["zoey"]}]
+    seen, status = api(steps, monkeypatch, user="alex")
+    assert [p["word"] for p in seen] == ["Zoé"] and status == 200 and hw.load(hw.path(None, "north")) == []
 
 
 def test_switching_off_can_delete_what_is_kept(db, monkeypatch):

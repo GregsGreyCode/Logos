@@ -406,6 +406,22 @@ def test_personal_lists_only_when_the_voice_is_sure_and_never_a_household_list_i
     assert read.reply == "On the games list: chess."
 
 
+def test_my_list_with_no_personal_list_is_never_the_household_one(tmp_path):
+    # 7 Dec review: "my list" fell back to the household's shopping list.
+    f, svc, ha = fast(tmp_path)
+    unsure = f.lists.attempt("sam", "put plasters on my list", "speaker:pe1", who="")
+    assert unsure.handled and unsure.reply == "I only use personal lists when I know who's speaking."
+    assert f.lists.attempt("sam", "add milk to my shopping list", "speaker:pe1", who="").reply == \
+        "I only use personal lists when I know who's speaking."
+    sure = f.lists.attempt("sam", "put plasters on my list", "speaker:pe1", who="sam")
+    assert sure.handled and sure.reply == "There's no personal list yet."
+    assert ha.items() == ["Peas"]
+    svc.create_list("sam", "Games")
+    assert f.lists.attempt("sam", "put plasters on my list", "speaker:pe1", who="sam").reply == \
+        "Added plasters to the games list."
+    assert ha.items() == ["Peas"]
+
+
 def test_a_personal_list_read_at_a_shared_agent_is_not_posted_in_its_chat(tmp_path):
     f, svc, ha = fast(tmp_path)
     svc.create_list("sam", "Games")

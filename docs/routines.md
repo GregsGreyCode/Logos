@@ -131,7 +131,8 @@ The shape is meant to grow into a wider record of "what handled this request, an
 Whoever may open an agent's Routines may read these, and change them by the rule above (the household agent's:
 its household admin). Logos
 checks everything on the way in, whoever sends it: known kinds and keys only, bounded counts and lengths, plain
-words (no links, tags or formatting). Anything else is refused and nothing is stored.
+words in what is typed (no links, tags or formatting). A name from the house (a scene, a room, a light, a list) is
+kept as the house has it, "kitchen_ceiling" or "Lamp #2" too: only tags are refused. Anything else is refused and nothing is stored.
 
     GET    /api/v2/agents/{name}/routines/spoken
     GET    /api/v2/agents/{name}/routines/spoken/options   scenes, rooms and lights, lists; what is off, and why
@@ -155,7 +156,7 @@ cron jobs):
                  {"kind": "say", "text": "Your teas are ready"}]}]}
 
 A row that no longer passes the checks (a hand edit, a kind from a newer Logos) is left out when the file is read:
-it is not shown and never runs. The last runs are beside it in `routine-runs.json`. Nothing a routine says, and no
+it is not shown and never runs, and stays in the file as it is, so a fix or a rollback brings it back. The last runs are beside it in `routine-runs.json`. Nothing a routine says, and no
 phrase, is ever logged.
 
 ## Adding a kind

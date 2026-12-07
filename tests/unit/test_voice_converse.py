@@ -519,6 +519,48 @@ def test_held_turns_go_in_order_and_outlive_a_restart_of_logos(home):
     assert _fast(home, clock).held("household") == 0                            # never posted twice
 
 
+def test_held_turns_stay_until_the_plugin_says_it_posted_them(home):
+    # 7 Dec review: a poll left open by an agent that just went down took them for good
+    from gateway import fast_home_api as api
+    clock = Clock()
+    f = _fast(home, clock)
+    f.queue_post("household", "first", "Not done: the AI computer is off.", "", True)
+    f.queue_post("household", "quick", "Done: kitchen lights off.")
+    lost = asyncio.run(f.wait_posts("household", wait=0.01, acks=[]))           # sent to a dead socket
+    assert [p["heard"] for p in lost] == ["first", "quick"] and lost[0]["id"]
+    assert _held_file(home).exists() and f.held("household") == 1
+    assert asyncio.run(f.wait_posts("household", wait=0.01, acks=[])) == []     # not again at once
+    assert _fast(home, clock).posts["household"][0]["id"] == lost[0]["id"]     # its id outlives a restart
+    clock.t += api.RESEND_S
+    f.waiters.clear()                                                           # a new event loop below
+    again = asyncio.run(f.wait_posts("household", wait=0.01, acks=[]))
+    assert [p["heard"] for p in again] == ["first"]
+    assert asyncio.run(f.wait_posts("household", wait=0.01, acks=[again[0]["id"]])) == []
+    assert f.held("household") == 0 and not _held_file(home).exists()
+
+
+def test_the_plugin_tells_logos_which_held_turns_it_posted(monkeypatch, tmp_path):
+    from tests.unit.test_fast_home import _plugin
+    p = _plugin(monkeypatch, tmp_path)
+    sent, chat = [], SimpleNamespace(post=lambda *a, **k: a[0] != "no room")
+    answers = iter([{"posts": [{"heard": "first", "answer": "a", "id": "x1"}, {"heard": "no room", "answer": "b", "id": "x2"},
+                               {"heard": "quick", "answer": "c"}]}, {}, {"posts": []}])
+
+    def post(body, timeout=0, conf=None):
+        sent.append(dict(body))
+        try:
+            return next(answers)
+        except StopIteration:
+            raise SystemExit
+    monkeypatch.setattr(p, "_post", post)
+    monkeypatch.setattr(p, "_runner", lambda: object())
+    monkeypatch.setattr(p, "_speaker_chat", lambda: chat)
+    monkeypatch.setattr(p.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit):
+        p._poll_forever()
+    assert [b["ack"] for b in sent] == [[], ["x1"], ["x1"], []]                # kept over a failed wait
+
+
 def test_held_turns_go_after_a_day_and_at_most_twenty_are_kept(home):
     from gateway import fast_home_api as api
     clock = Clock()

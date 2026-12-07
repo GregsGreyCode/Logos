@@ -32,9 +32,17 @@ export function setBadge(n) {
   }
 }
 
+// No answer at all (no connection): the card's buttons work again and it says so (7 Dec review: they stayed greyed out).
+function unreached(card, result, btn = null) {
+  for (const b of card.querySelectorAll('button')) b.disabled = false;
+  if (btn) btn.removeAttribute('aria-busy');
+  if (result) result.textContent = 'Logos could not be reached. Try again.';
+}
+
 async function decide(m, decision, text, card, doing, reload, sent = null) {
   for (const b of card.querySelectorAll('button')) b.disabled = true;
-  const r = await api(`/api/v2/noticeboard/${m.id}/answer`, { method: 'POST', body: { decision, text } });
+  const r = await api(`/api/v2/noticeboard/${m.id}/answer`, { method: 'POST', body: { decision, text } }).catch(() => null);
+  if (!r) { unreached(card, card.querySelector('.result')); return; }
   const d = await r.json().catch(() => ({}));
   window.dispatchEvent(new Event('logos:notify-changed'));       // the bell's number at once
   if (r.status === 409 && d.being_done) {
@@ -152,7 +160,8 @@ export function networkCard(i, reload) {
   const go = async (decision, btn) => {
     for (const b of el.querySelectorAll('button')) b.disabled = true;
     btn.setAttribute('aria-busy', 'true');
-    const r = await api(`/api/v2/network/${encodeURIComponent(i.rid)}/${decision}`, { method: 'POST' });
+    const r = await api(`/api/v2/network/${encodeURIComponent(i.rid)}/${decision}`, { method: 'POST' }).catch(() => null);
+    if (!r) { unreached(el, result, btn); return; }
     const d = await r.json().catch(() => ({}));
     btn.removeAttribute('aria-busy');
     if (!r.ok) {
@@ -203,7 +212,8 @@ export function renameCard(i, reload) {
   const go = async (decision, btn) => {
     for (const b of el.querySelectorAll('button')) b.disabled = true;
     btn.setAttribute('aria-busy', 'true');
-    const r = await api(`/api/v2/agent-rename/${encodeURIComponent(i.rid)}/${decision}`, { method: 'POST' });
+    const r = await api(`/api/v2/agent-rename/${encodeURIComponent(i.rid)}/${decision}`, { method: 'POST' }).catch(() => null);
+    if (!r) { unreached(el, result, btn); return; }
     const d = await r.json().catch(() => ({}));
     btn.removeAttribute('aria-busy');
     if (!r.ok) {
@@ -264,7 +274,8 @@ export function homelabCard(i, reload) {
   const go = async (decision, btn) => {
     for (const b of el.querySelectorAll('button')) b.disabled = true;
     btn.setAttribute('aria-busy', 'true');
-    const r = await api(`/api/v2/homelab/${encodeURIComponent(i.rid)}/${decision}`, { method: 'POST' });
+    const r = await api(`/api/v2/homelab/${encodeURIComponent(i.rid)}/${decision}`, { method: 'POST' }).catch(() => null);
+    if (!r) { unreached(el, result, btn); return; }
     const d = await r.json().catch(() => ({}));
     btn.removeAttribute('aria-busy');
     if (!r.ok) {

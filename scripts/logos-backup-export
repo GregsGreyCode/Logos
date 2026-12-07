@@ -108,6 +108,15 @@ def export_matrix(out: Path) -> None:
             sh(["docker", "start", MATRIX])
 
 
+def sha256_file(f: Path) -> str:
+    """In 1 MB pieces: a vault-<agent>.tar can be many GB (7 Dec review)."""
+    h = hashlib.sha256()
+    with f.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def export(out: Path) -> dict:
     names, agents = volumes()
     mounts, script = [], ["set -e", "cd /out", "G='git -c safe.directory=*'"]
@@ -160,7 +169,7 @@ def export(out: Path) -> dict:
         os.chmod(f, 0o600)
     files = {}
     for f in sorted(out.iterdir()):
-        files[f.name] = {"bytes": f.stat().st_size, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+        files[f.name] = {"bytes": f.stat().st_size, "sha256": sha256_file(f)}
     if not files:
         raise RuntimeError("nothing was exported")
     return {"finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "agents": agents, "files": files}

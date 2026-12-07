@@ -785,9 +785,13 @@ function pauseSection(settingsP) {
       h('p', { class: 'when' }, 'When “Until tomorrow morning” ends, and the earliest a birthday alert arrives.'),
       h('label', { class: 'field-label' }, 'Weekdays', boxes.weekday), h('label', { class: 'field-label' }, 'Weekends', boxes.weekend), mNote) });
   } });
-  const paintTimes = () => timesBtn.setValue(timesWords());
-  let current = null;
+  let current = null, pausedTo = 0;
+  const paintTimes = () => {
+    timesBtn.setValue(timesWords());
+    if (current) { const fresh = draw(pausedTo); current.replaceWith(fresh); current = fresh; }   // its option says the new time
+  };
   const draw = (until) => {
+    pausedTo = until;
     const on = until && until > Date.now() / 1000;
     let short = '';
     if (on) {
@@ -795,13 +799,16 @@ function pauseSection(settingsP) {
       const sameDay = d.toDateString() === new Date().toDateString();
       short = `Paused until ${sameDay ? '' : 'tomorrow '}${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
     }
-    const value = !on ? 'off' : until - Date.now() / 1000 <= 3600 + 60 ? 'hour' : 'morning';
+    // 7 Dec review: the morning it ends at is that day's (a weekend's on a Friday), and a pause ending at it is
+    // "Until tomorrow morning" even when that is under an hour away.
+    const next = morning(times), nextDay = new Date(next * 1000);
+    const value = !on ? 'off' : Math.abs(until - next) < 60 ? 'morning' : until - Date.now() / 1000 <= 3600 + 60 ? 'hour' : 'morning';
     const row = setRow({ title: 'Pause phone alerts', short, cls: `notify-pause${on ? ' paused' : ''}`,
       keep: 'Safety alerts and agents waiting on you still come through.',
       control: choice({ name: 'pause', label: 'Pause phone alerts', value, onPick: (v) => set(v === 'hour' ? Math.round(Date.now() / 1000) + 3600 : v === 'morning' ? Math.round(morning(times)) : 0),
         options: [{ value: 'off', label: on ? 'Resume now' : 'Off', short: on ? 'Phone alerts come again' : 'Phone alerts as usual' },
           { value: 'hour', label: 'For 1 hour', short: 'Everything still shows in Notifications' },
-          { value: 'morning', label: 'Until tomorrow morning', short: `Until ${timesWords().split(' · ')[0]} (your morning)` }] }) });
+          { value: 'morning', label: 'Until tomorrow morning', short: `Until ${(weekend(nextDay) ? times.weekend : times.weekday) || MORNING} (your morning)` }] }) });
     if (on) row.querySelector('.st-short').classList.add('notify-paused');
     return row;
   };
@@ -1671,8 +1678,16 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'updates') done = await updatesView(body, [], state, true);
   reveal(body);                // a search result led here: its row, in view and highlighted
   // Turning a foldable or resizing across the line: the other layout.
+  // 7 Dec review: this page is cleaned up at the flip, and the new one's cleanup kept (a page's poll ran on for good).
   const mq = matchMedia(WIDE);
-  const flip = () => { if (root.contains(page)) settingsView(root, [section, sub], state); };
+  let inner = null, gone = false;
+  const stop = () => { mq.removeEventListener('change', flip); if (done) done(); done = null; };
+  async function flip() {
+    if (!root.contains(page)) return;
+    stop();
+    inner = await settingsView(root, [section, sub], state);
+    if (gone && inner) inner();
+  }
   mq.addEventListener('change', flip);
-  return () => { mq.removeEventListener('change', flip); if (done) done(); };
+  return () => { gone = true; stop(); if (inner) inner(); };
 }

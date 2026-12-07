@@ -17,7 +17,8 @@ server (the page says so).
 
 When it runs:
 
-- **Every six hours** (``EVERY_S``), and once soon after the dashboard starts (``FIRST_S``).
+- **Every six hours** (``EVERY_S``), and once soon after the dashboard starts (``FIRST_S``); a scheduled run waits
+  while an update is going on (``deploy_running``).
 - **Check now** on the page: at most once a minute (``MIN_GAP_S``), never two at once.
 
 The dashboard runs as the Logos user, as the doctor does by hand, so every check runs here; none needs root. A check
@@ -32,6 +33,7 @@ the time before alerts, once; the alert names the row ("Backups: failing"), noth
 from __future__ import annotations
 
 import asyncio
+import calendar
 import json
 import logging
 import os
@@ -51,6 +53,8 @@ EVERY_S = 6 * 3600          # a background run
 FIRST_S = 300               # the first, after the dashboard starts
 MIN_GAP_S = 60              # Check now: at most once a minute
 RUN_TIMEOUT_S = 240         # the whole doctor (each of its commands has its own 15 s limit)
+DEPLOY_WAIT_S = 1800        # a scheduled run waits for an update in progress, at most this long after it started
+DEPLOY_LOOK_S = 60
 GROUP = "health"            # the Notifications kind (notify_prefs.GROUPS)
 REPO = Path(__file__).resolve().parents[1]
 
@@ -260,6 +264,11 @@ def run_doctor(timeout: float = RUN_TIMEOUT_S, env: Optional[Mapping[str, str]] 
     return rows_of(checks if isinstance(checks, list) else [])
 
 
+def is_broken(rows: Iterable[Mapping[str, str]]) -> bool:
+    rows = list(rows)
+    return bool(rows) and all(r.get("id") == "doctor" for r in rows)
+
+
 def counts(rows: Iterable[Mapping[str, str]]) -> Dict[str, int]:
     out = {OK: 0, WARN: 0, FAIL: 0, SKIP: 0}
     for r in rows:
@@ -323,16 +332,22 @@ class Health:
             if by == "app":
                 self._last_asked = self.clock()
             try:
-                before = self.read().get("rows") or []
+                saved = self.read()
+                before = saved.get("rows") or []
+                # 7 Dec review: while the doctor cannot run, the last real rows are kept to compare with, so a
+                # row still failing after it runs again does not alert a second time.
+                kept = (saved.get("kept") or []) if is_broken(before) else []
                 rows = await asyncio.to_thread(self.runner)
                 data = {"ran_at": self.clock(), "by": by, "rows": rows}
+                if is_broken(rows):
+                    data["kept"] = kept if is_broken(before) else before
                 try:
                     await asyncio.to_thread(self._write, data)
                 except OSError as e:
                     logger.warning("health: the result could not be kept (%s)", type(e).__name__)
                 c = counts(rows)
                 logger.info("health: checked (%s): %d ok, %d warn, %d fail", by, c[OK], c[WARN], c[FAIL])
-                new = newly_failing(before, rows)
+                new = newly_failing(list(before) + list(kept), rows)
                 if new and app is not None:
                     await alert_admins(app, new)
                 return data
@@ -397,10 +412,32 @@ async def handle_run(request: Any) -> Any:
     return web.json_response({"started": True, "running": True}, status=202)
 
 
+def deploy_running(path: Optional[Path] = None, now: Optional[float] = None) -> bool:
+    """An update (scripts/logos-deploy) going on now: its agents are being recreated, so not Ready yet. One that
+    started more than DEPLOY_WAIT_S ago is not waited for (a deploy that was killed stays "running")."""
+    path = path if path is not None else Path.home() / ".logos" / "deploy-status.json"
+    try:
+        st = json.loads(path.read_text())
+        if st.get("state") != "running":
+            return False
+        started = calendar.timegm(time.strptime(str(st.get("started") or ""), "%Y-%m-%dT%H:%M:%SZ"))
+    except (OSError, ValueError, AttributeError):
+        return False
+    return (time.time() if now is None else now) - started < DEPLOY_WAIT_S
+
+
+async def after_deploy(running=deploy_running, sleep=asyncio.sleep) -> None:
+    """Wait while an update is going on (7 Dec review: the first run after a deploy's restart found agents not
+    yet recreated, and alerted)."""
+    while await asyncio.to_thread(running):
+        await sleep(DEPLOY_LOOK_S)
+
+
 async def _loop(app: Any) -> None:
     await asyncio.sleep(FIRST_S)
     while True:
         try:
+            await after_deploy()
             await app["health"].run("schedule", app)
         except Exception as e:                   # never take the dashboard down
             logger.warning("health: the scheduled check failed (%s)", type(e).__name__)

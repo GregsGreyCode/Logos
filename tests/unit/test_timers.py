@@ -341,6 +341,23 @@ def test_notifications_while_ringing(tmp_path):
     assert notify_prefs.item_group(item) == "timers" and notify_prefs.level({}, "timers") == "alert"
 
 
+def test_no_household_is_not_one_shared_household(tmp_path):
+    # 7 Dec review: "" is no household, so two people outside one see only their own timers
+    t, _ = svc(tmp_path)
+    pills = t.start(300, "pills", "", who="sam")
+    assert [x["label"] for x in t.listing("", "alex")["timers"]] == []
+    assert [x["label"] for x in t.listing("", "sam")["timers"]] == ["pills"]
+    assert t.mine(pills.id, "", "alex") is None and t.mine(pills.id, "", "sam") is not None
+    assert t.agent_op({"action": "cancel", "all": True}, "finn", "", "alex")["done"] is False
+    assert t.agent_op({"action": "list"}, "finn", "", "")["timers"] == []
+    assert t.store.live("", "sam") == [pills]
+    for _ in range(tm.MAX_TIMERS - 1):
+        t.start(60, "", "", who="sam")
+    t.start(60, "", "", who="alex")                      # sam's timers do not count against alex
+    with pytest.raises(ValueError):
+        t.start(60, "", "", who="sam")
+
+
 # ── the ringing ──────────────────────────────────────────────────────────────────────────────
 
 def test_ringing_on_the_speaker_and_the_phone(tmp_path, monkeypatch):

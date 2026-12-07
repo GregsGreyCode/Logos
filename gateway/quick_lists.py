@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from gateway import fast_home as fh
@@ -283,6 +283,16 @@ def no_such(name: str, lang: str, personal_possible: bool) -> str:
     return out + (" I only use personal lists when I know who's speaking." if personal_possible else "")
 
 
+def no_personal(name: str, lang: str, known: bool) -> str:
+    """The answer to "my list" with no personal list to use (7 Dec review: never the household's instead)."""
+    if not known:
+        return ("Je n'utilise les listes personnelles que quand je sais qui parle." if lang == "fr"
+                else "I only use personal lists when I know who's speaking.")
+    if lang == "fr":
+        return f"Il n'y a pas de liste personnelle « {name} »." if name else "Il n'y a pas encore de liste personnelle."
+    return f"There's no personal list called {name}." if name else "There's no personal list yet."
+
+
 # ── choosing the list ────────────────────────────────────────────────────────────────────────
 
 @dataclass
@@ -295,9 +305,8 @@ class Option:
 
 def choose(ask: Ask, options: Sequence[Option]) -> List[Option]:
     """The lists ``ask`` could mean: one (do it), several (ask which), none."""
-    if ask.mine is True:
-        mine = [o for o in options if o.kind == "personal"]
-        options = mine or list(options)
+    if ask.mine is True:                    # 7 Dec review: no personal list, no household list instead
+        options = [o for o in options if o.kind == "personal"]
     elif ask.mine is False:
         options = [o for o in options if o.kind == "shared"]
     shop = [o for o in options if SHOPPING.search(bare(o.name))]
@@ -451,6 +460,8 @@ class Lists:
                 return Result()                      # not a list after all: the agent's
             maybe_personal = not own and (ask.mine is True or bool(ask.name))
             self.fast.count("list_unknown", context)
+            if ask.mine is True and (own or not ask.name or choose(replace(ask, mine=None), options)):
+                return Result(True, no_personal(ask.name, ask.lang, bool(own)), "list_unknown")
             return Result(True, no_such(ask.name, ask.lang, maybe_personal and _people_have_lists(definition)),
                           "list_unknown")
         if len(hits) > 1:

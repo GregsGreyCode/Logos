@@ -34,7 +34,7 @@ const extWord = (e) => (e ? e.toUpperCase() : 'No extension');
 const plural = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
 export async function filesView(root, name) {
-  let alive = true, files = [], agents = [], tab = 'kept', query = '', results = null, how = '', words = [], searching = 0, undoTimer = null;
+  let alive = true, files = [], agents = [], tab = 'kept', query = '', results = null, how = '', words = [], searching = false, undoTimer = null;
   let typeNames = TYPE_NAMES, type = 'all', ext = null, sort = 'new';
   try { tab = sessionStorage.getItem(TAB_KEY) || 'kept'; } catch (e) { /* private window */ }
   try { ({ type = 'all', ext = null, sort = 'new' } = JSON.parse(sessionStorage.getItem(VIEW_KEY) || '{}')); } catch (e) { /* fine */ }
@@ -264,15 +264,18 @@ export async function filesView(root, name) {
     }
   }
 
-  let timer = null;
+  // seq numbers the searches; one cleared or overtaken is ignored when it answers (7 Dec review: clearing the box
+  // during a slow search showed its results under an empty box).
+  let timer = null, seq = 0;
   async function runSearch() {
     query = searchBox.value.trim();
-    if (query.length < 2) { results = null; how = ''; words = []; if (sort === 'best') sort = 'new'; draw(); return; }
-    const mineNo = ++searching;
+    const mineNo = ++seq;
+    if (query.length < 2) { searching = false; results = null; how = ''; words = []; if (sort === 'best') sort = 'new'; draw(); return; }
+    searching = true;
     draw();
     const d = await getJSON(`${base}/search?q=${encodeURIComponent(query)}`).catch(() => null);
-    if (!alive || mineNo !== searching) return;
-    searching = 0;
+    if (!alive || mineNo !== seq) return;
+    searching = false;
     if (!results && sort === 'new') sort = 'best';      // a new search: best first, until another order is picked
     results = d ? d.results || [] : [];
     how = d && d.search ? d.search : '';

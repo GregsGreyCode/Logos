@@ -49,7 +49,7 @@ exit 0
 '''
 _CHANGES = r'''
 cd /v 2>/dev/null || exit 0
-g() { git -c safe.directory='*' "$@"; }
+g() { git -c safe.directory='*' -c core.quotePath=false "$@"; }
 log=$(g log --since='7 days ago' --name-only --pretty=format:'C%x09%ct' 2>/dev/null | grep -v '^$')
 printf '%s\n' "$log"
 # What changed in the last day, for the newest pages of the list: lines added and removed, and the first new
@@ -122,7 +122,12 @@ def safe_folder(path: str) -> str:
 
 
 def _text(out: Any) -> str:
-    return out if isinstance(out, str) else (out or b"").decode(errors="replace")
+    """A script's output, line ends as ``\n`` (as ``text=True`` gave). 7 Dec review: the brain's scripts run with
+    ``text=False``: ``cut -c`` and ``head -c`` count bytes and may cut an "é" in two, which strict decoding refused
+    (a 500)."""
+    if isinstance(out, str):
+        return out
+    return (out or b"").decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 # ── the long-lived reader ───────────────────────────────────────────────────
@@ -168,7 +173,7 @@ def _once(runtime: Any, agent: str, script: str, env: Dict[str, str]) -> Any:
     cmd = ["docker", "run", "--rm", "--network", "none", "-v", f"{vol}:/v:ro"]
     for k, v in env.items():
         cmd += ["-e", f"{k}={v}"]
-    return runtime.runner.run(cmd + ["--entrypoint", "sh", HELPER, "-c", script])
+    return runtime.runner.run(cmd + ["--entrypoint", "sh", HELPER, "-c", script], text=False)
 
 
 def _exec(runtime: Any, agent: str, script: str, env: Optional[Dict[str, str]] = None) -> Any:
@@ -179,14 +184,14 @@ def _exec(runtime: Any, agent: str, script: str, env: Optional[Dict[str, str]] =
     for k, v in env.items():
         cmd += ["-e", f"{k}={v}"]
     cmd += [reader(agent), "sh", "-c", "touch /tmp/used 2>/dev/null; " + script]
-    p = runtime.runner.run(cmd)
+    p = runtime.runner.run(cmd, text=False)
     if not _gone(p):
         return p
     if not start_reader(runtime, agent):
         if runtime.runner.run(["docker", "volume", "inspect", volume(agent)]).returncode != 0:
             raise BrainError("This agent has no brain yet.")
         return _once(runtime, agent, script, env)
-    p = runtime.runner.run(cmd)
+    p = runtime.runner.run(cmd, text=False)
     return _once(runtime, agent, script, env) if _gone(p) else p
 
 
@@ -360,7 +365,7 @@ _READ_REV = r"""cd /v 2>/dev/null && [ -d .git ] || exit 4
 git -c safe.directory='*' show "$REV:$P" 2>/dev/null | head -c "$N"; [ "$(git -c safe.directory='*' cat-file -t "$REV:$P" 2>/dev/null)" = blob ] || exit 4
 """
 _HISTORY = r"""cd /v 2>/dev/null && [ -d .git ] || exit 0
-git -c safe.directory='*' log --follow -n 50 --format='C%x09%H%x09%at%x09%an' --numstat -- "$P" 2>/dev/null
+git -c safe.directory='*' -c core.quotePath=false log --follow -n 50 --format='C%x09%H%x09%at%x09%an' --numstat -- "$P" 2>/dev/null
 exit 0
 """
 _REV = re.compile(r"^[0-9a-f]{7,40}$")
@@ -604,7 +609,7 @@ fi
 _COMMIT = r"""
 if [ -n "$WHO" ] && [ -d /v/.git ]; then
   cd /v || exit 0
-  g() { git -c safe.directory='*' -c user.name="$WHO" -c user.email="$WHO_MAIL" -c commit.gpgsign=false "$@"; }
+  g() { git -c safe.directory='*' -c core.quotePath=false -c user.name="$WHO" -c user.email="$WHO_MAIL" -c commit.gpgsign=false "$@"; }
   i=0; while [ -e .git/index.lock ] && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done
   if [ ! -e .git/index.lock ]; then
     amend=
@@ -682,7 +687,7 @@ def _write_once(runtime: Any, agent: str, path: str, text: str, env: List[str]) 
         raise BrainError("This agent has no brain yet.")
     return runtime.runner.run(["docker", "run", "--rm", "-i", "--network", "none", "-v", f"{vol}:/v",
                                "-e", f"P={path}", "-e", f"N={MAX_PAGE_BYTES}", *env,
-                               "--entrypoint", "sh", HELPER, "-c", _WRITE], input=text)
+                               "--entrypoint", "sh", HELPER, "-c", _WRITE], input=text.encode(), text=False)
 
 
 def _saved(path: str, text: str, out: str, merged: bool = False) -> Dict[str, Any]:
@@ -752,11 +757,12 @@ def save_page(runtime: Any, agent: str, path: str, text: str, *, base_text: Opti
             raise BrainError("That page is too long to save here.")
         if base_text is None:
             raise PageChanged("This page was changed while you were editing it. Reload it and try again.")
+        # 7 Dec review: the version handed out is the sha256 of the text handed out (a CRLF page's file differs)
         if brain_merge.norm(now) == mine:                 # it already says what they wrote
-            return {"path": path, "modified": 0, "version": sha.strip(), "committed": False}
+            return {"path": path, "modified": 0, "version": version_of(mine), "committed": False}
         m = brain_merge.merge3(base_text, now, mine)
         if not m["clean"]:
-            raise PageConflict(m["parts"], now, sha.strip())
+            raise PageConflict(m["parts"], now, version_of(now))
         mine, expect, merged = m["text"], sha.strip(), True
         check_key_page(path, mine)
     raise BrainError("This page keeps changing: try again in a moment.")

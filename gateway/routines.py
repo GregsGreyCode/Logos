@@ -39,15 +39,16 @@ checker here (and its runner in routines_api.py), not a new file format:
 
 Who does a step (:func:`step_by`): Logos, or the agent. The page says so on every row.
 
-**Strict on the way in.** Bounded counts and lengths (the constants below), plain words only (no links, tags or
-formatting), known kinds and known keys only. A phrase that already means something Logos answers before any routine
-(a timer command, the time, "stop", a yes or a no) is refused, and so is one that another routine of this agent
-starts. That a scene, a light or a list exists, and that the agent may use it, cannot be known here: routines_api.py
+**Strict on the way in.** Bounded counts and lengths (the constants below), plain words only in what is typed (no
+links, tags or formatting; a name from the house: no tags), known kinds and known keys only. A phrase that already
+means something Logos answers before any routine (a timer command, the time, "stop", a yes or a no) is refused,
+and so is one that another routine of this agent starts. That a scene, a light or a list exists, and that the agent may use it, cannot be known here: routines_api.py
 asks the house when a step is made and again each time it runs.
 
 **Where.** ``~/.config/logos/agents/<agent>/routines.json`` (0600, the folder 0700), beside the agent's other
 settings (gateway/agent_settings.py), outside git. A stored routine that no longer passes the checks (a hand edit,
-a kind from a newer Logos) is left out when the file is read: it is not shown and never runs. Beside it,
+a kind from a newer Logos) is left out when the file is read: it is not shown and never runs, and is kept in the
+file as it is (a fix or a rollback brings it back). Beside it,
 ``routine-runs.json``: the last :data:`RUNS_KEEP` runs of each (:meth:`Store.runs`), numbers and outcomes only.
 
 Never logged: a phrase, a label, a line or a request. Only that one ran, and how many steps.
@@ -78,7 +79,7 @@ MAX_LABEL = 40
 MAX_SAY = 200                       # characters: a sentence or two read aloud (the speaker's own limit is 240)
 MAX_ASK = 300                       # a request for the agent
 MAX_ITEM = 60                       # a list item, as a remembered list command's
-MAX_THING = 60                      # the name of a scene, a room, a light or a list
+MAX_THING = 100                     # the name of a scene, a room, a light or a list (as long as an id, _THING)
 MAX_TARGETS = 10                    # rooms and lights in one step, as a quick command's
 MAX_REASON = 160
 #: Never part of a step, whatever the house offers (gateway/fast_home.py NEVER_DOMAINS: locks, covers, heating…).
@@ -119,6 +120,21 @@ def plain_text(value: Any, limit: int, what: str) -> str:
         raise Invalid(f"{what}: plain words only, no links, tags or formatting.")
     if not any(c.isalnum() for c in text):
         raise Invalid(f"{what} has no words in it.")
+    return text
+
+
+def house_name(value: Any, limit: int, what: str) -> str:
+    """A name as the house has it (a scene, a room, a light, a list): one line, no tags. 7 Dec review: not
+    :func:`plain_text`, which refused "kitchen_ceiling" or "Lamp #2", names nobody typed here."""
+    if not isinstance(value, str):
+        raise Invalid(f"{what} must be words.")
+    if any(ord(c) < 32 and c not in "\t\n\r" for c in value) or re.search(r"[<>]", value):
+        raise Invalid(f"{what}: plain words only, no tags.")
+    text = " ".join(value.split())
+    if not text:
+        raise Invalid(f"{what} is empty.")
+    if len(text) > limit:
+        raise Invalid(f"{what} is too long: at most {limit} characters.")
     return text
 
 
@@ -249,9 +265,9 @@ def _scene_step(part: Mapping[str, Any]) -> Dict[str, Any]:
     _only(part, ("kind", "scene", "name", "room"), "A scene step")
     if not isinstance(part.get("scene"), str) or not _SCENE.match(part["scene"]):
         raise Invalid("A scene step needs one of the house's scenes.")
-    out = {"kind": "scene", "scene": part["scene"], "name": plain_text(part.get("name"), MAX_THING, "The scene's name")}
+    out = {"kind": "scene", "scene": part["scene"], "name": house_name(part.get("name"), MAX_THING, "The scene's name")}
     if part.get("room") not in (None, ""):
-        out["room"] = plain_text(part["room"], MAX_THING, "The scene's room")
+        out["room"] = house_name(part["room"], MAX_THING, "The scene's room")
     return out
 
 
@@ -273,8 +289,8 @@ def _lights_step(part: Mapping[str, Any]) -> Dict[str, Any]:
     if not isinstance(on, bool):
         raise Invalid("A lights step is on or off: true or false.")
     out: Dict[str, Any] = {"kind": "lights", "entities": ids,
-                           "names": {i: plain_text(names[i], MAX_THING, "A light's name") for i in ids},
-                           "what": plain_text(part.get("what"), 200, "What it switches"), "on": on}
+                           "names": {i: house_name(names[i], MAX_THING, "A light's name") for i in ids},
+                           "what": house_name(part.get("what"), 200, "What it switches"), "on": on}
     b = part.get("brightness")
     if b is not None:
         if isinstance(b, bool) or not isinstance(b, int) or not 1 <= b <= 100:
@@ -287,7 +303,7 @@ def _lights_step(part: Mapping[str, Any]) -> Dict[str, Any]:
 
 def _list_step(part: Mapping[str, Any]) -> Dict[str, Any]:
     _only(part, ("kind", "list", "item"), "A list step")
-    return {"kind": "list_add", "list": plain_text(part.get("list"), MAX_THING, "The list's name"),
+    return {"kind": "list_add", "list": house_name(part.get("list"), MAX_THING, "The list's name"),
             "item": plain_text(part.get("item"), MAX_ITEM, "The item to add")}
 
 
@@ -462,22 +478,41 @@ class Store:
         self.runs_path = self.path.with_name(RUNS_FILE)
         self.clock = clock
 
-    def all(self) -> List[Dict[str, Any]]:
-        """Every routine that passes the checks, oldest first."""
+    def _raw(self) -> List[Any]:
+        """The file's rows as they are, checked or not."""
         try:
             data = json.loads(self.path.read_text())
         except (OSError, ValueError):
             return []
+        rows = data.get("routines") if isinstance(data, dict) else None
+        return rows if isinstance(rows, list) else []
+
+    def all(self) -> List[Dict[str, Any]]:
+        """Every routine that passes the checks, oldest first."""
         out: List[Dict[str, Any]] = []
-        for row in (data.get("routines") if isinstance(data, dict) else None) or []:
+        for row in self._raw():
             got = _stored(row)
             if got is not None and all(got["id"] != o["id"] for o in out):
                 out.append(got)
         return out[:MAX_ROUTINES]
 
     def _save(self, rows: List[Dict[str, Any]]) -> None:
+        """``rows`` (what :meth:`all` gave, changed) in their places. 7 Dec review: a row that is not shown (it no
+        longer passes the checks, or is past the limit) stays in the file as it was, so a fix or a rollback brings
+        it back; it was erased by the next change."""
         from gateway import agent_settings
-        agent_settings._write(self.path, json.dumps({"version": 1, "routines": rows}, indent=1, ensure_ascii=False))
+        shown = {a["id"] for a in self.all()}
+        new = {a["id"]: a for a in rows}
+        out: List[Any] = []
+        for row in self._raw():
+            rid = row.get("id") if isinstance(row, dict) else None
+            if isinstance(rid, str) and rid in shown:
+                if rid in new:
+                    out.append(new.pop(rid))
+            else:
+                out.append(row)
+        out += list(new.values())
+        agent_settings._write(self.path, json.dumps({"version": 1, "routines": out}, indent=1, ensure_ascii=False))
 
     def get(self, aid: str) -> Optional[Dict[str, Any]]:
         return next((a for a in self.all() if a["id"] == aid), None)

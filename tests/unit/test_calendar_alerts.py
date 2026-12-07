@@ -76,7 +76,7 @@ def test_check_once_sends_each_alert_once_and_remembers_across_restarts(tmp_path
     monkeypatch.setattr(auth_db, "get_user_by_username", lambda u: {"id": 1, "status": "active"})
     events = {"bela": [ev(start="2026-12-02 15:00", alert=0, reminder=True, title="Test")],
               "gary": [ev(calendar="other", id="other/b.ics", who=["bela"])]}
-    monkeypatch.setattr(ca, "events_for", lambda rt, agents, u, now: (events[u], TZ))
+    monkeypatch.setattr(ca, "events_for", lambda rt, agents, u, now: (events[u], TZ, []))
     app = {"push_store": Store(tmp_path)}
     assert asyncio.run(ca.check_once(app, NOW)) == 1
     assert sent == [("bela", "calendar_alerts", "Test")]                      # Gary is not going to the one in Other
@@ -92,7 +92,7 @@ class OneStore(Store):
         return ["bela"]
 
 
-def _clocked(folder, monkeypatch, calendar):
+def _clocked(folder, monkeypatch, calendar, calendars=(), down=()):
     """check_once with the real events_for over a fake calendar (events by start date, as the service reads them)."""
     from gateway import agent_chat, home, push
     from gateway.auth import db as auth_db
@@ -108,7 +108,9 @@ def _clocked(folder, monkeypatch, calendar):
 
     def calendar_range(runtime, agent, definition, username, start, end, post=None):
         reads.append((start, end))
-        return {"events": [e for e in calendar if start <= e["start"][:10] <= end]}
+        if down:
+            return {"error": "calendar_unavailable", "message": "restarting"}
+        return {"events": [e for e in calendar if start <= e["start"][:10] <= end], "calendars": calendars}
     monkeypatch.setattr(push, "send_to", send_to)
     monkeypatch.setattr(dash, "_visible_agents", visible)
     monkeypatch.setattr(agent_chat, "runtime_of", lambda b: object())
@@ -164,3 +166,61 @@ def test_a_long_alert_missed_while_down_comes_a_little_late_never_much_later(tmp
     short = ev(start="2026-12-02 15:30", alert=30)                    # 30 minutes ahead: 15 minutes late at most
     assert keys([short], since=NOW - 3600, now=NOW + 20 * 60) == []
     assert keys([short], since=NOW - 3600, now=NOW + 10 * 60) == ["personal/a.ics|2026-12-02 15:30|30"]
+
+
+def test_an_event_type_of_theirs_alerts_and_one_only_seen_does_not():
+    """7 Dec review: an alert in an event type (a further calendar, keyed by its own name) never rang."""
+    training = ev(calendar="training-ab12", id="training-ab12/t.ics")
+    assert keys([training]) == []                                             # not one of theirs
+    assert [k for k, _, _ in ca.due([training], "bela", NOW - 30, NOW, TZ, ("training-ab12",))] == [
+        "training-ab12/t.ics|2026-12-02 15:30|30"]
+
+
+def test_their_own_and_shared_event_types_are_read_from_the_calendar_list(tmp_path, monkeypatch):
+    calendars = [{"key": "personal", "name": "Your own calendar"},
+                 {"key": "training-ab12", "name": "Training", "extra": True, "mine": True},
+                 {"key": "choir-cd34", "name": "Choir", "extra": True, "shared": True},
+                 {"key": "climbing-ef56", "name": "Climbing", "extra": True}]          # only seen: never rings
+    evs = [ev(calendar=k, id=f"{k}/a.ics", title=k) for k in ("training-ab12", "choir-cd34", "climbing-ef56")]
+    app, sent, _ = _clocked(tmp_path, monkeypatch, evs, calendars)
+    assert asyncio.run(ca.check_once(app, NOW)) == 2
+    assert sorted(t for _, t, _ in sent) == ["choir-cd34", "training-ab12"]
+
+
+def test_an_alert_due_while_the_calendar_was_down_is_sent_at_the_next_look(tmp_path, monkeypatch):
+    """7 Dec review: the calendar service restarts (an event type added); the 15:00 look could not read it."""
+    down = [True]
+    r = ev(start="2026-12-02 15:00", alert=0, reminder=True, title="Call school")
+    app, sent, _ = _clocked(tmp_path, monkeypatch, [r], down=down)
+    assert asyncio.run(ca.check_once(app, NOW - 30)) == 0
+    assert asyncio.run(ca.check_once(app, NOW)) == 0                         # due now, but not read
+    down.clear()
+    assert asyncio.run(ca.check_once(app, NOW + 30)) == 1 and sent[0][1] == "Call school"
+    assert asyncio.run(ca.check_once(app, NOW + 60)) == 0 and len(sent) == 1  # once
+
+
+def test_a_phone_alert_that_failed_is_tried_again_a_few_times(tmp_path, monkeypatch):
+    from gateway import push
+    r = ev(start="2026-12-02 15:00", alert=0, reminder=True, title="Call school")
+    app, sent, _ = _clocked(tmp_path, monkeypatch, [r])
+    real, fails = push.send_to, [1]
+
+    async def flaky(app_, username, group, message):
+        if fails:
+            fails.pop()
+            raise RuntimeError("push service")
+        return await real(app_, username, group, message)
+    monkeypatch.setattr(push, "send_to", flaky)
+    assert asyncio.run(ca.check_once(app, NOW)) == 0
+    assert asyncio.run(ca.check_once(app, NOW + 30)) == 1 and len(sent) == 1
+    assert asyncio.run(ca.check_once(app, NOW + 60)) == 0
+    # one that always fails is given up after SEND_TRIES, not tried every look until it is too late
+    app, sent, _ = _clocked(tmp_path / "b", monkeypatch, [r])
+    tries = []
+
+    async def broken(app_, username, group, message):
+        tries.append(1)
+        raise RuntimeError("push service")
+    monkeypatch.setattr(push, "send_to", broken)
+    _run_clock(app, NOW, NOW + 600)
+    assert len(tries) == ca.SEND_TRIES

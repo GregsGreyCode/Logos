@@ -103,4 +103,8 @@ await browser.close();
   ok(health((c) => c === 'health'), 'Logos health is found by whoever has the health capability');
   ok(!health((c) => c === 'updates'), 'and not by anyone else, a household admin included');
   ok(!health(null), 'nor by someone who manages nothing');
+  // 7 Dec review: an admin page's rows go by its capability, so a household admin with Updates finds them.
+  const upd = [{ id: 'updates', name: 'Updates', admin: 'updates' }];
+  ok(search('up to date', entries({ sections: upd, can: (c) => c === 'updates' })).some((e) => e.title === 'Up to date'), 'Updates rows are found by whoever has updates');
+  ok(!search('up to date', entries({ sections: upd, can: () => false })).some((e) => e.title === 'Up to date'), 'and not by anyone without it');
 }

@@ -11,10 +11,11 @@ two days ahead never rang when only today and tomorrow were read), repeating eve
 
 * their own calendar (``personal``), whoever put it there (Sam may add a reminder to Alex's calendar: it rings Alex);
 * ``household``: everyone of the household, always (2 Dec: a household event means both of us are going);
-* ``other``: the people marked as going (``who``), or everyone of the household when no one is.
+* ``other``: the people marked as going (``who``), or everyone of the household when no one is;
+* an event type (a further calendar) of theirs, or one shared with them to change: everyone who has it (7 Dec review).
 
-Another person's calendar, birthdays and anniversaries never alert from here. Each alert is sent once (what was sent
-is kept in ``calendar-alerts.json`` beside ``push.db``), and one missed (Logos was down) by more than ``late_allowed``
+Another person's calendar, an event type only seen, birthdays and anniversaries never alert from here. Each alert is
+sent once (what was sent is kept in ``calendar-alerts.json`` beside ``push.db``), and one missed (Logos was down) by more than ``late_allowed``
 is dropped rather than sent late: ``LATE_SECONDS``, or a quarter of its lead when that is longer (an alert two days
 ahead may still come a few hours late; one ten minutes ahead may not). Muting is the person's: Settings › Notifications, "Event alerts and
 reminders".
@@ -39,6 +40,7 @@ CHECK_SECONDS = 30
 LATE_SECONDS = 15 * 60
 MAX_LEAD_SECONDS = calendar_service.MAX_ALERT * 60     # the longest alert an event may have (a week)
 KEEP_SECONDS = 3 * 86400
+SEND_TRIES = 3                             # a phone alert that fails is tried again this many times in all
 GROUP = "calendar_alerts"                  # notify_prefs.GROUPS
 ALERTING = ("personal", "household", "other")
 SHARED = ("household", "other")
@@ -62,15 +64,16 @@ def _local(start: str, all_day: bool, tz: Any) -> Optional[dt.datetime]:
         return None
 
 
-def due(events: List[Mapping[str, Any]], username: str, since: float, now: float, tz: Any
-        ) -> List[Tuple[str, Mapping[str, Any], dt.datetime]]:
-    """(key, event, its start) for each alert of this person's whose time is in (since, now], at most late_allowed ago."""
+def due(events: List[Mapping[str, Any]], username: str, since: float, now: float, tz: Any,
+        own_types: Tuple[str, ...] = ()) -> List[Tuple[str, Mapping[str, Any], dt.datetime]]:
+    """(key, event, its start) for each alert of this person's whose time is in (since, now], at most late_allowed ago.
+    ``own_types``: the person's event types that alert (their own, and those shared with them: 7 Dec review)."""
     out = []
     for ev in events:
         if ev.get("alert") is None or ev.get("busy"):
             continue
         cal = str(ev.get("calendar") or "")
-        if cal not in ALERTING:
+        if cal not in ALERTING and cal not in own_types:
             continue
         who = [str(w).lower() for w in ev.get("who") or []]
         if cal == "other" and who and username.lower() not in who:      # Household: always everyone (2 Dec)
@@ -130,7 +133,9 @@ def state(app: Any, now: float) -> Dict[str, Any]:
         loaded = loaded if isinstance(loaded, dict) else {}
         # No record yet: start from now, so an update never sends what was due before it.
         app["calendar_alerts_state"] = {"last": float(loaded.get("last") or now - CHECK_SECONDS),
-                                        "sent": dict(loaded.get("sent") or {})}
+                                        "sent": dict(loaded.get("sent") or {}),
+                                        "seen": dict(loaded.get("seen") or {}),
+                                        "failed": dict(loaded.get("failed") or {})}
     return app["calendar_alerts_state"]
 
 
@@ -147,13 +152,14 @@ def save(app: Any) -> None:
 
 
 def events_for(runtime: Any, agents: Mapping[str, Mapping[str, Any]], username: str, now: float
-               ) -> Tuple[List[Dict[str, Any]], Any]:
+               ) -> Tuple[List[Dict[str, Any]], Any, List[str]]:
     """Blocking: the person's events from yesterday (a reminder just before midnight, sent a little late) to a week
-    and a day ahead (the longest alert), with their own key, and their time zone."""
+    and a day ahead (the longest alert), with their own key, their time zone, and their event types that alert
+    (their own, and those shared with them). Raises when the calendar could not be read, so it is read again."""
     from gateway import home
     name = home.own_agent(agents, username)
     if not name:
-        return [], None
+        return [], None, []
     definition = agents[name].get("definition") or {}
     tzname = str(definition.get("timezone") or "UTC")
     try:
@@ -164,7 +170,11 @@ def events_for(runtime: Any, agents: Mapping[str, Mapping[str, Any]], username: 
     last = today + dt.timedelta(days=MAX_LEAD_SECONDS // 86400 + 1)
     out = home.calendar_range(runtime, name, definition, username, (today - dt.timedelta(days=1)).isoformat(),
                               last.isoformat())
-    return ([] if out.get("error") else list(out.get("events") or [])), tz
+    if out.get("error") == "calendar_unavailable":
+        raise RuntimeError("calendar_unavailable")
+    own_types = [str(c.get("key")) for c in out.get("calendars") or []
+                 if c.get("extra") and (c.get("mine") or c.get("shared"))]
+    return ([] if out.get("error") else list(out.get("events") or [])), tz, own_types
 
 
 async def check_once(app: Any, now: Optional[float] = None) -> int:
@@ -178,22 +188,28 @@ async def check_once(app: Any, now: Optional[float] = None) -> int:
         return 0
     now = now or time.time()
     st = state(app, now)
-    since, sent = max(st["last"], now - MAX_LATE_SECONDS), 0
+    sent = 0
+    # 7 Dec review: each person's window starts where their own last full look ended. A calendar not read (the
+    # service restarting) or a phone alert that failed keeps it there, so the next look sends what was missed; what
+    # was sent is never sent twice (``sent``). A failed alert is tried SEND_TRIES times at most.
     for username in await asyncio.to_thread(store.usernames):
+        since = max(float(st["seen"].get(username) or st["last"]), now - MAX_LATE_SECONDS)
+        st["seen"][username] = since
         row = await asyncio.to_thread(auth_db.get_user_by_username, username)
         if not row or row.get("status") not in (None, "active"):
+            st["seen"][username] = now
             continue
         agents = await _visible_agents(types.SimpleNamespace(app=app), username)
         try:
-            events, tz = await asyncio.to_thread(events_for, runtime, agents, username, now)
+            events, tz, own_types = await asyncio.to_thread(events_for, runtime, agents, username, now)
         except Exception as e:                       # the calendar is down: try again next time
             logger.info("calendar alerts: %s not read (%s)", username, type(e).__name__)
             continue
-        for key, ev, start in due(events, username, since, now, tz) if tz else []:
+        whole = True
+        for key, ev, start in due(events, username, since, now, tz, tuple(own_types)) if tz else []:
             mark = f"{username}|{key}"
             if mark in st["sent"]:
                 continue
-            st["sent"][mark] = now
             try:
                 n = await push.send_to(app, username, GROUP, message(ev, start, now))
                 sent += n
@@ -201,8 +217,20 @@ async def check_once(app: Any, now: Optional[float] = None) -> int:
                             username, n)
             except Exception as e:                   # one failed alert never stops the others
                 logger.warning("calendar alerts: phone alert failed: %s", type(e).__name__)
+                tries = int((st["failed"].get(mark) or [0])[0]) + 1
+                st["failed"][mark] = [tries, now]
+                if tries < SEND_TRIES:
+                    whole = False                    # tried again next time
+                    continue
+            st["failed"].pop(mark, None)
+            st["sent"][mark] = now
+        if whole:
+            st["seen"][username] = now
     st["last"] = now
-    st["sent"] = {k: t for k, t in st["sent"].items() if now - float(t) < KEEP_SECONDS}
+    keep = lambda t: now - float(t) < KEEP_SECONDS   # noqa: E731
+    st["sent"] = {k: t for k, t in st["sent"].items() if keep(t)}
+    st["seen"] = {k: t for k, t in st["seen"].items() if keep(t)}
+    st["failed"] = {k: v for k, v in st["failed"].items() if isinstance(v, list) and len(v) == 2 and keep(v[1])}
     save(app)
     return sent
 

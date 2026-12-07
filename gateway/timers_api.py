@@ -294,7 +294,7 @@ class Timers:
 
     def mine(self, tid: str, household: str, who: str) -> Optional[tm.Timer]:
         t = self.store.get(tid)
-        return t if t is not None and (t.household == household or (who and t.who == who)) else None
+        return t if t is not None and ((household and t.household == household) or (who and t.who == who)) else None
 
     def change(self, tid: str, op: str, seconds: int = 0) -> Optional[tm.Timer]:
         t = self.store.get(tid)
@@ -681,7 +681,8 @@ async def at_speaker(app: Any, agent: str, definition: Mapping[str, Any], words:
         return Result()
     try:
         hid = await asyncio.to_thread(household_for_agent, app, definition)
-        out = svc.handle(words, context=f"speaker:{device}", household=hid, who=who,
+        whose = who or ("" if hid else owner_of(definition))        # 7 Dec review: no household: its person's
+        out = svc.handle(words, context=f"speaker:{device}", household=hid, who=whose,
                          where=device if _DEVICE.match(device or "") else "", agent=agent, lang=lang)
     except Exception as e:
         logger.warning("timers: failed at the speaker (%s)", type(e).__name__)

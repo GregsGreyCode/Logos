@@ -26,7 +26,8 @@ export function householdWordsPage(body) {
   const listOf = (...kids) => h('div', { class: 'rows hw-list' }, ...kids);
   const list = slot(group('Words', { label: 'Household words', list: listOf(loading('rows', 3)) }));
   const add = actionRow({ title: 'Add a word', label: 'Add', btnCls: 'hw-add',
-    onClick: () => open({ heard_as: [] }, 'new') });
+    onClick: () => { if (words) open({ heard_as: [] }, 'new'); } });
+  add.button.disabled = true;           // until the household's words are in (7 Dec review)
   const autoSlot = slot();
   body.replaceChildren(blocks(
     intro({ title: 'Household words', short: 'Names speech-to-text gets wrong, and what it writes.',
@@ -76,9 +77,12 @@ export function householdWordsPage(body) {
   }
 
   async function save(next, done) {
+    if (!words) return false;
+    const at = hid;
     msg.textContent = 'Saving…';
     const r = await api(`${PATH}${q()}`, { method: 'PUT', body: { words: next.map(({ word, heard_as, note }) => ({ word, heard_as, note: note || '' })) } }).catch(() => null);
     const out = r ? await r.json().catch(() => ({})) : {};
+    if (at !== hid) return false;         // another household was chosen meanwhile
     if (!r || !r.ok) { msg.textContent = out.message || 'That did not save just now.'; return false; }
     words = out.words || [];
     msg.textContent = done || 'Saved. Speech-to-text uses it within a minute.';
@@ -151,14 +155,32 @@ export function householdWordsPage(body) {
     if (choices.length > 1) {
       whose.fill(group('', { label: 'Whose words' }, setRow({ title: 'Household', cls: 'hw-household',
         control: choice({ name: 'hw-household', label: 'Household', value: d.household,
-          options: choices.map((c) => ({ value: c.id, label: c.name })), onPick: (v) => { hid = v; load(); } }) })));
+          options: choices.map((c) => ({ value: c.id, label: c.name })), onPick: (v) => { if (v !== hid) pick(v); } }) })));
     } else if (d.several && d.household_name) {
       whose.fill(group('', { label: 'Whose words' }, setRow({ title: 'Household', short: `${d.household_name}: only this household’s people and agents use these words.`, cls: 'hw-household' })));
     } else whose.fill();
   }
+  // 7 Dec review: another household's list is never saved over this one's. Its words are dropped (an open sheet
+  // closes, Add waits) until this one's arrive, and an answer for a household no longer chosen is ignored.
+  function pick(v) {
+    hid = v; words = null; counts = null; msg.textContent = '';
+    if (close) { const c = close; close = null; c(); }
+    if (closeNames) closeNames();
+    add.button.disabled = true;
+    list.fill(group('Words', { label: 'Household words', list: listOf(loading('rows', 3)) }));
+    autoSlot.fill();
+    load();
+  }
   function load() {
-    getJSON(`${PATH}${q()}`).then((d) => { if (!alive) return; words = d.words || []; counts = d.names || null; drawWhose(d); draw(); drawAuto(); })
-      .catch(() => list.fill(group('Words', { label: 'Household words', list: listOf(h('p', { class: 'none' }, 'The words could not be loaded just now.')) })));
+    const want = hid;
+    getJSON(`${PATH}${q()}`).then((d) => {
+      if (!alive || want !== hid) return;
+      words = d.words || []; counts = d.names || null; add.button.disabled = false; drawWhose(d); draw(); drawAuto();
+    }).catch(() => {
+      if (!alive || want !== hid) return;
+      words = null;
+      list.fill(group('Words', { label: 'Household words', list: listOf(h('p', { class: 'none' }, 'The words could not be loaded just now.')) }));
+    });
   }
   load();
   return () => { alive = false; if (close) close(); if (closeNames) closeNames(); };

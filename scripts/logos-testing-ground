@@ -13,7 +13,7 @@ the real agents keep their model) for the current model and each candidate in tu
 Models page. No new run starts after the end time. The verdict, and a proposal for an admin when a candidate
 meets the bar, are kept in ~/.config/logos/testing-ground/. Nothing switches without an admin's approval.
 """
-import argparse, datetime as dt, json, re, subprocess, sys, time, urllib.request
+import argparse, datetime as dt, json, os, re, signal, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -41,22 +41,35 @@ def definitions(rt):
 def run_eval(model):
     """scripts/logos-eval --all --model <id>, its output passed on; the result file it saved, or None."""
     argv = [sys.executable, str(REPO / "scripts" / "logos-eval"), "--all", "--model", model]
-    saved = None
+    found = []
     try:
-        proc = subprocess.Popen(argv, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        started = time.time()
-        for line in proc.stdout:
-            print(line.rstrip(), flush=True)
-            m = SAVED.match(line.strip())
-            if m:
-                saved = REPO / m.group(1)
-            if time.time() - started > tg.RUN_TIMEOUT_S:
-                proc.kill()
-                say(f"{model}: stopped after {tg.RUN_TIMEOUT_S // 3600} hours")
-                break
-        proc.wait(timeout=60)
+        # 7 Dec review: the cap is kept by the wait, not by the next output line (a suite can be
+        # silent for an hour), and it stops the whole group: the eval's sandbox exec too.
+        proc = subprocess.Popen(argv, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                start_new_session=True)
+
+        def read():
+            for line in proc.stdout:
+                print(line.rstrip(), flush=True)
+                m = SAVED.match(line.strip())
+                if m:
+                    found.append(REPO / m.group(1))
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        try:
+            proc.wait(timeout=tg.RUN_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=60)
+            say(f"{model}: stopped after {tg.RUN_TIMEOUT_S // 3600} hours")
+        reader.join(timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
         say(f"{model}: the eval did not run: {type(e).__name__}: {e}")
+    saved = found[-1] if found else None
     return saved if saved and saved.exists() else None
 
 

@@ -587,28 +587,37 @@ def _poll_forever(give_up: float = 900.0) -> None:
         if time.monotonic() > end:
             return
         time.sleep(5)
+    acks: list = []             # 7 Dec review: the held turns posted, told to Logos on the next wait (it keeps them till then)
     while True:
-        out = _post({"op": "wait"}, timeout=WAIT_TIMEOUT)
+        out = _post({"op": "wait", "ack": acks}, timeout=WAIT_TIMEOUT)
         posts = out.get("posts") if isinstance(out, dict) else None
         if not isinstance(posts, list):
             time.sleep(10)
             continue
+        acks = []
         for p in posts:
+            if _post_one(p) and p.get("id"):
+                acks.append(str(p["id"]))
+
+
+def _post_one(p: dict) -> bool:
+    """One speaker exchange posted in the chat; False when it was not."""
+    try:
+        chat = _speaker_chat()
+        if chat is None:
+            return False
+        if p.get("plain") and hasattr(chat, "post_plain"):
+            return chat.post_plain(str(p.get("answer") or ""), room=str(p.get("room") or "")) is not False  # a routine's line
+        said = (str(p.get("heard") or ""), str(p.get("answer") or ""), False)
+        if p.get("by") == "logos":          # Logos did it itself: the chat says so
             try:
-                chat = _speaker_chat()
-                if chat is not None and p.get("plain") and hasattr(chat, "post_plain"):
-                    chat.post_plain(str(p.get("answer") or ""), room=str(p.get("room") or ""))   # a routine's line
-                elif chat is not None:
-                    said = (str(p.get("heard") or ""), str(p.get("answer") or ""), False)
-                    if p.get("by") == "logos":          # Logos did it itself: the chat says so
-                        try:
-                            chat.post(*said, who=str(p.get("who") or ""), by="logos")
-                            continue
-                        except TypeError:               # an older logos-speaker-chat: posted without the mark
-                            pass
-                    chat.post(*said, who=str(p.get("who") or ""))
-            except Exception as e:
-                logger.info("fast home: the speaker exchange was not posted (%s)", type(e).__name__)
+                return chat.post(*said, who=str(p.get("who") or ""), by="logos") is not False
+            except TypeError:               # an older logos-speaker-chat: posted without the mark
+                pass
+        return chat.post(*said, who=str(p.get("who") or "")) is not False
+    except Exception as e:
+        logger.info("fast home: the speaker exchange was not posted (%s)", type(e).__name__)
+        return False
 
 
 def register(ctx):

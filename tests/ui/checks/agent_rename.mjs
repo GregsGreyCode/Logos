@@ -15,9 +15,9 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, fals
   for (const answer of ['confirm', 'dismiss']) {
     const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
     const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push((e.stack || e.message).split('\n').slice(0, 2).join(' < ')));
-    let decided = false; const posts = [];
+    let decided = false, cut = false; const posts = [];
     await page.route('**/api/v2/notifications', (r) => r.fulfill({ json: { items: decided ? [done] : [ask], seen_until: 0, read_ids: [] } }));
-    await page.route('**/api/v2/agent-rename/*/*', (r) => { posts.push(new URL(r.request().url()).pathname); decided = true;
+    await page.route('**/api/v2/agent-rename/*/*', (r) => { if (cut) { cut = false; return r.abort('internetdisconnected'); } posts.push(new URL(r.request().url()).pathname); decided = true;
       r.fulfill({ json: answer === 'confirm'
         ? { ok: true, decision: 'confirm', message: "Gary's agent is now called Finn. At the house speaker say \"Hey Finn\"; \"Hey Logos\" no longer wakes it." }
         : { ok: true, decision: 'dismiss', message: "Gary's agent keeps its name." } }); });
@@ -32,6 +32,12 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, fals
     ok(box && box.x >= 0 && box.x + box.width <= w + 1, `${tag}/${answer}: the card fits the screen`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}/${answer}: no sideways scroll`);
     if (answer === 'confirm') await page.screenshot({ path: `${process.argv[2]}/rename-${tag}.png` });
+    if (answer === 'confirm') {     // 7 Dec review: no connection at all leaves the card working, and it says so
+      cut = true;
+      await card.getByRole('button', { name: 'Confirm' }).click(); await page.waitForTimeout(300);
+      ok(/could not be reached/.test(await card.textContent()) && await card.getByRole('button', { name: 'Confirm' }).isEnabled(),
+        `${tag}/${answer}: no connection says so and the buttons work again`);
+    }
     await card.getByRole('button', { name: answer === 'confirm' ? 'Confirm' : 'Not now' }).click(); await page.waitForTimeout(300);
     ok(posts[0] === `/api/v2/agent-rename/r1/${answer}`, `${tag}/${answer}: posts the answer (${posts[0]})`);
     const said = await card.textContent();

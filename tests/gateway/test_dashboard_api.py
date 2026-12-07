@@ -487,7 +487,7 @@ def test_brain_write_is_guarded():
                                                                        "version": b.version_of("# Trip\n")}
     argv, sent = rt.runner.calls[-1]
     assert "logos-brain-gary:/v" in argv and "--network" in argv and "P=projects/Trip.md" in argv and "EXPECT=100" in argv
-    assert sent == "# Trip\n"                                   # the path is never part of the shell text
+    assert sent == b"# Trip\n"                                  # the path is never part of the shell text
     assert "projects/Trip.md" not in argv[-1]
     rt.runner.rc = 3
     with pytest.raises(b.PageChanged):

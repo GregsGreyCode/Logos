@@ -1037,7 +1037,12 @@ def test_an_event_type_is_emptied_only_by_the_person_who_made_it_moved_or_delete
     svc.add_event("edit:bela", "trips", "Yoga", "2026-11-23 09:00", repeat="weekly")
     listed = {c["name"]: c for c in svc.calendars("edit:gary")["calendars"]}
     assert listed["trips"]["extra"] is True and "mine" not in listed["trips"]
+    assert listed["trips"]["shared"] is True                                  # shared with him: its alerts ring him too
     assert {c["name"]: c for c in svc.calendars("edit:bela")["calendars"]}["trips"]["mine"] is True
+    assert "shared" not in {c["name"]: c for c in svc.calendars("edit:bela")["calendars"]}["trips"]
+    from gateway import home
+    seen = {c["key"]: c for c in home.listed_calendars(svc.calendars("edit:gary"))}
+    assert seen["trips"]["shared"] is True and "shared" not in seen["personal"]       # passed on to calendar_alerts
     for who in ("edit:gary", "bela", "gary"):                                  # not theirs, or an agent
         with pytest.raises(cs.Refused, match="Only the person who made it"):
             svc.empty_calendar(who, "trips")
@@ -1055,3 +1060,90 @@ def test_an_event_type_is_emptied_only_by_the_person_who_made_it_moved_or_delete
     svc.add_event("edit:bela", "trips", "Again", "2026-11-24 09:00")
     assert svc.empty_calendar("edit:bela", "trips") == {"calendar": "trips", "events": 1, "deleted": True}
     assert svc.dav.cals["/bela/trips/"] == {}
+
+
+# ── 7 Dec review ──────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_weekly_class_keeps_its_time_when_the_clocks_change(dsvc):
+    """Written in UTC, an 18:00 class made in December came at 19:00 from the end of March."""
+    added = dsvc.add_event("gary", "personal", "Class", "2026-12-08 18:00", repeat="weekly")["added"]
+    (ics, _), = dsvc.dav.cals["/gary/personal/"].values()
+    assert "DTSTART;TZID=Europe/London:20261208T180000" in ics and "BEGIN:VTIMEZONE" in ics
+    summer = dsvc.list_events("gary", "2027-06-01", "2027-06-08")["events"]
+    assert [e["start"] for e in summer] == ["2027-06-01 18:00", "2027-06-08 18:00"]
+    # moved on the Calendar screen (the one opened, to 19:00): still the person's time all year
+    dsvc.update_event("edit:gary", added["id"], start="2027-06-01 19:00", occurrence="2027-06-01 18:00")
+    assert [e["start"] for e in dsvc.list_events("gary", "2026-12-08")["events"]] == ["2026-12-08 19:00"]
+    assert [e["start"] for e in dsvc.list_events("gary", "2027-06-01")["events"]] == ["2027-06-01 19:00"]
+    # a one-off made to repeat, too
+    one = dsvc.add_event("gary", "personal", "Piano", "2026-12-09 17:00")["added"]
+    dsvc.update_event("gary", one["id"], repeat="weekly")
+    assert [e["start"] for e in dsvc.list_events("gary", "2027-06-02")["events"]] == ["2027-06-02 17:00"]
+
+
+def test_a_phone_series_renamed_on_the_calendar_screen_keeps_its_zone_and_odd_dates(dsvc):
+    dsvc.dav.put("/gary/personal/p.ics", vcal(
+        "UID:p\r\nDTSTART;TZID=Europe/London:20261208T180000\r\n"
+        "DTEND;TZID=Europe/London:20261208T190000\r\nRRULE:FREQ=WEEKLY\r\nEXDATE;TZID=Europe/London:20270608T180000\r\n"
+        "SUMMARY:Choir\r\n", "UID:p\r\nRECURRENCE-ID;TZID=Europe/London:20270615T180000\r\n"
+        "DTSTART;TZID=Europe/London:20270616T180000\r\nDTEND;TZID=Europe/London:20270616T190000\r\nSUMMARY:Choir\r\n"))
+    june = lambda: [e["start"] for e in dsvc.list_events("gary", "2027-06-01", "2027-06-22")["events"]]  # noqa: E731
+    before = june()
+    assert before == ["2027-06-01 18:00", "2027-06-16 18:00", "2027-06-22 18:00"]
+    dsvc.update_event("edit:gary", "personal/p.ics", title="Choir practice", alert=30)
+    assert june() == before
+    (ics, _) = dsvc.dav.cals["/gary/personal/"]["p.ics"]
+    assert "DTSTART;TZID=Europe/London:20261208T180000" in ics
+    # a summer one opened and saved as it is: nothing moves, nothing is lost
+    dsvc.update_event("edit:gary", "personal/p.ics", title="Choir", start="2027-06-22 18:00", end="2027-06-22 19:00",
+                      occurrence="2027-06-22 18:00")
+    assert june() == before
+
+
+def test_an_older_utc_series_saved_as_it_is_does_not_move(dsvc):
+    # Made before 7 Dec: 18:00Z in December shows at 19:00 in June. Opened there and saved unchanged: left as it was.
+    dsvc.dav.put("/gary/personal/u.ics", vcal(
+        "UID:u\r\nDTSTART:20261208T180000Z\r\nDTEND:20261208T190000Z\r\nRRULE:FREQ=WEEKLY\r\n"
+        "EXDATE:20270608T180000Z\r\nSUMMARY:Gym\r\n"))
+    june = lambda: [e["start"] for e in dsvc.list_events("gary", "2027-06-01", "2027-06-15")["events"]]  # noqa: E731
+    assert june() == ["2027-06-01 19:00", "2027-06-15 19:00"]
+    dsvc.update_event("edit:gary", "personal/u.ics", title="Gym", start="2027-06-01 19:00", occurrence="2027-06-01 19:00")
+    assert june() == ["2027-06-01 19:00", "2027-06-15 19:00"]
+    assert [e["start"] for e in dsvc.list_events("gary", "2026-12-08")["events"]] == ["2026-12-08 18:00"]
+
+
+def test_an_email_is_not_taken_for_something_else_already_in_the_calendar(dsvc):
+    """A one-word event ("Work", a birthday, someone else's "Dentist") swallowed a new email's event that day."""
+    dsvc.agents["gary"]["full"]["birthdays"] = {"path": "/household/birthdays/", "label": "Birthdays"}
+    dsvc.dav.cals["/household/birthdays/"] = {}
+    dsvc.agents["gary"]["read"] = {"bela": {"path": "/bela/personal/", "label": "Béla"}}
+    dsvc.add_birthday("gary", "Sam", "2000-12-12")
+    dsvc.add_event("gary", "personal", "Work", "2026-12-12 09:00", "2026-12-12 17:00")
+    dsvc.dav.put("/bela/personal/d.ics", cs.build_event("d@x", "Dentist", dt.datetime(2026, 12, 12, 10, tzinfo=LONDON),
+                                                        dt.datetime(2026, 12, 12, 11, tzinfo=LONDON), False))
+    for title, when in (("Sam's birthday party at the pizza place", "2026-12-12 19:00"),
+                        ("Work Christmas drinks", "2026-12-12 18:00"), ("Dentist appointment for Gary", "2026-12-12 14:00")):
+        assert "draft" in dsvc.propose_event("gary", "personal", title, when, source="email"), title
+    # the same thing, told again, is still found
+    assert "already" in dsvc.propose_event("gary", "personal", "Work", "2026-12-12 09:00", "2026-12-12 17:00")
+    assert not cs.same_event("Work", "Work Christmas drinks", "2026-12-12 09:00", "2026-12-12 18:00")
+    assert cs.same_event("Work", "Work shift", "2026-12-12 09:00", "2026-12-12 09:00")
+    assert cs.same_event("Dentist check-up", "Dentist check-up reminder")
+
+
+def test_an_event_added_on_the_calendar_screen_leaves_the_drafts_alone(dsvc):
+    """An open 'Christmas market' draft was marked added when the person added 'Christmas dinner' that day."""
+    d = dsvc.propose_event("gary", "personal", "Christmas market", "2026-12-20", source="email")["draft"]
+    out = dsvc.add_event("edit:gary", "personal", "Christmas dinner", "2026-12-20 19:00")
+    assert "drafts_closed" not in out and [x["id"] for x in dsvc.list_drafts("gary")["drafts"]] == [d["id"]]
+    told = dsvc.add_event("gary", "personal", "Christmas market trip", "2026-12-20 10:00")     # an agent: told which
+    assert told["drafts_closed"] == [d["id"]] and "'Christmas market'" in told["note"]
+
+
+def test_a_zone_vobject_took_from_pytz_is_replaced_by_a_real_one():
+    # A TZID read without its VTIMEZONE is looked up in pytz, which vobject keeps; its repeats miss the clock changes.
+    pytz = pytest.importorskip("pytz")
+    from vobject.icalendar import getTzid, registerTzid
+    registerTzid("Europe/Paris", pytz.timezone("Europe/Paris"))
+    cs.vtimezone(ZoneInfo("Europe/Paris"))
+    assert not hasattr(getTzid("Europe/Paris", False), "localize")

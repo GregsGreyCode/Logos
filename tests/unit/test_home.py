@@ -374,6 +374,12 @@ def test_routine_times_and_days_become_the_definition_keys():
                 {"changes": {"enabled": True, "time": "10:00"}}):
         with pytest.raises((ValueError, KeyError)):
             d.routines_choice(bad, {"digest": {}, "briefing": {}})   # an agent without changes cannot get them
+    # 7 Dec review: the check and the week's roll-up stay after the daily post, the same day
+    late = d.routines_choice({"changes": {"enabled": True, "time": "23:39"}}, allowed)["changes"]
+    assert late == {"enabled": True, "daily": "39 23 * * *", "week": "49 23 * * 0", "check": "59 23 * * *"}
+    with pytest.raises(d.ChoiceRefused) as e:
+        d.routines_choice({"changes": {"enabled": True, "time": "23:50"}}, allowed)
+    assert str(e.value) == "What changed goes at 23:39 at the latest."
 
 
 def test_choices_are_kept_and_laid_over_the_definition(tmp_path):

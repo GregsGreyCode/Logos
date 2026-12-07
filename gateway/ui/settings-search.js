@@ -29,7 +29,8 @@ const startsAny = (list, tok) => list.some((w) => w.startsWith(tok));
 // The rows someone may see: the pages they have (`sections`: Settings' own list, {id, name, admin}; admin pages for
 // whoever manages Logos), each agent's page once per agent they may change (`agents`: [{name, display_name}]), a
 // row drawn at one width only (a phone's, a desktop's) at that width only, and a row for one admin capability (c: Logos
-// health on Notifications) to whoever has it (`can`: capability -> bool; without it, whoever manages Logos). A row with
+// health on Notifications) to whoever has it (`can`: capability -> bool; without it, whoever manages Logos), an admin
+// page's rows the same way (7 Dec review: a household admin's Updates and Switches rows were left out). A row with
 // "h" opens that address instead of its Settings page: Skills, a screen of its own since 5 Dec (its page stays listed
 // in Settings for this).
 export function entries({ sections = [], admin = false, can = null, agents = [], wide = true, rows = ROWS } = {}) {
@@ -38,7 +39,7 @@ export function entries({ sections = [], admin = false, can = null, agents = [],
   for (const r of rows) {
     const agent = r.p === 'agent';
     const page = agent ? { name: '' } : sections.find((s) => s.id === r.p);
-    if (!page || (page.admin && !admin) || (r.c && !allowed(r.c)) || (r.v === 'd' && !wide) || (r.v === 'p' && wide)) continue;
+    if (!page || (page.admin && !allowed(page.admin)) || (r.c && !allowed(r.c)) || (r.v === 'd' && !wide) || (r.v === 'p' && wide)) continue;
     for (const a of agent ? agents : [null]) {
       const name = a ? a.display_name || a.name : page.name;
       const fill = (s) => (a ? String(s || '').split('{agent}').join(name) : s || '');

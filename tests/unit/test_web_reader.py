@@ -537,6 +537,18 @@ def test_pictures_staged_by_an_agent_show_under_its_request():
     assert r.file("gary", {**ASK, "files": [one]}, now=NOW + 120)["not_attached"] == [f"{one}: not found in your vault"]  # used once
 
 
+def test_pictures_are_kept_for_the_retry_when_the_entry_is_not_saved():
+    # 7 Dec review: they were taken before the entry went in, so the retry said "not found in your vault"
+    page = PicturePage(fail=True)
+    r = ws.Requests(page, {}, log=lambda m: None)
+    refs = [r.stage("gary", "a.png", PNG, now=NOW), r.stage("gary", "b.png", PNG, now=NOW)]
+    with pytest.raises(ws.Refused, match="not saved"):
+        r.file("gary", {**ASK, "files": refs}, now=NOW)
+    page.fail = False
+    out = r.file("gary", {**ASK, "files": refs}, now=NOW + 60)
+    assert out["pictures"] == 2 and "not_attached" not in out and len(page.entries) == 1
+
+
 def test_staging_takes_pictures_only_and_forgets_them():
     r = ws.Requests(PicturePage(), {}, log=lambda m: None)
     for bad in (b"", b"<svg onload=x>", b"%PDF-1.4", PNG + b"\x00" * ws.MAX_ATTACHMENT):

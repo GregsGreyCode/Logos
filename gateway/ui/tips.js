@@ -291,7 +291,7 @@ export function show(key, stillHere = () => true) {
     if (card !== mine) return;             // another screen's card by now: leave it be (6 Dec: this one's timer removed it)
     if (!stillHere()) { hide(); return; }
     ({ keys, steps } = due(key));
-    if (!steps.length) { card = null; return; }
+    if (!steps.length) { mine.unbind(); card = null; return; }   // 7 Dec review: its watch and listeners went on for good
     document.body.append(mine); draw();
   }, 700);
 }

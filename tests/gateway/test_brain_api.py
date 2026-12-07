@@ -75,17 +75,19 @@ class FakeDocker:
             if name not in self.up:
                 return Completed(1, "", f"Error response from daemon: No such container: {name}")
             env = dict(argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "-e")
-            return self.sh(name.removeprefix(b.READER_PREFIX), argv[-1], env, input)
+            return self.sh(name.removeprefix(b.READER_PREFIX), argv[-1], env, input, text)
         if argv[:3] == ["docker", "run", "--rm"]:
             vol = argv[argv.index("-v") + 1].split(":")[0].removeprefix("logos-brain-")
             env = dict(argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "-e")
-            return self.sh(vol, argv[-1], env, input)
+            return self.sh(vol, argv[-1], env, input, text)
         return Completed(0, "", "")
 
-    def sh(self, agent, script, env, input):
+    def sh(self, agent, script, env, input, text=True):
         root = str(self.roots[agent])
         script = script.replace("/v", root).replace("chown 10000:10000", "true")
-        p = subprocess.run(["sh", "-c", script], input=input, text=True, capture_output=True,
+        if not text and isinstance(input, str):
+            input = input.encode()
+        p = subprocess.run(["sh", "-c", script], input=input, text=text, capture_output=True,
                            env={**os.environ, **env}, cwd=root)
         return Completed(p.returncode, p.stdout, p.stderr)
 
@@ -564,3 +566,49 @@ def test_editing_someone_elses_brain_is_a_404(api, method, path):
     for who in ("u-bela", "u-admin"):
         assert api(who, method, path, {"path": "README.md", "open": True})[0] == 404
     assert not [c for c in api.docker.calls if c[:2] in (["docker", "exec"], ["docker", "run"])]
+
+
+# ── 7 Dec review ────────────────────────────────────────────────────────────────
+
+def test_a_cut_through_an_accent_does_not_break_search_changes_or_reading(api, brains):
+    root = _with_history(brains)
+    # "é" across byte 160 (a search's line) and byte 200 (a change's line): `cut -c` counts bytes
+    (root / "people/Sam Rivers.md").write_text("# Sam Rivers\n\n" + "a" * 159 + "é suite\n" + "c" * 198 + "é suite\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "sam")
+    status, body, _ = api("u-gary", "GET", "/api/v2/agents/gary/brain/search?q=suite")
+    assert status == 200 and body["hits"][0]["path"] == "people/Sam Rivers.md"
+    status, body, _ = api("u-gary", "GET", "/api/v2/agents/gary/brain/changes")
+    assert status == 200 and body["changes"][0]["path"] == "people/Sam Rivers.md"
+    assert _open(api, "people/Sam Rivers.md")["text"].endswith("é suite\n")
+
+
+def test_a_page_with_an_accented_name_has_its_changes_history_and_one_autosave_commit(api, brains):
+    root = _with_history(brains)
+    path = "people/Béla.md"
+    (root / path).write_text("# Béla\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "bela")
+    status, body, _ = api("u-gary", "GET", "/api/v2/agents/gary/brain/changes")
+    assert status == 200 and path in [c["path"] for c in body["changes"]]
+    page = _open(api, path)
+    status, out, _ = _save(api, page, page["text"] + "- one\n")
+    page2 = {**page, "text": page["text"] + "- one\n", "version": out["version"]}
+    assert _save(api, page2, page2["text"] + "- two\n")[0] == 200
+    assert _git(root, "rev-list", "--count", "HEAD").strip() == "3"              # the two saves are one change
+    from urllib.parse import quote
+    status, hist, _ = api("u-gary", "GET", f"/api/v2/agents/gary/brain/history?path={quote(path)}")
+    assert status == 200 and {c["path"] for c in hist["changes"]} == {path}
+
+
+def test_a_clash_on_a_crlf_page_can_be_resolved(api, brains):
+    f = brains.roots["gary"] / QUOTES
+    f.write_bytes(PAGES[QUOTES].replace("\n", "\r\n").encode())
+    page = _open(api)
+    assert page["text"] == PAGES[QUOTES]
+    f.write_bytes(PAGES[QUOTES].replace("- one", "- one (the agent)").replace("\n", "\r\n").encode())
+    status, out, _ = _save(api, page, page["text"].replace("- one", "- one (me)"))
+    assert status == 409 and out["version"] == b.version_of(out["theirs_text"])
+    status, done, _ = _save(api, {**page, "text": out["theirs_text"], "version": out["version"]},
+                            out["theirs_text"].replace("- one (the agent)", "- one (both)"))
+    assert status == 200 and "- one (both)" in f.read_text()

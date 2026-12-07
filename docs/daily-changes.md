@@ -23,7 +23,8 @@ group chat (stories DC1 and DC2; designed in the spec doc's "Daily changes" tab)
 - **Settings** (`changes:` in `agents/household.yaml`): `enabled`, and optionally `daily`,
   `week`, `check` (cron times) and `weekly: false`. The daily time and on/off are also set on
   **Routines › What changed** (kept in `~/.logos/routines.json`, which wins over the definition); a
-  change there moves `week` (+10 minutes, Sundays) and `check` (+20 minutes) with it.
+  change there moves `week` (+10 minutes, Sundays) and `check` (+20 minutes) with it, so the daily time
+  is 23:39 at the latest.
 
 ## On demand
 

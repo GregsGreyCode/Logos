@@ -18,7 +18,16 @@ export const info = tip;
 async function send(method, path, body) {
   const r = await api(path, { method, body }).catch(() => null);
   const out = r ? await r.json().catch(() => ({})) : {};
-  return { ok: !!(r && r.ok), out };
+  return { ok: !!(r && r.ok), out, status: r ? r.status : 0 };
+}
+
+// The whole list goes with the revision it was read at (7 Dec review: a save from an older copy dropped a model a
+// finished download had added). A list that changed meanwhile is refused with the list as it is now: v takes it,
+// so saving again builds on that.
+async function putModels(v, models, repaint) {
+  const r = await send('PUT', PATH, { models, revision: v.revision });
+  if (r.status === 409 && Array.isArray(r.out.models)) { v.models = r.out.models; v.revision = r.out.revision; repaint(); }
+  return r;
 }
 
 // One sentence: is the PC there, and has it done what the list says.
@@ -93,8 +102,9 @@ function edit(v, m, repaint, { copy = false } = {}) {
     onSave: async () => {
       const one = read();
       if (isNew && v.models.some((x) => x.id === one.id)) return 'Another model already has that name.';
+      if (!isNew && !v.models.some((x) => x.id === m.id)) return 'This model is no longer on the list.';
       const models = isNew ? [...v.models, one] : v.models.map((x) => (x.id === m.id ? one : x));
-      const r = await send('PUT', PATH, { models });
+      const r = await putModels(v, models, repaint);
       if (!r.ok) return r.out.error || 'That did not save just now.';
       repaint();
       return true;
@@ -252,7 +262,9 @@ export function modelPcCard(v, repaint) {
       h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Remove ${m.id}`, onclick: async () => {
         if (!await ask({ title: `Take ${modelName(m.id)} off the PC's list?`, yes: 'Remove', danger: true,
           text: 'Its files stay on the PC. The model server restarts, and an agent set to this model cannot answer until it is set to another.' })) return;
-        const r = await send('PUT', PATH, { models: v.models.filter((x) => x.id !== m.id) });
+        const without = () => v.models.filter((x) => x.id !== m.id);
+        let r = await putModels(v, without(), repaint);
+        if (r.status === 409) r = await putModels(v, without(), repaint);     // on the list as it is now
         if (!r.ok) { status.textContent = r.out.error || 'Could not remove it.'; return; }
         repaint();
       } }, 'Remove'))));

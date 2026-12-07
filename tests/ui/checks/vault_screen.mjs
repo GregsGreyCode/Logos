@@ -96,6 +96,12 @@ ok(await until(async () => /No files match/.test(await desk.locator('.files-list
 await desk.fill('.files-search', '');
 ok(await until(async () => await rows.count() === 10), 'desktop: clearing the search shows them all again');
 ok(await desk.locator('.vault-sort').inputValue() === 'new', 'desktop: and newest first again');
+// 7 Dec review: a slow search cleared before it answers does not come back under the empty box.
+await desk.route('**/files/search?*', async (r) => { await new Promise((ok2) => setTimeout(ok2, 1200)); await r.continue().catch(() => {}); });
+await desk.fill('.files-search', 'whose turn for the bins'); await desk.waitForTimeout(500);
+await desk.fill('.files-search', ''); await desk.waitForTimeout(1600);
+ok(await rows.count() === 10 && await desk.locator('.vault-sort').inputValue() === 'new', `desktop: a search cleared while it runs is dropped (${await rows.count()})`);
+await desk.unroute('**/files/search?*');
 
 // The rows as before
 const photo = desk.locator('.file-row[data-id="a00000000001"]');

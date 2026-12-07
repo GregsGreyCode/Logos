@@ -41,7 +41,7 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
 
   // The Calendar screen: a change waiting.
   let state = { drafts: [{ id: 'c1', calendar: 'personal', title: 'Parcel delivery', start: '2026-12-04 12:00', end: '2026-12-04 16:00', all_day: false,
-    status: 'open', sender: 'shop@shop.example', replaces: 'personal/abc.ics', was: { start: '2026-12-03 08:00', end: '2026-12-03 22:00', location: '' } }],
+    status: 'open', sender: 'shop@shop.example', replaces: 'personal/abc.ics', location: 'Back door', was: { start: '2026-12-03 08:00', end: '2026-12-03 22:00', location: 'Front door' } }],
     added_on_their_own: [], trusted_senders: [], counting: {}, trust_after: 3 };
   const posts = [];
   await page.route('**/api/v2/calendar/drafts', (r) => r.fulfill({ json: state }));
@@ -55,6 +55,7 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
   const card = box.locator('[data-draft="c1"]');
   const t = await card.innerText().catch(() => '');
   ok((await box.locator('.label').textContent()) === 'To change?' && /Change “Parcel delivery”\?/.test(t) && /Now /.test(t) && /Was /.test(t), `${n}: a change shows the new time and the old one`);
+  ok(/, Front door/.test(await card.locator('.cal-draft-was').innerText()) && !/object/.test(t), `${n}: and the old place, as words (7 Dec review)`);
   await card.locator('button', { hasText: 'Change it' }).click(); await page.waitForTimeout(500);
   ok(posts.at(-1)?.join() === 'c1,accept' && /changed to the new time/.test(await page.locator('.cal-note').innerText()), `${n}: Change it accepts it`);
   ok(errs.length === 0, `${n}: no page errors ${errs.join(' | ')}`);

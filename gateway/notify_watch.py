@@ -220,11 +220,11 @@ async def watch_once(app: Any, now: Optional[float] = None) -> int:
                 continue
             if float(item.get("not_before") or 0) > now:
                 continue                                           # a birthday, before the person's morning
-            done.add(key)
             last = cooling.setdefault(username, {})
             cool = cooldown_key(item, group)
             if cool and now - float(last.get(cool) or 0) < COOLDOWN_SECONDS:
-                continue                                           # alerted for this widget or agent a moment ago
+                continue                    # alerted for this widget or agent a moment ago: alerts when that is over
+            done.add(key)                   # 7 Dec review: not before the cool-down (it never alerted then)
             message = {"title": str(item.get("title") or "Logos")[:200], "body": str(item.get("text") or "")[:300],
                        "link": str(item.get("link") or "#/noticeboard"), "room": f"n-{key}"[:120]}
             try:

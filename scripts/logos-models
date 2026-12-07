@@ -217,11 +217,11 @@ def pc(args):
         elif v.get("watcher_state") == "old":
             print(f"the PC's watcher is old (version {v['watcher'] or '?'}, Logos serves {v['watcher_served']}): run the setup line again"
                   + (f"; the PC said: {v['watcher_error']}" if v.get("watcher_error") else ""))
+        if v["error"]:
+            print(f"the PC left out: {v['error']}")
     for d in v.get("downloads") or []:
         state = f"paused while {d.get('game') or 'a game'} runs" if d["state"] == "paused" else d["state"]
         print(f"  downloading {d['name']}: {d['got'] / 2**30:.1f} of {d['size'] / 2**30:.1f} GB ({state})")
-        if v["error"]:
-            print(f"the PC left out: {v['error']}")
     for m in v["models"]:
         extra = "" if m["n_cpu_moe"] is None else f", experts of {m['n_cpu_moe']} layers on the CPU"
         print(f"  {m['id']}: window {m['window']}, {m['parallel']} slot(s), thinking {m['thinking']}, KV {m['kv_cache']}{extra}")

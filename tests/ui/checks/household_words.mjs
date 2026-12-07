@@ -144,9 +144,11 @@ for (const phone of [true, false]) {
   const LISTS = { household: [{ word: 'Zoé', heard_as: ['Zoey'] }], rivers: [{ word: 'Ysolde', heard_as: ['Isolde'] }] };
   const HH = [{ id: 'household', name: 'Household' }, { id: 'rivers', name: 'The Rivers' }];
   const asked = [];
+  let failing = '';
   await page.route(/\/api\/v2\/household-words(\?.*)?$/, (r) => {
     const hid = new URL(r.request().url()).searchParams.get('household') || 'household';
     asked.push(`${r.request().method()} ${hid}`);
+    if (hid === failing) return r.fulfill({ status: 500, json: {} });
     return r.fulfill({ json: { max: 100, words: LISTS[hid], household: hid, household_name: HH.find((x) => x.id === hid).name, households: HH, several: true, names: { count: 0, left_out: 0 } } });
   });
   await page.goto(`${BASE}/#/settings/words`); await page.waitForTimeout(1500);
@@ -156,6 +158,12 @@ for (const phone of [true, false]) {
   await pick.selectOption('rivers'); await page.waitForTimeout(800);
   ok(asked.includes('GET rivers') && await page.locator('.hw-row[data-word="Ysolde"]').count() === 1 && await page.locator('.hw-row[data-word="Zoé"]').count() === 0,
     'several households: choosing another shows its words instead');
+  // 7 Dec review: a household whose words could not be loaded shows none and cannot be saved to (another's list would replace its).
+  failing = 'household';
+  await pick.selectOption('household'); await page.waitForTimeout(800);
+  ok(await page.locator('.hw-row').count() === 0 && await page.locator('.hw-add').isDisabled() && !asked.some((x) => x.startsWith('PUT')),
+    'several households: a list that did not load shows no words, and Add waits');
+  failing = '';
   await page.unroute(/\/api\/v2\/household-words(\?.*)?$/);
   await page.route(/\/api\/v2\/household-words(\?.*)?$/, (r) => r.fulfill({ json: { max: 100, words: LISTS.rivers, household: 'rivers', household_name: 'The Rivers', households: [], several: true } }));
   await page.reload(); await page.waitForTimeout(1500);

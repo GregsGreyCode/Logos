@@ -85,4 +85,24 @@ for (const phone of [true, false]) {
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();
 }
+
+// 7 Dec review: turning the window across the phone/desktop line drew the page again and left the old page's
+// 20-second poll running for good, and the new one's after leaving Settings.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.clock.install();
+  let gets = 0;
+  await page.route('**/api/v2/quick-commands**', (r) => {
+    if (r.request().method() === 'GET' && new URL(r.request().url()).pathname === '/api/v2/quick-commands') gets += 1;
+    return r.fulfill({ json: { household: 'household', enabled: true, house: true, window_s: 120, recent: [], commands: [], heard: [], phrases: [] } });
+  });
+  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('#qc-on', { timeout: 10000 });
+  await page.setViewportSize({ width: 412, height: 915 }); await page.waitForTimeout(800);
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(800);
+  await page.evaluate(() => { location.hash = '#/home'; }); await page.waitForTimeout(1200);
+  const before = gets;
+  for (let i = 0; i < 3; i++) { await page.clock.runFor(21000); await page.waitForTimeout(200); }
+  ok(gets === before, `after two flips and leaving, Quick commands no longer asks (${gets - before} more)`);
+  await page.close();
+}
 await browser.close();

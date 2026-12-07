@@ -209,6 +209,31 @@ def test_a_widget_or_an_agent_alerts_at_most_once_in_half_an_hour(watch):
     feed["items"] = [svc, a1, a2, b1]
     run(restarted, now=t + 4100)
     assert [s[1] for s in sent[2:]] == ["Alex agent is not running", "House agent is not running"]
+    # 7 Dec review: one held back by the cool-down alerts when it is over, if it is still there
+    run(restarted, now=t + 4000 + 1700)
+    assert len(sent) == 4
+    run(restarted, now=t + 4000 + 1801)
+    assert [s[1] for s in sent[4:]] == ["Alex agent is still not running"]
+    run(restarted, now=t + 4000 + 1900)
+    assert len(sent) == 5
+
+
+def test_a_lasting_outage_that_starts_in_the_cool_down_alerts_when_it_is_over(watch):
+    # 7 Dec review: it was marked as alerted and never alerted
+    app, feed, sent = watch
+    t = 1_000_000
+    run(app, now=t)
+    svc = {"id": "widget-services", "kind": "widget", "type": "needs", "title": "Services: 1 down"}
+    feed["items"] = [svc]
+    run(app, now=t + 60)
+    feed["items"] = []
+    run(app, now=t + 300)
+    feed["items"] = [{**svc, "title": "Services: 2 down"}]                  # down again, and stays down
+    for at in range(t + 600, t + 60 + 1800, 120):
+        run(app, now=at)
+    assert [s[1] for s in sent] == ["Services: 1 down"]
+    run(app, now=t + 60 + 1801)
+    assert [s[1] for s in sent] == ["Services: 1 down", "Services: 2 down"]
 
 
 def test_a_birthday_waits_for_the_persons_morning(watch):

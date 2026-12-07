@@ -99,6 +99,17 @@ def test_each_kind_of_step_in_words(step, words):
     assert ro.step_words(ro.check_step(step), "Home") == words
 
 
+def test_a_name_from_the_house_may_have_marks_a_person_would_not_type():
+    # 7 Dec review: "kitchen_ceiling" or "Lamp #2" are the house's names, not formatting
+    assert ro.check_step({"kind": "scene", "scene": "scene.movie_night", "name": "Movie_night", "room": "Den #2"})["name"] == "Movie_night"
+    got = ro.check_step({**KITCHEN_OFF, "entities": ["light.kitchen_ceiling"], "names": {"light.kitchen_ceiling": "light.kitchen_ceiling"},
+                         "what": "kitchen_ceiling"})
+    assert got["names"] == {"light.kitchen_ceiling": "light.kitchen_ceiling"} and got["what"] == "kitchen_ceiling"
+    assert ro.check_step({"kind": "list_add", "list": "To_do #1", "item": "Milk"})["list"] == "To_do #1"
+    with pytest.raises(ro.Invalid):
+        ro.check_step({"kind": "list_add", "list": "To do", "item": "**Milk**"})          # what is typed is still plain words
+
+
 def test_who_does_each_step_and_the_sentence_says_the_agent_by_name():
     a = {"trigger": {"kind": "phrase", "phrases": ["movie time"]},
          "steps": ro.check_steps([CINEMA, KITCHEN_OFF, {"kind": "ask_agent", "text": "what is on tonight"}])}
@@ -113,7 +124,9 @@ def test_who_does_each_step_and_the_sentence_says_the_agent_by_name():
 @pytest.mark.parametrize("step, why", [
     ({"kind": "scene", "scene": "light.kitchen", "name": "x"}, "one of the house's scenes"),
     ({"kind": "scene", "scene": "scene.lounge_cinema"}, "name must be words"),
-    ({"kind": "scene", "scene": "scene.x", "name": "<b>x</b>"}, "plain words only"),
+    ({"kind": "scene", "scene": "scene.x", "name": "<b>x</b>"}, "plain words only, no tags"),
+    ({"kind": "scene", "scene": "scene.x", "name": "x\x00y"}, "plain words only, no tags"),
+    ({**KITCHEN_OFF, "names": {"area.kitchen": "k" * 101}}, "at most 100 characters"),
     ({"kind": "scene", "scene": "scene.x", "name": "x", "transition": 3}, "does not have “transition”"),
     ({"kind": "lights", "on": True}, "at least one room or light"),
     ({"kind": "lights", "entities": [], "names": {}, "what": "x", "on": True}, "at least one room or light"),

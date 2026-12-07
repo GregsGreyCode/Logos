@@ -1022,13 +1022,14 @@ class Requests:
         self.log(f"{agent} staged a picture ({len(data)} bytes)")
         return ref
 
-    def _pictures(self, agent: str, files: Any, now: float) -> Tuple[List[Dict[str, str]], List[str]]:
-        """Upload the pictures named in ``files`` to the page: (attachments, what was not attached and why)."""
+    def _pictures(self, agent: str, files: Any, now: float) -> Tuple[List[Dict[str, str]], List[str], Dict[str, Any]]:
+        """Upload the pictures named in ``files`` to the page: (attachments, what was not attached and why, the staged
+        pictures taken, to put back if the entry is not saved)."""
         if files in (None, "", []):
-            return [], []
+            return [], [], {}
         if not isinstance(files, list) or len(files) > MAX_ATTACHMENTS or not all(isinstance(f, str) for f in files):
             raise Refused(f"files is a list of at most {MAX_ATTACHMENTS} vault ids.")
-        shown, missed = [], []
+        shown, missed, taken = [], [], {}
         for f in files:
             f = f.strip()
             skip = SKIP_NOTE.match(f)
@@ -1039,7 +1040,7 @@ class Requests:
                 self._drop_old(now)
                 got = self._staged.get(f) if ATTACH_REF.match(f) else None
                 if got and got["agent"] == agent:
-                    del self._staged[f]
+                    taken[f] = self._staged.pop(f)
                 else:
                     got = None
             if got is None:
@@ -1050,7 +1051,7 @@ class Requests:
             except Exception as e:
                 self.log(f"{agent} file_request picture FAILED: {type(e).__name__}")
                 missed.append(f"{got['name']}: Docmost did not take it")
-        return shown, missed
+        return shown, missed, taken
 
     def file(self, agent: str, args: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
         import datetime as _dt
@@ -1072,7 +1073,7 @@ class Requests:
             key = (agent, t.strftime("%Y-%m-%d"))
             if self._count.get(key, 0) >= MAX_REQUESTS_A_DAY:
                 raise Refused(f"{MAX_REQUESTS_A_DAY} requests today already; ask the Household Admin to add more by hand.")
-        pictures, missed = self._pictures(agent, args.get("files"), t.timestamp())
+        pictures, missed, taken = self._pictures(agent, args.get("files"), t.timestamp())
         same = (agent, title.casefold())
         with self._lock:
             for k in [k for k, v in self._recent.items() if t.timestamp() - v[0] > SAME_REQUEST]:
@@ -1086,6 +1087,7 @@ class Requests:
                     self.page.append(entry)
             except Exception as e:
                 self.log(f"{agent} file_request FAILED: {type(e).__name__}")
+                self._staged.update(taken)          # 7 Dec review: kept for the retry (they were lost)
                 raise Refused("Docmost did not take it just now; try again in a few minutes, or tell your "
                               "person it was not saved.")
             if earlier is None:

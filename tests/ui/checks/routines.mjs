@@ -28,6 +28,15 @@ for (const phone of [true, false]) {
   ok(await page.locator('.rc-chip[aria-pressed=true]').textContent() === "Gary's agent", `${n}: its filter is on`);
   ok(await page.locator('.rc-card[data-agent]:not([data-agent="gary"])').count() === 0, `${n}: only that agent's routines`);
   ok(await page.locator('.agent-bar').count() === 0 || !(await page.locator('.agent-bar').first().isVisible()), `${n}: no agent bar: it is one page, not an agent's`);
+  if (phone) {
+    // 7 Dec review: cron lines past one plain time on plain days show as written, never "undefineds".
+    const said = await page.evaluate(async () => {
+      const { schedule } = await import('/ui/routines-home.js');
+      return ['0 9 * * 1,3,5', '0 9 * * 1-3', '0 9 * * mon', '0 */2 * * *', '0 9,18 * * *', '0 9 * * 1', '30 7 * * 1-5'].map(schedule);
+    });
+    ok(JSON.stringify(said) === JSON.stringify(['Mon, Wed, Fri 09:00', '0 9 * * 1-3', '0 9 * * mon', '0 */2 * * *', '0 9,18 * * *', 'Mondays 09:00', 'Weekdays 07:30']),
+      `${n}: odd cron lines read right (${said})`);
+  }
 
   // All: one list across agents, grouped by how they start; the agent-managed ones in it, not in a fold.
   await tap(page.locator('.rc-chip[data-agent=all]')); await page.waitForTimeout(300);

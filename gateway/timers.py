@@ -848,10 +848,11 @@ class Store:
     # reading
 
     def live(self, household: Optional[str] = None, who: Optional[str] = None) -> List[Timer]:
-        """Running, paused and ringing timers of a household (and those ``who`` set elsewhere), soonest first."""
+        """Running, paused and ringing timers of a household (and those ``who`` set elsewhere), soonest first.
+        "" is no household (7 Dec review: not one shared by everyone outside one): only ``who``'s then."""
         with self.lock:
             out = [t for t in self.timers.values() if t.state in LIVE
-                   and (household is None or t.household == household or (who and t.who == who))]
+                   and (household is None or (household and t.household == household) or (who and t.who == who))]
         return sorted(out, key=lambda t: (t.state != RINGING, t.end if t.state != PAUSED else self.clock() + (t.left or 0)))
 
     def ringing(self, household: Optional[str] = None) -> List[Timer]:
@@ -879,7 +880,7 @@ class Store:
             said: str = "", then: Optional[Mapping[str, Any]] = None) -> Timer:
         now = self.clock()
         with self.lock:
-            if len(self.live(household)) >= MAX_TIMERS:
+            if len(self.live(household, None if household else who)) >= MAX_TIMERS:
                 raise ValueError("too many timers")
             t = Timer(id=secrets.token_hex(5), label=str(label or "")[:40], duration=int(seconds),
                       end=end if end is not None else now + int(seconds), who=who, where=where, agent=agent,

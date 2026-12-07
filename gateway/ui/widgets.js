@@ -256,7 +256,7 @@ function timers(d, expand, compact) {
   // Taps go to the server one after another, none dropped (4 Dec: a second tap while the first was on its way was lost).
   // `changed` counts the changes made here: a look that set off before one of them answers with the old list, and is
   // not drawn (it put a cancelled timer back for a few seconds).
-  let queue = Promise.resolve(), changed = 0;
+  let queue = Promise.resolve(), changed = 0, form = null;
   const send = (path, body) => {
     changed += 1;
     queue = queue.then(async () => {
@@ -294,11 +294,13 @@ function timers(d, expand, compact) {
       ...QUICK.map((m) => h('button', { type: 'button', class: 'chip w-timer-add', 'aria-label': `Start a ${m}-minute timer`,
         onclick: () => send(TIMERS_URL, { seconds: m * 60 }) }, `${m} min`)),
       h('button', { type: 'button', class: 'chip w-timer-add', 'aria-expanded': String(custom), onclick: () => { custom = !custom; draw(); } }, 'Custom'));
-    if (!custom) return [box];
+    // 7 Dec review: the open form is kept across draws (a tap or a refresh lost what was typed).
+    if (!custom) { form = null; return [box]; }
+    if (form) return [box, form];
     const len = h('input', { type: 'text', class: 'w-timer-len', placeholder: '7 min, 1 h 30', 'aria-label': 'How long', autocomplete: 'off' });
     const lab = h('input', { type: 'text', class: 'w-timer-label', placeholder: 'Name (optional)', 'aria-label': 'Name', maxlength: 40, autocomplete: 'off' });
     const msg = h('span', { class: 'when', role: 'status' });
-    const form = h('form', { class: 'w-timer-custom', onsubmit: async (e) => {
+    form = h('form', { class: 'w-timer-custom', onsubmit: async (e) => {
       e.preventDefault();
       const words = len.value.trim();
       if (!words) { len.focus(); return; }
@@ -316,8 +318,13 @@ function timers(d, expand, compact) {
   function draw() {
     const list = (data && data.timers) || [];
     root.classList.toggle('has-ringing', list.some((t) => t.state === 'ringing'));
-    root.replaceChildren(...(list.length ? [h('div', { class: 'w-timer-list' }, ...list.map(row))] : [h('p', { class: 'when w-timer-none' }, 'No timers')]),
-      ...quick());
+    const parts = [...(list.length ? [h('div', { class: 'w-timer-list' }, ...list.map(row))] : [h('p', { class: 'when w-timer-none' }, 'No timers')]),
+      ...quick()];
+    // A form already on the page stays in it, so its field keeps the focus (and the phone its keyboard).
+    if (form && form.parentNode === root) {
+      for (const c of [...root.children]) if (c !== form) c.remove();
+      parts.filter((p) => p !== form).forEach((p) => root.insertBefore(p, form));
+    } else root.replaceChildren(...parts);
   }
   // Each second: the numbers only (the buttons stay put, so a tap is never lost).
   const tick = () => {
@@ -331,7 +338,7 @@ function timers(d, expand, compact) {
   const look = async () => {
     last = Date.now();
     const was = changed;
-    try { const got = await getJSON(TIMERS_URL); if (got && Array.isArray(got.timers) && was === changed && !root.querySelector('.w-timer-custom')) take(got); } catch (e) { /* next time */ }
+    try { const got = await getJSON(TIMERS_URL); if (got && Array.isArray(got.timers) && was === changed) take(got); } catch (e) { /* next time */ }
   };
   const every = setInterval(() => {
     if (!root.isConnected) { clearInterval(every); return; }
@@ -371,6 +378,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
   let last = null;
   function draw(d) {
     last = d;
+    if (body.querySelector('.w-timer-custom')) return;   // 7 Dec review: not while a timer is being typed in
     if (!d || d.state === 'setup') { setupCard(); return; }
     el.classList.toggle('needs', d.state === 'needs');
     el.classList.toggle('stale', !!d.stale || d.state === 'unreachable');

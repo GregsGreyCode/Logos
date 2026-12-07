@@ -169,3 +169,36 @@ def test_the_health_kind_is_quiet_until_switched_on():
     assert np.level({}, "health") == "quiet" and not np.should_push({}, "health")
     assert np.should_push({"notify_levels": {"health": "alert"}}, "health")
     assert np.GROUP["health"].get("admin")
+
+
+def test_a_doctor_that_could_not_run_once_does_not_alert_again(tmp_path, monkeypatch):
+    sent = []
+
+    async def alert_admins(app, rows):
+        sent.append([r["id"] for r in rows])
+        return 1
+    monkeypatch.setattr(health, "alert_admins", alert_admins)
+    results = [health.rows_of(DOCTOR), health.broken("it took too long"), health.broken("it took too long"),
+               health.rows_of(DOCTOR)]
+    h = health.Health(tmp_path / "health.json", runner=lambda: results.pop(0))
+    for _ in range(4):
+        asyncio.run(h.run("schedule", app=object()))
+    assert sent == [["agents"], ["doctor"]]                # agents still red after the hiccup: not again
+    assert "kept" not in h.read() and h.view()["rows"] == health.rows_of(DOCTOR)
+
+
+def test_a_scheduled_run_waits_for_an_update_in_progress(tmp_path):
+    status = tmp_path / "deploy-status.json"
+    assert not health.deploy_running(status)
+    status.write_text(json.dumps({"state": "running", "started": "2026-12-07T10:00:00Z"}))
+    at = 1796637600.0                                     # 2026-12-07T10:00:00Z
+    assert health.deploy_running(status, now=at + 300)
+    assert not health.deploy_running(status, now=at + health.DEPLOY_WAIT_S)   # a killed deploy is not waited for
+    status.write_text(json.dumps({"state": "done", "started": "2026-12-07T10:00:00Z"}))
+    assert not health.deploy_running(status, now=at + 300)
+    looks, slept = [True, True, False], []
+
+    async def sleep(s):
+        slept.append(s)
+    asyncio.run(health.after_deploy(running=lambda: looks.pop(0), sleep=sleep))
+    assert slept == [health.DEPLOY_LOOK_S] * 2 and looks == []

@@ -144,6 +144,26 @@ def test_the_api_admin_sets_the_watcher_reads_nobody_else(tmp_path, monkeypatch)
     asyncio.run(flow())
 
 
+def test_a_save_from_an_older_list_is_refused_and_keeps_what_was_added_since(tmp_path, monkeypatch):
+    """7 Dec review: the page sends the whole list; one read before a download finished must not drop that model."""
+    role = {"v": "admin"}
+
+    async def flow():
+        async with TestClient(TestServer(_app(tmp_path, monkeypatch, role))) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            h = {"X-CSRF-Token": "t"}
+            r = await (await c.put("/api/v2/models/pc", json={"models": [{"id": "a", "model": GGUF}]}, headers=h)).json()
+            old = r["revision"]
+            await asyncio.to_thread(model_pc.put_model, {"id": "b", "model": GGUF}, tmp_path / "model-pc.json")  # a download finished
+            r = await c.put("/api/v2/models/pc", json={"models": [{"id": "a", "model": GGUF, "window": 4096}], "revision": old}, headers=h)
+            out = await r.json()
+            assert r.status == 409 and out["error"] and [m["id"] for m in out["models"]] == ["a", "b"]
+            r = await c.put("/api/v2/models/pc", json={"models": [{"id": "a", "model": GGUF, "window": 4096}, out["models"][1]],
+                                                       "revision": out["revision"]}, headers=h)
+            assert r.status == 200 and [(m["id"], m["window"]) for m in (await r.json())["models"]] == [("a", 4096), ("b", 135168)]
+    asyncio.run(flow())
+
+
 def test_only_the_watchers_path_is_open_without_a_session():
     assert model_pc.SYNC_PATH in middleware._PUBLIC_PATHS
     assert not any(p.startswith("/api/v2/models/pc") for p in middleware._PUBLIC_PATHS)

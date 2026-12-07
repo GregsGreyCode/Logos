@@ -65,9 +65,15 @@ export function schedule(s) {
     return `Every ${list[1] - list[0]} minutes, from :${two(list[0])}`;
   }
   if (hour === '*') return /^\d+$/.test(min) ? `Hourly at :${two(min)}` : 'Hourly';
+  // 7 Dec review: anything past one plain time on plain days ("*/2", "9,18", "mon", "1-3") shows as written.
+  if (!/^\d+$/.test(hour) || !/^\d+$/.test(min)) return s;
   const at = `${two(hour)}:${two(min)}`;
   const named = { '1-5': 'Weekdays', '0,6': 'Weekends', '6,0': 'Weekends' };
-  return dow === '*' ? `Daily ${at}` : `${named[dow] || `${DAYS[Number(dow) % 7]}s`} ${at}`;
+  if (dow === '*') return `Daily ${at}`;
+  if (named[dow]) return `${named[dow]} ${at}`;
+  if (/^[0-7]$/.test(dow)) return `${DAYS[Number(dow) % 7]}s ${at}`;
+  if (/^[0-7](,[0-7])+$/.test(dow)) return `${dow.split(',').map((d) => DAYS[Number(d) % 7].slice(0, 3)).join(', ')} ${at}`;
+  return s;
 }
 // The times the Routines page sets on a routine someone asked for (editJob): a cron line, or once at a moment.
 const REPEATS = [['daily', 'Every day'], ['weekdays', 'Weekdays'], ['weekends', 'Weekends'],

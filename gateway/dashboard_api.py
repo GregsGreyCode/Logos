@@ -1335,6 +1335,13 @@ def routines_paused(runtime: Any, name: str) -> List[dict]:
     return pt.paused_routines(runtime.env, name, "household" if agent.get("role") == "household" else "person", has)
 
 
+LATEST_CHANGES = 23 * 60 + 39      # "What changed": its check goes 20 minutes later, the same day
+
+
+class ChoiceRefused(ValueError):
+    """A routines choice that cannot be used, with the words to show."""
+
+
 def routines_choice(body: Mapping[str, Any], allowed: Mapping[str, Any]) -> dict:
     """The dashboard's change, checked and turned into the definition's own keys."""
     out: Dict[str, Any] = {}
@@ -1352,7 +1359,10 @@ def routines_choice(body: Mapping[str, Any], allowed: Mapping[str, Any]) -> dict
     if isinstance(c, dict) and "changes" in allowed:
         daily = cron_at(c["time"])
         h, m = int(c["time"][:2]), int(c["time"][3:])
-        later = lambda mins: f"{(h * 60 + m + mins) % 60} {min((h * 60 + m + mins) // 60, 23)}"
+        if h * 60 + m > LATEST_CHANGES:
+            # 7 Dec review: later, the check went before the daily post (its hour was kept at 23) and sent the day twice.
+            raise ChoiceRefused(f"What changed goes at {LATEST_CHANGES // 60}:{LATEST_CHANGES % 60:02d} at the latest.")
+        later = lambda mins: f"{(h * 60 + m + mins) % 60} {(h * 60 + m + mins) // 60}"
         # The week's roll-up ten minutes later on Sundays, and the plain fallback twenty minutes later.
         out["changes"] = {"enabled": bool(c.get("enabled")), "daily": daily,
                           "week": f"{later(10)} * * 0", "check": f"{later(20)} * * *"}
@@ -1408,6 +1418,8 @@ async def handle_routines(request: web.Request) -> web.Response:
         return web.json_response({"routines": allowed, "paused": await asyncio.to_thread(routines_paused, runtime, name)})
     try:
         choice = routines_choice(await request.json(), allowed)
+    except ChoiceRefused as e:
+        return web.json_response({"error": "bad_request", "message": str(e)}, status=400)
     except (ValueError, KeyError, TypeError):
         return web.json_response({"error": "bad_request", "message": "That time or day could not be used."}, status=400)
     before = await asyncio.to_thread(briefing_runs, runtime, name) if "briefing" in choice else None

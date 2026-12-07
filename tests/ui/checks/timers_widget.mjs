@@ -77,6 +77,11 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await until(async () => posts.some(([p, b]) => p === '/api/v2/timers' && b.seconds === 300) && await rows.count() === 3), `${n}: a quick 5 min starts one`);
   await wdg.getByRole('button', { name: 'Custom' }).click();
   await wdg.locator('.w-timer-len').fill('7');
+  // 7 Dec review: a tap on another timer drew the widget again and lost the form and what was typed.
+  await pasta.getByRole('button', { name: /^\+1 min/ }).click();
+  await until(() => posts.filter(([p]) => p === '/api/v2/timers/p1/add').length === 2);
+  await page.waitForTimeout(300);
+  ok(await wdg.locator('.w-timer-len').inputValue() === '7', `${n}: Custom keeps what was typed through a redraw`);
   await wdg.locator('.w-timer-label').fill('Rice');
   await wdg.getByRole('button', { name: 'Start', exact: true }).click();
   ok(await until(async () => posts.some(([p, b]) => p === '/api/v2/timers' && b.seconds === 420 && b.label === 'Rice') && await rows.filter({ hasText: 'Rice' }).count() === 1), `${n}: Custom: 7 (minutes) and a name`);

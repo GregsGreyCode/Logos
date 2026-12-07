@@ -9,7 +9,8 @@ Where it runs:
 
 - **The house speaker** (gateway/voice_converse.py) calls :meth:`FastHome.attempt` before the agent. A
   match is done and answered in a few words ("Done: kitchen lights off."), the conversation closes, and
-  the exchange is handed to the agent's ``logos-fast-home`` plugin to post in its chat (``op: wait``).
+  the exchange is handed to the agent's ``logos-fast-home`` plugin to post in its chat (``op: wait``; its
+  ``ack`` names the held turns it posted, which Logos keeps until then).
 - **The chat** (Matrix: the Logos chat, or any other Matrix app) goes through the agent's ``logos-fast-home`` plugin,
   which posts each short message here first (``op: try``), before the model sees it.
 - **Learning, asked first** (1 Dec: a "Yes." was learnt silently and later switched a light): when the
@@ -95,6 +96,7 @@ WAIT_S = 25.0                   # the plugin's long poll
 HOLD_S = 24 * 3600.0            # a turn the agent could not take, held for its plugin: dropped after a day
 HOLD_MAX = 20                   # ... and at most this many per agent (the oldest go first)
 HELD_FILE = "speaker-held.json"  # in ~/.config/logos (0600): held turns outlive a restart of Logos
+RESEND_S = 60.0                 # a held turn sent but not acknowledged by the plugin: sent again after this
 DEFINITION_FOR = 30.0           # seconds a loaded definition is reused
 TOKEN_FOR = 300.0
 MAX_TEXT = 300                  # a chat message longer than this is not a quick command
@@ -1149,7 +1151,7 @@ class FastHome:
             posts = _fresh(self.posts.get(agent, []), now)
             post = {"heard": heard, "answer": answer, "who": who, "at": now}
             if hold:
-                post["hold"] = True
+                post.update(hold=True, id=secrets.token_hex(6))
             if plain:
                 post.update(plain=True, room=str(room or ""))
             if by == "logos":
@@ -1172,20 +1174,39 @@ class FastHome:
         """The agent's plugin is asking for posts (a long poll now, or one that ended moments ago)."""
         return self.clock() - self.polled.get(agent, -1e9) < WAIT_S + 15
 
-    def _take(self, agent: str) -> List[Dict[str, Any]]:
-        """Everything waiting for the agent, oldest first, as its plugin gets it."""
+    def _take(self, agent: str, acks: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        """Everything waiting for the agent, oldest first, as its plugin gets it.
+
+        ``acks`` (7 Dec review): the held turns the plugin has posted, by id. A plugin that sends them gets each held
+        turn until it says it has it (again after RESEND_S): a poll left open by an agent that just went down takes
+        nothing for good. ``None``: an older plugin, everything goes as it is taken."""
         now = self.clock()
         with self.lock:
             stored = self.posts.pop(agent, [])
             got = _fresh(stored, now)
-            if any(p.get("hold") for p in stored):
+            if acks is not None:
+                done = set(acks)
+                kept = [p for p in got if p.get("hold") and p.get("id") not in done]
+                waiting = {id(p) for p in kept}
+                got = [p for p in got if not p.get("hold") or (id(p) in waiting and now - p.get("sent", -1e9) >= RESEND_S)]
+                for p in got:
+                    if p.get("hold"):
+                        p["sent"] = now
+                if kept:
+                    self.posts[agent] = kept
+                if len(kept) != sum(1 for p in stored if p.get("hold")):
+                    self._save_held()
+            elif any(p.get("hold") for p in stored):
                 self._save_held()
         return [{"heard": p["heard"], "answer": f"{when_heard(p['at'], now)} {p['answer']}", "who": p.get("who", ""),
-                 "at": p["at"], **({"by": p["by"]} if p.get("by") else {})} if p.get("hold") else p for p in got]
+                 "at": p["at"], "id": p.get("id", ""), **({"by": p["by"]} if p.get("by") else {})}
+                if p.get("hold") else p for p in got]
 
-    async def wait_posts(self, agent: str, wait: float = WAIT_S) -> List[Dict[str, Any]]:
+    async def wait_posts(self, agent: str, wait: float = WAIT_S, acks: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         self.polled[agent] = self.clock()
-        got = self._take(agent)
+        got = self._take(agent, acks)
+        if acks is not None:
+            acks = []                       # taken: what comes while waiting is new
         if got:
             return got
         ev = self.waiters.setdefault(agent, asyncio.Event())
@@ -1196,7 +1217,7 @@ class FastHome:
             return []
         finally:
             self.polled[agent] = self.clock()
-        return self._take(agent)
+        return self._take(agent, acks)
 
     # The held turns on disk, ~/.config/logos/speaker-held.json, readable by Logos only: they hold the words heard,
     # so they go as soon as the agent's plugin has them, or after HOLD_S. Nothing else keeps the words.
@@ -1217,7 +1238,7 @@ class FastHome:
             for r in rows if isinstance(rows, list) else ():
                 try:
                     keep.append({"heard": str(r["heard"]), "answer": str(r["answer"]), "who": str(r.get("who") or ""),
-                                 "at": float(r["at"]), "hold": True})
+                                 "at": float(r["at"]), "hold": True, "id": str(r.get("id") or secrets.token_hex(6))})
                 except (KeyError, TypeError, ValueError, AttributeError):
                     continue
             keep = _fresh(keep, now)[-HOLD_MAX:]
@@ -1228,7 +1249,7 @@ class FastHome:
     def _save_held(self) -> None:
         """Write the held turns, or remove the file when none are left. Never raises (they stay in memory)."""
         now = self.clock()
-        data = {a: [{k: p[k] for k in ("heard", "answer", "who", "at")} for p in _fresh(ps, now) if p.get("hold")]
+        data = {a: [{k: p[k] for k in ("heard", "answer", "who", "at", "id") if k in p} for p in _fresh(ps, now) if p.get("hold")]
                 for a, ps in self.posts.items()}
         data = {a: rows for a, rows in data.items() if rows}
         path = self._held_path()
@@ -1362,8 +1383,10 @@ async def handle_agent(request: Any) -> Any:
     if not re.fullmatch(r"[a-z0-9_-]{1,64}", agent) or not valid(agent, token):
         return web.json_response({"error": "forbidden"}, status=403)
     fast: FastHome = request.app["fast_home"]
-    if op == "wait":
-        return web.json_response({"posts": await fast.wait_posts(agent)})
+    if op == "wait":                      # "ack": the held turns the plugin posted (7 Dec review); absent: an older plugin
+        acks = body.get("ack")
+        acks = [str(a)[:40] for a in acks[:100]] if isinstance(acks, list) else None
+        return web.json_response({"posts": await fast.wait_posts(agent, acks=acks)})
     if op == "timer":                     # the agent's set_timer / list_timers / cancel_timer (gateway/timers_api.py)
         from gateway import timers_api
         return web.json_response(await timers_api.agent_op(request.app, agent, body))
@@ -1514,7 +1537,10 @@ async def handle_set(request: Any) -> Any:
         return web.json_response({"error": "bad_request"}, status=400)
     if not isinstance(on, bool):
         return web.json_response({"error": "bad_request"}, status=400)
-    await asyncio.to_thread(lambda: fast.library(hid).set_enabled(on))
+    def switch() -> None:
+        with fast.lock:                 # 7 Dec review: attempt() saves the library it read under the lock
+            fast.library(hid).set_enabled(on)
+    await asyncio.to_thread(switch)
     _audit(user, "quick_commands_" + ("on" if on else "off"), hid)
     return web.json_response(await asyncio.to_thread(fast.listing, hid))
 

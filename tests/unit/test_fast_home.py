@@ -876,6 +876,29 @@ def test_settings_shows_phrases_and_last_actions_with_undo_and_remove(tmp_path, 
     assert outsider == 403                                 # not in the household: none of its lights or phrases
 
 
+def test_the_switch_waits_for_a_quick_command_under_way(tmp_path, monkeypatch):
+    # 7 Dec review: attempt() saves the library it read under the lock; a switch saved meanwhile was lost
+    import gateway.dashboard_api as dash
+    f, _ = fast(tmp_path)
+    monkeypatch.setattr(api, "_runtime", lambda app: Runtime(f.env, {"household": HOUSEHOLD}))
+    monkeypatch.setattr(dash, "_user", lambda r: {"id": "u1", "username": "sam", "display_name": "Sam", "role": "user"})
+
+    async def run():
+        app = web.Application()
+        app["fast_home"] = f
+        api.register(app)
+        async with TestClient(TestServer(app)) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            f.lock.acquire()                               # a quick command under way
+            put = asyncio.ensure_future(c.put(api.SETTINGS_PATH, json={"enabled": False}, headers={"X-CSRF-Token": "t"}))
+            await asyncio.sleep(0.3)
+            during = f.library("household").enabled
+            f.lock.release()
+            return during, await (await put).json()
+    during, off = asyncio.run(run())
+    assert during is True and off["enabled"] is False and f.library("household").enabled is False
+
+
 # ── the agents' plugin ───────────────────────────────────────────────────────────────────────
 
 def _plugin(monkeypatch, tmp_path, conf=True):

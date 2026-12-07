@@ -68,7 +68,7 @@ export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
         actionRow({ title: 'Delete all', short: 'Every recording it kept of your voice.', label: 'Delete all', danger: true, onClick: () => removeAll() }));
     }
     const ws = data.proposals || [];
-    words.replaceChildren(...(ws.length ? [group('Words it learned', { label: 'Words it learned', note: 'From your corrections: speech-to-text now puts these right.' },
+    words.replaceChildren(...(ws.length ? [group('Words it learned', { label: 'Words it learned', note: 'From your household’s corrections: speech-to-text now puts these right.' },
       ...ws.map((w) => setRow({ title: w.word, short: `Was heard as “${w.heard_as}”`, cls: 'vl-word',
         control: button('Remove', async (ev) => {
           ev.target.disabled = true;

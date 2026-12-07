@@ -572,6 +572,9 @@ def learn_words(heard: str, said: str, env: Optional[Mapping[str, str]] = None, 
                 p["created"] = True
             elif wrong.casefold() not in {h.casefold() for h in hit["heard_as"]}:
                 hit["heard_as"].append(wrong)
+                p["appended"] = True
+            else:
+                continue            # 7 Dec review: in the list already (typed in Settings): nothing learned
             hw.save(file, words)
             p["added"] = True
             added.append(word)
@@ -587,7 +590,7 @@ def remove_proposal(key: str, env: Optional[Mapping[str, str]] = None) -> bool:
     p = pairs.get(key)
     if not isinstance(p, dict):
         return False
-    if p.get("added") and not p.get("removed"):
+    if p.get("added") and not p.get("removed") and (p.get("created") or p.get("appended")):
         file = hw.path(env, p.get("household") or None)          # the list it was added to
         words = hw.load(file)
         for e in words:
@@ -656,6 +659,38 @@ def _me(request: Any) -> Dict[str, str]:
     return user
 
 
+def _words_of(app: Any, user: Mapping[str, Any], household: str) -> bool:
+    """Blocking: a learned word's household list (``household``, a proposal's) is the person's own household's, or
+    one they manage, as in Settings › Household words (7 Dec review). With no households, the one list: everyone's."""
+    from gateway import household_words as hw, household_words_api as hwa
+    try:
+        home = hwa.household_for(app, user, household or "")
+    except hwa.NoHousehold:
+        return False
+    if home["id"] is None:
+        return True
+    env = hwa._env_of(app)
+    try:
+        return hw.path(env, home["id"]) == hw.path(env, household or None)
+    except ValueError:
+        return False
+
+
+def _learned(app: Any, user: Mapping[str, Any]) -> List[dict]:
+    """Blocking: the learned words shown to this person (their household's)."""
+    seen: Dict[str, bool] = {}
+    out = []
+    for p in proposals():
+        hid = str(p.get("household") or "")
+        if not p.get("added") or p.get("removed"):
+            continue
+        if hid not in seen:
+            seen[hid] = _words_of(app, user, hid)
+        if seen[hid]:
+            out.append(p)
+    return out
+
+
 def _available() -> bool:
     try:
         from gateway import stt_host
@@ -672,7 +707,7 @@ async def handle_get(request: Any) -> Any:
         "on": await asyncio.to_thread(opted_in, me), "available": await asyncio.to_thread(_available),
         "clips": await asyncio.to_thread(clips, me), "doing": await asyncio.to_thread(doing, None, me),
         "proposals": [{k: p.get(k) for k in ("key", "word", "heard_as", "count")}
-                      for p in await asyncio.to_thread(proposals) if p.get("added") and not p.get("removed")],
+                      for p in await asyncio.to_thread(_learned, request.app, user)],
         "admin": rbac.is_admin(user, "voice_tuning", household=await _speaker_household(request.app)),
         "rules": {"days": RETAIN_DAYS, "max_clips": MAX_CLIPS, "max_mb": MAX_BYTES // (1024 * 1024)}})
 
@@ -769,8 +804,11 @@ async def handle_not_me(request: Any) -> Any:
 
 async def handle_remove_proposal(request: Any) -> Any:
     from aiohttp import web
-    _me(request)
-    if not await asyncio.to_thread(remove_proposal, request.match_info["key"]):
+    user = _me(request)
+    key = request.match_info["key"]
+    if not any(p["key"] == key for p in await asyncio.to_thread(_learned, request.app, user)):
+        return _err(404, "gone", "That word is not there.")
+    if not await asyncio.to_thread(remove_proposal, key):
         return _err(404, "gone", "That word is not there.")
     if "household_words_lock" in request.app:
         from gateway import household_words_api

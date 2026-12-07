@@ -142,6 +142,8 @@ def listed_calendars(cals: Mapping[str, Any]) -> list:
                 listed[-1].update(extra=True, colour=str(c.get("colour") or ""))
                 if c.get("mine"):
                     listed[-1]["mine"] = True
+                if c.get("shared"):             # shared with them to change: its alerts ring them (7 Dec review)
+                    listed[-1]["shared"] = True
     listed.sort(key=lambda c: calendar_order(c["key"]))
     return listed
 

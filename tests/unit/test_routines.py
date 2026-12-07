@@ -161,6 +161,14 @@ def test_a_stored_row_that_no_longer_passes_is_not_shown_and_never_runs(tmp_path
     st.path.write_text(json.dumps(data))
     assert [a["id"] for a in st.all()] == [good["id"]]
     assert st.match("do the thing") is None and st.match("another thing") is None
+    # 7 Dec review: kept in the file as they were when another routine is made, changed or deleted
+    hidden = data["routines"][1:]
+    new = st.create({"trigger": {"kind": "phrase", "phrases": ["bed time"]}, "steps": [{"kind": "say", "text": "Night"}]}, GARY)
+    st.change(good["id"], {"enabled": False})
+    st.delete(new["id"])
+    rows = json.loads(st.path.read_text())["routines"]
+    assert rows[1:] == hidden and rows[0]["id"] == good["id"] and rows[0]["enabled"] is False
+    assert [a["id"] for a in st.all()] == [good["id"]]
 
 
 # ── which one a request starts ───────────────────────────────────────────────────────────────
