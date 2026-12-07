@@ -559,6 +559,16 @@ _HEALTH_ROWS = _health.rows_of([
 HEALTH = {'ran_at': _NOW - 3600, 'by': 'schedule', 'rows': _HEALTH_ROWS, 'counts': _health.counts(_HEALTH_ROWS),
           'running': False, 'wait_s': 0, 'every_h': 6}
 HEALTH_RUNS = []
+# Settings › Home connectors (7 Dec): as gateway/home_connectors.py view() answers, with made-up titles and spaces.
+def _connectors():
+    return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'recent': [
+              {'ts': _NOW - 1800, 'agent': 'household', 'who': 'Household agent', 'title': 'The Made-up Film (2021)', 'asked_by': 'Bela'},
+              {'ts': _NOW - 90000, 'agent': 'household', 'who': 'Household agent', 'title': 'A Made-up Series (2019)', 'asked_by': ''}]},
+            'docmost': {'set_up': True, 'problem': '', 'offered': ['House notes', 'Holiday plans', 'Recipes']},
+            'agents': [{'name': 'household', 'display_name': 'Household agent', 'requests_today': 1, 'waiting': ['Recipes'],
+                        'spaces': [{'id': 's-notes', 'name': 'House notes', 'by': 'gary', 'ts': _NOW - 86400 * 3},
+                                   {'id': 's-plans', 'name': 'Holiday plans', 'by': 'gary', 'ts': _NOW - 7200}]}]}
+CONNECTORS = _connectors()
 # Settings › Speaker › Private requests (4 Dec; gateway/speaker_private.py): on, Home's invitation to your own chat waiting.
 SPEAKER_PRIVATE = {'on': True, 'available': True, 'agent': 'household', 'agent_name': 'Home', 'state': 'invited', 'room': '!own:test'}
 FAKE['/api/v2/voice/timings'] = {'days': 7, 'turns': 46, 'paths': {
@@ -1129,6 +1139,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/speaker/private':
             if 'reset=1' in self.path: SPEAKER_PRIVATE.update(state='invited', on=True)
             return self.send(200, json.dumps(SPEAKER_PRIVATE).encode(), 'application/json')
+        if p == '/api/v2/homelab/connectors':
+            if 'reset=1' in self.path: CONNECTORS.clear(); CONNECTORS.update(_connectors())
+            if 'unset=1' in self.path:
+                CONNECTORS.update(jellyseerr={'set_up': False, 'problem': '', 'per_day': 10, 'recent': []}, agents=[],
+                                  docmost={'set_up': False, 'problem': 'DOCMOST_EMAIL and DOCMOST_PASSWORD are needed', 'offered': []})
+            return self.send(200, json.dumps(CONNECTORS).encode(), 'application/json')
         if p == '/api/v2/health':
             if 'reset=1' in self.path: HEALTH.update(running=False, wait_s=0, ran_at=_NOW - 3600, by='schedule'); HEALTH_RUNS.clear()
             elif HEALTH['running']: HEALTH.update(running=False, wait_s=55, ran_at=_NOW, by='app')   # the run ends at the next ask
@@ -1265,6 +1281,13 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/auth/lock/pin' and method == 'DELETE':
             code, out = lock_api('DELETE', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
+        m = re.fullmatch(r'/api/v2/homelab/spaces/([a-z-]+)/([A-Za-z0-9-]+)', p) if method == 'DELETE' else None
+        if m:      # Settings › Home connectors: take a space away from an agent
+            for a in CONNECTORS['agents']:
+                if a['name'] == m.group(1) and any(s['id'] == m.group(2) for s in a['spaces']):
+                    a['spaces'] = [s for s in a['spaces'] if s['id'] != m.group(2)]
+                    return self.send(200, b'{"ok": true}', 'application/json')
+            return self.send(404, b'{"error": "not_found"}', 'application/json')
         if not p.startswith('/auth/passkeys/'): return self.send_error(501, 'Unsupported method')      # as before these two existed
         if self.locked_out(p): return
         code, out = passkeys_api(method, p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')

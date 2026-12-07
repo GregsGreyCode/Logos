@@ -14,6 +14,7 @@ noticeboard).
 | What changed in the homelab | Built: daily changes and `recent_changes`, read only (docs/daily-changes.md) |
 | Lights and lists in Home Assistant | Built, separate (docs/house.md): a non-admin login, a fixed list of services, locks and heating refused in code |
 | **The gate: a fixed menu, reads at once, changes approved in Logos, everything logged** | **Built here, off by default** (`gateway/homelab_gate.py`) |
+| Connectors on the gate: Jellyseerr (search, request, list) and Docmost spaces (read once approved) | Built (7 Dec), each off until its file is written: docs/home-connectors.md |
 | Lowering the gate | Built (4 Dec): the household admin can lower it in Settings › Permissions; waiting requests are then cancelled |
 | A separate homelab agent in its own sandbox | Not built: the gate is the household agent's for now (see Questions) |
 | What the menu holds, and the homelab side of each change | Not built: needs whoever manages Logos (see Questions) |
@@ -103,6 +104,10 @@ it), never in git. `192.0.2.x` stands for homelab addresses:
   phone alert, for the reason above. A Matrix reply would need Logos to read the chat.
 - **Other agents** have no route of their own: a request through the noticeboard goes to the
   household agent's person, who can then ask in the Home chat. Is that the wanted path?
+
+**Connectors (7 Dec).** A service that needs an argument (a film's title, a page's name) does not fit a menu
+of fixed requests. Jellyseerr and Docmost spaces are connectors on this same gate: a fixed list of actions with
+typed arguments that the gate checks, the same door, token, log and approvers. See docs/home-connectors.md.
 
 **Lowered in Settings › Permissions (4 Dec).** Whoever manages Logos can lower the household agent's "Homelab
 menu" there to Read (no requests for a change) or No access (docs/permissions.md, "Home network"). The gate

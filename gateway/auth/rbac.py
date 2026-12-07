@@ -129,7 +129,9 @@ _CAPS = (
     # 4 Dec: whoever manages Logos only, as the approvers are (homelab_gate.approvers_of: Logos admins); a household
     # admin never answers a homelab request.
     Capability("homelab_approve", LOGOS, "Answer the household agents' homelab requests (as one of their approvers) "
-               "and see the week's answers."),
+               "and see the week's answers. See the home connectors (Jellyseerr, Docmost spaces) in Settings and take "
+               "a Docmost space away from an agent.",
+               ("GET /api/v2/homelab/connectors", "DELETE /api/v2/homelab/spaces/{agent}/{space}")),
     Capability("health", LOGOS, "See Logos's health checks (backups, model server, disk, agents) in Settings › Health "
                "and run them again.",
                ("GET /api/v2/health", "POST /api/v2/health/run")),

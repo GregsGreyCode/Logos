@@ -326,7 +326,7 @@ routines) and tells the page what waits.
 | Lists › Household lists (the household agent) | No access | the `lists-mirror` routine (and its list tools: it has no person) |
 | Calendars › Own calendar: read or change (a person's agent) | No access | the `plan-kinds` routine |
 | Calendars › Household calendar: read or change (the household agent) | No access | the `plan-kinds` routine |
-| Home network › Homelab menu | No access | `homelab_actions`, `homelab_run` (the plugin is left out) |
+| Home network › Homelab menu | No access | `homelab_actions`, `homelab_run`, and the connectors' tools (`jellyseerr_*`, `docmost_space*`): the plugin is left out |
 | Home network › Homelab alerts | No access | both alert tools (the `homelab_alerts` server is left out) |
 | Skills › Take from the household's library | No access | `skills_library_search`, `skills_library_take`, `skills_library_want`, and with a skill store set `skills_store_search`, `skills_store_request` |
 | Speaker › Speaks up unasked | No access | `say_on_speaker` |
@@ -487,7 +487,7 @@ Only the household agent has anything here; a person's agent never has the homel
 
 | Cell | Levels offered | Enforced as |
 |---|---|---|
-| Homelab menu | No access, Read, Suggest (up to the definition's: Suggest only with `homelab.changes: true`) | By Logos's homelab gate, which asks `permission_table.level_of` at each call (`homelab_gate.handle_gate`). No access: 403 `turned_off` for the menu and for every action, with words that name Settings › Permissions. Read: the call is handled as if the definition had no `changes`, so a change is refused (`read_only`) before any admin is asked |
+| Homelab menu | No access, Read, Suggest (up to the definition's: Suggest only with `homelab.changes: true`) | By Logos's homelab gate, which asks `permission_table.level_of` at each call (`homelab_gate.handle_gate`). No access: 403 `turned_off` for the menu and for every action, with words that name Settings › Permissions. Read: the call is handled as if the definition had no `changes`, so a change is refused (`read_only`) before any admin is asked. The connectors on the gate (docs/home-connectors.md) follow the same cell: No access stops them; Read leaves searching Jellyseerr and reading approved Docmost spaces, and refuses a request for a film and a question about a space |
 | Homelab alerts | No access, Read | By the alerts service. Logos writes the agents turned off to `permissions.json` beside the service's config (`AlertsHost.write_permissions`, from `permission_table.alerts_off`); the service reads it at each call (`Service.turned_off`), offers no tools and refuses `recent_alerts` and `alert_history` with words that name Settings › Permissions |
 | Home network and devices | fixed (No access) | No sandbox has a route to any home address: the network policy, proven within boundary.yaml at every start. Nothing to lower, and nothing here could raise it |
 

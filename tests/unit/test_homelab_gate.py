@@ -525,7 +525,7 @@ def test_plugin_sends_only_the_id(monkeypatch, tmp_path):
                     {"agent": "house", "token": "tok", "op": "menu"}]
     tools = []
     p.register(type("Ctx", (), {"register_tool": lambda self, **k: tools.append(k)})())
-    assert [t["name"] for t in tools] == ["homelab_actions", "homelab_run"]
+    assert [t["name"] for t in tools][:2] == ["homelab_actions", "homelab_run"]      # then the connectors (test_home_connectors.py)
     assert "ONLY when a person in this chat asked" in tools[1]["schema"]["description"]
 
 
