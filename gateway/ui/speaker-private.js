@@ -40,7 +40,7 @@ export function speakerPrivateGroup() {
       return actionRow({ title: `Your chat with ${name}`, short: `${name} invited you. Until you join, your private requests go to the household’s chat.`,
         label: 'Join', cls: 'speaker-private-chat', attrs: { 'data-state': 'invited' }, onClick: () => join(data.room) });
     }
-    return actionRow({ title: `Your chat with ${name}`, short: 'Not made yet: it is made the first time you ask something private, or now.',
+    return actionRow({ title: `Your chat with ${name}`, short: 'Not made yet: made the first time you ask something private.',
       label: 'Make it', cls: 'speaker-private-chat', attrs: { 'data-state': 'none' }, onClick: () => make() });
   }
   function draw() {
@@ -60,7 +60,7 @@ export function speakerPrivateGroup() {
   }
   const row = (sw) => setRow({ title: `Private requests go to my chat with ${data.agent_name}`, labelFor: 'speaker-private', cls: 'speaker-private-row',
     short: 'Once the speaker knows your voice: your own things, not in the household’s chat.',
-    more: [`When the speaker knows your voice, what you ask ${data.agent_name} about your own things goes to your own chat with it, not the household’s.`, 'Your own things: your email, your reminders, your energy budget and calendar suggestions, a private calendar of yours. Logos tells them by what the agent looked at, not by your words.',
+    more: ['Your own things: your email, your reminders, your energy budget and calendar suggestions, a private calendar of yours. Logos tells them by what the agent looked at, not by your words.',
       'The lights, the shared lists, the household calendar and timers stay in the household’s chat, and so does everything when the speaker is not sure it is you.'],
     control: sw });
   function load() {
