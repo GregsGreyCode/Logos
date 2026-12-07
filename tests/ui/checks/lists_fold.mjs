@@ -50,7 +50,7 @@ for (const phone of [true, false]) {
   // One board, no sections
   ok(await page.locator('.lists-board').count() === 1 && await page.locator('.lists-board > .list-card').count() === 3, `${n}: one board with every list on it`);
   ok(await page.locator('.lists-sec h2').count() === 0 && !/^(Yours|Shared)$/m.test(await page.locator('.lists-body').innerText()), `${n}: no "Yours" and "Shared" headings`);
-  ok(/initial marks a list only you see/.test(await page.locator('.lists-whose').textContent()), `${n}: a line says what the badges mean`);
+  ok(/Your initial: only you see it/.test(await page.locator('.lists-whose').textContent()), `${n}: a line says what the badges mean`);
   ok(await page.locator('.lists-new').isVisible(), `${n}: one New list`);
 
   // Folded at first
