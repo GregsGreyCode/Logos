@@ -216,6 +216,10 @@ def render(rows: List[dict], model: Optional[bool], needs: Mapping[str, bool], v
     metric("logos_brain_bytes", "gauge", "Disk the agent's brain uses (with its history).", [({"agent": a}, b.get("kb", 0) * 1024) for a, b in br.items()])
     metric("logos_brain_last_commit_timestamp_seconds", "gauge", "When the brain was last saved to its history (0: never).", [({"agent": a}, b.get("last_commit", 0)) for a, b in br.items()])
     metric("logos_brain_sync_conflicts", "gauge", "Conflict copies left in the brain from when it was synced to phones (the same page changed in two places).", [({"agent": a}, b.get("conflicts", 0)) for a, b in br.items()])
+    metric("logos_routines", "gauge", "The agent's routines by kind (built_in: briefing, digest, what changed; timed: asked for, "
+           "at a time; spoken: when you say) and whether they are on.",
+           [({"agent": a, "kind": k, "state": s}, (rs.get(k) or {}).get(s, 0)) for a, rs in sorted((x.get("routines") or {}).items())
+            for k in ("built_in", "timed", "spoken") if k in (rs or {}) for s in ("on", "off")])
     metric("logos_noticeboard_open_requests", "gauge", "Requests waiting on the agent's person (questions, shared changes, reminders).", [({"agent": a}, n) for a, n in sorted((x.get("requests") or {}).items())])
     metric("logos_widget_needs", "gauge", "1 when the Home widget's last check needs someone.", [({"widget": k}, int(v)) for k, v in sorted(needs.items())])
     return "\n".join(out) + "\n"
@@ -227,12 +231,14 @@ REQUEST_KINDS = ("question", "shared_change", "reminder")
 async def gather_extra(app: web.Application, runtime: Any, rows: List[dict]) -> Dict[str, Any]:
     """Jobs, brains and the noticeboard; whatever cannot be read is left out, never invented."""
     from gateway import agent_stats
-    out: Dict[str, Any] = {"jobs": {}, "brain": {}, "requests": {}}
+    from gateway import agent_figures
+    out: Dict[str, Any] = {"jobs": {}, "brain": {}, "requests": {}, "routines": {}}
     if runtime is None:
         return out
     for r in rows:
         out["jobs"][r["agent"]] = await asyncio.to_thread(agent_stats.jobs, runtime, r["agent"])
         out["brain"][r["agent"]] = await asyncio.to_thread(agent_stats.brain, runtime, r["agent"])
+        out["routines"][r["agent"]] = await asyncio.to_thread(agent_figures.routines, app, runtime, r["agent"])
     client = app.get("noticeboard_client")
     if client is None:
         try:

@@ -1,5 +1,6 @@
 // Settings › Quick commands (1 Dec): light commands done at once. A row in Settings saying On or Off; its page has
-// the switch, the commands (3 Dec: one row each, its phrases on its own page, checks/quick_commands_edit.mjs), the last
+// the switch, the commands (7 Dec: a row to Routines › Built in, where they are listed; each one's own page is
+// checks/quick_commands_edit.mjs), the last
 // quick commands (Undo while it can, who did it), and the phrases left to the agent with Remove.
 // Generic rooms and made-up people. Honours $PORT.
 import { createRequire } from 'module';
@@ -56,8 +57,9 @@ for (const phone of [true, false]) {
     `${n}: what it did, the words, and who`);
   ok(await first.locator('button', { hasText: 'Undo' }).count() === 1 && await page.locator('.qc-row[data-id="a0"] button').count() === 0,
     `${n}: Undo only while it still can`);
-  ok(await page.locator('.qc-commands .qc-command').count() === 1 && /Lounge lights · off/.test(await page.locator('.qc-commands').textContent())
-    && /1 phrase · used 3 times/.test(await page.locator('.qc-commands').textContent()), `${n}: the commands, how many phrases and how often used`);
+  // 7 Dec: the commands are listed in Routines › Built in (checks/routines_built_in.mjs); here, one row that goes there.
+  ok(await page.locator('.qc-commands .qc-command').count() === 0 && await page.locator('.qc-commands .qc-to-routines a[href="#/agents?section=built-in"]').count() === 1
+    && /1 command · in Routines › Built in/.test(await page.locator('.qc-commands').textContent()), `${n}: the commands are a row that goes to Routines, saying how many`);
   ok(/Undone twice/.test(await page.locator('.qc-blocked .qc-row[data-key="turn on counter"]').textContent()), `${n}: a phrase undone twice is left to the agent`);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   ok(wide, `${n}: no sideways scroll`);

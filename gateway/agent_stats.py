@@ -6,6 +6,7 @@ minutes so a frequent scrape costs nothing:
 - jobs: the agent's own Python reads hermes's job list and run history (``cron/jobs.json`` and ``cron/executions.db``,
   opened immutable, so it needs no write to a read-only volume): per job, when it last ran, last succeeded, whether the
   last run failed, and how many runs and failures there were in the last 24 hours;
+- schedule: each job's name and whether it is on (for the routines counted, gateway/agent_figures.py);
 - brain: pages, disk, the last commit's time and conflict copies left from syncing (alpine/git, on the brain volume).
 """
 from __future__ import annotations
@@ -41,6 +42,15 @@ for jid, status, fin, claimed in db.execute("select job_id, status, finished_at,
         o["runs24"] += 1
         o["fail24"] += int(status != "completed")
 print(json.dumps(out))
+'''
+
+# Each job, whether it is on: the agent's own Python on hermes's job list (7 Dec, for the routines counted on the
+# Activity page and in logos_routines). Names stay here: only counts leave gateway/agent_figures.py.
+_SCHEDULE = r'''
+import json
+d = json.load(open("/opt/data/cron/jobs.json"))
+print(json.dumps([{"name": j.get("name") or "", "on": bool(j.get("enabled", True)) and j.get("state") != "paused",
+                   "state": j.get("state") or ""} for j in (d.get("jobs", []) if isinstance(d, dict) else d)]))
 '''
 
 _BRAIN = r'''
@@ -97,6 +107,18 @@ def jobs(runtime: Any, agent: str, now: float = 0.0) -> Optional[Dict[str, Dict[
         out = _run(runtime, f"logos-home-{agent}", "/opt/data", "/usr/local/bin/python3", AGENT_IMAGE, ["-c", _JOBS])
         return parse_jobs(out) if out is not None else None
     return _cached(("jobs", agent), now or time.time(), fetch)
+
+
+def schedule(runtime: Any, agent: str, now: float = 0.0) -> Optional[list]:
+    """``[{name, on, state}]``, every job the agent has, or None. Blocks: run it in a thread."""
+    def fetch():
+        out = _run(runtime, f"logos-home-{agent}", "/opt/data", "/usr/local/bin/python3", AGENT_IMAGE, ["-c", _SCHEDULE])
+        try:
+            got = json.loads(out) if out is not None else None
+        except ValueError:
+            return None
+        return got if isinstance(got, list) else None
+    return _cached(("schedule", agent), now or time.time(), fetch)
 
 
 def brain(runtime: Any, agent: str, now: float = 0.0) -> Optional[Dict[str, int]]:

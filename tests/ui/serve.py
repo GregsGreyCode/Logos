@@ -390,6 +390,7 @@ def _quick():
                         {'id': 'scene.bedroom_relax', 'name': 'Relax', 'room': 'Bedroom'},
                         {'id': 'scene.kitchen_bright', 'name': 'Bright', 'room': 'Kitchen'}]}
     cat = _fh.Catalogue.build(house)
+    _QUICK_CAT.append(cat)
     with tempfile.TemporaryDirectory() as d:
         lib = _fh.Library({'HOME': d}, 'household', clock=lambda: now - 3600)
         desk = lib.create(_fh.entry_for(['area.office'], True, 80, cat), ['work mode', 'the disk lights on', 'start work', 'desk time', 'office bright please'], cat)
@@ -411,7 +412,37 @@ def _quick():
     targets.sort(key=lambda t: (t['kind'] != 'room', t['name'].lower()))
     scenes = sorted(house['scenes'], key=lambda x: (x['room'].lower(), x['name'].lower()))
     return out, {'targets': targets, 'scenes': scenes, 'reachable': True}, desk
+_QUICK_CAT = []
 FAKE['/api/v2/quick-commands'], FAKE['/api/v2/quick-commands/house'], _QUICK_DESK = _quick()
+# Routines › Built in (7 Dec): what Logos understands by itself and the household's own wordings, as
+# gateway/understood_api.py answers: the real model (gateway/understood.py, its checks against the made-up house
+# above), the wordings kept here in memory (POST /__understood starts again). checks/routines_built_in.mjs.
+from gateway import understood as _und
+def _understood_seed():
+    return [{'id': 'w0000aa01', 'say': "what's the hour", 'means': 'basic.time', 'by': 'gary', 'at': 1795300000.0}]
+UNDERSTOOD = {'wordings': _understood_seed()}
+def understood_view():
+    q = FAKE['/api/v2/quick-commands']
+    return {'household': 'household', 'households': [], 'can_edit': True, 'house': True, 'enabled': True,
+            'kinds': _und.catalogue_view(), 'blanks': _und.blanks_view(), 'max': _und.MAX_WORDINGS,
+            'wordings': [_und.wording_view(w) for w in UNDERSTOOD['wordings']], 'commands': q['commands']}
+def understood_api(method, p, body):
+    ctx = _und.context(_QUICK_CAT[0], ['Shopping list', 'To do'], None, {}, UNDERSTOOD['wordings'])
+    if method == 'POST' and p == '/api/v2/understood/check':
+        return 200, {'problem': _und.problem(body.get('say') or '', body.get('means') or '', ctx)}
+    if method == 'POST' and p == '/api/v2/understood/wordings':
+        why = _und.problem(body.get('say') or '', body.get('means') or '', ctx)
+        if why: return 409, {'error': 'refused', 'message': why}
+        new = {'id': 'w%08x' % (len(UNDERSTOOD['wordings']) + 0xbb00), 'say': _und.tidy(body['say']), 'means': body['means'], 'by': 'gary', 'at': 1795300000.0}
+        UNDERSTOOD['wordings'].append(new)
+        return 200, {**understood_view(), 'id': new['id']}
+    m = re.fullmatch(r'/api/v2/understood/wordings/(w[0-9a-f]{8})', p)
+    if method == 'DELETE' and m:
+        left = [w for w in UNDERSTOOD['wordings'] if w['id'] != m.group(1)]
+        if len(left) == len(UNDERSTOOD['wordings']): return 404, {'error': 'refused', 'message': 'That wording is no longer there.'}
+        UNDERSTOOD['wordings'] = left
+        return 200, understood_view()
+    return 404, {'error': 'not_found'}
 # Routines that start with a phrase (6 Dec): Gary's agent has three, made by the real model (gateway/routines.py) as
 # the gateway answers them: a timer then a line; one that is off, with a phrase that is also a quick command (the page
 # warns); and one with a scene, lights and a last step for the agent, with two runs kept (one with a step that
@@ -1325,6 +1356,11 @@ class H(http.server.BaseHTTPRequestHandler):
             got = vault_get(p, {k: v[0] for k, v in _u.parse_qs(self.path.partition('?')[2]).items()})
             if got is not None: return self.send(200, json.dumps(got).encode(), 'application/json')
             if p.endswith('/content'): return self.send(200, b'%PDF-1.4 fake', 'application/pdf')
+        m = re.match(r'^/api/v2/agents/(\w+)/figures$', p)          # the agent at a glance (7 Dec, gateway/agent_figures.py)
+        if m:
+            return self.send(200, json.dumps({'home_bytes': 1_340_000_000, 'vault_files': 214, 'vault_bytes': 812_000_000, 'brain_pages': 96,
+                                              'brain_bytes': 4_200_000, 'routines': {'built_in': {'on': 2, 'off': 0}, 'timed': {'on': 3, 'off': 1},
+                                                                                     'spoken': {'on': 2, 'off': 0}}}).encode(), 'application/json')
         m = re.match(r'^/api/v2/agents/(\w+)/timeline$', p)
         if m and m.group(1) in TIMELINES:
             q = dict(x.split('=', 1) for x in (self.path.split('?', 1)[1].split('&') if '?' in self.path else []) if '=' in x)
@@ -1341,6 +1377,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps(ROOM_LEVELS_WANT).encode(), 'application/json')
         if p == '/__room_levels': return self.send(200, json.dumps(ROOM_LEVELS).encode(), 'application/json')
         if p == '/api/v2/routines': return self.send(200, json.dumps(routines_home()).encode(), 'application/json')
+        if p == '/api/v2/understood': return self.send(200, json.dumps(understood_view()).encode(), 'application/json')
         if re.match(r'^/api/v2/agents/gary/jobs/[0-9a-f]+$', p):
             code, out = job_detail(p.rsplit('/', 1)[1]); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__job_edits': return self.send(200, json.dumps(JOB_EDITS).encode(), 'application/json')
@@ -1361,6 +1398,9 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/__job_edits': JOB_EDITS.clear(); return self.send(200, b'{}', 'application/json')
+        if p == '/__understood': UNDERSTOOD['wordings'] = _understood_seed(); return self.send(200, b'{}', 'application/json')
+        if p.startswith('/api/v2/understood/'):
+            code, out = understood_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         m = re.match(r'^/api/v2/agents/gary/jobs/([0-9a-f]+)/(edit|run|pause|resume|remove)$', p)
         if m:
             JOB_EDITS.append({'job': m.group(1), 'action': m.group(2), **body})
@@ -1455,6 +1495,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     a['spaces'] = [s for s in a['spaces'] if s['id'] != m.group(2)]
                     return self.send(200, b'{"ok": true}', 'application/json')
             return self.send(404, b'{"error": "not_found"}', 'application/json')
+        if method == 'DELETE' and p.startswith('/api/v2/understood/'):
+            code, out = understood_api('DELETE', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if not p.startswith('/auth/passkeys/'): return self.send_error(501, 'Unsupported method')      # as before these two existed
         if self.locked_out(p): return
         code, out = passkeys_api(method, p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')

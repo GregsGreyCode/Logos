@@ -17,7 +17,8 @@ taken, no light is switched, nothing is posted, counted, learnt or logged but th
 **Yes only for** what the fixed handlers of ``voice/converse`` do at once from the words alone, asked in the same
 order with the same matchers: stopping a ringing timer, a timer or alarm command with its length or time, the
 time, the date, the volume and the music, "stop", one of the agent's routine phrases, and a light or scene command
-the house has (``FastHome.whole``). **No** for everything else, which then waits for Home Assistant exactly as
+the house has (``FastHome.whole``); a household's own wording of one of these (Routines › Built in) counts as
+what it means, rewritten here as ``voice/converse`` rewrites it. **No** for everything else, which then waits for Home Assistant exactly as
 before: anything for the agent, a follow-up without the wake word (it may answer a question, which only
 ``voice/converse`` knows), lists (people pause between the things they add), words that end as if more is coming
 ("… for", "… and", a comma), and whenever anything here fails or takes too long. English and French, as the
@@ -104,6 +105,11 @@ async def whole(app: Any, text: str, env: Optional[Mapping[str, str]] = None) ->
         words = voice_converse.without_wake(text, agent, definition)
         if more_coming(words):
             return False
+        # 7 Dec: the household's own wordings, as voice/converse uses them (gateway/understood_api.py): the same
+        # words for every check below, and for FastHome.whole. A follow-up never gets here (above), so no question
+        # can be waiting for these words.
+        from gateway import understood_api
+        words = await understood_api.at_entry(app, agent, definition, words)
         try:
             names = [p["phrase"] for p in wake_host.phrases_of(agent, definition or {})]
         except Exception:

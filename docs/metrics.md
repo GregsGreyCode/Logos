@@ -47,6 +47,7 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 | `logos_job_last_run_failed{agent,job}` | 1 when the latest run failed or was missed |
 | `logos_job_runs_24h{agent,job}`, `logos_job_failures_24h{agent,job}` | runs in the last day, and those that failed (a script job exits cleanly when the model is off, so those show as successful) |
 | `logos_brain_pages{agent}`, `logos_brain_bytes{agent}` | pages in the brain and the disk it uses (with history) |
+| `logos_routines{agent,kind,state}` | the agent's routines, counted: `kind` built_in (briefing, digest, what changed), timed (asked for, at a time) or spoken (when you say); `state` on or off. Never a name (7 Dec) |
 | `logos_brain_last_commit_timestamp_seconds{agent}` | when the brain was last saved to its history |
 | `logos_brain_sync_conflicts{agent}` | conflict copies waiting to be sorted out, left from when brains were synced to phones |
 | `logos_noticeboard_open_requests{agent}` | requests waiting on the agent's person |

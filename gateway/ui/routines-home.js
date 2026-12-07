@@ -16,10 +16,15 @@
 // Pause, Delete (it said "ask the agent" before). The household agent's routines are changed only by a household admin
 // (``editable`` from the server, which checks each change again: dashboard_api.may_change_routines); its other people
 // see them, read only.
+// 7 Dec ("an easy way for users to see what the automatically understood commands that Logos can achieve are ... user
+// modifiable"): a third group, Built in, between the two: what Logos answers by itself, the household's own wordings of
+// it, and its quick commands (built-in.js). It is the household's, so the agent filter leaves it as it is.
+// #/agents?section=built-in opens the page there (Settings › Quick commands links to it).
 import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, sheet, icon, ICONS, focusIfKeyboard } from './util.js';
 import { tip, toggle } from './setting.js';
 import { builderHref, stepShort } from './routines.js';
 import { movableAdd } from './add-move.js';
+import { builtInItems, UNDERSTOOD } from './built-in.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -152,6 +157,10 @@ export async function routinesHome(root) {
   const search = h('input', { type: 'search', class: 'rc-search', placeholder: 'Search routines', 'aria-label': 'Search routines',
     autocomplete: 'off', enterkeyhint: 'search', oninput: () => { words = search.value.trim().toLowerCase(); draw(); } });
   const list = h('div', { class: 'rc-lists' }, loading('cards', 3));
+  // What Logos understands by itself (Built in): asked beside the routines; the page does without it if it fails.
+  let built = null;
+  const understood = getJSON(UNDERSTOOD).catch(() => null);
+  const toBuiltIn = query().get('section') === 'built-in';
   root.replaceChildren(h('div', { class: 'page rc-page' },
     h('header', { class: 'rc-head' }, h('h1', {}, 'Routines'), newBtn), search, filters, note, list));
   const done = () => { alive = false; stillAdd(); };
@@ -160,6 +169,7 @@ export async function routinesHome(root) {
     list.replaceChildren(h('div', { class: 'notice' }, 'Routines could not be loaded just now.'));
     return done;
   }
+  built = await understood;
   if (!alive) { stillAdd(); return () => {}; }
   // Yours first (your own agent, then the household's), then those you see as an admin.
   const order = (a) => (a.yours ? (a.household ? 1 : 0) : 2);
@@ -184,10 +194,11 @@ export async function routinesHome(root) {
     opener.append(...[h('span', { class: 'rc-name' }, it.name),
       h('span', { class: 'rc-when' }, it.when),
       it.does ? h('span', { class: 'rc-does' }, it.does) : null,
-      h('span', { class: 'rc-meta' }, h('span', { class: 'rc-who' }, it.who),
+      h('span', { class: 'rc-meta' }, it.who ? h('span', { class: 'rc-who' }, it.who) : null,
         it.last ? h('span', { class: `rc-last rc-last-${it.last.state}` }, lastWords(it.last)) : null,
+        it.note ? h('span', { class: 'rc-wordings' }, it.note) : null,
         it.key === justSaved ? h('span', { class: 'rc-saved', role: 'status' }, 'Saved') : null)].filter(Boolean));     // (append prints a null)
-    const el = h('article', { class: `card rc-card${it.on === false ? ' off' : ''}${it.cls ? ` ${it.cls}` : ''}`, 'data-key': it.key, 'data-agent': it.agent.name }, opener);
+    const el = h('article', { class: `card rc-card${it.on === false ? ' off' : ''}${it.cls ? ` ${it.cls}` : ''}`, 'data-key': it.key, 'data-agent': it.agent ? it.agent.name : null }, opener);
     if (it.on !== null && it.on !== undefined) {
       const sw = toggle({ label: `${it.name}: on or off`, checked: it.on, onChange: async (on, e) => {
         e.target.disabled = true;
@@ -272,7 +283,7 @@ export async function routinesHome(root) {
     }
     // How the agent keeps itself going (Logos sets these up): listed like the rest, last, with nothing to switch.
     for (const j of jobs.filter((x) => x.managed && !PART_OF_BUILT_IN.has(x.name))) {
-      out.push({ key: `keep:${a.name}:${j.id}`, agent: a, name: j.label, when: schedule(j.schedule), does: '', who: `Built in · ${n}`,
+      out.push({ key: `keep:${a.name}:${j.id}`, agent: a, name: j.label, when: schedule(j.schedule), does: '', who: `Upkeep · ${n}`,
         last: jobLast([j]), on: null, cls: 'rc-keep',
         open: () => info(j.label, [`${schedule(j.schedule)}. Part of how ${n} keeps itself going: Logos sets it up, and there is nothing to change.`, lastWords(jobLast([j])) + '.']) });
     }
@@ -498,7 +509,7 @@ export async function routinesHome(root) {
     });
   };
   // Every word a card shows, to search in.
-  const matches = (it) => !words || [it.name, it.when, it.does, it.who, it.last ? lastWords(it.last) : '']
+  const matches = (it) => !words || [it.name, it.when, it.does, it.who, it.last ? lastWords(it.last) : '', it.note || '', it.words || '']
     .join(' ').toLowerCase().includes(words);
   const FOLD_KEY = 'logos.routines.folded';
   const folded = () => { try { const v = JSON.parse(localStorage.getItem(FOLD_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
@@ -514,11 +525,12 @@ export async function routinesHome(root) {
   }
   // A group folds to its heading and count (kept on this device); while searching it is open, and gone if nothing in it
   // matches.
-  function section(cls, title, tipLines, items, empty) {
+  // `after`: more under the cards; `plain`: one card after another whatever the filter (Built in: the household's).
+  function section(cls, title, tipLines, items, empty, { after = null, plain = false, open = false } = {}) {
     const more = tip(title, ...tipLines);
-    const closed = !words && folded().includes(cls);
+    const closed = !words && !open && folded().includes(cls);
     const body = h('div', { class: 'rc-group-body', id: `${cls}-body`, hidden: closed || null },
-      more.more, !items.length ? empty : several() ? h('div', { class: 'rc-cards rc-rows' }, ...rows(items)) : h('div', { class: 'rc-cards' }, ...items.map(card)));
+      more.more, !items.length ? empty : several() && !plain ? h('div', { class: 'rc-cards rc-rows' }, ...rows(items)) : h('div', { class: 'rc-cards' }, ...items.map(card)), after);
     const fold = h('button', { type: 'button', class: 'rc-fold', 'aria-expanded': String(!closed), 'aria-controls': `${cls}-body`,
       onclick: () => {
         const open = body.hidden;
@@ -536,6 +548,7 @@ export async function routinesHome(root) {
     const said = together(shown.flatMap(spokenItems).filter(matches));
     // Built in ones of the agent's own last; the rest as they come (built-in times, then ones asked for, then paused).
     const timed = together(shown.flatMap(timedItems).filter(matches).sort((x, y) => (x.cls === 'rc-keep') - (y.cls === 'rc-keep')));
+    const builtIn = builtInItems(built, { redraw: draw, say }).filter(matches);
     // Nothing yet is just that (7 Dec: the templates offered here were "a bit force-fed"; New routine has the builder).
     const starters = h('p', { class: 'when rc-empty' }, 'Nothing yet.');
     const notices = shown.filter((a) => a.yours).map((a) => (a.stopped
@@ -546,22 +559,34 @@ export async function routinesHome(root) {
       newBtn.hidden = true;
       return;
     }
-    search.hidden = !shown.some((a) => (a.spoken || []).length || a.timed);
-    if (words && !said.length && !timed.length) {
+    search.hidden = !shown.some((a) => (a.spoken || []).length || a.timed) && !built;
+    if (words && !said.length && !timed.length && !builtIn.length) {
       list.replaceChildren(h('p', { class: 'when rc-none' }, `No routine matches “${search.value.trim()}”.`));
       return;
     }
     list.replaceChildren(...[...notices, words && !said.length ? null :
       section('rc-say', 'When you say', ['Say the phrase to the agent at a speaker, or write it in its chat. Logos does the steps straight away, without the model.',
         'A step that asks the agent is done by the agent, so it takes longer.'], said, starters),
+      !built || (words && !builtIn.length) ? null : section('rc-built', 'Built in', ['What Logos answers by itself, at once, without the model.',
+        'Open one to add your own way of saying it: your words, with the same blanks.',
+        'Quick commands are the household’s own: words that switch lights or a scene, or add to a list.'], builtIn, h('p', { class: 'when rc-empty' }, 'Nothing yet.'),
+      { plain: true, open: openBuiltIn,
+        after: built.house && !words ? h('a', { class: 'btn quiet rc-new-quick', href: '#/settings/quick/new' }, 'New quick command') : null }),
       words && !timed.length ? null : section('rc-time', 'At a time', ['Started by the clock and done by the agent: briefings, digests, reminders you asked it for.',
         'Built-in ones are part of how the agent keeps itself going; there is nothing to set on them.',
         'To add one, use New routine and tell the agent what and when.'], timed, h('p', { class: 'when rc-empty' }, 'Nothing yet.'))].filter(Boolean));
   }
+  // #/agents?section=built-in: Built in open and in view, once.
+  let openBuiltIn = toBuiltIn;
   async function reload() {
     const d = await getJSON('/api/v2/routines').catch(() => null);
     if (d && alive) { data = d; agents.splice(0, agents.length, ...(d.agents || []).sort((x, y) => order(x) - order(y) || x.display_name.localeCompare(y.display_name))); draw(); }
   }
   draw();
+  if (openBuiltIn) {
+    const sec = list.querySelector('.rc-group.rc-built');
+    if (sec) sec.scrollIntoView({ block: 'start' });
+    openBuiltIn = false;
+  }
   return done;
 }

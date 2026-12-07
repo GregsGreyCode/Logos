@@ -409,3 +409,46 @@ def test_brain_sync_and_noticeboard_numbers_and_the_helpers_are_read_only():
     agent_stats.brain(types.SimpleNamespace(runner=R()), "q", now=1)
     run = seen[1]
     assert run[run.index("--entrypoint") + 1] == "sh" and "--network" in run and run[run.index("-v") + 1].endswith(":ro")
+
+
+def test_routines_on_and_off_are_counted_by_kind_never_named(tmp_path, monkeypatch):
+    """7 Dec: how many routines an agent has, on and off, for the Activity page and /metrics (gateway/agent_figures.py)."""
+    import json as _j, subprocess, sys as _s
+    from gateway import agent_figures, agent_stats, dashboard_api, routines_api
+    (tmp_path / "cron").mkdir()
+    (tmp_path / "cron" / "jobs.json").write_text(_j.dumps({"jobs": [
+        {"id": "a1", "name": "brain-commit", "enabled": True},                       # Logos's own housekeeping: not a routine
+        {"id": "b2", "name": "weekly-digest", "enabled": True},                      # built in: counted from the definition
+        {"id": "c3", "name": "dentist-reminder", "enabled": True, "state": "scheduled"},
+        {"id": "d4", "name": "daily-question", "enabled": False, "state": "paused"},
+        {"id": "e5", "name": "one-off", "enabled": False, "state": "completed"}]}))  # done: not counted
+    out = subprocess.run([_s.executable, "-c", agent_stats._SCHEDULE.replace("/opt/data", str(tmp_path))], capture_output=True, text=True, check=True).stdout
+    monkeypatch.setattr(agent_stats, "schedule", lambda runtime, agent: _j.loads(out))
+    monkeypatch.setattr(dashboard_api, "routines_view", lambda runtime, agent: {"briefing": {"enabled": True}, "digest": {"enabled": False}})
+
+    class Store:
+        def all(self):
+            return [{"name": "Tea time", "enabled": True}, {"name": "Goodnight", "enabled": True}]
+    monkeypatch.setattr(routines_api, "store", lambda app, agent: Store())
+    got = agent_figures.routines({}, object(), "gary")
+    assert got == {"built_in": {"on": 1, "off": 1}, "timed": {"on": 1, "off": 1}, "spoken": {"on": 2, "off": 0}}
+    a = ROWS[0]["agent"]
+    text = metrics.render(ROWS, None, {}, {}, None, None, {"routines": {a: got}})
+    for line in (f'logos_routines{{agent="{a}",kind="timed",state="on"}} 1', f'logos_routines{{agent="{a}",kind="spoken",state="on"}} 2',
+                 f'logos_routines{{agent="{a}",kind="built_in",state="off"}} 1'):
+        assert line in text, line
+    assert "dentist" not in text and "Tea time" not in text
+    monkeypatch.setattr(agent_stats, "schedule", lambda runtime, agent: None)          # could not be read: left out
+    assert "timed" not in agent_figures.routines({}, object(), "gary")
+
+
+def test_the_activity_glance_has_disk_vault_brain_and_routines(monkeypatch):
+    from gateway import agent_figures, agent_stats, vault_stats
+    monkeypatch.setattr(vault_stats, "read", lambda runtime, agent: {"files": 12, "bytes": 3_000_000, "home_kb": 2048})
+    monkeypatch.setattr(agent_stats, "brain", lambda runtime, agent: {"pages": 40, "kb": 100})
+    monkeypatch.setattr(agent_figures, "routines", lambda app, runtime, agent: {"spoken": {"on": 1, "off": 0}})
+    assert agent_figures.figures({}, object(), "gary") == {"home_bytes": 2097152, "vault_files": 12, "vault_bytes": 3_000_000,
+                                                            "brain_pages": 40, "brain_bytes": 102400, "routines": {"spoken": {"on": 1, "off": 0}}}
+    monkeypatch.setattr(vault_stats, "read", lambda runtime, agent: None)
+    monkeypatch.setattr(agent_stats, "brain", lambda runtime, agent: None)
+    assert agent_figures.figures({}, object(), "gary") == {"routines": {"spoken": {"on": 1, "off": 0}}}

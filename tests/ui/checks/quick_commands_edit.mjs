@@ -1,5 +1,6 @@
 // Settings › Quick commands, edited by hand (3 Dec: "commands understand multiple wordings", and the wordings
-// the speaker mishears added by hand). At a desktop (1440) and a phone (412): the commands one per row; one opened,
+// the speaker mishears added by hand). At a desktop (1440) and a phone (412): the commands one card each (7 Dec: in
+// Routines › Built in, its own page still Settings' and going back there); one opened,
 // a phrase added, a phrase that already means something else refused with the reason, a phrase removed, the
 // brightness changed; a new command made from something heard at the speaker; something heard added to a command;
 // a command deleted. Starts from serve.py's made-up commands (made by the real library); a small stand-in for the
@@ -14,6 +15,8 @@ const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const SEED = await (await fetch(`${BASE}/api/v2/quick-commands`)).json();
 const HOUSE = await (await fetch(`${BASE}/api/v2/quick-commands/house`)).json();
+const UNDERSTOOD = await (await fetch(`${BASE}/api/v2/understood`)).json();
+const BUILT = '#/agents?section=built-in';
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // The library's skeleton (gateway/fast_home.skeleton), enough for these words.
 const skel = (t) => t.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w && !['the', 'a', 'an', 'my', 'our', 'please', 'just'].includes(w))
@@ -73,31 +76,39 @@ for (const phone of [false, true]) {
     if (path === '/heard/forget') { state.heard = body.key ? state.heard.filter((x) => x.key !== body.key) : []; return r.fulfill({ json: state }); }
     return r.fulfill({ json: state });
   });
+  // Routines › Built in lists the commands this stand-in holds.
+  await page.route('**/api/v2/understood', (r) => r.fulfill({ json: { ...UNDERSTOOD, commands: state.commands } }));
+  const quickCard = (id) => page.locator(`.rc-built .rc-card[data-key="quick:${id}"]`);
+  const toRoutines = async () => { await page.goto(`${BASE}/${BUILT}`); await page.waitForSelector('.rc-built .rc-quick', { timeout: 10000 }); await page.waitForTimeout(400); };
   const desk = SEED.commands.find((c) => c.phrases.length === 5);
   const lounge = SEED.commands.find((c) => c.how === 'off');
   const status = () => page.locator('.settings-body [role="status"].when').last().textContent();
 
-  // The list: each command one row, what it does and how many phrases.
-  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('.qc-command', { timeout: 10000 }); await page.waitForTimeout(500);
-  const rows = page.locator('.qc-commands .qc-command');
-  ok(await rows.count() === SEED.commands.length, `${n}: the commands are listed, one row each (${await rows.count()})`);
-  const deskRow = page.locator(`.qc-command[data-id="${desk.id}"]`);
-  ok(/Office lights · on, 80%/.test(await deskRow.textContent()) && /5 phrases/.test(await deskRow.textContent()), `${n}: a row says what it does and how many phrases`);
-  const oneLine = await rows.evaluateAll((rs) => rs.every((r) => r.querySelector('.st-title').getBoundingClientRect().height < 30));
+  // The list (Routines › Built in): each command one card, what it does and its other phrases.
+  await toRoutines();
+  const rows = page.locator('.rc-built .rc-quick');
+  ok(await rows.count() === SEED.commands.length, `${n}: the commands are listed, one card each (${await rows.count()})`);
+  const deskRow = quickCard(desk.id);
+  ok(/Office lights · on, 80%/.test(await deskRow.textContent()) && /2 more/.test(await deskRow.textContent()), `${n}: a card says what it does and its other phrases`);
+  const oneLine = await rows.evaluateAll((rs) => rs.every((r) => r.querySelector('.rc-name').getBoundingClientRect().height < 30));
   ok(oneLine, `${n}: each command's title is one line`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll on Routines`);
+  await page.locator('.rc-group.rc-built').screenshot({ path: `${OUT}/quick-edit-list-${n}.png` });
+  // Settings › Quick commands keeps what the speaker heard.
+  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('.qc-heard-row', { timeout: 10000 }); await page.waitForTimeout(500);
   ok(await page.locator('.qc-heard .qc-heard-row').count() === SEED.heard.length && /3 times/.test(await page.locator('.qc-heard').textContent()),
     `${n}: what the speaker heard and did not understand, with how often`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll on the list`);
-  await page.screenshot({ path: `${OUT}/quick-edit-list-${n}.png`, fullPage: phone });
   await page.locator('.qc-heard-group').screenshot({ path: `${OUT}/quick-edit-heard-${n}.png` });
 
   // One command: its phrases, what it does.
-  await tap(deskRow.locator('.st-open')); await page.waitForSelector('.qc-phrase', { timeout: 8000 }); await page.waitForTimeout(400);
-  ok(page.url().endsWith(`#/settings/quick/${desk.id}`), `${n}: the row opens the command's page`);
+  await toRoutines();
+  await tap(deskRow.locator('.rc-open')); await page.waitForSelector('.qc-phrase', { timeout: 8000 }); await page.waitForTimeout(400);
+  ok(page.url().endsWith(`#/settings/quick/${desk.id}`), `${n}: the card opens the command's page`);
   ok(await page.locator('.qc-phrases .qc-phrase').count() === 5 && /the disk lights on/.test(await page.locator('.qc-phrases').textContent()), `${n}: its phrases, the misheard one too`);
   ok(/Office/.test(await page.locator('.qc-lights .st-pick').textContent()) && await page.locator('#qc-cmd-on').isChecked(), `${n}: what it does: the lights, on`);
-  if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings/quick"]').isVisible(), `${n}: a back arrow to Quick commands`);
-  else ok(await page.locator('.qc-back[href="#/settings/quick"]').isVisible(), `${n}: a way back to all quick commands`);
+  if (phone) ok(await page.locator(`.topbar .topbar-back[href="${BUILT}"]`).isVisible(), `${n}: a back arrow to Routines`);
+  else ok(await page.locator(`.qc-back[href="${BUILT}"]`).isVisible(), `${n}: a way back to all the commands, in Routines`);
   await page.screenshot({ path: `${OUT}/quick-edit-command-${n}.png`, fullPage: phone });
 
   // Add a phrase.
@@ -129,10 +140,11 @@ for (const phone of [false, true]) {
     `${n}: the brightness is saved with what else it does`);
   ok(/on, 60%/.test(await page.locator('.qc-name').textContent()) && /60%/.test(await status()), `${n}: the page says the new brightness`);
 
-  // Back to the list: something heard, made a new command.
-  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('.qc-heard-row', { timeout: 8000 }); await page.waitForTimeout(400);
-  ok(/Office lights · on, 60%/.test(await page.locator(`.qc-command[data-id="${desk.id}"]`).textContent()) && /5 phrases/.test(await page.locator(`.qc-command[data-id="${desk.id}"]`).textContent()),
+  // Back to the list: the change shows. Then something heard, made a new command.
+  await toRoutines();
+  ok(/Office lights · on, 60%/.test(await quickCard(desk.id).textContent()) && /2 more/.test(await quickCard(desk.id).textContent()),
     `${n}: the list shows the change`);
+  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('.qc-heard-row', { timeout: 8000 }); await page.waitForTimeout(400);
   const disc = page.locator('.qc-heard-row', { hasText: 'turn on the disc lamp' });
   await tap(disc.locator('.qc-add-to')); await page.waitForTimeout(300);
   ok(await page.getByRole('dialog').locator('.qc-pick').count() === state.commands.length, `${n}: Add to… offers the commands`);
@@ -154,7 +166,9 @@ for (const phone of [false, true]) {
   await tap(page.locator('.qc-heard-row', { hasText: 'lounch lights off' }).locator('.qc-add-to')); await page.waitForTimeout(300);
   await tap(page.getByRole('dialog').locator(`.qc-pick[data-id="${lounge.id}"] .st-open`)); await page.waitForTimeout(500);
   ok(calls.at(-1)[1] === `/commands/${lounge.id}/phrases` && calls.at(-1)[2].text === 'lounch lights off', `${n}: Add to… adds it to the command picked`);
-  ok(await page.locator('.qc-heard-group').isHidden() && /3 phrases/.test(await page.locator(`.qc-command[data-id="${lounge.id}"]`).textContent()), `${n}: the list shows it`);
+  ok(await page.locator('.qc-heard-group').isHidden(), `${n}: it leaves the heard list`);
+  await toRoutines();
+  ok(/lounch lights off/.test(await quickCard(lounge.id).textContent()), `${n}: the list shows it`);
 
   // Delete the new command: red, last, asked first.
   const made_id = state.commands[0].id;
@@ -163,8 +177,8 @@ for (const phone of [false, true]) {
   ok(last && /st-danger/.test(await page.locator('.qc-delete button').getAttribute('class')), `${n}: Delete command is red, and last`);
   await tap(page.locator('.qc-delete button'));
   await tap(page.getByRole('dialog').getByRole('button', { name: 'Delete' }));
-  ok(await until(() => calls.at(-1)[1] === `/commands/${made_id}/delete` && page.url().endsWith('#/settings/quick')), `${n}: Delete removes it and goes back to the list`);
-  ok(await page.locator(`.qc-command[data-id="${made_id}"]`).count() === 0, `${n}: it is gone from the list`);
+  ok(await until(() => calls.at(-1)[1] === `/commands/${made_id}/delete` && page.url().endsWith(BUILT)), `${n}: Delete removes it and goes back to the list`);
+  ok(await until(async () => await page.locator('.rc-built .rc-quick').count() > 0 && await quickCard(made_id).count() === 0), `${n}: it is gone from the list`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();
 }

@@ -1163,14 +1163,20 @@ async def handle_converse(request: "Any") -> "Any":
     # Timers (2 Dec; gateway/timers_api.py): "set a pasta timer for 8 minutes", "how long left?", "cancel the
     # timer" are done at once, without the agent, for anyone at the speaker (a guest cooking too). Before the voice
     # checks: a timer is nobody's private business. "The pasta one or the eggs one?" listens for the answer.
-    timed = await timers_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition), device,
+    # 7 Dec: the household's own wordings ("countdown {time}", Routines › Built in; gateway/understood_api.py): the
+    # words without the wake word become their meaning once, here, so every branch below sees the same words. Not
+    # while a question waits for its answer on this speaker. What the agent is handed, if it comes to that, is as said.
+    from gateway import fast_home_api, understood_api
+    meant = await understood_api.at_entry(request.app, agent, definition, without_wake(text, agent, definition),
+                                         f"speaker:{device}", fast_home_api.offer_context(agent, session_id=session_id))
+    timed = await timers_api.at_speaker(request.app, agent, definition, meant, device,
                                         who.username if who is not None and who.known else "", lang)
     if timed.handled:
         return timer_answer(timed)
     # The time, the date, the speaker's volume, and "stop"/"never mind" with nothing to stop (3 Dec;
     # gateway/speaker_basics.py): what Home Assistant's local intents answered at once, answered here, for anyone.
     rr["tried"].append("basic")
-    basic = await _basics(request.app, agent, definition, text, device, lang, session_id)
+    basic = await _basics(request.app, agent, definition, meant, device, lang, session_id)
     if basic is not None:
         stats.basics[basic.intent] = stats.basics.get(basic.intent, 0) + 1
         logger.info("voice: %s (%d since start)", basic.intent, stats.basics[basic.intent])
@@ -1212,7 +1218,7 @@ async def handle_converse(request: "Any") -> "Any":
     # before the quick commands: a phrase that is both starts the routine.
     from gateway import routines_api
     rr["tried"].append("routine")
-    auto = await routines_api.at_speaker(request.app, agent, definition, without_wake(text, agent, definition),
+    auto = await routines_api.at_speaker(request.app, agent, definition, meant,
                                             device, who.username if who is not None and who.known else "", lang)
     if auto.ask_agent:
         # Its last step is the agent's ("ask_agent"): the turn goes on below exactly as any spoken request does, with
@@ -1236,7 +1242,7 @@ async def handle_converse(request: "Any") -> "Any":
     if not routine["ask"]:
         rr["tried"] += ["list", "quick_command", "scene"]
     quick = fast_home_api.Result() if routine["ask"] else await fast_home_api.at_speaker(
-        request.app, agent, definition, without_wake(text, agent, definition),
+        request.app, agent, definition, meant,
         device, who.username if who is not None and who.known else "", lang, session_id)
     if quick.handled:
         took = time.monotonic() - started

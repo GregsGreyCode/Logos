@@ -9,11 +9,17 @@
 // may have taught one that adds a fixed item to a household list ("we're out of milk"): shown like the others, its
 // phrases editable, what it does said in words (delete it to change that).
 // The same rows as every Settings page (setting.js): one line each, a switch, a value with ›, or a small button.
+// 7 Dec: the commands themselves are listed on the Routines page (Built in, built-in.js), beside everything else Logos
+// understands by itself; a row here goes there. A command's own page is still this file's (quickCommandHref), and
+// goes back to Routines.
 import { h, api, getJSON, when, loading, emptyState, sheet, ask } from './util.js';
 import { setRow, group, button, actionRow, openRow, valueButton, toggle, choice, intro, blocks, overrule } from './setting.js';
 
 const PATH = '/api/v2/quick-commands';
 const HREF = '#/settings/quick';
+// Where the household's commands are listed (7 Dec), and where a command's page goes back to.
+export const BUILT_IN_HREF = '#/agents?section=built-in';
+export const quickCommandHref = (id) => `${HREF}/${encodeURIComponent(id)}`;
 const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you', you: 'Added by you', blocked: 'Undone twice' };
 const LEVELS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 let handOn = '';                    // "New command from this": the words heard, for the new command's page
@@ -49,7 +55,7 @@ function listPage(body) {
     e.target.disabled = !!(data && data.lowered);
   } });
   const sw_ = sw.input;
-  const commands = h('div', { class: 'rows qc-commands' }, loading('rows', 2));
+  const commands = h('div', { class: 'rows qc-commands' });
   const heard = h('div', { class: 'rows qc-heard' }, loading('rows', 1));
   const recent = h('div', { class: 'rows qc-recent' }, loading('rows', 2));
   const blocked = h('div', { class: 'rows qc-blocked' });
@@ -62,7 +68,7 @@ function listPage(body) {
         more: ['At the speaker and in the chat: “kitchen lights off”, “dim the lounge”. Say “undo” or “no, the lounge” within two minutes to put one right.',
           h('p', { id: 'qc-on-help' }, 'Off: the agent works out every request itself, a little slower.')],
         control: sw })),
-    group('Commands', { list: commands, cls: 'qc-commands-group' }),
+    group('', { list: commands, cls: 'qc-commands-group', label: 'Commands' }),
     heardGroup,
     group('Last quick commands', { list: recent }),
     blockedGroup,
@@ -76,12 +82,6 @@ function listPage(body) {
     if (!ok) { msg.textContent = out.message || 'That did not work just now.'; return false; }
     msg.textContent = out.message || done;
     return true;
-  }
-
-  function commandRow(c) {
-    const n = c.phrases.length;
-    return openRow({ title: title(c), short: [plural(n, 'phrase'), c.uses ? `used ${plural(c.uses, 'time')}` : ''].filter(Boolean).join(' · '),
-      href: `${HREF}/${encodeURIComponent(c.id)}`, cls: 'qc-command', attrs: { 'data-id': c.id }, label: `${title(c)}: ${plural(n, 'phrase')}` });
   }
 
   // "Add to…": a sheet with the commands to add it to, and a new one.
@@ -139,9 +139,9 @@ function listPage(body) {
       text: 'Turned off in Settings › Permissions by an admin. What was chosen here is kept.' });
     if (!data.house) msg.textContent = 'Home Assistant is not on for your household, so there are no quick commands.';
     const cmds = data.commands || [];
-    commands.replaceChildren(...cmds.map(commandRow),
-      actionRow({ title: 'New command', short: 'Pick the lights, then the words that do it.', label: 'New', cls: 'qc-new', btnCls: 'qc-new-btn',
-        btnAttrs: { 'aria-label': 'New command', disabled: data.house ? null : '' }, onClick: () => { handOn = ''; location.hash = `${HREF}/new`; } }));
+    // The commands are on the Routines page (7 Dec): one row that goes there.
+    commands.replaceChildren(openRow({ title: 'Commands and wordings', short: `${plural(cmds.length, 'command')} · in Routines › Built in`,
+      href: BUILT_IN_HREF, cls: 'qc-to-routines', label: 'Commands and wordings, in Routines' }));
     const hs = data.heard || [];
     heardGroup.hidden = !hs.length;
     heard.replaceChildren(...hs.map(heardRow), ...(hs.length ? [actionRow({ title: 'Clear the list', short: plural(hs.length, 'thing') + ' heard', label: 'Clear', danger: true, cls: 'qc-clear',
@@ -170,7 +170,7 @@ function commandPage(body, id, wide) {
   handOn = '';
   const msg = h('p', { class: 'when', role: 'status' });
   const box = blocks({ cls: 'qc-one' }, loading('rows', 4));
-  body.replaceChildren(...(wide ? [h('a', { href: HREF, class: 'st-back qc-back' }, '‹ All quick commands')] : []), box);
+  body.replaceChildren(...(wide ? [h('a', { href: BUILT_IN_HREF, class: 'st-back qc-back' }, '‹ Routines')] : []), box);
 
   const cmd = () => (isNew ? null : (data.commands || []).find((c) => c.id === id));
   const targets = () => (house && house.targets) || [];
@@ -299,7 +299,7 @@ function commandPage(body, id, wide) {
     const c = cmd();
     if (!isNew && !c) {
       box.replaceChildren(emptyState({ icon: 'bulb', heading: 'This command is no longer here', text: 'It was deleted, or made one with another.',
-        action: { label: 'All quick commands', href: HREF } }));
+        action: { label: 'Routines', href: BUILT_IN_HREF } }));
       return;
     }
     const w = now();
@@ -360,7 +360,7 @@ function commandPage(body, id, wide) {
           e.target.disabled = true;
           const { ok, out } = await send('POST', `${PATH}/commands/${encodeURIComponent(id)}/delete`, {});
           if (!ok) { msg.textContent = out.message || 'That did not work just now.'; e.target.disabled = false; return; }
-          location.hash = HREF;
+          location.hash = BUILT_IN_HREF;
         } })));
     }
     box.replaceChildren(...parts, msg);

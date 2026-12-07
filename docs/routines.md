@@ -8,6 +8,9 @@ are on one page, **Agents › (agent) › Routines**, grouped by how they start:
 | **At a time** | by the clock (a schedule) | one: the agent is asked to do something (the morning briefing, the digest, what you asked it to do every day) | hermes cron jobs in the agent's sandbox, as before: [agent-jobs.md](agent-jobs.md), [briefing.md](briefing.md) |
 | **When you say** | a phrase said to the agent at the house speaker, or written in its chat | several, in order, done by Logos at once; the last may ask the agent | Logos itself (6 Dec): this page |
 
+A third group, **Built in** (7 Dec), between the two, is what Logos understands by itself and the household's own
+wordings of it: [Built in](#built-in) below.
+
 **The page (7 Dec)**: one Routines page lists every routine you may see, across agents, with a search over every
 card's words and the two groups folding to their heading and count. On a phone its round + moves where you hold and
 drag it, as the Calendar's (`gateway/ui/add-move.js`). A routine you asked the agent for opens in a sheet that changes
@@ -36,8 +39,8 @@ for:
 > "Alexa, it's tea time" → a 3 minute tea timer starts → three minutes later the speaker says "Your teas are
 > ready".
 
-They are not quick commands (Settings › Quick commands: one light, scene or list change per phrase, per household,
-learnt as you go). A routine belongs to one agent, has several steps, and is made on purpose.
+They are not quick commands (one light, scene or list change per phrase, per household, learnt as you go; listed in
+Routines › Built in, see [Built in](#built-in) below). A routine belongs to one agent, has several steps, and is made on purpose.
 
 ## What exists today
 
@@ -186,3 +189,69 @@ A new **trigger** (a calendar event, someone coming home):
 Code: `gateway/routines.py` (the model, the runs), `gateway/routines_api.py` (running, routes, the agent's door),
 `gateway/ui/routines.js` (the page). Tests: `tests/unit/test_routines.py`, `tests/unit/test_routine_steps.py`,
 `tests/ui/checks/routines_said.mjs`.
+
+## Built in
+
+7 Dec: "an easy way for users to see what the automatically understood commands that Logos can achieve are and
+where they can find them ... user modifiable". The Routines page has a group **Built in**, between "When you say"
+and "At a time": what Logos answers by itself, at once, without the model. Code: `gateway/understood.py` (the
+catalogue, the wordings, the checks; pure), `gateway/understood_api.py` (the routes and the rewrite at each
+entry), `gateway/ui/built-in.js` (the section and its sheets). Tests: `tests/unit/test_understood.py`,
+`tests/ui/checks/routines_built_in.mjs`.
+
+**What it shows.** One card per kind, in this order: Timers and alarms, Time, date and volume (the speaker only),
+Lists, Lights, Scenes, Undo, Robot vacuum. Each says where it works (Speaker, or Speaker and chat), an example or
+two, and how many of the household's wordings it has. A card opens a sheet: examples, the household's wordings
+(each with Remove), **Add a way to say it**, and the sentences it understands, with their blanks
+(`set a timer for {time}`). The household's quick commands (`gateway/fast_home.py`'s library) are cards too, and
+open their own page, as before (`#/settings/quick/<id>`, which now goes back to Routines). Settings › Quick commands
+keeps the switch, the recent commands with Undo, what was heard and not understood, and the phrases undone twice;
+its list of commands is a row that comes here (`#/agents?section=built-in`). The search covers all of it, examples
+and wordings included. The agent filter leaves Built in as it is: it is the household's. English only; the French
+light commands work as before, and are not listed.
+
+**Wordings.** A wording is the household's own sentence for one of the sentences above: "countdown {time}" means
+"set a timer for {time}". Anyone in the household may add or remove one; it works at every speaker and in every
+chat of the household's agents. The rule for blanks: a wording has **every blank of the sentence it means, each
+once, and no other**, at least one word of its own, and a word between two blanks. A sentence without blanks takes
+a wording without blanks. (So a fixed light or scene, "make it cosy", is a quick command, not a wording: a wording
+keeps the blanks.) At most 12 words, 80 characters, 100 wordings a household. A blank takes one to six words, as
+said: "countdown ten minutes" gives "set a timer for ten minutes", accents kept.
+
+**The rewrite.** Before anything else looks at it, the whole request is compared with the household's wordings:
+case and the punctuation at its ends ignored, spaces collapsed, "please" and the like aside (at the speaker, the
+wake word too). One that matches becomes what it means, once, and goes on as if that had been said. It is done at each
+entry, once: the chat (`fast_home_api.handle_agent`, before timers), the speaker (`voice_converse.handle_converse`,
+on the words without the wake word) and the end-of-speech guess (`voice_complete.whole`, whose words then go to
+`FastHome.whole`). Never while Logos waits for an answer to its own question ("which one?", a list, a scene, an
+offer): that answer is left as it is. What the agent is handed, and what is kept as heard, are the words as said.
+The log says only which wording was used (its id), never the words.
+
+**The checks**, on save and as it is typed (`POST …/check`), with a short reason when refused:
+
+- the wording, its blanks filled with a sample (`10 minutes`, `milk`, the house's first room, list and scene where
+  the house is reachable), must not already mean something: a timer command, the speaker's basics, a list
+  command, a robot vacuum command, an answer to a question, a spoken routine of one of the household's agents, a
+  light, scene or quick command, or another wording (either way round);
+- what it means, filled with the stand-in samples, must be understood by its kind's matcher, so a wording never
+  points at something Logos no longer understands.
+
+**Where they are kept.** `<LOGOS_HOME>/fast-home/<household>.wordings.json` (`~/.logos` by default), beside the quick commands, readable by the
+Logos account only, written whole under a lock:
+
+    {"version": 1, "wordings": [
+      {"id": "w3fa9c2d1", "say": "countdown {time}", "means": "timer.set", "by": "sam", "at": 1765000000.0}]}
+
+A row that no longer passes (a hand edit, a meaning a newer Logos dropped) is left out when read.
+
+**Routes** (anyone in the household; `?household=` for whoever manages several, as household words; changes need
+the CSRF header and are audited `wording_added` / `wording_removed`):
+
+    GET    /api/v2/understood                       the kinds, their sentences and blanks, the wordings, the quick commands
+    POST   /api/v2/understood/check                 {say, means} → {problem}: "" when it may be saved
+    POST   /api/v2/understood/wordings              {say, means}: 409 with the reason when refused
+    DELETE /api/v2/understood/wordings/{id}
+
+**A new sentence or kind**: its line in `understood.KINDS` (an id, the sentence with its blanks, examples), a matcher
+in `understood.understood` if it is a new kind, and a new blank in `BLANKS` with a sample that its matcher
+understands. `tests/unit/test_understood.py` checks every sentence is understood with its samples.

@@ -18,6 +18,39 @@
 import { h, getJSON, none, loading, reveal } from './util.js';
 import { agentBar } from './agents-void.js';
 
+// The agent at a glance (7 Dec): disk, vault, brain, routines on and off (gateway/agent_figures.py). Its own line, filled
+// when it answers (the numbers can take a few seconds the first time), and kept across redraws of the page.
+export function bytesWords(n) {
+  if (!(n > 0)) return '0 MB';
+  const units = [['GB', 1e9], ['MB', 1e6], ['kB', 1e3]];
+  for (const [u, s] of units) if (n >= s) return `${(n / s).toFixed(n / s < 10 ? 1 : 0)} ${u}`;
+  return `${n} B`;
+}
+export function glanceWords(f) {
+  const parts = [];
+  if (f.home_bytes != null) parts.push(`${bytesWords(f.home_bytes)} on disk`);
+  if (f.vault_files != null) parts.push(`${f.vault_files.toLocaleString()} file${f.vault_files === 1 ? '' : 's'} in its vault (${bytesWords(f.vault_bytes)})`);
+  if (f.brain_pages != null) parts.push(`${f.brain_pages.toLocaleString()} brain page${f.brain_pages === 1 ? '' : 's'} (${bytesWords(f.brain_bytes)})`);
+  const r = f.routines || {};
+  const kinds = Object.values(r);
+  if (kinds.length) {
+    const on = kinds.reduce((n, k) => n + (k.on || 0), 0), off = kinds.reduce((n, k) => n + (k.off || 0), 0);
+    parts.push(`${on} routine${on === 1 ? '' : 's'} on${off ? `, ${off} off` : ''}`);
+  }
+  return parts;
+}
+function glanceRow(name) {
+  const el = h('p', { class: 'when act-glance', 'aria-live': 'polite' });
+  el.hidden = true;
+  const refresh = () => getJSON(`/api/v2/agents/${encodeURIComponent(name)}/figures`).then((f) => {
+    const parts = glanceWords(f || {});
+    el.hidden = !parts.length;
+    el.replaceChildren(h('strong', {}, 'This agent '), parts.join(' · '));
+  }).catch(() => {});
+  refresh();
+  return { el, refresh };
+}
+
 // The one set of words for how a run ended.
 export const OUTCOMES = {
   done: { word: 'Done', cls: 'good' },
@@ -464,6 +497,7 @@ export async function activityView(root, name) {
   page.append(h('h1', {}, 'Activity'), loading('rows', 6));
   const yours = getJSON('/api/v2/agents').then((d) => d.agents || []).catch(() => []);
   const digest = digestCard();
+  const glance = glanceRow(name);
 
   async function fetchRange(fresh) {
     if (!fresh && got.has(s.range)) return got.get(s.range);
@@ -524,6 +558,7 @@ export async function activityView(root, name) {
         h('p', { class: 'activity-today' }, h('strong', {}, 'Today '), summary),
         h('p', { class: 'when' }, d.admin_view ? `How ${d.display_name} worked: never what was said.`
           : 'How it worked: never what was said.')),
+      glance.el,
       d.error ? h('div', { class: 'notice' }, `${d.display_name} could not be read just now.`) : null,
       digest.el,
       filterBar(s, allJobs, change),
@@ -541,6 +576,6 @@ export async function activityView(root, name) {
     reveal(page.querySelector('.run-days'));
   }
   await draw();
-  timer = setInterval(() => { if (alive && !document.hidden) { draw(true); digest.refresh(); } }, 60000);
+  timer = setInterval(() => { if (alive && !document.hidden) { draw(true); digest.refresh(); glance.refresh(); } }, 60000);
   return () => { alive = false; digest.stop(); clearInterval(timer); };
 }

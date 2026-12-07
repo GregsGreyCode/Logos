@@ -510,14 +510,16 @@ def test_voice_tuning_is_the_speakers_household(two, monkeypatch):
 
 
 def test_every_agent_of_their_household_and_no_other(two, monkeypatch):
-    from gateway import activity_history as ah, agent_settings_api as asa, dashboard_api as d, http_api, skills_library as sl
+    from gateway import activity_history as ah, agent_figures, agent_settings_api as asa, dashboard_api as d, http_api, skills_library as sl
 
     async def unread(app, runtime, name):
         return None, None
     monkeypatch.setattr(ah, "refresh", unread)
     routes = [("GET", "/api/v2/agents/{name}/power", asa.handle_power),
               ("GET", "/api/v2/agents/{name}/timeline", d.handle_timeline),
+              ("GET", "/api/v2/agents/{name}/figures", agent_figures.handle_figures),
               ("POST", "/api/chat", http_api._handle_chat)]
+    monkeypatch.setattr(agent_figures, "figures", lambda app, runtime, name: {"vault_files": 3})
     # Stop and start (its settings pages share the same check): the household's agents; another's is not there (404).
     for user, name, status, power in ((ANN, "bob", 200, True), (ANN, "household", 200, True), (ANN, "sam", 404, None),
                                       (ANN, "household-rivers", 404, None), (ANN, "gary", 404, None),
@@ -534,6 +536,9 @@ def test_every_agent_of_their_household_and_no_other(two, monkeypatch):
     assert hit(routes, ANN, "GET", "/api/v2/agents/sam/timeline")[0] == 404
     assert hit(routes, TOM, "GET", "/api/v2/agents/sam/timeline")[0] == 404
     assert hit(routes, GARY, "GET", "/api/v2/agents/sam/timeline")[0] == 200
+    # The agent at a glance (7 Dec): whoever may see its activity.
+    assert hit(routes, ANN, "GET", "/api/v2/agents/bob/figures") == (200, {"vault_files": 3})
+    assert hit(routes, ANN, "GET", "/api/v2/agents/sam/figures")[0] == 404 and hit(routes, TOM, "GET", "/api/v2/agents/sam/figures")[0] == 404
     # Chat with a private agent: past the check is "message is required" (400); refused is "not found" (404).
     monkeypatch.setattr(http_api.auth_db, "get_agent", lambda i: {"name": i, "shared": False, "creator_id": f"u-{i}"})
     chat = lambda user, agent: hit(routes, user, "POST", "/api/chat", {"agent_id": agent, "message": ""})[0]  # noqa: E731

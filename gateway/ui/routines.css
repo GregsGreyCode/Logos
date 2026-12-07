@@ -182,3 +182,35 @@
 .rj-acts .rc-delete { margin-left: auto; }
 @media (min-width: 761px) { .form-sheet.rj-sheet { width: min(640px, calc(100vw - 48px)); max-width: none; } }
 .rc-saved { font-size: var(--t-xs); color: var(--ok, #5fd49a); font-weight: 600; }
+
+/* Built in (7 Dec, built-in.js): what Logos understands by itself, and the household's own wordings of it. */
+.rc-wordings { padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
+.rc-new-quick { align-self: flex-start; }
+.rc-group { scroll-margin-top: 76px; }
+/* Its cards side by side where there is room; across both columns of a wide screen. */
+.rc-group.rc-built .rc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+@media (min-width: 1000px) { .rc-lists:not(.rc-all) > .rc-built { grid-column: 1 / -1; } }
+.bi-sheet { display: flex; flex-direction: column; gap: 8px; }
+.bi-sheet .bi-where { margin: 0; }
+.bi-h { margin: 8px 0 0; font-size: var(--t-sm); font-weight: 600; color: var(--muted); }
+.bi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.bi-examples li, .bi-sentences li { overflow-wrap: anywhere; }
+.bi-sentences li { padding: 6px 10px; border-radius: var(--r-ctl); background: var(--chip); font-size: var(--t-sm); }
+.bi-blank { display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.bi-wording { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-card); }
+.bi-wording-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.bi-means { font-size: var(--t-xs); }
+.bi-remove { flex: none; min-height: var(--ctl-sm); }
+.bi-none { margin: 0; }
+.bi-add { align-self: flex-start; }
+.bi-status:empty { display: none; }
+.bi-status { margin: 0; }
+.bi-add-sheet .fs-body { display: flex; flex-direction: column; gap: 8px; }
+.bi-add-sheet select, .bi-add-sheet input[type=text] { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--ground); color: var(--ink); font: inherit; }
+.bi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.bi-chips[hidden] { display: none; }
+.bi-chip { font-weight: 600; color: var(--accent-text); cursor: pointer; }
+.bi-check { margin: 0; min-height: 1.4em; overflow-wrap: anywhere; }
+.bi-check.bi-bad { color: var(--bad); }
+@media (min-width: 761px) { .form-sheet.bi-add-sheet { width: min(560px, calc(100vw - 48px)); max-width: none; } }

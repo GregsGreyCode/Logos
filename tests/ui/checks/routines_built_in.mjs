@@ -1,0 +1,102 @@
+// Routines › Built in (7 Dec, gateway/ui/built-in.js): what Logos understands by itself, the household's own wordings
+// of it, and its quick commands, on the Routines page between "When you say" and "At a time". At a phone (390) and a
+// desktop (1440): the section and its cards (where, examples, "N of your wordings"); the search finding a wording; a
+// kind opened, a wording added with a blank chip (checked as it is typed), one that already means something refused,
+// one removed; a quick command's card opening its own page, which goes back to Routines; Settings › Quick commands
+// linking here. The server is serve.py's (the real gateway/understood.py checks, against its made-up house).
+// Screenshots: $OUT/routines-built-in-*.png. Honours $PORT.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+
+for (const phone of [true, false]) {
+  const n = phone ? 'phone' : 'desktop', width = phone ? 390 : 1440;
+  await fetch(`${BASE}/__understood`, { method: 'POST' });
+  const page = await browser.newPage(phone ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width, height: 900 } });
+  const tap = (l) => (phone ? l.tap() : l.click());
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const kind = (id) => page.locator(`.rc-card[data-key="built:${id}"]`);
+
+  await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-built .rc-card', { timeout: 10000 }); await page.waitForTimeout(300);
+  const order = await page.locator('.rc-group').evaluateAll((els) => els.map((e) => [...e.classList].find((c) => c.startsWith('rc-') && c !== 'rc-group')));
+  ok(JSON.stringify(order) === JSON.stringify(['rc-say', 'rc-built', 'rc-time']), `${n}: Built in sits between When you say and At a time (${order})`);
+  ok(await page.locator('.rc-built .rc-card.rc-bi:not(.rc-quick)').count() === 7, `${n}: a card for each kind Logos understands`);
+  const timers = kind('timers');
+  ok(/Timers and alarms/.test(await timers.textContent()) && /Speaker and chat/.test(await timers.textContent())
+    && /“set a timer for 10 minutes”/.test(await timers.textContent()), `${n}: a card says where and gives an example`);
+  ok(/^Speaker$/.test((await kind('basics').locator('.rc-when').textContent()).trim()) && /1 of your wordings/.test(await kind('basics').textContent()),
+    `${n}: the speaker's basics say Speaker, and how many wordings the household has`);
+  ok(await page.locator('.rc-built .rc-quick').count() >= 3 && await page.locator('.rc-built .rc-quick a.rc-open, .rc-built a.rc-open').count() >= 3,
+    `${n}: the household's quick commands are cards too`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
+  await page.locator('.rc-group.rc-built').screenshot({ path: `${OUT}/routines-built-in-${n}.png` });
+
+  // The search: a household wording finds its kind.
+  await page.fill('.rc-search', 'hour'); await page.waitForTimeout(300);
+  ok(await page.locator('.rc-built .rc-card').count() === 1 && await kind('basics').count() === 1, `${n}: the search finds a wording (“what's the hour”)`);
+  await page.fill('.rc-search', 'movie time'); await page.waitForTimeout(300);
+  ok(await page.locator('.rc-built .rc-quick').count() === 1, `${n}: and a quick command by any of its phrases`);
+  await page.fill('.rc-search', ''); await page.waitForTimeout(300);
+
+  // A kind opened: examples, the sentences, the household's wordings, Add a way to say it.
+  await tap(timers.locator('.rc-open')); await page.waitForSelector('.bi-sheet', { timeout: 5000 });
+  ok(await page.locator('.bi-examples li').count() === 3 && await page.locator('.bi-sentences li').count() >= 8, `${n}: the sheet has the examples and the sentences`);
+  ok(/None yet/.test(await page.locator('.bi-sheet').textContent()), `${n}: no wordings of it yet`);
+  ok(await page.locator('.bi-sentences .bi-blank', { hasText: '{time}' }).count() >= 1, `${n}: a sentence's blanks are marked`);
+  await tap(page.locator('.bi-add')); await page.waitForSelector('#bi-say', { timeout: 5000 });
+  ok(await page.locator('.bi-chip').count() === 1 && await page.locator('.bi-chip').textContent() === '{time}', `${n}: the blank it needs is a chip`);
+  ok(await page.locator('.bi-add-sheet .fs-save').isDisabled(), `${n}: Save waits for words`);
+  await page.locator('#bi-say').fill('countdown');
+  await tap(page.locator('.bi-chip[data-blank="time"]'));
+  ok(await page.locator('#bi-say').inputValue() === 'countdown {time}', `${n}: the chip puts the blank in (${await page.locator('#bi-say').inputValue()})`);
+  ok(await until(async () => /will mean “set a timer for 10 minutes”/.test(await page.locator('.bi-check').textContent())), `${n}: checked as it is typed`);
+  await page.screenshot({ path: `${OUT}/routines-built-in-add-${n}.png` });
+  await tap(page.locator('.bi-add-sheet .fs-save'));
+  ok(await until(async () => await page.locator('.bi-add-sheet').count() === 0 && await page.locator('.bi-wording', { hasText: 'countdown' }).count() === 1),
+    `${n}: saved, it is one of the wordings of Timers`);
+  ok(/means set a timer for \{time\}/.test(await page.locator('.bi-wording', { hasText: 'countdown' }).textContent()), `${n}: with what it means`);
+
+  // One that already means something is refused, and Save stays off.
+  await tap(page.locator('.bi-add')); await page.waitForSelector('#bi-say', { timeout: 5000 });
+  await page.locator('#bi-say').fill('set a timer for {time}');
+  ok(await until(async () => /already a timer command/.test(await page.locator('.bi-check').textContent())), `${n}: a wording that is already a timer command is refused`);
+  ok(await page.locator('.bi-add-sheet .fs-save').isDisabled(), `${n}: and cannot be saved`);
+  await page.locator('#bi-say').fill('countdown {time} please');
+  ok(await until(async () => /already one of your wordings/.test(await page.locator('.bi-check').textContent())), `${n}: nor one that another wording takes`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  if (await page.locator('.fs-discard').count()) { await tap(page.locator('.fs-discard button', { hasText: 'Discard' })); await page.waitForTimeout(300); }
+  ok(await page.locator('.bi-add-sheet').count() === 0 && await page.locator('.bi-sheet').count() === 1, `${n}: closing it leaves the kind open`);
+
+  // Removed.
+  await tap(page.locator('.bi-wording', { hasText: 'countdown' }).locator('.bi-remove'));
+  ok(await until(async () => await page.locator('.bi-wording').count() === 0 && /Removed/.test(await page.locator('.bi-status').textContent())),
+    `${n}: Remove takes it away`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  ok(!/of your wordings/.test(await timers.textContent()), `${n}: and the card no longer counts it`);
+
+  // A quick command's card opens its own page, which goes back to Routines.
+  const quick = page.locator('.rc-built .rc-quick').first();
+  const href = await quick.locator('a.rc-open').getAttribute('href');
+  ok(/^#\/settings\/quick\/c[0-9a-f]+$/.test(href || ''), `${n}: a quick command opens its own page (${href})`);
+  await tap(quick.locator('a.rc-open')); await page.waitForSelector('.qc-phrases', { timeout: 8000 });
+  const back = phone ? page.locator('.topbar .topbar-back') : page.locator('.qc-back');
+  ok(await back.getAttribute('href') === '#/agents?section=built-in', `${n}: its page goes back to Routines › Built in`);
+  await tap(back); await page.waitForSelector('.rc-built .rc-card', { timeout: 8000 }); await page.waitForTimeout(400);
+  const top = await page.locator('.rc-group.rc-built').evaluate((e) => e.getBoundingClientRect().top);
+  ok(top >= 0 && top < 300, `${n}: and lands on Built in (${Math.round(top)})`);
+
+  // Settings › Quick commands: the switch and the rest stay; the commands are a row that comes here.
+  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('#qc-on', { timeout: 8000 }); await page.waitForTimeout(300);
+  const to = page.locator('.qc-to-routines');
+  ok(await to.count() === 1 && await to.locator('a').getAttribute('href') === '#/agents?section=built-in' && /in Routines › Built in/.test(await to.textContent()),
+    `${n}: Settings › Quick commands links to Routines › Built in`);
+  ok(await page.locator('.qc-command').count() === 0, `${n}: its commands are no longer listed there`);
+  ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await page.close();
+}
+await browser.close();

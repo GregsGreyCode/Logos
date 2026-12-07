@@ -3463,6 +3463,8 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/{action}", require_csrf(handle_job_action))
     app.router.add_get("/api/v2/agents/{name}/routines", handle_routines)
     app.router.add_get("/api/v2/agents/{name}/timeline", handle_timeline)
+    from gateway import agent_figures                              # the agent at a glance (7 Dec)
+    app.router.add_get("/api/v2/agents/{name}/figures", agent_figures.handle_figures)
     app.router.add_get("/api/v2/failure-digest", handle_failure_digest)
     app.router.add_put("/api/v2/agents/{name}/routines", require_csrf(handle_routines))
     app.router.add_get("/api/v2/activity", handle_activity)

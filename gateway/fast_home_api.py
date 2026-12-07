@@ -632,7 +632,8 @@ class FastHome:
         last command made stale, nothing switched, counted or saved; the house is only read (``fast_index``, as
         :meth:`attempt` reads it). It says no where :meth:`attempt` would have to ask or look at what came before
         (an undo, an answer to a question, a scene in several rooms), and for lists, where people pause between
-        the things they add."""
+        the things they add. Its words come already through the household's wordings (voice_complete.whole rewrites
+        them, as voice_converse does before :meth:`attempt`), so it sees what :meth:`attempt` would see."""
         text = str(text or "").strip()[:MAX_TEXT]
         definition = definition if definition is not None else self.definition(agent)
         if not text or not uses_fast_home(definition) or self.off(agent):
@@ -1413,6 +1414,11 @@ async def handle_agent(request: Any) -> Any:
                 asked=bool(getattr(result, "ask", False)), handed_by_routine=by_routine, model=model))
             return web.json_response({**result.as_dict(), **({"by": "logos"} if done else {})})
 
+        # 7 Dec: the household's own wordings ("countdown {time}" means "set a timer for {time}", Routines › Built
+        # in; gateway/understood_api.py): the words become their meaning once, here, before any matcher sees them.
+        from gateway import understood_api
+        text = await understood_api.at_entry(request.app, agent, None, text,
+                                             f"chat:{agent}:{str(body.get('chat_id') or '')[:120]}", context)
         # Timers first ("set a timer for 10 minutes"), answered by Logos without the model, like the lights.
         from gateway import timers_api
         timed = await timers_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
@@ -1778,3 +1784,5 @@ def register(app: Any) -> None:
     app.router.add_post(SETTINGS_PATH + "/commands/{id}/phrases", require_csrf(handle_add_phrase))
     app.router.add_post(SETTINGS_PATH + "/commands/{id}/delete", require_csrf(handle_delete))
     app.router.add_post(SETTINGS_PATH + "/heard/forget", require_csrf(handle_forget_heard))
+    from gateway import understood_api               # Routines › Built in: what Logos understands, and your wordings (7 Dec)
+    understood_api.register(app)

@@ -42,12 +42,13 @@ for (const phone of [true, false]) {
   await tap(page.locator('.rc-chip[data-agent=all]')); await page.waitForTimeout(300);
   ok(/#\/agents$/.test(page.url()), `${n}: All drops the filter from the address`);
   const heads = await page.$$eval('.rc-group .st-h', (els) => els.map((e) => e.textContent));
-  ok(JSON.stringify(heads) === JSON.stringify(['When you say', 'At a time']), `${n}: grouped by how they start (${heads})`);
-  const agentsShown = await page.$$eval('.rc-card', (els) => [...new Set(els.map((e) => e.dataset.agent))].sort());
+  // 7 Dec: Built in (what Logos understands by itself, the household's; checks/routines_built_in.mjs) between the two.
+  ok(JSON.stringify(heads) === JSON.stringify(['When you say', 'Built in', 'At a time']), `${n}: grouped by how they start (${heads})`);
+  const agentsShown = await page.$$eval('.rc-card[data-agent]', (els) => [...new Set(els.map((e) => e.dataset.agent))].sort());
   ok(JSON.stringify(agentsShown) === JSON.stringify(['bela', 'gary', 'household']), `${n}: every agent's in one list (${agentsShown})`);
   ok(await page.locator('details.routines-fold').count() === 0 && await card('Save brain history').isVisible(), `${n}: the built-in jobs are in the list, not in a fold`);
-  ok(/Built in · Gary's agent/.test(await card('Save brain history').textContent()), `${n}: marked as built in, with whose they are`);
-  ok(await page.locator('.rc-group .st-info').count() === 2 && await page.locator('.rc-group .st-more:not([hidden])').count() === 0, `${n}: the explanations are behind ⓘ`);
+  ok(/Upkeep · Gary's agent/.test(await card('Save brain history').textContent()), `${n}: marked as upkeep, with whose they are`);
+  ok(await page.locator('.rc-group .st-info').count() === 3 && await page.locator('.rc-group .st-more:not([hidden])').count() === 0, `${n}: the explanations are behind ⓘ`);
 
   // The same routine of more than one agent: separate cards, together (7 Dec); under All one row that says how many
   // agents have it, across the page on a computer, and what only one agent has is not marked.
@@ -78,7 +79,7 @@ for (const phone of [true, false]) {
   await page.locator('.rc-search').fill('zzqx'); await page.waitForTimeout(200);
   ok(await page.locator('.rc-card').count() === 0 && /No routine matches “zzqx”/.test(await page.locator('.rc-none').textContent()), `${n}: nothing matches: it says so`);
   await page.locator('.rc-search').fill(''); await page.waitForTimeout(200);
-  ok(await page.locator('.rc-card').count() === all && await page.locator('.rc-group').count() === 2, `${n}: cleared, every routine is back`);
+  ok(await page.locator('.rc-card').count() === all && await page.locator('.rc-group').count() === 3, `${n}: cleared, every routine is back`);
 
   // A routine someone asked the agent for is changed here (7 Dec): name, when, what it does; only what changed is sent.
   await fetch(`${BASE}/__job_edits`, { method: 'POST' });
@@ -122,7 +123,7 @@ for (const phone of [true, false]) {
   ok(!/\bnext\b/i.test(txt), `${n}: no "next …" on some and not others`);
   // Filter to the household agent.
   await tap(page.locator('.rc-chip[data-agent=household]')); await page.waitForTimeout(300);
-  ok(await page.locator('.rc-card:not([data-agent="household"])').count() === 0 && await card('Weekly digest').isVisible(), `${n}: the filter shows one agent's`);
+  ok(await page.locator('.rc-card[data-agent]:not([data-agent="household"])').count() === 0 && await card('Weekly digest').isVisible(), `${n}: the filter shows one agent's`);
   await tap(page.locator('.rc-chip[data-agent=all]')); await page.waitForTimeout(300);
 
   // A card: name, the trigger in plain words, what it does, who does it, its last run; switch on the right.
