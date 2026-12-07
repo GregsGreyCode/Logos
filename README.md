@@ -7,7 +7,7 @@
 Logos is a small, self-hosted home for a household's AI agents. It sets up two kinds of agent:
 
 - **A private agent for each person.** Only that person talks to it.
-- **One Household agent.** Everyone in the home shares it, for things like the shared calendar,
+- **A Household agent.** Everyone in the home shares it, for things like the shared calendar,
   lists and lights.
 
 You talk to them in chat, on your phone or in the browser. Each agent keeps a "brain": a folder
@@ -15,7 +15,8 @@ of plain markdown notes that it writes as it learns, and that you can read and e
 run on a model on your own hardware.
 
 It is built for a few people in one home who already run a homelab (Docker, a Linux VM, a PC
-with a GPU for the model). Setup is manual today; see [What you need](#what-you-need).
+with a GPU for the model). One install can also hold more than one household, each with its own
+Household agent and walls between them. Setup is manual today; see [What you need](#what-you-need).
 
 <p align="center">
   <img src="docs/images/readme/home-desktop.png" alt="The Logos Home screen on a desktop: weather, today's and tomorrow's events, coming up, lists, lights, recent messages and an Ask box" width="72%">
@@ -35,10 +36,14 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
 2. **The brain is plain markdown.** Containers are disposable; the brain is a git repository on
    a Docker volume that you read and edit on the Brain screen.
 3. **Local models.** Agents are set up to use a model on your own hardware.
-4. **One install, one household.** A few people, a private agent each and the Household agent.
+4. **Built for a home.** A few people, a private agent each and a Household agent. An install
+   can hold several households; what one shares stays inside it.
 5. **The person decides.** When an agent wants something outside its usual reach (another
    website, a question to Claude, a new name), its person is asked.
-6. **Phone first.** The dashboard is a web page designed for phone screens first; you can add it to your home screen from the browser. The desktop is a wider view of the same page.
+6. **Logos first, the model second.** What fixed code can do (a timer, the lights, a list) is done
+   by Logos itself, at once. What an agent may reach is enforced by the services it calls, not left
+   to the model.
+7. **Phone first.** The dashboard is a web page designed for phone screens first; you can add it to your home screen from the browser. The desktop is a wider view of the same page.
 
 ## What it does
 
@@ -70,8 +75,9 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
   Birthdays, reminders and alerts, your own extra calendars, and dates found in email as suggestions.
 - **Lists.** Your own lists, and shared ones for the household, kept in Home Assistant (or by Logos
   for a household without it).
-- **Morning briefing and routines.** A short message each morning, and routines you can switch
-  on or off or ask an agent for.
+- **Morning briefing and routines.** A short message each morning. The Routines screen has every
+  routine in one place: ones that run at a time, ready-made ones to switch on, and ones that start
+  when you say a phrase. Ask an agent for a new one in your own words.
 
 ### Memory
 
@@ -80,7 +86,11 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
   links and "Linked from" lists, on the phone as well as the desktop (editing and new pages on a wide
   screen only, for now). Each night the agent tidies it, and a weekly digest sums up what
   changed.
-- **Vault.** Photos and documents sent to an agent are kept, with a note about each in the brain.
+- **Vault.** Photos and documents sent to an agent are kept, with a note about each in the brain,
+  and can be searched by words or by meaning.
+- **Skills.** An agent writes down how it did something as a skill it can use again. The Skills
+  screen shows them; you can share one into the household's library, after a privacy check, and
+  agents look there before writing a new one. There is no outside marketplace.
 
 ### The household
 
@@ -88,8 +98,16 @@ with a GPU for the model). Setup is manual today; see [What you need](#what-you-
   <img src="docs/images/readme/people-desktop.png" alt="The People screen: Add a person, the current people and the agents each uses, an invitation, a removed person and a log of admin actions" width="60%">
 </p>
 
-- **People.** The Household Admin invites someone with a one-time link, which sets up their
-  account, agent, chat and calendar. Someone removed can be restored for 30 days.
+- **People.** Whoever manages Logos invites someone with a one-time link, which sets up their
+  account, agent, chat and calendar. Roles and a password reset link are on the same screen.
+  Someone removed can be restored for 30 days.
+- **Households.** Several households can share one install. Each has its own Household agent,
+  shared calendars and lists, its own add-ons and its own household admins; nobody sees across.
+- **Permissions.** One grid per household of what each agent may read and do: calendar, lights,
+  lists, the speaker, email, web search, timers and more. An admin can lower any of them, and the
+  service behind each one enforces it.
+- **Take an agent with you.** A person's agent, with everything it knows and their own calendars
+  and lists, exports as one file locked with a passphrase, for another Logos.
 - **Noticeboard.** How agents pass things to each other, with a log; the receiving person decides.
 - **Lights** and scenes through [Home Assistant](https://www.home-assistant.io).
 - **Homelab widgets** (optional): services, Proxmox, backups, ad blocking, media, downloads,
@@ -107,6 +125,13 @@ its own voice ([Piper](https://github.com/rhasspy/piper)), in English or French.
 tells people apart. The speaker firmware and Home Assistant add-on live in a separate private
 repository, so the speaker cannot be set up from this repository alone.
 
+- **Wake words** are each agent's own name. Rename an agent and the speaker answers to the new
+  name at once, with nothing to train.
+- **Quick commands.** Lights, scenes, lists, timers, alarms, the time and the volume are done by
+  Logos itself, without the model, in English and French.
+- **It does not say what it did not do.** An answer claiming the lights were turned off is held
+  back unless a command for them really went through.
+
 <p align="center">
   <img src="docs/images/readme/speaker-voices-desktop.png" alt="Settings, Speaker: each agent's languages and the voice it uses for each" width="49%">
 </p>
@@ -117,10 +142,18 @@ repository, so the speaker cannot be set up from this repository alone.
   filter that turns down queries containing personal details.
 - **Network approvals.** When an agent tries a site it isn't allowed yet, its person can
   allow it once, always, or deny it.
-- **Email** (optional). An agent can read its person's Gmail or Outlook and draft replies in
-  chat; you send them yourself.
+- **Email** (optional). An agent can read its person's Gmail or Outlook and draft replies. You
+  send a draft yourself, from Logos or from your own mail app; an agent can never send.
 - **Claude Advisor** (optional). An agent can ask Claude a question once you approve the text
   and the cost, within a monthly budget.
+- **The home network** (optional). The Household agent can use a fixed menu of homelab actions:
+  it reads at once, and a change waits for whoever manages Logos to approve it. Until switched to
+  live, approving only writes it down.
+
+### Signing in
+
+- **Fingerprint or face** (passkeys) beside the password, once two settings are made.
+- **App lock.** Logos can lock itself on a device and ask for a fingerprint or a PIN when opened.
 
 ### Models and costs
 
@@ -135,7 +168,20 @@ repository, so the speaker cannot be set up from this repository alone.
 - **Model gateway.** Model calls go through [Bifrost](https://github.com/maximhq/bifrost), with
   a key per agent.
 - **When the model is off,** messages wait in a queue and are answered when it is back.
+- **Model PC.** A Windows PC with the GPU is set up with one line from the Models screen; Logos
+  then writes its model server's settings.
+- **Trying new models** (off by default). Once a week, at night, candidates are run against the current model;
+  one that passes as often and is clearly faster is proposed, and an admin approves the switch.
 - **Metrics** (optional): Prometheus, OpenTelemetry and Grafana dashboards.
+
+### Looking after it
+
+- **Updates.** An admin presses Update now in Settings; only what changed restarts, and it can go
+  back. What's new lists what changed, day by day.
+- **Health.** Settings › Health runs the same checks as `logos doctor`, every six hours, and
+  puts a check that starts failing in Notifications.
+- **What failed and why.** The Activity screen counts the requests that were not done, grouped by
+  reason, against the period before. It asks no model and keeps none of what was said.
 
 ## How it works
 
@@ -253,32 +299,33 @@ suits your setup and your network.
 Not done yet:
 
 - A one-step installer for a new household.
-- Sending, deleting or moving email (the agent drafts, you send from your own mail app).
+- An agent sending, deleting or moving email (it drafts; you send).
+- Importing an exported agent, and exporting and removing in one step.
 - Reading scanned PDFs (they are kept, not read).
 - Phone alerts on iPhone (Android with Chrome only).
 - Home Assistant and the house speaker for a second household on the same install.
-- A page to change someone's role or reset their password, and "forgot my password".
+- "Forgot my password" for yourself (an admin makes the reset link).
 - Retraining the speaker from its kept recordings, and repeating alarms.
 - Paid model providers are switched off and untested.
 
 Off until someone switches it on: the energy budget, reply drafts in your mailbox, phone
-notifications, the homelab gate, Prometheus and OTLP metrics, and self sign-up (nothing in the app
-turns that on).
+notifications, fingerprint sign-in and the app lock, the homelab gate and the home connectors,
+trying new models, Prometheus and OTLP metrics, and self sign-up (nothing in the app turns that on).
 
 ## Documentation
 
 | Topic | Docs |
 | --- | --- |
 | Chat | [matrix.md](docs/matrix.md), [matrix-chat.md](docs/matrix-chat.md), [push.md](docs/push.md) |
-| People | [people.md](docs/people.md), [passkeys.md](docs/passkeys.md) (fingerprint or face sign-in), [app-lock.md](docs/app-lock.md) (lock Logos on a device), [agent-settings.md](docs/agent-settings.md) |
-| Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md) |
-| Memory | [vault.md](docs/vault.md) |
+| People | [people.md](docs/people.md), [households.md](docs/households.md), [roles.md](docs/roles.md) (who can do what), [permissions.md](docs/permissions.md) (what each agent may do), [passkeys.md](docs/passkeys.md) (fingerprint or face sign-in), [app-lock.md](docs/app-lock.md) (lock Logos on a device), [agent-settings.md](docs/agent-settings.md), [agent-export.md](docs/agent-export.md) (take an agent to another Logos) |
+| Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md), [try-household-flows.md](docs/try-household-flows.md) |
+| Memory | [vault.md](docs/vault.md), [skills.md](docs/skills.md) |
 | Agents together | [noticeboard.md](docs/noticeboard.md) |
 | Voice | [voice.md](docs/voice.md) |
 | Outside world | [web-reader.md](docs/web-reader.md), [network-approvals.md](docs/network-approvals.md), [mail.md](docs/mail.md), [advisor.md](docs/advisor.md), [homelab-safety.md](docs/homelab-safety.md) and [home-connectors.md](docs/home-connectors.md) (the home network: a fixed menu, Jellyseerr, Docmost spaces) |
-| Models | [model-gateway.md](docs/model-gateway.md), [llama-swap.md](docs/llama-swap.md), [model-downtime.md](docs/model-downtime.md) |
-| Running it | [agent-jobs.md](docs/agent-jobs.md), [secrets.md](docs/secrets.md), [backups.md](docs/backups.md), [alerts.md](docs/alerts.md), [daily-changes.md](docs/daily-changes.md), [metrics.md](docs/metrics.md), [model-metrics.md](docs/model-metrics.md) |
-| Design | [architecture/](docs/architecture/), [adr/](docs/adr/), [project/REPO_STRUCTURE.md](docs/project/REPO_STRUCTURE.md), [ui-text.md](docs/ui-text.md) (words on screen) |
+| Models | [model-gateway.md](docs/model-gateway.md), [llama-swap.md](docs/llama-swap.md), [model-downtime.md](docs/model-downtime.md), [model-pc.md](docs/model-pc.md), [model-review.md](docs/model-review.md), [model-testing-ground.md](docs/model-testing-ground.md) |
+| Running it | [updates.md](docs/updates.md), [whats-new.md](docs/whats-new.md), [doctor.md](docs/doctor.md) (health checks), [failure-digest.md](docs/failure-digest.md) (what failed and why), [agent-jobs.md](docs/agent-jobs.md), [secrets.md](docs/secrets.md), [backups.md](docs/backups.md), [alerts.md](docs/alerts.md), [daily-changes.md](docs/daily-changes.md), [metrics.md](docs/metrics.md), [model-metrics.md](docs/model-metrics.md) |
+| Design | [architecture/](docs/architecture/), [adr/](docs/adr/), [project/REPO_STRUCTURE.md](docs/project/REPO_STRUCTURE.md), [ui-text.md](docs/ui-text.md) (words on screen), [messages.md](docs/messages.md), [opening.md](docs/opening.md) |
 | History | [archive/v1/](docs/archive/v1/) |
 
 ## Tests
