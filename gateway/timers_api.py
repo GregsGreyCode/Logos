@@ -18,7 +18,8 @@ The words and the timers themselves are :mod:`gateway.timers` (pure). This runs 
   of your own); without the speakers ringing by themselves (no Logos firmware or integration, or ``TIMER_RING=words``)
   it says it again every ``RING_EVERY_S`` for up to ``RING_FOR_S``, until someone says "stop" (or "Hey Home, stop",
   "OK", "thanks") at the speaker, taps Stop on Home or in Notifications, or it rings out. A timer set away from the
-  speaker (the chat, an agent, Home) rings there only while its person's phone is home, or when Logos cannot tell.
+  speaker (the chat, an agent, Home) rings there only while its person's phone is home, or when Logos cannot tell;
+  one an agent sets while it answers at the speaker counts as set at that speaker (7 Dec, :func:`speaking`).
   While one rings, "Stop" is a wake word of its own (gateway/wake_host.py), so the name is not needed; heard, the
   ringing loop stops it at once. During the ring itself the speaker does not stream (an announcement stops its
   microphone stream), so there its own "Stop" word and its button work, through gateway/speaker_button.py (3 Dec).
@@ -272,6 +273,16 @@ class Timers:
         self._changed()
         return Result(True, tm.said_set(t, lang), "timer_set")
 
+    def set_command(self, cmd: tm.Command, text: str, household: str, who: str = "", where: str = "", agent: str = "",
+                    lang: str = "") -> Result:
+        """A new timer or alarm from a parsed ``cmd`` (``set`` or ``alarm``), as the words would have set it."""
+        with self.store.lock:
+            if cmd.action == "alarm":
+                return self._alarm(cmd, household, who, where, agent, lang or cmd.lang)
+            if cmd.action == "set" and cmd.seconds:
+                return self._set(cmd, text, household, who, where, agent, lang or cmd.lang)
+        return Result()
+
     def _alarm(self, cmd: tm.Command, household: str, who: str, where: str, agent: str, lang: str) -> Result:
         h, m, ampm = cmd.clock or (0, 0, None)
         now_dt = self.now()
@@ -318,8 +329,9 @@ class Timers:
         self._changed()
         return t
 
-    def agent_op(self, body: Mapping[str, Any], agent: str, household: str, who: str) -> Dict[str, Any]:
-        """The agent's set_timer / list_timers / cancel_timer (and pause, resume, add)."""
+    def agent_op(self, body: Mapping[str, Any], agent: str, household: str, who: str, where: str = "") -> Dict[str, Any]:
+        """The agent's set_timer / list_timers / cancel_timer (and pause, resume, add). ``where``: the speaker the
+        agent is answering just now (:func:`speaking`), so its timer is one set at that speaker, as a quick one is."""
         action = str(body.get("action") or "")
         now = self.clock()
         if action == "set":
@@ -335,7 +347,8 @@ class Timers:
                 when = tm.next_at(clock[0], clock[1], clock[2] or "24h", now_dt)      # HH:MM: as written
                 secs = max(1, int((when - now_dt).total_seconds()))
                 try:
-                    t = self.store.add(secs, "", who=who, agent=agent, household=household, kind="alarm", end=now + secs)
+                    t = self.store.add(secs, "", who=who, where=where, agent=agent, household=household, kind="alarm",
+                                   end=now + secs)
                 except ValueError:
                     return {"done": False, "tell": "There are too many timers already."}
                 self._changed()
@@ -344,7 +357,7 @@ class Timers:
             if not secs or not tm.MIN_S <= int(secs) <= tm.MAX_S:
                 return {"done": False, "tell": "Give the length as seconds (1 to 86400) or words like '10 minutes'."}
             try:
-                t = self.start(int(secs), str(body.get("label") or ""), household, who, agent)
+                t = self.start(int(secs), str(body.get("label") or ""), household, who, agent, where=where)
             except ValueError:
                 return {"done": False, "tell": "There are too many timers already."}
             return {"done": True, "id": t.id, "said": tm.said_set(t),
@@ -750,9 +763,102 @@ async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, A
         logger.info("timers: %s by agent %s refused: turned off in Permissions", str(body.get("action") or "")[:10], agent)
         return {"done": False, "tell": TURNED_OFF_TELL}
     hid = await asyncio.to_thread(household_for_agent, app, definition)
-    out = svc.agent_op(body, agent, hid, owner_of(definition))
-    logger.info("timers: %s by agent %s", str(body.get("action") or "")[:10], agent)
+    where = speaking_at(agent)
+    out = svc.agent_op(body, agent, hid, owner_of(definition), where=where)
+    logger.info("timers: %s by agent %s%s", str(body.get("action") or "")[:10], agent, " (at the speaker)" if where else "")
     return out
+
+
+# ── an agent at the speaker (7 Dec) ──────────────────────────────────────────────────────────
+# A timer the agent sets with set_timer while it answers someone at the house speaker is one set at that speaker,
+# exactly as a quick one is: it is announced on that speaker (TIMER_SPEAKERS), and it rings there whoever set it
+# (gateway/timers_api.py _rings_on_speaker: a timer with no speaker rings only while its person's phone is home).
+# voice_converse marks the agent as answering at a speaker for the length of its turn.
+SPEAKING_S = 120.0
+_speaking: Dict[str, Tuple[str, float]] = {}
+
+
+def speaking(agent: str, device: str, on: bool = True, clock: Callable[[], float] = time.monotonic) -> None:
+    """``agent`` is answering at speaker ``device`` now (``on``), or no longer."""
+    if on and _DEVICE.match(device or ""):
+        _speaking[agent] = (device, clock() + SPEAKING_S)
+    elif _speaking.get(agent, ("",))[0] == device or not on:
+        _speaking.pop(agent, None)
+
+
+def speaking_at(agent: str, clock: Callable[[], float] = time.monotonic) -> str:
+    got = _speaking.get(agent)
+    return got[0] if got is not None and clock() < got[1] else ""
+
+
+# ── an agent that said it set a timer and did not (7 Dec) ─────────────────────────────────────
+# gateway/claim_guard.py tells which: ``timer`` (it said one was set, and no set_timer call went through) or
+# ``timer_left`` (it told what is on the timers, and no timer tool ran). Logos then does what the agent said it did:
+# it sets the timer from the person's own words (tm.parse_loose: the length, and the name after "for"), or reads
+# the real timers. When the words hold no length to set, it says so plainly (claim_guard.did_not_set).
+
+async def instead(app: Any, agent: str, definition: Mapping[str, Any], words: str, family: str, said: str, *,
+                  device: str = "", who: str = "", lang: str = "en", context: str = "") -> Tuple[str, str]:
+    """What Logos says in place of an answer about timers no tool backed, and what it did: (words, how), ``how``
+    one of ``set``, ``read``, ``honest``. Never raises."""
+    from gateway import claim_guard
+    svc: Optional[Timers] = app.get("timers")
+    honest = claim_guard.did_not_set(said, lang)
+    try:
+        if svc is None or not uses_timers(definition):
+            return honest, "honest"
+        hid = await asyncio.to_thread(household_for_agent, app, definition)
+        where = device if _DEVICE.match(device or "") else ""
+        if family == "timer":
+            cmd = tm.parse_loose(words)
+            if cmd is None:
+                return honest, "honest"
+            out = svc.set_command(cmd, words, hid, who, where, agent, lang)
+            if out.handled and out.intent in ("timer_set", "alarm_set"):
+                return out.reply, "set"
+            return (out.reply, "honest") if out.handled else (honest, "honest")
+        cmd = tm.parse(words)
+        label = cmd.label if cmd is not None and cmd.action == "left" else ""
+        now = svc.clock()
+        found = svc.store.find(hid, label, who or None)
+        return tm.said_left(found, now, lang, label), "read"
+    except Exception as e:                          # never the speaker's problem
+        logger.warning("timers: what an agent claimed was not put right (%s)", type(e).__name__)
+        return honest, "honest"
+
+
+#: Tool names a chat turn's report may hold (the plugin sends the bare names its turn called; nothing else counts).
+_CHAT_TOOLS = re.compile(r"^[a-z0-9_]{1,64}$")
+
+
+async def claim_in_chat(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, Any]:
+    """The agents' logos-fast-home plugin, as a chat reply is finished (``op: timer_claim``, 7 Dec): ``text`` (the
+    person's words), ``reply`` (the agent's), ``tools`` (the bare names of the tools its turn called). When the reply
+    says a timer was set, or what is left on one, and no timer tool of the turn backs it: ``{"reply": what to send
+    instead, "how": set|read|honest}``, and a request record. Otherwise ``{}`` (the reply goes as written)."""
+    from gateway import claim_guard, request_record
+    words, reply = str(body.get("text") or "")[:300], str(body.get("reply") or "")[:2000]
+    tools = [t for t in (body.get("tools") or [])[:50] if isinstance(t, str) and _CHAT_TOOLS.match(t)] \
+        if isinstance(body.get("tools"), list) else []
+    if not words.strip() or not reply.strip() or not claim_guard.enabled():
+        return {}
+    seen = claim_guard.Seen()
+    seen.asked, seen.complete = words, True
+    for t in tools:
+        seen.see(t)
+    family = next((f for f in claim_guard.timer_claims(reply, words) if not seen.backed(f)), "")
+    if not family:
+        return {}
+    fast = app.get("fast_home")
+    definition = await asyncio.to_thread(fast.definition, agent) if fast is not None else {}
+    lang = tm.lang_of(tm.normalise(words))
+    instead_words, how = await instead(app, agent, definition, words, family, reply, who=owner_of(definition), lang=lang)
+    request_record.keep(app, request_record.chat_claim_record(agent=agent, at=time.time(), done=how in ("set", "read"),
+                                                              tools=len(tools)))
+    logger.info("chat: %s said %s with no timer tool in the turn (%d tool calls): Logos %s", agent,
+                "a timer was set" if family == "timer" else "what is left on the timers", len(tools),
+                {"set": "set it itself", "read": "read the real timers"}.get(how, "said it was not set"))
+    return {"reply": instead_words, "how": how, "family": family}
 
 
 # ── HTTP, for people ─────────────────────────────────────────────────────────────────────────

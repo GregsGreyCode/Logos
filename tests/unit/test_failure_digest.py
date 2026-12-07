@@ -129,7 +129,8 @@ def test_every_line_is_made_of_fixed_words_only():
         rec = {"where": "speaker", "agent": "household", "at": NOW, "id": "r1-1", "reason": why,
                "outcome": next(o for o, whys in {"not_answered": ("model_off_game", "model_off", "agent_down", "agent_failed", "not_backed"),
                                                  "in_chat": ("took_too_long", "private"), "refused": ("permission_off", "voice_not_allowed"),
-                                                 "not_for_me": ("no_wake_word",), "handed": ("no_match", "sounded_like_one")}.items() if why in whys)}
+                                                 "not_for_me": ("no_wake_word",), "handed": ("no_match", "sounded_like_one"),
+                                                 "done": ("claimed_no_tool",)}.items() if why in whys)}
         keys = [k for k, *_ in fd.from_records([rec])]
         assert keys or why in ("no_match", "sounded_like_one"), why
         assert all(k in fd.LINES and not k.endswith(".unknown") for k in keys), why

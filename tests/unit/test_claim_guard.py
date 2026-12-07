@@ -61,7 +61,7 @@ NOT_CLAIMS = [
     "Your request was not processed. Send it again if you still want me to carry it out.",
     "Cleaning the oven is on your list for Saturday.",
     "I've added light bulbs to the shopping list.",
-    "I've set a timer for ten minutes.",
+    # "I've set a timer for ten minutes." is a claim since 7 Dec (family timer): tests/unit/test_timer_honesty.py
     "I've put the dentist in the calendar for Tuesday.",
     "Turning to the weather: light rain this afternoon.",
     "You could try saying hoover the hall.",
@@ -170,7 +170,8 @@ def test_tools_by_their_own_name_whatever_the_prefix():
     assert cg.families_of("house.vacuum_control") == {"vacuum"}
     assert cg.families_of("mcp__house__vacuum_status") == frozenset()
     assert "light" in cg.families_of("set_lights") and "scene" in cg.families_of("activate_scene")
-    assert cg.families_of("mcp__calendar__add_event") == frozenset() and cg.families_of(None) == frozenset()
+    # A calendar entry backs a reminder said to be set (7 Dec), and nothing in the house.
+    assert cg.families_of("mcp__calendar__add_event") == {"timer"} and cg.families_of(None) == frozenset()
 
 
 def test_the_line_said_instead_and_the_chat_note():

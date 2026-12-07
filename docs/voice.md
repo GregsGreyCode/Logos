@@ -1434,6 +1434,32 @@ Assistant's were, and nothing else changes for the lights: Logos's quick command
   with the lights); `timers: false` in an agent's definition turns them off.
 - **Deploying it** changes the plugin and each agent's environment and network policy (the `fast_home` door now opens
   for every agent), so the deploy's `logos-agent up` recreates the agents' containers.
+- **An agent at the speaker** (7 Dec): a timer it sets with `set_timer` while it answers someone at the speaker counts
+  as set at that speaker (`timers_api.speaking`), so it is announced there and rings there whoever set it, as a quick
+  one does. Every timer, however set, is in the same store and on the speakers' LED ring through the same push
+  (`gateway/speaker_timers.py`).
+
+#### Misheard, and said but not set (7 Dec)
+
+Speech to text heard "timer" as "time off" in a request for a three and a half minute timer for the noodles. The
+quick path missed it, the agent answered that it had set the timer with no tool call, later told how long was left
+on it (no tool again), and no timer ever existed. Now:
+
+- **Misheard "timer"** (`gateway/timers.py` `MISHEARD`: time off, time of, time her, time a, time er, time mer, tie
+  mer, timer's, timor, tymer, timmer) is a timer word only in a timer word's place: after a set verb and a length
+  ("start a 3 minute time off for the rice"), or after a set verb before "for/of <length>" ("set a time off for 8
+  minutes"). "What time is it", "time off work for 3 days", "I need 5 minutes time off" stay what they are.
+- **No timer word**: a set verb, a length and "for the <name>" ("start three minutes for the eggs", "mets trois
+  minutes pour les pâtes") is a timer.
+- **Said and not set**: an answer at the speaker that says a timer, an alarm or a reminder was set, with no
+  `set_timer` call (a reminder: or a scheduled job or calendar entry) in its turn, is not said. Logos sets the timer
+  itself from the person's words (`timers.parse_loose`: the length, and the name after "for") and says its own
+  confirmation; when the words hold no length, it says "I didn't set that timer. Say it again and I'll set it."
+  An answer that tells what is left on a timer (or that it finished, or that there is none) with no timer tool is
+  replaced by the real timers' answer. The same in a chat, through the agent's `logos-fast-home` plugin
+  (`op: timer_claim`). Never a second pass with thinking for these: Logos does it at once.
+- **Counted**: the request's record has reason `claimed_no_tool` (`handled_by: logos` when Logos did it); Activity
+  joins it to the agent's run, and What failed and why counts it as the agent's.
 
 ### The time, the date, the volume and "never mind" (3 Dec)
 

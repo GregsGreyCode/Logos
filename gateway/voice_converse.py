@@ -134,6 +134,9 @@ INSTRUCTIONS = (
 )
 #: A follow-up heard without the agent's name: it may not have been said to it at all.
 NOT_FOR_ME = "[not for me]"
+#: The agent said a timer was set (or what is left on one) with no timer tool in the turn (7 Dec,
+#: gateway/timers_api.py ``instead``): Logos set it or read the real timers itself, or said it was not set.
+TIMER_BY_LOGOS, TIMER_UNBACKED = "timer_by_logos", "timer_unbacked"
 MAYBE_NOT_FOR_YOU = (
     "This was heard right after your last answer, without your name: it may not have been said to you (a TV, "
     f"people talking to each other). If it plainly was not meant for you, reply with exactly {NOT_FOR_ME} and "
@@ -880,10 +883,11 @@ async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[
 
 
 async def post_unbacked(app: Any, agent: str, definition: Mapping[str, Any], heard: str, said: str, family: str,
-                        username: str = "", retried: bool = False) -> bool:
+                        username: str = "", retried: bool = False, note: str = "") -> bool:
     """An answer the speaker did not say (it said a house action was done, and the turn sent none): told in the
     agent's chat, after its own post of the exchange, by the same hand-over as a quick command's (the agent's plugin
-    posts it with its own client, encrypted, and notes it in the session, so the agent knows too). Never raises."""
+    posts it with its own client, encrypted, and notes it in the session, so the agent knows too). ``note``: the
+    words for it, when not the claim guard's usual ones (a timer, 7 Dec). Never raises."""
     from gateway import claim_guard, matrix_host as mh
     try:
         if not heard.strip() or not (definition.get("matrix") or {}).get("home_room") or not mh.uses_matrix(definition):
@@ -894,7 +898,7 @@ async def post_unbacked(app: Any, agent: str, definition: Mapping[str, Any], hea
         who = await asyncio.to_thread(voice_id.display_name, username) if username else ""
         await asyncio.sleep(UNBACKED_NOTE_AFTER_S)          # after the agent's own post of what it answered
         await asyncio.to_thread(fast.queue_post, agent, heard,
-                                (claim_guard.retry_note if retried else claim_guard.chat_note)(said, family), who)
+                                note or (claim_guard.retry_note if retried else claim_guard.chat_note)(said, family), who)
         return True
     except Exception as e:                       # never the speaker's problem
         logger.warning("voice: the answer that was not said was not noted in %s's chat (%s)", agent, type(e).__name__)
@@ -1335,24 +1339,33 @@ async def handle_converse(request: "Any") -> "Any":
     # The speaker never says a house action happened when the turn sent nothing (4 Dec, gateway/claim_guard.py).
     from gateway import claim_guard
 
+    request_words = routine["ask"] or without_wake(text, agent, definition)
+
     def new_seen() -> "claim_guard.Seen":
         rr["seens"].append(claim_guard.Seen())          # each pass's tool calls, counted for the request's record
+        rr["seens"][-1].asked = request_words
         return rr["seens"][-1]
 
     seen = new_seen()
+    # A timer the agent sets in this turn is one set at this speaker (gateway/timers_api.py speaking).
+    timers_api.speaking(agent, device)
 
-    def backed(outcome: str, words: str) -> tuple:
-        """(outcome, words) as they may be said: a claim no tool call of this turn backs becomes the honest line."""
+    async def backed(outcome: str, words: str) -> tuple:
+        """(outcome, words) as they may be said: a claim no tool call of this turn backs becomes the honest line;
+        a timer claimed and not set is set by Logos, and the time left read from the real timers (7 Dec)."""
+        timers_api.speaking(agent, device, on=False)
         if outcome != "ok" or watch.held:
             return outcome, words
         try:
             said = presence.spoken_part(words) or ""
             family = claim_guard.unbacked(said, seen)
             if not family:
-                if not seen.complete and claim_guard.enabled() and claim_guard.claims(said):
+                if not seen.complete and claim_guard.enabled() and claim_guard.claims(said, request_words):
                     logger.info("voice: %s via %s: an answer that says something was done, and the turn's tool calls "
                                 "are not known (its events were not seen to the end): said as it is", agent, device[:12])
                 return outcome, words
+            if family in claim_guard.TIMER_FAMILIES:
+                return await timer_instead(family, said)
             # Never the words: the family, how long the request was, and where the evidence is from.
             logger.info("voice: %s via %s: said a %s action was done with no such call in the turn (%d tool calls seen "
                         "in the run's events, %d characters heard): not said aloud", agent, device[:12], family,
@@ -1365,6 +1378,22 @@ async def handle_converse(request: "Any") -> "Any":
         except Exception as e:                      # a fault here never mutes the speaker
             logger.warning("voice: the check of what was said was not made (%s)", type(e).__name__)
             return outcome, words
+
+    async def timer_instead(family: str, said: str) -> tuple:
+        """The agent said a timer was set (or what is left on one) and no timer tool backs it: Logos sets it from the
+        person's own words, or reads the real timers; when it cannot tell what to set, the honest line."""
+        username = who.username if who is not None and who.known else ""
+        instead, how = await timers_api.instead(request.app, agent, definition, request_words, family, said,
+                                                device=device, who=username, lang=lang, context=f"speaker:{device}")
+        logger.info("voice: %s via %s: said %s with no timer tool in the turn (%d tool calls seen, %d characters "
+                    "heard): Logos %s", agent, device[:12], "a timer was set" if family == "timer" else "what is left on "
+                    "the timers", seen.calls, len(text), {"set": "set it itself", "read": "read the real timers"}.get(
+                        how, "said it was not set"))
+        stats.unbacked[(agent, family)] = stats.unbacked.get((agent, family), 0) + 1
+        rr["reason"] = request_record.CLAIMED
+        asyncio.ensure_future(post_unbacked(request.app, agent, definition, request_words, spoken(said), family,
+                                            username, note=claim_guard.timer_note(spoken(said), family, instead, how)))
+        return (TIMER_BY_LOGOS if how in ("set", "read") else TIMER_UNBACKED), instead
 
     def once_more(outcome: str, words: str) -> str:
         """The family to ask once more about, with thinking, or "": a turn without thinking that called no tool and
@@ -1415,7 +1444,7 @@ async def handle_converse(request: "Any") -> "Any":
             speaker_privacy.TURNS.start(agent, session_id, watch)
             outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                            seen=seen, wait=max(1.0, WAIT_S - (time.monotonic() - started)))
-        outcome, words = backed(outcome, words)
+        outcome, words = await backed(outcome, words)
         return answer(outcome, words, held=watch.held)
 
     # Spoken as it comes (above, "speaking sooner"): a line of JSON per piece.
@@ -1466,7 +1495,7 @@ async def handle_converse(request: "Any") -> "Any":
         except HermesError as e:
             logger.warning("voice: could not start the second run: %s", e)
             outcome, words, early = "down", DOWN, ""
-    outcome, words = backed(outcome, words)
+    outcome, words = await backed(outcome, words)
     out = finish(outcome, words, held=watch.held)
     said = out.pop("said", "") or ""
     rest = rest_after(said, spoken(early)) if early and out["speech"] else said
