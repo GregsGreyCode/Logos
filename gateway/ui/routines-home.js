@@ -441,6 +441,13 @@ export async function routinesHome(root) {
   }
 
   // ── drawing ──
+  // One routine more than one agent has (Weekly digest for yours and the household's): each its own card, as each has
+  // its own time, switch and who may change it, but side by side (7 Dec), where the first of that name is.
+  const together = (items) => {
+    const first = new Map();
+    items.forEach((it, i) => { if (!first.has(it.name)) first.set(it.name, i); });
+    return items.map((it, i) => [it, i]).sort((a, b) => first.get(a[0].name) - first.get(b[0].name) || a[1] - b[1]).map(([it]) => it);
+  };
   // Every word a card shows, to search in.
   const matches = (it) => !words || [it.name, it.when, it.does, it.who, it.last ? lastWords(it.last) : '']
     .join(' ').toLowerCase().includes(words);
@@ -476,10 +483,9 @@ export async function routinesHome(root) {
   function draw() {
     drawFilter();
     const shown = agents.filter((a) => !only || a.name === only);
-    const said = shown.flatMap(spokenItems).filter(matches);
-    const timed = shown.flatMap(timedItems).filter(matches);
+    const said = together(shown.flatMap(spokenItems).filter(matches));
     // Built in ones of the agent's own last; the rest as they come (built-in times, then ones asked for, then paused).
-    timed.sort((x, y) => (x.cls === 'rc-keep') - (y.cls === 'rc-keep'));
+    const timed = together(shown.flatMap(timedItems).filter(matches).sort((x, y) => (x.cls === 'rc-keep') - (y.cls === 'rc-keep')));
     // Nothing yet is just that (7 Dec: the templates offered here were "a bit force-fed"; New routine has the builder).
     const starters = h('p', { class: 'when rc-empty' }, 'Nothing yet.');
     const notices = shown.filter((a) => a.yours).map((a) => (a.stopped

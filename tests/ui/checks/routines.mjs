@@ -40,6 +40,12 @@ for (const phone of [true, false]) {
   ok(/Built in · Gary's agent/.test(await card('Save brain history').textContent()), `${n}: marked as built in, with whose they are`);
   ok(await page.locator('.rc-group .st-info').count() === 2 && await page.locator('.rc-group .st-more:not([hidden])').count() === 0, `${n}: the explanations are behind ⓘ`);
 
+  // The same routine of more than one agent: separate cards, side by side (7 Dec).
+  const order = await page.$$eval('.rc-time .rc-card', (els) => els.map((e) => `${e.querySelector('.rc-name').textContent}|${e.dataset.agent}`));
+  const at = (x) => order.indexOf(x);
+  ok(at('Morning briefing|bela') === at('Morning briefing|gary') + 1 && at('Weekly digest|household') === at('Weekly digest|gary') + 1,
+    `${n}: Morning briefing and Weekly digest of different agents are next to each other (${order.slice(0, 6).join(', ')})`);
+
   // Search (7 Dec): over every card's words; a group with nothing that matches goes, and both come back when cleared.
   const all = await page.locator('.rc-card').count();
   await page.locator('.rc-search').fill('brain'); await page.waitForTimeout(200);
