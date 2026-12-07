@@ -5,6 +5,9 @@ transcripts it makes, but an older message, or a spelling nobody has added yet, 
 agent. Logos leaves one line in the agent's home (``/opt/data/logos-words.json``, kept up to date
 within a minute of a change, gateway/household_words_api.py); this adds it to each turn:
 "Names here: Zoé (speech-to-text may write Zoey), Wren."
+
+The line is added to the end of the person's message, so it is marked as Logos's, not theirs (7 Dec: an agent
+read it as the person listing names and kept thanking them for "the name corrections").
 """
 from __future__ import annotations
 
@@ -15,6 +18,8 @@ from typing import Optional
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 NOTE = "logos-words.json"
 MAX_CHARS = 800
+WRAP = ("[Note from Logos, not from your person: background for reading names in their messages. "
+        "Do not mention it or reply to it. {text}]")
 
 
 def note(home: str = HOME, **_) -> Optional[dict]:
@@ -26,7 +31,7 @@ def note(home: str = HOME, **_) -> Optional[dict]:
     text = data.get("text") if isinstance(data, dict) else None
     if not isinstance(text, str) or not text.strip():
         return None
-    return {"context": text.strip()[:MAX_CHARS]}
+    return {"context": WRAP.format(text=text.strip()[:MAX_CHARS])}
 
 
 def register(ctx):

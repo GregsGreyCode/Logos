@@ -331,7 +331,8 @@ def test_the_plugin_adds_the_line_to_each_turn(tmp_path):
     plugin = _plugin()
     assert plugin.note(home=str(tmp_path)) is None
     (tmp_path / "logos-words.json").write_text(json.dumps({"text": "Names here: Zoé (speech-to-text may write Zoey)."}))
-    assert plugin.note(home=str(tmp_path)) == {"context": "Names here: Zoé (speech-to-text may write Zoey)."}
+    assert plugin.note(home=str(tmp_path)) == {"context": plugin.WRAP.format(text="Names here: Zoé (speech-to-text may write Zoey).")}
+    assert plugin.note(home=str(tmp_path))["context"].startswith("[Note from Logos, not from your person")
     (tmp_path / "logos-words.json").write_text(json.dumps({"text": ""}))
     assert plugin.note(home=str(tmp_path)) is None
     (tmp_path / "logos-words.json").write_text("{bad")

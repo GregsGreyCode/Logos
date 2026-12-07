@@ -173,7 +173,9 @@ wrong for them.
   turned clean sentences into "..." or strings of digits. So the speaker, and the voice notes since
   they moved to Parakeet (4 Dec), use only the correction.
 - **The agents** get one line on each turn (plugin `logos-household-words`): "Names here: Zoé
-  (speech-to-text may write Zoey), …", for older messages and spellings nobody has added yet.
+  (speech-to-text may write Zoey), …", for older messages and spellings nobody has added yet. It is
+  added to the end of the person's message, so it comes inside "[Note from Logos, not from your person: …
+  Do not mention it or reply to it. …]".
 
 The list is kept on the server only, `~/.config/logos/household-words.json` (owner-only), never
 in the repo: that is the first household's (and, with no households, the one list), as it always was; another
