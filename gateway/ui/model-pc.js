@@ -239,7 +239,7 @@ function gamesPart(v, repaint) {
     })) : h('p', { class: 'when' }, 'The PC has not said yet.'),
     h('div', { class: 'actions' }, look, v.running_now_at ? h('span', { class: 'when' }, `Seen ${ago(v.running_now_at)}`) : null));
   const about = info('games', 'While a game runs the model and downloads stop; they come back 2 minutes after it closes.',
-    'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA) count without being listed.',
+    'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA, Riot) count without being listed.',
     'A name is the process name Task Manager shows on its Details tab, with or without .exe.',
     'Never a game: a name that is not a game even in a games folder, such as a launcher.',
     'Running now: the largest programs with a window on the PC, by name only.');

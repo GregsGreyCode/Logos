@@ -325,7 +325,7 @@ def test_the_served_watchers_version_is_read_from_its_version_line(tmp_path):
     assert model_pc.watcher_version("    if ($x) { $Version = '9' }\n") == ""        # only the line that sets it
     assert model_pc.watcher_version("$Version = 'x; calc'\n") == "" and model_pc.watcher_version("") == ""
     served = model_pc.served_watcher()
-    assert served == {"version": "5", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
+    assert served == {"version": "6", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
     f = tmp_path / "w.ps1"
     f.write_bytes(b"# w\r\n$Version = '7'\r\n")
     assert model_pc.served_watcher(f) == {"version": "7", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
@@ -555,7 +555,7 @@ def test_the_api_keeps_the_games_and_asks_the_pc_to_look(tmp_path, monkeypatch):
 def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos():
     """The PowerShell side is not run here (no PowerShell on the server): these hold version 5 to its promises."""
     ps = WATCH.read_text()
-    assert re.search(r"^\$Version\s*=\s*'5'", ps, re.M)
+    assert re.search(r"^\$Version\s*=\s*'6'", ps, re.M)
     find = ps.split("function Find-Game {")[1].split("\n}\n")[0]
     assert "$script:Games" in find and "$script:NeverGames" in find and "$GameDirs" in find and "$Extra" in find   # added to, not instead of
     assert "$never -notcontains $name" in find
@@ -581,4 +581,14 @@ def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos()
 
 def test_the_served_watcher_is_version_5_with_its_own_sha():
     served = model_pc.served_watcher()
-    assert served["version"] == "5" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
+    assert served["version"] == "6" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
+
+
+def test_riot_games_count_as_games_and_its_launchers_never_do():
+    """7 Dec (watcher 6): Valorant was not counted (Riot's folder was not a games folder); its launchers are not games."""
+    ps = WATCH.read_text()
+    dirs = ps.split("$GameDirs = @(")[1].split(")")[0]
+    never = ps.split("$NotGames = @(")[1].split(")")[0]
+    assert "'\\Riot Games\\'" in dirs
+    for name in ("RiotClientServices", "RiotClientUx", "LeagueClient", "LeagueClientUx"):
+        assert f"'{name}'" in never, name

@@ -44,16 +44,19 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '5'                            # told to Logos, so the Models page can say the script is old
+$Version  = '6'                            # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
 
 # A game is a process run from one of these folders...
-$GameDirs = @('\steamapps\common\', '\Epic Games\', '\XboxGames\', '\GOG Galaxy\Games\', '\EA Games\')
+# 7 Dec (version 6): Riot's too (Valorant, League of Legends), its launchers and helpers left out below.
+$GameDirs = @('\steamapps\common\', '\Epic Games\', '\XboxGames\', '\GOG Galaxy\Games\', '\EA Games\', '\Riot Games\')
 # ...except these (launchers, crash reporters, helpers that live in the same folders).
 $NotGames = @('EpicGamesLauncher', 'EpicWebHelper', 'UnrealCEFSubProcess', 'steamwebhelper', 'GalaxyClient',
-              'EADesktop', 'start_protected_game', 'EasyAntiCheat', 'EasyAntiCheat_EOS', 'QtWebEngineProcess')
+              'EADesktop', 'start_protected_game', 'EasyAntiCheat', 'EasyAntiCheat_EOS', 'QtWebEngineProcess',
+              'RiotClientServices', 'Riot Client', 'RiotClientUx', 'RiotClientUxRender', 'LeagueClient', 'LeagueClientUx',
+              'LeagueClientUxRender')
 # ...and anything whose name looks like a crash reporter or a helper (they can outlive the game).
 $NotGameLike = @('*crash*', '*helper*', '*updater*', '*report*', '*cefsub*', '*webview*')
 # Games installed anywhere else, by process name without .exe (e.g. 'javaw' for Minecraft). Better kept in Logos

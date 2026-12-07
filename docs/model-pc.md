@@ -116,7 +116,7 @@ The watcher stops the model while a game runs and starts it again two minutes (`
 closed. A game is:
 
 - a program run from a games folder (`$GameDirs` in the watcher: `steamapps\common`, `Epic Games`, `XboxGames`,
-  `GOG Galaxy\Games`, `EA Games`), unless its name is a known launcher or helper (`$NotGames`, `$NotGameLike`);
+  `GOG Galaxy\Games`, `EA Games`, and since watcher version 6 `Riot Games` for Valorant and League of Legends), unless its name is a known launcher or helper (`$NotGames`, `$NotGameLike`);
 - or a program whose **process name** is on the **Games** list kept in Logos (or in the watcher's own `$Extra`),
   wherever it is installed. A name given this way counts even if it looks like a helper;
 - but never one whose name is on the **Never a game** list (or the watcher's `$NotGames`), even in a games folder.
