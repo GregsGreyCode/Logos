@@ -165,6 +165,8 @@ def catalogue(ha=None):
     ("lounge 20 percent", "brightness", ["area.lounge"], {"brightness": 20}),
     ("kitchen to half", "brightness", ["area.kitchen"], {"brightness": 50}),
     ("set the kitchen to fifty percent", "brightness", ["area.kitchen"], {"brightness": 50}),
+    ("turn on the kitchen to a hundred percent", "brightness", ["area.kitchen"], {"brightness": 100}),     # 7 Dec
+    ("turn on kitchen to full brightness", "brightness", ["area.kitchen"], {"brightness": 100}),
     ("hall full brightness", "brightness", ["area.hall"], {"brightness": 100}),
     ("make the hall brighter", "brightness", ["area.hall"], {"step": 25}),
     ("make the lounge dimmer", "brightness", ["area.lounge"], {"step": -25}),

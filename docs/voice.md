@@ -651,6 +651,7 @@ before the switches existed), where it applies and an ⓘ line.
 | Understanding | Logos answers the time and date (`time_and_date`): "Time?", and the day and time on every agent turn | on | Logos, agents |
 | Understanding | A filler on its own is not answered (`fillers_silent`), unless the last answer asked something | on | Logos |
 | Answering | Routines change only when asked (`routines_asked_only`) | on | Logos |
+| Answering | Timers start only when asked (`timers_asked_only`) | on | Logos |
 | Answering | An answer of only details says it is in the chat (`details_in_chat`) | on | Logos |
 | Answering | Ask again after "no such device" (`denied_ask_again`) | on | Logos |
 | Answering | … also after other tools (`denied_after_other_tools`): only tools that changed nothing, none of the house's | on | Logos |

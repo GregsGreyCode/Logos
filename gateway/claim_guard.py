@@ -256,6 +256,9 @@ _CLAIMS = {
         # "Done, kitchen lights off." / "OK, the lights are off now." (a lead word, or "now": something changed)
         _c(rf"^(?:ok(?:ay)?|sure|right|all right|alright|yes|yep|done|got it|on it|there you go)[\s,!.]+[^.]*\b{_LIGHT}\b[^.]*\b(?:on|off|dimmed|brighter|dimmer|at \d+)\b"),
         _c(rf"^[^.]*\b{_LIGHT}\b (?:is|are) now (?:on|off|dimmed|brighter|dimmer|at \d+|set)\b"),
+        # "Kitchen lights are now at full brightness." (7 Dec: said with no lights call, let through)
+        _c(rf"^[^.]*\b{_LIGHT}\b (?:is|are) (?:now )?(?:at|on|set to) (?:full|max(?:imum)?|half|\d+)(?: ?%| percent)?(?: brightness)?\b(?![^.]*\?)"),
+        _c(rf"^[^.]*\b{_LIGHT}\b (?:is|are) (?:now )?(?:fully |all )?(?:bright|brightened|dimmed)\b"),
         _c(rf"^[^.]*\b{_LIGHT}\b (?:(?:have|has) (?:now |just )?been )?(?:turned|switched) (?:on|off)\b"),
         _c(rf"^{_FR_LEAD}{_FR_ME}\s+{_FR_DID}\b[^.]*\b{_FR_LIGHT}\b"),
         _c(rf"^{_FR_LEAD}j'(?:allume|éteins|eteins)\b|^{_FR_LEAD}je (?:baisse|monte|tamise)\b[^.]*\b{_FR_LIGHT}\b"),

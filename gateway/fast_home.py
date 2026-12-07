@@ -448,8 +448,9 @@ _GRAMMAR: List[Tuple[str, "re.Pattern[str]"]] = [(k, re.compile(p)) for k, p in 
     ("dim", rf"^(?:dim|lower) {_X} (?:to|at) (?P<n>[a-z0-9 ]+?)(?: percent)?$"),
     ("dim", rf"^(?:dim|lower) {_X}$"),
     ("bright", rf"^(?:brighten|raise) {_X}$"),
-    ("set", rf"^(?:set|turn|put|make|change)? ?{_X} (?:to|at) (?P<n>[a-z0-9 ]+?) percent(?: brightness)?$"),
-    ("set", rf"^(?:set|turn|put|make|change)? ?{_X} (?:to|at) (?P<n>half|full|max|maximum|minimum|min)(?: brightness)?$"),
+    # "Turn on kitchen to a hundred percent." (7 Dec): went to the agent, which did not do it.
+    ("set", rf"^(?:(?:set|turn|put|make|change|switch)(?: on)? )?{_X} (?:to|at) (?P<n>[a-z0-9 ]+?) percent(?: brightness)?$"),
+    ("set", rf"^(?:(?:set|turn|put|make|change|switch)(?: on)? )?{_X} (?:to|at) (?P<n>half|full|max|maximum|minimum|min)(?: brightness)?$"),
     ("set", rf"^(?:set |put |turn )?{_X} (?:to |at )?(?P<n>half|full|max|maximum) brightness$"),
     ("set", rf"^(?:set |put )?{_X} (?:to |at )?(?P<n>[0-9]{{1,3}}) percent$"),
     ("set", rf"^(?:mets |met )?{_X} a (?P<n>[a-z0-9 ]+?) percent$"),

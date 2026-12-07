@@ -652,7 +652,8 @@ _ASKS_ROUTINE = re.compile(
     r"weekday|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (?:day|morning|evening|night|week)|"
     r"every \w+ (?:at|in the)|quand (?:je|on) dis|chaque (?:jour|matin|soir|semaine)|tous les (?:jours|matins|soirs))\b", re.I)
 SPOKEN_NO = ("Not done: routines are not made, changed or deleted on a spoken request unless a routine was asked for. "
-             "Nothing was changed. Answer the request itself with your other tools.")
+             "Nothing was changed. Do what was asked with the house tools: set_lights for lights (on, off, brightness), "
+             "activate_scene for a scene, set_switches for a plug.")
 
 
 def asks_routine(words: str) -> bool:
@@ -684,7 +685,9 @@ async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, A
         definition = {}
     if not uses(definition):
         return {"done": False, "tell": "These routines are not available to you."}
-    if action in ("create", "change", "delete"):
+    # "options" too (7 Dec): at the speaker the agent read the routine options for "turn on kitchen to a hundred
+    # percent", then tried to make a routine of it four times, and never touched the lights.
+    if action in ("create", "change", "delete", "options"):
         refused = spoken_refusal(agent)
         if refused:
             return refused

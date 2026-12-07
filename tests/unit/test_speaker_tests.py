@@ -462,6 +462,31 @@ def test_routines_asked_only(env):
     assert not routines_api.asks_routine("Turn off Balk.")
 
 
+def test_timers_asked_only(env):
+    from gateway import timers_api
+    timers_api.speaking("household", "pe1", words="Turn on kitchen to a hundred percent.")
+    try:
+        got = timers_api.spoken_timer_refusal("household", "set")
+        assert got and got["done"] is False and "set_lights" in got["tell"]
+        assert timers_api.spoken_timer_refusal("household", "list") is None
+        for words in ("Got a five minute timer?", "Remind me in ten", "Start a timer for the pasta", "Mets un minuteur"):
+            timers_api.speaking("household", "pe1", words=words)
+            assert timers_api.spoken_timer_refusal("household", "set") is None, words
+        timers_api.speaking("household", "pe1", words="Turn on kitchen to a hundred percent.")
+        flip("timers_asked_only", False, env)
+        assert timers_api.spoken_timer_refusal("household", "set") is None
+    finally:
+        timers_api.speaking("household", "pe1", on=False)
+    flip("timers_asked_only", True, env)
+    assert timers_api.spoken_timer_refusal("household", "set") is None          # a chat may set one freely
+
+
+def test_full_brightness_claim_needs_a_lights_call():
+    from gateway import claim_guard
+    assert claim_guard.claims("Kitchen lights are now at full brightness.", "Turn on kitchen to a hundred percent.") == ["light"]
+    assert claim_guard.claims("Are the kitchen lights at full brightness?") == []
+
+
 def test_wake_sound_is_home_assistants_own_switch(env, monkeypatch):
     from gateway import speaker_basics, timers_api
     monkeypatch.setattr(timers_api, "speaker_conf", lambda e: {"entity": "assist_satellite.home_assistant_voice_0a1b2c_assist_satellite"})

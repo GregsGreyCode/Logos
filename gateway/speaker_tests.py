@@ -107,6 +107,9 @@ SWITCHES: Tuple[Switch, ...] = (
     Switch("routines_asked_only", "Routines change only when asked", "answering", True, ("logos",),
            "At the speaker, an agent makes, changes or deletes a routine only when the request names one (\"routine\", "
            "\"when I say\", \"every morning\")."),
+    Switch("timers_asked_only", "Timers start only when asked", "answering", True, ("logos",),
+           "At the speaker, an agent sets a timer only when the request speaks of one (a timer, minutes, an alarm, "
+           "a reminder)."),
     Switch("details_in_chat", "An answer of only details says it is in the chat", "answering", True, ("logos",),
            "Off: the speaker says something went wrong."),
     Switch("denied_ask_again", "Ask again after “no such device”", "answering", True, ("logos",),

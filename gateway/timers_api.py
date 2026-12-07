@@ -777,11 +777,40 @@ async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, A
     if permission_table.timers_off(getattr(svc, "env", None) or os.environ, agent):
         logger.info("timers: %s by agent %s refused: turned off in Permissions", str(body.get("action") or "")[:10], agent)
         return {"done": False, "tell": TURNED_OFF_TELL}
+    refused = spoken_timer_refusal(agent, str(body.get("action") or ""))
+    if refused:
+        return refused
     hid = await asyncio.to_thread(household_for_agent, app, definition)
     where = speaking_at(agent)
     out = svc.agent_op(body, agent, hid, owner_of(definition), where=where)
     logger.info("timers: %s by agent %s%s", str(body.get("action") or "")[:10], agent, " (at the speaker)" if where else "")
     return out
+
+
+# 7 Dec, speaker test "timers_asked_only": "Turn on kitchen to a hundred percent." at the speaker, and the household
+# agent set a 5-second "kitchen lights" timer (it rang) instead of the lights. At the speaker an agent sets a timer only
+# when the request speaks of one.
+_ASKS_TIMER = re.compile(
+    r"\b(?:timers?|alarms?|remind(?:er|ers)?|countdown|minutes?|mins?|seconds?|secs?|hours?|hrs?|minuteurs?|rappelle|"
+    r"rappels?|r[ée]veils?|alarmes?|secondes?|heures?)\b", re.I)
+SPOKEN_TIMER_NO = ("Not done: no timer was asked for in this spoken request, so none was set. Do what was asked with "
+                   "the right tool: set_lights for lights, activate_scene for a scene, set_switches for a plug.")
+
+
+def spoken_timer_refusal(agent: str, action: str) -> Optional[Dict[str, Any]]:
+    """``{"done": False, "tell"}`` when ``agent`` sets a timer while answering a spoken request that spoke of none,
+    and the speaker test is on; else None."""
+    if action != "set":
+        return None
+    try:
+        from gateway import speaker_tests
+        words = speaking_words(agent)
+        if words is None or not speaker_tests.on("timers_asked_only") or _ASKS_TIMER.search(words):
+            return None
+    except Exception:
+        return None
+    logger.info("timers: %s tried to set a timer on a spoken request that asked for none: refused", agent)
+    return {"done": False, "tell": SPOKEN_TIMER_NO}
 
 
 # ── an agent at the speaker (7 Dec) ──────────────────────────────────────────────────────────
