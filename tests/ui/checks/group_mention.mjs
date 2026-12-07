@@ -63,7 +63,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   if (tag === 'desktop') {
     await page.locator('.chat-head .side-reopen').click(); await page.waitForTimeout(600);
     const side = await page.locator('#chat-side').innerText();
-    ok(/answers when @mentioned or replied to/.test(side) && /type @ and pick it/.test(side), `${tag}: the group's panel says an agent answers only when asked or replied to`);
+    ok(/answers when @mentioned or replied to/.test(side) && /sees only messages that @ it/.test(side), `${tag}: the group's panel says an agent answers only when asked or replied to`);
   }
 
   // The household agent's own chat is the shared room here: each message asks it.

@@ -56,7 +56,7 @@ for (const [tag, opts, menuSel] of [
     const btn = side.locator('.group-member', { hasText: 'Household agent' }).locator('.group-remove');
     await btn.click(); await page.waitForTimeout(400);
     const dlg = page.locator('.ask-panel');
-    ok(/where Household agent lives/.test(await dlg.innerText()) && await dlg.locator('#ask-check').count() === 1, `${tag}: the agent's home room: says what it is for, with a box to tick`);
+    ok(/Household agent's reminders and answers for everyone here come to this group/.test(await dlg.innerText()) && await dlg.locator('#ask-check').count() === 1, `${tag}: the agent's home room: says what it is for, with a box to tick`);
     await page.screenshot({ path: `${out}/group-remove-${tag}-needed.png` });
     await dlg.locator('button[type=submit]').click(); await page.waitForTimeout(500);
     ok(!(await page.evaluate(() => (window.__mx.kicked || []).length)) && /stays: tick the box/.test(await side.innerText()), `${tag}: Remove without the tick keeps the agent`);
