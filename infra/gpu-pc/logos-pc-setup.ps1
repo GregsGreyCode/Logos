@@ -81,6 +81,13 @@ New-Item -ItemType Directory -Path $Dir -Force | Out-Null
 
 # An older watcher, and the programs it runs, are stopped first so their files can be replaced.
 & schtasks /End /TN $Task 2>$null | Out-Null
+# Also a watcher running outside the task, or one in the middle of restarting itself after an update (the
+# watcher keeps itself current since version 4): only one watcher runs at a time, so one left here would
+# keep the new one from starting.
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and
+                   ($_.CommandLine.Contains('logos-gpu-watch.ps1') -or $_.CommandLine.Contains('logos-gpu-restart.ps1')) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 $have = (Test-Path (Join-Path $Dir 'llama-server.exe')) -and (Test-Path (Join-Path $Dir 'llama-swap.exe'))
 if ($Update -or -not $have) {
     Get-Process llama-swap, llama-server -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

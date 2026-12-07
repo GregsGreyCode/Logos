@@ -44,8 +44,30 @@ they are the files in this repo and hold nothing of the household. The token is 
 line is fetched over the address you give, so on plain `http://` anyone on the same network could alter it in
 passing: use it on a network you trust, or give an `https://` address.
 
+**Updating the watcher** (7 Dec, watcher version 4). After Logos is updated the PC's watcher updates itself, so
+the setup line is not pasted again. Every answer to the watcher names the version of the watcher file this Logos
+serves and that file's sha256. A watcher of another version fetches `/api/v2/model-pc/watch.ps1` from the same
+Logos, checks that the file has that sha256, that it is the watcher, that it says the version Logos named and that
+it reads as PowerShell, keeps its own file as `logos-gpu-watch.ps1.previous`, puts the new one in its place and
+starts its scheduled task again (a small script it writes, `logos-gpu-restart.ps1`, waits for the old watcher to
+stop and then runs the task; a watcher holds a lock for as long as it runs, so there is never a second one). The
+model server is left running; if Windows stops it with the old watcher, the new one starts it within seconds
+and the model loads again on the next message. A try that failed, or one for the same file, is not made again
+for an hour, and the reason shows on the card. The card says "The PC's watcher is updating itself" meanwhile, and
+"The PC's watcher is old: run the setup line again" when it has not after five minutes, could not, or is a
+watcher before version 4 (those cannot update themselves: run the line once more on a PC set up before 7 Dec).
+
+Why this gives Logos nothing new on the PC: Logos already decides what the watcher is, by serving the file the
+setup line installs. The answer still carries settings and never script text; the only file that can arrive
+is the one Logos serves, and the hash ties that download (not signed in, possibly over plain `http://`) to the
+answer, which the PC asked for with its own token from its own Logos. Someone on the network who alters the
+download changes its hash and it is refused; someone who can alter the answer itself already holds the token's
+traffic, which is the case the `https://` advice above is for. To go back by hand: end the task
+(`schtasks /End /TN "Logos GPU watch"`), copy `logos-gpu-watch.ps1.previous` over `logos-gpu-watch.ps1` and run
+the task; while Logos serves another version the watcher updates again an hour after its last try.
+
 Not tried on a PC that had nothing installed (7 Dec): the script was written without a Windows machine to run
-it on. A PC set up by hand can still be linked with the `Set-Content` line `scripts/logos-models pc link` prints.
+it on; the same goes for the watcher updating itself. A PC set up by hand can still be linked with the `Set-Content` line `scripts/logos-models pc link` prints.
 
 ## Using it
 
@@ -93,7 +115,9 @@ The model an agent uses is still the agent's own setting (`model.default`, or
 Logos sends settings, never a command. The watcher builds llama-server's command line itself, from the
 fields above only: numbers within fixed ranges, a thinking level and cache type from fixed lists, and
 paths that are plain `.gguf` files existing on the PC. The program is always `llama-server.exe` beside the
-watcher. So whoever controls Logos can choose which model the PC runs and how, and nothing else.
+watcher. So whoever controls Logos can choose which model the PC runs and how, and nothing else, short of
+changing the watcher file Logos serves, which the setup line and the watcher's own update install
+("Updating the watcher" above).
 
 The PC calls Logos (`POST /api/v2/model-pc/sync`); nothing new listens on the PC. The call carries the
 PC's own token, of which Logos keeps only the hash (`~/.config/logos/model-pc.json`, owner-only);

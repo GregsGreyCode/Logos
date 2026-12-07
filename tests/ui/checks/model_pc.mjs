@@ -101,6 +101,22 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await reset({ error: 'example/model-b: the model file is not on this PC' }); await open();
   ok(/The PC left out: example\/model-b: the model file is not on this PC/.test(await text()), `${n}: a model the PC left out`);
 
+  // The PC's watcher is not the version Logos serves: nothing when it is, "updating itself" for one that can,
+  // and "old: run the setup line again" for one that cannot or could not (with what the PC said).
+  await reset(); await open();
+  ok(!/The PC's watcher is/.test(await text()), `${n}: a current watcher says nothing`);
+  await reset({ watcher: '4', watcher_served: '5', watcher_state: 'updating' }); await open();
+  t = await text();
+  ok(/The PC's watcher is updating itself \(version 4 to 5\)/.test(t) && !/watcher is old/.test(t), `${n}: a watcher that updates itself says so`);
+  await reset({ watcher: '3', watcher_served: '4', watcher_state: 'old' }); await open();
+  t = await text();
+  ok(/The PC's watcher is old: run the setup line again/.test(t) && /It is version 3; Logos serves version 4\./.test(t) && !/updating itself/.test(t), `${n}: an old watcher says to run the setup line again`);
+  ok(await page.locator(`${SEC} .notice.pc-watcher`).count() === 1 && await page.getByRole('button', { name: 'Link again' }).isVisible(), `${n}: as a notice, with Link again there to make the line`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the notice`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-old-watcher-${n}.png` });
+  await reset({ watcher: '4', watcher_served: '5', watcher_state: 'old', watcher_error: 'the watcher could not update itself to version 5: the file fetched does not have the sha256 Logos named' }); await open();
+  ok(/watcher is old: run the setup line again.*The PC said: the watcher could not update itself to version 5/.test(await text()), `${n}: an update that failed says why`);
+
   // Not linked: one line and the way in; linking shows the line once.
   await reset({ linked: false, models: [], seen_at: null, heard: false, files: [] }); await open();
   t = await text();

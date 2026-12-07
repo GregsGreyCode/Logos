@@ -15,6 +15,9 @@ changed or restarted from Logos (Models page, or ``scripts/logos-models pc``) an
   ``model-pc-seen.json`` beside it). A wrong token, or no link: 404.
 - **An empty list changes nothing.** Until Logos holds at least one model, the watcher leaves the PC's
   own ``config.yaml`` alone.
+- **The watcher keeps itself current.** The answer names the version of the watcher this Logos serves and
+  the file's sha256; a watcher of another version fetches the file (the one in this repo, served without
+  sign-in), checks it against that hash and restarts as it. Never script text in the answer.
 """
 from __future__ import annotations
 
@@ -58,6 +61,67 @@ CATALOGUE: Dict[str, Dict[str, Any]] = {
     },
 }
 DOWNLOAD_STATES = ("downloading", "done", "no room", "wrong size", "refused")
+
+# The watcher Logos serves (7 Dec): its version and the file's sha256 go in every answer, so a PC whose
+# watcher is another version fetches the file and checks it against the hash. Watchers before version 4 do
+# not do this: the setup line is run once more on those PCs.
+SCRIPT_DIR = Path(__file__).resolve().parents[1] / "infra" / "gpu-pc"
+WATCHER_FILE = "logos-gpu-watch.ps1"
+SELF_UPDATING_FROM = 4                 # the first watcher version that updates itself
+UPDATING_FOR = 300                     # seconds a watcher that can update itself is given before it counts as old
+_VERSION = re.compile(r"^\$Version\s*=\s*'([0-9A-Za-z.]{1,20})'", re.M)
+_served: Dict[str, Any] = {}
+
+
+def watcher_version(text: str) -> str:
+    """The version a watcher file says it is (its ``$Version = '…'`` line), or '' when it has none."""
+    m = _VERSION.search(text or "")
+    return m.group(1) if m else ""
+
+
+def served_watcher(file: Optional[Path] = None) -> Dict[str, str]:
+    """The version and sha256 of the watcher file this Logos serves, read again only when the file changed.
+    Both empty when the file is missing or names no version: the PC's watcher then leaves itself alone."""
+    file = file or SCRIPT_DIR / WATCHER_FILE
+    try:
+        st = file.stat()
+        key = (str(file), st.st_mtime_ns, st.st_size)
+        if _served.get("key") != key:
+            data = file.read_bytes()
+            version = watcher_version(data.decode("utf-8", "replace"))
+            _served.update(key=key, version=version, sha256=hashlib.sha256(data).hexdigest() if version else "")
+    except OSError:
+        return {"version": "", "sha256": ""}
+    return {"version": _served["version"], "sha256": _served["sha256"]}
+
+
+def _updates_itself(version: Any) -> bool:
+    v = str(version or "")
+    return v.isdigit() and int(v) >= SELF_UPDATING_FROM
+
+
+def _behind(report: Mapping[str, Any], prev: Mapping[str, Any], served: str) -> Optional[Dict[str, Any]]:
+    """Since when the PC's watcher has been another version than the one served, counted over calls that
+    follow one another: a PC that was off starts again, so it gets its few minutes to update itself."""
+    if not served or report.get("watcher") == served:
+        return None
+    old = prev.get("behind") if isinstance(prev.get("behind"), Mapping) else {}
+    going_on = (old.get("served") == served and prev.get("watcher") == report.get("watcher")
+                and isinstance(old.get("since"), int) and isinstance(prev.get("at"), int)
+                and report["at"] - prev["at"] <= QUIET_AFTER)
+    return {"since": old["since"] if going_on else report["at"], "served": served}
+
+
+def _watcher_state(seen: Mapping[str, Any], served: str, heard: bool, now: float) -> str:
+    """'' (the served version, or nothing to say), 'updating' (it will fetch the new one by itself) or 'old'
+    (it cannot, could not, or has not for some minutes: the setup line is run again)."""
+    if not heard or not served or seen.get("watcher") == served:
+        return ""
+    if seen.get("update_error") or not _updates_itself(seen.get("watcher")):
+        return "old"
+    behind = seen.get("behind") if isinstance(seen.get("behind"), Mapping) else {}
+    since = behind.get("since") if behind.get("served") == served else None
+    return "old" if isinstance(since, int) and now - since > UPDATING_FOR else "updating"
 
 
 def _wanted_files(ids: Any) -> List[Dict[str, Any]]:
@@ -280,17 +344,24 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
             "applied": str(body.get("applied") or "")[:32],
             "restart": int(body.get("restart") or 0) if str(body.get("restart") or "0").lstrip("-").isdigit() else 0,
             "running": bool(body.get("running")), "game": str(body.get("game") or "")[:80],
-            "error": str(body.get("error") or "")[:300], "watcher": str(body.get("watcher") or "")[:20]}
+            "error": str(body.get("error") or "")[:300], "watcher": str(body.get("watcher") or "")[:20],
+            "update_error": str(body.get("update_error") or "")[:300]}
 
 
 def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
     """The watcher's call: keep what it reported, answer what the PC should run."""
     conf = load(path)
     report = _report(body if isinstance(body, Mapping) else {})
+    served = served_watcher()
+    behind = _behind(report, load(seen_path(path)), served["version"])
+    if behind:
+        report["behind"] = behind
     save(report, seen_path(path))   # its own file: a call never writes over a change
     conf = _finish_downloads(conf, report, path)
+    # "watcher" is a version and a hash, never script text: the file itself is only ever the repo's, fetched
+    # by the watcher from SCRIPT_PATHS and checked against this hash.
     return {"models": conf.get("models") or [], "revision": revision(conf), "restart": int(conf.get("restart") or 0),
-            "downloads": _wanted_files(conf.get("downloads"))}
+            "downloads": _wanted_files(conf.get("downloads")), "watcher": served}
 
 
 def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path]) -> Dict[str, Any]:
@@ -320,12 +391,15 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
     rev, restart = revision(conf), int(conf.get("restart") or 0)
     heard = bool(seen.get("at")) and now - int(seen["at"]) <= QUIET_AFTER
     has_models = bool(conf.get("models"))
+    served = served_watcher()["version"]
     return {"linked": bool(conf.get("hash")), "since": conf.get("since"),
             "models": conf.get("models") or [], "revision": rev,
             "heard": heard, "seen_at": seen.get("at"),
             "applied": bool(seen) and (not has_models or seen.get("applied") == rev) and int(seen.get("restart") or 0) >= restart,
             "running": bool(seen.get("running")), "game": seen.get("game") or "", "error": seen.get("error") or "",
             "files": seen.get("files") or [], "watcher": seen.get("watcher") or "",
+            "watcher_served": served, "watcher_state": _watcher_state(seen, served, heard, now),
+            "watcher_error": seen.get("update_error") or "",
             "downloads": [_download_view(d, {x["file"]: x for x in seen.get("downloads") or []})
                           for d in conf.get("downloads") or [] if d in CATALOGUE],
             "catalogue": [{"id": k, "name": c["name"], "note": c["note"],
@@ -412,7 +486,7 @@ async def handle_action(request: Any) -> Any:
 # The two scripts the PC needs, served to it by its own Logos so setting a PC up is one pasted line (7 Dec).
 # They are the files in the public repo, with nothing of this household in them, so they need no token; the
 # token is in the pasted line and never in what is served.
-SCRIPTS = {"setup.ps1": "logos-pc-setup.ps1", "watch.ps1": "logos-gpu-watch.ps1"}
+SCRIPTS = {"setup.ps1": "logos-pc-setup.ps1", "watch.ps1": WATCHER_FILE}
 SCRIPT_PATHS = tuple(f"/api/v2/model-pc/{name}" for name in SCRIPTS)
 
 
@@ -431,10 +505,11 @@ def setup_line(url: str, token: str) -> str:
 async def handle_script(request: Any) -> Any:
     from aiohttp import web
     name = SCRIPTS.get(request.path.rsplit("/", 1)[-1])
-    path = Path(__file__).resolve().parents[1] / "infra" / "gpu-pc" / (name or "")
+    path = SCRIPT_DIR / (name or "")
     if not name or not path.is_file():
         raise web.HTTPNotFound()
-    return web.Response(text=await asyncio.to_thread(path.read_text), content_type="text/plain", charset="utf-8",
+    # The file's own bytes, so what the PC fetches has the sha256 the sync answer names (served_watcher).
+    return web.Response(body=await asyncio.to_thread(path.read_bytes), content_type="text/plain", charset="utf-8",
                         headers={"Cache-Control": "no-store"})
 
 

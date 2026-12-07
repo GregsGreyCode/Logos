@@ -26,11 +26,20 @@
 # PC's token); the running watcher picks it up within 10 seconds. Delete the file to unlink.
 # Pause it (model stays off):  schtasks /End /TN "Logos GPU watch"  then stop llama-swap.
 # Its log: C:\llama\gpu-watch.log
-# After copying a new version of this file:
+#
+# Keeping this file current (since version 4). Logos's answer names the version of the watcher it serves and
+# that file's sha256. When the version is not this one, this script fetches the file from the same Logos,
+# checks it against the hash, keeps this file as logos-gpu-watch.ps1.previous, puts the new one in its place
+# and starts the scheduled task again. Logos never sends script text in its answer: the only file that can
+# arrive is the one Logos serves at setup too, and only with the hash the answer (asked with this PC's token)
+# named. A try that failed, or one for the same file, is not made again for an hour.
+# To go back by hand:
 #   schtasks /End /TN "Logos GPU watch"
+#   Copy-Item C:\llama\logos-gpu-watch.ps1.previous C:\llama\logos-gpu-watch.ps1
 #   schtasks /Run /TN "Logos GPU watch"
+# (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '3'                              # told to Logos, so the Models page can say the script is old
+$Version  = '4'                              # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -196,7 +205,154 @@ function Sync-Downloads($wanted) {
     $script:Downloads = $report
 }
 
+# ── keeping this file current ───────────────────────────────────────────────
+
+$Self        = $PSCommandPath
+$OnlyOne     = 'Global\LogosGpuWatch'               # a mutex held for as long as a watcher runs: never a second one
+$UpdateFile  = Join-Path $Dir 'logos-update.json'   # the last try: {"at": <seconds>, "sha256": "...", "ok": true, "error": ""}
+$RestartFile = Join-Path $Dir 'logos-gpu-restart.ps1'
+$script:Served = $null; $script:LogosUrl = ''; $script:UpdateError = ''; $script:UpdateTried = [datetime]::MinValue
+
+# The restart, as its own small script: a watcher cannot start its own task again (schtasks /Run does nothing
+# while the task runs, and schtasks /End would stop the one asking). It is started outside the task, waits
+# for this watcher to stop, and then starts the task. It never runs beside a watcher for long: the new
+# watcher takes the mutex, and this script only ever starts one when nobody holds it.
+$RestartScript = @'
+# logos-gpu-restart.ps1: written and started by logos-gpu-watch.ps1 after it replaced itself with a newer
+# version. Waits for that watcher to stop, then starts the scheduled task again. Not run by hand.
+param([int]$WatcherPid = 0)
+$Task  = 'Logos GPU watch'
+$Watch = Join-Path $PSScriptRoot 'logos-gpu-watch.ps1'
+$Log   = Join-Path $PSScriptRoot 'gpu-watch.log'
+function Say($text) { Add-Content $Log ("{0:yyyy-MM-dd HH:mm:ss}  restart: {1}" -f (Get-Date), $text) }
+function Test-Watcher($seconds) {                   # does a watcher hold the mutex within $seconds
+    for ($i = 0; $i -lt $seconds; $i++) {
+        $m = $null
+        try {
+            if ([Threading.Mutex]::TryOpenExisting('Global\LogosGpuWatch', [ref]$m)) { $m.Dispose(); return $true }
+        } catch { return $true }                    # there, but not this account's to open: one is running
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+$gone = $false
+for ($i = 0; $i -lt 60; $i++) {
+    if ($WatcherPid -le 0 -or -not (Get-Process -Id $WatcherPid -ErrorAction SilentlyContinue)) { $gone = $true; break }
+    Start-Sleep -Seconds 1
+}
+if (-not $gone) { Say 'the old watcher did not stop by itself: ending the task'; & schtasks /End /TN $Task 2>$null | Out-Null }
+Start-Sleep -Seconds 3                              # Task Scheduler notices that the task ended
+& schtasks /Run /TN $Task 2>$null | Out-Null
+if (Test-Watcher 30) { Say 'the new watcher is running'; exit }
+& schtasks /End /TN $Task 2>$null | Out-Null        # Task Scheduler still thought it was running
+Start-Sleep -Seconds 3
+& schtasks /Run /TN $Task 2>$null | Out-Null
+if (Test-Watcher 30) { Say 'the new watcher is running (the task was ended first)'; exit }
+# Last resort, so the PC is never left without a watcher: outside the task, and only when none is to be found
+# by its command line either. The setup line stops this one too.
+$there = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+           Where-Object { $_.CommandLine -and $_.CommandLine.Contains('logos-gpu-watch.ps1') }).Count -gt 0
+if ($there) { Say 'a watcher is running'; exit }
+Start-Process (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -WorkingDirectory $PSScriptRoot `
+    -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', $Watch
+Say 'the task did not start, so the watcher was started without it (it is back in the task at the next sign-in)'
+'@
+
+function Get-Seconds { return [int64](([datetime]::UtcNow - (New-Object datetime 1970, 1, 1)).TotalSeconds) }
+
+function Write-Update($sha, $ok, $why) {
+    $note = @{ at = (Get-Seconds); sha256 = [string]$sha; ok = [bool]$ok; error = [string]$why } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText($UpdateFile, $note, (New-Object Text.UTF8Encoding($false)))
+}
+
+function Start-Restart {                            # the restart script, started outside the task (throws if it cannot be)
+    [IO.File]::WriteAllText($RestartFile, $RestartScript, (New-Object Text.ASCIIEncoding))
+    $exe = Join-Path $PSHOME 'powershell.exe'
+    try {
+        # Through WMI the new process is not a child of this one, nor in the task's job: ending the task leaves it.
+        $line = "`"$exe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RestartFile`" -WatcherPid $PID"
+        $hidden = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 } -ErrorAction Stop
+        $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction Stop `
+            -Arguments @{ CommandLine = $line; CurrentDirectory = $Dir; ProcessStartupInformation = [CimInstance]$hidden }
+        if ($made.ReturnValue -eq 0) { return }
+        Say "the restart could not be started through WMI (answer $($made.ReturnValue)): started from here instead"
+    } catch { Say "the restart could not be started through WMI ($($_.Exception.Message)): started from here instead" }
+    Start-Process $exe -WindowStyle Hidden -WorkingDirectory $Dir -ErrorAction Stop `
+        -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', $RestartFile, '-WatcherPid', "$PID"
+}
+
+# When Logos serves another version of this file than the one running: fetch it, check it, put it in place and
+# restart as it (this process then ends here). Otherwise, or when anything is not as it should be, nothing changes.
+function Update-Watcher {
+    $served = $script:Served
+    if (-not $served -or -not $Self -or -not $script:LogosUrl) { return }
+    $v = [string]$served.version; $sha = ([string]$served.sha256).ToLower()
+    if (($v -notmatch '^[0-9A-Za-z.]{1,20}$') -or ($sha -notmatch '^[0-9a-f]{64}$')) { return }
+    if ($v -eq $Version) { $script:UpdateError = ''; return }
+    # Never a loop: at most one try an hour for the same file or after a failed try, also across restarts.
+    if (((Get-Date) - $script:UpdateTried).TotalSeconds -lt 3600) { return }
+    $last = Read-Json $UpdateFile
+    if ($last) {
+        $at = 0; try { $at = [int64]$last.at } catch { }
+        $age = (Get-Seconds) - $at
+        if ($age -ge 0 -and $age -lt 3600 -and (-not $last.ok -or [string]$last.sha256 -eq $sha)) {
+            if (-not $last.ok) { $script:UpdateError = [string]$last.error }
+            return
+        }
+    }
+    $script:UpdateTried = Get-Date
+    $new = "$Self.new"; $previous = "$Self.previous"
+    try { Write-Update $sha $false "the update to version $v was started and did not finish" }
+    catch {                                         # no note of the try, no try: the note is what stops a loop
+        $script:UpdateError = "the watcher did not update itself: $UpdateFile cannot be written"
+        Say $script:UpdateError
+        return
+    }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $ProgressPreference = 'SilentlyContinue'
+        if ((Get-FileHash -LiteralPath $Self -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() -eq $sha) {
+            # The file here is the one Logos serves already (a restart that did not happen): only the restart is
+            # left, and the .previous file stays the version before.
+            Write-Update $sha $true ''
+            Start-Restart
+            Say "the watcher file is version $v already: restarting as it"
+            exit
+        }
+        # The file is served without sign-in, so the token is not sent. What makes it trusted is the hash below.
+        Invoke-WebRequest -Uri ($script:LogosUrl + '/api/v2/model-pc/watch.ps1') -OutFile $new -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+        if ((Get-Item -LiteralPath $new -ErrorAction Stop).Length -gt 1MB) { throw 'the file fetched is too large to be the watcher' }
+        $got = (Get-FileHash -LiteralPath $new -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower()
+        if ($got -ne $sha) { throw 'the file fetched does not have the sha256 Logos named' }
+        if ([string](Get-Content -LiteralPath $new -TotalCount 1 -ErrorAction Stop) -notmatch '^# logos-gpu-watch\.ps1:') { throw 'the file fetched is not the watcher' }
+        $says = ''
+        if ([IO.File]::ReadAllText($new) -match '(?m)^\$Version\s*=\s*''([0-9A-Za-z.]{1,20})''') { $says = $Matches[1] }
+        if ($says -eq $Version) { throw "the file fetched is version $says, the one already running" }
+        if ($says -ne $v) { throw "the file fetched says version '$says', not $v" }
+        $tokens = $null; $problems = $null
+        [void][System.Management.Automation.Language.Parser]::ParseFile($new, [ref]$tokens, [ref]$problems)
+        if ($problems -and $problems.Count -gt 0) { throw "the file fetched does not read as PowerShell: $($problems[0].Message)" }
+        Copy-Item -LiteralPath $Self -Destination $previous -Force -ErrorAction Stop      # the way back
+        Move-Item -LiteralPath $new -Destination $Self -Force -ErrorAction Stop
+        try {
+            Write-Update $sha $true ''
+            Start-Restart
+        } catch {
+            Copy-Item -LiteralPath $previous -Destination $Self -Force -ErrorAction Stop
+            throw "the new watcher could not be started, so the one before was put back: $($_.Exception.Message)"
+        }
+        Say "watcher updated from version $Version to $v (the one before is kept as $previous): restarting as it"
+        exit                                        # llama-swap is left as it is; the new watcher starts it if it stopped
+    } catch {
+        Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
+        $script:UpdateError = "the watcher could not update itself to version ${v}: $($_.Exception.Message)"
+        Say ($script:UpdateError + ' (tried again in an hour)')
+        try { Write-Update $sha $false $script:UpdateError } catch { }
+    }
+}
+
 function Sync-Logos($gameName) {
+    $script:Served = $null                          # only an answer from Logos, this round, can ask for an update
     $link = Read-Json $LinkFile
     if (-not $link -or -not $link.url -or -not $link.token) { return $false }
     $state = Read-Json $StateFile
@@ -204,7 +360,8 @@ function Sync-Logos($gameName) {
     if ($state) { $applied = [string]$state.revision; $restart = [int]$state.restart }
     $body = @{ watcher = $Version; applied = $applied; restart = [Math]::Max($restart, 0); game = [string]$gameName
                running = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
-               files = @(Find-Files); downloads = @($script:Downloads); error = [string]$script:SyncError } | ConvertTo-Json -Depth 4 -Compress
+               files = @(Find-Files); downloads = @($script:Downloads); error = [string]$script:SyncError
+               update_error = [string]$script:UpdateError } | ConvertTo-Json -Depth 4 -Compress
     try {
         $want = Invoke-RestMethod -Method Post -Uri ($link.url.TrimEnd('/') + '/api/v2/model-pc/sync') -TimeoutSec 5 `
             -Headers @{ Authorization = "Bearer $($link.token)" } -ContentType 'application/json' `
@@ -214,6 +371,7 @@ function Sync-Logos($gameName) {
         return $false
     }
     if ($script:Unreached) { Say 'Logos reached again'; $script:Unreached = $false }
+    $script:Served = $want.watcher; $script:LogosUrl = $link.url.TrimEnd('/')
     try { Sync-Downloads $want.downloads } catch { Say "downloads: $($_.Exception.Message)" }   # never in the model's way
     $changed = $false
     $newRestart = [int]$want.restart
@@ -249,6 +407,20 @@ function Sync-Logos($gameName) {
 $lastGame = [datetime]::MinValue
 $off = $false
 $script:SyncError = ''; $script:Unreached = $false
+# One watcher at a time: a second one (the task started twice, or by hand beside it) waits a moment for the
+# first to go, and stops if it does not. The mutex is let go by Windows when this process ends, however it ends.
+$script:Only = $null
+try {
+    $script:Only = New-Object Threading.Mutex($false, $OnlyOne)
+    $mine = $false
+    try { $mine = $script:Only.WaitOne(15000) }
+    catch { if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { $mine = $true } else { throw } }
+    if (-not $mine) { Say 'another watcher is running: this one stops'; exit }
+} catch {
+    # Held by another account on this PC: its watcher is the one running.
+    if ($_.Exception.GetBaseException() -is [UnauthorizedAccessException]) { Say 'another account''s watcher is running: this one stops'; exit }
+    Say "could not check for another watcher: $($_.Exception.Message)"
+}
 Say "watch started (version $Version)"
 while ($true) {
     $game = Find-Game
@@ -262,5 +434,6 @@ while ($true) {
         Start-Model                               # after a game, at logon, after a restart, or if it was closed
         $off = $false
     }
+    try { Update-Watcher } catch { Say "update: $($_.Exception.Message)" }     # ends this process when it updated
     Start-Sleep -Seconds 10
 }
