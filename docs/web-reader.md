@@ -145,6 +145,8 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
     with `file_request` and `recent_changes`. The page list is cached for ten minutes.
     Without `DOCMOST_READ_ROOTS` the tools and their instructions (`souls/_shared/docs.md`) are
     not offered. Docs stay in the house: they go only to the agents' local model.
+  - Whole Docmost spaces, each approved for an agent first, are apart from this and go through the
+    homelab gate, not the reader: `DOCMOST_SPACES` in the same file (docs/home-connectors.md).
 
 ## The privacy filter
 

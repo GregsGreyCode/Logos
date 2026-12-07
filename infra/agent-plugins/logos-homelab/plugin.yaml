@@ -10,3 +10,11 @@ author: Logos
 provides_tools:
   - homelab_actions
   - homelab_run
+  # The connectors (docs/home-connectors.md), each offered only when it is set up on the machine.
+  - jellyseerr_search
+  - jellyseerr_request
+  - jellyseerr_requests
+  - docmost_spaces
+  - docmost_space_ask
+  - docmost_space_pages
+  - docmost_space_read

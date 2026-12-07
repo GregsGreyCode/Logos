@@ -1222,9 +1222,15 @@ class AgentRuntime:
             cur[hg.TOKEN_ENV] = hg.token_for(agent["name"], key=at.key(self.env))
             cur[hg.URL_ENV] = self.homelab_url()
             cur["LOGOS_AGENT_NAME"] = agent["name"]
+            # The connectors with a config on this machine (docs/home-connectors.md): the plugin offers only their
+            # tools, so a home without Jellyseerr spends no instructions on it. Names only, never where they are.
+            cur[hg.CONNECTORS_ENV] = ",".join(hg.connectors_set_up(self.env))
+            if not cur[hg.CONNECTORS_ENV]:
+                cur.pop(hg.CONNECTORS_ENV)
         else:
             cur.pop(hg.TOKEN_ENV, None)
             cur.pop(hg.URL_ENV, None)
+            cur.pop(hg.CONNECTORS_ENV, None)
         sk = _sibling("skills_library")
         if sk.uses_library(agent):
             # The household's shared skills: search and take (gateway/skills_library.py).

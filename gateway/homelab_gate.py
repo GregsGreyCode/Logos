@@ -45,6 +45,12 @@ token (worked out from its name under the alert key, like gateway/agent_rename.p
 Which agents: the household agent, when its definition says so (``homelab: {enabled: true}``).
 A person's own agent never gets it. See docs/homelab-safety.md.
 
+Two connectors sit on the same gate (7 Dec; gateway/home_connectors.py, docs/home-connectors.md): Jellyseerr
+(search, request, list) and Docmost spaces (read a space once an approver said yes). They are fixed menus too, but
+with typed arguments checked here: ``op: "jellyseerr" | "docmost"``, ``action``, ``args``. A request for a film
+goes straight through, counted and written down; access to a space is a question like a change is, and the yes
+is kept in ``grants`` of the same store.
+
 Standard library only at the top: scripts/logos-agent loads this file by path (agent_runtime._sibling).
 """
 from __future__ import annotations
@@ -256,7 +262,8 @@ def store_path(env: Mapping[str, str]) -> Path:
 
 
 def _empty() -> Dict[str, Any]:
-    return {"requests": {}, "log": []}
+    # grants: {agent: {Docmost space id: {"name", "by", "ts"}}}, the spaces an approver let that agent read.
+    return {"requests": {}, "log": [], "grants": {}}
 
 
 def load(env: Mapping[str, str]) -> Dict[str, Any]:
@@ -282,8 +289,9 @@ def save(env: Mapping[str, str], data: Mapping[str, Any]) -> None:
 
 
 def _log(data: Dict[str, Any], now: float, agent: str, event: str, action: Mapping[str, Any] | str,
-         by: str = "", status: Optional[int] = None, rid: str = "") -> Dict[str, Any]:
-    """One line of the log: who, when, what. Never a reply's text or a secret."""
+         by: str = "", status: Optional[int] = None, rid: str = "", asked_by: str = "") -> Dict[str, Any]:
+    """One line of the log: who, when, what. Never a reply's text or a secret. ``asked_by``: who the agent says
+    asked it (a connector's request; the gate cannot check that, so it is kept apart from ``by``, who answered)."""
     a = action if isinstance(action, Mapping) else {"id": str(action)}
     line = {"ts": now, "agent": agent, "event": event, "action": a.get("id", ""), "label": a.get("label", ""),
             "kind": a.get("kind", ""), "by": by}
@@ -291,6 +299,8 @@ def _log(data: Dict[str, Any], now: float, agent: str, event: str, action: Mappi
         line["status"] = status
     if rid:
         line["rid"] = rid
+    if asked_by:
+        line["for"] = asked_by
     data["log"].append(line)
     return line
 
@@ -338,7 +348,7 @@ def _audit(user_id: Optional[str], line: Mapping[str, Any]) -> None:
         import gateway.auth.db as auth_db
         auth_db.write_audit_log(user_id, "homelab_" + line["event"], target_type="homelab_action",
                                 target_id=line.get("action") or None,
-                                metadata={k: line[k] for k in ("agent", "label", "kind", "by", "status", "rid") if line.get(k) not in (None, "")})
+                                metadata={k: line[k] for k in ("agent", "label", "kind", "by", "status", "rid", "for") if line.get(k) not in (None, "")})
     except Exception as e:
         logger.warning("homelab: audit log failed: %s", type(e).__name__)
 
@@ -392,7 +402,7 @@ def menu_for(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], n
              for r in data["requests"].values() if r["agent"] == agent and now - float(r["ts"]) < ASK_KEEP_S]
     for l in data["log"]:
         if l.get("agent") == agent and l.get("rid") and now - float(l["ts"]) < ASK_KEEP_S and l["event"] in (
-                "done", "failed", "denied", "expired", "approved_practice"):
+                "done", "failed", "denied", "expired", "approved_practice", "granted"):
             asked.append({"id": l["rid"], "action": l["action"], "label": l["label"],
                           "state": {"approved_practice": "approved (practice: nothing was called)"}.get(l["event"], l["event"]),
                           **({"status": l["status"]} if "status" in l else {})})
@@ -402,6 +412,43 @@ def menu_for(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], n
     elif not menu["live"]:
         out["tell"] = "Practice mode: actions are written down, nothing on the homelab is called yet."
     return out
+
+
+def _ask(env: Mapping[str, str], data: Dict[str, Any], now: float, agent: str, action: Mapping[str, Any],
+         approvers: List[str], live: bool, kind: str = "change",
+         extra: Optional[Mapping[str, Any]] = None) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], Dict[str, Any]]:
+    """Make one question for the approvers, within the limits (one per action, ASKS_PER_DAY, MAX_OPEN). Called with
+    the lock held and the store loaded; saves it. A change from the menu and a connector's question (access to a
+    Docmost space: ``kind`` "space", with ``extra`` kept on the question) share it, so they share the limits."""
+    aid = action["id"]
+    mine = [r for r in data["requests"].values() if r["agent"] == agent]
+    same = next((r for r in mine if r["action"] == aid), None)
+    if same is not None:
+        save(env, data)
+        return {"done": False, "asked": True, "reason": "waiting",
+                "tell": WAITING_TELL.format(label=action["label"], who=_who(same["approvers"]))}, None, {}
+    today = sum(1 for l in data["log"] if l["agent"] == agent and l["event"] == "asked" and now - float(l["ts"]) < 86400)
+    if today >= ASKS_PER_DAY:
+        line = _log(data, now, agent, "refused_limit", action)
+        save(env, data)
+        return {"done": False, "reason": "rate_limited", "tell": ASK_LIMIT_TELL.format(n=today)}, None, line
+    if len(mine) >= MAX_OPEN:
+        line = _log(data, now, agent, "refused_limit", action)
+        save(env, data)
+        return {"done": False, "reason": "rate_limited", "tell": OPEN_LIMIT_TELL.format(n=len(mine))}, None, line
+    if not approvers:
+        line = _log(data, now, agent, "refused_no_approver", action)
+        save(env, data)
+        return {"done": False, "reason": "no_approver",
+                "tell": "Refused: Logos has no admin to approve homelab changes. Nothing changed."}, None, line
+    rid = hashlib.sha256(f"{agent}|{aid}|{now}|{os.urandom(4).hex()}".encode()).hexdigest()[:12]
+    req = {"id": rid, "agent": agent, "action": aid, "label": action["label"], "about": action.get("about", ""),
+           "kind": kind, "ts": now, "approvers": approvers, "live": live, **(extra or {})}
+    data["requests"][rid] = req
+    line = _log(data, now, agent, "asked", action, rid=rid)
+    save(env, data)
+    logger.info("homelab: %s asked for %s; asking %s", agent, aid, ", ".join(approvers))
+    return {"done": False, "asked": True, "tell": ASKED_TELL.format(label=action["label"], who=_who(approvers))}, dict(req), line
 
 
 def act(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], action_id: Any, admins: List[str],
@@ -437,35 +484,7 @@ def act(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], action
                 line = _log(data, now, agent, "refused_read_only", action)
                 save(env, data)
                 return {"done": False, "reason": "read_only", "tell": READ_ONLY_TELL.format(label=action["label"])}, None, line
-            approvers = approvers_of(menu, admins)
-            mine = [r for r in data["requests"].values() if r["agent"] == agent]
-            same = next((r for r in mine if r["action"] == aid), None)
-            if same is not None:
-                save(env, data)
-                return {"done": False, "asked": True, "reason": "waiting",
-                        "tell": WAITING_TELL.format(label=action["label"], who=_who(same["approvers"]))}, None, {}
-            today = sum(1 for l in data["log"] if l["agent"] == agent and l["event"] == "asked" and now - float(l["ts"]) < 86400)
-            if today >= ASKS_PER_DAY:
-                line = _log(data, now, agent, "refused_limit", action)
-                save(env, data)
-                return {"done": False, "reason": "rate_limited", "tell": ASK_LIMIT_TELL.format(n=today)}, None, line
-            if len(mine) >= MAX_OPEN:
-                line = _log(data, now, agent, "refused_limit", action)
-                save(env, data)
-                return {"done": False, "reason": "rate_limited", "tell": OPEN_LIMIT_TELL.format(n=len(mine))}, None, line
-            if not approvers:
-                line = _log(data, now, agent, "refused_no_approver", action)
-                save(env, data)
-                return {"done": False, "reason": "no_approver",
-                        "tell": "Refused: Logos has no admin to approve homelab changes. Nothing changed."}, None, line
-            rid = hashlib.sha256(f"{agent}|{aid}|{now}|{os.urandom(4).hex()}".encode()).hexdigest()[:12]
-            req = {"id": rid, "agent": agent, "action": aid, "label": action["label"], "about": action["about"],
-                   "kind": "change", "ts": now, "approvers": approvers, "live": menu["live"]}
-            data["requests"][rid] = req
-            line = _log(data, now, agent, "asked", action, rid=rid)
-            save(env, data)
-            logger.info("homelab: %s asked for %s; asking %s", agent, aid, ", ".join(approvers))
-            return {"done": False, "asked": True, "tell": ASKED_TELL.format(label=action["label"], who=_who(approvers))}, dict(req), line
+            return _ask(env, data, now, agent, action, approvers_of(menu, admins), menu["live"])
     # A read, live: run it outside the lock.
     result = runner(action, env)
     with _LOCK:
@@ -507,6 +526,22 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
             line = _log(data, now, req["agent"], "denied", req, by=me, rid=rid)
             save(env, data)
             return 200, {"ok": True, "decision": "deny", "message": f"Denied. {req['label']} was not done."}, line
+        if req.get("kind") == "space":
+            # A connector's question: the yes is kept (the agent may read that Docmost space from now on); nothing
+            # is called. Refused when the space was taken off DOCMOST_SPACES meanwhile: the config is the outer limit.
+            from gateway import home_connectors
+            if not home_connectors.still_offered(env, req):
+                line = _log(data, now, req["agent"], "failed", req, by=me, rid=rid, status=0)
+                save(env, data)
+                return 409, {"error": "gone", "message": f"{req.get('space_name')} is no longer among the Docmost spaces "
+                                                         "on offer, so nothing was done."}, line
+            data["grants"].setdefault(req["agent"], {})[req["space"]] = {"name": req.get("space_name", ""), "by": me, "ts": now}
+            line = _log(data, now, req["agent"], "granted", req, by=me, rid=rid)
+            save(env, data)
+            logger.info("homelab: %s let %s read a Docmost space", me, req["agent"])
+            return 200, {"ok": True, "decision": "approve",
+                         "message": f"Approved. It can now read the Docmost space {req.get('space_name')}. "
+                                    "Take it away again in Settings › Home connectors."}, line
         if action is None or action["kind"] != "change":
             line = _log(data, now, req["agent"], "failed", req, by=me, rid=rid, status=0)
             save(env, data)
@@ -538,7 +573,12 @@ EVENT_WORDS = {"done": "Done", "failed": "Did not work", "denied": "Denied", "ex
                "approved_practice": "Approved (practice: nothing was called)",
                "refused_read_only": "Refused: the agent may only read",
                "refused_limit": "Refused: too many tries", "refused_unknown": "Refused: not on the menu",
-               "refused_not_approver": "Refused: someone who is not an approver tried to answer"}
+               "refused_not_approver": "Refused: someone who is not an approver tried to answer",
+               # The connectors (gateway/home_connectors.py).
+               "jelly_requested": "Requested in Jellyseerr. No approval is needed for these",
+               "jelly_failed": "Jellyseerr did not take the request",
+               "granted": "Approved: it can read this Docmost space", "revoked": "Access taken away",
+               "refused_no_access": "Refused: that Docmost space is not approved for it"}
 
 
 def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible: Mapping[str, str], now: float,
@@ -567,10 +607,11 @@ def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible:
             continue
         who = visible.get(l["agent"]) or l["agent"]
         by = "You" if l.get("by") == me else str(l.get("by") or "").capitalize()
-        text = EVENT_WORDS[l["event"]] + (f" · {by}" if by and l["event"] in ("done", "failed", "denied", "approved_practice") else "")
+        text = EVENT_WORDS[l["event"]] + (f" · {by}" if by and l["event"] in ("done", "failed", "denied", "approved_practice", "granted", "revoked") else "")
         items.append({"id": f"homelablog:{l['agent']}:{l.get('action')}:{int(float(l['ts']))}", "kind": "homelab_done",
                       "type": "update", "ts": float(l["ts"]),
-                      "agent": l["agent"], "who": who, "title": f"Homelab: {l.get('label') or l.get('action')}", "text": text})
+                      "agent": l["agent"], "who": who, "title": f"Homelab: {l.get('label') or l.get('action')}",
+                      "text": text + (f" · {who} says {l['for']} asked" if l.get("for") else "")})
     return items
 
 
@@ -611,6 +652,25 @@ def admins() -> List[str]:
         return []
 
 
+CONNECTOR_OPS = ("jellyseerr", "docmost")
+CONNECTORS_ENV = "LOGOS_HOMELAB_CONNECTORS"
+
+
+def connectors_set_up(env: Mapping[str, str]) -> List[str]:
+    """Which connectors have a config on this machine: ``up`` writes them into the sandbox (CONNECTORS_ENV) so the
+    plugin offers only those tools. Looks at the files only; whether a config is good is said at each call."""
+    out = []
+    if (config_dir(env) / "jellyseerr").exists():
+        out.append("jellyseerr")
+    try:
+        text = (config_dir(env) / "docmost").read_text()
+    except OSError:
+        text = ""
+    if any(l.strip().startswith("DOCMOST_SPACES=") and l.strip().split("=", 1)[1].strip() for l in text.splitlines()):
+        out.append("docmost")
+    return out
+
+
 TURNED_OFF_TELL = ("Refused: the homelab is turned off for you in Settings › Permissions (Home network, Homelab menu). "
                    "Whoever manages Logos, or the household's admin, can turn it back on there. Say so if asked, and do not try another way round.")
 CHANGES_OFF_TELL = " (Asking for changes is turned off for you in Settings › Permissions: Home network, Homelab menu.)"
@@ -648,10 +708,17 @@ async def handle_gate(request: "Any") -> "Any":
         lowered = ""
     if op == "menu":
         return web.json_response(await asyncio.to_thread(menu_for, env, agent, agent_def))
-    if op != "run":
+    if op != "run" and op not in CONNECTOR_OPS:
         return web.json_response({"error": "bad_request", "tell": "op is menu or run."}, status=400)
     who = await asyncio.to_thread(admins)
-    out, req, line = await asyncio.to_thread(act, env, agent, agent_def, body.get("action"), who)
+    if op == "run":
+        out, req, line = await asyncio.to_thread(act, env, agent, agent_def, body.get("action"), who)
+    else:
+        # A connector: its own fixed actions with typed arguments, checked there. The same limits on asking, the
+        # same log, and the same "Read" lowering (no request for a film, no question about a space).
+        from gateway import home_connectors
+        out, req, line = await asyncio.to_thread(home_connectors.handle, env, agent, agent_def, op,
+                                                 body.get("action"), body.get("args"), who)
     if lowered and out.get("reason") == "read_only":
         out = {**out, "tell": out["tell"] + CHANGES_OFF_TELL}
     if line:
@@ -700,3 +767,5 @@ def register(app: "Any") -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_post(PATH, handle_gate)
     app.router.add_post("/api/v2/homelab/{rid}/{decision}", require_csrf(handle_decide))
+    from gateway import home_connectors
+    home_connectors.register(app)

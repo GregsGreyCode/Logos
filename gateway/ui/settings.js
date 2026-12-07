@@ -17,6 +17,7 @@ import { signInPage, signInSummary } from './signin.js';
 import { quickCommandsPage, quickCommandsSummary, quickTitle } from './quick-commands.js';
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
+import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerPrivateGroup } from './speaker-private.js';
 import { householdsPage, householdsSummary } from './households.js';
@@ -52,6 +53,8 @@ const SECTIONS = [
   { id: 'words', name: 'Household words', icon: 'chat', group: 'Voice and home' },     // names speech-to-text gets wrong (28 Nov)
   { id: 'quick', name: 'Quick commands', icon: 'bulb', group: 'Voice and home' },     // lights at once, with undo (1 Dec)
   { id: 'switches', name: 'Switches and plugs', icon: 'plug', group: 'Voice and home', admin: 'house_switches' },   // which ones Logos may switch (4 Dec)
+  // Jellyseerr and Docmost spaces through the homelab gate: what is set up, and each agent's spaces (7 Dec).
+  { id: 'connectors', name: 'Home connectors', icon: 'external', group: 'Voice and home', admin: 'homelab_approve' },
   // Logos (4 Dec: no Help group): What's new and Tips for everyone, then the admin pages.
   { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
   { id: 'tips', name: 'Tips', icon: 'bulb', group: 'Logos' },
@@ -1413,6 +1416,7 @@ function statusOf(id, state) {
   });
   if (id === 'metrics') return getJSON('/api/v2/metrics').then((d) => v(d.enabled ? 'On' : 'Off'));
   if (id === 'health') return healthSummary();
+  if (id === 'connectors') return homeConnectorsSummary();
   if (id === 'speaker') return getJSON('/api/v2/speaker').then((d) => {
     const a = (d.agents || []).find((x) => x.speaks) || (d.agents || [])[0];
     const name = a ? ((d.voices || []).find((x) => x.id === a.voice) || {}).name || '' : '';
@@ -1437,7 +1441,7 @@ function row({ href, name, glyph, value, current, cls = '', dot = null }) {
   Promise.resolve(value).then((s) => {
     const text = typeof s === 'string' ? s : (s || {}).value || '';
     val.textContent = text;
-    if (/\d+ waiting|to install|Not connected|Off|Blocked|Not working|Not refreshing|Not running|Unplugged/.test(text)) val.classList.add('attention');
+    if (/\d+ waiting|to install|Not connected|Off|Blocked|Not working|Not refreshing|Not running|Unplugged|Needs a look/.test(text)) val.classList.add('attention');
   }).catch(() => {});
   return h('a', { href, class: `set-row${cls}`, 'aria-current': current ? 'page' : null },
     h('span', { class: 'set-icon' }, dot || icon(ICONS[glyph])), h('span', { class: 'set-name' }, name), val,
@@ -1593,7 +1597,7 @@ function gather(state) {
   const fromRow = (id, href) => status[id] && status[id].then((s) => (s && s.problem ? { key: id, text: s.problem, href } : null));
   const problems = [
     fromRow('updates', '#/settings/updates'), fromRow('notifications', '#/settings/notifications'),
-    fromRow('email', '#/settings/email'), fromRow('speaker', '#/settings/speaker'),
+    fromRow('email', '#/settings/email'), fromRow('speaker', '#/settings/speaker'), fromRow('connectors', '#/settings/connectors'),
     // The AI computer off, and an agent that is not running.
     agentsP.then((d) => {
       const all = (d && d.agents) || [];
@@ -1666,6 +1670,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'quick') done = quickCommandsPage(body, sub || '', wide);
   else if (id === 'switches') done = switchesPage(body);
   else if (id === 'health') done = healthPage(body);
+  else if (id === 'connectors') done = homeConnectorsPage(body);
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'households') done = householdsPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);
