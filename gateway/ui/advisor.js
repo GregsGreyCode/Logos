@@ -8,7 +8,7 @@ const MODELS = [['haiku', 'Haiku 5.5', 'quick facts, rewording'], ['sonnet', 'So
 
 function pendingCard(p, refresh) {
   const pick = h('select', { 'aria-label': 'Model' }, MODELS.map(([v, n, what]) =>
-    h('option', { value: v, selected: v === p.model }, `${n}: ${what}`)));
+    h('option', { value: v, selected: v === p.model, title: what }, n)));
   const status = h('p', { class: 'when', role: 'status' });
   const act = (action) => async (ev) => {
     ev.target.disabled = true;
@@ -86,8 +86,12 @@ function budgetBox(d, refresh, part = 'all') {      // part: 'mine' (asking for 
         msg.textContent = r.ok ? `${name}: ${r.body.change}.` : (r.body.error || 'Could not change it.');
         setTimeout(refresh, 1200);
       };
-      out.push(h('div', { class: 'card budget-row' },
-        h('div', { class: 'budget-who' }, h('strong', {}, name), h('span', { class: 'when' }, `${usd(b.spent_usd)} of ${usd(b.limit_usd)} used`),
+      const asks = (info.requests || []).length > 0, used = b.limit_usd > 0 ? Math.min(1, b.spent_usd / b.limit_usd) : 1;
+      out.push(h('details', { class: 'card budget-row', open: asks || !window.matchMedia('(max-width: 760px)').matches ? '' : null },
+        h('summary', { class: 'budget-who' },
+          h('span', { class: 'budget-top' }, h('strong', {}, name), h('span', { class: 'when' }, `${usd(b.spent_usd)} of ${usd(b.limit_usd)} used`),
+            h('span', { class: 'budget-change', 'aria-hidden': 'true' }, 'Change')),
+          h('span', { class: `m-bar${used >= 0.9 ? ' hot' : ''}`, 'aria-hidden': 'true' }, h('i', { style: `width:${Math.round(used * 100)}%` })),
           ...(info.requests || []).map((q) => h('span', { class: 'when' }, `Asks for more: "${q.reason}"`))),
         h('div', { class: 'actions' },
           raisePicker(name, lim, act, msg),
@@ -106,10 +110,14 @@ function askBox(d, state, refresh) {
   text.value = state.draft || '';
   text.addEventListener('input', () => { state.draft = text.value; });
   const pick = h('select', { 'aria-label': 'Model', class: 'adv-model' }, MODELS.map(([v, n, what]) =>
-    h('option', { value: v, selected: v === (state.model || 'sonnet') }, `${n}: ${what}`)));
+    h('option', { value: v, selected: v === (state.model || 'sonnet') }, n)));
+  const what = h('p', { class: 'when adv-model-what' });
   const web = h('input', { type: 'checkbox', id: 'adv-web', checked: state.search ? '' : null });
-  const webRow = h('label', { class: 'adv-web', for: 'adv-web' }, web, ' Let it search the web');
-  const sync = () => { state.model = pick.value; state.search = web.checked; webRow.hidden = pick.value === 'haiku'; };
+  const webRow = h('label', { class: 'adv-web', for: 'adv-web' }, web, ' Search the web');
+  const sync = () => {
+    state.model = pick.value; state.search = web.checked; webRow.hidden = pick.value === 'haiku';
+    const m = MODELS.find((x) => x[0] === pick.value); what.textContent = m ? `Good for ${m[2]}.` : '';
+  };
   pick.addEventListener('change', sync); web.addEventListener('change', sync); sync();
   const status = h('p', { class: 'when', role: 'status' }, state.said || '');
   const go = h('button', { type: 'submit', class: 'btn' }, 'Send to Claude');
@@ -127,8 +135,8 @@ function askBox(d, state, refresh) {
   } },
   h('h2', {}, 'Ask Claude'),
   h('label', { for: 'adv-ask', class: 'sr' }, 'Your question'), text,
-  h('p', { class: 'when' }, 'This exact text is what Claude sees, with nothing about you or the house added. Names of the household and dates of birth are stopped before they leave.'),
-  h('div', { class: 'actions advisor-actions' }, pick, webRow, go),
+  h('p', { class: 'when adv-hint' }, 'Claude sees only this text. Household names and dates of birth are stopped before they leave.'),
+  h('div', { class: 'actions advisor-actions adv-send' }, h('div', { class: 'adv-pick' }, pick, webRow), what, go),
   status);
 }
 
