@@ -77,7 +77,8 @@ for (const phone of [false, true]) {
   ok(await page.locator('.routine', { hasText: 'Morning briefing' }).count() === 1 && await page.locator('.routines-fold').count() === 1, `${n}: the routines that were there are still there`);
   ok(/Done by Gary's agent/.test(await page.locator('.ro-at-a-time').textContent()), `${n}: "At a time" says who does them`);
   const at = await page.locator('.ro-at-a-time').boundingBox(), first = await page.locator('.routine').first().boundingBox(), say = await page.locator('.ro-group').boundingBox();
-  ok(at && first && say && at.y < first.y && first.y < say.y, `${n}: "At a time" first, then "When you say"`);
+  // (7 Dec: on a wide window the two are side by side, "At a time" on the left; one under the other otherwise.)
+  ok(at && first && say && at.y < first.y && (say.x > first.x + first.width - 1 ? at.x < say.x : first.y < say.y), `${n}: "At a time" first, then "When you say"`);
   ok(!/automation/i.test(await page.locator('.agents-page').innerText()), `${n}: they are all called routines`);
   ok(await page.locator('.ro-row').count() === 3, `${n}: one row each`);
   const teaRow = page.locator(`.ro-row[data-id="${tea.id}"]`);
@@ -157,7 +158,7 @@ for (const phone of [false, true]) {
   ok(sent((m, id) => m === 'DELETE' && id === tea.id) && await page.locator('.ro-row').count() === 2, `${n}: Delete asks, deletes, and goes back to Routines`);
 
   // A new one, by hand: nothing to make until it has a phrase and a step; a refusal is shown in its words.
-  await tap(page.locator('.ro-new-btn')); await page.waitForSelector('.ro-create', { timeout: 8000 }); await page.waitForTimeout(300);
+  await tap(page.locator('.ro-col-add:visible, .ro-new-btn:visible').first()); await page.waitForSelector('.ro-create', { timeout: 8000 }); await page.waitForTimeout(300);
   ok(await page.locator('.ro-create-btn').isDisabled(), `${n}: a new one cannot be made empty`);
   await tap(page.locator('.ro-add-phrase-btn')); await page.waitForSelector('#ro-phrase');
   await page.fill('#ro-phrase', 'nap time'); await submit();

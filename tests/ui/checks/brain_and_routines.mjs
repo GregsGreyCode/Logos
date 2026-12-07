@@ -12,6 +12,6 @@ ok(heads.every((d) => d <= 3), `each + level with its heading (${heads.map(Math.
 await page.screenshot({ path: process.argv[2] + '/desk/b2-brain.png' });
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/gary`); await page.waitForTimeout(2000);
 const cards = await page.locator('.agent-cards').boundingBox(), list = await page.locator('.routines').boundingBox();
-ok(Math.abs(cards.width - list.width) <= 2, `routines: picker as wide as the list (${Math.round(cards.width)} / ${Math.round(list.width)})`);
+ok(Math.abs(cards.x - list.x) <= 2 && cards.height <= 56, `routines: the picker is a row of small tabs, in line with the list (${Math.round(cards.height)} px tall)`);
 await page.screenshot({ path: process.argv[2] + '/desk/b2-routines.png' });
 await browser.close();

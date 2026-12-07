@@ -110,13 +110,13 @@ export async function agentsView(root, [agentArg, sub, third]) {
     });
     return btn;
   };
-  const cards = h('div', { class: 'cards agent-cards wide-only' },
-    data.agents.map((a) => h('div', { class: `card agent-card ${agent && a.name === agent.name ? 'picked' : ''}` },
-      h('a', { href: `#/agents/${a.name}`, class: 'agent-card-link' },
-        h('div', { class: 'card-head' }, h('span', { class: `dot ${a.name}`, 'aria-hidden': 'true' }), h('strong', {}, a.display_name)),
-        moodLine(a),
-        a.shared ? h('span', { class: 'when' }, 'Shared with the household') : null),
-      powerButton(a))));
+  // Whose routines (7 Dec: a row of small tabs; they were cards as big as the routines under them). Stop or Start for the
+  // one picked is in the row below.
+  const cards = h('nav', { class: 'agent-cards agent-picks wide-only', 'aria-label': 'Whose routines' },
+    data.agents.map((a) => h('div', { class: `agent-card agent-pick ${agent && a.name === agent.name ? 'picked' : ''}` },
+      h('a', { href: `#/agents/${a.name}`, class: 'agent-card-link', 'aria-current': agent && a.name === agent.name ? 'page' : null,
+        title: a.shared ? 'Shared with the household' : null },
+        h('span', { class: `dot ${a.name}`, 'aria-hidden': 'true' }), h('strong', {}, a.display_name), moodLine(a)))));
 
   const note = h('p', { class: 'when', role: 'status' });
   const say = (t) => { note.textContent = t; };
@@ -188,7 +188,7 @@ export async function agentsView(root, [agentArg, sub, third]) {
       });
       rec.start(); mic.classList.add('recording'); mic.textContent = '■'; msg.textContent = 'Listening… tap ■ to stop.';
     } }, '🎤');
-    const { layer, close } = dialog({ label: 'New routine', form: true, onClose: () => { if (rec) rec.stop(); }, onsubmit: async (e) => {
+    const { layer, close } = dialog({ label: 'New routine', form: true, cls: 'nr-panel', onClose: () => { if (rec) rec.stop(); }, onsubmit: async (e) => {
         e.preventDefault();
         const what = text.value.trim();
         if (!what) { msg.textContent = 'Say or type what it should do, and when.'; return; }
@@ -210,7 +210,12 @@ export async function agentsView(root, [agentArg, sub, third]) {
         if (layer.isConnected) { msg.textContent = `Nothing new yet: see what ${agent.display_name} said in your chat.`; go.disabled = false; }
       } },
       h('h2', {}, 'New routine'), h('p', {}, `What should ${agent.display_name} do, and when?`),
-      h('label', { for: 'nr-text', class: 'sr' }, 'What and when'), h('div', { class: 'nr-row' }, text, mic), msg,
+      h('label', { for: 'nr-text', class: 'sr' }, 'What and when'), h('div', { class: 'nr-row' }, text, mic),
+      h('div', { class: 'nr-examples', role: 'group', 'aria-label': 'Examples to start from' },
+        ...['Every Friday at 18:00, remind me to put the bins out', 'Every weekday at 8:00, tell me today’s weather and my first event',
+          'On the 1st of each month, remind me to read the meters'].map((t) => h('button', { type: 'button', class: 'chip nr-example',
+          onclick: () => { text.value = t; text.focus(); } }, t))),
+      msg,
       h('div', { class: 'row' }, go, h('button', { type: 'button', class: 'btn quiet', onclick: () => close() }, 'Cancel')));
     focusIfKeyboard(text);
   }
@@ -294,25 +299,29 @@ export async function agentsView(root, [agentArg, sub, third]) {
     detail.replaceChildren(...[                  // (a null would print as the word "null")
       h('div', { class: 'routines-top' },
         h('p', { class: 'routines-intro' }, `What ${agent.display_name} does on its own.`),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn routine-new', onclick: () => newRoutine(yours.length) }, '+ New routine'),
-          h('a', { class: 'btn quiet', href: `#/agents/${agent.name}/settings` }, 'Settings'),
-          // On a phone the cards are hidden: Stop or Start sits here instead.
-          (() => { const b = powerButton(agent); if (b) b.classList.add('phone-only'); return b; })())),
+        // (7 Dec: no Settings here. An agent's settings are a view of the agent, in the pill at the top right.)
+        h('div', { class: 'row' }, powerButton(agent))),
       st.jobs == null ? h('div', { class: 'notice' }, `${agent.display_name} did not answer, so the ones you asked for could not be listed.`) : null,
-      h('div', { class: 'ro-at-a-time' }, h('h2', { class: 'st-h' }, 'At a time'),
-        h('p', { class: 'when st-hnote ro-by ro-by-agent' }, `Started by the clock. Done by ${agent.display_name}.`)),
-      cards.length ? h('div', { class: 'routine-cards' }, ...cards)
-        : none(`Nothing yet. Tap + New routine, or ask ${agent.display_name} to remind you of something.`),
-      note,
-      h('details', { class: 'routines-fold' }, h('summary', {}, `Agent managed routines (${behind.length})`),
-        h('p', { class: 'when' }, 'How the agent keeps itself going. Nothing to set here.'),
-        h('div', { class: 'rows' }, ...behind.map(behindRow))),
-      routines,
+      // The two kinds, each with its own heading and its own New: side by side on a computer.
+      h('section', { class: 'ro-col ro-col-time', 'aria-label': 'At a time' },
+        h('div', { class: 'ro-col-head' },
+          h('div', { class: 'ro-at-a-time' }, h('h2', { class: 'st-h' }, 'At a time'),
+            h('p', { class: 'when st-hnote ro-by ro-by-agent' }, `Started by the clock. Done by ${agent.display_name}.`)),
+          h('button', { type: 'button', class: 'btn routine-new', onclick: () => newRoutine(yours.length) }, '+ New routine')),
+        cards.length ? h('div', { class: 'routine-cards' }, ...cards)
+          : none(`Nothing yet. Use + New routine, or ask ${agent.display_name} to remind you of something.`),
+        note,
+        h('details', { class: 'routines-fold' }, h('summary', {}, `Agent managed routines (${behind.length})`),
+          h('p', { class: 'when' }, 'How the agent keeps itself going. Nothing to set here.'),
+          h('div', { class: 'rows' }, ...behind.map(behindRow)))),
+      h('section', { class: 'ro-col ro-col-say', 'aria-label': 'When you say' },
+        h('a', { class: 'btn ro-col-add', href: `#/agents/${agent.name}/routines/new`, 'aria-label': 'New routine that starts when you say something' }, '+ New routine'),
+        routines),
     ].filter(Boolean));
     reveal(detail);
   }
 
-  root.replaceChildren(h('div', { class: 'page agents-page' }, agent ? agentBar(agent, 'about', data.agents) : null,
+  root.replaceChildren(h('div', { class: 'page agents-page routines-page' }, agent ? agentBar(agent, 'about', data.agents) : null,
     // Inside an agent the agent bar names it and the view (UI review, 28 Nov): the title is for screen readers.
     h('h1', { class: `agents-title${agent ? ' visually-hidden' : ''}` }, agent ? `${agent.display_name}: routines` : 'Routines'),
     data.agents.length ? cards : none('No agents are set up yet.'), detail));

@@ -32,7 +32,7 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
   ok(Math.abs(top.r - warn.r) <= 2, `${n}: Routines' action row and warning end together (${Math.round(top.r)} vs ${Math.round(warn.r)})`);
   if (!mob) {
     const cards = await box(page, '.agent-cards');
-    ok(Math.abs(cards.r - warn.r) <= 2, `${n}: and the agent cards too (${Math.round(cards.r)})`);
+    ok(cards.r <= warn.r + 2, `${n}: and the agent tabs stay inside that edge (${Math.round(cards.r)})`);
   }
   await page.screenshot({ path: `${OUT}/edges-routines-${n}.png` });
 

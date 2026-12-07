@@ -21,10 +21,12 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   const puts = () => reqs.filter((r) => r.startsWith('PUT /api/v2/agents/gary/settings'));
   const banner = page.locator('.apply-banner');
   const savedOn = (row) => page.locator(`${row} .st-saved`).innerText().catch(() => '');
-  // Reached from the agent's Routines page.
+  // Reached from the agent's views (the pill at the top right), not from a button among its routines (7 Dec).
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/gary`); await page.waitForTimeout(1500);
-  const link = page.locator('.routines-top a', { hasText: 'Settings' });
-  ok(await link.isVisible(), `${label}: Routines links to the agent's settings`);
+  ok(await page.locator('.routines a[href$="/settings"]').count() === 0, `${label}: no Settings button among the routines`);
+  await page.locator('.agent-menu > summary, summary.agent-tab').first().click(); await page.waitForTimeout(300);
+  const link = page.locator('a.agent-tab[href="#/agents/gary/settings"]').first();
+  ok(await link.isVisible(), `${label}: the agent's views lead to its settings`);
   await link.click(); await page.waitForTimeout(1500);
   ok(page.url().endsWith('#/agents/gary/settings'), `${label}: it opens #/agents/gary/settings`);
   const heads = await page.$$eval('.agent-settings .st-group > .st-h', (els) => els.map((e) => e.textContent));

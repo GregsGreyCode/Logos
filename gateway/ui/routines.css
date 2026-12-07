@@ -1,0 +1,44 @@
+/* Routines (7 Dec): laid out for a computer as well as a phone. Whose routines is a row of small tabs; the two kinds
+   (at a time, when you say) are two columns, each with its heading and its own New; a phrase routine is a card like a
+   timed one. Everything here is under .routines-page. */
+.routines-page .agent-picks { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); align-self: flex-start; width: auto; max-width: 100%; -webkit-mask-image: none; mask-image: none; }
+.routines-page .agent-pick { display: flex; padding: 0; border: 0; background: none; border-radius: 999px; }
+.routines-page .agent-pick.picked { padding: 0; border: 0; background: var(--chip); }
+.routines-page .agent-pick .agent-card-link { flex-direction: row; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+  font-size: var(--t-sm); white-space: nowrap; }
+.routines-page .agent-pick:not(.picked) strong { font-weight: 500; color: var(--muted); }
+.routines-page .agent-pick .status { font-size: var(--t-xs); color: var(--muted); }
+.routines-page .agent-pick .status::before { content: '· '; }
+.routines-page .agent-pick .agent-card-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.routines-page .routines { max-width: 760px; gap: 16px; }
+.routines-page .routines-top { flex-direction: row; align-items: center; justify-content: space-between; }
+.routines-page .routines-top .btn { align-self: auto; }
+.routines-page .ro-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; position: relative; }
+.routines-page .ro-col-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; }
+.routines-page .ro-col-head .ro-at-a-time { margin: 0; flex: 1 1 220px; }
+.routines-page .ro-col .btn.routine-new, .routines-page .ro-col-add { flex: none; min-height: 36px; padding: 0 14px; font-size: var(--t-sm); }
+.routines-page .ro-col-add { display: none; }
+.routines-page .ro-col-say .ro-group { margin-top: 0; }
+/* A phrase routine: a card, as a timed one is */
+.routines-page .ro-list { display: flex; flex-direction: column; gap: 10px; border: 0; background: none; }
+.routines-page .ro-list > .ro-row, .routines-page .ro-list > .ro-new { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card, 16px); background: var(--surface); }
+.routines-page .ro-list > .ro-new { border-style: dashed; background: none; }
+/* New routine: room to write, and examples to start from */
+.nr-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+.nr-example { cursor: pointer; font: inherit; font-size: var(--t-xs); text-align: left; white-space: normal; padding: 6px 12px; min-height: 32px;
+  border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); }
+.nr-example:hover { color: var(--ink); border-color: var(--muted); }
+@media (min-width: 761px) { .ask-panel.nr-panel { width: min(600px, calc(100vw - 48px)); max-width: none; } .nr-panel textarea { min-height: 96px; } }
+
+@media (min-width: 1000px) {
+  .routines-page .agent-cards { max-width: none; }
+  .routines-page .routines { max-width: 1240px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 40px; align-items: start; }
+  .routines-page .routines > :not(.ro-col) { grid-column: 1 / -1; }
+  .routines-page .routine-cards { display: flex; flex-direction: column; gap: 10px; }
+  .routines-page .ro-col-add { display: inline-flex; align-items: center; position: absolute; top: 0; right: 0; }
+  .routines-page .ro-col-say .ro-list > .ro-new { display: none; }               /* its New is at the heading here */
+  .routines-page .ro-col-say .st-hnote { padding-right: 150px; }
+}
+/* One phrase routine, or a new one: a column to read on a computer, not rows as wide as the window */
+@media (min-width: 761px) { .ro-page > * { width: 100%; max-width: 720px; } }
