@@ -1478,6 +1478,7 @@ class AgentRuntime:
         touching anything else (the dashboard calls this after a change). Returns the job names."""
         agent = self.load(name)
         tz = agent.get("timezone", "UTC")
+        self.sbx(name, f"{HERMES_PY} remember")     # their last runs, kept for the Routines page (7 Dec)
         for job, jid in self.job_ids(name).items():
             if job in ROUTINE_JOBS:
                 self.sbx(name, f"{HERMES} cron remove {jid}")

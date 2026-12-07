@@ -11,6 +11,12 @@ A real change since the last run still differs from the carried state, so it is 
 Runs as the hermes user with hermes' own Python (it uses hermes' update_job, never edits
 jobs.json by hand). Never fails `up`: on any error the new job just starts fresh.
 
+    carry_monitor_state.py remember  (and in save) each named job's last run, kept by name in
+                                     cron/.last_runs.json: a re-created job starts with none, and
+                                     the Routines page said "Not run yet" after every deploy (7 Dec).
+                                     Only Logos reads it; hermes schedules from its own last_run_at,
+                                     which is never touched.
+
     carry_monitor_state.py origin    after they are created: jobs that speak in the person's own
                                      chat are given that chat as their origin
 
@@ -34,6 +40,7 @@ HOME = os.environ.get("HERMES_HOME", "/opt/data")
 CARRY = os.path.join(HOME, "cron", ".monitor_carry.json")
 OUTPUT = os.path.join(HOME, "cron", "output")
 SNAPSHOT = "monitor_last_output.txt"
+LAST_RUNS = os.path.join(HOME, "cron", ".last_runs.json")
 
 
 def jobs():
@@ -43,7 +50,29 @@ def jobs():
     return list(found.values()) if isinstance(found, dict) else list(found)
 
 
+def remember():
+    """Each named job's last run, by name, the newest kept (cron/.last_runs.json)."""
+    try:
+        with open(LAST_RUNS, encoding="utf-8") as f:
+            kept = json.load(f)
+        if not isinstance(kept, dict):
+            kept = {}
+    except (OSError, ValueError):
+        kept = {}
+    for job in jobs():
+        name, at = job.get("name"), job.get("last_run_at")
+        if name and at and str(at) > str((kept.get(name) or {}).get("last_run_at") or ""):
+            kept[name] = {"last_run_at": at, "last_status": job.get("last_status")}
+    with open(LAST_RUNS + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(kept, f)
+    os.replace(LAST_RUNS + ".tmp", LAST_RUNS)
+
+
 def save():
+    try:
+        remember()
+    except Exception as e:          # the last runs are for the page only: the monitor state still goes on
+        print(f"last runs not kept: {type(e).__name__}: {e}")
     carry = {}
     for job in jobs():
         state = job.get("monitor_state")
@@ -124,6 +153,6 @@ def origin():
 
 if __name__ == "__main__":
     try:
-        {"save": save, "restore": restore, "origin": origin}[sys.argv[1]]()
+        {"save": save, "restore": restore, "origin": origin, "remember": remember}[sys.argv[1]]()
     except Exception as e:          # never fail `up`; the job then simply starts fresh
         print(f"{'job origins not set' if sys.argv[1:2] == ['origin'] else 'monitor state not carried'}: {type(e).__name__}: {e}")

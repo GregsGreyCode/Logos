@@ -48,6 +48,41 @@ def test_save_then_restore_gives_new_jobs_the_old_state(tmp_path, monkeypatch, c
     mod.restore()                                   # nothing carried: nothing to do
 
 
+def test_each_jobs_last_run_is_kept_by_name_and_never_put_back_into_hermes(tmp_path, monkeypatch):
+    (tmp_path / "cron").mkdir(parents=True)
+    store = {"jobs": [{"id": "old1", "name": "weekly-digest", "last_run_at": "2026-12-06T18:40:05+00:00", "last_status": "ok"},
+                      {"id": "old2", "name": "noticeboard-check", "last_run_at": None},
+                      {"id": "old3", "name": "", "last_run_at": "2026-12-06T10:00:00+00:00"}]}
+    (tmp_path / "cron" / "jobs.json").write_text(json.dumps(store))
+    mod = load(tmp_path, monkeypatch, store)
+    mod.save()
+    kept = json.loads((tmp_path / "cron" / ".last_runs.json").read_text())
+    assert kept == {"weekly-digest": {"last_run_at": "2026-12-06T18:40:05+00:00", "last_status": "ok"}}
+    # created again: no last run of its own; the kept one stays, and an older one never replaces it
+    store["jobs"] = [{"id": "new1", "name": "weekly-digest", "last_run_at": None, "last_status": None}]
+    (tmp_path / "cron" / "jobs.json").write_text(json.dumps(store))
+    mod.remember(); mod.restore()
+    assert json.loads((tmp_path / "cron" / ".last_runs.json").read_text())["weekly-digest"]["last_run_at"].startswith("2026-12-06T18:40")
+    assert store["jobs"][0]["last_run_at"] is None                    # hermes schedules from its own: untouched
+    store["jobs"][0].update(last_run_at="2026-12-13T18:40:02+00:00", last_status="error")
+    (tmp_path / "cron" / "jobs.json").write_text(json.dumps(store))
+    mod.remember()
+    assert json.loads((tmp_path / "cron" / ".last_runs.json").read_text())["weekly-digest"] == {
+        "last_run_at": "2026-12-13T18:40:02+00:00", "last_status": "error"}
+
+
+def test_the_routines_page_fills_a_new_jobs_last_run_from_the_kept_one():
+    from gateway import routines_api as api
+    listing = ("\n  e7ef1e78d76b [active]\n    Name:      weekly-digest\n    Schedule:  40 18 * * 0\n"
+               "\n  5b621202444f [active]\n    Name:      daily-question\n    Schedule:  every day at 10am\n"
+               "    Last run:  2026-12-07T10:06:09+00:00  ok\n")
+    kept = '{"weekly-digest": {"last_run_at": "2026-12-06T18:40:05+00:00", "last_status": "ok"}, "daily-question": {"last_run_at": "2026-12-01T10:00:00+00:00", "last_status": "error"}}'
+    runtime = types.SimpleNamespace(sbx=lambda name, script, input=None: kept if script.startswith("cat ") else listing)
+    jobs = {j["name"]: j for j in api._jobs(runtime, "bere")}
+    assert jobs["weekly-digest"]["last_run"] == "2026-12-06T18:40:05+00:00" and jobs["weekly-digest"]["last_ok"] is True
+    assert jobs["daily-question"]["last_run"].startswith("2026-12-07T10:06") and jobs["daily-question"]["last_ok"] is True   # its own wins
+
+
 ROOM, PERSON = "!room:home.example", "@alex:home.example"
 
 

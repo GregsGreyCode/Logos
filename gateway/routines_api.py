@@ -796,7 +796,8 @@ ALL_PATH = "/api/v2/routines"
 #: The jobs behind each built-in routine (gateway/agent_runtime.py ROUTINE_JOBS): its last run is theirs.
 BUILT_IN_JOBS = {"briefing": ("morning-briefing", "morning-briefing-weekend"), "digest": ("weekly-digest",),
                  "changes": ("changes-daily", "changes-week")}
-ASKED_FOR = "A routine someone asked for"          # as the Activity timeline words it (gateway/run_timeline.py view)
+ASKED_FOR = "A routine someone asked for"
+LAST_RUNS = "/opt/data/cron/.last_runs.json"      # each job's last run by name (carry_monitor_state.py remember)          # as the Activity timeline words it (gateway/run_timeline.py view)
 
 
 def _jobs(runtime: Any, name: str) -> Optional[List[Dict[str, Any]]]:
@@ -804,9 +805,22 @@ def _jobs(runtime: Any, name: str) -> Optional[List[Dict[str, Any]]]:
     (stopped, or not running). Blocking."""
     from gateway import dashboard_api as da
     try:
-        return da.parse_jobs(runtime.sbx(name, "export HERMES_HOME=/opt/data; hermes cron list"))
+        jobs = da.parse_jobs(runtime.sbx(name, "export HERMES_HOME=/opt/data; hermes cron list"))
     except Exception:
         return None
+    # A job Logos created again (each start, each change of a routine) has no last run of its own; the one before it
+    # did (7 Dec: "Not run yet" on a digest that went out on Sunday). Kept by name in the agent's cron folder
+    # (infra/agent-jobs/carry_monitor_state.py remember).
+    if any(not j["last_run"] for j in jobs):
+        try:
+            kept = json.loads(runtime.sbx(name, f"cat {LAST_RUNS} 2>/dev/null || echo '{{}}'").strip().splitlines()[-1])
+        except Exception:
+            kept = {}
+        for j in jobs:
+            old = kept.get(j["name"]) if isinstance(kept, dict) and j["name"] else None
+            if not j["last_run"] and isinstance(old, dict) and old.get("last_run_at"):
+                j["last_run"], j["last_ok"] = str(old["last_run_at"]), old.get("last_status") == "ok"
+    return jobs
 
 
 def _timed(runtime: Any, name: str, yours: bool) -> Dict[str, Any]:
