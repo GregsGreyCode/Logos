@@ -11,6 +11,10 @@ import { h, api, sheet, formSheet } from './util.js';
 import { quickCommandHref } from './quick-commands.js';
 
 export const UNDERSTOOD = '/api/v2/understood';
+// Someone who manages several households works on the one chosen on the page (7 Dec: "specific household choices"):
+// every call names it; for everyone else the server's own choice, their household.
+export const understoodUrl = (hid, path = '') => `${UNDERSTOOD}${path}${hid ? `?household=${encodeURIComponent(hid)}` : ''}`;
+const at = (u, path) => understoodUrl((u.households || []).length > 1 ? u.household : '', path);
 const quoted = (s) => `“${s}”`;
 const cap = (s) => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
 
@@ -42,7 +46,7 @@ export function builtInItems(u, ctx) {
     const [first, ...rest] = c.phrases;
     return { key: `quick:${c.id}`, agent: null, name: cap(first.phrase), when: `${cap(c.what)} · ${c.how}`,
       does: rest.length ? rest.slice(0, 2).map((p) => quoted(p.phrase)).join(' · ') + (rest.length > 2 ? ` · ${rest.length - 2} more` : '') : '',
-      who: 'Quick command', note: '', last: null, on: null, cls: 'rc-bi rc-quick', href: quickCommandHref(c.id),
+      who: 'Quick command', note: c.uses ? `Used ${c.uses.toLocaleString()} time${c.uses === 1 ? '' : 's'}` : '', last: null, on: null, cls: 'rc-bi rc-quick', href: quickCommandHref(c.id),
       words: c.phrases.map((p) => p.phrase).join(' ') };
   });
   return [...kinds, ...cmds];
@@ -58,7 +62,7 @@ export function openKind(u, k, ctx) {
     u.can_edit ? h('button', { type: 'button', class: 'btn quiet bi-remove', 'aria-label': `Remove ${quoted(w.say)}`, onclick: async (e) => {
       e.currentTarget.disabled = true;
       status.textContent = 'Saving…';
-      const { ok, out } = await send('DELETE', `${UNDERSTOOD}/wordings/${encodeURIComponent(w.id)}`);
+      const { ok, out } = await send('DELETE', at(u, `/wordings/${encodeURIComponent(w.id)}`));
       if (!ok && out.error !== 'refused') { status.textContent = out.message || 'That did not work just now.'; draw(); return; }
       if (out.kinds) Object.assign(u, out);
       else u.wordings = (u.wordings || []).filter((x) => x.id !== w.id);
@@ -120,7 +124,7 @@ function addWording(u, k, ctx) {
     check.textContent = 'Checking…';
     timer = setTimeout(async () => {
       const n = ++seq;
-      const { ok, out } = await send('POST', `${UNDERSTOOD}/check`, { means: pick.value, say });
+      const { ok, out } = await send('POST', at(u, '/check'), { means: pick.value, say });
       if (n !== seq) return;
       problem = ok ? (out.problem || '') : null;
       check.classList.toggle('bi-bad', !!(ok && out.problem));
@@ -139,7 +143,7 @@ function addWording(u, k, ctx) {
     onSave: async ({ msg }) => {
       const say = input.value.trim();
       msg.textContent = 'Saving…';
-      const { ok, out } = await send('POST', `${UNDERSTOOD}/wordings`, { means: pick.value, say });
+      const { ok, out } = await send('POST', at(u, '/wordings'), { means: pick.value, say });
       if (!ok) { msg.textContent = ''; check.textContent = ''; return out.message || 'That did not save just now.'; }
       Object.assign(u, out);
       ctx.after();

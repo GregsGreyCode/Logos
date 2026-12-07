@@ -90,6 +90,31 @@ for (const phone of [true, false]) {
   const top = await page.locator('.rc-group.rc-built').evaluate((e) => e.getBoundingClientRect().top);
   ok(top >= 0 && top < 300, `${n}: and lands on Built in (${Math.round(top)})`);
 
+  // A quick command says how often it was used (7 Dec: the Settings rows did).
+  await page.goto(`${BASE}/#/agents?section=built-in`); await page.waitForSelector('.rc-built .rc-quick', { timeout: 8000 });
+  ok(/Used 4 times/.test(await page.locator('.rc-built .rc-quick', { hasText: 'The disk lights on' }).textContent()), `${n}: a quick command says how often it was used`);
+  ok(await page.locator('.rc-household-pick').count() === 0, `${n}: one household: no household picker`);
+
+  // Someone who manages two households picks whose; every call names it, and the choice is kept (7 Dec).
+  await fetch(`${BASE}/__understood/many`, { method: 'POST' });
+  await page.reload(); await page.waitForSelector('.rc-household-pick', { timeout: 8000 });
+  ok(await page.inputValue('.rc-household-pick') === 'household' && /of your wordings/.test(await page.locator('.rc-built .rc-card', { hasText: 'Time, date and volume' }).textContent()),
+    `${n}: two households: a picker, on their own, with its wordings`);
+  await page.selectOption('.rc-household-pick', 'rivers'); await page.waitForTimeout(600);
+  ok(await page.inputValue('.rc-household-pick') === 'rivers' && !/of your wordings/.test(await page.locator('.rc-built .rc-card', { hasText: 'Time, date and volume' }).textContent())
+    && await page.locator('.rc-built .rc-quick').count() === 0, `${n}: the other household: its own wordings and commands (none)`);
+  await tap(page.locator('.rc-built .rc-card', { hasText: 'Timers and alarms' }).locator('.rc-open')); await page.waitForSelector('.bi-sheet');
+  await tap(page.locator('.bi-add')); await page.waitForSelector('#bi-say', { timeout: 5000 });
+  await page.fill('#bi-say', 'brew clock {time}'); await page.waitForTimeout(700);
+  await tap(page.locator('.bi-add-sheet .fs-save')); await page.waitForTimeout(600);
+  const asked = await (await fetch(`${BASE}/__understood/asked`)).json();
+  ok(asked.length && asked.slice(-2).every((x) => x === 'rivers'), `${n}: the check and the save name that household (${JSON.stringify(asked.slice(-2))})`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  await page.reload(); await page.waitForSelector('.rc-household-pick', { timeout: 8000 });
+  ok(await page.inputValue('.rc-household-pick') === 'rivers', `${n}: the choice is kept on this device`);
+  await page.evaluate(() => localStorage.removeItem('logos.routines.household'));
+  await fetch(`${BASE}/__understood`, { method: 'POST' });
+
   // Settings › Quick commands: the switch and the rest stay; the commands are a row that comes here.
   await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('#qc-on', { timeout: 8000 }); await page.waitForTimeout(300);
   const to = page.locator('.qc-to-routines');

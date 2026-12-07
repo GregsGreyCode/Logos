@@ -214,3 +214,6 @@
 .bi-check { margin: 0; min-height: 1.4em; overflow-wrap: anywhere; }
 .bi-check.bi-bad { color: var(--bad); }
 @media (min-width: 761px) { .form-sheet.bi-add-sheet { width: min(560px, calc(100vw - 48px)); max-width: none; } }
+/* Whose household's Built in, for someone who manages several (7 Dec). */
+.rc-household { display: flex; align-items: center; gap: 10px; }
+.rc-household-pick { min-width: 0; max-width: 100%; }

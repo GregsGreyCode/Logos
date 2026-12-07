@@ -24,7 +24,7 @@ import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, sheet, ic
 import { tip, toggle } from './setting.js';
 import { builderHref, stepShort } from './routines.js';
 import { movableAdd } from './add-move.js';
-import { builtInItems, UNDERSTOOD } from './built-in.js';
+import { builtInItems, understoodUrl } from './built-in.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -158,8 +158,12 @@ export async function routinesHome(root) {
     autocomplete: 'off', enterkeyhint: 'search', oninput: () => { words = search.value.trim().toLowerCase(); draw(); } });
   const list = h('div', { class: 'rc-lists' }, loading('cards', 3));
   // What Logos understands by itself (Built in): asked beside the routines; the page does without it if it fails.
+  // Someone who manages several households picks whose (7 Dec); the choice is kept on this device. One no longer
+  // theirs is refused by the server, and the page falls back to their own.
+  const HH_KEY = 'logos.routines.household';
   let built = null;
-  const understood = getJSON(UNDERSTOOD).catch(() => null);
+  const understoodFor = (hid) => getJSON(understoodUrl(hid)).catch(() => (hid ? getJSON(understoodUrl('')) : null)).catch(() => null);
+  const understood = understoodFor(localStorage.getItem(HH_KEY) || '');
   const toBuiltIn = query().get('section') === 'built-in';
   root.replaceChildren(h('div', { class: 'page rc-page' },
     h('header', { class: 'rc-head' }, h('h1', {}, 'Routines'), newBtn), search, filters, note, list));
@@ -526,11 +530,11 @@ export async function routinesHome(root) {
   // A group folds to its heading and count (kept on this device); while searching it is open, and gone if nothing in it
   // matches.
   // `after`: more under the cards; `plain`: one card after another whatever the filter (Built in: the household's).
-  function section(cls, title, tipLines, items, empty, { after = null, plain = false, open = false } = {}) {
+  function section(cls, title, tipLines, items, empty, { after = null, before = null, plain = false, open = false } = {}) {
     const more = tip(title, ...tipLines);
     const closed = !words && !open && folded().includes(cls);
     const body = h('div', { class: 'rc-group-body', id: `${cls}-body`, hidden: closed || null },
-      more.more, !items.length ? empty : several() && !plain ? h('div', { class: 'rc-cards rc-rows' }, ...rows(items)) : h('div', { class: 'rc-cards' }, ...items.map(card)), after);
+      more.more, before, !items.length ? empty : several() && !plain ? h('div', { class: 'rc-cards rc-rows' }, ...rows(items)) : h('div', { class: 'rc-cards' }, ...items.map(card)), after);
     const fold = h('button', { type: 'button', class: 'rc-fold', 'aria-expanded': String(!closed), 'aria-controls': `${cls}-body`,
       onclick: () => {
         const open = body.hidden;
@@ -540,6 +544,22 @@ export async function routinesHome(root) {
       } },
       h('h2', { class: 'st-h' }, title), h('span', { class: 'rc-count' }, String(items.length)), icon(ICONS.chevron));
     return h('section', { class: `rc-group ${cls}`, 'aria-label': title }, h('div', { class: 'rc-group-head' }, fold, more.btn), body);
+  }
+  // Whose household's Built in, for someone who manages several (7 Dec).
+  function householdPick() {
+    const choices = (built && built.households) || [];
+    if (choices.length < 2) return null;
+    const sel = h('select', { class: 'rc-household-pick', 'aria-label': 'Household', onchange: async () => {
+      sel.disabled = true;
+      const next = await understoodFor(sel.value);
+      if (!alive) return;
+      if (next) {
+        built = next;
+        localStorage.setItem(HH_KEY, built.household);
+      }
+      draw();
+    } }, ...choices.map((c) => h('option', { value: c.id, selected: c.id === built.household ? '' : null }, c.name)));
+    return h('label', { class: 'routine-field rc-household' }, h('span', { class: 'when' }, 'Household'), sel);
   }
   function draw() {
     drawFilter();
@@ -570,7 +590,7 @@ export async function routinesHome(root) {
       !built || (words && !builtIn.length) ? null : section('rc-built', 'Built in', ['What Logos answers by itself, at once, without the model.',
         'Open one to add your own way of saying it: your words, with the same blanks.',
         'Quick commands are the household’s own: words that switch lights or a scene, or add to a list.'], builtIn, h('p', { class: 'when rc-empty' }, 'Nothing yet.'),
-      { plain: true, open: openBuiltIn,
+      { plain: true, open: openBuiltIn, before: householdPick(),
         after: built.house && !words ? h('a', { class: 'btn quiet rc-new-quick', href: '#/settings/quick/new' }, 'New quick command') : null }),
       words && !timed.length ? null : section('rc-time', 'At a time', ['Started by the clock and done by the agent: briefings, digests, reminders you asked it for.',
         'Built-in ones are part of how the agent keeps itself going; there is nothing to set on them.',
