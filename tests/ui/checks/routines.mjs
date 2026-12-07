@@ -69,6 +69,7 @@ for (const phone of [true, false]) {
   let edits = await (await fetch(`${BASE}/__job_edits`)).json();
   ok(edits.length === 1 && JSON.stringify(edits[0]) === JSON.stringify({ job: '5b621202444f', action: 'edit', schedule: '0 9 * * 1-5' }) && await page.locator('.rj-sheet').count() === 0,
     `${n}: Weekdays 09:00 saved as a time only, and the sheet closes (${JSON.stringify(edits)})`);
+  ok(await card('Daily question').locator('.rc-saved').count() === 1, `${n}: the card says Saved`);
   await tap(card('Birthday restaurant booking').locator('.rc-open')); await page.waitForSelector('.rj-sheet');
   ok(await page.inputValue('#rj-repeat') === 'once' && await page.locator('.rj-date').isVisible(), `${n}: a once-only one opens as Once, with its day`);
   await page.fill('#rj-what', `Book a table for six (${n}).`);
@@ -129,6 +130,7 @@ for (const phone of [true, false]) {
   await tap(page.locator('.form-sheet .fs-save')); await page.waitForTimeout(500);
   ok(reqs.some((r) => r.startsWith('PUT /api/v2/agents/gary/routines ') && r.includes('"weekdays":"06:30"')) && (await card('Morning briefing').innerText()).includes('Weekdays 06:30'),
     `${n}: a built-in one's times are changed in its sheet, and the card follows`);
+  ok(await page.locator('.form-sheet').count() === 0 && await card('Morning briefing').locator('.rc-saved').count() === 1, `${n}: the sheet closes and the card says Saved`);
   // One asked of the agent: changed in its sheet (above), and Delete.
   await tap(card('Birthday').locator('.rc-open')); await page.waitForSelector('.rc-delete');
   ok(await page.locator('.rj-sheet #rj-what').count() === 1, `${n}: one asked of the agent opens to be changed`);

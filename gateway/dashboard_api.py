@@ -1412,17 +1412,25 @@ async def handle_routines(request: web.Request) -> web.Response:
         return web.json_response({"error": "bad_request", "message": "That time or day could not be used."}, status=400)
     before = await asyncio.to_thread(briefing_runs, runtime, name) if "briefing" in choice else None
     await asyncio.to_thread(ar.save_routines, runtime.env, name, choice)
-    if before is not None:
-        await asyncio.to_thread(refresh_moved_briefings, runtime, name, before)
-    try:
-        await asyncio.to_thread(runtime.refresh_routines, name)
-    except Exception as e:
-        logger.warning("routines: %s: %s", name, e)
-        return web.json_response({"error": "agent_unreachable", "saved": True,
-                                  "message": "Saved; the agent will use it when it next starts."}, status=202)
     auth_db.write_audit_log(user["id"], "agent_routines", target_type="agent", target_id=name, ip_address=request.remote)
+    # The choice is kept: the answer goes now. Putting the agent's jobs back takes 10-20 s (7 Dec: Save "doesn't
+    # indicate it's saved or exit" while it waited), so that goes on after; an agent not running takes the choice
+    # when it next starts.
+    def put_back() -> None:
+        if before is not None:
+            refresh_moved_briefings(runtime, name, before)
+        try:
+            runtime.refresh_routines(name)
+        except Exception as e:
+            logger.warning("routines: %s: %s (used when it next starts)", name, e)
+    task = asyncio.get_running_loop().create_task(asyncio.to_thread(put_back))
+    _background.add(task)
+    task.add_done_callback(_background.discard)
     return web.json_response({"routines": await asyncio.to_thread(routines_view, runtime, name),
                               "paused": await asyncio.to_thread(routines_paused, runtime, name)})
+
+
+_background: set = set()          # work that goes on after an answer (kept, so it is not collected half way)
 
 
 HOUSEHOLD_ROUTINES_ONLY = "Only a household admin can change the household agent's routines."

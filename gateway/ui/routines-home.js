@@ -129,6 +129,13 @@ export async function routinesHome(root) {
   let only = query().get('agent') || '';
   const note = h('p', { class: 'when rc-note', role: 'status' });
   const say = (t) => { note.textContent = t; };
+  // The card just saved says so for a few seconds, where you are (the line above may be scrolled away; 7 Dec).
+  let justSaved = '', savedTimer = 0;
+  const markSaved = (key) => {
+    justSaved = key; draw();
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => { justSaved = ''; if (alive) draw(); }, 4000);
+  };
   // One New routine: at the head of the page on a computer; on a phone a round button over the bottom corner, in
   // reach of the thumb, as the Calendar's Add (calendar.css).
   const newBtn = h('button', { type: 'button', class: 'btn rc-new', 'aria-label': 'New routine', title: 'New routine' },
@@ -173,7 +180,8 @@ export async function routinesHome(root) {
       h('span', { class: 'rc-when' }, it.when),
       it.does ? h('span', { class: 'rc-does' }, it.does) : null,
       h('span', { class: 'rc-meta' }, h('span', { class: 'rc-who' }, it.who),
-        it.last ? h('span', { class: `rc-last rc-last-${it.last.state}` }, lastWords(it.last)) : null)].filter(Boolean));     // (append prints a null)
+        it.last ? h('span', { class: `rc-last rc-last-${it.last.state}` }, lastWords(it.last)) : null,
+        it.key === justSaved ? h('span', { class: 'rc-saved', role: 'status' }, 'Saved') : null)].filter(Boolean));     // (append prints a null)
     const el = h('article', { class: `card rc-card${it.on === false ? ' off' : ''}${it.cls ? ` ${it.cls}` : ''}`, 'data-key': it.key, 'data-agent': it.agent.name }, opener);
     if (it.on !== null && it.on !== undefined) {
       const sw = toggle({ label: `${it.name}: on or off`, checked: it.on, onChange: async (on, e) => {
@@ -303,15 +311,16 @@ export async function routinesHome(root) {
     const job = jobLast((a.timed.jobs || []).filter((j) => BUILT_IN_JOBS[key].includes(j.name)));
     formSheet({ title: name, cls: 'rc-sheet', body: [h('div', { class: 'routine-fields' }, ...fields),
       h('p', { class: 'when' }, `${a.display_name} does it at these times. Last run: ${lower(lastWords(job))}.`)],
-    onSave: async () => {
+    onSave: async ({ msg }) => {
+      msg.textContent = 'Saving…';
       const value = key === 'briefing' ? { enabled: cfg.enabled, weekdays: val(f.weekdays), weekends: val(f.weekends) }
         : key === 'digest' ? { enabled: cfg.enabled, day: Number(val(f.day)), time: val(f.time) } : { enabled: cfg.enabled, time: val(f.time) };
       // A briefing's "(sent …)" stays only beside a time that did not change.
       const runs = Object.fromEntries(Object.entries(cfg.runs || {}).filter(([k]) => value[k] === cfg[k]));
       const m = await putBuiltIn(a, key, value, Object.keys(runs).length ? { runs } : {});
       if (m) return m;
-      draw();
       say(`Saved: ${name}.`);
+      markSaved(`time:${a.name}:${key}`);
       return true;
     } });
   }
@@ -369,7 +378,7 @@ export async function routinesHome(root) {
       h('label', { for: 'rj-what', class: 'field-label' }, `What ${n} does`), what,
       h('p', { class: 'when' }, `Last run: ${lower(lastWords(jobLast([j])))}.${j.active ? '' : ' Paused.'}`),
       h('div', { class: 'row rj-acts' }, runBtn, pauseBtn, del)],
-    onSave: async () => {
+    onSave: async ({ msg }) => {
       const body = {};
       const title = nameIn.value.trim();
       if (title !== named(j)) body.name = title;
@@ -380,10 +389,12 @@ export async function routinesHome(root) {
         if (r !== was.repeat || timeIn.value !== was.time || (r === 'once' && dateIn.value !== was.date)) body.schedule = next;
       }
       if (!Object.keys(body).length) return true;
+      msg.textContent = 'Saving…';
       const { ok, out } = await send('POST', `${agentPath(a)}/jobs/${j.id}/edit`, body);
       if (!ok) return out.message || 'That did not save just now.';
       await reload();
       say(`Saved: ${title}.`);
+      markSaved(`job:${a.name}:${j.id}`);
       return true;
     } });
   }

@@ -175,3 +175,4 @@
 .rj-acts { flex-wrap: wrap; gap: 8px; }
 .rj-acts .rc-delete { margin-left: auto; }
 @media (min-width: 761px) { .form-sheet.rj-sheet { width: min(640px, calc(100vw - 48px)); max-width: none; } }
+.rc-saved { font-size: var(--t-xs); color: var(--ok, #5fd49a); font-weight: 600; }
