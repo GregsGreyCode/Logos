@@ -8,7 +8,7 @@ from it, to anyone else: no noticeboard message, no other agent, no other chat.
    pages changed. Open the changed pages under people/, projects/ and topics/ that matter.
 3. Read topics/open-questions.md and topics/lessons.md if they exist.
 
-Then write the digest for a phone screen, at most 12 short lines, no emoji:
+Then write the digest for a phone screen, at most 12 short lines before "Coming up", no emoji:
 
 - First line, in bold: "Your week" and the date range ("**Your week, 13 to 19 November**").
 - "New this week" on a line of its own, then "- " bullets: the 3 to 5 most useful things that
@@ -18,8 +18,11 @@ Then write the digest for a phone screen, at most 12 short lines, no emoji:
   boiler service"), if any.
 - "What I'm doing better": up to 2 lessons added to topics/lessons.md this week, each as what you
   now do differently ("I check whether a company is public before answering"), if any.
-- "Coming up": anything with a date in the next 7 days, with the day ("Saturday 21: dinner at
-  Sam's"), if any.
+- "Coming up": anything with a date in the next 7 days, if any, as "- " bullets like the other
+  sections: one bullet per day that has something, in date order. A day with one thing has it on
+  the day's line ("- Saturday 21: dinner at Sam's"). A day with several has only the day on its
+  line ("- Sunday 22:") and each thing on a line of its own under it, starting with two spaces
+  and "- " ("  - 10:00 boiler service").
 
 Never mention the brain, pages, files or folders by name; say what they contain.
 Use only what is written in the brain. Do not invent or pad. Leave out a section that has
