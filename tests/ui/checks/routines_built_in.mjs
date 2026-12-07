@@ -1,9 +1,9 @@
-// Routines › Built in (7 Dec, gateway/ui/built-in.js): what Logos understands by itself, the household's own wordings
-// of it, and its quick commands, on the Routines page between "When you say" and "At a time". At a phone (390) and a
-// desktop (1440): the section and its cards (where, examples, "N of your wordings"); the search finding a wording; a
-// kind opened, a wording added with a blank chip (checked as it is typed), one that already means something refused,
-// one removed; a quick command's card opening its own page, which goes back to Routines; Settings › Quick commands
-// linking here. The server is serve.py's (the real gateway/understood.py checks, against its made-up house).
+// Routines › Ready-made (7 Dec, gateway/ui/built-in.js; Built in until then): what the agent does by itself and the
+// household's own wordings of it, on the Routines page between "When you say" and "At a time"; the household's quick
+// commands are rows of When you say. At a phone (390) and a desktop (1440): the section and its rows (where, examples,
+// "N wordings"); the search finding a wording; a kind opened, a wording added with a blank chip (checked as it is
+// typed), one that already means something refused, one removed; a quick command's row opening its own page, which
+// goes back to Routines › When you say; Settings › Quick commands linking there; the old deep link to Built in. The server is serve.py's (the real gateway/understood.py checks, against its made-up house).
 // Screenshots: $OUT/routines-built-in-*.png. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -24,15 +24,21 @@ for (const phone of [true, false]) {
 
   await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-built .rc-card', { timeout: 10000 }); await page.waitForTimeout(300);
   const order = await page.locator('.rc-group').evaluateAll((els) => els.map((e) => [...e.classList].find((c) => c.startsWith('rc-') && c !== 'rc-group')));
-  ok(JSON.stringify(order) === JSON.stringify(['rc-say', 'rc-built', 'rc-time']), `${n}: Built in sits between When you say and At a time (${order})`);
-  ok(await page.locator('.rc-built .rc-card.rc-bi:not(.rc-quick)').count() === 7, `${n}: a card for each kind Logos understands`);
+  ok(JSON.stringify(order) === JSON.stringify(['rc-say', 'rc-built', 'rc-time']), `${n}: Ready-made sits between When you say and At a time (${order})`);
+  ok(await page.locator('.rc-built .st-h').textContent() === 'Ready-made' && await page.locator('.rc-built .rc-sub, .rc-built h3').count() === 0, `${n}: called Ready-made, with no sub-headings`);
+  ok(await page.locator('.rc-built .rc-card.rc-bi').count() === 7 && await page.locator('.rc-built .rc-card').count() === 7, `${n}: a row for each kind, and only those`);
   const timers = kind('timers');
   ok(/Timers and alarms/.test(await timers.textContent()) && /Speaker and chat/.test(await timers.textContent())
     && /“set a timer for 10 minutes”/.test(await timers.textContent()), `${n}: a card says where and gives an example`);
-  ok(/^Speaker$/.test((await kind('basics').locator('.rc-when').textContent()).trim()) && /1 of your wordings/.test(await kind('basics').textContent()),
+  ok(/^Speaker$/.test((await kind('basics').locator('.rc-when').textContent()).trim()) && /\b1 wording\b/.test(await kind('basics').textContent()),
     `${n}: the speaker's basics say Speaker, and how many wordings the household has`);
-  ok(await page.locator('.rc-built .rc-quick').count() >= 3 && await page.locator('.rc-built .rc-quick a.rc-open, .rc-built a.rc-open').count() >= 3,
-    `${n}: the household's quick commands are cards too`);
+  ok(await page.locator('.rc-say .rc-quick').count() >= 3 && await page.locator('.rc-say .rc-quick a.rc-open').count() >= 3,
+    `${n}: the household's quick commands are rows of When you say`);
+  ok(!/quick command/i.test(await page.locator('.rc-page').innerText()) && !/Built in/.test(await page.locator('.rc-page').innerText()), `${n}: no “quick command”, no “Built in” on the page`);
+  await tap(page.locator('.rc-built .st-info'));
+  const tipWords = await page.locator('.rc-built .st-more').innerText();
+  ok(/Your agent does these at once, without needing to think/.test(tipWords) && !/Logos/.test(tipWords), `${n}: its ⓘ says the agent does them at once (${tipWords.replace(/\n/g, ' / ')})`);
+  await tap(page.locator('.rc-built .st-info'));
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
   await page.locator('.rc-group.rc-built').screenshot({ path: `${OUT}/routines-built-in-${n}.png` });
 
@@ -40,7 +46,7 @@ for (const phone of [true, false]) {
   await page.fill('.rc-search', 'hour'); await page.waitForTimeout(300);
   ok(await page.locator('.rc-built .rc-card').count() === 1 && await kind('basics').count() === 1, `${n}: the search finds a wording (“what's the hour”)`);
   await page.fill('.rc-search', 'movie time'); await page.waitForTimeout(300);
-  ok(await page.locator('.rc-built .rc-quick').count() === 1, `${n}: and a quick command by any of its phrases`);
+  ok(await page.locator('.rc-say .rc-quick').count() === 1, `${n}: and a quick command by any of its phrases`);
   await page.fill('.rc-search', ''); await page.waitForTimeout(300);
 
   // A kind opened: examples, the sentences, the household's wordings, Add a way to say it.
@@ -77,32 +83,38 @@ for (const phone of [true, false]) {
   ok(await until(async () => await page.locator('.bi-wording').count() === 0 && /Removed/.test(await page.locator('.bi-status').textContent())),
     `${n}: Remove takes it away`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
-  ok(!/of your wordings/.test(await timers.textContent()), `${n}: and the card no longer counts it`);
+  ok(!/wording/.test(await timers.textContent()), `${n}: and the row no longer counts it`);
 
-  // A quick command's card opens its own page, which goes back to Routines.
-  const quick = page.locator('.rc-built .rc-quick').first();
+  // A quick command's row opens its own page, which goes back to Routines › When you say.
+  const quick = page.locator('.rc-say .rc-quick').first();
   const href = await quick.locator('a.rc-open').getAttribute('href');
   ok(/^#\/settings\/quick\/c[0-9a-f]+$/.test(href || ''), `${n}: a quick command opens its own page (${href})`);
   await tap(quick.locator('a.rc-open')); await page.waitForSelector('.qc-phrases', { timeout: 8000 });
   const back = phone ? page.locator('.topbar .topbar-back') : page.locator('.qc-back');
-  ok(await back.getAttribute('href') === '#/agents?section=built-in', `${n}: its page goes back to Routines › Built in`);
-  await tap(back); await page.waitForSelector('.rc-built .rc-card', { timeout: 8000 }); await page.waitForTimeout(400);
-  const top = await page.locator('.rc-group.rc-built').evaluate((e) => e.getBoundingClientRect().top);
-  ok(top >= 0 && top < 300, `${n}: and lands on Built in (${Math.round(top)})`);
+  ok(await back.getAttribute('href') === '#/agents?section=said', `${n}: its page goes back to Routines › When you say`);
+  await tap(back); await page.waitForSelector('.rc-say .rc-quick', { timeout: 8000 }); await page.waitForTimeout(400);
+  ok(await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') === 'true', `${n}: and lands on When you say, open`);
 
   // A quick command says how often it was used (7 Dec: the Settings rows did).
-  await page.goto(`${BASE}/#/agents?section=built-in`); await page.waitForSelector('.rc-built .rc-quick', { timeout: 8000 });
-  ok(/Used 4 times/.test(await page.locator('.rc-built .rc-quick', { hasText: 'The disk lights on' }).textContent()), `${n}: a quick command says how often it was used`);
+  ok(/used 4×/.test(await page.locator('.rc-say .rc-quick', { hasText: 'The disk lights on' }).textContent()), `${n}: a quick command says how often it was used`);
+  // The old deep link to Built in lands on Ready-made, open, even when it was folded.
+  await page.evaluate(() => localStorage.setItem('logos.routines.folded', JSON.stringify(['rc-built'])));
+  await page.goto('about:blank'); await page.goto(`${BASE}/#/agents?section=built-in`); await page.waitForSelector('.rc-built .rc-card', { timeout: 8000 }); await page.waitForTimeout(400);
+  const top = await page.locator('.rc-group.rc-built').evaluate((e) => e.getBoundingClientRect().top);
+  ok(top >= 0 && top < 300 && await page.locator('.rc-built .rc-fold').getAttribute('aria-expanded') === 'true', `${n}: #/agents?section=built-in lands on Ready-made, open (${Math.round(top)})`);
+  await page.evaluate(() => localStorage.removeItem('logos.routines.folded'));
   ok(await page.locator('.rc-household-pick').count() === 0, `${n}: one household: no household picker`);
 
   // Someone who manages two households picks whose; every call names it, and the choice is kept (7 Dec).
   await fetch(`${BASE}/__understood/many`, { method: 'POST' });
   await page.reload(); await page.waitForSelector('.rc-household-pick', { timeout: 8000 });
-  ok(await page.inputValue('.rc-household-pick') === 'household' && /of your wordings/.test(await page.locator('.rc-built .rc-card', { hasText: 'Time, date and volume' }).textContent()),
-    `${n}: two households: a picker, on their own, with its wordings`);
+  ok(await page.inputValue('.rc-household-pick') === 'household' && /\b1 wording\b/.test(await page.locator('.rc-built .rc-card', { hasText: 'Time, date and volume' }).textContent())
+    && await page.locator('.rc-built .rc-group-body > .rc-household').count() === 1 && await page.locator('.rc-built .rc-household + .rc-cards').count() === 1,
+    `${n}: two households: a picker at the top of Ready-made, on their own, with its wordings`);
+  ok((await page.locator('.rc-say .rc-quick').first().locator('.rc-who').textContent()) === 'Household', `${n}: their commands are whose the household picked`);
   await page.selectOption('.rc-household-pick', 'rivers'); await page.waitForTimeout(600);
-  ok(await page.inputValue('.rc-household-pick') === 'rivers' && !/of your wordings/.test(await page.locator('.rc-built .rc-card', { hasText: 'Time, date and volume' }).textContent())
-    && await page.locator('.rc-built .rc-quick').count() === 0, `${n}: the other household: its own wordings and commands (none)`);
+  ok(await page.inputValue('.rc-household-pick') === 'rivers' && !/wording/.test(await page.locator('.rc-built .rc-card', { hasText: 'Time, date and volume' }).textContent())
+    && await page.locator('.rc-quick').count() === 0, `${n}: the other household: its own wordings and commands (none)`);
   await tap(page.locator('.rc-built .rc-card', { hasText: 'Timers and alarms' }).locator('.rc-open')); await page.waitForSelector('.bi-sheet');
   await tap(page.locator('.bi-add')); await page.waitForSelector('#bi-say', { timeout: 5000 });
   await page.fill('#bi-say', 'brew clock {time}'); await page.waitForTimeout(700);
@@ -118,8 +130,8 @@ for (const phone of [true, false]) {
   // Settings › Quick commands: the switch and the rest stay; the commands are a row that comes here.
   await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('#qc-on', { timeout: 8000 }); await page.waitForTimeout(300);
   const to = page.locator('.qc-to-routines');
-  ok(await to.count() === 1 && await to.locator('a').getAttribute('href') === '#/agents?section=built-in' && /in Routines › Built in/.test(await to.textContent()),
-    `${n}: Settings › Quick commands links to Routines › Built in`);
+  ok(await to.count() === 1 && await to.locator('a').getAttribute('href') === '#/agents?section=said' && /· in Routines$/.test((await to.innerText()).split('\n').find((l) => /in Routines/.test(l)) || '')
+    && !/Built in/.test(await to.textContent()), `${n}: Settings › Quick commands links to Routines (“Commands and wordings · in Routines”)`);
   ok(await page.locator('.qc-command').count() === 0, `${n}: its commands are no longer listed there`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();

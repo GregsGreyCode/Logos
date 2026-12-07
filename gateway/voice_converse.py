@@ -1163,7 +1163,7 @@ async def handle_converse(request: "Any") -> "Any":
     # Timers (2 Dec; gateway/timers_api.py): "set a pasta timer for 8 minutes", "how long left?", "cancel the
     # timer" are done at once, without the agent, for anyone at the speaker (a guest cooking too). Before the voice
     # checks: a timer is nobody's private business. "The pasta one or the eggs one?" listens for the answer.
-    # 7 Dec: the household's own wordings ("countdown {time}", Routines › Built in; gateway/understood_api.py): the
+    # 7 Dec: the household's own wordings ("countdown {time}", Routines › Ready-made; gateway/understood_api.py): the
     # words without the wake word become their meaning once, here, so every branch below sees the same words. Not
     # while a question waits for its answer on this speaker. What the agent is handed, if it comes to that, is as said.
     from gateway import fast_home_api, understood_api

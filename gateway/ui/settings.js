@@ -14,7 +14,7 @@ import * as push from './push.js';
 import { yourVoice } from './voice-page.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
 import { signInPage, signInSummary } from './signin.js';
-import { quickCommandsPage, quickCommandsSummary, quickTitle, BUILT_IN_HREF } from './quick-commands.js';
+import { quickCommandsPage, quickCommandsSummary, quickTitle, QUICK_LIST_HREF } from './quick-commands.js';
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
 import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
@@ -1626,12 +1626,12 @@ export async function settingsView(root, [section, sub], state) {
   };
   if (!wide && id) {
     // One header (28 Nov, as Home Assistant's sub-pages): the back arrow and the page's name in the top bar.
-    // A quick command's own page goes back to Routines › Built in, where the commands are listed (7 Dec).
+    // A quick command's own page goes back to Routines › When you say, where the commands are listed (7 Dec).
     const deep = id === 'quick' && sub;
     // What's new after an update (whats-new.js): back to the screen the person was on before it.
     const afterUpdate = id === 'whatsnew' && sinceOf() && whatsNewBack();
     page.append(subpage(afterUpdate ? { title: sec.name, back: afterUpdate, backLabel: 'where you were' }
-      : deep ? { title: quickTitle(sub), back: BUILT_IN_HREF, backLabel: 'Routines' }
+      : deep ? { title: quickTitle(sub), back: QUICK_LIST_HREF, backLabel: 'Routines' }
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));

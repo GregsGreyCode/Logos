@@ -1784,5 +1784,5 @@ def register(app: Any) -> None:
     app.router.add_post(SETTINGS_PATH + "/commands/{id}/phrases", require_csrf(handle_add_phrase))
     app.router.add_post(SETTINGS_PATH + "/commands/{id}/delete", require_csrf(handle_delete))
     app.router.add_post(SETTINGS_PATH + "/heard/forget", require_csrf(handle_forget_heard))
-    from gateway import understood_api               # Routines › Built in: what Logos understands, and your wordings (7 Dec)
+    from gateway import understood_api               # Routines › Ready-made: what Logos understands, and your wordings (7 Dec)
     understood_api.register(app)

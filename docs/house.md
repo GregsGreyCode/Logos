@@ -122,9 +122,10 @@ without a model, before the agent sees them. Code: `gateway/fast_home.py` (the m
 `gateway/ui/quick-commands.js` (Settings › Quick commands). Tests: `tests/unit/test_fast_home.py`,
 `tests/ui/checks/quick_commands.mjs`.
 
-7 Dec: the commands are listed in **Routines › Built in**, with everything else Logos understands by itself and
-the household's own wordings of it ("countdown {time}"); Settings › Quick commands keeps the switch, the recent
-commands with Undo and what was heard. See [routines.md](routines.md#built-in).
+7 Dec: the commands are listed in **Routines › When you say**, as rows whose "Household", beside the spoken
+routines; what the agent does by itself and the household's own wordings of it ("countdown {time}") are in
+**Routines › Ready-made**. Settings › Quick commands keeps the switch, the recent commands with Undo and what was
+heard. See [routines.md](routines.md#ready-made).
 
 **What a person sees and hears.** "Turn off the kitchen lights" at the speaker: the lights go off and the speaker
 says "Done: kitchen lights off.", then stops listening (a one-time command, no offer of more help). In the chat

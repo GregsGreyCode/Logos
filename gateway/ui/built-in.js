@@ -1,12 +1,13 @@
-// Routines › Built in (7 Dec, from the owner: "an easy way for users to see what the automatically understood commands
+// Routines › Ready-made (7 Dec, from the owner: "an easy way for users to see what the automatically understood commands
 // that Logos can achieve are and where they can find them ... user modifiable"). What Logos answers by itself, without
 // the model (timers, the time and the volume, lists, lights, scenes, undo, the robot vacuum), one card each: where it
 // works, an example or two, how many of the household's own wordings it has. A card opens a sheet: examples, the
 // household's wordings (each with Remove), Add a way to say it, and the sentences it understands. A wording is the
 // person's own sentence with the same blanks ("countdown {time}" means "set a timer for {time}"); the blanks it needs
 // are chips to tap, and what they type is checked as they type (the same check as Save, gateway/understood.py).
-// The household's quick commands (Settings › Quick commands' list until 7 Dec) are cards here too, and open their
-// own page from quick-commands.js. Anyone in the household may change these (the server checks again).
+// The household's quick commands (Settings › Quick commands' list until 7 Dec) are rows of "When you say" (7 Dec), and
+// open their own page from quick-commands.js. Anyone in the household may change these (the server checks again).
+// 7 Dec: the section is called Ready-made on the page.
 import { h, api, sheet, formSheet } from './util.js';
 import { quickCommandHref } from './quick-commands.js';
 
@@ -31,25 +32,35 @@ function said(text) {
 }
 const withSamples = (u, text) => String(text).replace(/\{([a-z]+)\}/g, (_, b) => ((u.blanks || {})[b] || {}).sample || b);
 
-// The cards: one per kind, then the household's quick commands. `ctx`: { redraw, say }.
+// Ready-made: one row per kind. `ctx`: { redraw, say }.
 export function builtInItems(u, ctx) {
   if (!u) return [];
-  const kinds = (u.kinds || []).map((k) => {
+  return (u.kinds || []).map((k) => {
     const mine = (u.wordings || []).filter((w) => w.kind === k.id);
     return { key: `built:${k.id}`, agent: null, name: k.title, when: k.where_words,
       does: k.examples.slice(0, 2).map(quoted).join(' · '), who: '', last: null, on: null, cls: 'rc-bi',
-      note: mine.length ? `${mine.length} of your wordings` : '',
+      note: mine.length ? `${mine.length} wording${mine.length === 1 ? '' : 's'}` : '',
       words: [...k.examples, ...k.sentences.map((s) => s.say), ...mine.map((w) => w.say)].join(' '),
       open: () => openKind(u, k, ctx) };
   });
-  const cmds = (u.commands || []).filter((c) => (c.phrases || []).length).map((c) => {
-    const [first, ...rest] = c.phrases;
-    return { key: `quick:${c.id}`, agent: null, name: cap(first.phrase), when: `${cap(c.what)} · ${c.how}`,
-      does: rest.length ? rest.slice(0, 2).map((p) => quoted(p.phrase)).join(' · ') + (rest.length > 2 ? ` · ${rest.length - 2} more` : '') : '',
-      who: 'Quick command', note: c.uses ? `Used ${c.uses.toLocaleString()} time${c.uses === 1 ? '' : 's'}` : '', last: null, on: null, cls: 'rc-bi rc-quick', href: quickCommandHref(c.id),
+}
+
+// The household's quick commands, as rows of "When you say" (7 Dec): the phrases, what it does, whose ("Household", or
+// the household's name for someone who manages several), how often used, and "learned" when the agent taught it.
+export function quickItems(u) {
+  if (!u) return [];
+  const hh = (u.households || []).length > 1 ? ((u.households.find((x) => x.id === u.household) || {}).name || 'Household') : 'Household';
+  return (u.commands || []).filter((c) => (c.phrases || []).length).map((c) => {
+    const ps = c.phrases.map((p) => quoted(p.phrase));
+    const learned = c.agent && ['learned', 'corrected'].includes(c.source);
+    return { key: `quick:${c.id}`, agent: null, name: cap(c.phrases[0].phrase),
+      when: ps.slice(0, 2).join(' or ') + (ps.length > 2 ? ` +${ps.length - 2} more` : ''),
+      // "Office lights on, 80%"; a scene or a list says which: "Relax in the lounge · scene".
+      does: `${cap(c.what)}${/^(on|off)\b/.test(c.how) ? ' ' : ' · '}${c.how}`,
+      who: hh, last: null, on: null, cls: 'rc-quick', href: quickCommandHref(c.id),
+      note: [c.uses ? `used ${c.uses.toLocaleString()}×` : '', learned ? 'learned' : ''].filter(Boolean).join(' · '),
       words: c.phrases.map((p) => p.phrase).join(' ') };
   });
-  return [...kinds, ...cmds];
 }
 
 // One kind: what it understands, and the household's wordings of it.

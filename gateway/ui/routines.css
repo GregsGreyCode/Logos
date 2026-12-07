@@ -1,5 +1,5 @@
 /* Routines (7 Dec): one page for every routine (routines-home.js) and the builder of a spoken one (routines.js).
-   Phone first (360-412 px), then two columns on a wide screen. */
+   Phone first (360-412 px): cards; on a wide screen, rows in columns. */
 
 /* ── the page ── */
 .rc-page { display: flex; flex-direction: column; gap: 14px; }
@@ -14,7 +14,7 @@
 .rc-filter { display: flex; flex-wrap: wrap; gap: 6px; }
 .rc-filter[hidden] { display: none; }
 .rc-note:empty { display: none; }
-.rc-lists { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.rc-lists { display: flex; flex-direction: column; gap: 22px; min-width: 0; container: rclists / inline-size; }
 .rc-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-group-head { display: flex; align-items: center; gap: 8px; }
 .rc-group-head .st-h { margin: 0; }
@@ -27,42 +27,76 @@
 .rc-group-body[hidden] { display: none; }
 .rc-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit;
   font: inherit; cursor: pointer; }
-.rc-count { font-size: var(--t-xs); color: var(--muted); min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--chip); text-align: center; }
-.rc-fold .icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform .15s ease; }
-.rc-fold[aria-expanded="false"] .icon { transform: none; }
-.rc-cards { display: flex; flex-direction: column; gap: 10px; }
-/* Under All (7 Dec): a routine more than one agent has is one row, marked and counted; the others fill rows of the
-   same columns. One column on a phone, where the mark and the count hold them together. */
-.rc-rows { gap: 14px; }
-.rc-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; min-width: 0; }
-.rc-same { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-left: 10px; border-left: 3px solid var(--accent-text); }
-.rc-same-n { margin: 0; font-size: var(--t-xs); }
+/* The count as plain words, "(4)" (7 Dec: no pills). */
+.rc-count { font-size: var(--t-xs); color: var(--muted); }
+.rc-count::before { content: '('; }
+.rc-count::after { content: ')'; }
+.rc-fold .icon, .rc-subfold .icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform .15s ease; }
+.rc-fold[aria-expanded="false"] .icon, .rc-subfold[aria-expanded="false"] .icon { transform: none; }
+.rc-cards { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-empty { display: flex; flex-direction: column; gap: 8px; margin: 0; }
 .rc-empty p { margin: 0; }
+/* At a time's Upkeep fold (7 Dec). */
+.rc-subfold { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none;
+  color: var(--muted); font: inherit; font-size: var(--t-sm); font-weight: 600; cursor: pointer; }
+.rc-subfold:hover { color: var(--ink); }
+.rc-keep-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rc-keep-body[hidden] { display: none; }
 
-/* A card: what it is and does on the left (the whole of it opens it), its switch on the right, apart from the
-   place a tap opens it. */
+/* A card (a phone): what it is and does on the left (the whole of it opens it), its switch on the right, apart from the
+   place a tap opens it; whose and the last run one muted line under it. */
 .rc-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 14px 16px; }
 .rc-open { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; text-decoration: none; cursor: pointer; }
 .rc-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }       /* the card is the target */
 .rc-open:focus-visible { outline: none; }
 .rc-card:has(.rc-open:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.rc-switch { position: relative; z-index: 1; margin-top: 2px; }
+.rc-switch { position: relative; z-index: 1; margin-top: 2px; grid-column: 2; grid-row: 1; }
 .rc-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .rc-when { color: var(--ink); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .rc-does { color: var(--muted); font-size: var(--t-sm); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.rc-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; font-size: var(--t-xs); color: var(--muted); }
-.rc-who { padding: 1px 8px; border-radius: 999px; background: var(--chip); }
+.rc-meta { display: flex; flex-wrap: wrap; margin-top: 3px; font-size: var(--t-xs); color: var(--muted); }
+.rc-who + .rc-end::before, .rc-end > * + *::before { content: '·'; margin: 0 6px; color: var(--muted); }
 .rc-last::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
 .rc-last-done::before { background: var(--ok); }
 .rc-last-failed { color: var(--bad); }
 .rc-last-failed::before { background: var(--bad); }
+.rc-saved { color: var(--muted); }
 .rc-card.off .rc-name, .rc-card.off .rc-when { color: var(--muted); }
 .rc-card.rc-keep { padding: 10px 16px; }
 .rc-card.rc-keep .rc-name { font-weight: 500; }
 .rc-card.rc-paused .rc-does { white-space: normal; }
 .rc-card.rc-unnamed .rc-name { font-weight: 500; font-style: italic; }
+
+/* A wide list (7 Dec, "listing it out on desktop looks awful with all these pills"): one row per routine in one grid
+   per section, so the columns line up: switch, name, when, what it does (one line), whose agent, last run. Each row is
+   a subgrid of it; the opener inside the row too, so the whole row still opens it. */
+@container rclists (min-width: 760px) {
+  .rc-cards { display: grid; column-gap: 20px; row-gap: 0; align-items: center;
+    grid-template-columns: [sw] auto [name] fit-content(15rem) [when] fit-content(18rem) [does] minmax(0, 1fr) [who] fit-content(11rem) [end] fit-content(12rem); }
+  .rc-cards.rc-one { grid-template-columns: [sw] auto [name] fit-content(15rem) [when] fit-content(18rem) [does] minmax(0, 1fr) [end] fit-content(12rem); }
+  .rc-cards.rc-bi-list { grid-template-columns: [name] fit-content(15rem) [when] fit-content(14rem) [does] minmax(0, 1fr) [end] fit-content(12rem); }
+  .rc-card.card, .rc-card.card.rc-keep { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: inherit; align-items: center;
+    min-height: 44px; padding: 4px 10px; box-sizing: border-box; background: none; border: 0; border-radius: 6px; box-shadow: none; }
+  .rc-card + .rc-card { border-top: 1px solid var(--line); }        /* lines between rows only */
+  .rc-card.card:hover { background: var(--chip); }
+  .rc-card.rc-again { border-top-color: transparent; }               /* the same routine of another agent: one block */
+  .rc-again .rc-name { color: transparent; user-select: none; }
+  .rc-switch { grid-column: sw; grid-row: 1; margin: 0; }
+  .rc-open { grid-column: name / -1; grid-row: 1; display: grid; grid-template-columns: subgrid; column-gap: inherit; align-items: center; }
+  .rc-meta { display: contents; }
+  .rc-name { grid-column: name; grid-row: 1; }
+  .rc-when { grid-column: when; grid-row: 1; }
+  .rc-does { grid-column: does; grid-row: 1; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rc-card.rc-paused .rc-does { white-space: nowrap; }
+  .rc-who { grid-column: who; grid-row: 1; }
+  .rc-end { grid-column: end; grid-row: 1; }
+  .rc-who, .rc-end { font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rc-who + .rc-end::before { content: none; }
+  .rc-subfold { grid-column: 1 / -1; justify-self: start; padding-left: 10px; margin-top: 4px; }
+  .rc-keep-body { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: inherit; }
+  .rc-keep-body[hidden] { display: none; }
+}
 
 /* New routine: at a time, or when you say? */
 .rc-kinds { display: flex; flex-direction: column; gap: 10px; }
@@ -88,10 +122,6 @@
   .rc-new.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }
   .rc-search { max-width: none; }
   .rc-page { padding-bottom: 88px; }                      /* the last card scrolls out from under it */
-}
-@media (min-width: 1000px) {
-  .rc-lists:not(.rc-all) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; align-items: start; }
-  .rc-lists:not(.rc-all) > :not(.rc-group) { grid-column: 1 / -1; }
 }
 
 /* ── the builder ── */
@@ -181,15 +211,9 @@
 .rj-acts { flex-wrap: wrap; gap: 8px; }
 .rj-acts .rc-delete { margin-left: auto; }
 @media (min-width: 761px) { .form-sheet.rj-sheet { width: min(640px, calc(100vw - 48px)); max-width: none; } }
-.rc-saved { font-size: var(--t-xs); color: var(--ok, #5fd49a); font-weight: 600; }
 
-/* Built in (7 Dec, built-in.js): what Logos understands by itself, and the household's own wordings of it. */
-.rc-wordings { padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
-.rc-new-quick { align-self: flex-start; }
+/* Ready-made (7 Dec, built-in.js; Built in until then): what the agent does by itself, and the household's own wordings of it. */
 .rc-group { scroll-margin-top: 76px; }
-/* Its cards side by side where there is room; across both columns of a wide screen. */
-.rc-group.rc-built .rc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
-@media (min-width: 1000px) { .rc-lists:not(.rc-all) > .rc-built { grid-column: 1 / -1; } }
 .bi-sheet { display: flex; flex-direction: column; gap: 8px; }
 .bi-sheet .bi-where { margin: 0; }
 .bi-h { margin: 8px 0 0; font-size: var(--t-sm); font-weight: 600; color: var(--muted); }
@@ -214,6 +238,6 @@
 .bi-check { margin: 0; min-height: 1.4em; overflow-wrap: anywhere; }
 .bi-check.bi-bad { color: var(--bad); }
 @media (min-width: 761px) { .form-sheet.bi-add-sheet { width: min(560px, calc(100vw - 48px)); max-width: none; } }
-/* Whose household's Built in, for someone who manages several (7 Dec). */
+/* Whose household's Ready-made, for someone who manages several (7 Dec). */
 .rc-household { display: flex; align-items: center; gap: 10px; }
 .rc-household-pick { min-width: 0; max-width: 100%; }

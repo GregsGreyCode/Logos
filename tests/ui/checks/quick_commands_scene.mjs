@@ -1,6 +1,6 @@
 // Settings › Quick commands, scenes and lists (3 Dec): a command may set one of the house's scenes ("What it does"
 // › Does: A scene, then which scene), and one the agent taught that adds a fixed item to a household list shows like the
-// others, what it does in words. At a desktop (1440) and a phone (412): the cards (Routines › Built in since 7 Dec); a scene command opened, its scene
+// others, what it does in words. At a desktop (1440) and a phone (412): the cards (Routines › When you say since 7 Dec); a scene command opened, its scene
 // changed; a list command opened; a new command made to set a scene. Starts from serve.py's made-up commands (made by
 // the real library); a small stand-in answers the changes as gateway/fast_home_api.py does. Honours $PORT.
 import { createRequire } from 'module';
@@ -49,8 +49,8 @@ for (const phone of [false, true]) {
   const scene = SEED.commands.find((c) => c.action === 'scene');
   const listCmd = SEED.commands.find((c) => c.action === 'list_add');
 
-  // The list (7 Dec: in Routines › Built in): a scene command and a list command, one card each like the others.
-  await page.goto(`${BASE}/#/agents?section=built-in`); await page.waitForSelector('.rc-built .rc-quick', { timeout: 10000 }); await page.waitForTimeout(400);
+  // The list (7 Dec: in Routines › When you say): a scene command and a list command, one card each like the others.
+  await page.goto(`${BASE}/#/agents?section=said`); await page.waitForSelector('.rc-say .rc-quick', { timeout: 10000 }); await page.waitForTimeout(400);
   ok(/Relax in the lounge · scene/.test(await page.locator(`.rc-card[data-key="quick:${scene.id}"]`).textContent()), `${n}: a scene command says which scene`);
   ok(/Milk on the shopping list · list/.test(await page.locator(`.rc-card[data-key="quick:${listCmd.id}"]`).textContent()), `${n}: a list command says what it adds`);
   await page.screenshot({ path: `${OUT}/quick-scene-list-${n}.png`, fullPage: phone });

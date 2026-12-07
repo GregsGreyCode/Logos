@@ -9,16 +9,15 @@
 // may have taught one that adds a fixed item to a household list ("we're out of milk"): shown like the others, its
 // phrases editable, what it does said in words (delete it to change that).
 // The same rows as every Settings page (setting.js): one line each, a switch, a value with ›, or a small button.
-// 7 Dec: the commands themselves are listed on the Routines page (Built in, built-in.js), beside everything else Logos
-// understands by itself; a row here goes there. A command's own page is still this file's (quickCommandHref), and
-// goes back to Routines.
+// 7 Dec: the commands themselves are listed on the Routines page, as rows of "When you say" (built-in.js quickItems);
+// a row here goes there. A command's own page is still this file's (quickCommandHref), and goes back to Routines.
 import { h, api, getJSON, when, loading, emptyState, sheet, ask } from './util.js';
 import { setRow, group, button, actionRow, openRow, valueButton, toggle, choice, intro, blocks, overrule } from './setting.js';
 
 const PATH = '/api/v2/quick-commands';
 const HREF = '#/settings/quick';
-// Where the household's commands are listed (7 Dec), and where a command's page goes back to.
-export const BUILT_IN_HREF = '#/agents?section=built-in';
+// Where the household's commands are listed (7 Dec: Routines › When you say), and where a command's page goes back to.
+export const QUICK_LIST_HREF = '#/agents?section=said';
 export const quickCommandHref = (id) => `${HREF}/${encodeURIComponent(id)}`;
 const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you', you: 'Added by you', blocked: 'Undone twice' };
 const LEVELS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
@@ -140,8 +139,8 @@ function listPage(body) {
     if (!data.house) msg.textContent = 'Home Assistant is not on for your household, so there are no quick commands.';
     const cmds = data.commands || [];
     // The commands are on the Routines page (7 Dec): one row that goes there.
-    commands.replaceChildren(openRow({ title: 'Commands and wordings', short: `${plural(cmds.length, 'command')} · in Routines › Built in`,
-      href: BUILT_IN_HREF, cls: 'qc-to-routines', label: 'Commands and wordings, in Routines' }));
+    commands.replaceChildren(openRow({ title: 'Commands and wordings', short: `${plural(cmds.length, 'command')} · in Routines`,
+      href: QUICK_LIST_HREF, cls: 'qc-to-routines', label: 'Commands and wordings, in Routines' }));
     const hs = data.heard || [];
     heardGroup.hidden = !hs.length;
     heard.replaceChildren(...hs.map(heardRow), ...(hs.length ? [actionRow({ title: 'Clear the list', short: plural(hs.length, 'thing') + ' heard', label: 'Clear', danger: true, cls: 'qc-clear',
@@ -170,7 +169,7 @@ function commandPage(body, id, wide) {
   handOn = '';
   const msg = h('p', { class: 'when', role: 'status' });
   const box = blocks({ cls: 'qc-one' }, loading('rows', 4));
-  body.replaceChildren(...(wide ? [h('a', { href: BUILT_IN_HREF, class: 'st-back qc-back' }, '‹ Routines')] : []), box);
+  body.replaceChildren(...(wide ? [h('a', { href: QUICK_LIST_HREF, class: 'st-back qc-back' }, '‹ Routines')] : []), box);
 
   const cmd = () => (isNew ? null : (data.commands || []).find((c) => c.id === id));
   const targets = () => (house && house.targets) || [];
@@ -299,7 +298,7 @@ function commandPage(body, id, wide) {
     const c = cmd();
     if (!isNew && !c) {
       box.replaceChildren(emptyState({ icon: 'bulb', heading: 'This command is no longer here', text: 'It was deleted, or made one with another.',
-        action: { label: 'Routines', href: BUILT_IN_HREF } }));
+        action: { label: 'Routines', href: QUICK_LIST_HREF } }));
       return;
     }
     const w = now();
@@ -360,7 +359,7 @@ function commandPage(body, id, wide) {
           e.target.disabled = true;
           const { ok, out } = await send('POST', `${PATH}/commands/${encodeURIComponent(id)}/delete`, {});
           if (!ok) { msg.textContent = out.message || 'That did not work just now.'; e.target.disabled = false; return; }
-          location.hash = BUILT_IN_HREF;
+          location.hash = QUICK_LIST_HREF;
         } })));
     }
     box.replaceChildren(...parts, msg);

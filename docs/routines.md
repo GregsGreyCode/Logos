@@ -8,11 +8,15 @@ are on one page, **Agents › (agent) › Routines**, grouped by how they start:
 | **At a time** | by the clock (a schedule) | one: the agent is asked to do something (the morning briefing, the digest, what you asked it to do every day) | hermes cron jobs in the agent's sandbox, as before: [agent-jobs.md](agent-jobs.md), [briefing.md](briefing.md) |
 | **When you say** | a phrase said to the agent at the house speaker, or written in its chat | several, in order, done by Logos at once; the last may ask the agent | Logos itself (6 Dec): this page |
 
-A third group, **Built in** (7 Dec), between the two, is what Logos understands by itself and the household's own
-wordings of it: [Built in](#built-in) below.
+A third group, **Ready-made** (7 Dec; called Built in until then), between the two, is what the agent does at once by
+itself and the household's own wordings of it: [Ready-made](#ready-made) below. The household's quick commands are
+rows of **When you say**, whose "Household".
 
 **The page (7 Dec)**: one Routines page lists every routine you may see, across agents, with a search over every
-card's words and the two groups folding to their heading and count. On a phone its round + moves where you hold and
+row's words and each group folding to its heading and count. On a wide screen each group is one list of rows in
+columns (switch, name, when, what it does, whose agent, last run); on a phone, cards, with whose and the last run on
+one muted line. Logos's upkeep jobs fold away under **Upkeep (N)** at the end of At a time, opened by a tap and kept
+open or closed on the device. The page does not say "quick command" or name Logos as the one answering. On a phone its round + moves where you hold and
 drag it, as the Calendar's (`gateway/ui/add-move.js`). A routine you asked the agent for opens in a sheet that changes
 its name, when (every day, weekdays, weekends, a day of the week, or once, at a time) and what it does (the agent's
 own instruction), with Run now, Pause and Delete:
@@ -39,8 +43,8 @@ for:
 > "Alexa, it's tea time" → a 3 minute tea timer starts → three minutes later the speaker says "Your teas are
 > ready".
 
-They are not quick commands (one light, scene or list change per phrase, per household, learnt as you go; listed in
-Routines › Built in, see [Built in](#built-in) below). A routine belongs to one agent, has several steps, and is made on purpose.
+They are not quick commands (one light, scene or list change per phrase, per household, learnt as you go; listed as
+rows of Routines › When you say, whose "Household", see [Ready-made](#ready-made) below). A routine belongs to one agent, has several steps, and is made on purpose.
 
 ## What exists today
 
@@ -190,24 +194,28 @@ Code: `gateway/routines.py` (the model, the runs), `gateway/routines_api.py` (ru
 `gateway/ui/routines.js` (the page). Tests: `tests/unit/test_routines.py`, `tests/unit/test_routine_steps.py`,
 `tests/ui/checks/routines_said.mjs`.
 
-## Built in
+## Ready-made
 
 7 Dec: "an easy way for users to see what the automatically understood commands that Logos can achieve are and
-where they can find them ... user modifiable". The Routines page has a group **Built in**, between "When you say"
-and "At a time": what Logos answers by itself, at once, without the model. Code: `gateway/understood.py` (the
+where they can find them ... user modifiable". The Routines page has a group **Ready-made** (it said Built in until
+later that day), between "When you say" and "At a time": what the agent does at once by itself, without the model. Code: `gateway/understood.py` (the
 catalogue, the wordings, the checks; pure), `gateway/understood_api.py` (the routes and the rewrite at each
 entry), `gateway/ui/built-in.js` (the section and its sheets). Tests: `tests/unit/test_understood.py`,
 `tests/ui/checks/routines_built_in.mjs`.
 
-**What it shows.** One card per kind, in this order: Timers and alarms, Time, date and volume (the speaker only),
+**What it shows.** One row per kind, in this order: Timers and alarms, Time, date and volume (the speaker only),
 Lists, Lights, Scenes, Undo, Robot vacuum. Each says where it works (Speaker, or Speaker and chat), an example or
-two, and how many of the household's wordings it has. A card opens a sheet: examples, the household's wordings
+two, and how many of the household's wordings it has ("1 wording"). A row opens a sheet: examples, the household's wordings
 (each with Remove), **Add a way to say it**, and the sentences it understands, with their blanks
-(`set a timer for {time}`). The household's quick commands (`gateway/fast_home.py`'s library) are cards too, and
-open their own page, as before (`#/settings/quick/<id>`, which now goes back to Routines). Settings › Quick commands
-keeps the switch, the recent commands with Undo, what was heard and not understood, and the phrases undone twice;
-its list of commands is a row that comes here (`#/agents?section=built-in`). The search covers all of it, examples
-and wordings included. The agent filter leaves Built in as it is: it is the household's. English only; the French
+(`set a timer for {time}`). The household's quick commands (`gateway/fast_home.py`'s library) are rows of When you
+say instead (its phrases, what it does, whose "Household" or the household's name, "used 4×", and "learned" when the
+agent taught it), and open their own page, as before (`#/settings/quick/<id>`, which goes back to
+`#/agents?section=said`). They show under All and for one of your own agents. New routine offers "Lights, a scene or
+a list" for a new one. Settings › Quick commands keeps the switch, the recent commands with Undo, what was heard and
+not understood, and the phrases undone twice; its list of commands is a row, "Commands and wordings · in Routines",
+that comes here. `#/agents?section=ready-made` (and the older `section=built-in`) opens Ready-made. The search
+covers all of it, examples and wordings included. The agent filter leaves Ready-made as it is: it is the
+household's. English only; the French
 light commands work as before, and are not listed.
 
 **Wordings.** A wording is the household's own sentence for one of the sentences above: "countdown {time}" means
