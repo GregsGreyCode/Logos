@@ -1812,16 +1812,29 @@ def gather(runtime: Any, shown: List[str], agents: Optional[Dict[str, dict]] = N
     shown = [n for n in shown if n in agents and agents[n].get("sandbox") is not False]
     sites = {n: na.rules_for(runtime.env, n) for n in shown}
     layers = {n: layers_of(runtime, n) for n in shown} if hasattr(runtime, "definition_path") else None
-    tables = [pt.load(runtime.env, h) for h in ([household] if household else pt.households(runtime.env))]
+    # An agent is bound by its own household's table and by no other (7 Dec, gateway/permission_table.homes): what
+    # the old household's admin lowered for someone who has moved is neither in force nor shown.
+    from gateway import households as hh
+    broken = bool((hh.read(runtime.env) or {}).get("broken"))       # nobody's household is known: every table binds
+    home = {} if broken else {n: agent_household(runtime.env, a) for n, a in agents.items()}
     levels: Dict[str, Dict[str, str]] = {}
     waiting: Dict[str, List[Dict[str, str]]] = {}
-    for data in tables:
+    every = pt.households(runtime.env)
+    # The household shown, and the table of anyone shown who is of another (someone who uses an agent from elsewhere).
+    for hid in ([household] + sorted({home[n] for n in shown if n in home} & set(every) - {household}) if household else every):
+        data = pt.load(runtime.env, hid)
         for name, cells in pt.in_force(data).items():
-            levels.setdefault(name, {}).update(cells)
+            if home.get(name, hid) == hid:
+                levels.setdefault(name, {}).update(cells)
         for name in shown:
-            w = pt.waiting(data, name, role_of(agents[name]))
+            w = pt.waiting(data, name, role_of(agents[name])) if home.get(name, hid) == hid else None
             if w:
                 waiting[name] = w
+        # A table that cannot be read, with no copy that can: every agent of the household is refused everything.
+        if pt.state(runtime.env, hid) == "lost":
+            for name in (n for n in agents if home.get(n) == hid):
+                levels[name] = dict(pt.CLOSED)
+                waiting.pop(name, None)
     return derive(agents, shown, runtime.env, sites, layers, levels, waiting)
 
 
@@ -1833,11 +1846,12 @@ def role_of(a: Mapping[str, Any]) -> str:
 # ── households: which one is shown ────────────────────────────────────────────────────────────────────────────────
 
 def agent_household(env: Mapping[str, str], a: Mapping[str, Any]) -> str:
-    """The household whose table holds an agent's cells: the household agent's own, a person's agent's person's; the
-    first for one in none (an install without households is one household, the first)."""
-    from gateway import fast_home_api, households as hh
+    """The household whose table holds an agent's cells, and the only one whose table binds it (7 Dec): the household
+    agent's own, a person's agent's person's; the first for one in none or in one that is no longer there (an install
+    without households is one household, the first). gateway/permission_table.home_of gives the services the same."""
+    from gateway import households as hh, permission_table as pt
     try:
-        return fast_home_api.household_of(env, a) or hh.FIRST
+        return pt.home_of(hh, hh.read(env), a)
     except Exception:
         return hh.FIRST
 
@@ -1896,9 +1910,28 @@ def view(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], house
         (c.get("edit") or {}).get("options") for ar_ in out["areas"] for ab in ar_["abilities"] for c in ab["cells"].values())
     shown_names = {a["name"] for a in out["agents"]}
     log = pt.load(runtime.env, hid)["log"] if hid and admin else []
-    out["changes"] = [e for e in log if e.get("agent") in shown_names][-10:][::-1]
+    # (a line without a cell says an agent left the household: gateway/permission_table.moved; not a change to show)
+    out["changes"] = [e for e in log if e.get("agent") in shown_names and e.get("cell")][-10:][::-1]
     out["waiting"] = waiting_of(out) if admin else []
+    # A table that cannot be read (7 Dec): the page says so, says what is in force meanwhile, and offers no change
+    # (every one would be refused: nothing is saved on top of such a file).
+    how = pt.state(runtime.env, hid) if hid else ""
+    if how:
+        out["table"] = {"state": how, "message": UNREADABLE[how]}
+        out["editable"] = False
+        out["waiting"] = []
     return out
+
+
+#: What the page says at its head when the household's table cannot be read (``table.message``), by what is in force.
+UNREADABLE = {
+    "copy": "The permissions of this household cannot be read just now, so nothing can be changed here. What was "
+            "lowered is still lowered: Logos goes by the last copy it saved. Whoever manages Logos can put the file "
+            "right on its machine (docs/permissions.md).",
+    "lost": "The permissions of this household cannot be read, and no saved copy of them can either. Until the file is "
+            "put right, the agents of this household are refused everything that can be turned off here, and nothing "
+            "can be changed. Whoever manages Logos can put the file right on its machine (docs/permissions.md).",
+}
 
 
 def waiting_of(grid: Mapping[str, Any]) -> List[Dict[str, Any]]:
@@ -2077,17 +2110,101 @@ APPLY = {"calendar": apply_calendar, "mail": apply_mail, "house": apply_house, "
          "alerts": apply_alerts, "advisor": apply_advisor}
 
 
-def apply_services(runtime: Any, cells: Optional[Any] = None) -> str:
+#: What each of them is called in a message to the household admin.
+SERVICE_NAMES = {"calendar": "calendar service", "mail": "mail service", "house": "house service", "web": "web reader",
+                 "board": "noticeboard", "alerts": "alerts service", "advisor": "advisor"}
+
+
+def apply_services(runtime: Any, cells: Optional[Any] = None, begun: Optional[List[str]] = None) -> str:
     """Blocking: the services that enforce the tables (calendar, mail, house, web reader, noticeboard); each restarts only if its
     config changed. The speaker's wake words are written again too (nothing restarts). ``cells``: the cells that just
-    changed; only the services that hold one of them are looked at (every one with None)."""
+    changed; only the services that hold one of them are looked at (every one with None). ``begun``: a list each
+    service's name is added to as its turn comes, so whoever catches a failure knows which were rebuilt (and which
+    one failed: the last)."""
     wanted = None if cells is None else {service_of(c) for c in cells}
-    done = [fn(runtime) for name, fn in APPLY.items() if wanted is None or name in wanted]
+    done = []
+    for name, fn in APPLY.items():
+        if wanted is None or name in wanted:
+            if begun is not None:
+                begun.append(name)
+            done.append(fn(runtime))
     if wanted is None or "speaker" in wanted:
         apply_speaker(runtime)
     if not done:
         return "applied"                        # asked at each call: it holds from the next one
     return "applied" if "applied" in done else done[0]
+
+
+class HalfApplied(RuntimeError):
+    """A change was put back in the table, but a service that had already taken it could not be rebuilt from the
+    table as it is again: the message names it, for the household admin, and is the whole of what the page says
+    (never after "Nothing was changed")."""
+
+    def __init__(self, services: List[str], why: str) -> None:
+        names = [SERVICE_NAMES.get(s, s) for s in services]
+        which = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        super().__init__(f"It could not be applied ({why}). The table was put back as it was, but the {which} may "
+                         f"still have the new level; save again")
+        self.services = list(services)
+
+
+def _again(runtime: Any, name: str) -> bool:
+    """One service rebuilt from the table as it is now; False when it could not be."""
+    try:
+        APPLY[name](runtime)
+        return True
+    except Exception as e:
+        logger.warning("permissions: the %s could not be put back: %s", SERVICE_NAMES.get(name, name), type(e).__name__)
+        return False
+
+
+def _put_back(env: Mapping[str, str], hid: str, before: Mapping[str, Any], saved: Mapping[str, Any],
+              done: List[dict]) -> None:
+    """Undo one save: the cells of ``done`` as they were in ``before`` and its lines out of the log. Whatever another
+    writer put in the table meanwhile stays (what a restart took, what a sandbox was built with)."""
+    from gateway import permission_table as pt
+    with pt.locked(env, hid):
+        now = pt.load(env, hid, strict=True)
+        if _same(now, saved):
+            pt.save(env, hid, before)           # nothing else was written: exactly as it was
+            return
+        agents = {n: dict(c) for n, c in (now.get("agents") or {}).items()}
+        for e in done:
+            was = ((before.get("agents") or {}).get(e["agent"]) or {}).get(e["cell"])
+            cells = agents.setdefault(e["agent"], {})
+            if was is None:
+                cells.pop(e["cell"], None)
+            else:
+                cells[e["cell"]] = was
+        mine = list(done)
+        log = []
+        for line in now.get("log") or []:
+            if line in mine:
+                mine.remove(line)
+            else:
+                log.append(line)
+        pt.save(env, hid, {**now, "agents": {n: c for n, c in agents.items() if c}, "log": log})
+
+
+def _same(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    from gateway import permission_table as pt
+    return pt._clean(a) == pt._clean(b)
+
+
+def _note_cancelled(env: Mapping[str, str], hid: str, done: List[dict]) -> None:
+    """The log's lines of this save say what was cancelled with them (``cancelled``, put on ``done`` after the save)."""
+    from gateway import permission_table as pt
+    try:
+        with pt.locked(env, hid):
+            now = pt.load(env, hid, strict=True)
+            marks = [e for e in done if e.get("cancelled")]
+            for line in now.get("log") or []:
+                for e in marks:
+                    if all(line.get(k) == e.get(k) for k in ("at", "by", "agent", "cell", "from", "to")):
+                        line["cancelled"] = e["cancelled"]
+            pt.save(env, hid, now)
+    except Exception as err:
+        logger.warning("permissions: what was cancelled was not written in the log: %s", type(err).__name__)
 
 
 def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], body: Mapping[str, Any],
@@ -2105,22 +2222,37 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
     raw = body.get("changes") if isinstance(body.get("changes"), list) else [body]
     if not raw or len(raw) > 40:
         raise Refusal("Nothing to change.")
-    before = pt.load(runtime.env, hid, strict=True)     # pt.Unreadable (a RuntimeError): "Nothing was changed: …"
-    data = pt.load(runtime.env, hid, strict=True)
-    steps = plan(grid, [c for c in raw if isinstance(c, Mapping)], data["agents"])
-    done = [e for s in steps for e in [pt.put(data, s["agent"], s["cell"], s["level"], s["base"], user["username"])] if e]
-    if not done:
-        return {**grid, "done": [], "applied": "nothing changed"}
-    pt.save(runtime.env, hid, data)
+    env = runtime.env
+    agents = load_agents(runtime)
+    # The table's lock from its load to its save (7 Dec), never across the services: `up` and the dashboard's own
+    # look write the same file, and one that read before this save and wrote after it undid the change.
+    with pt.locked(env, hid):
+        before = pt.load(env, hid, strict=True)         # pt.Unreadable (a RuntimeError): "Nothing was changed: …"
+        data = pt.load(env, hid, strict=True)
+        steps = plan(grid, [c for c in raw if isinstance(c, Mapping)], data["agents"])
+        # Saved where it binds: an agent is bound by its own household's table only (pt.homes).
+        for s in steps:
+            if s["agent"] in agents and agent_household(env, agents[s["agent"]]) != hid:
+                raise Refusal("That agent is not in this household.")
+        done = [e for s in steps for e in [pt.put(data, s["agent"], s["cell"], s["level"], s["base"], user["username"])] if e]
+        if not done:
+            return {**grid, "done": [], "applied": "nothing changed"}
+        pt.save(env, hid, data)
+    begun: List[str] = []
     try:
-        applied = apply_services(runtime, {e["cell"] for e in done}) if apply is apply_services else apply(runtime)
+        applied = apply_services(runtime, {e["cell"] for e in done}, begun) if apply is apply_services else apply(runtime)
     except Exception as e:
-        pt.save(runtime.env, hid, before)
+        _put_back(env, hid, before, data, done)
+        # The services already rebuilt from the changed table (and the one that failed halfway) are rebuilt from the
+        # table as it is again (7 Dec: they kept the new level while the page said "Nothing was changed").
+        left = [name for name in begun if not _again(runtime, name)]
+        if left:
+            raise HalfApplied(left, type(e).__name__) from e
         raise RuntimeError(f"the service could not take it: {type(e).__name__}") from e
     cancel_homelab(runtime.env, done, user["username"])
     sync_routines(runtime, done)
     if any(e.get("cancelled") for e in done):
-        pt.save(runtime.env, hid, data)         # the log's line says so too (the entries of ``done`` are its own)
+        _note_cancelled(env, hid, done)         # the log's line says so too
     out = view(runtime, listed, user, hid)
     still = {(w["agent"], c["cell"]): c["kind"] for w in out.get("waiting") or [] for c in w["changes"]}
     for e in done:                              # "level": not in force until it restarts; "follows": its sandbox follows
@@ -2226,6 +2358,8 @@ async def handle_put(request: Any) -> Any:
             return web.json_response({"error": "forbidden", "message": "You do not manage that household."}, status=403)
         except Refusal as e:
             return web.json_response({"error": "refused", "message": str(e)}, status=400)
+        except HalfApplied as e:            # put back in the table, but a service may still hold it: said as it is
+            return web.json_response({"error": "not_applied", "message": f"{e}.", "services": e.services}, status=502)
         except RuntimeError as e:
             return web.json_response({"error": "not_applied", "message": f"Nothing was changed: {e}."}, status=502)
     try:

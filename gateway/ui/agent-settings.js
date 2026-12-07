@@ -338,13 +338,16 @@ export async function agentSettingsView(root, name) {
   // restart" did: it asks, then waits for the agent to finish a reply it is writing, recreates it and shows how it went.
   const bannerText = h('p', { class: 'apply-status', role: 'status' });
   const restartBtn = h('button', { type: 'button', class: 'btn small apply-restart', onclick: () => restart() }, 'Restart now');
+  // A restart asked for in Settings › Permissions that waits for the agent to be idle ("queued", 7 Dec: this page
+  // showed nothing of it): said here, and it can be stopped by whoever may (the server checks; it says so if not).
+  const stopWaitBtn = h('button', { type: 'button', class: 'btn small ghost apply-stop-wait', hidden: true, onclick: () => stopWait() }, 'Cancel');
   const bar = h('div', { class: 'apply-bar', hidden: true }, h('span', { class: 'apply-fill' }));
   const lines = h('pre', { class: 'apply-lines' });
   const linesBox = h('details', { class: 'routines-fold', hidden: true }, h('summary', {}, 'What it did'), lines);
   // A restart is a minute without replies: said where Restart now is offered, not behind an ⓘ.
   const restartNote = h('p', { class: 'apply-note' }, 'A restart means about a minute without replies.');
   const bannerEl = h('div', { class: 'apply-banner st-content', hidden: true, role: 'region', 'aria-label': 'Restart' },
-    h('div', { class: 'apply-banner-main' }, bannerText, restartBtn), restartNote, bar, linesBox);
+    h('div', { class: 'apply-banner-main' }, bannerText, restartBtn, stopWaitBtn), restartNote, bar, linesBox);
   let job = v.apply || { state: 'idle' };
   // A restart that ended a while ago (Logos keeps the last one) is not news on a page opened later.
   if (['done', 'failed'].includes(job.state) && job.finished && Date.now() / 1000 - job.finished > 120) job = { state: 'idle' };
@@ -352,20 +355,24 @@ export async function agentSettingsView(root, name) {
     clearTimeout(hideDone);
     const state = job.state || 'idle';
     running = ['waiting', 'restarting'].includes(state);
-    const show = running || v.pending || state === 'failed' || state === 'done';
+    const queued = state === 'queued';
+    const show = running || queued || v.pending || state === 'failed' || state === 'done';
     bannerEl.hidden = !show;
-    bannerEl.classList.toggle('busy', running);
+    bannerEl.dataset.state = state;
+    stopWaitBtn.hidden = !queued;
+    bannerEl.classList.toggle('busy', running || queued);
     bannerEl.classList.toggle('bad', state === 'failed');
     bannerEl.classList.toggle('good', state === 'done' && !v.pending);
-    restartBtn.hidden = running || !v.pending;
+    restartBtn.hidden = running || queued || !v.pending;
     restartNote.hidden = restartBtn.hidden;
     restartBtn.textContent = state === 'failed' ? 'Try again' : 'Restart now';
-    bar.hidden = !running && state !== 'done';
-    bar.classList.toggle('waiting', state === 'waiting');
+    bar.hidden = !running && !queued && state !== 'done';
+    bar.classList.toggle('waiting', state === 'waiting' || queued);
     bar.firstChild.style.width = state === 'done' ? '100%' : state === 'restarting' ? `${Math.min(95, 5 + (job.seconds || 0) * 1.2)}%` : '5%';
     lines.textContent = (job.lines || []).join('\n');
     linesBox.hidden = !(job.lines || []).length;
     if (running) bannerText.textContent = `${job.message || ''} (${job.seconds || 0} s)`;
+    else if (queued) bannerText.textContent = `Waiting for ${v.display_name} to be idle to restart, asked from Settings › Permissions.`;
     else if (state === 'failed') bannerText.textContent = job.message || 'It could not be restarted.';
     else if (state === 'done' && !v.pending) bannerText.textContent = job.message || `${v.display_name} is back, with the new settings.`;
     else bannerText.textContent = `Saved. Applies when ${v.display_name} restarts.`;
@@ -380,13 +387,21 @@ export async function agentSettingsView(root, name) {
     if (!r || r.status !== 202) { job = { state: 'failed', message: d.message || 'It could not be restarted just now.' }; banner(); return; }
     follow(d);
   }
+  async function stopWait() {
+    const r = await api('/api/v2/permissions/restart/cancel', { method: 'POST', body: { agent: v.name, ...(job.household ? { household: job.household } : {}) } }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!alive) return;
+    if (r && r.ok) { follow({ state: 'idle' }); return; }
+    if (r && r.status === 409) { follow(await getJSON(`/api/v2/agents/${name}/settings/apply`).catch(() => ({ state: 'idle' }))); return; }   // it began, or is over
+    bannerText.textContent = d.message || 'That could not be stopped just now.';
+  }
   // Progress: about a minute; the bar fills over 75 seconds and waits at the end.
   function follow(next) {
     job = next;
     if (job.state === 'done') v.pending = false;
     banner();
     clearTimeout(poll);
-    if (running && alive) poll = setTimeout(async () => {
+    if ((running || job.state === 'queued') && alive) poll = setTimeout(async () => {
       const got = await getJSON(`/api/v2/agents/${name}/settings/apply`).catch(() => job);
       if (alive) follow(got);
     }, 2000);

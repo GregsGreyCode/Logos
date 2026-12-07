@@ -547,11 +547,12 @@ class People:
         """F50: put them in another household (Settings › Households); its agent takes them as one of its people."""
         from gateway import households as hh
         agents = {n: self.rt.load(n) for n in self.rt.defined()}
-        data = hh.materialise(self.rt.env, agents)
-        if (data.get("people") or {}).get(str(username).lower()) == hid and any(h.get("id") == hid for h in data["households"]):
-            return                                      # there already (a second run)
-        hh.move(data, username, hid)
-        hh.write(self.rt.env, data)
+        with hh.locked(self.rt.env):                    # one writer of the file at a time (7 Dec)
+            data = hh.materialise(self.rt.env, agents)
+            if (data.get("people") or {}).get(str(username).lower()) == hid and any(h.get("id") == hid for h in data["households"]):
+                return                                  # there already (a second run)
+            hh.move(data, username, hid)
+            hh.write(self.rt.env, data)
 
     def _agent_room(self, username: str, person_mxid: str) -> str:
         """Give the agent its chat account before its first start (so the room can be its home room from
@@ -641,7 +642,9 @@ class People:
                 # Nothing was deleted, and it is as it was (7 Dec: they stayed suspended with their agent stopped and
                 # no backup to restore from, with no way back from the People page).
                 self._undo_remove(user, username, was_running)
-                raise e if isinstance(e, PeopleError) else PeopleError(f"could not back up their agent ({_plain(e)}); nothing was deleted")
+                # They do sign in again: the sessions ended above stay ended (7 Dec: the message did not say so).
+                why = str(e) if isinstance(e, PeopleError) else f"could not back up their agent ({_plain(e)}); nothing was deleted"
+                raise PeopleError(f"{why}. They were not removed, but they were signed out everywhere: they sign in again")
             path.unlink()
             # The Brain screen's reader holds the brain's volume while it runs (brain_reader, 4 Dec): gone first.
             self.rt.runner.run(["docker", "rm", "-f", f"logos-brainfs-{username}"])
@@ -848,9 +851,10 @@ class People:
                 # and one of its household admins, without anyone saying so.
                 try:
                     from gateway import households as hh
-                    data = hh.read(self.rt.env)
-                    if data is not None and not data.get("broken") and hh.forget(data, name):
-                        hh.write(self.rt.env, data)
+                    with hh.locked(self.rt.env):
+                        data = hh.read(self.rt.env)
+                        if data is not None and not data.get("broken") and hh.forget(data, name):
+                            hh.write(self.rt.env, data)
                 except Exception as e:
                     notes.append(f"households: {_plain(e)}")
             self.db.set_people_setup(name, None)

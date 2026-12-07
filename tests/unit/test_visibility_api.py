@@ -199,6 +199,11 @@ def test_your_households_admin_by_name(tmp_path, monkeypatch):
     d = visibility_api.gather(rt, {"username": "ann", "display_name": "Ann", "role": "user"}, names, ["Gary"])
     assert d["household_admins"] == ["Ann"] and d["you_household_admin"] is True
     assert d["others_agents"] == ["Bob's agent"]                                     # their agents, by name: never Home
+    # 7 Dec: an account kept with capitals ("Bob") is in its household all the same, and named in it.
+    d = visibility_api.gather(rt, {"username": "Bob", "display_name": "Bob", "role": "user"}, {"ann": "Ann", "Bob": "Bob"}, ["Gary"])
+    assert d["household"] == {"name": "Home", "walls": True, "others": ["Ann"]} and d["household_admins"] == ["Ann"]
+    d = visibility_api.gather(rt, {"username": "ann", "display_name": "Ann", "role": "user"}, {"ann": "Ann", "Bob": "Bob"}, ["Gary"])
+    assert d["household"]["others"] == ["Bob"]
 
 
 # ── the cells a setting decides follow the configuration (gateway/visibility_live.py) ─────────────────────────────

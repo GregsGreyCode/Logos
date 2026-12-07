@@ -213,15 +213,21 @@ def test_waiting_for_idle_holds_nothing_and_can_be_cancelled(site, env):
         site.user = {"id": "v", "username": "alex", "display_name": "Alex", "role": "user"}
         other = await call("POST", "/api/v2/permissions/restart/cancel", {"agent": "alex"})
         site.user = dict(ADMIN)
+        waited = site.app["agent_settings_jobs"]["alex"]
         stop = await call("POST", "/api/v2/permissions/restart/cancel", {"agent": "alex"})
         again = await call("POST", "/api/v2/permissions/restart/cancel", {"agent": "alex"})
         await asyncio.sleep(0.05)
-        return asked, held, inside, shown, other, stop, again, await over(), (await call("GET", "/api/v2/permissions"))[1]
-    asked, held, inside, shown, other, stop, again, job, grid = site.run(steps)
+        return (asked, held, inside, shown, other, stop, again, await over(), (await call("GET", "/api/v2/permissions"))[1],
+                waited, dict(site.app["agent_settings_jobs"]))
+    asked, held, inside, shown, other, stop, again, job, grid, waited, kept = site.run(steps)
     assert asked[0] == 202 and held is None and inside == "queued" and inside not in A.RUNNING
     assert shown["state"] == "waiting" and shown["can_cancel"] is True and "to be idle" in shown["message"]
     assert other[0] == 403 and stop[0] == 200 and again[0] == 409
-    assert job["state"] == "failed" and job["reason"] == "cancelled" and "still waiting" in job["message"]
+    # Stopping the wait is not a failure (7 Dec: it was kept as one, a red banner on the page opened later): nothing
+    # of it is kept, and the page is back to what waits.
+    assert stop[1]["state"] == "idle" and stop[1]["cancelled"] is True and "still waiting" in stop[1]["message"]
+    assert job == {"state": "idle"} and kept == {} and grid["restart"] == {}
+    assert waited["state"] == "cancelled" and waited["finished"]            # its task ended
     assert site.ups == [] and len(grid["waiting"]) == 1
 
 
@@ -262,8 +268,56 @@ def test_restart_now_or_discard_takes_the_place_of_a_wait_for_idle(site, env):
         return gone, after, ups_then, first, now, await over()
     gone, after, ups_then, first, now, done = site.run(steps)
     assert gone[0] == 200 and gone[1]["waiting"] == [] and after["state"] == "idle" and ups_then == []
-    assert now[0] == 202 and first["state"] == "failed" and first["reason"] == "cancelled"
+    assert now[0] == 202 and first["state"] == "cancelled" and first["reason"] == "cancelled"
     assert done["state"] == "done" and site.ups == [("alex", ())]
+
+
+def test_a_wait_for_idle_that_was_overtaken_restarts_nothing(site, env):
+    # 7 Dec: a deploy or a change of its settings had restarted the agent with what waited; once idle, the wait
+    # restarted it a second time for nothing.
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        site.busy = [True] * 5
+        asked = await call("POST", "/api/v2/permissions/restart", {"agent": "alex", "when_idle": True})
+        pt.note_built(env, "alex")                                  # another `up` took what waited meanwhile
+        return asked, await over(), (await call("GET", "/api/v2/permissions"))[1]
+    asked, job, grid = site.run(steps)
+    assert asked[0] == 202 and site.ups == [] and grid["waiting"] == []
+    assert job["state"] == "done" and job["reason"] == "already"
+    assert job["message"] == "Alex's agent was restarted meanwhile, so the changes are in force already."
+
+
+def test_a_wait_for_idle_still_restarts_when_what_waits_cannot_be_looked_at(site, env, monkeypatch):
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        site.busy = [True] * 3
+        await call("POST", "/api/v2/permissions/restart", {"agent": "alex", "when_idle": True})
+        real = p.view
+
+        def broken(*a, **k):
+            raise OSError("no")
+        monkeypatch.setattr(p, "view", broken)
+        await asyncio.sleep(0.2)
+        monkeypatch.setattr(p, "view", real)
+        return await over()
+    job = site.run(steps)
+    assert job["state"] == "done" and site.ups == [("alex", ())]
+
+
+def test_the_agents_own_settings_page_is_shown_a_wait_for_idle(site, env):
+    # 7 Dec: "queued" was no state its page knew, so it showed no restart at all.
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        site.busy = [True] * 2000
+        await call("POST", "/api/v2/permissions/restart", {"agent": "alex", "when_idle": True})
+        await asyncio.sleep(0.03)
+        seen = A.apply_view(site.app["agent_settings_jobs"]["alex"])
+        await call("POST", "/api/v2/permissions/restart/cancel", {"agent": "alex", "household": seen["household"]})
+        return seen, A.apply_view(site.app["agent_settings_jobs"].get("alex"))
+    seen, after = site.run(steps)
+    assert seen["state"] == "queued" and seen["permissions"] is True and seen["household"] == pt.households(env)[0]
+    assert after == {"state": "idle"}
+    assert A.apply_view({"state": "restarting", "started": 0}).get("permissions") is None      # its own restart: as before
 
 
 def test_a_household_admin_of_another_household_restarts_and_discards_nothing(site, env, monkeypatch):

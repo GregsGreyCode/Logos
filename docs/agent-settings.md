@@ -91,7 +91,12 @@ the reason and **Try again**.
   and waits, up to three minutes, for that to finish. Still busy then: it is not restarted, and the
   page says so (the settings stay saved).
 - **One at a time:** `up` also refreshes the shared services (model gateway and guard, noticeboard,
-  wake words), so a second restart waits until the first is done.
+  wake words), so a second restart waits until the first is done. Two presses at the same moment start one
+  (7 Dec: the look for a restart under way is made again just before the place is taken).
+- **A restart asked for in Settings › Permissions** is the same job: its progress shows here too. While it only
+  waits for the agent to be idle (`queued`) the banner says "Waiting for <agent> to be idle to restart, asked from
+  Settings › Permissions" with **Cancel** (`POST /api/v2/permissions/restart/cancel`, for whoever may change the
+  household's permissions; anyone else is told so), and the settings can still be changed.
 - **The model server is left alone** (`--no-model-load`): the model guard loads the model when the
   agent next asks for it (on LM Studio at its window; llama-swap loads it by itself). A restart takes about a minute, with no replies meanwhile; the
   agent's memory, brain and chats are kept.
@@ -107,7 +112,8 @@ PUT  /api/v2/agents/{name}/settings                  {soul | soul_reset | soul_r
                                                       display_name, voice_echo, speaker_name, mail_calendar, confirm}
 GET  /api/v2/agents/{name}/settings/soul/{id}        one earlier version
 POST /api/v2/agents/{name}/settings/apply            restart (202), 409 while another restart runs
-GET  /api/v2/agents/{name}/settings/apply            {state: idle|waiting|restarting|done|failed, message, seconds, lines}
+GET  /api/v2/agents/{name}/settings/apply            {state: idle|waiting|restarting|done|failed, message, seconds, lines};
+                                                     one from Settings › Permissions also {permissions, household}, and may be queued
 GET  /api/v2/agents/{name}/power                     whether it runs, and whether you may stop or start it
 POST /api/v2/agents/{name}/stop                      stop it (it stays stopped until someone starts it)
 POST /api/v2/agents/{name}/start                     start it again

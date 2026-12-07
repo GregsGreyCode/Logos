@@ -519,7 +519,7 @@ async def handle_settings(request: web.Request) -> web.Response:
         cache[base] = (time.monotonic(), models)
     if request.method == "GET":
         view = await asyncio.to_thread(settings_view, runtime, name, owners, models)
-        return web.json_response({**view, "apply": job_view(jobs.get(name))})
+        return web.json_response({**view, "apply": apply_view(jobs.get(name))})
     if (jobs.get(name) or {}).get("state") in RUNNING:
         return _err(409, "restarting", "The agent is restarting. Change it again once it is back.")
     try:
@@ -551,7 +551,7 @@ async def handle_settings(request: web.Request) -> web.Response:
         await agent_rename.apply_live(request.app, runtime, name, before, by=user["username"],
                                       mark_applied=only_names and not was_pending)
     view = await asyncio.to_thread(settings_view, runtime, name, owners, models)
-    return web.json_response({**view, "apply": job_view(jobs.get(name)), "changed": done["changed"], "warnings": done["warnings"]})
+    return web.json_response({**view, "apply": apply_view(jobs.get(name)), "changed": done["changed"], "warnings": done["warnings"]})
 
 
 async def handle_soul_version(request: web.Request) -> web.Response:
@@ -569,6 +569,16 @@ def job_view(job: Optional[Mapping[str, Any]]) -> dict:
     end = job.get("finished") or time.time()
     return {k: job.get(k) for k in ("state", "message", "started", "finished", "by")} | {
         "seconds": int(end - job["started"]), "lines": list(job.get("lines") or [])[-12:]}
+
+
+def apply_view(job: Optional[Mapping[str, Any]]) -> dict:
+    """The agent's restart as its own settings page is shown it. One asked for in Settings › Permissions
+    (gateway/permission_restart.py) is marked ``permissions``, with its household: while it only waits for the agent
+    to be idle its state is "queued", which this page says and can stop (7 Dec: it showed nothing of it)."""
+    view = job_view(job)
+    if job and job.get("permissions"):
+        view.update(permissions=True, household=job.get("household"))
+    return view
 
 
 async def is_busy(app: web.Application, runtime: Any, name: str) -> bool:
@@ -641,15 +651,22 @@ async def handle_apply(request: web.Request) -> web.Response:
     name, _owners, user, runtime = await _agent(request)
     jobs = request.app.setdefault("agent_settings_jobs", {})
     if request.method == "GET":
-        return web.json_response(job_view(jobs.get(name)))
-    busy = next((n for d in (jobs, request.app.get("agent_power_jobs") or {}) for n, j in d.items()
-                 if j.get("state") in RUNNING), None)
-    if busy:
+        return web.json_response(apply_view(jobs.get(name)))
+
+    def busy() -> Optional[web.Response]:
+        other = next((n for d in (jobs, request.app.get("agent_power_jobs") or {}) for n, j in d.items()
+                      if j.get("state") in RUNNING), None)
         # `up` also refreshes the shared services (gateway, guard, wake words): one at a time.
-        return _err(409, "busy", "An agent is restarting already. Try again when it is back.", agent=busy)
+        return _err(409, "busy", "An agent is restarting already. Try again when it is back.", agent=other) if other else None
+    if busy() is not None:
+        return busy()
     if await asyncio.to_thread(runtime.is_stopped, name):
         # F12: a stopped agent stays stopped; `up` would refuse anyway.
         return _err(409, "stopped", "This agent is stopped. Your settings are saved: start it, then apply them.")
+    # Looked for again after that wait, and taken with no await between (7 Dec, as Restart now in Settings ›
+    # Permissions: the look came before the wait, so two presses at once both found the place free and two `up`s ran).
+    if busy() is not None:
+        return busy()
     job = {"state": "waiting", "message": "Starting…", "started": time.time(), "finished": None,
            "lines": [], "by": user["username"]}
     jobs[name] = job

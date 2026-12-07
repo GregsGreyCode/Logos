@@ -25,8 +25,14 @@ from gateway.auth.tokens import (
 
 logger = logging.getLogger(__name__)
 
+# Wrong passwords (7 Dec): ten from one address lock that address out of that account for 15 minutes, not its owner
+# signing in from elsewhere (before, anyone could keep any account locked, its owner too). The account as a whole
+# is locked only after a hundred within the hour, from wherever, so guesses spread over many addresses are held too.
+# A locked sign-in is answered exactly as a wrong password is: nothing says which accounts exist.
 _LOCKOUT_MAX_FAILURES = 10
 _LOCKOUT_DURATION_MS  = 15 * 60 * 1000   # 15 minutes
+_LOCKOUT_ACCOUNT_CAP  = 100
+_LOCKOUT_CAP_WINDOW_MS = 60 * 60 * 1000
 
 
 DISPLAY_NAME_RULE = "A name is up to 60 characters on one line, without < or >."
@@ -42,6 +48,17 @@ def clean_display_name(value) -> Optional[str]:
     if not name or len(name) > 60 or any(c in name for c in "\n\r\t<>"):
         return None
     return name
+
+
+def _address(request: web.Request) -> str:
+    """Where a sign-in comes from, for the count of wrong passwords (in one place, so a test can be several)."""
+    return request.remote or "unknown"
+
+
+def _username_ok(username) -> bool:
+    """The shape of a username wherever an account is made by hand (the People screen has its own, stricter rule)."""
+    return (isinstance(username, str) and bool(username) and len(username) <= 64
+            and username.replace("_", "").replace("-", "").isalnum())
 
 
 def _now_ms() -> int:
@@ -131,14 +148,14 @@ async def handle_register(request: web.Request) -> web.Response:
         return web.json_response({"error": "invalid_json"}, status=400)
 
     email        = (body.get("email") or "").strip().lower()
-    username     = (body.get("username") or "").strip()
+    username     = str(body.get("username") or "").strip().lower()      # usernames are lowercase (7 Dec)
     password     = body.get("password") or ""
     display_name = body.get("display_name") or username
 
     # Basic validation — aligns with the /setup wizard's admin creation.
     if not email or "@" not in email or len(email) > 254:
         return web.json_response({"error": "invalid_email"}, status=400)
-    if not username or not username.replace("_", "").replace("-", "").isalnum() or len(username) > 64:
+    if not _username_ok(username):
         return web.json_response({"error": "invalid_username"}, status=400)
     display_name = clean_display_name(display_name)
     if display_name is None:
@@ -219,25 +236,19 @@ async def handle_login(request: web.Request) -> web.Response:
         hash_password("dummy_constant_time_comparison")
         return web.json_response({"error": "invalid_credentials"}, status=401)
 
-    # Lockout check
+    # Locked: this address out of this account, or the account for everyone. The answer, and the time it takes, are
+    # those of a wrong password (it used to be 423 account_locked, which no unknown name ever got).
     now_ms = _now_ms()
-    locked_until = user.get("locked_until") or 0
-    if locked_until > now_ms:
-        retry_after = (locked_until - now_ms) // 1000
-        return web.json_response(
-            {"error": "account_locked", "retry_after": retry_after}, status=423
-        )
+    where = _address(request)
+    if max(user.get("locked_until") or 0, auth_db.login_locked_until(user["id"], where)) > now_ms:
+        hash_password("dummy_constant_time_comparison")
+        auth_db.write_audit_log(user["id"], "login_failed", metadata={"locked": True}, ip_address=ip)
+        return web.json_response({"error": "invalid_credentials"}, status=401)
 
     # Password verification
     if not verify_password(user["password_hash"], password):
-        # A lock that has run out starts the count again: ten more wrong passwords before the next lock,
-        # not one (the count used to go back to 0 only on a right password).
-        count      = 0 if locked_until else (user.get("failed_login_count") or 0)
-        new_count  = count + 1
-        new_locked = None
-        if new_count >= _LOCKOUT_MAX_FAILURES:
-            new_locked = now_ms + _LOCKOUT_DURATION_MS
-        auth_db.record_failed_login(user["id"], new_count, new_locked)
+        auth_db.note_login_fail(user["id"], where, now_ms, _LOCKOUT_MAX_FAILURES, _LOCKOUT_DURATION_MS,
+                                _LOCKOUT_ACCOUNT_CAP, _LOCKOUT_CAP_WINDOW_MS)
         auth_db.write_audit_log(user["id"], "login_failed", ip_address=ip)
         return web.json_response({"error": "invalid_credentials"}, status=401)
 
@@ -251,6 +262,7 @@ async def handle_login(request: web.Request) -> web.Response:
 
     # Issue tokens
     access_token, raw_refresh = issue_session(request, user)
+    auth_db.forget_login_fails(user["id"], where)
     auth_db.write_audit_log(user["id"], "login", ip_address=ip)
     # The password was typed just now: for a few minutes this session may add a passkey without typing it again
     # (gateway/auth/passkeys.py; kept by Logos, never taken from the page's word).
@@ -466,8 +478,15 @@ async def handle_users_post(request: web.Request) -> web.Response:
         return _too_short_response()
     if body.get("display_name") is not None and clean_display_name(body["display_name"]) is None:
         return web.json_response({"error": "invalid_display_name", "message": DISPLAY_NAME_RULE}, status=400)
+    # The same shape as registering, stored lowercase, and refused when someone has the name in any case (7 Dec:
+    # "Bob" beside "bob" made one of them unable to sign in, and the same name twice was an error 500).
+    username = str(body["username"]).strip().lower()
+    if not _username_ok(username):
+        return web.json_response({"error": "invalid_username"}, status=400)
     if auth_db.get_user_by_email(body["email"]):
         return web.json_response({"error": "email_exists"}, status=409)
+    if auth_db.get_user_by_username(username):
+        return web.json_response({"error": "username_exists"}, status=409)
 
     # Two roles since S1.6. v1 names (operator, viewer) are accepted and
     # stored as "user"; anything else is rejected.
@@ -475,13 +494,16 @@ async def handle_users_post(request: web.Request) -> web.Response:
     if not role:
         return web.json_response({"error": "invalid_role", "valid": ["admin", "user"]}, status=400)
 
-    user = auth_db.create_user(
-        email=body["email"],
-        username=body["username"],
-        password_hash=hash_password(body["password"]),
-        role=role,
-        display_name=clean_display_name(body.get("display_name")),
-    )
+    try:
+        user = auth_db.create_user(
+            email=body["email"],
+            username=username,
+            password_hash=hash_password(body["password"]),
+            role=role,
+            display_name=clean_display_name(body.get("display_name")),
+        )
+    except auth_db.UsernameTaken:
+        return web.json_response({"error": "username_exists"}, status=409)
     auth_db.write_audit_log(
         request["current_user"]["sub"], "create_user",
         target_type="user", target_id=user["id"],

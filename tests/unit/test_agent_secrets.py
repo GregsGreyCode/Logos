@@ -294,6 +294,43 @@ class TestRotate:
         values = set(sec.load(r.env, "alpha").values())
         assert not any(v in str(rows) for v in values)
 
+    def test_a_new_alert_key_recreates_every_running_agent_and_the_services_that_sign_with_it(self, repo, monkeypatch):
+        # 7 Dec: only the alert and speaker tokens of Matrix agents were given again; the tokens for quick commands,
+        # the rename, the skills library and so on (HMACs of the same key, in .env) answered 403 until a restart.
+        r, runner, restarted = self._ready(repo, monkeypatch)
+        rot, at = art._sibling("secret_rotation"), art._sibling("alert_text")
+        for mod, cls in (("house_host", "HouseHost"), ("mail_host", "MailHost")):
+            monkeypatch.setattr(getattr(art._sibling(mod), cls), "up", lambda self, m=mod: restarted.append(m) or True)
+        monkeypatch.setattr(r, "phases", lambda: {"alpha": "Ready"})
+        assert not (r.load("alpha").get("matrix") or {}).get("enabled")           # no Matrix: it was passed over
+        old_key = at.key(r.env)
+        before = _env(_written(runner, ".env"))
+        signed = {k: v for k, v in before.items() if k.endswith("_TOKEN") and k.startswith("LOGOS_")
+                  and k not in ("LOGOS_NOTICEBOARD_TOKEN", "LOGOS_VOICE_TOKEN")}
+        assert signed, before.keys()                                             # it holds tokens made from the key
+        creates = len(runner.matching("openshell", "sandbox", "create"))
+        out = []
+        rot.Rotator(r, say=out.append).rotate_alert_key()
+        assert at.key(r.env) != old_key
+        assert len(runner.matching("openshell", "sandbox", "create")) == creates + 1
+        after = _env(_written(runner, ".env"))
+        assert all(after[k] != v for k, v in signed.items()), [k for k, v in signed.items() if after[k] == v]
+        assert {"house_host", "mail_host"} <= set(restarted)
+        assert out[-1] == "recreated: alpha; brought up to date: the house service, the mail service"
+        assert not any(v in line for line in out for v in list(signed.values()) + [after[k] for k in signed])
+
+    def test_an_agent_that_does_not_come_back_is_named_and_the_others_are_still_done(self, repo, monkeypatch):
+        r, runner, restarted = self._ready(repo, monkeypatch)
+        rot = art._sibling("secret_rotation")
+        for mod, cls in (("house_host", "HouseHost"), ("mail_host", "MailHost")):
+            monkeypatch.setattr(getattr(art._sibling(mod), cls), "up", lambda self, m=mod: restarted.append(m) or False)
+        monkeypatch.setattr(r, "up", lambda name, load_model=True: 1)
+        out = []
+        with pytest.raises(rot.RotateError) as e:
+            rot.Rotator(r, say=out.append).rotate_alert_key(running=["alpha"])
+        assert "alpha" in str(e.value) and {"house_host", "mail_host"} <= set(restarted)
+        assert out[-1].startswith("recreated: no agent")
+
 
 def test_matrix_relogin_keeps_the_device():
     mh = art._sibling("matrix_host")

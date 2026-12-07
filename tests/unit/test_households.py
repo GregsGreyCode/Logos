@@ -646,3 +646,167 @@ def test_the_page_says_when_the_file_cannot_be_read_and_changes_nothing(api):
     code, d = api["call"]("POST", "/api/v2/households", {"name": "The Lakes"})
     assert code == 400 and "cannot be read" in d["message"]
     assert hh.path(api["env"]).read_text() == "{not json"
+
+
+# ── 7 Dec, from the review: a move restarts the household agents, lets go of chat ids set by hand, one writer ──
+
+def _server(api, name="home.test"):
+    """A chat server set up here: its settings file names the server (gateway/matrix_host.settings_file)."""
+    from gateway import matrix_host
+    f = matrix_host.settings_file(api["env"])
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"MATRIX_SERVER_NAME={name}\nMATRIX_REGISTRATION_TOKEN=t\n")
+    assert hh._matrix_settings(api["env"]) == f                         # the copy kept in households.py agrees
+
+
+def _allowed(api, ids):
+    import yaml
+    (api["rt"].repo / "agents" / "household.local.yaml").write_text(yaml.safe_dump({"matrix": {"allowed_users": ids}}))
+
+
+def test_a_move_restarts_the_household_agents_that_run(api):
+    call, rt = api["call"], api["rt"]
+    call("POST", "/api/v2/households", {"name": "The Rivers"})
+    rt.ups.clear()
+    code, d = call("PUT", "/api/v2/households/people/bela", {"household": "rivers"})
+    assert code == 200 and rt.ups == [] and d["notes"] == []            # the one they left is stopped: left stopped
+    call("PUT", "/api/v2/households/people/bela", {"household": "household"})
+    rt.phases_["household"] = "Ready"
+    rt.ups.clear()
+    call("PUT", "/api/v2/households/people/bela", {"household": "rivers"})
+    assert rt.ups == ["household"] and "bela" not in rt.load("household")["owners"]    # it lets go of them now
+    rt.ups.clear()
+    call("PUT", "/api/v2/households/people/bela", {"household": "rivers"})             # there already: nobody's people changed
+    call("PUT", "/api/v2/households/people/gary", {"household": "household"})          # where its owners placed them anyway
+    assert rt.ups == []
+    call("PUT", "/api/v2/households/people/bela", {"household": "household"})          # back: it takes them in again
+    assert rt.ups == ["household"] and "bela" in rt.load("household")["owners"]
+
+
+def test_a_move_takes_their_agent_out_of_the_old_households_permissions(api):
+    # 7 Dec: in the new household they are bound by its table; what the old admin lowered leaves the old one.
+    from gateway import permission_table as pt
+    call, rt = api["call"], api["rt"]
+    call("POST", "/api/v2/households", {"name": "The Rivers"})
+    pt.save(rt.env, "household", {"agents": {"gary": {"email.read": "none"}, "household": {"email.send": "none"}}, "log": []})
+    code, d = call("PUT", "/api/v2/households/people/gary", {"household": "rivers"})
+    assert code == 200 and any("1 permission lowered" in n for n in d["notes"]), d["notes"]
+    table = pt.load(rt.env, "household")
+    assert table["agents"] == {"household": {"email.send": "none"}}                 # the household's own agent stays
+    assert table["log"][-1]["agent"] == "gary" and table["log"][-1]["left"] == "rivers" and table["log"][-1]["by"] == "gary"
+    code, d = call("PUT", "/api/v2/households/people/gary", {"household": "household"})     # back: nothing comes back
+    assert code == 200 and not any("lowered" in n for n in d["notes"])
+    assert "gary" not in pt.load(rt.env, "household")["agents"]
+
+
+def test_someone_set_up_by_hand_leaves_the_allowed_users_when_moved(api):
+    # Gary and Béla were set up by hand: no definition of theirs says their chat id. It is @username:server.
+    call, rt = api["call"], api["rt"]
+    _server(api)
+    _allowed(api, ["@gary:home.test", "@Bela:home.test"])
+    call("POST", "/api/v2/households", {"name": "The Rivers"})
+    assert rt.load("household")["matrix"]["allowed_users"] == ["@gary:home.test", "@Bela:home.test"]
+    code, d = call("PUT", "/api/v2/households/people/bela", {"household": "rivers"})
+    assert code == 200 and d["notes"] == []
+    assert rt.load("household")["matrix"]["allowed_users"] == ["@gary:home.test"]
+    call("PUT", "/api/v2/households/people/bela", {"household": "household"})           # back: as the file has them
+    assert rt.load("household")["matrix"]["allowed_users"] == ["@gary:home.test", "@Bela:home.test"]
+    call("PUT", "/api/v2/households/people/kim", {"household": "household"})            # someone new to it: by username
+    assert rt.load("household")["matrix"]["allowed_users"] == ["@gary:home.test", "@Bela:home.test", "@kim:home.test"]
+
+
+def test_an_id_logos_cannot_tell_is_theirs_is_said_to_whoever_moved_them(api):
+    call, rt = api["call"], api["rt"]
+    _server(api)
+    _allowed(api, ["@gary:home.test", "@b.kovacs:home.test"])           # written by hand, not their username
+    call("POST", "/api/v2/households", {"name": "The Rivers"})
+    code, d = call("PUT", "/api/v2/households/people/bela", {"household": "rivers"})
+    assert code == 200 and len(d["notes"]) == 1
+    assert "Sam’s Matrix ID could not be found" in d["notes"][0] and "agents/household.local.yaml" in d["notes"][0]
+    assert rt.load("household")["matrix"]["allowed_users"] == ["@gary:home.test", "@b.kovacs:home.test"]   # never guessed
+    # Someone who had no chat with it, beside ids that are all somebody else's: nothing to say.
+    _allowed(api, ["@gary:home.test"])
+    call("PUT", "/api/v2/households/people/bela", {"household": "household"})
+    assert call("PUT", "/api/v2/households/people/bela", {"household": "rivers"})[1]["notes"] == []
+
+
+def test_without_a_chat_server_the_list_is_left_as_it_is(api):
+    call, rt = api["call"], api["rt"]
+    _allowed(api, ["@gary:home.test", "@bela:home.test"])               # no settings file: nobody's id can be made
+    call("POST", "/api/v2/households", {"name": "The Rivers"})
+    code, d = call("PUT", "/api/v2/households/people/bela", {"household": "rivers"})
+    assert rt.load("household")["matrix"]["allowed_users"] == ["@gary:home.test", "@bela:home.test"]
+    assert len(d["notes"]) == 1                                         # and whoever moved them is told to look
+    house = {"role": "household", "owners": ["gary", "bela"], "matrix": {"allowed_users": ["@gary:x", "@bela:x"]}}
+    hh.fit_owners(house, api["env"], matrix_id=lambda u: f"@{u}:x")     # a caller with the chat server at hand
+    assert house["owners"] == ["gary"] and house["matrix"]["allowed_users"] == ["@gary:x"]
+
+    def down(username):
+        raise OSError("the chat server cannot be asked")
+    house = {"role": "household", "owners": ["gary", "bela"], "matrix": {"allowed_users": ["@gary:x", "@bela:x"]}}
+    hh.fit_owners(house, api["env"], matrix_id=down)
+    assert house["owners"] == ["gary"] and house["matrix"]["allowed_users"] == ["@gary:x", "@bela:x"]
+
+
+def test_one_writer_of_the_file_at_a_time(env):
+    import threading
+    order = []
+    inside = threading.Event()
+
+    def other():
+        inside.wait(5)
+        with hh.locked(env):
+            order.append("other")
+    t = threading.Thread(target=other)
+    t.start()
+    with hh.locked(env):
+        inside.set()
+        t.join(0.3)
+        assert t.is_alive() and order == []                             # it waits for the one that holds it
+        order.append("first")
+    t.join(5)
+    assert order == ["first", "other"] and hh.path(env).with_suffix(".lock").exists()
+    assert not hh.broken(env) and hh.read(env) is None                  # the lock's file is not the households file
+
+
+def test_setting_up_an_agent_does_not_put_back_what_changed_meanwhile(api):
+    import gateway.auth.db as auth_db
+    from gateway import household_agents as ha
+    rt, env = api["rt"], api["env"]
+    add_kim(api)
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
+
+    class SlowCalendar(FakeCalendar):
+        def running(self):                                              # while it is asked, an admin renames and moves
+            if not self.ups and not getattr(self, "done", False):
+                self.done = True
+                with hh.locked(env):
+                    data = hh.read(env)
+                    hh.rename(data, "rivers", "Rivers Two")
+                    hh.move(data, "bela", "rivers")
+                    hh.write(env, data)
+            return True
+    mx = FakeMatrix()
+    mx.taken |= {"kim"}
+    steps = ha.set_up(rt, env, "rivers", auth_db, matrix=mx, calendar=SlowCalendar())
+    assert steps[0]["state"] == "ok", steps
+    data = hh.read(env)
+    rivers = hh.find(data, "rivers")
+    assert rivers["agent"] == "household-rivers" and rivers["name"] == "Rivers Two" and data["people"]["bela"] == "rivers"
+
+
+def test_an_account_kept_with_capitals_is_moved_and_made_admin_like_any_other(api):
+    import gateway.auth.db as auth_db
+    call = api["call"]
+    auth_db.create_user("gr@example.org", "Greta", "x", display_name="Greta")           # made outside People
+    code, d = call("GET", "/api/v2/households")
+    assert [p["username"] for p in d["outside"]] == ["greta", "kim"]
+    call("POST", "/api/v2/households", {"name": "The Rivers"})
+    code, d = call("PUT", "/api/v2/households/people/Greta", {"household": "rivers"})
+    assert code == 200, d
+    rivers = next(h for h in d["households"] if h["id"] == "rivers")
+    assert rivers["members"] == [{"username": "greta", "display_name": "Greta", "household_admin": False}]
+    assert [p["username"] for p in d["outside"]] == ["kim"]
+    code, d = call("PUT", "/api/v2/households/rivers/admins/Greta", {"on": True})
+    assert code == 200 and next(h for h in d["households"] if h["id"] == "rivers")["admins"] == ["greta"]

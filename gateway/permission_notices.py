@@ -181,22 +181,25 @@ def _load(path: Path) -> List[dict]:
 def record(notices: Mapping[str, Mapping[str, str]], now: Optional[float] = None,
            env: Optional[Mapping[str, str]] = None) -> List[dict]:
     """Keep one notification per person (``{person: {title, text, link}}``); returns what was kept for them."""
+    from gateway import permission_table as pt
     now = time.time() if now is None else now
     path = _path(env)
-    items = [a for a in _load(path) if now - float(a.get("ts") or 0) < KEEP_S]
     made = []
     for n, (person, m) in enumerate(sorted(notices.items())):
         made.append({"id": f"permissions:{int(now * 1000)}:{n}", "user": person, "ts": now, "title": str(m["title"]),
                      "text": str(m["text"]), "link": str(m["link"])})
     if not made:
         return []
-    items = (items + made)[-KEEP:]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(items, f)
-    os.replace(tmp, path)
+    # One writer at a time, each with a temporary file of its own (7 Dec): two saves told at the same moment read the
+    # same file and wrote it through one ``.tmp``, and one's notifications were gone.
+    with pt.file_lock(path.with_suffix(".lock")):
+        items = [a for a in _load(path) if now - float(a.get("ts") or 0) < KEEP_S]
+        items = (items + made)[-KEEP:]
+        tmp = pt.own_tmp(path)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(items, f)
+        os.replace(tmp, path)
     return made
 
 

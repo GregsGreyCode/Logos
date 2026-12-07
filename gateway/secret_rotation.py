@@ -273,7 +273,12 @@ class Rotator:
                  "it again")
 
     def rotate_alert_key(self, running: Optional[List[str]] = None) -> None:
-        """A new alert key: every agent's phone-alert and speaker tokens change (they are HMACs of it)."""
+        """A new alert key. Every token a running agent holds that is an HMAC of it changes: the phone-alert and
+        speaker tokens, and those for quick commands and timers, its morning settings, its own name, the skills
+        library and the homelab gate (gateway/agent_runtime.py env_file); so do the house and mail services' tokens
+        for Logos's own screens. So every running agent is recreated, with or without Matrix, and the house and mail
+        services are brought up to date. (Until 7 Dec only the alert and speaker tokens were given again, and only
+        to Matrix agents: the rest answered 403 until each agent was restarted for some other reason.)"""
         at = rt_sibling(self.rt, "alert_text")
         ss = rt_sibling(self.rt, "speaker_say")
         path = Path(at.key_path(self.rt.env)) if hasattr(at, "key_path") else None
@@ -286,22 +291,43 @@ class Rotator:
         os.replace(tmp, path)
         self.say("alert key replaced; the dashboard checks with it from now on")
         phases = self.rt.phases()
-        for name in running if running is not None else [n for n in self.rt.defined() if phases.get(n) == "Ready"]:
+        names = list(running) if running is not None else [n for n in self.rt.defined() if phases.get(n) == "Ready"]
+        # First the two that can change in a running agent (placeholders), so phone alerts and the speaker lose
+        # only seconds; then each agent is recreated for the tokens in its .env.
+        for name in names:
             agent = self.rt.load(name)
             if not (agent.get("matrix") or {}).get("enabled"):
                 continue
+            changes = {}
             if self._placeholder(name, at.TOKEN_ENV):
-                changes = {at.TOKEN_ENV: at.token_for(name, self.rt.env)}
-                if ss.speaks(agent) and self._placeholder(name, ss.TOKEN_ENV):
-                    changes[ss.TOKEN_ENV] = ss.token_for(name, key=at.key(self.rt.env))
-                elif ss.speaks(agent):
-                    self._recreate(name)
-                    continue
+                changes[at.TOKEN_ENV] = at.token_for(name, self.rt.env)
+            if ss.speaks(agent) and self._placeholder(name, ss.TOKEN_ENV):
+                changes[ss.TOKEN_ENV] = ss.token_for(name, key=at.key(self.rt.env))
+            if changes:
                 self.sec.update(self.rt.env, name, changes)
                 for k, v in changes.items():
                     self._push_provider(name, k, v)
-            else:
+        recreated, failed = [], []
+        for name in names:
+            try:
                 self._recreate(name)
+                recreated.append(name)
+            except Exception as e:          # the others still get their new tokens; this one is named at the end
+                failed.append(name)
+                self.say(f"{name}: not recreated ({str(e).splitlines()[0][:200] if str(e) else type(e).__name__})")
+        services = []
+        for module, cls, word in (("house_host", "HouseHost", "house"), ("mail_host", "MailHost", "mail")):
+            try:
+                self._restart_service(module, cls)
+                services.append(word)
+            except Exception as e:
+                failed.append(f"the {word} service")
+                self.say(f"{word} service: not brought up to date ({type(e).__name__})")
+        self.say("recreated: " + (", ".join(recreated) or "no agent (none was running)")
+                 + "; brought up to date: " + (", ".join(f"the {w} service" for w in services) or "no service"))
+        if failed:
+            raise RotateError("the alert key is new, but these still hold tokens of the old one: " + ", ".join(failed)
+                              + ". Run scripts/logos-agent up <agent> for each agent named, then scripts/logos-deploy.")
 
     # ── what is where ─────────────────────────────────────────────────────
 

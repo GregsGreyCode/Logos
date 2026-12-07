@@ -249,8 +249,30 @@ What every area shares:
   rename); the one before is kept as `<household>.json.bak` and what was written as `<household>.json.good`. A table
   that is there and cannot be read (a slip in a hand edit) opens nothing (7 Dec): what is enforced is its last good
   copy (`.good`, else `.bak`), every change is refused with "Nothing was changed: the permissions of this household
-  could not be read", and the log says so as an error. To mend it, copy `.good` over it. Setting a cell back to its definition's
+  could not be read", and the log says so as an error. To mend it, copy `.good` over it. With no copy that can be
+  read either, every agent of that household is refused everything a cell can turn off (each cell at its lowest
+  level, `CLOSED`) until the file is put right; the other households go on as they were, and an install with no
+  file at all is not touched by this. The page says which of the two it is in a notice at its top (`table:
+  {state: "copy" | "lost", message}` in the GET) and offers no change meanwhile. Setting a cell back to its definition's
   level removes the override. `gateway/permission_table.py`.
+- **Whose table binds an agent (7 Dec).** Only the table of the household the agent is in now: the household
+  agent's own household, a person's agent's person's (as the households file has it today), and the first household
+  for an agent of no household, of a household that is no longer there, or of several people (the same rule as the
+  page uses to show and save it, so the table that is shown is the one that binds). Someone who moves household is
+  bound by the new household's table from that moment, and the old one's cells for their agent stop counting at
+  once; `permission_table.moved(env, agent, old_hid, new_hid, by=...)` takes what is left of the agent out of the old
+  table, with a line in its log. An agent no definition names, or a households file that cannot be read, falls back
+  to every table that names the agent (which can only refuse more). The page refuses to save a cell for an agent
+  in another household's table.
+- **One writer at a time (7 Dec).** Every read-change-write of a table holds a lock on `<household>.lock` beside it
+  (`permission_table.locked`, `flock`: across threads and across the gateway and `logos-agent up`), each writer
+  with a temporary file of its own; `permission-notices.json` the same. The lock is never held while services are
+  rebuilt or anyone is told.
+- **A save the services did not all take (7 Dec).** When a service cannot be rebuilt, the table is put back (only
+  this save's cells and log lines: what another writer wrote meanwhile stays), and the services that had already
+  been rebuilt are rebuilt once more from it. If one of those cannot be either, the page does not say "Nothing was
+  changed": it names it ("The table was put back as it was, but the calendar service may still have the new level;
+  save again"; the same 502 `not_applied`, with `services`).
 - **Ceilings.** A cell can only be lowered. The most it may be set to is the level the agent's definition
   gives it now, so nothing here grants more than `calendar_host` can. On top of that, each cell lists the
   levels it may take at all (`EDITABLE` in `gateway/permissions.py`). The page offers only levels up to
@@ -395,7 +417,11 @@ with the changes failed.
 `gateway/permission_restart.py`: `POST /api/v2/permissions/restart` `{agent, household?, when_idle?}` (202, or
 409 `nothing_waiting`, `agent_busy`, `busy`, `stopped`), `GET /api/v2/permissions/restart?agent=`, `POST
 /api/v2/permissions/restart/cancel` `{agent, household?}` (7 Dec: a "Restart when idle" that is still waiting holds
-nothing, so Stop, Start and other restarts go on, and it can be cancelled; 409 once the restart has begun), `POST
+nothing, so Stop, Start and other restarts go on, and it can be cancelled; 409 once the restart has begun. A
+cancelled wait is not a failure: nothing of it is kept, the banner is what waits again with both ways to restart,
+and a toast says once that the wait was stopped. Before it restarts, a wait looks again at what waits: if a deploy
+or another restart took it meanwhile, it ends as done, "restarted meanwhile", without a second restart. The agent's
+own settings page shows the wait too, with Cancel), `POST
 /api/v2/permissions/discard`. Whoever manages Logos, or a household admin for the agents of a household they
 manage (the same check as a change, against the grid the server works out). The grid's GET carries `waiting`
 (the banners' facts) and `restart` (a restart from the page under way); a waiting cell carries `waiting:

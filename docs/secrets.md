@@ -193,9 +193,13 @@ not allowed in, run `systemctl --user restart logos-gateway`.
 scripts/logos-rotate alert-key
 ```
 
-This writes a new key (0600). For each running Matrix agent it then either updates the placeholder
-providers (live) or recreates the agent. Phone alerts say "New message" for the few seconds in
-between.
+This writes a new key (0600). The phone-alert and speaker tokens of each running Matrix agent are updated
+live where they are placeholders, so phone alerts say "New message" only for the few seconds in between. Then
+every running agent is recreated (7 Dec: with or without Matrix), because the tokens for quick commands and timers,
+its morning settings, its rename, the skills library and the homelab gate are made from the same key and sit in its
+`.env`; and the house and mail services are brought up to date, for the tokens of Logos's own screens. It ends by
+saying what was recreated; an agent that did not come back is named, and the command exits with an error. Agents
+that were stopped get their new tokens when they are next started.
 
 ### The Matrix recovery key (usual: same identity)
 

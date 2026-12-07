@@ -53,7 +53,7 @@ A household agent says which household it serves with `household_id: <id>` in it
 Nothing to run. With no file, the install is **one household**, the first, made of the household agent's owners: exactly
 who saw the household's calendars before. Reading never writes the file; the first change an admin makes in Settings ›
 Households writes it from what is in force at that moment. Running that again changes nothing. A file that cannot be read
-is ignored (as if there were none) rather than locking anyone out.
+is not "no file" (7 Dec, below: the walls stand and nothing is written over it).
 
 With no file and no household agent at all there are no walls (everyone sees everyone), as before. If an admin makes a
 household on such an install, everyone who can sign in at that moment is put in the first household, so nobody loses
@@ -189,19 +189,35 @@ their household's name.
 - **People admin.** With more than one household, People › Add a person asks which household (or none) instead of
   "Join the household agent"; joining another household restarts that household's agent if it runs here.
 
-Known limits: someone set up by hand (in `agents/`) and moved out of the first household still has their chat id in
-`agents/household.local.yaml`'s `allowed_users` (Logos cannot tell which id is theirs); take it out by hand. A removed
-person stays in the households file, so a restore puts them back where they were; when they are deleted for good
+Moving someone (7 Dec): the household agent of the household they leave and of the one they join are restarted,
+where they run (about a minute without replies each), so the one stops answering them and the other starts; a
+household agent that is stopped stays stopped, and a "move" to where they already are restarts nothing. Their chat id
+leaves the old agent's `allowed_users` as it starts again: the one their own agent's definition says (people added
+from the dashboard), else `@username:server` from the chat server's settings (people set up by hand in `agents/`).
+Known limit: an id written by hand that is neither (`@g.name:server` for the username `gary`) cannot be told to be
+theirs and stays. The move then says so on the page, with the file to take it out of by hand
+(`agents/household.local.yaml` for the first household's agent, the agent's own definition for another's), and the
+answer of `PUT /api/v2/households/people/{username}` carries it in `notes`. With no chat server set up here the list
+is left as it is.
+
+The file has one writer at a time (7 Dec): every change reads it, changes it and writes it whole while holding
+`households.lock` beside it (`households.locked`), across the dashboard and `logos-agent`; setting up a household
+agent reads it again just before it writes, so a move or a rename made during its slow steps is kept. Usernames are
+compared in lowercase everywhere people and households meet, so an account kept with capitals is moved, made a
+household admin and shown in its household like any other.
+
+A removed person stays in the households file, so a restore puts them back where they were; when they are deleted for good
 (30 days later) they are taken out of it, so the same username given to someone new starts with no household and no
 household-admin rights of theirs.
 
 A households file that is there and cannot be read (a slip in a hand edit) is not treated as no file: the walls stand
-with nobody inside any household (nobody sees across households, and Settings › Households lists none), every change
-is refused with the reason, and nothing is written over the file. Mend it by hand, or put back `households.json.bak`
+with nobody inside any household (nobody sees across households; Settings › Households lists none, says why in a
+notice that names the file and its copy, and offers no change), every change is refused with the reason, and nothing is written over the file. Mend it by hand, or put back `households.json.bak`
 beside it: the file as it was before the last change. Add-ons and the household agents' people are left as they are
 meanwhile.
 
 ## Deploying
 
 No migration step: the file appears on the first admin change. A move applies to the calendars at once (the calendar
-server's links and the calendar service's walls are rewritten in the background; nothing else restarts).
+server's links and the calendar service's walls are rewritten in the background), then the two household agents
+involved are restarted where they run.

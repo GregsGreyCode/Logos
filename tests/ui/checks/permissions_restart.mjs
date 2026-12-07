@@ -144,11 +144,22 @@ for (const phone of [false, true]) {
   // 7 Dec: the wait can be stopped (it lasts up to half an hour); what waits stays, and both ways to restart are offered again.
   ok(await banner.locator('.perm-restart-cancel').isVisible() && await inView(page, `${BANNER} .perm-restart-cancel`), `${name}: while it waits, Cancel is offered`);
   await banner.locator('.perm-restart-cancel').click();
-  ok(await until(page, 'failed', 3000) && /you stopped the wait\. The changes are still waiting/.test(await banner.locator('.apply-status').innerText()), `${name}: cancelled: it says so, and the change still waits`);
+  // Stopping the wait is not a failure (7 Dec: it stayed as a red banner, on a page opened later too): the banner is
+  // the ordinary "waiting to restart" one again, and a toast says once that the wait was stopped.
+  await page.waitForTimeout(600);
+  ok(await banner.locator('.perm-restart-cancel').count() === 0 && await state(page) === 'waiting' && !(await banner.evaluate((el) => el.classList.contains('bad') || el.classList.contains('busy')))
+    && /1 change is waiting for Gary's agent to restart/.test(await banner.locator('.apply-status').innerText()), `${name}: cancelled: the banner is what waits again, not a failure (${await banner.locator('.apply-status').innerText()})`);
+  ok(/Stopped waiting\. Nothing was restarted/.test(await page.locator('.perm-toast').innerText()), `${name}: and a toast says the wait was stopped`);
   ok(await banner.locator('.perm-restart-now').innerText() === 'Restart now' && await banner.locator('.perm-restart-idle').isVisible() && await banner.locator('.perm-restart-cancel').count() === 0,
     `${name}: Restart now and Restart when idle are offered again`);
+  await goto(page);
+  ok(await state(page) === 'waiting' && !(await banner.evaluate((el) => el.classList.contains('bad'))) && await banner.locator('.perm-restart-now').innerText() === 'Restart now',
+    `${name}: opened again later, nothing is said of the stopped wait`);
+  await banner.locator('.perm-restart-now').click();
+  await page.locator('.ask-panel button[type="submit"]').last().click();
+  ok(await until(page, 'busy', 3000), `${name}: still in the middle of a reply`);
   await banner.locator('.perm-restart-idle').click();
-  ok(await until(page, 'waiting', 3000), `${name}: asked again, it waits again`);
+  ok(await banner.locator('.perm-restart-cancel').waitFor({ timeout: 3000 }).then(() => true, () => false), `${name}: asked again, it waits again`);
   ok(await until(page, 'done') && /1 change is now in force/.test(await banner.locator('.apply-status').innerText()), `${name}: then restarts, and the change is in force`);
 
   // 6. It does not come back: the changes stay waiting, the banner says why, and it can be tried again.

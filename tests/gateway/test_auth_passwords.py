@@ -151,29 +151,33 @@ def test_lock_that_ran_out_starts_the_count_again(db, monkeypatch):
     clock = {"ms": 1_000_000_000_000}
     monkeypatch.setattr(handlers, "_now_ms", lambda: clock["ms"])
 
+    async def refused(r):
+        # 7 Dec: a locked sign-in is answered exactly as a wrong password is (it was 423 account_locked).
+        return r.status == 401 and await r.json() == {"error": "invalid_credentials"}
+
     async def flow(c, _b, _c):
         for _ in range(handlers._LOCKOUT_MAX_FAILURES - 1):
             assert (await _login(c, "member", "wrong-wrong")).status == 401
         assert (await _login(c, "member", "wrong-wrong")).status == 401     # the tenth: now locked
-        r = await _login(c, "member")                                       # even the right one waits
-        assert r.status == 423 and (await r.json())["retry_after"] > 0
+        assert await refused(await _login(c, "member"))                     # even the right one waits
         clock["ms"] += handlers._LOCKOUT_DURATION_MS - 1000
-        assert (await _login(c, "member", "wrong-wrong")).status == 423     # still locked
+        assert await refused(await _login(c, "member"))                     # still locked
 
         clock["ms"] += 2000                                                 # the lock has run out
         # One wrong password no longer locks again: the count starts from nothing.
         assert (await _login(c, "member", "wrong-wrong")).status == 401
         assert (await _login(c, "member", "wrong-wrong")).status == 401
         row = auth_db.get_user_by_id(db["member"]["id"])
-        assert row["failed_login_count"] == 2 and not row["locked_until"]
+        assert not row["locked_until"] and not auth_db.login_locked_until(db["member"]["id"], "127.0.0.1")
         # Brute force is still held: ten in all locks again.
         for _ in range(handlers._LOCKOUT_MAX_FAILURES - 2):
             assert (await _login(c, "member", "wrong-wrong")).status == 401
-        assert (await _login(c, "member")).status == 423
+        assert await refused(await _login(c, "member"))
         clock["ms"] += handlers._LOCKOUT_DURATION_MS + 1
         assert (await _login(c, "member")).status == 200
         row = auth_db.get_user_by_id(db["member"]["id"])
         assert row["failed_login_count"] == 0 and not row["locked_until"]
+        assert not auth_db.login_locked_until(db["member"]["id"], "127.0.0.1")
     _run(flow)
 
 

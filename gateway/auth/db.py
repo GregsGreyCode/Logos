@@ -628,6 +628,29 @@ def _run_migrations() -> None:
                 at          INTEGER NOT NULL
             )
         """)
+        # Wrong passwords, counted for each account from each address (7 Dec): ten from one address lock that address
+        # out of that account, not its owner signing in from elsewhere. ``ip`` '*' is the account's count over all
+        # addresses within ``at``'s hour. gateway/auth/handlers.py handle_login; note_login_fail below.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS login_fails (
+                user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                ip           TEXT NOT NULL,
+                fails        INTEGER NOT NULL DEFAULT 0,
+                locked_until INTEGER,
+                at           INTEGER NOT NULL,
+                PRIMARY KEY (user_id, ip)
+            )
+        """)
+        # Usernames are lowercase (7 Dec): "Bob" beside "bob" made one of them unable to sign in, and a name kept as
+        # typed never matched the households file. Once; one that would clash with another account is left, and said.
+        for row in conn.execute("SELECT id, username FROM users WHERE username != lower(username)").fetchall():
+            low = row["username"].lower()
+            if conn.execute("SELECT 1 FROM users WHERE lower(username) = ? AND id != ?", (low, row["id"])).fetchone():
+                logger.warning("auth: the username %r is not made lowercase: another account is already %r",
+                               row["username"], low)
+                continue
+            conn.execute("UPDATE users SET username = ? WHERE id = ?", (low, row["id"]))
+            logger.info("auth: the username %r is now %r", row["username"], low)
         # F38: what was set up for each person added from the dashboard, step by step (shown on their page).
         conn.execute("""
             CREATE TABLE IF NOT EXISTS people_setup (
@@ -1247,6 +1270,10 @@ def _storable_role(role: str) -> str:
     return normalized
 
 
+class UsernameTaken(ValueError):
+    """An account with this username, in whatever case, is there already."""
+
+
 def create_user(
     email: str,
     username: str,
@@ -1258,7 +1285,10 @@ def create_user(
     role = _storable_role(role)
     uid = _new_id("usr")
     now = int(time.time() * 1000)
+    username = str(username or "").strip().lower()           # always lowercase (7 Dec), whoever asks
     with _conn() as conn:
+        if conn.execute("SELECT 1 FROM users WHERE lower(username) = ?", (username,)).fetchone():
+            raise UsernameTaken(username)
         conn.execute(
             """INSERT INTO users
                (id, email, username, password_hash, role, status, display_name, created_at)
@@ -1288,6 +1318,57 @@ def record_failed_login(user_id: str, count: int, locked_until: Optional[int]) -
         )
 
 
+# ── wrong passwords, for each account from each address (7 Dec) ─────────────
+# Until then the count was the account's alone: anyone who could reach the sign-in page kept any account locked with
+# ten wrong passwords every fifteen minutes, its owner too. Now ten from one address lock that address out of that
+# account; the account as a whole is locked only after many more, from wherever (``cap`` within ``cap_window_ms``),
+# so guesses spread over many addresses are still held. Times are milliseconds, the caller's clock.
+ALL_ADDRESSES = "*"
+
+
+def login_locked_until(user_id: str, ip: str) -> int:
+    """Until when (ms) this address is locked out of this account; 0 when it is not. The lock on the account as a
+    whole is ``users.locked_until``, as before."""
+    with _conn() as conn:
+        row = conn.execute("SELECT locked_until FROM login_fails WHERE user_id = ? AND ip = ?", (user_id, ip[:64])).fetchone()
+    return int(row["locked_until"] or 0) if row else 0
+
+
+def note_login_fail(user_id: str, ip: str, now_ms: int, max_fails: int, lock_ms: int,
+                    cap: int, cap_window_ms: int) -> None:
+    """One more wrong password for this account from this address."""
+    ip = ip[:64]
+    with _conn() as conn:
+        row = conn.execute("SELECT fails, locked_until FROM login_fails WHERE user_id = ? AND ip = ?", (user_id, ip)).fetchone()
+        # A lock that has run out starts the count again: ten more wrong passwords before the next lock, not one.
+        fails = (0 if (row is None or row["locked_until"]) else row["fails"]) + 1
+        locked = now_ms + lock_ms if fails >= max_fails else None
+        conn.execute("""INSERT INTO login_fails (user_id, ip, fails, locked_until, at) VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(user_id, ip) DO UPDATE SET fails = excluded.fails, locked_until = excluded.locked_until,
+                                                               at = excluded.at""", (user_id, ip, fails, locked, now_ms))
+        # The account over all addresses: its count within the hour that began at ``at``.
+        row = conn.execute("SELECT fails, at FROM login_fails WHERE user_id = ? AND ip = ?", (user_id, ALL_ADDRESSES)).fetchone()
+        began = row["at"] if row and now_ms - row["at"] < cap_window_ms else now_ms
+        total = (row["fails"] if row and began == row["at"] else 0) + 1
+        if total >= cap:
+            conn.execute("UPDATE users SET failed_login_count = ?, locked_until = ? WHERE id = ?", (total, now_ms + lock_ms, user_id))
+            total, began = 0, now_ms                 # after the lock the hour's count starts again
+        else:
+            conn.execute("UPDATE users SET failed_login_count = ? WHERE id = ?", (total, user_id))
+        conn.execute("""INSERT INTO login_fails (user_id, ip, fails, locked_until, at) VALUES (?, ?, ?, NULL, ?)
+                        ON CONFLICT(user_id, ip) DO UPDATE SET fails = excluded.fails, at = excluded.at""",
+                     (user_id, ALL_ADDRESSES, total, began))
+        # Rows of long ago are swept: nothing here outlives a day.
+        conn.execute("DELETE FROM login_fails WHERE at < ? AND (locked_until IS NULL OR locked_until < ?)",
+                     (now_ms - 86400_000, now_ms))
+
+
+def forget_login_fails(user_id: str, ip: str) -> None:
+    """The right password from this address: its count for this account starts again."""
+    with _conn() as conn:
+        conn.execute("DELETE FROM login_fails WHERE user_id = ? AND ip = ?", (user_id, ip[:64]))
+
+
 def update_user(user_id: str, **fields) -> Optional[dict]:
     allowed = {"role", "status", "display_name", "password_hash", "email", "username"}
     updates = {k: v for k, v in fields.items() if k in allowed}
@@ -1295,8 +1376,13 @@ def update_user(user_id: str, **fields) -> Optional[dict]:
         return get_user_by_id(user_id)
     if "role" in updates:
         updates["role"] = _storable_role(updates["role"])
+    if "username" in updates:
+        updates["username"] = str(updates["username"] or "").strip().lower()
     set_clause = ", ".join(f"{k} = ?" for k in updates)
     with _conn() as conn:
+        if "username" in updates and conn.execute("SELECT 1 FROM users WHERE lower(username) = ? AND id != ?",
+                                                  (updates["username"], user_id)).fetchone():
+            raise UsernameTaken(updates["username"])
         conn.execute(
             f"UPDATE users SET {set_clause} WHERE id = ?",
             (*updates.values(), user_id),

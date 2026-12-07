@@ -430,8 +430,8 @@ def test_a_removal_that_stops_at_the_backup_leaves_them_as_they_were(world):
         return real(argv, input=input, text=text)
     rt.runner.run = full_disk
     rt.ups.clear()
-    with pytest.raises(pp.PeopleError, match="nothing was deleted"):
-        mgr.remove("ann", "usr_admin")
+    with pytest.raises(pp.PeopleError, match="nothing was deleted.*signed out everywhere: they sign in again"):
+        mgr.remove("ann", "usr_admin")                               # and it says what did change: their sessions
     assert auth_db.get_user_by_username("ann")["status"] == "active"
     assert rt.downs[-1] == "ann" and rt.ups == ["ann"] and rt.phase("ann") == "Ready"      # started again
     assert mgr.graveyard.get("ann") is None and not (mgr.graveyard.root / "ann").exists()

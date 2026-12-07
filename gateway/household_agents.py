@@ -136,8 +136,14 @@ def set_up(runtime: Any, env: Mapping[str, str], hid: str, db: Any, matrix: Opti
             _step(steps, sid, "skipped", "Needs the definition")
         save(steps)
         return steps
-    h["agent"] = name
-    hh.write(env, data)
+    # Its household learns its agent. Read again and only that written, one writer at a time (7 Dec): the steps above
+    # ask the chat and the calendar server, and what was read before them put a move or a rename made meanwhile back.
+    with hh.locked(env):
+        data = hh.materialise(env, agents)
+        h = hh.find(data, hid)
+        if h.get("agent") != name:
+            h["agent"] = name
+            hh.write(env, data)
     save(steps)
 
     # 2. its chat account and the household's group chat

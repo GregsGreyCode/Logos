@@ -638,8 +638,8 @@
           } else {
             const d = await res.json().catch(() => ({}));
             this.error = ({
-              invalid_credentials: 'Invalid credentials.',
-              account_locked:      'Account locked \u2014 try again in a few minutes.',
+              // A sign-in that is locked after too many wrong tries answers the same (7 Dec: it said which accounts exist).
+              invalid_credentials: 'Invalid credentials. After several wrong tries, wait 15 minutes before trying again.',
               rate_limited:        'Too many attempts \u2014 slow down.',
               missing_fields:      'Username/email and password required.',
             })[d.error] ?? 'Sign in failed. Please try again.';

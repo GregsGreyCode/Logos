@@ -34,8 +34,13 @@ Changing their dashboard password later does not change their chat or calendar p
 
 **Passwords and sign-in.** Every Logos password is at least 10 characters (first setup, an invite, Settings › Your account,
 an admin setting one). A new password signs that person out of their other devices at once; the device they changed it
-on stays signed in (when whoever manages Logos resets it, every device of theirs is signed out: below). Ten wrong passwords in a row lock the
-account for 15 minutes; when the lock runs out the count starts again.
+on stays signed in (when whoever manages Logos resets it, every device of theirs is signed out: below). Ten wrong passwords in a row from one
+address lock that address out of the account for 15 minutes; when the lock runs out the count starts again. The person
+themselves, signing in from another address, is not held (7 Dec: before, anyone who could reach the sign-in page could
+keep any account locked). A hundred wrong passwords within an hour, from wherever, lock the account for everyone for 15
+minutes; a passkey still signs in. A locked sign-in is answered exactly as a wrong password is, so nothing says which
+accounts exist. Usernames are always lowercase: one typed with capitals is stored without them, and a name that differs
+from an existing one only in its case is refused.
 
 **Fingerprint or face sign-in** (passkeys, 5 Dec) is beside the password, not instead of it, and is off until two
 settings are made: [passkeys.md](passkeys.md). Removing someone stops their passkeys at once; restoring them within

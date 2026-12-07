@@ -25,12 +25,14 @@ inside any household, and every change is refused until it is mended (:func:`rea
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional
 
 #: The first household's id. It owns the calendars that were there before (``/household/...``) and the
 #: agent called ``household``; its id never changes, so the paths stay as they are.
@@ -154,6 +156,26 @@ def write(env: Mapping[str, str], data: Mapping[str, Any]) -> None:
         os.umask(old)
     os.chmod(tmp, 0o600)
     os.replace(tmp, p)
+
+
+@contextlib.contextmanager
+def locked(env: Mapping[str, str]) -> Iterator[None]:
+    """One writer of the file at a time (7 Dec): held around every read-change-write of it, across threads and
+    processes (the dashboard, `logos-agent`), on ``households.lock`` beside it. A change read the file, worked, and
+    wrote it whole, so two at once lost one: setting up a household agent held what it had read through its slow
+    steps and put a move or a rename made meanwhile back as it was. Read the file again inside; never hold it over
+    anything slow (a call to the chat or the calendar server); not to be taken twice by the same caller."""
+    p = path(env).with_suffix(".lock")
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 # ── who is where ─────────────────────────────────────────────────────────────────────────────
@@ -463,10 +485,60 @@ def person_matrix_ids(env: Mapping[str, str]) -> Dict[str, str]:
     return out
 
 
-def fit_owners(agent: dict, env: Mapping[str, str]) -> None:
+def _matrix_settings(env: Mapping[str, str]) -> Path:
+    """As gateway/matrix_host.settings_file (kept here too: the CLI loads these files by path)."""
+    if env.get("LOGOS_MATRIX_ENV"):
+        return Path(env["LOGOS_MATRIX_ENV"])
+    base = env.get("XDG_CONFIG_HOME") or str(Path(env.get("HOME") or os.path.expanduser("~")) / ".config")
+    return Path(base) / "logos" / "matrix.env"
+
+
+def matrix_id_of(env: Mapping[str, str]) -> Callable[[str], Optional[str]]:
+    """``username -> @username:server``, the chat id of someone set up by hand (as gateway/matrix_host.user_id: from
+    the chat server's settings file, without asking the server). None for everyone when there is no chat server set
+    up here, or its file cannot be read."""
+    server = ""
+    try:
+        for line in _matrix_settings(env).read_text().splitlines():
+            if line.startswith("MATRIX_SERVER_NAME="):
+                server = line.split("=", 1)[1].strip()
+    except (OSError, ValueError):
+        server = ""
+    return (lambda username: f"@{str(username).lower()}:{server}") if server else (lambda username: None)
+
+
+def chat_ids(env: Mapping[str, str], matrix_id: Optional[Callable[[str], Optional[str]]] = None
+             ) -> Callable[[str], List[str]]:
+    """``username -> the chat ids they may have``, the surest first: the one their agent's definition says (people
+    added from the dashboard), then the one their username makes (people set up by hand). ``matrix_id``: instead of
+    :func:`matrix_id_of` (tests; a caller that has the chat server at hand)."""
+    said = person_matrix_ids(env)
+    made = matrix_id or matrix_id_of(env)
+
+    def of(username: str) -> List[str]:
+        username = str(username).lower()
+        try:
+            guess = made(username)
+        except Exception:                   # the chat server's settings could not be asked: only what is written
+            guess = None
+        return [str(i) for i in dict.fromkeys([said.get(username), guess]) if i]
+    return of
+
+
+def _low(ids: Iterable[Any]) -> set:
+    return {str(i).lower() for i in ids if i}
+
+
+def fit_owners(agent: dict, env: Mapping[str, str],
+               matrix_id: Optional[Callable[[str], Optional[str]]] = None) -> None:
     """A household agent belongs to its household's people (F50): someone an admin moved to another household
     (or out of all) stops being one of its owners, and someone moved into it becomes one, with their chat id
-    and busy times where known. With no households file nothing changes."""
+    and busy times where known. With no households file nothing changes.
+
+    Their chat id (7 Dec): the one their agent's definition says, else ``@username:server``, so someone set up by
+    hand is taken out of ``allowed_users`` too (before, only people added from the dashboard were: the others kept
+    their chat with the agent of the household they had left). An id written by hand that is neither is not found
+    and stays: :func:`chat_id_left` says so to whoever moved them."""
     data = read(env)
     hid = agent_home(agent)
     if data is None or data.get("broken") or not hid:       # a file that cannot be read moves nobody in or out
@@ -478,11 +550,15 @@ def fit_owners(agent: dict, env: Mapping[str, str]) -> None:
     if not gone and not joined:
         return
     agent["owners"] = [o for o in owners if o not in gone] + joined
-    ids = person_matrix_ids(env)
+    ids = chat_ids(env, matrix_id)
     mx = agent.get("matrix")
     if isinstance(mx, dict):
-        allowed = [u for u in mx.get("allowed_users") or [] if u not in {ids.get(g) for g in gone}]
-        allowed += [ids[p] for p in joined if p in ids and ids[p] not in allowed]
+        out = _low(i for g in gone for i in ids(g))
+        allowed = [u for u in mx.get("allowed_users") or [] if str(u).lower() not in out]
+        for p in joined:
+            mine = ids(p)
+            if mine and not _low(allowed) & _low(mine):
+                allowed.append(mine[0])
         mx["allowed_users"] = allowed
     cal = agent.get("calendar")
     if isinstance(cal, dict) and isinstance(cal.get("free_busy"), dict):
@@ -490,6 +566,31 @@ def fit_owners(agent: dict, env: Mapping[str, str]) -> None:
         for p in joined:                    # someone without a calendar is left out by the calendar service
             busy.setdefault(p, p.capitalize())
         cal["free_busy"] = busy
+
+
+def chat_id_left(agent: Mapping[str, Any], username: str, env: Mapping[str, str],
+                 matrix_id: Optional[Callable[[str], Optional[str]]] = None) -> bool:
+    """Whoever leaves this household agent's household may still be in its ``allowed_users`` under an id Logos
+    cannot tell is theirs (one written by hand that is not ``@username:server``). ``agent``: as loaded while they
+    were still one of its owners. True when none of the ids there is one of theirs, and one of them is nobody
+    else's among its owners either: that one may be theirs, and only a person can say."""
+    mx = agent.get("matrix")
+    if not isinstance(mx, dict) or not mx.get("enabled", True):
+        return False
+    username = str(username).lower()
+    allowed = _low(mx.get("allowed_users") or [])
+    ids = chat_ids(env, matrix_id)
+    if not allowed or allowed & _low(ids(username)):
+        return False
+    others = _low(i for o in _owners(agent) if o != username for i in ids(o))
+    return bool(allowed - others)
+
+
+def definition_file(agent_name_: str, env: Mapping[str, str]) -> str:
+    """Where a household agent's ``allowed_users`` are written, to name to an admin: its own definition when Logos
+    wrote it (outside the repo), else the untracked file beside the one in the repo."""
+    own = _people_dir(env) / "agents" / f"{agent_name_}.yaml"
+    return str(own) if own.exists() else f"agents/{agent_name_}.local.yaml"
 
 
 #: Add-ons only one household can have for now: Home Assistant (the first household's) and the house speaker (the

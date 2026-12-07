@@ -23,7 +23,8 @@ function fakeServer() {
     ['lists', 'Shared lists', ''], ['voice', 'House speaker and voice', 'Needs its own speaker: not possible yet for another household.'],
     ['email', 'Email for its people’s agents', ''], ['drafts', 'Calendar drafts from email', ''], ['widgets', 'Home widgets', '']]
     .map(([id, label, first_only]) => ({ id, label, first_only }));
-  const out = () => ({ walls: true, saved: true, addons: ADDONS, households: s.households, outside: s.outside });
+  // ``broken`` (7 Dec): the households file cannot be read: nothing is listed, the server's words say why.
+  const out = () => ({ walls: true, saved: true, addons: ADDONS, households: s.broken ? [] : s.households, outside: s.broken ? [] : s.outside, broken: s.broken || '' });
   const everyone = () => [...s.households.flatMap((x) => x.members), ...s.outside];
   s.handle = (r) => {
     const req = r.request(); const m = req.method(); const url = new URL(req.url());
@@ -54,7 +55,7 @@ function fakeServer() {
       for (const x of s.households) x.members = x.members.filter((y) => y.username !== p.username);
       s.outside = s.outside.filter((y) => y.username !== p.username);
       if (body.household) s.households.find((x) => x.id === body.household).members.push(p); else s.outside.push(p);
-      return r.fulfill({ json: out() });
+      return r.fulfill({ json: { ...out(), notes: s.notes || [] } });
     }
     if (m === 'PATCH' && body.addons) {
       const x = s.households.find((y) => url.pathname.endsWith(`/${y.id}`));
@@ -123,6 +124,12 @@ for (const phone of [true, false]) {
   ok(s.calls.some(([m, p, b]) => m === 'PUT' && p.endsWith('/people/sam') && b.household === 'rivers'), `${n}: the picker moves them`);
   ok(await rivers.locator('.hh-person').count() === 2 && await first.locator('.hh-person').count() === 1, `${n}: and the page shows them in their new household`);
   ok(/Sam moved to The Rivers/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: it says what happened`);
+  // What the server could not do by itself comes after it (7 Dec: a chat id written by hand it cannot tell is theirs).
+  s.notes = ['Sam’s Matrix ID could not be found in the allowed users of Household agent, so it may still answer them: take it out by hand in agents/household.local.yaml (matrix: allowed_users), then start that agent again.'];
+  await move('sam', 'Household'); await page.waitForTimeout(500);
+  ok(/Sam moved to Household\..*could not be found in the allowed users.*household\.local\.yaml/.test(await page.locator('.hh-page > [role="status"]').textContent()), `${n}: and what is left to do by hand`);
+  s.notes = [];
+  await move('sam', 'The Rivers'); await page.waitForTimeout(500);
   ok(await page.locator('.hh-outside').count() === 0, `${n}: no "Not in a household" when everyone is in one`);
   ok(await first.locator('.hh-setup').count() === 0, `${n}: the first household's agent is not set up from here`);
   await page.screenshot({ path: `${OUT}/households-moved-${n}.png`, fullPage: phone });
@@ -175,6 +182,18 @@ for (const phone of [true, false]) {
   await tap(rivers.locator('button', { hasText: 'Delete' })); await page.waitForTimeout(300);
   await tap(page.locator('.ask-panel button[type="submit"]')); await page.waitForTimeout(500);
   ok(await page.locator('.hh-card[data-household="rivers"]').count() === 0, `${n}: an empty one can be deleted`);
+
+  // The households file cannot be read (7 Dec): the page says so in the server's words and offers no change.
+  s.broken = 'The households file cannot be read, so nothing was changed and nobody sees across households until it is put right: mend /home/x/.logos/people/households.json by hand, or put back the copy kept beside it (households.json.bak).';
+  await page.reload(); await page.waitForSelector('.hh-broken', { timeout: 10000 }); await page.waitForTimeout(300);
+  ok(/cannot be read.*households\.json\.bak/.test(await page.locator('.hh-broken').textContent()) && await page.locator('.hh-broken').getAttribute('role') === 'alert', `${n}: a file that cannot be read is said, with where its copy is`);
+  ok(await page.locator('.hh-card').count() === 0 && await page.locator('.empty-state').count() === 0, `${n}: nothing is listed, and not as "no households"`);
+  ok(!(await page.locator('.hh-add').isVisible()), `${n}: and no change is offered`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${n}: the long path does not widen the page`);
+  await page.screenshot({ path: `${OUT}/households-broken-${n}.png`, fullPage: phone });
+  s.broken = '';
+  await page.reload(); await page.waitForSelector('.hh-card', { timeout: 10000 });
+  ok(await page.locator('.hh-broken').count() === 0 && await page.locator('.hh-add').isVisible(), `${n}: mended, the page is as before`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();
 }

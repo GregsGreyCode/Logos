@@ -348,6 +348,22 @@ def test_apply_waits_for_the_reply_then_recreates_one_agent_at_a_time(client):
     assert audits[-1][0][1] == "agent_restart" and audits[-1][1]["metadata"]["result"] == "done"
 
 
+def test_two_applies_at_once_recreate_it_once(client):
+    # 7 Dec: the look for "is one restarting" came before a wait (is it stopped?), so two presses at once both found
+    # the place free and two `up`s ran together. As Restart now in Settings › Permissions.
+    make, r, who, owners, audits, busy, ups, _ = client
+    out = []
+
+    async def both(c):
+        async def press():
+            resp = await c.post("/api/v2/agents/alpha/settings/apply", headers={"X-CSRF-Token": "t"}, cookies={"csrf_token": "t"})
+            return resp.status, await resp.json()
+        out.extend(await asyncio.gather(press(), press()))
+    call(make, both, settled("/api/v2/agents/alpha/settings/apply"))
+    assert sorted(s for s, _o in out) == [202, 409] and ups == ["alpha"]
+    assert next(o for s, o in out if s == 409)["error"] == "busy"
+
+
 def test_apply_gives_up_while_the_agent_keeps_answering(client, monkeypatch):
     make, r, who, owners, audits, busy, ups, _ = client
     busy["left"] = 10 ** 6

@@ -153,6 +153,26 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   ok(!(await page.locator('.soul-row .soul-edit').isDisabled()), `${label}: the page works again`);
   await page.screenshot({ path: `${process.argv[2]}/agent_settings_${label}_done.png` });
   ok(await until(async () => !(await banner.isVisible()), 15000), `${label}: then the banner goes`);
+  // A restart asked for in Settings › Permissions that waits for the agent to be idle (7 Dec: this page showed
+  // nothing of it): the banner says so, and Cancel stops the wait through the Permissions route.
+  const queued = { state: 'queued', message: "Waiting for Gary's agent to be idle…", seconds: 12, lines: [], permissions: true, household: 'household' };
+  let waits = true;
+  await page.route('**/api/v2/agents/gary/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const r = await route.fetch(); const d = await r.json();
+    await route.fulfill({ response: r, json: { ...d, pending: false, apply: waits ? queued : { state: 'idle' } } });
+  });
+  await page.route('**/api/v2/agents/gary/settings/apply', (route) => route.fulfill({ json: waits ? queued : { state: 'idle' } }));
+  await page.route('**/api/v2/permissions/restart/cancel', (route) => { waits = false; return route.fulfill({ json: { state: 'idle', cancelled: true } }); });
+  await page.reload(); await page.waitForSelector('.agent-settings .apply-banner', { state: 'attached', timeout: 10000 });
+  ok(await until(async () => await banner.isVisible() && /Waiting for Gary's agent to be idle to restart, asked from Settings › Permissions/.test(await banner.innerText())),
+    `${label}: a restart that waits for idle, asked in Permissions, is said here (${await banner.innerText().catch(() => '')})`);
+  ok(await banner.locator('.apply-stop-wait').isVisible() && !(await banner.locator('.apply-restart').isVisible()) && !(await page.locator('.soul-row .soul-edit').isDisabled()),
+    `${label}: with Cancel, and the settings can still be changed`);
+  await page.screenshot({ path: `${process.argv[2]}/agent_settings_${label}_queued.png` });
+  await banner.locator('.apply-stop-wait').click();
+  ok(await until(() => reqs.some((r) => r.startsWith('POST /api/v2/permissions/restart/cancel') && r.includes('"agent":"gary"') && r.includes('"household":"household"')))
+    && await until(async () => !(await banner.isVisible())), `${label}: Cancel stops the wait, and the banner goes`);
   ok(errs.length === 0, `${label}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }

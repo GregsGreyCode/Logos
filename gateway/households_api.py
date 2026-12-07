@@ -15,8 +15,9 @@ For the people of a household (not admin only):
 * ``POST   /api/v2/households/{id}/room-levels/applied`` {set, unset, rules}   that chat did: the audit log, by name
 
 The data model is :mod:`gateway.households`. A change of who is where is applied to the calendars at
-once, in the background (the calendar server's links and the calendar service's walls); nothing else
-is restarted.
+once, in the background (the calendar server's links and the calendar service's walls), and then the household
+agents of the household they left and of the one they joined are restarted, where they run (7 Dec: nothing was, so
+the one they left went on answering them).
 """
 from __future__ import annotations
 
@@ -88,9 +89,11 @@ def person_household(w: Optional[hh.Where], username: Any) -> Optional[str]:
 
 
 def _people() -> Dict[str, str]:
-    """``{username: display name}`` of everyone who can sign in (or is invited)."""
+    """``{username: display name}`` of everyone who can sign in (or is invited). Usernames in lowercase, as the
+    households file and every map of who is where has them (7 Dec: an account kept as "Greg" was never found, so
+    it could not be moved or made a household admin, and was shown outside every household)."""
     users, _ = auth_db.list_users(page=1, limit=1000)
-    return {u["username"]: (u.get("display_name") or u["username"]) for u in users
+    return {str(u["username"]).lower(): (u.get("display_name") or u["username"]) for u in users
             if u.get("status") in (None, "active", "pending")}
 
 
@@ -144,7 +147,7 @@ def person_addon(rt: Any, username: str, addon: str) -> bool:
         return True
     agents = agents_of(rt)
     data = hh.current(env, agents)
-    return hh.addon_on(env, agents, (hh.homes_of(data, agents) or {}).get(username), addon)
+    return hh.addon_on(env, agents, (hh.homes_of(data, agents) or {}).get(str(username or "").lower()), addon)
 
 
 def _refuse(message: str, status: int = 400) -> web.Response:
@@ -199,13 +202,37 @@ def apply_walls(rt: Any) -> str:
         return "the calendars were not updated"
 
 
-def _after_change(app: web.Application) -> None:
+def restart_household_agents(rt: Any, hids: List[str]) -> List[str]:
+    """Blocking: restart (without the model) the household agent of each of these households that runs here, so it
+    takes in who its people are now (households.fit_owners is read when it starts). Returns the agents restarted."""
+    if rt is None or not hids:
+        return []
+    by = hh.household_agents(agents_of(rt))
+    done = []
+    for hid in dict.fromkeys(hids):
+        name = by.get(hid)
+        if not name:
+            continue
+        try:
+            if rt.phase(name) == "Ready" and rt.up(name, load_model=False) == 0:
+                done.append(name)
+        except Exception as e:
+            logger.warning("households: %s did not restart: %s", name, e)
+    return done
+
+
+def _after_change(app: web.Application, restart: Optional[List[str]] = None) -> None:
+    """In the background: the calendars follow, then (``restart``: households someone left or joined) their
+    household agents start again."""
     rt = _runtime(app)
 
     async def run() -> None:
         async with _lock(app):
             done = await asyncio.to_thread(apply_walls, rt)
             logger.info("households: %s", done)
+            if restart:
+                again = await asyncio.to_thread(restart_household_agents, rt, restart)
+                logger.info("households: after the move, restarted %s", ", ".join(again) or "no household agent")
     app["households_task"] = asyncio.ensure_future(run())
 
 
@@ -247,11 +274,12 @@ async def _change(request: web.Request, fn) -> Tuple[Optional[web.Response], Any
     env = _env(request.app)
 
     def work():
-        agents = agents_of(rt)
+        agents = agents_of(rt)                  # read before the lock: only the file's own read-change-write is in it
         people = _people()
-        data = hh.materialise(env, agents, people)
-        result = fn(data, agents, people)
-        hh.write(env, data)
+        with hh.locked(env):
+            data = hh.materialise(env, agents, people)
+            result = fn(data, agents, people)
+            hh.write(env, data)
         return result
     try:
         return None, await asyncio.to_thread(work)
@@ -308,17 +336,55 @@ async def handle_move(request: web.Request) -> web.Response:
     b = await _body(request)
     hid = str(b.get("household") or "")
 
+    env = _env(request.app)
+
     def fn(d, a, people):
         if username not in people:
             raise hh.HouseholdError("There is no one here with that username.")
+        was = (hh.homes_of(d, a) or {}).get(username)
         hh.move(d, username, hid)
-    bad, _ = await _change(request, fn)
+        now = (hh.homes_of(d, a) or {}).get(username)
+        notes = []
+        # The household agent they leave: their chat id is taken out of its allowed users when it starts again
+        # (households.fit_owners). One written by hand that Logos cannot tell is theirs stays: say so.
+        left = hh.household_agents(a).get(was) if was and was != now else None
+        if left and hh.chat_id_left(a[left], username, env):
+            notes.append(f"{people[username]}’s Matrix ID could not be found in the allowed users of "
+                         f"{a[left].get('display_name') or left}, so it may still answer them: take it out by hand in "
+                         f"{hh.definition_file(left, env)} (matrix: allowed_users), then start that agent again.")
+        # Their own agents (one person's, of no household of its own): the old household's permissions table holds
+        # them no longer (below).
+        own = sorted(n for n, ag in a.items() if hh.agent_home(ag) is None
+                     and [str(o).lower() for o in (ag.get("owners") if isinstance(ag.get("owners"), list) else [])] == [username])
+        return was, now, notes, own, people[username]
+    bad, got = await _change(request, fn)
     if bad:
         return bad
+    was, now, notes, own, shown = got
     _audit(request, "household_member_moved", household=hid or None, username=username)
-    _after_change(request.app)
+    if was != now:
+        # In the new household they are bound by its permissions table (7 Dec): what the old household's admin had
+        # lowered for their agent leaves that table, with a line in its log, and the new admin starts from the
+        # agent's definition. (The old table stopped binding it at the move, permission_table.homes; this is so
+        # nothing of it comes back if they ever return.)
+        from gateway import permission_table as pt
+        user = request.get("current_user") or {}
+        by = str((auth_db.get_user_by_id(user.get("sub")) or {}).get("username") or "") if user.get("sub") else ""
+        for name in own:
+            try:
+                had = await asyncio.to_thread(pt.moved, env, name, was, now, by)
+            except Exception as e:                      # the old table cannot be read: it binds them no more anyway
+                logger.warning("households: what was lowered for %s in its old household was not cleared: %s", name, e)
+                continue
+            if had:
+                notes.append(f"{shown}’s agent had {len(had)} permission{'s' if len(had) != 1 else ''} lowered "
+                             "in the household they left. Those no longer apply: set what you want in Settings › "
+                             "Permissions for their new household.")
+    # Only when they really changed household (a move to where a household agent's owners placed them already
+    # changes nobody's people).
+    _after_change(request.app, restart=[h for h in (was, now) if h] if was != now else None)
     _room_levels(request)
-    return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
+    return web.json_response({**await asyncio.to_thread(listing, _runtime(request.app), env), "notes": notes})
 
 
 async def handle_admin(request: web.Request) -> web.Response:

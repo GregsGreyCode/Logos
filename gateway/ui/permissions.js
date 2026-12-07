@@ -454,7 +454,8 @@ const scaleMore = (d) => [
   h('p', {}, 'A lowered agent is refused at once, and its routines stop. Where the tools it is shown must catch up, that waits for its next restart (Restart now, at the top, or any other restart). Lowering an agent never takes anything from its person. Nothing here gives an agent more than its definition does.'),
 ];
 const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed.'
-  : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: your household’s admin can lower the cells marked “can change”.');
+  : d.table ? 'Read only until this household’s permissions can be read again.'
+  : d.admin ?'Read only: nothing here can be changed yet.' : 'Read only: your household’s admin can lower the cells marked “can change”.');
 
 // The element that scrolls the page around ``el``: the nearest scrolling ancestor, else the document.
 function scrollerOf(el) {
@@ -489,10 +490,13 @@ export function permissionsPage(body) {
   // The banners: an agent with something waiting, or with a restart from here under way or just over.
   function drawBanners() {
     const d = ctx.d;
-    if (!d || !d.admin) { banners.fill(); return; }
+    // The household's table cannot be read (7 Dec, ``table`` from the server): said first, to everyone who sees the
+    // page, with what is in force meanwhile. Nothing can be changed then (``editable`` is off).
+    const unread = d && d.table ? h('p', { class: 'notice perm-unread st-content', role: 'alert', 'data-state': d.table.state }, d.table.message) : null;
+    if (!d || !d.admin) { banners.fill(unread); return; }
     const names = d.agents.map((a) => a.name).filter((n) => (d.waiting || []).some((w) => w.agent === n)
       || ['waiting', 'restarting', 'failed', 'done'].includes((ctx.jobs[n] || {}).state));
-    banners.fill(...names.map((n) => restartBanner(ctx, n)));
+    banners.fill(unread, ...names.map((n) => restartBanner(ctx, n)));
   }
   // What the server says of a restart: one under way, or one that failed while its changes still wait (the banner
   // says why). One that ended well a while ago is not news on a page opened later.
@@ -538,7 +542,15 @@ export function permissionsPage(body) {
     const r = await api(`${PATH}/restart/cancel`, { method: 'POST', body: { agent: name, household: hid() } }).catch(() => null);
     const out = r ? await r.json().catch(() => ({})) : {};
     if (!alive) return;
-    if (r && r.ok) { clearTimeout(poll); poll = null; ctx.jobs[name] = out; drawBanners(); return; }
+    // Stopping the wait is not a failure (7 Dec: it stayed as a red banner): the banner goes back to what waits, with
+    // both ways to restart, and a line says once that the wait was stopped. The server keeps nothing of it.
+    if (r && r.ok) {
+      clearTimeout(poll); poll = null;
+      ctx.jobs[name] = { state: 'idle', reason: 'cancelled' };
+      drawBanners();
+      say(out.message || 'Stopped waiting. Nothing was restarted, and the changes are still waiting.');
+      return;
+    }
     say(out.message || 'That could not be stopped just now.');
   };
   ctx.discard = async (name) => {

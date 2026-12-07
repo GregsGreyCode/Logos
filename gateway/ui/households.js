@@ -35,10 +35,11 @@ export function householdsPage(body) {
   const addRow = actionRow({ title: 'New household', short: 'Its own agent, shared calendars and lists.', label: 'Add', btnCls: 'hh-add',
     onClick: () => nameSheet({ title: 'New household', id: 'hh-new-name', submit: 'Add household',
       onSave: (n) => send(PATH, 'POST', { name: n }, `${n} added. Move people into it below.`) }) });
+  const addGroup = group('', { label: 'New household' }, addRow);
   body.replaceChildren(blocks({ cls: 'hh-page', attrs: { 'aria-label': 'Households' } },
     intro({ title: 'Households', short: 'People outside a household see none of its calendars.',
       more: 'Each household has its own agent, shared calendars and lists. A household admin manages its agents, permissions and speaker; only whoever manages Logos adds or removes people and households.' }),
-    ...list.nodes, group('', { label: 'New household' }, addRow), msg));
+    ...list.nodes, addGroup, msg));
 
   async function send(path, method, payload, done) {
     msg.textContent = 'Saving…';
@@ -46,7 +47,8 @@ export function householdsPage(body) {
     const out = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok) { msg.textContent = out.message || 'That did not save just now.'; return false; }
     data = out;
-    msg.textContent = done || 'Saved.';
+    // What the server could not do by itself (7 Dec: a chat id written by hand it cannot tell is theirs), after "moved".
+    msg.textContent = [done || 'Saved.', ...(out.notes || [])].join(' ');
     draw();
     return true;
   }
@@ -151,6 +153,10 @@ export function householdsPage(body) {
 
   function draw() {
     if (!data || !alive) return;
+    // The households file is there and cannot be read (7 Dec): the page says why nothing is listed, in the server's
+    // words (which name the file and the copy kept beside it), and offers no change, as the server would refuse it.
+    addGroup.hidden = !!data.broken;
+    if (data.broken) { list.fill(h('p', { class: 'notice hh-broken', role: 'alert' }, data.broken)); return; }
     if (!data.households.length) {
       list.fill(emptyState({ icon: 'people', heading: 'One household: everyone',
         text: 'There is no household agent here, so everyone sees everyone’s calendars. Add a household to start.' }));

@@ -97,6 +97,14 @@ def perm_grid(hid='household'):
     out['waiting'] = _perm.waiting_of(out)
     out['restart'] = {n: perm_job(n) for n in _PERM_JOBS if n in _PERM_SHOWN[hid]}
     out['editable'] = any((c.get('edit') or {}).get('options') for ar in out['areas'] for ab in ar['abilities'] for c in ab['cells'].values())
+    # 7 Dec: a table that cannot be read (PUT {reset, unreadable: 'copy' | 'lost'}), as permissions.view says it.
+    _how = _pt.state(_PERM_ENV, hid)
+    if _how:
+        if _how == 'lost':
+            out.update(_perm.derive(_PERM_AGENTS, _PERM_SHOWN[hid], _PERM_ENV, {'gary': {'logos_net_example_org_443': {}}},
+                                    levels={n: dict(_pt.CLOSED) for n in _PERM_SHOWN[hid]}, waiting={}))
+            for _a in out['agents']: _a['yours'] = _a['name'] in ('gary', 'household')
+        out.update(table={'state': _how, 'message': _perm.UNREADABLE[_how]}, editable=False, waiting=[])
     return out
 # A restart in this fake takes two looks (GET …/restart): "restarting", then over. checks/permissions_restart.mjs says
 # how it should go with PUT {reset, busy: [agents in the middle of a reply], fail: [agents that do not come back]}.
@@ -108,8 +116,8 @@ def perm_job(name):
 def perm_cancel(body):          # 7 Dec: a wait for idle can be stopped (permission_restart.handle_cancel)
     j = _PERM_JOBS.get(body.get('agent'))
     if not j or j['state'] != 'waiting': return 409, {'error': 'nothing_waiting', 'message': 'Nothing is waiting for that agent to be idle.'}
-    j.update(state='failed', reason='cancelled', message='Not restarted: you stopped the wait. The changes are still waiting.')
-    return 200, perm_job(body.get('agent'))
+    del _PERM_JOBS[body.get('agent')]      # not a failure: nothing of it is kept, and the page goes back to what waits
+    return 200, {'state': 'idle', 'cancelled': True, 'message': 'Stopped waiting. Nothing was restarted, and the changes are still waiting.'}
 def perm_restart(body):
     name, hid = body.get('agent'), body.get('household') or 'household'
     w = next((x for x in perm_grid(hid)['waiting'] if x['agent'] == name), None)
@@ -141,7 +149,17 @@ def perm_put(body):
         _PERM_JOBS.clear(); _PERM_BUSY.clear(); _PERM_FAIL.clear(); _PERM_STOPPED.clear()
         _PERM_BUSY.update(body.get('busy') or []); _PERM_FAIL.update(body.get('fail') or [])
         _PERM_STOPPED.update(body.get('stopped') or [])
-        _pt.save(_PERM_ENV, hid, {'agents': {}, 'log': []}); return 200, perm_grid(hid)
+        _file = _pt.folder(_PERM_ENV) / f'{hid}.json'
+        _file.unlink(missing_ok=True)           # (one made unreadable below is not saved over: taken away first)
+        _pt.save(_PERM_ENV, hid, {'agents': {}, 'log': []})
+        if body.get('unreadable'):              # 'copy': a lowered cell in its last good copy; 'lost': no copy at all
+            _pt.save(_PERM_ENV, hid, {'agents': {'gary': {'calendar.own_write': 'none'}}, 'log': []})
+            _file.write_text('{"agents": {"gary"')
+            if body['unreadable'] == 'lost':
+                for _s in ('.json.good', '.json.bak'): _file.with_suffix(_s).unlink(missing_ok=True)
+        return 200, perm_grid(hid)
+    if _pt.state(_PERM_ENV, hid):
+        return 502, {'error': 'not_applied', 'message': 'Nothing was changed: the permissions of this household could not be read.'}
     grid = perm_grid(hid)
     data = _pt.load(_PERM_ENV, hid)
     try:
@@ -517,7 +535,7 @@ FAKE['/api/v2/household-words'] = {'max': 100, 'words': [
 FAKE['/api/v2/household-words/names'] = {'names': [{'name': 'Carnac', 'from': 'place'}, {'name': 'Zélie', 'from': 'birthday'},
   {'name': 'Quill', 'from': 'agent'}], 'left_out': []}
 # Settings › Households (F50): the one household, as on an install that never made a second (checks/households.mjs).
-FAKE['/api/v2/households'] = {'walls': True, 'saved': False, 'outside': [], 'addons': [], 'households': [
+FAKE['/api/v2/households'] = {'walls': True, 'saved': False, 'outside': [], 'addons': [], 'broken': '', 'households': [
   {'id': 'household', 'name': 'Household', 'first': True, 'agent': 'household', 'agent_name': 'Household agent', 'agent_state': 'running',
    'addons': {}, 'lists_mode': 'live', 'members': [{'username': 'bela', 'display_name': 'Béla'}, {'username': 'gary', 'display_name': 'Gary'}]}]}
 # People (F38): an admin's view with someone invited and someone removed, one person's page, the admin actions.
