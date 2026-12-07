@@ -100,7 +100,9 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  noticeboard_poll:                # the sandbox's own scripts ask "anything new?" and "anything urgent?"
+  noticeboard_poll:                # the sandbox's own scripts ask "anything new?" and "anything urgent?";
+                                   # the check fetches what is new before its model runs (/peek) and,
+                                   # once it has answered, marks that read (/seen, from the job-limits plugin)
     endpoints:
       - host: 192.0.2.1
         port: 8092
@@ -110,6 +112,8 @@ network_policies:
         rules:
           - allow: {method: GET, path: /pending}
           - allow: {method: GET, path: /urgent}
+          - allow: {method: GET, path: /peek}
+          - allow: {method: POST, path: /seen}
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

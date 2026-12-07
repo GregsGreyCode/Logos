@@ -21,7 +21,8 @@ below never lets a word of a message out of the agent's volume:
   from its own name, "todo_write" as "todo write"; never what it was asked or answered), its finish reason (one of a few known words) and *whether* it says
   the AI computer was off;
   from a session only its id, where it came from and the Matrix name of who it is with (to decide who may see it);
-- from ``cron/executions.db`` each run's job, status and times, and *whether* its error was the AI computer being off;
+- from ``cron/executions.db`` each run's job, status and times, and *whether* its error was the AI computer being off
+  or Logos stopping it (it went round in circles, or ran out of steps: one fixed word);
   from ``cron/jobs.json`` each job's name and whether it uses the model; from ``waitlist.json`` which conversations
   wait for the AI computer, and from ``.rerun_after_outage`` which failed jobs were already run again.
 
@@ -66,6 +67,8 @@ TOOL_PREFIXES = {
     "mcp_homelab_alerts_": "homelab alerts", "mcp_advisor_": "Claude Advisor", "mcp_logos_web_": "web reader",
 }
 OTHER_TOOL = "a tool"
+# A failed job Logos stopped (infra/agent-plugins/logos-job-limits, 7 Dec), found by these words in its error.
+STOPPED = (("loop", "went round in circles"), ("cap", "ran out of steps"))
 
 # The reader. Python in the agent's own image; prints one JSON object. Nothing in it reads a message's content
 # into Python: the SQL turns it into yes/no answers first (tested: tests/unit/test_run_timeline.py).
@@ -89,6 +92,7 @@ def spell(name):
         return (server.replace("-", " ") + (": " + tool.replace("_", " ").replace("-", " ") if tool else "")).strip()[:40]
     return " ".join(n.replace("-", "_").replace(".", "_").split("_")).strip()[:40]
 OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")   # marks to find, not words shown: the last is in older outputs
+STOPPED = __STOPPED__   # why Logos stopped a job: the fixed words its plugin writes (logos-job-limits EVIDENCE)
 FINISH = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
 def at(s):
     try: return datetime.fromisoformat(str(s)).timestamp()
@@ -128,11 +132,14 @@ if c:
 e = db(os.path.join("cron", "executions.db"))
 if e:
     day = datetime.fromtimestamp(SINCE - 86400).strftime("%Y-%m-%d")
-    for jid, status, claimed, started, finished, off in e.execute(
-            "select job_id, status, claimed_at, started_at, finished_at, " + off_sql("error") + " from executions where claimed_at >= ?", OFF + (day,)):
+    # Why Logos stopped a job (logos-job-limits EVIDENCE): a fixed word, never the error itself.
+    stopped = "case " + " ".join("when instr(coalesce(error, ''), ?) > 0 then ?" for _ in STOPPED) + " else '' end"
+    for jid, status, claimed, started, finished, off, why in e.execute(
+            "select job_id, status, claimed_at, started_at, finished_at, " + off_sql("error") + ", " + stopped +
+            " from executions where claimed_at >= ?", OFF + tuple(x for w, m in STOPPED for x in (m, w)) + (day,)):
         t = at(started) or at(claimed)
         if t >= SINCE:
-            out["executions"].append([str(jid), str(status), t, at(finished), int(bool(off))])
+            out["executions"].append([str(jid), str(status), t, at(finished), int(bool(off)), str(why or "")])
 try:
     data = json.load(open(os.path.join(H, "cron", "jobs.json")))
     jobs = data.get("jobs", data) if isinstance(data, dict) else data
@@ -148,7 +155,7 @@ except Exception: pass
 try: out["rerun"] = [l.strip() for l in open(os.path.join(H, ".rerun_after_outage")) if l.strip()]
 except Exception: pass
 print(json.dumps(out))
-'''
+'''.replace("__STOPPED__", repr(STOPPED))
 
 
 def parse(out: str) -> Optional[dict]:
@@ -263,6 +270,7 @@ def _queued_jobs(jobs: Mapping[str, Mapping[str, Any]], rerun: List[str], now: f
         return set()
 
 
+STOPPED_WHY = tuple(why for why, _words in STOPPED)
 EXEC_OUTCOME = {"completed": "done", "failed": "failed", "unknown": "failed", "cancelled": "stopped", "missed": "missed",
                 "claimed": "working", "running": "working"}
 
@@ -295,9 +303,10 @@ def build(raw: Mapping[str, Any], now: float, stops: Optional[List[float]] = Non
     queued = _queued_jobs(jobs, list(raw.get("rerun") or []), now)
     checks: Dict[str, int] = {}
     latest_failed: Dict[str, dict] = {}
-    for jid, status, started, finished, off in sorted(raw.get("executions") or [], key=lambda e: e[2]):
+    for jid, status, started, finished, off, *more in sorted(raw.get("executions") or [], key=lambda e: e[2]):
         job = jobs.get(jid) or {}
         outcome = EXEC_OUTCOME.get(status, "failed")
+        stopped = more[0] if more and more[0] in STOPPED_WHY else ""
         session = None
         for r in cron_runs.get(jid, []):
             if not r.get("_used") and abs(r["start"] - started) <= MATCH_SECONDS:
@@ -310,7 +319,8 @@ def build(raw: Mapping[str, Any], now: float, stops: Optional[List[float]] = Non
         run = {"start": started, "end": finished or (session or {}).get("end") or started, "kind": "job", "job": jid,
                "sid": (session or {}).get("sid", ""), "source": "cron", "who": "", "tools": (session or {}).get("tools", 0),
                "used": list((session or {}).get("used") or []),
-               "outcome": outcome, "why": "ai_off" if outcome == "failed" and (off or (session or {}).get("why") == "ai_off") else "",
+               "outcome": outcome,
+               "why": ("ai_off" if off or (session or {}).get("why") == "ai_off" else stopped) if outcome == "failed" else "",
                "no_model": bool(job.get("no_agent"))}
         if outcome == "failed":
             latest_failed[jid] = run

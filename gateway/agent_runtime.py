@@ -1582,7 +1582,7 @@ class AgentRuntime:
         """Install the brain jobs: an hourly git commit (no model) and the nightly consolidation.
         ``paused``: the managed jobs the household's permissions table leaves out (gateway/permission_table.shape,
         its ``jobs``: a job whose subject the agent may no longer touch); they come back when the cell is raised."""
-        for script in ("brain_commit.sh", "brain_inbox_state.sh", "brain_index.py", "noticeboard_state.py",
+        for script in ("brain_commit.sh", "brain_inbox_state.sh", "brain_index.py", "noticeboard_state.py", "noticeboard_peek.py",
                        "noticeboard_urgent.py", "briefing_today.py", "briefing_check.py",
                        "carry_monitor_state.py", "rerun_after_outage.py", "model_watch.py",
                        "changes_facts.py", "changes_check.py", "changelog_book.py", "lists_mirror.py", "vault_digest.py",
@@ -1629,9 +1629,11 @@ class AgentRuntime:
             # Every ten minutes a script asks the noticeboard whether anything new is waiting. The
             # model runs only when it is, and what it reports goes to the person (or stays silent).
             # The schedules live in noticeboard_host, which also tells the noticeboard (when will it be read).
+            # 7 Dec: noticeboard_peek.py puts what is new into the prompt before the model runs (a check's model
+            # never called read_messages); it stays unread until the check has answered (logos-job-limits).
             deliver = delivery(agent)
             self.sbx(name, f'{HERMES} cron create --name noticeboard-check '
-                           f'--monitor-script noticeboard_state.py --timezone {tz} '
+                           f'--monitor-script noticeboard_state.py --script noticeboard_peek.py --timezone {tz} '
                            f'--deliver {deliver} --failure-deliver local "{at("noticeboard-check", nbh.CHECK_SCHEDULE)}" "$(cat)"',
                      input=noticeboard_check_prompt(self.jobs_dir, agent, self.member_agents(name, agent)))
             # Every minute, no model: an urgent message is shown to the person at once.

@@ -374,6 +374,54 @@ class TestHttp:
         assert get("/history")[0] == 401
         assert get("/history", "tok-gary") == (200, {"agent": "gary", "messages": []})
 
+    def test_peek_and_seen_over_http_need_the_token_and_touch_only_your_own(self, board, url):
+        """7 Dec: the noticeboard check's script fetches what is new (GET /peek) and the job-limits plugin marks it
+        read once the check answered (POST /seen), both on the poll port."""
+        sent = board.send("gary", "bela", "fyi", "The boiler man comes Friday.")
+        other = board.send("gary", "household", "fyi", "Not Béla's.")
+
+        def call(method, path, token=None, body=None):
+            req = urllib.request.Request(url + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                         headers={"Content-Type": "application/json",
+                                                  **({"Authorization": f"Bearer {token}"} if token else {})})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                return e.code, None
+        assert call("GET", "/peek")[0] == 401 and call("POST", "/seen", body={"ids": [sent["id"]]})[0] == 401
+        status, got = call("GET", "/peek", "tok-bela")
+        assert status == 200 and [m["id"] for m in got["messages"]] == [sent["id"]]
+        assert board.pending("bela")["unread"] == 1                               # a peek marks nothing
+        assert call("POST", "/seen", "tok-bela", body=["x"])[0] == 400
+        assert call("POST", "/seen", "tok-bela", {"ids": [sent["id"], other["id"]]}) == (200, {"marked": 1})
+        assert board.pending("bela")["unread"] == 0 and board.pending("household")["unread"] == 1   # not someone else's
+
+
+class TestPeekAndSeen:
+    def test_a_peek_is_what_read_would_give_and_marks_nothing(self, board):
+        q = board.send("gary", "bela", "question", "Free on Saturday?")
+        peeked = board.peek("bela")
+        assert peeked == board.peek("bela") and board.pending("bela")["unread"] == 1
+        assert board.read("bela") == peeked                     # read gives the same, and then marks it read
+        assert board.peek("bela")["messages"] == [] and [w["id"] for w in board.peek("bela")["waiting_for_your_answer"]] == [q["id"]]
+
+    def test_seen_marks_only_the_ids_given_and_tells_an_expiry_once(self, board):
+        clock = board.clock_obj
+        asked = board.send("gary", "bela", "question", "Free on Saturday?")
+        clock.t += nb.DAY + 60                                   # Gary's question lapsed unanswered
+        first = board.send("bela", "gary", "fyi", "Back home.")
+        peeked = board.peek("gary")
+        assert [m["id"] for m in peeked["messages"]] == [first["id"]]
+        assert [m["id"] for m in peeked["expired_requests"]] == [asked["id"]]
+        later = board.send("bela", "gary", "fyi", "Arrived while the check ran.")
+        assert board.seen("gary", [first["id"]], [asked["id"]]) == {"marked": 1}
+        again = board.peek("gary")
+        assert [m["id"] for m in again["messages"]] == [later["id"]]             # not marked: it was not shown
+        assert again["expired_requests"] == []                                    # told once
+        assert board.seen("gary", [first["id"]], [asked["id"]]) == {"marked": 0}
+        assert board.seen("gary", "1,2", None) == {"marked": 0} and board.seen("gary", [True, "3"]) == {"marked": 0}
+
 
 class Done:
     def __init__(self, returncode=0):

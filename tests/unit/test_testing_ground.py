@@ -235,6 +235,10 @@ def test_the_proposal_lists_what_is_needed_and_what_no_longer_is():
     back = tg.changes("qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b", reg, [])
     assert {e["id"] for e in back["no_longer_needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser"}
     assert back["pc_settings"] is None
+    # 7 Dec: an id as the agents give it to the model gateway (its provider first) matches the same entries.
+    penalty = next(e for e in reg if e["id"] == "guard-presence-penalty")
+    assert tg.applies(penalty, "lm-studio/qwen/qwen3.6-35b-a3b") and tg.applies(penalty, "qwen/qwen3.6-35b-a3b")
+    assert not tg.applies(penalty, "lm-studio/qwen/qwen4-35b-a3b") and not tg.applies(penalty, "qwen3.6-35b-a3b")
 
 
 def test_only_a_winning_night_proposes_and_admins_are_told(store):

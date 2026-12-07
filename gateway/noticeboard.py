@@ -311,44 +311,79 @@ class Board:
             return ans["decision"]
         return "expired" if now - row["ts"] > DAY else "open"
 
+    def _gather(self, me: str, now: float) -> Dict[str, Any]:
+        """What :meth:`read` returns, changing nothing."""
+        out = []
+        for r in self.db.execute("SELECT * FROM messages WHERE recipient = ? AND read_at IS NULL ORDER BY id",
+                                 (me,)).fetchall():
+            expired = r["kind"] in REQUEST_KINDS and now - r["ts"] > DAY
+            m = self._present(r, expired)
+            if r["kind"] in REQUEST_KINDS and self.status_of(r, now) in ANSWER_DECISIONS:
+                # Its person already answered it (from the dashboard) before the agent looked.
+                m["expects"] = "Nothing: your person has already answered this one. Do not tell them again."
+                m["already_answered"] = True
+            out.append(m)
+        lapsed = []
+        for r in self.db.execute(
+                "SELECT * FROM messages WHERE sender = ? AND kind IN ('question','shared_change','reminder') "
+                "AND ts <= ? AND ts > ? ORDER BY id", (me, now - DAY, now - 3 * DAY)).fetchall():
+            if self.status_of(r, now) == "expired" and not self._expiry_told(me, r["id"]):
+                lapsed.append({"id": r["id"], "to": r["recipient"], "kind": r["kind"], "text": r["text"],
+                               "note": f"{self.display(r['recipient'])} did not answer within 24 hours."})
+        # Requests already read but still waiting for this agent's answer. They are repeated on
+        # every read so the agent can answer later, in any conversation, once its person decides.
+        new_ids = {m["id"] for m in out}
+        waiting = [self._present(r, False) for r in self.db.execute(
+            "SELECT * FROM messages WHERE recipient = ? AND kind IN ('question','shared_change','reminder') "
+            "AND ts > ? ORDER BY id", (me, now - DAY)).fetchall()
+            if r["id"] not in new_ids and self.status_of(r, now) == "open"]
+        return {"messages": out, "waiting_for_your_answer": waiting, "expired_requests": lapsed,
+                "you_can_write_to": self.directory(me)}
+
+    def _expiry_told(self, me: str, rid: int) -> bool:
+        return bool(self.db.execute("SELECT 1 FROM events WHERE event = 'expiry_told' AND agent = ? AND detail = ?",
+                                    (me, json.dumps({"id": rid}))).fetchone())
+
+    def _mark(self, me: str, now: float, ids: List[int], expired: List[int]) -> int:
+        """``ids`` (messages to ``me``) read, ``expired`` (``me``'s own lapsed requests) told. Returns how many were
+        newly read."""
+        read = 0
+        for rid in ids:
+            read += self.db.execute("UPDATE messages SET read_at = ? WHERE id = ? AND recipient = ? AND read_at IS NULL",
+                                    (now, rid, me)).rowcount
+        told = []
+        for rid in expired:
+            row = self.db.execute("SELECT * FROM messages WHERE id = ? AND sender = ?", (rid, me)).fetchone()
+            if row is not None and self.status_of(row, now) == "expired" and not self._expiry_told(me, rid):
+                self._event(me, "expiry_told", id=rid)
+                told.append(rid)
+        if read or told:
+            self._event(me, "read", ids=list(ids))
+        self.db.commit()
+        return read
+
     def read(self, me: str) -> Dict[str, Any]:
         """New messages for ``me`` (marked read), plus requests ``me`` sent that expired unanswered."""
         with self._lock:
             now = self.clock()
-            rows = self.db.execute("SELECT * FROM messages WHERE recipient = ? AND read_at IS NULL ORDER BY id",
-                                   (me,)).fetchall()
-            out = []
-            for r in rows:
-                expired = r["kind"] in REQUEST_KINDS and now - r["ts"] > DAY
-                m = self._present(r, expired)
-                if r["kind"] in REQUEST_KINDS and self.status_of(r, now) in ANSWER_DECISIONS:
-                    # Its person already answered it (from the dashboard) before the agent looked.
-                    m["expects"] = "Nothing: your person has already answered this one. Do not tell them again."
-                    m["already_answered"] = True
-                out.append(m)
-            self.db.execute("UPDATE messages SET read_at = ? WHERE recipient = ? AND read_at IS NULL", (now, me))
-            lapsed = []
-            for r in self.db.execute(
-                    "SELECT * FROM messages WHERE sender = ? AND kind IN ('question','shared_change','reminder') "
-                    "AND ts <= ? AND ts > ? ORDER BY id", (me, now - DAY, now - 3 * DAY)).fetchall():
-                if self.status_of(r, now) == "expired" and not self.db.execute(
-                        "SELECT 1 FROM events WHERE event = 'expiry_told' AND agent = ? AND detail = ?",
-                        (me, json.dumps({"id": r["id"]}))).fetchone():
-                    lapsed.append({"id": r["id"], "to": r["recipient"], "kind": r["kind"], "text": r["text"],
-                                   "note": f"{self.display(r['recipient'])} did not answer within 24 hours."})
-                    self._event(me, "expiry_told", id=r["id"])
-            if out or lapsed:
-                self._event(me, "read", ids=[m["id"] for m in out])
-            # Requests already read but still waiting for this agent's answer. They are repeated on
-            # every read so the agent can answer later, in any conversation, once its person decides.
-            new_ids = {m["id"] for m in out}
-            waiting = [self._present(r, False) for r in self.db.execute(
-                "SELECT * FROM messages WHERE recipient = ? AND kind IN ('question','shared_change','reminder') "
-                "AND ts > ? ORDER BY id", (me, now - DAY)).fetchall()
-                if r["id"] not in new_ids and self.status_of(r, now) == "open"]
-            self.db.commit()
-            return {"messages": out, "waiting_for_your_answer": waiting, "expired_requests": lapsed,
-                    "you_can_write_to": self.directory(me)}
+            got = self._gather(me, now)
+            self._mark(me, now, [m["id"] for m in got["messages"]], [m["id"] for m in got["expired_requests"]])
+            return got
+
+    def peek(self, me: str) -> Dict[str, Any]:
+        """What :meth:`read` would return now, marking nothing (7 Dec). The noticeboard check's script fetches it
+        before the model runs, so the model's one job is to act on it; :meth:`seen` marks it read once the check
+        has answered. A check that fails leaves it unread, so the next check shows it again."""
+        with self._lock:
+            return self._gather(me, self.clock())
+
+    def seen(self, me: str, ids: Any, expired: Any = ()) -> Dict[str, int]:
+        """After a check handled what :meth:`peek` gave it: those messages read, those lapsed requests told. Only
+        ``me``'s own: an id of anyone else's message changes nothing."""
+        def ints(v: Any) -> List[int]:
+            return [int(i) for i in (v if isinstance(v, (list, tuple)) else []) if isinstance(i, int) and not isinstance(i, bool)]
+        with self._lock:
+            return {"marked": self._mark(me, self.clock(), ints(ids), ints(expired))}
 
     def urgent(self, me: str) -> List[str]:
         """Lines to show ``me``'s person right now: urgent messages not yet announced. Each is
@@ -545,8 +580,8 @@ def handle_rpc(board: Board, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
 
 
 def make_handler(board: Board, *, mcp: bool = True, poll: bool = True):
-    """``mcp`` serves POST /mcp (the two tools). ``poll`` serves the plain GET endpoints the
-    sandbox scripts use (/pending, /urgent). In the container they listen on separate ports so
+    """``mcp`` serves POST /mcp (the two tools). ``poll`` serves the plain endpoints the
+    sandbox uses (GET /pending, /urgent, /peek; POST /seen, after a noticeboard check answered). In the container they listen on separate ports so
     the sandbox policy can inspect the MCP port as MCP and the poll port as two GET paths."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -569,13 +604,15 @@ def make_handler(board: Board, *, mcp: bool = True, poll: bool = True):
         def do_GET(self):
             if self.path == "/health":
                 return self._send(200, {"status": "ok", "agents": sorted(board.agents)})
-            if poll and self.path.split("?")[0] in ("/pending", "/urgent", "/history"):
+            if poll and self.path.split("?")[0] in ("/pending", "/urgent", "/history", "/peek"):
                 auth = self.headers.get("Authorization", "")
                 agent = board.agent_for_token(auth[7:].strip() if auth.lower().startswith("bearer ") else "")
                 if agent is None:
                     return self._send(401, {"error": "unknown or missing token"})
                 if self.path == "/pending":
                     return self._send(200, board.pending(agent))
+                if self.path == "/peek":                       # the check's script: what is new, marking nothing
+                    return self._send(200, board.peek(agent))
                 if self.path.split("?")[0] == "/history":       # for the dashboard, on the host
                     return self._send(200, {"agent": agent, "messages": board.history(agent)})
                 return self._send(200, {"lines": board.urgent(agent)})
@@ -586,7 +623,8 @@ def make_handler(board: Board, *, mcp: bool = True, poll: bool = True):
             self._send(200, {})
 
         def do_POST(self):
-            if not mcp or self.path.rstrip("/") != "/mcp":
+            seen = poll and self.path == "/seen"               # the check answered: what it was given is read
+            if not seen and (not mcp or self.path.rstrip("/") != "/mcp"):
                 return self._send(404, {"error": "not found"})
             auth = self.headers.get("Authorization", "")
             agent = board.agent_for_token(auth[7:].strip() if auth.lower().startswith("bearer ") else "")
@@ -594,6 +632,14 @@ def make_handler(board: Board, *, mcp: bool = True, poll: bool = True):
             raw = self.rfile.read(length) if 0 < length <= 1_000_000 else b""
             if agent is None:
                 return self._send(401, {"error": "unknown or missing token"})
+            if seen:
+                try:
+                    body = json.loads(raw or b"{}")
+                except ValueError:
+                    body = None
+                if not isinstance(body, dict):
+                    return self._send(400, {"error": "a JSON object with ids"})
+                return self._send(200, board.seen(agent, body.get("ids"), body.get("expired")))
             try:
                 req = json.loads(raw)
             except ValueError:

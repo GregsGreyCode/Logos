@@ -234,7 +234,7 @@ def home(tmp_path, monkeypatch):
     members = AgentRuntime.member_agents(types.SimpleNamespace(defined=Runtime().defined, load=Runtime().load),
                                          "household", DEFS["household"])
     h = types.SimpleNamespace(
-        board=board, clock=clock, go=go, poll=poll_as, runs=runs, db=db, plugin=plugin, members=members,
+        board=board, clock=clock, go=go, poll=poll_as, poll_url=poll, runs=runs, db=db, plugin=plugin, members=members,
         agents={n: Agent(n, mcp, plugin) for n in DEFS},
         check_prompt={n: noticeboard_check_prompt(JOBS, DEFS[n], members if n == "household" else [])
                       for n in DEFS})
@@ -503,6 +503,41 @@ def test_the_rules_for_shared_changes_are_in_every_agents_instructions():
     assert "question, shared_change, reminder: DO NOT answer it now" in job
     cal = (REPO / "souls" / "_shared" / "calendar.md").read_text()
     assert "When anyone else proposes it (another agent, through the noticeboard" in cal
+
+
+def test_a_check_is_given_its_messages_and_a_failed_one_leaves_them_unread(home, monkeypatch):
+    """7 Dec: a person's check never called read_messages, went round in circles and its muddled last words reached
+    the chat. Now the check's script fetches what is new (the real /peek) into its prompt; a check that is stopped
+    leaves it unread, so the next one shows it again; a check that answers marks exactly that read (the real /seen)."""
+    import importlib.util
+    h = home
+    spec = importlib.util.spec_from_file_location("logos_noticeboard_peek_flows", JOBS / "noticeboard_peek.py")
+    peek = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(peek)
+    monkeypatch.setenv("LOGOS_NOTICEBOARD_POLL_URL", h.poll_url)
+    monkeypatch.setenv("LOGOS_NOTICEBOARD_TOKEN", TOKENS["alex"])
+
+    q = chat(h, "sam").call("send_message", to="alex", kind="question", text="Is Alex free on Saturday afternoon?")
+
+    def run(sid, answer, loops=False):
+        out = peek.text(h.poll("alex", "/peek"))
+        prompt = f"[cron notice]\n\n## Script Output\n\n```\n{out}\n```\n\n" + h.check_prompt["alex"]
+        h.agents["alex"].session(sid, "cron", prompt)
+        if loops:                                    # the same missing page, again and again
+            for _ in range(6):
+                h.plugin._check(tool_name="read_file", args={"path": "inbox/x.md"}, session_id=sid)
+        final = h.plugin._finish(response_text=answer, session_id=sid, platform="cron") or answer
+        h.plugin._after(session_id=sid, platform="cron", assistant_response=final)
+        return out, final
+
+    out, final = run("alex-check-1", "I was stuck in a loop...", loops=True)
+    assert f'"id": {q["id"]}' in out and final.startswith("[CRON_FAILURE]")
+    assert h.poll("alex", "/pending")["unread"] == 1                         # still there for the next check
+    out, final = run("alex-check-2", "Sam's agent is asking: is Alex free on Saturday afternoon?")
+    assert f'"id": {q["id"]}' in out and not final.startswith("[CRON_FAILURE]")
+    assert h.poll("alex", "/pending")["unread"] == 0 and peek.text(h.poll("alex", "/peek")) == ""
+    # Still waiting for Alex's answer, as read_messages would say.
+    assert [m["id"] for m in h.poll("alex", "/peek")["waiting_for_your_answer"]] == [q["id"]]
 
 
 # ── 3. C6: dates in email become drafts, for a second person ──────────────────────────────────────────────

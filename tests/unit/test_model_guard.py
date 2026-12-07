@@ -319,6 +319,20 @@ def test_add_presence_penalty_only_when_unset():
     assert model_guard.add_presence_penalty(path, b"[1]") == b"[1]"
 
 
+def test_presence_penalty_for_every_model_name_and_a_scheduled_job_too():
+    """7 Dec: a scheduled job that went round in circles. The guard's penalty does not look at the model's name, so the
+    agents' ids as the model gateway passes them (with the provider first) get it, and so does a job's request. Only
+    the request's own field counts: a message that mentions the word no longer leaves the request without one."""
+    path = "/v1/chat/completions"
+    for model in ("lm-studio/qwen/qwen3.6-35b-a3b", "qwen/qwen3.6-35b-a3b", "qwen/qwen4-27b"):
+        job = {"model": model, "stream": True, "messages": [
+            {"role": "user", "content": "[IMPORTANT: You are running as a scheduled cron job.] Noticeboard check."},
+            {"role": "tool", "content": "docs: the guard sets presence_penalty 1.5"}]}
+        out = json.loads(model_guard.add_presence_penalty(path, json.dumps(job).encode()))
+        assert out["presence_penalty"] == model_guard.PRESENCE_PENALTY, model
+        assert model_guard.priority(json.dumps(job).encode()) == model_guard.SCHEDULED
+
+
 # ── the queue ────────────────────────────────────────────────────────────────
 
 def run_in_thread(fn, *args):

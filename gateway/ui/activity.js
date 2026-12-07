@@ -28,7 +28,8 @@ export const OUTCOMES = {
   working: { word: 'Working…', cls: 'good' },
   skipped: { word: 'Not answered', cls: '' },   // a request nobody was meant to answer, or was allowed to: not a failure
 };
-const WHY = { ai_off: 'the AI computer was off', no_reply: 'no answer came' };
+const WHY = { ai_off: 'the AI computer was off', no_reply: 'no answer came',
+  loop: 'went round in circles, so it was stopped', cap: 'ran out of steps before it finished' };
 // Kinds of run, in the charts' fixed colour order (a kind keeps its colour whatever is filtered).
 const KINDS = [
   { key: 'chat', word: 'Chats', cls: 'k1' },

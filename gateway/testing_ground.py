@@ -453,7 +453,11 @@ def load_registry(path: Optional[Path] = None) -> List[Dict[str, Any]]:
 
 
 def applies(entry: Mapping[str, Any], model: str) -> bool:
-    return any(fnmatch.fnmatchcase(model, str(p)) for p in entry.get("models") or [])
+    """Whether a workaround is for ``model``. The registry names models as the model server does
+    ("qwen/qwen3.6*"); an id as the agents give it to the model gateway carries its provider first
+    ("lm-studio/qwen/qwen3.6-35b-a3b"), which matches too."""
+    names = [model] + ([model.split("/", 1)[1]] if model.count("/") >= 2 else [])
+    return any(fnmatch.fnmatchcase(n, str(p)) for p in entry.get("models") or [] for n in names)
 
 
 def changes(current: str, candidate: str, registry: List[Mapping[str, Any]],
