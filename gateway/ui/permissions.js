@@ -438,18 +438,18 @@ function restartBanner(ctx, name) {
     role: 'region', 'aria-label': `Restart ${shown}`, 'data-agent': name, 'data-state': running ? job.state : job.state === 'failed' ? 'failed' : busy ? 'busy' : w ? 'waiting' : 'done' },
   h('div', { class: 'apply-banner-main' }, status, ...buttons),
   w && !running ? h('ul', { class: 'perm-wait-list' }, ...w.changes.map((c) => h('li', { 'data-cell': c.cell }, waitLine(d, c)))) : '',
-  w && !running ? h('p', { class: 'apply-note' }, `A restart means about a minute without replies from ${shown}. Nothing restarts because of this page until you press it; they also take effect at ${shown}'s next restart for any other reason (an update of Logos, a change of its settings).`) : '',
+  w && !running ? h('p', { class: 'apply-note' }, `A restart means about a minute without replies from ${shown}. Nothing restarts until you press it.`) : '',
   bar);
 }
 
 // The scale, once, under the page's intro: what each level means.
 const scaleMore = (d) => [
-  'What each agent may read and do, worked out from the rules Logos and its services follow now: an agent’s definition, its settings, the household’s add-ons and the sandbox’s rules.',
+  'Worked out from what Logos and its services enforce now: each agent’s definition, its settings and the household’s add-ons.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
-  h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part. A fixed rule can never be raised, whatever is set.'),
-  h('p', {}, 'Your household’s admin (or whoever manages Logos) can lower the cells marked “can change” here, in every area that has some: a service of Logos (the calendar, house or mail service, the web reader) or Logos itself then enforces it, each time the agent asks. Lowering an agent never takes anything from its person, who still has their own screens. Nothing here gives an agent more than its definition does. A cell that cannot be changed here says why in its details.'),
+  h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part.'),
+  h('p', {}, 'A lowered agent is refused at once, and its routines stop. Where the tools it is shown must catch up, that waits for its next restart (Restart now, at the top, or any other restart). Lowering an agent never takes anything from its person. Nothing here gives an agent more than its definition does.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed, and each says why. A service refuses a lowered agent at once; its routines stop at once too. Where the tools it is shown must catch up, the page says so at the top: that happens at its next restart, and Restart now is there so you need not wait for one.'
+const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed.'
   : d.admin ? 'Read only: nothing here can be changed yet.' : 'Read only: your household’s admin can lower the cells marked “can change”.');
 
 // The element that scrolls the page around ``el``: the nearest scrolling ancestor, else the document.

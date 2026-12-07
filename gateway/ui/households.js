@@ -36,8 +36,8 @@ export function householdsPage(body) {
     onClick: () => nameSheet({ title: 'New household', id: 'hh-new-name', submit: 'Add household',
       onSave: (n) => send(PATH, 'POST', { name: n }, `${n} added. Move people into it below.`) }) });
   body.replaceChildren(blocks({ cls: 'hh-page', attrs: { 'aria-label': 'Households' } },
-    intro({ title: 'Households', short: 'Who is in which household, and its agent.',
-      more: 'Each household has its own household agent, shared calendars and lists. People outside a household see none of its calendars. A household admin manages their household’s agents, permissions and speaker; only whoever manages Logos adds or removes people and households.' }),
+    intro({ title: 'Households', short: 'People outside a household see none of its calendars.',
+      more: 'Each household has its own agent, shared calendars and lists. A household admin manages its agents, permissions and speaker; only whoever manages Logos adds or removes people and households.' }),
     ...list.nodes, group('', { label: 'New household' }, addRow), msg));
 
   async function send(path, method, payload, done) {

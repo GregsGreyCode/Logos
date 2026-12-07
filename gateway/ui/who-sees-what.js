@@ -191,16 +191,15 @@ function table(d) {
   // content, not settings rows (.st-content: as Permissions' grid): its own buttons and picker
   return h('section', { class: 'wsw-who st-content', 'aria-label': 'Who could see your things' },
     h('h2', { class: 'st-h' }, 'Who could see your things'),
-    h('p', { class: 'when st-hnote' }, 'Tap an answer for the full sentence. ', h('span', { class: 'wsw-live', 'aria-hidden': 'true' }, '●'),
-      ' worked out from your current settings; the rest is how Logos always works.'),
+    h('p', { class: 'when st-hnote' }, h('span', { class: 'wsw-live', 'aria-hidden': 'true' }, '●'),
+      ' from your current settings; the rest is how Logos always works.'),
     grid(d, ctx), picker(d, ctx));
 }
 
 export function whoSeesWhatPage(body) {
   let alive = true;
-  const top = slot(intro({ title: 'Who can see what', short: 'What others can see about you, from how Logos works today.',
-    more: ['Each answer is checked against Logos itself, and the page uses your own setup: your agents, calendars and email.',
-      'Short version: your chats, notes and email are yours and your agent’s; your own calendar is shared with your household.'] }));
+  const top = slot(intro({ title: 'Who can see what', short: 'Chats, notes and email: you and your agent. Your calendar: your household.',
+    more: 'Each answer is checked against Logos itself, using your own agents, calendars and email. Tap an answer for its full sentence.' }));
   const box = slot(loading('rows', 6));
   body.classList.add('wsw-body');
   body.replaceChildren(blocks(...top.nodes, ...box.nodes));
