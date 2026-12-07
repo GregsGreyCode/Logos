@@ -241,6 +241,7 @@ def _model_pc():
             'models': [one('example/model-a'), one('example/model-a-low', thinking='low')],
             'files': [{'path': lib + r'\Model-A-Q4_K_M.gguf', 'size': 21 * 2**30}, {'path': lib + r'\mmproj-Model-A.gguf', 'size': 9 * 2**28},
                       {'path': lib + r'\Model-B-Q4_K_M.gguf', 'size': 17 * 2**30}, {'path': lib + r'\mmproj-Model-B.gguf', 'size': 9 * 2**28}],
+            'downloads': [], 'catalogue': [{'id': 'example/model-c', 'name': 'Model C', 'note': 'For a graphics card with 16 GB.', 'size': 37 * 2**30, 'have': False}],
             'choices': {'thinking': ['default', 'off', 'low', 'high', 'xhigh'], 'kv_cache': ['f16', 'q8_0', 'q4_0']}}
 MODEL_PC = {'v': None, 'asked': []}
 def model_pc_api(method, p, body):
@@ -256,7 +257,10 @@ def model_pc_api(method, p, body):
         v.update(models=models, applied=False); MODEL_PC['asked'].append(['put', [m['id'] for m in models]])
         return 200, v
     action = p.rsplit('/', 1)[-1]
-    MODEL_PC['asked'].append([action])
+    MODEL_PC['asked'].append([action] + ([body.get('id')] if body.get('id') else []))
+    if action == 'download':
+        v['downloads'] = [{'id': body.get('id'), 'name': 'Model C', 'got': 12 * 2**30, 'size': 37 * 2**30, 'state': 'downloading'}]; return 200, v
+    if action == 'cancel-download': v['downloads'] = []; return 200, v
     if action == 'restart': v['applied'] = False; return 200, v
     if action == 'link':
         v.update(linked=True); tok = 'made-up-token-for-the-check'

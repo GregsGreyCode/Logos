@@ -1,14 +1,16 @@
 # logos-pc-setup.ps1: sets up a Windows PC to run the local model for Logos, in one go.
 #
-# Not run by hand: Logos gives one line to paste into PowerShell on the PC (Models > Model PC > Link the PC,
+# Not run by hand: Logos gives one line to paste into PowerShell on the PC, opened as administrator
+# (right-click Start > Terminal (Admin) or Windows PowerShell (Admin)) (Models > Model PC > Link the PC,
 # or scripts/logos-models pc link). That line fetches this file from your own Logos and runs it with
 # Logos's address and this PC's token. It:
 #   1. makes C:\llama and downloads llama.cpp (the build for this PC's graphics card) and llama-swap into
 #      it, from their GitHub releases. Skipped when they are there already; -Update downloads them again.
 #   2. fetches the watcher (logos-gpu-watch.ps1) from Logos and makes it start when you sign in.
 #   3. writes C:\llama\logos-link.json: Logos's address and this PC's token.
-#   4. lets the local network reach the model server through Windows Firewall (the one step that asks for
-#      an administrator; say no and the rest still works, but Logos cannot reach the model until you allow it).
+#   4. lets the local network reach the model server through Windows Firewall. This is the step that needs
+#      an administrator: in a PowerShell not opened as one, Windows asks at this point, and saying no leaves
+#      the rest working but Logos unable to reach the model. The watcher itself never runs as administrator.
 # Safe to run again: an existing config.yaml and the model files are never touched.
 # After it: add a model in Logos (Models > Model PC > Add a model). Model files (.gguf) are not downloaded here.
 param(
@@ -69,6 +71,8 @@ function Get-Build {
 }
 
 Write-Host "Setting up this PC to run the local model for Logos ($Url)"
+$Admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $Admin) { Say 'This PowerShell was not opened as administrator: Windows will ask once, for the firewall.' }
 
 if (-not ($Url -match '^https?://[^\s''"]+$')) { throw "Not an address: $Url" }
 if (-not ($Token -match '^[A-Za-z0-9_\-]{20,200}$')) { throw 'The token does not look right: copy the whole line from Logos again.' }
@@ -114,12 +118,17 @@ Say 'The watcher is running, and starts when you sign in.'
 if (Get-NetFirewallRule -DisplayName $Rule -ErrorAction SilentlyContinue) {
     Say 'Windows Firewall already lets the local network reach the model server.'
 } else {
-    Say 'Windows will ask to let the local network reach the model server (port 8080)...'
     try {
-        $cmd = "New-NetFirewallRule -DisplayName '$Rule' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -RemoteAddress LocalSubnet"
-        Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cmd
+        if ($Admin) {
+            New-NetFirewallRule -DisplayName $Rule -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -RemoteAddress LocalSubnet | Out-Null
+            Say 'Windows Firewall now lets the local network reach the model server (port 8080).'
+        } else {
+            Say 'Windows will ask to let the local network reach the model server (port 8080)...'
+            $cmd = "New-NetFirewallRule -DisplayName '$Rule' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -RemoteAddress LocalSubnet"
+            Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cmd
+        }
     } catch {
-        Say 'Not allowed: Logos cannot reach the model until you run this line again and say yes.'
+        Say 'The firewall was not changed: Logos cannot reach the model until this line is run again in a PowerShell opened as administrator.'
     }
 }
 

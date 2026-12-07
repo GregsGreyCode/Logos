@@ -12,7 +12,8 @@ One line pasted into PowerShell on the PC does all of it (7 Dec):
 
 1. In Logos: **Models › Model PC › Link the PC** (or `scripts/logos-models pc link http://<Logos address>:8091`).
    It shows the line once.
-2. Paste it into PowerShell on the PC. It fetches `infra/gpu-pc/logos-pc-setup.ps1` from your own Logos and
+2. On the PC, open PowerShell **as administrator** (right-click Start, then Terminal (Admin) or Windows
+   PowerShell (Admin)) and paste it. It fetches `infra/gpu-pc/logos-pc-setup.ps1` from your own Logos and
    runs it with Logos's address and the PC's token. That script:
    - downloads llama.cpp (CUDA 13 for an NVIDIA card with driver 580 or newer, CUDA 12 for an older driver,
      Vulkan for any other card) and llama-swap from their GitHub releases into `C:\llama`, unless they are
@@ -20,11 +21,23 @@ One line pasted into PowerShell on the PC does all of it (7 Dec):
    - fetches the watcher from Logos and makes it start when you sign in;
    - writes `C:\llama\logos-link.json` (Logos's address and the PC's token);
    - adds a Windows Firewall rule so the local network, and only it, reaches the model server on port 8080.
-     This is the one step that asks for an administrator.
+     This is the step that needs an administrator; in a PowerShell not opened as one, Windows asks at this
+     point. The watcher itself never runs as administrator. Sign in as the person who uses the PC: the
+     watcher starts when the account that ran the line signs in.
    It is safe to run again, and never touches `config.yaml` or the model files.
 3. Put a model file (`.gguf`) on the PC and give Logos the model (below). Until Logos holds at least one, the
    PC's own `config.yaml` is left alone; the first one written from Logos keeps a copy as
    `config.yaml.before-logos`.
+
+**Downloading a model** (7 Dec). Linking offers to download a model too, and **Download a model** on the card (or
+`scripts/logos-models pc download <id>`) asks at any time. Logos holds a short catalogue (`CATALOGUE` in
+`gateway/model_pc.py`: a project and file names on huggingface.co, each file's exact size, and the settings the
+model is added with). The watcher fetches the files with `curl.exe` into `C:\\llama\\models`, hidden, and goes on
+where it stopped after a restart or a lost connection; a file gets its name only when it has its full size. The
+card shows how far it is, and why not when the disk has no room. When every file is there, Logos adds the model
+with the catalogue's settings (they suit a 16 GB graphics card; change them after) and the PC serves it. A model
+already on the list keeps its settings. Logos never sends an address: the watcher only fetches from
+huggingface.co, a project and file name it checks itself. A download goes on while a game runs.
 
 The two scripts are served at `/api/v2/model-pc/setup.ps1` and `/api/v2/model-pc/watch.ps1` without a sign-in:
 they are the files in this repo and hold nothing of the household. The token is only in the pasted line. The

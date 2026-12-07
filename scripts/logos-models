@@ -25,6 +25,8 @@ watcher applies a change within about 10 seconds and restarts llama-swap by itse
   scripts/logos-models pc remove <id>              take a model off the PC's list (its files stay)
   scripts/logos-models pc restart                  restart llama-swap on the PC
   scripts/logos-models pc files                    the .gguf files the PC has
+  scripts/logos-models pc download [<id>]          the models the PC can be asked to download; with an id, ask for it
+  scripts/logos-models pc download-stop <id>       stop asking (what was fetched stays on the PC)
   scripts/logos-models pc link <Logos address>     link the PC: prints one line to paste into PowerShell there
 
 Paid providers are switched on by API keys in ~/.config/logos/models.env, for example:
@@ -160,12 +162,21 @@ def pc(args):
             if not url.startswith(("http://", "https://")) or any(c in url for c in "'\"` $;|&"):
                 sys.exit("give the address the PC reaches Logos at, for example http://192.0.2.10:8091")
             token = mp.new_token()
-            print("On the model PC, paste this one line into PowerShell (it is shown only now). It installs llama.cpp,\n"
+            print("On the model PC, open PowerShell as administrator (right-click Start > Terminal (Admin)) and paste this\n"
+                  "one line (it is shown only now). It installs llama.cpp,\n"
                   "llama-swap and the watcher where they are missing, and links the PC:\n")
             print(mp.setup_line(url, token) + "\n")
             print("A PC already set up by hand can be linked with this line alone:\n")
             print("Set-Content C:\\llama\\logos-link.json '" + '{"url":"%s","token":"%s"}' % (url, token) + "'\n")
             return 0
+        elif args[:1] == ["download"] and len(args) <= 2:
+            if len(args) == 1:
+                for k, c in mp.CATALOGUE.items():
+                    print(f"{k}: {c['name']}. {c['note']}")
+                return 0
+            mp.ask_download(args[1]); print("asked: the PC starts within about 10 seconds; `scripts/logos-models pc` shows how far it is")
+        elif args[:1] == ["download-stop"] and len(args) == 2:
+            mp.cancel_download(args[1]); print("no longer asked for; what the PC fetched stays there")
         elif args[:1] == ["files"] and len(args) == 1:
             for f in mp.view()["files"]:
                 print(f"{f['size'] / 2**30:6.1f} GB  {f['path']}")
@@ -184,6 +195,8 @@ def pc(args):
         state = "a game is running, the model is off" if v["game"] else ("llama-swap running" if v["running"] else "llama-swap not running")
         print(f"PC heard {ago} s ago ({state}); settings {'applied' if v['applied'] else 'not applied yet'}"
               + ("" if v["heard"] else "; QUIET: is the watcher running?"))
+    for d in v.get("downloads") or []:
+        print(f"  downloading {d['name']}: {d['got'] / 2**30:.1f} of {d['size'] / 2**30:.1f} GB ({d['state']})")
         if v["error"]:
             print(f"the PC left out: {v['error']}")
     for m in v["models"]:

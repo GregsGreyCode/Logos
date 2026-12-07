@@ -4,7 +4,8 @@
 #   1. asks Logos which models llama-swap should serve and with which settings (when this PC is linked,
 #      below), writes config.yaml from the answer and restarts llama-swap when the settings changed or
 #      someone pressed "Restart the model server" in Logos. So models are added, changed and restarted
-#      from Logos (Models page, or scripts/logos-models pc) and nothing is typed here.
+#      from Logos (Models page, or scripts/logos-models pc) and nothing is typed here. A model Logos asks for
+#      is downloaded from huggingface.co into C:\llama\models, in the background, going on where it stopped.
 #   2. looks for a running game:
 #      - a game starts      -> llama-swap and llama-server are stopped (the GPU memory is freed at once);
 #      - no game for 2 min  -> llama-swap is started again, hidden; the model loads on the next request.
@@ -29,7 +30,7 @@
 #   schtasks /End /TN "Logos GPU watch"
 #   schtasks /Run /TN "Logos GPU watch"
 
-$Version  = '2'                              # told to Logos, so the Models page can say the script is old
+$Version  = '3'                              # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -139,6 +140,62 @@ function Build-Entry($m) {                          # one model's lines of confi
 }
 
 # Asks Logos; writes config.yaml when its settings changed. Returns $true when llama-swap must restart.
+# ── downloads Logos asked for ───────────────────────────────────────────────
+
+$ModelsDir = Join-Path $Dir 'models'
+$script:Downloads = @()
+
+function Sync-Downloads($wanted) {
+    # Logos names files on huggingface.co: a project, a file name and the file's exact size, each checked here.
+    # curl.exe (part of Windows) fetches each into $ModelsDir as <file>.part, hidden, going on where it stopped,
+    # and the file gets its name when it has its full size. What is here is told to Logos on the next call.
+    $report = @(); $keep = @()
+    foreach ($w in @($wanted)) {
+        if (-not $w) { continue }
+        $repo = [string]$w.repo; $file = [string]$w.file; $size = 0
+        try { $size = [long]$w.size } catch { }
+        if (($repo -notmatch '^[A-Za-z0-9][A-Za-z0-9._\-]{0,95}/[A-Za-z0-9][A-Za-z0-9._\-]{0,95}$') -or
+            ($file -notmatch '^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') -or ($size -le 0)) {
+            if ($file -match '^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') { $report += @{ file = $file; got = 0; state = 'refused' } }
+            continue
+        }
+        $dest = Join-Path $ModelsDir $file; $part = "$dest.part"; $keep += $part
+        if (Test-Path $dest) { $report += @{ file = $file; got = (Get-Item $dest).Length; state = 'done' }; continue }
+        New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null
+        $got = 0
+        if (Test-Path $part) { $got = (Get-Item $part).Length }
+        $busy = @(Get-CimInstance Win32_Process -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue |
+                  Where-Object { $_.CommandLine -and $_.CommandLine.Contains($part) }).Count -gt 0
+        $state = 'downloading'
+        if (-not $busy) {
+            if ($got -eq $size) {
+                Move-Item $part $dest -Force
+                $script:FilesAt = [datetime]::MinValue           # the files are looked up again at once
+                Say "downloaded $file"
+                $state = 'done'
+            } elseif ($got -gt $size) {
+                $state = 'wrong size'                            # not the file Logos expected: left for a person to look at
+            } elseif ((Get-Item $Dir).PSDrive.Free -lt ($size - $got + 2GB)) {
+                $state = 'no room'
+            } else {
+                Start-Process curl.exe -WindowStyle Hidden -ArgumentList '-L', '--fail', '--silent', '--retry', '5',
+                    '-C', '-', '-o', $part, "https://huggingface.co/$repo/resolve/main/$file"
+                Say "downloading $file ($([Math]::Round($got / 1GB, 1)) of $([Math]::Round($size / 1GB, 1)) GB here)"
+            }
+        }
+        $report += @{ file = $file; got = $got; state = $state }
+    }
+    # A download Logos no longer asks for is stopped; what it fetched stays, so asking again goes on from there.
+    Get-CimInstance Win32_Process -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+        $line = [string]$_.CommandLine
+        if ($line.Contains($ModelsDir) -and -not ($keep | Where-Object { $line.Contains($_) })) {
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+            Say 'a download no longer asked for was stopped'
+        }
+    }
+    $script:Downloads = $report
+}
+
 function Sync-Logos($gameName) {
     $link = Read-Json $LinkFile
     if (-not $link -or -not $link.url -or -not $link.token) { return $false }
@@ -147,7 +204,7 @@ function Sync-Logos($gameName) {
     if ($state) { $applied = [string]$state.revision; $restart = [int]$state.restart }
     $body = @{ watcher = $Version; applied = $applied; restart = [Math]::Max($restart, 0); game = [string]$gameName
                running = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
-               files = @(Find-Files); error = [string]$script:SyncError } | ConvertTo-Json -Depth 4 -Compress
+               files = @(Find-Files); downloads = @($script:Downloads); error = [string]$script:SyncError } | ConvertTo-Json -Depth 4 -Compress
     try {
         $want = Invoke-RestMethod -Method Post -Uri ($link.url.TrimEnd('/') + '/api/v2/model-pc/sync') -TimeoutSec 5 `
             -Headers @{ Authorization = "Bearer $($link.token)" } -ContentType 'application/json' `
@@ -157,6 +214,7 @@ function Sync-Logos($gameName) {
         return $false
     }
     if ($script:Unreached) { Say 'Logos reached again'; $script:Unreached = $false }
+    try { Sync-Downloads $want.downloads } catch { Say "downloads: $($_.Exception.Message)" }   # never in the model's way
     $changed = $false
     $newRestart = [int]$want.restart
     if ($restart -lt 0) { $restart = $newRestart }             # first contact: an old request is not replayed
