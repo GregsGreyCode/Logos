@@ -1,6 +1,7 @@
 # Home connectors: Jellyseerr and Docmost spaces, through the homelab gate
 
-Two services on the home network that the household agent can use on the household's behalf: ask
+Two services on the home network that the agents can use on the household's behalf (the household
+agent, and each person's own agent): ask
 Jellyseerr for a film or series, and read a Docmost space. Both go through the homelab gate
 (docs/homelab-safety.md), so the rules are in code and not in the model.
 
@@ -20,14 +21,43 @@ typed arguments that Logos checks. It is not a way to "run something on the netw
 | Jellyseerr: search, list the requests | No | Reading |
 | Jellyseerr: request a film or series | **No: it goes straight through** | Asking for a film is low risk. It is limited and written down instead |
 | Docmost: see the names of the spaces on offer | No | Names only |
-| Docmost: read a space | **Yes, once for each space and agent** | A space can hold anything; whoever manages Logos decides which agent reads which |
+| Docmost: read a space | **Yes, once for each space and agent** | A space can hold anything. Whoever manages Logos decides; for a person's own agent, that person may decide too |
 | Docmost: write | Not built | Out of scope for now |
 
-**Which agents.** Those that have the gate: the household agent with `homelab: {enabled: true}`. A
-person's own agent does not have the gate, so it has no connectors (it keeps `search_docs` and
-`read_doc`, see "Docmost" below). Looking needs the gate only. Requesting a film and asking for a
-space also need `changes: true`, so lowering "Homelab menu" to Read in Settings › Permissions stops
-both, and No access stops everything.
+## Which agents, and what a person's agent does not get
+
+- **The household agent**, when it has the gate (`homelab: {enabled: true}`). Looking needs no
+  more; requesting a film and asking for a space also need `changes: true`.
+- **Each person's own agent** (one owner), with the same actions, limits, checks and records. It is
+  on by default once a connector is set up on the machine, like the skills library; `connectors: false`
+  in its definition opts it out.
+
+A person's agent gets the connectors and **nothing else of the gate**: not the menu, not one action
+from it. How that holds:
+
+- What an agent may call at the gate is an allow-list worked out by Logos from its definition
+  (`homelab_gate.ops_for`), never from what it sends: `menu`, `run` and the connectors for an agent
+  with the gate; the connectors' two ops for a person's agent. Anything else is refused at the door
+  (403), before the menu is read, and written down (`refused_not_allowed`).
+- The menu's own code refuses again (`act`, `menu_for`: "not an agent with the gate"), so no other
+  branch of the door leads to an action.
+- A person's agent cannot be given the gate by its definition: `uses_gate` is the household agent
+  only, as before.
+- Its plugin does not offer `homelab_actions` or `homelab_run` (that is for the model's sake; the
+  two points above are what hold).
+
+Its sandbox gets the same single path, `POST /api/v2/homelab/gate`, and only once a connector is set
+up on the machine.
+
+**Settings › Permissions**, Home network, "Jellyseerr and Docmost", one cell per agent: Act and tell
+(look, request, ask), Read (look only: search Jellyseerr, read the spaces it already has) or No
+access. It can only lower what the definition gives. It applies at the next call; lowering it also
+cancels that agent's questions about spaces that still wait. For the household agent, "Homelab menu"
+at Read or No access lowers its connectors the same way.
+
+**Who asked.** A person's agent has one person, so that person is recorded, taken from its
+definition (whatever the agent says). The household agent is shared, so it can only say who asked
+(`asked_by`); that is recorded as its claim, and shown as "as it says".
 
 **Practice mode** (`"live": false` in the gate's menu) covers the menu's own actions only. A
 connector is on as soon as its file is there.
@@ -51,9 +81,13 @@ chmod 600 ~/.config/logos/jellyseerr
 - `JELLYSEERR_API_KEY`: Jellyseerr › Settings › General › API Key.
 - The file must be readable only by its owner (`chmod 600`); otherwise it is not used, and Settings
   says so. It is never in git, never in a sandbox and never shown.
-- In `agents/household.yaml` (or `household.local.yaml`): `homelab: {enabled: true, changes: true}`.
-- Then `scripts/logos-agent up household`, so the agent gets the three tools. (After that, a change
-  to the file needs no restart: it is read at each call.)
+- The household agent: in `agents/household.yaml` (or `household.local.yaml`),
+  `homelab: {enabled: true, changes: true}`, then `scripts/logos-agent up household`.
+- Each person's own agent: nothing to write. Run `scripts/logos-agent up <name>` once for each (or
+  let the next update do it), so it gets the tools and its sandbox the gate's path. To leave one out,
+  put `connectors: false` in its definition before that; to turn one down or off later without a
+  restart, use Settings › Permissions.
+- After that, a change to the file needs no restart: it is read at each call.
 
 The API key acts as Jellyseerr's admin user, so a request made with it is approved in Jellyseerr at
 once and shows there under that user. Logos keeps who asked on its own side (below).
@@ -79,8 +113,9 @@ once and shows there under that user. Logos keeps who asked on its own side (bel
 
 ### What is recorded
 
-Each request: when, which agent, the title and year, the HTTP status, and who the agent says asked
-(`for`; the gate cannot check that, as it never sees the chat). In `~/.config/logos/homelab-gate.json`
+Each request: when, which agent, the title and year, the HTTP status, and who it was for (`for`): a
+person's agent's own person (`for_known`), or what the household agent said, which the gate cannot
+check, as it never sees the chat. In `~/.config/logos/homelab-gate.json`
 (0600, 30 days) and in the audit log (`homelab_jelly_requested`, `homelab_jelly_failed`). Whoever
 manages Logos sees each request in Notifications ("Requested in Jellyseerr. No approval is needed for
 these") and the latest ten in Settings › Home connectors.
@@ -127,8 +162,8 @@ DOCMOST_SPACES=House notes, Holiday plans
   member of the spaces on offer (and of those the read roots and the requests page are in), as a
   reader where it only reads. Logos's checks sit on top of that; they do not replace it. See
   "Docmost's own limits" below.
-- `homelab: {enabled: true, changes: true}` for the household agent, then
-  `scripts/logos-agent up household`, as for Jellyseerr.
+- The agents: as for Jellyseerr above (the household agent's definition and `up`; `up` once for
+  each person's agent).
 
 ### What the agent can do
 
@@ -143,6 +178,10 @@ DOCMOST_SPACES=House notes, Holiday plans
   wants to: Read the Docmost space House notes", **Approve** or **Deny**. It is the gate's own
   question, so the same people answer (Logos admins, or the menu's `approvers`), with the same limits
   (5 questions a day, 5 open, one per space, dropped after a day unanswered).
+- **A person's own agent:** its person gets the card and the alert too, and may answer it, as may
+  the admins. The person is taken from the agent's definition when it asks. That is the only thing
+  someone who does not manage Logos can answer here: never the household agent's question, another
+  person's agent's, or a change from the menu.
 - **Approve** gives that agent that space until it is taken away. **Take away**: Settings › Home
   connectors, at once.
 - **Reading** is checked at every call: the space is on offer, and approved for this agent. A page
@@ -181,8 +220,10 @@ For whoever manages Logos (`homelab_approve`):
 
 - Jellyseerr and Docmost spaces: set up, not set up, or what is wrong with the file. "Set up" means
   the file is there and reads well; the page calls nothing on the home network.
-- The requests each agent made today against the limit, and the ten latest.
-- Each agent's Docmost spaces, who approved each and when, what it has asked for, and **Take away**.
+- Every agent that has the connectors, the household agent and each person's own: the requests it
+  made today against the limit, its Docmost spaces, who approved each and when, what it has asked
+  for, **Take away**, and whether it was lowered in Settings › Permissions.
+- The ten latest requests, each with its agent and who it was for.
 
 Setting a connector up is not done on the page: it is a file on the server, because it holds an
 address and a key.

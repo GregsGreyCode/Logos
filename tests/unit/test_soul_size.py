@@ -23,7 +23,7 @@ def runtime(tmp_path):
     """The repo's agents on a machine with every optional part set up, so each soul is at its longest."""
     cfg = tmp_path / "config" / "logos"
     cfg.mkdir(parents=True)
-    (cfg / "docmost").write_text("DOCMOST_URL=https://docs.example\nDOCMOST_READ_ROOTS=r1\n")
+    (cfg / "docmost").write_text("DOCMOST_URL=https://docs.example\nDOCMOST_READ_ROOTS=r1\nDOCMOST_SPACES=Home\n")
     robot = cfg / "house-vacuum.json"
     robot.write_text(json.dumps({"entity": "vacuum.example_robot", "room_names": {"3": "Study"},
                                  "presets": {"After dinner": {"rooms": ["Kitchen", "Hall"], "mode": "hoover",

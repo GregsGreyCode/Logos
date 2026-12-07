@@ -51,6 +51,11 @@ with typed arguments checked here: ``op: "jellyseerr" | "docmost"``, ``action``,
 goes straight through, counted and written down; access to a space is a question like a change is, and the yes
 is kept in ``grants`` of the same store.
 
+A person's own agent has the connectors too (7 Dec), and nothing else of the gate: what an agent may call here is
+an allow-list worked out from its definition on this side (``ops_for``): the menu and its actions for an agent
+with the gate, the connectors' two ops for a person's agent. ``menu_for`` and ``act`` refuse an agent without the
+gate again themselves, so the menu cannot be reached through another branch of the door.
+
 Standard library only at the top: scripts/logos-agent loads this file by path (agent_runtime._sibling).
 """
 from __future__ import annotations
@@ -116,6 +121,39 @@ def uses_gate(agent: Mapping[str, Any]) -> bool:
 def may_change(agent: Mapping[str, Any]) -> bool:
     """Read only unless the definition says ``changes: true`` (and even then each change is asked)."""
     return uses_gate(agent) and settings(agent).get("changes") is True
+
+
+def person_of(agent: Mapping[str, Any]) -> str:
+    """The one person a person's own agent belongs to; "" for the household agent, a test agent, an agent with
+    several owners or none, and one that runs outside a sandbox."""
+    a = agent or {}
+    owners = a.get("owners")
+    owners = [owners] if isinstance(owners, str) else owners if isinstance(owners, list) else []
+    owners = [str(o).strip().lower() for o in owners if str(o).strip()]
+    if a.get("role") in ("household", "test") or a.get("sandbox") is False or len(owners) != 1:
+        return ""
+    return owners[0]
+
+
+def uses_connectors(agent: Mapping[str, Any]) -> bool:
+    """Who may use the connectors (Jellyseerr, Docmost spaces; gateway/home_connectors.py): an agent with the gate,
+    and a person's own agent unless its definition says ``connectors: false`` (as ``skills_library: false`` opts out
+    of the skills library). Whether a connector is set up at all is the machine's own files."""
+    a = agent or {}
+    return uses_gate(a) or (bool(person_of(a)) and a.get("connectors", True) is not False)
+
+
+def may_ask(agent: Mapping[str, Any]) -> bool:
+    """Whether it may request a film or ask for a Docmost space, not only look: the household agent with
+    ``changes: true``, as for a change from the menu; a person's own agent that has the connectors."""
+    return may_change(agent) if uses_gate(agent) else uses_connectors(agent)
+
+
+def ops_for(agent: Mapping[str, Any]) -> Tuple[str, ...]:
+    """The ops of the door this agent may call at all. Anything not listed is refused before it is looked at."""
+    if uses_gate(agent):
+        return ("menu", "run") + CONNECTOR_OPS
+    return CONNECTOR_OPS if uses_connectors(agent) else ()
 
 
 def token_for(agent: str, env: Optional[Mapping[str, str]] = None, key: Optional[bytes] = None) -> str:
@@ -289,9 +327,10 @@ def save(env: Mapping[str, str], data: Mapping[str, Any]) -> None:
 
 
 def _log(data: Dict[str, Any], now: float, agent: str, event: str, action: Mapping[str, Any] | str,
-         by: str = "", status: Optional[int] = None, rid: str = "", asked_by: str = "") -> Dict[str, Any]:
-    """One line of the log: who, when, what. Never a reply's text or a secret. ``asked_by``: who the agent says
-    asked it (a connector's request; the gate cannot check that, so it is kept apart from ``by``, who answered)."""
+         by: str = "", status: Optional[int] = None, rid: str = "", asked_by: str = "", known: bool = False) -> Dict[str, Any]:
+    """One line of the log: who, when, what. Never a reply's text or a secret. ``asked_by``: who a connector's
+    request was for, kept apart from ``by`` (who answered). ``known``: it is the one person of a person's own agent,
+    taken from its definition; otherwise it is only what the household agent said, which the gate cannot check."""
     a = action if isinstance(action, Mapping) else {"id": str(action)}
     line = {"ts": now, "agent": agent, "event": event, "action": a.get("id", ""), "label": a.get("label", ""),
             "kind": a.get("kind", ""), "by": by}
@@ -301,6 +340,8 @@ def _log(data: Dict[str, Any], now: float, agent: str, event: str, action: Mappi
         line["rid"] = rid
     if asked_by:
         line["for"] = asked_by
+        if known:
+            line["for_known"] = True
     data["log"].append(line)
     return line
 
@@ -313,17 +354,20 @@ def _tidy(data: Dict[str, Any], now: float) -> None:
     data["log"] = [l for l in data["log"] if now - float(l.get("ts") or 0) < LOG_KEEP_S]
 
 
-def cancel_open(env: Mapping[str, str], agent: str, by: str = "", now: Optional[float] = None) -> List[Dict[str, Any]]:
+def cancel_open(env: Mapping[str, str], agent: str, by: str = "", now: Optional[float] = None,
+                kinds: Optional[Tuple[str, ...]] = None) -> List[Dict[str, Any]]:
     """Drop every change this agent asked for that still waits for an answer, each with a line in the log
     (``cancelled``). Settings › Permissions calls it when the agent's "Homelab menu" is lowered to Read or No access:
     it may no longer ask for a change, so one it asked for before must not run on a later Approve. Nothing is called
-    on the homelab. Returns the log lines (none: nothing was open). Blocking."""
+    on the homelab. Returns the log lines (none: nothing was open). Blocking. ``kinds``: only questions of these
+    kinds ("space": lowering "Jellyseerr and Docmost" cancels its questions about spaces, not its menu changes)."""
     now = time.time() if now is None else now
     with _LOCK:
         data = load(env)
         _tidy(data, now)
         lines = [_log(data, now, agent, "cancelled", data["requests"].pop(rid), by=by, rid=rid)
-                 for rid, r in list(data["requests"].items()) if r.get("agent") == agent]
+                 for rid, r in list(data["requests"].items())
+                 if r.get("agent") == agent and (kinds is None or r.get("kind") in kinds)]
         if lines:
             save(env, data)
     for line in lines:
@@ -358,6 +402,8 @@ def _audit(user_id: Optional[str], line: Mapping[str, Any]) -> None:
 NOT_SET_UP = ("No homelab actions are set up, so you can do nothing on the homelab. The Household Admin looks after it; "
               "say so plainly.")
 PRACTICE = " Logos is in practice mode: nothing on the homelab was called."
+NO_MENU_TELL = ("Refused: you have no homelab menu. Only the household agent has one. Say so plainly, and do not try "
+                "another way round.")
 UNKNOWN_TELL = "There is no homelab action called {aid}. You can only use the ones homelab_actions lists: {ids}."
 READ_ONLY_TELL = ("Refused: you may only read the homelab, never change it. {label} is a change. Tell your person "
                   "that the Household Admin can do it, and do not try another way round.")
@@ -390,6 +436,8 @@ def approvers_of(menu: Mapping[str, Any], admins: List[str]) -> List[str]:
 def menu_for(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
     """What the agent may do and what became of its questions (last day). Never secrets or addresses."""
     now = time.time() if now is None else now
+    if not uses_gate(agent_def):          # a person's agent has the connectors only: nothing of the menu, ever
+        return {"actions": [], "live": False, "may_change": False, "your_requests": [], "tell": NO_MENU_TELL}
     menu = load_menu(env)
     changes = may_change(agent_def)
     actions = [{"id": a["id"], "label": a["label"], "kind": a["kind"],
@@ -455,6 +503,12 @@ def act(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], action
         now: Optional[float] = None, runner: Runner = run_action) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], Dict[str, Any]]:
     """The agent's call: (its answer, the new question or None, the log line). Blocking; never raises."""
     now = time.time() if now is None else now
+    if not uses_gate(agent_def):          # checked here too, not only at the door: the menu is the gate's agents' alone
+        with _LOCK:
+            data = load(env)
+            line = _log(data, now, agent, "refused_not_allowed", str(action_id or "")[:60])
+            save(env, data)
+        return {"done": False, "reason": "not_allowed", "tell": NO_MENU_TELL}, None, line
     menu = load_menu(env)
     aid = str(action_id or "")[:60]
     action = menu["actions"].get(aid)
@@ -515,7 +569,10 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
         if req is None:
             save(env, data)
             return 404, {"error": "not_found", "message": "That has already been answered, or it ran out of time."}, None
-        if not rbac.is_admin(user, "homelab_approve") or me not in (req.get("approvers") or []):
+        # A Docmost space for a person's own agent: its person may answer too (``person`` is written on the
+        # question from the agent's definition when it is asked, never from what the agent sent). Nothing else.
+        own = req.get("kind") == "space" and bool(me) and me == req.get("person")
+        if not own and (not rbac.is_admin(user, "homelab_approve") or me not in (req.get("approvers") or [])):
             line = _log(data, now, req["agent"], "refused_not_approver", req, by=me, rid=rid)
             save(env, data)
             return 403, {"error": "forbidden", "message": "Only whoever manages Logos can answer this."}, line
@@ -574,6 +631,7 @@ EVENT_WORDS = {"done": "Done", "failed": "Did not work", "denied": "Denied", "ex
                "refused_read_only": "Refused: the agent may only read",
                "refused_limit": "Refused: too many tries", "refused_unknown": "Refused: not on the menu",
                "refused_not_approver": "Refused: someone who is not an approver tried to answer",
+               "refused_not_allowed": "Refused: an agent without the homelab menu tried to use it",
                # The connectors (gateway/home_connectors.py).
                "jelly_requested": "Requested in Jellyseerr. No approval is needed for these",
                "jelly_failed": "Jellyseerr did not take the request",
@@ -586,14 +644,15 @@ def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible:
     """For GET /api/v2/notifications: the questions (approvers only) and the week's answers and
     refusals (homelab_approve: whoever manages Logos; ``where`` is no longer used). Never a reply's text."""
     me = str(user.get("username") or "").lower()
-    if not rbac.is_admin(user, "homelab_approve"):
-        return []
+    admin = rbac.is_admin(user, "homelab_approve")
 
     def mine(agent: Any) -> bool:
         return True
     items: List[Dict[str, Any]] = []
     for r in pending(env, now):
-        if me not in (r.get("approvers") or []) or not mine(r["agent"]):
+        # Someone who does not manage Logos sees one thing only: their own agent's question about a Docmost space.
+        if not (r.get("kind") == "space" and me and me == r.get("person")) and (
+                not admin or me not in (r.get("approvers") or []) or not mine(r["agent"])):
             continue
         who = visible.get(r["agent"]) or r["agent"]
         text = (r.get("about") + ". " if r.get("about") else "") + (
@@ -602,7 +661,7 @@ def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible:
         items.append({"id": f"homelab:{r['id']}", "kind": "homelab", "type": "needs", "ts": float(r["ts"]),
                       "agent": r["agent"], "who": who, "rid": r["id"],
                       "title": f"{who} wants to: {r['label']}", "text": text})
-    for l in recent(env, since):
+    for l in recent(env, since) if admin else []:
         if l.get("event") not in EVENT_WORDS or not mine(l.get("agent")):
             continue
         who = visible.get(l["agent"]) or l["agent"]
@@ -611,7 +670,8 @@ def notification_items(env: Mapping[str, str], user: Mapping[str, Any], visible:
         items.append({"id": f"homelablog:{l['agent']}:{l.get('action')}:{int(float(l['ts']))}", "kind": "homelab_done",
                       "type": "update", "ts": float(l["ts"]),
                       "agent": l["agent"], "who": who, "title": f"Homelab: {l.get('label') or l.get('action')}",
-                      "text": text + (f" · {who} says {l['for']} asked" if l.get("for") else "")})
+                      "text": text + (f" · for {l['for']}" if l.get("for_known") else
+                                      f" · {who} says {l['for']} asked" if l.get("for") else "")})
     return items
 
 
@@ -654,6 +714,12 @@ def admins() -> List[str]:
 
 CONNECTOR_OPS = ("jellyseerr", "docmost")
 CONNECTORS_ENV = "LOGOS_HOMELAB_CONNECTORS"
+CONNECTORS_ONLY_ENV = "LOGOS_HOMELAB_CONNECTORS_ONLY"      # set for a person's agent: its plugin offers no menu tools
+CONNECTORS_CELL = "network.connectors"                     # Settings › Permissions: "Jellyseerr and Docmost"
+CONNECTORS_OFF_TELL = ("Refused: Jellyseerr and Docmost are turned off for you in Settings › Permissions (Home network). "
+                       "Whoever manages Logos, or the household's admin, can turn them back on there. Say so if asked, "
+                       "and do not try another way round.")
+ASKS_OFF_TELL = " (Requesting and asking are turned off for you in Settings › Permissions: Home network, Jellyseerr and Docmost.)"
 
 
 def connectors_set_up(env: Mapping[str, str]) -> List[str]:
@@ -691,9 +757,19 @@ async def handle_gate(request: "Any") -> "Any":
     if runtime is None or agent not in runtime.defined():
         return web.json_response({"error": "forbidden"}, status=403)
     agent_def = await asyncio.to_thread(runtime.load, agent)
-    if not uses_gate(agent_def):
+    allowed = ops_for(agent_def)
+    if not allowed:
         return web.json_response({"error": "forbidden", "tell": "You have no homelab access."}, status=403)
     env = runtime.env
+    if op not in allowed:
+        # A person's agent asking for the menu or one of its actions (its plugin never does; something else did),
+        # or an op that does not exist. Refused here, before anything of the menu is read, and written down.
+        if op in ("menu", "run"):
+            logger.warning("homelab gate: %s by agent %s refused: it has the connectors only", op, agent)
+            out, _req, line = await asyncio.to_thread(act, env, agent, agent_def, body.get("action"), [])
+            _audit(None, line)
+            return web.json_response({**out, "error": "forbidden"}, status=403)
+        return web.json_response({"error": "bad_request", "tell": "op is menu or run."}, status=400)
     # Settings › Permissions (4 Dec): "Homelab menu" lowered for it. Asked at each call. No access: nothing of the
     # menu; Read: as if its definition had no ``changes`` (a change is refused before anyone is asked).
     from gateway import permission_table
@@ -708,19 +784,27 @@ async def handle_gate(request: "Any") -> "Any":
         lowered = ""
     if op == "menu":
         return web.json_response(await asyncio.to_thread(menu_for, env, agent, agent_def))
-    if op != "run" and op not in CONNECTOR_OPS:
-        return web.json_response({"error": "bad_request", "tell": "op is menu or run."}, status=400)
     who = await asyncio.to_thread(admins)
+    asks_off = False
     if op == "run":
         out, req, line = await asyncio.to_thread(act, env, agent, agent_def, body.get("action"), who)
     else:
-        # A connector: its own fixed actions with typed arguments, checked there. The same limits on asking, the
-        # same log, and the same "Read" lowering (no request for a film, no question about a space).
+        # A connector: its own fixed actions with typed arguments, checked there. The same limits on asking and the
+        # same log. Its own cell in Settings › Permissions ("Jellyseerr and Docmost"), asked at each call: No access
+        # refuses everything, Read leaves looking (no request for a film, no question about a space). For the
+        # household agent "Homelab menu" lowered to Read does the same, as it may then ask for nothing.
         from gateway import home_connectors
+        level = await asyncio.to_thread(permission_table.level_of, env, agent, CONNECTORS_CELL)
+        if level == "none":
+            logger.info("homelab gate: %s by agent %s refused: connectors turned off in Permissions", op, agent)
+            return web.json_response({"error": "turned_off", "done": False, "reason": "turned_off",
+                                      "tell": CONNECTORS_OFF_TELL}, status=403)
+        asks_off = level == "read" and may_ask(agent_def)
         out, req, line = await asyncio.to_thread(home_connectors.handle, env, agent, agent_def, op,
-                                                 body.get("action"), body.get("args"), who)
-    if lowered and out.get("reason") == "read_only":
-        out = {**out, "tell": out["tell"] + CHANGES_OFF_TELL}
+                                                 body.get("action"), body.get("args"), who,
+                                                 None, may_ask(agent_def) and not asks_off)
+    if out.get("reason") == "read_only" and (lowered or asks_off):
+        out = {**out, "tell": out["tell"] + (ASKS_OFF_TELL if asks_off else CHANGES_OFF_TELL)}
     if line:
         _audit(None, line)
     if req is not None:

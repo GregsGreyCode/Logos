@@ -161,7 +161,7 @@ and the grid does not, the test fails.
 | Websites | Search and read the web (fixed: never the household agent); always-allowed sites; other sites (its people decide each one) | the web reader (privacy filter on what leaves), sandbox rule `web`; sandbox rules `logos_net_*`; network approvals | `web.enabled`; Settings › Sites |
 | Skills | Make and use its own; take from the household's library; share (fixed: a person's action) | hermes's skills; the skills library, sandbox rule `skills_library` | every agent; `skills_library: false` opts out |
 | Agent-to-agent | Messages; questions and reminders; asking for a shared change | the noticeboard (limits, households apart, shared changes only to the household agent), sandbox rule `noticeboard`; the noticeboard rules in the souls | `noticeboard: true`, `role` |
-| Home network | Home network and devices (fixed: none); the homelab menu; homelab alerts (both fixed: household agent only) | the sandbox's network policy, proven within `infra/agent-image/boundary.yaml` at every start; the homelab gate; homelab alerts | `homelab.enabled`, `homelab.changes`, `homelab_alerts.enabled` |
+| Home network | Home network and devices (fixed: none); the homelab menu; homelab alerts (both fixed: household agent only); Jellyseerr and Docmost (every agent's own) | the sandbox's network policy, proven within `infra/agent-image/boundary.yaml` at every start; the homelab gate; homelab alerts | `homelab.enabled`, `homelab.changes`, `homelab_alerts.enabled` |
 | Model & compute | Local model; paid cloud models (fixed: none, the brain stays local); Ask Claude (each question approved) | the model gateway (`BRAIN_STAYS_LOCAL`, `require_local_only`); Claude Advisor, sandbox rule `advisor` | `model.*`; `advisor.enabled`, `advisor.person` |
 
 Some levels rest on the agents' shared rules (the souls), not on a check in code. They are the cells
@@ -483,11 +483,13 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 
 #### Home network (done 4 Dec)
 
-Only the household agent has anything here; a person's agent never has the homelab or its alerts.
+Only the household agent has the homelab menu and its alerts; a person's agent never does. "Jellyseerr and
+Docmost" (7 Dec) is each agent's own: the household agent's and every person's agent's.
 
 | Cell | Levels offered | Enforced as |
 |---|---|---|
 | Homelab menu | No access, Read, Suggest (up to the definition's: Suggest only with `homelab.changes: true`) | By Logos's homelab gate, which asks `permission_table.level_of` at each call (`homelab_gate.handle_gate`). No access: 403 `turned_off` for the menu and for every action, with words that name Settings › Permissions. Read: the call is handled as if the definition had no `changes`, so a change is refused (`read_only`) before any admin is asked. The connectors on the gate (docs/home-connectors.md) follow the same cell: No access stops them; Read leaves searching Jellyseerr and reading approved Docmost spaces, and refuses a request for a film and a question about a space |
+| Jellyseerr and Docmost | No access, Read, Act and tell (up to the definition's: a person's agent unless `connectors: false`; the household agent with the gate, Act and tell only with `homelab.changes: true`). Nothing to lower while no connector is set up on the machine | By Logos's homelab gate at each call (`homelab_gate.handle_gate`, `permission_table.level_of`). No access: 403 `turned_off` for every connector call. Read: searching Jellyseerr and reading approved Docmost spaces stay; a request for a film and a question about a space are refused (`read_only`). Lowering it cancels its questions about spaces that still wait (`cancel_open`, kind `space`). A person's agent never reaches the menu whatever this says (`homelab_gate.ops_for`). docs/home-connectors.md |
 | Homelab alerts | No access, Read | By the alerts service. Logos writes the agents turned off to `permissions.json` beside the service's config (`AlertsHost.write_permissions`, from `permission_table.alerts_off`); the service reads it at each call (`Service.turned_off`), offers no tools and refuses `recent_alerts` and `alert_history` with words that name Settings › Permissions |
 | Home network and devices | fixed (No access) | No sandbox has a route to any home address: the network policy, proven within boundary.yaml at every start. Nothing to lower, and nothing here could raise it |
 

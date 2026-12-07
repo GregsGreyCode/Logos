@@ -33,6 +33,7 @@ logger = logging.getLogger("logos.homelab")
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 TOKEN_ENV, URL_ENV, AGENT_ENV = "LOGOS_HOMELAB_TOKEN", "LOGOS_HOMELAB_URL", "LOGOS_AGENT_NAME"
 CONNECTORS_ENV = "LOGOS_HOMELAB_CONNECTORS"
+ONLY_ENV = "LOGOS_HOMELAB_CONNECTORS_ONLY"      # a person's own agent: the connectors, never the menu
 
 ACTIONS_SCHEMA = {
     "name": "homelab_actions",
@@ -77,13 +78,19 @@ def settings() -> dict:
     return _from_env((TOKEN_ENV, URL_ENV, AGENT_ENV))
 
 
-def available() -> bool:
+def reachable() -> bool:
     return all(settings().values())
+
+
+def available() -> bool:
+    """The menu's two tools: the gate is there, and this is not an agent with the connectors only. (Hiding them is
+    for the model's sake; the gate itself refuses the menu to such an agent.)"""
+    return reachable() and not _from_env((ONLY_ENV,))[ONLY_ENV]
 
 
 def has(connector: str):
     """A check for one connector's tools: the gate is there and ``up`` found that connector set up."""
-    return lambda: available() and connector in _from_env((CONNECTORS_ENV,))[CONNECTORS_ENV].split(",")
+    return lambda: reachable() and connector in _from_env((CONNECTORS_ENV,))[CONNECTORS_ENV].split(",")
 
 
 def _post(body: dict) -> dict:
@@ -117,7 +124,7 @@ def run(args, **_kw) -> str:
 
 # ── the connectors: name -> (connector, action, description, properties, required) ──────────────────────────
 
-ASKED_BY = {"type": "string", "description": "The first name of the person in this chat who asked."}
+ASKED_BY = {"type": "string", "description": "In a shared chat: the first name of the person who asked."}
 SPACE = {"type": "string", "description": "The space's name, as docmost_spaces lists it."}
 CONNECTOR_TOOLS = {
     "jellyseerr_search": ("jellyseerr", "search", (

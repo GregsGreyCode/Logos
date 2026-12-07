@@ -31,14 +31,16 @@ export function homeConnectorsPage(body) {
     if (!alive) return;
     const j = d.jellyseerr || {}, dm = d.docmost || {}, agents = d.agents || [];
     const recent = (j.recent || []).map((r) => setRow({ title: r.title, cls: 'hc-request',
-      short: `${r.who}${r.asked_by ? `, for ${r.asked_by} (as it says)` : ''} · ${when(r.ts)}` }));
+      // Who it was for: a person's own agent has one person (known); the household agent can only say who asked.
+      short: `${r.who}${r.asked_by ? (r.known ? `, for ${r.asked_by}` : `, for ${r.asked_by} (as it says)`) : ''} · ${when(r.ts)}` }));
+    const LOWERED = { none: 'Turned off for it in Settings › Permissions.', read: 'Lowered to Read in Settings › Permissions: it cannot request or ask.' };
     const spaces = agents.map((a) => group(a.display_name, { label: `${a.display_name}: Docmost spaces`, cls: 'hc-agent', attrs: { 'data-agent': a.name },
-      note: a.waiting.length ? `Asked for ${a.waiting.join(', ')}: answer in Notifications.` : '' },
+      note: [LOWERED[a.lowered], a.waiting.length ? `Asked for ${a.waiting.join(', ')}: answer in Notifications.` : ''].filter(Boolean).join(' ') },
     ...(a.spaces.length ? a.spaces.map((s) => actionRow({ title: s.name, cls: 'hc-space', attrs: { 'data-space': s.id },
       short: `Can read every page of it. Approved by ${s.by || 'an admin'}${s.ts ? ` · ${when(s.ts)}` : ''}`,
       label: 'Take away', danger: true, btnAttrs: { 'aria-label': `Take ${s.name} away from ${a.display_name}` },
       onClick: () => takeAway(a, s) }))
-      : [setRow({ title: 'No spaces', short: 'It can read none. It asks when someone wants one read; you answer in Notifications.', cls: 'hc-none' })])));
+      : [setRow({ title: 'No spaces', short: 'It can read none. It asks when someone wants one read.', cls: 'hc-none' })])));
     list.fill(
       group('Jellyseerr', { label: 'Jellyseerr', cls: 'hc-jellyseerr' },
         setRow({ title: 'Jellyseerr', cls: 'hc-status', attrs: { 'data-set-up': String(!!j.set_up) },
@@ -67,10 +69,11 @@ export function homeConnectorsPage(body) {
     });
   }
   body.replaceChildren(blocks({ cls: 'hc-page' },
-    intro({ title: 'Home connectors', short: 'What the household agent can use on the home network: Jellyseerr and Docmost.',
-      keep: ['It never gets an address or a key: Logos makes each call for it.'],
-      more: ['Jellyseerr: the agent can look up a film or series, request one, and see how the latest requests are getting on. A request goes straight through, a few a day at most.',
-        'Docmost: the agent sees the names of the spaces on offer. It can read one only after you approve that space for it in Notifications, and you can take it away here.',
+    intro({ title: 'Home connectors', short: 'What the agents can use on the home network: Jellyseerr and Docmost.',
+      keep: ['They never get an address or a key: Logos makes each call for them.'],
+      more: ['Who: the household agent, and each person’s own agent. A person’s agent gets these two things only, never the household agent’s homelab menu. Turn it down or off for one agent in Settings › Permissions, under Home network.',
+        'Jellyseerr: an agent can look up a film or series, request one, and see how the latest requests are getting on. A request goes straight through, a few a day at most.',
+        'Docmost: an agent sees the names of the spaces on offer. It can read one only after that space is approved for it in Notifications: by you, or for a person’s own agent by that person. You can take it away here.',
         'Both are set up in files on the server, never here: see docs/home-connectors.md in the repository.'] }),
     ...list.nodes, msg));
   load();

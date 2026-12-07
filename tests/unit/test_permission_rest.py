@@ -423,12 +423,12 @@ def gate(monkeypatch, env):
         return 1
     monkeypatch.setattr(hg, "alert", alert)
 
-    def run(op, action=None, agent="household"):
+    def run(op, action=None, agent="household", args=None):
         async def go():
             app = web.Application()
             app.router.add_post(hg.PATH, hg.handle_gate)
             async with TestClient(TestServer(app)) as c:
-                r = await c.post(hg.PATH, json={"agent": agent, "token": "t-" + agent, "op": op, "action": action})
+                r = await c.post(hg.PATH, json={"agent": agent, "token": "t-" + agent, "op": op, "action": action, "args": args})
                 return r.status, await r.json()
         return asyncio.run(go())
     run.alerted = alerted
@@ -485,6 +485,85 @@ def test_lowering_the_homelab_menu_cancels_what_the_agent_had_asked_for(gate, pu
     s, out = put({"agent": "household", "cell": "network.homelab", "level": "read"})    # a raise from No access to Read
     assert "cancelled" not in out["done"][0]
     assert hg.cancel_open(env, "household", "robin") == [] and hg.cancel_open(env, "alex", "robin") == []
+
+
+def _connectors_set_up(env, monkeypatch):
+    """Jellyseerr "set up" (a file with made-up values) and a stand-in for its search, so nothing is called."""
+    import os
+    from gateway import home_connectors as hc, jellyseerr as js
+    d = hg.config_dir(env)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / js.CONFIG_FILE).write_text("JELLYSEERR_URL=http://192.0.2.30:5055\nJELLYSEERR_API_KEY=made-up-key\n")
+    os.chmod(d / js.CONFIG_FILE, 0o600)
+    found = [{"id": "movie:11", "media_type": "movie", "tmdb": 11, "title": "The Made-up Film", "year": "2021",
+              "type": "film", "status_code": 1, "status": "not requested"}]
+    sent = []
+    monkeypatch.setattr(js, "search", lambda conf, title: [dict(c) for c in found])
+    monkeypatch.setattr(js, "request", lambda conf, kind, tmdb, seasons=None: sent.append((kind, tmdb)) or {"status": 201, "new": True})
+    hc._CANDIDATES.clear()
+    return sent
+
+
+def test_the_connectors_cell_for_a_persons_agent_and_the_household_agent(gate, put, env, monkeypatch):
+    """"Jellyseerr and Docmost" (7 Dec): a person's own agent has it too, on unless its definition opts out, and only
+    once a connector is set up on the machine. Read leaves looking; No access refuses every connector call. The gate
+    asks the table at each call."""
+    g = grid(env)
+    for agent in AGENTS:                                                # nothing set up: nothing to use, nothing to lower
+        assert g["network.connectors"][agent]["level"] == "none" and "options" not in ed(g, "network.connectors", agent)
+    sent = _connectors_set_up(env, monkeypatch)
+    g = grid(env)
+    assert [g["network.connectors"][a]["level"] for a in ("alex", "robin", "household")] == ["tell", "tell", "tell"]
+    assert ed(g, "network.connectors", "alex")["options"] == ["none", "read", "tell"] and not g["network.connectors"]["alex"]["locked"]
+    assert "nothing restarts" in ed(g, "network.connectors", "alex")["applies"]
+    assert "Nothing else of the homelab gate" in json.dumps(g["network.connectors"]["alex"]["parts"])
+    assert "its person or an admin" in json.dumps(g["network.connectors"]["alex"]["parts"])
+    assert g["network.homelab"]["alex"]["locked"]                       # the menu stays the household agent's alone
+    off = p.derive({**AGENTS, "alex": {**ALEX, "connectors": False}}, sorted(AGENTS), env)
+    assert cells(off)["network.connectors"]["alex"]["level"] == "none"
+    read_only = p.derive({**AGENTS, "household": {**HOUSEHOLD, "homelab": {"enabled": True}}}, sorted(AGENTS), env)
+    assert cells(read_only)["network.connectors"]["household"]["level"] == "read"
+    assert grid(env, {"household": {"network.homelab": "read"}})["network.connectors"]["household"]["level"] == "read"
+    assert grid(env, {"household": {"network.homelab": "none"}})["network.connectors"]["household"]["level"] == "none"
+    c = grid(env, {"alex": {"network.connectors": "read"}})["network.connectors"]["alex"]
+    assert c["level"] == "read" and c["note"] == "lowered here" and c["strength"] == "checked"
+    # At the gate: as its definition gives, then Read, then No access, then back; each from the next call.
+    ask = lambda action, args=None, agent="alex": gate("jellyseerr", action, agent=agent, args=args)
+    assert ask("search", {"title": "made-up"})[1]["done"] and ask("request", {"id": "movie:11"})[1]["done"] and sent == [("movie", 11)]
+    s, out = put({"agent": "alex", "cell": "network.connectors", "level": "read"})
+    assert s == 200 and pt.load(env, "household")["agents"] == {"alex": {"network.connectors": "read"}}
+    assert ask("search", {"title": "made-up"})[1]["done"]
+    s, out = ask("request", {"id": "movie:11"})
+    assert s == 200 and out["reason"] == "read_only" and "Settings › Permissions" in out["tell"] and len(sent) == 1
+    assert gate("docmost", "ask", agent="alex", args={"space": "Home"})[1]["reason"] == "read_only" and gate.alerted == []
+    assert ask("search", {"title": "made-up"}, agent="robin")[1]["done"]                 # another agent is not lowered
+    assert put({"agent": "alex", "cell": "network.connectors", "level": "none"})[0] == 200
+    for action, args in (("search", {"title": "made-up"}), ("request", {"id": "movie:11"}), ("requests", None)):
+        s, out = ask(action, args)
+        assert s == 403 and out["error"] == "turned_off" and "Jellyseerr and Docmost are turned off" in out["tell"]
+    assert put({"agent": "alex", "cell": "network.connectors", "level": "tell"})[0] == 200
+    hc_now = ask("search", {"title": "made-up"})
+    assert hc_now[1]["done"] and pt.load(env, "household")["agents"] == {}
+    # The household agent: its own cell lowers the connectors and leaves its menu; nothing here gives more than Tell.
+    assert put({"agent": "household", "cell": "network.connectors", "level": "read"})[0] == 200
+    assert ask("request", {"id": "movie:11"}, agent="household")[1]["reason"] == "read_only"
+    assert gate("run", "restart")[1].get("asked") is True                               # its menu is as it was
+    assert put({"agent": "alex", "cell": "network.connectors", "level": "act"})[0] == 400
+    assert put({"agent": "sam", "cell": "network.connectors", "level": "none"}, role="user")[0] == 403
+    assert p.service_of("network.connectors") == "" and p.restart_kind("network.connectors") == ""
+
+
+def test_lowering_the_connectors_cancels_a_question_about_a_space_and_nothing_else(gate, put, env, monkeypatch):
+    _connectors_set_up(env, monkeypatch)
+    assert gate("run", "restart")[1].get("asked") is True               # a menu change, waiting
+    with hg._LOCK:
+        data = hg.load(env)
+        hg._ask(env, data, hg.time.time(), "household", {"id": "docmost.space:s-home", "label": "Read the Docmost space Home"},
+                ["robin"], True, kind="space", extra={"space": "s-home", "space_name": "Home"})
+    assert sorted(r["kind"] for r in hg.pending(env)) == ["change", "space"]
+    s, out = put({"agent": "household", "cell": "network.connectors", "level": "read"})
+    assert s == 200 and out["done"][0]["cancelled"] == 1
+    assert [r["kind"] for r in hg.pending(env)] == ["change"]
 
 
 def test_the_alerts_service_refuses_from_a_file_read_at_each_call(tmp_path):

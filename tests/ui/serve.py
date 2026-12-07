@@ -79,6 +79,9 @@ os.makedirs(os.path.join(_PERM_CONFIG, 'logos'))
 with open(os.open(os.path.join(_PERM_CONFIG, 'logos', 'house-vacuum.json'), os.O_WRONLY | os.O_CREAT, 0o600), 'w') as _f:
     json.dump({'entity': 'vacuum.example_robot', 'room_names': {'3': 'Study'}, 'hide_rooms': [4],
                'presets': {'After dinner': {'rooms': ['Kitchen', 'Hall'], 'mode': 'hoover'}}}, _f)
+# Jellyseerr "set up" on this made-up machine (7 Dec; docs/home-connectors.md), so "Jellyseerr and Docmost" is a real cell.
+with open(os.open(os.path.join(_PERM_CONFIG, 'logos', 'jellyseerr'), os.O_WRONLY | os.O_CREAT, 0o600), 'w') as _f:
+    _f.write('JELLYSEERR_URL=http://192.0.2.30:5055\nJELLYSEERR_API_KEY=made-up-key\n')
 _PERM_ENV = {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _PERM_CONFIG, 'LOGOS_HOME': _tempfile.mkdtemp(prefix='logos-perm-')}
 _PERM_SHOWN = {'household': ['gary', 'household', 'bela'], 'rivers': ['sam']}
 def perm_grid(hid='household'):
@@ -562,10 +565,14 @@ HEALTH_RUNS = []
 # Settings › Home connectors (7 Dec): as gateway/home_connectors.py view() answers, with made-up titles and spaces.
 def _connectors():
     return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'recent': [
-              {'ts': _NOW - 1800, 'agent': 'household', 'who': 'Household agent', 'title': 'The Made-up Film (2021)', 'asked_by': 'Bela'},
-              {'ts': _NOW - 90000, 'agent': 'household', 'who': 'Household agent', 'title': 'A Made-up Series (2019)', 'asked_by': ''}]},
+              {'ts': _NOW - 1800, 'agent': 'household', 'who': 'Household agent', 'title': 'The Made-up Film (2021)', 'asked_by': 'Bela', 'known': False},
+              {'ts': _NOW - 4000, 'agent': 'bela', 'who': "Béla's agent", 'title': 'Another Made-up Film (2024)', 'asked_by': 'bela', 'known': True},
+              {'ts': _NOW - 90000, 'agent': 'household', 'who': 'Household agent', 'title': 'A Made-up Series (2019)', 'asked_by': '', 'known': False}]},
             'docmost': {'set_up': True, 'problem': '', 'offered': ['House notes', 'Holiday plans', 'Recipes']},
-            'agents': [{'name': 'household', 'display_name': 'Household agent', 'requests_today': 1, 'waiting': ['Recipes'],
+            'agents': [{'name': 'bela', 'display_name': "Béla's agent", 'requests_today': 1, 'waiting': [], 'lowered': '',
+                        'spaces': [{'id': 's-recipes', 'name': 'Recipes', 'by': 'bela', 'ts': _NOW - 3600}]},
+                       {'name': 'gary', 'display_name': "Gary's agent", 'requests_today': 0, 'waiting': [], 'lowered': 'read', 'spaces': []},
+                       {'name': 'household', 'display_name': 'Household agent', 'requests_today': 1, 'waiting': ['Recipes'], 'lowered': '',
                         'spaces': [{'id': 's-notes', 'name': 'House notes', 'by': 'gary', 'ts': _NOW - 86400 * 3},
                                    {'id': 's-plans', 'name': 'Holiday plans', 'by': 'gary', 'ts': _NOW - 7200}]}]}
 CONNECTORS = _connectors()

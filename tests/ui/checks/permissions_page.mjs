@@ -88,7 +88,9 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   const brightTold = await page.$$eval('.perm-cell:not(.perm-dim)', (els) => [...new Set(els.map((e) => e.dataset.strength))]);
   ok(rowsTold > 0 && rowsTold < rowsAll && brightTold.join() === 'told', `${w}: "Only told to the AI" narrows the grid (${rowsAll} -> ${rowsTold} rows; ${brightTold})`);
   const toldOpen = await openIds(page);
-  ok(toldOpen.includes('calendar') && !toldOpen.includes('email') && !toldOpen.includes('network'), `${w}: the filter opens the areas with such cells, closes the rest (${toldOpen})`);
+  ok(toldOpen.includes('calendar') && !toldOpen.includes('email'), `${w}: the filter opens the areas with such cells, closes the rest (${toldOpen})`);
+  // Home network (7 Dec): a film request needs no approval, so that it is only for what a person asked rests on what the agent is told.
+  ok(toldOpen.includes('network'), `${w}: Jellyseerr and Docmost is among them (${toldOpen})`);
   ok(await page.locator('.perm-filters [data-filter="told"]').getAttribute('aria-selected') === 'true', `${w}: the chip says it is on`);
   if (w === 1440) await page.screenshot({ path: `${OUT}/permissions-${w}-told.png` });
   await page.locator('.perm-filters [data-filter="setting"]').click();

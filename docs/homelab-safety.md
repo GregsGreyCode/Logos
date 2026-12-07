@@ -108,6 +108,8 @@ it), never in git. `192.0.2.x` stands for homelab addresses:
 **Connectors (7 Dec).** A service that needs an argument (a film's title, a page's name) does not fit a menu
 of fixed requests. Jellyseerr and Docmost spaces are connectors on this same gate: a fixed list of actions with
 typed arguments that the gate checks, the same door, token, log and approvers. See docs/home-connectors.md.
+A person's own agent has those connectors too and nothing else here: the gate works out what each agent may
+call from its definition (`ops_for`), and the menu's own code refuses an agent without the gate again.
 
 **Lowered in Settings › Permissions (4 Dec).** Whoever manages Logos can lower the household agent's "Homelab
 menu" there to Read (no requests for a change) or No access (docs/permissions.md, "Home network"). The gate
