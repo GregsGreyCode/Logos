@@ -554,7 +554,7 @@ PEOPLE = {
      'detail': {'household': 'Household'}},
     {'at': _NOW - 3 * 86400, 'action': 'person_removed', 'by': 'Gary', 'by_username': 'gary', 'about': 'Dan', 'about_username': 'dan', 'detail': {}},
     {'at': _NOW - 40 * 86400, 'action': 'setup_wipe', 'by': '', 'by_username': '', 'about': '', 'about_username': '', 'detail': {}}]},
-  '/api/v2/people/ann': {'username': 'ann', 'display_name': 'Ann', 'is_admin': False, 'is_you': False, 'created_at': (_NOW - 3600) * 1000,
+  '/api/v2/people/ann': {'username': 'ann', 'display_name': 'Ann', 'exportable': True, 'is_admin': False, 'is_you': False, 'created_at': (_NOW - 3600) * 1000,
     'last_login': (_NOW - 60) * 1000, 'state': 'active', 'busy': None, 'email': 'ann@example.org', 'removable': True, 'not_removable_because': None,
     'steps': [{'id': 'account', 'label': 'Account', 'state': 'ok', 'detail': 'Signed in for the first time'},
               {'id': 'chat', 'label': 'Chat account (the Logos chat)', 'state': 'ok', 'detail': '@ann:test, with the same password'},
@@ -585,6 +585,37 @@ PEOPLE_ADMIN = {'is_admin': True,
     'invited': [{'username': 'cleo', 'display_name': 'Cléo', 'state': 'invited', 'invite_expires': _NOW + 6 * 86400}],
     'removed': [{'username': 'dan', 'display_name': 'Dan', 'state': 'removed', 'delete_after': _NOW + 29 * 86400}],
     'offers': {'chat': True, 'calendar': True, 'household': True, 'email': True, 'matrix_server': 'test'}}
+# Export an agent (7 Dec; gateway/agent_export_api.py): Gary and Ann have an agent of their own; a file is ready two
+# looks after it was asked for. What was posted is kept for the check to read (/__exports).
+EXPORTS = {'gary': {'job': None, 'exports': [], 'looks': 0}, 'ann': {'job': None, 'exports': [{'id': 'aaaaaaaaaaaaaaaa', 'username': 'ann',
+    'created': _NOW - 86400, 'expires': _NOW + 6 * 86400, 'by': 'Gary', 'bytes': 734003200, 'parts': []}], 'looks': 0}, 'posted': [], 'deleted': []}
+def exports_api(method, p, body):
+    m = re.fullmatch(r'/api/v2/people/([a-z-]+)/exports(?:/([0-9a-f]{16})(/download)?)?', p)
+    if not m: return None
+    who, eid, down = m.groups()
+    if who not in EXPORTS or who in ('posted', 'deleted'):
+        return 200, {'username': who, 'can': False, 'why_not': 'They have no agent of their own here.', 'min_passphrase': 10, 'keep_days': 7, 'job': None, 'exports': []}
+    st = EXPORTS[who]
+    if method == 'GET' and down: return 200, b'LOGOSAGX-not-a-real-export'
+    if method == 'GET':
+        if st['job'] and st['job']['state'] == 'running':
+            st['looks'] += 1
+            st['job']['label'] = 'Encrypting the file'
+            if st['looks'] >= 2:
+                st['job'] = {'state': 'done', 'label': 'Ready', 'id': 'bbbbbbbbbbbbbbbb'}
+                st['exports'].insert(0, {'id': 'bbbbbbbbbbbbbbbb', 'username': who, 'created': _NOW, 'expires': _NOW + 7 * 86400, 'by': 'Gary', 'bytes': 52428800, 'parts': []})
+        running = bool(st['job'] and st['job']['state'] == 'running')
+        return 200, {'username': who, 'can': not running, 'why_not': None, 'min_passphrase': 10, 'keep_days': 7, 'job': st['job'], 'exports': st['exports']}
+    if method == 'POST':
+        EXPORTS['posted'].append({'who': who, **body})
+        if len(str(body.get('passphrase') or '')) < 10: return 400, {'error': 'refused', 'message': 'Choose a passphrase of at least 10 characters.'}
+        st['job'] = {'state': 'running', 'label': 'Copying its brain, memories, photos and documents'}; st['looks'] = 0
+        return 202, {'ok': True, 'job': st['job']}
+    if method == 'DELETE' and eid:
+        st['exports'] = [e for e in st['exports'] if e['id'] != eid]; EXPORTS['deleted'].append(eid)
+        if st['job'] and st['job'].get('id') == eid: st['job'] = None
+        return 200, {'ok': True}
+    return 404, {'error': 'not_found'}
 PEOPLE_POST = {'/api/v2/people': (201, {'username': 'ella', 'token': 'TESTTOKEN-not-a-secret', 'expires_at': _NOW + 7 * 86400}),
                '/auth/reset/check': (200, {'display_name': 'Ann', 'username': 'ann', 'reset_by': 'Gary', 'expires_at': _NOW + 86400, 'min_password': 10}),
                '/auth/reset/accept': (200, {'ok': True, 'username': 'ann'}),
@@ -1321,6 +1352,13 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, (calendar_host_login_html(html) if on_calendar_host(self.headers.get('Host', ''), CAL_HOST_ENV) else html).encode(), 'text/html')
         if p == '/setup': return self.send(200, open(os.path.join(REPO, 'gateway/html/setup.html'), 'rb').read(), 'text/html')
         if p == '/calendar/login': return self.send(200, open(os.path.join(REPO, 'gateway/html/login.html'), 'rb').read(), 'text/html')
+        if p == '/__exports': return self.send(200, json.dumps({'posted': EXPORTS['posted'], 'deleted': EXPORTS['deleted']}).encode(), 'application/json')
+        if re.fullmatch(r'/api/v2/people/[a-z-]+/exports(/.*)?', p):
+            code, out = exports_api('GET', p, {}) or (404, {'error': 'not_found'})
+            if isinstance(out, bytes):
+                self.send_response(200); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Content-Length', str(len(out)))
+                self.send_header('Content-Disposition', 'attachment; filename="ann-agent-2026-12-07.logos-agent"'); self.end_headers(); self.wfile.write(out); return
+            return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
         if p.startswith('/api/v2/skills') and skills_fake(p, self.path) is not None: return self.send(200, json.dumps(skills_fake(p, self.path)).encode(), 'application/json')
@@ -1511,6 +1549,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if HEALTH['running'] or HEALTH['wait_s']: return self.send(429, json.dumps({'error': 'too_soon', 'message': 'Checked a moment ago.'}).encode(), 'application/json')
             HEALTH_RUNS.append(1); HEALTH['running'] = True
             return self.send(202, b'{"started": true, "running": true}', 'application/json')
+        if re.fullmatch(r'/api/v2/people/[a-z-]+/exports', p):
+            code, out = exports_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p in PEOPLE_POST: code, out = PEOPLE_POST[p]; return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/people/ann/password-reset':          # 4 Dec: a one-time link to choose a new password
             PEOPLE['/api/v2/people/ann']['password_reset'] = {'expires_at': _NOW + 86400}
@@ -1534,6 +1574,8 @@ class H(http.server.BaseHTTPRequestHandler):
     def _pk_change(self, method):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if method == 'DELETE' and re.fullmatch(r'/api/v2/people/[a-z-]+/exports/[0-9a-f]{16}', p):
+            code, out = exports_api('DELETE', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/auth/lock/pin' and method == 'DELETE':
             code, out = lock_api('DELETE', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
         m = re.fullmatch(r'/api/v2/homelab/spaces/([a-z-]+)/([A-Za-z0-9-]+)', p) if method == 'DELETE' else None

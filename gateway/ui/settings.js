@@ -372,10 +372,20 @@ function account(state) {
         return true;
       } });
   } });
+  // 7 Dec: your agent as a file to take with you (agent-export.js). Only for someone with an agent of their own.
+  const exportBtn = valueButton({ value: 'Export', label: 'Your agent', cls: 'acc-export-pick', onOpen: async () => {
+    const { exportSheet } = await import('./agent-export.js');
+    exportSheet({ username: state.me.username, name: state.me.display_name || state.me.username, self: true });
+  } });
+  const exportRow = setRow({ title: 'Your agent', short: 'Take it with you: one file, locked with a passphrase.', cls: 'acc-export', control: exportBtn });
+  exportRow.hidden = true;
+  getJSON(`/api/v2/people/${encodeURIComponent(state.me.username)}/exports`)
+    .then((d) => { exportRow.hidden = !(d.can || d.job || (d.exports || []).length); }).catch(() => {});
   return [group('Your account', { after: note },
     setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
     setRow({ title: 'Name', short: 'Your name in chats stays as it was.', control: nameBtn }),
     setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }),
+    exportRow,
     whoSeesWhatLink())];
 }
 

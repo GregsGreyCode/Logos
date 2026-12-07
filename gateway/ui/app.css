@@ -3344,6 +3344,12 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 .pp-switch[aria-checked="true"] .pp-knob { left: 21px; background: #fff; }
 .pp-remove-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .pp-remove-form[hidden] { display: none; }
+/* Export an agent (7 Dec; agent-export.js): the files made, each with its two buttons; then the passphrase. */
+.ax-body h3 { margin: 0 0 6px; font-size: 1rem; }
+.ax-list { padding-left: 0; list-style: none; gap: 10px; }
+.ax-file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ax-file-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ax-form { display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 640px) {
   .pp-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .pp-table, .pp-table tbody { display: block; }

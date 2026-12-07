@@ -480,6 +480,10 @@ async def handle_person(request: web.Request) -> web.Response:
                 why = await asyncio.to_thread(mgr.removable, username)
             out["removable"] = why is None
             out["not_removable_because"] = why
+    if rbac.is_admin(me, "people") and runtime is not None:
+        # 7 Dec: "Export agent" on their page, when they have an agent of their own (gateway/agent_export_api.py).
+        from gateway import agent_export
+        out["exportable"] = await asyncio.to_thread(agent_export.Exporter(runtime, auth_db).agent_of, username) is not None
     return web.json_response(out)
 
 
@@ -887,6 +891,8 @@ def register(app: web.Application) -> None:
     app.router.add_post("/auth/invite/check", handle_invite_check)
     app.router.add_post("/auth/invite/accept", handle_invite_accept)
     app.on_startup.append(_startup)
+    from gateway import agent_export_api          # 7 Dec: a person's agent as a file (docs/agent-export.md)
+    agent_export_api.register(app)
 
 
 def _pin_goes(user_id: str, request: web.Request) -> None:

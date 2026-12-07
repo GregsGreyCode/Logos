@@ -22,6 +22,8 @@ const ACTIONS = {
   person_restored: 'restored', person_deleted: 'deleted for good (30 days after removal)', create_user: 'added an account for',
   update_user: 'changed the account of', admin_set_password: 'set a new password for', setup_wipe: 'removed all accounts',
   person_role_set: 'changed the role of', household_admin_set: 'made a household admin:', household_admin_unset: 'made no longer a household admin:',
+  agent_export_started: 'started an export of the agent of', agent_export_downloaded: 'downloaded an export of the agent of',
+  agent_export_deleted: 'deleted an export of the agent of',
   password_reset_link: 'made a password reset link for', password_reset_done: 'chose a new password',
   passkey_added: 'added fingerprint sign-in on a device', passkey_removed: 'removed fingerprint sign-in from a device',
   app_lock_on: 'turned the app lock on for a device', app_lock_off: 'turned the app lock off for a device',
@@ -334,8 +336,19 @@ async function personView(root, username, state) {
     }
     const parts = [];
     if (rows.length) parts.push(section('Role and sign-in', ppTable('Role and sign-in', ['Setting', 'Now'], rows, 'pp-actions'), note, out, madeBox('reset')));
+    if (isAdmin && p.exportable && !p.removed) parts.push(exportAgent(p));
     if (isAdmin && 'removable' in p && p.state !== 'removing' && !p.removed) parts.push(remove(p));
     return parts;
+  }
+
+  // Their agent as one encrypted file (7 Dec; agent-export.js): nothing changes here, so it sits above Remove, not in it.
+  function exportAgent(p) {
+    return section('Export their agent', h('p', { class: 'when' }, 'Everything their agent knows and their own calendars, lists and mailbox '
+      + 'connection, as one file locked with a passphrase, to take to another Logos. Nothing changes here.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn pp-export', onclick: async () => {
+      const { exportSheet } = await import('./agent-export.js');
+      exportSheet({ username: p.username, name: p.display_name, self: !!p.is_you });
+    } }, 'Export agent…')));
   }
 
   function remove(p) {

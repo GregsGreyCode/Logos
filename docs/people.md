@@ -96,6 +96,11 @@ they are signed out: only what happened and who did it ("Your password was reset
 Every change is in the admin actions (`person_role_set`, `household_admin_set` / `household_admin_unset`,
 `password_reset_link`, `password_reset_done`), and on the person's page its own few.
 
+## Taking an agent elsewhere (7 Dec)
+
+Someone's agent as one encrypted file for another Logos, made from their page (Export agent) or by themselves in
+Settings › Your account: [agent-export.md](agent-export.md). Nothing changes here when it is made.
+
 ## Removing someone
 
 Their page › Remove (type their username to confirm). Not possible for yourself, for a Logos admin (make them an ordinary

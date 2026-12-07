@@ -100,6 +100,13 @@ The household admins are stored with each household in `households.json` (`"admi
 household admin check is false for everyone but whoever manages Logos, who keeps every capability. Only a
 member of a household can be made its admin; moving them out of the household (or to no household) ends it.
 
+## Yourself, or whoever manages Logos (7 Dec)
+
+Exporting an agent ([agent-export.md](agent-export.md)) is the one thing a person may do for themselves and whoever
+manages Logos (`people`) for anyone: `/api/v2/people/{username}/exports…`. Those routes are not behind `require_admin`,
+so they are not in the table below (it lists routes that always refuse a member); the check is `_allowed` in
+`gateway/agent_export_api.py`, tested in `tests/gateway/test_agent_export_api.py` (a household admin is refused).
+
 ## The capabilities
 
 | Capability | Scope | What it allows | Routes that refuse a user | Checked in |
