@@ -661,14 +661,15 @@ function notifications(state, focus = '') {
 
 // On screen (2 Dec): where the page's own messages appear on a computer (notices.js: can't reach Logos, Logos has
 // been updated, the chat open in another window), moved there at once; and whether "Logos has been updated" asks or
-// starts the page over by itself once nothing is being typed. A phone always shows them just under its top bar.
+// starts the page over by itself once nothing is being typed. A phone always shows them just under its top bar
+// (can't reach Logos: just above its bottom bar).
 function onScreen() {
   const note = savedNote(), rNote = savedNote();
   // Two rows (setting.js): the corner, its picture beside the dropdown (in the sheet on a phone); and what an update does.
   const pic = (v) => () => h('span', { class: 'note-corner-pic', 'data-c': v });
   return group('On screen', { cls: 'notify-on-screen', after: [note, rNote] },
     setRow({ title: 'Where messages appear', short: 'On this computer.', cls: 'note-corner-row',
-      more: 'Where messages appear on this computer: can’t reach Logos, Logos has been updated, the chat is open in another window. On a phone they show just under the top bar.',
+      more: 'Where messages appear on this computer: can’t reach Logos, Logos has been updated, the chat is open in another window. On a phone they show just under the top bar, and can’t reach Logos just above the bottom bar.',
       control: choice({ name: 'notice_corner', label: 'Where messages appear on this computer', value: getPref('notice_corner', 'tr'),
         onPick: (v) => { notices.setCorner(v); say(note, setPref('notice_corner', v)); },
         options: Object.entries(notices.CORNERS).map(([v, label]) => ({ value: v, label, pic: pic(v) })) }) }),

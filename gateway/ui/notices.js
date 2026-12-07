@@ -4,12 +4,19 @@
 // are cards in one stack: on a computer in the corner you choose (Settings › Notifications › On screen; top right unless
 // you pick another), below the screen's header band and clear of the left menu and the chat's box; on a phone just under
 // the top bar. The newest is on top; past three, the older ones fold into "+N more".
+// 7 Dec ("place 'Logos is disconnected' and Tailscale errors to the bottom of the screen above the navbar on mobile"):
+// on a phone a connection message (show(id, { low: true }): can't reach Logos) has a stack of its own at the bottom,
+// just above the tab bar, or above the chat's box when one is at the bottom, or the screen's edge when neither is there.
+// The newest is nearest the bar; the page's content gets room under it so nothing is hidden. On a computer it stays in
+// the one stack, as before.
 import { getPref } from './prefs.js';
 
 export const CORNERS = { tr: 'Top right', tl: 'Top left', br: 'Bottom right', bl: 'Bottom left' };
 const MAX = 3;
-const items = new Map();                 // id -> { el, where }
-let stack = null, more = null, open = false, timer = null;
+const items = new Map();                 // id -> { el, where, low, n }
+let stack = null, more = null, open = false, timer = null, low = null, made = 0;
+const PHONE = '(max-width: 599px)';      // the phone layout: the tab bar at the bottom (app.css)
+const phone = () => typeof window !== 'undefined' && window.matchMedia(PHONE).matches;
 
 function root() {
   if (stack) return stack;
@@ -24,7 +31,12 @@ function root() {
   more.addEventListener('click', () => { open = !open; draw(); });
   stack.append(more);
   setCorner();
-  document.body.append(stack);
+  low = document.createElement('div');
+  low.className = 'screen-notes screen-notes-low';
+  low.setAttribute('role', 'region');
+  low.setAttribute('aria-label', 'Connection');
+  low.hidden = true;
+  document.body.append(stack, low);
   return stack;
 }
 
@@ -44,11 +56,12 @@ export function show(id, o = {}) {
   if (!it) {
     const el = document.createElement('div');
     el.dataset.notice = id;
-    it = { el };
+    it = { el, n: made += 1 };
     items.set(id, it);
-    stack.prepend(el);                    // the newest on top
+    stack.prepend(el);                    // the newest on top (draw() moves a connection message to its own stack)
   }
   it.where = o.where || null;
+  it.low = !!o.low;
   const el = it.el;
   el.className = `screen-note screen-note-${o.tone || 'calm'}${o.cls ? ` ${o.cls}` : ''}`;
   el.setAttribute('role', o.role || 'status');
@@ -91,8 +104,30 @@ export function hide(id) {
 
 export const has = (id) => items.has(id);
 
+// Each card in its stack: a connection message on a phone in the low one, everything else in the corner one; newest first
+// in each (the low stack is drawn bottom up, so first is nearest the bar). Only moved when out of place, so a role=alert
+// card is not put in again (and read out again) at every draw.
+function sort() {
+  const byAge = [...items.values()].sort((a, b) => b.n - a.n);
+  const lowHere = phone();
+  for (const [box, mine] of [[stack, byAge.filter((it) => !(it.low && lowHere))], [low, byAge.filter((it) => it.low && lowHere)]]) {
+    const now = [...box.querySelectorAll(':scope > .screen-note')];
+    if (now.length === mine.length && now.every((el, i) => el === mine[i].el)) continue;
+    for (const it of mine) box.insertBefore(it.el, box === stack ? more : null);
+  }
+}
+
 function draw() {
   if (!stack) return;
+  sort();
+  const lowShown = [...low.querySelectorAll(':scope > .screen-note')].filter((el) => {
+    const it = items.get(el.dataset.notice);
+    const on = !it.where || it.where();
+    el.classList.toggle('screen-note-away', !on);
+    el.hidden = false;
+    return on;
+  });
+  low.hidden = !lowShown.length;
   const here = [...stack.querySelectorAll(':scope > .screen-note')].filter((el) => {
     const it = items.get(el.dataset.notice);
     const on = !it.where || it.where();
@@ -113,7 +148,7 @@ function draw() {
   stack.hidden = !here.length;
   clearInterval(timer);
   // While a card shows, its place is looked at now and then: a chat screen's box can come and go under it.
-  if (here.length) { place(); timer = setInterval(place, 2000); }
+  if (here.length || lowShown.length) { place(); timer = setInterval(place, 2000); } else place();
 }
 
 // Clear of the left menu (its right edge) and, at the bottom, of a chat's box and the Home Ask bar: measured, as
@@ -130,9 +165,42 @@ function place() {
     if (b.width && b.height && b.bottom >= vh - 40 && b.top < vh) bottom = Math.max(bottom, Math.round(vh - b.top) + 12);
   }
   stack.style.setProperty('--note-bottom', `${bottom}px`);
+  placeLow();
+}
+
+// The phone's connection stack: its foot just above the tab bar, or (no bar: another screen's, or the keyboard is up)
+// above a chat's box at the bottom, else above the visible bottom edge. Its height is given to the page
+// (--note-low-h on <html>, class notes-low) so the screen's content and a chat's messages get room under it.
+function placeLow() {
+  const doc = document.documentElement;
+  if (!low || low.hidden) {
+    if (doc.classList.contains('notes-low')) { doc.classList.remove('notes-low'); doc.style.removeProperty('--note-low-h'); }
+    return;
+  }
+  const vh = window.innerHeight, vv = window.visualViewport;
+  let floor = vv ? Math.min(vh, vv.height + vv.offsetTop) : vh, edge = true;
+  const bar = document.querySelector('.tabbar');
+  const bb = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect() : null;
+  if (bb && bb.height && bb.top < floor) { floor = bb.top; edge = false; }
+  for (const el of document.querySelectorAll('#view form.composer, #view .chat-input, #view .composer')) {
+    const b = el.getBoundingClientRect();
+    if (b.width && b.height && b.bottom >= floor - 150 && b.top < floor) { floor = b.top; edge = false; }
+  }
+  const gap = 8;
+  low.style.bottom = edge ? `calc(${Math.round(vh - floor) + gap}px + env(safe-area-inset-bottom, 0px))` : `${Math.round(vh - floor) + gap}px`;
+  const h = `${Math.ceil(low.getBoundingClientRect().height) + gap * 2}px`;
+  if (doc.style.getPropertyValue('--note-low-h') === h && doc.classList.contains('notes-low')) return;
+  // A chat read to its end stays at its end with the room added.
+  const ends = [...document.querySelectorAll('#view .chat .log')].filter((l) => l.scrollHeight - l.scrollTop - l.clientHeight < 40);
+  doc.style.setProperty('--note-low-h', h);
+  doc.classList.add('notes-low');
+  for (const l of ends) l.scrollTop = l.scrollHeight;
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('hashchange', () => { draw(); setTimeout(place, 400); });
   window.addEventListener('resize', () => place());
+  // Into or out of the phone layout: a connection message changes stack.
+  window.matchMedia(PHONE).addEventListener('change', () => draw());
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => requestAnimationFrame(placeLow));   // after app.js has hidden the bar or not
 }
