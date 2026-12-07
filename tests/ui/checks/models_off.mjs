@@ -29,7 +29,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(!(await sec.textContent()).includes('URLError'), `${n}: the error's name is not shown`);
   const a = await card.boundingBox(), b = await page.locator('section[aria-label="Replies this week"] .card').boundingBox();
   ok(b.y - (a.y + a.height) >= 12, `${n}: a gap before "Replies this week" (${Math.round(b.y - (a.y + a.height))} px)`);
-  ok(Math.abs(a.width - b.width) <= 1 && Math.abs(a.x - b.x) <= 1, `${n}: as wide as the card below (${Math.round(a.width)} vs ${Math.round(b.width)} px)`);
+  ok(Math.abs(a.x - b.x) <= 1, `${n}: its left edge in line with the card below`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
   await page.screenshot({ path: `${OUT}/models-off-${n}.png` });

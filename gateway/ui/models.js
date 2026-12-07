@@ -95,7 +95,8 @@ function columns(days, series, { money = false, label }) {
   return h('div', { class: 'chart-box' }, legend, h('div', { class: 'chart-wrap' }, root, tip));
 }
 
-// P4 on a phone: the whole status as one line of dots; it opens to the details.
+// The whole status as one line of dots beside the page's title; it opens to the details (P4 on a phone; 7 Dec: on a
+// computer too, where two tiles used to repeat what the model's own card says).
 function statusLine(d) {
   const server = d.status.model_server;
   const down = d.status.services.filter((s) => !s.up), all = d.status.services.length;
@@ -104,16 +105,25 @@ function statusLine(d) {
     server ? item(server.up, server.up ? 'Model server' : 'Model server off') : null,
     ...down.map((s) => item(false, `${s.name} down`)),
     down.length ? h('span', { class: 'status-item when' }, `${all - down.length} of ${all} services up`) : item(true, `All ${all} services up`)];
-  return h('details', { class: 'status-line phone-only' },
+  return h('details', { class: 'status-line' },
     h('summary', {}, items, h('span', { class: 'status-more' }, 'Details')),
     h('p', { class: 'when' }, d.status.services.map((s) => `${s.name}: ${s.up ? 'up' : `down (${s.what})`}`).join(' · ')));
 }
 
-function statusTile(title, up, lines) {
-  return h('div', { class: 'card tile' },
-    h('span', { class: `status ${up ? 'up' : 'down'}` }, up ? 'Up' : 'Down'),
-    h('h2', {}, title), lines.map((l) => h('p', { class: 'when' }, l)));
+// 7 Dec, the page laid out with intent: figures to read at a glance are large, with what explains them small beneath;
+// settings are a quiet list beside them. The first part of a value ("14.8 of 16.0 GB · 61 °C") is the figure, the rest
+// and the note go under it. The words and their order are as they were in the plain list: the " · " between them is
+// kept for whoever reads the text, and not drawn. bar: 0 to 1, a thin meter under the figure.
+function stats(rows, cls = '') {
+  return h('dl', { class: `facts m-stats ${cls}`.trim() }, rows.map(([k, v, note, bar]) => {
+    const parts = String(v).split(' · ');
+    const under = [...parts.slice(1), note].filter(Boolean).join(' · ');
+    return h('div', { class: 'm-stat' }, h('dt', {}, k), h('dd', {}, h('span', { class: 'm-val' }, parts[0]),
+      bar != null ? h('span', { class: `m-bar${bar >= 0.9 ? ' hot' : ''}`, 'aria-hidden': 'true' }, h('i', { style: `width:${Math.round(Math.min(1, Math.max(0, bar)) * 100)}%` })) : null,
+      under ? h('span', { class: 'm-sep' }, ' · ') : null, under ? h('span', { class: 'm-sub' }, under) : null));
+  }));
 }
+const roomy = () => window.matchMedia('(min-width: 900px)').matches;
 
 function meter(used, limit) {
   const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
@@ -164,15 +174,16 @@ function liveRows(lv) {
     const gb = (b) => (b / 2 ** 30).toFixed(1);
     rows.push(['GPU now', [g.memory_total_bytes ? `${gb(g.memory_used_bytes || 0)} of ${gb(g.memory_total_bytes)} GB` : null,
       g.temperature_celsius != null ? `${Math.round(g.temperature_celsius)} °C` : null,
-      g.util_percent != null ? `${Math.round(g.util_percent)} % busy` : null].filter(Boolean).join(' · '), g.name || '']);
+      g.util_percent != null ? `${Math.round(g.util_percent)} % busy` : null].filter(Boolean).join(' · '), g.name || '',
+      g.memory_total_bytes ? (g.memory_used_bytes || 0) / g.memory_total_bytes : null]);
   }
   if (lv.metrics_on === false) {
     rows.push(['Speed', 'Not reported', 'add --metrics to its cmd in config.yaml']);
   } else if (lv.metrics_on) {
     const n = (v) => (v == null ? '—' : count(Math.round(v)));
-    rows.push(['Speed', `reads ${n(lv.prompt_tokens_per_s)} · writes ${n(lv.generation_tokens_per_s)} tokens/s`, 'averages since the model started']);
-    if (lv.prompt_cache_hit_ratio != null) rows.push(['Prompt cache', `${pct(lv.prompt_cache_hit_ratio)} reused`, 'share of prompt tokens it did not have to read again']);
-    if (lv.kv_cache_usage_ratio != null) rows.push(['KV cache in use', pct(lv.kv_cache_usage_ratio), '']);
+    rows.push(['Speed', `writes ${n(lv.generation_tokens_per_s)} tokens/s · reads ${n(lv.prompt_tokens_per_s)}`, 'averages since the model started']);
+    if (lv.prompt_cache_hit_ratio != null) rows.push(['Prompt cache', `${pct(lv.prompt_cache_hit_ratio)} reused`, 'share of prompt tokens it did not have to read again', lv.prompt_cache_hit_ratio]);
+    if (lv.kv_cache_usage_ratio != null) rows.push(['KV cache in use', pct(lv.kv_cache_usage_ratio), '', lv.kv_cache_usage_ratio]);
     rows.push(['Working on', `${lv.requests_processing} now · ${lv.requests_deferred} waiting`, 'on the model PC']);
   }
   return rows;
@@ -190,10 +201,11 @@ function serverBlock(srv, canChange, repaint) {
   // P5: the server's address and GPU sit in the model card's own heading, and the checks, the
   // reload button and, on LM Studio, "Settings only the LM Studio app can change" at its foot.
   const where = h('div', { class: 'card-where' }, h('span', { class: 'when' }, srv.server), gpuLine(srv, canChange, repaint));
-  const parts = [h('h2', { class: 'label' }, 'Local model')];
+  const parts = [];
   if (!srv.up) {
     // 7 Dec: a card like the others (the bare notice sat against the next card), with the reason in plain words
-    parts.push(h('div', { class: 'cards' }, h('div', { class: 'card' },
+    parts.push(h('div', { class: 'm-heroes' }, h('div', { class: 'card m-hero' },
+      h('p', { class: 'label' }, 'Local model'),
       h('div', { class: 'card-title' }, h('h2', {}, srv.title || 'Not answering'), h('span', { class: 'status down' }, 'Off')),
       where, h('p', { class: 'when', title: srv.error_kind || '' }, srv.error || 'The model server is off, or that PC is busy.'))));
     return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
@@ -214,28 +226,35 @@ function serverBlock(srv, canChange, repaint) {
           ['Experts on the CPU', i.n_cpu_moe === 'all' ? 'all layers' : i.n_cpu_moe ? `${i.n_cpu_moe} layers` : 'none', 'the rest are on the GPU'],
         ] : [['Experts', i.num_experts ?? '—', '']]),
         ['File', `${m.size_gb} GB · ${m.quantization}`, m.params],
-        ...liveRows(m.live),
       ];
+      const live = liveRows(m.live);
       const unload = canChange && !ours ? h('button', { type: 'button', class: 'btn ghost', onclick: async (ev) => {
         if (!await ask({ title: `Unload ${m.key}?`, text: 'No agent uses it.', yes: 'Unload' })) return;
         ev.target.disabled = true;
         const r = await post('unload', { server: srv.server, instance: i.id });
         ev.target.textContent = r.ok ? 'Unloaded' : 'Could not unload';
       } }, 'Unload') : null;
-      cards.push(h('div', { class: 'card' },
+      // What it is doing now, large, beside how it was loaded, small. On a phone the settings fold away under the figures.
+      const list = h('dl', { class: 'facts' }, rows.flatMap(([k, v, note]) => [h('dt', {}, k),
+        h('dd', {}, String(v), note ? h('span', { class: 'when' }, ` · ${note}`) : null)]));
+      const loadedWith = roomy() || !live.length
+        ? h('div', { class: 'm-loaded' }, h('h3', { class: 'label' }, 'Loaded with'), list)
+        : h('details', { class: 'm-loaded' }, h('summary', {}, h('span', { class: 'label' }, 'Loaded with'),
+          h('span', { class: 'when' }, ` ${count(i.context_length)}-token window · ${i.parallel === 1 ? 'one reply at a time' : `${i.parallel ?? '—'} slots`}`)), list);
+      cards.push(h('div', { class: 'card m-hero' },
+        h('p', { class: 'label' }, 'Local model'),
         h('div', { class: 'card-title' }, h('h2', { title: m.name }, modelName(m.name)),
           h('span', { class: `status ${ours ? 'up' : 'down'}` }, ours ? `Used by ${ours.agents.join(', ')}` : 'Not used by any agent')),
         cards.length ? null : where,
-        h('dl', { class: 'facts' }, rows.flatMap(([k, v, note]) => [h('dt', {}, k),
-          h('dd', {}, String(v), note ? h('span', { class: 'when' }, ` · ${note}`) : null)])),
+        h('div', { class: `m-hero-body${live.length ? '' : ' solo'}` }, live.length ? h('div', { class: 'm-hero-main' }, stats(live)) : null, loadedWith),
         unload));
     }
   }
-  if (!srv.loaded.length) cards.push(h('div', { class: 'card' }, h('h2', {}, 'Nothing loaded'), where,
+  if (!srv.loaded.length) cards.push(h('div', { class: 'card m-hero' }, h('p', { class: 'label' }, 'Local model'), h('h2', {}, 'Nothing loaded'), where,
     h('p', { class: 'when' }, 'The first message loads the agents\' model, which takes about a minute.')));
-  parts.push(h('div', { class: 'cards' }, cards));
+  parts.push(h('div', { class: 'm-heroes' }, cards));
   const foot = h('div', { class: 'card-foot' });
-  cards[0].append(foot);
+  (cards[0].querySelector('.m-hero-main') || cards[0]).append(foot);      // under the figures, beside the settings
   foot.append(h('ul', { class: 'checks' }, (srv.checks || []).map((c) => h('li', { class: `check ${c.level}` },
     h('span', { class: 'check-mark', 'aria-hidden': 'true' }, c.level === 'warn' ? '!' : c.level === 'ok' ? '✓' : 'i'),
     h('span', { class: 'visually-hidden' }, c.level === 'warn' ? 'Problem: ' : c.level === 'ok' ? 'Fine: ' : 'Note: '), c.text))));
@@ -274,22 +293,22 @@ function serverBlock(srv, canChange, repaint) {
 async function localModel(repaint) {
   let d;
   try { d = await getJSON('/api/v2/models/local'); } catch (e) {
-    return h('section', { 'aria-label': 'Local model' }, h('h2', { class: 'label' }, 'Local model'),
-      h('div', { class: 'notice' }, 'Could not read the local model servers.'));
+    return { blocks: [h('section', { 'aria-label': 'Local model' }, h('div', { class: 'card m-hero' }, h('p', { class: 'label' }, 'Local model'),
+      h('p', { class: 'when' }, 'Could not read the local model servers.')))], speed: null };
   }
-  if (!d.servers || !d.servers.length) return null;
+  if (!d.servers || !d.servers.length) return { blocks: [], speed: null };
   const q = d.queue, s = d.speed;
-  const lines = [];
-  if (s && s.alone.replies) lines.push(`On its own: ${s.alone.median_tokens_per_s ?? '—'} tokens/s, ${s.alone.median_seconds} s per reply (median of ${s.alone.replies})`);
-  if (s && s.shared.replies) lines.push(`Sharing the GPU: ${s.shared.median_tokens_per_s ?? '—'} tokens/s, ${s.shared.median_seconds} s per reply (${s.shared.replies})`);
-  if (s && (s.alone.replies || s.shared.replies)) lines.push(`Waited in the queue ${s.queued} times; longest ${Math.round(s.longest_wait_s)} s`);
+  const figs = [];
+  if (s && s.alone.replies) figs.push(['On its own', `${s.alone.median_tokens_per_s ?? '—'} tokens/s`, `${s.alone.median_seconds} s per reply · median of ${s.alone.replies}`]);
+  if (s && s.shared.replies) figs.push(['Sharing the GPU', `${s.shared.median_tokens_per_s ?? '—'} tokens/s`, `${s.shared.median_seconds} s per reply · ${s.shared.replies} replies`]);
+  if (s && (s.alone.replies || s.shared.replies)) figs.push(['Waited in the queue', `${s.queued} ${s.queued === 1 ? 'time' : 'times'}`, `longest ${Math.round(s.longest_wait_s)} s`]);
   const speed = h('section', { 'aria-label': 'Replies this week' }, h('div', { class: 'card' }, h('h2', {}, 'Replies this week'),
-    lines.length ? lines.map((l) => h('p', {}, l)) : none('No replies recorded since the model guard last restarted.'),
+    figs.length ? stats(figs) : none('No replies recorded since the model guard last restarted.'),
     q ? h('p', { class: 'when' }, `Now: ${q.running} running, ${q.waiting} waiting`
       + (q.slots === 1 ? ' (one at a time: the house speaker first, then messages in order, scheduled jobs last)' : ` (at most ${q.slots} at once)`)) : null,
     q && (q.line || []).length ? h('p', { class: 'when queue-line' }, 'In line: ' + q.line.map((w, n) =>
       `${n + 1}. ${{ speaker: 'house speaker', person: 'a message', scheduled: 'a scheduled job' }[w.who] || w.who} (${w.seconds < 90 ? `${w.seconds} s` : `${Math.round(w.seconds / 60)} min`})`).join(', ')) : null));
-  return h('div', { class: 'models-local' }, d.servers.map((srv) => serverBlock(srv, d.can_change, repaint)), speed);
+  return { blocks: d.servers.map((srv) => serverBlock(srv, d.can_change, repaint)), speed };
 }
 
 // ── Local vs cloud (28 Nov): the electricity the model PC used, against what Claude would have cost ──
@@ -386,11 +405,12 @@ function localVsCloud(c, agents, state, redraw, refresh) {
     h('li', {}, `Claude list prices (${c.prices.as_of}), in ${cur} at ${c.settings.usd_rate} per dollar. Cached prompt tokens at the cache-read price; the one-off cache-write premium is left out.`),
     haiku ? h('li', {}, `${short(haiku.label)}'s cache-read price is not published: assumed 10 % of its input price. Prompts over ${count(haiku.long.over)} tokens use its higher rates.`) : null,
     c.settings.baseline_used ? h('li', {}, `${Math.round(c.settings.baseline_used)} W of GPU idle draw is left out (${c.settings.baseline_from === 'setting' ? 'set below' : 'measured with no model loaded'}).`) : null);
-  return h('section', { 'aria-label': 'Local vs cloud' }, h('h2', { class: 'label' }, 'Local vs cloud'),
-    h('div', { class: 'card cost-card' }, h('h2', {}, 'What running at home saves'), tabs,
-      h('dl', { class: 'facts' }, facts.flatMap(([k, v, note]) => [h('dt', {}, k),
-        h('dd', {}, v, note ? h('span', { class: 'when' }, ` · ${note}`) : null)])),
-      h('div', { class: 'table-box' }, table), proj, state.period === 'this_month' ? agentShares(agents) : null, notes,
+  return h('section', { 'aria-label': 'Local vs cloud' },
+    h('div', { class: 'card cost-card' },
+      h('div', { class: 'm-card-head' }, h('div', {}, h('p', { class: 'label' }, 'Local vs cloud'), h('h2', {}, 'What running at home saves')), tabs),
+      h('div', { class: 'm-cost-body' }, stats(facts), h('div', { class: 'table-box' }, table)),
+      proj, state.period === 'this_month' ? agentShares(agents) : null,
+      h('details', { class: 'cost-how' }, h('summary', {}, 'How this is worked out'), notes),
       costSettings(c.settings, refresh)));
 }
 
@@ -398,33 +418,18 @@ export async function modelsView(root) {
   let alive = true;
   let timer = null;
   const costState = { period: 'today' };
-  root.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), loading()));
+  root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), loading()));
 
   async function paint() {
     let d;
     try { d = await getJSON('/api/v2/models'); } catch (e) {
-      root.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')),
+      root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')),
         h('div', { class: 'notice' }, 'Could not load the model status.')));
       return;
     }
     if (!alive) return;
     const server = d.status.model_server;
     const paidOn = d.paid_providers.length > 0;
-
-    const tiles = [];
-    if (server) {
-      const loaded = server.loaded.map((m) => `${modelName(m.model)} (${count(m.context)} context)`);
-      tiles.push(statusTile('Local model server', server.up, server.up
-        ? [loaded.length ? `Loaded: ${loaded.join(', ')}` : 'Nothing loaded: the next message loads the model first',
-          server.ready ? 'Ready for the agents' : `The agents use ${server.wanted.join(', ')}`]
-        : ['The model server is off, or that machine is busy.',
-          paidOn ? 'Agents with a paid fallback keep answering.' : 'No paid fallback is switched on, so agents cannot answer.']));
-    }
-    // Problems get a card each; everything that is up shares one, so "all fine" is one glance.
-    const upNow = d.status.services.filter((s) => s.up);
-    for (const s of d.status.services.filter((x) => !x.up)) tiles.push(statusTile(s.name, false, [s.what]));
-    if (upNow.length) tiles.push(statusTile(`${upNow.length} of ${d.status.services.length} services`, true,
-      [upNow.map((s) => s.name).join(', ')]));
 
     const rows = d.agents.map((a) => {
       const last = a.current
@@ -451,21 +456,33 @@ export async function modelsView(root) {
     const pc = d.all_agents ? await modelPc(() => paint()) : { linked: false, node: null };
     if (!alive) return;
     pcManaged = pc.linked;
+    const local = await localModel(() => paint());
+    if (!alive) return;
+    // Without a paid provider "who answers" is a short list: a card beside "Replies this week". With one it has the
+    // spend and the projection, and stays a table across the page.
+    const note = paidOn
+      ? 'The projection continues the last 7 days, hour by hour, since paid answers cluster when the local model is off. Costs are the figures the model gateway recorded.'
+      : 'The brain stays local: every agent answers with the model on the home server, so nothing is sent anywhere and nothing is spent.';
+    const who = paidOn ? h('section', { 'aria-label': 'Agents' },
+      h('h2', { class: 'label' }, `Who answers, and spend in ${d.month}`),
+      h('div', { class: 'table-box' }, h('table', { class: 'plain wide' },
+        h('thead', {}, h('tr', {}, ['Agent', 'Answering now', 'Paid fallback', 'Spent this month', 'Projected month end'].map((t, i) => h('th', { class: i > 2 ? 'num' : '' }, t)))),
+        h('tbody', {}, rows))),
+      h('p', { class: 'when' }, note))
+      : h('section', { 'aria-label': 'Agents' }, h('div', { class: 'card' }, h('h2', {}, 'Who answers'),
+        d.agents.length ? h('ul', { class: 'm-agents' }, d.agents.map((a) => h('li', {},
+          h('div', { class: 'm-agent-top' }, h('strong', {}, a.display_name, a.test ? h('span', { class: 'when' }, ' test agent') : null),
+            h('span', { class: `status ${a.now.kind === 'none' ? 'down' : a.now.kind === 'local' ? 'up' : 'paid'}` }, a.now.label)),
+          h('div', { class: 'when' }, a.current
+            ? `Last answered by ${a.current.kind === 'local' ? 'Local' : a.current.provider} · ${modelName(a.current.model)}, ${ago(a.current.last_call)}` : 'No calls yet')))) : none('No agents yet.'),
+        h('p', { class: 'when' }, note)));
     const sections = [
-      h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')),
+      h('header', { class: 'm-head' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('section', { 'aria-label': 'Status' }, statusLine(d))),
       d.error ? h('div', { class: 'notice' }, d.error) : null,
-      h('section', { 'aria-label': 'Status' }, h('div', { class: 'cards tiles wide-only' }, tiles), statusLine(d)),
-      await localModel(() => paint()),
+      ...local.blocks,
+      paidOn ? local.speed : h('div', { class: 'm-cols' }, local.speed, who),
       pc.node,
-      h('section', { 'aria-label': 'Agents' },
-        h('h2', { class: 'label' }, paidOn ? `Who answers, and spend in ${d.month}` : 'Who answers'),
-        h('div', { class: 'table-box' }, h('table', { class: paidOn ? 'plain wide' : 'plain' },
-          h('thead', {}, h('tr', {}, (paidOn ? ['Agent', 'Answering now', 'Paid fallback', 'Spent this month', 'Projected month end']
-            : ['Agent', 'Answering now']).map((t, i) => h('th', { class: i > 2 ? 'num' : '' }, t)))),
-          h('tbody', {}, rows))),
-        h('p', { class: 'when' }, paidOn
-          ? 'The projection continues the last 7 days, hour by hour, since paid answers cluster when the local model is off. Costs are the figures the model gateway recorded.'
-          : 'The brain stays local: every agent answers with the model on the home server, so nothing is sent anywhere and nothing is spent.')),
+      paidOn ? who : null,
     ];
 
     if (d.all_agents) {                               // whole-household figures: whoever manages Logos
@@ -518,7 +535,7 @@ export async function modelsView(root) {
               : h('div', { class: 'card' }, h('h2', {}, 'Paid spend per day'), h('p', { class: 'when' }, 'Nothing paid in the last 30 days.'))),
           toggle, table));
     }
-    root.replaceChildren(h('div', { class: 'page' }, sections));
+    root.replaceChildren(h('div', { class: 'page models-page' }, sections));
   }
 
   await paint();

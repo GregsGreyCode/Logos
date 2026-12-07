@@ -166,8 +166,9 @@ export function modelPcCard(v, repaint) {
     status.textContent = r.ok ? 'Asked: the PC restarts it within about 10 seconds.' : (r.out.error || 'Could not ask for a restart.');
     restart.disabled = false;
   } }, 'Restart the model server');
-  return h('section', { 'aria-label': 'Model PC' }, h('h2', { class: 'label' }, 'Model PC'),
-    h('div', { class: 'card' },
+  return h('section', { 'aria-label': 'Model PC' },
+    h('div', { class: 'card m-pc' },
+      h('p', { class: 'label' }, 'Model PC'),
       h('div', { class: 'card-title' }, h('h2', {}, 'Models on the PC'), h('span', { class: `status ${st.level}` }, st.text)),
       !v.linked ? h('p', { class: 'when' }, 'Link the PC and its models, their settings and restarts are done from here; nothing is typed on the PC. Until then the PC uses its own config.yaml.') : null,
       v.error ? h('div', { class: 'notice' }, `The PC left out: ${v.error}`) : null,

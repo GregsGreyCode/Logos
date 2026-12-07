@@ -21,7 +21,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.goto(URL); await page.waitForTimeout(2000);
   const f = await facts(page);
   ok(f['GPU now'] === '14.8 of 16.0 GB · 61 °C · 35 % busy · NVIDIA GeForce RTX 4080 SUPER', `${n}: GPU memory, temperature and use (${f['GPU now']})`);
-  ok(/^reads 2,450 · writes 64 tokens\/s/.test(f['Speed'] || ''), `${n}: reading and writing speed (${f['Speed']})`);
+  ok(/^writes 64 tokens\/s · reads 2,450/.test(f['Speed'] || ''), `${n}: writing and reading speed, the writing first (${f['Speed']})`);
   ok(/^75 % reused/.test(f['Prompt cache'] || ''), `${n}: the prompt cache's hit rate (${f['Prompt cache']})`);
   ok(/^1 now · 0 waiting/.test(f['Working on'] || ''), `${n}: what the PC is working on (${f['Working on']})`);
   ok(!('KV cache in use' in f), `${n}: no KV cache use when llama-server does not report it`);

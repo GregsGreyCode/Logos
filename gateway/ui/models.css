@@ -1,0 +1,75 @@
+/* Models (7 Dec): the page laid out with intent. One line of status beside the title; the model that is running as the
+   page's main card, its live figures large beside the quiet list of how it was loaded; then pairs of cards side by side
+   on a computer, one under another on a phone. Everything here is under .models-page, so no other screen changes. */
+.models-page { gap: 20px; }
+.models-page > :not(.m-head) { width: 100%; max-width: 1240px; }            /* (the title's strip still runs edge to edge) */
+.models-page .status-line > summary { padding: 6px 0; }
+/* A computer: the status sits in the title's strip, at its right; Details drops a small panel under it */
+@media (min-width: 600px) {
+  .models-page .m-head { position: relative; }
+  .models-page .m-head > section { position: absolute; top: -32px; right: 56px; height: 68px; justify-content: center; }
+  .models-page .status-line > summary { padding: 0; border-bottom: 0; }
+  .models-page .status-line[open] > p { position: absolute; z-index: 5; top: 58px; right: 0; width: 340px; margin: 0; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); }
+}
+.models-page .card > .label { margin-bottom: -6px; }                       /* the small word over a card's own title */
+.models-page .card h2 { font-size: 18px; }
+.models-page .m-heroes, .models-page .m-cols { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.models-page .m-cols > section { min-width: 0; }
+.models-page .m-cols > section > .card { flex: 1; }                         /* a pair is as tall as each other */
+
+/* The running model */
+.models-page .m-hero { padding: 24px; gap: 14px; }
+.models-page .m-hero .card-title h2 { font-size: 24px; line-height: 1.2; }
+.models-page .m-hero-body { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
+
+/* Figures: a small word, the number, what explains it */
+.models-page dl.m-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.models-page .m-stat { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 16px; border-radius: var(--r-ctl); background: var(--raised); }
+.models-page .m-stat dt { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.models-page .m-stat dd { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.models-page .m-val { font-size: 22px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.models-page .m-sub { font-size: 13px; line-height: 1.4; color: var(--muted); }
+.models-page .m-sep { display: none; }
+.models-page .m-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.models-page .m-bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent-text); }
+.models-page .m-bar.hot > i { background: var(--warn-ink); }
+
+/* How it was loaded: a quiet list, ruled */
+.models-page .m-loaded > summary { cursor: pointer; padding: 4px 0; }
+.models-page .m-loaded .facts { grid-template-columns: max-content minmax(0, 1fr); gap: 0 20px; margin: 6px 0 0; }
+.models-page .m-loaded .facts dt, .models-page .m-loaded .facts dd { padding: 9px 0; border-top: 1px solid var(--line); }
+.models-page .m-loaded .facts dd { font-variant-numeric: tabular-nums; }
+.models-page .m-hero .card-foot { margin-top: 6px; }
+.models-page .m-hero-main { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.models-page .m-hero-main > .card-foot { margin-top: 0; padding-top: 16px; }
+
+/* Who answers */
+.models-page .m-agents { list-style: none; margin: 0; padding: 0; }
+.models-page .m-agents li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--line); }
+.models-page .m-agents li:first-child { border-top: 0; padding-top: 4px; }
+.models-page .m-agent-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+
+/* Models on the PC */
+.models-page .pc-model { padding: 14px 0; }
+.models-page .m-pc > .actions { padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* Local vs cloud */
+.models-page .m-card-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
+.models-page .m-card-head > div:first-child { display: grid; gap: 4px; }
+.models-page .m-card-head .cost-periods { margin: 0; }
+.models-page .m-cost-body { display: grid; gap: 16px 24px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.models-page .cost-card .table-box { margin-top: 0; }
+.models-page .cost-how > summary, .models-page .cost-settings > summary { cursor: pointer; color: var(--muted); }
+.models-page .cost-how .cost-notes { margin-top: 8px; }
+.models-page .cost-settings { margin-top: 0; }
+
+@media (min-width: 900px) {
+  .models-page .m-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .models-page .m-hero { padding: 28px; }
+  .models-page .m-hero-body { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px 40px; align-items: start; }
+  .models-page .m-hero-body.solo { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
+  .models-page .m-val { font-size: 26px; }
+  .models-page .m-loaded .facts { margin-top: 10px; }
+  .models-page .m-cost-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+}
