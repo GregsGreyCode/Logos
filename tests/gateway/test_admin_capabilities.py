@@ -902,7 +902,9 @@ def test_every_household_route_is_tested_with_its_household(app):
                    "POST /api/v2/voice-learn/wake/reset": "route", "POST /api/v2/permissions/restart": "handler",
                    "POST /api/v2/permissions/discard": "handler", "POST /api/v2/permissions/restart/cancel": "handler",
                    "GET /api/v2/people": "handler",
-                   "GET /api/v2/people/{username}": "route", "PUT /api/v2/people/{username}/household-admin": "route"}
+                   "GET /api/v2/people/{username}": "route", "PUT /api/v2/people/{username}/household-admin": "route",
+                   "GET /api/v2/speaker/tests": "route", "PUT /api/v2/speaker/tests": "route",     # 7 Dec
+                   "POST /api/v2/speaker/tests/clips/delete": "route"}
 
 
 def test_every_logos_route_refuses_a_household_admin(app, two, monkeypatch):

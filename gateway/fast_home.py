@@ -62,6 +62,39 @@ _POLITE_HEAD = re.compile(r"^(?:(?:please|pls|hey|hi|ok|okay|so|just|kindly|now|
                           r"s il te plait|stp)\s+)+")
 _POLITE_TAIL = re.compile(r"(?:\s+(?:please|pls|thanks|thank you|for me|now|right now|cheers|"
                           r"s il te plait|stp|merci))+$")
+# 7 Dec, speaker test "polite_commands" (gateway/speaker_tests.py): longer polite wrappings, and "turning" for "turn"
+# after one of them ("Would you mind turning off the balcony for me?" -> "turn off the balcony").
+_POLITE_MORE_HEAD = re.compile(r"^(?:(?:(?:would|do) (?:you|u) )?mind(?= (?:turning|switching|putting|setting|dimming|"
+                               r"toggling)\b)|be able to|be so kind as to|(?:could|can|would|will) (?:you|u) (?:please |just |kindly )?"
+                               r"(?:be able to |be so kind as to )?|please (?:could|can|would|will) (?:you|u)|"
+                               r"i would like you to|id love (?:it )?if you (?:could|would)|"
+                               r"would it be possible to|is it possible to|est ce que vous pouvez|vous pouvez|pouvez vous|"
+                               r"s il vous plait)\s+")
+_POLITE_MORE_TAIL = re.compile(r"(?:\s+(?:for me|for us|please|pls|if you (?:can|could|would|dont mind|do not mind)|"
+                               r"when you (?:can|get a (?:chance|moment|sec|second))|thank you|thanks|"
+                               r"s il vous plait|merci beaucoup))+$")
+_ING = {"turning": "turn", "switching": "switch", "putting": "put", "setting": "set", "dimming": "dim",
+        "toggling": "toggle", "allumant": "allume", "eteignant": "eteins"}
+
+
+def _polite_more(t: str) -> str:
+    """The longer polite wrappings off (speaker test ``polite_commands``); ``t`` when it is off."""
+    try:
+        from gateway import speaker_tests
+        if not speaker_tests.on("polite_commands"):
+            return t
+    except Exception:
+        return t
+    head = _POLITE_MORE_HEAD.match(t)
+    if head:
+        t = t[head.end():]
+        first, _, rest = t.partition(" ")
+        if first in _ING:
+            t = f"{_ING[first]} {rest}".strip()
+    t = _POLITE_MORE_TAIL.sub("", t).strip()
+    return _POLITE_TAIL.sub("", _POLITE_HEAD.sub("", t)).strip()
+
+
 #: Words that carry no meaning for which light: dropped when names are compared.
 GENERIC = {"the", "a", "an", "my", "our", "light", "lights", "lamp", "lamps", "le", "la", "les", "l", "des", "du",
            "de", "lumiere", "lumieres", "lampe", "lampes"}
@@ -88,7 +121,7 @@ def normalise(text: Any) -> str:
     t = " ".join(t.split())
     for _ in range(2):
         t = _POLITE_TAIL.sub("", _POLITE_HEAD.sub("", t)).strip()
-    return t
+    return _polite_more(t) if t else t
 
 
 def skeleton(text: Any) -> str:
@@ -195,6 +228,18 @@ def _close(words: Sequence[str], key: Sequence[str]) -> bool:
                                           for w, k in zip(words, key))
 
 
+#: Short words never taken as the start of a name (Catalogue._clipped).
+_NOT_CLIPPED = {"the", "and", "all", "off", "out", "for", "its", "his", "her", "our", "you", "too", "now", "set", "one",
+                "two", "bit", "way", "too", "yes", "not", "any", "can", "get", "got", "put", "lit", "low", "max", "min",
+                "dim", "half", "full", "please", "thanks", "back", "again", "also", "tout", "les", "des", "une", "pas"}
+
+
+def _sounds(word: str) -> str:
+    """A word as it sounds, roughly: a hard "c" as "k" ("balk" is how "balc…" is heard), "ph" as "f"."""
+    w = word.replace("ph", "f").replace("ck", "k")
+    return re.sub(r"c(?![eiy])", "k", w)
+
+
 def _meaning(words: Iterable[str]) -> Tuple[str, ...]:
     return tuple(w for w in words if w not in GENERIC)
 
@@ -294,7 +339,38 @@ class Catalogue:
             return [], 0.0
         subset = [i for k, idx in self.keys.items() if set(words) <= set(k) and len(words) < len(k) for i in idx]
         pick = self._pick(subset)
-        return ([pick], 0.85) if pick else ([], 0.0)
+        if pick:
+            return [pick], 0.85
+        if subset:
+            return [], 0.0
+        clipped = self._clipped(words)
+        return ([clipped], 0.85) if clipped else ([], 0.0)
+
+    def _clipped(self, words: Tuple[str, ...]) -> Optional[Any]:
+        """A name with its end cut off, or said as a plural (speaker test ``clipped_names``, 7 Dec: "Turn off Balk."
+        for the balcony went to the agent, which failed). The last word is the start (3 letters or more) of the
+        last word of exactly one name (4 letters or more), the others the same ("balk": Balcony, "kitch": Kitchen); or a name with an
+        "s" on the end ("reads": Read). Two names starting the same way: nothing."""
+        try:
+            from gateway import speaker_tests
+            if not speaker_tests.on("clipped_names"):
+                return None
+        except Exception:
+            return None
+        last = words[-1]
+        if last in _NOT_CLIPPED:
+            return None
+        if len(last) >= 4 and last.endswith("s"):
+            plural = self._pick(self.keys.get(words[:-1] + (last[:-1],), []))
+            if plural:
+                return plural
+        if len(last) < 4:                # "hal" is never guessed (tests/unit/test_fast_home.py)
+            return None
+        heard = _sounds(last)
+        hits = [i for k, idx in self.keys.items() if len(k) == len(words) and k[:-1] == words[:-1]
+                and k[-1] != last and _sounds(k[-1]).startswith(heard) for i in idx]
+        pick = self._pick(hits)
+        return pick or None
 
     def _pick(self, idx: List[int]) -> Optional[Any]:
         """One target from candidates: None when there are none, False when ambiguous. A room beats its own
@@ -441,7 +517,14 @@ _MERGED_TURN_ON = re.compile(r"^(?:tunnel|turnon|turn-on|tune in|tunin) (?P<rest
 
 
 def heard_as_turn(s: str) -> str:
-    """``s`` with a clipped or misheard "turn" put right ("of" for "off" only after a real "turn"), or unchanged."""
+    """``s`` with a clipped or misheard "turn" put right ("of" for "off" only after a real "turn"), or unchanged.
+    Speaker test ``turn_guess`` off (7 Dec): unchanged."""
+    try:
+        from gateway import speaker_tests
+        if not speaker_tests.on("turn_guess"):
+            return s
+    except Exception:
+        pass
     m = _MERGED_TURN_ON.match(s)
     if m:
         return "turn on " + m.group("rest")

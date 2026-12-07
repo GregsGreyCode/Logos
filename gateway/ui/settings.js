@@ -19,6 +19,7 @@ import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
 import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
 import { speakerButtonGroup } from './speaker-button.js';
+import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
 import { speakerPrivateGroup } from './speaker-private.js';
 import { householdsPage, householdsSummary } from './households.js';
 import { skillsSummary } from './skills.js';
@@ -1185,7 +1186,7 @@ function speaker(body) {
   const top = slot();
   const box = slot(loading('rows', 3));
   body.replaceChildren(blocks({ cls: 'speaker-page' },
-    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), msg));
+    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerTestsLink(), msg));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
   player.addEventListener('ended', stop);
@@ -1640,17 +1641,19 @@ export async function settingsView(root, [section, sub], state) {
     // One header (28 Nov, as Home Assistant's sub-pages): the back arrow and the page's name in the top bar.
     // A quick command's own page goes back to Routines › When you say, where the commands are listed (7 Dec).
     const deep = id === 'quick' && sub;
+    const tests = id === 'speaker' && sub === 'tests';      // Speaker › Tests (7 Dec): back to the Speaker page
     // What's new after an update (whats-new.js): back to the screen the person was on before it.
     const afterUpdate = id === 'whatsnew' && sinceOf() && whatsNewBack();
     page.append(subpage(afterUpdate ? { title: sec.name, back: afterUpdate, backLabel: 'where you were' }
       : deep ? { title: quickTitle(sub), back: quickListHref(), backLabel: 'Routines' }
+        : tests ? { title: 'Speaker tests', back: '#/settings/speaker', backLabel: 'Speaker' }
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));
   } else {
     // A desktop: Settings › the page, over the list and the page beside it.
     page.append(h('header', { class: 'set-crumbs' }, h('h1', {}, h('span', { class: 'set-crumb-root' }, 'Settings'),
-      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub) : sec.name))),
+      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub) : id === 'speaker' && sub === 'tests' ? 'Speaker › Tests' : sec.name))),
     h('div', { class: 'settings-layout' }, index(state, id, listParts()), body));
     // The longer words of the row pointed at or focused, beside the page (setting.js).
     // Not on Who can see what (4 Dec): its table takes the width, and opens its sentences in place.
@@ -1673,6 +1676,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'layout') body.replaceChildren(blocks(...layoutPage(isAdmin())));
   else if (id === 'metrics') body.replaceChildren(blocks(...metricsPage()));
   else if (id === 'email') done = email(body, sub || '');
+  else if (id === 'speaker' && sub === 'tests') done = speakerTestsPage(body);
   else if (id === 'speaker') done = speaker(body);
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);

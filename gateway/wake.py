@@ -54,6 +54,8 @@ KEEP_EVENTS = 500
 EVENTS_S = 30 * 86400
 RETRY_S = 10.0                   # a name heard this soon after a "maybe" for it: the first try was missed
 CONFIRM_FILE = "confirm.json"    # the second check's verdict on a wake sent before it (7 Dec), see note_verdict
+TESTS_FILE = "tests.json"        # 7 Dec: the speaker tests that apply here ({"on": {id: bool}}), gateway/speaker_tests.py
+TESTS_S = 3.0                    # read again at most this often
 TEST_FILE = "test.json"          # {"until": epoch s, "gain": bool?}: test mode, see Utterances
 TEST_LOG = "test.jsonl"          # where test mode wrote the words before 4 Dec: deleted at start, never written
 TEST_KEEP = 200                  # test mode: the last stretches kept in memory
@@ -212,9 +214,60 @@ def says_bare(text: str, phrase: str) -> bool:
     return bool(heard) and all(sound(n) in pairs for n in names)
 
 
-def heard_name(text: str, phrase: str) -> bool:
-    """What the second check asks of the words speech-to-text heard, for this phrase."""
-    return says_bare(text, phrase) if bare(phrase) else says_name(text, phrase)
+def _edits(a: str, b: str) -> int:
+    """How many letters to add, drop or change to make ``a`` into ``b``."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+NEAR_MIN = 5                     # a name this long at least may be taken from a near miss (near_bare)
+
+
+def near_bare(text: str, phrase: str) -> bool:
+    """A bare name speech-to-text wrote nearly right (7 Dec, speaker test ``name_near_miss``). 19:59 that day a real
+    "Alexa" woke the speaker on a "maybe" and its second check turned it down: the willing spotter fires before the
+    name is over, so the 2 s sent can end inside it, and speech-to-text writes "Alex". Taken as the name: the name with
+    its end cut off, as the last word heard ("Alex", "Alexa" said last); or one sound off anywhere ("Elexa", "Lexa",
+    "Alexia"; "a lexer" run together, a final "er" heard as "a"). Not two sounds off ("Alexis"), and not a cut-off
+    name in the middle of what was said ("Alex said…"). Names of :data:`NEAR_MIN` letters or more only."""
+    heard = [w.strip("'").lower() for w in spell(text).split() if w.strip("'")]
+    heard = [w[:-2] if w.endswith("'s") else w for w in heard]
+    if not heard:
+        return False
+    last = sound(heard[-1])
+    cands = [sound(h) for h in heard + [a + b for a, b in zip(heard, heard[1:])]]
+    for name in name_words(phrase):
+        n = sound(name)
+        if len(n) < NEAR_MIN:
+            return False
+        ok = False
+        for h in cands:
+            h = h[:-2] + "a" if h.endswith("er") and n.endswith("a") else h
+            if h == n:
+                ok = True
+            elif _edits(h, n) == 1:
+                clipped = n.startswith(h)                  # its end cut off: only as the last word heard
+                ok = not clipped or h == last
+            elif h == last and n.startswith(h) and len(n) - len(h) <= 2 and len(h) >= 4:
+                ok = True                                  # "Alex" for "Alexa", said last
+            if ok:
+                break
+        if not ok:
+            return False
+    return True
+
+
+def heard_name(text: str, phrase: str, near: bool = False) -> bool:
+    """What the second check asks of the words speech-to-text heard, for this phrase. ``near``: a bare name may also
+    be a near miss (:func:`near_bare`)."""
+    if bare(phrase):
+        return says_bare(text, phrase) or (near and near_bare(text, phrase))
+    return says_name(text, phrase)
 
 
 def float_to_pcm(samples) -> bytes:
@@ -283,6 +336,21 @@ def read_json(path: str) -> dict:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+_tests: dict = {"at": -1e9, "state": None, "on": {}}
+
+
+def switch_on(state: str, sid: str, default: bool = True, now: Optional[float] = None) -> bool:
+    """A speaker test's switch (Settings › Speaker › Tests), from ``tests.json`` in the state folder, written by the
+    dashboard (gateway/speaker_tests.py write_wake_copy); read again every :data:`TESTS_S`. Not there: ``default``
+    (the behaviour before the switches)."""
+    now = time.monotonic() if now is None else now
+    if now - _tests["at"] >= TESTS_S or _tests["state"] != state:
+        got = read_json(os.path.join(state, TESTS_FILE)).get("on")
+        _tests.update(at=now, state=state, on=got if isinstance(got, Mapping) else {})
+    v = _tests["on"].get(sid)
+    return v if isinstance(v, bool) else default
 
 
 def note_heard(path: str, row: Mapping, now: Optional[float] = None) -> None:
@@ -630,6 +698,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
     events_path = events_path or os.path.join(os.path.dirname(heard_path), EVENTS_FILE)
     test_path = os.path.join(os.path.dirname(heard_path), TEST_FILE)
     confirm_path = os.path.join(os.path.dirname(heard_path), CONFIRM_FILE)
+    state = os.path.dirname(heard_path)
     test_rows = test_rows if test_rows is not None else TestLog()
     maybes: dict = {}                 # phrase id -> when the second check last turned it down (monotonic)
     checks: set = set()               # the second checks running alongside a wake already sent (kept referenced)
@@ -745,7 +814,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             print(f"heard {p['phrase']!r} -> {p['agent']} ({how}) at {at_ms / 1000:.2f} s into the stream; "
                   f"{self.gain.levels()}", flush=True)
             await self.write_event(Detection(name=reported_name(self.names, pid), timestamp=at_ms).event())
-            if test_mode(os.path.join(os.path.dirname(heard_path), CLIPS_FILE)):      # 7 Dec: after the detection is sent
+            clips = test_mode(os.path.join(os.path.dirname(heard_path), CLIPS_FILE))
+            if clips and clips.get("only") != "turned_down":      # 7 Dec: after the detection is sent
                 import asyncio
                 upto = self.recent + ([getattr(self, "last_audio", [])] if how.startswith("threshold") else [])
                 asyncio.ensure_future(self._clip(float_to_pcm([x for a in upto for x in a]), how, at_ms, rate))
@@ -762,7 +832,9 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                 print(f"wake words: second check failed: {type(e).__name__}", flush=True)
                 words = None
             took = time.monotonic() - started
-            ok = None if words is None else heard_name(words, p["phrase"])
+            ok = None if words is None else heard_name(words, p["phrase"], switch_on(state, "name_near_miss"))
+            if not ok:
+                self._turned_down(pcm, rate, p, words, took, ok)
             try:
                 note_verdict(confirm_path, {"wake": wake, "id": pid, "confirmed": ok, "answered": words is not None,
                                             "took": round(took, 2)})
@@ -780,6 +852,20 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                       f"({took:.2f} s, after the wake was sent){'' if words is None else ': nothing will answer'}",
                       flush=True)
             return ok
+
+        def _turned_down(self, pcm: bytes, rate: int, p: Mapping, words: Optional[str], took: float,
+                         verdict: Optional[bool]) -> None:
+            """A second check that turned a name down (or got no answer), kept while the clip test is on (7 Dec,
+            speaker test ``unclear_capture``): its audio and what speech-to-text heard in it, to see why. The words
+            go only into the clip's own file, and only while the test is on (keep_clip). Never raises."""
+            try:
+                if test_mode(os.path.join(state, CLIPS_FILE)):
+                    stem = keep_clip(state, pcm, rate, {"how": "second check turned it down", "phrase": p["phrase"],
+                                                         "verdict": verdict, "took": round(took, 2), "heard": words,
+                                                         "seconds": round(len(pcm) / 2 / rate, 2)})
+                    print(f"wake words: clip {stem} kept (second check turned the name down)", flush=True)
+            except Exception as e:
+                print(f"wake words: could not keep a clip: {type(e).__name__}", flush=True)
 
         async def _clip(self, pcm: bytes, how: str, at_ms: int, rate: int) -> None:
             words = await check(spotter.check_address, pcm, rate, timeout=8.0) if spotter.check_address else None
@@ -857,15 +943,29 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                         self.hits.append((self.samples / rate, pid, "willing"))
                         continue
                     self.lquiet_until = time.monotonic() + QUIET_S
-                    # 7 Dec: wake at once and check alongside. Waiting for the check (0.08-0.20 s) lost the start of a
-                    # command said in one breath after the name: Home Assistant streamed it here meanwhile.
                     pcm = float_to_pcm([x for a in self.recent for x in a])
-                    wake, levels = wake_id(pid), self.gain.numbers()
-                    if await self._detect(pid, p, rate, "unconfirmed, second check alongside", wake):
-                        import asyncio
-                        task = asyncio.ensure_future(self._confirm(pid, p, pcm, rate, wake, levels))
-                        checks.add(task)
-                        task.add_done_callback(checks.discard)
+                    if switch_on(state, "wake_at_once"):
+                        # 7 Dec: wake at once and check alongside. Waiting for the check (0.08-0.20 s) lost the start
+                        # of a command said in one breath after the name: Home Assistant streamed it here meanwhile.
+                        wake, levels = wake_id(pid), self.gain.numbers()
+                        if await self._detect(pid, p, rate, "unconfirmed, second check alongside", wake):
+                            import asyncio
+                            task = asyncio.ensure_future(self._confirm(pid, p, pcm, rate, wake, levels))
+                            checks.add(task)
+                            task.add_done_callback(checks.discard)
+                        continue
+                    # Speaker test "wake_at_once" off: as before 7 Dec, the second check first, then the wake.
+                    started = time.monotonic()
+                    words = await check(spotter.check_address, pcm, rate)
+                    took = time.monotonic() - started
+                    if words is not None and heard_name(words, p["phrase"], switch_on(state, "name_near_miss")):
+                        await self._detect(pid, p, rate, f"second check, {took:.2f} s")
+                    else:
+                        maybes[pid] = time.monotonic()
+                        note("maybe", pid, self.gain.numbers(), answered=words is not None)
+                        self._turned_down(pcm, rate, p, words, took, None if words is None else False)
+                        print(f"maybe {p['phrase']!r}: {'no answer from speech-to-text' if words is None else 'not the name'} "
+                              f"({took:.2f} s); {self.gain.levels()}", flush=True)
                 return True
             if AudioStop.is_type(event.type):
                 if not self.detected:

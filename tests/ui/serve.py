@@ -395,6 +395,24 @@ FAKE['/api/v2/speaker/button'] = {'household': 'household', 'press': 'Stops what
     'double': [{'value': 'nothing', 'label': 'Nothing', 'short': 'A double press does nothing'},
                {'value': 'stop_timers', 'label': 'Stop all timers', 'short': 'Ringing or not, every timer of the household'},
                {'value': 'quick:lounge cosy', 'label': '“make the lounge cosy”', 'short': 'Quick command: lounge lights on at 40%'}]}}
+# Settings › Speaker › Tests (7 Dec, gateway/speaker_tests.py): the real switches, made-up results and clips.
+from gateway import speaker_tests as _st
+def _speaker_tests_fake():
+    rows = []
+    for sw in _st.SWITCHES:
+        r = {'id': sw.id, 'label': sw.label, 'group': sw.group, 'tip': sw.tip, 'kind': sw.kind, 'default': sw.default}
+        if sw.kind in ('switch', 'timed'): r['on'] = sw.default
+        if sw.kind == 'timed': r['until'] = 0
+        if sw.kind == 'ha': r.update(on=True, known=True)
+        rows.append(r)
+    res = {i: {'on': {'n': 0, 'first': 0}, 'off': {'n': 0, 'first': 0}} for i in _st.IDS}
+    res['wake_at_once'] = {'on': {'n': 31, 'first': 24}, 'off': {'n': 9, 'first': 5}}
+    res['turn_guess'] = {'on': {'n': 40, 'first': 29}, 'off': {'n': 0, 'first': 0}}
+    res['unclear_sorry'] = {'on': {'n': 12, 'first': 7}, 'off': {'n': 28, 'first': 22}}
+    return {'groups': [{'id': g, 'name': n} for g, n in _st.GROUPS], 'switches': rows,
+            'results': {'switches': res, 'requests': 40, 'first': 29, 'days': 7}, 'clips': 3}
+SPEAKER_TESTS = _speaker_tests_fake()
+FAKE['/api/v2/speaker/tests'] = SPEAKER_TESTS
 # Settings › Quick commands (3 Dec): the household's commands with their phrases (a misheard one too), what the speaker
 # heard and did not understand, made by the real library (gateway/fast_home.py, stdlib only) in a scratch folder, so
 # the shapes are the server's. checks/quick_commands_edit.mjs starts from these.
@@ -1480,6 +1498,10 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/__job_edits': JOB_EDITS.clear(); return self.send(200, b'{}', 'application/json')
+        if p == '/api/v2/speaker/tests/clips/delete':          # Settings › Speaker › Tests (7 Dec)
+            SPEAKER_TESTS['clips'] = 0; return self.send(200, json.dumps(SPEAKER_TESTS).encode(), 'application/json')
+        if p == '/__speaker_tests':
+            SPEAKER_TESTS.clear(); SPEAKER_TESTS.update(_speaker_tests_fake()); return self.send(200, b'{}', 'application/json')
         if p == '/__understood':
             UNDERSTOOD.update(wordings=_understood_seed(), many=False, rivers=[], asked=[]); return self.send(200, b'{}', 'application/json')
         if p == '/__understood/many': UNDERSTOOD['many'] = True; return self.send(200, b'{}', 'application/json')
@@ -1615,6 +1637,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.startswith('/api/v2/agents/gary/brain/'):
             got = BRAIN.put(self.path.split('?')[0], json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
             if got: return self.send(got[0], json.dumps(got[1]).encode(), 'application/json')
+        if self.path == '/api/v2/speaker/tests':               # Settings › Speaker › Tests (7 Dec)
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            row = next((r for r in SPEAKER_TESTS['switches'] if r['id'] == body.get('id') and r['kind'] != 'info'), None)
+            if row is None or not isinstance(body.get('on'), bool): return self.send(400, b'{"error": "bad_request"}', 'application/json')
+            row['on'] = body['on']
+            if row['kind'] == 'timed': row['until'] = (datetime.datetime.now().timestamp() + 7200) if body['on'] else 0
+            return self.send(200, json.dumps(SPEAKER_TESTS).encode(), 'application/json')
         if self.path == '/api/v2/permissions':
             code, out = perm_put(json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'))
             return self.send(code, json.dumps(out).encode(), 'application/json')

@@ -76,8 +76,11 @@ def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]
         limit = float(values.get("STT_LISTEN_MAX_S", "").strip() or 0)
     except ValueError:
         limit = 0.0
-    return {"bind": conf["bind"], "port": port, "trim": values.get("STT_TRIM", "1").strip() != "0",
-            "end": values.get("STT_END", "0").strip() == "1", "limit": limit if 3.0 <= limit <= 14.0 else 0.0}
+    # 7 Dec: not in the file: None, and the speaker test's switch decides (Settings › Speaker › Tests; on for trim,
+    # off for end), sent with the household words (send_words).
+    trim, end = values.get("STT_TRIM", "").strip(), values.get("STT_END", "").strip()
+    return {"bind": conf["bind"], "port": port, "trim": None if trim == "" else trim != "0",
+            "end": None if end == "" else end == "1", "limit": limit if 3.0 <= limit <= 14.0 else 0.0}
 
 
 def token(env: Optional[Mapping[str, str]] = None) -> str:
@@ -104,11 +107,29 @@ def send_words(entries: Any, env: Optional[Mapping[str, str]] = None, timeout: f
     """Settings › Household words to the container (``POST /words``, the HTTP door), with the names known
     automatically. Blocking; how many words it now has. Raises OSError when it does not answer."""
     import urllib.request
-    req = urllib.request.Request(base_url() + "/words", data=json.dumps({"words": list(entries), "names": list(names)}).encode(),
+    body: Dict[str, Any] = {"words": list(entries), "names": list(names)}
+    try:                                         # the speaker tests' switches for the container (7 Dec)
+        from gateway import speaker_tests
+        body["tests"] = speaker_tests.for_stt(env)
+    except Exception:
+        pass
+    req = urllib.request.Request(base_url() + "/words", data=json.dumps(body).encode(),
                                  method="POST", headers={"Content-Type": "application/json",
                                                          "Authorization": "Bearer " + token(env)})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return int((json.loads(r.read() or b"{}") or {}).get("words") or 0)
+
+
+def clips(env: Optional[Mapping[str, str]] = None, delete: bool = False, timeout: float = 3.0) -> int:
+    """The unclear speech the container keeps while the speaker test is on (7 Dec): how many clips; with ``delete``,
+    deleted first and how many were. Blocking; raises OSError when it does not answer."""
+    import urllib.request
+    req = urllib.request.Request(base_url() + ("/clips/delete" if delete else "/clips"),
+                                 data=b"{}" if delete else None, method="POST" if delete else "GET",
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + token(env)})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        got = json.loads(r.read() or b"{}") or {}
+    return int(got.get("deleted" if delete else "count") or 0)
 
 
 def can_connect(address: tuple, timeout: float = 2.0) -> bool:
@@ -159,8 +180,9 @@ class SttHost:
                      "-p", f"{conf['bind']}:{conf['port']}:{WYOMING_PORT}",
                      "-p", f"127.0.0.1:{HTTP_PORT}:{HTTP_PORT}",
                      *mounts, "-e", f"STT_TOKEN={key}", "-e", "HOME=/tmp",
-                     "-e", f"STT_TRIM={1 if conf['trim'] else 0}",
-                     "-e", f"STT_END={1 if conf['end'] else 0}", "-e", f"STT_LISTEN_MAX_S={conf['limit']:g}",
+                     *(["-e", f"STT_TRIM={1 if conf['trim'] else 0}"] if conf["trim"] is not None else []),
+                     *(["-e", f"STT_END={1 if conf['end'] else 0}"] if conf["end"] is not None else []),
+                     "-e", f"STT_LISTEN_MAX_S={conf['limit']:g}",
                      IMAGE, "python", "/app/stt.py"])
         self.wait(conf)
         return True

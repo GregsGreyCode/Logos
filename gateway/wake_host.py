@@ -409,14 +409,15 @@ async def wait_verdict(wake: str, cap: Optional[float] = None, env: Optional[Map
 _stops_seen: set = set()                # stop-phrase detections the ringing loop has acted on ("at" values)
 
 
-def stop_heard(since: float, env: Optional[Mapping[str, str]] = None) -> bool:
+def stop_heard(since: float, env: Optional[Mapping[str, str]] = None, any_name: bool = False) -> bool:
     """A stop phrase ("Stop", only a wake word while a timer rings) was detected at or after ``since`` and not acted on
     yet. Read by gateway/timers_api.py's ringing loop, which stops the timer at once. Leaves the detection for
-    :func:`agent_for` (the speaker's run still ends with "Timer stopped.")."""
+    :func:`agent_for` (the speaker's run still ends with "Timer stopped."). ``any_name`` (7 Dec, speaker test
+    name_stops_ring): an agent's name counts too."""
     ids = stop_ids()
     with _lock:
         rows = [r for r in _heard(env)
-                if (str(r.get("id") or "") in ids or _id(str(r.get("phrase") or "")) in ids)
+                if (any_name or str(r.get("id") or "") in ids or _id(str(r.get("phrase") or "")) in ids)
                 and float(r.get("at") or 0) >= since and float(r["at"]) not in _stops_seen]
         new = []
         for r in rows:

@@ -485,7 +485,7 @@ def test_a_chat_message_leaves_a_record_and_logos_marks_what_it_answered(home, t
     first, second = store.rows
     assert (first["where"], first["handled_by"], first["outcome"]) == ("chat", "logos", "done") and "device" not in first
     assert first["path"] == [{"stage": "logos", "outcome": "done", "handler": "quick_command",
-                              "tried": ["timer", "routine", "list", "quick_command", "scene"]},
+                              "tried": ["timer", "basic", "routine", "list", "quick_command", "scene"]},
                              {"stage": "answer", "outcome": "chat"}]
     assert (second["handled_by"], second["outcome"]) == ("agent", "handed")
     assert [s["stage"] for s in second["path"]] == ["logos", "agent"]

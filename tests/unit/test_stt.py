@@ -118,7 +118,7 @@ def test_off_unless_the_speaker_file_names_a_port(tmp_path):
     assert stt_host.settings(env_for(tmp_path)) is None
     assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\n")) is None
     assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\n")) == {
-        "bind": "192.0.2.20", "port": 10300, "trim": True, "end": False, "limit": 0.0}
+        "bind": "192.0.2.20", "port": 10300, "trim": None, "end": None, "limit": 0.0}     # None: the speaker tests (7 Dec)
     with pytest.raises(stt_host.SttError):
         stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10200\n"))     # the speaker voices' port
     with pytest.raises(stt_host.SttError):
@@ -159,7 +159,7 @@ def test_up_puts_wyoming_on_the_lan_and_the_dashboards_door_on_loopback(tmp_path
                  "-p 192.0.2.20:10300:10300", f"-p 127.0.0.1:{stt_host.HTTP_PORT}:{stt_host.HTTP_PORT}",
                  "stt.py:/app/stt.py:ro", "voiceprint.py:/app/voiceprint.py:ro", "--memory 2g", "logos-stt:2"):
         assert part in run, part
-    assert f"STT_TOKEN={stt_host.token(env)}" in run and "STT_TRIM=1" in run          # dropping a TV's words: on
+    assert f"STT_TOKEN={stt_host.token(env)}" in run and "STT_TRIM" not in run   # not set: the speaker test's switch (7 Dec)
     assert f"192.0.2.20:{stt_host.HTTP_PORT}" not in run                     # the token's door is never on the LAN
     assert probed == [("192.0.2.20", 10300)]
 
@@ -372,12 +372,12 @@ def test_the_switches_are_in_the_speaker_file_and_off_by_default(tmp_path):
     rt = Runtime()
     assert stt_host.SttHost(rt, env_for(tmp_path, base), probe=lambda a: True).up() is True
     run = " ".join(next(a for a in rt.argvs if a[:2] == ["docker", "run"]))
-    assert "STT_END=0" in run and "STT_LISTEN_MAX_S=0" in run
+    assert "STT_END" not in run and "STT_LISTEN_MAX_S=0" in run        # not set: the speaker test's switch (7 Dec)
     rt = Runtime()
     stt_host.SttHost(rt, env_for(tmp_path, base + "STT_END=1\nSTT_LISTEN_MAX_S=8\n"), probe=lambda a: True).up()
     run = " ".join(next(a for a in rt.argvs if a[:2] == ["docker", "run"]))
     assert "STT_END=1" in run and "STT_LISTEN_MAX_S=8" in run
-    assert stt.Ears("", "", "").end is False and stt.Ears("", "", "").limit_s == 0.0
+    assert stt.Ears("", "", "").ending() is False and stt.Ears("", "", "").limit_s == 0.0
     assert stt.Ears("", "", "", limit_s=2.0).limit_s == 0.0 and stt.Ears("", "", "", limit_s=9.0).limit_s == 9.0
 
 

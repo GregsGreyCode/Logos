@@ -416,6 +416,8 @@ def clean_label(words: Any) -> Optional[str]:
 def _set_from(before: List[str], after: List[str]) -> Optional[Command]:
     """"set a pasta timer for 8 minutes": the words before "timer" (``before``: no verb) and after it."""
     while before and before[0] in ("me", "a", "an", "the", "another", "one", "un", "une", "le", "mon", "nouveau"):
+        if before[0] in ("one", "un", "une") and len(before) > 1 and parse_duration(before[:2]) is not None:
+            break                         # 7 Dec: "a one minute timer" is a minute ("one" was dropped, then no length)
         before = before[1:]
     # Before "timer": nothing, a duration, a label, or a duration then a label ("10 minute pasta timer").
     cands_before: List[Tuple[Optional[int], str]] = []
@@ -672,10 +674,38 @@ def _set_said(toks: List[str]) -> Optional[Command]:
         if not verb and before and before[0] in ("cancel", "stop", "what", "why", "how", "is", "does", "did", "the",
                                                  "my", "when", "where", "who", "can", "fix", "buy", "find"):
             return None
+        if not verb:
+            rest_before = _garbled_start(before)
         got = _set_from(rest_before, after)
         if got is not None and got.seconds is not None:
             return got
     return None
+
+
+# 7 Dec, speaker test "timer_garbled_start" (gateway/speaker_tests.py): "Start a one minute timer" was heard as "It's
+# not a one minute timer", and the agent was asked. One or two unclear words before "a/an <length> ... timer" are
+# taken as a clipped "start"; never words that ask, say no or cancel ("don't", "what", "is there", "how long").
+_GARBLE_NEVER = {"dont", "do", "does", "did", "didnt", "doesnt", "cancel", "stop", "end", "delete", "remove", "kill",
+                 "what", "whats", "which", "why", "how", "when", "where", "who", "is", "are", "was", "were", "isnt",
+                 "there", "theres", "any", "no", "never", "nothing", "can", "could", "would", "will", "should", "if",
+                 "had", "have", "has", "long", "left", "much", "still", "pas", "ne", "annule", "arrete", "quel",
+                 "quelle", "combien", "est", "y", "got", "get", "need", "want", "like", "use", "used", "set"}
+
+
+def _garbled_start(before: List[str]) -> List[str]:
+    """``before`` (no set verb) without one or two unclear words in front of "a/an <length>", when the speaker test
+    is on and none of them asks, says no or cancels; else ``before`` as it is."""
+    try:
+        from gateway import speaker_tests
+        if not speaker_tests.on("timer_garbled_start"):
+            return before
+    except Exception:
+        return before
+    for k in (1, 2):
+        if len(before) > k + 1 and before[k] in ("a", "an", "un", "une") and parse_duration(before[k + 1:k + 3]) is not None \
+                and not any(w in _GARBLE_NEVER for w in before[:k]) and before[0] not in ("not", "no", "never"):
+            return before[k:]
+    return before
 
 
 # ── "timer", misheard (7 Dec) ───────────────────────────────────────────────────────────────────

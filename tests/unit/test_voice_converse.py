@@ -202,7 +202,7 @@ def test_english_keeps_the_instructions_as_they_were(home):
 
 
 def test_the_speakers_own_lines_have_french_versions():
-    assert set(vc.FRENCH) == {vc.SLOW, vc.DOWN, vc.FAILED, vc.ONLY_IN_CHAT}      # the model-off lines: tests/unit/test_request_record.py
+    assert set(vc.FRENCH) == {vc.SLOW, vc.DOWN, vc.FAILED, vc.ONLY_IN_CHAT, vc.DID_NOT_CATCH}      # the model-off lines: tests/unit/test_request_record.py
     from gateway import speech_lang
     assert all(speech_lang.detect(t) == "fr" for t in vc.FRENCH.values())
 

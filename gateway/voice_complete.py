@@ -90,7 +90,7 @@ async def whole(app: Any, text: str, env: Optional[Mapping[str, str]] = None) ->
     from gateway import permission_table, routines_api, speaker_basics, stt, timers_api, voice_converse, wake_host
     env = os.environ if env is None else env
     text = str(text or "").strip()
-    if not text or len(text) > MAX_TEXT or text == stt.NOTHING_HEARD:
+    if not text or len(text) > MAX_TEXT or text in (stt.NOTHING_HEARD, stt.UNCLEAR):
         return False
     try:
         agent = wake_host.peek_agent()

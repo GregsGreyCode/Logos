@@ -54,6 +54,14 @@ from __future__ import annotations
 #: while a conversation is open (1 Dec: minutes of the mic opening and closing until the TV said something).
 #: These words go on to Logos like any others, and it ends the turn there: nothing said, the mic closed.
 NOTHING_HEARD = "[nothing heard]"
+#: 7 Dec: speech was heard (:data:`UNCLEAR_SPEECH_S` or more) and no words were made of it. gateway/voice_converse.py
+#: keeps a record of it, and says it did not catch that (speaker test ``unclear_sorry``, gateway/speaker_tests.py).
+UNCLEAR = "[unclear]"
+UNCLEAR_SPEECH_S = 0.8
+# Speaker test ``unclear_capture`` (7 Dec): while on, unclear speech is kept here (in the container's memory, gone
+# when it stops; ``docker cp logos-stt:/tmp/clips .``), a .wav and what was measured, 20 at most.
+CLIPS_DIR = "/tmp/clips"
+CLIPS_MAX = 20
 
 import glob
 import hmac
@@ -214,11 +222,13 @@ class Ears:
     words (NVIDIA's speech-to-text, English and French without being told which) and
     CAM++ for the voice. Both run on sherpa-onnx."""
 
-    def __init__(self, words_dir: str, speaker_model: str, cohort_dir: str, threads: int = 4, trim: bool = True,
-                 end: bool = False, limit_s: float = 0.0):
+    def __init__(self, words_dir: str, speaker_model: str, cohort_dir: str, threads: int = 4,
+                 trim: Optional[bool] = None, end: Optional[bool] = None, limit_s: float = 0.0):
         self.words_dir, self.speaker_model, self.cohort_dir, self.threads = words_dir, speaker_model, cohort_dir, threads
+        # 7 Dec: None (not set in the speaker file): the speaker test's switch decides (self.tests, from POST /words).
         self.trim = trim                         # drop what follows the request (find_trim); STT_TRIM=0: off
         self.end = end                           # send the words so far at a pause (Turn); STT_END=1: on
+        self.tests: Dict[str, Any] = {}          # the speaker tests that apply here (gateway/speaker_tests.py for_stt)
         self.limit_s = limit_s if END_MIN_LIMIT_S <= limit_s <= END_MAX_LIMIT_S else 0.0    # STT_LISTEN_MAX_S
         self._words = self._extractor = None
         self._cohorts: Dict[str, List[List[float]]] = {}
@@ -234,6 +244,26 @@ class Ears:
         self.household = hw.clean(entries) if hw else []
         self.names = hw.clean_names(names) if hw else []
         return len(self.household)
+
+    def set_tests(self, tests: Any) -> None:
+        """The speaker tests' switches (7 Dec), sent with the household words: true or false, and a time."""
+        if isinstance(tests, Mapping):
+            self.tests = {k: v for k, v in tests.items() if isinstance(k, str) and len(k) <= 40
+                          and isinstance(v, (bool, int, float))}
+        if not self.capturing():
+            drop_clips()
+
+    def trimming(self) -> bool:
+        return self.trim if self.trim is not None else self.tests.get("stt_trim", True) is not False
+
+    def ending(self) -> bool:
+        return self.end if self.end is not None else self.tests.get("stt_end", False) is True
+
+    def capturing(self, now: Optional[float] = None) -> bool:
+        try:
+            return (time.time() if now is None else now) < float(self.tests.get("capture_until") or 0)
+        except (TypeError, ValueError):
+            return False
 
     def words(self):
         if self._words is None:
@@ -291,7 +321,7 @@ class Ears:
             keep, why = len(audio), ""
             if stopped == "complete" and 0 < upto <= len(audio):
                 keep = upto
-            elif self.trim:
+            elif self.trimming():
                 try:
                     keep, why = find_trim(audio, self.unlike)
                 except Exception as e:                   # never the request's problem: everything is kept
@@ -669,8 +699,9 @@ def make_handler(ears: Ears, heard: Heard):
                 s = AudioStart.from_event(event)
                 self.pcm, self.fmt = bytearray(), (s.rate, s.width, s.channels)
                 self.turn, self.sent, self.ended, self.limited = None, set(), ("", 0), False
-                if self.reads and not self.check and self.fmt == (vp.RATE, 2, 1) and (ears.end or ears.limit_s):
-                    self.turn = Turn(tries=END_TRIES if ears.end else 0, limit_s=ears.limit_s)
+                ending = ears.ending()
+                if self.reads and not self.check and self.fmt == (vp.RATE, 2, 1) and (ending or ears.limit_s):
+                    self.turn = Turn(tries=END_TRIES if ending else 0, limit_s=ears.limit_s)
                 return True
             if AudioChunk.is_type(event.type):
                 c = AudioChunk.from_event(event)
@@ -714,8 +745,12 @@ def make_handler(ears: Ears, heard: Heard):
                     text, emb, q = "", None, {}
                 if text:
                     heard.add(text, emb, q, audio=speech)
-                await self.write_event(Transcript(text=text or NOTHING_HEARD, language="en").event())
                 seconds = len(pcm) / max(1, self.fmt[0] * self.fmt[1] * self.fmt[2])
+                unclear = not text and float(q.get("speech") or 0) >= UNCLEAR_SPEECH_S
+                if unclear and ears.capturing():          # speaker test "unclear_capture" (7 Dec)
+                    keep_clip(pcm, self.fmt, {**q, "seconds": round(seconds, 2), "stopped": stopped})
+                await self.write_event(Transcript(text=text or (UNCLEAR if unclear else NOTHING_HEARD),
+                                                  language="en").event())
                 dropped = f", the last {q['trimmed']} s dropped: {q.get('why')}" if q.get("trimmed") else ""
                 ended = {"complete": ", ended here: a whole request", "limit": ", ended here: the limit"}.get(stopped, "")
                 print(f"heard {seconds:.1f} s ({q.get('speech', 0)} s of speech{dropped}{ended}) in "
@@ -726,10 +761,61 @@ def make_handler(ears: Ears, heard: Heard):
     return Handler
 
 
+# ── Unclear speech, kept while the speaker test is on (7 Dec) ────────────────────────────────
+
+def keep_clip(pcm: bytes, fmt: tuple, row: Mapping[str, Any], folder: str = CLIPS_DIR) -> Optional[str]:
+    """Unclear speech (no words made of it) as a .wav, and what was measured in it (seconds, speech, levels, what was
+    trimmed; never words: there were none), in :data:`CLIPS_DIR`. At most :data:`CLIPS_MAX`. Never raises."""
+    import wave
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        now = time.time()
+        stem = time.strftime("%H%M%S", time.localtime(now)) + f"-{int((now % 1) * 1000):03d}"
+        rate, width, channels = fmt
+        with wave.open(os.path.join(folder, stem + ".wav"), "wb") as w:
+            w.setnchannels(channels); w.setsampwidth(width); w.setframerate(rate); w.writeframes(pcm)
+        with open(os.path.join(folder, stem + ".json"), "w") as f:
+            json.dump({k: v for k, v in row.items() if isinstance(v, (int, float, str, bool, type(None)))}, f)
+        for n in sorted(n for n in os.listdir(folder) if n.endswith(".wav"))[:-CLIPS_MAX]:
+            for ext in (".wav", ".json"):
+                try:
+                    os.remove(os.path.join(folder, n[:-4] + ext))
+                except OSError:
+                    pass
+        print(f"unclear speech: clip {stem} kept", flush=True)
+        return stem
+    except (OSError, ValueError, TypeError) as e:
+        print(f"unclear speech: could not keep a clip ({type(e).__name__})", flush=True)
+        return None
+
+
+def clip_count(folder: str = CLIPS_DIR) -> int:
+    try:
+        return sum(1 for n in os.listdir(folder) if n.endswith(".wav"))
+    except OSError:
+        return 0
+
+
+def drop_clips(folder: str = CLIPS_DIR) -> int:
+    """Every kept clip deleted; how many there were."""
+    gone = 0
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    for n in names:
+        try:
+            os.remove(os.path.join(folder, n))
+            gone += n.endswith(".wav")
+        except OSError:
+            pass
+    return gone
+
+
 # ── HTTP for the dashboard ───────────────────────────────────────────────────────────────────
 
 def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort: Callable[..., list],
-              household: Optional[Callable[[Any], int]] = None):
+              household: Optional[Callable[[Any], int]] = None, tests: Optional[Callable[[Any], None]] = None):
     import tempfile
 
     class Handler(BaseHTTPRequestHandler):
@@ -775,6 +861,8 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                 self.end_headers()
                 self.wfile.write(audio)
                 return
+            if url.path == "/clips":                      # speaker test "unclear_capture" (7 Dec): how many kept
+                return self._send(200, {"count": clip_count()})
             if url.path == "/cohort":
                 channel = (parse_qs(url.query).get("channel") or [""])[0]
                 if channel and channel != "speaker":
@@ -784,6 +872,10 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
 
         def do_POST(self) -> None:
             route = urlparse(self.path).path
+            if route == "/clips/delete":                  # speaker test "unclear_capture": its clips, deleted now
+                if not self._allowed():
+                    return
+                return self._send(200, {"deleted": drop_clips()})
             if route not in ("/embed", "/words", "/learn") or (route == "/words" and household is None):
                 return self._send(404, {"error": "not found"})
             if not self._allowed():
@@ -808,6 +900,8 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                 except ValueError:
                     return self._send(400, {"error": "not JSON"})
                 body = body if isinstance(body, dict) else {}
+                if tests is not None and "tests" in body:
+                    tests(body.get("tests"))                  # the speaker tests' switches (7 Dec)
                 return self._send(200, {"words": household(body.get("words"), body.get("names"))})
             if not 0 < length <= MAX_UPLOAD:
                 return self._send(413 if length else 400, {"error": "recording missing or too large"})
@@ -843,14 +937,16 @@ def main() -> int:
         if os.path.exists(os.environ.get("STT_TOKEN_FILE", "/run/stt.token")) else os.environ.get("STT_TOKEN", "")
     ears = Ears(os.environ.get("STT_WORDS", "/models/words"), os.environ.get("STT_SPEAKER", "/models/campplus.onnx"),
                 os.environ.get("STT_COHORT", "/models/cohort"), threads=int(os.environ.get("STT_THREADS", "4")),
-                trim=os.environ.get("STT_TRIM", "1") != "0",       # on unless switched off (gateway/stt_host.py)
-                end=os.environ.get("STT_END", "0") == "1",         # off unless switched on
+                # Set in the speaker file: that; not set (7 Dec): the speaker test's switch (on for trim, off for end).
+                trim=None if os.environ.get("STT_TRIM", "") == "" else os.environ["STT_TRIM"] != "0",
+                end=None if os.environ.get("STT_END", "") == "" else os.environ["STT_END"] == "1",
                 limit_s=_number(os.environ.get("STT_LISTEN_MAX_S", "")))
     heard = Heard()
     ears.words()
     ears.extractor()
     http = ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("STT_HTTP_PORT", str(HTTP_PORT)))),
-                               make_http(token, heard, ears.from_recording, ears.cohort, ears.set_household))
+                               make_http(token, heard, ears.from_recording, ears.cohort, ears.set_household,
+                                         ears.set_tests))
     threading.Thread(target=http.serve_forever, daemon=True).start()
     threading.Thread(target=lambda: (ears.cohort(), ears.cohort("speaker")), daemon=True).start()  # before the first enrolment
     port = int(os.environ.get("STT_PORT", str(WYOMING_PORT)))
@@ -859,8 +955,9 @@ def main() -> int:
         server = AsyncServer.from_uri(f"tcp://0.0.0.0:{port}")
         limit = f"{ears.limit_s:g} s (STT_LISTEN_MAX_S)" if ears.limit_s else "Home Assistant's"
         print(f"speech to text: listening on {port} (Wyoming) and {HTTP_PORT} (dashboard); what follows a "
-              f"request is {'dropped' if ears.trim else 'kept (STT_TRIM=0)'}; a whole request "
-              f"{'ends the turn (STT_END=1)' if ears.end else 'does not end the turn'}; listening limit: {limit}",
+              f"request is {'the speaker test switch' if ears.trim is None else 'dropped' if ears.trim else 'kept (STT_TRIM=0)'}"
+              f"; a whole request {'the speaker test switch' if ears.end is None else 'ends the turn (STT_END=1)' if ears.end else 'does not end the turn'}"
+              f"; listening limit: {limit}",
               flush=True)
         await server.run(make_handler(ears, heard))
 

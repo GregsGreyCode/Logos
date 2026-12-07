@@ -58,9 +58,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from gateway.stt import NOTHING_HEARD
-from gateway import (fast_home, impostor, presence, speaker_privacy, speaker_voice, speech_lang, voice_id, voice_learn,
-                     wake_host)
+from gateway.stt import NOTHING_HEARD, UNCLEAR as UNCLEAR_HEARD
+from gateway import (fast_home, impostor, presence, speaker_privacy, speaker_tests, speaker_voice, speech_lang, voice_id,
+                     voice_learn, wake_host)
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,9 @@ FAILED = "Sorry, something went wrong while I was working that out."
 #: 7 Dec: an answer that is all "Details:" (the model copied that from its earlier replies) has nothing to read out;
 #: the details stay off the speaker (they may be private), and this is said instead of FAILED.
 ONLY_IN_CHAT = "I've put the answer in our chat."
+#: 7 Dec, speaker test unclear_sorry (gateway/speaker_tests.py): woken for certain, speech heard and no words made of it
+#: (gateway/stt.py sends UNCLEAR_HEARD). Before, the speaker said nothing and kept no record.
+DID_NOT_CATCH = "Sorry, I didn't catch that."
 #: An agent whose "Answers at the speaker" is at No access in Settings › Permissions, reached all the same (the
 #: speaker's own wake word, a held button, a follow-up): this, and nothing is asked of it.
 #: A household admin may change Permissions too (rbac ``permissions_edit``), so both are named.
@@ -95,7 +98,21 @@ FRENCH = {
     DOWN: "Je n'arrive pas à joindre mon agent. Réessaie dans une minute.",
     FAILED: "Désolé, quelque chose s'est mal passé.",
     ONLY_IN_CHAT: "J'ai mis la réponse dans notre conversation.",
+    DID_NOT_CATCH: "Désolé, je n'ai pas compris.",
 }
+
+#: 7 Dec, speaker test fillers_silent: one of these alone after the name is not a request (it was "So." or "Um." before
+#: the person changed their mind, or the wake was the only thing meant). Not answered, unless the last answer asked
+#: something ("Yes", "OK" are answers then; they are never here anyway).
+FILLERS = {"so", "um", "umm", "uh", "uhh", "uhm", "erm", "er", "hmm", "hm", "mm", "mmm", "okay", "ok", "right",
+           "yeah", "well", "oh", "ah", "huh", "alright", "euh", "bon", "ben", "bah", "alors", "hein", "voila"}
+
+
+def filler_only(words: str) -> bool:
+    """The words, without the wake word, are one filler ("So.", "Um…", "Okay.")."""
+    t = re.sub(r"[^\w\s']", " ", str(words or "").lower()).split()
+    return len(t) == 1 and t[0] in FILLERS
+
 
 #: Logos could not do it itself and the agent cannot think: the AI computer is off, or busy with a game (6 Dec;
 #: gateway/model_ready.py knows which). Said at once, with the reason Logos actually knows, in place of "My model
@@ -381,6 +398,8 @@ MAX_FOLLOWUPS = 2
 #: Assistant listening again and the person answering fit well inside it).
 FOLLOW_WINDOW_S = 30.0
 _chains: dict = {}          # speaker -> (follow-ups in a row, when the last answer was given), like wake_host's state
+_asked_last: dict = {}      # speaker -> when its last answer asked something (7 Dec: a filler may answer it)
+ASKED_WINDOW_S = 120.0
 
 
 def keep_listening(heard: str, said: str, followups: int = 0) -> bool:
@@ -958,12 +977,15 @@ async def handle_converse(request: "Any") -> "Any":
         raise web.HTTPBadRequest(text='{"error":"text is required"}', content_type="application/json")
     asked_at = time.time()
     links = request.app.get("agent_links")
-    if text == NOTHING_HEARD:                     # gateway/stt.py: nothing was said; end the turn, close the mic
+    if text in (NOTHING_HEARD, UNCLEAR_HEARD):    # gateway/stt.py: no words; end the turn, close the mic
         _chains.pop(device, None)
         woke = wake_host.agent_for(str(body.get("conversation_id") or ""))
         # "Stop" while a timer rings is a wake word of its own (gateway/timers_api.py): woken by it, the ringing stops.
         det = wake_host.last_detection(asked_at) if woke else None
-        if det and det.get("how") == wake_host.UNCONFIRMED and await wake_host.wait_verdict(det.get("wake", "")) is False:
+        verdict = None
+        if det and det.get("how") == wake_host.UNCONFIRMED:
+            verdict = await wake_host.wait_verdict(det.get("wake", ""))
+        if verdict is False:
             # Woken on a "maybe" its second check then turned down (7 Dec): a false wake, already counted as a "maybe".
             logger.info("voice: %s: woken on a near-miss of a name, not the name: nothing heard, nothing done", device[:12])
             return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
@@ -975,9 +997,38 @@ async def handle_converse(request: "Any") -> "Any":
             return web.json_response({"speech": speaker_voice.said(request.app, woke, stopped.reply) if stopped.reply else "",
                                       "conversation_id": str(body.get("conversation_id") or ""), "agent": woke,
                                       "continue": False})
+        # 7 Dec, speaker tests: the name for certain (the first spotter was sure, the second check said it was the
+        # name, or the button), then no words. Kept as a request (before, none was), and the speaker says it did not
+        # catch that when speech was heard. A near miss of a name with no verdict stays silent, as before.
+        certain = bool(det) and (det.get("how") in ("spotter", "recheck", "button") or verdict is True)
+        if certain and speaker_tests.on("name_stops_ring"):
+            from gateway import timers_api           # the name over a ringing timer: stopped by the ringing loop
+            svc = request.app.get("timers")
+            if svc is not None and (svc.store.ringing(None) or getattr(svc, "word_stop_how", "") == "wake word"):
+                stopped = timers_api.stop_at_speaker(request.app, device, how="wake word")
+                if stopped.reply:
+                    logger.info("voice: %s via %s (an agent's name over the ringing)", stopped.intent, device[:12])
+                    return web.json_response({"speech": speaker_voice.said(request.app, woke, stopped.reply),
+                                              "conversation_id": str(body.get("conversation_id") or ""), "agent": woke,
+                                              "continue": False})
+        if certain:
+            sorry = text == UNCLEAR_HEARD and speaker_tests.on("unclear_sorry")
+            lang = speaker_voice.answer_language(woke, "en")
+            line = FRENCH.get(DID_NOT_CATCH, DID_NOT_CATCH) if lang == "fr" else DID_NOT_CATCH
+            request_record.keep(request.app, request_record.speaker_record(
+                agent=woke, device=device, at=asked_at, seconds=time.time() - asked_at,
+                wake="button" if det.get("how") == "button" else "name", said=sorry,
+                end=request_record.UNCLEAR if text == UNCLEAR_HEARD else request_record.NOTHING_SAID))
+            if sorry:
+                logger.info("voice: %s via %s: woken for certain, speech and no words: said it did not catch that",
+                            woke, device[:12])
+                _chains[device] = (0, time.monotonic())     # said again without the name: a follow-up, heard
+                return web.json_response({"speech": speaker_voice.said(request.app, woke, line),
+                                          "conversation_id": str(body.get("conversation_id") or ""), "agent": woke,
+                                          "continue": True})
         # Woken, then nothing said: likely a false wake (counted for the wake words' tuning, gateway/wake_tune.py).
         if woke and wake_host.woken_since(asked_at):
-            await asyncio.to_thread(voice_learn.wake_signals, text, [], wake_host.last_detection(asked_at), False)
+            await asyncio.to_thread(voice_learn.wake_signals, NOTHING_HEARD, [], wake_host.last_detection(asked_at), False)
         return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
                                   "agent": "", "continue": False})
 
@@ -1107,7 +1158,8 @@ async def handle_converse(request: "Any") -> "Any":
         else:
             said = ""
         said = said or spoken(presence.spoken_part(words)) or (
-            ONLY_IN_CHAT if outcome == "ok" and str(words or "").strip() else FAILED)
+            ONLY_IN_CHAT if outcome == "ok" and str(words or "").strip() and speaker_tests.on("details_in_chat")
+            else FAILED)
         offered = request.app["voice_offered"]                     # session -> when it last offered more help
         if outcome == speaker_privacy.OUTCOME:
             pass
@@ -1128,6 +1180,10 @@ async def handle_converse(request: "Any") -> "Any":
             stats.observe(agent, measured["model"], measured["turn"], outcome, time.monotonic() - started)
         logger.info("voice: %s via %s: %s in %.1fs (%s)", agent, device[:12], outcome, time.monotonic() - started, lang)
         chains[device] = (followups, time.monotonic())          # when this answer was given: the follow-up window
+        if said.rstrip().rstrip('"\'”’)').endswith("?"):
+            _asked_last[device] = time.monotonic()
+        else:
+            _asked_last.pop(device, None)
         learned(outcome, said)
         record(path, outcome, said=bool(speech))
         return {"speech": speech, "said": said, "conversation_id": session_id, "agent": agent,
@@ -1150,6 +1206,9 @@ async def handle_converse(request: "Any") -> "Any":
                said=bool(got.reply))
         if got.ask:
             chains[device] = (followups, time.monotonic())     # "The pasta one or the eggs one?": the answer is heard
+            _asked_last[device] = time.monotonic()
+        else:
+            _asked_last.pop(device, None)
         return web.json_response({"speech": speaker_voice.said(request.app, agent, got.reply) if got.reply else "",
                                   "conversation_id": session_id, "agent": agent, "continue": got.ask})
 
@@ -1172,6 +1231,12 @@ async def handle_converse(request: "Any") -> "Any":
             names = []
         if timers_api.tm.stops_ringing(words, names) or timers_api.tm.stops_ringing(text, names):
             return timer_answer(timers_api.stop_at_speaker(request.app, device, how="words"))
+        if fresh and speaker_tests.on("name_stops_ring"):
+            # 7 Dec, speaker test: the name over the ringing stops it (the ringing loop nearly always has already);
+            # what was said after it is then answered as usual.
+            timers_api.stop_by_word(request.app, "wake word")
+    if fresh and timers_svc is not None and getattr(timers_svc, "word_stop_how", "") == "wake word":
+        timers_svc.word_stop = None                 # words followed the name: "Timer stopped." is not said for it
 
     links = request.app.get("agent_links")
     if links is None:
@@ -1191,6 +1256,16 @@ async def handle_converse(request: "Any") -> "Any":
     # 7 Dec: the household's own wordings ("countdown {time}", Routines › Ready-made; gateway/understood_api.py): the
     # words without the wake word become their meaning once, here, so every branch below sees the same words. Not
     # while a question waits for its answer on this speaker. What the agent is handed, if it comes to that, is as said.
+    # 7 Dec, speaker test fillers_silent: "Um." alone after the name is not a request: no answer, the mic closed.
+    # Never when the last answer on this speaker asked something (a follow-up may be "Okay.").
+    if fresh and speaker_tests.on("fillers_silent") and filler_only(without_wake(text, agent, definition)) \
+            and time.monotonic() - _asked_last.get(device, -1e9) > ASKED_WINDOW_S:
+        chains.pop(device, None)
+        logger.info("voice: %s via %s: one filler word after the name: not answered", agent, device[:12])
+        request_record.keep(request.app, request_record.speaker_record(
+            agent=agent, device=device, at=asked_at, seconds=time.time() - asked_at, wake=wake_kind(),
+            end=request_record.FILLER, said=False))
+        return web.json_response({"speech": "", "conversation_id": session_id, "agent": agent, "continue": False})
     from gateway import fast_home_api, understood_api
     meant = await understood_api.at_entry(request.app, agent, definition, without_wake(text, agent, definition),
                                          f"speaker:{device}", fast_home_api.offer_context(agent, session_id=session_id))
@@ -1379,7 +1454,7 @@ async def handle_converse(request: "Any") -> "Any":
 
     seen = new_seen()
     # A timer the agent sets in this turn is one set at this speaker (gateway/timers_api.py speaking).
-    timers_api.speaking(agent, device)
+    timers_api.speaking(agent, device, words=request_words)
 
     async def backed(outcome: str, words: str) -> tuple:
         """(outcome, words) as they may be said: a claim no tool call of this turn backs becomes the honest line;
@@ -1440,13 +1515,15 @@ async def handle_converse(request: "Any") -> "Any":
     def afresh(family: str, words: str) -> str:
         """Set the second pass up: a fresh conversation for this speaker (the wrong answer stays out of it), thinking
         on, a note in the agent's chat. Returns the instructions for it."""
-        denied = family == claim_guard.DENIED
+        denied = family in (claim_guard.DENIED, claim_guard.DENIED_TOOLS)
         logger.info("voice: %s via %s: no tool call for a %s (%d characters heard): asked once more, with "
                     "thinking", agent, device[:12], "house request answered 'no such thing'" if denied else
                     f"{family} request", len(text))
         stats.retried[(agent, family)] = stats.retried.get((agent, family), 0) + 1
         if denied:
             rr["reason"] = request_record.DENIED       # 7 Dec: "there is no such light", said without looking
+            if family == claim_guard.DENIED_TOOLS:
+                rr["reason"] = request_record.DENIED_TOOLS     # … after other tools, none the house's (7 Dec)
         asyncio.ensure_future(post_unbacked(request.app, agent, definition, without_wake(text, agent, definition),
                                             spoken(presence.spoken_part(words) or ""), family,
                                             who.username if who is not None and who.known else "", retried=True))

@@ -76,26 +76,32 @@ STAGES = ("heard", "wake", "logos", "agent", "answer")
 #: The fixed handlers, in the words a record keeps. ``basic``: the time, the date, the volume, a stop.
 HANDLERS = ("timer", "basic", "routine", "list", "quick_command", "scene")
 STAGE_OUTCOMES = {
-    "heard": ("ok",),
+    "heard": ("ok", "no_words"),            # no_words: 7 Dec, speech or nothing, and no words made of it
     "wake": ("name", "button", "follow_up", "stop_word", "other", "none"),
     "logos": ("done", "asked", "no_match", "handed"),
     "agent": ("answered", "handed", "waiting", "not_handed", "not_reached", "not_for_me", "slow", "held", "not_said",
               "failed"),
     "answer": ("said", "chat", "nothing"),
 }
-OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_answered", "not_for_me", "refused")
+OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_answered", "not_for_me", "refused",
+            "unclear")
 REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
            "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word", "claimed_no_tool",
-           "denied_no_tool", "not_the_name")
+           "denied_no_tool", "not_the_name", "unclear", "filler", "nothing_said", "denied_no_family_tool")
 #: The agent said a timer was set, or what is left on one, and no timer tool ran in its turn (7 Dec): Logos set it or
 #: read the real timers itself (``handled_by: logos``, ``done``), or said plainly it was not set (``not_answered``).
 CLAIMED = "claimed_no_tool"
 #: The agent said the house has no such light, device or room without calling a tool, and was asked once more (7 Dec,
 #: gateway/claim_guard.py DENIED): kept on the agent's stage and the record whatever the second try ended as.
 DENIED = "denied_no_tool"
+DENIED_TOOLS = "denied_no_family_tool"       # 7 Dec: the same after other tools, none the house's (claim_guard)
 #: The wake word woke the speaker at once on a "maybe" and its second check then found no name in the words (7 Dec,
 #: gateway/wake.py): nothing answered, the agent never got the words (``not_for_me``).
 NOT_THE_NAME = "not_the_name"
+#: 7 Dec, speaker tests (gateway/speaker_tests.py): woken for certain, speech heard and no words made of it (the
+#: speaker said it did not catch that: ``unclear``); one filler word on its own ("Um.", not answered: ``not_for_me``);
+#: woken for certain and nothing said at all (``not_for_me``). Before, none of these left a record.
+UNCLEAR, FILLER, NOTHING_SAID = "unclear", "filler", "nothing_said"
 MODEL = ("on", "off", "unknown")
 #: The heard stage's own words (gateway/stt.py ``listening``): why listening stopped, and why its end was dropped.
 STOPPED = ("pause", "limit", "complete")
@@ -174,6 +180,10 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
     sec = _seconds(row.get("seconds"))
     if sec is not None:
         out["seconds"] = sec
+    # The speaker tests on when it was made (7 Dec, gateway/speaker_tests.py): their ids only, from the registry.
+    if isinstance(row.get("tests"), (list, tuple)):
+        from gateway import speaker_tests
+        out["tests"] = sorted({t for t in row["tests"] if isinstance(t, str) and t in speaker_tests.IDS})
     return out
 
 
@@ -241,7 +251,8 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
                    speech_s: Optional[float] = None, listening: Optional[Mapping[str, Any]] = None,
                    tried: Any = (), handler: str = "", asked: bool = False,
                    sounded: bool = False, end: str = "", reason: str = "", model: str = "", filler: bool = False,
-                   tools: int = 0, said: bool = True, logos_first: bool = False, handed: bool = False) -> Dict[str, Any]:
+                   tools: int = 0, said: bool = True, logos_first: bool = False, handed: bool = False,
+                   tests: Optional[List[str]] = None) -> Dict[str, Any]:
     """One spoken request's record from what the turn knows as it ends.
 
     ``end``: ``logos`` (the fixed ``handler`` took it; ``asked``: it asked something back), ``refused`` (with the
@@ -249,7 +260,24 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
     turn ended (``handed``; :data:`AGENT_ENDS`). ``tried``: the fixed handlers looked at, in order. ``sounded``: it sounded like a quick
     command and none matched. ``logos_first``: a routine's own steps were done before its last one went to the
     agent. ``listening``: Logos's speech to text row for these words (gateway/stt.py ``listening``: how long was
-    listened to, why it stopped, what was dropped from the end); only its fixed keys are taken."""
+    listened to, why it stopped, what was dropped from the end); only its fixed keys are taken. ``tests``: the speaker
+    tests on (gateway/speaker_tests.py); by default those on now."""
+    row = _speaker_row(agent=agent, device=device, at=at, seconds=seconds, wake=wake, speech_s=speech_s,
+                       listening=listening, tried=tried, handler=handler, asked=asked, sounded=sounded, end=end,
+                       reason=reason, model=model, filler=filler, tools=tools, said=said, logos_first=logos_first,
+                       handed=handed)
+    try:
+        from gateway import speaker_tests
+        row["tests"] = list(tests) if tests is not None else speaker_tests.active()
+    except Exception:
+        pass
+    return row
+
+
+def _speaker_row(*, agent: str, device: str, at: float, seconds: float, wake: str, speech_s: Optional[float],
+                 listening: Optional[Mapping[str, Any]], tried: Any, handler: str, asked: bool, sounded: bool, end: str,
+                 reason: str, model: str, filler: bool, tools: int, said: bool, logos_first: bool,
+                 handed: bool) -> Dict[str, Any]:
     listened = {k: listening[k] for k in ("listened", "stopped", "trimmed", "why")
                 if listening.get(k) is not None} if isinstance(listening, Mapping) else {}
     path: List[Dict[str, Any]] = [{"stage": "heard", "outcome": "ok", **({"seconds": speech_s} if speech_s else {}),
@@ -273,6 +301,14 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
         row.update(handled_by="nobody", outcome="not_for_me", reason=NOT_THE_NAME)
     elif end == "refused":
         row.update(handled_by="nobody", outcome="refused", reason=reason or "voice_not_allowed")
+    elif end == UNCLEAR:
+        path[0]["outcome"] = "no_words"
+        path.append({"stage": "answer", "outcome": "said" if said else "nothing"})
+        row.update(handled_by="nobody", outcome=UNCLEAR, reason=UNCLEAR)
+    elif end in (FILLER, NOTHING_SAID):
+        if end == NOTHING_SAID:
+            path[0]["outcome"] = "no_words"
+        row.update(handled_by="nobody", outcome="not_for_me", reason=end)
     elif end == "timer_by_logos":
         # The agent claimed it and did not (7 Dec): its answer was not said; Logos did what it claimed.
         path.append({"stage": "agent", "outcome": "not_said", "model": model or "unknown", "filler": filler,
@@ -286,7 +322,7 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
         row.update(handled_by="nobody", outcome="not_answered", reason=why)
     else:
         stage, outcome, why = AGENT_ENDS.get(end, AGENT_ENDS["failed"])
-        why = why or (DENIED if reason == DENIED else "")      # asked once more: kept beside how it then ended
+        why = why or (reason if reason in (DENIED, DENIED_TOOLS) else "")    # asked once more: kept beside how it ended
         path.append({"stage": "agent", "outcome": stage, "model": model or "unknown", "filler": filler, "tools": tools,
                      **({"reason": why} if why else {})})
         row.update(handled_by="agent", outcome=outcome, **({"reason": why} if why else {}))
@@ -347,6 +383,11 @@ REASON_WORDS = {
     "claimed_no_tool": "{name} said a timer was set or read without using its timer tools",
     "denied_no_tool": "{name} said something in the house did not exist without checking, so it was asked again",
     "not_the_name": "the wake word's second check found no name in what was said (a false wake)",
+    "denied_no_family_tool": "{name} said something in the house did not exist without checking the house, so it was "
+                             "asked again",
+    "unclear": "speech was heard, but no words were made of it",
+    "filler": "it was only a filler word, like “um”",
+    "nothing_said": "nothing was said after the wake word",
 }
 WHERE_WORDS = {"speaker": "House speaker", "chat": "Chat message"}
 WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "follow_up": "A follow-up, without its name",
@@ -445,7 +486,7 @@ MATCH_BEFORE_S, MATCH_AFTER_S = 10.0, 90.0
 #: A record's outcome as the timeline's own word and why (gateway/run_timeline.py; ``skipped``: not answered,
 #: and not a failure).
 PILL = {"done": "done", "asked": "done", "answered": "done", "in_chat": "done", "handed": "done", "waiting": "queued",
-        "not_for_me": "skipped", "refused": "skipped", "not_answered": "failed"}
+        "not_for_me": "skipped", "refused": "skipped", "not_answered": "failed", "unclear": "failed"}
 
 
 def _shown(rec: Mapping[str, Any], name: str) -> Dict[str, Any]:

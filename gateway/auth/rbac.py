@@ -145,8 +145,9 @@ _CAPS = (
     Capability("house_switches", HOUSEHOLD, "Choose which switches and plugs Logos may turn on and off.",
                ("GET /api/v2/house/switches", "PUT /api/v2/house/switches")),
     Capability("voice_tuning", HOUSEHOLD, "See the household's people's voice-print progress; tune or reset the speaker's "
-               "wake words (the speaker's own household).",
-               ("POST /api/v2/voice-learn/wake/reset",)),
+               "wake words, and switch its tests (Settings › Speaker › Tests) (the speaker's own household).",
+               ("POST /api/v2/voice-learn/wake/reset", "GET /api/v2/speaker/tests", "PUT /api/v2/speaker/tests",
+                "POST /api/v2/speaker/tests/clips/delete")),
     Capability("skills_unshare_any", HOUSEHOLD, "Take any skill shared in the household out of its skills library."),
     Capability("skills_wanted", HOUSEHOLD, "Set aside or close what the household's agents said they had no skill for "
                "(Skills › Wanted)."),

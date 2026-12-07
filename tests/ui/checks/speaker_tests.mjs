@@ -1,0 +1,70 @@
+// Settings › Speaker › Tests (7 Dec): each change to how the speaker wakes, hears, understands and answers, behind a
+// switch, with how many requests of the last 7 days were made with it on and off, and the share that worked first time.
+// Reached from the Speaker page (admins only); grouped Waking, Hearing, Understanding, Answering; a flip is saved at
+// once; the kept recordings of unclear speech can be deleted.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const errs = [];
+
+for (const phone of [true, false]) {
+  const n = phone ? 'phone' : 'desktop';
+  await fetch(`${BASE}/__speaker_tests`, { method: 'POST' });
+  const page = await browser.newPage(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
+  const tap = (l) => (phone ? l.tap() : l.click());
+  page.on('pageerror', (e) => errs.push(e.message));
+  const puts = [];
+  page.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/api/v2/speaker/tests')) puts.push(r.postData() || ''); });
+  await page.goto(`${BASE}/#/settings/speaker`); await page.waitForTimeout(2500);
+  const link = page.locator('.speaker-tests-open');
+  ok(await link.count() === 1, `${n}: the Speaker page has a way into Tests`);
+  await link.scrollIntoViewIfNeeded(); await tap(link.locator('a')); await page.waitForTimeout(1500);
+  ok(/#\/settings\/speaker\/tests$/.test(page.url()), `${n}: it opens Speaker › Tests (${page.url()})`);
+  const heads = await page.locator('.speaker-tests-page .st-group > h2').allTextContents();
+  ok(JSON.stringify(heads) === JSON.stringify(['Results', 'Waking', 'Hearing', 'Understanding', 'Answering']), `${n}: Results, then the four groups (${heads})`);
+  ok(phone ? (await page.locator('.subpage-title, header h1').first().textContent()).includes('Speaker tests')
+    : (await page.locator('.set-crumb-page').textContent()) === 'Speaker › Tests', `${n}: its title says where it is`);
+  const wake = page.locator('[data-test="wake_at_once"]');
+  ok((await wake.locator('.st-short').textContent()) === 'On 31 (77%) · Off 9 (56%)', `${n}: a row says on and off, with the share that worked first time (${await wake.locator('.st-short').textContent()})`);
+  ok(await page.locator('[data-test="time_and_date"] .st-short').textContent() === 'No requests yet', `${n}: a row with no requests says so`);
+  ok(await page.locator('[data-test="listen_again"] input').count() === 0, `${n}: the firmware's own is shown, with no switch`);
+  ok(await page.locator('[data-test="wake_sound"] input[role="switch"]').isChecked(), `${n}: Home Assistant's wake sound is a real switch, on`);
+  // ⓘ: the longer words, behind the button
+  const info = wake.locator('.st-info');
+  if (phone) {
+    await tap(info); await page.waitForTimeout(200);
+    ok(await wake.locator('.st-more').isVisible(), `${n}: ⓘ opens what the switch does`);
+  } else ok(await info.count() === 1, `${n}: the row has an ⓘ`);
+  // a flip is saved at once
+  const sw = page.locator('[data-test="turn_guess"] input[role="switch"]');
+  await sw.scrollIntoViewIfNeeded();
+  await tap(page.locator('[data-test="turn_guess"] .switch-track')); await page.waitForTimeout(600);
+  ok(puts.length === 1 && JSON.parse(puts[0]).id === 'turn_guess' && JSON.parse(puts[0]).on === false, `${n}: turning one off saves it (${puts})`);
+  ok(!(await page.locator('[data-test="turn_guess"] input[role="switch"]').isChecked()), `${n}: and it shows off`);
+  ok((await page.locator('.speaker-tests-summary .st-short').textContent()) === '40 requests, 73% worked first time', `${n}: the last 7 days, all told`);
+  ok(/One unclear word before on or off is “turn”: off\./.test(await page.locator('.appearance-note').textContent()), `${n}: a calm line says what changed`);
+  // the timed recording: on with an end time, its recordings deletable
+  const cap = page.locator('[data-test="unclear_capture"]');
+  await cap.scrollIntoViewIfNeeded();
+  ok((await cap.locator('.st-short').textContent()) === '3 kept', `${n}: the recordings kept are counted`);
+  await tap(cap.locator('.switch-track')); await page.waitForTimeout(600);
+  ok(/^On until \d\d:\d\d · 3 kept$/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: turned on, it says until when`);
+  await tap(page.locator('.speaker-test-clips button')); await page.waitForTimeout(600);
+  ok(await page.locator('.speaker-test-clips').count() === 0 && /0 kept/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: Delete deletes them`);
+  const fits = await page.evaluate(() => [...document.querySelectorAll('.speaker-tests-page .st-row')].every((r) => r.getBoundingClientRect().right <= innerWidth + 0.5));
+  ok(fits, `${n}: every row fits the screen`);
+  await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/speaker-tests-${n}.png`, fullPage: !phone });
+  if (phone) {
+    await page.evaluate(() => { const el = document.querySelector('.speaker-tests-understanding'); if (el) el.scrollIntoView(); }); await page.waitForTimeout(200);
+    await page.screenshot({ path: `${OUT}/speaker-tests-phone-2.png` });
+  }
+  await page.close();
+}
+ok(!errs.length, `no page errors (${errs})`);
+await fetch(`${BASE}/__speaker_tests`, { method: 'POST' });
+await browser.close();

@@ -114,6 +114,17 @@ _add("speaker.not_for_me", "speaker", "agent", "by_design",
 _add("speaker.not_the_name", "speaker", "logos", "by_design",
      ("1 time the speaker woke on a near-miss of a name, and nothing answered",
       "{n} times the speaker woke on a near-miss of a name, and nothing answered"), "kind=voice&why=not_the_name")
+# 7 Dec, speaker tests (gateway/speaker_tests.py): speech heard after the name and no words made of it; a filler
+# word on its own, or nothing at all, after the name.
+_add("speaker.unclear", "speaker", "logos", "problem",
+     ("1 time speech was heard after the name and no words were made of it",
+      "{n} times speech was heard after the name and no words were made of it"), "kind=voice&why=unclear")
+_add("speaker.filler", "speaker", "logos", "by_design",
+     ("1 time only a filler word was said after the name, and nothing answered",
+      "{n} times only a filler word was said after the name, and nothing answered"), "kind=voice&why=filler")
+_add("speaker.nothing_said", "speaker", "logos", "by_design",
+     ("1 time nothing was said after the name", "{n} times nothing was said after the name"),
+     "kind=voice&why=nothing_said")
 # 7 Dec: the agent said the house had no such light, device or room without checking with a tool; asked once more.
 _add("speaker.denied_no_tool", "speaker", "agent", "problem",
      ("1 time the agent said something in the house did not exist without checking, and was asked again",
@@ -218,10 +229,13 @@ def from_records(records: Iterable[Mapping[str, Any]]) -> List[Item]:
         elif outcome == "refused":
             key = f"speaker.refused.{why if why in _REFUSED else 'voice_not_allowed'}"
         elif outcome == "not_for_me":
-            key = {"no_wake_word": "speaker.no_wake_word", "not_the_name": "speaker.not_the_name"}.get(why, "speaker.not_for_me")
+            key = {"no_wake_word": "speaker.no_wake_word", "not_the_name": "speaker.not_the_name",
+                   "filler": "speaker.filler", "nothing_said": "speaker.nothing_said"}.get(why, "speaker.not_for_me")
+        elif outcome == "unclear":
+            key = "speaker.unclear"
         if key:
             out.append((key, agent, at, rid))
-        if why == "denied_no_tool":
+        if why in ("denied_no_tool", "denied_no_family_tool"):
             out.append(("speaker.denied_no_tool", agent, at, rid))     # asked once more, however it then ended
         if any(s.get("stage") == "logos" and s.get("outcome") == "no_match" and s.get("reason") == "sounded_like_one"
                for s in r.get("path") or []):

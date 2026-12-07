@@ -266,11 +266,12 @@ def test_sync_sends_changes_only_and_the_speaker_every_time(tmp_path, monkeypatc
     vol, rel, body, mode = rt.puts[0]
     assert (vol, rel, mode) == ("logos-home-sam", "logos-words.json", "0644")
     assert json.loads(body)["text"] == "Names here: Zoé (speech-to-text may write Zoey or Joey), Sam, Wren, Quill."
+    words_puts = lambda: [p for p in rt.puts if p[1] == "logos-words.json"]   # noqa: E731 (the speaker tests' own: 7 Dec)
     run()
-    assert len(stt_got) == 2 and len(voice_got) == 1 and len(rt.puts) == 1   # nothing changed: the speaker only
+    assert len(stt_got) == 2 and len(voice_got) == 1 and len(words_puts()) == 1   # nothing changed: the speaker only
     hw.save(hw.path(env), WORDS)
     run()
-    assert len(voice_got) == 2 and len(rt.puts) == 2
+    assert len(voice_got) == 2 and len(words_puts()) == 2
 
 
 def test_sync_tries_the_voice_service_again_until_it_exists(tmp_path, monkeypatch):

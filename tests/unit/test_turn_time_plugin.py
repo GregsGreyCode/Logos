@@ -19,12 +19,30 @@ def test_four_hours_later_gets_a_note(monkeypatch):
     assert "Treat it as new" in out["context"]
 
 
-def test_a_quick_reply_gets_none():
+def _off(tmp_path):
+    (tmp_path / "logos-tests.json").write_text('{"turn_time_now": false}')    # speaker test time_and_date off (7 Dec)
+    return str(tmp_path)
+
+
+def test_a_quick_reply_gets_none(tmp_path):
     history = [{"role": "assistant", "content": "Shall I add these?", "timestamp": NOW - 120},
                {"role": "user", "content": "yes", "timestamp": NOW}]
-    assert tt.note(conversation_history=history, now=NOW) is None
+    assert tt.note(conversation_history=history, now=NOW, home=_off(tmp_path)) is None
 
 
-def test_no_stamps_or_no_history_gets_none():
-    assert tt.note(conversation_history=[{"role": "user", "content": "hi"}], now=NOW) is None
-    assert tt.note(conversation_history=None, now=NOW) is None
+def test_no_stamps_or_no_history_gets_none(tmp_path):
+    assert tt.note(conversation_history=[{"role": "user", "content": "hi"}], now=NOW, home=_off(tmp_path)) is None
+    assert tt.note(conversation_history=None, now=NOW, home=_off(tmp_path)) is None
+
+
+def test_every_turn_is_told_the_day_and_time_while_the_switch_is_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_TIMEZONE", "Europe/London")
+    history = [{"role": "assistant", "content": "Shall I add these?", "timestamp": NOW - 120},
+               {"role": "user", "content": "yes", "timestamp": NOW}]
+    out = tt.note(conversation_history=history, now=NOW, home=str(tmp_path))        # no file: on
+    assert "Now: Friday 15 January 2027, 08:00 (local time)." in out["context"] and "Timing" not in out["context"]
+    (tmp_path / "logos-tests.json").write_text('{"turn_time_now": true}')
+    later = [{"role": "assistant", "content": "x", "timestamp": NOW - 4 * 3600}, {"role": "user", "content": "y", "timestamp": NOW}]
+    both = tt.note(conversation_history=later, now=NOW, home=str(tmp_path))["context"]
+    assert both.index("Now:") < both.index("Timing:")
+    assert tt.note(conversation_history=history, now=NOW, home=_off(tmp_path)) is None

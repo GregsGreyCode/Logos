@@ -1417,6 +1417,17 @@ async def handle_agent(request: Any) -> Any:
         timed = await timers_api.in_chat(request.app, agent, text, str(body.get("chat_id") or ""), who)
         if timed.handled:
             return await answered(timed, "timer")
+        # The time and the date, from the clock (7 Dec, speaker test "time_and_date"), as at the speaker.
+        from gateway import speaker_basics
+        tried.append("basic")
+        clock = speaker_basics.clock_ask(text)
+        if clock is not None:
+            from gateway import timers as tm
+            definition = await asyncio.to_thread(fast.definition, agent)
+            ok, reply, intent = await asyncio.to_thread(speaker_basics.answer, clock, definition, "",
+                                                        tm.lang_of(tm.normalise(text)))
+            if ok and reply:
+                return await answered(timers_api.Result(True, reply, intent), "basic")
         # Routines (6 Dec, gateway/routines_api.py): a phrase that starts one, before the lists and the lights
         # (a phrase that is both starts the routine).
         from gateway import routines_api

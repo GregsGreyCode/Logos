@@ -432,6 +432,23 @@ def sync(runtime: Any, sent: Dict[str, str], env: Optional[Mapping[str, str]] = 
         except Exception as e:
             logger.info("household words: %s's note was not written (%s)", name, type(e).__name__)
     done["agents"] = written
+    # The speaker tests (7 Dec, gateway/speaker_tests.py): the wake word service's copy (and its clip test ending
+    # when the time is up), and what each agent's plugins read. Never raises.
+    try:
+        from gateway import speaker_tests
+        speaker_tests.write_wake_copy(env)
+        tests_body = json.dumps(speaker_tests.for_agents(env))
+        for name in (runtime.defined() if runtime is not None else []):
+            key = f"tests:{name}"
+            if sent.get(key) == _digest(tests_body):
+                continue
+            vol = f"logos-home-{name}"
+            if agent_volume and not agent_volume(vol):
+                continue
+            runtime.put(vol, speaker_tests.AGENT_FILE, tests_body, mode="0644")
+            sent[key] = _digest(tests_body)
+    except Exception as e:
+        logger.info("household words: the speaker tests were not sent everywhere (%s)", type(e).__name__)
     return done
 
 

@@ -382,7 +382,7 @@ def tool_done(tool_name=None, args=None, result=None, turn_id=None, status=None,
             return None
         # Every tool the turn called, by its bare name only (for the timer check below, 7 Dec). One that failed or
         # said it was not done is not counted: it backs nothing.
-        failed = status not in (None, "ok", "success") or _NOT_DONE.search(str(result or "")[:160])
+        failed = status not in (None, "ok", "success") or _not_done(result)
         if not failed and len(turn.setdefault("tools", [])) < 50:
             turn["tools"].append(_bare(tool_name))
         ok = status in (None, "ok", "success") and not str(result or "").lstrip().startswith("Not done")
@@ -437,6 +437,22 @@ _TIMERISH = re.compile(r"\b(?:timers?|alarms?|remind(?:er|ers)?|countdowns?|minu
                        r"rappellerai|alarmes?)\b", re.I)
 _TIMER_TOOLS = ("set_timer", "list_timers", "cancel_timer")
 _NOT_DONE = re.compile(r"(?:^|[\s\"'{\[:])not done:|[\"']done[\"']\s*:\s*false\b", re.I)
+# 7 Dec, speaker test failed_tool_no_claim (gateway/claim_guard.py _NOT_DONE_MORE): a result as JSON inside a string,
+# and the timers' own "no such timer", are not done either. On unless Logos's logos-tests.json says off.
+_NOT_DONE_MORE = re.compile(r"\\?[\"']done\\?[\"']\s*:\s*false\b|\bno such (?:timer|alarm|reminder)\b|"
+                            r"\bthere (?:is|are) no (?:such )?(?:timers?|alarms?)\b", re.I)
+
+
+def _not_done(result) -> bool:
+    head = str(result or "")[:160]
+    if _NOT_DONE.search(head):
+        return True
+    try:
+        with open(os.path.join(HOME, "logos-tests.json"), encoding="utf-8") as f:
+            more = json.load(f).get("failed_tool_no_claim") is not False
+    except (OSError, ValueError, AttributeError):
+        more = True
+    return more and bool(_NOT_DONE_MORE.search(head))
 
 
 def _bare(name) -> str:

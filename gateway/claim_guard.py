@@ -36,7 +36,16 @@ from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Set
 
 ENV = "LOGOS_SPEAKER_CLAIM_GUARD"
 OUTCOME = "unbacked"                    # the turn's outcome in the speaker's timings and metrics
-FAMILIES = ("vacuum", "light", "switch", "scene", "timer", "timer_left")      # the last two: 7 Dec, below
+FAMILIES = ("vacuum", "light", "switch", "scene", "timer", "timer_left", "timer_stop")   # timers: 7 Dec, below
+
+
+def _test_on(sid: str) -> bool:
+    """A speaker test's switch (gateway/speaker_tests.py, 7 Dec); on (the behaviour before the switches) if unknown."""
+    try:
+        from gateway import speaker_tests
+        return speaker_tests.on(sid)
+    except Exception:
+        return True
 
 #: Said instead of a claim nothing backs.
 COULD_NOT = "I couldn't do that just now. Try saying it again."
@@ -64,6 +73,7 @@ _BACKS = {
     # be a scheduled job or a calendar entry: see _BACKS_ALSO.
     "timer": ("set_timer",),
     "timer_left": ("list_timers", "set_timer", "cancel_timer"),
+    "timer_stop": ("cancel_timer",),       # 7 Dec, speaker test failed_tool_no_claim: "I've cancelled the timer"
 }
 #: A tool whose name has one of these words backs a ``timer`` claim too ("I'll remind you at 6": a scheduled job).
 _BACKS_ALSO = {"timer": ("cron", "remind", "schedule", "calendar", "event")}
@@ -128,11 +138,17 @@ def families_of(tool: Any) -> FrozenSet[str]:
 #: How the house service begins the result of a command it did not do (gateway/house_service.py handle), seen near the
 #: start of hermes's preview of it, however it is wrapped (``{"result": "Not done: …"}``).
 _NOT_DONE = re.compile(r"(?:^|[\s\"'{\[:])not done:|[\"']done[\"']\s*:\s*false\b", re.I)   # Logos's tools: {"done": false}
+# 7 Dec, speaker test failed_tool_no_claim: cancel_timer answered {"done": false, "tell": "There is no such timer…"} and
+# the agent said "I have canceled the last running timer". Hermes's preview of a result can be JSON inside a string
+# (\"done\": false), which the pattern above never matched; and the timers' own "no such timer" says it too.
+_NOT_DONE_MORE = re.compile(r"\\?[\"']done\\?[\"']\s*:\s*false\b|\bno such (?:timer|alarm|reminder)\b|"
+                            r"\bthere (?:is|are) no (?:such )?(?:timers?|alarms?)\b", re.I)
 
 
 def failed_result(preview: Any) -> bool:
     """A tool's result (hermes's first characters of it) says the command was not done."""
-    return bool(_NOT_DONE.search(str(preview or "")[:160]))
+    head = str(preview or "")[:160]
+    return bool(_NOT_DONE.search(head)) or (_test_on("failed_tool_no_claim") and bool(_NOT_DONE_MORE.search(head)))
 
 
 class Seen:
@@ -171,8 +187,9 @@ class Seen:
 
     def backed(self, family: str) -> bool:
         """A call of the turn backs ``family``; or the request asked how things are (:func:`asks`) and the turn read
-        that family (7 Dec: "Is the balcony light on?" → list_lights → "Yes, it's on." is a report, not a claim)."""
-        return family in self.families or (family in self.read and asks(self.asked))
+        that family (7 Dec: "Is the balcony light on?" → list_lights → "Yes, it's on." is a report, not a claim;
+        speaker test question_read_backed)."""
+        return family in self.families or (family in self.read and asks(self.asked) and _test_on("question_read_backed"))
 
 
 # ── what an answer claims ───────────────────────────────────────────────────────────────────────────────────
@@ -309,7 +326,7 @@ def claims(text: str, asked: str = "") -> List[str]:
 #   finished a moment ago", "you have no timers"). Backed by any timer tool of the turn.
 #
 # What Logos does about one (sets the timer itself, or reads the real ones) is gateway/timers_api.py ``instead``.
-TIMER_FAMILIES = ("timer", "timer_left")
+TIMER_FAMILIES = ("timer", "timer_left", "timer_stop")     # timer_stop: 7 Dec, speaker test failed_tool_no_claim
 _TIMER_THING = r"(?:timers?|alarms?|reminders?|countdowns?|minuteurs?|r[ée]veils?|rappels?|alarmes?)"
 _TIMER_NO = re.compile(
     r"\?|\b(can(?:no|')t|cannot|could(?: no|n')t|unable|didn't|did not|haven't|have not|hasn't|wasn't|isn't|won't|"
@@ -355,6 +372,15 @@ _LEFT_CLAIMS = [
     _c(rf"\baucun(?:e)?\s+{_TIMER_THING}\b"),
 ]
 _ABOUT_TIMERS = _c(rf"\b{_TIMER_THING}\b")
+# "I have canceled the last running timer." / "Timer cancelled." / "Your pasta timer has been stopped." / "J'ai annulé
+# le minuteur." Backed only by a cancel_timer call that did not fail (speaker test failed_tool_no_claim, 7 Dec).
+_STOP_VERB = r"(?:cancel+ed|stopped|deleted|removed|cleared|turned off|switched off|silenced|ended|paused)"
+_STOP_CLAIMS = [
+    _c(rf"\b(?:i(?:'ve| have)?|we(?:'ve| have))\s+(?:just\s+|now\s+|also\s+|already\s+)?{_STOP_VERB}\b[^.!]*\b{_TIMER_THING}\b"),
+    _c(rf"\b{_TIMER_THING}\b[^.!]{{0,30}}?(?:'s|\s+is|\s+has been|\s+are|\s+have been|\s+was|\s+were)?\s+(?:now\s+)?{_STOP_VERB}\b"),
+    _c(rf"\b(?:j'ai|je viens d')\s*(?:annul[ée]|arr[êe]t[ée]|supprim[ée]|coup[ée])\b[^.!]*\b{_TIMER_THING}\b"),
+    _c(rf"\b{_TIMER_THING}\s+(?:est\s+)?(?:annul[ée]e?|arr[êe]t[ée]e?|supprim[ée]e?)\b"),
+]
 
 
 def timer_claims(text: str, asked: str = "") -> List[str]:
@@ -374,6 +400,8 @@ def timer_claims(text: str, asked: str = "") -> List[str]:
         # "You have no timers" is itself the claim: only a question is left out here.
         if "?" not in s and about and any(p.search(s) for p in _LEFT_CLAIMS):
             found.add("timer_left")
+        if set_ok and any(p.search(s) for p in _STOP_CLAIMS) and _test_on("failed_tool_no_claim"):
+            found.add("timer_stop")
     return [f for f in TIMER_FAMILIES if f in found]
 
 
@@ -447,6 +475,11 @@ def refuses(text: str) -> List[str]:
 # "Balcony light" exists. An answer that says the house has no such device, light, switch, scene or room, made of
 # nothing, is asked once more (retry_for, below) with :data:`DENIED_NOTE`: check with the house tools first.
 DENIED = "denied"                       # what retry_for returns for one (not a family: nothing was claimed done)
+#: 7 Dec, speaker test denied_after_other_tools: the same, in a turn that called tools, none of them the house's (the
+#: household agent tried change_routine three times, then said it could not turn off "Balk"). Only when every call
+#: of the turn failed or only read: asking again then changes nothing twice.
+DENIED_TOOLS = "denied_tools"
+_HOUSE_FAMILIES = ("light", "switch", "scene")
 _THING = (r"(?:devices?|appliances?|lights?|lamps?|lighting|bulbs?|switch(?:es)?|plugs?|sockets?|outlets?|scenes?|rooms?|"
           r"blinds?|shades?|shutters?|curtains?|fans?|heaters?|speakers?|tvs?|televisions?)")
 _FR_THING = (r"(?:appareils?|lumi[èe]res?|lampes?|[ée]clairages?|ampoules?|prises?|interrupteurs?|sc[èe]nes?|pi[èe]ces?|"
@@ -464,6 +497,12 @@ _DENIES = [
     _c(rf"^(?:sorry[\s,]+|unfortunately[\s,]+)?no\s+(?!problem|worries|bother|need)(?:[\w'-]+\s+){{0,2}}?{_THING}\b"),
     # "I can't find a balcony light." / "I couldn't find any lights on the balcony."
     _c(rf"\b(?:i|we)\s+(?:can't|cannot|can not|couldn't|could not)\s+(?:find|see)\s+(?:any|a|an|the)?\s*(?:[\w'-]+\s+){{0,4}}?{_THING}\b"),
+    # 7 Dec (speaker test denied_after_other_tools): "I don't have the ability to directly turn off devices by name like
+    # 'Balk'." / "I can't control devices by name."
+    _c(r"\b(?:i|we)\s+(?:don't|do not)\s+have\s+(?:the\s+|any\s+)?(?:ability|way|means)\s+to\s+(?:[\w'-]+\s+){0,2}?"
+       r"(?:turn|switch|control|dim|operate)\b"),
+    _c(r"\b(?:can't|cannot|can not|unable to)\s+(?:[\w'-]+\s+){0,2}?(?:control|turn on|turn off|switch on|switch off|"
+       rf"operate)\s+(?:[\w'-]+\s+){{0,3}}?{_THING}\s+by\s+(?:their\s+|its\s+)?names?\b"),
     # "The balcony light doesn't exist." / "… isn't set up."
     _c(rf"\b{_THING}\b[^.!?]{{0,30}}\b(?:doesn't|does not|don't|do not)\s+exist\b"),
     _c(rf"\b{_THING}\b[^.!?]{{0,30}}\b(?:isn't|aren't|is not|are not)\s+(?:set up|configured|connected|available|in the house)\b"),
@@ -528,28 +567,50 @@ def retry_for(text: str, seen: Optional[Seen], offered: Iterable[str] = FAMILIES
         return family
     if seen.calls == 0:
         can = set(offered)
-        if can and denies(text) and house_request(getattr(seen, "asked", "")):
+        if can and denies(text) and house_request(getattr(seen, "asked", "")) and _test_on("denied_ask_again"):
             return DENIED
         return next((f for f in refuses(text) if f in can), "")
+    can = set(offered)
+    if (can & set(_HOUSE_FAMILIES) and not _house_looked(seen) and _nothing_done(seen) and denies(text)
+            and house_request(getattr(seen, "asked", "")) and _test_on("denied_after_other_tools")):
+        return DENIED_TOOLS
     return ""
+
+
+def _house_looked(seen: Seen) -> bool:
+    """A call of the turn was to a light, switch or scene tool (reading or doing), whatever it returned."""
+    names = set(seen.started)
+    return any(t in names for f in _HOUSE_FAMILIES for t in _BACKS[f] + _READS.get(f, ()))
+
+
+_READ_ONLY = re.compile(r"^(?:list_|get_|read_|search_|find_|show_)|(?:_options|_status|_list)$")
+
+
+def _nothing_done(seen: Seen) -> bool:
+    """Every call of the turn failed or only read (so a second pass changes nothing twice)."""
+    return all(n <= seen.failed.get(name, 0) or _READ_ONLY.search(name) for name, n in seen.started.items())
 
 
 def looks_refusal(sentence: str, seen: Optional[Seen], env: Optional[Mapping[str, str]] = None) -> bool:
     """For an answer spoken as it comes: this first sentence says a house action cannot be done, or that the house
     has no such thing, and no tool was called so far, so it waits for the end of the turn (it may be asked once more
     instead)."""
-    if not retry_enabled(env) or seen is None or seen.calls != 0:
+    if not retry_enabled(env) or seen is None:
         return False
-    return bool(refuses(sentence)) or (denies(sentence) and house_request(getattr(seen, "asked", "")))
+    if seen.calls != 0:                 # 7 Dec: other tools only, none of the house's (DENIED_TOOLS)
+        return (not _house_looked(seen) and _nothing_done(seen) and denies(sentence)
+                and house_request(getattr(seen, "asked", "")) and _test_on("denied_after_other_tools"))
+    return bool(refuses(sentence)) or (denies(sentence) and house_request(getattr(seen, "asked", ""))
+                                       and _test_on("denied_ask_again"))
 
 
 _WHAT = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switch or plug", "scene": "a scene",
-         "timer": "a timer", "timer_left": "the timers"}
+         "timer": "a timer", "timer_left": "the timers", "timer_stop": "cancelling a timer"}
 
 
 def retry_note(said: str, family: str) -> str:
     """For the agent's chat: the first answer was not said aloud, and the request was asked once more."""
-    if family == DENIED:
+    if family in (DENIED, DENIED_TOOLS):
         return (f"Not said aloud: “{said.strip()}” It said something in the house does not exist without checking with "
                 f"the house tools, so Logos asked once more, with thinking, in a fresh conversation, to check first. "
                 f"Nothing was changed by the first answer.")

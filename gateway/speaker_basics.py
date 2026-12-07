@@ -90,6 +90,17 @@ _TOMORROW = re.compile(
     r"c est|est il) demain|on sera quel jour demain|quel jour demain|quel jour est demain|"
     r"c est quel jour demain|quelle est la date de demain|demain on sera quel jour)$")
 
+# 7 Dec, speaker test "time_and_date" (gateway/speaker_tests.py): "Time?" on its own went to the agent (only "the time"
+# and "time please" were here). Short ways to ask, taken while the switch is on.
+_TIME_SHORT = re.compile(
+    r"^(?:time|time now|the time now|what time|whats the time now|what is the time now|current time|"
+    r"the current time|whats the current time|what is the current time|tell me the time please|heure|"
+    r"l heure qu il est|quelle heure maintenant|il est quelle heure maintenant)$")
+_DATE_SHORT = re.compile(
+    r"^(?:date|day|the day|what date|what day|todays date|today s date|date today|the date today|"
+    r"what day today|which day is it|which day is today|what s today|la date|quel jour aujourd hui|"
+    r"la date d aujourd hui|quelle date)$")
+
 _VOL = r"(?:the |your )?(?:volume|sound)"
 _UP = re.compile(
     r"^(?:(?:turn |put )?" + _VOL + r" up|(?:increase|raise|boost) " + _VOL + r"|" + _VOL + r" (?:higher|louder)|"
@@ -156,6 +167,22 @@ def _level(words: str) -> Optional[int]:
     return n if 0 <= n <= 100 and n == got[0] else None
 
 
+def _test_on(sid: str) -> bool:
+    try:
+        from gateway import speaker_tests
+        return speaker_tests.on(sid)
+    except Exception:
+        return False
+
+
+def clock_ask(text: Any) -> Optional[Ask]:
+    """The time, the date or tomorrow's day asked in a chat (speaker test ``time_and_date``, 7 Dec), else None."""
+    if not _test_on("time_and_date"):
+        return None
+    ask = match(text)
+    return ask if ask is not None and ask.kind in ("time", "date", "tomorrow") else None
+
+
 def match(text: Any, names: Sequence[str] = ()) -> Optional[Ask]:
     """These words, all of them, as one of the everyday asks; else None (the agent answers). ``names``: the agent's
     spoken names, allowed around a stop ("Home, never mind")."""
@@ -168,6 +195,8 @@ def match(text: Any, names: Sequence[str] = ()) -> Optional[Ask]:
         return Ask("tomorrow")
     if _DATE.match(s):
         return Ask("date")
+    if (_TIME_SHORT.match(s) or _DATE_SHORT.match(s)) and _test_on("time_and_date"):
+        return Ask("time" if _TIME_SHORT.match(s) else "date")
     if _UP.match(s):
         return Ask("volume_up")
     if _DOWN.match(s):

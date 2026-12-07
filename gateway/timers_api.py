@@ -123,6 +123,7 @@ class Timers:
         self.ended_by: Dict[str, str] = {}
         self.stop_counts: Dict[str, int] = {}
         self.word_stop: Optional[Tuple[float, str]] = None
+        self.word_stop_how = ""              # what stopped it then (one of STOPPED_BY), 7 Dec
 
     def _changed(self) -> None:
         for fn in [self.changed, *self.listeners]:
@@ -554,8 +555,8 @@ STOP_PHRASES = ("Stop", "Stop it", "Okay stop", "Stop the timer", "Stop the alar
 #: service between rings, or by the speaker itself during a ring), "stop" and the like after the name, the speaker's
 #: button, the speaker's own ring ended there another way ("Okay Nabu", its 15-minute cap; gateway/speaker_timers.py),
 #: Home or Notifications, an agent (the model), or nobody (it rang out).
-STOPPED_BY = ("stop word", "speaker stop word", "words", "button", "speaker", "app", "agent", "rang out")
-STOP_WORD_HITS = ("stop word", "speaker stop word")
+STOPPED_BY = ("stop word", "speaker stop word", "words", "button", "speaker", "app", "agent", "rang out", "wake word")
+STOP_WORD_HITS = ("stop word", "speaker stop word", "wake word")     # wake word: an agent's name (7 Dec, speaker tests)
 WORD_STOP_SAY_S = 30.0          # the speaker's run after "Stop" ends within this: it still says "Timer stopped."
 STOP_POLL_S = 0.5               # while one rings, how often heard.json is looked at for "Stop"
 
@@ -580,6 +581,7 @@ def stop_by_word(app: Any, how: str) -> List[tm.Timer]:
     hit = svc.stop_ringing(how)
     if hit:
         svc.word_stop = (svc.clock(), tm.said_change("stop", hit, svc.clock(), hit[0].lang))
+        svc.word_stop_how = how
     return hit
 
 
@@ -619,8 +621,12 @@ async def _loop(app: Any) -> None:
                     asyncio.ensure_future(routines_api.after_timer(app, ev.timer))
                 else:
                     logger.info("timers: rang out unanswered")
-            if was_ringing and await asyncio.to_thread(_stop_heard, since):
-                stop_by_word(app, "stop word")      # 3 Dec: at once, not when the speaker's run ends
+            if was_ringing:
+                # 7 Dec, speaker test name_stops_ring: an agent's name stops it too ("Alexa" over the ringing).
+                if await asyncio.to_thread(_stop_heard, since):
+                    stop_by_word(app, "stop word")      # 3 Dec: at once, not when the speaker's run ends
+                elif _test_on("name_stops_ring") and await asyncio.to_thread(_stop_heard, since, True):
+                    stop_by_word(app, "wake word")
             now_ringing = {t.id for t in svc.store.ringing(None)}
             if now_ringing and not was_ringing:
                 since = time.time()
@@ -645,11 +651,20 @@ async def _loop(app: Any) -> None:
             pass
 
 
-def _stop_heard(since: float) -> bool:
-    """Logos's wake word service heard a stop phrase since ``since`` (each detection counted once). Never raises."""
+def _stop_heard(since: float, any_name: bool = False) -> bool:
+    """Logos's wake word service heard a stop phrase since ``since`` (each detection counted once); ``any_name``: or an
+    agent's name. Never raises."""
     try:
         from gateway import wake_host
-        return wake_host.stop_heard(since)
+        return wake_host.stop_heard(since, any_name=any_name)
+    except Exception:
+        return False
+
+
+def _test_on(sid: str) -> bool:
+    try:
+        from gateway import speaker_tests
+        return speaker_tests.on(sid)
     except Exception:
         return False
 
@@ -778,17 +793,28 @@ SPEAKING_S = 120.0
 _speaking: Dict[str, Tuple[str, float]] = {}
 
 
-def speaking(agent: str, device: str, on: bool = True, clock: Callable[[], float] = time.monotonic) -> None:
-    """``agent`` is answering at speaker ``device`` now (``on``), or no longer."""
+_speaking_words: Dict[str, str] = {}     # agent -> the spoken request it is answering (7 Dec, speaking_words)
+
+
+def speaking(agent: str, device: str, on: bool = True, clock: Callable[[], float] = time.monotonic,
+             words: str = "") -> None:
+    """``agent`` is answering at speaker ``device`` now (``on``), or no longer. ``words``: the request it was asked."""
     if on and _DEVICE.match(device or ""):
         _speaking[agent] = (device, clock() + SPEAKING_S)
+        _speaking_words[agent] = str(words or "")[:300]
     elif _speaking.get(agent, ("",))[0] == device or not on:
         _speaking.pop(agent, None)
+        _speaking_words.pop(agent, None)
 
 
 def speaking_at(agent: str, clock: Callable[[], float] = time.monotonic) -> str:
     got = _speaking.get(agent)
     return got[0] if got is not None and clock() < got[1] else ""
+
+
+def speaking_words(agent: str, clock: Callable[[], float] = time.monotonic) -> Optional[str]:
+    """The spoken request ``agent`` is answering at a speaker now, or None when it is not answering one."""
+    return _speaking_words.get(agent, "") if speaking_at(agent, clock) else None
 
 
 # ── an agent that said it set a timer and did not (7 Dec) ─────────────────────────────────────
@@ -803,7 +829,8 @@ async def instead(app: Any, agent: str, definition: Mapping[str, Any], words: st
     one of ``set``, ``read``, ``honest``. Never raises."""
     from gateway import claim_guard
     svc: Optional[Timers] = app.get("timers")
-    honest = claim_guard.did_not_set(said, lang)
+    honest = claim_guard.did_not_set(said, lang) if family != "timer_stop" else \
+        ("Je n'ai pas annulé de minuteur." if lang == "fr" else "No timer was cancelled.")
     try:
         if svc is None or not uses_timers(definition):
             return honest, "honest"
@@ -817,6 +844,10 @@ async def instead(app: Any, agent: str, definition: Mapping[str, Any], words: st
             if out.handled and out.intent in ("timer_set", "alarm_set"):
                 return out.reply, "set"
             return (out.reply, "honest") if out.handled else (honest, "honest")
+        if family == "timer_stop":                 # 7 Dec: a cancel that found nothing, said done (speaker tests)
+            found = svc.store.find(hid, "", who or None)
+            lead = "Je n'ai pas annulé de minuteur." if lang == "fr" else "No timer was cancelled."
+            return f"{lead} {tm.said_left(found, svc.clock(), lang)}", "read"
         cmd = tm.parse(words)
         label = cmd.label if cmd is not None and cmd.action == "left" else ""
         now = svc.clock()
@@ -856,7 +887,8 @@ async def claim_in_chat(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[s
     request_record.keep(app, request_record.chat_claim_record(agent=agent, at=time.time(), done=how in ("set", "read"),
                                                               tools=len(tools)))
     logger.info("chat: %s said %s with no timer tool in the turn (%d tool calls): Logos %s", agent,
-                "a timer was set" if family == "timer" else "what is left on the timers", len(tools),
+                {"timer": "a timer was set", "timer_stop": "a timer was cancelled"}.get(family, "what is left on the timers"),
+                len(tools),
                 {"set": "set it itself", "read": "read the real timers"}.get(how, "said it was not set"))
     return {"reply": instead_words, "how": how, "family": family}
 

@@ -104,6 +104,7 @@ export const ROWS = [
   {"p":"speaker","t":"Press","g":"The speaker’s button","m":"One press stops what the speaker is doing: an answer, music, an announcement, or a timer ringing. It is the speaker’s own, so it cannot be changed here."},
   {"p":"speaker","t":"Hold","g":"The speaker’s button","m":"Hold the button for a second, then speak: no name needed. The speaker says “Yes?” in the agent’s voice and listens. Someone’s own agent still answers only its people, as when its name is said."},
   {"p":"speaker","t":"Double press","g":"The speaker’s button","m":"Two quick presses. Stop all timers stops every timer of the household, ringing or not. A quick command is done as if it was said at the speaker (Routines › When you say lists them)."},
+  {"p":"speaker","t":"Tests","s":"Switch each change on or off, and compare","c":"voice_tuning"},
   {"p":"words","s":"Names speech-to-text gets wrong, and what it writes.","m":"Logos puts them right in what the speaker hears and in voice notes, and tells the agents. To add a word from a chat, tap it in what the agent heard, then Always.","i":1},
   {"p":"words","t":"Add a word"},
   {"p":"switches","s":"Turn on only what is safe to switch with no one looking.","m":"Any other switch is refused by Logos itself, whatever asks: an agent, a quick command, a routine. What each agent may do with these is in Settings › Permissions. Settings of a device (a child lock, a speaker’s mute) and switches hidden in Home Assistant are not offered here.","i":1},

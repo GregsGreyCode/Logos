@@ -625,7 +625,67 @@ the route with a stand-in house, the integration in a test Home Assistant (2026.
 server and with `logos-stt`'s own code without its models. Not on the real speaker, not through the
 installed Home Assistant, and not with a real TV.
 
-### In the chat (V1.3, 27 Nov)
+### Speaker tests (7 Dec)
+
+Many changes to how the speaker wakes, hears, understands and answers went in on one day, and nobody
+could tell which of them helped. Each is now behind a switch in **Settings › Speaker › Tests**, for
+whoever manages Logos and the speaker's household admins (the `voice_tuning` capability). The
+registry is `gateway/speaker_tests.py`; every switch has an id, a label, a default (the behaviour
+before the switches existed), where it applies and an ⓘ line.
+
+| Group | Switch (id) | Default | Where |
+| --- | --- | --- | --- |
+| Waking | Wake at once on a maybe (`wake_at_once`): off, the second check runs before the wake | on | wake |
+| Waking | A cut-off name still wakes it (`name_near_miss`): "Alex", "Elexa", "Lexa", "a lexer" for a bare name of 5 letters or more; never two sounds off, never a cut-off name in the middle of what was said | on | wake |
+| Waking | Wake sound (Home Assistant's own `switch.<speaker>_wake_sound`, read and set there) | as set in HA | Home Assistant |
+| Waking | Its name stops a ringing timer (`name_stops_ring`): what was said after the name is answered as usual | on | Logos |
+| Waking | Listens again 0.1 s after an answer (the firmware's; shown, not a switch) | on | firmware |
+| Hearing | Drop what follows the request (`stt_trim`); `STT_TRIM` in the speaker file wins | on | speech-to-text |
+| Hearing | End listening at a whole request (`stt_end`); `STT_END` in the speaker file wins | off | speech-to-text |
+| Hearing | Say when speech had no words (`unclear_sorry`): "Sorry, I didn't catch that." | on | Logos |
+| Hearing | Keep unclear speech for 2 hours (`unclear_capture`, timed) | off | speech-to-text, wake |
+| Understanding | One unclear word before on or off is "turn" (`turn_guess`) | on | Logos |
+| Understanding | A cut-off room or light name (`clipped_names`): "Turn off Balk." | on | Logos |
+| Understanding | Polite wordings are quick commands (`polite_commands`) | on | Logos |
+| Understanding | A garbled start before a timer (`timer_garbled_start`): "It's not a one minute timer" | on | Logos |
+| Understanding | Logos answers the time and date (`time_and_date`): "Time?", and the day and time on every agent turn | on | Logos, agents |
+| Understanding | A filler on its own is not answered (`fillers_silent`), unless the last answer asked something | on | Logos |
+| Answering | Routines change only when asked (`routines_asked_only`) | on | Logos |
+| Answering | An answer of only details says it is in the chat (`details_in_chat`) | on | Logos |
+| Answering | Ask again after "no such device" (`denied_ask_again`) | on | Logos |
+| Answering | … also after other tools (`denied_after_other_tools`): only tools that changed nothing, none of the house's | on | Logos |
+| Answering | A question answered from a reading is believed (`question_read_backed`) | on | Logos |
+| Answering | A failed timer tool backs no claim (`failed_tool_no_claim`) | on | Logos, agents |
+
+**Where the switches go.** One file, `~/.config/logos/speaker-tests.json` (owner-only), holds only
+what was changed; it is read again whenever it changes, so a flip applies at once. The wake word
+service gets its own copy in its state folder (`tests.json`, read again every 3 s). The speech-to-text
+container gets its switches with the household words (`POST /words`, every minute and at once on a
+flip). Each agent gets `logos-tests.json` in its home, read by the logos-turn-time and logos-fast-home
+plugins on every turn. `STT_TRIM` and `STT_END` are no longer passed to the container unless they are
+in the speaker file, so the switch decides when they are not.
+
+**What is measured.** Every speaker request's record keeps the ids of the switches that were on
+(`tests`; registry ids only). The page counts, per switch and for the last 7 days, the requests made
+with it on and with it off, and the share that *worked first time*: done or answered, and no other
+request from the same speaker within 30 s (a follow-up the answer asked for is not one). "Didn't
+catch that", a failure and a request not answered count as not first time; a false wake, words
+without the wake word and a filler alone are not counted. Only records made since the switches exist
+are counted. Numbers only, no judgement.
+
+**Speech with no words.** Speech-to-text now sends `[unclear]` instead of `[nothing heard]` when it
+heard 0.8 s of speech or more and made no words of it. After a certain wake (the first spotter was
+sure, the second check said it was the name, or the button), Logos keeps a record (`unclear`, or
+`nothing_said` when there was no speech) where before there was none, and with `unclear_sorry` on
+says it did not catch that and listens once more. A wake the second check turned down stays silent
+and unrecorded.
+
+**Keeping unclear speech.** While `unclear_capture` is on (2 hours), speech-to-text keeps each unclear
+request as a .wav with its measurements (seconds, speech, trim; never words, there were none) in the
+container's memory (`docker cp logos-stt:/tmp/clips .`), and the wake word service keeps each wake its
+second check turned down, with what speech-to-text heard in it, in its state folder (`clips/`). At
+most 20 each; deleted when the time is up, when it is turned off, or with Delete on the page.
+
 
 Every exchange at the speaker also shows in the agent's chat: its main Matrix room (`home_room`, where
 its scheduled messages go; for Home, the room everyone in the household shares), in the Logos chat.

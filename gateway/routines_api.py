@@ -644,6 +644,35 @@ def _for_agent(got: Mapping[str, Any]) -> Dict[str, Any]:
             "lists": list(got["lists"]), "not_now": dict(got["off"])}
 
 
+# 7 Dec, speaker test "routines_asked_only" (gateway/speaker_tests.py): "Turn off Balk." at the speaker, and the
+# household agent called change_routine three times (nothing was changed, by luck). A spoken request makes, changes or
+# deletes a routine only when it asks for one: it names a routine, or says "when I say", "every day", "each morning".
+_ASKS_ROUTINE = re.compile(
+    r"\b(?:routines?|when (?:i|we) say|whenever (?:i|we) say|if (?:i|we) say|every (?:day|morning|evening|night|week|"
+    r"weekday|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (?:day|morning|evening|night|week)|"
+    r"every \w+ (?:at|in the)|quand (?:je|on) dis|chaque (?:jour|matin|soir|semaine)|tous les (?:jours|matins|soirs))\b", re.I)
+SPOKEN_NO = ("Not done: routines are not made, changed or deleted on a spoken request unless a routine was asked for. "
+             "Nothing was changed. Answer the request itself with your other tools.")
+
+
+def asks_routine(words: str) -> bool:
+    return bool(_ASKS_ROUTINE.search(str(words or "")))
+
+
+def spoken_refusal(agent: str) -> Optional[Dict[str, Any]]:
+    """``{"done": False, "tell"}`` when ``agent`` is answering a spoken request that did not ask for a routine and the
+    speaker test is on; else None."""
+    try:
+        from gateway import speaker_tests, timers_api
+        words = timers_api.speaking_words(agent)
+        if words is None or not speaker_tests.on("routines_asked_only") or asks_routine(words):
+            return None
+    except Exception:
+        return None
+    logger.info("routines: %s tried to change a routine on a spoken request that asked for none: refused", agent)
+    return {"done": False, "tell": SPOKEN_NO}
+
+
 async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     """``op: routine`` {action: list | options | create | change | delete, ...} from the agent's plugin. What it
     answers is for the agent: ``done``, and ``tell`` (what to say, or why not)."""
@@ -655,6 +684,10 @@ async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, A
         definition = {}
     if not uses(definition):
         return {"done": False, "tell": "These routines are not available to you."}
+    if action in ("create", "change", "delete"):
+        refused = spoken_refusal(agent)
+        if refused:
+            return refused
     st = store(app, agent)
     try:
         if action == "list":
