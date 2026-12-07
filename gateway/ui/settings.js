@@ -100,7 +100,7 @@ function colourRow(name, help, list, value, onPick, resettable, usual = 'var(--a
       h('label', { class: 'swatch-pick', title: 'Any colour' }, h('span', { class: 'btn-words' }, 'Any colour'),
         h('input', { type: 'color', value: now || list[0], 'aria-label': `${name}: any colour`, onchange: (e) => choose(e.target.value) })),
       ...(resettable && now ? [h('button', { type: 'button', class: 'swatch-reset', onclick: () => choose('') }, 'The look’s own')] : []));
-    close = sheet({ title: name, body: [h('p', { class: 'when' }, help), swatches] });
+    close = sheet({ title: name, body: swatches });
   } });
   const paintBtn = () => { btn.setValue(words(now)); dot.style.background = now || usual; };
   btn.prepend(dot);
@@ -147,13 +147,13 @@ function appearance() {
       agentsList),
     // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.
     group('Movement', { after: mNote },
-      setRow({ title: 'Agent movement', short: 'How much the agents move on the Agents screen.', more: optionWords(MOTION_SAYS),
+      setRow({ title: 'Agent movement', short: 'On the Agents screen.', more: optionWords(MOTION_SAYS),
         control: choice({ name: 'motion', label: 'Agent movement', value: motion, onPick: pickMotion,
           options: [{ value: 'full', label: 'Full', short: 'Wander, breathe and change colour' }, { value: 'calm', label: 'Calm', short: 'Drift slowly and breathe' },
             { value: 'still', label: 'Still', short: 'Stay where they are' }] }) }),
-      setRow({ title: 'Animations', short: 'Screens slide and fade as they change.', more: optionWords(ANIM_SAYS), labelFor: 'set-anim',
+      setRow({ title: 'Animations', more: optionWords(ANIM_SAYS), labelFor: 'set-anim',
         control: toggle({ id: 'set-anim', label: 'Animations', checked: anim !== 'off', onChange: (on) => pickAnim(on ? 'on' : 'off') }) }),
-      setRow({ title: 'Agent names on their marks', short: 'Under each agent on the Agents screen.', cls: 'wide-only',
+      setRow({ title: 'Agent names on their marks', cls: 'wide-only',
         more: optionWords({ 'on hover': 'Shown when you point at a mark (always shown on a phone).', always: 'Each mark has its name and mood under it.' }),
         control: choice({ name: 'names', label: 'Agent names', value: names, onPick: pickNames,
           options: [{ value: 'hover', label: 'On hover', short: 'When you point at a mark' }, { value: 'always', label: 'Always', short: 'Name and mood under each mark' }] }) })),
@@ -172,7 +172,7 @@ function layoutPage(admin) {
   const onPhone = matchMedia(`(max-width: ${PHONE_MAX}px)`).matches;
   const arrange = () => openRow({ title: 'Arrange Home', short: 'Choose and order the widgets Home shows.', href: '#/home?edit=1', cls: 'arrange-home' });
   return [group('Your phone', { label: 'Your phone', after: note },
-    setRow({ title: 'Phone layout', short: "Home on your phone: the computer's widgets, or separate ones.",
+    setRow({ title: 'Phone layout', short: 'Home on your phone.',
       more: optionWords({ 'same as computer': "The phone shows the computer's widgets, at the same sizes, in the same order (down, then across).",
         separate: "The phone has its own widgets, order and sizes. Arrange them with Edit on Home, on the phone. The computer's Home stays as it is." }),
       control: choice({ name: 'phone_layout', label: 'Phone layout', value: phoneMode(), onPick: pickLayout,
@@ -180,7 +180,7 @@ function layoutPage(admin) {
           { value: 'own', label: 'Separate', short: 'Arranged with Edit on Home, on the phone' }] }) }),
     onPhone ? arrange() : null,
     // Which hand holds the phone (5 Dec; after the Home rows, so Arrange Home stays under Phone layout): Left puts the thumb controls on the left (appearance.js setHand).
-    setRow({ title: 'Phone hand', short: 'Left- or right-handed: the side for handles and Add.',
+    setRow({ title: 'Phone hand', short: 'The side for thumb controls.',
       more: optionWords({ right: 'A list’s handle, New list, the Calendar’s round Add and Home’s edit buttons are on the right.',
         left: 'They are on the left, under your left thumb. Only on a phone: a computer keeps them where they are.' }),
       control: choice({ name: 'hand', label: 'Phone hand', value: getPref('hand', 'right') === 'left' ? 'left' : 'right',
@@ -189,7 +189,7 @@ function layoutPage(admin) {
           { value: 'left', label: 'Left', short: 'Thumb controls on the left' }] }) }),
     // The Calendar's round Add, once dragged somewhere on a phone (6 Dec; calendar-add-move.js): back to its usual corner.
     getPref('calendar_add_at', null) ? (() => {
-      const row = actionRow({ title: 'Calendar’s Add button', short: 'You moved it. Hold it and drag to move it again.', label: 'Put back', cls: 'cal-add-back',
+      const row = actionRow({ title: 'Calendar’s Add button', short: 'You moved it.', label: 'Put back', cls: 'cal-add-back',
         onClick: () => { say(note, setPref('calendar_add_at', null)); row.button.disabled = true; } });
       return row;
     })() : null,
@@ -202,7 +202,7 @@ function tips() {
   const note = savedNote();
   // F41: the first-visit tips, once more (each screen shows its tips again next time it opens).
   return [group('Tips', { after: note },
-    actionRow({ title: 'First-visit tips', short: 'Each screen shows a few the first time you open it.', label: 'Show again',
+    actionRow({ title: 'First-visit tips', label: 'Show again',
       btnAttrs: { 'aria-label': 'Show the tips again' }, onClick: () => say(note, resetTips()) }))];
 }
 
@@ -228,9 +228,8 @@ function metricsPage() {
   // What it shares, in the page's one line and its More (3 Dec: text on demand).
   const top = intro({ title: 'Metrics', short: 'Prometheus or Grafana at home can read how the agents are doing.',
     keep: 'Numbers only: never a message, a person, a room or a key.',
-    more: ['Which agents are running, how many messages each sent today, and whether the AI computer answers: agent names, counts, times, and 0 or 1 for "is it running". Scheduled jobs: how often they ran, Logos’s own by name, a routine someone asked for by a code, never its name. Prometheus must send the token; without it the address does not exist.',
-      'Also the model guard, vault, disk, jobs, brain, noticeboard, model PC, cost and speaker numbers. The full list is in the repository\'s docs; some of them are:',
-      h('p', { class: 'mono' }, 'logos_agent_up · logos_agent_messages_today · logos_agent_messages_total · logos_agent_last_message_timestamp_seconds · logos_model_up · logos_widget_needs · logos_info')] });
+    more: ['Which agents are running, how many messages each sent today, whether the AI computer answers, and how often scheduled jobs ran (a routine by a code, never its name). The full list is in the docs.',
+      'Prometheus must send the token; without it the address does not exist.'] });
   function showOff() {
     box.fill(top, group('Metrics', { after: msg },
       actionRow({ title: 'Metrics', short: 'Off', label: 'Turn on', onClick: async () => {
@@ -243,7 +242,7 @@ function metricsPage() {
   function showOn(token) {
     const parts = [];
     if (token) {
-      parts.push(group('Your token', { note: 'Copy it now: it is shown once, and Logos keeps only a scrambled copy.' },
+      parts.push(group('Your token', { note: 'Copy it now: it is shown only once.' },
         setRow({ title: 'Token', short: 'Prometheus sends it with each request.', control: copy(token, 'token') }),
         setRow({ title: 'For Prometheus', short: 'prometheus.yml', control: copy(config(token), 'config') })),
       block('st-content', h('p', { class: 'mono w-token' }, token), h('pre', { class: 'w-config' }, config(token))));
@@ -373,7 +372,7 @@ function account(state) {
   } });
   return [group('Your account', { after: note },
     setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
-    setRow({ title: 'Name', short: 'Shown in Logos. Your name in chats stays as it was.', control: nameBtn }),
+    setRow({ title: 'Name', short: 'Your name in chats stays as it was.', control: nameBtn }),
     setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }),
     whoSeesWhatLink())];
 }
@@ -396,7 +395,7 @@ function chat() {
 function matrix(state, redraw) {
   const box = slot(loading());
   const me = state.me.matrix_id;
-  if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', text: 'Chats are in Logos, through the chat server (Matrix) that Logos sets up.', action: { admin: true, ask: 'to set it up', label: 'See People', href: '#/people' } })];
+  if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', action: { admin: true, ask: 'to set it up', label: 'See People', href: '#/people' } })];
   const steps = (n) => h('div', { class: 'mx-steps', role: 'list' }, ['Connect', 'Unlock', 'Done'].map((t, i) =>
     h('span', { role: 'listitem', class: `mx-step${i === n ? ' now' : ''}${i < n ? ' done' : ''}` }, `${i < n ? '✓ ' : ''}${t}`)));
   const field = (id, label, input) => [h('label', { for: id, class: 'field-label' }, label), input];
@@ -526,7 +525,7 @@ function matrix(state, redraw) {
       } });
     // 4 Dec: signing out of Logos used to disconnect chat every time; now each person chooses.
     const outNote = note();
-    const onSignOut = setRow({ title: 'When I sign out of Logos', short: 'Keep chat connected here, disconnect it, or ask each time.', cls: 'mx-on-signout',
+    const onSignOut = setRow({ title: 'When I sign out of Logos', cls: 'mx-on-signout',
       more: optionWords({ 'ask me': 'Signing out asks; chat stays connected unless you tick the box.',
         'keep chat connected': 'Signing back in needs no chat password or recovery key. Right for your own phone or computer.',
         'disconnect chat': 'Chat is signed out here and its keys forgotten at every sign out. Right for a shared computer.' }),
@@ -535,7 +534,7 @@ function matrix(state, redraw) {
         options: [{ value: 'ask', label: 'Ask me', short: 'Each time' }, { value: 'keep', label: 'Keep chat connected', short: 'My own device' },
           { value: 'drop', label: 'Disconnect chat', short: 'A shared computer' }] }) });
     const keyNote = note();
-    const newKey = actionRow({ title: 'Make a new recovery key', short: 'If yours is lost or someone else has seen it. The old one stops working.',
+    const newKey = actionRow({ title: 'Make a new recovery key', short: 'The old one stops working.', more: 'Make one if yours is lost or someone else has seen it.',
       label: 'New key', btnCls: 'mx-newkey', onClick: (e) => makeRecoveryKey(e.currentTarget, keyNote) });
     box.fill(group('This device', thisDevice, onSignOut, outNote), group('Recovery key', { cls: 'mx-recovery', after: keyNote }, newKey),
       devGroup, group('', { cls: 'mx-end' }, disconnect));
@@ -569,7 +568,6 @@ function matrix(state, redraw) {
       const out = button('Sign out', async (e) => { if (close) close(); await signOut([d], e.target); }, { danger: true, cls: 'mx-signout' });
       close = sheet({ title: plain(d.name), body: h('div', { class: 'st-details' },
         h('p', { class: `when ${old(d, i) ? 'warn' : 'ok'}` }, status(d, i)),
-        !d.verified ? h('p', { class: 'when' }, 'Not trusted: your agents ignore messages from it.') : '',
         h('p', { class: 'when mono' }, d.id || ''),
         h('div', { class: 'st-list' }, setRow({ title: 'Sign out', short: 'It will need to sign in again.', control: out }))) });
     };
@@ -655,9 +653,8 @@ function notifications(state, focus = '') {
   const settingsP = getJSON('/api/v2/notifications/settings');
   settingsP.catch(() => {});
   return [
-    intro({ title: 'Notifications', short: 'Phone alerts, and which kinds you get.',
-      more: ['Alert: in Notifications and on your phone. Quiet: in Notifications only. Off: not shown at all.',
-        'Messages are end-to-end encrypted: an alert never has a person\'s words, only an agent\'s first words (see What an alert shows).'] }),
+    intro({ title: 'Notifications', short: 'Alert: also on your phone. Quiet: here only. Off: not shown.',
+      more: 'Messages are end-to-end encrypted: an alert never has a person\'s words, only an agent\'s first words (see What an alert shows).' }),
     group('This phone', { cls: 'notify-this-phone', list: box, after: [msg, cNote] }),
     pauseSection(settingsP), onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
 }
@@ -670,12 +667,12 @@ function onScreen() {
   // Two rows (setting.js): the corner, its picture beside the dropdown (in the sheet on a phone); and what an update does.
   const pic = (v) => () => h('span', { class: 'note-corner-pic', 'data-c': v });
   return group('On screen', { cls: 'notify-on-screen', after: [note, rNote] },
-    setRow({ title: 'Where messages appear', short: 'On this computer; a phone shows them under the top bar.', cls: 'note-corner-row',
+    setRow({ title: 'Where messages appear', short: 'On this computer.', cls: 'note-corner-row',
       more: 'Where messages appear on this computer: can’t reach Logos, Logos has been updated, the chat is open in another window. On a phone they show just under the top bar.',
       control: choice({ name: 'notice_corner', label: 'Where messages appear on this computer', value: getPref('notice_corner', 'tr'),
         onPick: (v) => { notices.setCorner(v); say(note, setPref('notice_corner', v)); },
         options: Object.entries(notices.CORNERS).map(([v, label]) => ({ value: v, label, pic: pic(v) })) }) }),
-    setRow({ title: 'When Logos has been updated', short: 'Ask first, or reload by itself.', cls: 'update-reload-row',
+    setRow({ title: 'When Logos has been updated', cls: 'update-reload-row',
       more: optionWords({ 'ask me': 'A message says Logos has been updated, with a Reload button.',
         'reload by itself': 'The page starts over by itself once nothing is being typed.' }),
       control: choice({ name: 'update_reload', label: 'When Logos has been updated', value: getPref('update_reload', 'ask'),
@@ -791,7 +788,7 @@ function pauseSection(settingsP) {
   let current = null;
   const draw = (until) => {
     const on = until && until > Date.now() / 1000;
-    let short = 'No phone alerts for a while.';
+    let short = '';
     if (on) {
       const d = new Date(until * 1000);
       const sameDay = d.toDateString() === new Date().toDateString();
@@ -838,9 +835,7 @@ function email(body, sub = '') {
   body.replaceChildren(blocks({ cls: 'mail-page' },
     intro({ title: 'Email', short: 'Your agent reads your mail to say what needs a reply.',
       keep: 'It never sends, deletes or moves mail. No other agent sees it.',
-      more: ['Your agent can read your email to tell you what needs a reply and find things for you. '
-        + 'It can never send, delete or move mail, and no other agent can see it.',
-      'If you let it (Reply drafts, below), a reply it writes for you waits in your Drafts for you to check and send yourself: here (Drafts to send) or in your own mail app. Only you can send.',
+      more: ['If you let it (Reply drafts, below), a reply it writes for you waits in your Drafts for you to check and send yourself: here (Drafts to send) or in your own mail app. Only you can send.',
       'Private senders (a bank, a doctor) are never shown to it. Disconnecting removes its copy of your mail.'] }), ...box.nodes, msg));
   const step = (n, ...kids) => h('li', { class: 'mail-step' }, h('span', { class: 'mail-n', 'aria-hidden': 'true' }, String(n)), h('div', {}, ...kids));
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -937,17 +932,16 @@ function email(body, sub = '') {
       rows.push(setRow({ title: m.address || 'Your mailbox', labelFor: sw.input.id, short: d.drafts_lowered ? '' : words[m.drafts_state] || words.off,
         cls: 'mail-drafts', attrs: { 'data-box': m.id }, control: sw }));
       // Saving drafts lowered for your agent in Settings › Permissions: off and greyed, your own choice kept.
-      if (d.drafts_lowered) overrule(sw, true, { text: 'Turned off in Settings › Permissions by an admin: '
-        + `${who} saves no drafts in your mailbox until it is turned back on there. Your own choice is kept.` });
+      if (d.drafts_lowered) overrule(sw, true, { text: 'Turned off in Settings › Permissions by an admin. Your own choice is kept.' });
       if (m.kind === 'outlook' && !m.can_draft) {
-        rows.push(actionRow({ title: 'Reconnect to allow drafts', short: `${m.address || 'This mailbox'} was connected read-only. Reading carries on either way.`,
+        rows.push(actionRow({ title: 'Reconnect to allow drafts', short: 'Connected read-only; reading carries on.',
           label: 'Reconnect', cls: 'mail-reconnect-row', btnCls: 'mail-reconnect', btnAttrs: { 'aria-label': `Reconnect ${m.address || 'this mailbox'} to allow drafts` },
           onClick: () => reconnect(d, m) }));
       }
     }
     // How long a reply you Send from Logos waits before it leaves (4 Dec): yours alone; Undo or Send now meanwhile.
     const waitNote = h('p', { class: 'when mail-wait-note', role: 'status' });
-    rows.push(setRow({ title: 'Wait before sending', short: 'After you press Send, the reply waits this long. Undo or Send now meanwhile.', cls: 'mail-wait',
+    rows.push(setRow({ title: 'Wait before sending', short: 'After you press Send.', more: 'The reply waits this long after you press Send: Undo or Send now meanwhile.', cls: 'mail-wait',
       control: choice({ name: 'mail_send_wait', label: 'Wait before sending', value: String(getPref('mail_send_wait', '300')), onPick: (v) => say(waitNote, setPref('mail_send_wait', v)),
         options: [{ value: '0', label: 'Send at once' }, { value: '10', label: '10 seconds' }, { value: '30', label: '30 seconds' }, { value: '60', label: '1 minute' },
           { value: '300', label: '5 minutes' }, { value: '600', label: '10 minutes' }, { value: '1800', label: '30 minutes' }] }), after: waitNote }));
@@ -1106,7 +1100,7 @@ function email(body, sub = '') {
     const was = calLowered;
     calLowered = !!c.lowered;
     if (!calPoll || calLowered || was) overrule(calSw, calLowered, { value: c.value, disabled: calLocked || !!calPoll,
-      text: 'Turned off in Settings › Permissions by an admin: no dates are taken from your email until it is turned back on there. Your own choice is kept.' });
+      text: 'Turned off in Settings › Permissions by an admin. Your own choice is kept.' });
     return calRow;
   }
   async function setUpdates(on) {
@@ -1171,8 +1165,6 @@ function speaker(body) {
   const top = slot();
   const box = slot(loading('rows', 3));
   body.replaceChildren(blocks({ cls: 'speaker-page' },
-    intro({ title: 'Speaker', short: 'Each agent’s languages and voice at the house speaker, and its button.',
-      more: 'Each agent answers the house speaker in the languages switched on here, in the voice chosen for each. A change applies from its next answer. The speaker’s button is set for the whole household.' }),
     ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), msg));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
@@ -1252,11 +1244,10 @@ function speaker(body) {
     const more = data.more || [];
     const admin = isAdmin();
     sheet({ title: 'Add a language', body: [
-      h('p', { class: 'when' }, `${a.display_name} can speak every language listed under it: switch one on there. `
-        + 'The speech to text understands these too, but Logos has no voice for them yet:'),
+      h('p', { class: 'when' }, 'Logos understands these, but has no voice for them yet:'),
       h('div', { class: 'rows' }, more.map((l) => h('div', { class: 'row-item lang-more' }, h('strong', {}, l.name),
         h('span', { class: 'when' }, 'Needs a voice installed first')))),
-      admin ? h('p', { class: 'when' }, 'To add one: a Piper voice for it in the speaker voices image (infra/tts/Dockerfile) and gateway/tts.py, then rebuild the image. It then shows here with its own switch.')
+      admin ? h('p', { class: 'when' }, 'Adding a voice is a change to Logos itself: see the voice guide in its docs.')
         : h('p', { class: 'empty-ask' }, `Ask ${adminName()} to add a voice for one.`),
     ] });
   }
@@ -1291,9 +1282,9 @@ function speaker(body) {
   function serviceLine(d) {
     if (d.on) return group('House speaker', setRow({ title: 'Speaker voices', short: 'On', cls: 'speaker-service' }));
     return block('speaker-off', emptyState({ icon: 'speaker', heading: d.problem ? 'The speaker voices are not working' : 'The speaker voices are off',
-      text: d.problem || 'Home Assistant reads answers in its own voice until they are switched on. What you choose here is kept for then.',
+      text: d.problem || 'Home Assistant’s own voice answers until then. Your choices are kept.',
       action: { label: 'How to turn them on', admin: true, ask: 'to switch them on', onclick: (e) => {
-        e.target.replaceWith(h('p', { class: 'when' }, 'On the Logos machine, put TTS_BIND=<its address on the home network> in ~/.config/logos/speaker, then restart the household agent (docs/voice.md).'));
+        e.target.replaceWith(h('p', { class: 'when' }, 'The steps are in the voice guide in Logos’s docs.'));
       } } }));
   }
   getJSON('/api/v2/speaker').then((d) => {
@@ -1321,7 +1312,7 @@ function sitesPage(body) {
     oninput: (e) => { query = e.target.value.trim().toLowerCase(); draw(); } });
   body.replaceChildren(blocks({ cls: 'sites-page' },
     intro({ title: 'Sites', short: 'What the agents may reach beyond Logos itself.',
-      more: 'What the agents may reach beyond Logos itself. An agent asks its people when a site is refused; they choose Allow once, Always allow or Deny.' }),
+      more: 'When a site is refused, an agent asks its people: Allow once, Always allow or Deny.' }),
     h('div', { class: 'sites-tools st-span-narrow' }, h('label', { class: 'set-search st-search' }, icon(ICONS.search), search)), ...list.nodes, msg));
   const site = (e) => (Number(e.port) === 443 ? e.host : `${e.host}:${e.port}`);
   const until = (e) => new Date(e.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
