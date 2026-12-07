@@ -48,7 +48,7 @@ export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
         setRow({ title: 'Help the speaker learn my voice', labelFor: 'vl-on', short: 'Keeps short recordings of what you said.',
           keep: ['Only when it is sure it was you: another voice is never kept.',
             `Only you can listen to them or delete them; deleted after ${rules.days} days.`],
-          more: `When it is sure it was you, the speaker keeps a short recording of what you said and what it heard, so it can learn to hear you better. Only you can listen to them or delete them. They stay on this Logos and are deleted after ${rules.days} days. A voice it does not clearly recognise as yours is never kept.`,
+          more: 'A recording of what you said and what it heard, so it can learn to hear you better. They stay on this Logos.',
           control: h('label', { class: 'switch' }, box, h('span', { class: 'switch-track', 'aria-hidden': 'true' })) }),
         d.available ? null : setRow({ title: 'Not on yet', short: 'Speech to text for the speaker is not switched on here.' }),
         doingRow),

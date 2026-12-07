@@ -42,7 +42,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Lowered to Read in Settings › Permissions/.test(await mine.innerText()) && /No spaces/.test(await mine.innerText()), `${n}: an agent lowered in Permissions says so`);
   ok(/Béla's agent today/.test(jelly) && /Gary's agent today/.test(jelly), `${n}: each agent's requests today`);
   const dm = await page.locator('section.hc-docmost').innerText();
-  ok(/On offer: House notes, Holiday plans, Recipes\./.test(dm) && /once you approve it for that agent\. Read only\./.test(dm), `${n}: the Docmost spaces on offer, and that each needs approving`);
+  ok(/On offer: House notes, Holiday plans, Recipes\./.test(dm) && /until you approve a space for one\. Read only\./.test(dm), `${n}: the Docmost spaces on offer, and that each needs approving`);
   const agent = page.locator('section.hc-agent[data-agent="household"]');
   ok(await agent.locator('.hc-space').count() === 2, `${n}: the agent's two spaces`);
   ok(/Asked for Recipes: answer in Notifications\./.test(await agent.innerText()), `${n}: a space it asked for is answered in Notifications`);
@@ -73,7 +73,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
   ok(/Needs a look/.test(await page.locator('.set-row[href="#/settings/connectors"]').innerText()), `${n}: a wrong config shows on the Settings list`);
   await page.goto(`${BASE}/#/settings/connectors`); await page.waitForTimeout(1800);
-  ok(/Not set up\./.test(await page.locator('section.hc-jellyseerr').innerText()) && /~\/\.config\/logos\/jellyseerr/.test(await page.locator('section.hc-jellyseerr').innerText()), `${n}: not set up says which file sets it up`);
+  ok(/Not set up\./.test(await page.locator('section.hc-jellyseerr').innerText()) && /Set up on the server/.test(await page.locator('section.hc-jellyseerr').innerText()) && !/~\/\.config/.test(await page.locator('section.hc-jellyseerr').innerText()), `${n}: not set up says where it is set up, with no file path`);
   ok(/Not working: DOCMOST_EMAIL and DOCMOST_PASSWORD are needed\./.test(await page.locator('section.hc-docmost').innerText()), `${n}: a wrong config says what is missing`);
   ok(await page.locator('section.hc-agent').count() === 0 && await page.locator('section.hc-recent').count() === 0, `${n}: no agents and no requests are drawn then`);
   await page.screenshot({ path: `${OUT}/settings-home-connectors-unset-${n}.png`, fullPage: !mob });

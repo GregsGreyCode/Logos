@@ -92,8 +92,8 @@ export function yourVoice(body) {
 
   // Learning: what the speaker heard, and Help the speaker learn (voice-learn.js).
   const countsRow = setRow({ title: 'From the speaker', short: 'Nothing yet', cls: 'vp-counts' });
-  const checkRow = actionRow({ title: 'What it heard', short: 'In the last 30 minutes, newest first.', label: 'Check', btnAttrs: { 'aria-label': 'Check what it heard' },
-    more: 'What the speaker heard in the last 30 minutes, newest first. To help it learn sooner: "That was me" adds one, "Not me" takes out one that was not you.',
+  const checkRow = actionRow({ title: 'What it heard', short: 'The last 30 minutes.', label: 'Check', btnAttrs: { 'aria-label': 'Check what it heard' },
+    more: 'To help it learn sooner: "That was me" adds one, "Not me" takes out one that was not you.',
     onClick: () => heard() });
   const heardList = h('div', { class: 'voiceprint-heard' });
   const speakerBox = group('At the house speaker', { label: 'At the house speaker', list: heardList }, countsRow, checkRow);
@@ -223,12 +223,11 @@ export function yourVoice(body) {
       onChange: (on) => change({ on }, on ? 'Your voice notes teach it your voice again.' : 'Your voice notes are no longer learned from. What it learned is kept.') });
     const rows = [
       setRow({ title: 'Learn from my voice notes', cls: 'vp-notes-switch', labelFor: 'vp-notes-switch',
-        short: 'A voice note you record in Logos is your voice.',
         keep: 'Only numbers describing your voice are kept, never the note.',
         more: 'When you send an agent a voice note from Logos while signed in, Logos also works out the numbers that describe the voice in it and adds them to your voice print. '
           + 'A note that does not sound like you (someone else talking into your phone) is held back.', control: sw }),
       counts,
-      ...(pr.notes ? [actionRow({ title: 'Forget my voice notes', short: 'What they taught it goes. Your recording and the speaker\'s samples stay.', label: 'Forget', danger: true,
+      ...(pr.notes ? [actionRow({ title: 'Forget my voice notes', short: 'What they taught it goes; the rest stays.', label: 'Forget', danger: true,
         cls: 'vp-notes-forget', btnAttrs: { 'aria-label': 'Forget what my voice notes taught' }, onClick: async () => {
           if (!await ask({ title: 'Forget your voice notes?', text: 'What Logos learned of your voice from your voice notes is deleted. The notes themselves stay in your chats.', yes: 'Forget', danger: true })) return;
           change({ forget: true }, 'What your voice notes taught it was deleted.');

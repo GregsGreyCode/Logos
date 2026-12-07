@@ -80,7 +80,7 @@ export function energyPage(body) {
   // Off: one row, and Turn on asks two questions first ("a few questions when switched on").
   function offView() {
     return group('Energy budget', { cls: 'en-intro' },
-      actionRow({ title: 'Energy budget', short: 'Off. Nothing is ever blocked: you decide.', label: 'Turn on', btnCls: 'en-on',
+      actionRow({ title: 'Energy budget', short: 'Off', label: 'Turn on', btnCls: 'en-on',
         onClick: () => { asking = true; draw(); } }));
   }
   function questions() {

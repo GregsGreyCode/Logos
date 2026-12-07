@@ -59,8 +59,7 @@ function listPage(body) {
   body.replaceChildren(blocks(
     group('', { label: 'Quick commands' },
       setRow({ title: 'Quick commands', labelFor: 'qc-on', cls: 'qc-switch', short: 'Simple light commands done at once, without the agent.',
-        more: ['Simple light commands (“kitchen lights off”, “dim the lounge”, “is the hall light on?”) are done at once, at the speaker and in the chat, without waiting for the agent. Say “undo” or “no, the lounge” within two minutes to put one right.',
-          'A command below does one thing with any of its phrases: add the ways the speaker mishears it too (“the disk lights”).',
+        more: ['At the speaker and in the chat: “kitchen lights off”, “dim the lounge”. Say “undo” or “no, the lounge” within two minutes to put one right.',
           h('p', { id: 'qc-on-help' }, 'Off: the agent works out every request itself, a little slower.')],
         control: sw })),
     group('Commands', { list: commands, cls: 'qc-commands-group' }),
@@ -137,7 +136,7 @@ function listPage(body) {
     // Quick commands turned off in Settings › Permissions for every agent of the household that has the lights: the
     // household's own switch then does nothing, so it shows off and greyed, and what was chosen here is kept.
     overrule(sw, !!data.lowered, { value: data.enabled, disabled: !data.house,
-      text: 'Turned off in Settings › Permissions by an admin, for every agent here: the agents do every request themselves until it is turned back on there. What was chosen here is kept.' });
+      text: 'Turned off in Settings › Permissions by an admin. What was chosen here is kept.' });
     if (!data.house) msg.textContent = 'Home Assistant is not on for your household, so there are no quick commands.';
     const cmds = data.commands || [];
     commands.replaceChildren(...cmds.map(commandRow),
@@ -338,9 +337,7 @@ function commandPage(body, id, wide) {
           setRow({ title: 'Brightness', short: w.on ? '' : 'Only when it turns them on.', cls: 'qc-bright', control: bright })])];
     const phrases = isNew ? draft.phrases.map((p) => ({ key: p, phrase: p, uses: 0, source: 'you' })) : c.phrases;
     const parts = [
-      ...(isNew ? [intro({ title: 'New quick command', short: 'Pick what it does, then the words that do it.',
-        more: 'Any of its phrases does it at once, at the speaker and in the chat, without the agent. Add the ways the speaker mishears it too.' })]
-        : [h('h2', { class: 'qc-name' }, title(c))]),
+      ...(isNew ? [] : [h('h2', { class: 'qc-name' }, title(c))]),
       group('Phrases', { cls: 'qc-phrases', note: 'Any of these does it.' },
         ...phrases.map((p) => phraseRow(p, !isNew && phrases.length === 1)),
         actionRow({ title: 'Add a phrase', short: 'Misheard wordings too.', label: 'Add', cls: 'qc-add', btnCls: 'qc-add-btn', onClick: addPhrase })),

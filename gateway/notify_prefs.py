@@ -131,7 +131,7 @@ GROUPS: List[Dict[str, Any]] = [
     # Notifications for it) until whoever manages Logos switches it on there or here.
     {"id": "health", "name": "Logos health",
      "short": "A check in Settings › Health starts failing.",
-     "text": "A check in Settings › Health (backups, the model server, the disk, the agents) starts failing: a phone "
+     "text": "A check in Settings › Health (backups, the AI computer, the disk, the agents) starts failing: a phone "
              "alert, once per check, when it turns red. Quiet: no alert (the page still shows it).",
      "levels": (ALERT, QUIET), "default": QUIET, "admin": "health"},
     {"id": "updates", "name": "Logos updates",

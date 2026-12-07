@@ -22,10 +22,9 @@ export function switchesPage(body) {
   const foot = group('', { label: 'Save', cls: 'sw-foot', after: msg }, save);
   foot.hidden = true;
   body.replaceChildren(blocks(
-    intro({ title: 'Switches and plugs', short: 'The switches and plugs Logos may turn on and off.',
-      more: ['Logos switches only what is ticked here: an agent asked in chat, a quick command at the speaker, a routine. Any other switch is refused by Logos itself, whatever asks. None is ticked to begin with.',
-        'On and off only. Tick what is safe to switch without anyone looking at it. What each agent may do with these is in Settings › Permissions, under Switches and plugs.',
-        'Settings of a device (a child lock, a speaker’s mute, a robot vacuum’s own switches) and switches hidden in Home Assistant are not offered here.'] }),
+    intro({ title: 'Switches and plugs', short: 'Turn on only what is safe to switch with no one looking.',
+      more: ['Any other switch is refused by Logos itself, whatever asks: an agent, a quick command, a routine. What each agent may do with these is in Settings › Permissions.',
+        'Settings of a device (a child lock, a speaker’s mute) and switches hidden in Home Assistant are not offered here.'] }),
     key, ...list.nodes, foot));
 
   const changes = () => [...picked].filter((x) => !saved.has(x)).length + [...saved].filter((x) => !picked.has(x)).length;

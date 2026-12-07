@@ -25,12 +25,12 @@ export function householdWordsPage(body) {
   const msg = h('p', { class: 'when', role: 'status' });
   const listOf = (...kids) => h('div', { class: 'rows hw-list' }, ...kids);
   const list = slot(group('Words', { label: 'Household words', list: listOf(loading('rows', 3)) }));
-  const add = actionRow({ title: 'Add a word', short: 'A name speech-to-text gets wrong.', label: 'Add', btnCls: 'hw-add',
+  const add = actionRow({ title: 'Add a word', label: 'Add', btnCls: 'hw-add',
     onClick: () => open({ heard_as: [] }, 'new') });
   const autoSlot = slot();
   body.replaceChildren(blocks(
     intro({ title: 'Household words', short: 'Names speech-to-text gets wrong, and what it writes.',
-      more: 'Names speech-to-text gets wrong, and what it writes instead. Logos puts them right in what the speaker hears and in voice notes, and tells the agents. People’s and agents’ names are here already. Logos also knows the names in your household, calendars and birthdays by itself, and puts a near miss of one right (never an ordinary word). To add a word from a chat, tap it in what the agent heard, then Always.' }),
+      more: 'Logos puts them right in what the speaker hears and in voice notes, and tells the agents. To add a word from a chat, tap it in what the agent heard, then Always.' }),
     ...whose.nodes,
     ...list.nodes,
     group('', { label: 'Add a word', after: msg }, add),
@@ -50,7 +50,7 @@ export function householdWordsPage(body) {
     const box = h('div', { class: 'hw-names' }, loading('rows', 4));
     const note = h('p', { class: 'when hw-names-msg', role: 'status' });
     closeNames = sheet({ title: 'Known automatically', body: [h('p', { class: 'when hw-names-intro' },
-      'Names Logos has already: people, agents, birthdays, anniversaries and the places in your calendars. Speech-to-text writes a near miss of one as the name (never an ordinary word). Leave one out if it is changed when it should not be.'), box, note],
+      'A near miss of one of these is written as the name. Leave one out if it is changed when it should not be.'), box, note],
     onClose: () => { closeNames = null; } });
     const fill = (d) => {
       const line = (x, out) => h('div', { class: 'st-row hw-name', 'data-name': x.name },
@@ -149,7 +149,7 @@ export function householdWordsPage(body) {
   function drawWhose(d) {
     const choices = d.households || [];
     if (choices.length > 1) {
-      whose.fill(group('', { label: 'Whose words' }, setRow({ title: 'Household', short: 'Whose words these are.', cls: 'hw-household',
+      whose.fill(group('', { label: 'Whose words' }, setRow({ title: 'Household', cls: 'hw-household',
         control: choice({ name: 'hw-household', label: 'Household', value: d.household,
           options: choices.map((c) => ({ value: c.id, label: c.name })), onPick: (v) => { hid = v; load(); } }) })));
     } else if (d.several && d.household_name) {

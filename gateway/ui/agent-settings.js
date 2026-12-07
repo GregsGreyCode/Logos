@@ -123,7 +123,7 @@ export async function agentSettingsView(root, name) {
       onSave: async ({ msg }) => (await put({ soul: soul.value }, soulRow)) || (soulRow.querySelector('.st-saved') || msg).textContent });
   }
   const historyRow = openRow({ title: 'Earlier versions', short: 'None yet', cls: 'soul-history', onOpen: () => openHistory() });
-  const resetRow = actionRow({ title: 'Back to the default', short: 'The one in use now is kept in Earlier versions.', label: 'Reset', cls: 'soul-reset',
+  const resetRow = actionRow({ title: 'Back to the default', label: 'Reset', cls: 'soul-reset',
     onClick: async () => {
       if (!await ask({ title: 'Back to the default personality?', text: 'The one in use now is kept in the history, so you can restore it.', yes: 'Reset' })) return;
       await put({ soul_reset: true }, soulRow);
@@ -131,7 +131,7 @@ export async function agentSettingsView(root, name) {
 
   function versionsList(close) {
     const rows = v.soul.history || [];
-    if (!rows.length) return h('p', { class: 'when' }, 'None yet: each saved version is kept here (the last 20).');
+    if (!rows.length) return h('p', { class: 'when' }, 'None yet. The last 20 are kept.');
     return h('div', { class: 'rows' }, ...rows.map((r, i) => {
       const shown = h('div', { class: 'soul-old', hidden: true });
       const what = { edited: 'Edited', restored: 'Restored', default: 'The default' }[r.what] || r.what;
@@ -156,7 +156,7 @@ export async function agentSettingsView(root, name) {
   function openHistory() {
     let close = null;
     const box = h('div', { class: 'soul-history-list' });
-    close = sheet({ title: 'Earlier versions', body: [h('p', { class: 'when' }, 'Compare one with the one in use, or restore it.'), box] });
+    close = sheet({ title: 'Earlier versions', body: box });
     box.replaceChildren(versionsList(close));
   }
   function drawSoul() {
@@ -179,7 +179,7 @@ export async function agentSettingsView(root, name) {
   const changeMeta = (r) => [when(r.ts), r.by_name || r.by ? `by ${r.by_name || r.by}` : ''].filter(Boolean).join(' · ');
   const changesRow = openRow({ title: 'Changes', short: 'None yet', cls: 'agent-changes', onOpen: () => {
     const rows = v.changes || [];
-    sheet({ title: 'Changes', body: [h('p', { class: 'when' }, 'Who changed what, and when. The people it belongs to are told when someone else changes it.'),
+    sheet({ title: 'Changes', body: [h('p', { class: 'when' }, 'Its people are told when someone else changes it.'),
       rows.length ? h('div', { class: 'rows' }, ...rows.map((r) => h('div', { class: 'row-item agent-change' },
         h('span', { class: 'row-main' }, changeText(r)), h('span', { class: 'row-meta' }, changeMeta(r)))))
         : h('p', { class: 'when' }, 'None yet.')] });
@@ -228,7 +228,7 @@ export async function agentSettingsView(root, name) {
   const canModel = m.local && m.server_up && !m.locked;
   let modelV = m.default, windowV = m.context_length;
   const why = m.locked ? m.locked
-    : !m.local ? 'This agent does not use the local model server, so its model is not changed here.'
+    : !m.local ? 'It does not use the AI computer, so its model is not set here.'
       : !m.server_up ? 'The AI computer is not answering, so the models cannot be listed or changed now.' : '';
   // The window offered for a model: the sizes it takes, the one set kept when it can.
   const sizesFor = (id) => {
@@ -249,9 +249,7 @@ export async function agentSettingsView(root, name) {
     more: 'The model on the AI computer that writes its answers. Loaded models answer at once; another one is loaded first, which takes a little while.' });
   const paintModel = () => { const s = modelRow.querySelector('.st-short'); if (s) s.textContent = tagsOf(choices.find((x) => x.id === modelV) || {}) || 'Writes its answers'; };
   const windowRow = setRow({ title: 'Context window', short: 'How much of a conversation it holds at once.', cls: 'window-row',
-    keep: 'Bigger remembers more, but is slower and needs more graphics memory.',
-    more: ['How much of a conversation it can hold at once, in tokens.',
-      'Bigger remembers more of a long chat but needs more graphics memory and is slower. Its rules and memory take about 8,000 tokens.'] });
+    more: 'Bigger remembers more of a long chat, but is slower and needs more of the AI computer’s memory. Its rules and memory take about 8,000 tokens.' });
   let windowPick = null;
   function fillWindows() {
     const sizes = sizesFor(modelV);
@@ -293,7 +291,7 @@ export async function agentSettingsView(root, name) {
     return row;
   };
   const nameR = nameRow({ id: 'chat-name', key: 'display_name', title: 'Name', label: 'Name', short: 'In Logos, and its name in chats.', max: 40,
-    locked: c.display_name.locked, hint: () => `Shown in Logos and as its name in chats, from now on. Default: ${c.display_name.default}.` });
+    locked: c.display_name.locked, hint: () => `Default: ${c.display_name.default}.` });
   let echo = null, spkR = null;
   const chatRows = [nameR];
   let echoRow = null;
@@ -303,7 +301,7 @@ export async function agentSettingsView(root, name) {
     echo = echoSw.input;
     if (c.voice_echo.locked) echo.dataset.off = '1';
     echoRow = setRow({ title: 'Show what it heard', labelFor: 'chat-echo', short: 'The words of each voice note, before the answer.',
-      more: 'The words of each voice note, before the answer, so you can tell it heard you right.', keep: c.voice_echo.locked || [], control: echoSw });
+      keep: c.voice_echo.locked || [], control: echoSw });
     chatRows.push(echoRow);
   }
   if (c.speaker_name) {
@@ -403,9 +401,7 @@ export async function agentSettingsView(root, name) {
   const title = h('h1', { class: 'agents-title visually-hidden' }, `${v.display_name}: settings`);   // the agent bar says it (UI review, 28 Nov)
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
-      intro({ title: v.display_name, short: v.shared ? 'Shared: everyone it belongs to can change these.' : `What ${v.display_name} is like, and how it answers.`,
-        more: [`Its personality, the model that writes its answers, and how it shows in chats. Each change is saved as you make it. A new name is used at once; the rest once ${v.display_name} restarts, and the page says so at the top.`,
-          'A restart takes about a minute, and it does not reply meanwhile; if it is writing a reply, Logos waits for it to finish first. Its memory, brain and chats are kept.'] }),
+      v.shared ? intro({ title: v.display_name, short: 'Shared: everyone it belongs to can change these.' }) : null,
       personality, model, chat, history, power)))));
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');

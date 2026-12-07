@@ -79,7 +79,7 @@ for (const phone of [false, true]) {
   ok(await banner.locator('.perm-wait-list li').count() === 3 && /Email › Read: No access is in force; its tools follow/.test(await banner.locator('.perm-wait-list').innerText()),
     `${name}: and lists each change, in the page's words`);
   const note = await banner.locator('.apply-note').innerText();
-  ok(/Nothing restarts because of this page until you press it/.test(note) && /next restart for any other reason/.test(note), `${name}: it says nothing restarts by itself, what a restart costs, and that any restart takes them`);
+  ok(/Nothing restarts until you press it/.test(note) && /about a minute without replies/.test(note), `${name}: it says nothing restarts by itself, and what a restart costs`);
   ok(/Its routine for calendar events from email stopped at once\./.test(toast), `${name}: and the toast says its routine stopped at once`);
   ok(await banner.locator('.perm-restart-now').isVisible() && await banner.locator('.perm-restart-discard').isVisible() && await banner.locator('.perm-restart-idle').count() === 0,
     `${name}: Restart now and Discard are offered (not "when idle" yet)`);

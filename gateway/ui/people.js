@@ -159,7 +159,7 @@ export async function peopleView(root, [who], state) {
       name.value = ''; user.value = ''; email.value = ''; typed = false;
       load();
     } }, h('h2', {}, 'Add a person'),
-    h('p', { class: 'when' }, 'They get a link to choose their own password. Their own agent is made for them, and only they can see it.'),
+    h('p', { class: 'when' }, 'They get a link to choose a password. Only they can see their own agent.'),
     nl, name, ul, user, el, email,
     h('div', { class: 'ticks', role: 'group', 'aria-label': 'Also set up' }, h('span', { class: 'field-label' }, 'Also set up'),
       o.chat ? add('np-chat', 'Chat in Logos', true, `@${user.value || 'name'}:${o.matrix_server || ''}, with the same password`) : null,
@@ -173,8 +173,7 @@ export async function peopleView(root, [who], state) {
   }
 
   root.replaceChildren(h('div', { class: 'page people-page' },
-    h('header', {}, h('h1', {}, 'People', h('span', { class: 'beta-tag' }, 'Beta')),
-      h('p', { class: 'when lead' }, 'Who can sign in, and which agents each one uses.')),
+    h('header', {}, h('h1', {}, 'People', h('span', { class: 'beta-tag' }, 'Beta'))),
     addBox, h('div', { class: 'people-groups' }, everyone, pending), sites,
     log));
   await load();
