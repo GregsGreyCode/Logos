@@ -32,7 +32,15 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Household agent today/.test(jelly) && /1 of 10 requests/.test(jelly), `${n}: how many the agent made today`);
   const recent = await page.locator('section.hc-recent').innerText();
   ok(/The Made-up Film \(2021\)/.test(recent) && /Household agent, for Bela \(as it says\)/.test(recent), `${n}: a request: its title, the agent, who it says asked`);
-  ok(await page.locator('.hc-request').count() === 2, `${n}: both requests are listed`);
+  ok(await page.locator('.hc-request').count() === 3, `${n}: the three requests are listed`);
+  ok(/Béla's agent, for bela ·/.test(recent) && !/for bela \(as it says\)/.test(recent), `${n}: a person's own agent: its person, not a claim`);
+  // Each agent that has the connectors: a person's own agents too
+  ok(await page.locator('section.hc-agent').count() === 3, `${n}: a group for each agent that has them`);
+  const bela = page.locator('section.hc-agent[data-agent="bela"]');
+  ok(/Recipes/.test(await bela.innerText()) && /Approved by bela/.test(await bela.innerText()), `${n}: a person's agent's space, approved by its person`);
+  const mine = page.locator('section.hc-agent[data-agent="gary"]');
+  ok(/Lowered to Read in Settings › Permissions/.test(await mine.innerText()) && /No spaces/.test(await mine.innerText()), `${n}: an agent lowered in Permissions says so`);
+  ok(/Béla's agent today/.test(jelly) && /Gary's agent today/.test(jelly), `${n}: each agent's requests today`);
   const dm = await page.locator('section.hc-docmost').innerText();
   ok(/On offer: House notes, Holiday plans, Recipes\./.test(dm) && /once you approve it for that agent\. Read only\./.test(dm), `${n}: the Docmost spaces on offer, and that each needs approving`);
   const agent = page.locator('section.hc-agent[data-agent="household"]');
@@ -56,6 +64,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.locator('.ask-layer button', { hasText: 'Take away' }).click(); await page.waitForTimeout(900);
   ok(deletes.length === 1 && deletes[0] === '/api/v2/homelab/spaces/household/s-plans', `${n}: it takes that space from that agent (${deletes})`);
   ok(await agent.locator('.hc-space').count() === 1 && /House notes/.test(await agent.innerText()), `${n}: the space is gone, the other stays`);
+  ok(await bela.locator('.hc-space').count() === 1, `${n}: another agent's space is untouched`);
   ok(/Household agent can no longer read Holiday plans\./.test(await page.locator('.hc-msg').innerText()), `${n}: and the page says so`);
   await page.screenshot({ path: `${OUT}/settings-home-connectors-after-${n}.png`, fullPage: !mob });
 

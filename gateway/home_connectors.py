@@ -18,8 +18,15 @@ address or a path, and nothing it sends is fetched as given.
   not named there is never offered and a yes for it stops counting. The pages every agent of the web reader may
   read without asking (``DOCMOST_READ_ROOTS``, ``search_docs``/``read_doc``) are apart from this and unchanged.
 
-Looking (a search, a list, a read) needs the gate only. Asking (a request for a film, a question about a space)
-needs ``homelab: {changes: true}`` too, so Settings › Permissions lowering "Homelab menu" to Read stops both.
+Who: the household agent with the gate, and each person's own agent (``hg.uses_connectors``; ``connectors: false``
+in a definition opts one out). A person's agent gets these two ops and nothing else of the gate (``hg.ops_for``).
+Looking (a search, a list, a read) needs no more. Asking (a request for a film, a question about a space) is for a
+person's agent, and for the household agent with ``homelab: {changes: true}``. Settings › Permissions has one cell
+for it, "Jellyseerr and Docmost": Read leaves looking only, No access refuses everything.
+
+Who asked: a person's agent has one person, so that person is written down, from its definition. The household
+agent can only say who asked (``asked_by``), and that is recorded as what it said. A question about a space from a
+person's agent goes to its person as well as to the gate's approvers; either may answer.
 
 Everything is counted and written down in the gate's own log (``~/.config/logos/homelab-gate.json``): who (which
 agent, and who it says asked), what, when, the HTTP status. A search's words and a page's text are not kept.
@@ -131,10 +138,10 @@ def _action(aid: str, label: str, kind: str = "read") -> Dict[str, str]:
 
 
 def _note(env: Mapping[str, str], agent: str, event: str, action: Mapping[str, Any], status: Optional[int] = None,
-          asked_by: str = "") -> Dict[str, Any]:
+          asked_by: Tuple[str, bool] = ("", False)) -> Dict[str, Any]:
     with hg._LOCK:
         data = hg.load(env)
-        line = hg._log(data, time.time(), agent, event, action, status=status, asked_by=asked_by)
+        line = hg._log(data, time.time(), agent, event, action, status=status, asked_by=asked_by[0], known=asked_by[1])
         hg.save(env, data)
     return line
 
@@ -154,9 +161,24 @@ def _over(env: Mapping[str, str], agent: str, action: Mapping[str, Any], events:
     return {"done": False, "reason": "rate_limited", "tell": tell.format(n=n)}, None, line
 
 
-def _read_only(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], action: Mapping[str, Any],
+class Caller(dict):
+    """The agent's definition, with what the door worked out about this call: ``can_ask`` (it may request and ask,
+    not only look: its definition, lowered by Settings › Permissions) and ``person`` (the one person of a person's
+    own agent, else "")."""
+
+    def __init__(self, agent_def: Mapping[str, Any], can_ask: Optional[bool] = None):
+        super().__init__(agent_def or {})
+        self.can_ask = hg.may_ask(self) if can_ask is None else bool(can_ask)
+        self.person = hg.person_of(self)
+
+    def asker(self, args: Mapping[str, Any]) -> Tuple[str, bool]:
+        """(who it was for, whether that is known): its person, or what the household agent said."""
+        return (self.person, True) if self.person else (str(args.get("asked_by") or ""), False)
+
+
+def _read_only(env: Mapping[str, str], agent: str, agent_def: "Caller", action: Mapping[str, Any],
                tell: str) -> Optional[Out]:
-    if hg.may_change(agent_def):
+    if agent_def.can_ask:
         return None
     return {"done": False, "reason": "read_only", "tell": tell}, None, _note(env, agent, "refused_read_only", action)
 
@@ -232,7 +254,7 @@ def jelly_request(env: Mapping[str, str], agent: str, agent_def: Mapping[str, An
     if c["media_type"] == "movie" and c["status_code"] in js.ALREADY:
         return {"done": False, "reason": "already",
                 "tell": f"Nothing to do: {_name(c)} is already {c['status']}. Tell your person so."}, None, {}
-    asked_by = args.get("asked_by", "")
+    asked_by = agent_def.asker(args)
     with _REQUESTING:
         over = _over(env, agent, action, JELLY_TRIES, REQUESTS_PER_DAY, 86400, now, JELLY_REQUEST_LIMIT)
         if over:
@@ -544,15 +566,19 @@ def docmost_ask(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any]
     if space["id"] in _grants(env, agent):
         return {"done": True, "reason": "approved", "tell": f"You already have the Docmost space {space['name']}."}, None, {}
     about = "It could then list, search and read every page of that space. Read only"
-    if args.get("asked_by"):
-        about += f". It says {args['asked_by']} asked"
+    asked_by, known = agent_def.asker(args)
+    if asked_by and not known:
+        about += f". It says {asked_by} asked"
     action = {"id": f"docmost.space:{space['id']}", "label": f"Read the Docmost space {space['name']}", "kind": "space", "about": about}
+    # A person's own agent: its person may answer too, beside the gate's approvers (hg.decide lets ``person`` in).
     approvers = hg.approvers_of(hg.load_menu(env), admins)
+    approvers = approvers + [p for p in [agent_def.person] if p and p not in approvers]
     with hg._LOCK:
         data = hg.load(env)
         hg._tidy(data, now)
         out, req, line = hg._ask(env, data, now, agent, action, approvers, True, kind="space",
-                                 extra={"space": space["id"], "space_name": space["name"], "space_slug": space["slug"]})
+                                 extra={"space": space["id"], "space_name": space["name"], "space_slug": space["slug"],
+                                        **({"person": agent_def.person} if agent_def.person else {})})
     if req is not None:
         out = {**out, "tell": SPACE_ASKED.format(who=hg._who(approvers), name=space["name"])}
     return out, req, line
@@ -624,10 +650,13 @@ ACTIONS: Dict[Tuple[str, str], Tuple[Callable[..., Out], Dict[str, Tuple[Callabl
 
 
 def handle(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any], op: str, action: Any, args: Any,
-           admins: List[str], now: Optional[float] = None) -> Out:
+           admins: List[str], now: Optional[float] = None, can_ask: Optional[bool] = None) -> Out:
     """The agent's call, from the gate: (its answer, the new question or None, the log line or {}). Blocking;
-    never raises."""
+    never raises. ``can_ask``: what the door worked out (hg.handle_gate); left out, the definition alone says."""
     now = time.time() if now is None else now
+    if not hg.uses_connectors(agent_def):        # the door checked already; a caller from elsewhere is checked here
+        return {"done": False, "reason": "not_allowed", "tell": "You have no homelab access."}, None, {}
+    agent_def = Caller(agent_def, can_ask)
     found = ACTIONS.get((op, action if isinstance(action, str) else ""))
     if found is None:
         names = ", ".join(a for o, a in ACTIONS if o == op)
@@ -665,8 +694,10 @@ def revoke(env: Mapping[str, str], agent: str, space_id: str, by: str, now: Opti
     return line
 
 
-def view(env: Mapping[str, str], agents: Mapping[str, str], now: Optional[float] = None) -> Dict[str, Any]:
-    """For Settings › Home connectors. ``agents``: {name: display name} of the agents that use the gate. Reads the
+def view(env: Mapping[str, str], agents: Mapping[str, str], now: Optional[float] = None,
+         off: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """For Settings › Home connectors. ``agents``: {name: display name} of the agents that have the connectors;
+    ``off``: {name: "none" | "read"} for those lowered in Settings › Permissions. Reads the
     files and the gate's store only: nothing on the home network is called, so "set up" does not mean "answering"."""
     now = time.time() if now is None else now
     with hg._LOCK:
@@ -680,9 +711,9 @@ def view(env: Mapping[str, str], agents: Mapping[str, str], now: Optional[float]
         "jellyseerr": {**js.status(env), "per_day": REQUESTS_PER_DAY,
                        "recent": [{"ts": l["ts"], "agent": l["agent"], "who": names.get(l["agent"], l["agent"]),
                                    "title": str(l.get("label") or "").replace("Request in Jellyseerr: ", ""),
-                                   "asked_by": l.get("for", "")} for l in sorted(made, key=lambda l: -float(l["ts"]))[:10]]},
+                                   "asked_by": l.get("for", ""), "known": bool(l.get("for_known"))} for l in sorted(made, key=lambda l: -float(l["ts"]))[:10]]},
         "docmost": docmost_status(env),
-        "agents": [{"name": a, "display_name": shown, "requests_today": tries.get(a, 0),
+        "agents": [{"name": a, "display_name": shown, "requests_today": tries.get(a, 0), "lowered": (off or {}).get(a, ""),
                     "spaces": sorted(({"id": sid, "name": g.get("name") or sid, "by": g.get("by", ""), "ts": g.get("ts", 0)}
                                       for sid, g in (data["grants"].get(a) or {}).items()), key=lambda s: s["name"]),
                     "waiting": [r.get("space_name", "") for r in waiting if r.get("agent") == a]}
@@ -700,15 +731,19 @@ async def handle_view(request: Any) -> Any:
         return web.json_response({"error": "no_backend"}, status=503)
 
     def gather() -> Dict[str, Any]:
-        agents = {}
+        from gateway import permission_table
+        agents, off = {}, {}
         for name in runtime.defined():
             try:
                 a = runtime.load(name)
             except Exception:
                 continue
-            if hg.uses_gate(a):
+            if hg.uses_connectors(a):
                 agents[name] = str(a.get("display_name") or name)
-        return view(runtime.env, agents)
+                level = permission_table.level_of(runtime.env, name, hg.CONNECTORS_CELL)
+                if level in ("none", "read"):
+                    off[name] = level
+        return view(runtime.env, agents, off=off)
     return web.json_response(await asyncio.to_thread(gather))
 
 

@@ -1042,6 +1042,9 @@ class AgentRuntime:
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/alerts.md").read_text()
         if _sibling("homelab_gate").uses_gate(agent) and (self.repo / "souls/_shared/homelab.md").exists():
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/homelab.md").read_text()   # F27: the gate only
+        if self.connectors_of(agent) and (self.repo / "souls/_shared/connectors.md").exists():
+            # Jellyseerr and Docmost spaces (docs/home-connectors.md): only where one is set up on this machine.
+            text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/connectors.md").read_text()
         if _sibling("advisor_host").uses_advisor(agent) and (self.repo / "souls/_shared/advisor.md").exists():
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/advisor.md").read_text()
         if _sibling("mail_host").uses_mail(agent) and (self.repo / "souls/_shared/mail.md").exists():
@@ -1130,6 +1133,12 @@ class AgentRuntime:
         """Where a person's own agent reads and sets their morning (gateway/agent_prefs.py): the dashboard."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_prefs").PATH)
 
+    def connectors_of(self, agent: Mapping[str, Any]) -> list:
+        """The connectors this agent gets tools for: those with a config on this machine, when it may use them
+        (the household agent with the gate, a person's own agent). [] for anyone else, or when none is set up."""
+        hg = _sibling("homelab_gate")
+        return hg.connectors_set_up(self.env) if hg.uses_connectors(agent) else []
+
     def homelab_url(self) -> str:
         """Where the household agent reaches the homelab gate (gateway/homelab_gate.py): the dashboard, like the alerts."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("homelab_gate").PATH)
@@ -1217,20 +1226,27 @@ class AgentRuntime:
             cur.pop(ap.TOKEN_ENV, None)
             cur.pop(ap.URL_ENV, None)
         hg = _sibling("homelab_gate")
-        if hg.uses_gate(agent):
+        connectors = self.connectors_of(agent)
+        if hg.uses_gate(agent) or connectors:
             # F27: its only way to the homelab, a fixed menu behind Logos's gate (gateway/homelab_gate.py).
             cur[hg.TOKEN_ENV] = hg.token_for(agent["name"], key=at.key(self.env))
             cur[hg.URL_ENV] = self.homelab_url()
             cur["LOGOS_AGENT_NAME"] = agent["name"]
             # The connectors with a config on this machine (docs/home-connectors.md): the plugin offers only their
             # tools, so a home without Jellyseerr spends no instructions on it. Names only, never where they are.
-            cur[hg.CONNECTORS_ENV] = ",".join(hg.connectors_set_up(self.env))
+            cur[hg.CONNECTORS_ENV] = ",".join(connectors)
             if not cur[hg.CONNECTORS_ENV]:
                 cur.pop(hg.CONNECTORS_ENV)
+            # A person's own agent has the connectors and nothing of the menu: its plugin then offers no menu
+            # tools. (The gate refuses the menu to it whatever its plugin offers: hg.ops_for.)
+            cur[hg.CONNECTORS_ONLY_ENV] = "1"
+            if hg.uses_gate(agent):
+                cur.pop(hg.CONNECTORS_ONLY_ENV)
         else:
             cur.pop(hg.TOKEN_ENV, None)
             cur.pop(hg.URL_ENV, None)
             cur.pop(hg.CONNECTORS_ENV, None)
+            cur.pop(hg.CONNECTORS_ONLY_ENV, None)
         sk = _sibling("skills_library")
         if sk.uses_library(agent):
             # The household's shared skills: search and take (gateway/skills_library.py).
@@ -1807,7 +1823,9 @@ class AgentRuntime:
         else:
             rules.pop("agent_prefs", None)
         hg = _sibling("homelab_gate")
-        if hg.uses_gate(agent) and "homelab_gate" in rules:      # F27: the homelab gate, that one path only
+        # F27: the homelab gate, that one path only. A person's own agent has the rule too once a connector is
+        # set up here: the same one path, where the gate lets it call the connectors and nothing else.
+        if (hg.uses_gate(agent) or self.connectors_of(agent)) and "homelab_gate" in rules:
             point("homelab_gate", self.homelab_url(), rest_rules=[("POST", hg.PATH)])
         else:
             rules.pop("homelab_gate", None)

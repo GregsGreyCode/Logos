@@ -10,12 +10,13 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+import yaml
 
 from gateway import home_connectors as hc
 from gateway import homelab_gate as hg
 from gateway import jellyseerr as js
 from tests.unit.test_agent_runtime import repo  # noqa: F401  (a fixture the http fixture needs)
-from tests.unit.test_homelab_gate import (HOUSE_DEF, KEY, READ_ONLY_DEF, _house_rt, http, plugin, run,  # noqa: F401
+from tests.unit.test_homelab_gate import (HOUSE, HOUSE_DEF, KEY, READ_ONLY_DEF, _house_rt, http, plugin, run,  # noqa: F401
                                           write_menu)
 
 ADMINS = ["gary"]
@@ -643,8 +644,190 @@ def test_the_plugin_offers_a_connectors_tools_only_when_it_is_set_up(monkeypatch
     assert len(p.CONNECTOR_TOOLS) == len(hc.ACTIONS)
 
 
-def test_the_soul_rule_is_three_lines(repo, monkeypatch):  # noqa: F811
+def test_the_soul_rule_is_three_lines_and_only_where_a_connector_is_set_up(repo, monkeypatch):  # noqa: F811
     from tests.unit.test_homelab_gate import REPO
-    lines = (REPO / "souls/_shared/homelab.md").read_text().splitlines()
-    start = next(i for i, l in enumerate(lines) if "Jellyseerr" in l)
-    assert len(lines) - start == 3 and all(len(l) <= 116 for l in lines[start:])
+    rule = (REPO / "souls/_shared/connectors.md").read_text()
+    assert len(rule.splitlines()) == 3 and all(len(l) <= 118 for l in rule.splitlines())
+    assert "Jellyseerr" not in (REPO / "souls/_shared/homelab.md").read_text()
+    (repo / "agents" / "bela.yaml").write_text(PERSON)
+    r = _house_rt(repo, monkeypatch)
+    (repo / "souls/_shared/connectors.md").write_text(rule)
+    assert "Jellyseerr" not in r.soul_text(r.load("house")) + r.soul_text(r.load("bela"))
+    write(r.env, js.CONFIG_FILE, "JELLYSEERR_URL=http://192.0.2.30:5055\nJELLYSEERR_API_KEY=made-up-key\n")
+    assert "ONLY when a person in this chat asked" in r.soul_text(r.load("house"))
+    assert "ONLY when a person in this chat asked" in r.soul_text(r.load("bela"))
+    assert "through the gate only" not in r.soul_text(r.load("bela"))    # the menu's rules are the household agent's
+
+
+# ── a person's own agent: the connectors, and nothing else of the gate ───────────────────────
+
+PERSON = HOUSE.replace("name: house", "name: bela").replace("display_name: Household agent", "display_name: Bela's agent") \
+    .replace("role: household\n", "").replace("owners: [gary, bela]", "owners: [bela]").replace("homelab: {enabled: true, changes: true}\n", "")
+PERSON_DEF = yaml.safe_load(PERSON)
+BELA = {"username": "bela", "role": "user"}
+
+
+def test_who_has_the_connectors_and_what_each_may_call():
+    assert "homelab" not in PERSON_DEF and hg.person_of(PERSON_DEF) == "bela" and not hg.uses_gate(PERSON_DEF)
+    assert hg.uses_connectors(PERSON_DEF) and hg.may_ask(PERSON_DEF) and not hg.may_change(PERSON_DEF)
+    assert hg.ops_for(PERSON_DEF) == ("jellyseerr", "docmost")           # never "menu" or "run"
+    assert hg.ops_for(HOUSE_DEF) == ("menu", "run", "jellyseerr", "docmost") and hg.person_of(HOUSE_DEF) == ""
+    assert hg.may_ask(HOUSE_DEF) and not hg.may_ask(READ_ONLY_DEF) and hg.uses_connectors(READ_ONLY_DEF)
+    with_menu_keys = {**PERSON_DEF, "homelab": {"enabled": True, "changes": True}}       # the menu is never a person's agent's
+    assert hg.ops_for(with_menu_keys) == ("jellyseerr", "docmost") and not hg.uses_gate(with_menu_keys)
+    for other in ({**PERSON_DEF, "connectors": False}, {**PERSON_DEF, "sandbox": False}, {**PERSON_DEF, "role": "test"},
+                  {**PERSON_DEF, "owners": ["bela", "gary"]}, {**PERSON_DEF, "owners": []},
+                  {**HOUSE_DEF, "homelab": {"enabled": False}}, {}, None):
+        assert hg.ops_for(other) == () and not hg.uses_connectors(other) and not hg.may_ask(other), other
+
+
+def test_a_persons_agent_is_refused_the_menu_inside_the_gate_too(env):
+    """Not only at the door: the menu's own functions refuse an agent without the gate, so no other way into them
+    reaches an action."""
+    write_menu(env)
+    runs = []
+    out, req, line = hg.act(env, "bela", PERSON_DEF, "jellyfin_health", ADMINS, runner=lambda a, e: runs.append(a) or {"ok": True, "status": 200, "text": "x"})
+    assert out["done"] is False and out["reason"] == "not_allowed" and req is None and runs == []
+    assert line["event"] == "refused_not_allowed" and line["action"] == "jellyfin_health"
+    out, req, _ = hg.act(env, "bela", PERSON_DEF, "restart_jellyfin", ADMINS)
+    assert out["reason"] == "not_allowed" and req is None and not hg.pending(env)
+    menu = hg.menu_for(env, "bela", PERSON_DEF)
+    assert menu["actions"] == [] and "jellyfin" not in json.dumps(menu)
+    assert hc.handle(env, "x", {"name": "x", "owners": ["a", "b"]}, "jellyseerr", "search", {"title": "x"}, ADMINS)[0]["reason"] == "not_allowed"
+
+
+def test_a_persons_agent_has_the_same_limits_and_its_person_is_who_asked(env, jelly, monkeypatch):
+    out, _, _ = ask(env, "jellyseerr", "search", {"title": "made-up"}, PERSON_DEF, agent="bela")
+    assert out["done"] and len(out["results"]) == 4
+    # Whatever it says about who asked, its one person is written down, and marked as known.
+    out, req, line = ask(env, "jellyseerr", "request", {"id": "movie:11", "asked_by": "Gary"}, PERSON_DEF, agent="bela")
+    assert out["done"] and req is None and line["for"] == "bela" and line["for_known"] is True and line["agent"] == "bela"
+    (item,) = [i for i in hg.notification_items(env, GARY, {"bela": "Bela's agent"}, hg.time.time(), 0) if "Made-up Film" in i["title"]]
+    assert item["text"].endswith("· for bela") and "says" not in item["text"]
+    # The household agent's word stays a claim.
+    ask(env, "jellyseerr", "search", {"title": "made-up"})
+    line = ask(env, "jellyseerr", "request", {"id": "tv:21", "asked_by": "Gary"})[2]
+    assert line["for"] == "Gary" and "for_known" not in line
+    # The same checks: an id from another agent's search, bad arguments, the day's limit (its own count).
+    assert ask(env, "jellyseerr", "request", {"id": "tv:21"}, PERSON_DEF, agent="other-person")[0]["reason"] == "search_first"
+    assert ask(env, "jellyseerr", "request", {"id": "tv:21", "url": "http://192.0.2.9"}, PERSON_DEF, agent="bela")[0]["reason"] == "bad_arguments"
+    monkeypatch.setattr(hc, "REQUESTS_PER_DAY", 2)
+    assert ask(env, "jellyseerr", "request", {"id": "tv:21", "seasons": [1]}, PERSON_DEF, agent="bela")[0]["done"]
+    out, _, line = ask(env, "jellyseerr", "request", {"id": "tv:21", "seasons": [2]}, PERSON_DEF, agent="bela")
+    assert out["reason"] == "rate_limited" and line["event"] == "refused_limit"
+    v = hc.view(env, {"bela": "Bela's agent", "house": "Household agent"}, off={"bela": "read"})
+    assert [(a["name"], a["requests_today"], a["lowered"]) for a in v["agents"]] == [("bela", 2, "read"), ("house", 1, "")]
+    assert sorted((r["agent"], r["asked_by"], r["known"]) for r in v["jellyseerr"]["recent"]) == [
+        ("bela", "bela", True), ("bela", "bela", True), ("house", "Gary", False)]
+
+
+def test_a_persons_agents_space_is_approved_by_its_person_or_an_admin(env, docmost):
+    out, req, _ = ask(env, "docmost", "ask", {"space": "Home", "asked_by": "Gary"}, PERSON_DEF, agent="bela")
+    assert out["asked"] and req["person"] == "bela" and req["approvers"] == ["gary", "bela"] and "says" not in req["about"]
+    assert "Gary or Bela" in out["tell"]
+    # Its person sees the card (and nothing else of the gate's); someone else does not, and cannot answer.
+    write_menu(env)
+    hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS)          # a menu change, waiting for an admin
+    cards = hg.notification_items(env, BELA, {"bela": "Bela's agent"}, hg.time.time(), 0)
+    assert [(c["type"], c["title"]) for c in cards] == [("needs", "Bela's agent wants to: Read the Docmost space Home")]
+    assert hg.notification_items(env, {"username": "sam", "role": "user"}, {}, hg.time.time(), 0) == []
+    assert len([c for c in hg.notification_items(env, GARY, {}, hg.time.time(), 0) if c["type"] == "needs"]) == 2
+    rid = req["id"]
+    change = next(r["id"] for r in hg.pending(env) if r["kind"] == "change")
+    assert hg.decide(env, rid, "approve", {"username": "sam", "role": "user"})[0] == 403
+    assert hg.decide(env, change, "approve", BELA, runner=lambda a, e: 1 / 0)[0] == 403      # never a menu change
+    status, body, line = hg.decide(env, rid, "approve", BELA)
+    assert status == 200 and line["event"] == "granted" and line["by"] == "bela"
+    assert hg.load(env)["grants"]["bela"]["s-home"]["by"] == "bela" and "house" not in hg.load(env)["grants"]
+    assert ask(env, "docmost", "pages", {"space": "Home"}, PERSON_DEF, agent="bela")[0]["done"]
+    assert ask(env, "docmost", "pages", {"space": "Home"})[0]["reason"] == "no_access"      # the household agent has not
+    # An admin may answer as well; and the household agent's own question is still the admins' alone.
+    out, req, _ = ask(env, "docmost", "ask", {"space": "plans"}, PERSON_DEF, agent="bela")
+    assert hg.decide(env, req["id"], "deny", GARY)[0] == 200
+    out, req, _ = ask(env, "docmost", "ask", {"space": "Home"})
+    assert "person" not in req and req["approvers"] == ["gary"]
+    assert hg.decide(env, req["id"], "approve", BELA)[0] == 403
+    # A question whose ``person`` is someone else's: not theirs to answer.
+    out, req, _ = ask(env, "docmost", "ask", {"space": "plans"}, {**PERSON_DEF, "name": "sam", "owners": ["sam"]}, agent="sam")
+    assert hg.decide(env, req["id"], "approve", BELA)[0] == 403
+
+
+def test_a_persons_agent_at_the_door(http, repo, monkeypatch):  # noqa: F811
+    make, env, who, pushed, audits, runs = http
+    (repo / "agents" / "bela.yaml").write_text(PERSON)
+    (repo / "agents" / "optout.yaml").write_text(PERSON.replace("name: bela", "name: optout") + "connectors: false\n")
+    seen = []
+
+    def handler(method, path, query, body, headers, raw):
+        seen.append((method, path, body))
+        if path == "/api/auth/login":
+            return 200, {}, {}
+        if path == "/api/spaces":
+            return 200, {"data": {"items": SPACES}}, {}
+        return (200, SEARCH, {}) if path == "/api/v1/search" else (201, {}, {})
+    srv, base = serve(handler)
+    write(env, js.CONFIG_FILE, f"JELLYSEERR_URL={base}\nJELLYSEERR_API_KEY={API_KEY}\n")
+    write(env, hc.DOCMOST_FILE, f"DOCMOST_URL={base}\nDOCMOST_EMAIL=logos@example.org\nDOCMOST_PASSWORD=x\nDOCMOST_SPACES=Home\n")
+    t = hg.token_for("bela", key=KEY)
+    gate = lambda op, action=None, args=None, agent="bela", token=t: ("POST", hg.PATH, {"agent": agent, "token": token, "op": op, "action": action, "args": args})
+    res = run(make,
+              gate("menu"),
+              gate("run", "jellyfin_health"),                            # a read from the household agent's menu
+              gate("run", "restart_jellyfin"),                           # a change from it
+              gate("delete_everything"),
+              gate("jellyseerr", "search", {"title": "made-up"}, agent="optout", token=hg.token_for("optout", key=KEY)),
+              gate("jellyseerr", "search", {"title": "made-up"}, token=hg.token_for("house", key=KEY)),   # another agent's token
+              gate("jellyseerr", "search", {"title": "made-up"}),
+              gate("jellyseerr", "request", {"id": "movie:11", "asked_by": "Gary"}),
+              gate("docmost", "ask", {"space": "Home"}),
+              ("GET", "/api/v2/homelab/connectors", None))
+    assert [s for s, _ in res] == [403, 403, 403, 400, 403, 403, 200, 200, 200, 200]
+    for _, out in res[:3]:
+        assert out["reason"] == "not_allowed" and "actions" not in out and "jellyfin" not in json.dumps(out).lower()
+    assert runs.calls == [] and len(pushed) == 1                         # nothing of the menu ran or was asked
+    assert [r["kind"] for r in hg.pending(env)] == ["space"]
+    assert [a[0][1] for a in audits] == ["homelab_refused_not_allowed"] * 3 + ["homelab_jelly_look", "homelab_jelly_requested", "homelab_asked"]
+    assert audits[4][1]["metadata"]["for"] == "bela"
+    assert res[7][1]["done"] and res[8][1]["asked"]
+    shown = {a["name"]: a for a in res[9][1]["agents"]}
+    assert set(shown) == {"bela", "house"} and shown["bela"]["waiting"] == ["Home"] and shown["bela"]["requests_today"] == 1
+    assert res[9][1]["jellyseerr"]["recent"][0]["known"] is True
+    # Its person, who does not manage Logos, approves it in Notifications; they still cannot see Settings › Home connectors.
+    who.update(id="u2", username="bela", role="user")
+    rid = hg.pending(env)[0]["id"]
+    res = run(make, ("POST", f"/api/v2/homelab/{rid}/approve", None), ("GET", "/api/v2/homelab/connectors", None),
+              ("DELETE", "/api/v2/homelab/spaces/bela/s-home", None))
+    assert [s for s, _ in res] == [200, 403, 403] and "s-home" in hg.load(env)["grants"]["bela"]
+    srv.shutdown()
+
+
+def test_up_gives_a_persons_agent_the_one_path_and_no_menu_tools(repo, monkeypatch):  # noqa: F811
+    (repo / "agents" / "bela.yaml").write_text(PERSON)
+    (repo / "agents" / "optout.yaml").write_text(PERSON.replace("name: bela", "name: optout") + "connectors: false\n")
+    r = _house_rt(repo, monkeypatch)
+    monkeypatch.setattr(r, "_matrix_env", lambda agent, cur, home="": None)
+    read = lambda n: dict(l.split("=", 1) for l in r.env_file(r.load(n), f"logos-home-{n}").splitlines() if "=" in l)
+    rules = lambda n: yaml.safe_load(r.policy_path(n, r.load(n)).read_text())["network_policies"]
+    # Nothing set up on the machine: a person's agent has nothing of the gate, as before.
+    assert hg.TOKEN_ENV not in read("bela") and "homelab_gate" not in rules("bela")
+    write(r.env, js.CONFIG_FILE, "JELLYSEERR_URL=http://192.0.2.30:5055\nJELLYSEERR_API_KEY=made-up-key\n")
+    cur = read("bela")
+    from gateway import agent_runtime as art
+    assert cur[hg.TOKEN_ENV] == hg.token_for("bela", key=art._sibling("alert_text").key(r.env)) and cur[hg.CONNECTORS_ENV] == "jellyseerr" and cur[hg.CONNECTORS_ONLY_ENV] == "1"
+    assert rules("bela")["homelab_gate"]["endpoints"][0]["rules"] == [{"allow": {"method": "POST", "path": hg.PATH}}]
+    assert hg.CONNECTORS_ONLY_ENV not in read("house") and read("house")[hg.CONNECTORS_ENV] == "jellyseerr"
+    assert hg.TOKEN_ENV not in read("optout") and "homelab_gate" not in rules("optout")
+
+
+def test_the_plugin_of_a_persons_agent_offers_no_menu_tools(monkeypatch, tmp_path):
+    p = plugin()
+    monkeypatch.setattr(p, "HOME", str(tmp_path))
+    for k in (p.TOKEN_ENV, p.URL_ENV, p.AGENT_ENV, p.CONNECTORS_ENV, p.ONLY_ENV):
+        monkeypatch.delenv(k, raising=False)
+    tools = {}
+    p.register(type("Ctx", (), {"register_tool": lambda self, **k: tools.__setitem__(k["name"], k)})())
+    (tmp_path / ".env").write_text(f"{p.TOKEN_ENV}=tok\n{p.URL_ENV}=http://127.0.0.1:9{hg.PATH}\n{p.AGENT_ENV}=bela\n"
+                                   f"{p.CONNECTORS_ENV}=jellyseerr,docmost\n{p.ONLY_ENV}=1\n")
+    on = sorted(n for n, t in tools.items() if t["check_fn"]())
+    assert on == sorted(p.CONNECTOR_TOOLS) and "homelab_run" not in on and "homelab_actions" not in on
+    assert p.ONLY_ENV == hg.CONNECTORS_ONLY_ENV and p.CONNECTORS_ENV == hg.CONNECTORS_ENV

@@ -725,6 +725,9 @@ EDITABLE = {
     # Home network (the household agent only): the homelab menu, asked by Logos's gate at each call (Read: no requests
     # for a change), and the homelab's alerts, refused by the alerts service from a file read at each call.
     "network.homelab": ("none", "read", "suggest"), "network.alerts": ("none", "read"),
+    # Jellyseerr and Docmost spaces (7 Dec), a person's agent too: asked by the gate at each call. Read: looking only
+    # (no request for a film, no question about a space).
+    "network.connectors": ("none", "read", "tell"),
     # Model: asking Claude on or off, refused by the advisor from a file read at each call. The local model is the
     # agent's brain (not a permission), and a paid model as its brain is never allowed.
     "model.advisor": ("none", "suggest"),
@@ -773,6 +776,10 @@ APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time
                    "network.homelab": "Applies at once: Logos's homelab gate checks it at each call; nothing restarts. "
                                       "Lowering it to Read or No access also cancels the changes it already asked "
                                       "for that still wait for an answer; Undo does not bring those back.",
+                   "network.connectors": "Applies at once: Logos's homelab gate checks it at each call; nothing "
+                                         "restarts. Lowering it also cancels the Docmost spaces it asked for that "
+                                         "still wait for an answer; the spaces it already has stay until taken away "
+                                         "in Settings › Home connectors.",
                    "network.alerts": "Applies at once: Logos writes a small file the alerts service reads at each "
                                      "call; nothing restarts, so no alert from the homelab is missed.",
                    "model.advisor": "Applies at once: Logos writes a small file the advisor reads at each call; nothing "
@@ -1529,6 +1536,52 @@ def _homelab(g: Agent, f: Facts) -> dict:
                 parts=[setting_off(g, "The homelab gate is switched off.", "homelab.enabled")])
 
 
+@network("connectors", "Jellyseerr and Docmost")
+def _connectors(g: Agent, f: Facts) -> dict:
+    """The connectors on the homelab gate (gateway/home_connectors.py). The household agent with the gate and each
+    person's own agent have them, once one is set up on the machine; the gate asks the table at each call."""
+    from gateway import homelab_gate
+    household = kind_of(g.a) == "household"
+    src = g.src("homelab.enabled", "homelab.changes") if household else (
+        g.src("owners") + ("; " + g.src("connectors") if "connectors" in g.a else ""))
+    where = "homelab gate (gateway/homelab_gate.py `ops_for`, gateway/home_connectors.py), sandbox rule `homelab_gate`"
+    table = "homelab gate (gateway/homelab_gate.py `handle_gate`; gateway/permission_table.py `level_of`)"
+    if not homelab_gate.uses_connectors(g.a):
+        return cell("none", "Cannot use Jellyseerr or read Docmost spaces.", where, src,
+                    parts=[setting_off(g, "The homelab gate is switched off." if household else "The connectors are switched off for it.",
+                                       "homelab.enabled" if household else "connectors")])
+    if not homelab_gate.connectors_set_up(f.env):
+        return cell("none", "Neither Jellyseerr nor Docmost spaces is set up on this machine, so there is nothing to use.",
+                    "the Logos machine's own settings (docs/home-connectors.md)", src,
+                    parts=[part("Nothing is set up: no tools, and the gate answers \"not set up\".", "setting",
+                                "the Logos machine's own settings (docs/home-connectors.md)")])
+    lowered = f.levels_of(g.name)
+    menu = lowered.get("network.homelab") if household else ""
+    level = lowered.get("network.connectors")
+    fixed = part("Only the connectors' fixed actions, each argument checked by Logos; never an address, a path or a key."
+                 + ("" if household else " Nothing else of the homelab gate: no menu, no action from it."), "checked", where)
+    spaces = part("Reads a Docmost space only after " + ("an admin" if household else "its person or an admin")
+                  + " approved that space for it.", "checked", "homelab gate (gateway/homelab_gate.py `decide`, the `grants`)")
+    if level == "none" or menu == "none":
+        return cell("none", "Cannot search or request in Jellyseerr, nor see or read Docmost spaces: the gate refuses it. "
+                    "Turned off in Settings › Permissions.", table, src + "; " + TABLE, note="turned off here",
+                    parts=[part("The homelab gate refuses every connector call from it.", "checked", table)])
+    if not homelab_gate.may_ask(g.a):
+        return cell("read", "Searches Jellyseerr and lists its requests; reads the Docmost spaces approved for it. It "
+                    "cannot request a film or ask for a space.", where, src, parts=[fixed, spaces])
+    if level == "read" or menu == "read":
+        return cell("read", "Searches Jellyseerr and lists its requests; reads the Docmost spaces approved for it. A "
+                    "request for a film, and a question about a space, are refused. Lowered in Settings › Permissions.",
+                    table, src + "; " + TABLE, note="lowered here",
+                    parts=[fixed, spaces, part("The homelab gate refuses its requests and questions.", "checked", table)])
+    return cell("tell", "Searches Jellyseerr and requests films and series, with no approval; asks for Docmost spaces and "
+                "reads those approved for it.", where, src, note="requests need no approval",
+                parts=[fixed, spaces,
+                       part("At most a few requests a day, each for a result of its own search, each written down for "
+                            "whoever manages Logos.", "checked", "gateway/home_connectors.py (`REQUESTS_PER_DAY`, the gate's log)"),
+                       part("Requests only what a person in the chat asked for.", "told", "souls/_shared/connectors.md and the tools' own words")])
+
+
 @network("alerts", "Homelab alerts")
 def _alerts(g: Agent, f: Facts) -> dict:
     from gateway import alerts_host
@@ -2111,9 +2164,10 @@ def cancel_homelab(env: Mapping[str, str], done: List[dict], by: str) -> None:
     the cell back (Undo) cancels nothing and brings nothing back. Never raises: the change itself is saved."""
     from gateway import homelab_gate
     for e in done:
-        if e["cell"] == "network.homelab" and e["to"] in ("none", "read") and RANK[e["to"]] < RANK.get(e["from"], 0):
+        if e["cell"] in ("network.homelab", "network.connectors") and e["to"] in ("none", "read") and RANK[e["to"]] < RANK.get(e["from"], 0):
             try:
-                n = len(homelab_gate.cancel_open(env, e["agent"], by))
+                # "Jellyseerr and Docmost" lowered: its questions about Docmost spaces only, not its menu changes.
+                n = len(homelab_gate.cancel_open(env, e["agent"], by, kinds=("space",) if e["cell"] == "network.connectors" else None))
             except Exception as err:
                 logging.getLogger(__name__).warning("permissions: open homelab requests not cancelled: %s", type(err).__name__)
                 continue

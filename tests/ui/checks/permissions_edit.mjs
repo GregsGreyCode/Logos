@@ -317,6 +317,9 @@ await reset();
   await lower('network', 'network.homelab', 'household', ['none', 'read', 'suggest'], /homelab gate checks it at each call; nothing restarts/, /cannot ask for a change/, { to: 'read', back: 'suggest' });
   await lower('network', 'network.alerts', 'household', ['none', 'read'], /nothing restarts, so no alert from the homelab is missed/, /admins still get every alert/, { back: 'read' });
   await fixed('network', 'network.homelab', 'gary', /Only the household agent/);
+  // Jellyseerr and Docmost (7 Dec): a person's own agent has them too, and each agent is lowered on its own. Read: looking only.
+  await lower('network', 'network.connectors', 'gary', ['none', 'read', 'tell'], /homelab gate checks it at each call; nothing restarts/, /cannot request a film or ask for a space/, { to: 'read', back: 'tell' });
+  await lower('network', 'network.connectors', 'household', ['none', 'read', 'tell'], /spaces it already has stay until taken away/, /cannot use Jellyseerr or see and read Docmost spaces/, { back: 'tell' });
   await fixed('network', 'network.network', 'household', /Why it is fixed/);
   // Model: asking Claude on or off (the advisor, no restart); the local model is its brain, a paid one never.
   await lower('model', 'model.advisor', 'gary', ['none', 'suggest'], /advisor reads at each call; nothing restarts/, /Advisor screen is untouched/, { back: 'suggest' });
