@@ -76,6 +76,15 @@ for (const phone of [true, false]) {
   ok(/“the disk lights on” or “work mode” \+3 more/.test(await desk.locator('.rc-when').textContent()) && /Office lights on, 80%/.test(await desk.locator('.rc-does').textContent()),
     `${n}: its phrases and what it does`);
   ok(/learned/.test(await page.locator('.rc-say .rc-quick', { hasText: 'We are out of milk' }).textContent()), `${n}: one the agent taught says learned`);
+  // 7 Dec: a wording learnt when a request was said again says so; its page has it with Remove.
+  const retry = page.locator('.rc-say .rc-quick', { hasText: 'Turn of the kitchen' });
+  ok(await retry.count() === 1 && /learned from a retry/.test(await retry.textContent()), `${n}: one learnt from a retry says so`);
+  await tap(retry.locator('a.rc-open').first()); await page.waitForSelector('.qc-phrase', { timeout: 10000 }); await page.waitForTimeout(300);
+  const said = page.locator('.qc-phrase[data-key="turn of kitchen"]');
+  ok(await said.count() === 1 && /Learnt from a retry/.test(await said.textContent()) && await said.locator('button', { hasText: 'Remove' }).count() === 1,
+    `${n}: its page shows the wording, learnt from a retry, with Remove`);
+  await page.screenshot({ path: `${OUT}/routines-retry-learned-${n}.png` });
+  await page.goBack(); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300);
   ok(!/quick command/i.test(await page.locator('.rc-page').innerText()), `${n}: the page never says “quick command”`);
   // ⓘ opens with its section folded (7 Dec: its words sit outside the folding part).
   await tap(page.locator('.rc-built .rc-fold')); await page.waitForTimeout(150);

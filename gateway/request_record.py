@@ -87,7 +87,11 @@ OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_an
             "unclear")
 REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
            "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word", "claimed_no_tool",
-           "denied_no_tool", "not_the_name", "unclear", "filler", "nothing_said", "denied_no_family_tool")
+           "denied_no_tool", "not_the_name", "unclear", "filler", "nothing_said", "denied_no_family_tool",
+           "sounds_like", "meaning", "learned_retry")
+#: 7 Dec, speaker tests names_by_sound, meaning_match and learn_from_retries: how Logos understood a quick command it
+#: did, kept as the ``logos`` stage's ``reason`` (never the record's: nothing went wrong), so it can be reviewed.
+UNDERSTOOD = ("sounds_like", "meaning", "learned_retry")
 #: The agent said a timer was set, or what is left on one, and no timer tool ran in its turn (7 Dec): Logos set it or
 #: read the real timers itself (``handled_by: logos``, ``done``), or said plainly it was not set (``not_answered``).
 CLAIMED = "claimed_no_tool"
@@ -252,7 +256,7 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
                    tried: Any = (), handler: str = "", asked: bool = False,
                    sounded: bool = False, end: str = "", reason: str = "", model: str = "", filler: bool = False,
                    tools: int = 0, said: bool = True, logos_first: bool = False, handed: bool = False,
-                   tests: Optional[List[str]] = None) -> Dict[str, Any]:
+                   tests: Optional[List[str]] = None, how: str = "") -> Dict[str, Any]:
     """One spoken request's record from what the turn knows as it ends.
 
     ``end``: ``logos`` (the fixed ``handler`` took it; ``asked``: it asked something back), ``refused`` (with the
@@ -261,11 +265,16 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
     command and none matched. ``logos_first``: a routine's own steps were done before its last one went to the
     agent. ``listening``: Logos's speech to text row for these words (gateway/stt.py ``listening``: how long was
     listened to, why it stopped, what was dropped from the end); only its fixed keys are taken. ``tests``: the speaker
-    tests on (gateway/speaker_tests.py); by default those on now."""
+    tests on (gateway/speaker_tests.py); by default those on now. ``how`` (7 Dec): how Logos understood what it did
+    (:data:`UNDERSTOOD`), on its ``logos`` stage."""
     row = _speaker_row(agent=agent, device=device, at=at, seconds=seconds, wake=wake, speech_s=speech_s,
                        listening=listening, tried=tried, handler=handler, asked=asked, sounded=sounded, end=end,
                        reason=reason, model=model, filler=filler, tools=tools, said=said, logos_first=logos_first,
                        handed=handed)
+    if how in UNDERSTOOD:
+        for s in row["path"]:
+            if s.get("stage") == "logos" and s.get("outcome") == "done":
+                s["reason"] = how
     try:
         from gateway import speaker_tests
         row["tests"] = list(tests) if tests is not None else speaker_tests.active()
@@ -331,14 +340,15 @@ def _speaker_row(*, agent: str, device: str, at: float, seconds: float, wake: st
 
 
 def chat_record(*, agent: str, at: float, seconds: float, tried: Any = (), handler: str = "", asked: bool = False,
-                handed_by_routine: bool = False, model: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                handed_by_routine: bool = False, model: Optional[Mapping[str, Any]] = None, how: str = "") -> Dict[str, Any]:
     """One chat message's record, as the fast path saw it: done by Logos, or handed to the agent (``waiting`` when
     the model is known to be off: the agent answers when it is back, docs/model-downtime.md)."""
     tried = [t for t in tried if t in HANDLERS]
     row: Dict[str, Any] = {"where": "chat", "agent": agent, "at": at, "seconds": seconds}
     if handler and not handed_by_routine:
         row.update(handled_by="logos", outcome="asked" if asked else "done",
-                   path=[{"stage": "logos", "outcome": "asked" if asked else "done", "handler": handler, "tried": tried},
+                   path=[{"stage": "logos", "outcome": "asked" if asked else "done", "handler": handler, "tried": tried,
+                          **({"reason": how} if how in UNDERSTOOD and not asked else {})},
                          {"stage": "answer", "outcome": "chat"}])
         return row
     off = bool(model) and model.get("on") is False
@@ -388,6 +398,9 @@ REASON_WORDS = {
     "unclear": "speech was heard, but no words were made of it",
     "filler": "it was only a filler word, like “um”",
     "nothing_said": "nothing was said after the wake word",
+    "sounds_like": "a name understood by how it sounds",
+    "meaning": "understood by what the whole request means",
+    "learned_retry": "a wording learnt when a request was said again",
 }
 WHERE_WORDS = {"speaker": "House speaker", "chat": "Chat message"}
 WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "follow_up": "A follow-up, without its name",
@@ -427,6 +440,9 @@ def detail(rec: Mapping[str, Any], name: str) -> str:
     outcome, why = rec.get("outcome"), _why(str(rec.get("reason") or ""), name)
     kind = _handler(rec)
     if rec.get("handled_by") == "logos":
+        if not why:                                  # 7 Dec: how it was understood, when not by its plain words
+            why = next((_why(str(s.get("reason")), name) for s in rec.get("path") or []
+                        if s.get("stage") == "logos" and s.get("reason") in UNDERSTOOD), "")
         return f"Logos asked which one ({kind})" if outcome == "asked" else f"Done by Logos ({kind})" + (f": {why}" if why else "")
     if outcome == "answered":
         return f"Answered by {name}"
@@ -460,7 +476,8 @@ def steps(rec: Mapping[str, Any], name: str) -> List[str]:
             elif outcome == "handed":
                 out.append(f"Logos started the {kind}; its last step is {name}'s")
             else:
-                out.append(f"Logos {'asked which one' if outcome == 'asked' else 'did it'}: {kind}")
+                out.append(f"Logos {'asked which one' if outcome == 'asked' else 'did it'}: {kind}"
+                           + (f" ({why})" if s.get("reason") in UNDERSTOOD and why else ""))
         elif stage == "agent":
             if outcome == "not_handed":
                 out.append(f"Not handed to {name}: {why}")

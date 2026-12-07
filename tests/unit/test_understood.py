@@ -171,7 +171,8 @@ def _wordings(f, *rows):
 
 
 def test_in_the_chat_a_wording_is_its_meaning_unless_a_question_waits(tmp_path, monkeypatch, caplog):
-    from gateway import timers_api
+    from gateway import speaker_tests, timers_api
+    speaker_tests.save("meaning_match", False)      # 7 Dec: by meaning, "lights out kitchen" is done without the wording
     f, svc = fast(tmp_path)
     t = timers_api.Timers({"HOME": str(tmp_path)}, clock=Clock(), path=tmp_path / "timers.json")
     _wordings(f, ("countdown {time}", "timer.set"), ("lights out {light}", "light.off"))

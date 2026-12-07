@@ -302,7 +302,9 @@ def test_clipped_names(env):
     for short in ("turn off be", "turn off the", "turn off ben", "turn off sovo"):
         assert names(short) == [], short
     flip("clipped_names", False, env)
-    assert names("Turn off Balk.") == [] and names("turn on reads") == []
+    assert names("Turn off Balk.") == [] and names("turn on reads") == ["Read"]   # "reads" sounds like Read (names_by_sound)
+    flip("names_by_sound", False, env)
+    assert names("turn on reads") == []
     assert names("turn off balcony") == ["Balcony"]
 
 

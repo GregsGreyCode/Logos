@@ -294,6 +294,7 @@ class Result:
     ask: bool = False               # the reply asks something back ("Which room: …?"): the speaker listens for it
     asked: str = ""                 # the answer to such a question: the request it answers (for the chat post)
     private: bool = False           # a personal list's: not posted in a chat others read
+    how: str = ""                   # 7 Dec: understood "sounds_like", by "meaning", or from a "learned_retry" wording
 
     def as_dict(self) -> Dict[str, Any]:
         return {"handled": self.handled, "reply": self.reply, "intent": self.intent, "note": self.note,
@@ -308,6 +309,22 @@ VACUUM_NOTE = ("[Logos: this was a quick command about the robot vacuum, answere
 REMEMBERED = ("[Logos: they said yes, so “{phrase}” is now a quick command: Logos will do it at once next time. "
               "Their “{said}” was answered by Logos.]")
 DECLINED = "[Logos: they said no to remembering “{phrase}” as a quick command; their “{said}” was answered by Logos.]"
+#: How a quick command was understood, for its request record (gateway/request_record.py UNDERSTOOD), by the source
+#: of what was done: a name by its sound and a sentence by its meaning are the match's own (fh.Match.how).
+HOW_OF_SOURCE = {fh.RETRY: "learned_retry", "meaning": "meaning", "sounds_like": "sounds_like"}
+#: Speaker test learn_from_retries (7 Dec): what was just done is kept this long per speaker or chat, for the request
+#: that failed before it (voice_converse).
+DONE_KEEP_S = 15.0
+
+
+@dataclass
+class Done:
+    """What a quick command just did where it was said: for learning the words that failed before it."""
+    action: Action
+    cat: Optional[fh.Catalogue]
+    step: int = 0
+
+
 HANDOVER = ("A quick command ran a moment ago: they asked “{asked}”, it did “{did}”, and that was put "
             "back because they then said what follows. Work out what they meant and do it.")   # marked as Logos's by logos-fast-home (logos_note.py)
 
@@ -335,6 +352,13 @@ class FastHome:
         self.scene_asks: Dict[str, SceneAsk] = {}        # context -> "Which room: …?" waiting for its answer
         self._scene_words: Dict[str, Tuple[List[Tuple[str, ...]], float]] = {}   # agent -> its scenes' names, lately
         self.counts: Dict[Tuple[str, str], int] = {}     # (kind, speaker or chat) -> how many, for /metrics
+        self.last_done: Dict[str, Done] = {}             # context -> what a quick command did there last (7 Dec)
+        # Speaker test meaning_match (7 Dec, gateway/meaning.py): scored by words; by the Logos embedder only where
+        # LOGOS_MEANING_SCORER=embedder (measured 7 Dec: with the guard rails it added no safety and missed requests).
+        from gateway import meaning
+        self.meaning_scorer = meaning.EmbedScorer(self._embed_url) \
+            if str(env.get("LOGOS_MEANING_SCORER") or "") == "embedder" else None
+        self._embed_base: Optional[str] = None
         from gateway import quick_lists
         self.lists = quick_lists.Lists(self)             # "add milk to the shopping list" (3 Dec)
 
@@ -511,6 +535,7 @@ class FastHome:
                    does=fh.describe({"action": m.action, "entities": m.entities, "brightness": level, **m.extra}, cat),
                    brightness=level, extra=dict(m.extra))
         self.recent.setdefault(hid, collections.deque(maxlen=RECENT)).append(a)
+        self.last_done[context] = Done(a, cat, m.step)
         return a
 
     def _restore(self, a: Action) -> None:
@@ -596,7 +621,7 @@ class FastHome:
                     if lib.valid(entry, cat):
                         scenes = [sc for sc in cat.scenes if sc.id in (entry.get("entities") or [])]
                         return self._do_scene(agent, hid, context, who, text, scenes, key,
-                                              str(entry.get("source") or "learned"), lang, t0, lib)
+                                              str(entry.get("source") or "learned"), lang, t0, lib, cat)
                 elif lib.valid(entry, cat):
                     m = fh.from_entry(key, entry, cat)
                 # else: a light renamed or gone (or not this agent's): the agent answers. The command stays, for
@@ -609,8 +634,13 @@ class FastHome:
                 sm = fh.match_scene(text, cat) if hit is None else None
                 if sm is not None and not lib.blocked(sm.key):
                     return self._scene_matched(agent, hid, context, who, text, sm, lang, t0, lib, cat)
-                self._mark_stale(hid, context)
-                return Result()
+                meant = self._by_meaning(agent, hid, context, who, text, lang, t0, lib, cat) if hit is None else None
+                if isinstance(meant, Result):
+                    return meant
+                m = meant
+                if m is None:
+                    self._mark_stale(hid, context)
+                    return Result()
             if m.action == "query":
                 reply = fh.sentence(m, cat, lang)
                 return Result(True, reply, "query", self._note(who, text, reply))
@@ -621,10 +651,60 @@ class FastHome:
                 return Result()
             self._mark_stale(hid, context)
             self._record(hid, agent, context, who, text, m, cat, list(out.get("before") or []), level)
-            if m.source in ("learned", "corrected", "you"):
+            if m.source in fh.LIBRARY_SOURCES:
                 lib.used(m.key)
             reply = fh.sentence(m, cat, lang, level)
-            return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha)
+            return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha,
+                          how=m.how or HOW_OF_SOURCE.get(m.source, ""))
+
+    def _by_meaning(self, agent: str, hid: str, context: str, who: str, text: str, lang: str, t0: float,
+                    lib: fh.Library, cat: fh.Catalogue) -> Any:
+        """Speaker test ``meaning_match`` (7 Dec, gateway/meaning.py): what the grammar missed, by what the sentence
+        means. A light or switch command to run (an fh.Match, ``how`` "meaning"), a scene already done (a Result), or
+        None (the agent answers). Only the score and the scorer are logged."""
+        if not fh._test_on("meaning_match"):
+            return None
+        from gateway import meaning
+        try:
+            bank = meaning.build(cat, [c for c in lib.commands() if str(c.get("agent") or "") in ("", agent)])
+            found = meaning.match(text, cat, bank, self.meaning_scorer)
+        except Exception as e:                      # never the request's problem: the agent answers
+            logger.info("fast-home: meaning: not worked out (%s)", type(e).__name__)
+            return None
+        if found is None or lib.blocked(found.key):
+            return None
+        logger.info("fast-home: %s: understood by meaning (%s, %.2f)", agent, found.scorer, found.score)
+        if found.scenes:
+            return self._do_scene(agent, hid, context, who, text, found.scenes, found.key, "meaning", lang, t0, lib, cat)
+        if found.learned is not None:
+            entry = {**found.learned, "source": "meaning"}
+            if not lib.valid(entry, cat):
+                return None
+            if entry.get("action") == "scene":
+                scenes = [sc for sc in cat.scenes if sc.id in (entry.get("entities") or [])]
+                return self._do_scene(agent, hid, context, who, text, scenes, found.key, "meaning", lang, t0, lib, cat)
+            m = fh.from_entry(found.key, entry, cat)
+            m.how = "meaning"
+            return m if m.targets and fh.quick_ok(m) else None
+        found.match.source = "meaning"
+        return found.match
+
+    def _embed_url(self) -> str:
+        """The Logos embedder's base address on the Docker bridge (gateway/embed_host.py), worked out once; "" when there
+        is no runtime to ask. ``LOGOS_EMBED_URL`` in Logos's own environment wins (and "off" turns it off)."""
+        given = str(self.env.get("LOGOS_EMBED_URL") or "")
+        if given:
+            return "" if given == "off" else given
+        if self._embed_base is None:
+            rt = self.runtime_of()
+            if rt is None:
+                return ""
+            try:
+                from gateway import embed_host
+                self._embed_base = embed_host.EmbedHost(rt).base_url()
+            except Exception:
+                self._embed_base = ""
+        return self._embed_base
 
     def whole(self, agent: str, text: str, definition: Optional[Mapping[str, Any]] = None) -> bool:
         """Blocking. Would :meth:`attempt` do these words at once as a light or scene command? Asked while the
@@ -745,7 +825,7 @@ class FastHome:
             self._mark_stale(hid, context)
             self.count("scene_which", context)
             return Result(True, fh.which_room(scenes, lang), "scene_which", ask=True)
-        return self._do_scene(agent, hid, context, who, text, scenes, sm.key, "grammar", lang, t0, lib)
+        return self._do_scene(agent, hid, context, who, text, scenes, sm.key, "grammar", lang, t0, lib, cat, sm.how)
 
     def _scene_answer(self, agent: str, text: str, context: str, who: str, lang: str, t0: float,
                       lib: fh.Library) -> Optional[Result]:
@@ -765,7 +845,8 @@ class FastHome:
         return out
 
     def _do_scene(self, agent: str, hid: str, context: str, who: str, text: str, scenes: List[fh.Scene], key: str,
-                  source: str, lang: str, t0: float, lib: fh.Library) -> Result:
+                  source: str, lang: str, t0: float, lib: fh.Library, cat: Optional[fh.Catalogue] = None,
+                  how: str = "") -> Result:
         if not scenes:
             return Result()
         before: List[Dict[str, Any]] = []
@@ -786,11 +867,13 @@ class FastHome:
                    does=" and ".join(f"{fh.scene_label(sc)} (scene)" for sc in scenes),
                    extra={"scene": scenes[0].name})
         self.recent.setdefault(hid, collections.deque(maxlen=RECENT)).append(a)
-        if source in ("learned", "corrected", "you"):
+        self.last_done[context] = Done(a, cat)
+        if source in fh.LIBRARY_SOURCES:
             lib.used(key)
         reply = fh.scene_sentence(scenes, lang)
         self.count("scene", context)
-        return Result(True, reply, "scene", self._note(who, text, reply), to_ha_s=to_ha)
+        return Result(True, reply, "scene", self._note(who, text, reply), to_ha_s=to_ha,
+                      how=how or HOW_OF_SOURCE.get(source, ""))
 
     def _scene_instead(self, last: Action, instead: str, back: str, text: str, lang: str, t0: float) -> Result:
         """"No, the bedroom" after a scene: put back, then the same scene in the room they meant."""
@@ -943,7 +1026,8 @@ class FastHome:
         ``set_lights`` (lights only), an ``activate_scene`` or (3 Dec) one ``add_items``/``remove_items`` on a household
         list, its ``tool`` named in it (a call without one is a ``set_lights``, as older plugins send)."""
         definition = definition if definition is not None else self.definition(agent)
-        phrase = " ".join(str(phrase or "").split())
+        # 7 Dec: never with the wake word in front ("Hey Finn, turn on the kitchen" was learnt so).
+        phrase = fh.strip_wake(" ".join(str(phrase or "").split()), wake_names(agent, definition))
         if not phrase or len(phrase) > 120 or not uses_fast_home(definition) or not isinstance(call, Mapping):
             return None
         # What may be learnt goes by what the words are about (4 Dec): a list's wording while the agent may change
@@ -985,8 +1069,8 @@ class FastHome:
             if entry is None or not fh.learnable(phrase, entry["items"]):
                 return None
             return hid, lib, {**entry, "agent": agent}, cat
-        if tool != "set_lights":
-            return None
+        if tool != "set_lights" or fh.relative(phrase):
+            return None                                   # 7 Dec: "turn up kitchen" is a step, never a fixed level
         entry = fh.entry_from_call(call, cat)
         if entry is not None:
             lit = {l for t in cat.targets if t.id in entry["entities"] for l in t.lights}
@@ -997,6 +1081,62 @@ class FastHome:
                                 for t in cat.targets if t.id == e for l in t.lights):
             return None
         return hid, lib, {**entry, "agent": agent}, cat
+
+    def learn_from_retry(self, agent: str, failed: str, context: str,
+                         definition: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+        """Speaker test ``learn_from_retries`` (7 Dec). A request that went wrong (``failed``: its words, as heard) was
+        followed, at the same speaker, by one a quick command did at once (what :attr:`last_done` holds for
+        ``context``): the failed words become another wording of it, in the household's library, marked as learnt
+        from a retry (fh.RETRY: Routines shows it, with Remove; undone, it is forgotten). Only lights, switches and
+        scenes; only when fh.retry_learnable says so; never over a wording that means something already, nor words
+        the quick commands understand now. The phrase's key when learnt, else None. Blocking; never raises."""
+        try:
+            if not fh._test_on("learn_from_retries") or not failed:
+                return None
+            got = self.last_done.get(context)
+            if got is None or self.clock() - got.action.at > DONE_KEEP_S:
+                return None
+            a = got.action
+            if a.agent != agent or a.undone or got.step or a.action not in ("on", "off", "brightness", "scene"):
+                return None
+            definition = definition if definition is not None else self.definition(agent)
+            if self.off(agent):
+                return None
+            words = fh.strip_wake(" ".join(str(failed).split()), wake_names(agent, definition))
+            cat = got.cat if got.cat is not None else self.catalogue(agent)
+            if a.action == "scene":
+                scenes = [sc for sc in cat.scenes if sc.id in a.entities]
+                if len(scenes) != 1:
+                    return None
+                names = [scenes[0].name, scenes[0].room]
+                entry = fh.scene_entry(scenes[0].id, cat, agent)
+            else:
+                by_id = {t.id: t for t in cat.targets}
+                picked = [by_id[i] for i in a.entities if i in by_id]
+                if len(picked) != len(a.entities) or not picked:
+                    return None
+                names = [t.name for t in picked] + [cat.room_of(l) for t in picked for l in t.lights]
+                entry = {"action": a.action, "entities": list(a.entities), "names": {t.id: t.name for t in picked},
+                         "what": fh.what(picked, cat), "agent": agent,
+                         **({"brightness": a.brightness} if a.action == "brightness" else {}),
+                         **{k: v for k, v in a.extra.items() if k in ("kelvin", "color") and a.action != "off"}}
+                entry["does"] = fh.describe(entry, cat)
+            if not fh.retry_learnable(words, a.phrase, a.action, names):
+                return None
+            if fh.match(words, cat) is not None or fh.match_scene(words, cat) is not None:
+                return None                               # understood now (or as something else): nothing to learn
+            with self.lock:
+                lib = self.library(a.household)
+                key = fh.skeleton(words)
+                if lib.lookup(words) is not None or lib.blocked(key) or lib.declined(words):
+                    return None                           # it means something already: never overwritten
+                got_key = lib.learn(words, entry, source=fh.RETRY)
+            if got_key:
+                logger.info("fast-home: %s learnt a wording from a retry", agent)
+            return got_key
+        except Exception as e:
+            logger.info("fast-home: learning from a retry failed (%s)", type(e).__name__)
+            return None
 
     def learn(self, agent: str, phrase: str, call: Mapping[str, Any],
               definition: Optional[Mapping[str, Any]] = None) -> bool:
@@ -1016,7 +1156,8 @@ class FastHome:
         if got is None:
             return ""
         hid, _, entry, cat = got
-        phrase = " ".join(str(phrase).split())
+        phrase = fh.strip_wake(" ".join(str(phrase).split()),
+                               wake_names(agent, definition if definition is not None else self.definition(agent)))
         lang = lang if lang in ("en", "fr") else _lang_of(phrase)
         by_id = {t.id: t for t in cat.targets}
         doing = doing_text(entry, lang)
@@ -1274,6 +1415,18 @@ def when_heard(at: float, now: float) -> str:
     return f"At {clock}." if then[:3] == time.localtime(now)[:3] else f"Yesterday at {clock}."
 
 
+def wake_names(agent: str, definition: Optional[Mapping[str, Any]]) -> List[str]:
+    """What may be said in front of a request to wake this agent: its wake phrases (gateway/wake_host.py), its names."""
+    d = definition or {}
+    out = [str(d.get(k) or "") for k in ("speaker_name", "display_name")]
+    try:
+        from gateway import wake_host
+        out += [str(p["phrase"]) for p in wake_host.phrases_of(agent, d)]
+    except Exception:
+        pass
+    return [n for n in dict.fromkeys(out) if n.strip()]
+
+
 def scene_from_call(call: Mapping[str, Any], cat: fh.Catalogue) -> Optional[Dict[str, Any]]:
     """An agent's ``activate_scene`` call (``scene``, ``room``) as a command's entry: the one scene it named."""
     said, room = str(call.get("scene") or ""), str(call.get("room") or "")
@@ -1404,7 +1557,8 @@ async def handle_agent(request: Any) -> Any:
             model = None if done else await _model_now(request.app, fast, agent)
             request_record.keep(request.app, request_record.chat_record(
                 agent=agent, at=began, seconds=time.time() - began, tried=tried, handler=handler if done or by_routine else "",
-                asked=bool(getattr(result, "ask", False)), handed_by_routine=by_routine, model=model))
+                asked=bool(getattr(result, "ask", False)), handed_by_routine=by_routine, model=model,
+                how=str(getattr(result, "how", "") or "") if done else ""))
             return web.json_response({**result.as_dict(), **({"by": "logos"} if done else {})})
 
         # 7 Dec: the household's own wordings ("countdown {time}" means "set a timer for {time}", Routines › Built

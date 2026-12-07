@@ -650,6 +650,9 @@ before the switches existed), where it applies and an ⓘ line.
 | Understanding | A garbled start before a timer (`timer_garbled_start`): "It's not a one minute timer" | on | Logos |
 | Understanding | Logos answers the time and date (`time_and_date`): "Time?", and the day and time on every agent turn | on | Logos, agents |
 | Understanding | A filler on its own is not answered (`fillers_silent`), unless the last answer asked something | on | Logos |
+| Understanding | Learn from a request said again (`learn_from_retries`): see below | on | Logos |
+| Understanding | Names by how they sound (`names_by_sound`): "balkony", "Sovo" for Soho | on | Logos |
+| Understanding | Whole requests by meaning (`meaning_match`): "can I have the balcony light" | on | Logos |
 | Answering | Routines change only when asked (`routines_asked_only`) | on | Logos |
 | Answering | Timers start only when asked (`timers_asked_only`) | on | Logos |
 | Answering | An answer of only details says it is in the chat (`details_in_chat`) | on | Logos |
@@ -680,6 +683,45 @@ sure, the second check said it was the name, or the button), Logos keeps a recor
 `nothing_said` when there was no speech) where before there was none, and with `unclear_sorry` on
 says it did not catch that and listens once more. A wake the second check turned down stays silent
 and unrecorded.
+
+### How Logos understands other wordings (7 Dec)
+
+Three switches of Understanding let Logos do more requests itself instead of passing them to the agent.
+Each thing done this way is said back plainly ("Done: balcony light on."), is in Activity › Just done
+with **Undo**, and its request record says how it was understood (the Logos step's reason:
+`sounds_like`, `meaning` or `learned_retry`). Undoing the same wording twice leaves it to the agent from
+then on, as for every quick command.
+
+- **Names by how they sound** (`names_by_sound`, `gateway/fast_home.py` `sound_key`). Only the name is
+  compared, by a sound key: "balkony" is Balcony, "kitchin" is Kitchen, "reads" is Read, "Sovo" and
+  "so ho" are the scene Soho. Never when two names sound the same, never for a name heard in fewer than
+  4 letters ("hal", "be"), never for action words. "Server" is not Soho.
+- **Whole requests by meaning** (`meaning_match`, `gateway/meaning.py`). Tried only when the sentences
+  Logos knows did not match: "make the kitchen as bright as it goes" (100%), "can I have the balcony
+  light", "kill the lights in the lounge", "put Soho on in the living room". What to do must be in the
+  words (on, off, a level); a light, room, switch or scene must be named; every other word that carries
+  meaning must be one of these. Never a question, never "don't", "not", "leave" or "never", never a
+  sentence about something else ("the kitchen was too bright yesterday", "what is Soho", "turn the music
+  on in the kitchen"), never two things at once or a time. Lights, scenes and switches only. Each named
+  candidate is scored against the request and the best must be clearly ahead of the next (a threshold
+  and a margin). The candidates (every light, room, switch and scene, and the household's learnt
+  wordings) are made again when the house or the wordings change. Scored by the words, in under 1 ms;
+  the Logos embedder (`logos-embed`, 6 to 9 ms a request once loaded) is used only with
+  `LOGOS_MEANING_SCORER=embedder`, because with these rules it understood fewer requests and stopped
+  no wrong one (measured 7 Dec).
+- **Learn from a request said again** (`learn_from_retries`). When a request at a speaker went wrong
+  (Logos did not do it and the agent made no light, switch or scene call that worked) and,
+  within 25 s at the same speaker, a request Logos did at once followed, the first words become another
+  wording of what was done: "Tunnel balcony" then "turn on balcony", "Turn off balk" then "turn off
+  balcony". Only when the two share a room, light, scene or switch name, or sound alike; never one word,
+  fillers, a wake word, a question, a "not", "turn up" or "brighter", a time or a timer; never over a
+  wording that already means something else, nor one Logos understands already. At most 30 are kept (the
+  least used go first). They are in Routines › When you say ("learned from a retry"), each with
+  **Remove** on its command's page; Undo straight after also forgets it.
+
+The agent's own learning was fixed on the same day: a wake word in front ("Hey Finn, turn on the
+kitchen") is left out of what is learnt, and "turn up" or "a bit brighter" is never learnt as a fixed
+level. Wordings learnt before then are not changed: remove those in Routines.
 
 **Keeping unclear speech.** While `unclear_capture` is on (2 hours), speech-to-text keeps each unclear
 request as a .wav with its measurements (seconds, speech, trim; never words, there were none) in the

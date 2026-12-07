@@ -244,6 +244,168 @@ def _meaning(words: Iterable[str]) -> Tuple[str, ...]:
     return tuple(w for w in words if w not in GENERIC)
 
 
+def _test_on(sid: str) -> bool:
+    """A speaker test's switch (gateway/speaker_tests.py); off when the registry cannot be read (loaded by path)."""
+    try:
+        from gateway import speaker_tests
+        return speaker_tests.on(sid)
+    except Exception:
+        return False
+
+
+# ── names by sound (7 Dec, speaker test names_by_sound) ─────────────────────────────────────────────
+
+#: Fewer letters than this (all the heard name's words together) are never matched by sound ("hal" stays the agent's).
+SOUND_MIN = 4
+#: Words that are never a name heard by sound: what is done, not to what.
+_NOT_SOUNDED = {"on", "off", "of", "turn", "switch", "toggle", "flip", "put", "set", "make", "dim", "brighten", "kill",
+                "everything", "everywhere", "all", "half", "full", "max", "percent", "brightness", "brighter", "dimmer",
+                "scene", "mode", "please", "thanks", "and", "then", "not", "dont", "never", "what", "is", "are", "the",
+                "this", "that", "there", "here", "it", "them"}
+_SOUND_STEPS = ((r"^kn", "n"), (r"^wr", "r"), (r"^ps", "s"), (r"^x", "s"), (r"x", "ks"), (r"tch", "x"), (r"sch", "sk"),
+                (r"ph", "f"), (r"ck", "k"), (r"sh", "x"), (r"ch", "x"), (r"th", "0"), (r"wh", "w"), (r"qu", "kw"),
+                (r"dg", "j"), (r"c(?=[eiy])", "s"), (r"c", "k"), (r"q", "k"), (r"g(?=[eiy])", "j"), (r"z", "s"))
+_VOICED = str.maketrans({"d": "t", "b": "p", "g": "k", "v": "f"})
+
+
+def sound_key(text: Any) -> str:
+    """A word (or words, run together: "so ho" is "soho") as it sounds, roughly: the same key for "Sovo" and "Soho",
+    "balkony" and "Balcony", "kitchin" and "Kitchen", "reads" and "Read"; another for "server", and for "hall" and
+    "wall" (the first letter is kept). Every vowel is one mark, ``a``; a run of them is one; ``h``, ``w`` and a ``v``
+    between vowels are not heard; a silent ``e`` at the end and a plural ``s`` go; ``d``/``t``, ``b``/``p``,
+    ``g``/``k`` and ``v``/``f`` are one sound after the first letter. Pure, no dictionary."""
+    w = re.sub(r"[^a-z]", "", plain(text).lower())
+    if len(w) >= 4 and w.endswith("s") and not w.endswith("ss"):
+        w = w[:-1]                                      # "reads": Read
+    for pat, rep in _SOUND_STEPS:
+        w = re.sub(pat, rep, w)
+    if len(w) >= 4 and w.endswith("e") and w[-2] not in "aeiouy":
+        w = w[:-1]                                      # "lounge" as "lounj", after its soft g
+    if not w:
+        return ""
+    w = re.sub(r"(?<=[aeiouy])v(?=[aeiouy])", "", w)     # "Sovo": the v between two vowels is how "h" was heard
+    first, rest = w[0], w[1:]
+    rest = re.sub(r"[hw]", "", rest).translate(_VOICED)
+    out = ("a" if first in "aeiouy" else first) + re.sub(r"[aeiouy]", "a", rest)
+    return re.sub(r"(.)\1+", r"\1", out)
+
+
+def sounds_like_name(heard: Sequence[str], name: Sequence[str]) -> bool:
+    """``heard`` (the name part's words) sounds like ``name``'s words: their keys, run together, are the same."""
+    said = "".join(heard)
+    if len(said) < SOUND_MIN or any(w in _NOT_SOUNDED for w in heard) or not name:
+        return False
+    return sound_key(said) == sound_key("".join(name))
+
+
+# ── the wake word in front of words to learn (7 Dec: "Hey Finn, turn on the kitchen" was learnt with the name) ─────
+
+#: The speaker's own wake words, whatever the agents are called.
+WAKE_WORDS = ("alexa", "hey jarvis", "ok nabu", "okay nabu", "hey nabu", "hey mycroft")
+_WAKE_GREETING = r"(?:hey|hay|hi|hiya|hello|ok|okay|oi)"
+
+
+def strip_wake(text: Any, names: Iterable[str] = ()) -> str:
+    """``text`` without a wake word or an agent's name at its very start ("Alexa, …", "Hey Finn, turn on the kitchen"
+    -> "turn on the kitchen"), nor a greeting and one word set off by a comma ("Hey Finn, …"). Unchanged otherwise."""
+    t = " ".join(str(text or "").split())
+    cands = sorted({" ".join(str(n).split()) for n in (*names, *WAKE_WORDS) if str(n or "").strip()}, key=len, reverse=True)
+    for n in cands:
+        words = r"\W+".join(re.escape(w) for w in n.split())
+        cut = re.sub(rf"^\W*(?:{_WAKE_GREETING}\W+)?{words}\b[\s,.!?:;-]*", "", t, count=1, flags=re.I)
+        if cut != t:
+            return cut.strip() or t
+    m = re.match(rf"^\W*{_WAKE_GREETING}\W+[^\W\d_]+\s*[,!.:;]+\s*", t, flags=re.I)
+    if m and t[m.end():].strip():
+        return t[m.end():].strip()
+    return t
+
+
+#: Words that change a light by a step from where it is ("turn up the kitchen"): never learnt as a fixed level (7 Dec:
+#: "turn up kitchen" was learnt as 50%).
+_RELATIVE = re.compile(r"\b(up|down|brighter|dimmer|darker|lighter|increase|decrease|raise|lower|more|less|bit|"
+                       r"little|plus|moins)\b")
+
+
+def relative(text: Any) -> bool:
+    return bool(_RELATIVE.search(normalise(text)))
+
+
+#: A question, by its first words (after the polite ones are gone): "is the kitchen on", "what is Soho". "Can I have
+#: …" and "could you …" are requests.
+_ASKS = re.compile(r"^(?:what|whats|which|who|whos|whose|why|how|hows|when|where|wheres|is|isnt|are|arent|was|wasnt|"
+                   r"were|do|does|did|didnt|doesnt|has|hasnt|have you|have i|had|am i|est ce|quest ce|quel|quelle|"
+                   r"(?:can|could|will|would|should|shall|may|might) (?!i\b|you\b|u\b|we\b))\b")
+#: Words that turn a request around ("don't", "not", "never"), or say to leave it as it is.
+_NEGATED = re.compile(r"\b(?:dont|do not|doesnt|not|never|no|nothing|none|without|cant|cannot|wont|shouldnt|neither|nor|"
+                      r"isnt|arent|wasnt|leave|keep|pas|jamais|rien|ne)\b")
+_FILLER_WORDS = {"so", "um", "umm", "uh", "uhh", "uhm", "erm", "er", "hmm", "hm", "mm", "okay", "ok", "right", "yeah",
+                 "well", "oh", "ah", "huh", "alright", "like", "just", "the", "a", "and", "please", "now"}
+
+
+def asks(text: Any) -> bool:
+    """A question: by its first words, or a "?" at the end of words that do not start as a request ("Can I have the
+    balcony light?" is one; "the kitchen on?" is a question)."""
+    s = normalise(text)
+    if _ASKS.match(s):
+        return True
+    return str(text or "").rstrip().endswith("?") and not re.match(
+        r"^(?:turn|switch|put|set|make|dim|brighten|kill|toggle|start|activate|can|could|would|will|may|please|i|id|"
+        r"give|let|lets|allume|eteins|mets)\b", s)
+
+
+def negated(text: Any) -> bool:
+    return bool(_NEGATED.search(normalise(text)))
+
+
+def _name_words(names: Iterable[str]) -> List[str]:
+    return [w for n in names for w in normalise(n).split() if len(w) >= 3 and w not in GENERIC and w not in _NOT_SOUNDED]
+
+
+def shares_a_name(words: Sequence[str], names: Iterable[str]) -> bool:
+    """One of ``words`` is one of the names' words, sounds like one (:func:`sound_key`), or is the start of how one
+    sounds ("balk": Balcony)."""
+    known = _name_words(names)
+    for w in words:
+        if len(w) < 3 or w in _NOT_SOUNDED or w in GENERIC:
+            continue
+        wk = sound_key(w)
+        for n in known:
+            nk = sound_key(n)
+            if w == n or (len(w) >= SOUND_MIN and wk == nk) or (len(wk) >= 3 and nk.startswith(wk)):
+                return True
+    return False
+
+
+def retry_learnable(failed: Any, done: Any, action: str, names: Iterable[str]) -> bool:
+    """Speaker test ``learn_from_retries`` (7 Dec): may the words that failed (``failed``, the wake word already off)
+    become another wording of what was then done at once (``done``, ``action``: on, off, brightness, scene; ``names``:
+    what it switched, and their rooms)? Never a single word, a filler, a wake word alone, a question, a reply, an undo,
+    words with "not" or "don't", more than one request, a step ("turn up"), nor words that say the other way ("off"
+    for something turned on). Only when they share a name with what was done, or sound like the words that did it."""
+    raw = " ".join(str(failed or "").split())
+    if strip_wake(raw) != raw:
+        return False                                  # the wake word is the caller's to take off: never kept in one
+    s = normalise(raw)
+    words = s.split()
+    if len(words) < 2 or len(words) > MAX_WORDS or all(w in _FILLER_WORDS for w in words):
+        return False
+    if reply_like(s) or answer_to_offer(raw) or undo_kind(raw)[0] or asks(raw) or negated(raw) or relative(raw):
+        return False
+    if re.search(r"\b(and|then|also|remind|reminder|tomorrow|tonight|when|if|after|before|until|minutes?|hours?|"
+                 r"seconds?|timer|alarm|every|schedule)\b", s):
+        return False
+    said = set(words)
+    if action == "off" and said & {"on", "allume", "allumer"}:
+        return False
+    if action in ("on", "brightness", "scene") and said & {"off", "of", "eteins", "eteindre", "kill", "out"}:
+        return False
+    if shares_a_name(words, names):
+        return True
+    d = normalise(done).split()
+    return len("".join(words)) >= SOUND_MIN and sound_key("".join(words)) == sound_key("".join(d))
+
+
 # ── the house, as the matcher sees it ────────────────────────────────────────────────────────
 
 @dataclass
@@ -269,6 +431,7 @@ class Catalogue:
     keys: Dict[Tuple[str, ...], List[int]] = field(default_factory=dict)
     scenes: List[Scene] = field(default_factory=list)
     speaker_room: str = ""          # the room of the speaker that heard it, when the house knows it
+    by_sound: int = 0               # names found by how they sound so far (7 Dec): match() tells its own apart
 
     @classmethod
     def build(cls, index: Mapping[str, Any], words: Sequence[Mapping[str, Any]] = ()) -> "Catalogue":
@@ -344,7 +507,23 @@ class Catalogue:
         if subset:
             return [], 0.0
         clipped = self._clipped(words)
-        return ([clipped], 0.85) if clipped else ([], 0.0)
+        if clipped:
+            return [clipped], 0.85
+        sounded = self._sounded(words)
+        if sounded:
+            self.by_sound += 1                       # match() says so: its record's "sounds_like" (7 Dec)
+            return [sounded], 0.85
+        return [], 0.0
+
+    def _sounded(self, words: Tuple[str, ...]) -> Optional[Any]:
+        """A name heard by how it sounds (speaker test ``names_by_sound``, 7 Dec): the words' :func:`sound_key` is
+        that of exactly one room's, light's or switch's name ("balkony": Balcony, "so ho": Soho). Never when two
+        names share the key, never for fewer than :data:`SOUND_MIN` letters, never for the action words."""
+        if not _test_on("names_by_sound"):
+            return None
+        hits = [i for k, idx in self.keys.items() if k != words and sounds_like_name(words, k) for i in idx]
+        pick = self._pick(hits)
+        return pick or None
 
     def _clipped(self, words: Tuple[str, ...]) -> Optional[Any]:
         """A name with its end cut off, or said as a plural (speaker test ``clipped_names``, 7 Dec: "Turn off Balk."
@@ -421,6 +600,7 @@ class Match:
     source: str = "grammar"          # grammar, learned, corrected
     key: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)   # a learnt call's kelvin/colour, replayed as it was
+    how: str = ""                    # 7 Dec: "sounds_like" (a name by sound), "meaning" (gateway/meaning.py), else ""
 
     @property
     def entities(self) -> List[str]:
@@ -549,10 +729,11 @@ def match(text: Any, cat: Catalogue) -> Optional[Match]:
         x = m.group("x")
         if "rest" in m.groupdict() and m.group("rest"):
             x = f"{x} {m.group('rest')}"
+        sounded = cat.by_sound
         targets, conf = targets_of(x, cat)
         if not targets or conf < CONFIDENT:
             continue
-        found = Match("on", targets, conf, key=skeleton(s))
+        found = Match("on", targets, conf, key=skeleton(s), how="sounds_like" if cat.by_sound > sounded else "")
         if kind == "query":
             found.action = "query"
             found.extra["asked"] = "off" if m.group("v").endswith("off") else "on"
@@ -640,12 +821,27 @@ class SceneMatch:
     scenes: List[Scene]
     room: str = ""
     key: str = ""
+    how: str = ""                   # 7 Dec: "sounds_like" when its name was heard by how it sounds
 
 
-def _scenes_named(words: Tuple[str, ...], cat: Catalogue, room: str = "") -> List[Scene]:
+def _scenes_by_sound(words: Tuple[str, ...], cat: Catalogue, room: str = "") -> List[Scene]:
+    """Speaker test ``names_by_sound`` (7 Dec): the scenes whose name sounds like ``words`` ("Sovo": Soho); none when
+    two different names share the sound (the same name in two rooms is one name)."""
+    if not _test_on("names_by_sound"):
+        return []
+    hits = [sc for sc in cat.scenes if sounds_like_name(words, _bare(sc.name)) and (not room or room_is(room, sc.room))]
+    return hits if len({_bare(sc.name) for sc in hits}) == 1 else []
+
+
+def _scenes_named(words: Tuple[str, ...], cat: Catalogue, room: str = "", raw: Tuple[str, ...] = ()) -> List[Scene]:
     """Scenes called ``words``, or (no room said) called the end or the start of them with the rest their room
-    ("living room relax", the name Hue gives it)."""
+    ("living room relax", the name Hue gives it). ``raw``: the words as heard, for their sound ("so ho": normalised,
+    its "so" would go as a polite word)."""
     hits = [sc for sc in cat.scenes if same_name(words, _bare(sc.name)) and (not room or room_is(room, sc.room))]
+    if not hits and (raw or words):
+        hits = _scenes_by_sound(raw or words, cat, room)
+        if hits:
+            cat.by_sound += 1
     if hits or room:
         return hits
     for sc in cat.scenes:
@@ -671,9 +867,11 @@ def match_scene(text: Any, cat: Catalogue) -> Optional[SceneMatch]:
         room = (m.groupdict().get("r") or "").strip()
         if room and not any(room_is(room, sc.room) for sc in cat.scenes):
             continue                                       # "relax in the garden": no such room's scene
-        hits = _scenes_named(x, cat, room) if x else []
+        sounded = cat.by_sound
+        raw = tuple(w for w in m.group("x").split() if w not in _ARTICLES)
+        hits = _scenes_named(x, cat, room, raw) if x else []
         if hits:
-            return SceneMatch(hits, room, skeleton(s))
+            return SceneMatch(hits, room, skeleton(s), "sounds_like" if cat.by_sound > sounded else "")
     return None
 
 
@@ -829,6 +1027,12 @@ def library_dir(env: Mapping[str, str]) -> Path:
 
 #: What makes two learnt phrases the same command: exactly what it does.
 _SAME = ("action", "brightness", "kelvin", "color")
+#: A wording learnt from a retry (7 Dec, speaker test learn_from_retries): what failed, said again a moment later in
+#: words Logos did at once (gateway/fast_home_api.py FastHome.learn_from_retry). At most RETRY_MAX are kept.
+RETRY = "retry"
+RETRY_MAX = 30
+#: The sources of a phrase in the library: replayed from it, forgotten when undone (but "you", typed by hand).
+LIBRARY_SOURCES = ("learned", "corrected", "you", RETRY)
 HEARD_MAX = 50                   # "Heard but not understood": at most this many different things kept
 HEARD_DAYS = 30                  # and each for this long after it was last heard
 
@@ -1031,15 +1235,33 @@ class Library:
     def learn(self, text: Any, entry: Mapping[str, Any], source: str = "learned",
               allow_blocked: bool = False) -> Optional[str]:
         """Remember a phrase -> call: added to the command that does exactly that already, else a new command.
-        A correction (``allow_blocked``) replaces whatever the phrase did."""
+        A correction (``allow_blocked``) replaces whatever the phrase did. A wake word in front ("Alexa, …", "Hey
+        Finn, …") is never part of it (7 Dec)."""
+        text = strip_wake(text)
         key = skeleton(text)
         if not key or len(key.split()) > MAX_WORDS or reply_like(text) or (self.blocked(key) and not allow_blocked):
             return None
         cid = self._same(entry) or self._new_command(entry, source)
         self._put_phrase(cid, key, text, source)
+        if source == RETRY:
+            self._trim_retries()
         self._trim()
         self.save()
         return key
+
+    def _trim_retries(self) -> None:
+        """At most :data:`RETRY_MAX` wordings learnt from retries: the longest unused go first."""
+        mine = [(cid, k, v) for cid, c in self.data["commands"].items() for k, v in c["phrases"].items()
+                if v.get("source") == RETRY]
+        mine.sort(key=lambda x: float(x[2].get("used") or 0))
+        for cid, k, _ in mine[: max(0, len(mine) - RETRY_MAX)]:
+            self.data["commands"][cid]["phrases"].pop(k, None)
+            if not self.data["commands"][cid]["phrases"]:
+                del self.data["commands"][cid]
+        self._reindex()
+
+    def retries(self) -> int:
+        return sum(1 for c in self.data["commands"].values() for v in c["phrases"].values() if v.get("source") == RETRY)
 
     def declined(self, text: Any) -> bool:
         """They said no to remembering these words, less than ``DECLINE_DAYS`` ago."""
@@ -1083,7 +1305,7 @@ class Library:
         they meant it); a built-in match undone ``BLOCK_AFTER`` times for this phrase goes to the agent from now on."""
         if not key:
             return
-        if source in ("learned", "corrected", "you"):
+        if source in LIBRARY_SOURCES:
             cid = self._keys.get(key)
             if cid is not None and self.data["commands"][cid]["phrases"][key].get("source") != "you":
                 self.forget(key)

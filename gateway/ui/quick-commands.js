@@ -25,7 +25,8 @@ const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] || '');
 const withHousehold = (url, hid) => (hid ? `${url}${url.includes('?') ? '&' : '?'}household=${encodeURIComponent(hid)}` : url);
 export const quickCommandHref = (id, hid = '') => withHousehold(`${HREF}/${encodeURIComponent(id)}`, hid);
 export const quickListHref = (hid = hashQuery().get('household') || '') => withHousehold(QUICK_LIST_HREF, hid);
-const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you', you: 'Added by you', blocked: 'Undone twice' };
+const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you', you: 'Added by you', blocked: 'Undone twice',
+  retry: 'Learnt from a retry' };   // retry: 7 Dec, a request said again in words done at once
 const LEVELS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

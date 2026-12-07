@@ -209,7 +209,8 @@ two, and how many of the household's wordings it has ("1 wording"). A row opens 
 (each with Remove), **Add a way to say it**, and the sentences it understands, with their blanks
 (`set a timer for {time}`). The household's quick commands (`gateway/fast_home.py`'s library) are rows of When you
 say instead (its phrases, what it does, whose "Household" or the household's name, "used 4×", and "learned" when the
-agent taught it), and open their own page, as before (`#/settings/quick/<id>`, which goes back to
+agent taught it, "learned from a retry" when one of its wordings is a request said again at the speaker, 7 Dec:
+docs/voice.md, How Logos understands other wordings; its page lists that wording as "Learnt from a retry", with Remove), and open their own page, as before (`#/settings/quick/<id>`, which goes back to
 `#/agents?section=said`). They show under All and for one of your own agents. New routine offers "Lights, a scene or
 a list" for a new one. Settings › Quick commands is no longer a page (7 Dec): Settings keeps one row, "Commands and
 wordings · In Routines", that comes here, and `#/settings/quick` redirects here too. Ready-made ends with two muted

@@ -152,9 +152,10 @@ def test_every_line_is_made_of_fixed_words_only():
                                                  "not_for_me": ("no_wake_word", "not_the_name", "filler", "nothing_said"),
                                                  "unclear": ("unclear",), "handed": ("no_match", "sounded_like_one"),
                                                  "answered": ("denied_no_tool", "denied_no_family_tool"),
-                                                 "done": ("claimed_no_tool",)}.items() if why in whys)}
+                                                 "done": ("claimed_no_tool",) + rr.UNDERSTOOD}.items() if why in whys)}
         keys = [k for k, *_ in fd.from_records([rec])]
-        assert keys or why in ("no_match", "sounded_like_one"), why
+        # 7 Dec: how a request Logos did was understood (by sound, by meaning, a wording learnt from a retry) is no failure.
+        assert keys or why in ("no_match", "sounded_like_one") + rr.UNDERSTOOD, why
         assert all(k in fd.LINES and not k.endswith(".unknown") for k in keys), why
 
 

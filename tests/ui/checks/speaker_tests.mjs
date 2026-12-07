@@ -31,6 +31,12 @@ for (const phone of [true, false]) {
   const wake = page.locator('[data-test="wake_at_once"]');
   ok((await wake.locator('.st-short').textContent()) === 'On 31 (77%) · Off 9 (56%)', `${n}: a row says on and off, with the share that worked first time (${await wake.locator('.st-short').textContent()})`);
   ok(await page.locator('[data-test="time_and_date"] .st-short').textContent() === 'No requests yet', `${n}: a row with no requests says so`);
+  // 7 Dec: three ways of understanding more wordings, each its own switch under Understanding, on.
+  for (const id of ['learn_from_retries', 'names_by_sound', 'meaning_match']) {
+    const row = page.locator(`.speaker-tests-understanding [data-test="${id}"]`);
+    ok(await row.count() === 1 && await row.locator('input[role="switch"]').isChecked() && await row.locator('.st-info').count() === 1,
+      `${n}: ${id} is a switch under Understanding, on, with an ⓘ`);
+  }
   ok(await page.locator('[data-test="listen_again"] input').count() === 0, `${n}: the firmware's own is shown, with no switch`);
   ok(await page.locator('[data-test="wake_sound"] input[role="switch"]').isChecked(), `${n}: Home Assistant's wake sound is a real switch, on`);
   // ⓘ: the longer words, behind the button

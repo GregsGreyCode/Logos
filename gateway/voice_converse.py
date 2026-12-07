@@ -400,6 +400,14 @@ FOLLOW_WINDOW_S = 30.0
 _chains: dict = {}          # speaker -> (follow-ups in a row, when the last answer was given), like wake_host's state
 _asked_last: dict = {}      # speaker -> when its last answer asked something (7 Dec: a filler may answer it)
 ASKED_WINDOW_S = 120.0
+#: 7 Dec, speaker test learn_from_retries: the last request on a speaker that went wrong (Logos did not do it and the
+#: agent made no house call that worked): speaker -> (when it was answered, the agent, its words without the wake word).
+#: Said again within RETRY_LEARN_S in words a quick command did at once, its words are learnt as another wording of it
+#: (gateway/fast_home_api.py FastHome.learn_from_retry). In memory only, one per speaker.
+_failed: dict = {}
+RETRY_LEARN_S = 25.0
+#: The house actions a turn of the agent's may have done (gateway/claim_guard.py families): one that worked is no failure.
+HOUSE_FAMILIES = {"light", "switch", "scene"}
 
 
 def keep_listening(heard: str, said: str, followups: int = 0) -> bool:
@@ -1073,6 +1081,7 @@ async def handle_converse(request: "Any") -> "Any":
         return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
                                   "agent": agent, "continue": False})
 
+    failed_before = _failed.pop(device, None)        # the last that went wrong here, for learning from a retry (7 Dec)
     stats: Stats = request.app["voice_stats"]
     measured: dict = {}
     learn: dict = {"who": None, "done": False}       # for gateway/voice_learn.py, after the turn
@@ -1107,7 +1116,7 @@ async def handle_converse(request: "Any") -> "Any":
             return "button" if (detection or {}).get("how") == "button" else "name"
         return "follow_up" if wake_host.in_use() else "other"       # other: Home Assistant woke the speaker itself
 
-    def request_recorded(path: str, outcome: str, handler: str, asked: bool, said: bool) -> None:
+    def request_recorded(path: str, outcome: str, handler: str, asked: bool, said: bool, how: str = "") -> None:
         try:
             end = ("logos" if handler else "refused" if path == "refused" else "not_for_me" if outcome == "not_for_me"
                    else path if path in ("off", "down") else outcome)
@@ -1117,12 +1126,12 @@ async def handle_converse(request: "Any") -> "Any":
                 listening=timing["heard"],          # how long was listened to, and what was dropped from the end
                 tried=rr["tried"], handler=handler, asked=asked, sounded=rr["sounded"], end=end, reason=rr["reason"],
                 model=rr["model"], filler=timing["filler"], tools=sum(s.calls for s in rr["seens"]), said=said,
-                logos_first=rr["logos_first"], handed=rr["handed"]))
+                logos_first=rr["logos_first"], handed=rr["handed"], how=how))
         except Exception as e:                      # never the speaker's problem
             logger.info("request record: not kept (%s)", type(e).__name__)
 
-    def record(path: str, outcome: str, handler: str = "", asked: bool = False, said: bool = True) -> None:
-        request_recorded(path, outcome, handler, asked, said)
+    def record(path: str, outcome: str, handler: str = "", asked: bool = False, said: bool = True, how: str = "") -> None:
+        request_recorded(path, outcome, handler, asked, said, how)
         try:
             from gateway import voice_timing
             store = request.app.get("voice_timings")
@@ -1186,8 +1195,23 @@ async def handle_converse(request: "Any") -> "Any":
             _asked_last.pop(device, None)
         learned(outcome, said)
         record(path, outcome, said=bool(speech))
+        went_wrong(outcome)
         return {"speech": speech, "said": said, "conversation_id": session_id, "agent": agent,
                 "continue": outcome == "ok" and keep_listening(text, said, followups)}
+
+    def went_wrong(outcome: str) -> None:
+        """Speaker test learn_from_retries (7 Dec): Logos did not do it and the agent made no house call that worked:
+        kept for this speaker, in case it is said again in words Logos does at once. Never a refusal, a turn not meant
+        for it, words that were not heard, or a routine's last step."""
+        if outcome in ("not_for_me", "refused") or routine["ask"] or text in (NOTHING_HEARD, UNCLEAR_HEARD):
+            return
+        if any(s.families & HOUSE_FAMILIES for s in rr["seens"]):
+            return
+        try:
+            words = without_wake(text, agent, definition)
+        except NameError:                            # answered before the agent's definition was read
+            words = text
+        _failed[device] = (time.monotonic(), agent, words)
 
     def answer(outcome: str, words: str, path: str = "model", held: bool = False) -> "web.Response":
         out = finish(outcome, words, path, held)
@@ -1349,7 +1373,15 @@ async def handle_converse(request: "Any") -> "Any":
         stats.observe(agent, "quick-command", "fast", "ok", took)
         logger.info("voice: fast-home %s by %s via %s in %.2fs", quick.intent, agent, device[:12], took)
         learned("ok", quick.reply, quick.intent)
-        record("quick", "ok", handler=request_record.handler_of(quick.intent), asked=quick.ask, said=bool(quick.reply))
+        record("quick", "ok", handler=request_record.handler_of(quick.intent), asked=quick.ask, said=bool(quick.reply),
+               how=quick.how)
+        # Said again after it went wrong (7 Dec, speaker test learn_from_retries): the words that failed become another
+        # wording of what was just done, when FastHome.learn_from_retry finds it safe. A file write; no house call.
+        if failed_before and failed_before[1] == agent and quick.intent in ("on", "off", "brightness", "scene") \
+                and not quick.ask and time.monotonic() - failed_before[0] <= RETRY_LEARN_S:
+            fast = request.app.get("fast_home")
+            if fast is not None:
+                await asyncio.to_thread(fast.learn_from_retry, agent, failed_before[2], f"speaker:{device}", definition)
         if quick.ask:                                   # "Which room: …?" / "Which list: …?": the answer is heard
             chains[device] = (followups, time.monotonic())
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),

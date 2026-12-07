@@ -46,19 +46,22 @@ export function builtInItems(u, ctx) {
 }
 
 // The household's quick commands, as rows of "When you say" (7 Dec): the phrases, what it does, whose ("Household", or
-// the household's name for someone who manages several), how often used, and "learned" when the agent taught it.
+// the household's name for someone who manages several), how often used, and "learned" when the agent taught it
+// ("learned from a retry" when one of its wordings was a request said again, 7 Dec).
 export function quickItems(u) {
   if (!u) return [];
   const hh = (u.households || []).length > 1 ? ((u.households.find((x) => x.id === u.household) || {}).name || 'Household') : 'Household';
   return (u.commands || []).filter((c) => (c.phrases || []).length).map((c) => {
     const ps = c.phrases.map((p) => quoted(p.phrase));
     const learned = c.agent && ['learned', 'corrected'].includes(c.source);
+    // 7 Dec: a wording learnt when a request was said again (speaker test learn_from_retries); Remove is on its page.
+    const retry = c.phrases.some((p) => p.source === 'retry');
     return { key: `quick:${c.id}`, agent: null, name: cap(c.phrases[0].phrase),
       when: ps.slice(0, 2).join(' or ') + (ps.length > 2 ? ` +${ps.length - 2} more` : ''),
       // "Office lights on, 80%"; a scene or a list says which: "Relax in the lounge · scene".
       does: `${cap(c.what)}${/^(on|off)\b/.test(c.how) ? ' ' : ' · '}${c.how}`,
       who: hh, last: null, on: null, cls: 'rc-quick', href: quickCommandHref(c.id, (u.households || []).length > 1 ? u.household : ''),
-      note: [c.uses ? `used ${c.uses.toLocaleString()}×` : '', learned ? 'learned' : ''].filter(Boolean).join(' · '),
+      note: [c.uses ? `used ${c.uses.toLocaleString()}×` : '', retry ? 'learned from a retry' : learned ? 'learned' : ''].filter(Boolean).join(' · '),
       words: c.phrases.map((p) => p.phrase).join(' ') };
   });
 }

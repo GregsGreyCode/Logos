@@ -103,6 +103,18 @@ SWITCHES: Tuple[Switch, ...] = (
            "and every agent turn is told the day and time."),
     Switch("fillers_silent", "A filler on its own is not answered", "understanding", True, ("logos",),
            "\"Um.\", \"So.\", \"Okay.\" alone after the name: no answer. Never when the last answer asked something."),
+    # 7 Dec: three ways Logos understands more wordings by itself. Each is said back, and undone from Activity.
+    Switch("learn_from_retries", "Learn from a request said again", "understanding", True, ("logos",),
+           "A request that went wrong, then said again within 25 s in words Logos did at once: the first words become "
+           "another way to say it. Only when both name the same room, light or scene, or sound alike; never a "
+           "question or a \"not\". Remove it in Routines."),
+    Switch("names_by_sound", "Names by how they sound", "understanding", True, ("logos",),
+           "\"Balkony\", \"Sovo\" for Soho: a room's, light's, switch's or scene's name heard by its sound. Never when "
+           "two names sound the same, nor a word under 4 letters."),
+    Switch("meaning_match", "Whole requests by meaning", "understanding", True, ("logos",),
+           "\"Make the kitchen as bright as it goes\", \"Can I have the balcony light\": done when the sentence is close "
+           "to one command, names it and says on, off or a level. Never a question or a \"not\"; lights, scenes and "
+           "switches only."),
     # Answering
     Switch("routines_asked_only", "Routines change only when asked", "answering", True, ("logos",),
            "At the speaker, an agent makes, changes or deletes a routine only when the request names one (\"routine\", "

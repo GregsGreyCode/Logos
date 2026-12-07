@@ -436,6 +436,15 @@ def _quick():
                         {'id': 'scene.kitchen_bright', 'name': 'Bright', 'room': 'Kitchen'}]}
     cat = _fh.Catalogue.build(house)
     _QUICK_CAT.append(cat)
+    # 7 Dec: made as before names were heard by their sound ("the disk lights on" would now be the desk lamp's own).
+    sounded, _fh._test_on = _fh._test_on, lambda sid: sid != 'names_by_sound' and sounded(sid)
+    try:
+        return _quick_made(_fh, house, cat, now, tempfile)
+    finally:
+        _fh._test_on = sounded
+
+
+def _quick_made(_fh, house, cat, now, tempfile):
     with tempfile.TemporaryDirectory() as d:
         lib = _fh.Library({'HOME': d}, 'household', clock=lambda: now - 3600)
         desk = lib.create(_fh.entry_for(['area.office'], True, 80, cat), ['work mode', 'the disk lights on', 'start work', 'desk time', 'office bright please'], cat)
@@ -444,6 +453,8 @@ def _quick():
         lib.learn('we are out of milk', {'action': 'list_add', 'list': 'Shopping list', 'items': ['Milk'], 'entities': [], 'names': {},
                                          'what': 'milk on the shopping list', 'does': 'milk on the shopping list', 'agent': 'household'})
         lib.learn('reading light please', {**_fh.entry_from_call({'targets': ['Bedside'], 'on': True, 'brightness': 50}, cat), 'agent': 'household'})
+        # 7 Dec: a wording learnt when a request was said again (speaker test learn_from_retries), removable on its page.
+        lib.learn('turn of the kitchen', {**_fh.entry_from_call({'targets': ['Kitchen'], 'on': False}, cat), 'agent': 'household'}, source=_fh.RETRY)
         for _ in range(4): lib.used(_fh.skeleton('the disk lights on'))
         lib.clock = lambda: now - 1200
         for _ in range(3): lib.heard('turn on the disc lamp')
