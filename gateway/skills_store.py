@@ -344,6 +344,9 @@ def catalogue(request: Any) -> Optional[Catalogue]:
 
 NOT_SET = ("No skill store is set up. Whoever manages Logos sets LOGOS_SKILLS_STORE_URL in the dashboard's "
            "environment to a store's https address (docs/skills.md), then restarts the dashboard.")
+# What the Skills › Store page tells whoever may set one up, under its "No skill store is set up" heading (7 Dec,
+# docs/ui-text.md: no setting names or restarts on screen; the how is in the docs).
+HOW = "To set one up, give Logos a store's address: docs/skills.md, “The skill store”."
 
 
 async def _home(request: Any, user: Mapping[str, Any]) -> tuple:
@@ -382,7 +385,7 @@ async def handle_list(request: Any) -> Any:
     try:
         cat = catalogue(request)
         if cat is None:
-            return web.json_response({"set": False, "may_add": can, **({} if brief else {"how": NOT_SET})})
+            return web.json_response({"set": False, "may_add": can, **({} if brief else {"how": HOW})})
         index = await asyncio.to_thread(cat.index, request.query.get("fresh") == "1")
     except StoreError as e:
         logger.info("skill store: not read (%s)", e)

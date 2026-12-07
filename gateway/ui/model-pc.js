@@ -62,7 +62,9 @@ function modelForm(v, m, taken) {
   const form = h('div', { class: 'cost-form pc-form' },
     field('Name on the model server', h('input', { type: 'text', name: 'id', value: m.id || '', maxlength: 80, required: '', autocapitalize: 'none',
       spellcheck: 'false', placeholder: 'qwen/model-name', ...(m.id && !taken ? { readonly: '' } : {}) }), 'What an agent\'s model setting names', true),
-    field('Model file', sel('model', [...keep(m.model, models), ...(m.model ? [] : [h('option', { value: '' }, 'Choose a file')]), ...models.map((f) => option(f, m.model))]), null, true),
+    // Why the list may be short, next to it (it was in the ⓘ).
+    field('Model file', sel('model', [...keep(m.model, models), ...(m.model ? [] : [h('option', { value: '' }, 'Choose a file')]), ...models.map((f) => option(f, m.model))]),
+      files.length ? null : 'The PC has not listed its files yet: only those in use are offered', true),
     field('File that lets it see photos', sel('mmproj', [h('option', { value: '' }, 'None'), ...keep(m.mmproj, projs), ...projs.map((f) => option(f, m.mmproj))]), null, true),
     field('Window (tokens)', num('window', m.window ?? 135168, 2048, 1048576, { step: 1024 })),
     field('Replies at once', num('parallel', m.parallel ?? 1, 1, 8)),
@@ -84,8 +86,7 @@ function edit(v, m, repaint, { copy = false } = {}) {
   const isNew = copy || !m.id;
   const { form, read } = modelForm(v, start, isNew);
   const about = info('changing a model', 'The PC restarts the model server within about 10 seconds of saving.',
-    'Logos sends these settings only; the PC builds the command itself, for model files that exist there.',
-    (v.files || []).length ? '' : 'The PC has not listed its model files yet, so only the files already in use can be chosen.');
+    'Logos sends these settings only; the PC builds the command itself, for model files that exist there.');
   formSheet({ title: isNew ? (copy ? `A copy of ${modelName(m.id)}` : 'Add a model') : modelName(m.id), cls: 'cost-sheet pc-sheet',
     focus: form.querySelector(isNew ? '[name="id"]' : '[name="window"]'), ready: isNew ? () => true : null,
     body: [form, h('p', { class: 'when pc-keep' }, 'Saving restarts the model server: a reply in progress is lost. ', about.btn), about.more],
@@ -130,7 +131,7 @@ function linkSheet(v, repaint) {
       // The line is made once: the button that made it goes (greyed out, it looked broken, 7 Dec) and Cancel becomes Done.
       sheet.save.hidden = true;
       const done = sheet.panel.querySelector('.fs-cancel'); if (done) done.textContent = 'Done';
-      msg.textContent = 'Copy this line now: it is not shown again. Paste it into PowerShell opened as administrator on the PC, which shows here within 10 seconds of it finishing.';
+      msg.textContent = 'Copy this line now: it is not shown again. Paste it into PowerShell (as administrator) on the PC.';
       line.focus(); line.select();
       repaint();
       return null;
@@ -155,10 +156,10 @@ function downloadSheet(v, repaint) {
       ev.target.textContent = r.ok ? 'Asked' : (r.out.error || 'Could not ask');
       if (r.ok) repaint();
     } }, 'Download'))));
-  const aboutDl = info('downloading a model', 'The PC fetches the files from huggingface.co into C:\\llama\\models and goes on where it stopped after a restart.',
+  const aboutDl = info('downloading a model', 'The PC fetches the files from huggingface.co, and goes on where it stopped after a restart.',
     'The model is added with settings for a 16 GB graphics card; change them after.', 'A download carries on while a game runs.');
   formSheet({ title: 'Download a model', save: 'Done', cls: 'cost-sheet pc-sheet', ready: () => true,
-    body: [h('p', { class: 'when pc-keep' }, 'The PC downloads it in the background; Logos adds the model when it is there. ', aboutDl.btn), aboutDl.more,
+    body: [h('p', { class: 'when pc-keep' }, 'Logos adds the model once the PC has it. ', aboutDl.btn), aboutDl.more,
       h('ul', { class: 'pc-models' }, list)],
     onSave: async () => true });
 }
@@ -179,7 +180,7 @@ export function modelPcCard(v, repaint) {
         if (!r.ok) { status.textContent = r.out.error || 'Could not remove it.'; return; }
         repaint();
       } }, 'Remove'))));
-  const aboutCard = info('the model PC', 'The models the AI computer serves, and their settings, are kept here. The PC asks Logos every 10 seconds and applies what changed; nothing is typed on the PC.',
+  const aboutCard = info('the model PC', 'The PC checks here every 10 seconds and applies what changed.',
     v.linked ? (v.models.length ? '' : 'Until a model is added here, the PC keeps using its own config.yaml.') : 'Until the PC is linked it uses its own config.yaml.',
     'Logos sends settings, never a command. Which model each agent uses is the agent\'s own setting.');
   const restart = h('button', { type: 'button', class: 'btn', onclick: async () => {

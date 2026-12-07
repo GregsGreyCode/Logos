@@ -2,6 +2,7 @@
 // the paid fallbacks have cost this month. All figures come from the model gateway's records.
 import { h, getJSON, api, none, loading, modelName, ask, formSheet } from './util.js';
 import { modelPc } from './model-pc.js';
+import { tip } from './setting.js';
 let pcManaged = false;                 // the model PC's config.yaml is written from Logos (model-pc.js)
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
 
@@ -151,7 +152,7 @@ function gpuLine(srv, canChange, repaint) {
     formSheet({ title: 'This PC\'s GPU', cls: 'gpu-sheet', focus: gpu,
       body: h('div', { class: 'st-form' }, h('label', { for: 'gpu-name', class: 'field-label' }, 'GPU name'), gpu,
         h('label', { for: 'gpu-vram', class: 'field-label' }, 'GPU memory in GB'), vram,
-        h('p', { class: 'when' }, 'The checks and advice below follow from how much GPU memory this PC has.')),
+        h('p', { class: 'when' }, 'The checks and advice follow from it.')),
       onSave: async () => {
         const r = await post('hardware', { server: srv.server, gpu: gpu.value, vram_gb: Number(vram.value || 0) });
         if (!r.ok) return r.body.error || 'Could not save.';
@@ -160,8 +161,7 @@ function gpuLine(srv, canChange, repaint) {
       } });
   };
   const edit = h('button', { type: 'button', class: hw.vram_gb ? 'linkish' : 'btn ghost', onclick: open }, hw.vram_gb ? 'Change' : 'Tell Logos');
-  return h('div', {}, h('p', { class: 'when' }, text, ' ', hw.vram_gb ? edit : ''),
-    hw.vram_gb ? '' : h('p', { class: 'when' }, 'Tell Logos how much GPU memory this PC has, and the checks and advice below follow from it. ', edit));
+  return h('div', {}, h('p', { class: 'when' }, text, ' ', edit));
 }
 
 // llama-swap's live numbers (model_server_metrics.live): the GPU, speed, the prompt cache, the queue.
@@ -178,11 +178,11 @@ function liveRows(lv) {
       g.memory_total_bytes ? (g.memory_used_bytes || 0) / g.memory_total_bytes : null]);
   }
   if (lv.metrics_on === false) {
-    rows.push(['Speed', 'Not reported', 'add --metrics to its cmd in config.yaml']);
+    rows.push(['Speed', 'Not reported', 'add --metrics in config.yaml']);
   } else if (lv.metrics_on) {
     const n = (v) => (v == null ? '—' : count(Math.round(v)));
     rows.push(['Speed', `writes ${n(lv.generation_tokens_per_s)} tokens/s · reads ${n(lv.prompt_tokens_per_s)}`, 'averages since the model started']);
-    if (lv.prompt_cache_hit_ratio != null) rows.push(['Prompt cache', `${pct(lv.prompt_cache_hit_ratio)} reused`, 'share of prompt tokens it did not have to read again', lv.prompt_cache_hit_ratio]);
+    if (lv.prompt_cache_hit_ratio != null) rows.push(['Prompt cache', `${pct(lv.prompt_cache_hit_ratio)} reused`, 'of the prompt tokens', lv.prompt_cache_hit_ratio]);
     if (lv.kv_cache_usage_ratio != null) rows.push(['KV cache in use', pct(lv.kv_cache_usage_ratio), '', lv.kv_cache_usage_ratio]);
     rows.push(['Working on', `${lv.requests_processing} now · ${lv.requests_deferred} waiting`, 'on the model PC']);
   }
@@ -194,7 +194,7 @@ function liveRows(lv) {
 function contextRows(list) {
   return (list || []).map((c) => [`Context: ${c.agent}`, `${count(c.gets)} tokens`,
     c.fixed ? 'a size picked in Agents › Settings'
-      : c.restart ? `runs with ${count(c.runs)} until restarted (scripts/logos-agent up ${c.agent})` : '']);
+      : c.restart ? `runs with ${count(c.runs)} until restarted` : '']);
 }
 
 function serverBlock(srv, canChange, repaint) {
@@ -215,15 +215,14 @@ function serverBlock(srv, canChange, repaint) {
     const ours = srv.want[m.key];
     for (const i of m.instances) {
       const rows = [
-        ['Window', `${count(i.context_length)} tokens`, (m.contexts || []).length ? 'each agent\'s context is below' : ours ? `agents use up to ${count(ours.uses)} each; Logos loads ${count(ours.load)}` : ''],
-        ['Parallel slots', i.parallel ?? '—', i.parallel === 1 ? 'as the model server reports them; one reply at a time, a question at the house speaker first'
-          : 'they split the one window: set --parallel 1 (Logos runs one reply at a time anyway)'],
+        ['Window', `${count(i.context_length)} tokens`, !(m.contexts || []).length && ours ? `agents use up to ${count(ours.uses)} each; Logos loads ${count(ours.load)}` : ''],
+        ['Parallel slots', i.parallel ?? '—', i.parallel === 1 ? 'one reply at a time' : 'they split the one window'],
         ...contextRows(m.contexts),
         ['Flash attention', yes(i.flash_attention), ''],
         ['KV cache on GPU', yes(i.offload_kv_cache_to_gpu), ''],
         ...(srv.kind === 'llama-swap' ? [
           ['KV cache', String(i.kv_cache_type || 'f16').toUpperCase(), ''],
-          ['Experts on the CPU', i.n_cpu_moe === 'all' ? 'all layers' : i.n_cpu_moe ? `${i.n_cpu_moe} layers` : 'none', 'the rest are on the GPU'],
+          ['Experts on the CPU', i.n_cpu_moe === 'all' ? 'all layers' : i.n_cpu_moe ? `${i.n_cpu_moe} layers` : 'none', ''],
         ] : [['Experts', i.num_experts ?? '—', '']]),
         ['File', `${m.size_gb} GB · ${m.quantization}`, m.params],
       ];
@@ -264,27 +263,26 @@ function serverBlock(srv, canChange, repaint) {
       h('button', { type: 'button', class: 'btn', onclick: async (ev) => {
         const swap = srv.kind === 'llama-swap';
         if (!await ask({ title: swap ? 'Restart the agents\' model?' : 'Reload the agents\' model?',
-          text: swap ? 'With the settings in config.yaml on that PC. The agents cannot answer for a few seconds.'
-            : 'With Logos\'s settings. The agents cannot answer for about a minute.', yes: swap ? 'Restart' : 'Reload' })) return;
+          text: swap ? 'The agents cannot answer for a few seconds.' : 'The agents cannot answer for about a minute.', yes: swap ? 'Restart' : 'Reload' })) return;
         ev.target.disabled = true; status.textContent = swap ? 'Restarting…' : 'Reloading… this takes about a minute.';
         const r = await post('reload', { server: srv.server });
         status.textContent = !r.ok ? (r.body.error || 'Could not reload.')
-          : swap ? 'Restarted with config.yaml\'s settings.' : `Reloaded with a ${count(r.body.config?.context_length)}-token window.`;
+          : swap ? 'Restarted.' : `Reloaded with a ${count(r.body.config?.context_length)}-token window.`;
         ev.target.disabled = false;
       } }, srv.kind === 'llama-swap' ? 'Restart the model' : 'Reload with Logos settings'), status));
   }
   if (srv.kind === 'llama-swap') {
     if (pcManaged) {                 // 7 Dec: the settings are kept in Logos; nobody edits config.yaml
-      foot.append(h('p', { class: 'when config-note' }, 'llama-swap runs this model with the settings under Model PC below. Change them there: the PC restarts the model server by itself.'));
+      foot.append(h('p', { class: 'when config-note' }, 'Change its settings under Model PC below.'));
       return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
     }
-    foot.append(h('p', { class: 'when' }, 'llama-swap runs this model with the settings in config.yaml on that PC (window, slots, GPU layers, experts, KV cache). Change them there; the card above shows what is running.'));
-    // llama-swap does not say whether it watches its config (4 Dec): the plain rule instead.
-    foot.append(h('p', { class: 'when config-note' }, 'Changes to config.yaml need llama-swap restarted: "Restart the model" reloads it with the settings llama-swap already read, unless llama-swap runs with -watch-config (the GPU watch script starts it so).'));
+    // llama-swap does not say whether it watches its config (4 Dec): the plain rule, behind the ⓘ (docs/llama-swap.md).
+    const about = tip('config.yaml', 'Changes to config.yaml need llama-swap restarted: "Restart the model" reloads the settings llama-swap already read, unless it runs with -watch-config.');
+    foot.append(h('p', { class: 'when config-note' }, 'Its settings are in config.yaml on that PC. ', about.btn), about.more);
     return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
   }
   foot.append(h('details', { class: 'lms-only' }, h('summary', {}, 'Settings only the LM Studio app can change'),
-    h('p', { class: 'when' }, 'LM Studio does not let Logos set or read these. On that PC: My Models, the gear next to the model.'),
+    h('p', { class: 'when' }, 'On that PC: My Models, the gear next to the model.'),
     h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Setting', 'Set it to', 'Why'].map((t) => h('th', {}, t)))),
       h('tbody', {}, (srv.advice || []).map((a) => h('tr', {}, h('td', {}, a.setting), h('td', {}, h('strong', {}, a.value)), h('td', {}, a.why)))))));
   return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
@@ -302,10 +300,12 @@ async function localModel(repaint) {
   if (s && s.alone.replies) figs.push(['On its own', `${s.alone.median_tokens_per_s ?? '—'} tokens/s`, `${s.alone.median_seconds} s per reply · median of ${s.alone.replies}`]);
   if (s && s.shared.replies) figs.push(['Sharing the GPU', `${s.shared.median_tokens_per_s ?? '—'} tokens/s`, `${s.shared.median_seconds} s per reply · ${s.shared.replies} replies`]);
   if (s && (s.alone.replies || s.shared.replies)) figs.push(['Waited in the queue', `${s.queued} ${s.queued === 1 ? 'time' : 'times'}`, `longest ${Math.round(s.longest_wait_s)} s`]);
-  const speed = h('section', { 'aria-label': 'Replies this week' }, h('div', { class: 'card' }, h('h2', {}, 'Replies this week'),
-    figs.length ? stats(figs) : none('No replies recorded since the model guard last restarted.'),
+  const order = q && q.slots === 1 ? tip('the queue', 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last.') : null;
+  const speed = h('section', { 'aria-label': 'Replies this week' }, h('div', { class: 'card' }, h('h2', {}, 'Replies this week', order ? ' ' : null, order ? order.btn : null),
+    order ? order.more : null,
+    figs.length ? stats(figs) : none('No replies recorded yet.'),
     q ? h('p', { class: 'when' }, `Now: ${q.running} running, ${q.waiting} waiting`
-      + (q.slots === 1 ? ' (one at a time: the house speaker first, then messages in order, scheduled jobs last)' : ` (at most ${q.slots} at once)`)) : null,
+      + (q.slots === 1 ? ' · one at a time' : ` · at most ${q.slots} at once`)) : null,
     q && (q.line || []).length ? h('p', { class: 'when queue-line' }, 'In line: ' + q.line.map((w, n) =>
       `${n + 1}. ${{ speaker: 'house speaker', person: 'a message', scheduled: 'a scheduled job' }[w.who] || w.who} (${w.seconds < 90 ? `${w.seconds} s` : `${Math.round(w.seconds / 60)} min`})`).join(', ')) : null));
   return { blocks: d.servers.map((srv) => serverBlock(srv, d.can_change, repaint)), speed };
@@ -340,8 +340,7 @@ function agentShares(agents) {
   return h('div', { class: 'cost-agents' }, h('h3', {}, 'By agent this month'),
     h('ul', { class: 'plain' }, rows.sort((a, b) => b.in + b.out - a.in - a.out).map((r) => h('li', {},
       h('strong', {}, r.name), ` ${compact(r.in)} in · ${compact(r.out)} out`,
-      h('span', { class: 'when' }, ` · ${Math.round(((r.in + r.out) / all) * 100)} %`)))),
-    h('p', { class: 'when' }, 'From the model gateway\'s records (the model guard does not know which agent asked).'));
+      h('span', { class: 'when' }, ` · ${Math.round(((r.in + r.out) / all) * 100)} %`)))));
 }
 
 function costSettings(s, repaint) {
@@ -356,7 +355,7 @@ function costSettings(s, repaint) {
         placeholder: s.idle_measured_watts != null ? `measured ${Math.round(s.idle_measured_watts)}` : '0' }));
     const v = (n) => form.querySelector(`[name="${n}"]`).value;
     formSheet({ title: 'Prices and settings', cls: 'cost-sheet', focus: form.querySelector('input'),
-      body: [form, h('p', { class: 'when' }, 'The idle baseline is what the GPU draws with no model loaded (the PC would be on anyway). Leave it empty to use the median Logos measured, or set 0 to count every watt.')],
+      body: [form, h('p', { class: 'when' }, 'Idle baseline: what the GPU draws with no model loaded. Empty uses the one measured; 0 counts every watt.')],
       onSave: async () => {
         const r = await api('/api/v2/models/local-cost', { method: 'PUT', body: {
           price_per_kwh: Number(v('price')), currency: v('currency'), usd_rate: Number(v('usd_rate')), baseline_watts: v('baseline') === '' ? null : Number(v('baseline')) } });
@@ -401,16 +400,17 @@ function localVsCloud(c, agents, state, redraw, refresh) {
     h('span', { class: 'when' }, ` · carries on the last ${c.projected.from_days} days`)) : null;
   const haiku = (c.prices.models || []).find((m) => (m.assumed || []).includes('cache_read'));
   const notes = h('ul', { class: 'plain cost-notes when' },
-    h('li', {}, 'Local cost is the GPU\'s electricity only, at your price: not the PC\'s other parts or the hardware itself.'),
-    h('li', {}, `Claude list prices (${c.prices.as_of}), in ${cur} at ${c.settings.usd_rate} per dollar. Cached prompt tokens at the cache-read price; the one-off cache-write premium is left out.`),
+    h('li', {}, 'Local cost is the GPU\'s electricity only: not the PC\'s other parts or the hardware.'),
+    h('li', {}, `Claude list prices (${c.prices.as_of}) at ${c.settings.usd_rate} ${cur} per dollar; cached tokens at the cache-read price, the cache-write premium left out.`),
     haiku ? h('li', {}, `${short(haiku.label)}'s cache-read price is not published: assumed 10 % of its input price. Prompts over ${count(haiku.long.over)} tokens use its higher rates.`) : null,
     c.settings.baseline_used ? h('li', {}, `${Math.round(c.settings.baseline_used)} W of GPU idle draw is left out (${c.settings.baseline_from === 'setting' ? 'set below' : 'measured with no model loaded'}).`) : null);
+  const how = tip('how this is worked out', notes);
   return h('section', { 'aria-label': 'Local vs cloud' },
     h('div', { class: 'card cost-card' },
-      h('div', { class: 'm-card-head' }, h('div', {}, h('p', { class: 'label' }, 'Local vs cloud'), h('h2', {}, 'What running at home saves')), tabs),
+      h('div', { class: 'm-card-head' }, h('div', {}, h('p', { class: 'label' }, 'Local vs cloud'), h('h2', {}, 'What running at home saves ', how.btn)), tabs),
+      how.more,
       h('div', { class: 'm-cost-body' }, stats(facts), h('div', { class: 'table-box' }, table)),
       proj, state.period === 'this_month' ? agentShares(agents) : null,
-      h('details', { class: 'cost-how' }, h('summary', {}, 'How this is worked out'), notes),
       costSettings(c.settings, refresh)));
 }
 
@@ -460,15 +460,14 @@ export async function modelsView(root) {
     if (!alive) return;
     // Without a paid provider "who answers" is a short list: a card beside "Replies this week". With one it has the
     // spend and the projection, and stays a table across the page.
-    const note = paidOn
-      ? 'The projection continues the last 7 days, hour by hour, since paid answers cluster when the local model is off. Costs are the figures the model gateway recorded.'
-      : 'The brain stays local: every agent answers with the model on the home server, so nothing is sent anywhere and nothing is spent.';
+    // Paid: how the projection is made, behind the ⓘ. Local only: what stays at home, in view (privacy).
+    const how = paidOn ? tip('the projection', 'It carries on the last 7 days, hour by hour, since paid answers cluster when the local model is off.') : null;
+    const note = 'Every agent answers on the home server: nothing is sent out or spent.';
     const who = paidOn ? h('section', { 'aria-label': 'Agents' },
-      h('h2', { class: 'label' }, `Who answers, and spend in ${d.month}`),
+      h('h2', { class: 'label' }, `Who answers, and spend in ${d.month} `, how.btn), how.more,
       h('div', { class: 'table-box' }, h('table', { class: 'plain wide' },
         h('thead', {}, h('tr', {}, ['Agent', 'Answering now', 'Paid fallback', 'Spent this month', 'Projected month end'].map((t, i) => h('th', { class: i > 2 ? 'num' : '' }, t)))),
-        h('tbody', {}, rows))),
-      h('p', { class: 'when' }, note))
+        h('tbody', {}, rows))))
       : h('section', { 'aria-label': 'Agents' }, h('div', { class: 'card' }, h('h2', {}, 'Who answers'),
         d.agents.length ? h('ul', { class: 'm-agents' }, d.agents.map((a) => h('li', {},
           h('div', { class: 'm-agent-top' }, h('strong', {}, a.display_name, a.test ? h('span', { class: 'when' }, ' test agent') : null),

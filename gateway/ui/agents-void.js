@@ -347,7 +347,7 @@ export async function voidView(root, agents, others = []) {
     h('label', { for: 'ng-name', class: 'field-label' }, 'Name'), name,
     people.length ? h('p', { class: 'field-label' }, 'People') : null, people.length ? peopleBox : null,
     h('p', { class: 'field-label' }, 'Agents'), agentBox,
-    h('p', { class: 'when' }, 'Agents answer in a group when someone asks them with the @ button. Everyone invited gets an invitation to accept.'),
+    h('p', { class: 'when' }, 'Agents answer when someone asks them with @.'),
     h('div', { class: 'row' }, go, h('button', { type: 'button', class: 'btn quiet', onclick: () => closeForm() }, 'Cancel')), msg));
     sheet.hidden = false;
     document.documentElement.classList.add('sheet-open');

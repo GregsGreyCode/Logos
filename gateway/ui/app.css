@@ -2216,10 +2216,8 @@ html.dialog-open { overflow: hidden; }
 /* Routines (22 Nov): built-in routines as cards with a switch and their times; the ones you asked for
    as rows with Pause and Delete; the rest folded away. */
 .routines { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
-.routines-intro { margin: 0; color: var(--muted); }
 /* One right edge (2 Dec: the warning ended 40 px short of the cards and buttons above it): as wide as the column. */
 .routines .notice { max-width: none; }
-.routines-intro em { color: var(--ink); font-style: normal; }
 .routines .label { margin: 8px 0 0; }
 .routine-cards { display: flex; flex-direction: column; gap: 10px; }
 .routine { display: flex; flex-direction: column; gap: 10px; padding: 14px; }

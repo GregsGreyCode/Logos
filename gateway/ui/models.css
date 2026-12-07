@@ -60,8 +60,11 @@
 .models-page .m-card-head .cost-periods { margin: 0; }
 .models-page .m-cost-body { display: grid; gap: 16px 24px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .models-page .cost-card .table-box { margin-top: 0; }
-.models-page .cost-how > summary, .models-page .cost-settings > summary { cursor: pointer; color: var(--muted); }
-.models-page .cost-how .cost-notes { margin-top: 8px; }
+.models-page .cost-settings > summary { cursor: pointer; color: var(--muted); }
+/* What explains a card is behind its ⓘ (7 Dec, docs/ui-text.md): the button beside the heading, the words under it. */
+.models-page h2 .st-info, .models-page .config-note .st-info { vertical-align: middle; margin-left: 4px; }
+.models-page .st-tip { margin: 8px 0 12px; max-width: 64ch; }
+.models-page .st-tip .cost-notes { margin: 0; }
 .models-page .cost-settings { margin-top: 0; }
 
 @media (min-width: 900px) {

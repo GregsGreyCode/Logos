@@ -74,8 +74,7 @@ def advice(m: Optional[dict], vram: float) -> List[dict]:
     unknown = not vram or not m
     moe = bool(m and m["moe"])
     if unknown:
-        offload = ("Max", "Every layer the GPU can hold runs there. Tell Logos this PC's GPU memory "
-                          "to get advice for this model.")
+        offload = ("Max", "Tell Logos this PC's GPU memory for advice on this model.")
         experts = ("On for a mixture-of-experts model bigger than the GPU", "Keeps the experts in RAM and "
                    "the always-used layers on the GPU.")
     elif fits:
@@ -94,7 +93,7 @@ def advice(m: Optional[dict], vram: float) -> List[dict]:
     rows += [
         {"setting": "K Cache / V Cache quantization", "value": "Q8_0",
          "why": "Halves the memory of the conversation window with no visible loss."},
-        {"setting": "Flash attention", "value": "On", "why": "Less memory and faster. Logos turns it on when it loads the model."},
+        {"setting": "Flash attention", "value": "On", "why": "Less memory and faster."},
         {"setting": "Context length", "value": "Leave to Logos", "why": "Logos loads the window the agents need."},
         {"setting": "Keep model in memory", "value": "On", "why": "Stops the model being pushed out of memory."},
     ]
@@ -192,16 +191,14 @@ def checks(want: Mapping[str, dict], listed: List[dict], vram: float = 0.0, swap
                                                  f"{w['uses']:,} the agents use. Long conversations will fail: "
                                                  "reload it with Logos's settings."})
         elif ctx < w["load"]:
-            out.append({"level": "info", "text": f"Loaded with {ctx:,} tokens; Logos would load {w['load']:,}, "
-                                                 "which leaves room for a second request beside a long one."})
+            out.append({"level": "info", "text": f"Loaded with {ctx:,} tokens; Logos would load {w['load']:,}."})
         else:
             out.append({"level": "ok", "text": f"{model}: {ctx:,}-token window, enough for the agents' "
                                                f"{w['uses']:,} plus room for the reply."})
         if slots > 1 and ctx:
             out.append({"level": "warn", "text": slots_warning(slots, swap)})
         elif ctx:
-            out.append({"level": "ok", "text": "One slot: the agents take turns, one reply at a time (a question "
-                                               "at the house speaker goes first), and each has the whole window."})
+            out.append({"level": "ok", "text": "One slot: one reply at a time, each with the whole window."})
         if inst.get("flash_attention") is False:
             out.append({"level": "warn", "text": "Flash attention is off. Turn it on: it saves memory and is faster."})
         if inst.get("offload_kv_cache_to_gpu") is False:
