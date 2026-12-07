@@ -18,11 +18,12 @@ async function answers() {
 }
 
 // A warning card in the page's message stack (notices.js), with Try again; it goes by itself once the server answers.
+// On a phone at the bottom, above the tab bar (low: a connection message).
 function draw() {
   if (bar) return;
   const strong = document.createElement('strong');
   strong.textContent = 'Can’t reach Logos.';
-  bar = notices.show('reach', { tone: 'warn', role: 'alert', cls: 'reach-bar', text: [strong, ' Is Tailscale on?'],
+  bar = notices.show('reach', { tone: 'warn', role: 'alert', low: true, cls: 'reach-bar', text: [strong, ' Is Tailscale on?'],
     actions: [{ label: 'Try again', onClick: () => check(true) }] });
 }
 

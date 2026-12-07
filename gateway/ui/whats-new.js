@@ -78,7 +78,8 @@ export function afterLoad({ user, commit }) {
 let toastTimer = null;
 export function updatedToast(from) {
   clearTimeout(toastTimer);
-  notices.show('updated', { tone: 'calm', cls: 'update-bar updated-note', text: [h('strong', {}, 'Logos was updated.')],
+  // On a phone at the bottom, above the tab bar and above a connection message (low, rank 1; 7 Dec).
+  notices.show('updated', { tone: 'calm', low: true, rank: 1, cls: 'update-bar updated-note', text: [h('strong', {}, 'Logos was updated.')],
     actions: [{ label: "See what's new", cls: 'updated-see', onClick: () => {
       notices.hide('updated'); rememberBack(location.hash); location.hash = pageFor(from); } }],
     dismiss: () => clearTimeout(toastTimer), dismissLabel: 'Dismiss' });

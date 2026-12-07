@@ -2685,6 +2685,21 @@ html.dialog-open { overflow: hidden; }
   .screen-notes, .screen-notes[data-corner] { top: calc(env(safe-area-inset-top, 0px) + var(--topbar-h) + 8px); bottom: auto;
     left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); width: auto; }
 }
+/* A phone's connection messages (can't reach Logos; 7 Dec): their own stack at the bottom, just above the tab bar (or a
+   chat's box, or the edge: notices.js placeLow sets bottom), newest nearest the bar. The page gets their height as room
+   at its foot (--note-low-h) so its last item, and a chat's last message, can still be scrolled clear of them. */
+.screen-notes-low { display: none; }
+@media (max-width: 599px) {
+  .screen-notes.screen-notes-low { display: flex; flex-direction: column-reverse; top: auto; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 8px);
+    left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); width: auto; }
+  .screen-notes.screen-notes-low[hidden] { display: none; }
+  .screen-notes-low .screen-note { animation-name: note-in-up; }
+  :root.notes-low .main { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--note-low-h, 0px)); }
+  :root.notes-low.keyboard-open .main { padding-bottom: var(--note-low-h, 0px); }
+  :root.notes-low .chat .log { padding-bottom: calc(16px + var(--note-low-h, 0px)); }
+  /* Home fills the screen down to the bar (its Ask at the foot): to the message's top instead. */
+  :root.notes-low .home { min-height: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 6px - var(--note-low-h, 0px)); }
+}
 .screen-note { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 14px; box-sizing: border-box;
   border-radius: var(--r-card); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); font-size: var(--t-sm); line-height: 1.4;
   animation: note-in .2s ease-out; }
