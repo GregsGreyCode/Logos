@@ -158,7 +158,7 @@ export async function routineView(root, agentArg, sub) {
   function useTemplate(t, quiet = false) {
     Object.assign(draft, { name: t.name, phrases: t.phrases.slice(), steps: clone(t.steps) });
     fromTemplate = snap();
-    if (!quiet) { draw(); msg.textContent = `${t.name}: change anything, then Save.`; }
+    if (!quiet) { draw(); msg.textContent = ""; }
   }
 
   // ── the parts ──
