@@ -221,7 +221,10 @@ when, kept in the library file only (never in a log), at most 50, each for 30 da
 to…** makes it a phrase of a command or a new command, ✕ or **Clear** forgets it. **Left to your agent (N)**, the
 line beside it, opens the phrases undone twice, each with **Remove**. Each line is there only when it has something,
 and works on the household picked above Ready-made (the routes take `?household=<id>` for someone who manages
-several). To turn quick commands off, lower the agent's Quick commands cell in Settings › Permissions: then the
+several, refused for a household not theirs). So does a command's own page: a row of another household picked there
+links with it (`#/settings/quick/<id>?household=<id>`, and `…/new?phrase=…&household=<id>` for "New command from
+this"), the page names it on every call (its library and its house), and going back opens Routines with it still
+picked. With one household, no `?household=`. To turn quick commands off, lower the agent's Quick commands cell in Settings › Permissions: then the
 agent does everything. `PUT /api/v2/quick-commands` (the old switch) is gone and answers 405.
 
 **How it reaches the chat.** The `logos-fast-home` plugin (hook `post_gateway_admission`: after hermes checked

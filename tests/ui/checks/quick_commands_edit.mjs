@@ -156,7 +156,9 @@ for (const phone of [false, true]) {
   await tap(disc.locator('.qc-add-to')); await page.waitForTimeout(300);
   ok(await page.getByRole('dialog').locator('.qc-pick').count() === state.commands.length, `${n}: Add to… offers the commands, in the same sheet`);
   await tap(page.getByRole('dialog').locator('.qc-new-from .st-open')); await page.waitForSelector('.qc-create', { timeout: 8000 }); await page.waitForTimeout(400);
-  ok(page.url().endsWith('#/settings/quick/new') && /turn on the disc lamp/.test(await page.locator('.qc-phrases').textContent()), `${n}: New command from this starts with the words heard`);
+  // (7 Dec: the words in the address; one household, so no ?household=.)
+  ok(page.url().endsWith('#/settings/quick/new?phrase=turn%20on%20the%20disc%20lamp') && /turn on the disc lamp/.test(await page.locator('.qc-phrases').textContent()),
+    `${n}: New command from this starts with the words heard (${page.url().split('#')[1]})`);
   ok(await page.locator('.qc-create-btn').isDisabled(), `${n}: it cannot be made before the lights are picked`);
   await tap(page.locator('.qc-lights .st-pick'));
   await tap(page.getByRole('dialog').locator('label.st-option[data-id="area.bedroom"]'));

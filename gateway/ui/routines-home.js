@@ -30,7 +30,7 @@ import { tip, toggle } from './setting.js';
 import { builderHref, stepShort } from './routines.js';
 import { movableAdd } from './add-move.js';
 import { builtInItems, quickItems, understoodUrl } from './built-in.js';
-import { heardSheet, leftSheet } from './quick-commands.js';
+import { heardSheet, leftSheet, quickCommandHref } from './quick-commands.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -169,7 +169,10 @@ export async function routinesHome(root) {
   const HH_KEY = 'logos.routines.household';
   let built = null;
   const understoodFor = (hid) => getJSON(understoodUrl(hid)).catch(() => (hid ? getJSON(understoodUrl('')) : null)).catch(() => null);
-  const understood = understoodFor(localStorage.getItem(HH_KEY) || '');
+  // #/agents?…&household=<id> (a quick command's page going back, 7 Dec): that one, kept as the choice.
+  const askedHh = query().get('household') || '';
+  if (askedHh) try { localStorage.setItem(HH_KEY, askedHh); } catch (e) { /* no memory: this visit only */ }
+  const understood = understoodFor(askedHh || localStorage.getItem(HH_KEY) || '');
   // #/agents?section=…: that section open and in view, once (built-in is Ready-made's older name).
   let toSection = { said: 'said', 'ready-made': 'built', 'built-in': 'built' }[query().get('section')] || '';
   root.replaceChildren(h('div', { class: 'page rc-page' },
@@ -441,7 +444,7 @@ export async function routinesHome(root) {
         () => { location.hash = builderHref(own.name); }) : null,
       // 7 Dec: one + for everything on the page; the one-step kind (a quick command) beside the routine of several.
       built && built.house ? pick('rc-kind-quick', 'Lights, a scene or a list', 'Your words switch lights, set a scene or add to a list, at once.',
-        () => { location.hash = '#/settings/quick/new'; }) : null,
+        () => { location.hash = quickCommandHref('new', (built.households || []).length > 1 ? built.household : ''); }) : null,
       pick('rc-kind-time', 'At a time', 'Tell your agent what and when, in your words. It sets it up.', () => newTimed()))] });
   }
   // At a time (22 Nov): say or type what and when; the agent sets it up (it understands "every other Friday at 6" better
@@ -572,6 +575,7 @@ export async function routinesHome(root) {
     const many = (built.households || []).length > 1;
     const ctx = {
       url: (path) => `/api/v2/quick-commands${path}${many ? `?household=${encodeURIComponent(built.household)}` : ''}`,
+      household: many ? built.household : '',
       data: () => built,
       done: (out) => {
         Object.assign(built, { commands: out.commands, heard: out.heard || [], blocked: (out.phrases || []).filter((p) => p.source === 'blocked') });

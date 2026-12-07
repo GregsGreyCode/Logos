@@ -215,7 +215,8 @@ a list" for a new one. Settings › Quick commands is no longer a page (7 Dec): 
 wordings · In Routines", that comes here, and `#/settings/quick` redirects here too. Ready-made ends with two muted
 lines, each only when it has something: **Not understood (N)** (what a speaker heard that sounded like a light
 command and was not one; a sheet with Add to…, ✕ and Clear) and **Left to your agent (N)** (phrases undone twice; a
-sheet with Remove). Both work on the household picked above Ready-made. The last quick commands done, with Undo, are
+sheet with Remove). Both work on the household picked above Ready-made, and so do a command's own page and a new one (the household in
+their address, `?household=<id>`, for someone who manages several; back to Routines with it still picked). The last quick commands done, with Undo, are
 on your own agent's Activity page ("Just done"). There is no household switch: the agent's Quick commands cell in
 Settings › Permissions turns them off. `#/agents?section=ready-made` (and the older `section=built-in`) opens Ready-made. The search
 covers all of it, examples and wordings included. The agent filter leaves Ready-made as it is: it is the

@@ -18,10 +18,15 @@ const PATH = '/api/v2/quick-commands';
 const HREF = '#/settings/quick';
 // Where the household's commands are listed (7 Dec: Routines › When you say), and where a command's page goes back to.
 export const QUICK_LIST_HREF = '#/agents?section=said';
-export const quickCommandHref = (id) => `${HREF}/${encodeURIComponent(id)}`;
+// Someone who manages several households (7 Dec): a command's page works on the household picked in Routines, named
+// in its address (#/settings/quick/<id>?household=<id>, …/new?household=<id>&phrase=…), and every call it makes names
+// it too; going back, Routines opens with it still picked. Everyone else: no ?household=, the server's own choice.
+const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] || '');
+const withHousehold = (url, hid) => (hid ? `${url}${url.includes('?') ? '&' : '?'}household=${encodeURIComponent(hid)}` : url);
+export const quickCommandHref = (id, hid = '') => withHousehold(`${HREF}/${encodeURIComponent(id)}`, hid);
+export const quickListHref = (hid = hashQuery().get('household') || '') => withHousehold(QUICK_LIST_HREF, hid);
 const SOURCE = { learned: 'Learnt from the agent', corrected: 'Corrected by you', you: 'Added by you', blocked: 'Undone twice' };
 const LEVELS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-let handOn = '';                    // "New command from this": the words heard, for the new command's page
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const title = (c) => `${c.what.charAt(0).toUpperCase()}${c.what.slice(1)} · ${c.how}`;
@@ -44,8 +49,9 @@ export function quickCommandsPage(body, sub = '', wide = false) {
 }
 
 // ── heard and not understood; left to the agent (7 Dec: sheets from Routines › Ready-made) ─────────────────────
-// `ctx`: { url(path): the address, for the household picked there; data(): its { heard, blocked, commands };
-// done(out): the page takes the lists an answer brings }.
+// `ctx`: { url(path): the address, for the household picked there; household: that household's id when the person
+// manages several, else ''; data(): its { heard, blocked, commands }; done(out): the page takes the lists an answer
+// brings }.
 function changer(ctx, note, redraw) {
   return async (method, path, payload, done) => {
     note.textContent = 'Saving…';
@@ -79,7 +85,7 @@ export function heardSheet(ctx) {
         await change('POST', `/commands/${encodeURIComponent(c.id)}/phrases`, { text: item.text }, `“${item.text}” now does ${c.what} · ${c.how}.`);
       } });
     const fresh = openRow({ title: 'New command from this', short: 'Pick what it does', cls: 'qc-new-from',
-      onOpen: () => { handOn = item.text; if (close) close(); location.hash = `${HREF}/new`; } });
+      onOpen: () => { if (close) close(); location.hash = withHousehold(`${HREF}/new?phrase=${encodeURIComponent(item.text)}`, ctx.household || ''); } });
     return [h('p', { class: 'when' }, `Make “${item.text}” one of the ways a command is said:`),
       group('', { label: 'Add to a command' }, ...(ctx.data().commands || []).map(pick), fresh),
       h('div', { class: 'row' }, button('Back', () => { picking = null; draw(); }, { cls: 'qc-pick-back' }))];
@@ -153,12 +159,15 @@ export function justDone() {
 function commandPage(body, id, wide) {
   let alive = true, close = null, data = null, house = null;
   const isNew = id === null;
-  // A new command's choices, kept here until it is made.
-  const draft = { kind: 'lights', scene: '', entities: [], on: true, brightness: null, phrases: handOn ? [handOn] : [] };
-  handOn = '';
+  const hid = hashQuery().get('household') || '';
+  const at = (path = '') => withHousehold(`${PATH}${path}`, hid);
+  const back = quickListHref(hid);
+  // A new command's choices, kept here until it is made ("New command from this": the words heard, in the address).
+  const heard = isNew ? hashQuery().get('phrase') : '';
+  const draft = { kind: 'lights', scene: '', entities: [], on: true, brightness: null, phrases: heard ? [heard] : [] };
   const msg = h('p', { class: 'when', role: 'status' });
   const box = blocks({ cls: 'qc-one' }, loading('rows', 4));
-  body.replaceChildren(...(wide ? [h('a', { href: QUICK_LIST_HREF, class: 'st-back qc-back' }, '‹ Routines')] : []), box);
+  body.replaceChildren(...(wide ? [h('a', { href: back, class: 'st-back qc-back' }, '‹ Routines')] : []), box);
 
   const cmd = () => (isNew ? null : (data.commands || []).find((c) => c.id === id));
   const targets = () => (house && house.targets) || [];
@@ -170,7 +179,7 @@ function commandPage(body, id, wide) {
     return (c && c.names && c.names[id]) || (id ? id : 'Pick…');
   };
 
-  Promise.all([getJSON(PATH), getJSON(`${PATH}/house`).catch(() => ({ targets: [], reachable: false }))]).then(([d, hs]) => {
+  Promise.all([getJSON(at()), getJSON(at('/house')).catch(() => ({ targets: [], reachable: false }))]).then(([d, hs]) => {
     data = d; house = hs;
     if (alive) draw();
   }).catch(() => box.replaceChildren(h('p', { class: 'none' }, 'Quick commands could not be loaded just now.')));
@@ -190,10 +199,10 @@ function commandPage(body, id, wide) {
     if (isNew) { Object.assign(draft, next); draw(); return true; }
     const was = now();
     msg.textContent = 'Saving…';
-    const { ok, out } = await send('PUT', `${PATH}/commands/${encodeURIComponent(id)}`, payload({ ...was, ...next }));
+    const { ok, out } = await send('PUT', at(`/commands/${encodeURIComponent(id)}`), payload({ ...was, ...next }));
     if (!ok) { msg.textContent = out.message || 'That did not save just now.'; draw(); return false; }
     data = out;
-    if (out.id && out.id !== id) { location.replace(`${HREF}/${encodeURIComponent(out.id)}`); return true; }   // the same as another: one now
+    if (out.id && out.id !== id) { location.replace(quickCommandHref(out.id, hid)); return true; }   // the same as another: one now
     draw();
     msg.textContent = done || 'Saved.';
     return true;
@@ -244,7 +253,7 @@ function commandPage(body, id, wide) {
       if (!text) { note.textContent = 'Type what is said to the speaker.'; input.focus(); return; }
       note.textContent = 'Checking…';
       if (isNew) {
-        const { ok, out } = await send('POST', `${PATH}/check`, { text });
+        const { ok, out } = await send('POST', at('/check'), { text });
         const dup = draft.phrases.some((p) => p.trim().toLowerCase() === text.toLowerCase());
         if (!ok || out.problem || dup) { note.textContent = dup ? `“${text}” is on the list already.` : (out.problem || 'That could not be checked just now.'); return; }
         draft.phrases.push(text);
@@ -253,7 +262,7 @@ function commandPage(body, id, wide) {
         msg.textContent = `Added “${text}”.`;
         return;
       }
-      const { ok, out } = await send('POST', `${PATH}/commands/${encodeURIComponent(id)}/phrases`, { text });
+      const { ok, out } = await send('POST', at(`/commands/${encodeURIComponent(id)}/phrases`), { text });
       if (!ok) { note.textContent = out.message || 'That did not save just now.'; input.focus(); return; }
       data = out;
       if (close) close();
@@ -275,7 +284,7 @@ function commandPage(body, id, wide) {
         e.currentTarget.disabled = true;
         if (isNew) { draft.phrases = draft.phrases.filter((x) => x !== p.phrase); draw(); return; }
         msg.textContent = 'Saving…';
-        const { ok, out } = await send('POST', `${PATH}/forget`, { key: p.key });
+        const { ok, out } = await send('POST', at('/forget'), { key: p.key });
         if (!ok) { msg.textContent = out.message || 'That did not work just now.'; draw(); return; }
         data = out; draw();
         msg.textContent = `Removed “${p.phrase}”.`;
@@ -287,7 +296,7 @@ function commandPage(body, id, wide) {
     const c = cmd();
     if (!isNew && !c) {
       box.replaceChildren(emptyState({ icon: 'bulb', heading: 'This command is no longer here', text: 'It was deleted, or made one with another.',
-        action: { label: 'Routines', href: QUICK_LIST_HREF } }));
+        action: { label: 'Routines', href: back } }));
       return;
     }
     const w = now();
@@ -337,18 +346,18 @@ function commandPage(body, id, wide) {
         label: 'Make', cls: 'qc-create', btnCls: 'qc-create-btn', btnAttrs: { disabled: ready ? null : '' }, onClick: async (e) => {
           e.target.disabled = true;
           msg.textContent = 'Saving…';
-          const { ok, out } = await send('POST', `${PATH}/commands`, { ...payload(draft), phrases: draft.phrases });
+          const { ok, out } = await send('POST', at('/commands'), { ...payload(draft), phrases: draft.phrases });
           if (!ok) { msg.textContent = out.message || 'That did not save just now.'; e.target.disabled = false; return; }
-          location.replace(`${HREF}/${encodeURIComponent(out.id)}`);
+          location.replace(quickCommandHref(out.id, hid));
         } })));
     } else {
       parts.push(group('', { label: 'Delete', cls: 'qc-end' }, actionRow({ title: 'Delete command', short: plural(c.phrases.length, 'phrase') + ' go with it.',
         label: 'Delete', danger: true, cls: 'qc-delete', btnAttrs: { 'aria-label': 'Delete command' }, onClick: async (e) => {
           if (!await ask({ title: 'Delete this command?', text: `${title(c)}, and its ${plural(c.phrases.length, 'phrase')}. The agent does these again.`, yes: 'Delete', danger: true })) return;
           e.target.disabled = true;
-          const { ok, out } = await send('POST', `${PATH}/commands/${encodeURIComponent(id)}/delete`, {});
+          const { ok, out } = await send('POST', at(`/commands/${encodeURIComponent(id)}/delete`), {});
           if (!ok) { msg.textContent = out.message || 'That did not work just now.'; e.target.disabled = false; return; }
-          location.hash = QUICK_LIST_HREF;
+          location.hash = back;
         } })));
     }
     box.replaceChildren(...parts, msg);

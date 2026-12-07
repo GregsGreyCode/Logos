@@ -57,7 +57,7 @@ export function quickItems(u) {
       when: ps.slice(0, 2).join(' or ') + (ps.length > 2 ? ` +${ps.length - 2} more` : ''),
       // "Office lights on, 80%"; a scene or a list says which: "Relax in the lounge · scene".
       does: `${cap(c.what)}${/^(on|off)\b/.test(c.how) ? ' ' : ' · '}${c.how}`,
-      who: hh, last: null, on: null, cls: 'rc-quick', href: quickCommandHref(c.id),
+      who: hh, last: null, on: null, cls: 'rc-quick', href: quickCommandHref(c.id, (u.households || []).length > 1 ? u.household : ''),
       note: [c.uses ? `used ${c.uses.toLocaleString()}×` : '', learned ? 'learned' : ''].filter(Boolean).join(' · '),
       words: c.phrases.map((p) => p.phrase).join(' ') };
   });

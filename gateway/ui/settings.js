@@ -14,7 +14,7 @@ import * as push from './push.js';
 import { yourVoice } from './voice-page.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
 import { signInPage, signInSummary } from './signin.js';
-import { quickCommandsPage, quickTitle, QUICK_LIST_HREF } from './quick-commands.js';
+import { quickCommandsPage, quickTitle, quickListHref, QUICK_LIST_HREF } from './quick-commands.js';
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
 import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
@@ -1633,7 +1633,7 @@ export async function settingsView(root, [section, sub], state) {
     // What's new after an update (whats-new.js): back to the screen the person was on before it.
     const afterUpdate = id === 'whatsnew' && sinceOf() && whatsNewBack();
     page.append(subpage(afterUpdate ? { title: sec.name, back: afterUpdate, backLabel: 'where you were' }
-      : deep ? { title: quickTitle(sub), back: QUICK_LIST_HREF, backLabel: 'Routines' }
+      : deep ? { title: quickTitle(sub), back: quickListHref(), backLabel: 'Routines' }
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));

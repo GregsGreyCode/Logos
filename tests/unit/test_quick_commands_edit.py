@@ -268,3 +268,71 @@ def test_settings_edits_commands_for_household_members_only(tmp_path, monkeypatc
     assert o["gone"][0] == 404
     assert (o["outsider_get"], o["outsider_house"], o["outsider_add"], o["outsider_heard"]) == (403, 403, 403, 403)
     assert svc.ha.http.calls == []                                    # editing never switches a light
+
+
+def test_the_editor_works_on_the_household_picked(tmp_path, monkeypatch):
+    # 7 Dec: someone who manages several households opens a command of the one picked in Routines, or makes one there:
+    # every editor route takes ?household= (as /api/v2/understood: household_words_api.household_for), uses that
+    # household's library and house, and is refused for a household not theirs; without it, their own.
+    import gateway.dashboard_api as dash
+    from gateway import household_words_api as hwa, households as hh
+    f, svc = fast(tmp_path)
+    monkeypatch.setattr(api, "_runtime", lambda app: Runtime(f.env, {"household": HOUSEHOLD}))
+    monkeypatch.setattr(dash, "_user", lambda r: {"id": "u1", "username": "sam", "display_name": "Sam", "role": "user"})
+    monkeypatch.setattr(hh, "addon_on", lambda *a, **k: True)
+    houses = []
+    cat = catalogue()
+
+    def house_catalogue(hid, rt):
+        houses.append(hid)
+        return cat
+    f.house_catalogue = house_catalogue
+
+    def household_for(app, user, asked=""):
+        if asked and asked not in ("household", "rivers"):
+            raise hwa.NoHousehold("That is not your household's list.")
+        return {"id": asked or "household", "choices": [{"id": "household", "name": "Household"}, {"id": "rivers", "name": "Rivers"}]}
+    monkeypatch.setattr(hwa, "household_for", household_for)
+    P = api.SETTINGS_PATH
+
+    async def run():
+        app = web.Application()
+        app["fast_home"] = f
+        api.register(app)
+        out = {}
+        async with TestClient(TestServer(app)) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            h = {"X-CSRF-Token": "t"}
+
+            async def call(method, path, body=None):
+                r = await c.request(method, P + path, json=body, headers=h)
+                return r.status, await r.json()
+            made = {"entities": ["light.desk_office"], "on": True, "brightness": 80}
+            out["own"] = await call("POST", "/commands", {**made, "phrases": ["desk lights on"]})
+            out["rivers_house"] = await call("GET", "/house?household=rivers")
+            out["rivers_check"] = await call("POST", "/check?household=rivers", {"text": "desk lights on"})
+            out["rivers"] = await call("POST", "/commands?household=rivers", {**made, "phrases": ["desk lights on"]})
+            rid = out["rivers"][1]["id"]
+            out["picked_own"] = await call("GET", "?household=household")
+            out["change"] = await call("PUT", f"/commands/{rid}?household=rivers", {**made, "brightness": 30})
+            out["phrase"] = await call("POST", f"/commands/{rid}/phrases?household=rivers", {"text": "the desk lamp please"})
+            out["not_here"] = await call("PUT", f"/commands/{rid}", {**made, "brightness": 50})
+            for path, method, body in (("/house", "GET", None), ("/check", "POST", {"text": "x on"}),
+                                       ("/commands", "POST", {**made, "phrases": ["x on"]}),
+                                       (f"/commands/{rid}", "PUT", made), (f"/commands/{rid}/delete", "POST", {})):
+                out[f"refused {method} {path}"] = (await c.request(method, P + path + "?household=elsewhere", json=body, headers=h)).status
+            out["delete"] = await call("POST", f"/commands/{rid}/delete?household=rivers", {})
+        return out
+    o = asyncio.run(run())
+    own_id = o["own"][1]["id"]
+    assert o["own"][0] == 200 and [c["id"] for c in f.library("household").commands()] == [own_id]
+    assert o["rivers_house"][0] == 200 and houses[:1] == ["household"] and houses[1:3] == ["rivers", "rivers"]
+    assert o["rivers_check"][1]["problem"] == ""                       # the same words are free in the other household
+    assert o["rivers"][0] == 200 and o["rivers"][1]["household"] == "rivers"
+    assert o["picked_own"][0] == 200 and [c["id"] for c in o["picked_own"][1]["commands"]] == [own_id]
+    assert next(c for c in o["change"][1]["commands"] if c["id"] == o["rivers"][1]["id"])["how"] == "on, 30%"
+    assert o["phrase"][0] == 200 and o["not_here"][0] == 404           # without ?household=: their own, which has no such command
+    assert all(s == 403 for k, s in o.items() if k.startswith("refused")), o
+    assert o["delete"][0] == 200 and f.library("rivers").commands() == []
+    assert [c["id"] for c in f.library("household").commands()] == [own_id]
+    assert set(houses) == {"household", "rivers"} and svc.ha.http.calls == []
