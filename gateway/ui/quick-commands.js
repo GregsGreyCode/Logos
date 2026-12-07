@@ -1,18 +1,18 @@
-// Settings › Quick commands (1 Dec): light commands Logos does at once, without the agent
-// (gateway/fast_home_api.py). The switch for the household, the household's quick commands, what the speaker heard
-// and did not understand, the last few it did (Undo while it still can). Anyone in the household sees and changes them.
-// 3 Dec ("commands understand multiple wordings", and the wordings the speaker mishears added by hand): each
-// command is one line, what it does and how many phrases; its own page (#/settings/quick/<id>) has the phrases that
-// do it (each removable, "Add a phrase" checked as the speaker's words are), what it does (lights and rooms, on or
-// off, brightness), and Delete. "Heard but not understood": one tap makes it a phrase of a command, or a new one.
+// Quick commands (1 Dec): light commands Logos does at once, without the agent (gateway/fast_home_api.py). Anyone in
+// the household sees and changes them.
+// 3 Dec ("commands understand multiple wordings", and the wordings the speaker mishears added by hand): a command's own
+// page (#/settings/quick/<id>) has the phrases that do it (each removable, "Add a phrase" checked as the speaker's words
+// are), what it does (lights and rooms, on or off, brightness), and Delete.
 // 3 Dec: a command may set one of the house's scenes instead ("What it does" › Does: Lights or Scene), and the agent
-// may have taught one that adds a fixed item to a household list ("we're out of milk"): shown like the others, its
-// phrases editable, what it does said in words (delete it to change that).
-// The same rows as every Settings page (setting.js): one line each, a switch, a value with ›, or a small button.
-// 7 Dec: the commands themselves are listed on the Routines page, as rows of "When you say" (built-in.js quickItems);
-// a row here goes there. A command's own page is still this file's (quickCommandHref), and goes back to Routines.
+// may have taught one that adds a fixed item to a household list ("we're out of milk"): its phrases editable, what it
+// does said in words (delete it to change that).
+// 7 Dec: Settings › Quick commands is no longer a page. The commands are rows of Routines › When you say (built-in.js
+// quickItems); what the speaker heard and did not understand, and the phrases left to the agent, are sheets opened
+// from the end of Routines › Ready-made (heardSheet, leftSheet); the last ones done, with Undo, are on the agent's
+// Activity page (justDone). The household's own on/off switch is gone: Settings › Permissions' Quick commands cell,
+// per agent, is the one off switch. A command's own page stays here, and goes back to Routines.
 import { h, api, getJSON, when, loading, emptyState, sheet, ask } from './util.js';
-import { setRow, group, button, actionRow, openRow, valueButton, toggle, choice, intro, blocks, overrule } from './setting.js';
+import { setRow, group, button, actionRow, openRow, valueButton, toggle, choice, blocks } from './setting.js';
 
 const PATH = '/api/v2/quick-commands';
 const HREF = '#/settings/quick';
@@ -37,126 +37,115 @@ export function quickTitle(sub) {
   return sub === 'new' ? 'New quick command' : 'Quick command';
 }
 
+// A command's own page, or a new one (#/settings/quick/<id>, /new). #/settings/quick alone goes to Routines (app.js).
 export function quickCommandsPage(body, sub = '', wide = false) {
-  if (sub === 'new') return commandPage(body, null, wide);
-  if (sub) return commandPage(body, decodeURIComponent(sub), wide);
-  return listPage(body);
+  if (!sub) { location.replace(QUICK_LIST_HREF); return () => {}; }
+  return commandPage(body, sub === 'new' ? null : decodeURIComponent(sub), wide);
 }
 
-// ── the list ─────────────────────────────────────────────────────────────────────────────────
+// ── heard and not understood; left to the agent (7 Dec: sheets from Routines › Ready-made) ─────────────────────
+// `ctx`: { url(path): the address, for the household picked there; data(): its { heard, blocked, commands };
+// done(out): the page takes the lists an answer brings }.
+function changer(ctx, note, redraw) {
+  return async (method, path, payload, done) => {
+    note.textContent = 'Saving…';
+    const { ok, out } = await send(method, ctx.url(path), payload);
+    if (out.commands) ctx.done(out);
+    note.textContent = !ok ? (out.message || 'That did not work just now.') : (out.message || done);
+    redraw();
+    return ok;
+  };
+}
 
-function listPage(body) {
-  let alive = true, data = null, timer = null, close = null;
-  const msg = h('p', { class: 'when', role: 'status' });
-  const sw = toggle({ id: 'qc-on', label: 'Quick commands', onChange: async (on, e) => {
-    e.target.disabled = true;
-    await change('PUT', PATH, { enabled: on }, on ? 'Quick commands are on.' : 'Quick commands are off: the agent does every request.');
-    e.target.disabled = !!(data && data.lowered);
-  } });
-  const sw_ = sw.input;
-  const commands = h('div', { class: 'rows qc-commands' });
-  const heard = h('div', { class: 'rows qc-heard' }, loading('rows', 1));
-  const recent = h('div', { class: 'rows qc-recent' }, loading('rows', 2));
-  const blocked = h('div', { class: 'rows qc-blocked' });
-  const heardGroup = group('Heard but not understood', { list: heard, cls: 'qc-heard-group',
-    note: 'Said at the speaker, sounded like a light command. Kept here for 30 days.' });
-  const blockedGroup = group('Left to the agent', { list: blocked, cls: 'qc-blocked-group', note: 'Undone twice, so the agent does these.' });
-  body.replaceChildren(blocks(
-    group('', { label: 'Quick commands' },
-      setRow({ title: 'Quick commands', labelFor: 'qc-on', cls: 'qc-switch', short: 'Simple light commands done at once, without the agent.',
-        more: ['At the speaker and in the chat: “kitchen lights off”, “dim the lounge”. Say “undo” or “no, the lounge” within two minutes to put one right.',
-          h('p', { id: 'qc-on-help' }, 'Off: the agent works out every request itself, a little slower.')],
-        control: sw })),
-    group('', { list: commands, cls: 'qc-commands-group', label: 'Commands' }),
-    heardGroup,
-    group('Last quick commands', { list: recent }),
-    blockedGroup,
-    msg));
-
-  async function change(method, path, payload, done) {
-    msg.textContent = 'Saving…';
-    const { ok, out } = await send(method, path, payload);
-    // An answer to a change is the list alone: whether the house is on, and whether Permissions overrules, stay as loaded.
-    if (out.commands) { data = { ...out, house: out.house ?? (data || {}).house, lowered: out.lowered ?? (data || {}).lowered }; draw(); }
-    if (!ok) { msg.textContent = out.message || 'That did not work just now.'; return false; }
-    msg.textContent = out.message || done;
-    return true;
-  }
-
-  // "Add to…": a sheet with the commands to add it to, and a new one.
-  function addTo(item) {
-    const note = h('p', { class: 'when', role: 'status' });
+// Said at the speaker, sounded like a light command, not understood: Add to… (a command's phrase, or a new command
+// from it, picked in the same sheet), ✕, Clear.
+export function heardSheet(ctx) {
+  const box = h('div', { class: 'st-details qc-heard-sheet' });
+  const note = h('p', { class: 'when', role: 'status' });
+  let picking = null, close = null;
+  const change = changer(ctx, note, () => draw());
+  const row = (item) => setRow({ title: `“${item.text}”`, short: `${plural(item.count, 'time')} · ${when(item.last)}`, cls: 'qc-heard-row', attrs: { 'data-key': item.key },
+    control: h('span', { class: 'qc-btns' },
+      button('Add to…', () => { picking = item; note.textContent = ''; draw(); }, { cls: 'qc-add-to', attrs: { 'aria-label': `Add “${item.text}” to a command` } }),
+      button('✕', async (e) => {
+        e.currentTarget.disabled = true;
+        await change('POST', '/heard/forget', { key: item.key }, 'Taken off the list.');
+      }, { cls: 'qc-heard-x', attrs: { 'aria-label': `Take “${item.text}” off the list`, title: 'Take it off the list' } })) });
+  function pickFor(item) {
     const pick = (c) => openRow({ title: title(c), short: plural(c.phrases.length, 'phrase'), cls: 'qc-pick', attrs: { 'data-id': c.id },
       onOpen: async (e) => {
         e.currentTarget.disabled = true;
-        note.textContent = 'Adding…';
-        const { ok, out } = await send('POST', `${PATH}/commands/${encodeURIComponent(c.id)}/phrases`, { text: item.text });
-        if (!ok) { note.textContent = out.message || 'That did not work just now.'; e.currentTarget.disabled = false; return; }
-        data = out; draw();
-        msg.textContent = `“${item.text}” now does ${c.what} · ${c.how}.`;
-        if (close) close();
+        picking = null;
+        await change('POST', `/commands/${encodeURIComponent(c.id)}/phrases`, { text: item.text }, `“${item.text}” now does ${c.what} · ${c.how}.`);
       } });
     const fresh = openRow({ title: 'New command from this', short: 'Pick what it does', cls: 'qc-new-from',
       onOpen: () => { handOn = item.text; if (close) close(); location.hash = `${HREF}/new`; } });
-    close = sheet({ title: `“${item.text}”`, onClose: () => { close = null; },
-      body: h('div', { class: 'st-details' }, h('p', { class: 'when' }, 'Make it one of the ways a command is said:'),
-        group('', { label: 'Add to a command' }, ...(data.commands || []).map(pick), fresh), note) });
+    return [h('p', { class: 'when' }, `Make “${item.text}” one of the ways a command is said:`),
+      group('', { label: 'Add to a command' }, ...(ctx.data().commands || []).map(pick), fresh),
+      h('div', { class: 'row' }, button('Back', () => { picking = null; draw(); }, { cls: 'qc-pick-back' }))];
   }
-
-  function heardRow(item) {
-    return setRow({ title: `“${item.text}”`, short: `${plural(item.count, 'time')} · ${when(item.last)}`, cls: 'qc-heard-row', attrs: { 'data-key': item.key },
-      control: h('span', { class: 'qc-btns' },
-        button('Add to…', () => addTo(item), { cls: 'qc-add-to', attrs: { 'aria-label': `Add “${item.text}” to a command` } }),
-        button('✕', async (e) => {
-          e.currentTarget.disabled = true;
-          await change('POST', `${PATH}/heard/forget`, { key: item.key }, 'Taken off the list.');
-        }, { cls: 'qc-heard-x', attrs: { 'aria-label': `Take “${item.text}” off the list`, title: 'Take it off the list' } })) });
-  }
-
-  function recentRow(a) {
-    const said = [when(a.at), a.who, a.undone ? 'undone' : ''].filter(Boolean).join(' · ');
-    return setRow({ title: a.does, short: `“${a.phrase}” · ${said}`, cls: 'qc-row', attrs: { 'data-id': a.id },
-      control: a.can_undo ? button('Undo', async (e) => {
-        e.target.disabled = true;
-        if (!await change('POST', `${PATH}/undo`, { id: a.id }, 'Put back.')) e.target.disabled = false;
-      }, { attrs: { 'aria-label': `Undo ${a.does}` } }) : null });
-  }
-
-  function blockedRow(p) {
-    return setRow({ title: `“${p.phrase}”`, short: SOURCE.blocked, cls: 'qc-row', attrs: { 'data-key': p.key },
-      control: button('Remove', async (e) => {
-        e.target.disabled = true;
-        if (!await change('POST', `${PATH}/forget`, { key: p.key }, 'Removed: done at once again.')) e.target.disabled = false;
-      }, { danger: true, attrs: { 'aria-label': `Remove ${p.phrase}` } }) });
-  }
-
   function draw() {
-    if (!data || !alive) return;
-    // Quick commands turned off in Settings › Permissions for every agent of the household that has the lights: the
-    // household's own switch then does nothing, so it shows off and greyed, and what was chosen here is kept.
-    overrule(sw, !!data.lowered, { value: data.enabled, disabled: !data.house,
-      text: 'Turned off in Settings › Permissions by an admin. What was chosen here is kept.' });
-    if (!data.house) msg.textContent = 'Home Assistant is not on for your household, so there are no quick commands.';
-    const cmds = data.commands || [];
-    // The commands are on the Routines page (7 Dec): one row that goes there.
-    commands.replaceChildren(openRow({ title: 'Commands and wordings', short: `${plural(cmds.length, 'command')} · in Routines`,
-      href: QUICK_LIST_HREF, cls: 'qc-to-routines', label: 'Commands and wordings, in Routines' }));
-    const hs = data.heard || [];
-    heardGroup.hidden = !hs.length;
-    heard.replaceChildren(...hs.map(heardRow), ...(hs.length ? [actionRow({ title: 'Clear the list', short: plural(hs.length, 'thing') + ' heard', label: 'Clear', danger: true, cls: 'qc-clear',
-      onClick: async (e) => { e.target.disabled = true; await change('POST', `${PATH}/heard/forget`, {}, 'Cleared.'); } })] : []));
-    recent.replaceChildren(...(data.recent.length ? data.recent.map(recentRow)
-      : [emptyState({ icon: 'bulb', heading: 'None yet', text: 'Light commands done at once show here for a while.' })]));
-    const bs = (data.phrases || []).filter((p) => p.source === 'blocked');
-    blockedGroup.hidden = !bs.length;
-    blocked.replaceChildren(...bs.map(blockedRow));
+    const hs = ctx.data().heard || [];
+    if (picking) { box.replaceChildren(...pickFor(picking)); return; }
+    box.replaceChildren(hs.length ? group('', { list: h('div', { class: 'rows qc-heard' }), label: 'Not understood' }, ...hs.map(row),
+      actionRow({ title: 'Clear the list', short: `${plural(hs.length, 'thing')} heard`, label: 'Clear', danger: true, cls: 'qc-clear',
+        onClick: async (e) => { e.target.disabled = true; await change('POST', '/heard/forget', {}, 'Cleared.'); } }))
+      : h('p', { class: 'when' }, 'Nothing here now.'));
   }
+  draw();
+  close = sheet({ title: 'Not understood', body: [h('p', { class: 'when' }, 'Said at the speaker, sounded like a light command. Kept 30 days.'), box, note] });
+  return close;
+}
 
-  const load = () => getJSON(PATH).then((d) => { data = d; draw(); })
-    .catch(() => commands.replaceChildren(h('p', { class: 'none' }, 'Quick commands could not be loaded just now.')));
+// Undone twice, so the agent does them: Remove makes one a quick command again.
+export function leftSheet(ctx) {
+  const box = h('div', { class: 'st-details qc-left-sheet' });
+  const note = h('p', { class: 'when', role: 'status' });
+  const change = changer(ctx, note, () => draw());
+  const row = (p) => setRow({ title: `“${p.phrase}”`, short: SOURCE.blocked, cls: 'qc-row qc-left-row', attrs: { 'data-key': p.key },
+    control: button('Remove', async (e) => {
+      e.target.disabled = true;
+      await change('POST', '/forget', { key: p.key }, 'Removed: done at once again.');
+    }, { danger: true, attrs: { 'aria-label': `Remove ${p.phrase}` } }) });
+  function draw() {
+    const bs = ctx.data().blocked || [];
+    box.replaceChildren(bs.length ? group('', { list: h('div', { class: 'rows qc-blocked' }), label: 'Left to your agent' }, ...bs.map(row))
+      : h('p', { class: 'when' }, 'Nothing here now.'));
+  }
+  draw();
+  return sheet({ title: 'Left to your agent', body: [h('p', { class: 'when' }, 'Undone twice, so your agent does these.'), box, note] });
+}
+
+// ── just done (7 Dec: the agent's Activity page) ─────────────────────────────────────────────────────────────
+// The last few done for this person's household in the last day, Undo on each while it can be. Hidden when none.
+const JUST_SHOWN = 3;
+export function justDone() {
+  let alive = true, data = null;
+  const list = h('ul', { class: 'qc-just-list' });
+  const note = h('p', { class: 'when qc-just-note', role: 'status' });
+  const el = h('section', { class: 'card qc-just', 'aria-label': 'Just done', hidden: true }, h('h2', {}, 'Just done'), list, note);
+  const fresh = (a) => a.can_undo || Date.now() / 1000 - a.at < 86400;
+  function draw() {
+    const rs = ((data && data.house && data.recent) || []).filter(fresh).slice(0, JUST_SHOWN);
+    el.hidden = !rs.length && !note.textContent;
+    list.replaceChildren(...rs.map((a) => h('li', { class: 'qc-just-row', 'data-id': a.id },
+      h('span', { class: 'qc-just-text' }, h('strong', {}, a.does.charAt(0).toUpperCase() + a.does.slice(1)),
+        h('span', { class: 'when' }, [`“${a.phrase}”`, when(a.at), a.who, a.undone ? 'undone' : ''].filter(Boolean).join(' · '))),
+      a.can_undo ? button('Undo', async (e) => {
+        e.target.disabled = true;
+        const { ok, out } = await send('POST', `${PATH}/undo`, { id: a.id });
+        if (out.recent) data = { ...data, recent: out.recent };
+        note.textContent = !ok ? (out.message || 'That did not work just now.') : (out.message || 'Put back.');
+        draw();
+      }, { cls: 'qc-undo', attrs: { 'aria-label': `Undo ${a.does}` } }) : null)));
+  }
+  const load = () => getJSON(PATH).then((d) => { if (alive) { data = d; draw(); } }).catch(() => {});
   load();
-  timer = setInterval(() => { if (alive && !close && document.visibilityState === 'visible') load(); }, 20000);   // Undo goes when the window ends
-  return () => { alive = false; clearInterval(timer); if (close) close(); };
+  // Undo goes when its window ends: asked again every 20 seconds while there is one to undo, else with the page.
+  const timer = setInterval(() => {
+    if (alive && document.visibilityState === 'visible' && ((data && data.recent) || []).some((a) => a.can_undo)) load();
+  }, 20000);
+  return { el, refresh: load, stop: () => { alive = false; clearInterval(timer); } };
 }
 
 // ── one command (or a new one) ───────────────────────────────────────────────────────────────
@@ -366,10 +355,4 @@ function commandPage(body, id, wide) {
   }
 
   return () => { alive = false; if (close) close(); };
-}
-
-// "On" / "Off": the row's value in Settings.
-export async function quickCommandsSummary() {
-  const d = await getJSON(PATH);
-  return !d.house ? 'Not available' : d.enabled ? 'On' : 'Off';
 }

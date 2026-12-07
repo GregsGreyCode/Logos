@@ -782,7 +782,10 @@ class Library:
             data = {}
         if not isinstance(data, dict):
             data = {}
-        data.setdefault("enabled", True)
+        # The household's own on/off switch went on 7 Dec (it covered the lights, scenes and undo but not timers, lists
+        # or routines, so "off" misled): an old file's "enabled", even false, is dropped and read as on. Settings ›
+        # Permissions' Quick commands cell, per agent, is the one off switch.
+        data.pop("enabled", None)
         for k in ("commands", "undone", "blocked", "declined", "heard"):
             if not isinstance(data.get(k), dict):
                 data[k] = {}
@@ -844,14 +847,6 @@ class Library:
                       sort_keys=True, ensure_ascii=False)
         os.chmod(tmp, 0o600)
         os.replace(tmp, self.path)
-
-    @property
-    def enabled(self) -> bool:
-        return bool(self.data.get("enabled", True))
-
-    def set_enabled(self, on: bool) -> None:
-        self.data["enabled"] = bool(on)
-        self.save()
 
     def blocked(self, key: str) -> bool:
         return key in self.data["blocked"]

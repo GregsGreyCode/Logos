@@ -254,6 +254,9 @@ async function route() {
   if (/^#\/settings\/skills(\/|$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/settings/skills', '#/skills'));
   // Settings › Home is called Layout (5 Dec); old links still work.
   if (/^#\/settings\/home(\/|\?|$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/settings/home', '#/settings/layout'));
+  // Settings › Quick commands is no longer a page (7 Dec): its commands are in Routines › When you say. A command's own
+  // page (#/settings/quick/<id>, /new) stays.
+  if (/^#\/settings\/quick\/?(\?.*)?$/.test(location.hash)) history.replaceState(history.state, '', '#/agents?section=said');
   // Files is called Vault (4 Dec); old links still work. #/vault/<agent> is that agent's Vault (#/vault alone: yours).
   const vaultTo = vaultLink(location.hash);
   if (vaultTo) history.replaceState(history.state, '', vaultTo);

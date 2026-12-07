@@ -113,3 +113,16 @@
 @media (max-width: 599px) {
   .act-digest-open { min-height: var(--ctl-sm); }
 }
+
+/* Just done (7 Dec, quick-commands.js justDone): the last quick commands done for the household, Undo while it can. */
+.qc-just { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.qc-just[hidden] { display: none; }
+.qc-just h2 { margin: 0 0 2px; }
+.qc-just-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.qc-just-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; min-width: 0; }
+.qc-just-row + .qc-just-row { border-top: 1px solid var(--line); }
+.qc-just-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.qc-just-text strong { font-weight: 600; }
+.qc-just-text .when { font-size: var(--t-sm); }
+.qc-just-note { margin: 0; }
+.qc-just-note:empty { display: none; }

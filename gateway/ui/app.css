@@ -555,7 +555,9 @@ li.todo.done { color: var(--muted); text-decoration: line-through; }
 .check.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .check.warn .check-mark { background: var(--warn-ink); color: var(--warn-bg); }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0 16px; }
-.btn.ghost { background: transparent; color: var(--accent-text); border: 1px solid var(--line); margin-top: 8px; }
+/* 7 Dec: no margin-top of its own any more (it set ghost buttons 8 px lower than the buttons beside them); the
+   container spaces it, as for any button. */
+.btn.ghost { background: transparent; color: var(--accent-text); border: 1px solid var(--line); }
 details.card { margin-bottom: 16px; }
 details.card summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
@@ -614,6 +616,9 @@ details.card summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 @media (max-width: 600px) {
   .m-pc .pc-head:not(.pc-running-head) .pc-acts { flex: 1 1 100%; margin-left: 0; }
   .m-pc .pc-head:not(.pc-running-head) .pc-acts .btn { flex: 1 1 auto; }
+  /* 7 Dec: Restart the model server and Set up again are rare: on a phone they stay small and quiet, side by side,
+     instead of two full-width buttons over the models (Set up the PC, before linking, still fills the row). */
+  .m-pc .pc-state .pc-acts .btn.ghost { flex: 0 0 auto; min-height: 34px; padding: 5px 14px; font-size: var(--t-sm); }
   .pc-add-game input { flex-basis: 100%; }
   .pc-add-game select { flex: 1 1 auto; }
 }

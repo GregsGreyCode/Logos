@@ -12,7 +12,8 @@ const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const SUMMARY = { samples: 60, learned: 55, speaker: 55, threshold: 0.56, speaker_threshold: 0.52, own: [0.81, 0.93], others: 120, others_top: 0.43,
   tested_others: 0, state: 'learning', progress: { labelled: 23, days: 2, window: 20, hits: 19, rate: 0.95, held: 2, ready: false, missing: ['27 more commands at the speaker'] } };
-const PAGES = ['appearance', 'home', 'notifications', 'email', 'speaker', 'voice', 'words', 'quick', 'sites', 'agent'];
+// (7 Dec: Settings › Quick commands is no longer a page; a new command's page, which is, stands in for it.)
+const PAGES = ['appearance', 'home', 'notifications', 'email', 'speaker', 'voice', 'words', 'quick/new', 'sites', 'agent'];
 // Never folded away, page by page.
 const KEEP = {
   voice: [/never the recording/, /a recording of your voice could fool it/, /nothing private is said out loud/, /deleted after 90 days/, /another voice is never kept/,

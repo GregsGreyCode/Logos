@@ -3,7 +3,8 @@
 // commands are rows of When you say. At a phone (390) and a desktop (1440): the section and its rows (where, examples,
 // "N wordings"); the search finding a wording; a kind opened, a wording added with a blank chip (checked as it is
 // typed), one that already means something refused, one removed; a quick command's row opening its own page, which
-// goes back to Routines › When you say; Settings › Quick commands linking there; the old deep link to Built in. The server is serve.py's (the real gateway/understood.py checks, against its made-up house).
+// goes back to Routines › When you say; Settings' row linking there (7 Dec: no Quick commands page any more); the old deep
+// link to Built in. The server is serve.py's (the real gateway/understood.py checks, against its made-up house).
 // Screenshots: $OUT/routines-built-in-*.png. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -127,12 +128,13 @@ for (const phone of [true, false]) {
   await page.evaluate(() => localStorage.removeItem('logos.routines.household'));
   await fetch(`${BASE}/__understood`, { method: 'POST' });
 
-  // Settings › Quick commands: the switch and the rest stay; the commands are a row that comes here.
-  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('#qc-on', { timeout: 8000 }); await page.waitForTimeout(300);
-  const to = page.locator('.qc-to-routines');
-  ok(await to.count() === 1 && await to.locator('a').getAttribute('href') === '#/agents?section=said' && /· in Routines$/.test((await to.innerText()).split('\n').find((l) => /in Routines/.test(l)) || '')
-    && !/Built in/.test(await to.textContent()), `${n}: Settings › Quick commands links to Routines (“Commands and wordings · in Routines”)`);
-  ok(await page.locator('.qc-command').count() === 0, `${n}: its commands are no longer listed there`);
+  // Settings: Quick commands is no longer a page (7 Dec); one row, "Commands and wordings · In Routines", comes here.
+  await page.goto(`${BASE}/#/settings`); await page.waitForSelector('.set-index', { timeout: 8000 }); await page.waitForTimeout(800);
+  const to = page.locator('a.set-row[href="#/agents?section=said"]');
+  ok(await to.count() === 1 && /Commands and wordings/.test(await to.textContent()) && /In Routines/.test(await to.textContent()) && !/Built in/.test(await to.textContent()),
+    `${n}: Settings links to Routines (“Commands and wordings · In Routines”)`);
+  await page.goto(`${BASE}/#/settings/quick`); await page.waitForTimeout(1200);
+  ok(page.url().endsWith('#/agents?section=said') && await page.locator('#qc-on, .qc-command').count() === 0, `${n}: #/settings/quick lands in Routines, with no switch`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();
 }

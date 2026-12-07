@@ -275,8 +275,8 @@ What every area shares:
   ("Turned off in Settings › Permissions by an admin…"), tied to the switch for a screen reader
   (`overrule` in `gateway/ui/setting.js`, one helper). What they chose is kept and shows again once the cell
   is raised. Today: Settings › Email "Calendar events from email" (`calendar.from_email` or `email.read` at No access)
-  and "Let it save drafts" (`email.draft` lowered, or `email.read` at No access); Settings › Quick commands'
-  own switch, when quick commands are off for every agent of the household that has the lights. The other
+  and "Let it save drafts" (`email.draft` lowered, or `email.read` at No access). (Settings › Quick commands'
+  own switch went on 7 Dec: the Quick commands cell is the one off switch.) The other
   lowered cells have no switch of the person's own: the speaker, timers, websites, lists and skills are
   changed in the agent's definition or not at all.
 - **Who.** Whoever manages Logos (the admin role) changes anything, for any household on this Logos; a
@@ -604,7 +604,7 @@ takes a few seconds, and no agent is restarted.
   only, if its config changed (`permissions.apply_house`, `HouseHost.up`). It takes a few seconds; the lists
   are served by the same service and are away for those seconds. The agents keep running. Quick commands
   apply at the next command.
-- **The editor is the person's too.** Settings › Quick commands (where a command is made or changed by hand)
+- **The editor is the person's too.** A quick command's own page (Routines › When you say; where a command is made or changed by hand)
   reads the lights, rooms and scenes with the screens' token as well (`FastHome.house_catalogue`,
   `HouseCaller.screen`), so it lists them whatever the agent's own Lights or Scenes are set to. A command made
   there is still only done while that agent's Quick commands and Lights allow it.
@@ -626,7 +626,7 @@ takes a few seconds, and no agent is restarted.
   that is not on the speaker has nothing here.
 - **What still works for everyone.** Timers and alarms (set, asked about, stopped, and their ringing), the
   time and the volume are Logos's own and are answered before the agent is looked at: turning an agent off
-  does not take them away. The person's own screens (Settings › Speaker, Your voice, Quick commands) are
+  does not take them away. The person's own screens (Settings › Speaker, Your voice, a quick command's page) are
   untouched.
 - **What the person hears.** Calling a turned-off agent by name does nothing: the speaker does not wake.
   Reached another way it says "I don't have permission to answer at the speaker. Whoever manages Logos can

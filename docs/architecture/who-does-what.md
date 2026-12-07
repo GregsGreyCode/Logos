@@ -102,8 +102,7 @@ request ends the turn.
     asks the agent, in which case the turn goes on from step 14 with that step's request.
 13. **Lists, then quick commands** (lights, scenes, the robot vacuum, undo, a yes or no to "Want me
     to remember …?"). *Logos.* When the words sounded like a light or scene command and nothing
-    matched, that is counted, and the words are kept for Settings › Quick commands › Heard but not
-    understood.
+    matched, that is counted, and the words are kept for Routines › Ready-made › Not understood.
 14. **Is the agent running?** If not: "I can't reach my agent right now. Try again in a minute.", and
     a note in its chat.
 15. **Can the model answer?** Logos asks the model guard and the AI computer's watcher
@@ -200,8 +199,9 @@ All of it: [docs/failure-digest.md](../failure-digest.md).
 
 ## Control: what an admin can change
 
-- **Quick commands**: Settings › Quick commands (on or off, each command's phrases, what was heard and
-  not understood). A phrase added there is Logos's from then on.
+- **Quick commands**: Routines › When you say (each command's phrases) and the end of Ready-made (what was
+  heard and not understood); on or off per agent in Settings › Permissions. A phrase added there is Logos's
+  from then on.
 - **Routines**: an agent's Routines page ([docs/routines.md](../routines.md)).
 - **What an agent may do**: Settings › Permissions ([docs/permissions.md](../permissions.md)), "Answers
   at the speaker" and "Quick commands" included.

@@ -216,12 +216,9 @@ def test_lowered_in_permissions_is_refused_in_plain_words_not_handed_to_the_mode
 
 def test_quick_commands_turned_off_send_it_to_the_agent(env):
     f, svc, ha = quick(env)
-    f.off = lambda agent: True                       # the Quick commands cell lowered in Settings › Permissions
-    assert not f.attempt("household", "hoover the hall", "c").handled
-    f.off = lambda agent: False
-    lib = f.library(f.household(tv.HOUSEHOLD))
-    lib.set_enabled(False)                           # the switch in Settings › Quick commands
-    lib.save() if hasattr(lib, "save") else None
+    # The Quick commands cell lowered in Settings › Permissions: the one off switch since 7 Dec (the household's own
+    # switch in Settings › Quick commands is gone).
+    f.off = lambda agent: True
     assert not f.attempt("household", "hoover the hall", "c").handled
     assert not f.attempt("household", "stop the hoover", "c").handled
     assert robot_calls(ha) == []

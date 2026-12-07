@@ -4,12 +4,13 @@ The model is gateway/understood.py (the catalogue, the wordings, their checks). 
 wording is used:
 
     GET    /api/v2/understood                    the kinds (examples, where, sentences), this household's wordings,
-                                                 its quick commands (fast_home.Library.commands), can_edit
+                                                 its quick commands (fast_home.Library.commands), what was heard
+                                                 and not understood, the phrases left to the agent, can_edit
     POST   /api/v2/understood/check              {means, say} -> {problem}: as Save would answer, changing nothing
     POST   /api/v2/understood/wordings           {means, say} -> the page again, with the new one's id
     DELETE /api/v2/understood/wordings/{id}      -> the page again
 
-Who: anyone in the household, as Settings › Quick commands (fast_home_api._mine); someone who manages several
+Who: anyone in the household, as the quick commands' routes (fast_home_api._mine); someone who manages several
 households picks one with ``?household=<id>``, as Settings › Household words (household_words_api.household_for).
 Every change is audited like the quick commands' (``wording_added``, ``wording_removed``), never with the words.
 
@@ -197,10 +198,14 @@ def check_context(app: Any, fast: Any, hid: str, house: bool) -> u.Context:
 def view(fast: Any, hid: str, house: bool, choices: List[Dict[str, str]]) -> Dict[str, Any]:
     """Blocking: what the page shows."""
     lib = fast.library(hid)
-    return {"household": hid, "households": choices, "can_edit": True, "house": house, "enabled": lib.enabled,
+    # 7 Dec: what the speaker heard and did not understand, and the phrases left to the agent (undone twice), shown
+    # at the end of Ready-made (Settings › Quick commands had them).
+    return {"household": hid, "households": choices, "can_edit": True, "house": house,
             "kinds": u.catalogue_view(), "blanks": u.blanks_view(), "max": u.MAX_WORDINGS,
             "wordings": [u.wording_view(w) for w in u.Wordings(fast.env, hid).all()],
-            "commands": lib.commands() if house else []}
+            "commands": lib.commands() if house else [],
+            "heard": lib.heard_list() if house else [],
+            "blocked": [p for p in lib.listing() if p["source"] == "blocked"] if house else []}
 
 
 async def _body(request: Any) -> Dict[str, Any]:

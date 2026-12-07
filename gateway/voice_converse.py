@@ -1265,7 +1265,7 @@ async def handle_converse(request: "Any") -> "Any":
                     "%d since start)", agent, len(text.split()),
                     "taken off" if without_wake(text, agent, definition) != text else "not found",
                     "yes" if timers_api.tm.timerish(text) else "no", stats.missed[agent])
-        # Settings › Quick commands › Heard but not understood (3 Dec): the words, kept in the household's own
+        # Heard but not understood (3 Dec; Routines › Ready-made › Not understood since 7 Dec): the words, kept in the household's own
         # library file only, to be made a phrase of a command in one tap. Never waited for.
         fast = request.app.get("fast_home")
         if fast is not None:

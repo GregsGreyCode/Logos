@@ -189,11 +189,14 @@ def test_the_speaker_keeps_what_it_did_not_understand_for_its_household_only(spe
     heard = f.library("household").heard_list()
     assert [h["text"] for h in heard] == ["turn on the disk lights"] and heard[0]["count"] == 1
     assert all("disk" not in r.getMessage() for r in caplog.records)  # never in the log
-    # Not an agent with the lights; not "and remind me"; not with quick commands off.
+    # Not an agent with the lights; not "and remind me"; not with quick commands off for it (Settings › Permissions,
+    # the one off switch since 7 Dec).
     assert not f.not_understood("sam", "lamp on", {"name": "sam", "house": {"enabled": True, "domains": ["scene"]}})
     assert not f.not_understood("household", "turn the hall on and remind me at six", HOUSEHOLD)
-    f.library("household").set_enabled(False)
+    f.off = lambda agent: True
     assert not f.not_understood("household", "lamp on please", HOUSEHOLD)
+    f.off = lambda agent: False
+    assert f.not_understood("household", "lamp on please", HOUSEHOLD)
 
 
 # ── the Settings door ───────────────────────────────────────────────────────────────────────

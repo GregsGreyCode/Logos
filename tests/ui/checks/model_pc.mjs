@@ -40,7 +40,15 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const boxes = await page.locator(`${SEC} .btn`).evaluateAll((bs) => bs.filter((b) => b.offsetParent).map((b) => {
     const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), h: Math.round(r.height), top: Math.round(r.top) };
   }));
-  ok(boxes.length >= 9 && new Set(boxes.map((b) => b.h)).size === 1, `${n}: every button on the card is one height (${[...new Set(boxes.map((b) => b.h))].join(', ')} px)`);
+  // On a phone the PC's two rare buttons (Restart, Set up again) are smaller (7 Dec): one height between them, and all
+  // the others one height; side by side, not full width.
+  const pcOwn = mob ? ['Restart the model server', 'Set up again'] : [];
+  const rest = boxes.filter((b) => !pcOwn.includes(b.t)), own = boxes.filter((b) => pcOwn.includes(b.t));
+  ok(rest.length >= (mob ? 7 : 9) && new Set(rest.map((b) => b.h)).size === 1, `${n}: every other button on the card is one height (${[...new Set(rest.map((b) => b.h))].join(', ')} px)`);
+  if (mob) {
+    ok(own.length === 2 && own[0].h === own[1].h && own[0].h < rest[0].h && own[0].top === own[1].top,
+      `${n}: on a phone Restart and Set up again are small and side by side (${own.map((b) => `${b.h}px@${b.top}`).join(', ')})`);
+  }
   const inRow = async (sel, names) => {
     const tops = []; for (const nm of names) tops.push(await page.locator(`${SEC} ${sel}`).getByRole('button', { name: nm, exact: true }).evaluate((b) => Math.round(b.getBoundingClientRect().top)).catch(() => null));
     return tops.every((x) => x !== null) && (mob || new Set(tops).size === 1);

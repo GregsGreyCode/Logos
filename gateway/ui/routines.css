@@ -241,3 +241,10 @@
 /* Whose household's Ready-made, for someone who manages several (7 Dec). */
 .rc-household { display: flex; align-items: center; gap: 10px; }
 .rc-household-pick { min-width: 0; max-width: 100%; }
+/* The end of Ready-made (7 Dec): "Not understood (3) ›", "Left to your agent (1) ›", muted, each opening a sheet. */
+.rc-more-lines { display: flex; flex-wrap: wrap; gap: 0 22px; padding-left: 10px; }
+.rc-more-line { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0; border: 0; background: none;
+  color: var(--muted); font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.rc-more-line:hover, .rc-more-line:focus-visible { color: var(--ink); }
+.rc-more-line .rc-caret { color: var(--muted); }
+@media (max-width: 599px) { .rc-more-lines { padding-left: 4px; } }

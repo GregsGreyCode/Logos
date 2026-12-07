@@ -21,7 +21,7 @@
 // by itself and the household's own wordings of it (built-in.js). It is the household's, so the agent filter leaves it
 // as it is. #/agents?section=ready-made (or the older section=built-in) opens the page there.
 // 7 Dec: the household's quick commands are rows of When you say, whose "Household"; #/agents?section=said opens the
-// page there (Settings › Quick commands and a command's own page link to it). The page never says "quick command".
+// page there (Settings' "Commands and wordings" row and a command's own page link to it). The page never says "quick command".
 // 7 Dec ("listing it out on desktop looks awful with all these pills"): on a wide screen each section is one list of
 // rows in columns (switch, name, when, what it does, whose agent, last run), no pills; on a phone the cards stay, with
 // whose and the last run as one muted line. Logos's upkeep jobs fold away at the end of At a time.
@@ -30,6 +30,7 @@ import { tip, toggle } from './setting.js';
 import { builderHref, stepShort } from './routines.js';
 import { movableAdd } from './add-move.js';
 import { builtInItems, quickItems, understoodUrl } from './built-in.js';
+import { heardSheet, leftSheet } from './quick-commands.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -547,11 +548,11 @@ export async function routinesHome(root) {
     return [fold, body];
   }
   // A group folds to its heading and count (kept on this device); while searching it is open, and gone if nothing in it
-  // matches. `rows`: what is under the heading (a grid, or the empty line); `before`: above it.
-  function section(cls, title, tipLines, count, rows, { before = null, open = false } = {}) {
+  // matches. `rows`: what is under the heading (a grid, or the empty line); `before`, `after`: above and under it.
+  function section(cls, title, tipLines, count, rows, { before = null, after = null, open = false } = {}) {
     const more = tip(title, ...tipLines);
     const closed = !words && !open && folded().includes(cls);
-    const body = h('div', { class: 'rc-group-body', id: `${cls}-body`, hidden: closed || null }, before, rows);
+    const body = h('div', { class: 'rc-group-body', id: `${cls}-body`, hidden: closed || null }, before, rows, after);
     const fold = h('button', { type: 'button', class: 'rc-fold', 'aria-expanded': String(!closed), 'aria-controls': `${cls}-body`,
       onclick: () => {
         const open = body.hidden;
@@ -563,7 +564,27 @@ export async function routinesHome(root) {
     // The ⓘ's words sit outside the folding part, so ⓘ works with the section folded too (7 Dec).
     return h('section', { class: `rc-group ${cls}`, 'aria-label': title }, h('div', { class: 'rc-group-head' }, fold, more.btn), more.more, body);
   }
-  // Whose household's Built in, for someone who manages several (7 Dec).
+  // At the end of Ready-made (7 Dec; Settings › Quick commands had them): what the speaker heard and did not
+  // understand, and the phrases left to the agent, one muted line each when there are some, opening a sheet
+  // (quick-commands.js) that works on the household picked above.
+  function speakerLines() {
+    if (!built || !built.house || words) return null;
+    const many = (built.households || []).length > 1;
+    const ctx = {
+      url: (path) => `/api/v2/quick-commands${path}${many ? `?household=${encodeURIComponent(built.household)}` : ''}`,
+      data: () => built,
+      done: (out) => {
+        Object.assign(built, { commands: out.commands, heard: out.heard || [], blocked: (out.phrases || []).filter((p) => p.source === 'blocked') });
+        draw();
+      },
+    };
+    const line = (cls, word, n, open) => (n ? h('button', { type: 'button', class: `rc-more-line ${cls}`, onclick: () => open(ctx) },
+      word, h('span', { class: 'rc-count' }, String(n)), h('span', { class: 'rc-caret', 'aria-hidden': 'true' }, '›')) : null);
+    const lines = [line('rc-heard', 'Not understood', (built.heard || []).length, heardSheet),
+      line('rc-left', 'Left to your agent', (built.blocked || []).length, leftSheet)].filter(Boolean);
+    return lines.length ? h('div', { class: 'rc-more-lines' }, ...lines) : null;
+  }
+  // Whose household's Ready-made, for someone who manages several (7 Dec).
   function householdPick() {
     const choices = (built && built.households) || [];
     if (choices.length < 2) return null;
@@ -613,7 +634,7 @@ export async function routinesHome(root) {
       !built || (words && !builtIn.length) ? null : section('rc-built', 'Ready-made', ['Your agent does these at once, without needing to think.',
         'Open one to add your own way to say it: your words, with the same blanks.'], builtIn.length,
       builtIn.length ? grid('rc-bi-list', builtIn.map(card)) : none(),
-      { open: toSection === 'built', before: householdPick() }),
+      { open: toSection === 'built', before: householdPick(), after: speakerLines() }),
       words && !timed.length && !keep.length ? null : section('rc-time', 'At a time', ['Started by the clock and done by the agent: briefings, digests, reminders you asked it for.',
         'Upkeep is how each agent keeps itself going: it is set up for you, and there is nothing to set on it.',
         'To add one, use New routine and tell the agent what and when.'], timed.length + keep.length,

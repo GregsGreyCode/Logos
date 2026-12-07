@@ -15,8 +15,12 @@
 // the last 7 days, what was not done or not answered, grouped by its fixed reason and counted against the period
 // before, for every agent this person may see (whoever manages Logos: all of them). A line opens the rows behind
 // it: this page for that agent, filtered to that kind and reason (&why=…).
+//
+// Just done (7 Dec, from Settings › Quick commands, which is no longer a page): on your own agents' Activity, the last
+// few quick commands done for your household, with Undo while it can be (quick-commands.js justDone). Hidden when none.
 import { h, getJSON, none, loading, reveal } from './util.js';
 import { agentBar } from './agents-void.js';
+import { justDone } from './quick-commands.js';
 
 // The agent at a glance (7 Dec): disk, vault, brain, routines on and off (gateway/agent_figures.py). Its own line, filled
 // when it answers (the numbers can take a few seconds the first time), and kept across redraws of the page.
@@ -498,6 +502,7 @@ export async function activityView(root, name) {
   const yours = getJSON('/api/v2/agents').then((d) => d.agents || []).catch(() => []);
   const digest = digestCard();
   const glance = glanceRow(name);
+  const just = justDone();
 
   async function fetchRange(fresh) {
     if (!fresh && got.has(s.range)) return got.get(s.range);
@@ -559,6 +564,7 @@ export async function activityView(root, name) {
         h('p', { class: 'when' }, d.admin_view ? `How ${d.display_name} worked: never what was said.`
           : 'How it worked: never what was said.')),
       glance.el,
+      mine ? just.el : null,
       d.error ? h('div', { class: 'notice' }, `${d.display_name} could not be read just now.`) : null,
       digest.el,
       filterBar(s, allJobs, change),
@@ -576,6 +582,6 @@ export async function activityView(root, name) {
     reveal(page.querySelector('.run-days'));
   }
   await draw();
-  timer = setInterval(() => { if (alive && !document.hidden) { draw(true); digest.refresh(); glance.refresh(); } }, 60000);
-  return () => { alive = false; digest.stop(); clearInterval(timer); };
+  timer = setInterval(() => { if (alive && !document.hidden) { draw(true); digest.refresh(); glance.refresh(); just.refresh(); } }, 60000);
+  return () => { alive = false; digest.stop(); just.stop(); clearInterval(timer); };
 }

@@ -885,7 +885,7 @@ lights("scenes", "Scenes")(_house_domain("scene", "Starts the home's scenes when
 @lights("quick", "Quick commands")
 def _quick(g: Agent, f: Facts) -> dict:
     from gateway import fast_home_api
-    src = g.src("house.enabled", "house.domains") + "; Settings › Quick commands"
+    src = g.src("house.enabled", "house.domains") + "; Routines › When you say"
     if not fast_home_api.uses_fast_home(g.a):
         return cell("none", "Has no quick commands.", "quick commands (gateway/fast_home_api.py), sandbox rule `fast_home`", src,
                     parts=[setting_off(g, "It is not given the lights, so it has no quick commands.",

@@ -46,7 +46,7 @@ export function speakerButtonGroup() {
         // Agents whose "Answers at the speaker" is off are not offered (they would only refuse): say why they are missing.
         ...((data.hold_off || []).length ? [`Not offered: ${data.hold_off.join(', ')}. ${data.hold_off.length === 1 ? 'It is' : 'They are'} not allowed to answer at the speaker (Settings › Permissions).`] : [])]),
       pickRow('double', 'Double press', ['Two quick presses. Stop all timers stops every timer of the household, ringing or not. '
-        + 'A quick command is done as if it was said at the speaker (Settings › Quick commands lists them).']));
+        + 'A quick command is done as if it was said at the speaker (Routines › When you say lists them).']));
     sec.hidden = false;
   }
   getJSON('/api/v2/speaker/button').then((d) => { if (d && d.options) { data = d; draw(); } }).catch(() => {});

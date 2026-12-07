@@ -1,4 +1,4 @@
-// Settings › Quick commands, scenes and lists (3 Dec): a command may set one of the house's scenes ("What it does"
+// Quick commands, scenes and lists (3 Dec): a command may set one of the house's scenes ("What it does"
 // › Does: A scene, then which scene), and one the agent taught that adds a fixed item to a household list shows like the
 // others, what it does in words. At a desktop (1440) and a phone (412): the cards (Routines › When you say since 7 Dec); a scene command opened, its scene
 // changed; a list command opened; a new command made to set a scene. Starts from serve.py's made-up commands (made by

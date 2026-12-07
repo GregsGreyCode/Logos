@@ -360,7 +360,7 @@ def test_the_brightness_step_and_toggle_use_the_lights_state(tmp_path):
     assert f.attempt("household", "are the kitchen lights on", "c").handled and len(ha.calls) == n   # a question only reads
 
 
-def test_households_their_ha_switch_and_the_quick_commands_switch(tmp_path):
+def test_households_their_ha_switch_and_the_permissions_cell(tmp_path):
     from gateway import households as hh
     f, svc = fast(tmp_path)
     env = f.env
@@ -376,11 +376,27 @@ def test_households_their_ha_switch_and_the_quick_commands_switch(tmp_path):
     hh.write(env, {"households": [{"id": "household", "name": "Household", "agent": "household",
                                    "addons": {"house": True}}], "people": {}})
     f.definition = lambda a: HOUSEHOLD
-    f.library("household").set_enabled(False)
+    # 7 Dec: no household switch any more; the agent's Quick commands cell in Settings › Permissions is the one off.
+    f.off = lambda agent: True
     assert not f.attempt("household", "hall off", "c").handled
-    f.library("household").set_enabled(True)
+    f.off = lambda agent: False
     assert f.attempt("household", "hall off", "c").handled
     assert svc.ha.http.state("light.hall") == ("off", None)
+
+
+def test_an_old_library_switched_off_reads_as_on(tmp_path):
+    # 7 Dec: the household switch is gone. A file saved with it off still loads, is read as on, and loses the key
+    # when it is next saved; Library has no switch to set.
+    f, svc = fast(tmp_path)
+    path = fh.library_dir(f.env) / "household.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 2, "enabled": False, "commands": {}, "undone": {}, "blocked": {},
+                                "declined": {}, "heard": {}}))
+    lib = fh.Library(f.env, "household")
+    assert "enabled" not in lib.data and not hasattr(lib, "set_enabled") and not hasattr(fh.Library, "enabled")
+    assert f.attempt("household", "hall off", "c").handled and svc.ha.http.state("light.hall") == ("off", None)
+    lib.save()
+    assert "enabled" not in json.loads(path.read_text())
 
 
 def test_learning_from_the_agent_and_replaying_it(tmp_path):
@@ -861,27 +877,39 @@ def test_settings_shows_phrases_and_last_actions_with_undo_and_remove(tmp_path, 
             again = await c.post(api.SETTINGS_PATH + "/undo", json={"id": first["recent"][0]["id"]}, headers=h)
             forget = await (await c.post(api.SETTINGS_PATH + "/forget", json={"key": first["phrases"][0]["key"]},
                                          headers=h)).json()
-            off = await (await c.put(api.SETTINGS_PATH, json={"enabled": False}, headers=h)).json()
-            no_csrf = await c.put(api.SETTINGS_PATH, json={"enabled": True})
+            # 7 Dec: the household switch is gone (Settings › Permissions' cell is the one off): no PUT.
+            put = await c.put(api.SETTINGS_PATH, json={"enabled": False}, headers=h)
+            no_csrf = await c.post(api.SETTINGS_PATH + "/forget", json={"key": "x"})
             who["u"] = {"id": "u2", "username": "stranger", "display_name": "S", "role": "user"}
             outsider = await c.get(api.SETTINGS_PATH)
-            return first, undo.status, again.status, forget, off, no_csrf.status, outsider.status
-    first, undo, again, forget, off, no_csrf, outsider = asyncio.run(run())
-    assert first["household"] == "household" and first["enabled"] and first["house"]
+            return first, undo.status, again.status, forget, put.status, no_csrf.status, outsider.status
+    first, undo, again, forget, put, no_csrf, outsider = asyncio.run(run())
+    assert first["household"] == "household" and "enabled" not in first and first["house"]
     assert first["phrases"][0]["phrase"] == "darkness in the lounge"
     assert first["recent"][0]["does"] == "hall light off" and first["recent"][0]["who"] == "sam"
     assert first["recent"][0]["can_undo"]
     assert undo == 200 and again == 409 and svc.ha.http.state("light.hall") == ("on", 80)
-    assert forget["phrases"] == [] and off["enabled"] is False and no_csrf == 403
+    assert forget["phrases"] == [] and put == 405 and no_csrf == 403
     assert outsider == 403                                 # not in the household: none of its lights or phrases
 
 
-def test_the_switch_waits_for_a_quick_command_under_way(tmp_path, monkeypatch):
-    # 7 Dec review: attempt() saves the library it read under the lock; a switch saved meanwhile was lost
+def test_a_manager_of_several_households_works_on_the_one_picked(tmp_path, monkeypatch):
+    # 7 Dec: Routines › Ready-made acts on what was heard and left to the agent of the household picked there:
+    # ?household= as /api/v2/understood, refused when it is not theirs; without it, their own.
     import gateway.dashboard_api as dash
+    from gateway import household_words_api as hwa
     f, _ = fast(tmp_path)
     monkeypatch.setattr(api, "_runtime", lambda app: Runtime(f.env, {"household": HOUSEHOLD}))
     monkeypatch.setattr(dash, "_user", lambda r: {"id": "u1", "username": "sam", "display_name": "Sam", "role": "user"})
+
+    def household_for(app, user, asked=""):
+        if asked and asked != "rivers":
+            raise hwa.NoHousehold("That is not your household's list.")
+        return {"id": asked or "household", "choices": [{"id": "household", "name": "Household"}, {"id": "rivers", "name": "Rivers"}]}
+    monkeypatch.setattr(hwa, "household_for", household_for)
+    with f.lock:
+        f.library("rivers").heard("the porch lamp on")
+        f.library("household").heard("the hall lamp on")
 
     async def run():
         app = web.Application()
@@ -889,14 +917,17 @@ def test_the_switch_waits_for_a_quick_command_under_way(tmp_path, monkeypatch):
         api.register(app)
         async with TestClient(TestServer(app)) as c:
             c.session.cookie_jar.update_cookies({"csrf_token": "t"})
-            f.lock.acquire()                               # a quick command under way
-            put = asyncio.ensure_future(c.put(api.SETTINGS_PATH, json={"enabled": False}, headers={"X-CSRF-Token": "t"}))
-            await asyncio.sleep(0.3)
-            during = f.library("household").enabled
-            f.lock.release()
-            return during, await (await put).json()
-    during, off = asyncio.run(run())
-    assert during is True and off["enabled"] is False and f.library("household").enabled is False
+            h = {"X-CSRF-Token": "t"}
+            own = await (await c.get(api.SETTINGS_PATH)).json()
+            theirs = await (await c.get(api.SETTINGS_PATH + "?household=rivers")).json()
+            cleared = await (await c.post(api.SETTINGS_PATH + "/heard/forget?household=rivers", json={}, headers=h)).json()
+            refused = (await c.get(api.SETTINGS_PATH + "?household=elsewhere")).status
+            return own, theirs, cleared, refused
+    own, theirs, cleared, refused = asyncio.run(run())
+    assert [x["text"] for x in own["heard"]] == ["the hall lamp on"] and own["household"] == "household"
+    assert [x["text"] for x in theirs["heard"]] == ["the porch lamp on"] and theirs["household"] == "rivers"
+    assert cleared["heard"] == [] and refused == 403
+    assert [x["text"] for x in f.library("household").heard_list()] == ["the hall lamp on"]
 
 
 # ── the agents' plugin ───────────────────────────────────────────────────────────────────────

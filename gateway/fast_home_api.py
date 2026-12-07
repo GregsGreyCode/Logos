@@ -22,7 +22,7 @@ Where it runs:
   answered by Logos in a few words without the agent; anything else drops the suggestion and goes to the agent.
 - **Undo**: "undo", "no", "put it back", "no, the lounge", "I meant the bedroom", within two minutes, at
   the speaker (with the wake word again) or as the next chat message; the agent's ``undo_quick_command``
-  tool (``op: undo``); Settings › Quick commands.
+  tool (``op: undo``); the agent's Activity page ("Just done", 7 Dec).
 - **A private answer at the speaker** (3 Dec): the agent's ``logos-speaker-chat`` plugin asks, as it posts a
   speaker exchange, whether the turn's answer was held as private (``op: speaker_held``, {session_id} →
   {held}; gateway/speaker_privacy.py TURNS): then the post alerts. Same door, same token. Its answer also says where the
@@ -36,8 +36,7 @@ Where it runs:
   ``by: logos``, and so is the reply to a chat message it answered, for the chat's small "Done by Logos".
 
     POST /api/v2/fast-home   {agent, op, ...}   Authorization: Bearer <the agent's fast-home token>
-    GET  /api/v2/quick-commands                 the signed-in person's household: switch, phrases, last actions
-    PUT  /api/v2/quick-commands  {enabled}
+    GET  /api/v2/quick-commands                 the signed-in person's household: commands, phrases, last actions
     POST /api/v2/quick-commands/forget {key}    remove a phrase (or unblock a blocked one)
     POST /api/v2/quick-commands/undo {id}       undo one of the last actions, inside the window
     GET  /api/v2/quick-commands/house           the lights and rooms a command can switch
@@ -47,6 +46,10 @@ Where it runs:
     POST /api/v2/quick-commands/commands/{id}/phrases {text}                   a phrase added (409: why not)
     POST /api/v2/quick-commands/commands/{id}/delete                           the command and its phrases gone
     POST /api/v2/quick-commands/heard/forget {key?}         one thing heard and not understood, or all of them
+
+  Each takes ``?household=<id>`` for someone who manages several (7 Dec, as /api/v2/understood: Routines ›
+  Ready-made works on the household picked there). There is no household on/off switch any more (7 Dec: PUT
+  /api/v2/quick-commands is gone, answered 405): an agent's quick commands are turned off in Settings › Permissions.
 
 Settings (3 Dec): a quick command is one thing done (the desk lights on at 80%) with the phrases that do it,
 the speaker's mishearings too ("the disk lights"), each added or removed by hand, and what it does editable. What was
@@ -235,7 +238,7 @@ class HouseCaller:
         return mcp_call(self._url, tok, tool, args)
 
     def screen(self, agent: str, tool: str, args: Mapping[str, Any]) -> Dict[str, Any]:
-        """The same call for one of Logos's own screens (Settings › Quick commands, where a person makes a command by
+        """The same call for one of Logos's own screens (a quick command's own page, where a person makes a command by
         hand): with the screens' token (house_host.HouseHost.screen_token), which what Settings › Permissions lowered
         for the agent does not bind. Not kept: it changes the moment a cell there does."""
         from gateway import house_host
@@ -555,11 +558,8 @@ class FastHome:
         hid = self.household(definition)
         if not hid:
             return Result()
-        lib = self.library(hid)
-        if not lib.enabled:
-            return Result()
         with self.lock:
-            lib = self.library(hid)                     # read again inside the lock: Settings may have just changed it
+            lib = self.library(hid)                     # inside the lock: a page may be changing it
             answered = None if off else self._scene_answer(agent, text, context, who, lang, t0, lib)
             if answered is not None:
                 return answered
@@ -642,7 +642,7 @@ class FastHome:
         if not hid:
             return False
         lib = self.library(hid)
-        if not lib.enabled or fh.undo_kind(text)[0] or fh.answer_to_offer(text):
+        if fh.undo_kind(text)[0] or fh.answer_to_offer(text):
             return False
         hit = lib.lookup(text)
         if hit is not None and str(hit[1].get("agent") or "") not in ("", agent):
@@ -960,7 +960,7 @@ class FastHome:
         if not hid:
             return None
         lib = self.library(hid)
-        if not lib.enabled or lib.lookup(phrase) is not None or lib.declined(phrase):
+        if lib.lookup(phrase) is not None or lib.declined(phrase):
             return None
         try:
             cat = self.catalogue(agent)
@@ -1081,22 +1081,15 @@ class FastHome:
         now = self.clock()
         with self.lock:
             recent = [a.view(now) for a in reversed(self.recent.get(hid) or ())][:10]
-        return {"household": hid, "enabled": lib.enabled, "commands": lib.commands(), "phrases": lib.listing(),
+        return {"household": hid, "commands": lib.commands(), "phrases": lib.listing(),
                 "heard": lib.heard_list(), "recent": recent, "window_s": int(fh.UNDO_WINDOW_S)}
-
-    def overruled(self, hid: str, agents: Mapping[str, Mapping[str, Any]]) -> bool:
-        """Blocking. Settings › Permissions turned quick commands off for every agent of this household that has the
-        lights: the household's own switch then does nothing, and its page shows it off and greyed (the choice kept).
-        False when even one of them still has them, or none has the lights at all."""
-        mine = [n for n, a in agents.items() if uses_fast_home(a) and household_of(self.env, a) == hid]
-        return bool(mine) and all(self.off(n) for n in mine)
 
     # heard at the speaker and not understood (3 Dec)
 
     def not_understood(self, agent: str, words: str, definition: Optional[Mapping[str, Any]] = None) -> bool:
         """Blocking. Words said at the speaker that sounded like a light command and were not one (voice_converse),
-        kept in the household's library to be made a phrase in Settings. Not for an agent without the lights, nor
-        a household with quick commands off. The words are never logged."""
+        kept in the household's library to be made a phrase (Routines › Ready-made, 7 Dec). Not for an agent without
+        the lights, nor one with quick commands off in Settings › Permissions. The words are never logged."""
         definition = definition if definition is not None else self.definition(agent)
         words = " ".join(str(words or "").split())
         if not words or not uses_fast_home(definition) or self.off(agent) or MORE.search(fh.normalise(words)):
@@ -1106,7 +1099,7 @@ class FastHome:
             return False
         with self.lock:
             lib = self.library(hid)
-            return lib.enabled and lib.heard(words)
+            return lib.heard(words)
 
     # Settings' editing: the house as one of the household's agents sees it
 
@@ -1514,6 +1507,12 @@ async def _mine(request: Any) -> Tuple[FastHome, str, Dict[str, str], bool]:
     from aiohttp import web
     user = _signed_in(request)
     fast: FastHome = request.app["fast_home"]
+    if request.query.get("household"):
+        # Someone who manages several households, on the one picked in Routines › Ready-made (7 Dec): the same rule as
+        # /api/v2/understood (household_words_api.household_for), refused when it is not theirs.
+        from gateway import understood_api
+        _, hid, _, house, _ = await understood_api._mine(request)
+        return fast, hid, user, house
     hid, house = await asyncio.to_thread(person_household, _runtime(request.app), fast.env, user["username"])
     if not hid:
         raise web.HTTPForbidden(text='{"error":"no_household","message":"You are not in a household."}',
@@ -1521,37 +1520,11 @@ async def _mine(request: Any) -> Tuple[FastHome, str, Dict[str, str], bool]:
     return fast, hid, user, house
 
 
-async def _lowered(request: Any, fast: "FastHome", hid: str) -> bool:
-    """Quick commands overruled for the whole household in Settings › Permissions (FastHome.overruled)."""
-    from gateway.households_api import agents_of
-    try:
-        return await asyncio.to_thread(lambda: fast.overruled(hid, agents_of(_runtime(request.app))))
-    except Exception:
-        return False
-
-
 async def handle_list(request: Any) -> Any:
     from aiohttp import web
     fast, hid, _, house = await _mine(request)
     out = await asyncio.to_thread(fast.listing, hid)
-    return web.json_response({**out, "house": house, "lowered": await _lowered(request, fast, hid)})
-
-
-async def handle_set(request: Any) -> Any:
-    from aiohttp import web
-    fast, hid, user, _ = await _mine(request)
-    try:
-        on = (await request.json())["enabled"]
-    except (ValueError, KeyError, TypeError):
-        return web.json_response({"error": "bad_request"}, status=400)
-    if not isinstance(on, bool):
-        return web.json_response({"error": "bad_request"}, status=400)
-    def switch() -> None:
-        with fast.lock:                 # 7 Dec review: attempt() saves the library it read under the lock
-            fast.library(hid).set_enabled(on)
-    await asyncio.to_thread(switch)
-    _audit(user, "quick_commands_" + ("on" if on else "off"), hid)
-    return web.json_response(await asyncio.to_thread(fast.listing, hid))
+    return web.json_response({**out, "house": house})
 
 
 async def handle_forget(request: Any) -> Any:
@@ -1774,7 +1747,6 @@ def register(app: Any) -> None:
         app["fast_home"] = FastHome(rt.env if rt is not None else os.environ, rt_of)
     app.router.add_post(PATH, handle_agent)
     app.router.add_get(SETTINGS_PATH, handle_list)
-    app.router.add_put(SETTINGS_PATH, require_csrf(handle_set))
     app.router.add_post(SETTINGS_PATH + "/forget", require_csrf(handle_forget))
     app.router.add_post(SETTINGS_PATH + "/undo", require_csrf(handle_undo))
     app.router.add_get(SETTINGS_PATH + "/house", handle_house)

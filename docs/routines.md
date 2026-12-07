@@ -211,9 +211,13 @@ two, and how many of the household's wordings it has ("1 wording"). A row opens 
 say instead (its phrases, what it does, whose "Household" or the household's name, "used 4×", and "learned" when the
 agent taught it), and open their own page, as before (`#/settings/quick/<id>`, which goes back to
 `#/agents?section=said`). They show under All and for one of your own agents. New routine offers "Lights, a scene or
-a list" for a new one. Settings › Quick commands keeps the switch, the recent commands with Undo, what was heard and
-not understood, and the phrases undone twice; its list of commands is a row, "Commands and wordings · in Routines",
-that comes here. `#/agents?section=ready-made` (and the older `section=built-in`) opens Ready-made. The search
+a list" for a new one. Settings › Quick commands is no longer a page (7 Dec): Settings keeps one row, "Commands and
+wordings · In Routines", that comes here, and `#/settings/quick` redirects here too. Ready-made ends with two muted
+lines, each only when it has something: **Not understood (N)** (what a speaker heard that sounded like a light
+command and was not one; a sheet with Add to…, ✕ and Clear) and **Left to your agent (N)** (phrases undone twice; a
+sheet with Remove). Both work on the household picked above Ready-made. The last quick commands done, with Undo, are
+on your own agent's Activity page ("Just done"). There is no household switch: the agent's Quick commands cell in
+Settings › Permissions turns them off. `#/agents?section=ready-made` (and the older `section=built-in`) opens Ready-made. The search
 covers all of it, examples and wordings included. The agent filter leaves Ready-made as it is: it is the
 household's. English only; the French
 light commands work as before, and are not listed.

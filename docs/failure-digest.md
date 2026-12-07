@@ -98,5 +98,5 @@ The digest is the first step of a plan, and the only one built:
 - Nothing asks the owner to approve one.
 
 Until then the digest is for a person to read and act on: add a quick command's phrase in
-Settings › Quick commands, change a routine, or move a scheduled job away from the hours the AI
+Routines › When you say, change a routine, or move a scheduled job away from the hours the AI
 computer is busy.

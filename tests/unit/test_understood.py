@@ -266,6 +266,12 @@ def test_the_routes_for_household_members_only(tmp_path, monkeypatch):
     who = {"u": {"id": "u1", "username": "sam", "display_name": "Sam", "role": "user"}}
     monkeypatch.setattr(dash, "_user", lambda r: who["u"])
     f.learn("household", "darkness in the lounge", {"targets": ["Lounge"], "on": False})
+    # 7 Dec: what the speaker heard and did not understand, and a phrase undone twice, are on the page too (the end of
+    # Ready-made; Settings › Quick commands had them).
+    lib = f.library("household")
+    lib.heard("the porch lamp on")
+    for _ in range(fh.BLOCK_AFTER):
+        lib.undone("hall off", "built_in")
     audits = []
     monkeypatch.setattr(api, "_audit", lambda user, action, hid: audits.append((action, hid)))
     P = uapi.PATH
@@ -302,6 +308,8 @@ def test_the_routes_for_household_members_only(tmp_path, monkeypatch):
     assert status == 200 and page["can_edit"] and page["household"] == "household" and page["max"] == 100
     assert [k["id"] for k in page["kinds"]][0] == "timers" and page["wordings"] == [] and page["blanks"]["time"]["sample"]
     assert [c["what"] for c in page["commands"]] == ["lounge lights"]
+    assert [x["text"] for x in page["heard"]] == ["the porch lamp on"] and [x["key"] for x in page["blocked"]] == ["hall off"]
+    assert "enabled" not in page                          # no household switch since 7 Dec
     assert o["check_ok"] == (200, {"problem": ""})
     assert o["check_no"][1]["problem"] == "“the bedroom off” already means the bedroom lights off, without a command."
     assert o["bad"][0] == 400

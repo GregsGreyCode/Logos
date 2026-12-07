@@ -1,9 +1,9 @@
-// Settings › Quick commands, edited by hand (3 Dec: "commands understand multiple wordings", and the wordings
-// the speaker mishears added by hand). At a desktop (1440) and a phone (412): the commands one card each (7 Dec: in
-// Routines › When you say, its own page still Settings' and going back there); one opened,
-// a phrase added, a phrase that already means something else refused with the reason, a phrase removed, the
-// brightness changed; a new command made from something heard at the speaker; something heard added to a command;
-// a command deleted. Starts from serve.py's made-up commands (made by the real library); a small stand-in for the
+// Quick commands, edited by hand (3 Dec: "commands understand multiple wordings", and the wordings the speaker
+// mishears added by hand). At a desktop (1440) and a phone (412): the commands one row each (7 Dec: in Routines › When
+// you say, a command's own page still #/settings/quick/<id> and going back there); one opened, a phrase added, a phrase
+// that already means something else refused with the reason, a phrase removed, the brightness changed; a new command
+// made from something heard at the speaker, and something heard added to a command (7 Dec: from the "Not understood"
+// sheet at the end of Routines › Ready-made); a command deleted. Starts from serve.py's made-up commands (made by the real library); a small stand-in for the
 // server answers the changes as gateway/fast_home_api.py does. Generic rooms only. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -77,7 +77,13 @@ for (const phone of [false, true]) {
     return r.fulfill({ json: state });
   });
   // Routines › When you say lists the commands this stand-in holds.
-  await page.route('**/api/v2/understood', (r) => r.fulfill({ json: { ...UNDERSTOOD, commands: state.commands } }));
+  await page.route('**/api/v2/understood', (r) => r.fulfill({ json: { ...UNDERSTOOD, commands: state.commands, heard: state.heard,
+    blocked: state.phrases.filter((p) => p.source === 'blocked') } }));
+  // What the speaker heard and did not understand: a sheet from the end of Routines › Ready-made (7 Dec).
+  const openHeard = async () => {
+    await page.goto(`${BASE}/#/agents?section=ready-made`); await page.waitForSelector('.rc-built .rc-card', { timeout: 10000 }); await page.waitForTimeout(400);
+    await tap(page.locator('.rc-built .rc-heard')); await page.waitForSelector('.qc-heard-sheet', { timeout: 8000 }); await page.waitForTimeout(300);
+  };
   const quickCard = (id) => page.locator(`.rc-say .rc-card[data-key="quick:${id}"]`);
   const toRoutines = async () => { await page.goto(`${BASE}/${BUILT}`); await page.waitForSelector('.rc-say .rc-quick', { timeout: 10000 }); await page.waitForTimeout(400); };
   const desk = SEED.commands.find((c) => c.phrases.length === 5);
@@ -94,12 +100,13 @@ for (const phone of [false, true]) {
   ok(oneLine, `${n}: each command's title is one line`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll on Routines`);
   await page.locator('.rc-group.rc-say').screenshot({ path: `${OUT}/quick-edit-list-${n}.png` });
-  // Settings › Quick commands keeps what the speaker heard.
-  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('.qc-heard-row', { timeout: 10000 }); await page.waitForTimeout(500);
+  // Routines › Ready-made ends with what the speaker heard (7 Dec; Settings › Quick commands had it).
+  await openHeard();
   ok(await page.locator('.qc-heard .qc-heard-row').count() === SEED.heard.length && /3 times/.test(await page.locator('.qc-heard').textContent()),
     `${n}: what the speaker heard and did not understand, with how often`);
-  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll on the list`);
-  await page.locator('.qc-heard-group').screenshot({ path: `${OUT}/quick-edit-heard-${n}.png` });
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
+  await page.screenshot({ path: `${OUT}/quick-edit-heard-${n}.png` });
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
 
   // One command: its phrases, what it does.
   await toRoutines();
@@ -144,10 +151,10 @@ for (const phone of [false, true]) {
   await toRoutines();
   ok(/Office lights on, 60%/.test(await quickCard(desk.id).textContent()) && /\+3 more/.test(await quickCard(desk.id).textContent()),
     `${n}: the list shows the change`);
-  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('.qc-heard-row', { timeout: 8000 }); await page.waitForTimeout(400);
+  await openHeard();
   const disc = page.locator('.qc-heard-row', { hasText: 'turn on the disc lamp' });
   await tap(disc.locator('.qc-add-to')); await page.waitForTimeout(300);
-  ok(await page.getByRole('dialog').locator('.qc-pick').count() === state.commands.length, `${n}: Add to… offers the commands`);
+  ok(await page.getByRole('dialog').locator('.qc-pick').count() === state.commands.length, `${n}: Add to… offers the commands, in the same sheet`);
   await tap(page.getByRole('dialog').locator('.qc-new-from .st-open')); await page.waitForSelector('.qc-create', { timeout: 8000 }); await page.waitForTimeout(400);
   ok(page.url().endsWith('#/settings/quick/new') && /turn on the disc lamp/.test(await page.locator('.qc-phrases').textContent()), `${n}: New command from this starts with the words heard`);
   ok(await page.locator('.qc-create-btn').isDisabled(), `${n}: it cannot be made before the lights are picked`);
@@ -161,12 +168,15 @@ for (const phone of [false, true]) {
   ok(/#\/settings\/quick\/cnew/.test(page.url()) && /Bedroom light · on/.test(await page.locator('.qc-name').textContent()), `${n}: and its page opens`);
 
   // Something heard, added to a command there is.
-  await page.goto(`${BASE}/#/settings/quick`); await page.waitForSelector('.qc-heard-row', { timeout: 8000 }); await page.waitForTimeout(400);
+  await openHeard();
   ok(await page.locator('.qc-heard-row', { hasText: 'disc lamp' }).count() === 0, `${n}: made a phrase, it leaves the heard list`);
   await tap(page.locator('.qc-heard-row', { hasText: 'lounch lights off' }).locator('.qc-add-to')); await page.waitForTimeout(300);
   await tap(page.getByRole('dialog').locator(`.qc-pick[data-id="${lounge.id}"] .st-open`)); await page.waitForTimeout(500);
   ok(calls.at(-1)[1] === `/commands/${lounge.id}/phrases` && calls.at(-1)[2].text === 'lounch lights off', `${n}: Add to… adds it to the command picked`);
-  ok(await page.locator('.qc-heard-group').isHidden(), `${n}: it leaves the heard list`);
+  ok(/now does lounge lights · off/.test(await page.locator('.qc-heard-sheet ~ [role="status"], .pick-body [role="status"]').last().textContent())
+    && await page.locator('.qc-heard-row').count() === 0, `${n}: it says so, and leaves the heard list`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  ok(await page.locator('.rc-built .rc-heard').count() === 0, `${n}: with nothing heard, Ready-made has no "Not understood" line`);
   await toRoutines();
   // (7 Dec: a row shows two phrases and how many more; the search finds every one.)
   ok(/\+1 more/.test(await quickCard(lounge.id).locator('.rc-when').textContent()), `${n}: the list counts it`);

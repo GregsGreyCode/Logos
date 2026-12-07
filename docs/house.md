@@ -119,13 +119,17 @@ token for the `logos-household` user and write the file again.
 1 Dec: turning lights on and off must be really fast. Simple light commands are done by Logos itself,
 without a model, before the agent sees them. Code: `gateway/fast_home.py` (the matcher and the library, pure),
 `gateway/fast_home_api.py` (running it), `infra/agent-plugins/logos-fast-home` (the chat side),
-`gateway/ui/quick-commands.js` (Settings › Quick commands). Tests: `tests/unit/test_fast_home.py`,
+`gateway/ui/quick-commands.js` (a command's own page, and the sheets and card below). Tests: `tests/unit/test_fast_home.py`,
 `tests/ui/checks/quick_commands.mjs`.
 
 7 Dec: the commands are listed in **Routines › When you say**, as rows whose "Household", beside the spoken
 routines; what the agent does by itself and the household's own wordings of it ("countdown {time}") are in
-**Routines › Ready-made**. Settings › Quick commands keeps the switch, the recent commands with Undo and what was
-heard. See [routines.md](routines.md#ready-made).
+**Routines › Ready-made**. Later on 7 Dec Settings › Quick commands went: Settings keeps one row, "Commands and
+wordings · In Routines", and an old link to `#/settings/quick` lands in Routines › When you say. What was heard and
+not understood, and the phrases left to the agent, are two lines at the end of Routines › Ready-made; the last
+quick commands done, with Undo, are a "Just done" card on your own agent's Activity page. The household's own
+on/off switch is gone: the one off switch is the agent's **Quick commands** cell in Settings › Permissions. A
+library file that still says `"enabled": false` is read as on. See [routines.md](routines.md#ready-made).
 
 **What a person sees and hears.** "Turn off the kitchen lights" at the speaker: the lights go off and the speaker
 says "Done: kitchen lights off.", then stops listening (a one-time command, no offer of more help). In the chat
@@ -200,22 +204,25 @@ the same agent together, every phrase kept; it is written as version 2 at the ne
   the words with a note saying what was asked, done and put back.
 - The agent's tool `undo_quick_command` (`instead`: what they meant) for when they say it in other words; the
   soul tells it to use it rather than guess.
-- Settings › Quick commands: the last ten, when, the words, what it did and by whom, with **Undo** while it can.
+- **Just done**, a card near the top of your own agent's Activity page (7 Dec): the last three done for your
+  household in the past day, the words, when and by whom, with **Undo** while it can. Not there when there is none.
 
 Learning from it: an undone learnt phrase is forgotten; a corrected one is replaced by the correction; a
 built-in match undone twice for the same words goes to the agent from then on (listed as "Undone twice";
 Remove lets it be quick again).
 
-**Settings › Quick commands** (anyone in the household sees and changes them): a switch to turn quick commands off
-for the household (then the agent does everything); the commands, one row each ("Office lights · on, 80%", 5
-phrases), each opening its page: its phrases (Remove each; **Add a phrase**, the speaker's mishearings too, "the
+**Where they are** (anyone in the household sees and changes them; 7 Dec): the commands are rows of Routines › When
+you say ("Office lights · on, 80%", 5 phrases), each opening its page (`#/settings/quick/<id>`): its phrases (Remove each; **Add a phrase**, the speaker's mishearings too, "the
 disk lights on", refused with the reason when the words already mean something: another command's phrase, a
 built-in match such as "kitchen lights off", a yes or no, an undo), what it does (the lights and rooms, on or off,
-the brightness) and **Delete command**; **New command** (pick the lights, type the phrases). **Heard but not
-understood**: what was said at the speaker that sounded like a light command and was not one, with how often and
+the brightness) and **Delete command**; **New routine › Lights, a scene or a list** (pick the lights, type the
+phrases). **Not understood (N)**, a muted line at the end of Routines › Ready-made, opens a sheet: what was said at the speaker that sounded like a light command and was not one, with how often and
 when, kept in the library file only (never in a log), at most 50, each for 30 days after it was last heard; **Add
-to…** makes it a phrase of a command or a new command, ✕ or **Clear** forgets it. Then the last quick commands,
-and the phrases left to the agent (undone twice) with **Remove**.
+to…** makes it a phrase of a command or a new command, ✕ or **Clear** forgets it. **Left to your agent (N)**, the
+line beside it, opens the phrases undone twice, each with **Remove**. Each line is there only when it has something,
+and works on the household picked above Ready-made (the routes take `?household=<id>` for someone who manages
+several). To turn quick commands off, lower the agent's Quick commands cell in Settings › Permissions: then the
+agent does everything. `PUT /api/v2/quick-commands` (the old switch) is gone and answers 405.
 
 **How it reaches the chat.** The `logos-fast-home` plugin (hook `post_gateway_admission`: after hermes checked
 who sent the message, before the model) posts each short message to `POST /api/v2/fast-home` (sandbox rule
@@ -240,7 +247,7 @@ or the household's word of that name wins over a scene. Logos activates it with 
 true`: the answer then also says what each light it sets was, its state, brightness and white or colour), so "undo"
 puts each back (`set_lights` with `rgb` for a colour; quick undo only). See [voice.md](voice.md#scenes-and-lists-at-once-3-dec).
 
-A command made in Settings › Quick commands may set a scene: **What it does › Does: A scene**, then which one (the
+A command made by hand (Routines › New routine › Lights, a scene or a list) may set a scene: **What it does › Does: A scene**, then which one (the
 house's scenes, by room). **The offer to remember** works for scenes too: the agent's one `activate_scene` that worked
 for a short request is offered ("Want me to remember “bedtime mood” to set Relax in the bedroom?"), with the same
 rules as a light call. The agents' plugin now sends the call with its `tool` (`activate_scene`, `add_items`,
@@ -302,7 +309,7 @@ plugs. Nothing is ticked to begin with, so after an update Logos switches none u
   "switch", "socket" or "outlet"). A plug and lights can be in one request. A room, "everything" or "all the lights"
   never includes a plug. Brightness or colour for a plug, a question ("is the heater plug on?") and anything about an
   unticked switch go to the agent. The agent's own switch calls are not offered to be remembered as quick commands,
-  and Settings › Quick commands' editor offers lights and scenes only.
+  and the quick command editor offers lights and scenes only.
 - **Not there yet.** No Home widget for switches; no fans.
 
 ## The robot vacuum (4 Dec)
@@ -399,14 +406,14 @@ nothing.
   "Hoovering the hall." or why nothing started ("The robot vacuum is already cleaning (Kitchen)…").
 - **Permissions.** With Robot vacuum lowered for that agent the request is refused in plain words ("…turned off
   for me in Settings › Permissions, so nothing was started."), not handed to the model. With Quick commands off
-  (the switch in Settings › Quick commands, or the cell in Settings › Permissions) the words go to the agent.
+  (the agent's cell in Settings › Permissions, the one switch since 7 Dec) the words go to the agent.
 - **No undo.** A clean is not put back like a light: "stop the hoover" and "send the hoover home" are the way
   back. It is posted in the agent's chat like any quick command, and the agent is told it happened.
 - **No robot, no change.** An agent without `vacuum`, or a machine with no robot file, is exactly as before: the
   house is asked nothing more and the words go where they went.
 
 **Not there yet.** No Home widget; no Settings screen for the file; one robot; robot commands are not listed or
-made by hand in Settings › Quick commands.
+made by hand in Routines.
 
 ## The shared lists
 

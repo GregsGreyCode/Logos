@@ -14,7 +14,7 @@ import * as push from './push.js';
 import { yourVoice } from './voice-page.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
 import { signInPage, signInSummary } from './signin.js';
-import { quickCommandsPage, quickCommandsSummary, quickTitle, QUICK_LIST_HREF } from './quick-commands.js';
+import { quickCommandsPage, quickTitle, QUICK_LIST_HREF } from './quick-commands.js';
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
 import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
@@ -51,7 +51,9 @@ const SECTIONS = [
   { id: 'voice', name: 'Your voice', icon: 'mic', group: 'Voice and home' },
   { id: 'speaker', name: 'Speaker', icon: 'speaker', group: 'Voice and home' },
   { id: 'words', name: 'Household words', icon: 'chat', group: 'Voice and home' },     // names speech-to-text gets wrong (28 Nov)
-  { id: 'quick', name: 'Quick commands', icon: 'bulb', group: 'Voice and home' },     // lights at once, with undo (1 Dec)
+  // Quick commands (1 Dec) is no longer a page (7 Dec): its row goes to Routines, where the commands and wordings are;
+  // a command's own page (#/settings/quick/<id>, /new) is still drawn here.
+  { id: 'quick', name: 'Commands and wordings', icon: 'bulb', group: 'Voice and home', href: QUICK_LIST_HREF },
   { id: 'switches', name: 'Switches and plugs', icon: 'plug', group: 'Voice and home', admin: 'house_switches' },   // which ones Logos may switch (4 Dec)
   // Jellyseerr and Docmost spaces through the homelab gate: what is set up, and each agent's spaces (7 Dec).
   { id: 'connectors', name: 'Home connectors', icon: 'external', group: 'Voice and home', admin: 'homelab_approve' },
@@ -1424,7 +1426,7 @@ function statusOf(id, state) {
   if (id === 'voice') return getJSON('/api/v2/voiceprint').then((d) => v(!d.enrolled ? 'Not set up' : (d.summary || {}).state === 'active' ? 'Recognising' : 'Learning'));
   if (id === 'words') return householdWordsSummary().then((t) => v(t));
   if (id === 'signin') return signInSummary().then((t) => v(t));
-  if (id === 'quick') return quickCommandsSummary().then((t) => v(t));
+  if (id === 'quick') return v('In Routines');
   if (id === 'switches') return switchesSummary().then((t) => v(t));
   if (id === 'calendar') return energySummary().then((t) => v(t ? `Energy budget ${t}` : ''));
   if (id === 'households') return householdsSummary().then((t) => v(t));
@@ -1538,7 +1540,7 @@ function index(state, id, extra = {}) {
   const group = (title, rows) => (rows.length ? h('section', { class: 'set-group', 'aria-label': title },
     h('h2', { class: 'set-group-title' }, title), ...rows) : '');
   const st = extra.status || {};
-  const sectionRow = (s) => row({ href: `#/settings/${s.id}`, name: s.name, glyph: s.icon, value: st[s.id], current: s.id === id });
+  const sectionRow = (s) => row({ href: s.href || `#/settings/${s.id}`, name: s.name, glyph: s.icon, value: st[s.id], current: s.id === id });
   const search = h('input', { type: 'search', placeholder: 'Search settings', 'aria-label': 'Search settings', autocomplete: 'off', value: lastQuery,
     oninput: (e) => { lastQuery = e.target.value; filterIndex(nav); },
     onkeydown: (e) => {
@@ -1638,7 +1640,7 @@ export async function settingsView(root, [section, sub], state) {
   } else {
     // A desktop: Settings › the page, over the list and the page beside it.
     page.append(h('header', { class: 'set-crumbs' }, h('h1', {}, h('span', { class: 'set-crumb-root' }, 'Settings'),
-      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, sec.name))),
+      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub) : sec.name))),
     h('div', { class: 'settings-layout' }, index(state, id, listParts()), body));
     // The longer words of the row pointed at or focused, beside the page (setting.js).
     // Not on Who can see what (4 Dec): its table takes the width, and opens its sentences in place.

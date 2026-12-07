@@ -440,7 +440,10 @@ def understood_view(hid=''):
     many = [{'id': 'household', 'name': 'Household'}, {'id': 'rivers', 'name': 'The Rivers'}] if UNDERSTOOD['many'] else []
     return {'household': hid, 'households': many, 'can_edit': True, 'house': True, 'enabled': True,
             'kinds': _und.catalogue_view(), 'blanks': _und.blanks_view(), 'max': _und.MAX_WORDINGS,
-            'wordings': [_und.wording_view(w) for w in _und_list(hid)], 'commands': q['commands'] if hid == 'household' else []}
+            'wordings': [_und.wording_view(w) for w in _und_list(hid)], 'commands': q['commands'] if hid == 'household' else [],
+            # 7 Dec: what was heard and not understood, and the phrases left to the agent (the end of Ready-made).
+            'heard': q['heard'] if hid == 'household' else [],
+            'blocked': [p for p in q['phrases'] if p['source'] == 'blocked'] if hid == 'household' else []}
 def understood_api(method, p, body, hid=''):
     UNDERSTOOD['asked'].append(hid)
     hid = hid if UNDERSTOOD['many'] and hid in ('household', 'rivers') else 'household'
