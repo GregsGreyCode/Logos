@@ -200,6 +200,8 @@ def test_a_repeat_or_undo_marks_the_turn_before_and_did_you_mean_marks_this_one(
     vl.set_opt_in("alex", True)
     c = vl.add_clip("alex", PCM, {"heard": "turn of the kitchen"})
     t0 = time.time()
+    if vl.week(t0) != vl.week(t0 + 400):          # minutes before the week changes: start early enough that
+        t0 -= 600                                  # every turn below falls in one week (failed Sunday 23:5x, 6 Dec)
     prev = vl.note_turn({}, device="pe1", text="turn of the kitchen", agent="home", now=t0)
     prev["user"], prev["clip"] = "alex", c["id"]
     vl.note_turn({}, device="pe1", text="turn off the kitchen", agent="home", now=t0 + 5)
