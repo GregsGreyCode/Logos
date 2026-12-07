@@ -47,9 +47,9 @@ const visible = (page) => page.evaluate(() => document.dispatchEvent(new Event('
   version.commit = 'def5678'; await visible(page); await page.waitForTimeout(800);
   ok(await page.locator('.screen-notes > .update-bar').isVisible(), 'desk: "Logos has been updated" is a card in the stack');
   // Can't reach Logos (reach.js): the server does not answer its look
-  await page.route('**/sw.js', (r) => r.abort());
+  await page.route('**/sw.js', (r) => r.abort()); await page.route('**/api/**', (r) => r.abort());   // nothing answers (7 Dec: one answer ends the wait)
   await page.evaluate(() => import('/ui/reach.js').then((r) => r.lost()));
-  await page.waitForSelector('.screen-notes > .reach-bar', { timeout: 6000 }).catch(() => {});
+  await page.waitForSelector('.screen-notes > .reach-bar', { timeout: 15000 }).catch(() => {});
   ok(await page.locator('.screen-notes > .reach-bar[role="alert"]').isVisible(), 'desk: "Can\'t reach Logos" is a card in the stack (role alert)');
   ok(await page.locator('.screen-notes > .update-bar[role="status"]').count() === 1, 'desk: the calm one is role status');
   let c = await cards(page);
@@ -69,7 +69,7 @@ const visible = (page) => page.evaluate(() => document.dispatchEvent(new Event('
   await visible(page); await page.waitForTimeout(600);
   ok(await page.locator('.screen-notes > .update-bar').count() === 0, 'desk: Later dismisses the update card (until the next start)');
   // Back: the warning goes by itself
-  await page.unroute('**/sw.js');
+  await page.unroute('**/sw.js'); await page.unroute('**/api/**');
   await page.evaluate(() => import('/ui/reach.js').then((r) => r.ok()));
   await page.waitForTimeout(300);
   ok(await page.locator('.screen-notes > .reach-bar').count() === 0, 'desk: the warning goes once the server answers');

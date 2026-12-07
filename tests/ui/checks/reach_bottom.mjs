@@ -20,13 +20,13 @@ const sideways = (page) => page.evaluate(() => document.documentElement.scrollWi
 const keyboard = (page, on) => page.evaluate((on) => {
   document.documentElement.classList.toggle('keyboard-open', on); window.dispatchEvent(new Event('resize')); }, on);
 async function cutOff(page) {                       // the server stops answering: the line comes up (reach.js)
-  await page.route('**/sw.js', (r) => r.abort());
+  await page.route('**/sw.js', (r) => r.abort()); await page.route('**/api/**', (r) => r.abort());   // nothing answers (7 Dec: one answer ends the wait)
   await page.evaluate(() => import('/ui/reach.js').then((r) => r.lost()));
-  await page.waitForSelector('.reach-bar', { timeout: 6000 }).catch(() => {});
+  await page.waitForSelector('.reach-bar', { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(300);
 }
 async function backOn(page) {
-  await page.unroute('**/sw.js');
+  await page.unroute('**/sw.js'); await page.unroute('**/api/**');
   await page.evaluate(() => import('/ui/reach.js').then((r) => r.ok()));
   await page.waitForTimeout(300);
 }

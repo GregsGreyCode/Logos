@@ -1,4 +1,5 @@
-// The server out of reach (23 Nov: Tailscale off on his phone, and the app failed quietly).
+// The server out of reach (23 Nov: Tailscale off on his phone, and the app failed quietly). The line waits for 10 s
+// without one answer (7 Dec: it came up too often as the app opened).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -17,9 +18,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // Open, then out of reach: a request fails and the line comes up.
   await ctx.setOffline(true);
   await page.evaluate(() => import('/ui/util.js').then((u) => u.api('/api/v2/activity')).catch(() => {}));
-  await page.waitForTimeout(1000);
-  ok(await page.locator('.reach-bar').count() === 0, `${n}: not at once (a restart of a few seconds does not flash it)`);
-  await page.waitForSelector('.reach-bar', { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(6000);
+  ok(await page.locator('.reach-bar').count() === 0, `${n}: not for the first seconds (7 Dec: a phone's Tailscale waking, a restart)`);
+  await page.waitForSelector('.reach-bar', { timeout: 9000 }).catch(() => {});
   ok(/Can.t reach Logos/.test(await page.locator('.reach-bar').textContent().catch(() => '')), `${n}: says it cannot reach Logos`);
   const box = await page.locator('.reach-bar').boundingBox();
   ok(box && box.x >= 10 && box.x + box.width <= w - 10, `${n}: fits the screen`);
@@ -32,10 +33,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.waitForTimeout(800);
   ok(await page.locator('.reach-bar').count() === 0, `${n}: gone once the server answers`);
 
+  // Out of reach for a few seconds only (a phone opening the app as its Tailscale link wakes): nothing is said.
+  await ctx.setOffline(true);
+  await page.evaluate(() => import('/ui/util.js').then((u) => u.api('/api/v2/activity')).catch(() => {}));
+  await page.waitForTimeout(5000);
+  await ctx.setOffline(false);
+  await page.waitForTimeout(7000);
+  ok(await page.locator('.reach-bar').count() === 0, `${n}: five seconds out of reach, then back: the line never shows`);
+
   // Opening the app while out of reach: the kept copy opens and says why.
   await ctx.setOffline(true);
   await page.reload().catch(() => {}); await page.waitForTimeout(500);
-  await page.waitForSelector('.reach-bar', { timeout: 8000 }).catch(() => {});
+  await page.waitForSelector('.reach-bar', { timeout: 16000 }).catch(() => {});
   ok(await page.locator('.topbar, .nav-links').count() > 0, `${n}: the app still opens`);
   ok(await page.locator('.reach-bar').count() === 1, `${n}: and says it cannot reach Logos`);
   await ctx.setOffline(false);
