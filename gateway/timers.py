@@ -653,6 +653,16 @@ def parse(text: Any) -> Optional[Command]:
                 return out(Command("alarm", clock=clock, morning=morning or "morning" in toks or "matin" in toks,
                                    alarm=True))
     # Setting one: "<verb> … timer …".
+    got = _set_said(toks)
+    if got is None:
+        # What speech to text made of "timer" ("a three minute time off for the eggs"), or no timer word at all
+        # ("start three minutes for the eggs"): only in a timer word's place, after a set verb (7 Dec).
+        mended = mend(toks)
+        got = _set_said(mended) if mended is not None else None
+    return out(got)
+
+
+def _set_said(toks: List[str]) -> Optional[Command]:
     hits = [i for i, t in enumerate(toks) if re.fullmatch(_TIMER, t) or (t == "compte" and toks[i + 1:i + 3] == ["a", "rebours"])]
     if len(hits) == 1:
         i = hits[0]
@@ -664,8 +674,131 @@ def parse(text: Any) -> Optional[Command]:
             return None
         got = _set_from(rest_before, after)
         if got is not None and got.seconds is not None:
-            return out(got)
+            return got
     return None
+
+
+# ── "timer", misheard (7 Dec) ───────────────────────────────────────────────────────────────────
+# Speech to text heard "timer" as "time off" in a request for a three and a half minute timer for the noodles. The
+# agent then said it had set the timer and had not. What Whisper-style recognisers make of "timer", taken as a
+# timer word only in the place a timer word takes: right after a set verb and a length ("set a 5 minute time
+# her"), or right after a set verb, before "for <length>" ("set a time off for 5 minutes"). "What time is it",
+# "time off work for 3 days", "take some time off" stay what they are.
+MISHEARD = (("time", "off"), ("time", "of"), ("time", "her"), ("time", "a"), ("time", "er"), ("time", "mer"),
+            ("tie", "mer"), ("timer", "s"), ("timor",), ("tymer",), ("timmer",))
+#: The verbs a mended request must start with (narrower than _SET: "i need 5 minutes time off" is not a timer).
+_MEND_VERB = ("set", "start", "put on", "put", "make", "create", "begin", "mets", "met", "lance", "demarre", "regle")
+#: … and those that may set one with no timer word at all ("start three minutes for the eggs"); not "run" or
+#: "make" ("run 5 minutes for the warm up").
+_BARE_VERB = ("set", "start", "put on", "put", "mets", "met", "lance", "demarre")
+_FOR_LABEL = ("for", "pour")
+
+
+def _verb(toks: Sequence[str], verbs: Sequence[str]) -> int:
+    """How many words the set verb at the start takes (0: none of ``verbs``)."""
+    for v in sorted(verbs, key=len, reverse=True):
+        w = v.split()
+        if list(toks[:len(w)]) == w:
+            return len(w)
+    return 0
+
+
+def mend(toks: Sequence[str]) -> Optional[List[str]]:
+    """The words with a misheard "timer" put right (or "timer" put in, where a set verb, a length and "for the
+    <name>" say it is one), or None when nothing here is a misheard timer request."""
+    toks = list(toks)
+    v = _verb(toks, _MEND_VERB)
+    if not v:
+        return None
+    for i in range(v, len(toks)):
+        for m in MISHEARD:
+            if tuple(toks[i:i + len(m)]) != m:
+                continue
+            if m == ("timer", "s"):
+                return toks[:i + 1] + toks[i + 2:]
+            before = toks[v:i]
+            while before and before[0] in ("a", "an", "the", "me", "us", "un", "une", "le"):
+                before = before[1:]
+            after = toks[i + len(m):]
+            fixed = toks[:i] + ["timer"] + after
+            if before and parse_duration(before) is not None:
+                return fixed                       # "start a three minute time off for the eggs"
+            if not before:
+                # "set a time off for 5 minutes (for the eggs)"; "set a time of 10 minutes" ("timer of")
+                rest = after[1:] if after[:1] in (["for"], ["of"], ["de"], ["pour"]) else \
+                    after if m[-1] in ("of", "off") else []
+                if any(parse_duration(rest[:k]) is not None for k in range(len(rest), 0, -1)):
+                    return fixed
+            return None
+    # No timer word: "<verb> [a] <length> for [the] <name>".
+    v = _verb(toks, _BARE_VERB)
+    if not v or any(re.fullmatch(_TIMERISH, t) for t in toks):
+        return None
+    for k in range(v + 1, len(toks) - 1):
+        if toks[k] not in _FOR_LABEL:
+            continue
+        length = toks[v:k]
+        while length and length[0] in ("a", "an", "un", "une") and parse_duration(length) is None:
+            length = length[1:]
+        label = clean_label(" ".join(toks[k + 1:]))
+        if length and label and parse_duration(length) is not None and any(t in _UNIT for t in length):
+            return toks[:k] + ["timer"] + toks[k:]
+    return None
+
+
+_LABEL_END = {"because", "as", "since", "so", "they", "theyre", "it", "its", "which", "that", "while", "when", "please",
+              "now", "then", "and", "but", "car", "parce", "qui", "quand", "et", "ils", "elles"}
+
+
+def parse_loose(text: Any) -> Optional[Command]:
+    """A new timer or alarm somewhere in longer words, for when an agent said it set one and did not (7 Dec): the
+    request as a whole (:func:`parse`), else each part of it between commas and full stops, else each run of words
+    from a set verb to the end. Only ``set`` and ``alarm``; None otherwise. Looser than :func:`parse` on purpose:
+    it is used only where the agent's own answer already says a timer was wanted."""
+    def new(c: Optional[Command]) -> Optional[Command]:
+        return c if c is not None and c.action in ("set", "alarm") else None
+    got = new(parse(text))
+    if got is not None:
+        return got
+    for part in re.split(r"[,.;!?\n]+|\s+(?:and|then|et|puis)\s+(?=(?:set|start|put|mets|lance)\b)", plain(text).lower()):
+        got = new(parse(part))
+        if got is not None:
+            return got
+    toks = normalise(text).split()
+    starts = {"set", "start", "put", "make", "create", "begin", "mets", "met", "lance", "demarre", "regle", "wake"}
+    for i, t in enumerate(toks):
+        if t in starts:
+            got = new(parse(" ".join(toks[i:i + MAX_WORDS])))
+            if got is not None:
+                return got
+    # Last: a timer word (or a misheard one) and exactly one length anywhere, the name after "for" ("start the timer
+    # thing, three minutes, it's for the eggs").
+    if len(toks) > 60 or not (any(re.fullmatch(_TIMER, t) for t in toks) or
+                              any(tuple(toks[i:i + len(m)]) == m for m in MISHEARD for i in range(len(toks)))):
+        return None
+    spans = []
+    i = 0
+    while i < len(toks):
+        hit = next((j for j in range(min(len(toks), i + 8), i, -1)
+                    if toks[j - 1] in _UNIT and parse_duration(toks[i:j]) is not None), None)
+        if hit is not None and toks[i] not in ("for", "pour"):
+            spans.append((i, hit))
+            i = hit
+        else:
+            i += 1
+    lengths = {parse_duration(toks[a:b]) for a, b in spans}
+    if len(lengths) != 1:
+        return None                                   # none, or two different lengths: not for Logos to choose
+    label = ""
+    for k, t in enumerate(toks):
+        if t in ("for", "pour") and not any(a <= k < b for a, b in spans):
+            words = toks[k + 1:k + 1 + MAX_LABEL_WORDS + 1]
+            cut = next((n for n, w in enumerate(words) if w in _LABEL_END), len(words))
+            words = words[:cut]
+            label = next((lab for n in range(len(words), 0, -1) for lab in [clean_label(" ".join(words[:n]))] if lab), "")
+            if label:
+                break
+    return Command("set", seconds=lengths.pop(), label=label, lang=lang_of(" ".join(toks)))
 
 
 def is_stop(text: Any) -> Tuple[bool, str]:

@@ -380,6 +380,11 @@ def tool_done(tool_name=None, args=None, result=None, turn_id=None, status=None,
         turn = _turns.get(turn_id)
         if turn is None:
             return None
+        # Every tool the turn called, by its bare name only (for the timer check below, 7 Dec). One that failed or
+        # said it was not done is not counted: it backs nothing.
+        failed = status not in (None, "ok", "success") or _NOT_DONE.search(str(result or "")[:160])
+        if not failed and len(turn.setdefault("tools", [])) < 50:
+            turn["tools"].append(_bare(tool_name))
         ok = status in (None, "ok", "success") and not str(result or "").lstrip().startswith("Not done")
         if tool == "set_lights":
             turn["lights"].append(dict(args or {}) if ok else None)
@@ -397,6 +402,9 @@ def reply_out(response_text=None, turn_id=None, **_):
     words could be a quick command; if so its question ends the reply (nothing is learnt before a yes)."""
     if turn_id is None or not isinstance(response_text, str) or not response_text.strip():
         return None
+    checked = _timer_checked(response_text, turn_id)
+    if checked is not None:
+        return checked
     with _lock:
         turn = _turns.get(turn_id)
         if not turn or turn.get("offered") or turn["other"] or len(turn["lights"]) != 1 or turn["lights"][0] is None:
@@ -415,6 +423,52 @@ def reply_out(response_text=None, turn_id=None, **_):
     if not question:
         return None
     return f"{cut or text}\n\n{question}"
+
+
+# ── a timer said to be set, and not set (7 Dec) ──────────────────────────────────────────────
+# At the speaker an agent said it had set a kitchen timer without calling set_timer, and
+# later told how long was left on it, again without a tool: no timer existed. The speaker's own turns are checked by
+# Logos (gateway/voice_converse.py). In a chat, a reply that mentions a timer, an alarm or a reminder in a turn that
+# called no timer tool is shown to Logos first (``op: timer_claim``: the person's words, the reply, the names of the
+# tools called): when the reply says one was set, or what is left on one, Logos sets it itself from the person's
+# words (or reads the real timers) and its words are sent instead ("Done by Logos"); when it cannot tell what to
+# set, a plain line says it was not set. Anything else, or Logos not answering: the reply goes as written.
+_TIMERISH = re.compile(r"\b(?:timers?|alarms?|remind(?:er|ers)?|countdowns?|minuteurs?|r[ée]veils?|rappels?|"
+                       r"rappellerai|alarmes?)\b", re.I)
+_TIMER_TOOLS = ("set_timer", "list_timers", "cancel_timer")
+_NOT_DONE = re.compile(r"(?:^|[\s\"'{\[:])not done:|[\"']done[\"']\s*:\s*false\b", re.I)
+
+
+def _bare(name) -> str:
+    return str(name or "").strip().lower().rsplit("__", 1)[-1].rsplit(".", 1)[-1][:64]
+
+
+def _timer_checked(text: str, turn_id):
+    """The reply to send instead of ``text`` (see above), or None: send it as written. Never raises."""
+    try:
+        with _lock:
+            turn = _turns.get(turn_id)
+            if not turn or turn.get("timer_checked"):
+                return None
+            turn["timer_checked"] = True
+            tools = list(turn.get("tools") or [])
+            words, chat_id = turn.get("words") or "", turn.get("chat_id") or ""
+            session_id = turn.get("session_id") or ""
+        if session_id.startswith("voice-") or not chat_id or not words or not _TIMERISH.search(text):
+            return None                      # the speaker: Logos checks it there; not a chat; nothing about timers
+        if "set_timer" in tools:
+            return None                      # set by its tool: whatever it says is backed
+        out = _post({"op": "timer_claim", "text": words[:MAX_TEXT], "reply": text[:2000], "tools": tools[:50],
+                     "chat_id": chat_id})
+        instead = str(out.get("reply") or "").strip() if isinstance(out, dict) else ""
+        if not instead:
+            return None
+        if out.get("how") in ("set", "read"):
+            expect_reply(chat_id, instead)   # Logos's own words: "Done by Logos" on the message
+        return instead
+    except Exception as e:
+        logger.info("fast home: the timer check was not made (%s)", type(e).__name__)
+        return None
 
 
 def turn_done(turn_id=None, **_):

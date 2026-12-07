@@ -84,6 +84,14 @@ for _why, _words in (("model_off_game", "the AI computer was busy with a game"),
                      ("not_backed", "the agent said something was done that it had not done")):
     _add(f"speaker.not_answered.{_why}", "speaker", "agent", "problem",
          "{n} request{s} not answered because " + _words, f"kind=voice&why={_why}")
+# 7 Dec: the agent said a timer was set (or what was left on one) and no timer tool ran. Logos did it itself, or said
+# it was not set: counted either way, as the agent's ("said it did something it did not").
+_add("speaker.claimed_no_tool", "speaker", "agent", "problem",
+     ("1 time the agent said it set or checked a timer without doing it",
+      "{n} times the agent said it set or checked a timer without doing it"), "kind=voice&why=claimed_no_tool")
+_add("chat.claimed_no_tool", "chat", "agent", "problem",
+     ("1 time the agent said it set or checked a timer without doing it",
+      "{n} times the agent said it set or checked a timer without doing it"), "kind=chat&why=claimed_no_tool")
 _add("speaker.not_answered.unknown", "speaker", "agent", "problem", "{n} request{s} not answered, with no reason kept",
      "kind=voice&outcome=failed")
 _add("speaker.slow", "speaker", "agent", "problem",
@@ -175,12 +183,17 @@ def from_records(records: Iterable[Mapping[str, Any]]) -> List[Item]:
     then the AI computer was off (why it was not answered). Chat messages are counted from their runs."""
     out: List[Item] = []
     for r in records:
-        if r.get("where") != "speaker":
-            continue
         agent, at, rid = str(r.get("agent") or ""), float(r.get("at") or 0), "request:" + str(r.get("id") or "")
         outcome, why = r.get("outcome"), r.get("reason")
+        claimed = why == "claimed_no_tool" and r.get("where") in ("speaker", "chat")
+        if claimed:
+            out.append((f"{r['where']}.claimed_no_tool", agent, at, rid))     # a timer claimed, no tool (7 Dec)
+        if r.get("where") != "speaker":
+            continue
         key = ""
-        if outcome == "not_answered":
+        if claimed:
+            pass
+        elif outcome == "not_answered":
             key = f"speaker.not_answered.{why if why in _NOT_ANSWERED else 'unknown'}"
         elif outcome == "in_chat":
             key = {"took_too_long": "speaker.slow", "private": "speaker.private"}.get(why, "")

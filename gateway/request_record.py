@@ -85,7 +85,10 @@ STAGE_OUTCOMES = {
 }
 OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_answered", "not_for_me", "refused")
 REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
-           "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word")
+           "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word", "claimed_no_tool")
+#: The agent said a timer was set, or what is left on one, and no timer tool ran in its turn (7 Dec): Logos set it or
+#: read the real timers itself (``handled_by: logos``, ``done``), or said plainly it was not set (``not_answered``).
+CLAIMED = "claimed_no_tool"
 MODEL = ("on", "off", "unknown")
 #: The heard stage's own words (gateway/stt.py ``listening``): why listening stopped, and why its end was dropped.
 STOPPED = ("pause", "limit", "complete")
@@ -220,6 +223,7 @@ AGENT_ENDS = {
     "slow": ("slow", "in_chat", "took_too_long"),
     "private_held": ("held", "in_chat", "private"),            # gateway/speaker_privacy.py OUTCOME
     "unbacked": ("not_said", "not_answered", "not_backed"),     # gateway/claim_guard.py OUTCOME
+    "timer_unbacked": ("not_said", "not_answered", CLAIMED),     # gateway/voice_converse.py TIMER_UNBACKED
     "failed": ("failed", "not_answered", "agent_failed"),
     "down": ("not_reached", "not_answered", "agent_down"),
     "not_for_me": ("not_for_me", "not_for_me", ""),
@@ -259,6 +263,12 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
         row.update(handled_by="nobody", outcome="not_for_me", reason="no_wake_word")
     elif end == "refused":
         row.update(handled_by="nobody", outcome="refused", reason=reason or "voice_not_allowed")
+    elif end == "timer_by_logos":
+        # The agent claimed it and did not (7 Dec): its answer was not said; Logos did what it claimed.
+        path.append({"stage": "agent", "outcome": "not_said", "model": model or "unknown", "filler": filler,
+                     "tools": tools, "reason": CLAIMED})
+        path.append({"stage": "logos", "outcome": "done", "handler": "timer", "tried": tried})
+        row.update(handled_by="logos", outcome="done", reason=CLAIMED)
     elif end in ("off", "down") and not handed:
         why = reason or ("agent_down" if end == "down" else "model_off")
         path.append({"stage": "agent", "outcome": "not_reached" if end == "down" else "not_handed", "reason": why,
@@ -295,6 +305,17 @@ def chat_record(*, agent: str, at: float, seconds: float, tried: Any = (), handl
     return row
 
 
+def chat_claim_record(*, agent: str, at: float, done: bool, tools: int = 0) -> Dict[str, Any]:
+    """A chat reply that said a timer was set (or what is left on one) with no timer tool in its turn (7 Dec): not
+    sent as written; Logos did it itself (``done``) or said it was not set."""
+    path: List[Dict[str, Any]] = [{"stage": "agent", "outcome": "not_said", "tools": tools, "reason": CLAIMED}]
+    if done:
+        path.append({"stage": "logos", "outcome": "done", "handler": "timer", "tried": ["timer"]})
+    path.append({"stage": "answer", "outcome": "chat"})
+    return {"where": "chat", "agent": agent, "at": at, "seconds": 0, "path": path, "reason": CLAIMED,
+            "handled_by": "logos" if done else "agent", "outcome": "done" if done else "not_answered"}
+
+
 # ── in words ────────────────────────────────────────────────────────────────────────────────
 
 HANDLER_WORDS = {"timer": "timer", "basic": "time, date or volume", "routine": "routine", "list": "list",
@@ -312,6 +333,7 @@ REASON_WORDS = {
     "permission_off": "answering at the speaker is turned off for {name} in Permissions",
     "voice_not_allowed": "{name} answers only its own people at the speaker",
     "no_wake_word": "it was heard without the wake word",
+    "claimed_no_tool": "{name} said a timer was set or read without using its timer tools",
 }
 WHERE_WORDS = {"speaker": "House speaker", "chat": "Chat message"}
 WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "follow_up": "A follow-up, without its name",
@@ -351,7 +373,7 @@ def detail(rec: Mapping[str, Any], name: str) -> str:
     outcome, why = rec.get("outcome"), _why(str(rec.get("reason") or ""), name)
     kind = _handler(rec)
     if rec.get("handled_by") == "logos":
-        return f"Logos asked which one ({kind})" if outcome == "asked" else f"Done by Logos ({kind})"
+        return f"Logos asked which one ({kind})" if outcome == "asked" else f"Done by Logos ({kind})" + (f": {why}" if why else "")
     if outcome == "answered":
         return f"Answered by {name}"
     if outcome == "in_chat":
@@ -437,7 +459,8 @@ def with_runs(runs: List[Dict[str, Any]], records: List[Mapping[str, Any]], name
         if rec.get("where") == "chat":
             if rec.get("handled_by") != "logos":
                 continue
-        elif rec.get("handled_by") == "agent":
+        elif rec.get("handled_by") == "agent" or rec.get("reason") == CLAIMED:
+            # The agent took it (or took it and Logos then did what it only said it did: its run is there too).
             near = [r for r in voice if id(r) not in used and -MATCH_BEFORE_S <= r["start"] - rec["at"] <= MATCH_AFTER_S]
             if near:
                 run = min(near, key=lambda r: abs(r["start"] - rec["at"]))
@@ -445,6 +468,8 @@ def with_runs(runs: List[Dict[str, Any]], records: List[Mapping[str, Any]], name
                 run["request"] = _shown(rec, name)
                 if pill != "done":
                     run["outcome"], run["why"] = pill, str(rec.get("reason") or "")
+                elif rec.get("reason") == CLAIMED:
+                    run["why"] = CLAIMED                 # what failed and why opens these rows (&why=…)
                 continue
         secs = float(rec.get("seconds") or 0)
         tools = sum(int(s.get("tools") or 0) for s in rec.get("path") or [] if s.get("stage") == "agent")

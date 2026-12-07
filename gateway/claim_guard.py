@@ -22,6 +22,10 @@ service's own result, so it needs no check):
 :data:`COULD_NOT` instead of the claim. When the turn's events were not seen to the end (``Seen.complete`` false)
 there is no evidence either way and nothing is held back: a diagnostics gap never mutes the speaker.
 
+7 Dec: timers too (families ``timer`` and ``timer_left``, below :func:`claims`): an answer that says a timer, an
+alarm or a reminder was set, or what is left on one, with no timer tool in its turn. For those Logos does not say
+:data:`COULD_NOT`: it sets the timer itself, or reads the real ones (gateway/timers_api.py ``instead``).
+
 Off with ``LOGOS_SPEAKER_CLAIM_GUARD=off`` (default on). Nothing here keeps or logs what was said.
 """
 from __future__ import annotations
@@ -32,7 +36,7 @@ from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Set
 
 ENV = "LOGOS_SPEAKER_CLAIM_GUARD"
 OUTCOME = "unbacked"                    # the turn's outcome in the speaker's timings and metrics
-FAMILIES = ("vacuum", "light", "switch", "scene")
+FAMILIES = ("vacuum", "light", "switch", "scene", "timer", "timer_left")      # the last two: 7 Dec, below
 
 #: Said instead of a claim nothing backs.
 COULD_NOT = "I couldn't do that just now. Try saying it again."
@@ -56,7 +60,13 @@ _BACKS = {
     "light": ("set_lights", "activate_scene", "set_switches", "undo_quick_command"),
     "switch": ("set_switches", "set_lights", "activate_scene", "undo_quick_command"),
     "scene": ("activate_scene", "set_lights", "undo_quick_command"),
+    # 7 Dec: a timer is set only by set_timer; what is on the timers is known from any timer tool. A reminder may also
+    # be a scheduled job or a calendar entry: see _BACKS_ALSO.
+    "timer": ("set_timer",),
+    "timer_left": ("list_timers", "set_timer", "cancel_timer"),
 }
+#: A tool whose name has one of these words backs a ``timer`` claim too ("I'll remind you at 6": a scheduled job).
+_BACKS_ALSO = {"timer": ("cron", "remind", "schedule", "calendar", "event")}
 
 
 def _bare(tool: Any) -> str:
@@ -66,12 +76,13 @@ def _bare(tool: Any) -> str:
 def families_of(tool: Any) -> FrozenSet[str]:
     """The families a call of ``tool`` backs (empty for any other tool)."""
     name = _bare(tool)
-    return frozenset(f for f, tools in _BACKS.items() if name in tools)
+    return frozenset(f for f, tools in _BACKS.items()
+                     if name in tools or any(w in name for w in _BACKS_ALSO.get(f, ())))
 
 
 #: How the house service begins the result of a command it did not do (gateway/house_service.py handle), seen near the
 #: start of hermes's preview of it, however it is wrapped (``{"result": "Not done: …"}``).
-_NOT_DONE = re.compile(r"(?:^|[\s\"'{\[:])not done:", re.I)
+_NOT_DONE = re.compile(r"(?:^|[\s\"'{\[:])not done:|[\"']done[\"']\s*:\s*false\b", re.I)   # Logos's tools: {"done": false}
 
 
 def failed_result(preview: Any) -> bool:
@@ -89,6 +100,7 @@ class Seen:
         self.failed: Dict[str, int] = {}
         self.calls = 0
         self.complete = False
+        self.asked = ""             # the request (7 Dec): "3 minutes left" is about a timer when the request was
 
     def see(self, tool: Any, preview: Any = "") -> None:
         self.calls += 1
@@ -104,8 +116,7 @@ class Seen:
     @property
     def families(self) -> Set[str]:
         """The families a call of the turn backs: started, and not failed."""
-        return {f for f, tools in _BACKS.items()
-                if any(self.started.get(t, 0) > self.failed.get(t, 0) for t in tools)}
+        return {f for name, n in self.started.items() if n > self.failed.get(name, 0) for f in families_of(name)}
 
     def backed(self, family: str) -> bool:
         return family in self.families
@@ -212,7 +223,7 @@ def _clauses(text: str) -> List[str]:
     return out
 
 
-def claims(text: str) -> List[str]:
+def claims(text: str, asked: str = "") -> List[str]:
     """The families of house action ``text`` says the agent just did or is doing, in :data:`FAMILIES` order."""
     found: Set[str] = set()
     clauses = _clauses(text)
@@ -222,7 +233,89 @@ def claims(text: str) -> List[str]:
                 found.add(family)
     if "vacuum" not in found and any(_VAGUE_DOING.search(c) for c in clauses) and _ANY_ROBOT.search(str(text or "")):
         found.add("vacuum")
+    found |= set(timer_claims(text, asked))
     return [f for f in FAMILIES if f in found]
+
+
+# ── timers, alarms, reminders (7 Dec) ────────────────────────────────────────────────────────────────────────
+# At the speaker the household agent said it had set a kitchen timer, with no tool call, then told how long was left
+# on it, with none either: no timer existed, nothing rang, the dinner overcooked. Here the evidence is as plain as for the lights: a timer is set only by set_timer
+# (or by Logos itself), and what is left on one is known only from list_timers. Two families:
+#
+# - ``timer``: the answer says a timer, an alarm or a reminder *was set or is running* ("I've set a 10 minute
+#   timer.", "Pasta timer set for 8 minutes.", "Your timer is running.", "I'll remind you in 20 minutes.").
+#   Backed by a set_timer call that did not fail (a reminder: also a scheduled job, cronjob).
+# - ``timer_left``: the answer tells what is on the timers ("3 minutes left on the pasta timer", "your timer
+#   finished a moment ago", "you have no timers"). Backed by any timer tool of the turn.
+#
+# What Logos does about one (sets the timer itself, or reads the real ones) is gateway/timers_api.py ``instead``.
+TIMER_FAMILIES = ("timer", "timer_left")
+_TIMER_THING = r"(?:timers?|alarms?|reminders?|countdowns?|minuteurs?|r[ée]veils?|rappels?|alarmes?)"
+_TIMER_NO = re.compile(
+    r"\?|\b(can(?:no|')t|cannot|could(?: no|n')t|unable|didn't|did not|haven't|have not|hasn't|wasn't|isn't|won't|"
+    r"don't|do not|not able|no way|shall i|should i|want me|like me|would you|do you want|if you|once you|"
+    r"ne peux pas|n'ai pas|pas pu|veux-tu|voulez-vous|dois-je|si tu)\b|"
+    rf"\b(?:no|any|aucun|aucune)\s+(?:\w+\s+)?{_TIMER_THING}", re.I)       # "you have no timers running": not a set
+_SET_CLAIMS = [
+    # "I've set a 10 minute timer for the pasta." / "I've started a timer." / "I set an alarm for 7."
+    _c(rf"\b(?:i(?:'ve| have)?|we(?:'ve| have))\s+(?:just\s+|now\s+|also\s+|already\s+)?(?:set(?: up)?|started|put on|created|"
+       rf"made|scheduled)\b[^.!]*\b{_TIMER_THING}\b"),
+    # "Timer set for 8 minutes." / "Noodle timer set." / "Alarm set for 7 AM." / "Done, pasta timer started."
+    _c(rf"^(?:(?:ok(?:ay)?|sure|done|got it|right|all right|alright|no problem|there you go|yes)[\s,!.]+)*(?:\w+[\s-]+){{0,4}}?"
+       rf"{_TIMER_THING}\s+(?:is\s+|has been\s+|now\s+)?(?:set|started|running)\b"),
+    # "Your egg timer is running." / "The timer's set." / "Your alarm is set for 7."
+    _c(rf"\b{_TIMER_THING}(?:'s|\s+is|\s+has been|\s+are|\s+have been)\s+(?:now\s+)?(?:set|running|started|going|ticking|"
+       rf"counting down|on)\b"),
+    # "Setting a 3 minute timer now." / "Starting your pasta timer."
+    _c(rf"^(?:(?:ok(?:ay)?|sure|right|done)[\s,!.]+)*(?:setting|starting)\s+(?:a|an|the|your|up)\b[^.!]*\b{_TIMER_THING}\b"),
+    # "I'll remind you in 20 minutes." / "I'll let you know when the 10 minutes are up."
+    _c(r"\bi(?:'ll| will)\s+(?:remind you|let you know|give you a shout|tell you|ring|alert you|ping you)\b[^.!]*"
+       r"\b(?:in (?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|half)\b|"
+       r"when (?:the )?(?:time|timer|\d+|[a-z]+ minutes?)|(?:minutes?|hours?|seconds?) (?:are|is) up)"),
+    # French: "J'ai réglé un minuteur de 10 minutes." / "Minuteur lancé." / "Le minuteur est lancé."
+    _c(rf"\b(?:j'ai|je viens de|on a)\s+(?:r[ée]gl[ée]r?|mis|mettre|lanc[ée]r?|programm[ée]r?|d[ée]marr[ée]r?|cr[ée]{{1,2}}r?)\b[^.!]*\b{_TIMER_THING}\b"),
+    _c(rf"\b{_TIMER_THING}\s+(?:est\s+)?(?:r[ée]gl[ée]e?|lanc[ée]e?|programm[ée]e?|d[ée]marr[ée]e?|en cours|activ[ée]e?)\b"),
+    _c(r"\bje te (?:le )?rappellerai\b|\bje te pr[ée]viens (?:dans|quand)\b"),
+]
+_LENGTH_LEFT = r"(?:\d+(?:[.,]\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|" \
+               r"forty|fifty|half|a few|a couple of)\b[^.!]{0,40}?\b(?:seconds?|minutes?|mins?|hours?|secondes?|heures?)\b"
+_LEFT_CLAIMS = [
+    # "You've got 4 minutes left on the rice timer." / "About 2 minutes to go."
+    _c(rf"\b{_LENGTH_LEFT}[^.!]{{0,30}}?\b(?:left|remaining|to go|still to go)\b"),
+    # "The timer has 3 minutes left." / "There are 2 minutes remaining."
+    _c(rf"\b(?:left|remaining)\b[^.!]{{0,20}}\b(?:is|are|has|have|of)\b[^.!]{{0,10}}{_LENGTH_LEFT}"),
+    # "The rice timer finished just now." / "Your alarm went off." / "The timer is done."
+    _c(rf"\b{_TIMER_THING}\b[^.!]{{0,40}}\b(?:finished|went off|has gone off|ended|rang|is up|ran out|is done|was done|"
+       rf"has (?:just )?(?:finished|ended|rung|run out)|already (?:finished|ended|rang|gone off))\b"),
+    # "You have no timers running." / "There aren't any timers." / "No timers are set."
+    _c(rf"\b(?:no|aren't any|isn't any|don't have any|do not have any|zero)\s+(?:\w+\s+)?{_TIMER_THING}\b"),
+    # French: "Il reste 3 minutes sur le minuteur." / "Le minuteur a sonné." / "Aucun minuteur en cours."
+    _c(rf"\bil (?:te |vous |nous )?reste\b[^.!]{{0,20}}{_LENGTH_LEFT}"),
+    _c(rf"\b{_TIMER_THING}\b[^.!]{{0,30}}\b(?:a sonn[ée]|est termin[ée]e?|est fini|s'est arr[êe]t[ée])\b"),
+    _c(rf"\baucun(?:e)?\s+{_TIMER_THING}\b"),
+]
+_ABOUT_TIMERS = _c(rf"\b{_TIMER_THING}\b")
+
+
+def timer_claims(text: str, asked: str = "") -> List[str]:
+    """The timer families ``text`` claims (:data:`TIMER_FAMILIES` order). A sentence that asks, offers or says it
+    could not claims nothing; "time left" counts only when the answer, or the request ``asked`` (when given), is
+    about a timer ("3 minutes left" alone may be about the oven or a film)."""
+    found: Set[str] = set()
+    whole = str(text or "").replace("’", "'")
+    about = bool(_ABOUT_TIMERS.search(whole)) or bool(_ABOUT_TIMERS.search(str(asked or "")))
+    for sentence in _SENTENCE.findall(whole):
+        s = sentence.strip(" \t\"'“”‘’«»()[]*_")
+        if not s:
+            continue
+        set_ok = not _TIMER_NO.search(s)
+        if set_ok and any(p.search(s) for p in _SET_CLAIMS):
+            found.add("timer")
+        # "You have no timers" is itself the claim: only a question is left out here.
+        if "?" not in s and about and any(p.search(s) for p in _LEFT_CLAIMS):
+            found.add("timer_left")
+    return [f for f in TIMER_FAMILIES if f in found]
+
 
 
 def unbacked(text: str, seen: Optional[Seen], env: Optional[Mapping[str, str]] = None) -> str:
@@ -230,7 +323,7 @@ def unbacked(text: str, seen: Optional[Seen], env: Optional[Mapping[str, str]] =
     the turn's calls are not known for certain (``seen`` missing or not complete)."""
     if not enabled(env) or seen is None or not seen.complete:
         return ""
-    for family in claims(text):
+    for family in claims(text, getattr(seen, "asked", "")):
         if not seen.backed(family):
             return family
     return ""
@@ -241,7 +334,7 @@ def looks_unbacked(sentence: str, seen: Optional[Seen], env: Optional[Mapping[st
     the end of the turn (when a call may yet be seen, or not). Any other sentence is said at once, as before."""
     if not enabled(env) or seen is None:
         return False
-    return any(not seen.backed(f) for f in claims(sentence))
+    return any(not seen.backed(f) for f in claims(sentence, getattr(seen, "asked", "")))
 
 
 # ── one more try, with thinking (5 Dec) ─────────────────────────────────────────────────────────────────────
@@ -286,6 +379,8 @@ def retry_for(text: str, seen: Optional[Seen], offered: Iterable[str] = FAMILIES
     if not retry_enabled(env) or seen is None or not seen.complete:
         return ""
     family = unbacked(text, seen, env)
+    if family in TIMER_FAMILIES:
+        return ""                       # Logos sets the timer, or reads the real ones, itself: no second pass (7 Dec)
     if family:
         return family
     if seen.calls == 0:
@@ -300,7 +395,8 @@ def looks_refusal(sentence: str, seen: Optional[Seen], env: Optional[Mapping[str
     return retry_enabled(env) and seen is not None and seen.calls == 0 and bool(refuses(sentence))
 
 
-_WHAT = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switch or plug", "scene": "a scene"}
+_WHAT = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switch or plug", "scene": "a scene",
+         "timer": "a timer", "timer_left": "the timers"}
 
 
 def retry_note(said: str, family: str) -> str:
@@ -318,3 +414,33 @@ def chat_note(said: str, family: str) -> str:
     what = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switch or plug", "scene": "a scene"}.get(family, "the house")
     return (f"Not said aloud: “{said.strip()}” No command for {what} went through in that turn, so the speaker said "
             f"“{COULD_NOT}” instead. Nothing was changed.")
+
+
+#: Said when an answer claims a timer no tool set, and Logos could not tell from the request what to set (7 Dec).
+DID_NOT_SET = {"timer": "I didn't set that timer. Say it again and I'll set it.",
+               "alarm": "I didn't set that alarm. Say it again and I'll set it.",
+               "reminder": "I didn't set that reminder. Say it again with a time and I'll set a timer."}
+DID_NOT_SET_FR = {"timer": "Je n'ai pas lancé ce minuteur. Redis-le et je le lance.",
+                  "alarm": "Je n'ai pas réglé ce réveil. Redis-le et je le règle.",
+                  "reminder": "Je n'ai pas créé ce rappel. Redis-le avec une durée et je lance un minuteur."}
+
+
+def did_not_set(said: str, lang: str) -> str:
+    """The honest line for a timer, an alarm or a reminder claimed and not set, as the answer named it."""
+    s = str(said or "").lower()
+    kind = ("alarm" if re.search(r"\b(?:alarms?|r[ée]veils?|alarmes?)\b", s) and not re.search(r"\b(?:timers?|minuteurs?)\b", s)
+            else "reminder" if re.search(r"\b(?:remind|reminders?|rappel|rappels|rappellerai)\b", s)
+            and not re.search(r"\b(?:timers?|minuteurs?)\b", s) else "timer")
+    return (DID_NOT_SET_FR if lang == "fr" else DID_NOT_SET)[kind]
+
+
+def timer_note(said: str, family: str, instead: str, how: str) -> str:
+    """For the agent's chat (and so its session): an answer about timers that no timer tool backed, and what Logos
+    said instead. ``how``: ``set`` (Logos set it itself), ``read`` (Logos read the real timers), ``honest``."""
+    did = {"set": "so Logos set the timer itself",
+           "read": "so Logos read the real timers",
+           "honest": "and Logos could not tell what to set, so nothing was set"}.get(how, "")
+    tool = "set_timer" if family == "timer" else "list_timers"
+    return (f"Not said aloud: “{said.strip()}” No {tool} call went through in that turn, {did}, and said "
+            f"“{instead.strip()}” instead. Use set_timer and list_timers for timers; never say one is set or how "
+            f"long is left without them.")

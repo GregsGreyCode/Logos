@@ -1390,6 +1390,9 @@ async def handle_agent(request: Any) -> Any:
     if op == "timer":                     # the agent's set_timer / list_timers / cancel_timer (gateway/timers_api.py)
         from gateway import timers_api
         return web.json_response(await timers_api.agent_op(request.app, agent, body))
+    if op == "timer_claim":               # a chat reply that says a timer was set, with no timer tool (7 Dec)
+        from gateway import timers_api
+        return web.json_response(await timers_api.claim_in_chat(request.app, agent, body))
     if op == "routine":                # the agent's list / create / change / delete (gateway/routines_api.py)
         from gateway import routines_api
         return web.json_response(await routines_api.agent_op(request.app, agent, body))
