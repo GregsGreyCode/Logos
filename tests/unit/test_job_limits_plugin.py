@@ -143,7 +143,7 @@ def test_three_refusals_of_the_same_call_stop_the_task(tmp_path, monkeypatch):
     hermes's step cap. Three refusals now stop the task: no more tools, and the next request goes without them."""
     jl = load(tmp_path, monkeypatch)
     jl._remember(session_id="check", platform="cron", user_message=MARKED)
-    page = {"path": "inbox/2026-12-04.md"}
+    page = {"path": "inbox/2026-01-15.md"}
     got = [jl._check(tool_name="read_file", args=dict(page), session_id="check") for _ in range(6)]
     assert got[:3] == [None, None, None]
     assert "Not run: you have already made this exact call" in got[3]["message"] and "now stopped" not in got[3]["message"]
@@ -161,7 +161,7 @@ def test_three_refusals_of_the_same_call_stop_the_task(tmp_path, monkeypatch):
     assert request["tools"]                                                        # the original is not changed
     assert jl.strip_tools(request=request, session_id="another") is None
     # A scheduled job stopped this way ends as a failure with a fixed reason, never with what the model said.
-    final = jl._finish(response_text="I've been stuck in a loop trying to read inbox/2026-12-04.md...",
+    final = jl._finish(response_text="I've been stuck in a loop trying to read inbox/2026-01-15.md...",
                        session_id="check", platform="cron")
     assert final.split("\n")[0] == "[CRON_FAILURE]" and final.split("\n", 1)[1] == jl.EVIDENCE["loop"]
     log = (tmp_path / "logs" / "job-limits.log").read_text()
