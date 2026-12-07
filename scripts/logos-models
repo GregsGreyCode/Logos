@@ -27,6 +27,12 @@ watcher applies a change within about 10 seconds and restarts llama-swap by itse
   scripts/logos-models pc files                    the .gguf files the PC has
   scripts/logos-models pc download [<id>]          the models the PC can be asked to download; with an id, ask for it
   scripts/logos-models pc download-stop <id>       stop asking (what was fetched stays on the PC)
+  scripts/logos-models pc games                    the games by process name, the names never a game, and
+                                                   the largest programs the PC last saw running
+  scripts/logos-models pc games add|remove <name>  a process name (as Task Manager shows it, .exe or not)
+                                                   the PC counts as a game: the model and downloads stop
+  scripts/logos-models pc games never|allow <name> a name that is never a game (a launcher, say), or not any more
+  scripts/logos-models pc games look               ask the PC what runs now (it says within about 20 seconds)
   scripts/logos-models pc link <Logos address>     link the PC: prints one line to paste into PowerShell there
 
 Paid providers are switched on by API keys in ~/.config/logos/models.env, for example:
@@ -167,6 +173,27 @@ def pc(args):
             mp.ask_download(args[1]); print("asked: the PC starts within about 10 seconds; `scripts/logos-models pc` shows how far it is")
         elif args[:1] == ["download-stop"] and len(args) == 2:
             mp.cancel_download(args[1]); print("no longer asked for; what the PC fetched stays there")
+        elif args[:1] == ["games"]:
+            how = {"add": (mp.add_game, "games"), "remove": (mp.remove_game, "games"),
+                   "never": (mp.add_game, "not_games"), "allow": (mp.remove_game, "not_games")}
+            if len(args) >= 3 and args[1] in how:
+                fn, kind = how[args[1]]
+                fn(" ".join(args[2:]), kind)
+            elif args[1:] == ["look"]:
+                mp.ask_look(); print("asked: the PC says what runs within about 20 seconds")
+                return 0
+            elif len(args) != 1:
+                print(__doc__); return 2
+            v = mp.view()
+            print("games: " + (", ".join(v["games"]) or "none besides the PC's own rule (programs in games folders)"))
+            if v["not_games"]:
+                print("never a game: " + ", ".join(v["not_games"]))
+            if v["game"]:
+                print(f"running now as a game: {v['game']}")
+            if v["running_now"]:
+                ago = int(time.time() - (v["running_now_at"] or 0))
+                print(f"largest programs on the PC {ago // 60} min ago: " + ", ".join(v["running_now"]))
+            return 0
         elif args[:1] == ["files"] and len(args) == 1:
             for f in mp.view()["files"]:
                 print(f"{f['size'] / 2**30:6.1f} GB  {f['path']}")
@@ -182,7 +209,7 @@ def pc(args):
         print("linked; the PC's watcher has not called yet")
     else:
         ago = int(time.time() - v["seen_at"])
-        state = "a game is running, the model is off" if v["game"] else ("llama-swap running" if v["running"] else "llama-swap not running")
+        state = f"a game, {v['game']}, is running, the model is off" if v["game"] else ("llama-swap running" if v["running"] else "llama-swap not running")
         print(f"PC heard {ago} s ago ({state}); settings {'applied' if v['applied'] else 'not applied yet'}"
               + ("" if v["heard"] else "; QUIET: is the watcher running?"))
         if v.get("watcher_state") == "updating":
@@ -191,7 +218,8 @@ def pc(args):
             print(f"the PC's watcher is old (version {v['watcher'] or '?'}, Logos serves {v['watcher_served']}): run the setup line again"
                   + (f"; the PC said: {v['watcher_error']}" if v.get("watcher_error") else ""))
     for d in v.get("downloads") or []:
-        print(f"  downloading {d['name']}: {d['got'] / 2**30:.1f} of {d['size'] / 2**30:.1f} GB ({d['state']})")
+        state = f"paused while {d.get('game') or 'a game'} runs" if d["state"] == "paused" else d["state"]
+        print(f"  downloading {d['name']}: {d['got'] / 2**30:.1f} of {d['size'] / 2**30:.1f} GB ({state})")
         if v["error"]:
             print(f"the PC left out: {v['error']}")
     for m in v["models"]:

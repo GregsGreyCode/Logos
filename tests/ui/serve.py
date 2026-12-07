@@ -244,6 +244,8 @@ def _model_pc():
             'models': [one('example/model-a'), one('example/model-a-low', thinking='low')],
             'files': [{'path': lib + r'\Model-A-Q4_K_M.gguf', 'size': 21 * 2**30}, {'path': lib + r'\mmproj-Model-A.gguf', 'size': 9 * 2**28},
                       {'path': lib + r'\Model-B-Q4_K_M.gguf', 'size': 17 * 2**30}, {'path': lib + r'\mmproj-Model-B.gguf', 'size': 9 * 2**28}],
+            'games': ['ExampleCraft'], 'not_games': [], 'running_now': ['ExampleShooter', 'ExampleBrowser', 'ExampleCraft'],
+            'running_now_at': _time.time() - 120, 'look': 0,
             'downloads': [], 'catalogue': [{'id': 'example/model-c', 'name': 'Model C', 'note': 'For a graphics card with 16 GB.', 'size': 37 * 2**30, 'have': False}],
             'choices': {'thinking': ['default', 'off', 'low', 'high', 'xhigh'], 'kv_cache': ['f16', 'q8_0', 'q4_0']}}
 MODEL_PC = {'v': None, 'asked': []}
@@ -310,6 +312,15 @@ def model_pc_api(method, p, body):
     if action == 'download':
         v['downloads'] = [{'id': body.get('id'), 'name': 'Model C', 'got': 12 * 2**30, 'size': 37 * 2**30, 'state': 'downloading'}]; return 200, v
     if action == 'cancel-download': v['downloads'] = []; return 200, v
+    if action in ('add-game', 'remove-game'):
+        MODEL_PC['asked'][-1] = [action, body.get('list'), body.get('name')]
+        lst, name = body.get('list') or 'games', str(body.get('name') or '')
+        if action == 'add-game':
+            if any(n.lower() == name.lower() for n in v[lst]): return 400, {'error': f'{name} is on the list already.'}
+            v[lst] = v[lst] + [name]
+        else: v[lst] = [n for n in v[lst] if n.lower() != name.lower()]
+        return 200, v
+    if action == 'look': v['look'] += 1; return 200, v
     if action == 'restart': v['applied'] = False; return 200, v
     if action == 'link':
         v.update(linked=True); tok = 'made-up-token-for-the-check'

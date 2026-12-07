@@ -28,7 +28,7 @@ export function pcStatus(v, now = Date.now() / 1000) {
   const s = Math.max(0, Math.round(now - v.seen_at));
   const ago = s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
   if (!v.heard) return { level: 'down', text: `Not heard from since ${ago}: the PC is off, or its watcher is not running` };
-  if (v.game) return { level: 'paid', text: `A game is running on the PC, so the model is off (heard ${ago})` };
+  if (v.game) return { level: 'paid', text: `A game is running on the PC (${v.game}), so the model is off (heard ${ago})` };
   if (!v.applied) return { level: 'paid', text: `Applying the settings… (heard ${ago})` };
   return { level: 'up', text: `${v.running ? 'Running' : 'The model server is starting'} with these settings (heard ${ago})` };
 }
@@ -145,6 +145,7 @@ export function downloadWords(d) {
   const problem = { 'no room': 'the PC\'s disk has no room for it', 'wrong size': 'the file is not the size expected', refused: 'the PC refused it (its watcher is older than this Logos?)' }[d.state];
   if (problem) return `Not downloading: ${problem}`;
   if (d.state === 'asked') return 'Asked: the PC starts within about 10 seconds';
+  if (d.state === 'paused') return `Paused while ${d.game || 'a game'} runs: ${(Number(d.got || 0) / 2 ** 30).toFixed(1)} of ${gb(d.size)}`;
   return `Downloading: ${(Number(d.got || 0) / 2 ** 30).toFixed(1)} of ${gb(d.size)} (${Math.floor(100 * d.got / Math.max(1, d.size))}%)`;
 }
 
@@ -159,11 +160,84 @@ function downloadSheet(v, repaint) {
       if (r.ok) repaint();
     } }, 'Download'))));
   const aboutDl = info('downloading a model', 'The PC fetches the files from huggingface.co, and goes on where it stopped after a restart.',
-    'The model is added with settings for a 16 GB graphics card; change them after.', 'A download carries on while a game runs.');
+    'The model is added with settings for a 16 GB graphics card; change them after.', 'A download pauses while a game runs, and goes on 2 minutes after it closes.');
   formSheet({ title: 'Download a model', save: 'Done', cls: 'cost-sheet pc-sheet', ready: () => true,
     body: [h('p', { class: 'when pc-keep' }, 'Logos adds the model once the PC has it. ', aboutDl.btn), aboutDl.more,
       h('ul', { class: 'pc-models' }, list)],
     onSave: async () => true });
+}
+
+// A game's process name as the PC compares it (gateway/model_pc.py game_name): ".exe" off, letters, digits, space,
+// . - _, at most 60. Returns { name } or { error }.
+const GAME_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$/;
+export function checkGame(raw, v, list = 'games') {
+  let name = String(raw || '').trim();
+  if (/\.exe$/i.test(name)) name = name.slice(0, -4).trimEnd();
+  if (!name) return { error: 'Type a process name first.' };
+  if (!GAME_NAME.test(name)) return { error: 'A process name: letters, digits, spaces, . - _ only, at most 60.' };
+  const has = (l) => (v[l] || []).some((n) => n.toLowerCase() === name.toLowerCase());
+  if (has(list)) return { error: `${name} is on the list already.` };
+  const other = list === 'games' ? 'not_games' : 'games';
+  if (has(other)) return { error: `${name} is on the ${other === 'games' ? 'games' : 'never a game'} list: remove it there first.` };
+  if ((v[list] || []).length >= 50) return { error: 'At most 50 names.' };
+  return { name };
+}
+
+let runningOpen = false;            // the Running now fold stays open across a repaint
+const ago = (at, now = Date.now() / 1000) => {
+  const s = Math.max(0, Math.round(now - at));
+  return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+};
+
+// Games by process name (7 Dec): besides the programs in games folders, the PC counts these as games (the model and
+// downloads stop while one runs) and never counts the "never a game" ones.
+function gamesPart(v, repaint) {
+  const msg = h('p', { class: 'when pc-game-msg', role: 'status' });
+  const change = async (action, name, list) => {
+    const r = await send('POST', `${PATH}/${action}`, { name, list });
+    if (!r.ok) { msg.textContent = r.out.error || 'That did not save just now.'; return false; }
+    repaint();
+    return true;
+  };
+  const names = (list, label) => h('ul', { class: 'pc-names', 'aria-label': label }, (v[list] || []).map((n) => h('li', {},
+    h('span', {}, n),
+    h('button', { type: 'button', class: 'pc-x', 'aria-label': `Remove ${n}`, title: 'Remove', onclick: () => change('remove-game', n, list) }, '×'))));
+  const input = h('input', { type: 'text', name: 'game', maxlength: 64, placeholder: 'Process name, e.g. javaw', autocapitalize: 'none',
+    autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Process name' });
+  const which = h('select', { name: 'list', 'aria-label': 'Add as' }, h('option', { value: 'games' }, 'Game'), h('option', { value: 'not_games' }, 'Never a game'));
+  const form = h('form', { class: 'pc-add-game', onsubmit: async (e) => {
+    e.preventDefault();
+    const c = checkGame(input.value, v, which.value);
+    if (c.error) { msg.textContent = c.error; input.focus(); return; }
+    await change('add-game', c.name, which.value);
+  } }, input, which, h('button', { type: 'submit', class: 'btn' }, 'Add'));
+  const now = v.running_now || [];
+  const look = h('button', { type: 'button', class: 'btn ghost', onclick: async () => {
+    look.disabled = true;
+    const r = await send('POST', `${PATH}/look`);
+    msg.textContent = r.ok ? 'Asked: the PC says within about 20 seconds.' : (r.out.error || 'Could not ask.');
+    look.disabled = false;
+  } }, 'Look now');
+  const running = h('details', { class: 'pc-running', ...(runningOpen ? { open: '' } : {}), ontoggle: (e) => { runningOpen = e.target.open; } },
+    h('summary', {}, 'Running now'),
+    now.length ? h('ul', { class: 'pc-models' }, now.map((n) => {
+      const c = checkGame(n, v, 'games');
+      return h('li', { class: 'pc-model' }, h('div', {}, h('strong', {}, n)),
+        h('div', { class: 'actions' }, c.error
+          ? h('span', { class: 'when' }, (v.games || []).some((g) => g.toLowerCase() === n.toLowerCase()) ? 'A game' : 'Never a game')
+          : h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Add ${n} as a game`, onclick: () => change('add-game', c.name, 'games') }, 'Add')));
+    })) : h('p', { class: 'when' }, 'The PC has not said yet.'),
+    h('div', { class: 'actions' }, look, v.running_now_at ? h('span', { class: 'when' }, `Seen ${ago(v.running_now_at)}`) : null));
+  const about = info('games', 'While a game runs the model and downloads stop; they come back 2 minutes after it closes.',
+    'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA) count without being listed.',
+    'A name is the process name Task Manager shows on its Details tab, with or without .exe.',
+    'Never a game: a name that is not a game even in a games folder, such as a launcher.',
+    'Running now: the largest programs with a window on the PC, by name only.');
+  return h('div', { class: 'pc-games' },
+    h('h3', {}, 'Games ', about.btn), about.more,
+    (v.games || []).length ? names('games', 'Games') : h('p', { class: 'when' }, 'Only programs in games folders.'),
+    (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('span', { class: 'when' }, 'Never a game'), names('not_games', 'Never a game')) : null,
+    form, msg, running);
 }
 
 export function modelPcCard(v, repaint) {
@@ -204,10 +278,11 @@ export function modelPcCard(v, repaint) {
       rows.length ? h('ul', { class: 'pc-models' }, rows) : null,
       (v.downloads || []).length ? h('ul', { class: 'pc-models pc-downloads' }, v.downloads.map((d) => h('li', { class: 'pc-model' },
         h('div', {}, h('strong', {}, d.name), h('div', { class: 'when' }, downloadWords(d)),
-          d.state === 'downloading' ? h('progress', { max: d.size, value: d.got, 'aria-label': `${d.name}: downloaded so far` }) : null),
+          d.state === 'downloading' || d.state === 'paused' ? h('progress', { max: d.size, value: d.got, 'aria-label': `${d.name}: downloaded so far` }) : null),
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Stop downloading ${d.name}`, onclick: async () => {
           await send('POST', `${PATH}/cancel-download`, { id: d.id }); repaint();
         } }, 'Stop'))))) : null,
+      v.linked ? gamesPart(v, repaint) : null,
       h('div', { class: 'actions' },
         v.linked ? h('button', { type: 'button', class: 'btn', onclick: () => edit(v, {}, repaint) }, 'Add a model') : null,
         v.linked && (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint) }, 'Download a model') : null,

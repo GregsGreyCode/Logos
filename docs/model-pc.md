@@ -37,7 +37,8 @@ where it stopped after a restart or a lost connection; a file gets its name only
 card shows how far it is, and why not when the disk has no room. When every file is there, Logos adds the model
 with the catalogue's settings (they suit a 16 GB graphics card; change them after) and the PC serves it. A model
 already on the list keeps its settings. Logos never sends an address: the watcher only fetches from
-huggingface.co, a project and file name it checks itself. A download goes on while a game runs.
+huggingface.co, a project and file name it checks itself. A download pauses while a game runs (watcher 5, below):
+the card says "Paused while <game> runs", and it goes on from where it stopped two minutes after the game closes.
 
 The two scripts are served at `/api/v2/model-pc/setup.ps1` and `/api/v2/model-pc/watch.ps1` without a sign-in:
 they are the files in this repo and hold nothing of the household. The token is only in the pasted line. The
@@ -56,6 +57,8 @@ and the model loads again on the next message. A try that failed, or one for the
 for an hour, and the reason shows on the card. The card says "The PC's watcher is updating itself" meanwhile, and
 "The PC's watcher is old: run the setup command again" when it has not after five minutes, could not, or is a
 watcher before version 4 (those cannot update themselves: run the line once more on a PC set up before 7 Dec).
+Version 5 (7 Dec) adds games by process name and pauses downloads during a game ("Games" below); a PC on
+version 4 updates itself to it.
 
 Why this gives Logos nothing new on the PC: Logos already decides what the watcher is, by serving the file the
 setup command installs. The answer still carries settings and never script text; the only file that can arrive
@@ -106,6 +109,48 @@ A change restarts llama-swap, so the loaded model is dropped and a reply in prog
 on the Models page that no agent is busy. While a game runs on the PC the new settings are written and
 used when the model comes back. A model whose file is not on the PC is left out and the PC says so
 (`scripts/logos-models pc` shows it).
+
+## Games (watcher 5, 7 Dec)
+
+The watcher stops the model while a game runs and starts it again two minutes (`$QuietFor`) after the last one
+closed. A game is:
+
+- a program run from a games folder (`$GameDirs` in the watcher: `steamapps\common`, `Epic Games`, `XboxGames`,
+  `GOG Galaxy\Games`, `EA Games`), unless its name is a known launcher or helper (`$NotGames`, `$NotGameLike`);
+- or a program whose **process name** is on the **Games** list kept in Logos (or in the watcher's own `$Extra`),
+  wherever it is installed. A name given this way counts even if it looks like a helper;
+- but never one whose name is on the **Never a game** list (or the watcher's `$NotGames`), even in a games folder.
+
+The lists are kept in `~/.config/logos/model-pc.json` (`games`, `not_games`) and sent to the PC in every answer
+as plain names; the watcher checks each name (letters, digits, space, `.`, `-`, `_`, at most 60) and compares
+them without regard to case, as Windows does. A name is what Task Manager shows on its Details tab, with or
+without `.exe` (Logos takes `.exe` off); at most 50 names per list, and a name is on one list only. Changing
+the lists never restarts the model server. A watcher before version 5 ignores them (it updates itself first).
+
+On the card: **Games** shows both lists, with × to remove a name, and one field to add a name as a game or as
+never a game. **Running now** (folded) lists the process names of the largest programs with a window on the PC
+(by memory in use, at most 8), with **Add** beside each that is on neither list, and **Look now** to ask the PC
+again (it answers within about 20 seconds). The watcher sends that list every 5 minutes, and on the call after
+Look now; it sends names only: no paths, window titles or user names. Memory in use stands in for graphics
+memory, which Windows PowerShell 5.1 has no reliable way to read per program.
+
+From the command line:
+
+```shell
+scripts/logos-models pc games                  # both lists, the game running now, and what the PC last saw running
+scripts/logos-models pc games add javaw        # a game by process name (javaw.exe is the same)
+scripts/logos-models pc games remove javaw
+scripts/logos-models pc games never ExampleLauncher     # never a game; `allow` takes it off that list
+scripts/logos-models pc games look             # ask the PC what runs now
+```
+
+**Downloads wait for a game.** While a game runs, and for the same two minutes after it, the watcher stops every
+`curl.exe` it started for a download (those fetching into `C:\llama\models`) and starts none; the `.part` file
+stays, so the download goes on from there afterwards (`curl -C -`). It stops them before it calls Logos, so they
+also stay stopped while Logos cannot be reached. The PC reports such a download as `paused`, with the game it
+waits for (`paused_for`), and the card says "Paused while <game> runs".
+
+## Which model each agent uses
 
 The model an agent uses is still the agent's own setting (`model.default`, or
 `scripts/logos-models local use <id>`): this page is only about what the PC offers.

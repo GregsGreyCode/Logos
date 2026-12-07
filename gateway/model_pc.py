@@ -15,6 +15,10 @@ changed or restarted from Logos (Models page, or ``scripts/logos-models pc``) an
   ``model-pc-seen.json`` beside it). A wrong token, or no link: 404.
 - **An empty list changes nothing.** Until Logos holds at least one model, the watcher leaves the PC's
   own ``config.yaml`` alone.
+- **Games, by process name** (7 Dec, watcher 5). Besides the games its folder rule finds, the watcher counts the
+  process names kept here as games, and those on the "never a game" list as not. While a game runs (and for the
+  same quiet time as the model after it) the PC's downloads pause. To help fill the list the watcher reports,
+  every few minutes or when asked ("Look now"), the names of the largest programs with a window: names only.
 - **The watcher keeps itself current.** The answer names the version of the watcher this Logos serves and
   the file's sha256; a watcher of another version fetches the file (the one in this repo, served without
   sign-in), checks it against that hash and restarts as it. Never script text in the answer.
@@ -72,7 +76,81 @@ CATALOGUE: Dict[str, Dict[str, Any]] = {
                      "thinking": "default"},
     },
 }
-DOWNLOAD_STATES = ("downloading", "done", "no room", "wrong size", "refused")
+DOWNLOAD_STATES = ("downloading", "paused", "done", "no room", "wrong size", "refused")
+
+# Games by process name (7 Dec, the owner: "we should be able to update what games for it to recognise by name").
+# A name is a process name as Windows shows it, without ".exe"; the watcher compares without regard to case.
+GAME_LISTS = ("games", "not_games")
+MAX_GAMES, MAX_GAME_NAME, MAX_RUNNING_NOW = 50, 60, 8
+_GAME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,%d}" % (MAX_GAME_NAME - 1))
+
+
+def game_name(name: Any) -> str:
+    """A process name, checked: ".exe" taken off, letters, digits, space, dot, dash and underscore, at most 60."""
+    s = name.strip() if isinstance(name, str) else ""
+    if s.lower().endswith(".exe"):
+        s = s[:-4].rstrip()
+    if not _GAME_NAME.fullmatch(s):
+        raise ValueError(f"A process name: letters, digits, spaces, . - _ only, at most {MAX_GAME_NAME}.")
+    return s
+
+
+def _which(kind: str) -> str:
+    if kind not in GAME_LISTS:
+        raise ValueError("That list is not one Logos keeps.")
+    return kind
+
+
+def add_game(name: Any, kind: str = "games", path: Optional[Path] = None) -> Dict[str, Any]:
+    """Add a process name to the games (or to the names that are never a game). Raises ValueError with words."""
+    kind, name = _which(kind), game_name(name)
+    conf = load(path)
+    have = list(conf.get(kind) or [])
+    if any(n.lower() == name.lower() for n in have):
+        raise ValueError(f"{name} is on the list already.")
+    other = "not_games" if kind == "games" else "games"
+    if any(n.lower() == name.lower() for n in conf.get(other) or []):
+        raise ValueError(f"{name} is on the {'never a game' if other == 'not_games' else 'games'} list: remove it there first.")
+    if len(have) >= MAX_GAMES:
+        raise ValueError(f"At most {MAX_GAMES} names.")
+    conf[kind] = have + [name]
+    save(conf, path)
+    return conf
+
+
+def remove_game(name: Any, kind: str = "games", path: Optional[Path] = None) -> Dict[str, Any]:
+    kind = _which(kind)
+    conf = load(path)
+    low = name.strip().lower() if isinstance(name, str) else ""
+    low = low[:-4].rstrip() if low.endswith(".exe") else low
+    conf[kind] = [n for n in conf.get(kind) or [] if n.lower() != low]
+    save(conf, path)
+    return conf
+
+
+def ask_look(path: Optional[Path] = None) -> int:
+    """Ask the PC which programs run now (it says within about 20 seconds); a count, as a restart is asked for."""
+    conf = load(path)
+    conf["look"] = int(conf.get("look") or 0) + 1
+    save(conf, path)
+    return conf["look"]
+
+
+def _names(raw: Any, cap: int) -> List[str]:
+    """Process names from the PC, cut to what Logos keeps: names only (no paths, titles or users), each checked."""
+    out: List[str] = []
+    for n in raw if isinstance(raw, list) else []:
+        if not isinstance(n, str) or len(n) > 200:
+            continue
+        try:
+            n = game_name(n)
+        except ValueError:
+            continue
+        if n.lower() not in [x.lower() for x in out]:
+            out.append(n)
+        if len(out) >= cap:
+            break
+    return out
 
 # The watcher Logos serves (7 Dec): its version and the file's sha256 go in every answer, so a PC whose
 # watcher is another version fetches the file and checks it against the hash. Watchers before version 4 do
@@ -166,15 +244,16 @@ def cancel_download(model_id: str, path: Optional[Path] = None) -> None:
         save(conf, path)
 
 
-def _download_view(model_id: str, reported: Mapping[str, Any]) -> Dict[str, Any]:
+def _download_view(model_id: str, reported: Mapping[str, Any], paused_for: str = "") -> Dict[str, Any]:
     c = CATALOGUE[model_id]
     parts = [c[p] for p in ("model", "mmproj") if c.get(p)]
     got = sum(min(int((reported.get(f["file"]) or {}).get("got") or 0), f["size"]) for f in parts)
     states = [str((reported.get(f["file"]) or {}).get("state") or "") for f in parts]
     problem = next((st for st in states if st in ("no room", "wrong size", "refused")), "")
-    return {"id": model_id, "name": c["name"], "got": got, "size": sum(f["size"] for f in parts),
-            "state": problem or ("done" if states and all(st == "done" for st in states) else
-                                 "downloading" if any(states) else "asked")}
+    state = problem or ("done" if states and all(st == "done" for st in states) else
+                        "paused" if "paused" in states else "downloading" if any(states) else "asked")
+    return {"id": model_id, "name": c["name"], "got": got, "size": sum(f["size"] for f in parts), "state": state,
+            **({"game": paused_for} if state == "paused" else {})}
 
 
 def config_path(env: Optional[Mapping[str, str]] = None) -> Path:
@@ -356,6 +435,8 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
             "applied": str(body.get("applied") or "")[:32],
             "restart": int(body.get("restart") or 0) if str(body.get("restart") or "0").lstrip("-").isdigit() else 0,
             "running": bool(body.get("running")), "game": str(body.get("game") or "")[:80],
+            # Downloads wait while a game runs (watcher 5): the game they wait for.
+            "paused_for": str(body.get("paused_for") or "")[:80],
             "error": str(body.get("error") or "")[:300], "watcher": str(body.get("watcher") or "")[:20],
             "update_error": str(body.get("update_error") or "")[:300],
             # The llama.cpp build the PC runs, when its watcher says (the testing ground keeps it with each night).
@@ -367,15 +448,25 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
     conf = load(path)
     report = _report(body if isinstance(body, Mapping) else {})
     served = served_watcher()
-    behind = _behind(report, load(seen_path(path)), served["version"])
+    prev = load(seen_path(path))
+    behind = _behind(report, prev, served["version"])
     if behind:
         report["behind"] = behind
+    # What runs on the PC now, when the watcher looked this time (watcher 5); otherwise what it saw last.
+    if isinstance(body, Mapping) and "running_now" in body:
+        report.update(running_now=_names(body.get("running_now"), MAX_RUNNING_NOW), running_now_at=report["at"])
+    elif isinstance(prev.get("running_now"), list):
+        report.update(running_now=_names(prev["running_now"], MAX_RUNNING_NOW), running_now_at=prev.get("running_now_at"))
     save(report, seen_path(path))   # its own file: a call never writes over a change
     conf = _finish_downloads(conf, report, path)
     # "watcher" is a version and a hash, never script text: the file itself is only ever the repo's, fetched
     # by the watcher from SCRIPT_PATHS and checked against this hash.
     return {"models": conf.get("models") or [], "revision": revision(conf), "restart": int(conf.get("restart") or 0),
-            "downloads": _wanted_files(conf.get("downloads")), "watcher": served}
+            "downloads": _wanted_files(conf.get("downloads")), "watcher": served,
+            # Watcher 5: process names that are games, or never one, besides its own rules, and "look now" (a count,
+            # as restart). A watcher before 5 does not read these fields.
+            "games": list(conf.get("games") or []), "not_games": list(conf.get("not_games") or []),
+            "look": int(conf.get("look") or 0)}
 
 
 def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path]) -> Dict[str, Any]:
@@ -414,8 +505,11 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
             "files": seen.get("files") or [], "watcher": seen.get("watcher") or "",
             "watcher_served": served, "watcher_state": _watcher_state(seen, served, heard, now),
             "watcher_error": seen.get("update_error") or "",
-            "downloads": [_download_view(d, {x["file"]: x for x in seen.get("downloads") or []})
+            "downloads": [_download_view(d, {x["file"]: x for x in seen.get("downloads") or []}, str(seen.get("paused_for") or ""))
                           for d in conf.get("downloads") or [] if d in CATALOGUE],
+            "games": list(conf.get("games") or []), "not_games": list(conf.get("not_games") or []),
+            "running_now": seen.get("running_now") or [], "running_now_at": seen.get("running_now_at"),
+            "look": int(conf.get("look") or 0),
             "catalogue": [{"id": k, "name": c["name"], "note": c["note"],
                            "size": sum(c[p]["size"] for p in ("model", "mmproj") if c.get(p)),
                            "have": any(m.get("id") == k for m in conf.get("models") or [])} for k, c in CATALOGUE.items()],
@@ -459,7 +553,8 @@ async def handle_put(request: Any) -> Any:
 
 @rbac.require_admin("models", body=None)
 async def handle_action(request: Any) -> Any:
-    """POST /api/v2/models/pc/{restart|link|unlink} — restart llama-swap, or make (or forget) the PC's token."""
+    """POST /api/v2/models/pc/{action}: restart llama-swap, make (or forget) the PC's token, ask for a download,
+    add or remove a game by process name ({name, list: games|not_games}), or ask what runs now (look)."""
     from aiohttp import web
     path, action = request.app["model_pc_path"], request.match_info["action"]
     token, url = None, ""
@@ -481,6 +576,16 @@ async def handle_action(request: Any) -> Any:
             await asyncio.to_thread(ask_download if action == "download" else cancel_download, mid, path)
         except ValueError as e:
             return web.json_response({"error": str(e) or "That was not understood."}, status=400)
+    elif action in ("add-game", "remove-game"):
+        try:
+            body = await request.json() if request.can_read_body else {}
+            body = body if isinstance(body, dict) else {}
+            await asyncio.to_thread(add_game if action == "add-game" else remove_game, body.get("name"),
+                                    str(body.get("list") or "games"), path)
+        except ValueError as e:
+            return web.json_response({"error": str(e) or "That was not understood."}, status=400)
+    elif action == "look":
+        await asyncio.to_thread(ask_look, path)
     elif action == "restart":
         await asyncio.to_thread(ask_restart, path)
     elif action == "link":

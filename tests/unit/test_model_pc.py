@@ -14,6 +14,7 @@ from gateway.auth import middleware
 
 REPO = Path(__file__).resolve().parents[2]
 GGUF = r"C:\models\qwen\Model-Q4_K_M.gguf"
+ANSWER = {"models", "revision", "restart", "downloads", "watcher", "games", "not_games", "look"}
 
 
 def test_a_model_gets_the_defaults_and_keeps_what_was_set():
@@ -128,7 +129,7 @@ def test_the_api_admin_sets_the_watcher_reads_nobody_else(tmp_path, monkeypatch)
             r = await c.put("/api/v2/models/pc", json={"models": [{"id": "a", "model": GGUF, "thinking": "low"}]}, headers=h)
             assert r.status == 200 and (await r.json())["models"][0]["thinking"] == "low"
             got = await (await c.post(model_pc.SYNC_PATH, json={"running": True}, headers={"Authorization": f"Bearer {token}"})).json()
-            assert set(got) == {"models", "revision", "restart", "downloads", "watcher"} and got["models"][0]["model"] == GGUF
+            assert set(got) == ANSWER and got["models"][0]["model"] == GGUF
             assert set(got["watcher"]) == {"version", "sha256"}                    # a version and a hash, never script text
             served = await c.get("/api/v2/model-pc/watch.ps1")                     # what the PC fetches is what the hash names
             assert hashlib.sha256(await served.read()).hexdigest() == got["watcher"]["sha256"]
@@ -304,7 +305,7 @@ def test_the_served_watchers_version_is_read_from_its_version_line(tmp_path):
     assert model_pc.watcher_version("    if ($x) { $Version = '9' }\n") == ""        # only the line that sets it
     assert model_pc.watcher_version("$Version = 'x; calc'\n") == "" and model_pc.watcher_version("") == ""
     served = model_pc.served_watcher()
-    assert served == {"version": "4", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
+    assert served == {"version": "5", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
     f = tmp_path / "w.ps1"
     f.write_bytes(b"# w\r\n$Version = '7'\r\n")
     assert model_pc.served_watcher(f) == {"version": "7", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
@@ -320,7 +321,7 @@ def test_the_answer_names_the_served_watcher_and_nothing_to_run(tmp_path):
     p = _linked(tmp_path)
     want = model_pc.sync({"watcher": "3"}, p)
     assert want["watcher"] == model_pc.served_watcher() and len(want["watcher"]["sha256"]) == 64
-    assert set(want) == {"models", "revision", "restart", "downloads", "watcher"}
+    assert set(want) == ANSWER
 
 
 def _serving(monkeypatch, version):
@@ -410,3 +411,154 @@ def test_a_model_server_that_says_nothing_is_found_out_in_a_second():
     finally:
         srv.close()
     assert dashboard_api._port_answers("not an address") is False
+
+
+# ── games by process name, and downloads that wait for a game (7 Dec, watcher 5) ──
+
+@pytest.mark.parametrize("raw,name", [("javaw", "javaw"), ("  Game.exe ", "Game"), ("My Game.EXE", "My Game"),
+                                      ("a_b-c.d", "a_b-c.d"), ("x" * 60, "x" * 60)])
+def test_a_game_is_a_process_name_with_or_without_exe(raw, name):
+    assert model_pc.game_name(raw) == name
+
+
+@pytest.mark.parametrize("raw", ["", ".exe", "x" * 61, "C:\\Games\\a.exe", "a/b", "a;b", "-flag", " ", "a\nb", "é", None, 5, ["a"]])
+def test_a_name_that_is_not_a_plain_process_name_is_refused(raw):
+    with pytest.raises(ValueError):
+        model_pc.game_name(raw)
+
+
+def test_games_are_kept_once_whatever_the_case_and_at_most_fifty(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.add_game("javaw.exe", "games", p)
+    with pytest.raises(ValueError, match="already"):
+        model_pc.add_game("JAVAW", "games", p)
+    with pytest.raises(ValueError, match="games list"):
+        model_pc.add_game("Javaw", "not_games", p)                  # not on both lists
+    model_pc.add_game("Launcher", "not_games", p)
+    with pytest.raises(ValueError):
+        model_pc.add_game("x", "somewhere", p)
+    for i in range(model_pc.MAX_GAMES - 1):
+        model_pc.add_game(f"game{i}", "games", p)
+    with pytest.raises(ValueError, match="At most 50"):
+        model_pc.add_game("one-more", "games", p)
+    model_pc.remove_game("JAVAW.exe", "games", p)                   # removed whatever the case, with .exe or not
+    conf = model_pc.load(p)
+    assert "javaw" not in conf["games"] and len(conf["games"]) == 49 and conf["not_games"] == ["Launcher"]
+    assert stat.S_IMODE(p.stat().st_mode) == 0o600
+
+
+def test_the_games_go_to_the_pc_in_the_answer_and_show_in_the_view(tmp_path):
+    p = _linked(tmp_path)
+    assert {k: model_pc.sync({}, p)[k] for k in ("games", "not_games", "look")} == {"games": [], "not_games": [], "look": 0}
+    model_pc.add_game("Example Game", "games", p)
+    model_pc.add_game("ExampleLauncher", "not_games", p)
+    model_pc.ask_look(p)
+    want = model_pc.sync({"watcher": "5"}, p)
+    assert want["games"] == ["Example Game"] and want["not_games"] == ["ExampleLauncher"] and want["look"] == 1
+    v = model_pc.view(p)
+    assert v["games"] == ["Example Game"] and v["not_games"] == ["ExampleLauncher"] and v["look"] == 1
+    assert model_pc.revision(model_pc.load(p)) == want["revision"]            # games never restart the model server
+
+
+def test_what_runs_now_is_kept_as_names_only_and_at_most_eight(tmp_path, monkeypatch):
+    p = _linked(tmp_path)
+    t = 1_800_000_000
+    raw = (["Game", "game", "C:\\Users\\<you>\\x.exe", "a" * 61, 7, None, {"name": "x"}, "Browser.exe", "x" * 500]
+           + [f"P{i}" for i in range(20)])
+    monkeypatch.setattr(model_pc.time, "time", lambda: t)
+    model_pc.sync({"running_now": raw}, p)
+    v = model_pc.view(p, now=t)
+    assert v["running_now"] == ["Game", "Browser", "P0", "P1", "P2", "P3", "P4", "P5"] and v["running_now_at"] == t
+    # A call without it keeps what the PC saw last, and when; a new look replaces it.
+    monkeypatch.setattr(model_pc.time, "time", lambda: t + 10)
+    model_pc.sync({"watcher": "5"}, p)
+    v = model_pc.view(p, now=t + 10)
+    assert v["running_now"][0] == "Game" and v["running_now_at"] == t
+    model_pc.sync({"running_now": "not a list"}, p)
+    assert model_pc.view(p, now=t + 10)["running_now"] == []
+
+
+def test_a_watcher_before_5_still_syncs_without_the_new_fields(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.ask_download(QWEN, p)
+    c = model_pc.CATALOGUE[QWEN]
+    want = model_pc.sync({"watcher": "4", "running": True, "game": "",
+                          "downloads": [{"file": c["model"]["file"], "got": 5, "state": "downloading"}]}, p)
+    assert want["downloads"] and set(want) == ANSWER
+    v = model_pc.view(p)
+    assert v["running_now"] == [] and v["running_now_at"] is None and v["downloads"][0]["state"] == "downloading"
+    assert "game" not in v["downloads"][0]
+
+
+def test_a_download_waiting_for_a_game_says_paused_and_which_game(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.ask_download(QWEN, p)
+    c = model_pc.CATALOGUE[QWEN]
+    model_pc.sync({"game": "ExampleShooter", "paused_for": "ExampleShooter",
+                   "downloads": [{"file": c["model"]["file"], "got": 9, "state": "paused"},
+                                 {"file": c["mmproj"]["file"], "got": 0, "state": "paused"}]}, p)
+    d = model_pc.view(p)["downloads"][0]
+    assert d["state"] == "paused" and d["game"] == "ExampleShooter" and d["got"] == 9
+    # One file whole while the other waits: still paused; a problem still wins.
+    model_pc.sync({"paused_for": "ExampleShooter", "downloads": [{"file": c["model"]["file"], "got": 1, "state": "done"},
+                                                                 {"file": c["mmproj"]["file"], "got": 0, "state": "paused"}]}, p)
+    assert model_pc.view(p)["downloads"][0]["state"] == "paused"
+    model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": 0, "state": "no room"},
+                                 {"file": c["mmproj"]["file"], "got": 0, "state": "paused"}]}, p)
+    assert model_pc.view(p)["downloads"][0]["state"] == "no room"
+
+
+def test_the_api_keeps_the_games_and_asks_the_pc_to_look(tmp_path, monkeypatch):
+    role = {"v": "admin"}
+
+    async def flow():
+        async with TestClient(TestServer(_app(tmp_path, monkeypatch, role))) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            h = {"X-CSRF-Token": "t"}
+            await c.post("/api/v2/models/pc/link", headers=h)
+            r = await c.post("/api/v2/models/pc/add-game", json={"name": "Example.exe"}, headers=h)
+            assert r.status == 200 and (await r.json())["games"] == ["Example"]
+            r = await c.post("/api/v2/models/pc/add-game", json={"name": "example"}, headers=h)
+            assert r.status == 400 and "already" in (await r.json())["error"]
+            r = await c.post("/api/v2/models/pc/add-game", json={"name": "a|b"}, headers=h)
+            assert r.status == 400 and "letters, digits" in (await r.json())["error"]
+            r = await c.post("/api/v2/models/pc/add-game", json={"name": "Launcher", "list": "not_games"}, headers=h)
+            assert (await r.json())["not_games"] == ["Launcher"]
+            r = await c.post("/api/v2/models/pc/remove-game", json={"name": "Example"}, headers=h)
+            assert (await r.json())["games"] == []
+            assert (await (await c.post("/api/v2/models/pc/look", headers=h)).json())["look"] == 1
+            role["v"] = "user"
+            assert (await c.post("/api/v2/models/pc/add-game", json={"name": "x"}, headers=h)).status == 403
+    asyncio.run(flow())
+
+
+def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos():
+    """The PowerShell side is not run here (no PowerShell on the server): these hold version 5 to its promises."""
+    ps = WATCH.read_text()
+    assert re.search(r"^\$Version\s*=\s*'5'", ps, re.M)
+    find = ps.split("function Find-Game {")[1].split("\n}\n")[0]
+    assert "$script:Games" in find and "$script:NeverGames" in find and "$GameDirs" in find and "$Extra" in find   # added to, not instead of
+    assert "$never -notcontains $name" in find
+    sync = ps.split("function Sync-Logos")[1].split("\n}\n")[0]
+    assert "Get-Names $want.games" in sync and "Get-Names $want.not_games" in sync
+    assert "paused_for = [string]$script:PausedFor" in sync and "Sync-Downloads $want.downloads $script:PausedFor" in sync
+    dl = ps.split("function Sync-Downloads")[1].split("\n}\n")[0]
+    assert "$state = 'paused'" in dl
+    assert dl.index("elseif ($pausedFor)") < dl.index("Start-Process curl.exe")            # no curl started while paused
+    loop = ps.split("while ($true) {")[1]
+    assert loop.index("Stop-Downloads") < loop.index("Sync-Logos")                         # stopped even when Logos is not reached
+    assert "-lt $QuietFor" in loop                                                          # and resumed after the same quiet time
+    stop = ps.split("function Stop-Downloads")[1].split("\n}\n")[0]
+    assert "Name='curl.exe'" in stop and "$line.Contains($ModelsDir)" in stop and "Remove-Item" not in stop   # the .part stays
+    # What runs now: names only, at most 8, from programs with a window; never paths, titles or users.
+    now = ps.split("function Get-RunningNow {")[1].split("\n}\n")[0]
+    assert "MainWindowHandle" in now and "-ge 8" in now and "[string]$p.Name" in now
+    for leak in ("MainWindowTitle", ".Path", "UserName", "CommandLine", "GetOwner"):
+        assert leak not in now
+    assert "running_now = @(Get-RunningNow)" in sync and "-ge 300" in sync and "$script:LookNext" in sync
+    assert not re.search(r"C:\\Users\\(?!<you>)[A-Za-z]", ps)                               # public repo: no real profile
+
+
+def test_the_served_watcher_is_version_5_with_its_own_sha():
+    served = model_pc.served_watcher()
+    assert served["version"] == "5" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
