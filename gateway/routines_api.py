@@ -52,6 +52,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -702,11 +703,16 @@ def _refused(message: str, status: int = 409) -> Any:
     return web.json_response({"error": "refused", "message": message}, status=status)
 
 
-async def _mine(request: Any) -> Any:
+async def _mine(request: Any, change: bool = False) -> Any:
     """(agent, the signed-in person, its definition): the same rule as the agent's other Routines routes
-    (dashboard_api._agent_or_404: an agent this person may see, else 404)."""
-    from gateway.dashboard_api import _agent_or_404
+    (dashboard_api._agent_or_404: an agent this person may see, else 404). ``change``: and may change its routines
+    (dashboard_api.may_change_routines: the household agent's, only a household admin), else 403."""
+    from aiohttp import web
+    from gateway.dashboard_api import _agent_or_404, may_change_routines, HOUSEHOLD_ROUTINES_ONLY
     name, info, user = await _agent_or_404(request)
+    if change and not await may_change_routines(request, name, info, user):
+        raise web.HTTPForbidden(text=json.dumps({"error": "household_admin_only", "message": HOUSEHOLD_ROUTINES_ONLY}),
+                                content_type="application/json")
     return name, user, (info or {}).get("definition") or {}
 
 
@@ -748,7 +754,7 @@ def _changed(app: Any, name: str, definition: Mapping[str, Any], aid: str, body:
 
 async def handle_create(request: Any) -> Any:
     from aiohttp import web
-    name, user, definition = await _mine(request)
+    name, user, definition = await _mine(request, change=True)
     body = await _json(request)
     try:
         a = await asyncio.to_thread(_made, request.app, name, definition, body,
@@ -762,7 +768,7 @@ async def handle_create(request: Any) -> Any:
 
 async def handle_change(request: Any) -> Any:
     from aiohttp import web
-    name, user, definition = await _mine(request)
+    name, user, definition = await _mine(request, change=True)
     body = await _json(request)
     try:
         a = await asyncio.to_thread(_changed, request.app, name, definition, request.match_info["id"], body)
@@ -777,7 +783,7 @@ async def handle_change(request: Any) -> Any:
 
 async def handle_delete(request: Any) -> Any:
     from aiohttp import web
-    name, user, definition = await _mine(request)
+    name, user, definition = await _mine(request, change=True)
     if not await asyncio.to_thread(store(request.app, name).delete, request.match_info["id"]):
         return _refused("That routine is no longer there.", 404)
     _audit(user, "routine_deleted", name, request)
@@ -855,9 +861,11 @@ async def handle_all(request: Any) -> Any:
     async def one(name: str, owners: Any) -> Dict[str, Any]:
         definition = await asyncio.to_thread(runtime.load, name)
         yours = agent_chat.may_use(owners, user["username"])
+        # 7 Dec: the household agent's are changed only by a household admin; its other people see them.
+        editable = yours and await da.may_change_routines(request, name, {"definition": definition}, user)
         timed, spoken = await asyncio.gather(asyncio.to_thread(_timed, runtime, name, yours),
                                              asyncio.to_thread(_spoken, request.app, name, definition, yours))
-        return {"name": name, "display_name": agent_name(name, definition), "yours": yours,
+        return {"name": name, "display_name": agent_name(name, definition), "yours": yours, "editable": editable,
                 "household": definition.get("role") == "household", "stopped": name in stopped,
                 "spoken_ok": uses(definition), "timed": timed, "spoken": spoken}
 

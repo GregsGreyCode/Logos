@@ -862,20 +862,33 @@ def routines_home():
     J = lambda i, name, label, sched, ok=True, active=True, managed=True: {'id': i, 'name': name, 'label': label, 'schedule': sched, 'managed': managed,
          'active': active, 'next_run': None, 'last_run': f'{d}T03:00:10' if ok is not None else None, 'last_ok': ok}
     return {'agents': [
-        {'name': 'bela', 'display_name': "Béla's agent", 'yours': False, 'household': False, 'stopped': False, 'spoken_ok': True,
+        {'name': 'bela', 'display_name': "Béla's agent", 'yours': False, 'editable': False, 'household': False, 'stopped': False, 'spoken_ok': True,
          'timed': {'built_in': {'briefing': {'enabled': True, 'weekdays': '06:30', 'weekends': '08:00'}}, 'paused': [],
                    'jobs': [J('d1', 'morning-briefing', 'Morning briefing (weekdays)', '30 6 * * 1-5'),
                             J('d2', '', 'A routine someone asked for', '0 12 * * *', managed=False)]},
          'spoken': [{'id': 'a0000000b01', 'enabled': True, 'steps': [{'kind': 'wait', 'by': 'logos'}, {'kind': 'say', 'by': 'logos'}],
                      'last': {'id': 'r0000b001', 'at': 1795300000, 'where': 'speaker', 'trigger': 'phrase', 'steps': [
                          {'kind': 'wait', 'by': 'logos', 'outcome': 'done', 'reason': ''}, {'kind': 'say', 'by': 'logos', 'outcome': 'done', 'reason': ''}]}}]},
-        {'name': 'gary', 'display_name': "Gary's agent", 'yours': True, 'household': False, 'stopped': False, 'spoken_ok': True,
+        {'name': 'gary', 'display_name': "Gary's agent", 'yours': True, 'editable': True, 'household': False, 'stopped': False, 'spoken_ok': True,
          'timed': {'built_in': _rt.get('routines') or {}, 'paused': _rt.get('paused') or [], 'jobs': _st.get('jobs')},
          'spoken': spoken(FAKE['/api/v2/agents/gary/routines/spoken']['routines'])},
-        {'name': 'household', 'display_name': 'Household agent', 'yours': True, 'household': True, 'stopped': False, 'spoken_ok': True,
+        {'name': 'household', 'display_name': 'Household agent', 'yours': True, 'editable': True, 'household': True, 'stopped': False, 'spoken_ok': True,
          'timed': {'built_in': {'digest': {'enabled': True, 'day': 0, 'time': '18:30'}}, 'paused': [],
                    'jobs': [J('h1', 'weekly-digest', 'Weekly digest', '30 18 * * 0'), J('h2', 'noticeboard-check', 'Read the noticeboard', '*/10 * * * *', ok=False)]},
          'spoken': []}]}
+# A routine someone asked the agent for, as GET /api/v2/agents/<agent>/jobs/<id> answers (7 Dec: changed on the
+# Routines page). What was sent to change one is kept in JOB_EDITS (GET /__job_edits); POST /__job_edits starts again.
+JOB_PROMPTS = {'5b621202444f': 'Ask Gary one question a day, to get to know him better.',
+               'ea3114aa4471': 'Book a table for the birthday dinner.'}
+JOB_SCHED = {'5b621202444f': {'kind': 'cron', 'expr': '0 10 * * *', 'run_at': '', 'display': 'every day at 10am'},
+             'ea3114aa4471': {'kind': 'once', 'expr': '', 'run_at': '2026-11-27T09:00:00+00:00', 'display': 'once at 2026-11-27 09:00'}}
+JOB_EDITS = []
+def job_detail(jid):
+    job = next((j for j in (EXTRA.get('/api/v2/agents/gary/status') or {}).get('jobs', []) if j['id'] == jid), None)
+    if job is None or job.get('managed'): return 404, {'error': 'not_found'}
+    return 200, {'id': jid, 'name': job['name'], 'active': job['active'], 'last_run': job.get('last_run'), 'last_ok': job.get('last_ok'),
+                 'prompt': JOB_PROMPTS.get(jid, ''), 'schedule': JOB_SCHED.get(jid) or {'kind': '', 'expr': '', 'run_at': '', 'display': job['schedule']},
+                 'editable': True}
 # The Lists screen (28 Nov): your personal lists and the shared ones, made up. It keeps changes until
 # GET /api/v2/lists?reset=1 (each check starts with that). A list called "Fails" refuses every change.
 def _lists_start():
@@ -1317,6 +1330,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps(ROOM_LEVELS_WANT).encode(), 'application/json')
         if p == '/__room_levels': return self.send(200, json.dumps(ROOM_LEVELS).encode(), 'application/json')
         if p == '/api/v2/routines': return self.send(200, json.dumps(routines_home()).encode(), 'application/json')
+        if re.match(r'^/api/v2/agents/gary/jobs/[0-9a-f]+$', p):
+            code, out = job_detail(p.rsplit('/', 1)[1]); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__job_edits': return self.send(200, json.dumps(JOB_EDITS).encode(), 'application/json')
         if p in FAKE: return self.send(200, json.dumps(FAKE[p]).encode(), 'application/json')
         if p.startswith('/api/'): return self.send(200, b'{}', 'application/json')
         base, rest = (UI, p[4:]) if p.startswith('/ui/') else (ASSETS, p[8:]) if p.startswith('/static/') else (None, None)
@@ -1333,6 +1349,12 @@ class H(http.server.BaseHTTPRequestHandler):
             ROOM_LEVELS.update(asked=0, applied=[]); return self.send(200, b'{}', 'application/json')
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if p == '/__job_edits': JOB_EDITS.clear(); return self.send(200, b'{}', 'application/json')
+        m = re.match(r'^/api/v2/agents/gary/jobs/([0-9a-f]+)/(edit|run|pause|resume|remove)$', p)
+        if m:
+            JOB_EDITS.append({'job': m.group(1), 'action': m.group(2), **body})
+            if m.group(2) == 'edit' and body.get('prompt'): JOB_PROMPTS[m.group(1)] = body['prompt']
+            return self.send(200, b'{"ok": true}', 'application/json')
         if p == '/__model_pc':
             MODEL_PC.update(v=_model_pc(), asked=[]); MODEL_PC['v'].update(body.get('set') or {}); return self.send(200, b'{}', 'application/json')
         if p.startswith('/api/v2/models/pc/'):

@@ -1397,10 +1397,12 @@ async def handle_routines(request: web.Request) -> web.Response:
     """GET /api/v2/agents/{name}/routines — the built-in jobs this agent has, as people may set them.
     PUT with {briefing|digest|changes: {...}} keeps the choice and puts those jobs back at once."""
     from gateway import agent_runtime as ar
-    name, _info, user = await _agent_or_404(request)
+    name, info, user = await _agent_or_404(request)
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
         return web.json_response({"error": "no_runtime"}, status=503)
+    if request.method != "GET" and not await may_change_routines(request, name, info, user):
+        return _routines_refused()
     allowed = await asyncio.to_thread(routines_view, runtime, name)
     if request.method == "GET":
         return web.json_response({"routines": allowed, "paused": await asyncio.to_thread(routines_paused, runtime, name)})
@@ -1423,14 +1425,150 @@ async def handle_routines(request: web.Request) -> web.Response:
                               "paused": await asyncio.to_thread(routines_paused, runtime, name)})
 
 
-async def handle_job_action(request: web.Request) -> web.Response:
-    """POST /api/v2/agents/{name}/jobs/{job}/{pause|resume|remove} — for jobs people asked their agent
-    for. Logos's own jobs are changed on the Routines page, not here."""
-    import re as _re
-    name, _info, user = await _agent_or_404(request)
-    job_id, action = request.match_info["job"], request.match_info["action"]
-    if not _re.fullmatch(r"[0-9a-f]{8,32}", job_id) or action not in ("pause", "resume", "remove"):
+HOUSEHOLD_ROUTINES_ONLY = "Only a household admin can change the household agent's routines."
+
+
+async def may_change_routines(request: web.Request, name: str, info: Mapping[str, Any], user: Mapping[str, Any]) -> bool:
+    """Whether this person may change agent ``name``'s routines (7 Dec): a person's agent, its own people (the agents
+    :func:`_agent_or_404` lets through); the household agent, only a household admin of its household or whoever
+    manages Logos (``household_routines``). Its other people see them, read only."""
+    definition = (info or {}).get("definition") or {}
+    if definition.get("role") != "household":
+        return True
+    from gateway import households_api
+    where = await households_api.where_for(request.app, user)
+    return rbac.is_admin(user, "household_routines", household=households_api.agent_household(where, name))
+
+
+def _routines_refused() -> web.Response:
+    return web.json_response({"error": "household_admin_only", "message": HOUSEHOLD_ROUTINES_ONLY}, status=403)
+
+
+JOB_ID = r"[0-9a-f]{8,32}"
+JOB_NAME_MAX = 60
+JOB_PROMPT_MAX = 8000
+# What the Routines page sends as a time (routines-home.js editJob): a cron line of numbers ("0 10 * * 1-5"), or once
+# at a moment ("2026-12-24T09:00"). hermes takes more (its own words, intervals); the page keeps to these two.
+_CRON = re.compile(r"^[0-9*,/-]{1,20}( [0-9*,/-]{1,20}){4}$")
+_ONCE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+# Run inside the agent: its jobs file, read for one job (the id is checked before; hermes cron list has no prompt).
+_JOB_READ = ("import json\nd = json.load(open('/opt/data/cron/jobs.json'))\nj = d['jobs'] if isinstance(d, dict) else d\n"
+             "print(json.dumps(next((x for x in j if x.get('id') == {id}), None)))\n")
+# And one job changed, its words passed as data, never through a shell.
+_JOB_EDIT = ("import json, os, subprocess\na = json.loads({args})\nargv = ['hermes', 'cron', 'edit', a['id']]\n"
+             "for k in ('name', 'schedule', 'prompt'):\n    if k in a: argv += ['--' + k, a[k]]\n"
+             "p = subprocess.run(argv, capture_output=True, text=True, env=dict(os.environ, HERMES_HOME='/opt/data'))\n"
+             "print(json.dumps({{'rc': p.returncode, 'out': (p.stdout + p.stderr)[-400:]}}))\n")
+
+
+def _last_json(out: str) -> Any:
+    for line in reversed((out or "").strip().splitlines()):
+        try:
+            return json.loads(line)
+        except ValueError:
+            continue
+    raise ValueError("no answer")
+
+
+async def _asked_job(request: web.Request, name: str, job_id: str) -> tuple:
+    """(runtime, the job as listed) for a job someone asked the agent for, or (runtime, a refusal)."""
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    hermes = "export HERMES_HOME=/opt/data; hermes cron"
+    jobs = parse_jobs(await asyncio.to_thread(runtime.sbx, name, f"{hermes} list --all"))
+    job = next((j for j in jobs if j["id"] == job_id), None)
+    if job is None:
+        return runtime, web.json_response({"error": "not_found"}, status=404)
+    if job["managed"]:
+        return runtime, web.json_response({"error": "managed", "message": "That one is part of how the agent works."}, status=400)
+    return runtime, job
+
+
+async def handle_job_detail(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/jobs/{job} — one routine someone asked the agent for, as the Routines page edits it:
+    its name, when (hermes's own: {kind: cron, expr} or {kind: once, run_at}, and its words), what it does (the
+    instruction the agent runs), on or paused, and whether this person may change it."""
+    name, info, user = await _agent_or_404(request)
+    job_id = request.match_info["job"]
+    if not re.fullmatch(JOB_ID, job_id):
         return web.json_response({"error": "invalid_request"}, status=400)
+    try:
+        runtime, job = await _asked_job(request, name, job_id)
+        if isinstance(job, web.Response):
+            return job
+        raw = _last_json(await asyncio.to_thread(runtime.sbx, name, "python3 -", _JOB_READ.format(id=repr(job_id))))
+    except Exception as e:
+        logger.warning("job detail: %s: %s", name, e)
+        return web.json_response({"error": "agent_unreachable", "message": "Could not reach the agent."}, status=503)
+    sched = (raw or {}).get("schedule") or {}
+    return web.json_response({
+        "id": job_id, "name": job["name"], "active": job["active"], "last_run": job["last_run"], "last_ok": job["last_ok"],
+        "prompt": str((raw or {}).get("prompt") or ""),
+        "schedule": {"kind": sched.get("kind") or "", "expr": sched.get("expr") or "", "run_at": sched.get("run_at") or "",
+                     "display": (raw or {}).get("schedule_display") or sched.get("display") or job["schedule"]},
+        "editable": await may_change_routines(request, name, info, user)})
+
+
+async def handle_job_edit(request: web.Request) -> web.Response:
+    """POST /api/v2/agents/{name}/jobs/{job}/edit with any of {name, schedule, prompt} — change a routine someone asked
+    the agent for (7 Dec: before, the page said to ask the agent). ``schedule``: a cron line or once at a moment
+    (_CRON, _ONCE)."""
+    name, info, user = await _agent_or_404(request)
+    job_id = request.match_info["job"]
+    if not re.fullmatch(JOB_ID, job_id):
+        return web.json_response({"error": "invalid_request"}, status=400)
+    if not await may_change_routines(request, name, info, user):
+        return _routines_refused()
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response({"error": "invalid_request"}, status=400)
+    args: Dict[str, str] = {"id": job_id}
+    if "name" in body:
+        title = str(body["name"] or "").strip()
+        if not title or len(title) > JOB_NAME_MAX or any(c in title for c in "\r\n\t"):
+            return web.json_response({"error": "invalid_name", "message": f"Give it a name of up to {JOB_NAME_MAX} characters."}, status=400)
+        args["name"] = title
+    if "schedule" in body:
+        when = str(body["schedule"] or "").strip()
+        if not (_CRON.match(when) or _ONCE.match(when)):
+            return web.json_response({"error": "invalid_schedule", "message": "That time could not be used."}, status=400)
+        args["schedule"] = when
+    if "prompt" in body:
+        what = str(body["prompt"] or "").strip()
+        if not what or len(what) > JOB_PROMPT_MAX:
+            return web.json_response({"error": "invalid_prompt", "message": f"Say what it does, in up to {JOB_PROMPT_MAX:,} characters."}, status=400)
+        args["prompt"] = what
+    if len(args) == 1:
+        return web.json_response({"ok": True})
+    try:
+        runtime, job = await _asked_job(request, name, job_id)
+        if isinstance(job, web.Response):
+            return job
+        out = _last_json(await asyncio.to_thread(runtime.sbx, name, "python3 -",
+                                                 _JOB_EDIT.format(args=repr(json.dumps(args)))))
+    except Exception as e:
+        logger.warning("job edit: %s: %s", name, e)
+        return web.json_response({"error": "agent_unreachable", "message": "Could not reach the agent."}, status=503)
+    if not isinstance(out, dict) or out.get("rc") != 0:
+        logger.info("job edit: %s refused: %s", name, (out or {}).get("out") if isinstance(out, dict) else out)
+        return web.json_response({"error": "refused", "message": "The agent did not take that change. Try another time or wording."}, status=400)
+    auth_db.write_audit_log(user["id"], "agent_job_edit", target_type="agent_job",
+                            target_id=f"{name}:{job['name']}", ip_address=request.remote)
+    return web.json_response({"ok": True})
+
+
+async def handle_job_action(request: web.Request) -> web.Response:
+    """POST /api/v2/agents/{name}/jobs/{job}/{pause|resume|remove|run} — for jobs people asked their agent
+    for. Logos's own jobs are changed on the Routines page, not here. ``run``: once, at the scheduler's next tick."""
+    import re as _re
+    name, info, user = await _agent_or_404(request)
+    job_id, action = request.match_info["job"], request.match_info["action"]
+    if not _re.fullmatch(r"[0-9a-f]{8,32}", job_id) or action not in ("pause", "resume", "remove", "run"):
+        return web.json_response({"error": "invalid_request"}, status=400)
+    if not await may_change_routines(request, name, info, user):
+        return _routines_refused()
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     hermes = "export HERMES_HOME=/opt/data; hermes cron"
     try:
@@ -1453,10 +1591,12 @@ async def handle_job_cancel(request: web.Request) -> web.Response:
     """POST /api/v2/agents/{name}/jobs/{job}/cancel — remove a reminder the agent set. The jobs
     Logos installs cannot be removed here."""
     import re as _re
-    name, _info, user = await _agent_or_404(request)
+    name, info, user = await _agent_or_404(request)
     job_id = request.match_info["job"]
     if not _re.fullmatch(r"[0-9a-f]{8,32}", job_id):
         return web.json_response({"error": "invalid_job"}, status=400)
+    if not await may_change_routines(request, name, info, user):
+        return _routines_refused()
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     hermes = "export HERMES_HOME=/opt/data; hermes cron"
     try:
@@ -3271,6 +3411,8 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/agents/{name}/voice/{job}", handle_voice_job)
     app.router.add_get("/api/v2/agents/{name}/status", handle_agent_status)
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/cancel", require_csrf(handle_job_cancel))
+    app.router.add_get("/api/v2/agents/{name}/jobs/{job}", handle_job_detail)
+    app.router.add_post("/api/v2/agents/{name}/jobs/{job}/edit", require_csrf(handle_job_edit))
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/{action}", require_csrf(handle_job_action))
     app.router.add_get("/api/v2/agents/{name}/routines", handle_routines)
     app.router.add_get("/api/v2/agents/{name}/timeline", handle_timeline)

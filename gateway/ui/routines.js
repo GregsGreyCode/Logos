@@ -21,7 +21,8 @@ const LIMITS = { phrases: 8, steps: 8, name: 40, phrase: 80, say: 200, label: 40
   timer_min: 5, timer_max: 43200, wait_min: 5, wait_max: 3600 };
 const WAITS = ['timer', 'wait'];
 
-// Three to start from (7 Dec). Only kinds of step that exist; a scene or lights step is left for you to pick, since
+// Three to start from (7 Dec), opened as #/agents/<agent>/routines/new?t=<key> (no longer offered as chips: 7 Dec, "a bit
+// force-fed": the builder's ⓘ gives one as an example instead). Only kinds of step that exist; a scene or lights step is left for you to pick, since
 // what the house has is not known here. Nothing is saved until Save.
 export const TEMPLATES = [
   { key: 'tea', name: 'Tea time', phrases: ['tea time'], steps: [{ kind: 'wait', seconds: 180 }, { kind: 'say', text: 'Your teas are ready' }] },
@@ -176,7 +177,8 @@ export async function routineView(root, agentArg, sub) {
       return h('div', { class: 'rb-phrase-row' }, input, x);
     });
     const more = tip('Ways to say it', 'Say it to the agent at a speaker, or write it in its chat. Only the whole request starts it, never part of a longer sentence.',
-      'If the speaker often mishears it (“tee time”), add that too: any of these starts it.');
+      'If the speaker often mishears it (“tee time”), add that too: any of these starts it.',
+      'For example: “tea time”, then wait 3 minutes and say “Your teas are ready”.');
     const add = h('button', { type: 'button', class: 'linkish rb-add-phrase', disabled: draft.phrases.length >= l.phrases ? '' : null, onclick: () => addPhrase() },
       draft.phrases.length >= l.phrases ? `At most ${l.phrases} ways` : '+ Another way to say it');
     return h('section', { class: 'rb-node rb-trigger', 'aria-label': 'When I say' },
@@ -341,12 +343,6 @@ export async function routineView(root, agentArg, sub) {
     if (!alive) return;
     const warn = isNew ? [] : (((data.routines || []).find((x) => x.id === id) || {}).warnings || []);
     body.replaceChildren(...[                                 // (replaceChildren would print a null)
-      isNew ? h('section', { class: 'rb-templates', 'aria-label': 'Start from' }, h('span', { class: 'rb-label' }, 'Start from'),
-        h('div', { class: 'rb-chips' }, ...TEMPLATES.map((t) => h('button', { type: 'button', class: 'act-chip rb-template', 'data-template': t.key, onclick: async () => {
-          // Asked only when something typed would be lost (not when one template replaces another untouched).
-          if (dirty() && snap() !== fromTemplate && !await ask({ title: `Start from ${t.name}?`, text: 'What you typed here is replaced.', yes: 'Replace' })) return;
-          useTemplate(t);
-        } }, t.name)))) : null,
       h('div', { class: 'rb-chain' },
         phrasesPart(),
         h('h2', { class: 'rb-h rb-then' }, 'Then'),

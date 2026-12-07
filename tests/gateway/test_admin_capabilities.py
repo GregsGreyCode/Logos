@@ -1085,3 +1085,21 @@ def test_logos_deploy_records_who_started_it(tmp_path, monkeypatch):
     mod.remember(state="done", started="a", finished="b", before="2", after="3")
     assert "by" not in json.loads((tmp_path / "deploy-status.json").read_text())
     assert "by" not in json.loads((tmp_path / "deploy-history.jsonl").read_text().splitlines()[-1])
+
+
+def test_the_household_agents_routines_its_household_admin_only(two):
+    """household_routines (7 Dec): the household agent's routines are changed by its household's admin (and whoever
+    manages Logos); its other people see them, read only; a person's own agent's are still theirs."""
+    from gateway import dashboard_api as d
+    listing = "\n  ea3114aa4471 [active]\n    Name:      bins\n    Schedule:  0 18 * * 5\n"
+    ran = []
+    two.runtime.sbx = lambda name, script, input=None: (ran.append((name, script)), listing)[1]
+    routes = [("POST", "/api/v2/agents/{name}/jobs/{job}/{action}", d.handle_job_action)]
+    pause = lambda user, agent: hit(routes, user, "POST", f"/api/v2/agents/{agent}/jobs/ea3114aa4471/pause")[0]  # noqa: E731
+    assert pause(ANN, "household") == 200                      # its household admin
+    assert pause(BOB, "household") == 403                      # one of its people, not an admin: read only
+    assert pause(SAM, "household") == 404                      # another household's admin: not his to see
+    assert pause(TOM, "household-rivers") == 403 and pause(SAM, "household-rivers") == 200
+    assert pause(GARY, "household-rivers") == 404              # an agent he is not one of the people of: not there
+    assert pause(BOB, "bob") == 200                            # his own agent, as before
+    assert [n for n, s in ran if s.endswith("pause ea3114aa4471")] == ["household", "household-rivers", "bob"]

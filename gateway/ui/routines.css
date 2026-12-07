@@ -64,12 +64,8 @@
   color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .rc-kind:hover, .rc-kind:focus-visible { border-color: var(--accent-text); }
 
-/* New routine at a time: room to write, and examples to start from */
+/* New routine at a time: room to write */
 .nr-panel textarea { width: 100%; box-sizing: border-box; }
-.nr-examples { display: flex; flex-wrap: wrap; gap: 6px; }
-.nr-example { cursor: pointer; font: inherit; font-size: var(--t-xs); text-align: left; white-space: normal; padding: 6px 12px; min-height: 32px;
-  border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); }
-.nr-example:hover { color: var(--ink); border-color: var(--muted); }
 @media (min-width: 761px) { .ask-panel.nr-panel { width: min(600px, calc(100vw - 48px)); max-width: none; } .nr-panel textarea { min-height: 96px; } }
 
 @media (max-width: 599px) {
@@ -167,3 +163,15 @@
 .ro-target { display: flex; align-items: center; gap: 6px; }
 @media (min-width: 761px) { .rb-page > :not(.subpage-head) { width: 100%; max-width: 720px; } .rb-head-actions { margin-left: auto; } }
 @media (max-width: 599px) { .rb-page { padding-bottom: 32px; } }
+
+/* A routine someone asked the agent for, changed in a sheet (7 Dec, routines-home.js editJob). */
+.rj-sheet .fs-body { display: flex; flex-direction: column; gap: 8px; }
+.rj-sheet input[type=text], .rj-sheet textarea { width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--ground); color: var(--ink); font: inherit; }
+.rj-sheet input[type=text] { min-height: 44px; }
+.rj-sheet textarea { min-height: 120px; resize: vertical; line-height: 1.45; }
+.rj-sheet .routine-fields { padding-left: 0; }
+.rj-sheet .routine-field[hidden] { display: none; }
+.rj-acts { flex-wrap: wrap; gap: 8px; }
+.rj-acts .rc-delete { margin-left: auto; }
+@media (min-width: 761px) { .form-sheet.rj-sheet { width: min(640px, calc(100vw - 48px)); max-width: none; } }

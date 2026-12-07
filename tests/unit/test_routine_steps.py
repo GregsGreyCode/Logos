@@ -437,7 +437,8 @@ def test_the_agent_sees_what_it_may_use_by_name_never_an_id(tmp_path, monkeypatc
 def test_the_pages_routes_give_the_pickers_and_the_last_runs(tmp_path, monkeypatch):
     import gateway.dashboard_api as dash
     app0, t, f, clock, said, house = _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(dash, "_user", lambda r: {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"})
+    # Gary manages Logos: he may change the household agent's routines (7 Dec).
+    monkeypatch.setattr(dash, "_user", lambda r: {"id": "u1", "username": "gary", "display_name": "Gary", "role": "admin"})
 
     async def visible(request, username):
         return {"household": {"owners": ["gary"], "definition": {**HOUSEHOLD, "display_name": "Home"}}}

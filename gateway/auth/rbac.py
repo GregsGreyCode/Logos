@@ -153,6 +153,8 @@ _CAPS = (
                "(Skills › Store)."),
     Capability("agents_all", HOUSEHOLD, "Open, change, stop and start every agent of the household, read their "
                "timelines and skills, and chat with its private agents."),
+    Capability("household_routines", HOUSEHOLD, "Change the household agent's routines: switch them on or off, change "
+               "their times and what they do, add and delete them. Its other people see them, read only."),
     Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent of the household was allowed."),
     Capability("advisor_budgets", HOUSEHOLD, "See a household member's Claude Advisor spending (figures only, never "
                "questions or answers) and raise or reset their budget."),

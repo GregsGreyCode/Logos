@@ -380,7 +380,8 @@ def test_a_phrase_that_is_also_a_quick_command_starts_the_routine_and_the_page_w
 def test_people_read_make_change_and_delete_with_the_routines_access_rule(tmp_path, monkeypatch):
     import gateway.dashboard_api as dash
     app0, t, f, clock, said = _app(tmp_path, monkeypatch)
-    who = {"u": {"id": "u1", "username": "Gary", "display_name": "Gary", "role": "user"}}
+    # Gary manages Logos: the household agent's routines are changed only by an admin of its household (7 Dec).
+    who = {"u": {"id": "u1", "username": "Gary", "display_name": "Gary", "role": "admin"}}
     monkeypatch.setattr(dash, "_user", lambda r: who["u"])
 
     async def visible(request, username):
@@ -408,12 +409,17 @@ def test_people_read_make_change_and_delete_with_the_routines_access_rule(tmp_pa
             not_json = (await c.post(url, data="x", headers=hd)).status
             who["u"] = {"id": "u2", "username": "bela", "display_name": "Bela", "role": "user"}
             stranger = [(await c.get(url)).status, (await c.delete(f"{url}/{aid}", headers=hd)).status]
-            who["u"] = {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"}
+            who["u"] = {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"}      # one of its people
+            member = [(await c.get(url)).status, (await c.delete(f"{url}/{aid}", headers=hd)).status,
+                      (await c.put(f"{url}/{aid}", json={"enabled": True}, headers=hd)).status,
+                      (await c.post(url, json=TEA, headers=hd)).status]
+            who["u"] = {"id": "u1", "username": "gary", "display_name": "Gary", "role": "admin"}
             deleted = await (await c.delete(f"{url}/{aid}", headers=hd)).json()
             twice = (await c.delete(f"{url}/{aid}", headers=hd)).status
             return empty, no_csrf, made, (bad.status, await bad.json()), off, (clash.status, await clash.json()), gone, \
-                other, not_json, stranger, deleted, twice
-    empty, no_csrf, made, bad, off, clash, gone, other, not_json, stranger, deleted, twice = asyncio.run(run())
+                other, not_json, stranger, deleted, twice, member
+    empty, no_csrf, made, bad, off, clash, gone, other, not_json, stranger, deleted, twice, member = asyncio.run(run())
+    assert member == [200, 403, 403, 403]          # one of its people, not its household admin: reads, changes nothing
     assert empty["routines"] == [] and empty["kinds"] == {
         "triggers": ["phrase"], "steps": ["ask_agent", "lights", "list_add", "say", "scene", "timer", "wait"]}
     assert empty["limits"]["timer_min"] == 5 and empty["limits"]["timer_max"] == 43200

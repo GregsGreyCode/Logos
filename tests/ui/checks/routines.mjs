@@ -51,6 +51,27 @@ for (const phone of [true, false]) {
   await page.locator('.rc-search').fill(''); await page.waitForTimeout(200);
   ok(await page.locator('.rc-card').count() === all && await page.locator('.rc-group').count() === 2, `${n}: cleared, every routine is back`);
 
+  // A routine someone asked the agent for is changed here (7 Dec): name, when, what it does; only what changed is sent.
+  await fetch(`${BASE}/__job_edits`, { method: 'POST' });
+  await tap(card('Daily question').locator('.rc-open')); await page.waitForSelector('.rj-sheet');
+  ok(await page.inputValue('#rj-name') === 'Daily question' && await page.inputValue('#rj-repeat') === 'daily' && await page.inputValue('#rj-time') === '10:00'
+    && /one question a day/.test(await page.inputValue('#rj-what')), `${n}: Daily question opens with its name, Every day 10:00 and what it does`);
+  ok(await page.locator('.rj-sheet .fs-save').isDisabled() && await page.locator('.rj-date').isHidden(), `${n}: Save waits for a change; no day field for a daily one`);
+  await page.selectOption('#rj-repeat', 'weekdays'); await page.fill('#rj-time', '09:00');
+  if (phone) await page.screenshot({ path: `${OUT}/routines-edit-phone.png` });
+  await tap(page.locator('.rj-sheet .fs-save')); await page.waitForTimeout(600);
+  let edits = await (await fetch(`${BASE}/__job_edits`)).json();
+  ok(edits.length === 1 && JSON.stringify(edits[0]) === JSON.stringify({ job: '5b621202444f', action: 'edit', schedule: '0 9 * * 1-5' }) && await page.locator('.rj-sheet').count() === 0,
+    `${n}: Weekdays 09:00 saved as a time only, and the sheet closes (${JSON.stringify(edits)})`);
+  await tap(card('Birthday restaurant booking').locator('.rc-open')); await page.waitForSelector('.rj-sheet');
+  ok(await page.inputValue('#rj-repeat') === 'once' && await page.locator('.rj-date').isVisible(), `${n}: a once-only one opens as Once, with its day`);
+  await page.fill('#rj-what', `Book a table for six (${n}).`);
+  await tap(page.locator('.rj-sheet .rj-run')); await page.waitForTimeout(300);
+  ok(/runs it in the next minute/.test(await page.locator('.rj-sheet .fs-msg').textContent()), `${n}: Run now says when`);
+  await tap(page.locator('.rj-sheet .fs-save')); await page.waitForTimeout(600);
+  edits = await (await fetch(`${BASE}/__job_edits`)).json();
+  ok(JSON.stringify(edits.slice(1)) === JSON.stringify([{ job: 'ea3114aa4471', action: 'run' }, { job: 'ea3114aa4471', action: 'edit', prompt: `Book a table for six (${n}).` }]), `${n}: Run now, then what it does saved alone (${JSON.stringify(edits.slice(1))})`);
+
   // Each group folds to its heading and count, and stays folded on this device.
   const sayCount = await page.locator('.rc-say .rc-count').textContent();
   ok(sayCount === String(await page.locator('.rc-say .rc-card').count()), `${n}: When you say shows how many (${sayCount})`);
@@ -102,10 +123,10 @@ for (const phone of [true, false]) {
   await tap(page.locator('.form-sheet .fs-save')); await page.waitForTimeout(500);
   ok(reqs.some((r) => r.startsWith('PUT /api/v2/agents/gary/routines ') && r.includes('"weekdays":"06:30"')) && (await card('Morning briefing').innerText()).includes('Weekdays 06:30'),
     `${n}: a built-in one's times are changed in its sheet, and the card follows`);
-  // One asked of the agent: how to change it, and Delete.
+  // One asked of the agent: changed in its sheet (above), and Delete.
   await tap(card('Birthday').locator('.rc-open')); await page.waitForSelector('.rc-delete');
-  ok(/To change it, ask Gary's agent/.test(await page.locator('.pick-panel').innerText()), `${n}: how to change one asked of the agent`);
-  await tap(page.locator('.rc-delete')); await tap(page.locator('.ask-panel button[type=submit]')); await page.waitForTimeout(500);
+  ok(await page.locator('.rj-sheet #rj-what').count() === 1, `${n}: one asked of the agent opens to be changed`);
+  await tap(page.locator('.rc-delete')); await tap(page.locator('.ask-panel:not(.form-sheet) button[type=submit]').last()); await page.waitForTimeout(500);
   ok(reqs.some((r) => r.includes('/jobs/ea3114aa4471/remove')) && await card('Birthday').count() === 0, `${n}: Delete asks, then deletes`);
 
   // A spoken card opens its builder.
@@ -133,14 +154,23 @@ for (const phone of [true, false]) {
   await page.route('**/api/v2/routines', (r) => r.fulfill({ json: member }));
   await page.goto('about:blank'); await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300);
   ok(await page.locator('.rc-card[data-agent="bela"]').count() === 0 && await page.locator('.rc-chip').count() === 3, `${n}: a member sees no one else's agent, nor a filter for it`);
-  // Nothing spoken yet: a short line and the templates.
+  // Nothing spoken yet: a short line, and no templates pushed (7 Dec).
   const empty = clone(member); for (const a of empty.agents) a.spoken = [];
   await page.unroute('**/api/v2/routines'); await page.route('**/api/v2/routines', (r) => r.fulfill({ json: empty }));
   await page.goto('about:blank'); await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-empty'); await page.waitForTimeout(300);
-  ok(/Nothing yet/.test(await page.locator('.rc-say .rc-empty').innerText()) && await page.locator('.rc-template').count() === 3, `${n}: empty: a short line and the templates`);
+  ok(await page.locator('.rc-say .rc-empty').innerText() === 'Nothing yet.' && await page.locator('.rc-template, .rb-chips').count() === 0, `${n}: empty: “Nothing yet.” and nothing more`);
   await page.screenshot({ path: `${OUT}/routines-empty-${n}.png`, fullPage: true });
-  await tap(page.locator('.rc-template', { hasText: 'Tea time' })); await page.waitForSelector('.rb-phrase', { timeout: 8000 });
-  ok(await page.inputValue('.rb-phrase') === 'tea time', `${n}: a template opens the builder filled in`);
+
+  // The household agent's, to someone who is not its household admin (7 Dec): seen, with no switch, read only.
+  const ro = clone(SEED); for (const a of ro.agents) if (a.name === 'household') a.editable = false;
+  await page.unroute('**/api/v2/routines'); await page.route('**/api/v2/routines', (r) => r.fulfill({ json: ro }));
+  await page.goto('about:blank'); await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300);
+  const hcard = page.locator('.rc-card[data-agent="household"]').first();
+  ok(await page.locator('.rc-card[data-agent="household"] .rc-switch').count() === 0 && await page.locator('.rc-card[data-agent="gary"] .rc-switch').count() > 0, `${n}: the household agent's have no switch; his own do`);
+  await tap(hcard.locator('.rc-open')); await page.waitForSelector('.pick-panel');
+  ok(/Only a household admin can change Household agent’s routines/.test(await page.locator('.pick-panel').innerText()) && await page.locator('.pick-panel input, .pick-panel .fs-save').count() === 0, `${n}: opened, it says who may change it, with nothing to change`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  await page.unroute('**/api/v2/routines');
   ok(errs.length === 0, `${n}: no page errors ${errs.join(' | ')}`);
   await page.close();
 }

@@ -90,16 +90,17 @@ for (const phone of [true, false]) {
     steps: [{ kind: 'say', text: 'Wake up' }, { kind: 'ask_agent', text: 'what is the weather' }] }), `${n}: saved with its phrases and steps, named from the first phrase (${made && JSON.stringify(made[2])})`);
   ok(/#\/agents$/.test(page.url()), `${n}: then back to Routines`);
 
-  // A template fills it; nothing is saved.
+  // No templates offered as chips (7 Dec: "a bit force-fed"); one opened by its address fills it; nothing is saved.
   const before = calls.length;
   await fresh('#/agents/gary/routines/new');
-  await tap(page.locator('.rb-template[data-template="tea"]')); await page.waitForTimeout(200);
+  ok(await page.locator('.rb-template, .rb-templates').count() === 0, `${n}: a new routine offers no templates to pick`);
+  await fresh('#/agents/gary/routines/new?t=tea');
   ok(await page.inputValue('.rb-phrase') === 'tea time' && await page.locator('.rb-step-wait').count() === 1 && await page.inputValue('.rb-step-wait .rb-num') === '3'
     && await page.inputValue('.rb-step-wait .rb-unit') === '60' && await page.inputValue('.rb-step-say .rb-text') === 'Your teas are ready', `${n}: Tea time: wait 3 minutes, then say “Your teas are ready”`);
   ok(calls.length === before && await save.isEnabled(), `${n}: nothing saved until Save`);
   await page.screenshot({ path: `${OUT}/routines-said-template-${n}.png`, fullPage: true });
   // Goodnight: its scene is to pick, in a small sheet; Save waits for it.
-  await tap(page.locator('.rb-template[data-template="goodnight"]')); await page.waitForTimeout(200);
+  await fresh('#/agents/gary/routines/new?t=goodnight');
   ok(await page.locator('.ask-panel').count() === 0 && await save.isDisabled() && /Pick a scene/.test(await page.locator('.rb-step-scene').innerText()), `${n}: Goodnight asks for its scene before it can be saved`);
   await tap(page.locator('.rb-step-scene .rb-pick')); await page.waitForSelector('#rb-scene');
   await page.selectOption('#rb-scene', 'scene.kitchen_bright'); await tap(page.locator('.form-sheet .fs-save')); await page.waitForTimeout(300);

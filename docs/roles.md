@@ -84,6 +84,7 @@ Each capability is tagged with where it applies:
 | `skills_wanted` | `skills_wanted.py` | The household of the agent that said what it was missing. |
 | `skills_store_add` | `skills_store.py` | The household of the person adding: the skill goes into that household's library. |
 | `agents_all` | `agent_settings_api.py`, `dashboard_api.py` (timeline, what failed and why, can_power), `http_api.py` (chat), `skills_library.py` | The agent's household: a household agent's own; a person's agent's owners' when they are all in one household; none otherwise. |
+| `household_routines` | `dashboard_api.py` (`may_change_routines`), `routines_api.py` | The household agent's household (`households_api.agent_household`). Any other agent's routines are its own people's, as before. |
 | `sites_all` | `network_api.py` | The agent's household, as above. |
 | `advisor_budgets` | `dashboard_api.py` | The household of the person whose log or budget it is (a household admin's own budget included). The advisor service takes the change from the dashboard with who made it and what was checked (docs/advisor.md). |
 | `household_admins` | `people_api.py` | The household of the person made (or no longer) its admin (`_person_household`, by the route). |
@@ -126,6 +127,7 @@ member of a household can be made its admin; moving them out of the household (o
 | `skills_wanted` | household | Set aside or close what the household's agents said they had no skill for (Skills › Wanted). | – | `skills_wanted.py` |
 | `skills_store_add` | household | Add a skill from the skill store to the household's skills library (Skills › Store). | – | `skills_store.py` |
 | `agents_all` | household | Open, change, stop and start every agent of the household, read their timelines and skills, and chat with its private agents. | – | `agent_settings_api.py`, `dashboard_api.py`, `http_api.py`, `skills_library.py` |
+| `household_routines` | household | Change the household agent's routines: switch them on or off, change their times and what they do, add and delete them. Its other people see them, read only. | – | `dashboard_api.py`, `routines_api.py` |
 | `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |
 | `advisor_budgets` | household | See a household member's Claude Advisor spending (figures only, never questions or answers) and raise or reset their budget. | – | `dashboard_api.py` |
 | `people_view` | household | Open the People screen for the household: its people, the agents they use, and each one's page. | `GET /api/v2/people`<br>`GET /api/v2/people/{username}` | `people_api.py` |

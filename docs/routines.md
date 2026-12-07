@@ -8,6 +8,23 @@ are on one page, **Agents › (agent) › Routines**, grouped by how they start:
 | **At a time** | by the clock (a schedule) | one: the agent is asked to do something (the morning briefing, the digest, what you asked it to do every day) | hermes cron jobs in the agent's sandbox, as before: [agent-jobs.md](agent-jobs.md), [briefing.md](briefing.md) |
 | **When you say** | a phrase said to the agent at the house speaker, or written in its chat | several, in order, done by Logos at once; the last may ask the agent | Logos itself (6 Dec): this page |
 
+**The page (7 Dec)**: one Routines page lists every routine you may see, across agents, with a search over every
+card's words and the two groups folding to their heading and count. On a phone its round + moves where you hold and
+drag it, as the Calendar's (`gateway/ui/add-move.js`). A routine you asked the agent for opens in a sheet that changes
+its name, when (every day, weekdays, weekends, a day of the week, or once, at a time) and what it does (the agent's
+own instruction), with Run now, Pause and Delete:
+
+    GET  /api/v2/agents/{name}/jobs/{job}              its name, schedule, instruction, and whether you may change it
+    POST /api/v2/agents/{name}/jobs/{job}/edit         any of {name, schedule (a cron line or "YYYY-MM-DDTHH:MM"), prompt}
+    POST /api/v2/agents/{name}/jobs/{job}/run          once, at the scheduler's next tick (also pause, resume, remove)
+
+**Who may change them**: a person's own agent's routines, its people. **The household agent's, only a household
+admin of its household or whoever manages Logos** (`household_routines`, [roles.md](roles.md)); its other people see
+them, read only (no switch, and a sheet saying who may change them). The server checks every change
+(`dashboard_api.may_change_routines`): the built-in times, the spoken ones, and the jobs' edit, run, pause, resume,
+remove and cancel. Someone who is not an admin can still ask the household agent in its chat to set one up: the
+agent does that itself.
+
 A later "When something happens" (a calendar event, someone coming home) would be a third group. Nothing about how
 the "At a time" routines are stored or run changed; one way of keeping both is for later. **A time of day that
 starts steps Logos does itself is not built yet; when it is, it will use the scheduling that exists (the agent's
@@ -111,7 +128,8 @@ The shape is meant to grow into a wider record of "what handled this request, an
   page, and when asked for something no step covers it says so and notes it under Skills › Wanted
   (`skills_library_want`, [skills.md](skills.md)), so the household admin sees what people asked for.
 
-Whoever may open an agent's Routines may read and change these (the same rule as the page's other routes). Logos
+Whoever may open an agent's Routines may read these, and change them by the rule above (the household agent's:
+its household admin). Logos
 checks everything on the way in, whoever sends it: known kinds and keys only, bounded counts and lengths, plain
 words (no links, tags or formatting). Anything else is refused and nothing is stored.
 

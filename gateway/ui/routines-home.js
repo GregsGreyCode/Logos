@@ -12,9 +12,13 @@
 // over every card's words (name, phrase, time, what it does, who), and each group folds to its heading and count; how
 // you left them is kept on this device. A search opens both and hides a group with nothing that matches. The phone's
 // round + moves where you hold and drag it, as the Calendar's (add-move.js).
+// 7 Dec: a routine someone asked the agent for opens in a sheet to change: its name, when, what it does, Run now,
+// Pause, Delete (it said "ask the agent" before). The household agent's routines are changed only by a household admin
+// (``editable`` from the server, which checks each change again: dashboard_api.may_change_routines); its other people
+// see them, read only.
 import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, sheet, icon, ICONS, focusIfKeyboard } from './util.js';
 import { tip, toggle } from './setting.js';
-import { TEMPLATES, builderHref, stepShort } from './routines.js';
+import { builderHref, stepShort } from './routines.js';
 import { movableAdd } from './add-move.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -65,6 +69,30 @@ export function schedule(s) {
   const named = { '1-5': 'Weekdays', '0,6': 'Weekends', '6,0': 'Weekends' };
   return dow === '*' ? `Daily ${at}` : `${named[dow] || `${DAYS[Number(dow) % 7]}s`} ${at}`;
 }
+// The times the Routines page sets on a routine someone asked for (editJob): a cron line, or once at a moment.
+const REPEATS = [['daily', 'Every day'], ['weekdays', 'Weekdays'], ['weekends', 'Weekends'],
+  ...[1, 2, 3, 4, 5, 6, 0].map((d) => [`dow-${d}`, `${DAYS[d]}s`]), ['once', 'Once']];
+const isoDay = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+export function whenOf(s) {
+  s = s || {};
+  if (s.kind === 'once' && s.run_at) {
+    const d = new Date(s.run_at);
+    if (!Number.isNaN(d.getTime())) return { repeat: 'once', time: hm(d), date: isoDay(d) };
+  }
+  const m = s.kind === 'cron' && String(s.expr || '').match(/^(\d{1,2}) (\d{1,2}) \* \* (\S+)$/);
+  if (m) {
+    const time = `${two(m[2])}:${two(m[1])}`;
+    const dow = { '*': 'daily', '1-5': 'weekdays', '0,6': 'weekends', '6,0': 'weekends' }[m[3]]
+      || (/^[0-7]$/.test(m[3]) ? `dow-${Number(m[3]) % 7}` : '');
+    if (dow) return { repeat: dow, time, date: '' };
+  }
+  return { repeat: 'custom', time: '', date: '' };
+}
+export function cronOf(repeat, time) {
+  const [hh, mm] = String(time || '09:00').split(':').map(Number);
+  const dow = repeat === 'daily' ? '*' : repeat === 'weekdays' ? '1-5' : repeat === 'weekends' ? '0,6' : repeat.slice(4);
+  return `${mm} ${hh} * * ${dow}`;
+}
 // A job someone asked for is named by the agent ("daily-question"): shown as words.
 const named = (j) => (j.managed || !j.name ? j.label : (j.label || j.name).replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 
@@ -82,6 +110,8 @@ function runLast(run) {
   return { state, at: new Date((run.at || 0) * 1000) };
 }
 const LAST_WORD = { done: 'Done', failed: 'Failed', started: 'Started' };
+// "Done 21 Nov 07:00" inside a sentence: its first letter only (7 Dec: it said "nov").
+const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
 const lastWords = (l) => (l.state === 'none' ? 'Not run yet' : `${LAST_WORD[l.state]} ${dayTime(l.at)}`);
 
 async function send(method, url, payload) {
@@ -111,7 +141,7 @@ export async function routinesHome(root) {
     autocomplete: 'off', enterkeyhint: 'search', oninput: () => { words = search.value.trim().toLowerCase(); draw(); } });
   const list = h('div', { class: 'rc-lists' }, loading('cards', 3));
   root.replaceChildren(h('div', { class: 'page rc-page' },
-    h('header', { class: 'rc-head' }, h('h1', {}, 'Routines'), newBtn), filters, search, note, list));
+    h('header', { class: 'rc-head' }, h('h1', {}, 'Routines'), newBtn), search, filters, note, list));
   const done = () => { alive = false; stillAdd(); };
 
   try { data = await getJSON('/api/v2/routines'); } catch (e) {
@@ -124,14 +154,15 @@ export async function routinesHome(root) {
   const agents = (data.agents || []).sort((x, y) => order(x) - order(y) || x.display_name.localeCompare(y.display_name));
   if (only && !agents.some((a) => a.name === only)) only = '';
   const yours = agents.filter((a) => a.yours);
+  const mine = agents.filter((a) => a.editable);           // whose routines this person may change
   const many = agents.length > 1;
   // "... to <agent>" on a spoken one only when the list shows more than one agent's.
   const several = () => many && !only;
 
   // The agent a new spoken routine is for: the one filtered to when it is yours, else your own, else the household's.
   const hearer = () => {
-    const f = agents.find((a) => a.name === only && a.yours && a.spoken_ok);
-    return f || yours.find((a) => !a.household && a.spoken_ok) || yours.find((a) => a.spoken_ok) || null;
+    const f = agents.find((a) => a.name === only && a.editable && a.spoken_ok);
+    return f || mine.find((a) => !a.household && a.spoken_ok) || mine.find((a) => a.spoken_ok) || null;
   };
 
   // ── cards ──
@@ -172,6 +203,12 @@ export async function routinesHome(root) {
       }
       const steps = (r.steps || []).map((s) => stepShort(s, whoName(a)));
       const does = steps.join(' · ');
+      const when = `When you say ${(r.trigger.phrases || []).map((p) => `“${p}”`).join(' or ')}`;
+      if (!a.editable) {
+        return { key: `say:${a.name}:${r.id}`, agent: a, name: r.name, when: `${when}${several() ? ` to ${whoName(a)}` : ''}`,
+          does: does.charAt(0).toUpperCase() + does.slice(1), who: (r.steps || []).some((s) => s.kind === 'ask_agent') ? `Logos and ${whoName(a)}` : 'Logos',
+          last: runLast(r.last), on: null, cls: r.enabled ? '' : 'off', open: () => readOnly(a, r.name, [`${when}.`, `${does.charAt(0).toUpperCase() + does.slice(1)}.`, r.enabled ? 'On.' : 'Off.']) };
+      }
       return { key: `say:${a.name}:${r.id}`, agent: a, name: r.name, href: builderHref(a.name, r.id),
         when: `When you say ${(r.trigger.phrases || []).map((p) => `“${p}”`).join(' or ')}${several() ? ` to ${whoName(a)}` : ''}`,
         does: does.charAt(0).toUpperCase() + does.slice(1),
@@ -192,8 +229,9 @@ export async function routinesHome(root) {
     const builtIn = (key, name, when, does) => {
       const cfg = B[key];
       out.push({ key: `time:${a.name}:${key}`, agent: a, name, when: when(cfg), does, who: n, last: jobs.length ? jobLast(jobsOf(key)) : null,
-        on: a.yours ? cfg.enabled : null, cls: a.yours ? '' : 'rc-theirs',
-        flip: (on) => { const { runs, ...rest } = cfg; return putBuiltIn(a, key, { ...rest, enabled: on }, runs ? { runs } : {}); }, open: () => (a.yours ? editBuiltIn(a, key, name) : theirs(a)) });
+        on: a.editable ? cfg.enabled : null, cls: a.yours ? (a.editable || cfg.enabled ? '' : 'off') : 'rc-theirs',
+        flip: (on) => { const { runs, ...rest } = cfg; return putBuiltIn(a, key, { ...rest, enabled: on }, runs ? { runs } : {}); },
+        open: () => (a.editable ? editBuiltIn(a, key, name) : a.yours ? readOnly(a, name, [`${when(cfg)}.`, `${does}.`, cfg.enabled ? 'On.' : 'Off.']) : theirs(a)) });
     };
     // A briefing that would go at the same minute as another agent's is sent a few minutes later: it says so.
     const sent = (c, k) => (c.runs && c.runs[k] ? ` (sent ${c.runs[k]})` : '');
@@ -204,7 +242,7 @@ export async function routinesHome(root) {
     for (const j of jobs.filter((x) => !x.managed)) {
       out.push({ key: `job:${a.name}:${j.id}`, agent: a, name: named(j), when: schedule(j.schedule),
         does: a.yours ? `${n} does what was asked, in its chat` : 'Only its people see what it is', who: n, last: jobLast([j]),
-        on: a.yours ? j.active : null, cls: a.yours ? '' : 'rc-theirs rc-unnamed',
+        on: a.editable ? j.active : null, cls: a.yours ? (a.editable || j.active ? '' : 'off') : 'rc-theirs rc-unnamed',
         flip: async (on) => {
           const r = await api(`${agentPath(a)}/jobs/${j.id}/${on ? 'resume' : 'pause'}`, { method: 'POST' }).catch(() => null);
           if (r && r.ok) j.active = on;
@@ -231,6 +269,10 @@ export async function routinesHome(root) {
   // ── what a tap opens ──
   function info(title, lines) {
     sheet({ title, body: lines.map((l) => h('p', {}, l)) });
+  }
+  // One of the household agent's, to someone who is not its household admin: what it is, and who may change it.
+  function readOnly(a, title, lines) {
+    info(title, [...lines, `Only a household admin can change ${a.display_name}’s routines.`]);
   }
   function theirs(a) {
     info(`A routine of ${a.display_name}`, [`You see it as an admin: when it runs and how it went. What it is called and what it does are for the people ${a.display_name} belongs to.`]);
@@ -260,7 +302,7 @@ export async function routinesHome(root) {
     const val = (el) => el.querySelector('input, select').value;
     const job = jobLast((a.timed.jobs || []).filter((j) => BUILT_IN_JOBS[key].includes(j.name)));
     formSheet({ title: name, cls: 'rc-sheet', body: [h('div', { class: 'routine-fields' }, ...fields),
-      h('p', { class: 'when' }, `${a.display_name} does it at these times. Last run: ${lastWords(job).toLowerCase()}.`)],
+      h('p', { class: 'when' }, `${a.display_name} does it at these times. Last run: ${lower(lastWords(job))}.`)],
     onSave: async () => {
       const value = key === 'briefing' ? { enabled: cfg.enabled, weekdays: val(f.weekdays), weekends: val(f.weekends) }
         : key === 'digest' ? { enabled: cfg.enabled, day: Number(val(f.day)), time: val(f.time) } : { enabled: cfg.enabled, time: val(f.time) };
@@ -273,28 +315,83 @@ export async function routinesHome(root) {
       return true;
     } });
   }
-  function editJob(a, j) {
+  // A routine someone asked the agent for (7 Dec): its name, when, and what it does (the agent's own instruction),
+  // changed here (POST …/jobs/<id>/edit); Run now, Pause or Resume, Delete. Read only for the household agent's, to
+  // someone who is not its household admin. An odd time the agent set ("every other Friday") is kept unless changed.
+  async function editJob(a, j) {
     const n = a.display_name;
+    say('Opening…');
+    const d = await getJSON(`${agentPath(a)}/jobs/${j.id}`).catch(() => null);
+    say('');
+    if (!d) { info(named(j), [`${schedule(j.schedule)}${j.active ? '' : ' · paused'}. Last run: ${lower(lastWords(jobLast([j])))}.`, `${n} could not be reached just now, so it cannot be changed.`]); return; }
+    if (!d.editable) {
+      readOnly(a, named(j), [`${schedule(d.schedule.display || j.schedule)}${j.active ? '' : ' · paused'}. Last run: ${lower(lastWords(jobLast([j])))}.`, d.prompt]);
+      return;
+    }
+    const was = whenOf(d.schedule);
+    const nameIn = h('input', { type: 'text', id: 'rj-name', value: named(j), maxlength: '60', required: '', 'aria-label': 'Name' });
+    const repeat = h('select', { id: 'rj-repeat', 'aria-label': 'Repeats' },
+      ...(was.repeat === 'custom' ? [h('option', { value: 'custom', selected: '' }, schedule(d.schedule.display || j.schedule))] : []),
+      ...REPEATS.map(([v, w]) => h('option', { value: v, selected: v === was.repeat ? '' : null }, w)));
+    const timeIn = h('input', { type: 'time', id: 'rj-time', value: was.time || '09:00', step: '300', 'aria-label': 'Time' });
+    const dateIn = h('input', { type: 'date', id: 'rj-date', value: was.date || isoDay(new Date(Date.now() + 86400000)), 'aria-label': 'Day' });
+    const timeBox = h('label', { class: 'routine-field rj-time' }, h('span', { class: 'when' }, 'At'), timeIn);
+    const dateBox = h('label', { class: 'routine-field rj-date' }, h('span', { class: 'when' }, 'On'), dateIn);
+    const shape = () => { const r = repeat.value; timeBox.hidden = r === 'custom'; dateBox.hidden = r !== 'once'; };
+    repeat.addEventListener('change', shape);
+    shape();
+    const what = h('textarea', { id: 'rj-what', rows: '6', maxlength: '8000', required: '', 'aria-label': 'What it does' }, d.prompt);
+    const act = (word, path, done) => h('button', { type: 'button', class: `btn quiet rj-${path}`, onclick: async (e) => {
+      e.target.disabled = true;
+      const r = await api(`${agentPath(a)}/jobs/${j.id}/${path}`, { method: 'POST' }).catch(() => null);
+      e.target.disabled = false;
+      const out = r ? await r.json().catch(() => ({})) : {};
+      if (!r || !r.ok) { form.msg.textContent = out.message || 'That did not work just now.'; return; }
+      done();
+    } }, word);
+    const runBtn = act('Run now', 'run', () => { form.msg.textContent = `${n} runs it in the next minute; the answer is in its chat.`; });
+    const pauseBtn = act(j.active ? 'Pause' : 'Resume', j.active ? 'pause' : 'resume', () => {
+      j.active = !j.active; form.close(); draw(); say(`${named(j)} is ${j.active ? 'on' : 'paused'}.`);
+    });
     const del = h('button', { type: 'button', class: 'btn danger rc-delete', onclick: async () => {
-      if (!await ask({ title: `Delete “${named(j)}”?`, text: `${n} will stop doing it. You can always ask again.`, yes: 'Delete', danger: true })) return;
+      if (!await ask({ title: `Delete “${named(j)}”?`, text: `${n} will stop doing it.`, yes: 'Delete', danger: true })) return;
       del.disabled = true;
       const r = await api(`${agentPath(a)}/jobs/${j.id}/remove`, { method: 'POST' }).catch(() => null);
-      if (!r || !r.ok) { del.disabled = false; say('That did not work just now.'); return; }
+      if (!r || !r.ok) { del.disabled = false; form.msg.textContent = 'That did not work just now.'; return; }
       a.timed.jobs = a.timed.jobs.filter((x) => x.id !== j.id);
-      close();
+      form.close();
       draw();
       say(`Deleted: ${named(j)}.`);
     } }, 'Delete');
-    const close = sheet({ title: named(j), body: [
-      h('p', {}, `${schedule(j.schedule)}${j.active ? '' : ' · paused'}. Last run: ${lastWords(jobLast([j])).toLowerCase()}.`),
-      h('p', { class: 'when' }, `Asked of ${n} in a chat. To change it, ask ${n}, for example “move this to 09:00”.`),
-      h('div', { class: 'row' }, del)] });
+    const form = formSheet({ title: named(j), cls: 'rc-sheet rj-sheet', body: [
+      h('label', { for: 'rj-name', class: 'field-label' }, 'Name'), nameIn,
+      h('div', { class: 'routine-fields rj-when' }, h('label', { class: 'routine-field' }, h('span', { class: 'when' }, 'Repeats'), repeat), timeBox, dateBox),
+      h('label', { for: 'rj-what', class: 'field-label' }, `What ${n} does`), what,
+      h('p', { class: 'when' }, `Last run: ${lower(lastWords(jobLast([j])))}.${j.active ? '' : ' Paused.'}`),
+      h('div', { class: 'row rj-acts' }, runBtn, pauseBtn, del)],
+    onSave: async () => {
+      const body = {};
+      const title = nameIn.value.trim();
+      if (title !== named(j)) body.name = title;
+      if (what.value.trim() !== d.prompt.trim()) body.prompt = what.value.trim();
+      const r = repeat.value;
+      if (r !== 'custom') {
+        const next = r === 'once' ? `${dateIn.value}T${timeIn.value}` : cronOf(r, timeIn.value);
+        if (r !== was.repeat || timeIn.value !== was.time || (r === 'once' && dateIn.value !== was.date)) body.schedule = next;
+      }
+      if (!Object.keys(body).length) return true;
+      const { ok, out } = await send('POST', `${agentPath(a)}/jobs/${j.id}/edit`, body);
+      if (!ok) return out.message || 'That did not save just now.';
+      await reload();
+      say(`Saved: ${title}.`);
+      return true;
+    } });
   }
 
   // ── New routine: at a time, or when you say? ──
   function chooseKind() {
     const own = hearer();
-    if (!yours.length) { info('New routine', ['You have no agent of your own to make one for.']); return; }
+    if (!mine.length) { info('New routine', ['You have no agent of your own to make one for.']); return; }
     const pick = (cls, title, words, fn) => h('button', { type: 'button', class: `rc-kind ${cls}`, onclick: () => { close(); fn(); } },
       h('strong', {}, title), h('span', { class: 'when' }, words));
     const close = sheet({ title: 'New routine', body: [h('div', { class: 'rc-kinds' },
@@ -306,7 +403,7 @@ export async function routinesHome(root) {
   // than a form would), in its chat, and the new one appears here.
   async function newTimed() {
     const d = await getJSON('/api/v2/agents').catch(() => ({ agents: [] }));
-    const can = (d.agents || []).filter((a) => yours.some((y) => y.name === a.name));
+    const can = (d.agents || []).filter((a) => mine.some((y) => y.name === a.name));
     const first = can.find((a) => a.name === only) || can.find((a) => !a.household) || can[0];
     if (!first) { info('New routine', ['Your agent could not be found just now.']); return; }
     const pickAgent = can.length > 1 ? h('select', { id: 'nr-agent' }, ...can.map((a) => h('option', { value: a.name, selected: a === first ? '' : null }, a.display_name))) : null;
@@ -339,10 +436,6 @@ export async function routinesHome(root) {
     h('h2', {}, 'New routine at a time'), h('p', {}, 'What should it do, and when?'),
     pickAgent ? h('label', { for: 'nr-agent', class: 'field-label' }, 'Who sets it up') : null, pickAgent,
     h('label', { for: 'nr-text', class: 'sr' }, 'What and when'), text,
-    h('div', { class: 'nr-examples', role: 'group', 'aria-label': 'Examples to start from' },
-      ...['Every Friday at 18:00, remind me to put the bins out', 'Every weekday at 08:00, tell me today’s weather and my first event',
-        'On the 1st of each month, remind me to read the meters'].map((t) => h('button', { type: 'button', class: 'chip nr-example',
-        onclick: () => { text.value = t; text.focus(); } }, t))),
     msg, h('div', { class: 'row' }, go, h('button', { type: 'button', class: 'btn quiet', onclick: () => close() }, 'Cancel')));
     focusIfKeyboard(text);
   }
@@ -387,10 +480,8 @@ export async function routinesHome(root) {
     const timed = shown.flatMap(timedItems).filter(matches);
     // Built in ones of the agent's own last; the rest as they come (built-in times, then ones asked for, then paused).
     timed.sort((x, y) => (x.cls === 'rc-keep') - (y.cls === 'rc-keep'));
-    const own = hearer();
-    const starters = own ? h('div', { class: 'rc-empty' }, h('p', { class: 'when' }, 'Nothing yet. Start from one of these:'),
-      h('div', { class: 'rb-chips' }, ...TEMPLATES.map((t) => h('a', { class: 'act-chip rc-template', href: builderHref(own.name, 'new', t.key) }, t.name))))
-      : h('p', { class: 'when rc-empty' }, 'Nothing yet.');
+    // Nothing yet is just that (7 Dec: the templates offered here were "a bit force-fed"; New routine has the builder).
+    const starters = h('p', { class: 'when rc-empty' }, 'Nothing yet.');
     const notices = shown.filter((a) => a.yours).map((a) => (a.stopped
       ? h('p', { class: 'notice rc-stopped' }, `${a.display_name} is stopped, so its routines do not run. `, h('a', { href: `#/agents/${encodeURIComponent(a.name)}/settings` }, 'Start it in its settings'), '.')
       : a.timed && a.timed.jobs == null ? h('p', { class: 'notice' }, `${a.display_name} did not answer, so what you asked it for could not be listed.`) : null)).filter(Boolean);

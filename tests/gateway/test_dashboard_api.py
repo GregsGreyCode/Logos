@@ -602,6 +602,12 @@ class StatusRuntime(Runtime):
 
     def sbx(self, name, script, input=None):
         self.scripts.append((name, script))
+        if script == "python3 -":                                   # a job read or changed (routines, 7 Dec)
+            self.inputs = getattr(self, "inputs", []) + [input]
+            if "'cron', 'edit'" in input:
+                return '{"rc": 0, "out": ""}'
+            return ('{"id": "ea3114aa4471", "name": "birthday restaurant booking", "prompt": "Book the table.", '
+                    '"schedule": {"kind": "once", "run_at": "2026-11-27T09:00:00+00:00"}, "schedule_display": "once at 2026-11-27 09:00"}')
         return CRON
 
 
@@ -633,7 +639,7 @@ def status(monkeypatch):
         pass
     B.runtime = runtime
 
-    def go(user_id, method, path, role="user"):
+    def go(user_id, method, path, role="user", body=None):
         @web.middleware
         async def as_user(request, handler):
             request["current_user"] = {"sub": user_id, "role": role}
@@ -649,7 +655,7 @@ def status(monkeypatch):
             app.router.add_get("/api/v2/me/people", people_api.handle_names)
             async with TestClient(TestServer(app)) as client:
                 client.session.cookie_jar.update_cookies({"csrf_token": "t"})
-                r = await client.request(method, path, headers={"X-CSRF-Token": "t"})
+                r = await client.request(method, path, headers={"X-CSRF-Token": "t"}, json=body)
                 return r.status, await r.json()
         return asyncio.run(flow())
     return go, runtime
@@ -674,6 +680,49 @@ def test_only_the_persons_own_reminders_can_be_cancelled(status):
     assert not any("remove" in s for _n, s in rt.scripts)
     assert go("u-gary", "POST", "/api/v2/agents/gary/jobs/ea3114aa4471/cancel")[1] == {"ok": True}
     assert rt.scripts[-1] == ("gary", "export HERMES_HOME=/opt/data; hermes cron remove ea3114aa4471")
+
+
+def test_a_routine_someone_asked_for_is_read_and_changed_on_the_page(status):
+    go, rt = status
+    code, job = go("u-gary", "GET", "/api/v2/agents/gary/jobs/ea3114aa4471")
+    assert code == 200 and job["prompt"] == "Book the table." and job["editable"] is True
+    assert job["schedule"] == {"kind": "once", "expr": "", "run_at": "2026-11-27T09:00:00+00:00", "display": "once at 2026-11-27 09:00"}
+    assert go("u-gary", "GET", "/api/v2/agents/gary/jobs/9339ebcb8dea")[0] == 400                 # Logos's own
+    assert go("u-bela", "GET", "/api/v2/agents/gary/jobs/ea3114aa4471")[0] == 404                 # not her agent
+    edit = "/api/v2/agents/gary/jobs/ea3114aa4471/edit"
+    for bad in ({"schedule": "every day; rm -rf /"}, {"schedule": "tomorrow"}, {"name": ""}, {"name": "x" * 61},
+                {"name": "two\nlines"}, {"prompt": " "}, {"prompt": "x" * 8001}):
+        assert go("u-gary", "POST", edit, body=bad)[0] == 400, bad
+    assert not getattr(rt, "inputs", [None])[-1] or "'cron', 'edit'" not in rt.inputs[-1]
+    assert go("u-gary", "POST", edit, body={"name": "Book dinner", "schedule": "0 9 * * 1-5", "prompt": "Book it; it's \"fine\"."}) == (200, {"ok": True})
+    sent = rt.inputs[-1]
+    assert "'cron', 'edit'" in sent and '\\"name\\": \\"Book dinner\\"' not in sent          # the words go as data
+    import json as _json, re as _re
+    args = _json.loads(eval(_re.search(r"json\.loads\((.*)\)\n", sent).group(1)))
+    assert args == {"id": "ea3114aa4471", "name": "Book dinner", "schedule": "0 9 * * 1-5", "prompt": "Book it; it's \"fine\"."}
+    assert go("u-gary", "POST", edit, body={"schedule": "2026-12-24T09:00"})[0] == 200
+    assert go("u-gary", "POST", "/api/v2/agents/gary/jobs/ea3114aa4471/run") == (200, {"ok": True})
+    assert rt.scripts[-1] == ("gary", "export HERMES_HOME=/opt/data; hermes cron run ea3114aa4471")
+
+
+def test_the_household_agents_routines_are_changed_only_by_a_household_admin(status, monkeypatch):
+    monkeypatch.setitem(DEFS, "household", {**DEFS["household"], "role": "household"})
+    go, rt = status
+    job = "/api/v2/agents/household/jobs/ea3114aa4471"
+    code, seen = go("u-bela", "GET", job)
+    assert code == 200 and seen["editable"] is False                                            # she sees it
+    before = len(rt.scripts)
+    for path, body in ((f"{job}/edit", {"name": "Mine now"}), (f"{job}/pause", None), (f"{job}/remove", None),
+                       (f"{job}/run", None), (f"{job}/cancel", None)):
+        code, out = go("u-bela", "POST", path, body=body)
+        assert code == 403 and out["error"] == "household_admin_only", path
+    assert not any("pause" in s or "remove" in s or "run " in s for _n, s in rt.scripts[before:])
+    assert go("u-bela", "PUT", "/api/v2/agents/household/routines", body={"digest": {"enabled": False}})[0] == 403
+    # whoever manages Logos may (a household admin of its household too: tests/gateway/test_admin_capabilities.py)
+    assert go("u-gary", "GET", job, role="admin")[1]["editable"] is True
+    assert go("u-gary", "POST", f"{job}/pause", role="admin") == (200, {"ok": True})
+    # a person's own agent is theirs to change, as before
+    assert go("u-gary", "POST", "/api/v2/agents/gary/jobs/ea3114aa4471/pause")[0] == 200
 
 
 def test_people_shows_who_can_use_what(status):
