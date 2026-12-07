@@ -66,6 +66,9 @@ class Db:
 @pytest.fixture
 def api(monkeypatch, tmp_path):
     monkeypatch.setattr(dashboard_api, "auth_db", Db())
+    # The model servers here are made up and answered by a stand-in for http: nothing listens at their addresses,
+    # so the one-second "does anything listen there" check (7 Dec) is told yes.
+    monkeypatch.setattr(dashboard_api, "_port_answers", lambda base, timeout=1.0: True)
     runtime = Runtime({"XDG_CONFIG_HOME": str(tmp_path)})
     monkeypatch.setattr(dashboard_api.agent_chat, "runtime_of", lambda backend: runtime)
 
