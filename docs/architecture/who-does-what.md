@@ -188,6 +188,16 @@ Where it is shown:
 - **For whoever manages Logos**: each speaker turn's `voice:` and `voice timing:` lines in the gateway
   log, and Settings › Metrics › House speaker speed ([docs/voice.md](../voice.md)).
 
+### What failed and why
+
+One request tells you about that request. To see what goes wrong most, Activity has a card, "What
+failed and why": for yesterday, today or the last 7 days, what was not done or not answered,
+counted by its reason and compared with the period before ("House speaker: 6 requests not answered
+because the AI computer was busy with a game"). It is counted by Logos from these records, the
+Activity page's runs and the routines' runs, with no AI model and no words. An agent can be asked
+too ("what went wrong this week?"). Who sees which agent's failures follows the Activity page.
+All of it: [docs/failure-digest.md](../failure-digest.md).
+
 ## Control: what an admin can change
 
 - **Quick commands**: Settings › Quick commands (on or off, each command's phrases, what was heard and
@@ -199,6 +209,9 @@ Where it is shown:
 
 ## Not built
 
+- Proposing a change to a rule or a quick command from what failed, testing it, and asking the
+  owner to approve it. The count of what failed is built ([docs/failure-digest.md](../failure-digest.md));
+  nothing acts on it.
 - The speaker's light does not show which layer is answering.
 - A spoken request made while the model is off is not answered when it comes back; it is only noted
   in the chat.

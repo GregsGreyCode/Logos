@@ -10,6 +10,11 @@
 // runs take); filters (kind, outcome, job, only problems) that apply to all of it and stay in the link
 // (#/agents/<name>/activity?range=7&kind=chat,job&outcome=failed&job=…&problems=1). Older days come from the
 // gateway's own copy (gateway/activity_history.py), so a month opens quickly.
+//
+// What failed and why (7 Dec, gateway/failure_digest.py): a card above the filters with, for yesterday, today or
+// the last 7 days, what was not done or not answered, grouped by its fixed reason and counted against the period
+// before, for every agent this person may see (whoever manages Logos: all of them). A line opens the rows behind
+// it: this page for that agent, filtered to that kind and reason (&why=…).
 import { h, getJSON, none, loading, reveal } from './util.js';
 import { agentBar } from './agents-void.js';
 
@@ -65,7 +70,8 @@ function readState() {
   const range = RANGES.some((r) => String(r.days) === q.get('range')) ? Number(q.get('range')) : 7;
   const list = (k, ok) => new Set((q.get(k) || '').split(',').filter((x) => ok.includes(x)));
   return { range, kinds: list('kind', KINDS.map((k) => k.key)), outcomes: list('outcome', Object.keys(OUTCOMES)),
-    job: q.get('job') || '', problems: q.get('problems') === '1', all: q.get('all') === '1' };
+    job: q.get('job') || '', problems: q.get('problems') === '1', all: q.get('all') === '1',
+    why: /^[a-z_]{1,24}$/.test(q.get('why') || '') ? q.get('why') : '' };   // one reason: what a digest line opens
 }
 function writeState(name, s) {
   const q = new URLSearchParams();
@@ -74,13 +80,14 @@ function writeState(name, s) {
   if (s.outcomes.size) q.set('outcome', [...s.outcomes].join(','));
   if (s.job) q.set('job', s.job);
   if (s.problems) q.set('problems', '1');
+  if (s.why) q.set('why', s.why);
   if (s.all) q.set('all', '1');
   const want = `#/agents/${name}/activity${q.toString() ? `?${q}` : ''}`;
   if (location.hash !== want) history.replaceState(null, '', want);
 }
-const filtered = (s) => s.kinds.size || s.outcomes.size || s.job || s.problems;
+const filtered = (s) => s.kinds.size || s.outcomes.size || s.job || s.problems || s.why;
 const keep = (s) => (r) => (!s.kinds.size || s.kinds.has(r.kind)) && (!s.outcomes.size || s.outcomes.has(r.outcome))
-  && (!s.job || r.label === s.job) && (!s.problems || PROBLEMS.has(r.outcome));
+  && (!s.job || r.label === s.job) && (!s.problems || PROBLEMS.has(r.outcome)) && (!s.why || r.why === s.why);
 
 // ── a run in the list ─────────────────────────────────────────────────────────
 
@@ -302,7 +309,7 @@ function filterBar(s, jobs, change) {
       [...new Set([...jobs, ...(s.job ? [s.job] : [])])].sort().map((j) => h('option', { value: j, selected: s.job === j }, j)))) : null;
   // On a phone the kind and outcome chips fold behind one Filters button (30 Nov: five rows above the tiles);
   // a desktop always shows them. The fold stays as it was across redraws.
-  const on = s.kinds.size + s.outcomes.size + (s.problems ? 1 : 0);
+  const on = s.kinds.size + s.outcomes.size + (s.problems ? 1 : 0) + (s.why ? 1 : 0);
   const fold = h('button', { type: 'button', class: 'chip-pill act-fold', 'aria-expanded': String(filtersOpen),
     onclick: () => { filtersOpen = !filtersOpen; more.classList.toggle('open', filtersOpen); fold.setAttribute('aria-expanded', String(filtersOpen)); } },
     on ? `Filters · ${on}` : 'Filters');
@@ -311,9 +318,10 @@ function filterBar(s, jobs, change) {
       KINDS.map((k) => chip(k.word, s.kinds.has(k.key), toggle(s.kinds, k.key), k.cls))),
     h('div', { class: 'act-filter-row', role: 'group', 'aria-label': 'How runs ended' },
       chip('Only problems', s.problems, () => { s.problems = !s.problems; change(); }),
+      s.why ? chip('One reason only', true, () => { s.why = ''; change(); }) : null,
       ['done', 'failed', 'queued', 'stopped', 'missed'].map((o) => chip(OUTCOMES[o].word, s.outcomes.has(o), toggle(s.outcomes, o))),
       filtered(s) ? h('button', { type: 'button', class: 'linkish act-clear', onclick: () => {
-        s.kinds.clear(); s.outcomes.clear(); s.job = ''; s.problems = false; change();
+        s.kinds.clear(); s.outcomes.clear(); s.job = ''; s.problems = false; s.why = ''; change();
       } }, 'Clear filters') : null));
   return h('div', { class: 'act-filters' }, h('div', { class: 'act-filter-row' }, range, job, fold), more);
 }
@@ -354,6 +362,78 @@ function dashboard(d, s) {
   return { runs, tiles: tiles(d, sums(runs), sums(before), keys, prevKeys, period), charts: h('div', { class: 'act-charts' }, charts.filter(Boolean)) };
 }
 
+// ── what failed and why ───────────────────────────────────────────────────────
+
+// The card keeps its own period (the day that just ended first: it is what a morning look wants) and is made once
+// per visit, so the page's minute-by-minute redraw does not empty it. Every word in it comes from the gateway's
+// fixed lines; here only the layout, and the arrow (more failures is the bad way, said in words too).
+const DIGEST_PERIODS = [{ key: 'yesterday', word: 'Yesterday' }, { key: 'today', word: 'Today' }, { key: 'week', word: '7 days' }];
+const LAYERS = { logos: 'Logos', agent: 'The agent' };
+const DIGEST_FIRST = 5;                  // the reasons shown at once; the rest wait behind "more reasons"
+function digestLine(r, many) {
+  const more = r.before != null && r.count > r.before, fewer = r.before != null && r.count < r.before;
+  // A rule that fired more often is not better or worse by itself: its arrow has no colour.
+  const way = r.kind !== 'problem' ? '' : more ? ' up-bad' : fewer ? ' up-good' : '';
+  const trendEl = r.trend ? h('span', { class: `act-trend${way}` }, `${more ? '▲ ' : fewer ? '▼ ' : ''}${r.trend}`) : null;
+  const whose = (r.agents || []).map((a) => {
+    const words = many ? `${a.name}: ${a.count.toLocaleString()}` : 'Show these';
+    if (a.open) return h('a', { class: 'act-digest-open', href: a.open }, `${words} ›`);
+    return many ? h('span', { class: 'act-digest-whose' }, words) : null;
+  }).filter(Boolean);
+  return h('li', { class: 'act-digest-line' },
+    h('span', { class: 'act-digest-text' }, r.text),
+    h('span', { class: 'act-digest-meta' }, h('span', { class: 'pill act-digest-layer', title: 'The layer it belongs to' }, LAYERS[r.layer] || ''), trendEl, ...whose));
+}
+function digestCard() {
+  let period = 'yesterday', alive = true;
+  const got = new Map();
+  const body = h('div', { class: 'act-digest-body' }, loading('rows', 2));
+  const seg = h('div', { class: 'act-range act-digest-range', role: 'group', 'aria-label': 'Which days' });
+  const el = h('section', { class: 'card act-digest', 'aria-label': 'What failed and why' },
+    h('div', { class: 'act-digest-head' }, h('h2', {}, 'What failed and why'), seg), body);
+  const segs = () => seg.replaceChildren(...DIGEST_PERIODS.map((p) => h('button', { type: 'button', class: `act-digest-seg${period === p.key ? ' on' : ''}`,
+    'aria-pressed': String(period === p.key), onclick: () => { period = p.key; segs(); load(); } }, p.word)));
+  function show(d) {
+    const many = (d.agents || []).length > 1;
+    const purpose = (d.by_design || []).reduce((n, r) => n + r.count, 0);
+    const asked = (d.seen || {}).speaker;
+    body.replaceChildren(...[
+      h('p', { class: `act-digest-headline${d.total ? '' : ' none'}` }, d.headline),
+      d.lines.length ? h('ul', { class: 'act-digest-lines' }, d.lines.slice(0, DIGEST_FIRST).map((r) => digestLine(r, many))) : null,
+      d.lines.length > DIGEST_FIRST ? h('details', { class: 'act-digest-more act-digest-rest' },
+        h('summary', {}, plural(d.lines.length - DIGEST_FIRST, 'more reason')),
+        h('ul', { class: 'act-digest-lines' }, d.lines.slice(DIGEST_FIRST).map((r) => digestLine(r, many)))) : null,
+      (d.by_design || []).length ? h('details', { class: 'act-digest-more' },
+        h('summary', {}, `Not answered on purpose (${purpose.toLocaleString()})`),
+        h('p', { class: 'when' }, 'A permission, the wake word, or something private: the rules worked as set. Not counted above.'),
+        h('ul', { class: 'act-digest-lines' }, d.by_design.map((r) => digestLine(r, many)))) : null,
+      (d.gone || []).length ? h('details', { class: 'act-digest-more' },
+        h('summary', {}, `No longer happening (${d.gone.length})`),
+        h('ul', { class: 'act-digest-lines plain' }, d.gone.map((r) => h('li', { class: 'act-digest-line' }, h('span', { class: 'act-digest-text' }, r.text))))) : null,
+      ...(d.context || []).map((c) => h('p', { class: 'when act-digest-context' }, c.text)),
+      (d.unread || []).length ? h('p', { class: 'when act-digest-unread' }, `Not counted, because it could not be read just now: ${d.unread.join(', ')} (chat replies and scheduled jobs).`) : null,
+      h('p', { class: 'when act-digest-foot' }, [
+        asked ? `${plural(asked, 'request')} at the house speaker in all.` : null,
+        many ? `Counted for ${d.agents.map((a) => a.display_name).join(', ')}.` : null,
+        'Counted by Logos from fixed reasons: never what was said.'].filter(Boolean).join(' ')),
+    ].filter(Boolean));
+  }
+  async function load(fresh = false) {
+    const want = period;
+    if (got.has(want) && !fresh) { show(got.get(want)); return; }
+    if (!got.has(want)) body.replaceChildren(loading('rows', 2));
+    try {
+      const d = await getJSON(`/api/v2/failure-digest?period=${want}`);
+      got.set(want, d);
+      if (alive && period === want) show(d);
+    } catch (e) {
+      if (alive && period === want && !got.has(want)) body.replaceChildren(h('p', { class: 'when' }, 'Could not work this out just now.'));
+    }
+  }
+  segs(); load();
+  return { el, refresh: () => load(true), stop: () => { alive = false; } };
+}
+
 // The admin's side-by-side: every agent's numbers for the same range.
 async function allAgents(agents, s) {
   const rows = await Promise.all(agents.map((a) => getJSON(`/api/v2/agents/${encodeURIComponent(a.name)}/timeline?days=${s.range}`)
@@ -382,6 +462,7 @@ export async function activityView(root, name) {
   root.replaceChildren(view);
   page.append(h('h1', {}, 'Activity'), loading('rows', 6));
   const yours = getJSON('/api/v2/agents').then((d) => d.agents || []).catch(() => []);
+  const digest = digestCard();
 
   async function fetchRange(fresh) {
     if (!fresh && got.has(s.range)) return got.get(s.range);
@@ -443,6 +524,7 @@ export async function activityView(root, name) {
         h('p', { class: 'when' }, d.admin_view ? `When ${d.display_name} worked and how it went: never what was said.`
           : 'When it worked and how it went: what was said stays in the chat.')),
       d.error ? h('div', { class: 'notice' }, `${d.display_name} could not be read just now.`) : null,
+      digest.el,
       filterBar(s, allJobs, change),
       side,
       dash.tiles,
@@ -458,6 +540,6 @@ export async function activityView(root, name) {
     reveal(page.querySelector('.run-days'));
   }
   await draw();
-  timer = setInterval(() => { if (alive && !document.hidden) draw(true); }, 60000);
-  return () => { alive = false; clearInterval(timer); };
+  timer = setInterval(() => { if (alive && !document.hidden) { draw(true); digest.refresh(); } }, 60000);
+  return () => { alive = false; digest.stop(); clearInterval(timer); };
 }

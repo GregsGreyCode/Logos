@@ -38,7 +38,9 @@ told (a note in it, as for scheduled messages), so "did you turn the kitchen off
 - **What handled a request** (6 Dec, gateway/request_record.py): Logos keeps, for each request at the speaker and
   each chat message that comes through here, which layer took it (Logos's fixed commands, or the agent) and how it
   ended, in fixed words, never what was said. The tool ``recent_requests`` (``op: requests``) reads this agent's own
-  last ones, so "why didn't that work?" is answered from the record and not from a guess.
+  last ones, so "why didn't that work?" is answered from the record and not from a guess. With a ``period`` it
+  answers "what went wrong this week?" instead: Logos's count, by reason, of what was not done or not answered for
+  this agent (7 Dec, gateway/failure_digest.py; arithmetic over the same records, no words).
 - **"Done by Logos"**: a reply Logos gave in the chat is sent by this agent's own client, so it looks like the
   agent's. It is marked as it is sent (``org.logos.by: logos`` in the message; :func:`patch`, the same small wrap of
   the Matrix adapter's send that logos-alert-text uses) and the Logos chat shows a small "Done by Logos" under it.
@@ -218,9 +220,17 @@ RECENT_REQUESTS = {
         "where, what handled it (Logos's fixed commands without the AI, or you) and how it ended, with the reason "
         "when it was not answered (the AI computer was off or busy with a game, you could not be reached, no fixed "
         "command matched, a permission is off). Use it when someone asks why something did not work, why you did "
-        "not answer, or what did a thing. It holds no words: never what was said, only the way each request went."),
-    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        "not answer, or what did a thing. It holds no words: never what was said, only the way each request went. "
+        "For what went wrong over a longer time (\"what failed this week?\", \"how did yesterday go?\") set period: "
+        "the answer is then a count by reason of what was not done or not answered for you, against the period "
+        "before."),
+    "parameters": {"type": "object", "properties": {
+        "period": {"type": "string", "enum": ["yesterday", "today", "week"],
+                   "description": "Leave out for the last few requests one by one. Set it for the count of what "
+                                  "went wrong in that time: yesterday, today so far, or the last 7 days."}},
+        "additionalProperties": False},
 }
+PERIODS = ("yesterday", "today", "week")
 
 
 def settings() -> dict:
@@ -474,7 +484,9 @@ def delete_routine(args, **_kw) -> str:
 
 
 def recent_requests(args, **_kw) -> str:
-    out = _post({"op": "requests"})
+    period = (args or {}).get("period")
+    # Only a known period goes out: nothing else of what the model wrote reaches Logos.
+    out = _post({"op": "requests", **({"period": period} if period in PERIODS else {})})
     if not out:
         return json.dumps({"done": False, "tell": "Logos did not answer, so there is no record to read. Say so; do "
                                                   "not guess what happened."})

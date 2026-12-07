@@ -1385,6 +1385,9 @@ async def handle_agent(request: Any) -> Any:
         except Exception:
             definition = {}
         name = str(definition.get("display_name") or agent)
+        if body.get("period"):            # "what went wrong this week?": counted by reason (gateway/failure_digest.py)
+            from gateway import failure_digest
+            return web.json_response(await failure_digest.agent_digest(request.app, agent, name, str(body["period"])))
         return web.json_response(request_record.for_agent(request.app.get(request_record.KEY), agent, name))
     if op in ("offer", "learn"):          # "learn": an older plugin; it is asked first all the same, never saved
         context = offer_context(agent, str(body.get("chat_id") or ""), str(body.get("session_id") or ""))

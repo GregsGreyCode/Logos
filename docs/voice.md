@@ -429,6 +429,9 @@ is switched off right now." The whole picture is in
 - **Where it shows**: the agent's Activity (one line per request, "House speaker · Done by Logos
   (quick command) · 0.3 s"; open it for the stages), "done by Logos" on the exchanges Logos posts in
   the chat, and the agent's `recent_requests` tool for "why didn't that work?".
+- **Counted over a day or a week**: Activity's "What failed and why" card groups the requests that
+  were not answered by their reason, against the period before
+  ([failure-digest.md](failure-digest.md)).
 
 ### When a TV keeps the speaker listening (6 Dec, not yet tried on the real speaker)
 

@@ -635,6 +635,42 @@ def _request_rows(admin_view=False):
           ['Heard by the speaker', 'No wake word', 'Answer: nothing said'], why='no_wake_word'),
         R(31, 0.2, 'chat', 'Chat message', 'done', 'logos', 'Done by Logos (timer)',
           ['Logos did it: timer', 'Answer: in the chat'], open='#/chat/household')]
+# What failed and why (7 Dec, gateway/failure_digest.py): the real arithmetic over made-up evidence for three agents
+# (whoever manages Logos sees all three). GET /__digest/empty leaves nothing to count, /__digest/one counts the
+# household agent alone (as its person would see), /__digest/full puts it back (checks/failure_digest.mjs).
+from gateway import failure_digest as _fd, request_record as _rr
+DIGEST = ['full']
+def _digest(period):
+    now = _time.time(); mid = _fd.midnight(now); y, b = mid - 86400 + 3600, mid - 2 * 86400 + 3600
+    spoken = lambda agent, at, **kw: _rr.clean(_rr.speaker_record(agent=agent, device='pe1', at=at, seconds=0.4, **kw))
+    game = lambda agent, at, sounded=False: spoken(agent, at, tried=['timer', 'quick_command'], sounded=sounded, end='off', reason='model_off_game')
+    records = ([game('household', y + i, sounded=i < 3) for i in range(4)] + [game('gary', y + 10 + i) for i in range(2)]
+               + [game('household', b + i) for i in range(4)]
+               + [spoken('household', y + 100, tried=['quick_command'], sounded=True, end='ok', handed=True, model='on')]
+               + [spoken('household', y + 200 + i, tried=['timer'], end='off') for i in range(2)]
+               + [spoken('household', b + 200 + i, tried=['timer'], end='off') for i in range(5)]
+               + [spoken('household', b + 300, tried=['timer'], end='slow', handed=True)]
+               + [spoken('household', y + 400 + i, end='no_wake_word') for i in range(7)]
+               + [spoken('bela', y + 500, end='refused', reason='voice_not_allowed')]
+               + [game('household', max(mid, now - 33), sounded=True)])
+    runs = {'household': [{'start': y + 7 * 3600, 'kind': 'job', 'outcome': 'failed', 'why': 'ai_off'},
+                          {'start': b + 7 * 3600, 'kind': 'job', 'outcome': 'failed', 'why': 'ai_off'}],
+            'gary': [{'start': y + 9 * 3600, 'kind': 'chat', 'outcome': 'failed', 'why': 'no_reply'}],
+            'bela': [{'start': y + 3 * 3600, 'kind': 'job', 'outcome': 'missed', 'why': ''}]}
+    step = lambda kind, outcome: {'kind': kind, 'by': 'logos', 'outcome': outcome, 'reason': ''}
+    routines = [{'id': 'r00000001', 'at': y + 600, 'steps': [step('say', 'done'), step('scene', 'failed')]},
+                {'id': 'r00000002', 'at': y + 900, 'steps': [step('scene', 'skipped'), step('lights', 'done')]}]
+    agents = {'bela': "Béla's agent", 'gary': "Gary's agent", 'household': 'Household agent'}
+    if DIGEST[0] == 'one': agents = {'household': 'Household agent'}
+    items = _fd.from_records(records) + [i for a, rs in runs.items() for i in _fd.from_runs(a, rs)] + _fd.from_routines('household', routines)
+    if DIGEST[0] == 'empty': items, records = [], []
+    before, since, until = _fd.window(period, now)
+    day = lambda ts: _time.strftime('%Y-%m-%d', _time.localtime(ts + 3600))
+    out = _fd.digest(period=period, now=now, agents=agents, items=items, known_from={'speaker': now - 14 * 86400},
+                     seen={'speaker': sum(1 for r in records if since <= r['at'] < until and r['agent'] in agents) + (0 if DIGEST[0] == 'empty' else 34)},
+                     model_days={} if DIGEST[0] == 'empty' else {day(mid - 86400): {'off_min': 95.0}, day(mid - 2 * 86400): {'off_min': 20.0}})
+    out['agents'] = [{'name': n, 'display_name': d, 'yours': n != 'bela'} for n, d in agents.items()]
+    return out
 # Settings › Updates (30 Nov): one answer per state, chosen with GET /__updates/<state> (checks/updates_screen.mjs);
 # "current" (up to date, the last update done) by default. Times in all three shapes the screen has to read: epoch
 # seconds (the old fixture, shown as 21 Jan 1970 until 30 Nov), ISO (what logos-deploy writes) and epoch ms.
@@ -1117,6 +1153,10 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps(ADVISOR_POSTS).encode(), 'application/json')
         if p == '/__updates_posts': return self.send(200, json.dumps(UPDATES_POSTS).encode(), 'application/json')
         if p.startswith('/__timeline/'): TIMELINE_REQUESTS[0] = p.endswith('/requests'); return self.send(200, b'{}', 'application/json')
+        if p.startswith('/__digest/'): DIGEST[0] = p.rsplit('/', 1)[1]; return self.send(200, b'{}', 'application/json')
+        if p == '/api/v2/failure-digest':
+            period = (re.search(r'[?&]period=(\w+)', self.path) or [None, 'yesterday'])[1]
+            return self.send(200, json.dumps(_digest(period)).encode(), 'application/json')
         if p.startswith('/__updates/'): UPDATES_STATE[0] = p.rsplit('/', 1)[1]; UPDATES_POSTS.clear(); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/updates/back':
             to = (re.search(r'[?&]to=([0-9a-f]+)', self.path) or [None, ''])[1]

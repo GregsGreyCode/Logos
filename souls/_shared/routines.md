@@ -31,3 +31,5 @@ Steps of a phrase routine, in order:
   household admin sees what was asked for.
 - "Why didn't that work?", "who did that?": call `recent_requests` and answer from it, never from
   a guess. It has the way and the reason, never the words.
+- "What went wrong this week?", "how did yesterday go?": `recent_requests` with `period`; say its
+  lines as they are.
