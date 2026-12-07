@@ -1,7 +1,8 @@
 // Models › Model PC (7 Dec): the PC's models and settings kept in Logos (gateway/ui/model-pc.js). The card says
 // whether the PC is there and has applied the list; a model is changed, copied, added and removed in a form whose
 // file pickers offer the PC's own .gguf files; the restart is asked for; linking shows the line once; a game, a
-// quiet PC, a left-out model and an unlinked PC each say so.
+// quiet PC, a left-out model and an unlinked PC each say so. Games by process name are added and removed, with
+// Running now offering what the PC saw; a download paused for a game says which.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -93,9 +94,48 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await reset({ downloads: [{ id: 'example/model-c', name: 'Model C', got: 0, size: 37 * 2 ** 30, state: 'no room' }] }); await open();
   ok(/Not downloading: the PC's disk has no room for it/.test(await text()), `${n}: no room on the PC says so`);
 
+  // A download waits while a game runs, and says for which.
+  await reset({ downloads: [{ id: 'example/model-c', name: 'Model C', got: 12 * 2 ** 30, size: 37 * 2 ** 30, state: 'paused', game: 'ExampleShooter' }] }); await open();
+  ok(/Paused while ExampleShooter runs: 12\.0 of 37\.0 GB/.test(await text()), `${n}: a paused download says which game it waits for`);
+  await page.locator(`${SEC} .pc-downloads`).screenshot({ path: `${OUT}/model-pc-paused-${n}.png` });
+
+  // Games by process name: listed, added (".exe" taken off), refused when wrong or already there, removed.
+  await reset(); await open();
+  const games = page.locator(`${SEC} .pc-games`);
+  ok(/ExampleCraft/.test(await games.locator('ul[aria-label="Games"]').innerText()), `${n}: the games list shows`);
+  const gameInput = games.locator('input[name="game"]');
+  await gameInput.fill('Example Racer.exe'); await games.getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(400);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'games', 'Example Racer']), `${n}: added without .exe`);
+  ok(/Example Racer/.test(await page.locator(`${SEC} ul[aria-label="Games"]`).innerText()), `${n}: the new game is on the list`);
+  const before = (await asked()).length;
+  await page.locator(`${SEC} input[name="game"]`).fill('bad/name'); await page.locator(`${SEC} .pc-games`).getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(200);
+  ok(/letters, digits, spaces, \. - _ only, at most 60/.test(await page.locator(`${SEC} .pc-game-msg`).innerText()), `${n}: a name with other characters is refused in place`);
+  await page.locator(`${SEC} input[name="game"]`).fill('examplecraft.EXE'); await page.locator(`${SEC} .pc-games`).getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(200);
+  ok(/ExampleCraft is on the list already|examplecraft is on the list already/.test(await page.locator(`${SEC} .pc-game-msg`).innerText()), `${n}: a name already there (any case) is refused`);
+  ok((await asked()).length === before, `${n}: nothing refused reached the server`);
+  await page.locator(`${SEC} .pc-games`).screenshot({ path: `${OUT}/model-pc-games-refused-${n}.png` });
+  // Never a game.
+  await page.locator(`${SEC} input[name="game"]`).fill('ExampleLauncher'); await page.locator(`${SEC} select[name="list"]`).selectOption('not_games');
+  await page.locator(`${SEC} .pc-games`).getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(400);
+  ok(/ExampleLauncher/.test(await page.locator(`${SEC} ul[aria-label="Never a game"]`).innerText()), `${n}: a name that is never a game`);
+  // Running now: the PC's largest programs, by name, with Add beside those not listed.
+  await page.locator(`${SEC} .pc-running > summary`).click();
+  const run = page.locator(`${SEC} .pc-running`);
+  ok(/ExampleShooter/.test(await run.innerText()) && /Seen 2 min ago/.test(await run.innerText()), `${n}: Running now lists what the PC saw, and when`);
+  ok(await run.getByRole('button', { name: 'Add ExampleCraft as a game' }).count() === 0 && /A game/.test(await run.innerText()), `${n}: one already a game says so, without Add`);
+  await run.getByRole('button', { name: 'Add ExampleShooter as a game' }).click(); await page.waitForTimeout(400);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'games', 'ExampleShooter']), `${n}: Add beside a running program adds it`);
+  ok(await page.locator(`${SEC} .pc-running`).getAttribute('open') !== null, `${n}: Running now stays open after adding`);
+  await page.locator(`${SEC} .pc-running`).getByRole('button', { name: 'Look now' }).click(); await page.waitForTimeout(300);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['look']) && /Asked: the PC says within about 20 seconds/.test(await text()), `${n}: Look now asks the PC`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the games`);
+  await page.locator(`${SEC} .pc-games`).screenshot({ path: `${OUT}/model-pc-games-${n}.png` });
+  await page.locator(`${SEC} ul[aria-label="Games"]`).getByRole('button', { name: 'Remove Example Racer' }).click(); await page.waitForTimeout(400);
+  ok(!/Example Racer/.test(await page.locator(`${SEC} ul[aria-label="Games"]`).innerText()) && JSON.stringify((await asked()).at(-1)) === JSON.stringify(['remove-game', 'games', 'Example Racer']), `${n}: a game is removed`);
+
   // What the PC is doing, in the status.
   await reset({ game: 'ExampleGame' }); await open();
-  ok(/A game is running on the PC, so the model is off/.test(await text()), `${n}: a game says so`);
+  ok(/A game is running on the PC \(ExampleGame\), so the model is off/.test(await text()), `${n}: a game says so, by name`);
   await reset({ heard: false, seen_at: Date.now() / 1000 - 3600 }); await open();
   ok(/Not heard from since/.test(await text()), `${n}: a quiet PC says so`);
   await reset({ error: 'example/model-b: the model file is not on this PC' }); await open();

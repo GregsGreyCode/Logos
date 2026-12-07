@@ -9,7 +9,12 @@
 #   2. looks for a running game:
 #      - a game starts      -> llama-swap and llama-server are stopped (the GPU memory is freed at once);
 #      - no game for 2 min  -> llama-swap is started again, hidden; the model loads on the next request.
+#      A game is a program run from a games folder ($GameDirs below), or one whose process name Logos lists as a
+#      game (Models > Model PC > Games); a name Logos lists as never a game is not one. Downloads pause while a
+#      game runs (the part fetched stays) and go on after the same 2 minutes.
 # It also starts llama-swap at logon, so it doubles as the launcher.
+# To help fill the games list it tells Logos, every 5 minutes or when asked (Look now), the process names of the
+# 8 largest programs with a window: names only, never paths, window titles or user names.
 # Logos handles a gap by itself: messages wait and are answered when the model is back
 # (docs/model-downtime.md).
 #
@@ -39,7 +44,7 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '4'                              # told to Logos, so the Models page can say the script is old
+$Version  = '5'                            # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -51,20 +56,45 @@ $NotGames = @('EpicGamesLauncher', 'EpicWebHelper', 'UnrealCEFSubProcess', 'stea
               'EADesktop', 'start_protected_game', 'EasyAntiCheat', 'EasyAntiCheat_EOS', 'QtWebEngineProcess')
 # ...and anything whose name looks like a crash reporter or a helper (they can outlive the game).
 $NotGameLike = @('*crash*', '*helper*', '*updater*', '*report*', '*cefsub*', '*webview*')
-# Games installed anywhere else, by process name without .exe (e.g. 'javaw' for Minecraft).
+# Games installed anywhere else, by process name without .exe (e.g. 'javaw' for Minecraft). Better kept in Logos
+# (Models > Model PC > Games): those names come with every answer and are added to these.
 $Extra    = @()
+# From Logos (version 5): process names that are games, and names that are never one. Checked as names only.
+$NameRule = '^[A-Za-z0-9][A-Za-z0-9 ._\-]{0,59}$'
+$script:Games = @(); $script:NeverGames = @()
 
 $Log = Join-Path $Dir 'gpu-watch.log'
 function Say($text) { Add-Content $Log ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $text) }
 
 function Find-Game {
+    # A name given (here or in Logos) is a game even when it looks like a helper; a never-a-game name never is.
+    # -contains compares without regard to case, as Windows does with process names.
+    $named = @($Extra) + @($script:Games)
+    $never = @($NotGames) + @($script:NeverGames)
     Get-Process | Where-Object {
         $path = $_.Path
         $name = $_.Name
-        ($NotGames -notcontains $name) -and -not ($NotGameLike | Where-Object { $name -like $_ }) -and (
-            ($Extra -contains $_.Name) -or
-            ($path -and ($GameDirs | Where-Object { $path -like "*$_*" })))
+        ($never -notcontains $name) -and (
+            ($named -contains $name) -or
+            (-not ($NotGameLike | Where-Object { $name -like $_ }) -and $path -and ($GameDirs | Where-Object { $path -like "*$_*" })))
     } | Select-Object -First 1
+}
+
+function Get-Names($list) {                         # names from Logos's answer, checked; at most 50
+    return @(@($list) | Where-Object { ($_ -is [string]) -and ($_ -match $NameRule) } | Select-Object -First 50)
+}
+
+# The process names of the largest programs with a window, at most 8: what Logos offers to add as games.
+# Names only: no path, window title or user name leaves this PC.
+function Get-RunningNow {
+    $names = @()
+    $big = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Sort-Object WorkingSet64 -Descending
+    foreach ($p in $big) {
+        $n = [string]$p.Name
+        if (($n -match $NameRule) -and ($names -notcontains $n)) { $names += $n }
+        if ($names.Count -ge 8) { break }
+    }
+    return $names
 }
 
 function Start-Model {
@@ -153,11 +183,27 @@ function Build-Entry($m) {                          # one model's lines of confi
 
 $ModelsDir = Join-Path $Dir 'models'
 $script:Downloads = @()
+$script:PausedFor = ''                              # the game downloads wait for ('' when they may run)
 
-function Sync-Downloads($wanted) {
+# While a game runs, and for $QuietFor after it, no download runs (version 5): every curl.exe fetching into
+# $ModelsDir is stopped. Its .part file stays, so the download goes on from there afterwards (curl -C -).
+function Stop-Downloads($why) {
+    $stopped = 0
+    Get-CimInstance Win32_Process -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+        $line = [string]$_.CommandLine
+        if ($line.Contains($ModelsDir)) {
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+            $stopped++
+        }
+    }
+    if ($stopped -gt 0) { Say "downloads paused: $why" }
+}
+
+function Sync-Downloads($wanted, $pausedFor) {
     # Logos names files on huggingface.co: a project, a file name and the file's exact size, each checked here.
     # curl.exe (part of Windows) fetches each into $ModelsDir as <file>.part, hidden, going on where it stopped,
     # and the file gets its name when it has its full size. What is here is told to Logos on the next call.
+    # While $pausedFor names a game, none is started and each not yet whole is reported 'paused'.
     $report = @(); $keep = @()
     foreach ($w in @($wanted)) {
         if (-not $w) { continue }
@@ -176,6 +222,7 @@ function Sync-Downloads($wanted) {
         $busy = @(Get-CimInstance Win32_Process -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue |
                   Where-Object { $_.CommandLine -and $_.CommandLine.Contains($part) }).Count -gt 0
         $state = 'downloading'
+        if ($pausedFor) { $state = 'paused' }                    # a curl stopped a moment ago may still be ending
         if (-not $busy) {
             if ($got -eq $size) {
                 Move-Item $part $dest -Force
@@ -184,6 +231,8 @@ function Sync-Downloads($wanted) {
                 $state = 'done'
             } elseif ($got -gt $size) {
                 $state = 'wrong size'                            # not the file Logos expected: left for a person to look at
+            } elseif ($pausedFor) {
+                $state = 'paused'                                # a game runs: started again after it
             } elseif ((Get-Item $Dir).PSDrive.Free -lt ($size - $got + 2GB)) {
                 $state = 'no room'
             } else {
@@ -195,6 +244,7 @@ function Sync-Downloads($wanted) {
         $report += @{ file = $file; got = $got; state = $state }
     }
     # A download Logos no longer asks for is stopped; what it fetched stays, so asking again goes on from there.
+    # (A paused one is still asked for: its .part is in $keep, so it is not counted here; Stop-Downloads stopped it.)
     Get-CimInstance Win32_Process -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
         $line = [string]$_.CommandLine
         if ($line.Contains($ModelsDir) -and -not ($keep | Where-Object { $line.Contains($_) })) {
@@ -358,10 +408,16 @@ function Sync-Logos($gameName) {
     $state = Read-Json $StateFile
     $applied = ''; $restart = -1
     if ($state) { $applied = [string]$state.revision; $restart = [int]$state.restart }
-    $body = @{ watcher = $Version; applied = $applied; restart = [Math]::Max($restart, 0); game = [string]$gameName
+    $fields = @{ watcher = $Version; applied = $applied; restart = [Math]::Max($restart, 0); game = [string]$gameName
                running = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
                files = @(Find-Files); downloads = @($script:Downloads); error = [string]$script:SyncError
-               update_error = [string]$script:UpdateError } | ConvertTo-Json -Depth 4 -Compress
+               update_error = [string]$script:UpdateError; paused_for = [string]$script:PausedFor }
+    # What runs now (names only), every 5 minutes or on the call after Logos asked (Look now).
+    if ($script:LookNext -or ((Get-Date) - $script:LookedAt).TotalSeconds -ge 300) {
+        $fields.running_now = @(Get-RunningNow)
+        $script:LookedAt = Get-Date; $script:LookNext = $false
+    }
+    $body = $fields | ConvertTo-Json -Depth 4 -Compress
     try {
         $want = Invoke-RestMethod -Method Post -Uri ($link.url.TrimEnd('/') + '/api/v2/model-pc/sync') -TimeoutSec 5 `
             -Headers @{ Authorization = "Bearer $($link.token)" } -ContentType 'application/json' `
@@ -372,7 +428,12 @@ function Sync-Logos($gameName) {
     }
     if ($script:Unreached) { Say 'Logos reached again'; $script:Unreached = $false }
     $script:Served = $want.watcher; $script:LogosUrl = $link.url.TrimEnd('/')
-    try { Sync-Downloads $want.downloads } catch { Say "downloads: $($_.Exception.Message)" }   # never in the model's way
+    # Games by name from Logos (an answer without them, from an older Logos, leaves the lists empty).
+    $script:Games = Get-Names $want.games; $script:NeverGames = Get-Names $want.not_games
+    $look = 0; try { $look = [int]$want.look } catch { }
+    if ($script:Looked -ge 0 -and $look -gt $script:Looked) { $script:LookNext = $true }    # first contact: not replayed
+    $script:Looked = $look
+    try { Sync-Downloads $want.downloads $script:PausedFor } catch { Say "downloads: $($_.Exception.Message)" }   # never in the model's way
     $changed = $false
     $newRestart = [int]$want.restart
     if ($restart -lt 0) { $restart = $newRestart }             # first contact: an old request is not replayed
@@ -405,8 +466,10 @@ function Sync-Logos($gameName) {
 }
 
 $lastGame = [datetime]::MinValue
+$lastGameName = ''
 $off = $false
 $script:SyncError = ''; $script:Unreached = $false
+$script:Looked = -1; $script:LookNext = $false; $script:LookedAt = [datetime]::MinValue
 # One watcher at a time: a second one (the task started twice, or by hand beside it) waits a moment for the
 # first to go, and stops if it does not. The mutex is let go by Windows when this process ends, however it ends.
 $script:Only = $null
@@ -424,10 +487,20 @@ try {
 Say "watch started (version $Version)"
 while ($true) {
     $game = Find-Game
+    if ($game) { $lastGame = Get-Date; $lastGameName = [string]$game.Name }
+    # Downloads wait for the game, and for the same quiet time as the model after it; stopped before Logos is asked,
+    # so they stay stopped when Logos cannot be reached too.
+    if (((Get-Date) - $lastGame).TotalSeconds -lt $QuietFor) {
+        if (-not $script:PausedFor) { Say "downloads wait while $lastGameName runs" }
+        $script:PausedFor = $lastGameName
+        try { Stop-Downloads "$lastGameName is running" } catch { Say "downloads: $($_.Exception.Message)" }
+    } elseif ($script:PausedFor) {
+        Say 'downloads go on (no game for a while)'
+        $script:PausedFor = ''
+    }
     $restart = $false
     try { $restart = Sync-Logos $(if ($game) { $game.Name } else { '' }) } catch { Say "sync failed: $($_.Exception.Message)" }
     if ($game) {
-        $lastGame = Get-Date
         if (-not $off) { Stop-Model "$($game.Name) is running"; $off = $true }
     } elseif (((Get-Date) - $lastGame).TotalSeconds -ge $QuietFor) {
         if ($restart) { Stop-Model 'restarting with the settings from Logos'; Start-Sleep -Seconds 1 }
