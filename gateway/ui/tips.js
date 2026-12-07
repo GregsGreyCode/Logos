@@ -69,7 +69,7 @@ export const SETS = [
   ] },
   // ---------------------------------------------------------------- A group chat
   { key: 'group', screen: 'group', steps: [
-    { title: 'Ask an agent', text: 'Agents here answer only when asked. Tap an agent’s @ chip above the box, or type @ and pick it.', at: '.mx-ask-chip' },
+    { title: 'Ask an agent', text: 'Agents here answer only when asked. Tap an agent’s @ chip by the message box, or type @ and pick it.', at: '.mx-ask-chip' },
   ] },
   // ---------------------------------------------------------------- Notifications
   { key: 'notifications', screen: 'notifications', steps: [
@@ -222,7 +222,7 @@ export function show(key, stillHere = () => true) {
   hide();
   if (!key || !SETS.some((s) => s.screen === key)) return;
   if (!due(key, () => true).keys.length) return;                           // nothing left to show here: no card, no timer
-  let i = 0, steps = [], keys = [], saved = false, target = null, waiting = 0;
+  let i = 0, steps = [], keys = [], saved = false, target = null, waiting = 0, was = '';
   const done = (all) => {
     if (saved) return;
     saved = true;
@@ -245,25 +245,41 @@ export function show(key, stillHere = () => true) {
     next.textContent = i < steps.length - 1 ? 'Next' : 'Got it';
     dots.replaceChildren(...steps.map((_, j) => h('span', { class: j === i ? 'on' : '' })));
     skip.style.visibility = i > 0 ? 'hidden' : '';
+    point(true);
+  };
+  // What this card is about, as the page has it now: the first that shows (Edit Home is at the top on a desktop, at the
+  // foot of Home on a phone), a computer's own target before the other.
+  const find = () => { const s = steps[i]; return (wide() && shown(s.desk, s.last)) || shown(s.at, s.last); };
+  const where = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); };
+  // Ring it and put the card by it. bring: scroll it into view (when the card is first drawn, not when it is followed).
+  const point = (bring) => {
     for (const el of document.querySelectorAll('.tip-target')) el.classList.remove('tip-target', 'tip-round');
     mine.classList.remove('tip-top');
-    // The first of them that shows (Edit Home is at the top on a desktop, at the foot of Home on a phone).
-    const at = (wide() && shown(s.desk, s.last)) || shown(s.at, s.last);      // a computer's own target first
-    target = at;
+    const at = find();
+    target = at; was = at ? where(at) : '';
     if (!at) { place(mine, null); return; }
     at.classList.add('tip-target');
     if (parseFloat(getComputedStyle(at).borderRadius) >= at.offsetWidth / 2 - 1) at.classList.add('tip-round');   // a round button stays round
     // (something taller than the window, a whole feed, is not scrolled to its middle: its start is what is shown)
-    if (getComputedStyle(at).position !== 'fixed' && at.offsetHeight < window.innerHeight * 0.8) at.scrollIntoView({ block: 'center' });
+    if (bring && getComputedStyle(at).position !== 'fixed' && at.offsetHeight < window.innerHeight * 0.8) at.scrollIntoView({ block: 'center' });
+    was = where(at);
     if (place(mine, at)) return;                                        // a computer: beside it
     // What the tip is about must not be under the card: then the card goes to the top instead.
     const r = at.getBoundingClientRect(), c = mine.getBoundingClientRect();
     if (r.bottom > c.top - 8 && r.top < c.bottom) mine.classList.add('tip-top');
   };
+  // The page goes on changing after the card is up (7 Dec: a group's @ chips are drawn again when its people arrive, and
+  // sit above the box or beside it as the window's width has it, so the card pointed at where the chip had been): a
+  // few times a second, is the thing still there, and where? One drawn again is found again; one that moved is followed.
+  const watch = setInterval(() => {
+    if (card !== mine || !steps.length || !mine.isConnected) return;
+    const now = find();
+    if (now !== target || (now && where(now) !== was)) point(false);
+  }, 250);
   // The page scrolls, or the window changes size: the card stays with what it is about.
   const follow = () => { if (waiting || !target) return; waiting = requestAnimationFrame(() => { waiting = 0; if (card === mine && target && target.isConnected) place(mine, target); }); };
   window.addEventListener('scroll', follow, true); window.addEventListener('resize', follow);
-  mine.unbind = () => { window.removeEventListener('scroll', follow, true); window.removeEventListener('resize', follow); };
+  mine.unbind = () => { clearInterval(watch); window.removeEventListener('scroll', follow, true); window.removeEventListener('resize', follow); };
   next.addEventListener('click', () => { if (i < steps.length - 1) { i += 1; draw(); } else { done(false); hide(); } });
   skip.addEventListener('click', () => { done(true); hide(); });
   setTimeout(() => {                       // after the screen has drawn and settled

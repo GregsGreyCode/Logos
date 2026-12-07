@@ -64,5 +64,31 @@ if (await card.count()) {
   const g2 = await gap();
   ok(g1 === g2 || Math.abs(g1 - g2) <= 1 || !(await card.getAttribute('class')).includes('tip-below'), `scrolling keeps the card with it (${g1} then ${g2} px)`);
 }
+
+// A group's "Ask an agent": its @ chip is drawn again as the group loads and when it is tapped, and sits beside the box
+// or above it as the window's width has it. The card stays with the chip through all of that.
+{
+  st.seen = []; await page.reload(); await page.waitForTimeout(1500);
+  await page.evaluate((hsh) => { location.hash = hsh; }, '#/chat/household/group/' + encodeURIComponent('!group:test')); await page.waitForTimeout(2600);
+  const near = () => page.evaluate(() => {
+    const c = document.querySelector('.tip-card'), t = document.querySelector('.tip-target');
+    if (!c || !t) return null;
+    const a = c.getBoundingClientRect(), b = t.getBoundingClientRect();
+    const dx = Math.max(0, a.left - b.right, b.left - a.right), dy = Math.max(0, a.top - b.bottom, b.top - a.bottom);
+    return { gap: Math.round(Math.hypot(dx, dy)), chip: t.classList.contains('mx-ask-chip'), connected: t.isConnected, over: dx === 0 && dy === 0 };
+  });
+  let g = await near();
+  ok(g && g.chip && g.gap <= 20 && !g.over, `group: the card is beside the @ chip (${g && g.gap} px away)`);
+  await page.screenshot({ path: `${OUT}/tipd-group-wide.png` });
+  await page.setViewportSize({ width: 800, height: 800 }); await page.waitForTimeout(700);
+  g = await near();
+  ok(g && g.chip && g.gap <= 20 && !g.over, `group: a narrower window moves the chip, and the card goes with it (${g && g.gap} px away)`);
+  await page.screenshot({ path: `${OUT}/tipd-group-narrow.png` });
+  await page.locator('.mx-ask-chip').first().click(); await page.waitForTimeout(700);        // tapped: the chips are drawn again
+  g = await near();
+  ok(g && g.chip && g.connected && g.gap <= 20 && !g.over, `group: the chip drawn again is found again (${g && g.gap} px away)`);
+  ok(await page.locator('.tip-target').count() === 1, 'group: one ring, on the chip that is there now');
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
 ok(!errs.length, `no page errors ${errs.join('; ')}`);
 await browser.close();
