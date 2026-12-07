@@ -29,6 +29,12 @@ import sys
 import threading
 import time
 
+import sys as _sys
+_HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
+    _sys.path.insert(0, _HERE)
+from logos_note import from_logos  # noqa: E402
+
 logger = logging.getLogger("logos.reactions")
 ADAPTER_MODULE_SUFFIX = "platforms__matrix.adapter"
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
@@ -105,7 +111,7 @@ def _note_for_next_turn(session_id="", **_):
     with _lock:
         notes = NOTES.pop(session_id, None) if session_id else None
     fresh = [n["text"] for n in notes or [] if time.time() - n["at"] < NOTE_MAX_AGE]
-    return {"context": "\n".join(fresh)} if fresh else None
+    return {"context": from_logos("\n".join(fresh))} if fresh else None
 
 
 def write_lesson(name: str, key: str, text: str, path: str = "", today: str = "") -> bool:

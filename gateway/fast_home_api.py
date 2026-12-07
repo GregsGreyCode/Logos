@@ -303,8 +303,8 @@ VACUUM_NOTE = ("[Logos: this was a quick command about the robot vacuum, answere
 REMEMBERED = ("[Logos: they said yes, so “{phrase}” is now a quick command: Logos will do it at once next time. "
               "Their “{said}” was answered by Logos.]")
 DECLINED = "[Logos: they said no to remembering “{phrase}” as a quick command; their “{said}” was answered by Logos.]"
-HANDOVER = ("[Logos: a quick command ran a moment ago: they asked “{asked}”, it did “{did}”, and that was put "
-            "back because they then said what follows. Work out what they meant and do it.] ")
+HANDOVER = ("A quick command ran a moment ago: they asked “{asked}”, it did “{did}”, and that was put "
+            "back because they then said what follows. Work out what they meant and do it.")   # marked as Logos's by logos-fast-home (logos_note.py)
 
 
 class FastHome:

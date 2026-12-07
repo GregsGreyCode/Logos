@@ -69,8 +69,8 @@ NOTE = ("[Logos: this started the routine “{name}”, run by Logos without you
         "the answer was “{reply}”. Nothing is left for you to do; list_routines shows what it does.]")
 #: For the agent, when a routine's last step is its own (the chat: its plugin adds this to the turn; the speaker: it
 #: goes with the turn's instructions).
-ASK_NOTE = ("[Logos: “{heard}” started the routine “{name}”. {did} Its last step is yours: do this now, as if they "
-            "had asked it themselves, and answer only that: “{ask}”]")
+ASK_NOTE = ("“{heard}” started the routine “{name}”. {did} Its last step is yours: do this now, as if they "
+            "had asked it themselves, and answer only that: “{ask}”")   # marked as Logos's by logos-fast-home (logos_note.py)
 HOUSE_AWAY = "the house could not be asked"
 _ROOM = re.compile(r"^![^\s:]{1,120}:[^\s]{1,120}$")
 _DEVICE = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")

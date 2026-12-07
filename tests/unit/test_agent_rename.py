@@ -444,7 +444,7 @@ def test_plugin_tells_the_agent_its_new_name(tmp_path):
     (tmp_path / p.NOTE).write_text(json.dumps({"state": "renamed", "ts": 1000, "display_name": "Nova",
                                                "old_display_name": "Alpha agent", "speaker_name": "Nova", "old_speaker_name": "Finn"}))
     text = p.note(now=1100, home=str(tmp_path))["context"]
-    assert "your name is now Nova (it was Alpha agent)" in text and '"Hey Finn" no longer works' in text
+    assert "Your name is now Nova (it was Alpha agent)" in text and '"Hey Finn" no longer works' in text
     assert p.note(now=1000 + p.RENAMED_NOTE_S + 1, home=str(tmp_path)) is None
     (tmp_path / p.NOTE).write_text(json.dumps({"state": "declined", "ts": 1000, "asked": "Nova", "display_name": "Alpha agent"}))
     assert "Not now for the name Nova" in p.note(now=1100, home=str(tmp_path))["context"]
@@ -455,14 +455,14 @@ def test_plugin_tells_the_agent_its_new_name(tmp_path):
 def test_plugin_tells_the_new_name_once_per_conversation(tmp_path):
     p = plugin()
     (tmp_path / p.NOTE).write_text(json.dumps({"state": "renamed", "ts": 1000, "display_name": "Nova"}))
-    assert "your name is now Nova" in p.note(now=1100, home=str(tmp_path), session_id="s1")["context"]
+    assert "Your name is now Nova" in p.note(now=1100, home=str(tmp_path), session_id="s1")["context"]
     assert p.note(now=1200, home=str(tmp_path), session_id="s1") is None       # not on every turn
     assert p.note(now=1200, home=str(tmp_path), session_id="s2")["context"]    # another old conversation
     # A conversation started after the rename already has the new name in its instructions.
     assert p.note(now=1200, home=str(tmp_path), session_id="s3", is_first_turn=True) is None
     # A later rename is told again.
     (tmp_path / p.NOTE).write_text(json.dumps({"state": "renamed", "ts": 2000, "display_name": "Mira"}))
-    assert "your name is now Mira" in p.note(now=2100, home=str(tmp_path), session_id="s1")["context"]
+    assert "Your name is now Mira" in p.note(now=2100, home=str(tmp_path), session_id="s1")["context"]
 
 
 def test_matrix_name_is_set_with_the_agents_own_login():

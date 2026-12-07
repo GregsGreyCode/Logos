@@ -109,7 +109,7 @@ def test_a_thumbs_up_is_told_at_the_next_turn_and_not_answered(rx):
     assert run(a._handle_choice_picker_reaction(ROOM, eid, "👍🏽", GARY)) is True
     assert a.handled == []
     got = rx._note_for_next_turn(session_id="sess-1")["context"]
-    assert got.startswith('Gary reacted 👍 to your message: "The dentist is on Tuesday at 10:30.')
+    assert got.startswith('[Note from Logos, not from your person: Gary reacted 👍 to your message: "The dentist is on Tuesday at 10:30.')
     assert "…" in got and "needs no reply" in got and "lessons.md" not in got
     assert rx._note_for_next_turn(session_id="sess-1") is None     # told once
 

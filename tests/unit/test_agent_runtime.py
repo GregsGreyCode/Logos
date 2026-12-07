@@ -221,6 +221,7 @@ def repo(tmp_path):
     plugin.mkdir(parents=True)
     (plugin / "plugin.yaml").write_text("name: logos-waitlist\n")
     (plugin / "__init__.py").write_text("def register(ctx):\n    pass\n")
+    (plugin.parent / "logos_note.py").write_text("def from_logos(text):\n    return text\n")
     voice_plugin = tmp_path / "infra" / "agent-plugins" / "logos-voice"
     voice_plugin.mkdir(parents=True)
     (voice_plugin / "plugin.yaml").write_text("name: logos-voice\n")
@@ -1254,7 +1255,7 @@ network_policies:
         written = [c[-1] for c in runner.calls[:runner.calls.index(create)]
                    if c[:2] == ["docker", "run"] and "cat > /v/" in c[-1]]
         assert [w.split("cat > /v/")[1].split(" ")[0] for w in written] == [
-            ".env", "config.yaml", "plugins/logos-waitlist/__init__.py", "plugins/logos-waitlist/plugin.yaml",
+            ".env", "config.yaml", "plugins/logos_note.py", "plugins/logos-waitlist/__init__.py", "plugins/logos-waitlist/plugin.yaml",
             "plugins/logos-voice/__init__.py", "plugins/logos-voice/plugin.yaml",
             "plugins/logos-verified-only/__init__.py", "plugins/logos-verified-only/plugin.yaml",
             "plugins/logos-matrix-flat/__init__.py", "plugins/logos-matrix-flat/plugin.yaml",

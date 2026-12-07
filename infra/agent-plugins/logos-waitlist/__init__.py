@@ -47,6 +47,12 @@ import threading
 import time
 import urllib.request
 
+import sys as _sys
+_HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
+    _sys.path.insert(0, _HERE)
+from logos_note import from_logos  # noqa: E402
+
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 STORE = os.path.join(HOME, "waitlist.json")
 LOG = os.path.join(HOME, "logs", "waitlist.log")
@@ -351,10 +357,10 @@ def patch_cron_failure_notice() -> bool:
 
 FAILED: dict = {}                 # session id -> {"why": ..., "at": ...}; a success clears it
 NOTE_MAX_AGE = 12 * 3600
-FAILED_NOTE = ("[Note from Logos, not from your person: your previous reply in this conversation failed "
+FAILED_NOTE = ("Your previous reply in this conversation failed "
                "before it reached them ({why}); they only saw \"Your request was not processed\". "
                "If they ask what happened, start with one plain sentence saying so. Then, in this same "
-               "reply, do what they asked before it failed, without asking them to send it again.]")
+               "reply, do what they asked before it failed, without asking them to send it again.")
 
 
 def why(status_code=None, error=None) -> str:
@@ -384,7 +390,7 @@ def _forget_failure(session_id="", **_):
 def _note_for_next_turn(session_id="", **_):
     item = FAILED.pop(session_id, None) if session_id else None
     if item and time.time() - item["at"] < NOTE_MAX_AGE:
-        return {"context": FAILED_NOTE.format(why=item["why"])}
+        return {"context": from_logos(FAILED_NOTE.format(why=item["why"]))}
     return None
 
 

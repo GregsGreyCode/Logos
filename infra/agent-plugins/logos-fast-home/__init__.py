@@ -64,6 +64,12 @@ import time
 import urllib.error
 import urllib.request
 
+import sys as _sys
+_HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
+    _sys.path.insert(0, _HERE)
+from logos_note import from_logos  # noqa: E402
+
 logger = logging.getLogger("logos.fast_home")
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 TOKEN_ENV, URL_ENV, AGENT_ENV = "LOGOS_FAST_HOME_TOKEN", "LOGOS_FAST_HOME_URL", "LOGOS_AGENT_NAME"
@@ -353,7 +359,7 @@ def before_model(user_message=None, turn_id=None, session_id=None, **_):
         for k in [k for k, (_, t) in _handover.items() if now - t > KEEP_S]:
             del _handover[k]
         got = _handover.pop(_key(user_message), None) if isinstance(user_message, str) else None
-    return {"context": got[0]} if got else None
+    return {"context": from_logos(got[0])} if got else None
 
 
 # ── learning, asked first: one light call that worked ─────────────────────────────────────────

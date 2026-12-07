@@ -15,11 +15,16 @@ import json
 import os
 from typing import Optional
 
+import sys as _sys
+_HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
+    _sys.path.insert(0, _HERE)
+from logos_note import from_logos  # noqa: E402
+
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 NOTE = "logos-words.json"
 MAX_CHARS = 800
-WRAP = ("[Note from Logos, not from your person: background for reading names in their messages. "
-        "Do not mention it or reply to it. {text}]")
+WRAP = "Background for reading names in their messages. Do not mention it or reply to it. {text}"
 
 
 def note(home: str = HOME, **_) -> Optional[dict]:
@@ -31,7 +36,7 @@ def note(home: str = HOME, **_) -> Optional[dict]:
     text = data.get("text") if isinstance(data, dict) else None
     if not isinstance(text, str) or not text.strip():
         return None
-    return {"context": WRAP.format(text=text.strip()[:MAX_CHARS])}
+    return {"context": from_logos(WRAP.format(text=text.strip()[:MAX_CHARS]))}
 
 
 def register(ctx):

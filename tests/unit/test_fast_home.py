@@ -912,7 +912,7 @@ def test_the_plugin_answers_a_quick_command_before_the_model(monkeypatch, tmp_pa
     assert asyncio.run(p.admitted(session_key="k", source=src, text="what's for dinner?")) is None
     assert asyncio.run(p.admitted(session_key="k", source=src, text="x" * 400)) is None and len(sent) == 2
     assert asyncio.run(p.admitted(session_key="k", source=src, text="no, the window one")) is None
-    assert p.before_model(user_message="no, the window one", turn_id="t0") == {"context": "[Logos: put back]"}
+    assert p.before_model(user_message="no, the window one", turn_id="t0") == {"context": "[Note from Logos, not from your person: [Logos: put back]]"}
     assert p.before_model(user_message="no, the window one", turn_id="t1") is None
 
 

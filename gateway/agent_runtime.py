@@ -73,6 +73,7 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
                  "logos-reply-mention", "logos-job-where")
+NOTE_HELPER = "logos_note.py"       # infra/agent-plugins/logos_note.py, imported by the plugins above
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar", "plan-kinds",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
@@ -2243,6 +2244,8 @@ class AgentRuntime:
             name, agent, tok(nb.TOKEN_ENV), tok(vh.TOKEN_ENV), tok(ch.TOKEN_ENV), tok(wh.TOKEN_ENV),
             tok(wh.CHANGES_TOKEN_ENV), tok(hh.TOKEN_ENV), tok(mh.TOKEN_ENV), tok(ah.TOKEN_ENV),
             tok(alh.TOKEN_ENV), shape=shape), mode="0600")
+        # Beside the plugins, not one itself (no plugin.yaml): what they add to a turn is marked as Logos's.
+        self.put(home, f"plugins/{NOTE_HELPER}", (self.repo / "infra" / "agent-plugins" / NOTE_HELPER).read_text())
         for plugin in LOGOS_PLUGINS:
             for path in sorted((self.repo / "infra" / "agent-plugins" / plugin).iterdir()):
                 if path.is_file():

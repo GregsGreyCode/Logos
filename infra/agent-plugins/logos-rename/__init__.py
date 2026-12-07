@@ -22,6 +22,12 @@ import urllib.error
 import urllib.request
 from typing import Optional
 
+import sys as _sys
+_HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
+    _sys.path.insert(0, _HERE)
+from logos_note import from_logos  # noqa: E402
+
 logger = logging.getLogger("logos.rename")
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 NOTE = "logos-name.json"
@@ -154,16 +160,16 @@ def _note(now: Optional[float], home: str) -> Optional[dict]:
     except (TypeError, ValueError):
         return None
     if data.get("state") == "renamed" and 0 <= age < RENAMED_NOTE_S:
-        text = (f"Note from Logos: your name is now {data.get('display_name')}"
+        text = (f"Your name is now {data.get('display_name')}"
                 + (f" (it was {data['old_display_name']})" if data.get("old_display_name") and data.get("old_display_name") != data.get("display_name") else "")
                 + ". Use the new name from now on, whatever earlier messages or instructions say.")
         new_sp, old_sp = data.get("speaker_name") or "", data.get("old_speaker_name") or ""
         if new_sp and new_sp != old_sp:
             text += f' At the house speaker you now wake to "Hey {new_sp}"' + (f'; "Hey {old_sp}" no longer works.' if old_sp else ".")
-        return {"context": text, "_renamed": True}
+        return {"context": from_logos(text), "_renamed": True}
     if data.get("state") == "declined" and 0 <= age < DECLINED_NOTE_S:
-        return {"context": (f"Note from Logos: your person chose Not now for the name {data.get('asked')}. "
-                            f"You are still {data.get('display_name')}. Do not ask again unless they bring it up.")}
+        return {"context": from_logos(f"Your person chose Not now for the name {data.get('asked')}. "
+                                       f"You are still {data.get('display_name')}. Do not ask again unless they bring it up.")}
     return None
 
 

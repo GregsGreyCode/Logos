@@ -16,6 +16,12 @@ import time
 from datetime import datetime
 from typing import Any, Optional
 
+import sys as _sys
+_HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
+    _sys.path.insert(0, _HERE)
+from logos_note import from_logos  # noqa: E402
+
 GAP_SECONDS = 3600
 logger = logging.getLogger("logos.turn_time")
 
@@ -64,7 +70,7 @@ def note(conversation_history=None, now: Optional[float] = None, **_) -> Optiona
         return None
     tz = _zone()
     fmt = lambda t: datetime.fromtimestamp(t, tz).strftime("%a %H:%M")
-    return {"context": (f"Note on timing: this message came at {fmt(now)}, {_ago(gap)} after the last message in "
+    return {"context": from_logos(f"Timing: this message came at {fmt(now)}, {_ago(gap)} after the last message in "
                         f"this conversation ({fmt(max(earlier))}). Treat it as new unless it clearly answers "
                         "what was said then. If it could be either, ask which they mean.")}
 
