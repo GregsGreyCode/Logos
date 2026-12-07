@@ -771,7 +771,7 @@ export async function calendarView(root, rest, state) {
       bodyBox.replaceChildren(...[
         h('button', { type: 'button', class: 'btn quiet cal-types-back', onclick: () => { mode = ''; editing = ''; deleting = ''; msg.textContent = ''; drawAll(); } }, '‹ Back'),
         h('h3', {}, title),
-        mode === 'edit' ? h('p', { class: 'when' }, 'A colour changes only your screen. The ones you added can also be renamed and shared.') : null,
+        mode === 'edit' ? h('p', { class: 'when' }, 'A colour changes only your screen.') : null,
         box, mode === 'edit' ? h('div', { class: 'row' }, reset) : null].filter(Boolean));
     }
     const d = dialog({ label: 'Event types', cls: 'cal-colours-panel cal-types-panel', opener },
@@ -1356,7 +1356,7 @@ export async function calendarView(root, rest, state) {
     const kinds = e ? null : h('div', { class: 'cal-kind', role: 'radiogroup', 'aria-label': 'What to add' },
       kindBtn('event', 'Event'), kindBtn('reminder', 'Reminder'), energy ? kindBtn('rest', 'Keep free') : null);
     const restSaid = h('p', { class: 'when cal-rest-said', hidden: true },
-      'A rest day or a quiet weekend: it goes in your calendar, and you are told if something lands on it.');
+      'You are told if something lands on it.');
     const titleWord = h('span', { class: 'cal-yearly-only' });
     const titleLabel = h('label', { class: 'field-label cal-title-label', for: 'cal-f-title' }, titleWord, f.title);
     const dayWord = h('span', {}, 'Day');

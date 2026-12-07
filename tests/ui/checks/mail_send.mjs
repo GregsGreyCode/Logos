@@ -71,7 +71,7 @@ for (const [label, opts] of sizes) {
   // The list.
   const rows = page.locator('.mail-outbox .mail-outbox-row');
   ok(await rows.count() === 3, `${label}: Drafts to send lists the three drafts (${await rows.count()})`);
-  ok(/Only you can send them; Quill never can/.test(await page.locator('.mail-outbox').textContent()), `${label}: the group says only you can send`);
+  ok(/Only you can send these; Quill never can/.test(await page.locator('.mail-outbox').textContent()), `${label}: the group says only you can send`);
   ok(/Re: Dinner on Friday/.test(await rows.nth(0).textContent()) && /To sam@example\.org/.test(await rows.nth(0).textContent()), `${label}: a row has the subject and who it is to`);
   const order = await page.evaluate(() => { const a = document.querySelector('.mail-outbox'), b = document.querySelector('.mail-drafts-group'); return a && b && a.getBoundingClientRect().top < b.getBoundingClientRect().top; });
   ok(order, `${label}: it sits over the Reply drafts switches`);

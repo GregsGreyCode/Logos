@@ -1184,7 +1184,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const shown = events.filter((ev) => (ev.getType() === 'm.room.message' || (ev.isEncrypted() && ev.isDecryptionFailure()))
       && !(ev.getContent()['m.relates_to']?.rel_type === 'm.replace') && !ev.isRedacted()
       && (!inMain || group || !ev.threadRootId || ev.threadRootId === ev.getId()));
-    if (isNew) { log.replaceChildren(none('A new conversation: write its first message below. It becomes its title.')); return; }
+    if (isNew) { log.replaceChildren(none('A new conversation.')); return; }
     if (threadId) { const t = rootOf(threadId); convTitle.textContent = readable(t) ? titleOf(t) : keptTitles[threadId] || 'Conversation'; }
     const older = h('button', { type: 'button', class: 'linkish mx-older', onclick: async (e) => {
       e.target.textContent = 'Loading…'; await c.scrollback(room, 30); draw(false);
@@ -1477,8 +1477,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       const invited = mb.membership === 'invite';
       const answer = await ask(needed ? {
         title: `Remove ${mb.name} from this group?`, danger: true, yes: 'Remove',
-        text: `This group is where ${mb.name} lives: its reminders, briefings and answers for everyone here come to it. `
-          + 'Taken out, it stops seeing and answering here until someone invites it again.',
+        text: `${mb.name}'s reminders and answers for everyone here come to this group. Taken out, it stops answering here until invited again.`,
         check: `Yes, take ${mb.name} out of this group`,
       } : {
         title: invited ? `Cancel ${mb.name}'s invitation?` : `Remove ${mb.name} from this group?`, danger: true, yes: invited ? 'Cancel invitation' : 'Remove',
@@ -1511,8 +1510,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       groupNote.textContent = line; drawMembers();
     }).catch(() => {});
     // Who reads what (household admin, 4 Dec): an agent here sees only what asks it; the rest is for the people.
-    const askNote = h('p', { class: 'when group-ask-note' }, 'An agent answers only a message that asks it: type @ and pick it (or turn on its "@" chip above the box), '
-      + 'or reply to one of its messages. It does not see the others.');
+    const askNote = h('p', { class: 'when group-ask-note' }, 'An agent sees only messages that @ it or reply to it.');
     const inviteBox = h('div', { class: 'group-invite', hidden: true });
     const inviteBtn = h('button', { type: 'button', class: 'btn quiet small', 'aria-expanded': 'false', onclick: async () => {
       if (!inviteBox.hidden) { inviteBox.hidden = true; inviteBtn.setAttribute('aria-expanded', 'false'); return; }

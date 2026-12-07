@@ -9,6 +9,7 @@
 // Addresses: #/brain/<agent> (the whole brain), #/brain/<agent>/<folder>/ (a folder), #/brain/<agent>/<path>.md (a page).
 import { h, api, getJSON, when, markdown, none, loading, icon, ICONS, noteTitle, focusIfKeyboard, sheet } from './util.js';
 import { agentBar } from './agents-void.js';
+import { tip } from './setting.js';
 import { keepDraft } from './drafts.js';
 import { createRecorder } from './voice.js';
 import { resolver, sections, itemsIn, folderOf } from './brain-links.js';
@@ -274,9 +275,10 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     // (shown at the top of the brain only: Notifications has them too)
     const conflicts = (index && !pagePath && !at && index.conflicts) || [];
     conflictsBox.hidden = !conflicts.length;
+    const why = tip('Two versions', 'It was changed in two places before they synced, so both versions were kept.');
     conflictsBox.replaceChildren(...(conflicts.length ? [
-      h('strong', {}, conflicts.length === 1 ? 'A page has two versions' : `${conflicts.length} pages have two versions`),
-      h('p', { class: 'when' }, 'It was changed in two places before they synced, so both versions were kept. Open both, keep what you want in the page, then ask the agent to delete the other copy.'),
+      h('strong', {}, conflicts.length === 1 ? 'A page has two versions' : `${conflicts.length} pages have two versions`, ' ', why.btn), why.more,
+      h('p', { class: 'when' }, 'Keep what you want in the page, then ask the agent to delete the other copy.'),
       h('ul', {}, conflicts.map((c) => h('li', {}, h('a', { href: link(c.of) }, c.title), ': ', h('a', { href: link(c.path) }, 'the other copy')))),
     ] : []));
   }
@@ -345,8 +347,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     body.replaceChildren(h('h2', { class: 'bt-caps' }, 'Changed this week'),
       ...(d.changes && d.changes.length ? d.changes.map((c) => h('a', { href: link(c.path), class: 'bt-hit' }, h('strong', {}, noteTitle(c.title)),
         h('span', { class: 'bt-where' }, when(c.when)), c.summary ? h('span', { class: 'bt-snip' }, c.summary) : null))
-        : [none('Nothing changed this week.')]),
-      h('p', { class: 'when bt-hint' }, 'Pick a page on the left. A folder’s name opens it; the arrow beside it shows what is inside without leaving.'));
+        : [none('Nothing changed this week.')]));
   }
 
   // ── read a page ────────────────────────────────────────────────────────

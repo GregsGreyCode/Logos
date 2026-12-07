@@ -12,8 +12,8 @@ const newId = () => Math.random().toString(36).slice(2, 12);
 const WHERE = { web: 'web', matrix: 'Matrix', telegram: 'Telegram', scheduled: 'Scheduled job' };
 const READ_ONLY_NOTE = {
   matrix: 'This conversation carries on in your chat with the agent.',
-  telegram: 'This conversation happened on Telegram, which is no longer used. Start a new one here.',
-  scheduled: 'This is a scheduled job the agent ran on its own. It is shown to see what it did.',
+  telegram: 'Telegram is no longer used. Start a new conversation here.',
+  scheduled: 'A scheduled job the agent ran on its own.',
 };
 
 // The three-line "list" icon, drawn as SVG (it needs the SVG namespace, not h()).
@@ -152,7 +152,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
       h('header', {}, h('h1', {}, 'Chat')),
       h('div', { class: 'connect-card' },
         h('h2', {}, 'Connect this browser to chat here'),
-        h('p', {}, 'Connect this device to your chats once, with your chat password and recovery key.'),
+        h('p', {}, 'Once, with your chat password and recovery key.'),
         h('a', { href: '#/settings/matrix', class: 'btn' }, 'Settings › Chats & devices')),
       h('section', { 'aria-label': 'Old web chats' }, h('h2', { class: 'label' }, 'Old web chats (read only)'), old)));
     getJSON(`/api/v2/agents/${agent.name}/conversations`).then(({ conversations }) => {
@@ -212,7 +212,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   // It fades back when the first message goes, and a small mark fades in beside the agent's reply.
   const emptyState = () => { mark.remove(); log.replaceChildren(h('div', { class: 'empty sleeping' },
     h('img', { class: 'sleep-mark', src: '/static/logo.svg', alt: '' }),
-    h('p', { class: 'visually-hidden' }, `Say something to ${agent.display_name}. It remembers what matters in its brain, across web and Matrix.`))); };
+    h('p', { class: 'visually-hidden' }, `Say something to ${agent.display_name}.`))); };
 
   // The small mark beside the agent's newest reply: it cycles its colours while the agent thinks and
   // settles when the reply is done. One mark, which moves to each new reply.

@@ -48,7 +48,7 @@ export function openFix({ heard = '', onLocal, say }) {
   const radio = (value, label, hint, checked) => h('label', { class: 'fx-choice' },
     h('input', { type: 'radio', name: `fx-where-${uid}`, value, checked }),
     h('span', {}, h('strong', {}, label), h('span', { class: 'when' }, hint)));
-  const always = radio('always', 'Always', 'Add it to Household words: voice notes and the speaker write it this way from the next one.', true);
+  const always = radio('always', 'Always', 'Voice notes and the speaker write it this way from now on.', true);
   const here = radio('here', 'Just here', 'Only on this screen. Nothing is sent.', false);
   const fs = formSheet({ title: 'Fix a word', label: 'Fix a word', cls: 'fx-sheet', focus: writtenIn, save: 'Save',
     ready: () => !!heardIn.value.trim() && !!writtenIn.value.trim() && writtenIn.value.trim() !== heardIn.value.trim(),

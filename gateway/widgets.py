@@ -660,9 +660,9 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
         Field("secret", "Token secret", "secret"),
         Field("own_certificate", "Proxmox uses its own certificate", "check", required=False,
               help="Usual at home: Proxmox makes its own. Tick it so Logos does not ask for a public one."),
-    ], fetch_servers, about="CPU, memory, disk and uptime of each Proxmox node. Read only: starting and stopping stays in Proxmox."),
+    ], fetch_servers, about="CPU, memory, disk and uptime of each Proxmox node, read only."),
     Kind("proxmox", "Proxmox", "admin", 60, [], fetch_guests, uses="servers",
-         about="The VMs and containers, running or stopped. It uses the Servers setup (the same read-only token)."),
+         about="The VMs and containers, running or stopped."),
     Kind("backups", "Backups", "admin", 300, [], fetch_backups, extra={"with": "servers"},
          about="Logos's own nightly export and, with Servers set up, Proxmox's backup runs. A failed or late one goes to Notifications."),
     Kind("adblock", "Ad blocking", "home", 300, [
@@ -695,7 +695,7 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
         Field("url", "Frigate address", "url", placeholder="http://192.0.2.60:5000"),
         Field("username", "Username (if Frigate asks for one)", "text", required=False),
         Field("password", "Password", "secret", required=False),
-    ], fetch_cameras, about="A recent snapshot from each camera and its latest event. Snapshots, not live video; they come through Logos."),
+    ], fetch_cameras, about="A recent snapshot from each camera, not live video, and its latest event."),
     Kind("downloads", "Downloads", "home", 60, [
         Field("sonarr_url", "Sonarr address", "url", required=False, placeholder="http://192.0.2.40:8989"),
         Field("sonarr_key", "Sonarr API key", "secret", required=False),

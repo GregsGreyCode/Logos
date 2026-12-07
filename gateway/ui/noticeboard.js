@@ -506,12 +506,10 @@ function logList(scroller = null) {
   if (kept && Array.isArray(kept.v)) { log = kept.v; top = log.length ? log[0].id : null; more = log.length >= LOG_PAGE; draw(); }
   return { nodes: [error, chips, list, foot], load, drop: () => target.removeEventListener('scroll', onScroll) };
 }
-const LOG_INTRO = 'Everything your agents sent each other or received, and how it ended.';
-
 async function logView(root, state) {
   const head = subpage({ title: 'Agent conversations', back: '#/noticeboard', backLabel: 'Notifications' });
   const log = logList();
-  root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head, h('p', { class: 'when' }, LOG_INTRO), ...log.nodes));
+  root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head, ...log.nodes));
   if (state) state.refresh = log.load;                    // pulling down (app.js)
   await log.load();
   const stop = live(log.load);
@@ -524,7 +522,7 @@ function logColumn() {
   const el = h('aside', { class: 'nb-log nb-log-col', 'aria-label': 'Agent conversations' });
   const log = logList(el);
   // Headed as the list's own sections are (30 Nov: "Today" and "Agent conversations" alike).
-  el.append(h('h2', { class: 'label nb-col-title' }, 'Agent conversations'), h('p', { class: 'when' }, LOG_INTRO), ...log.nodes);
+  el.append(h('h2', { class: 'label nb-col-title' }, 'Agent conversations'), ...log.nodes);
   return { el, load: log.load, drop: log.drop };
 }
 

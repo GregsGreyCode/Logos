@@ -556,7 +556,7 @@ export async function listsView(root, rest, state) {
     newBtn.hidden = !!data.error;
     if (data.error && !lists.length) {
       body.replaceChildren(data.error === 'no_lists'
-        ? emptyState({ icon: 'check', heading: 'No lists here yet', text: 'Lists need the house service, which works them in Home Assistant.', action: { admin: true, label: 'Settings', href: '#/settings', ask: 'to turn the lists on' } })
+        ? emptyState({ icon: 'check', heading: 'No lists here yet', text: 'The lists are not turned on yet.', action: { admin: true, label: 'Settings', href: '#/settings', ask: 'to turn the lists on' } })
         : emptyState({ icon: 'alert', heading: 'The lists could not be loaded', text: data.message || 'The house service did not answer.', action: { label: 'Try again', onclick: () => load() } }));
       return;
     }
@@ -568,13 +568,13 @@ export async function listsView(root, rest, state) {
     const all = h('section', { class: 'lists-sec', 'aria-label': 'Your lists' },
       h('div', { class: 'lists-sec-head' },
         h('p', { class: 'when lists-whose' }, data.personal
-          ? 'Your initial marks a list only you see; the house marks one everyone in the household sees.'
+          ? 'Your initial: only you see it. The house: everyone does.'
           : `${cap(usSee())} these.`), newBtn),
       ...(data.note ? [h('p', { class: 'when lists-note' }, data.note)] : []),
       ...(ordered.length ? [h('div', { class: 'lists-board' }, ...ordered.map(card))]
         : [emptyState({ icon: 'list', heading: 'No lists yet', text: data.personal
-          ? 'Shopping, jobs around the house, games to play: make one with New list, for the household or just for you, or ask your agent.'
-          : 'Shopping, jobs around the house: make one with New list. Lists only you see come with your own agent, once it works the lists.' })]));
+          ? 'Make one with New list, or ask your agent.'
+          : 'Make one with New list.' })]));
     body.replaceChildren(all,
       h('p', { id: 'lists-move-hint', class: 'visually-hidden' }, 'Arrow keys move the list earlier or later.'),
       h('p', { id: 'lists-item-hint', class: 'visually-hidden' }, 'Up and down arrow keys move the item.'));

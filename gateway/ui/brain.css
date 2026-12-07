@@ -128,7 +128,6 @@
 .outline-item { min-height: 46px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .outline-item:hover { background: var(--chip); }
 .outline-item.lvl-2 { padding-left: 22px; } .outline-item.lvl-3, .outline-item.lvl-4 { padding-left: 40px; color: var(--muted); }
-.bt-overview .bt-hint { margin-top: 18px; }
 .conflicts a { color: var(--accent-text); }
 
 /* hud: its wide display font wraps a folder's name, so the count goes under the name and long names use the body font */

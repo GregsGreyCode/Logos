@@ -64,8 +64,7 @@ export function muteMenu(roomId, done = () => {}) {
     e.preventDefault(); e.stopPropagation();
     await fn(); done();
   } }, label);
-  const small = h('p', { class: 'when mute-small' }, 'Only this chat\'s messages. Requests and other things that need you still '
-    + 'come through Notifications, as set in Settings › Notifications.');
+  const small = h('p', { class: 'when mute-small' }, 'Things that need you still come through, as set in Settings › Notifications.');
   if (m) {
     return h('div', { class: 'mute-menu', role: 'menu', 'aria-label': 'Notifications for this chat' },
       h('p', { class: 'mute-now' }, icon(BELL_OFF), muteWords(m)),

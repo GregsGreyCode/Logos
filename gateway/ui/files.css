@@ -13,7 +13,8 @@
 .files-note:empty { display: none; }
 .files-how { margin: 0 0 6px; }
 .files-how p { margin: 0; }
-.files-how .files-how-more { font-size: var(--t-xs); margin-top: 2px; }
+.files-how p .st-info { vertical-align: middle; }
+.files-how .st-tip { font-size: var(--t-xs); margin-top: 2px; }
 .files-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .file-row { display: flex; align-items: center; gap: 6px; min-height: 64px; padding: 4px 4px 4px 0; border-radius: var(--r-ctl); }
 .file-row:hover { background: var(--chip); }

@@ -635,7 +635,7 @@ export async function homeView(root, rest, state) {
     };
     return h('div', { class: 'home-place' },
       h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); find(); } }, q, h('button', { type: 'submit', class: 'btn quiet small' }, 'Find')),
-      found, h('p', { class: 'when' }, 'Only each town\'s position, to about a kilometre, goes to the weather service.'));
+      found, h('p', { class: 'when' }, 'Only the town\'s rough position goes to the weather service.'));
   }
   // Edit › Places: your places in order, each moved up or down or taken off, and another found by name.
   function placesEditor() {
