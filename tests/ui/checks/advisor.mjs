@@ -49,17 +49,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(JSON.stringify(asked) === JSON.stringify([['/api/v2/advisor/ask', { question: 'What is a fair price for servicing a gas boiler?', model: 'sonnet', search: true }]]),
     `${n}: the question, the model and the search went to the ask call (${JSON.stringify(asked)})`);
   ok(await page.locator('#adv-ask').inputValue() === '', `${n}: the box is empty again once sent`);
-  // Side by side (7 Dec): the same question to the house's own model too, the two answers next to each other.
-  ok(await page.locator('.adv-compare').count() === 0, `${n}: no side by side unless asked for`);
+  // Compare (7 Dec): Claude alone is the usual way; an answered question has a button that asks the local model too.
+  ok(await page.locator('#adv-both').count() === 0 && await page.locator('.adv-two').count() === 0, `${n}: asking is Claude only; no comparison until asked for`);
   await page.evaluate((b) => fetch(`${b}/__advisor_posts?reset=1`), base);
-  await page.locator('#adv-ask').fill('What is a fair price for servicing a gas boiler?');
-  await page.locator('#adv-both').check();
-  await page.locator('.adv-ask button[type=submit]').click(); await page.waitForTimeout(900);
-  const two = (await page.evaluate((b) => fetch(`${b}/__advisor_posts`).then((r) => r.json()), base)).map((x) => x[0]).sort().join();
-  ok(two === '/api/v2/advisor/ask,/api/v2/advisor/local', `${n}: the question went to Claude and to the local model (${two})`);
-  ok(/yearly service/.test(await page.locator('.adv-one-local').innerText()) && /Model-A · 12 s · free/.test(await page.locator('.adv-one-local h3').innerText()), `${n}: the local model's answer, how long it took, and that it was free`);
-  ok(/Waiting for Claude/.test(await page.locator('.adv-one-claude').innerText()), `${n}: Claude's side says it is waiting until its answer is in`);
-  const c1 = await page.locator('.adv-one-claude').boundingBox(), c2 = await page.locator('.adv-one-local').boundingBox();
+  const entry = page.locator('.adv-entry.adv-answered').first();
+  await entry.locator('summary').click(); await page.waitForTimeout(200);
+  await entry.locator('.adv-compare-btn').click(); await page.waitForTimeout(900);
+  const two = (await page.evaluate((b) => fetch(`${b}/__advisor_posts`).then((r) => r.json()), base)).map((x) => x[0]).join();
+  ok(two === '/api/v2/advisor/local', `${n}: Compare asks the local model, and Claude is not asked again (${two})`);
+  const shown = page.locator('.adv-entry.adv-answered').first();
+  ok(await shown.evaluate((e) => e.open) && /yearly service/.test(await shown.locator('.adv-one-local').innerText()) && /Model-A · 12 s · free/.test(await shown.locator('.adv-one-local h3').innerText()),
+    `${n}: the entry stays open with the local model's answer, how long it took, and that it was free`);
+  const c1 = await shown.locator('.adv-one-claude').boundingBox(), c2 = await shown.locator('.adv-one-local').boundingBox();
   ok(mob ? c2.y > c1.y : c2.x > c1.x + c1.width - 1 && Math.abs(c1.y - c2.y) <= 1, `${n}: the two answers are ${mob ? 'one under the other' : 'side by side'}`);
   await page.screenshot({ path: `${process.argv[2] || 'out'}/advisor-two-${n}.png`, fullPage: true });
   const side = await page.locator('.adv-budget').boundingBox(), ask = await page.locator('.adv-ask').boundingBox();

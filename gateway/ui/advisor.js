@@ -109,11 +109,8 @@ function askBox(d, state, refresh) {
     h('option', { value: v, selected: v === (state.model || 'sonnet') }, `${n}: ${what}`)));
   const web = h('input', { type: 'checkbox', id: 'adv-web', checked: state.search ? '' : null });
   const webRow = h('label', { class: 'adv-web', for: 'adv-web' }, web, ' Let it search the web');
-  // Side by side (7 Dec): the same words to the house's own model too, to see how the two answers compare.
-  const both = h('input', { type: 'checkbox', id: 'adv-both', checked: state.both ? '' : null });
-  const bothRow = h('label', { class: 'adv-web adv-both', for: 'adv-both' }, both, ' Ask the local model too, side by side');
-  const sync = () => { state.model = pick.value; state.search = web.checked; state.both = both.checked; webRow.hidden = pick.value === 'haiku'; };
-  pick.addEventListener('change', sync); web.addEventListener('change', sync); both.addEventListener('change', sync); sync();
+  const sync = () => { state.model = pick.value; state.search = web.checked; webRow.hidden = pick.value === 'haiku'; };
+  pick.addEventListener('change', sync); web.addEventListener('change', sync); sync();
   const status = h('p', { class: 'when', role: 'status' }, state.said || '');
   const go = h('button', { type: 'submit', class: 'btn' }, 'Send to Claude');
   const off = !d.key || d.budget.left_usd <= 0;
@@ -126,55 +123,48 @@ function askBox(d, state, refresh) {
     const r = await post('/api/v2/advisor/ask', { question: q, model: pick.value, search: web.checked && pick.value !== 'haiku' });
     if (!r.ok) { status.textContent = r.body.error === 'no_backend' ? 'The Claude Advisor is not running.' : (r.body.error || 'Could not send it.'); go.disabled = false; return; }
     state.draft = ''; state.watch = r.body.id; state.said = `Sent. At most ${usd(r.body.estimate_max_usd)}; the answer appears below.`;
-    state.compare = null;
-    if (both.checked) {
-      const c = state.compare = { id: r.body.id, question: q, local: null };
-      post('/api/v2/advisor/local', { question: q }).then((l) => { c.local = l.ok ? l.body : { error: l.body.error || 'The local model did not answer.' }; })
-        .catch(() => { c.local = { error: 'The local model did not answer.' }; }).then(() => { if (state.compare === c) refresh(); });
-    }
     refresh();
   } },
   h('h2', {}, 'Ask Claude'),
   h('label', { for: 'adv-ask', class: 'sr' }, 'Your question'), text,
   h('p', { class: 'when' }, 'This exact text is what Claude sees, with nothing about you or the house added. Names of the household and dates of birth are stopped before they leave.'),
-  h('div', { class: 'actions advisor-actions' }, pick, webRow, bothRow, go),
+  h('div', { class: 'actions advisor-actions' }, pick, webRow, go),
   status);
 }
 
-// The two answers to one question: Claude's, and the house's own model's.
-function compareCard(c, history) {
-  const r = history.find((x) => x.id === c.id);
-  const name = r && r.model ? (MODELS.find((m) => m[0] === r.model) || [0, r.model])[1] : 'Claude';
-  const claude = !r || r.status === 'sending' ? h('p', { class: 'when' }, 'Waiting for Claude…')
-    : r.answer ? h('div', { class: 'advisor-a' }, r.answer) : h('p', { class: 'when' }, r.note || STATUS[r.status] || 'No answer.');
-  const l = c.local;
-  const local = !l ? h('p', { class: 'when' }, 'The local model is answering… It takes its turn behind your agents.')
-    : l.error ? h('p', { class: 'when' }, l.error) : h('div', { class: 'advisor-a' }, l.answer);
-  return h('section', { class: 'card adv-compare', 'aria-label': 'Side by side' },
-    h('p', { class: 'label' }, 'Side by side'), h('blockquote', { class: 'advisor-q' }, c.question),
-    h('div', { class: 'adv-two' },
-      h('div', { class: 'adv-one adv-one-claude' }, h('h3', {}, name, h('span', { class: 'when' }, r && r.cost ? ` · ${usd(r.cost)}` : ' · outside the house')), claude),
-      h('div', { class: 'adv-one adv-one-local' }, h('h3', {}, 'Local model', h('span', { class: 'when' }, l && l.seconds ? ` · ${l.model} · ${Math.round(l.seconds)} s · free` : ' · stays at home')), local)));
-}
-
-
 const WHO = (r, agents) => (r.agent === 'you' ? 'You' : (agents[r.agent] || r.agent));
 const STATUS = { answered: 'Answered', sending: 'Waiting for Claude…', declined: 'Declined', failed: 'No answer', expired: 'Not approved in time' };
-function logEntry(r, agents, open) {
-  return h('details', { class: `card adv-entry adv-${r.status}`, open: open ? '' : null, 'data-id': r.id },
+// One question asked. An answered one can be compared (7 Dec): a button sends the same words to the house's own model
+// and puts its answer beside Claude's. Claude alone is the usual way; the comparison is an extra, asked for.
+function logEntry(r, agents, state, refresh) {
+  const name = r.model ? (MODELS.find((m) => m[0] === r.model) || [0, r.model])[1] : 'Claude';
+  const has = r.id in state.local, l = state.local[r.id];
+  const compare = () => {
+    state.local[r.id] = null; state.opened.add(r.id); refresh();
+    post('/api/v2/advisor/local', { question: r.question }).then((x) => (x.ok ? x.body : { error: x.body.error || 'The local model did not answer.' }))
+      .catch(() => ({ error: 'The local model did not answer.' })).then((out) => { state.local[r.id] = out; refresh(); });
+  };
+  const answer = !r.answer ? null : !has ? [h('p', { class: 'when' }, 'Answer'), h('div', { class: 'advisor-a' }, r.answer),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet small adv-compare-btn', onclick: compare }, 'Compare with the local model'))]
+    : h('div', { class: 'adv-two' },
+      h('div', { class: 'adv-one adv-one-claude' }, h('h3', {}, name, h('span', { class: 'when' }, r.cost ? ` · ${usd(r.cost)}` : '')), h('div', { class: 'advisor-a' }, r.answer)),
+      h('div', { class: 'adv-one adv-one-local' }, h('h3', {}, 'Local model', h('span', { class: 'when' }, l && l.seconds ? ` · ${l.model} · ${Math.round(l.seconds)} s · free` : ' · stays at home')),
+        !l ? h('p', { class: 'when' }, 'Answering… It takes its turn behind your agents.') : l.error ? h('p', { class: 'when' }, l.error) : h('div', { class: 'advisor-a' }, l.answer)));
+  const el = h('details', { class: `card adv-entry adv-${r.status}`, open: state.opened.has(r.id) || r.id === state.watch ? '' : null, 'data-id': r.id },
     h('summary', {}, h('span', { class: 'adv-entry-q' }, r.question),
-      h('span', { class: 'when adv-entry-meta' }, [WHO(r, agents), when(r.created), STATUS[r.status] || r.status, r.model ? (MODELS.find((m) => m[0] === r.model) || [0, r.model])[1] : '',
+      h('span', { class: 'when adv-entry-meta' }, [WHO(r, agents), when(r.created), STATUS[r.status] || r.status, r.model ? name : '',
         r.cost ? usd(r.cost) : ''].filter(Boolean).join(' · '))),
     h('p', { class: 'when' }, 'Question'), h('blockquote', { class: 'advisor-q' }, r.question),
-    r.answer ? [h('p', { class: 'when' }, 'Answer'), h('div', { class: 'advisor-a' }, r.answer)] : null,
-    r.note ? h('p', { class: 'when' }, r.note) : null);
+    answer, r.note ? h('p', { class: 'when' }, r.note) : null);
+  el.addEventListener('toggle', () => { if (el.open) state.opened.add(r.id); else { state.opened.delete(r.id); if (state.watch === r.id) state.watch = null; } });
+  return el;
 }
 
 // People's names for the budgets (the advisor knows their logins).
 let NAMES = {};
 export async function advisorView(root) {
   let alive = true;
-  const state = { draft: '', model: 'sonnet', search: false, both: false, watch: null, said: '', compare: null };
+  const state = { draft: '', model: 'sonnet', search: false, watch: null, said: '', local: {}, opened: new Set() };
   let AGENTS = {};
   const names = Promise.all([
     getJSON('/api/v2/me/people').then((d) => { NAMES = Object.fromEntries((d.people || []).map((p) => [p.username, p.display_name])); }).catch(() => {}),
@@ -206,7 +196,6 @@ export async function advisorView(root) {
       budgetBox(d, paint, 'mine'));
     const looked = d.everyone ? h('section', { class: 'adv-everyone' }, budgetBox(d, paint, 'everyone')) : null;
     const main = [askBox(d, state, paint)];
-    if (state.compare) main.push(compareCard(state.compare, d.history));
     state.said = '';
     if (d.pending.length) {
       main.push(h('h2', { class: 'label' }, `Your agent wants to ask (${d.pending.length})`));
@@ -215,7 +204,7 @@ export async function advisorView(root) {
     if (d.history.length) {
       main.push(h('h2', { class: 'label' }, 'Asked so far'));
       // The log as one list, its entries close together (23 Nov: they sat a section's gap apart).
-      main.push(h('div', { class: 'advisor-log' }, ...d.history.map((r) => logEntry(r, AGENTS, r.id === state.watch))));
+      main.push(h('div', { class: 'advisor-log' }, ...d.history.map((r) => logEntry(r, AGENTS, state, paint))));
     }
     root.replaceChildren(h('div', { class: 'page advisor-page' }, h('header', {}, title()),
       h('div', { class: 'adv-cols' }, h('div', { class: 'adv-main' }, main), h('aside', { class: 'adv-side' }, [budget, looked].filter(Boolean)))));
