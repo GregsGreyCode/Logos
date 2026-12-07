@@ -257,6 +257,9 @@ async function route() {
   // Files is called Vault (4 Dec); old links still work. #/vault/<agent> is that agent's Vault (#/vault alone: yours).
   const vaultTo = vaultLink(location.hash);
   if (vaultTo) history.replaceState(history.state, '', vaultTo);
+  // Routines is one page for every agent (7 Dec): an agent's old Routines page is that page, filtered to the agent.
+  const oldRoutines = location.hash.match(/^#\/agents\/([^/?]+)(?:\/routines)?\/?(?:\?.*)?$/);
+  if (oldRoutines) history.replaceState(history.state, '', `#/agents?agent=${oldRoutines[1]}`);
   // A chat's ?beside=… (the second chat beside it on a wide screen, 28 Nov) is not part of the path.
   const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
   const mine = ++visit;
@@ -270,11 +273,13 @@ async function route() {
   // since F51; Notifications moved to the bell on 29 Nov) are already lit up at the bottom (21 Nov).
   const tabbed = ['home', 'chat', 'brain', 'agents', 'noticeboard', 'calendar'].includes(name);
   // Inside one agent (its chat, brain or about): on a phone its own bar replaces the Logos bar.
-  document.documentElement.classList.toggle('in-agent', (name === 'chat' && !!rest[0]) || name === 'brain' || (name === 'agents' && !!rest[0]));
+  // (A routine's builder is not: it has the top bar, with its title and Save, like any page under another.)
+  const agentPage = name === 'agents' && !!rest[0] && rest[1] !== 'routines';
+  document.documentElement.classList.toggle('in-agent', (name === 'chat' && !!rest[0]) || name === 'brain' || agentPage);
   // The top bar's middle (21-23 Nov): Home's date, and on the other two tabs their name, centred,
   // between the logo and your initial. Inside an agent its own bar takes over.
   // Every other screen too (23 Nov: "Settings" sat further in, behind a divider, than the others).
-  const inAgent = (name === 'chat' && !!rest[0]) || name === 'brain' || (name === 'agents' && !!rest[0]);
+  const inAgent = (name === 'chat' && !!rest[0]) || name === 'brain' || agentPage;
   // (the full weekday again: the pencil left the top bar, 23 Nov; the month short on a narrow phone)
   const centred = name === 'home' ? new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: innerWidth < 390 ? 'short' : 'long' })
     : name === 'chat' && !rest[0] ? 'Agents' : name === 'noticeboard' ? 'Notifications' : !inAgent && NAMES[name] ? NAMES[name] : null;

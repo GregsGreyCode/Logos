@@ -806,6 +806,30 @@ for _job in (EXTRA.get('/api/v2/agents/gary/status') or {}).get('jobs', []):
         import datetime as _dt
         _t = _dt.date.today() + _dt.timedelta(days=1)
         _job['next_run'] = _dt.datetime.combine(_t, _dt.time(10)).astimezone().isoformat()
+# The one Routines page (7 Dec): every routine Gary may see, as gateway/routines_api.handle_all answers. His agent's
+# (the timed ones and the spoken ones above), the household agent's (his too), and Béla's agent's as an admin sees
+# them: nothing she chose is named. Built when asked, from the fixtures above (a check may change those first).
+def routines_home():
+    _st = EXTRA.get('/api/v2/agents/gary/status') or {}
+    _rt = EXTRA.get('/api/v2/agents/gary/routines') or {}
+    spoken = lambda rows: [{**{k: v for k, v in r.items() if k != 'runs'}, 'last': (r.get('runs') or [None])[0]} for r in rows]
+    J = lambda i, name, label, sched, ok=True, active=True, managed=True: {'id': i, 'name': name, 'label': label, 'schedule': sched, 'managed': managed,
+         'active': active, 'next_run': None, 'last_run': f'{d}T03:00:10' if ok is not None else None, 'last_ok': ok}
+    return {'agents': [
+        {'name': 'bela', 'display_name': "Béla's agent", 'yours': False, 'household': False, 'stopped': False, 'spoken_ok': True,
+         'timed': {'built_in': {'briefing': {'enabled': True, 'weekdays': '06:30', 'weekends': '08:00'}}, 'paused': [],
+                   'jobs': [J('d1', 'morning-briefing', 'Morning briefing (weekdays)', '30 6 * * 1-5'),
+                            J('d2', '', 'A routine someone asked for', '0 12 * * *', managed=False)]},
+         'spoken': [{'id': 'a0000000b01', 'enabled': True, 'steps': [{'kind': 'wait', 'by': 'logos'}, {'kind': 'say', 'by': 'logos'}],
+                     'last': {'id': 'r0000b001', 'at': 1795300000, 'where': 'speaker', 'trigger': 'phrase', 'steps': [
+                         {'kind': 'wait', 'by': 'logos', 'outcome': 'done', 'reason': ''}, {'kind': 'say', 'by': 'logos', 'outcome': 'done', 'reason': ''}]}}]},
+        {'name': 'gary', 'display_name': "Gary's agent", 'yours': True, 'household': False, 'stopped': False, 'spoken_ok': True,
+         'timed': {'built_in': _rt.get('routines') or {}, 'paused': _rt.get('paused') or [], 'jobs': _st.get('jobs')},
+         'spoken': spoken(FAKE['/api/v2/agents/gary/routines/spoken']['routines'])},
+        {'name': 'household', 'display_name': 'Household agent', 'yours': True, 'household': True, 'stopped': False, 'spoken_ok': True,
+         'timed': {'built_in': {'digest': {'enabled': True, 'day': 0, 'time': '18:30'}}, 'paused': [],
+                   'jobs': [J('h1', 'weekly-digest', 'Weekly digest', '30 18 * * 0'), J('h2', 'noticeboard-check', 'Read the noticeboard', '*/10 * * * *', ok=False)]},
+         'spoken': []}]}
 # The Lists screen (28 Nov): your personal lists and the shared ones, made up. It keeps changes until
 # GET /api/v2/lists?reset=1 (each check starts with that). A list called "Fails" refuses every change.
 def _lists_start():
@@ -1240,6 +1264,7 @@ class H(http.server.BaseHTTPRequestHandler):
             ROOM_LEVELS['asked'] += 1
             return self.send(200, json.dumps(ROOM_LEVELS_WANT).encode(), 'application/json')
         if p == '/__room_levels': return self.send(200, json.dumps(ROOM_LEVELS).encode(), 'application/json')
+        if p == '/api/v2/routines': return self.send(200, json.dumps(routines_home()).encode(), 'application/json')
         if p in FAKE: return self.send(200, json.dumps(FAKE[p]).encode(), 'application/json')
         if p.startswith('/api/'): return self.send(200, b'{}', 'application/json')
         base, rest = (UI, p[4:]) if p.startswith('/ui/') else (ASSETS, p[8:]) if p.startswith('/static/') else (None, None)

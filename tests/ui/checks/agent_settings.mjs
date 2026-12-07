@@ -22,8 +22,9 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   const banner = page.locator('.apply-banner');
   const savedOn = (row) => page.locator(`${row} .st-saved`).innerText().catch(() => '');
   // Reached from the agent's views (the pill at the top right), not from a button among its routines (7 Dec).
-  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/gary`); await page.waitForTimeout(1500);
-  ok(await page.locator('.routines a[href$="/settings"]').count() === 0, `${label}: no Settings button among the routines`);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents`); await page.waitForTimeout(1500);
+  ok(await page.locator('.rc-page a[href$="/settings"]').count() === 0, `${label}: no Settings button among the routines`);
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/brain/gary`); await page.waitForTimeout(1500);
   await page.locator('.agent-menu > summary, summary.agent-tab').first().click(); await page.waitForTimeout(300);
   const link = page.locator('a.agent-tab[href="#/agents/gary/settings"]').first();
   ok(await link.isVisible(), `${label}: the agent's views lead to its settings`);

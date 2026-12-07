@@ -14,7 +14,7 @@ const reset = (page) => page.evaluate(() => { sessionStorage.clear(); return fet
 const flat = (s) => s.replace(/\s+/g, ' ').trim();
 
 const desk = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
-await desk.goto(`${base}/#/agents/household`); await desk.waitForTimeout(1500);
+await desk.goto(`${base}/#/brain/household`); await desk.waitForTimeout(1500);      // (an agent page with its pill; Routines is one page for all since 7 Dec)
 await reset(desk);
 await desk.locator('.agent-menu > summary').first().click();
 const items = (await desk.locator('.agent-menu-list a').allInnerTexts()).map((t) => t.replace(/[↗\s]+$/, ''));

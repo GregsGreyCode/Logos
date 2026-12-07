@@ -191,6 +191,34 @@ export async function agentSettingsView(root, name) {
   }
   const history = group('Changes', { label: 'Changes', cls: 'agent-history' }, changesRow);
 
+  // ── Stop and Start (F12, 30 Nov; here since 7 Dec: it was a bare "Stop" at the top of Routines) ──────────────
+  // Stopping keeps the agent (nothing is deleted) and it stays stopped, through restarts and updates, until someone
+  // starts it. Admins for any agent, each person for their own; the server checks this too (can_power).
+  const stopped = !!(agent.stopped || agent.state === 'stopped');
+  const powerNote = h('p', { class: 'when', role: 'status' });
+  const powerRow = agent.can_power && (stopped || agent.running) ? actionRow({
+    title: stopped ? `Start ${v.display_name}` : `Stop ${v.display_name}`, cls: 'agent-power',
+    short: stopped ? 'Stopped: it does not answer or run its routines.' : 'It answers and runs its routines. Stopped, it does neither until started; nothing is deleted.',
+    label: stopped ? 'Start' : 'Stop', danger: !stopped, onClick: async (e) => {
+      const btn = e.currentTarget, action = stopped ? 'start' : 'stop';
+      if (action === 'stop' && !await ask({ title: `Stop ${v.display_name}?`, yes: 'Stop', danger: true,
+        text: `${v.display_name} will not answer or run its routines until it is started again. Nothing is deleted.` })) return;
+      btn.disabled = true; btn.textContent = action === 'stop' ? 'Stopping…' : 'Starting…';
+      const r = await api(`/api/v2/agents/${name}/${action}`, { method: 'POST' }).catch(() => null);
+      let job = r ? await r.json().catch(() => ({})) : {};
+      if (!r || !r.ok) { powerNote.textContent = job.message || 'That did not work just now.'; btn.disabled = false; btn.textContent = stopped ? 'Start' : 'Stop'; return; }
+      for (let i = 0; i < 150 && alive && job.state === 'restarting'; i++) {     // up to five minutes
+        await new Promise((ok) => setTimeout(ok, 2000));
+        job = await getJSON(`/api/v2/agents/${name}/power`).catch(() => job);
+      }
+      if (!alive) return;
+      alive = false;
+      await agentSettingsView(root, name);
+      const shown = root.querySelector('.agent-power-group [role="status"]');
+      if (shown && job.message) shown.textContent = job.message;
+    } }) : null;
+  const power = powerRow ? group('Running', { label: 'Running', cls: 'agent-power-group', after: powerNote }, powerRow) : null;
+
   // ── Model ─────────────────────────────────────────────────────────────────────────────────
   const m = v.model;
   const modelNote = h('p', { class: 'when', role: 'status' });
@@ -378,7 +406,7 @@ export async function agentSettingsView(root, name) {
       intro({ title: v.display_name, short: v.shared ? 'Shared: everyone it belongs to can change these.' : `What ${v.display_name} is like, and how it answers.`,
         more: [`Its personality, the model that writes its answers, and how it shows in chats. Each change is saved as you make it. A new name is used at once; the rest once ${v.display_name} restarts, and the page says so at the top.`,
           'A restart takes about a minute, and it does not reply meanwhile; if it is writing a reply, Logos waits for it to finish first. Its memory, brain and chats are kept.'] }),
-      personality, model, chat, history)))));
+      personality, model, chat, history, power)))));
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));

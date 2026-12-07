@@ -31,12 +31,10 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
   await page.screenshot({ path: `${OUT}/edges-advisor-${n}.png` });
 
   await page.goto(`${BASE}/#/agents`); await page.waitForTimeout(2200);
-  const top = await box(page, '.routines-top'), warn = await box(page, '.routines .notice');
-  ok(Math.abs(top.r - warn.r) <= 2, `${n}: Routines' action row and warning end together (${Math.round(top.r)} vs ${Math.round(warn.r)})`);
-  if (!mob) {
-    const cards = await box(page, '.agent-cards');
-    ok(cards.r <= warn.r + 2, `${n}: and the agent tabs stay inside that edge (${Math.round(cards.r)})`);
-  }
+  // (7 Dec: one page for every agent: the filter, the title band's New and the lists share their edges.)
+  const filter = await box(page, '.rc-filter'), lists = await box(page, '.rc-lists'), first = await box(page, '.rc-card');
+  ok(Math.abs(filter.l - lists.l) <= 2 && Math.abs(first.l - lists.l) <= 2, `${n}: Routines' filter and cards start on one edge (${Math.round(filter.l)}, ${Math.round(first.l)}, ${Math.round(lists.l)})`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: Routines: nothing spills sideways`);
   await page.screenshot({ path: `${OUT}/edges-routines-${n}.png` });
 
   await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2000);

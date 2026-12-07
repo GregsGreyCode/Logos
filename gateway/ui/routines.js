@@ -1,39 +1,41 @@
-// Routines that start when you say something (6 Dec): "it's tea time": a 3 minute timer, then the speaker says "Your
-// teas are ready"; "movie time": a scene, the lamp off, then the agent is asked something. gateway/routines.py says
-// what one may be; gateway/routines_api.py runs them and answers this page.
-// A routine is what starts it, then steps, each done by Logos or by the agent. The Routines page (agents.js) groups
-// them by how they start: "At a time" (the briefing, the digest, the agent's scheduled jobs: there before, unchanged)
-// and "When you say" (these: whenYouSay below), one row each, reading as a sentence, with its switch. Each has a page
-// of its own (#/agents/<agent>/routines/<id>, or /new) to rename it, add and remove phrases, add, change, reorder and
-// remove steps, see its last runs, delete it, or make one by hand.
-// The same rows as every Settings page (setting.js): one line each, a switch, a value with ›, or a small button.
-import { h, api, getJSON, loading, emptyState, sheet, ask } from './util.js';
-import { setRow, group, button, actionRow, valueButton, toggle, intro, blocks } from './setting.js';
+// A routine that starts when you say something (6 Dec; rebuilt 7 Dec): "tea time": wait 3 minutes, then the speaker
+// says "Your teas are ready". gateway/routines.py says what one may be; gateway/routines_api.py runs them and answers
+// this page. The list of every routine is routines-home.js; this is the builder, the same screen for a new one and
+// for changing one (#/agents/<agent>/routines/new, or /<id>).
+// 7 Dec, from the owner's phone: the old page was settings rows, each part behind an Add button and a sheet, with more
+// explanation than routine. Now it reads as the sentence it makes: "When I say" and the phrase typed in place, "Then"
+// and the steps as a chain, each edited where it is, a row of step buttons under them, the name last (it defaults to
+// the first phrase). Nothing is saved until Save (in the top bar on a phone), and leaving with changes asks first.
+// The rules the server keeps (a step for the agent is the last, once, and not after a timer or a wait) are kept here
+// too, by greying the button and saying why behind ⓘ, rather than refusing after Save.
+import { h, api, getJSON, loading, emptyState, ask, subpage, formSheet, discardChanges, icon, ICONS } from './util.js';
+import { tip, toggle } from './setting.js';
 
 const path = (agent) => `/api/v2/agents/${encodeURIComponent(agent)}/routines/spoken`;
-const href = (agent, id = '') => `#/agents/${encodeURIComponent(agent)}/routines${id ? `/${encodeURIComponent(id)}` : ''}`;
+export const builderHref = (agent, id = 'new', template = '') =>
+  `#/agents/${encodeURIComponent(agent)}/routines/${encodeURIComponent(id)}${template ? `?t=${encodeURIComponent(template)}` : ''}`;
+const LIST = '#/agents';
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
-// What the forms keep to until the server says (gateway/routines.py; the server checks again whatever is sent).
+// What the builder keeps to until the server says (gateway/routines.py; the server checks again whatever is sent).
 const LIMITS = { phrases: 8, steps: 8, name: 40, phrase: 80, say: 200, label: 40, ask: 300, item: 60, targets: 10,
   timer_min: 5, timer_max: 43200, wait_min: 5, wait_max: 3600 };
-// The kinds of step, in the order "Add a step" offers them: what each is called, and one line of what it does.
-const KINDS = [
-  ['timer', 'A timer', 'It shows on the speaker; what follows waits for it.'],
-  ['wait', 'A wait', 'A pause with nothing to see, then the next step.'],
-  ['say', 'A line to say', 'Said on the speaker that heard the phrase.'],
-  ['scene', 'A scene', 'One of the house’s scenes.'],
-  ['lights', 'Lights', 'Rooms or lights on, off or to a brightness.'],
-  ['list_add', 'An item on a list', 'One fixed item on a household list.'],
-  ['ask_agent', 'Ask the agent', 'A request for the agent. It takes longer, and is the last step.'],
+const WAITS = ['timer', 'wait'];
+
+// Three to start from (7 Dec). Only kinds of step that exist; a scene or lights step is left for you to pick, since
+// what the house has is not known here. Nothing is saved until Save.
+export const TEMPLATES = [
+  { key: 'tea', name: 'Tea time', phrases: ['tea time'], steps: [{ kind: 'wait', seconds: 180 }, { kind: 'say', text: 'Your teas are ready' }] },
+  { key: 'goodnight', name: 'Goodnight', phrases: ['goodnight'], steps: [{ kind: 'scene' }, { kind: 'say', text: 'Goodnight, sleep well' }] },
+  { key: 'leaving', name: 'Leaving the house', phrases: ['I’m leaving'], steps: [{ kind: 'lights', on: false, entities: [], names: {} }, { kind: 'say', text: 'Bye, see you later' }] },
 ];
-const KIND_NAME = { timer: 'Timer', wait: 'Wait', say: 'Say', scene: 'Scene', lights: 'Lights', list_add: 'List', ask_agent: 'Ask' };
 
-async function send(method, url, payload) {
-  const r = await api(url, { method, body: payload }).catch(() => null);
-  const out = r ? await r.json().catch(() => ({})) : {};
-  return { ok: !!(r && r.ok), status: r ? r.status : 0, out };
+// ── words ────────────────────────────────────────────────────────────────────────────────────
+
+// A length, short: "3 min", "45 s", "1 h 30 min".
+export function shortSpan(seconds) {
+  const s = Number(seconds) || 0;
+  return [[Math.floor(s / 3600), 'h'], [Math.floor((s % 3600) / 60), 'min'], [s % 60, 's']].filter(([n]) => n).map(([n, u]) => `${n} ${u}`).join(' ') || '0 s';
 }
-
 // A length in words, as gateway/routines.py says it: "3 minutes", "1 hour, 1 minute and 30 seconds".
 function span(seconds) {
   const s = Number(seconds) || 0;
@@ -41,389 +43,443 @@ function span(seconds) {
     .filter(([n]) => n).map(([n, unit]) => plural(n, unit));
   return parts.length <= 1 ? (parts[0] || '0 seconds') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
-const listLabel = (name) => (/\blists?$/i.test(name.trim()) ? `the ${name.trim().charAt(0).toLowerCase()}${name.trim().slice(1)}` : `the ${name.trim()} list`);
-// One step in words (gateway/routines.py step_words): "3 minute tea timer", "set Cinema in the lounge".
-function stepWords(step, agent = 'the agent') {
-  if (step.kind === 'timer') {
-    const s = Number(step.seconds) || 0, label = step.label ? `${step.label} ` : '';
-    const unit = s % 3600 === 0 ? `${s / 3600} hour` : s % 60 === 0 && s < 7200 ? `${s / 60} minute` : s < 120 ? `${s} second` : '';
-    return unit ? `${unit} ${label}timer` : `${label}timer of ${span(s)}`;
+const listLabel = (name) => (/\blists?$/i.test(String(name).trim()) ? `the ${String(name).trim().charAt(0).toLowerCase()}${String(name).trim().slice(1)}` : `the ${String(name).trim()} list`);
+const lightsWhat = (step) => { const raw = step.what || 'the lights'; return /^(all|the) /.test(raw) ? raw : `the ${raw}`; };
+// One step, short, for a card on the list: "wait 3 min", "say “Your teas are ready”", "Relax scene".
+export function stepShort(step, agent = 'the agent') {
+  switch (step.kind) {
+    case 'timer': return `${shortSpan(step.seconds)} ${step.label ? `${step.label} ` : ''}timer`;
+    case 'wait': return `wait ${shortSpan(step.seconds)}`;
+    case 'say': return `say “${step.text || ''}”`;
+    case 'scene': return `${step.name || 'a'} scene`;
+    case 'lights': return step.brightness != null ? `${lightsWhat(step)} to ${step.brightness}%` : `${lightsWhat(step)} ${step.on ? 'on' : 'off'}`;
+    case 'list_add': return `“${step.item || ''}” on ${listLabel(step.list || '')}`;
+    case 'ask_agent': return `ask ${agent} “${step.text || ''}”`;
+    default: return 'a step';
   }
-  if (step.kind === 'wait') return `wait ${span(step.seconds)}`;
-  if (step.kind === 'say') return `say “${step.text || ''}”`;
-  if (step.kind === 'scene') return `set ${step.name || 'a scene'}${step.room ? ` in the ${step.room.toLowerCase()}` : ''}`;
-  if (step.kind === 'lights') {
-    const raw = step.what || 'the lights', what = /^(all|the) /.test(raw) ? raw : `the ${raw}`;
-    return step.brightness != null ? `set ${what} to ${step.brightness}%` : `turn ${step.on ? 'on' : 'off'} ${what}`;
-  }
-  if (step.kind === 'list_add') return `add “${step.item || ''}” to ${listLabel(step.list || '')}`;
-  if (step.kind === 'ask_agent') return `ask ${agent}: “${step.text || ''}” (${agent} does this part, so it takes longer)`;
-  return 'a step';
 }
-function sentence(a, agent) {
-  const ps = ((a.trigger || {}).phrases || []).map((p) => `“${p}”`);
-  const said = ps.length <= 1 ? (ps[0] || '…') : `${ps.slice(0, -1).join(', ')} or ${ps[ps.length - 1]}`;
-  return `When you say ${said}: ${(a.steps || []).map((s) => stepWords(s, agent)).join(', then ') || '…'}`;
+// One step in a sentence (gateway/routines.py step_words): "wait 3 minutes", "set Relax in the lounge".
+function stepWords(step, agent) {
+  switch (step.kind) {
+    case 'timer': return `a ${span(step.seconds)} ${step.label ? `${step.label} ` : ''}timer`;
+    case 'wait': return `wait ${span(step.seconds)}`;
+    case 'say': return `say “${step.text || '…'}”`;
+    case 'scene': return step.scene ? `set ${step.name}${step.room ? ` in the ${step.room.toLowerCase()}` : ''}` : 'set a scene';
+    case 'lights': return !(step.entities || []).length ? 'switch some lights'
+      : step.brightness != null ? `set ${lightsWhat(step)} to ${step.brightness}%` : `turn ${step.on ? 'on' : 'off'} ${lightsWhat(step)}`;
+    case 'list_add': return `add “${step.item || '…'}” to ${step.list ? listLabel(step.list) : 'a list'}`;
+    case 'ask_agent': return `ask ${agent} “${step.text || '…'}”`;
+    default: return 'a step';
+  }
 }
-const madeBy = (a, agentName) => (a.by && a.by.kind === 'person' ? `Made by ${a.by.name}.` : `Made by ${agentName}, when someone asked.`);
-const byAgent = (step) => step.kind === 'ask_agent';
-const strip = (steps) => steps.map(({ by, ...rest }) => rest);      // "by" is the server's to say, never sent back
+const phrasesOf = (a) => ((a.trigger || {}).phrases || []);
+const quote = (ps) => (ps.length <= 1 ? `“${ps[0] || '…'}”` : `${ps.slice(0, -1).map((p) => `“${p}”`).join(', ')} or “${ps[ps.length - 1]}”`);
+const defaultName = (phrase) => { const w = String(phrase || '').trim().replace(/[.!?]+$/, '').slice(0, LIMITS.name); return w ? w.charAt(0).toUpperCase() + w.slice(1) : ''; };
+const strip = (steps) => steps.map(({ by, ...rest }) => JSON.parse(JSON.stringify(rest)));    // "by" is the server's to say
+const clone = (x) => JSON.parse(JSON.stringify(x));
 
-// ── the "When you say" group on the Routines page ────────────────────────────────────────────
-
-export function whenYouSay(agent) {
-  const list = h('div', { class: 'rows ro-list' }, loading('rows', 1));
-  const msg = h('p', { class: 'when ro-msg', role: 'status' });
-  const sec = group('When you say', { list, cls: 'ro-group', after: msg,
-    note: `Started by a phrase said to ${agent.display_name}, at the speaker or in its chat. Logos does the steps at once; a step for ${agent.display_name} says so.` });
-
-  function row(a) {
-    const id = `ro-on-${a.id}`;
-    const sw = toggle({ id, label: `${a.name}: on or off`, checked: a.enabled, onChange: async (on, e) => {
-      e.target.disabled = true;
-      msg.textContent = 'Saving…';
-      const { ok, out } = await send('PUT', `${path(agent.name)}/${encodeURIComponent(a.id)}`, { enabled: on });
-      e.target.disabled = false;
-      if (!ok) { e.target.checked = !on; msg.textContent = out.message || 'That did not save just now.'; return; }
-      msg.textContent = on ? `“${a.name}” is on.` : `“${a.name}” is off: its phrase goes to ${agent.display_name} as any other words.`;
-      draw(out.routines || []);
-    } });
-    return setRow({ title: a.name, short: a.sentence || sentence(a, agent.display_name), keep: a.warnings || [], labelFor: id,
-      cls: `ro-row${a.enabled ? '' : ' ro-off'}`, attrs: { 'data-id': a.id },
-      control: h('span', { class: 'qc-btns' },
-        h('a', { class: 'btn quiet small st-btn ro-open', href: href(agent.name, a.id), 'aria-label': `Change “${a.name}”` }, 'Change'), sw) });
-  }
-
-  function draw(items) {
-    list.replaceChildren(...items.map(row),
-      actionRow({ title: 'New routine', short: 'A phrase, then what happens: a timer, a scene, a line said…', label: 'New', cls: 'ro-new', btnCls: 'ro-new-btn',
-        btnAttrs: { 'aria-label': 'New routine that starts when you say something' }, onClick: () => { location.hash = href(agent.name, 'new'); } }));
-  }
-
-  getJSON(path(agent.name)).then((d) => draw(d.routines || []))
-    .catch(() => list.replaceChildren(h('p', { class: 'none' }, 'These routines could not be loaded just now.')));
-  return sec;
+async function send(method, url, payload) {
+  const r = await api(url, { method, body: payload }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  return { ok: !!(r && r.ok), status: r ? r.status : 0, out };
 }
 
-// ── one routine (or a new one) ───────────────────────────────────────────────────────────────
+// ── the builder ──────────────────────────────────────────────────────────────────────────────
 
-export async function routineView(root, agentName, sub) {
-  let alive = true, close = null, data = null, agent = null, house = null;
+export async function routineView(root, agentArg, sub) {
+  let alive = true, agentName = agentArg;
   const isNew = sub === 'new';
   const id = isNew ? null : decodeURIComponent(sub || '');
-  // A new one's parts, kept here until it is made.
-  const draft = { name: '', enabled: true, trigger: { kind: 'phrase', phrases: [] }, steps: [] };
-  const msg = h('p', { class: 'when', role: 'status' });
-  const box = blocks({ cls: 'ro-one' }, loading('rows', 4));
-  const back = h('a', { href: `#/agents/${encodeURIComponent(agentName)}`, class: 'st-back ro-back' }, '‹ Routines');
-  root.replaceChildren(h('div', { class: 'page ro-page' }, back, box));
+  let data = null, mine = [], house = null, saving = false;
+  const draft = { name: '', enabled: true, phrases: [''], steps: [] };
+  let first = '';                                       // the draft as it was opened: changed is "not this"
+  let fromTemplate = '';                                // ... and as the last template left it
+  const snap = () => JSON.stringify(draft);
+  const dirty = () => snap() !== first;
+  const L = () => ({ ...LIMITS, ...((data && data.limits) || {}) });
+  const who = () => (data && data.agent) || ((mine.find((a) => a.name === agentName) || {}).display_name) || agentName;
 
-  const limits = () => ({ ...LIMITS, ...((data && data.limits) || {}) });
-  const cur = () => (isNew ? draft : (data.routines || []).find((a) => a.id === id));
-  const agentLabel = () => (data && data.agent) || (agent && agent.display_name) || agentName;
-  // The scenes, rooms and lights, and lists a step may name (asked once, when a step that needs them is opened).
+  const title = isNew ? 'New spoken routine' : 'Routine';
+  const head = subpage({ title, back: LIST, backLabel: 'Routines' });
+  const msg = h('p', { class: 'when rb-msg', role: 'status' });
+  const body = h('div', { class: 'rb-body' }, loading('rows', 4));
+  const page = h('div', { class: 'page ro-page rb-page' }, head, msg, body);
+  root.replaceChildren(page);
+
+  // Save: in the top bar on a phone, at the head of the page on a wider screen; Cancel beside it there.
+  const saveTop = h('button', { type: 'button', class: 'btn small topbar-save rb-save', disabled: '' }, 'Save');
+  const saveHead = h('button', { type: 'button', class: 'btn rb-save', disabled: '' }, 'Save');
+  const cancel = h('button', { type: 'button', class: 'btn quiet rb-cancel' }, 'Cancel');
+  head.append(h('span', { class: 'rb-head-actions' }, cancel, saveHead));
+  const bar = document.querySelector('.topbar');
+  if (bar) bar.insertBefore(saveTop, bar.querySelector('.topbar-bell'));
+  document.documentElement.classList.add('in-builder');      // the bell steps aside for Save and the title (routines.css)
+  const gone = () => { saveTop.remove(); document.documentElement.classList.remove('in-builder'); };
+  for (const b of [saveTop, saveHead]) b.addEventListener('click', () => save());
+
+  // Leaving with changes asks first (the back arrows, Cancel). Back from the phone's own gesture is not caught.
+  const leave = async (e) => {
+    if (e) e.preventDefault();
+    if (saving || !dirty() || await discardChanges()) { first = snap(); location.hash = LIST; }
+  };
+  cancel.addEventListener('click', () => leave());
+  const backs = [...document.querySelectorAll('.topbar .topbar-back'), head.querySelector('.subpage-back')].filter(Boolean);
+  for (const b of backs) b.addEventListener('click', leave);
+
+  // ── what is wrong, if anything ──
+  const said = () => draft.phrases.map((p) => p.trim()).filter(Boolean);
+  function stepProblem(s) {
+    const l = L();
+    if (s.kind === 'wait' && !(Number.isInteger(s.seconds) && s.seconds >= l.wait_min && s.seconds <= l.wait_max)) return `A wait is ${l.wait_min} seconds to ${plural(l.wait_max / 3600, 'hour')}.`;
+    if (s.kind === 'timer' && !(Number.isInteger(s.seconds) && s.seconds >= l.timer_min && s.seconds <= l.timer_max)) return `A timer is ${l.timer_min} seconds to ${l.timer_max / 3600} hours.`;
+    if ((s.kind === 'say' || s.kind === 'ask_agent') && !String(s.text || '').trim()) return s.kind === 'say' ? 'Type what it says.' : `Type what to ask ${who()}.`;
+    if (s.kind === 'scene' && !s.scene) return 'Pick a scene.';
+    if (s.kind === 'lights' && !(s.entities || []).length) return 'Pick the lights.';
+    if (s.kind === 'list_add' && !(s.list && String(s.item || '').trim())) return 'Pick a list and type the item.';
+    return '';
+  }
+  function problem() {
+    if (!said().length) return 'Type what you say to start it.';
+    if (!draft.steps.length) return 'Add at least one step.';
+    const i = draft.steps.findIndex((s) => stepProblem(s));
+    return i >= 0 ? `Step ${i + 1}: ${stepProblem(draft.steps[i])}` : '';
+  }
+  // Save is on when the routine could be made (and, for one already made, something changed).
+  function refresh() {
+    const why = problem();
+    const may = !saving && !why && (isNew || dirty());
+    for (const b of [saveTop, saveHead]) { b.disabled = !may; b.title = why || ''; b.setAttribute('aria-disabled', String(!may)); }
+    const line = body.querySelector('.rb-reads');
+    if (line) line.textContent = `${said().length ? `When you say ${quote(said())}` : 'When you say …'}: ${draft.steps.map((s) => stepWords(s, who())).join(', then ') || '…'}.`;
+    const name = body.querySelector('#rb-name');
+    if (name) name.placeholder = defaultName(said()[0]) || 'From the first phrase';
+  }
+
+  function useTemplate(t, quiet = false) {
+    Object.assign(draft, { name: t.name, phrases: t.phrases.slice(), steps: clone(t.steps) });
+    fromTemplate = snap();
+    if (!quiet) { draw(); msg.textContent = ""; }
+  }
+
+  // ── the parts ──
+  const field = (cls, label, input) => h('label', { class: `rb-field ${cls}` }, h('span', { class: 'rb-label' }, label), input);
+
+  function phrasesPart() {
+    const l = L();
+    const rows = draft.phrases.map((p, i) => {
+      const input = h('input', { type: 'text', class: 'rb-phrase', maxlength: String(l.phrase), autocomplete: 'off', spellcheck: 'false', value: p,
+        placeholder: i ? 'Another way to say it' : 'tea time', 'aria-label': i ? `Another way to say it (${i + 1})` : 'What you say' });
+      input.addEventListener('input', () => { draft.phrases[i] = input.value; refresh(); });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (draft.phrases.length < l.phrases && input.value.trim()) addPhrase(); } });
+      const x = draft.phrases.length > 1 ? h('button', { type: 'button', class: 'icon-btn rb-x', 'aria-label': `Remove “${p || 'this'}”`, title: 'Remove',
+        onclick: () => { draft.phrases.splice(i, 1); draw(); } }, icon(ICONS.close)) : null;
+      return h('div', { class: 'rb-phrase-row' }, input, x);
+    });
+    const more = tip('Ways to say it', 'Say it to the agent at a speaker, or write it in its chat. Only the whole request starts it, never part of a longer sentence.',
+      'If the speaker often mishears it (“tee time”), add that too: any of these starts it.');
+    const add = h('button', { type: 'button', class: 'linkish rb-add-phrase', disabled: draft.phrases.length >= l.phrases ? '' : null, onclick: () => addPhrase() },
+      draft.phrases.length >= l.phrases ? `At most ${l.phrases} ways` : '+ Another way to say it');
+    return h('section', { class: 'rb-node rb-trigger', 'aria-label': 'When I say' },
+      h('h2', { class: 'rb-h' }, 'When I say'), ...rows, h('div', { class: 'rb-row-tools' }, add, more.btn), more.more);
+  }
+  function addPhrase() {
+    draft.phrases.push('');
+    draw();
+    const all = body.querySelectorAll('.rb-phrase');
+    if (all.length) all[all.length - 1].focus();
+  }
+
+  // A length: a number and its unit, typed in place.
+  function lengthInput(s, units) {
+    const pick = units.slice().reverse().find(([, n]) => s.seconds % n === 0 && s.seconds >= n) || units[0];
+    const num = h('input', { type: 'number', class: 'rb-num', min: '1', step: '1', inputmode: 'numeric', value: String(Math.round(s.seconds / pick[1])), 'aria-label': 'How long' });
+    const unit = h('select', { class: 'rb-unit', 'aria-label': 'Unit' }, ...units.map(([w, n]) => h('option', { value: String(n), selected: n === pick[1] ? '' : null }, w)));
+    const set = () => { s.seconds = Math.round((Number(num.value) || 0) * Number(unit.value)); refresh(); };
+    num.addEventListener('input', set); unit.addEventListener('change', set);
+    return h('span', { class: 'rb-len' }, num, unit);
+  }
+  const textInput = (s, max, placeholder, label) => {
+    const input = h('input', { type: 'text', class: 'rb-text', maxlength: String(max), autocomplete: 'off', value: s.text || '', placeholder, 'aria-label': label });
+    input.addEventListener('input', () => { s.text = input.value; refresh(); });
+    return input;
+  };
+  const pickButton = (s, i, words, empty) => h('button', { type: 'button', class: `rb-pick${words ? '' : ' rb-pick-empty'}`, onclick: () => PICK[s.kind](i) },
+    h('span', {}, words || empty), h('span', { class: 'rb-chev', 'aria-hidden': 'true' }, '›'));
+
+  const KIND = { timer: 'Timer', wait: 'Wait', say: 'Say', scene: 'Scene', lights: 'Lights', list_add: 'List', ask_agent: 'Ask' };
+  function stepEditor(s, i) {
+    const l = L();
+    switch (s.kind) {
+      case 'wait': return [lengthInput(s, [['seconds', 1], ['minutes', 60]])];
+      case 'timer': {
+        const label = h('input', { type: 'text', class: 'rb-text rb-label-in', maxlength: String(l.label), autocomplete: 'off', value: s.label || '', placeholder: 'Label, e.g. tea (optional)', 'aria-label': 'Timer label (optional)' });
+        label.addEventListener('input', () => { if (label.value.trim()) s.label = label.value.trim(); else delete s.label; refresh(); });
+        return [lengthInput(s, [['seconds', 1], ['minutes', 60], ['hours', 3600]]), label];
+      }
+      case 'say': return [textInput(s, l.say, 'What it says', `Step ${i + 1}: what it says`)];
+      case 'ask_agent': return [textInput(s, l.ask, `What to ask ${who()}`, `Step ${i + 1}: what to ask ${who()}`)];
+      case 'scene': return [pickButton(s, i, s.scene ? `${s.name}${s.room ? ` · ${s.room}` : ''}` : '', 'Pick a scene')];
+      case 'lights': return [pickButton(s, i, (s.entities || []).length ? stepWords(s, who()).replace(/^./, (c) => c.toUpperCase()) : '', 'Pick the lights')];
+      case 'list_add': return [pickButton(s, i, s.list && s.item ? `“${s.item}” on ${listLabel(s.list)}` : '', 'Pick a list and item')];
+      default: return [];
+    }
+  }
+  const move = (i, to) => { const st = draft.steps; st.splice(to, 0, st.splice(i, 1)[0]); draw(); };
+  function stepRow(s, i) {
+    const n = draft.steps.length, last = n - 1, agentStep = s.kind === 'ask_agent';
+    const askLast = n && draft.steps[last].kind === 'ask_agent';
+    // A step for the agent stays last: it cannot go up, and nothing goes down past it.
+    const upOff = i === 0 || agentStep, downOff = i === last || (askLast && i === last - 1);
+    const tool = (label, glyph, off, fn, cls) => h('button', { type: 'button', class: `icon-btn rb-tool ${cls}`, 'aria-label': label, title: label, disabled: off ? '' : null, onclick: fn }, glyph);
+    return h('li', { class: `rb-node rb-step rb-step-${s.kind}${agentStep ? ' rb-by-agent' : ''}`, 'data-step': String(i) },
+      h('span', { class: 'rb-dot', 'aria-hidden': 'true' }, String(i + 1)),
+      h('div', { class: 'rb-step-main' },
+        h('span', { class: 'rb-step-kind' }, agentStep ? `Ask ${who()}` : KIND[s.kind], agentStep ? h('span', { class: 'rb-who' }, ` · ${who()} does this, so it takes longer`) : null),
+        h('div', { class: 'rb-edit' }, ...stepEditor(s, i))),
+      h('div', { class: 'rb-tools' },
+        tool(`Move step ${i + 1} up`, '↑', upOff, () => move(i, i - 1), 'rb-up'),
+        tool(`Move step ${i + 1} down`, '↓', downOff, () => move(i, i + 1), 'rb-down'),
+        tool(`Remove step ${i + 1}`, icon(ICONS.close), false, () => { draft.steps.splice(i, 1); draw(); }, 'rb-remove')));
+  }
+
+  // The step buttons: each kind the server knows, greyed with the reason when it cannot be added here.
+  function why(kind) {
+    const st = draft.steps, l = L(), a = who();
+    if (st.length >= l.steps) return `At most ${l.steps} steps.`;
+    const hasAsk = st.some((s) => s.kind === 'ask_agent'), hasWait = st.some((s) => WAITS.includes(s.kind));
+    if (kind === 'ask_agent' && hasAsk) return `It asks ${a} once already.`;
+    if (kind === 'ask_agent' && hasWait) return `${a} can only be asked straight away, not after a timer or a wait.`;
+    if (WAITS.includes(kind) && hasAsk) return `Not with a step for ${a}: it is asked straight away.`;
+    const off = house && house.off && house.off[kind === 'list_add' ? 'list_add' : kind];
+    if (off) return `Not possible now: ${off}.`;
+    if (house && kind === 'scene' && !house.scenes.length) return `${a} has no scenes of the house to set.`;
+    if (house && kind === 'lights' && !house.targets.length) return `${a} has no lights of the house to switch.`;
+    if (house && kind === 'list_add' && !house.lists.length) return 'There is no household list to add to.';
+    return '';
+  }
+  const NEW = { timer: () => ({ kind: 'timer', seconds: 180 }), wait: () => ({ kind: 'wait', seconds: 60 }), say: () => ({ kind: 'say', text: '' }),
+    scene: () => ({ kind: 'scene' }), lights: () => ({ kind: 'lights', on: true, entities: [], names: {} }), list_add: () => ({ kind: 'list_add' }),
+    ask_agent: () => ({ kind: 'ask_agent', text: '' }) };
+  function addStep(kind) {
+    const st = draft.steps, next = NEW[kind]();
+    // A new step goes last, but before a step for the agent (which stays last).
+    const at = st.length && st[st.length - 1].kind === 'ask_agent' && kind !== 'ask_agent' ? st.length - 1 : st.length;
+    st.splice(at, 0, next);
+    draw();
+    const row = body.querySelector(`.rb-step[data-step="${at}"]`);
+    const focus = row && row.querySelector('input');
+    if (focus) focus.focus();
+    else if (['scene', 'lights', 'list_add'].includes(kind)) PICK[kind](at);
+  }
+  function addPart() {
+    const reasons = [];
+    const kinds = ['timer', 'wait', 'say', 'scene', 'lights', 'list_add', 'ask_agent'].map((kind) => {
+      const no = why(kind), name = kind === 'ask_agent' ? `Ask ${who()}` : KIND[kind];
+      if (no) reasons.push(`${name}: ${no}`);
+      return h('button', { type: 'button', class: `rb-kind rb-kind-${kind}`, disabled: no ? '' : null, title: no || null, onclick: () => addStep(kind) },
+        h('span', { 'aria-hidden': 'true' }, '+ '), name);
+    });
+    const more = tip('Steps', 'Done in order. Logos does each one at once, except asking the agent: the agent does that, so it takes longer, and it is always the last step.',
+      'A timer shows on the speaker and the next step waits for it; a wait does the same with nothing to see.', ...reasons);
+    return h('section', { class: 'rb-add', 'aria-label': 'Add a step' },
+      h('div', { class: 'rb-add-head' }, h('span', { class: 'rb-label' }, 'Add a step'), more.btn), more.more,
+      h('div', { class: 'rb-kinds' }, ...kinds));
+  }
+
+  function agentPart() {
+    // Only when there is a choice: a new routine, and more than one agent of yours to hear it.
+    if (!isNew || mine.length < 2) return null;
+    const pick = h('select', { id: 'rb-agent', class: 'rb-select' }, ...mine.map((a) => h('option', { value: a.name, selected: a.name === agentName ? '' : null }, a.display_name)));
+    pick.addEventListener('change', async () => {
+      const was = agentName;
+      agentName = pick.value;
+      try { await loadAgent(agentName); } catch (e) { agentName = was; pick.value = was; msg.textContent = 'That agent could not be asked just now.'; return; }
+      history.replaceState(history.state, '', builderHref(agentName));
+      draw();
+    });
+    return field('rb-agent-field', 'Heard by', pick);
+  }
+  function namePart() {
+    const input = h('input', { id: 'rb-name', type: 'text', class: 'rb-text', maxlength: String(L().name), autocomplete: 'off', value: draft.name || '' });
+    input.addEventListener('input', () => { draft.name = input.value; refresh(); });
+    return field('rb-name-field', 'Name (optional)', input);
+  }
+
+  // One run: when and where, then how each step went.
+  function runRow(run) {
+    const d = new Date((run.at || 0) * 1000);
+    const at = `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const where = run.where === 'speaker' ? 'at the speaker' : run.where === 'chat' ? 'in the chat' : '';
+    const words = { handed: `handed to ${who()}`, 'not reached': 'not reached' };
+    const bad = (run.steps || []).some((s) => s.outcome === 'failed' || s.outcome === 'skipped');
+    return h('li', { class: `rb-run${bad ? ' rb-run-bad' : ''}`, 'data-run': run.id },
+      h('strong', {}, `${at}${where ? ` · ${where}` : ''}`),
+      h('span', { class: 'when' }, (run.steps || []).map((s, i) => `${i + 1} ${s.kind === 'ask_agent' ? 'Ask' : KIND[s.kind] || 'Step'}: ${words[s.outcome] || s.outcome}${s.reason ? `, ${s.reason}` : ''}`).join(' · ')));
+  }
+  function savedPart() {
+    if (isNew) return [];
+    const a = (data.routines || []).find((x) => x.id === id) || {};
+    const on = toggle({ id: 'rb-on', label: 'On', checked: draft.enabled, onChange: (v) => { draft.enabled = v; refresh(); } });
+    const runs = a.runs || [];
+    const del = h('button', { type: 'button', class: 'btn danger rb-delete', onclick: async () => {
+      if (!await ask({ title: `Delete “${a.name}”?`, text: 'Its phrases then go to the agent as any other words. A timer it already started still finishes.', yes: 'Delete', danger: true })) return;
+      del.disabled = true;
+      const { ok, out } = await send('DELETE', `${path(agentName)}/${encodeURIComponent(id)}`);
+      if (!ok) { msg.textContent = out.message || 'That did not work just now.'; del.disabled = false; return; }
+      first = snap(); location.hash = LIST;
+    } }, 'Delete routine');
+    const by = a.by && a.by.kind === 'person' ? `Made by ${a.by.name}.` : `Made by ${who()}, when someone asked.`;
+    return [
+      h('div', { class: 'rb-on-row' }, h('label', { for: 'rb-on', class: 'rb-label' }, 'On'), h('span', { class: 'when' }, draft.enabled ? '' : `Off: its phrase goes to ${who()} as any other words.`), on),
+      h('section', { class: 'rb-runs', 'aria-label': 'Last runs' }, h('h2', { class: 'rb-h' }, 'Last runs'),
+        runs.length ? h('ol', { class: 'rb-run-list' }, ...runs.slice(0, 5).map(runRow)) : h('p', { class: 'when' }, 'It has not run yet.')),
+      h('div', { class: 'rb-end' }, h('p', { class: 'when' }, by), del),
+    ];
+  }
+
+  function draw() {
+    if (!alive) return;
+    const warn = isNew ? [] : (((data.routines || []).find((x) => x.id === id) || {}).warnings || []);
+    body.replaceChildren(...[                                 // (replaceChildren would print a null)
+      isNew ? h('section', { class: 'rb-templates', 'aria-label': 'Start from' }, h('span', { class: 'rb-label' }, 'Start from'),
+        h('div', { class: 'rb-chips' }, ...TEMPLATES.map((t) => h('button', { type: 'button', class: 'act-chip rb-template', 'data-template': t.key, onclick: async () => {
+          // Asked only when something typed would be lost (not when one template replaces another untouched).
+          if (dirty() && snap() !== fromTemplate && !await ask({ title: `Start from ${t.name}?`, text: 'What you typed here is replaced.', yes: 'Replace' })) return;
+          useTemplate(t);
+        } }, t.name)))) : null,
+      h('div', { class: 'rb-chain' },
+        phrasesPart(),
+        h('h2', { class: 'rb-h rb-then' }, 'Then'),
+        draft.steps.length ? h('ol', { class: 'rb-steps' }, ...draft.steps.map(stepRow)) : h('p', { class: 'when rb-none' }, 'No steps yet: add one below.')),
+      addPart(),
+      ...warn.map((w) => h('p', { class: 'notice rb-warn' }, w)),
+      h('p', { class: 'rb-reads', 'aria-live': 'polite' }),
+      agentPart(),
+      namePart(),
+      ...savedPart()].filter(Boolean));
+    refresh();
+  }
+
+  // ── a scene, lights or a list: picked from what the house has, in a small sheet ──
   const options = async () => {
     if (!house) house = await getJSON(`${path(agentName)}/options`).catch(() => ({ scenes: [], targets: [], lists: [], off: {} }));
     return house;
   };
-
-  try {
-    const [agents, d] = await Promise.all([getJSON('/api/v2/agents').catch(() => ({ agents: [] })), getJSON(path(agentName))]);
-    agent = (agents.agents || []).find((a) => a.name === agentName) || null;
-    data = d;
-  } catch (e) {
-    box.replaceChildren(h('p', { class: 'none' }, 'This routine could not be loaded just now.'));
-    return () => { alive = false; };
+  const select = (idAttr, rows, chosen) => h('select', { id: idAttr }, ...rows.map(([value, label]) => h('option', { value, selected: value === chosen ? '' : null }, label)));
+  const label = (idAttr, words, el) => [h('label', { for: idAttr, class: 'field-label' }, words), el];
+  function pickSheet(title, fields, ok, sheetReady) {
+    formSheet({ title, body: fields, save: 'Done', ready: sheetReady, cls: 'rb-sheet', onSave: async () => {
+      const out = ok();
+      if (out === true) { draw(); return true; }
+      return out;
+    } });
   }
-  if (alive) draw();
+  function cannot(title, words) { formSheet({ title, body: [h('p', { class: 'ro-cannot' }, words)], save: 'OK', ready: () => true, onSave: async () => true }); }
+  const PICK = {
+    async scene(i) {
+      const s = draft.steps[i], o = await options();
+      if (!alive) return;
+      if (!o.scenes.length) { cannot('A scene', why('scene') || `${who()} has no scenes of the house to set.`); return; }
+      const pick = select('rb-scene', o.scenes.map((x) => [x.id, x.room ? `${x.name} · ${x.room}` : x.name]), s.scene || o.scenes[0].id);
+      pickSheet('Scene', label('rb-scene', 'Scene', pick), () => {
+        const x = o.scenes.find((y) => y.id === pick.value);
+        if (!x) return 'Pick a scene.';
+        draft.steps[i] = { kind: 'scene', scene: x.id, name: x.name, ...(x.room ? { room: x.room } : {}) };
+        return true;
+      }, () => true);
+    },
+    async lights(i) {
+      const s = draft.steps[i], o = await options();
+      if (!alive) return;
+      if (!o.targets.length) { cannot('Lights', why('lights') || `${who()} has no lights of the house to switch.`); return; }
+      const boxes = o.targets.map((t) => {
+        const cb = h('input', { type: 'checkbox', value: t.id, checked: (s.entities || []).includes(t.id) ? '' : null });
+        return [t, cb, h('label', { class: 'ro-target' }, cb, ' ', t.name, t.kind === 'room' ? h('span', { class: 'when' }, ' · room') : (t.room ? h('span', { class: 'when' }, ` · ${t.room}`) : null))];
+      });
+      const does = select('rb-does', [['on', 'On'], ['off', 'Off'], ['level', 'On, at a brightness']], s.brightness != null ? 'level' : s.on ? 'on' : 'off');
+      const level = h('input', { id: 'rb-level', type: 'number', min: '1', max: '100', step: '1', inputmode: 'numeric', value: String(s.brightness != null ? s.brightness : 50) });
+      const levelBox = h('div', { class: 'ro-level', hidden: does.value !== 'level' }, ...label('rb-level', 'Brightness (%)', level));
+      does.addEventListener('change', () => { levelBox.hidden = does.value !== 'level'; });
+      pickSheet('Lights', [h('fieldset', { class: 'ro-targets' }, h('legend', { class: 'field-label' }, 'Rooms and lights'), ...boxes.map((b) => b[2])),
+        ...label('rb-does', 'Turn them', does), levelBox], () => {
+        const picked = boxes.filter(([, cb]) => cb.checked).map(([t]) => t);
+        if (!picked.length) return 'Pick at least one room or light.';
+        if (picked.length > L().targets) return `At most ${L().targets} rooms and lights in one step.`;
+        const b = Number(level.value);
+        if (does.value === 'level' && (!Number.isInteger(b) || b < 1 || b > 100)) return 'Brightness is 1 to 100%.';
+        if (does.value === 'level' && picked.some((t) => t.dimmable === false)) return 'A brightness is for lights only: a switch or a plug is just on or off.';
+        draft.steps[i] = { kind: 'lights', entities: picked.map((t) => t.id), names: Object.fromEntries(picked.map((t) => [t.id, t.name])),
+          what: picked.map((t) => (t.kind === 'room' ? `${t.name.toLowerCase()} lights` : t.name.toLowerCase())).join(', '),
+          on: does.value !== 'off', ...(does.value === 'level' ? { brightness: b } : {}) };
+        return true;
+      }, () => boxes.some(([, cb]) => cb.checked));
+    },
+    async list_add(i) {
+      const s = draft.steps[i], o = await options();
+      if (!alive) return;
+      if (!o.lists.length) { cannot('A list', why('list_add') || 'There is no household list to add to.'); return; }
+      const pick = select('rb-list', o.lists.map((n) => [n, n]), s.list || o.lists[0]);
+      const item = h('input', { id: 'rb-item', type: 'text', maxlength: String(L().item), autocomplete: 'off', value: s.item || '', placeholder: 'For example “Check the oven”' });
+      pickSheet('Add to a list', [...label('rb-list', 'List (a household one)', pick), ...label('rb-item', 'Item', item)], () => {
+        if (!item.value.trim()) return 'Type the item to add.';
+        draft.steps[i] = { kind: 'list_add', list: pick.value, item: item.value.trim() };
+        return true;
+      }, () => !!item.value.trim());
+    },
+  };
 
-  // Save one part: a new one keeps it in the draft; a saved one sends just that part.
-  async function save(part, done) {
-    if (isNew) { Object.assign(draft, part); draw(); msg.textContent = ''; return true; }
+  async function save() {
+    if (saving || problem() || (!isNew && !dirty())) return;
+    saving = true; refresh();
     msg.textContent = 'Saving…';
-    const { ok, out } = await send('PUT', `${path(agentName)}/${encodeURIComponent(id)}`, part.steps ? { ...part, steps: strip(part.steps) } : part);
-    if (!ok) { msg.textContent = out.message || 'That did not save just now.'; draw(); return false; }
-    data = out;
-    draw();
-    msg.textContent = done || 'Saved.';
-    return true;
-  }
-  // A step put in its place: a changed one where it was; a new one last, but before a step for the agent (which
-  // stays last).
-  function withStep(a, index, next) {
-    if (index != null) return a.steps.map((s, i) => (i === index ? next : s));
-    const end = a.steps.length && byAgent(a.steps[a.steps.length - 1]) && !byAgent(next) ? a.steps.length - 1 : a.steps.length;
-    return [...a.steps.slice(0, end), next, ...a.steps.slice(end)];
-  }
-  const saveStep = async (index, next, done) => (await save({ steps: withStep(cur(), index, next) }, done)) || msg.textContent;
-
-  // One sheet at a time: opening one closes the one before it (the kinds of step, then that kind's form).
-  function open(title, body) {
-    const before = close;
-    close = null;
-    if (before) before();
-    const mine = sheet({ title, onClose: () => { if (close === mine) close = null; }, body });
-    close = mine;
-  }
-
-  // A small form in a sheet: fields, a note for what is wrong, Save and Cancel. `onSave` returns true (close) or
-  // the words to show.
-  function form(title, fields, onSave, saveLabel = 'Save') {
-    const note = h('p', { class: 'when ro-problem', role: 'status' });
-    const f = h('form', { class: 'settings-form st-form ro-form', 'aria-label': title, onsubmit: async (e) => {
-      e.preventDefault();
-      note.textContent = 'Saving…';
-      const out = await onSave();
-      if (out === true) { if (close) close(); return; }
-      note.textContent = out || 'That did not save just now.';
-    } }, ...fields,
-    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, saveLabel),
-      h('button', { type: 'button', class: 'btn quiet', onclick: () => { if (close) close(); } }, 'Cancel')));
-    open(title, [f, note]);
-    const first = f.querySelector('input, textarea, select');
-    setTimeout(() => first && first.focus(), 0);
-  }
-  const field = (idAttr, label, input, hint = '') => [h('label', { for: idAttr, class: 'field-label' }, label), input,
-    hint ? h('p', { class: 'when' }, hint) : null].filter(Boolean);
-  const select = (idAttr, rows, chosen) => h('select', { id: idAttr },
-    ...rows.map(([value, label]) => h('option', { value, selected: value === chosen ? '' : null }, label)));
-  // Nothing to pick from: say why, in a sheet of its own.
-  function cannot(title, why) {
-    open(title, [h('p', { class: 'ro-cannot' }, why),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => { if (close) close(); } }, 'OK'))]);
-  }
-  const whyNot = (opts, kind, none) => (opts.off && opts.off[kind] ? `Not possible now: ${opts.off[kind]}.` : none);
-
-  function editName() {
-    const a = cur();
-    const input = h('input', { id: 'ro-name', type: 'text', maxlength: limits().name, autocomplete: 'off', value: a.name || '' });
-    form('Name', field('ro-name', 'Name', input, 'How it is called on this page, for example “Tea time”.'), async () => {
-      const name = input.value.trim();
-      if (!name) return 'Give it a name.';
-      return (await save({ name }, 'Saved: its name.')) || msg.textContent;
-    });
-  }
-
-  function addPhrase() {
-    const a = cur();
-    const input = h('input', { id: 'ro-phrase', type: 'text', maxlength: limits().phrase, autocomplete: 'off', spellcheck: 'false',
-      placeholder: 'As it is said, for example “it’s tea time”' });
-    form('Add a phrase', field('ro-phrase', 'Phrase', input, 'Only the whole request starts it, never part of a longer sentence. Add the ways the speaker mishears it too.'), async () => {
-      const text = input.value.trim();
-      if (!text) return 'Type what is said to start it.';
-      const have = a.trigger.phrases;
-      if (have.some((p) => p.trim().toLowerCase() === text.toLowerCase())) return `“${text}” is one of its phrases already.`;
-      return (await save({ trigger: { kind: 'phrase', phrases: [...have, text] } }, `Added “${text}”.`)) || msg.textContent;
-    }, 'Add');
-  }
-
-  // A timer or a wait: its length as minutes and seconds (a timer: a short label too).
-  function editLength(kind, index) {
-    const a = cur(), L = limits(), timer = kind === 'timer';
-    const low = timer ? L.timer_min : L.wait_min, high = timer ? L.timer_max : L.wait_max;
-    const step = index == null ? { kind, seconds: timer ? 180 : 30 } : a.steps[index];
-    const mins = h('input', { id: 'ro-min', type: 'number', min: '0', max: String(Math.floor(high / 60)), step: '1', inputmode: 'numeric', value: String(Math.floor(step.seconds / 60)) });
-    const secs = h('input', { id: 'ro-sec', type: 'number', min: '0', max: '59', step: '1', inputmode: 'numeric', value: String(step.seconds % 60) });
-    const label = timer ? h('input', { id: 'ro-label', type: 'text', maxlength: L.label, autocomplete: 'off', value: step.label || '', placeholder: 'For example “tea”' }) : null;
-    form(index == null ? (timer ? 'Add a timer' : 'Add a wait') : (timer ? 'Timer' : 'Wait'), [...field('ro-min', 'Minutes', mins), ...field('ro-sec', 'Seconds', secs),
-      ...(timer ? field('ro-label', 'Label (optional)', label, 'One to three words. It shows on the speaker and in the Timers card; “cancel the tea timer” cancels it.')
-        : [h('p', { class: 'when' }, 'Nothing is shown while it waits. To see it count down, use a timer.')])], async () => {
-      const total = (Number(mins.value) || 0) * 60 + (Number(secs.value) || 0);
-      if (!Number.isInteger(total) || total < low || total > high) return `A ${timer ? 'timer' : 'wait'} here is between ${low} seconds and ${plural(high / 3600, 'hour')}.`;
-      const next = { kind, seconds: total, ...(timer && label.value.trim() ? { label: label.value.trim() } : {}) };
-      return saveStep(index, next, `Saved: ${stepWords(next)}.`);
-    }, index == null ? 'Add' : 'Save');
-  }
-
-  // A line to say, or a request for the agent: its words.
-  function editWords(kind, index) {
-    const a = cur(), asks = kind === 'ask_agent', who = agentLabel();
-    const step = index == null ? { kind, text: '' } : a.steps[index];
-    const input = h('input', { id: 'ro-text', type: 'text', maxlength: asks ? limits().ask : limits().say, autocomplete: 'off', value: step.text || '',
-      placeholder: asks ? 'For example “tell me today’s calendar”' : 'For example “Your teas are ready”' });
-    form(index == null ? (asks ? `Ask ${who}` : 'Add a line to say') : (asks ? `Ask ${who}` : 'Line to say'),
-      field('ro-text', asks ? 'Request' : 'Line', input, asks
-        ? `${who} gets this as if you had asked it there, and answers. This part is done by ${who}, not by Logos, so it takes longer. It is always the last step.`
-        : 'Plain words, as they should be heard. Said on the speaker that heard the phrase; in the chat, posted as a message.'), async () => {
-        const text = input.value.trim();
-        if (!text) return asks ? 'Type what to ask.' : 'Type the line to say.';
-        return saveStep(index, { kind, text }, asks ? 'Saved: what it asks.' : 'Saved: the line it says.');
-      }, index == null ? 'Add' : 'Save');
-  }
-
-  async function editScene(index) {
-    const a = cur(), opts = await options();
-    if (!alive) return;
-    if (!opts.scenes.length) { cannot('A scene', whyNot(opts, 'scene', `${agentLabel()} has no scenes of the house to set.`)); return; }
-    const step = index == null ? null : a.steps[index];
-    const pick = select('ro-scene', opts.scenes.map((s) => [s.id, s.room ? `${s.name} · ${s.room}` : s.name]), step ? step.scene : opts.scenes[0].id);
-    form(index == null ? 'Add a scene' : 'Scene', field('ro-scene', 'Scene', pick, 'Set as the house has it, at once.'), async () => {
-      const s = opts.scenes.find((x) => x.id === pick.value);
-      if (!s) return 'Pick a scene.';
-      const next = { kind: 'scene', scene: s.id, name: s.name, ...(s.room ? { room: s.room } : {}) };
-      return saveStep(index, next, `Saved: ${stepWords(next)}.`);
-    }, index == null ? 'Add' : 'Save');
-  }
-
-  async function editLights(index) {
-    const a = cur(), opts = await options(), L = limits();
-    if (!alive) return;
-    if (!opts.targets.length) { cannot('Lights', whyNot(opts, 'lights', `${agentLabel()} has no lights of the house to switch.`)); return; }
-    const step = index == null ? { on: true, entities: [] } : a.steps[index];
-    const boxes = opts.targets.map((t) => {
-      const cb = h('input', { type: 'checkbox', value: t.id, checked: step.entities.includes(t.id) ? '' : null });
-      return [t, cb, h('label', { class: 'ro-target' }, cb, ' ', t.name, t.kind === 'room' ? h('span', { class: 'when' }, ' · room') : (t.room ? h('span', { class: 'when' }, ` · ${t.room}`) : null))];
-    });
-    const does = select('ro-does', [['on', 'On'], ['off', 'Off'], ['level', 'On, at a brightness']], step.brightness != null ? 'level' : step.on ? 'on' : 'off');
-    const level = h('input', { id: 'ro-level', type: 'number', min: '1', max: '100', step: '1', inputmode: 'numeric', value: String(step.brightness != null ? step.brightness : 50) });
-    const levelBox = h('div', { class: 'ro-level', hidden: does.value !== 'level' }, ...field('ro-level', 'Brightness (%)', level));
-    does.addEventListener('change', () => { levelBox.hidden = does.value !== 'level'; });
-    form(index == null ? 'Add lights' : 'Lights', [h('fieldset', { class: 'ro-targets' }, h('legend', { class: 'field-label' }, 'Rooms and lights'), ...boxes.map((b) => b[2])),
-      ...field('ro-does', 'Turn them', does), levelBox], async () => {
-      const picked = boxes.filter(([, cb]) => cb.checked).map(([t]) => t);
-      if (!picked.length) return 'Pick at least one room or light.';
-      if (picked.length > L.targets) return `At most ${L.targets} rooms and lights in one step.`;
-      const b = Number(level.value);
-      if (does.value === 'level' && (!Number.isInteger(b) || b < 1 || b > 100)) return 'Brightness is 1 to 100%.';
-      if (does.value === 'level' && picked.some((t) => t.dimmable === false)) return 'A brightness is for lights only: a switch or a plug is just on or off.';
-      const names = Object.fromEntries(picked.map((t) => [t.id, t.name]));
-      const what = picked.map((t) => (t.kind === 'room' ? `${t.name.toLowerCase()} lights` : t.name.toLowerCase())).join(', ');
-      const next = { kind: 'lights', entities: picked.map((t) => t.id), names, what, on: does.value !== 'off', ...(does.value === 'level' ? { brightness: b } : {}) };
-      return saveStep(index, next, 'Saved: what it switches.');
-    }, index == null ? 'Add' : 'Save');
-  }
-
-  async function editList(index) {
-    const a = cur(), opts = await options();
-    if (!alive) return;
-    if (!opts.lists.length) { cannot('An item on a list', whyNot(opts, 'list_add', 'There is no household list to add to.')); return; }
-    const step = index == null ? { list: opts.lists[0], item: '' } : a.steps[index];
-    const pick = select('ro-list-pick', opts.lists.map((n) => [n, n]), step.list);
-    const input = h('input', { id: 'ro-item', type: 'text', maxlength: limits().item, autocomplete: 'off', value: step.item || '', placeholder: 'For example “Check the oven”' });
-    form(index == null ? 'Add an item on a list' : 'Item on a list', [...field('ro-list-pick', 'List', pick, 'A household list. Never a personal one: who starts a routine is not known.'),
-      ...field('ro-item', 'Item', input)], async () => {
-      const item = input.value.trim();
-      if (!item) return 'Type the item to add.';
-      const next = { kind: 'list_add', list: pick.value, item };
-      return saveStep(index, next, `Saved: ${stepWords(next)}.`);
-    }, index == null ? 'Add' : 'Save');
-  }
-
-  const EDIT = { timer: (i) => editLength('timer', i), wait: (i) => editLength('wait', i), say: (i) => editWords('say', i),
-    ask_agent: (i) => editWords('ask_agent', i), scene: editScene, lights: editLights, list_add: editList };
-
-  // "Add a step": the kinds, each one line; one opens its form.
-  function addStep() {
-    const a = cur(), who = agentLabel();
-    const asked = a.steps.some(byAgent), waits = a.steps.some((s) => s.kind === 'timer' || s.kind === 'wait');
-    const rows = KINDS.map(([kind, name, line]) => {
-      const blocked = kind === 'ask_agent' ? (asked ? `It asks ${who} once already.` : waits ? `${who} can only be asked at once, not after a timer or a wait.` : '')
-        : (asked && (kind === 'timer' || kind === 'wait') ? `Not with a step for ${who}: it is asked at once.` : '');
-      const title = kind === 'ask_agent' ? `Ask ${who}` : name;
-      const words = kind === 'ask_agent' ? `A request for ${who}. Done by ${who}, so it takes longer; always the last step.` : `${line} Done by Logos.`;
-      return h('button', { type: 'button', class: `ro-kind ro-kind-${kind}`, disabled: blocked ? '' : null, onclick: () => EDIT[kind](null) },
-        h('strong', {}, title), h('span', { class: 'when' }, blocked || words));
-    });
-    open('Add a step', [h('div', { class: 'ro-kinds' }, ...rows)]);
-  }
-
-  function phraseRow(p, a) {
-    const last = !isNew && a.trigger.phrases.length === 1;
-    const warn = (a.warnings || []).filter((w) => w.startsWith(`“${p.replace(/[.!?]+$/, '')}”`));
-    return setRow({ title: `“${p}”`, keep: warn, cls: 'ro-phrase', attrs: { 'data-phrase': p },
-      control: button('Remove', async (e) => {
-        e.currentTarget.disabled = true;
-        await save({ trigger: { kind: 'phrase', phrases: a.trigger.phrases.filter((x) => x !== p) } }, `Removed “${p}”.`);
-      }, { attrs: { 'aria-label': `Remove “${p}”`, disabled: last ? '' : null, title: last ? 'Its only phrase: delete the routine instead' : null } }) });
-  }
-
-  function stepRow(step, i, a) {
-    const only = !isNew && a.steps.length === 1, who = agentLabel();
-    const words = stepWords(step, who).replace(/ \([^)]* does this part[^)]*\)$/, '');
-    const doer = byAgent(step) ? `Done by ${who}, so it takes longer.` : 'Done by Logos.';
-    const waits = step.kind === 'timer' && i < a.steps.length - 1 ? ' What follows waits for it; it does not ring.'
-      : step.kind === 'timer' ? ' The last step: it rings like any timer.' : step.kind === 'wait' ? ' What follows waits for it.' : '';
-    const move = async (to) => {
-      const steps = a.steps.slice();
-      steps.splice(to, 0, steps.splice(i, 1)[0]);
-      await save({ steps }, `Step ${i + 1} is now step ${to + 1}.`);
-    };
-    return setRow({ title: `${i + 1}. ${words.charAt(0).toUpperCase()}${words.slice(1)}`, short: h('span', {}, h('span', { class: `ro-by ro-by-${byAgent(step) ? 'agent' : 'logos'}` }, doer), waits),
-      cls: `ro-step ro-step-${step.kind}`, attrs: { 'data-step': String(i) },
-      control: h('span', { class: 'qc-btns' },
-        button('↑', () => move(i - 1), { cls: 'ro-step-up', attrs: { 'aria-label': `Move step ${i + 1} up`, title: 'Earlier', disabled: i === 0 ? '' : null } }),
-        button('↓', () => move(i + 1), { cls: 'ro-step-down', attrs: { 'aria-label': `Move step ${i + 1} down`, title: 'Later', disabled: i === a.steps.length - 1 ? '' : null } }),
-        button('Change', () => EDIT[step.kind](i), { cls: 'ro-step-edit', attrs: { 'aria-label': `Change step ${i + 1}: ${words}` } }),
-        button('Remove', async (e) => {
-          e.currentTarget.disabled = true;
-          await save({ steps: a.steps.filter((_, j) => j !== i) }, `Removed step ${i + 1}.`);
-        }, { cls: 'ro-step-x', attrs: { 'aria-label': `Remove step ${i + 1}: ${words}`, disabled: only ? '' : null, title: only ? 'Its only step: delete the routine instead' : null } })) });
-  }
-
-  // One run: when and where, then each step's outcome ("1 Scene: done · 2 Lights: failed, the house did not answer").
-  function runRow(run) {
-    const who = agentLabel();
-    const when = new Date((run.at || 0) * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    const said = { handed: `handed to ${who}` };
-    const parts = (run.steps || []).map((s, i) => `${i + 1} ${s.kind === 'ask_agent' ? `Ask ${who}` : (KIND_NAME[s.kind] || 'Step')}: ${said[s.outcome] || s.outcome}${s.reason ? `, ${s.reason}` : ''}`);
-    const bad = (run.steps || []).some((s) => s.outcome === 'failed' || s.outcome === 'skipped');
-    return setRow({ title: `${when} · ${run.where === 'speaker' ? 'at the speaker' : run.where === 'chat' ? 'in the chat' : 'started'}`, short: parts.join(' · '),
-      cls: `ro-run${bad ? ' ro-run-bad' : ''}`, attrs: { 'data-run': run.id } });
-  }
-
-  function draw() {
-    if (!alive || !data) return;
-    const a = cur();
-    if (!a) {
-      box.replaceChildren(emptyState({ icon: 'bulb', heading: 'This routine is no longer here', text: 'It was deleted.',
-        action: { label: 'Routines', href: `#/agents/${encodeURIComponent(agentName)}` } }));
+    const phrases = [...new Map(said().map((p) => [p.toLowerCase(), p])).values()];
+    const payload = { name: draft.name.trim() || defaultName(phrases[0]), trigger: { kind: 'phrase', phrases }, steps: strip(draft.steps) };
+    if (!isNew) payload.enabled = draft.enabled;
+    const { ok, out } = await send(isNew ? 'POST' : 'PUT', isNew ? path(agentName) : `${path(agentName)}/${encodeURIComponent(id)}`, payload);
+    saving = false;
+    if (!ok) {
+      msg.textContent = out.message || 'That did not save just now.';
+      msg.scrollIntoView({ block: 'nearest' });
+      refresh();
       return;
     }
-    const L = limits(), who = agentLabel();
-    const phrases = a.trigger.phrases || [];
-    const full = a.steps.length >= L.steps;
-    const parts = [
-      isNew ? intro({ title: 'New routine', short: 'A phrase, then what happens when you say it.',
-        more: `When the phrase is said to ${who} at the speaker, or written in its chat, the steps are done in order. Logos does them itself, at once; a step that asks ${who} something is done by ${who} and takes longer.` })
-        : h('div', { class: 'ro-head' }, h('h2', { class: 'qc-name ro-name' }, a.name), h('p', { class: 'when ro-sentence' }, a.sentence || sentence(a, who))),
-      group('', { label: 'Name', cls: 'ro-naming' },
-        setRow({ title: 'Name', cls: 'ro-name-row', control: valueButton({ value: a.name || (isNew ? 'From its first phrase' : ''), label: 'Name', cls: 'ro-name-pick', onOpen: editName }) }),
-        ...(isNew ? [] : [setRow({ title: 'On', labelFor: 'ro-enabled', short: a.enabled ? '' : `Off: its phrase goes to ${who} as any other words.`, cls: 'ro-enabled',
-          control: toggle({ id: 'ro-enabled', label: 'On', checked: a.enabled, onChange: (on) => save({ enabled: on }, on ? 'It is on.' : 'It is off.') }) })])),
-      group('When you say', { cls: 'ro-phrases', note: 'Any of these starts it. Only the whole request, never part of a longer sentence.' },
-        ...phrases.map((p) => phraseRow(p, a)),
-        actionRow({ title: 'Add a phrase', short: phrases.length >= L.phrases ? `At most ${L.phrases} phrases.` : 'Misheard wordings too.', label: 'Add', cls: 'ro-add-phrase', btnCls: 'ro-add-phrase-btn',
-          btnAttrs: { disabled: phrases.length >= L.phrases ? '' : null }, onClick: addPhrase })),
-      group('Then', { cls: 'ro-steps', note: 'Done in order. Each step says who does it.' },
-        ...a.steps.map((s, i) => stepRow(s, i, a)),
-        actionRow({ title: 'Add a step', short: full ? `At most ${L.steps} steps.` : 'A timer, a wait, a line to say, a scene, lights, a list item, a request.', label: 'Add', cls: 'ro-add-step', btnCls: 'ro-add-step-btn',
-          btnAttrs: { disabled: full ? '' : null, 'aria-haspopup': 'dialog' }, onClick: addStep })),
-    ];
-    if (isNew) {
-      const ready = phrases.length && a.steps.length;
-      parts.push(group('', { label: 'Make it', cls: 'ro-make' }, actionRow({ title: 'Make the routine', short: ready ? sentence(a, who) : 'Add a phrase and at least one step first.',
-        label: 'Make', cls: 'ro-create', btnCls: 'ro-create-btn', btnAttrs: { disabled: ready ? null : '' }, onClick: async (e) => {
-          e.target.disabled = true;
-          msg.textContent = 'Saving…';
-          const { ok, out } = await send('POST', path(agentName), { ...(draft.name ? { name: draft.name } : {}), trigger: draft.trigger, steps: strip(draft.steps) });
-          if (!ok) { msg.textContent = out.message || 'That did not save just now.'; e.target.disabled = false; return; }
-          location.replace(href(agentName, out.id));
-        } })));
-    } else {
-      const runs = a.runs || [];
-      parts.push(group('Last runs', { cls: 'ro-runs', note: runs.length ? `The last ${plural(runs.length, 'time')} it started, newest first: what became of each step.` : 'It has not started yet.' },
-        ...runs.map(runRow)));
-      parts.push(group('', { label: 'Delete', cls: 'ro-end', note: madeBy(a, who) }, actionRow({ title: 'Delete routine', short: 'Its phrases then go to the agent as any other words.',
-        label: 'Delete', danger: true, cls: 'ro-delete', btnAttrs: { 'aria-label': 'Delete routine' }, onClick: async (e) => {
-          if (!await ask({ title: `Delete “${a.name}”?`, text: `${a.sentence || sentence(a, who)}. A timer it already started still finishes.`, yes: 'Delete', danger: true })) return;
-          e.target.disabled = true;
-          const { ok, out } = await send('DELETE', `${path(agentName)}/${encodeURIComponent(id)}`);
-          if (!ok) { msg.textContent = out.message || 'That did not work just now.'; e.target.disabled = false; return; }
-          location.hash = `#/agents/${encodeURIComponent(agentName)}`;
-        } })));
-    }
-    box.replaceChildren(...parts, msg);
+    first = snap();
+    location.hash = LIST;
   }
 
-  return () => { alive = false; if (close) close(); };
+  // Loaded last: everything above is defined by then.
+  async function loadAgent(name) {
+    const d = await getJSON(path(name));
+    data = d;
+    house = null;
+    getJSON(`${path(name)}/options`).then((o) => { if (alive && agentName === name) { house = o; draw(); } }).catch(() => {});
+    return d;
+  }
+  try {
+    const [agents] = await Promise.all([getJSON('/api/v2/agents').catch(() => ({ agents: [] })), loadAgent(agentName)]);
+    mine = agents.agents || [];
+  } catch (e) {
+    body.replaceChildren(h('p', { class: 'none' }, 'This routine could not be loaded just now.'));
+    return () => { alive = false; gone(); };
+  }
+  if (!alive) return () => {};
+  if (!isNew) {
+    const a = (data.routines || []).find((x) => x.id === id);
+    if (!a) {
+      body.replaceChildren(emptyState({ icon: 'bulb', heading: 'This routine is no longer here', text: 'It was deleted.', action: { label: 'Routines', href: LIST } }));
+      gone(); saveHead.remove(); cancel.remove();
+      return () => { alive = false; };
+    }
+    Object.assign(draft, { name: a.name, enabled: a.enabled, phrases: phrasesOf(a).slice(), steps: strip(a.steps || []) });
+    const t = document.getElementById('screen-name');
+    if (t) t.textContent = a.name;
+    head.querySelector('h1').textContent = a.name;
+    document.title = `${a.name} · Logos`;
+  }
+  first = snap();
+  const asked = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
+  if (isNew && asked) { const t = TEMPLATES.find((x) => x.key === asked); if (t) useTemplate(t, true); }
+  draw();
+
+  return () => { alive = false; gone(); };
 }
