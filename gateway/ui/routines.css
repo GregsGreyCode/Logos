@@ -18,6 +18,18 @@
 .rc-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-group-head { display: flex; align-items: center; gap: 8px; }
 .rc-group-head .st-h { margin: 0; }
+/* Search (7 Dec): over every card's words. Each group folds to its heading and count. */
+.rc-search { width: 100%; max-width: 420px; box-sizing: border-box; min-height: 44px; padding: 0 16px; border-radius: var(--r-pill);
+  border: 1px solid var(--line); background: var(--chip); color: var(--ink); font: inherit; }
+.rc-search[hidden] { display: none; }
+.rc-none { margin: 0; }
+.rc-group-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rc-group-body[hidden] { display: none; }
+.rc-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; cursor: pointer; }
+.rc-count { font-size: var(--t-xs); color: var(--muted); min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--chip); text-align: center; }
+.rc-fold .icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform .15s ease; }
+.rc-fold[aria-expanded="false"] .icon { transform: none; }
 .rc-cards { display: flex; flex-direction: column; gap: 10px; }
 .rc-empty { display: flex; flex-direction: column; gap: 8px; margin: 0; }
 .rc-empty p { margin: 0; }
@@ -69,6 +81,10 @@
   .rc-new .icon { width: 26px; height: 26px; }
   .rc-new-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   html.handles-left .rc-new { right: auto; left: 16px; }
+  /* Held, it comes loose and goes where it is dragged, as the Calendar's (add-move.js sets left/top). */
+  .rc-new { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .rc-new.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }
+  .rc-search { max-width: none; }
   .rc-page { padding-bottom: 88px; }                      /* the last card scrolls out from under it */
 }
 @media (min-width: 1000px) {

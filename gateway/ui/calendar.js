@@ -14,7 +14,7 @@ import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
 import { installHint } from './calendar-app.js';
-import { movableAdd } from './calendar-add-move.js';
+import { movableAdd } from './add-move.js';
 import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySettings, TAG_WORDS, TAGS } from './energy.js';
 
 const MIN = 60000;
@@ -1138,7 +1138,7 @@ export async function calendarView(root, rest, state) {
     try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* fine */ }
     load();
   });
-  // On a phone, held and dragged, the round Add goes where you leave it (6 Dec; calendar-add-move.js): before the click
+  // On a phone, held and dragged, the round Add goes where you leave it (6 Dec; add-move.js): before the click
   // below, so the release after a hold adds nothing.
   const stillAdd = movableAdd(addBtn);
   addBtn.addEventListener('click', () => editor(null, view === 'month' ? selected : day, addBtn));

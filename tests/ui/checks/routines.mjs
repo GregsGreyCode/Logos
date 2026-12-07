@@ -39,6 +39,31 @@ for (const phone of [true, false]) {
   ok(await page.locator('details.routines-fold').count() === 0 && await card('Save brain history').isVisible(), `${n}: the built-in jobs are in the list, not in a fold`);
   ok(/Built in · Gary's agent/.test(await card('Save brain history').textContent()), `${n}: marked as built in, with whose they are`);
   ok(await page.locator('.rc-group .st-info').count() === 2 && await page.locator('.rc-group .st-more:not([hidden])').count() === 0, `${n}: the explanations are behind ⓘ`);
+
+  // Search (7 Dec): over every card's words; a group with nothing that matches goes, and both come back when cleared.
+  const all = await page.locator('.rc-card').count();
+  await page.locator('.rc-search').fill('brain'); await page.waitForTimeout(200);
+  const hits = await page.$$eval('.rc-card', (els) => els.map((e) => e.textContent.toLowerCase()));
+  ok(hits.length > 0 && hits.length < all && hits.every((t) => t.includes('brain')), `${n}: a search keeps only the routines with those words (${hits.length} of ${all})`);
+  ok(await page.locator('.rc-search').evaluate((e) => e === document.activeElement), `${n}: the search keeps its focus while the list changes`);
+  await page.locator('.rc-search').fill('zzqx'); await page.waitForTimeout(200);
+  ok(await page.locator('.rc-card').count() === 0 && /No routine matches “zzqx”/.test(await page.locator('.rc-none').textContent()), `${n}: nothing matches: it says so`);
+  await page.locator('.rc-search').fill(''); await page.waitForTimeout(200);
+  ok(await page.locator('.rc-card').count() === all && await page.locator('.rc-group').count() === 2, `${n}: cleared, every routine is back`);
+
+  // Each group folds to its heading and count, and stays folded on this device.
+  const sayCount = await page.locator('.rc-say .rc-count').textContent();
+  ok(sayCount === String(await page.locator('.rc-say .rc-card').count()), `${n}: When you say shows how many (${sayCount})`);
+  await tap(page.locator('.rc-say .rc-fold')); await page.waitForTimeout(200);
+  ok(await page.locator('.rc-say .rc-card:visible').count() === 0 && await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') === 'false', `${n}: tapped, When you say folds`);
+  if (phone) await page.screenshot({ path: `${OUT}/routines-folded-phone.png` });
+  await page.reload(); await page.waitForSelector('.rc-group'); await page.waitForTimeout(300);
+  ok(await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') === 'false', `${n}: still folded when the page opens again`);
+  await page.locator('.rc-search').fill('a'); await page.waitForTimeout(200);
+  ok(await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') !== 'false', `${n}: a search opens a folded group`);
+  await page.locator('.rc-search').fill(''); await page.waitForTimeout(200);
+  await tap(page.locator('.rc-say .rc-fold')); await page.waitForTimeout(200);
+  ok(await page.locator('.rc-say .rc-card:visible').count() > 0, `${n}: tapped again, it opens`);
   const txt = await page.locator('.rc-page').innerText();
   ok(!/\bStop\b/.test(txt) && !txt.includes('null') && !/\d(am|pm)\b/i.test(txt), `${n}: no bare Stop, no "null", no am/pm`);
   ok(!/\bnext\b/i.test(txt), `${n}: no "next …" on some and not others`);

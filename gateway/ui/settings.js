@@ -187,9 +187,9 @@ function layoutPage(admin) {
         onPick: (v) => { setHand(v); say(note, setPref('hand', v)); },
         options: [{ value: 'right', label: 'Right', short: 'Thumb controls on the right' },
           { value: 'left', label: 'Left', short: 'Thumb controls on the left' }] }) }),
-    // The Calendar's round Add, once dragged somewhere on a phone (6 Dec; calendar-add-move.js): back to its usual corner.
+    // The round + (Calendar, Routines), once dragged somewhere on a phone (6 Dec; add-move.js): back to its usual corner.
     getPref('calendar_add_at', null) ? (() => {
-      const row = actionRow({ title: 'Calendar’s Add button', short: 'You moved it.', label: 'Put back', cls: 'cal-add-back',
+      const row = actionRow({ title: 'The + button', short: 'You moved it.', label: 'Put back', cls: 'cal-add-back',
         onClick: () => { say(note, setPref('calendar_add_at', null)); row.button.disabled = true; } });
       return row;
     })() : null,

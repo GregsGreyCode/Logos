@@ -1,7 +1,8 @@
-// The Calendar's round Add can be moved on a phone (a request, 6 Dec; gateway/ui/calendar-add-move.js): hold it, drag it,
+// A phone's round + can be moved (the Calendar's, a request, 6 Dec; every page's, 7 Dec; gateway/ui/add-move.js): hold it, drag it,
 // and where it is let go is kept with the login ("calendar_add_at", the centre as fractions of the screen) and used again.
 // A tap still opens the form; the release after a hold does not. It stays inside the screen, between the bars. Settings ›
-// Layout puts it back. A computer's Add does not move. Screenshots: $OUT/calendar-add-moved.png. Honours $PORT.
+// Layout puts it back. A computer's Add does not move. The Routines + is in the same place and moves the same way.
+// Screenshots: $OUT/calendar-add-moved.png, $OUT/routines-add-moved.png. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -113,6 +114,29 @@ for (const [w, hgt, hand] of [[412, 915, null], [360, 780, 'left']]) {
   const b = await centre(page);
   ok(Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && sent.length === 0, 'a computer: holding and dragging it moves nothing');
   ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);
+  await ctx.close();
+}
+
+// 5. Routines: its + opens where the Calendar's was left, a tap still opens New routine, and it moves the same way
+{
+  const { page, errs, sent, ctx } = await open({ calendar_add_at: { x: 0.25, y: 0.5 } });
+  await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(700);
+  const at = () => page.locator('.rc-new').evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const c = await at();
+  ok(Math.abs(c.x - 0.25 * 412) <= 2 && Math.abs(c.y - 0.5 * 915) <= 2, `Routines: the + is where it was left (${Math.round(c.x)}, ${Math.round(c.y)})`);
+  await page.locator('.rc-new').tap(); await page.waitForTimeout(400);
+  ok(await page.locator('.rc-kinds').count() === 1, 'Routines: a tap opens New routine');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+  if (await page.locator('.rc-kinds').count()) { await page.goBack(); await page.waitForTimeout(400); }
+  await hold(page, c, { x: 300, y: 300 });
+  ok(await page.locator('.rc-new.moving').count() === 1, 'Routines: held, it comes loose');
+  await page.mouse.up(); await page.waitForTimeout(400);
+  const d = await at();
+  ok(Math.abs(d.x - 300) <= 2 && Math.abs(d.y - 300) <= 2 && await page.locator('.rc-kinds').count() === 0, `Routines: let go, it stays there and nothing opens (${Math.round(d.x)}, ${Math.round(d.y)})`);
+  const saved = sent.length && sent[sent.length - 1].calendar_add_at;
+  ok(saved && Math.abs(saved.x - 300 / 412) < 0.01, `Routines: the one saved place moves with it (${JSON.stringify(saved)})`);
+  await page.screenshot({ path: `${OUT}/routines-add-moved.png` });
+  ok(errs.length === 0, `Routines: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
 await browser.close();

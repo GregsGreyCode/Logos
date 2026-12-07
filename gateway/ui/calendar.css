@@ -343,7 +343,7 @@
     width: 56px; height: 56px; min-height: 56px; padding: 0; margin: 0; border-radius: 50%; justify-content: center; gap: 0; font-size: 0;
     box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
   .cal-tools .btn.small.cal-add .icon { width: 26px; height: 26px; }
-  /* Held, it comes loose and follows the finger to where you want it (a request, 6 Dec; calendar-add-move.js keeps
+  /* Held, it comes loose and follows the finger to where you want it (a request, 6 Dec; add-move.js keeps
      the place with your login and sets left/top itself). No page scroll or text menu starts from a press on it. */
   .cal-tools .btn.small.cal-add { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
   .cal-tools .btn.small.cal-add.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }

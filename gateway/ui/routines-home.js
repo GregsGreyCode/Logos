@@ -8,9 +8,14 @@
 // without anything they chose (names, phrases, words). Changes go through each agent's own routes, as before.
 // The spoken ones open in the builder (routines.js); a timed one opens in a sheet: a built-in one's times, or how to
 // change one you asked the agent for. Old addresses (#/agents/<agent>) come here filtered to that agent (app.js).
+// 7 Dec, from the phone ("When you say and At a time should be collapsible or better searchable on mobile"): a search
+// over every card's words (name, phrase, time, what it does, who), and each group folds to its heading and count; how
+// you left them is kept on this device. A search opens both and hides a group with nothing that matches. The phone's
+// round + moves where you hold and drag it, as the Calendar's (add-move.js).
 import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, sheet, icon, ICONS, focusIfKeyboard } from './util.js';
 import { tip, toggle } from './setting.js';
 import { TEMPLATES, builderHref, stepShort } from './routines.js';
+import { movableAdd } from './add-move.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -96,18 +101,24 @@ export async function routinesHome(root) {
   const say = (t) => { note.textContent = t; };
   // One New routine: at the head of the page on a computer; on a phone a round button over the bottom corner, in
   // reach of the thumb, as the Calendar's Add (calendar.css).
-  const newBtn = h('button', { type: 'button', class: 'btn rc-new', 'aria-label': 'New routine', title: 'New routine', onclick: () => chooseKind() },
+  const newBtn = h('button', { type: 'button', class: 'btn rc-new', 'aria-label': 'New routine', title: 'New routine' },
     icon(ICONS.plus), h('span', { class: 'rc-new-word' }, 'New routine'));
+  const stillAdd = movableAdd(newBtn);               // before the click below, so the release after a hold opens nothing
+  newBtn.addEventListener('click', () => chooseKind());
   const filters = h('div', { class: 'rc-filter', role: 'group', 'aria-label': 'Whose routines' });
+  let words = '';
+  const search = h('input', { type: 'search', class: 'rc-search', placeholder: 'Search routines', 'aria-label': 'Search routines',
+    autocomplete: 'off', enterkeyhint: 'search', oninput: () => { words = search.value.trim().toLowerCase(); draw(); } });
   const list = h('div', { class: 'rc-lists' }, loading('cards', 3));
   root.replaceChildren(h('div', { class: 'page rc-page' },
-    h('header', { class: 'rc-head' }, h('h1', {}, 'Routines'), newBtn), filters, note, list));
+    h('header', { class: 'rc-head' }, h('h1', {}, 'Routines'), newBtn), filters, search, note, list));
+  const done = () => { alive = false; stillAdd(); };
 
   try { data = await getJSON('/api/v2/routines'); } catch (e) {
     list.replaceChildren(h('div', { class: 'notice' }, 'Routines could not be loaded just now.'));
-    return () => { alive = false; };
+    return done;
   }
-  if (!alive) return () => {};
+  if (!alive) { stillAdd(); return () => {}; }
   // Yours first (your own agent, then the household's), then those you see as an admin.
   const order = (a) => (a.yours ? (a.household ? 1 : 0) : 2);
   const agents = (data.agents || []).sort((x, y) => order(x) - order(y) || x.display_name.localeCompare(y.display_name));
@@ -337,23 +348,43 @@ export async function routinesHome(root) {
   }
 
   // ── drawing ──
+  // Every word a card shows, to search in.
+  const matches = (it) => !words || [it.name, it.when, it.does, it.who, it.last ? lastWords(it.last) : '']
+    .join(' ').toLowerCase().includes(words);
+  const FOLD_KEY = 'logos.routines.folded';
+  const folded = () => { try { const v = JSON.parse(localStorage.getItem(FOLD_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const setFolded = (cls, shut) => {
+    const now = folded().filter((c) => c !== cls).concat(shut ? [cls] : []);
+    try { localStorage.setItem(FOLD_KEY, JSON.stringify(now)); } catch (e) { /* kept for this visit only */ }
+  };
   function drawFilter() {
     if (!many) { filters.hidden = true; return; }
     const chip = (word, value) => h('button', { type: 'button', class: `act-chip rc-chip${only === value ? ' on' : ''}`, 'aria-pressed': String(only === value), 'data-agent': value || 'all',
       onclick: () => { only = value; history.replaceState(history.state, '', value ? `#/agents?agent=${encodeURIComponent(value)}` : '#/agents'); draw(); } }, word);
     filters.replaceChildren(chip('All', ''), ...agents.map((a) => chip(a.display_name, a.name)));
   }
+  // A group folds to its heading and count (kept on this device); while searching it is open, and gone if nothing in it
+  // matches.
   function section(cls, title, tipLines, items, empty) {
     const more = tip(title, ...tipLines);
-    return h('section', { class: `rc-group ${cls}`, 'aria-label': title },
-      h('div', { class: 'rc-group-head' }, h('h2', { class: 'st-h' }, title), more.btn), more.more,
-      items.length ? h('div', { class: 'rc-cards' }, ...items.map(card)) : empty);
+    const closed = !words && folded().includes(cls);
+    const body = h('div', { class: 'rc-group-body', id: `${cls}-body`, hidden: closed || null },
+      more.more, items.length ? h('div', { class: 'rc-cards' }, ...items.map(card)) : empty);
+    const fold = h('button', { type: 'button', class: 'rc-fold', 'aria-expanded': String(!closed), 'aria-controls': `${cls}-body`,
+      onclick: () => {
+        const open = body.hidden;
+        body.hidden = !open;
+        fold.setAttribute('aria-expanded', String(open));
+        if (!words) setFolded(cls, !open);
+      } },
+      h('h2', { class: 'st-h' }, title), h('span', { class: 'rc-count' }, String(items.length)), icon(ICONS.chevron));
+    return h('section', { class: `rc-group ${cls}`, 'aria-label': title }, h('div', { class: 'rc-group-head' }, fold, more.btn), body);
   }
   function draw() {
     drawFilter();
     const shown = agents.filter((a) => !only || a.name === only);
-    const said = shown.flatMap(spokenItems);
-    const timed = shown.flatMap(timedItems);
+    const said = shown.flatMap(spokenItems).filter(matches);
+    const timed = shown.flatMap(timedItems).filter(matches);
     // Built in ones of the agent's own last; the rest as they come (built-in times, then ones asked for, then paused).
     timed.sort((x, y) => (x.cls === 'rc-keep') - (y.cls === 'rc-keep'));
     const own = hearer();
@@ -368,17 +399,22 @@ export async function routinesHome(root) {
       newBtn.hidden = true;
       return;
     }
-    list.replaceChildren(...notices,
+    search.hidden = !shown.some((a) => (a.spoken || []).length || a.timed);
+    if (words && !said.length && !timed.length) {
+      list.replaceChildren(h('p', { class: 'when rc-none' }, `No routine matches “${search.value.trim()}”.`));
+      return;
+    }
+    list.replaceChildren(...[...notices, words && !said.length ? null :
       section('rc-say', 'When you say', ['Say the phrase to the agent at a speaker, or write it in its chat. Logos does the steps straight away, without the model.',
         'A step that asks the agent is done by the agent, so it takes longer.'], said, starters),
-      section('rc-time', 'At a time', ['Started by the clock and done by the agent: briefings, digests, reminders you asked it for.',
+      words && !timed.length ? null : section('rc-time', 'At a time', ['Started by the clock and done by the agent: briefings, digests, reminders you asked it for.',
         'Built-in ones are part of how the agent keeps itself going; there is nothing to set on them.',
-        'To add one, use New routine and tell the agent what and when.'], timed, h('p', { class: 'when rc-empty' }, 'Nothing yet.')));
+        'To add one, use New routine and tell the agent what and when.'], timed, h('p', { class: 'when rc-empty' }, 'Nothing yet.'))].filter(Boolean));
   }
   async function reload() {
     const d = await getJSON('/api/v2/routines').catch(() => null);
     if (d && alive) { data = d; agents.splice(0, agents.length, ...(d.agents || []).sort((x, y) => order(x) - order(y) || x.display_name.localeCompare(y.display_name))); draw(); }
   }
   draw();
-  return () => { alive = false; };
+  return done;
 }

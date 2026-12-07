@@ -322,7 +322,7 @@ def _pref_ok(key: str, value: Any) -> bool:
         return (isinstance(value, list) and len(value) <= 40 and len(set(value)) == len(value)
                 and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) for k in value))
     if key == "calendar_add_at":
-        # Where a phone's round Add on the Calendar was dragged to (6 Dec; gateway/ui/calendar-add-move.js): its centre
+        # Where a phone's round + was dragged to (the Calendar's, 6 Dec; every page's, 7 Dec; gateway/ui/add-move.js): its centre
         # as fractions of the screen's width and height; None puts it back where the style sheet has it
         return value is None or (isinstance(value, dict) and set(value) == {"x", "y"}
                                  and all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1

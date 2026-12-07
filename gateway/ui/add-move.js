@@ -1,8 +1,10 @@
-// The Calendar's round Add, moved where you want it (a request, 6 Dec): on a phone, hold the button, then drag it
-// anywhere on the screen. Where you let go is kept with your login ("calendar_add_at": the button's centre as
-// fractions of the screen's width and height), so it is there on your other phones too, in proportion. A tap still adds
-// an event. Until moved, it sits where the style sheet puts it (Settings › Layout › Phone hand picks the side);
-// Settings › Layout puts it back. A computer's Add is in the header row and never moves.
+// A phone's round + button, moved where you want it (the Calendar's Add, a request, 6 Dec; every round +, 7 Dec: "all
+// pluses should be"): hold the button, then drag it anywhere on the screen. Where you let go is kept with your login
+// ("calendar_add_at", its name from when only the Calendar's moved: the button's centre as fractions of the screen's width
+// and height) and is one place for every round +, so it is where your thumb expects it on each page and on your other
+// phones too, in proportion. A tap still adds. Until moved, it sits where the style sheet puts it (Settings › Layout ›
+// Phone hand picks the side); Settings › Layout puts it back. A computer's + is in the header row and never moves.
+// Used by: calendar.js (.cal-add), routines-home.js (.rc-new).
 import { getPref, setPref } from './prefs.js';
 
 export const ADD_PREF = 'calendar_add_at';
