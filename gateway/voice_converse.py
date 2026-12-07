@@ -963,6 +963,11 @@ async def handle_converse(request: "Any") -> "Any":
         woke = wake_host.agent_for(str(body.get("conversation_id") or ""))
         # "Stop" while a timer rings is a wake word of its own (gateway/timers_api.py): woken by it, the ringing stops.
         det = wake_host.last_detection(asked_at) if woke else None
+        if det and det.get("how") == wake_host.UNCONFIRMED and await wake_host.wait_verdict(det.get("wake", "")) is False:
+            # Woken on a "maybe" its second check then turned down (7 Dec): a false wake, already counted as a "maybe".
+            logger.info("voice: %s: woken on a near-miss of a name, not the name: nothing heard, nothing done", device[:12])
+            return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
+                                      "agent": "", "continue": False})
         if det and det.get("id") in wake_host.stop_ids():
             from gateway import timers_api
             stopped = timers_api.stop_at_speaker(request.app, device)
@@ -992,6 +997,21 @@ async def handle_converse(request: "Any") -> "Any":
     followups = 0 if fresh else count + 1
     detection = wake_host.last_detection(asked_at) if fresh else None
     runtime = getattr(links, "runtime", None)
+    # Woken on a "maybe" (7 Dec, gateway/wake.py): the wake was sent at once so no word of the request was lost, and
+    # the second check ran alongside. "Not the name": answered exactly like "[not for me]", the agent never asked.
+    # No verdict within wake_host.CONFIRM_WAIT_S (it is nearly always there already): answered, as a confirmed wake.
+    if detection and detection.get("how") == wake_host.UNCONFIRMED:
+        confirmed = await wake_host.wait_verdict(detection.get("wake", ""))
+        if confirmed is False:
+            _chains.pop(device, None)
+            logger.info("voice: %s via %s: woken on a near-miss of a name and the second check found no name: not "
+                        "answered", agent, device[:12])
+            request_record.keep(request.app, request_record.speaker_record(
+                agent=agent, device=device, at=asked_at, seconds=time.time() - asked_at, end=request_record.NOT_THE_NAME,
+                said=False))
+            return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
+                                      "agent": agent, "continue": False})
+        detection["how"] = "recheck"        # as a wake the second check let through, for the turn's learning and records
     if not fresh and wake_host.in_use() and (started - answered > FOLLOW_WINDOW_S or followups > MAX_FOLLOWUPS):
         logger.info("voice: %s: speech without the wake word %.0fs after the last answer: not answered", device[:12],
                     started - answered)
@@ -1420,9 +1440,13 @@ async def handle_converse(request: "Any") -> "Any":
     def afresh(family: str, words: str) -> str:
         """Set the second pass up: a fresh conversation for this speaker (the wrong answer stays out of it), thinking
         on, a note in the agent's chat. Returns the instructions for it."""
-        logger.info("voice: %s via %s: no tool call for a %s request (%d characters heard): asked once more, with "
-                    "thinking", agent, device[:12], family, len(text))
+        denied = family == claim_guard.DENIED
+        logger.info("voice: %s via %s: no tool call for a %s (%d characters heard): asked once more, with "
+                    "thinking", agent, device[:12], "house request answered 'no such thing'" if denied else
+                    f"{family} request", len(text))
         stats.retried[(agent, family)] = stats.retried.get((agent, family), 0) + 1
+        if denied:
+            rr["reason"] = request_record.DENIED       # 7 Dec: "there is no such light", said without looking
         asyncio.ensure_future(post_unbacked(request.app, agent, definition, without_wake(text, agent, definition),
                                             spoken(presence.spoken_part(words) or ""), family,
                                             who.username if who is not None and who.known else "", retried=True))
@@ -1430,7 +1454,8 @@ async def handle_converse(request: "Any") -> "Any":
         timing["thinking"] = timing["retried"] = True
         timing["short"] = False                                    # the second try has the whole prompt and every tool
         base = full_instructions
-        return base.replace(SHORT_RULE, THINK_RULE) if SHORT_RULE in base else f"{base} {THINK_RULE}"
+        base = base.replace(SHORT_RULE, THINK_RULE) if SHORT_RULE in base else f"{base} {THINK_RULE}"
+        return f"{base} {claim_guard.DENIED_NOTE}" if denied else base
 
     def over() -> str:
         """A short turn answered NEED_MORE: the same request goes again, in the same conversation, with the whole

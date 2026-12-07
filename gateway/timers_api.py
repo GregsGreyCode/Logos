@@ -846,7 +846,7 @@ async def claim_in_chat(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[s
     seen.asked, seen.complete = words, True
     for t in tools:
         seen.see(t)
-    family = next((f for f in claim_guard.timer_claims(reply, words) if not seen.backed(f)), "")
+    family = claim_guard.first_unbacked(claim_guard.timer_claims(reply, words), seen)
     if not family:
         return {}
     fast = app.get("fast_home")

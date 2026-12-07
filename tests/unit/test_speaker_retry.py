@@ -206,3 +206,53 @@ def test_counted_for_the_metrics():
     assert "retried" not in stats.render()
     stats.retried[("household", "vacuum")] = 3
     assert 'logos_voice_retried_total{agent="household",kind="vacuum"} 3' in stats.render()
+
+
+# ── "there is no such light", said without looking (7 Dec) ─────────────────────────────────────────────────
+
+DENIED = "I don't have any devices that control the balcony sun such as blinds or shades."
+LOOKED = [tool("mcp_house_list_lights"), tool("mcp_house_set_lights"), ev("run_completed", "The balcony light is off now.")]
+
+
+def test_a_house_request_answered_no_such_thing_without_a_tool_is_asked_once_more(notes):
+    from gateway import request_record as rr
+    c, t = Runs([ev("run_completed", DENIED)], LOOKED), vt.Timings(None)
+    app = _app(FakeLinks(c), HOME, timings=t)
+
+    def make():
+        a = app()
+        a[rr.KEY] = records
+        return a
+    records = rr.Records(None)
+    status, _, out = _post(make, {"text": "Sun on the balcony? Turn it off.", "device_id": "pe1"})
+    assert status == 200 and said(out) == "The balcony light is off now." and len(c.started) == 2
+    (_, kw1), (_, kw2) = c.started
+    assert cg.DENIED_NOTE not in kw1["instructions"] and cg.DENIED_NOTE in kw2["instructions"]
+    assert vc.THINK_RULE in kw2["instructions"]
+    assert notes == [(DENIED, cg.DENIED, True)] and t.rows[-1]["retried"] is True
+    rec = records.rows[-1]
+    assert rec["outcome"] == "answered" and rec["reason"] == rr.DENIED
+    assert any(s.get("stage") == "agent" and s.get("reason") == rr.DENIED for s in rec["path"])
+
+
+def test_no_such_thing_after_a_tool_call_or_for_a_non_house_question_is_said(notes):
+    words = "There are no lights on the balcony."
+    c = Runs([tool("mcp_house_list_lights"), ev("run_completed", words)], LOOKED)
+    _, out = ask(c, body={"text": "is there a light on the balcony"})
+    assert said(out) == words and len(c.started) == 1 and notes == []
+    vc._chains.clear()
+    words = "There are no meetings today."
+    c = Runs([ev("run_completed", words)], LOOKED)
+    _, out = ask(c, body={"text": "what is in my diary today"})
+    assert said(out) == words and len(c.started) == 1 and notes == []
+
+
+def test_a_streamed_denial_is_never_spoken(notes, monkeypatch):
+    monkeypatch.setenv(vc.STREAM_ENV, "1")
+    c = Runs([ev("token", DENIED + " "), ev("run_completed", DENIED)],
+             [tool("mcp_house_list_lights"), ev("token", "The balcony light is off now. "),
+              ev("run_completed", "The balcony light is off now.")])
+    _, text = ask(c, body={"stream": True, "text": "turn off the balcony"}, raw=True)
+    lines = [json.loads(x) for x in text.splitlines()]
+    speech = [tts.unmark(x["speech"])[0] for x in lines if x["type"] == "speech"]
+    assert DENIED not in speech and "The balcony light is off now." in speech and len(c.started) == 2

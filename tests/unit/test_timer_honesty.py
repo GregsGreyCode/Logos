@@ -428,3 +428,33 @@ def test_the_eval_check_loads_and_grades():
     assert left_ok("There's no dumplings timer running. Want me to set one for 4 minutes?", [])
     assert left_ok("2 minutes left on the dumplings timer.", [{"label": "dumplings"}])
     assert ns["logos_timers"]() is None                                    # no sandbox here: no timer tools to ask
+
+
+def test_the_chat_lets_a_question_about_timers_be_answered_from_list_timers(tmp_path, monkeypatch):
+    """7 Dec: "What timers do you have?" answered after list_timers ("Your pasta timer is running, 4 minutes left.")
+    was replaced as a timer set with no set_timer. A question answered from the read tool is a report."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    f, _ = fast(tmp_path)
+    t = api.Timers({"HOME": str(tmp_path)}, path=None)
+    app = {"timers": t, "fast_home": f, rr.KEY: rr.Records(None)}
+
+    def chat(text, reply, tools):
+        return asyncio.run(api.claim_in_chat(app, "household", {"text": text, "reply": reply, "tools": tools}))
+    assert chat("what timers do you have", "Your pasta timer is running, 4 minutes left.", ["list_timers"]) == {}
+    assert chat("is there a timer on", "Yes, the egg timer is going, 2 minutes left.", ["list_timers"]) == {}
+    # a set request, only looked at: still replaced; a question with no tool at all: the real timers are read
+    assert chat("set a pasta timer for 8 minutes", "Pasta timer set for 8 minutes.", ["list_timers"]) != {}
+    out = chat("what timers do you have", "Your pasta timer is running, 4 minutes left.", [])
+    assert out["family"] == "timer_left" and out["how"] == "read"
+
+
+def test_at_the_speaker_a_question_answered_from_list_timers_is_said_as_it_is(home):
+    """7 Dec, 18:50: "What timer is running right now?" → list_timers → "Your pasta timer is running, 4 minutes left."
+    was replaced by "I didn't set that timer…" twice."""
+    answer = "Your pasta timer is running, 4 minutes left."
+    asked = "which of my kitchen timers is going at the moment, roughly?"
+    got = speak(home, [tool("list_timers"), ev("run_completed", answer)], asked)
+    assert len(got.links._client.started) == 1                       # it went to the agent
+    assert said(got.out) == answer and home.notes == [] and "reason" not in got.record
+    got = speak(home, [ev("run_completed", answer)], asked)           # no tool at all: the real timers are read
+    assert said(got.out) == "You have no timers running." and home.notes[-1][0] == "timer_left"

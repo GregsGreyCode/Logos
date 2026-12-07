@@ -69,8 +69,41 @@ _BACKS = {
 _BACKS_ALSO = {"timer": ("cron", "remind", "schedule", "calendar", "event")}
 
 
-#: Every tool named in :data:`_BACKS`, longest first, to find at the end of a prefixed name.
-_KNOWN = sorted({t for tools in _BACKS.values() for t in tools}, key=len, reverse=True)
+#: The tool that *reads* each family (7 Dec). "Is the balcony light on?" answered "Yes, the balcony light is on." after
+#: list_lights is a report of what the tool read, not a claim of something done: for a request that is a question
+#: (:func:`asks`), a read tool of the turn backs its family too. For a command it still backs nothing.
+_READS = {
+    "light": ("list_lights",),
+    "switch": ("list_switches",),
+    "scene": ("list_scenes",),
+    "vacuum": ("vacuum_status",),
+    "timer": ("list_timers",),
+    "timer_left": ("list_timers",),
+}
+
+#: Every tool named in :data:`_BACKS` and :data:`_READS`, longest first, to find at the end of a prefixed name.
+_KNOWN = sorted({t for table in (_BACKS, _READS) for tools in table.values() for t in tools}, key=len, reverse=True)
+
+# A request that asks how things are, rather than asks for something to be done. A polite command ("Can you turn off
+# the lights?", "Would you mind…", "Tu peux éteindre…?") is a command, whatever its question mark.
+_POLITE = re.compile(
+    r"^(?:(?:hey|hi|ok(?:ay)?|so|and|right|please)[\s,]+)*(?:(?:can|could|would|will|won't|wouldn't)\s+(?:you|u|we)\b|please\b|"
+    r"would you mind\b|do you mind\b|mind\b|(?:tu|vous)\s+(?:peux|pourrais|veux|voudrais|pouvez|pourriez|voulez|voudriez)\b|"
+    r"(?:peux|pourrais|veux|voudrais)-tu\b|(?:pouvez|pourriez|voulez|voudriez)-vous\b|est-ce que (?:tu|vous) (?:peux|pourrais|"
+    r"veux|voudrais|pouvez|pourriez|voulez|voudriez)\b|s'il te pla[iî]t\b|s'il vous pla[iî]t\b)", re.I)
+_QUESTION_START = re.compile(
+    r"^(?:(?:hey|hi|ok(?:ay)?|so|and|right)[\s,]+)*(?:is|are|was|were|do|does|did|has|have|what|what's|whats|which|where|"
+    r"where's|when|when's|how|how's|who|who's|why|any|est-ce|qu'est-ce|o[uù]|quel|quelle|quels|quelles|combien|"
+    r"comment|pourquoi|qui|quand)\b", re.I)
+
+
+def asks(request: Any) -> bool:
+    """The request asks how things are ("Is the balcony light on?", "What timers do you have", "La lumière du balcon
+    est allumée ?"), rather than asking for something to be done (a polite command with a question mark is a command)."""
+    t = _plain(request).strip().strip("\"'“”«»").strip()
+    if not t or _POLITE.search(t):
+        return False
+    return t.endswith("?") or bool(_QUESTION_START.search(t))
 
 
 def _bare(tool: Any) -> str:
@@ -130,8 +163,16 @@ class Seen:
         """The families a call of the turn backs: started, and not failed."""
         return {f for name, n in self.started.items() if n > self.failed.get(name, 0) for f in families_of(name)}
 
+    @property
+    def read(self) -> Set[str]:
+        """The families a read tool of the turn looked at (:data:`_READS`): started, and not failed."""
+        return {f for name, n in self.started.items() if n > self.failed.get(name, 0)
+                for f, tools in _READS.items() if name in tools}
+
     def backed(self, family: str) -> bool:
-        return family in self.families
+        """A call of the turn backs ``family``; or the request asked how things are (:func:`asks`) and the turn read
+        that family (7 Dec: "Is the balcony light on?" → list_lights → "Yes, it's on." is a report, not a claim)."""
+        return family in self.families or (family in self.read and asks(self.asked))
 
 
 # ── what an answer claims ───────────────────────────────────────────────────────────────────────────────────
@@ -342,9 +383,18 @@ def unbacked(text: str, seen: Optional[Seen], env: Optional[Mapping[str, str]] =
     the turn's calls are not known for certain (``seen`` missing or not complete)."""
     if not enabled(env) or seen is None or not seen.complete:
         return ""
-    for family in claims(text, getattr(seen, "asked", "")):
+    return first_unbacked(claims(text, getattr(seen, "asked", "")), seen)
+
+
+def first_unbacked(families: Iterable[str], seen: Seen) -> str:
+    """The first of ``families`` (claimed) that no call of the turn backs (:meth:`Seen.backed`), or "". Used by
+    :func:`unbacked` and by the chat's timer check (gateway/timers_api.py claim_in_chat), so the two cannot drift.
+    Asked what timers there are, an answer like "your pasta timer is running" made of nothing is about the timers
+    there are: Logos reads the real ones (``timer_left``), it does not set one (7 Dec)."""
+    asked = str(getattr(seen, "asked", "") or "")
+    for family in families:
         if not seen.backed(family):
-            return family
+            return "timer_left" if family == "timer" and asks(asked) and _ABOUT_TIMERS.search(asked) else family
     return ""
 
 
@@ -390,11 +440,85 @@ def refuses(text: str) -> List[str]:
     return [f for f in FAMILIES if f in found]
 
 
+# ── "there is no such light", said without looking (7 Dec) ───────────────────────────────────────────────────
+# At the speaker the household agent answered "Sun on the balcony? …" with "I don't have any devices that control the
+# balcony sun such as blinds or shades.", and "Would you mind turning off the balcony for me?" with "there are no
+# devices set up on the balcony", both in turns that called no tool, though its house tools were loaded and a
+# "Balcony light" exists. An answer that says the house has no such device, light, switch, scene or room, made of
+# nothing, is asked once more (retry_for, below) with :data:`DENIED_NOTE`: check with the house tools first.
+DENIED = "denied"                       # what retry_for returns for one (not a family: nothing was claimed done)
+_THING = (r"(?:devices?|appliances?|lights?|lamps?|lighting|bulbs?|switch(?:es)?|plugs?|sockets?|outlets?|scenes?|rooms?|"
+          r"blinds?|shades?|shutters?|curtains?|fans?|heaters?|speakers?|tvs?|televisions?)")
+_FR_THING = (r"(?:appareils?|lumi[èe]res?|lampes?|[ée]clairages?|ampoules?|prises?|interrupteurs?|sc[èe]nes?|pi[èe]ces?|"
+             r"volets?|stores?|rideaux?|ventilateurs?|radiateurs?|chauffages?)")
+_DENIES = [
+    # "I don't have any devices that control the balcony…" / "We don't have a light on the balcony."
+    _c(rf"\b(?:i|we)\s+(?:don't|do not|didn't|did not)\s+(?:have|see|know of|find)\s+(?:any|a|an|the)?\s*(?:[\w'-]+\s+){{0,4}}?{_THING}\b"),
+    # "I have no balcony light." / "You have no lights in the attic."
+    _c(rf"\b(?:i|we|you)\s+have\s+no\s+(?:[\w'-]+\s+){{0,3}}?{_THING}\b"),
+    # "There are no devices set up on the balcony." / "There isn't a balcony light." / "There's no light in …"
+    _c(rf"\bthere(?:'s| is| are|'re)\s+(?:no|not any)\s+(?:[\w'-]+\s+){{0,3}}?{_THING}\b"),
+    _c(rf"\bthere\s+(?:isn't|aren't|is not|are not|doesn't seem to be|don't seem to be|does not seem to be)\s+"
+       rf"(?:any|a|an)?\s*(?:[\w'-]+\s+){{0,3}}?{_THING}\b"),
+    # "No devices set up on the balcony." / "No lights in the garden."
+    _c(rf"^(?:sorry[\s,]+|unfortunately[\s,]+)?no\s+(?!problem|worries|bother|need)(?:[\w'-]+\s+){{0,2}}?{_THING}\b"),
+    # "I can't find a balcony light." / "I couldn't find any lights on the balcony."
+    _c(rf"\b(?:i|we)\s+(?:can't|cannot|can not|couldn't|could not)\s+(?:find|see)\s+(?:any|a|an|the)?\s*(?:[\w'-]+\s+){{0,4}}?{_THING}\b"),
+    # "The balcony light doesn't exist." / "… isn't set up."
+    _c(rf"\b{_THING}\b[^.!?]{{0,30}}\b(?:doesn't|does not|don't|do not)\s+exist\b"),
+    _c(rf"\b{_THING}\b[^.!?]{{0,30}}\b(?:isn't|aren't|is not|are not)\s+(?:set up|configured|connected|available|in the house)\b"),
+    # French: "Je n'ai pas de lumière sur le balcon." / "Il n'y a pas de lampe…" / "Je ne trouve pas de …" / "Aucun appareil…"
+    _c(rf"\b(?:je n'ai|nous n'avons|tu n'as|vous n'avez)\s+(?:pas|aucun(?:e)?)\s+(?:de |d')?(?:[\w'-]+\s+){{0,3}}?{_FR_THING}\b"),
+    _c(rf"\bil n'y a\s+(?:pas|aucun(?:e)?)\s+(?:de |d')?(?:[\w'-]+\s+){{0,3}}?{_FR_THING}\b"),
+    _c(rf"\b(?:je ne|nous ne)\s+(?:trouve|vois|trouvons|voyons)\s+(?:pas|aucun(?:e)?)\s+(?:de |d'|la |le |les |l')?(?:[\w'-]+\s+){{0,3}}?{_FR_THING}\b"),
+    _c(rf"^aucun(?:e)?\s+{_FR_THING}\b"),
+]
+#: Words of a capability refusal ("I don't have a tool for the lights"): those are :func:`refuses`'s, not a denial.
+_CAPABILITY = _c(r"\b(?:tools?|skills?|access|permission|outils?|acc[èe]s)\b")
+#: A request about a room or a thing in the house, beside fast_home.homeish's command words.
+_HOUSE_WORDS = _c(
+    rf"\b(?:{_THING}|{_FR_THING}|{_LIGHT}|{_FR_LIGHT}|balcony|kitchen|lounge|living room|sitting room|bedroom|hall|hallway|"
+    r"landing|bathroom|toilet|study|office|garden|porch|patio|terrace|garage|attic|cellar|basement|nursery|dining room|"
+    r"balcon|cuisine|salon|s[ée]jour|chambre|couloir|entr[ée]e|salle de bain|bureau|jardin|terrasse|grenier|cave)\b")
+#: Told to the agent on the second try: check first.
+DENIED_NOTE = ("Your first answer said something in the house does not exist, without checking. Before you say a light, "
+               "switch, scene, device or room does not exist, check the house with your tools (list_lights, "
+               "list_switches, list_scenes) and answer from what they return.")
+
+
+def denies(text: str) -> bool:
+    """``text`` says the house has no such device, light, switch, scene or room ("I don't have any devices that
+    control the balcony…", "There are no lights on the balcony.", "Je n'ai pas de lumière sur le balcon."). A
+    question, or a sentence about tools or access (a capability refusal, :func:`refuses`), denies nothing."""
+    for sentence in _SENTENCE.findall(_plain(text)):
+        s = sentence.strip(" \t\"'“”‘’«»()[]*_")
+        if not s or "?" in s or _CAPABILITY.search(s):
+            continue
+        if any(p.search(s) for p in _DENIES):
+            return True
+    return False
+
+
+def house_request(asked: Any) -> bool:
+    """The request is about the house: a command word (fast_home.homeish) or a room, light or device named."""
+    asked = str(asked or "")
+    if not asked.strip():
+        return False
+    if _HOUSE_WORDS.search(_plain(asked)):
+        return True
+    try:
+        from gateway import fast_home
+        return fast_home.homeish(asked)
+    except Exception:
+        return False
+
+
 def retry_for(text: str, seen: Optional[Seen], offered: Iterable[str] = FAMILIES,
               env: Optional[Mapping[str, str]] = None) -> str:
     """The family this answer should be asked once more about, with thinking, or "". Only for a turn followed to
-    its end: a claim nothing backs (:func:`unbacked`), or, when the turn called no tool at all, a refusal of
-    something among ``offered`` (the families this agent has tools for)."""
+    its end: a claim nothing backs (:func:`unbacked`), or, when the turn called no tool at all, an answer that says
+    the house has no such thing (:data:`DENIED`; :func:`denies`, for a request about the house, from an agent with
+    house tools), or a refusal of something among ``offered`` (the families this agent has tools for)."""
     if not retry_enabled(env) or seen is None or not seen.complete:
         return ""
     family = unbacked(text, seen, env)
@@ -404,14 +528,19 @@ def retry_for(text: str, seen: Optional[Seen], offered: Iterable[str] = FAMILIES
         return family
     if seen.calls == 0:
         can = set(offered)
+        if can and denies(text) and house_request(getattr(seen, "asked", "")):
+            return DENIED
         return next((f for f in refuses(text) if f in can), "")
     return ""
 
 
 def looks_refusal(sentence: str, seen: Optional[Seen], env: Optional[Mapping[str, str]] = None) -> bool:
-    """For an answer spoken as it comes: this first sentence says a house action cannot be done, and no tool was
-    called so far, so it waits for the end of the turn (it may be asked once more instead)."""
-    return retry_enabled(env) and seen is not None and seen.calls == 0 and bool(refuses(sentence))
+    """For an answer spoken as it comes: this first sentence says a house action cannot be done, or that the house
+    has no such thing, and no tool was called so far, so it waits for the end of the turn (it may be asked once more
+    instead)."""
+    if not retry_enabled(env) or seen is None or seen.calls != 0:
+        return False
+    return bool(refuses(sentence)) or (denies(sentence) and house_request(getattr(seen, "asked", "")))
 
 
 _WHAT = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switch or plug", "scene": "a scene",
@@ -420,6 +549,10 @@ _WHAT = {"vacuum": "the robot vacuum", "light": "the lights", "switch": "a switc
 
 def retry_note(said: str, family: str) -> str:
     """For the agent's chat: the first answer was not said aloud, and the request was asked once more."""
+    if family == DENIED:
+        return (f"Not said aloud: “{said.strip()}” It said something in the house does not exist without checking with "
+                f"the house tools, so Logos asked once more, with thinking, in a fresh conversation, to check first. "
+                f"Nothing was changed by the first answer.")
     return (f"Not said aloud: “{said.strip()}” No call for {_WHAT.get(family, 'the house')} went through in that turn, "
             f"so Logos asked once more, with thinking, in a fresh conversation. Nothing was changed by the first answer.")
 

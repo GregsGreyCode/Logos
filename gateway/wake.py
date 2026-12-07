@@ -11,8 +11,15 @@ so a new or changed name works as soon as the file below changes.
   whenever it changes; a connection in progress keeps the names it started with.
 - **Each name is its own wake word** in the Wyoming ``info``, so Home Assistant lists them, plus
   ``logos_any`` ("Any agent's name"): choose that one in the pipeline and every name wakes it.
-- **Who was called.** On a detection it notes the agent in ``heard.json`` (beside names.json, the
-  one file it writes), which ``POST /api/v2/voice/converse`` reads to pick the agent.
+- **Who was called.** On a detection it notes the agent in ``heard.json`` (beside names.json), which
+  ``POST /api/v2/voice/converse`` reads to pick the agent.
+- **A "maybe" wakes at once (7 Dec).** When only the second check's willing spotter heard a name, ``Detection`` is
+  sent straight away and the second check runs alongside, on the same audio: while it ran (0.08-0.20 s) Home
+  Assistant kept streaming here, so the start of a command said in one breath after the name never reached its
+  speech-to-text. The heard.json row says ``"how": "unconfirmed"`` with a ``"wake"`` id; the check's verdict goes in
+  ``confirm.json`` beside it (``{"wake", "id", "confirmed": true | false | null, "answered", "took", "at"}``; null:
+  speech-to-text did not answer). ``voice/converse`` waits briefly for it, and answers nothing when it says
+  "not the name" (a false wake shows as a brief light on the speaker).
 - **Nothing is kept.** Audio goes through the model and is dropped; the log has the phrase, its
   threshold and when, never sound or words. Test mode's words stay in this process's memory only
   (:class:`TestLog`), never on disk.
@@ -46,6 +53,7 @@ EVENTS_FILE = "events.json"      # near-misses and detections, levels only (gate
 KEEP_EVENTS = 500
 EVENTS_S = 30 * 86400
 RETRY_S = 10.0                   # a name heard this soon after a "maybe" for it: the first try was missed
+CONFIRM_FILE = "confirm.json"    # the second check's verdict on a wake sent before it (7 Dec), see note_verdict
 TEST_FILE = "test.json"          # {"until": epoch s, "gain": bool?}: test mode, see Utterances
 TEST_LOG = "test.jsonl"          # where test mode wrote the words before 4 Dec: deleted at start, never written
 TEST_KEEP = 200                  # test mode: the last stretches kept in memory
@@ -288,6 +296,28 @@ def note_heard(path: str, row: Mapping, now: Optional[float] = None) -> None:
         json.dump({"heard": rows}, f)
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
+
+
+def note_verdict(path: str, row: Mapping, now: Optional[float] = None) -> None:
+    """Add the second check's verdict on an unconfirmed wake to confirm.json (newest last, the last ``KEEP_HEARD``,
+    none older than ``HEARD_S``). Never the words. Readable by the dashboard, as heard.json is. Atomic replace."""
+    now = time.time() if now is None else now
+    rows = [r for r in (read_json(path).get("verdicts") or [])
+            if isinstance(r, Mapping) and now - float(r.get("at") or 0) < HEARD_S]
+    rows = (rows + [dict(row, at=now)])[-KEEP_HEARD:]
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"verdicts": rows}, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+_wake_ids = iter(range(1, 1 << 62))
+
+
+def wake_id(pid: str, now: Optional[float] = None) -> str:
+    """An id for one unconfirmed wake, shared by its heard.json row and its verdict."""
+    return f"{(time.time() if now is None else now):.3f}-{next(_wake_ids)}-{pid}"[:80]
 
 
 def note_event(path: str, row: Mapping, now: Optional[float] = None) -> None:
@@ -599,14 +629,16 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
     quiet_path = quiet_path or os.path.join(os.path.dirname(heard_path), QUIET_FILE)
     events_path = events_path or os.path.join(os.path.dirname(heard_path), EVENTS_FILE)
     test_path = os.path.join(os.path.dirname(heard_path), TEST_FILE)
+    confirm_path = os.path.join(os.path.dirname(heard_path), CONFIRM_FILE)
     test_rows = test_rows if test_rows is not None else TestLog()
     maybes: dict = {}                 # phrase id -> when the second check last turned it down (monotonic)
+    checks: set = set()               # the second checks running alongside a wake already sent (kept referenced)
 
     # Named note, not event: inside handle_event(self, event) the Wyoming event hides a function called event, and
-    # every "maybe" then ended the stream with "Event object is not callable" (3 Dec).
-    def note(kind: str, pid: str, gain: "Gain", **extra) -> None:
+    # every "maybe" then ended the stream with "Event object is not callable" (3 Dec). ``levels``: Gain.numbers().
+    def note(kind: str, pid: str, levels: Mapping, **extra) -> None:
         try:
-            note_event(events_path, {"kind": kind, "id": pid, **gain.numbers(), **extra})
+            note_event(events_path, {"kind": kind, "id": pid, **levels, **extra})
         except OSError as e:
             print(f"wake words: could not write {EVENTS_FILE}: {e}", flush=True)
     from wyoming.audio import AudioChunk, AudioStart, AudioStop
@@ -685,25 +717,29 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             while self.recent and self.recent_n - len(self.recent[0]) >= CHECK_S * rate:
                 self.recent_n -= len(self.recent.pop(0))
 
-        async def _detect(self, pid: str, p: Mapping, rate: int, how: str) -> None:
+        async def _detect(self, pid: str, p: Mapping, rate: int, how: str, wake: str = "") -> bool:
+            """Wake the speaker for ``p``; True when a Detection was sent. ``wake``: an unconfirmed wake's id (the
+            second check runs alongside, :meth:`_confirm`, and its events are noted there)."""
             if quiet(quiet_path, p["agent"]):
                 print(f"ignored {p['phrase']!r}: a voice message to {p['agent']} is being recorded in Logos", flush=True)
                 self.quiet_until = self.lquiet_until = time.monotonic() + QUIET_S
-                return
+                return False
             now = time.monotonic()
             self.quiet_until = self.lquiet_until = now + QUIET_S
             self.detected = True
             if self.test:                     # test mode: noted, nothing woken
                 self.hits.append((self.samples / rate, pid, "first"))
-                return
+                return False
             at_ms = int(self.samples * 1000 / rate)
             recheck = how.startswith("second check")
-            note("recheck" if recheck else "detect", pid, self.gain)
-            if now - maybes.pop(pid, -1e9) <= RETRY_S:
-                note("retry", pid, self.gain)     # said again after a "maybe": the first try was missed
+            if not wake:
+                note("recheck" if recheck else "detect", pid, self.gain.numbers())
+                if now - maybes.pop(pid, -1e9) <= RETRY_S:
+                    note("retry", pid, self.gain.numbers())     # said again after a "maybe": the first try was missed
             try:
                 note_heard(heard_path, {"agent": p["agent"], "id": pid, "phrase": p["phrase"],
-                                        "how": "recheck" if recheck else "spotter"})
+                                        "how": "unconfirmed" if wake else "recheck" if recheck else "spotter",
+                                        **({"wake": wake} if wake else {})})
             except OSError as e:
                 print(f"wake words: could not write {HEARD_FILE}: {e}", flush=True)
             print(f"heard {p['phrase']!r} -> {p['agent']} ({how}) at {at_ms / 1000:.2f} s into the stream; "
@@ -713,6 +749,37 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                 import asyncio
                 upto = self.recent + ([getattr(self, "last_audio", [])] if how.startswith("threshold") else [])
                 asyncio.ensure_future(self._clip(float_to_pcm([x for a in upto for x in a]), how, at_ms, rate))
+            return True
+
+        async def _confirm(self, pid: str, p: Mapping, pcm: bytes, rate: int, wake: str, levels: Mapping) -> Optional[bool]:
+            """The second check of a wake already sent (7 Dec): its verdict into confirm.json, and the events and
+            "maybe" bookkeeping as when the check came first. True: the name; False: not the name; None: no answer
+            from speech-to-text (Logos then answers, as for a verdict that came too late). Never raises."""
+            started = time.monotonic()
+            try:
+                words = await check(spotter.check_address, pcm, rate)
+            except Exception as e:            # check() catches its own; anything else is no answer
+                print(f"wake words: second check failed: {type(e).__name__}", flush=True)
+                words = None
+            took = time.monotonic() - started
+            ok = None if words is None else heard_name(words, p["phrase"])
+            try:
+                note_verdict(confirm_path, {"wake": wake, "id": pid, "confirmed": ok, "answered": words is not None,
+                                            "took": round(took, 2)})
+            except OSError as e:
+                print(f"wake words: could not write {CONFIRM_FILE}: {e}", flush=True)
+            if ok:
+                note("recheck", pid, levels)
+                if time.monotonic() - maybes.pop(pid, -1e9) <= RETRY_S:
+                    note("retry", pid, levels)    # said again after a "maybe": the first try was missed
+                print(f"confirmed {p['phrase']!r} -> {p['agent']} (second check alongside, {took:.2f} s)", flush=True)
+            else:
+                maybes[pid] = time.monotonic()
+                note("maybe", pid, levels, answered=words is not None)
+                print(f"maybe {p['phrase']!r}: {'no answer from speech-to-text' if words is None else 'not the name'} "
+                      f"({took:.2f} s, after the wake was sent){'' if words is None else ': nothing will answer'}",
+                      flush=True)
+            return ok
 
         async def _clip(self, pcm: bytes, how: str, at_ms: int, rate: int) -> None:
             words = await check(spotter.check_address, pcm, rate, timeout=8.0) if spotter.check_address else None
@@ -790,16 +857,15 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                         self.hits.append((self.samples / rate, pid, "willing"))
                         continue
                     self.lquiet_until = time.monotonic() + QUIET_S
-                    started = time.monotonic()
-                    words = await check(spotter.check_address, float_to_pcm([x for a in self.recent for x in a]), rate)
-                    took = time.monotonic() - started
-                    if words is not None and heard_name(words, p["phrase"]):
-                        await self._detect(pid, p, rate, f"second check, {took:.2f} s")
-                    else:
-                        maybes[pid] = time.monotonic()
-                        note("maybe", pid, self.gain, answered=words is not None)
-                        print(f"maybe {p['phrase']!r}: {'no answer from speech-to-text' if words is None else 'not the name'} "
-                              f"({took:.2f} s); {self.gain.levels()}", flush=True)
+                    # 7 Dec: wake at once and check alongside. Waiting for the check (0.08-0.20 s) lost the start of a
+                    # command said in one breath after the name: Home Assistant streamed it here meanwhile.
+                    pcm = float_to_pcm([x for a in self.recent for x in a])
+                    wake, levels = wake_id(pid), self.gain.numbers()
+                    if await self._detect(pid, p, rate, "unconfirmed, second check alongside", wake):
+                        import asyncio
+                        task = asyncio.ensure_future(self._confirm(pid, p, pcm, rate, wake, levels))
+                        checks.add(task)
+                        task.add_done_callback(checks.discard)
                 return True
             if AudioStop.is_type(event.type):
                 if not self.detected:

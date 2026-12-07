@@ -85,10 +85,17 @@ STAGE_OUTCOMES = {
 }
 OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_answered", "not_for_me", "refused")
 REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
-           "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word", "claimed_no_tool")
+           "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word", "claimed_no_tool",
+           "denied_no_tool", "not_the_name")
 #: The agent said a timer was set, or what is left on one, and no timer tool ran in its turn (7 Dec): Logos set it or
 #: read the real timers itself (``handled_by: logos``, ``done``), or said plainly it was not set (``not_answered``).
 CLAIMED = "claimed_no_tool"
+#: The agent said the house has no such light, device or room without calling a tool, and was asked once more (7 Dec,
+#: gateway/claim_guard.py DENIED): kept on the agent's stage and the record whatever the second try ended as.
+DENIED = "denied_no_tool"
+#: The wake word woke the speaker at once on a "maybe" and its second check then found no name in the words (7 Dec,
+#: gateway/wake.py): nothing answered, the agent never got the words (``not_for_me``).
+NOT_THE_NAME = "not_the_name"
 MODEL = ("on", "off", "unknown")
 #: The heard stage's own words (gateway/stt.py ``listening``): why listening stopped, and why its end was dropped.
 STOPPED = ("pause", "limit", "complete")
@@ -261,6 +268,9 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
     row: Dict[str, Any] = {"where": "speaker", "agent": agent, "device": device, "at": at, "seconds": seconds, "path": path}
     if end == "no_wake_word":
         row.update(handled_by="nobody", outcome="not_for_me", reason="no_wake_word")
+    elif end == NOT_THE_NAME:
+        path[1]["reason"] = NOT_THE_NAME
+        row.update(handled_by="nobody", outcome="not_for_me", reason=NOT_THE_NAME)
     elif end == "refused":
         row.update(handled_by="nobody", outcome="refused", reason=reason or "voice_not_allowed")
     elif end == "timer_by_logos":
@@ -276,6 +286,7 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
         row.update(handled_by="nobody", outcome="not_answered", reason=why)
     else:
         stage, outcome, why = AGENT_ENDS.get(end, AGENT_ENDS["failed"])
+        why = why or (DENIED if reason == DENIED else "")      # asked once more: kept beside how it then ended
         path.append({"stage": "agent", "outcome": stage, "model": model or "unknown", "filler": filler, "tools": tools,
                      **({"reason": why} if why else {})})
         row.update(handled_by="agent", outcome=outcome, **({"reason": why} if why else {}))
@@ -334,6 +345,8 @@ REASON_WORDS = {
     "voice_not_allowed": "{name} answers only its own people at the speaker",
     "no_wake_word": "it was heard without the wake word",
     "claimed_no_tool": "{name} said a timer was set or read without using its timer tools",
+    "denied_no_tool": "{name} said something in the house did not exist without checking, so it was asked again",
+    "not_the_name": "the wake word's second check found no name in what was said (a false wake)",
 }
 WHERE_WORDS = {"speaker": "House speaker", "chat": "Chat message"}
 WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "follow_up": "A follow-up, without its name",
@@ -396,7 +409,7 @@ def steps(rec: Mapping[str, Any], name: str) -> List[str]:
             out.append((f"Heard: {s['seconds']:g} s of speech" if s.get("seconds") else "Heard by the speaker")
                        + _listened(s))
         elif stage == "wake":
-            out.append(WAKE_WORDS.get(outcome, ""))
+            out.append(WAKE_WORDS.get(outcome, "") + (f": {why}" if why and WAKE_WORDS.get(outcome) else ""))
         elif stage == "logos":
             tried = ", ".join(HANDLER_WORDS[t] for t in s.get("tried") or [] if t in HANDLER_WORDS)
             kind = HANDLER_WORDS.get(s.get("handler"), "")
@@ -417,7 +430,7 @@ def steps(rec: Mapping[str, Any], name: str) -> List[str]:
             else:
                 bits = [MODEL_WORDS.get(s.get("model"), ""), "“One moment.” said first" if s.get("filler") else "",
                         f"{s['tools']} tool{'' if s['tools'] == 1 else 's'} used" if s.get("tools") else ""]
-                end = {"answered": "it answered", "handed": "", "not_for_me": "it took it as not meant for it",
+                end = {"answered": "it answered" + (f" ({why})" if why else ""), "handed": "", "not_for_me": "it took it as not meant for it",
                        "slow": why, "held": why, "not_said": why, "failed": why}.get(outcome, "")
                 out.append(f"Handed to {name}" + "".join(f"; {b}" for b in bits + [end] if b))
         elif stage == "answer":

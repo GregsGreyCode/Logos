@@ -1214,6 +1214,11 @@ stayed docked. Logos now checks the one thing it knows for certain: which tools 
 - **What counts as done:** a call, in that same turn, of a tool of that kind (`clean_rooms` or `vacuum_control`;
   `set_lights`, `set_switches`, `activate_scene`, or undoing a quick command). Lights, switches and scenes back one
   another (a scene sets lights; a lamp may be on a plug). Looking (`vacuum_status`, `list_lights`) is not doing.
+  **A question answered from a look is a report (7 Dec):** when the request asks how things are ("Is the balcony
+  light on?", "What's the hoover doing?", "What timers do you have?", "La lumière du balcon est allumée ?") and the
+  turn called that kind's read tool (`list_lights`, `list_switches`, `list_scenes`, `vacuum_status`, `list_timers`),
+  "Yes, the balcony light is on." is said as it is. A command, including a polite one with a question mark ("Can you
+  turn off the lights?"), still needs the doing tool. The same rule holds for timers in a chat (`op: timer_claim`).
   A call whose result says it was not done (the house service's "Not done: …", or the run marks it failed) does
   not count (5 Dec); while a call is still running it counts. The
   calls are read from the run's own events, the same ones the privacy check above uses, so it is that turn's calls
@@ -1243,6 +1248,13 @@ Logos asks once more when the first answer went wrong in a way it can check:
   no such call, or it called no tool at all and says it cannot do something this agent has house tools for
   ("I can't hoover the hallway."). A refusal after a call (the robot is busy, the room does not exist) is said as
   it is. So is a refusal of something the agent has no tools for.
+- **"There is no such light", without looking (7 Dec):** a request about the house (a command word, or a room, light
+  or device named) answered with "the house has no such thing" ("I don't have any devices that control the
+  balcony…", "there are no devices set up on the balcony", "I can't find a … light", "je n'ai pas de …") in a turn
+  that called no tool is asked once more too, and the second try is told to check the house with its tools
+  (`list_lights`, `list_switches`, `list_scenes`) before saying something does not exist. After a tool call, or for
+  a question that is not about the house, it is said as it is. The request's record keeps reason `denied_no_tool`,
+  and What failed and why counts it as the agent's.
 - **What happens:** the speaker says "Let me think." and the same request goes again with thinking on. The first
   answer is never said.
 - **A fresh conversation:** the second try starts a new conversation for that speaker, and later turns go on from
@@ -1682,7 +1694,18 @@ speaker -> Home Assistant (speech-to-text: logos-stt, Parakeet) -> /api/v2/voice
   common a word (it woke on ordinary speech, below). A higher threshold wakes less readily. A
   phrase two agents claim wakes neither. Accents are dropped ("Zoé" is "Zoe").
 - **The second check, and which names get it.** Beside the spotter runs a second, far more willing one. What
-  only it hears is sent to Logos speech-to-text, and the speaker wakes if the words have the name in them. A
+  only it hears is sent to Logos speech-to-text, and the request is answered only if the words have the name in
+  them. **Since 7 Dec the check runs alongside:** the speaker wakes at once and the check runs on the same audio.
+  While it ran first (0.08-0.20 s) Home Assistant kept streaming to the wake service, so the start of a command
+  said in one breath after the name never reached speech-to-text (both failed tries of one test were second-check
+  wakes). `heard.json` marks such a wake `"how": "unconfirmed"` with a `wake` id, and the check's verdict goes in
+  `confirm.json` beside it (whether it was the name, whether speech-to-text answered, how long it took; never the
+  words). `voice/converse` waits for the verdict, at most 1.5 s (it is nearly always there already, since Home
+  Assistant's speech-to-text of the request takes longer): "not the name" is answered with silence, the agent is
+  never asked, and the request's record says `not_the_name`. So **a false wake shows as a brief light and nothing
+  answers.** With no verdict in time (or speech-to-text not answering the check) the request is answered. "Stop"
+  heard this way stops a ringing timer only once the check says it was "stop". The "maybe" events and retries for
+  the tuning are counted as before, when the verdict comes. A
   phrase with a call ("Hey Juno") always has it. A bare name has it only when it is one word of five letters or
   more that is not a common English or French word ("Alexa"; not "Juno" or "Home"), and then speech-to-text must
   have written the name itself, not a word like it. Because that is so strict, the second spotter listens

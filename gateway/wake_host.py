@@ -57,6 +57,12 @@ CPUS = "1"                              # it needs about a tenth of one core whi
 SETTINGS_FILE = "speaker"               # in ~/.config/logos, shared with the speaker voices
 NAMES_FILE = "names.json"
 HEARD_FILE = "heard.json"
+#: The wake word service's verdicts on wakes it sent before its second check (gateway/wake.py note_verdict, 7 Dec).
+CONFIRM_FILE = "confirm.json"
+UNCONFIRMED = "unconfirmed"             # heard.json "how" of such a wake
+#: How long voice/converse waits for that verdict. The check takes 0.08-0.3 s and Home Assistant's own speech-to-text
+#: of the request takes longer, so it is nearly always there already; without one by then, the request is answered.
+CONFIRM_WAIT_S = 1.5
 TEST_WORDS_FILE = "test.jsonl"          # gateway/wake.py TEST_LOG: no longer written, deleted when found
 #: Agents whose wake words are ignored for now: their person is recording a voice message to them in Logos
 #: (28 Nov: someone said their agent's wake word into their phone and the house speaker answered). {"agents": {name: until}}.
@@ -327,7 +333,8 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
                 agent = str(row["agent"])
                 _last_woken = now
                 _last_row = {"id": str(row.get("id") or ""), "agent": agent, "how": str(row.get("how") or "spotter"),
-                             "at": now, "heard_at": float(row["at"])}     # heard_at: for the turn's timing
+                             "at": now, "heard_at": float(row["at"]),     # heard_at: for the turn's timing
+                             "wake": str(row.get("wake") or "")}          # an unconfirmed wake's id (verdict)
                 logger.info("voice: woken by %r -> %s", str(row.get("phrase") or "")[:40], agent)
                 if conversation_id:
                     _conversations[conversation_id] = (agent, now + CONVERSATION_S)
@@ -369,6 +376,36 @@ def peek_agent(env: Optional[Mapping[str, str]] = None, now: Optional[float] = N
         return None
 
 
+def verdict(wake: str, env: Optional[Mapping[str, str]] = None) -> Optional[dict]:
+    """The wake service's verdict row on the unconfirmed wake ``wake`` ({"confirmed": true | false | null, …}), or None
+    while there is none yet. Never raises."""
+    if not wake:
+        return None
+    try:
+        data = json.loads((state_dir(env) / CONFIRM_FILE).read_text())
+    except (OSError, ValueError):
+        return None
+    rows = data.get("verdicts") if isinstance(data, dict) else None
+    return next((r for r in reversed(rows or []) if isinstance(r, dict) and r.get("wake") == wake), None)
+
+
+async def wait_verdict(wake: str, cap: Optional[float] = None, env: Optional[Mapping[str, str]] = None,
+                       step: float = 0.03) -> Optional[bool]:
+    """Whether the unconfirmed wake ``wake`` was the name, waiting up to ``cap`` (:data:`CONFIRM_WAIT_S`) for the
+    verdict: True, False ("not the name"), or None (no verdict in time, or speech-to-text did not answer the check;
+    the caller then answers, as for a confirmed wake)."""
+    cap = CONFIRM_WAIT_S if cap is None else cap
+    deadline = time.monotonic() + max(0.0, cap)
+    while True:
+        row = await asyncio.to_thread(verdict, wake, env)
+        if row is not None:
+            got = row.get("confirmed")
+            return got if isinstance(got, bool) else None
+        if time.monotonic() >= deadline:
+            return None
+        await asyncio.sleep(step)
+
+
 _stops_seen: set = set()                # stop-phrase detections the ringing loop has acted on ("at" values)
 
 
@@ -378,9 +415,21 @@ def stop_heard(since: float, env: Optional[Mapping[str, str]] = None) -> bool:
     :func:`agent_for` (the speaker's run still ends with "Timer stopped.")."""
     ids = stop_ids()
     with _lock:
-        new = [float(r["at"]) for r in _heard(env)
-               if (str(r.get("id") or "") in ids or _id(str(r.get("phrase") or "")) in ids)
-               and float(r.get("at") or 0) >= since and float(r["at"]) not in _stops_seen]
+        rows = [r for r in _heard(env)
+                if (str(r.get("id") or "") in ids or _id(str(r.get("phrase") or "")) in ids)
+                and float(r.get("at") or 0) >= since and float(r["at"]) not in _stops_seen]
+        new = []
+        for r in rows:
+            if r.get("how") == UNCONFIRMED:
+                # Woken on a "maybe" (7 Dec): acted on once the second check says it was the phrase (or could not
+                # tell); "not the phrase" is passed over; no verdict yet waits for the next look.
+                got = (verdict(str(r.get("wake") or ""), env) or {"confirmed": "pending"}).get("confirmed")
+                if got == "pending":
+                    continue
+                if got is False:
+                    _stops_seen.add(float(r["at"]))
+                    continue
+            new.append(float(r["at"]))
         _stops_seen.update(new)
         if len(_stops_seen) > 100:
             _stops_seen.difference_update(sorted(_stops_seen)[:50])
@@ -412,8 +461,8 @@ def woken_since(t: float) -> bool:
 
 
 def last_detection(since: float) -> Optional[dict]:
-    """The detection handed out at or after ``since``: ``{id, agent, how, at, heard_at}`` (how: spotter, recheck or
-    button; at: when it was handed out; heard_at: when the wake word was heard or the button pressed)."""
+    """The detection handed out at or after ``since``: ``{id, agent, how, at, heard_at, wake}`` (how: spotter, recheck,
+    unconfirmed (its second check runs alongside: :func:`wait_verdict` on ``wake``) or button; at: when it was handed out; heard_at: when the wake word was heard or the button pressed)."""
     return dict(_last_row) if _last_row and _last_row["at"] >= since else None
 
 

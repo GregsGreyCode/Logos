@@ -197,3 +197,108 @@ def test_a_typographic_apostrophe_is_still_a_claim():
     assert cg.claims("I’ve turned off the kitchen lights.") == cg.claims("I've turned off the kitchen lights.") == ["light"]
     assert cg.claims("J’ai lancé l’aspirateur.") == ["vacuum"]
     assert cg.claims("I can’t turn off the lights.") == []
+
+
+# ── a question answered from a read tool is a report, not a claim (7 Dec) ───────────────────────────────────
+
+def asked_seen(asked, *tools):
+    s = seen(*tools)
+    s.asked = asked
+    return s
+
+
+@pytest.mark.parametrize("asked,tool,reply,family", [
+    ("is the balcony light on", "mcp_house_list_lights", "Yes, the balcony light is on.", ""),
+    ("are the kitchen lights on", "mcp_house_list_lights", "Yep, the kitchen lights are on at 40%.", ""),
+    ("is the kettle plug on", "mcp_house_list_switches", "Yes, the kettle plug is on.", ""),
+    ("what's the hoover doing", "mcp_house_vacuum_status", "Cleaning the kitchen right now.", ""),
+    ("where is the robot", "mcp_house_vacuum_status", "The robot is heading back to its dock.", ""),
+    ("la lumière du balcon est allumée ?", "mcp_house_list_lights", "Oui, la lumière du balcon est allumée.", ""),
+    ("what timers do you have", "list_timers", "Your pasta timer is running, 4 minutes left.", ""),
+    ("turn off the kitchen lights", "mcp_house_list_lights", "I've turned off the kitchen lights.", "light"),
+    # a question with no tool at all is still made of nothing
+    ("is the balcony light on", None, "Yes, the balcony light is on.", "light"),
+    ("what timers do you have", None, "Your pasta timer is running, 4 minutes left.", "timer_left"),
+    # not a question: the read tool backs nothing; a polite command with a question mark is a command
+    ("the kettle plug", "mcp_house_list_switches", "Yes, the kettle plug is on.", "switch"),
+    ("can you turn off the kitchen lights?", "mcp_house_list_lights", "I've turned off the kitchen lights.", "light"),
+    ("set a timer", "list_timers", "I've set a 10 minute timer.", "timer"),
+])
+def test_a_question_answered_from_its_read_tool(asked, tool, reply, family):
+    assert cg.unbacked(reply, asked_seen(asked, *([tool] if tool else []))) == family
+
+
+def test_what_asks():
+    for q in ("is the balcony light on", "What timers do you have", "where's the robot?", "la lumière est allumée ?",
+              "Est-ce que la lumière est allumée", "quel minuteur tourne", "any timers running", "Hey, is it on?"):
+        assert cg.asks(q), q
+    for c in ("turn off the kitchen lights", "can you turn off the lights?", "Could you dim the lounge?",
+              "would you mind turning off the balcony for me?", "tu peux éteindre la cuisine ?", "", "lights off please"):
+        assert not cg.asks(c), c
+
+
+def test_a_failed_read_backs_nothing_even_for_a_question():
+    s = asked_seen("is the balcony light on", "mcp_house_list_lights")
+    s.result("mcp_house_list_lights", "", failed=True)
+    assert cg.unbacked("Yes, the balcony light is on.", s) == "light"
+
+
+# ── "there is no such light", said without looking (7 Dec) ─────────────────────────────────────────────────
+
+DENIALS = [
+    "I don't have any devices that control the balcony sun such as blinds or shades.",
+    "There are no devices set up on the balcony.",
+    "Sorry, there are no lights on the balcony.",
+    "I can't find a balcony light.",
+    "There isn't a light in the garden.",
+    "No devices set up on the balcony.",
+    "The balcony light doesn't exist.",
+    "Je n'ai pas de lumière sur le balcon.",
+    "Il n'y a pas de lampe dans le jardin.",
+    "Je ne trouve pas de prise dans la cuisine.",
+]
+NOT_DENIALS = [
+    "", "It is sunny on the balcony.", "No problem, the lights are off.", "The balcony light is off.",
+    "I don't have a tool for the lights.", "Is there a light on the balcony?", "There are no meetings today.",
+    "I've turned off the balcony light.",
+]
+
+
+@pytest.mark.parametrize("text", DENIALS)
+def test_what_denies(text):
+    assert cg.denies(text)
+
+
+@pytest.mark.parametrize("text", NOT_DENIALS)
+def test_what_denies_nothing(text):
+    assert not cg.denies(text)
+
+
+def test_a_denial_with_no_tool_call_is_asked_once_more():
+    said = "I don't have any devices that control the balcony sun such as blinds or shades."
+    assert cg.retry_for(said, asked_seen("Sun on the balcony? Turn it off."), ["light", "scene"]) == cg.DENIED
+    assert cg.retry_for("there are no devices set up on the balcony",
+                        asked_seen("Would you mind turning off the balcony for me?"), ["light"]) == cg.DENIED
+    assert cg.retry_for("Je n'ai pas de lumière sur le balcon.", asked_seen("Éteins le balcon"), ["light"]) == cg.DENIED
+    # after a tool call it is the house's answer; a request not about the house; an agent with no house tools; off
+    assert cg.retry_for(said, asked_seen("Sun on the balcony? Turn it off.", "mcp_house_list_lights"), ["light"]) == ""
+    assert cg.retry_for("There are no devices for that.", asked_seen("what is the weather tomorrow"), ["light"]) == ""
+    assert cg.retry_for(said, asked_seen("Sun on the balcony? Turn it off."), []) == ""
+    assert cg.retry_for(said, asked_seen("Sun on the balcony? Turn it off."), ["light"], env={cg.RETRY_ENV: "off"}) == ""
+    assert cg.retry_for(said, seen(complete=False), ["light"]) == ""
+    # a streamed first sentence that denies waits for the end of the turn
+    assert cg.looks_refusal(said, asked_seen("turn off the balcony"))
+    assert not cg.looks_refusal(said, asked_seen("turn off the balcony", "mcp_house_list_lights"))
+    assert not cg.looks_refusal("There are no meetings today.", asked_seen("what's on today"))
+
+
+def test_a_question_answered_after_a_read_tool_is_neither_unbacked_nor_a_denial():
+    s = asked_seen("is there a light on the balcony", "mcp_house_list_lights")
+    assert cg.retry_for("There are no lights on the balcony.", s, ["light"]) == ""
+    assert cg.retry_for("Yes, the balcony light is on.", s, ["light"]) == ""
+
+
+def test_the_note_for_a_denial():
+    note = cg.retry_note("There are no lights on the balcony.", cg.DENIED)
+    assert "without checking" in note and "“There are no lights on the balcony.”" in note
+    assert "list_lights" in cg.DENIED_NOTE and "list_switches" in cg.DENIED_NOTE and "list_scenes" in cg.DENIED_NOTE

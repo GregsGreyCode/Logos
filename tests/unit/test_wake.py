@@ -546,3 +546,304 @@ def test_clips_are_kept_only_while_turned_on_and_at_most_twenty(tmp_path):
     assert len(wavs) == w.CLIPS_MAX and all(p.with_suffix(".json").exists() for p in wavs)
     (tmp_path / w.CLIPS_FILE).write_text(_json.dumps({"until": _time.time() - 1}))
     assert w.keep_clip(str(tmp_path), pcm, 16000, {}) is None
+
+
+# ── a "maybe" wakes at once; the second check runs alongside (7 Dec) ─────────
+
+@pytest.fixture
+def wy(monkeypatch):
+    """Just enough of the wyoming package (not installed here) for gateway/wake.py's handler."""
+    import sys
+
+    class Event:
+        def __init__(self, type_, data=None):
+            self.type, self.data = type_, dict(data or {})
+
+    def kind(name, *fields):
+        class K:
+            def __init__(self, **kw):
+                for f in fields:
+                    setattr(self, f, kw.get(f))
+
+            @staticmethod
+            def is_type(t):
+                return t == name
+
+            @classmethod
+            def from_event(cls, e):
+                return cls(**e.data)
+
+            def event(self):
+                return Event(name, {f: getattr(self, f) for f in fields})
+        return K
+
+    class AsyncEventHandler:
+        def __init__(self, *args, **kwargs):
+            self.written = []
+
+        async def write_event(self, e):
+            self.written.append(e)
+    ns = types.SimpleNamespace(
+        AudioChunk=kind("audio-chunk", "rate", "width", "channels", "audio"), AudioStart=kind("audio-start", "rate"),
+        AudioStop=kind("audio-stop"), Describe=kind("describe"), Ping=kind("ping"), Pong=kind("pong"),
+        Detect=kind("detect", "names"), Detection=kind("detection", "name", "timestamp"),
+        NotDetected=kind("not-detected"), AsyncEventHandler=AsyncEventHandler)
+    mods = {"wyoming": [], "wyoming.audio": ["AudioChunk", "AudioStart", "AudioStop"], "wyoming.info": ["Describe"],
+            "wyoming.ping": ["Ping", "Pong"], "wyoming.server": ["AsyncEventHandler"],
+            "wyoming.wake": ["Detect", "Detection", "NotDetected"]}
+    for name, attrs in mods.items():
+        m = types.ModuleType(name)
+        for a in attrs:
+            setattr(m, a, getattr(ns, a))
+        monkeypatch.setitem(sys.modules, name, m)
+    return ns
+
+
+class FakeKWS:
+    """A keyword spotter that hears the next of ``hits`` (a phrase id, or "") in each chunk."""
+
+    def __init__(self, hits=()):
+        self.hits = list(hits)
+
+    def create_stream(self):
+        return types.SimpleNamespace(ready=False, result="")
+
+    def is_ready(self, st):
+        return st.ready
+
+    def decode_stream(self, st):
+        st.ready, st.result = False, (self.hits.pop(0) if self.hits else "")
+
+    def get_result(self, st):
+        return st.result
+
+    def reset_stream(self, st):
+        st.result = ""
+
+
+def _accepting(kws):
+    real = kws.create_stream
+
+    def create():
+        st = real()
+        st.accept_waveform = lambda rate, audio: setattr(st, "ready", True)
+        return st
+    kws.create_stream = create
+    return kws
+
+
+ALEXA = {"id": "alexa", "phrase": "Alexa", "agent": "household", "threshold": 0.25, "boost": 1.0, "check": True}
+
+
+def run_handler(wy, tmp_path, monkeypatch, *, first=(), willing=(), heard_words="Alexa", gate=None, chunks=1):
+    """Feed ``chunks`` chunks of audio to one wake handler; returns (handler, check calls). ``gate``: an asyncio.Event
+    the fake speech-to-text waits for (so a test sees what is sent before the check answers)."""
+    calls = []
+
+    async def fake_check(address, pcm, rate, timeout=wake.CHECK_TIMEOUT_S):
+        calls.append(len(pcm))
+        if gate is not None:
+            await gate.wait()
+        return heard_words
+    monkeypatch.setattr(wake, "check", fake_check)
+    spotter = types.SimpleNamespace(refresh=lambda: None, kws=_accepting(FakeKWS(first)),
+                                    lenient=_accepting(FakeKWS(willing)), phrases=[dict(ALEXA)],
+                                    check_address=("127.0.0.1", 1))
+    Handler = wake.make_handler(spotter, str(tmp_path / wake.HEARD_FILE))
+    return Handler(), calls
+
+
+def chunk(wy):
+    return wy.AudioChunk(rate=16000, width=2, channels=1, audio=b"\0\0" * 1024).event()
+
+
+def detections(h, wy):
+    return [e for e in h.written if wy.Detection.is_type(e.type)]
+
+
+async def _settle():
+    import asyncio
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+def test_a_maybe_wakes_at_once_and_the_verdict_follows(wy, tmp_path, monkeypatch):
+    import asyncio
+
+    async def go():
+        gate = asyncio.Event()
+        h, calls = run_handler(wy, tmp_path, monkeypatch, willing=["alexa"], gate=gate)
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        await h.handle_event(chunk(wy))
+        # sent before speech-to-text was even asked: nothing of the request after the name is held back
+        assert len(detections(h, wy)) == 1 and calls == []
+        await _settle()
+        assert calls == [2048]                                                  # the check runs alongside
+        row = json.loads((tmp_path / wake.HEARD_FILE).read_text())["heard"][-1]
+        assert row["how"] == "unconfirmed" and row["agent"] == "household" and row["wake"].endswith("-alexa")
+        assert not (tmp_path / wake.CONFIRM_FILE).exists()
+        gate.set()
+        await _settle()
+        verdict = json.loads((tmp_path / wake.CONFIRM_FILE).read_text())["verdicts"][-1]
+        assert verdict["wake"] == row["wake"] and verdict["confirmed"] is True and verdict["answered"] is True
+        assert "Alexa" not in json.dumps(verdict)                             # never the words
+        kinds = [e["kind"] for e in json.loads((tmp_path / wake.EVENTS_FILE).read_text())["events"]]
+        assert kinds == ["recheck"]
+        await h.handle_event(wy.AudioStop().event())
+        assert not [e for e in h.written if wy.NotDetected.is_type(e.type)]
+    asyncio.run(go())
+
+
+def test_not_the_name_is_noted_as_a_maybe_after_the_wake(wy, tmp_path, monkeypatch):
+    import asyncio
+
+    async def go():
+        h, _ = run_handler(wy, tmp_path, monkeypatch, willing=["alexa"], heard_words="Sun on the balcony")
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        await h.handle_event(chunk(wy))
+        await _settle()
+        assert len(detections(h, wy)) == 1
+        verdict = json.loads((tmp_path / wake.CONFIRM_FILE).read_text())["verdicts"][-1]
+        assert verdict["confirmed"] is False and verdict["answered"] is True
+        events = json.loads((tmp_path / wake.EVENTS_FILE).read_text())["events"]
+        assert [(e["kind"], e["answered"]) for e in events] == [("maybe", True)]
+    asyncio.run(go())
+
+
+def test_no_answer_from_speech_to_text_is_no_verdict(wy, tmp_path, monkeypatch):
+    import asyncio
+
+    async def go():
+        h, _ = run_handler(wy, tmp_path, monkeypatch, willing=["alexa"], heard_words=None)
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        await h.handle_event(chunk(wy))
+        await _settle()
+        verdict = json.loads((tmp_path / wake.CONFIRM_FILE).read_text())["verdicts"][-1]
+        assert verdict["confirmed"] is None and verdict["answered"] is False
+    asyncio.run(go())
+
+
+def test_the_first_spotter_still_wakes_with_no_second_check(wy, tmp_path, monkeypatch):
+    import asyncio
+
+    async def go():
+        h, calls = run_handler(wy, tmp_path, monkeypatch, first=["alexa"], willing=["alexa"])
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        await h.handle_event(chunk(wy))
+        await _settle()
+        assert len(detections(h, wy)) == 1 and calls == []
+        row = json.loads((tmp_path / wake.HEARD_FILE).read_text())["heard"][-1]
+        assert row["how"] == "spotter" and "wake" not in row and not (tmp_path / wake.CONFIRM_FILE).exists()
+        assert [e["kind"] for e in json.loads((tmp_path / wake.EVENTS_FILE).read_text())["events"]] == ["detect"]
+    asyncio.run(go())
+
+
+def test_test_mode_and_quiet_still_wake_nothing(wy, tmp_path, monkeypatch):
+    import asyncio
+    import time as _time
+
+    async def go(prepare):
+        for f in (wake.TEST_FILE, wake.QUIET_FILE, wake.HEARD_FILE):
+            (tmp_path / f).unlink(missing_ok=True)
+        prepare()
+        h, calls = run_handler(wy, tmp_path, monkeypatch, willing=["alexa"])
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        await h.handle_event(chunk(wy))
+        await _settle()
+        return h, calls
+    h, calls = asyncio.run(go(lambda: (tmp_path / wake.TEST_FILE).write_text(json.dumps({"until": _time.time() + 60}))))
+    assert detections(h, wy) == [] and calls == [] and h.hits and h.hits[0][2] == "willing"
+    h, calls = asyncio.run(go(lambda: (tmp_path / wake.QUIET_FILE).write_text(
+        json.dumps({"agents": {"household": _time.time() + 60}}))))
+    assert detections(h, wy) == [] and calls == [] and not (tmp_path / wake.HEARD_FILE).exists()
+
+
+def test_the_dashboard_reads_the_verdict(heard):
+    import asyncio
+    import time as _time
+    env, _ = heard
+    folder = wake_host.state_dir(env)
+    assert wake_host.CONFIRM_FILE == wake.CONFIRM_FILE and wake_host.UNCONFIRMED == "unconfirmed"
+    assert wake_host.verdict("w1", env) is None
+    assert asyncio.run(wake_host.wait_verdict("w1", 0.05, env)) is None             # none in time: answered
+    wake.note_verdict(str(folder / wake.CONFIRM_FILE), {"wake": "w1", "confirmed": False})
+    wake.note_verdict(str(folder / wake.CONFIRM_FILE), {"wake": "w2", "confirmed": True})
+    wake.note_verdict(str(folder / wake.CONFIRM_FILE), {"wake": "w3", "confirmed": None})
+    assert asyncio.run(wake_host.wait_verdict("w1", 0.05, env)) is False
+    assert asyncio.run(wake_host.wait_verdict("w2", 0.05, env)) is True
+    assert asyncio.run(wake_host.wait_verdict("w3", 0.05, env)) is None
+    old = _time.time() - wake.HEARD_S - 1
+    wake.note_verdict(str(folder / wake.CONFIRM_FILE), {"wake": "w4", "confirmed": True}, now=old)
+    wake.note_verdict(str(folder / wake.CONFIRM_FILE), {"wake": "w5", "confirmed": True})
+    assert wake_host.verdict("w4", env) is None
+
+
+def test_a_stop_word_heard_on_a_maybe_stops_a_timer_only_once_confirmed(heard):
+    import time as _time
+    env, write = heard
+    folder = wake_host.state_dir(env)
+    now = _time.time()
+    write({"agent": "household", "id": "okay_stop", "phrase": "Okay stop", "how": "unconfirmed", "wake": "s1", "at": now})
+    assert not wake_host.stop_heard(now - 1, env)                                     # no verdict yet: wait
+    wake.note_verdict(str(folder / wake.CONFIRM_FILE), {"wake": "s1", "confirmed": True})
+    assert wake_host.stop_heard(now - 1, env) and not wake_host.stop_heard(now - 1, env)
+    write({"agent": "household", "id": "okay_stop", "phrase": "Okay stop", "how": "unconfirmed", "wake": "s2",
+           "at": now + 1})
+    wake.note_verdict(str(folder / wake.CONFIRM_FILE), {"wake": "s2", "confirmed": False})
+    assert not wake_host.stop_heard(now - 1, env)                                     # not the phrase: never
+
+
+def _converse(heard, monkeypatch, tmp_path, verdict, text="what is on tonight"):
+    """One request after an unconfirmed wake, with ``verdict`` (True, False, None: none at all) for it."""
+    import time as _time
+    from aiohttp import web
+    from gateway import request_record as rr
+    from gateway import voice_converse as vc
+    from tests.unit.test_voice_converse import FakeClient, FakeLinks, _post, ev
+    env, write = heard
+    monkeypatch.setenv("HOME", env["HOME"])
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    monkeypatch.delenv("LOGOS_VOICE_AGENT", raising=False)
+    monkeypatch.setattr(wake_host, "CONFIRM_WAIT_S", 0.1)
+    links = FakeLinks(FakeClient([ev("run_completed", "Ten past four.")]))
+    records = rr.Records(None)
+
+    def app():
+        a = web.Application()
+        a["agent_links"] = links
+        vc.register(a)
+        a[rr.KEY] = records
+        return a
+    write({"agent": "gary", "phrase": "Alexa", "id": "alexa", "how": "unconfirmed", "wake": "w9", "at": _time.time()})
+    if verdict is not None:
+        wake.note_verdict(str(wake_host.state_dir(env) / wake.CONFIRM_FILE), {"wake": "w9", "confirmed": verdict})
+    status, out = _post(app, {"Authorization": f"Bearer {vc.token()}"},
+                        {"text": text, "device_id": "pe1", "conversation_id": "c1"})
+    assert status == 200
+    return out, links, records
+
+
+def test_not_the_name_is_answered_with_silence_and_the_agent_never_asked(heard, monkeypatch, tmp_path):
+    from gateway import request_record as rr
+    out, links, records = _converse(heard, monkeypatch, tmp_path, False)
+    assert out["speech"] == "" and out["continue"] is False and links.asked == [] and links._client.started == []
+    rec = records.rows[-1]
+    assert rec["outcome"] == "not_for_me" and rec["reason"] == rr.NOT_THE_NAME and rec["handled_by"] == "nobody"
+    assert "agent" not in [s["stage"] for s in rec["path"]]
+    assert "false wake" in rr.detail(rec, "Home")
+
+
+def test_a_confirmed_wake_or_none_in_time_is_answered(heard, monkeypatch, tmp_path):
+    from gateway import tts
+    for verdict in (True, None):
+        wake_host.forget()
+        out, links, _ = _converse(heard, monkeypatch, tmp_path, verdict)
+        assert tts.unmark(out["speech"])[0] == "Ten past four." and links.asked == ["gary"], verdict
+
+
+def test_nothing_heard_after_not_the_name_is_no_false_wake_for_the_tuning(heard, monkeypatch, tmp_path):
+    from gateway.stt import NOTHING_HEARD
+    out, links, _ = _converse(heard, monkeypatch, tmp_path, False, text=NOTHING_HEARD)
+    assert out["speech"] == "" and links.asked == []
+    assert not (wake_host.state_dir(heard[0]) / "signals.json").exists()
