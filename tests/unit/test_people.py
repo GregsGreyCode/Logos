@@ -418,6 +418,77 @@ def test_a_backup_that_does_not_read_back_deletes_nothing(world):
     assert "logos-home-ann" in rt.runner.vols and "ann" in rt.defined()
 
 
+def test_a_removal_that_stops_at_the_backup_leaves_them_as_they_were(world):
+    # 7 Dec: they were left suspended with their agent stopped and nothing to restore from.
+    rt, mgr = world["rt"], world["mgr"]
+    add_ann(world)
+    real = rt.runner.run
+
+    def full_disk(argv, *, input=None, text=True):
+        if "-czf" in argv:
+            return Completed(1, b"", b"tar: write error: No space left on device")
+        return real(argv, input=input, text=text)
+    rt.runner.run = full_disk
+    rt.ups.clear()
+    with pytest.raises(pp.PeopleError, match="nothing was deleted"):
+        mgr.remove("ann", "usr_admin")
+    assert auth_db.get_user_by_username("ann")["status"] == "active"
+    assert rt.downs[-1] == "ann" and rt.ups == ["ann"] and rt.phase("ann") == "Ready"      # started again
+    assert mgr.graveyard.get("ann") is None and not (mgr.graveyard.root / "ann").exists()
+    assert "logos-home-ann" in rt.runner.vols and "ann" in rt.defined()
+    rt.runner.run = real                                             # and Remove works once the disk has room
+    assert mgr.remove("ann", "usr_admin")["files"]["home.tar.gz"]
+    assert auth_db.get_user_by_username("ann")["status"] == "suspended"
+
+
+def test_someone_deleted_for_good_leaves_the_households_file(world):
+    # 7 Dec: the next person invited under that username was in their household, and one of its household admins.
+    from gateway import households as hh
+    rt, env, mgr, clock = world["rt"], world["env"], world["mgr"], world["clock"]
+    add_ann(world)
+    agents = {n: rt.load(n) for n in rt.defined()}
+    data = hh.materialise(env, agents)
+    rivers = hh.create(data, "The Rivers")
+    hh.move(data, "ann", rivers)
+    hh.set_admin(data, rivers, "ann", True, hh.homes_of(data, agents))
+    hh.write(env, data)
+    mgr.remove("ann", "usr_admin")
+    assert hh.read(env)["people"] == {"ann": rivers} and hh.admins_of(hh.read(env), rivers) == ["ann"]   # kept for a restore
+    clock["now"] += 31 * 86400
+    assert mgr.purge_due() == [{"username": "ann", "notes": []}]
+    assert hh.read(env)["people"] == {} and hh.admin_households(hh.read(env), "ann") == []
+
+
+def test_a_second_run_places_them_in_the_household_the_first_could_not(world):
+    # 7 Dec: the definition was written before the join failed, so the retry kept it, never joined and said all was well.
+    from gateway import households as hh
+    rt, env, mgr = world["rt"], world["env"], world["mgr"]
+    user = auth_db.create_user("ann@example.org", "ann", "x", display_name="Ann", status="pending")
+    auth_db.update_user(user["id"], status="active")
+    opts = {"chat": True, "calendar": True, "household": True, "household_id": "rivers", "email": True}
+    mgr.accept_accounts("ann", "Ann", "a long password", opts)
+    steps = {s["id"]: s for s in mgr.set_up_agent("ann", "Ann", opts)}       # the household was deleted meanwhile
+    assert steps["definition"]["state"] == "failed" and "no such household" in steps["definition"]["detail"]
+    assert steps["agent"]["state"] == "skipped" and "ann" not in rt.defined() and rt.ups == []
+    agents = {n: rt.load(n) for n in rt.defined()}
+    data = hh.materialise(env, agents)
+    hh.create(data, "The Rivers")
+    hh.write(env, data)
+    steps = {s["id"]: s for s in mgr.set_up_agent("ann", "Ann", opts)}
+    assert steps["definition"]["state"] == "ok" and steps["agent"]["state"] == "ok"
+    assert hh.homes(env, {n: rt.load(n) for n in rt.defined()})["ann"] == "rivers"
+    # A definition from an earlier run, and their place lost: the next run puts them back.
+    data = hh.read(env)
+    del data["people"]["ann"]
+    hh.write(env, data)
+    before = hh.path(env).read_text()
+    steps = {s["id"]: s for s in mgr.set_up_agent("ann", "Ann", opts)}
+    assert steps["definition"]["detail"] == "Kept from before" and hh.read(env)["people"]["ann"] == "rivers"
+    stamp = hh.path(env).stat().st_mtime_ns
+    mgr.set_up_agent("ann", "Ann", opts)                                     # placed already: nothing is written
+    assert hh.path(env).stat().st_mtime_ns == stamp and before != hh.path(env).read_text()
+
+
 # ── the calendar's own part (runs the real setup script on a folder) ───────────────────────────
 
 def test_calendar_remove_and_purge(tmp_path):

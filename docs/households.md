@@ -191,7 +191,15 @@ their household's name.
 
 Known limits: someone set up by hand (in `agents/`) and moved out of the first household still has their chat id in
 `agents/household.local.yaml`'s `allowed_users` (Logos cannot tell which id is theirs); take it out by hand. A removed
-person stays in the households file, so a restore puts them back where they were.
+person stays in the households file, so a restore puts them back where they were; when they are deleted for good
+(30 days later) they are taken out of it, so the same username given to someone new starts with no household and no
+household-admin rights of theirs.
+
+A households file that is there and cannot be read (a slip in a hand edit) is not treated as no file: the walls stand
+with nobody inside any household (nobody sees across households, and Settings › Households lists none), every change
+is refused with the reason, and nothing is written over the file. Mend it by hand, or put back `households.json.bak`
+beside it: the file as it was before the last change. Add-ons and the household agents' people are left as they are
+meanwhile.
 
 ## Deploying
 

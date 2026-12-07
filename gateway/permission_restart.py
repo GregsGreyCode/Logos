@@ -6,6 +6,7 @@ the page says so in a banner for each agent, and whoever manages Logos presses R
 
     POST /api/v2/permissions/restart   {agent, household?, when_idle?}   start it (202), or say why not (409)
     GET  /api/v2/permissions/restart?agent=…                             how that is going
+    POST /api/v2/permissions/restart/cancel {agent, household?}          stop waiting for it to be idle
     POST /api/v2/permissions/discard   {agent, household?}               undo what waits (each cell put back)
 
 It is the same restart as on an agent's own settings page (gateway/agent_settings_api.py: the same job list, so one
@@ -16,7 +17,11 @@ nobody has to wait for one. Nothing here restarts an agent by itself: only the a
 the server works out, never what the browser said alone).
 
 - Only when the agent is idle. In the middle of a reply the answer is 409 ``agent_busy``; the page then offers
-  "Restart when idle" (``when_idle: true``), which waits for it, half an hour at most.
+  "Restart when idle" (``when_idle: true``), which waits for it, half an hour at most. While it only waits it holds
+  nothing (7 Dec: it held the one-restart-at-a-time place, so for half an hour no agent could be stopped, started or
+  restarted): its job is ``queued``, which the page is shown as "waiting", and it takes the place only when it
+  restarts. It ends at once when it is cancelled (POST …/restart/cancel), when its agent is stopped, when the
+  agent's settings are applied or another restart of it is asked for, and when what waited is discarded.
 - When it comes back, what waited is in force (``up`` notes it in the table), and the agent's people are told.
 - When it does not, Logos sets it up again as it was (``up --permissions-as-built``), the changes stay waiting, and
   the banner says why.
@@ -44,6 +49,7 @@ logger = logging.getLogger(__name__)
 IDLE_WAIT_S = 1800.0         # how long "Restart when idle" waits for the agent to be idle
 TAKE: tuple = ()                 # every `up` takes what waits
 AS_BUILT = ("--permissions-as-built",)
+QUEUED = "queued"            # waiting for the agent to be idle: not one of A.RUNNING, so nothing else waits for it
 TOOK_S = 60.0                # how often the dashboard looks for what a restart from elsewhere took
 ADMIN_ONLY = {"error": "forbidden",
               "message": "Only your household's admin or whoever manages Logos restarts an agent from here."}
@@ -67,6 +73,8 @@ def states(app: Any, names: List[str]) -> Dict[str, dict]:
 
 def view_of(job: Optional[Mapping[str, Any]]) -> dict:
     out = A.job_view(job)
+    if out.get("state") == QUEUED:
+        out.update(state="waiting", can_cancel=True)        # to the page it waits, as before; it may be cancelled
     if job and job.get("reason"):
         out["reason"] = job["reason"]
     return out
@@ -76,6 +84,21 @@ def manages(grid: Mapping[str, Any], name: str) -> bool:
     """This person may change this agent here: the grid shown is of a household they manage (``admin``, as
     permissions.view works it out) and the agent is one of it."""
     return bool(grid.get("admin")) and any(a["name"] == name for a in grid.get("agents") or [])
+
+
+def _taken(app: Any, but: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """The agent that is stopping, starting or restarting just now (the one place), or None."""
+    return next((n for d_ in (jobs_of(app), app.get("agent_power_jobs") or {}) for n, j in d_.items()
+                 if j is not but and j.get("state") in A.RUNNING), None)
+
+
+def cancel(app: Any, name: str, message: str = "") -> bool:
+    """End a restart that only waits for its agent to be idle. True when there was one."""
+    job = jobs_of(app).get(name)
+    if not job or job.get("state") != QUEUED:
+        return False
+    job.update(state="failed", reason="cancelled", message=message or "Not restarted. The changes are still waiting.")
+    return True
 
 
 def waiting_for(grid: Mapping[str, Any], name: str) -> Optional[Dict[str, Any]]:
@@ -102,17 +125,37 @@ async def run(app: Any, runtime: Any, name: str, waited: Mapping[str, Any], job:
     up = app.get("permissions_up") or A.run_up
     try:
         deadline = time.monotonic() + IDLE_WAIT_S
-        while await _busy(app, runtime, name):
-            if not when_idle:
-                job.update(state="failed", reason="agent_busy",
-                           message=f"{shown} started a reply, so it was not restarted. The changes are still waiting.")
+        while True:
+            if when_idle and (job.get("state") != QUEUED or jobs_of(app).get(name) is not job):
+                # Cancelled, or the agent's settings were applied or another restart of it asked for meanwhile.
+                if job.get("state") == QUEUED:
+                    job.update(state="failed", reason="cancelled", message="Not restarted: another restart took its place.")
                 return
+            if await _busy(app, runtime, name):
+                if not when_idle:
+                    job.update(state="failed", reason="agent_busy",
+                               message=f"{shown} started a reply, so it was not restarted. The changes are still waiting.")
+                    return
+                waits = f"Waiting for {shown} to be idle…"
+            elif not when_idle:
+                break                                   # Restart now: the place is its own since the press
+            elif await asyncio.to_thread(runtime.is_stopped, name):
+                if job.get("state") == QUEUED:
+                    job.update(state="failed", reason="stopped",
+                               message=f"{shown} was stopped, so it was not restarted. The changes stay waiting until it is started.")
+                return
+            elif job.get("state") != QUEUED or jobs_of(app).get(name) is not job:
+                continue                                # cancelled while that was looked at: said at the top
+            elif _taken(app, job):
+                waits = "Waiting for another agent to finish restarting…"
+            else:
+                break                                   # idle and the place is free: taken just below, with no await between
             if time.monotonic() > deadline:
                 job.update(state="failed", reason="agent_busy",
                            message=f"{shown} was busy for {int(IDLE_WAIT_S // 60)} minutes, so it was not restarted. "
                                    "The changes are still waiting.")
                 return
-            job.update(state="waiting", message=f"Waiting for {shown} to be idle…")
+            job.update(message=waits)
             await asyncio.sleep(A.POLL_S)
         job.update(state="restarting", message=f"Restarting {shown} with the new permissions: about a minute without replies.")
         rc = await up(runtime, name, job, TAKE)
@@ -187,17 +230,26 @@ async def handle_restart(request: web.Request) -> web.Response:
         return _err(409, "nothing_waiting", "Nothing is waiting for that agent to restart.")
     shown = waited["display_name"]
     jobs = jobs_of(request.app)
-    other = next((n for d_ in (jobs, request.app.get("agent_power_jobs") or {}) for n, j in d_.items()
-                  if j.get("state") in A.RUNNING), None)
-    if other:
-        return _err(409, "busy", "An agent is restarting already. Try again when it is back.", agent=other)
+    # One at a time. The place is looked for and taken in one go, after everything that is waited for (7 Dec: the
+    # look came first, so two presses at once both found it free and two `up`s ran together). A restart that waits
+    # for idle takes it only when it restarts (run).
+    def taken() -> Optional[web.Response]:
+        other = _taken(request.app)
+        if other and (not when_idle or other == name):
+            return _err(409, "busy", "An agent is restarting already. Try again when it is back.", agent=other)
+        return None
+    if taken() is not None:
+        return taken()
     if await asyncio.to_thread(runtime.is_stopped, name):
         return _err(409, "stopped", f"{shown} is stopped. Start it first; the changes stay waiting until then.")
     if not when_idle and await _busy(request.app, runtime, name):
         return _err(409, "agent_busy", f"{shown} is in the middle of a reply, so it was not restarted. "
                                        "It can be restarted as soon as it is idle.")
-    job = {"state": "waiting", "message": "Starting…", "started": time.time(), "finished": None, "lines": [],
-           "by": user["username"], "permissions": True, "household": grid.get("household")}
+    if taken() is not None:                             # no await from here to the place being taken
+        return taken()
+    cancel(request.app, name, "Not restarted: another restart took its place.")      # one that only waited for idle
+    job = {"state": QUEUED if when_idle else "restarting", "message": "Starting…", "started": time.time(),
+           "finished": None, "lines": [], "by": user["username"], "permissions": True, "household": grid.get("household")}
     jobs[name] = job
 
     async def told() -> None:
@@ -208,6 +260,30 @@ async def handle_restart(request: web.Request) -> web.Response:
     tasks.add(task)
     task.add_done_callback(tasks.discard)
     return web.json_response(view_of(job), status=202)
+
+
+@rbac.require_admin("permissions_edit", body=ADMIN_ONLY)
+async def handle_cancel(request: web.Request) -> web.Response:
+    """POST /api/v2/permissions/restart/cancel: stop waiting for the agent to be idle. Nothing is restarted and what
+    waits stays waiting. A restart that has begun cannot be cancelled (409)."""
+    got = await _context(request)
+    if isinstance(got, web.Response):
+        return got
+    user, runtime, listed, body = got
+    name = str(body["agent"])
+    try:
+        grid = await asyncio.to_thread(P.view, runtime, listed, user, str(body.get("household") or "") or None)
+    except PermissionError:
+        return _err(403, "forbidden", NOT_YOURS)
+    if not manages(grid, name):
+        return _err(403, "forbidden", NOT_YOURS)
+    job = jobs_of(request.app).get(name)
+    if job and job.get("permissions") and job.get("state") in A.RUNNING:
+        return _err(409, "restarting", "It is restarting now, which cannot be stopped halfway.")
+    if not (job and job.get("permissions") and cancel(request.app, name, "Not restarted: you stopped the wait. "
+                                                                         "The changes are still waiting.")):
+        return _err(409, "nothing_waiting", "Nothing is waiting for that agent to be idle.")
+    return web.json_response(view_of(job))
 
 
 async def tell_took(app: Any, runtime: Any, by: Optional[Mapping[str, Mapping[str, str]]] = None) -> int:
@@ -295,6 +371,7 @@ async def handle_discard(request: web.Request) -> web.Response:
     if (jobs_of(request.app).get(name) or {}).get("state") in A.RUNNING:
         return _err(409, "restarting", "It is restarting with these changes now.")
     apply = request.app.get("permissions_apply") or P.apply_services
+    queued = jobs_of(request.app).get(name) if (jobs_of(request.app).get(name) or {}).get("state") == QUEUED else None
 
     def work() -> Dict[str, Any]:
         grid = P.view(runtime, listed, user, str(body.get("household") or "") or None)
@@ -315,6 +392,10 @@ async def handle_discard(request: web.Request) -> web.Response:
             return _err(400, "refused", str(e))
         except RuntimeError as e:
             return _err(502, "not_applied", f"Nothing was changed: {e}.")
+    if queued is not None and jobs_of(request.app).get(name) is queued and waiting_for(out, name) is None:
+        # A restart that waited for idle has nothing left to restart for: it ends, and the page shows none.
+        cancel(request.app, name, "Not restarted: what waited was discarded.")
+        jobs_of(request.app).pop(name, None)
     try:
         from gateway import permission_notices as pn
         if out.get("done"):
@@ -335,6 +416,7 @@ async def handle_discard(request: web.Request) -> web.Response:
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_post("/api/v2/permissions/restart", require_csrf(handle_restart))
+    app.router.add_post("/api/v2/permissions/restart/cancel", require_csrf(handle_cancel))
     app.router.add_get("/api/v2/permissions/restart", handle_restart_get)
     app.router.add_post("/api/v2/permissions/discard", require_csrf(handle_discard))
     app.on_startup.append(start)

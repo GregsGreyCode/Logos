@@ -403,3 +403,14 @@ def test_named_without_a_household_agent():
     assert next(c for c in got["columns"] if c["id"] == "home")["title"] == "The household agent"
     assert got["rows"][0]["cells"]["home"]["full"] == "The household agent never reads your email."
     assert rows[0]["cells"]["home"]["full"].startswith("{home}")                 # the table itself is left as it was
+
+
+def test_someone_outside_your_household_who_uses_your_agent_is_named(tmp_path):
+    # 7 Dec: only owners in your household were counted, so the page said "you alone" of what the other one opens too.
+    agents = {n: dict(a) for n, a in AGENTS.items()}
+    assert "you alone" in live.shared_agent(_setup(tmp_path, agents=agents)[0])["brain"]["household"]["full"]
+    agents["ann"] = {**agents["ann"], "owners": ["ann", "dan"]}             # Dan is in no household
+    out = live.shared_agent(_setup(tmp_path, agents=agents)[0])
+    for row, cell in out.items():
+        assert "you alone" not in cell["household"]["full"] and "Only you use" not in cell["household"]["full"], row
+        assert "You share Ann's agent with dan" in cell["household"]["full"], row

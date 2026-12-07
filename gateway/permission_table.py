@@ -48,12 +48,15 @@ alerts service is given :func:`alerts_off` in a file beside its config (gateway/
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
+
+logger = logging.getLogger(__name__)
 
 LEVEL_IDS = ("none", "read", "suggest", "tell", "act")
 LOG_KEEP = 50
@@ -102,19 +105,64 @@ def _clean(raw: Any) -> Dict[str, Any]:
             **({"routines": routines} if routines else {}), **({"took": took} if took else {})}
 
 
-def load(env: Mapping[str, str], hid: str) -> Dict[str, Any]:
-    """The household's table (``{"agents": {}, "log": []}`` with none, or one that cannot be read). Never raises."""
+class Unreadable(RuntimeError):
+    """A household's table is there but cannot be read (not JSON, not a table, no permission). Nothing is written on
+    top of it: the message is for whoever was changing something ("Nothing was changed: …")."""
+
+    def __init__(self, hid: str) -> None:
+        super().__init__("the permissions of this household could not be read")
+        self.hid = hid
+
+
+_WARNED: set = set()        # the files already said to be unreadable, once each until they read again
+
+
+def _read(env: Mapping[str, str], hid: str) -> Optional[Dict[str, Any]]:
+    """The table as it is on disk, cleaned; None with no file. :class:`Unreadable` for one that is there and cannot
+    be read."""
+    path = _file(env, hid)
     try:
-        return _clean(json.loads(_file(env, hid).read_text()))
+        raw = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        raise Unreadable(hid) from e
+    if not isinstance(raw, dict):
+        raise Unreadable(hid)
+    _WARNED.discard(str(path))
+    return _clean(raw)
+
+
+def load(env: Mapping[str, str], hid: str, strict: bool = False) -> Dict[str, Any]:
+    """The household's table (``{"agents": {}, "log": []}`` with none).
+
+    ``strict``, for whoever is about to save: a table that is there and cannot be read raises :class:`Unreadable`
+    (7 Dec: it came back empty, the change was saved on top of it and every lowered cell of the household was gone,
+    the ``.bak`` one save later). Without it nothing is raised and such a table reads as empty, as before, with a
+    warning in the log once: what is enforced is then each agent's definition. Whether an unreadable table should
+    instead refuse everything is still to be decided by the owner; nothing here changes what the readers do."""
+    try:
+        return _read(env, hid) or {"agents": {}, "log": []}
+    except Unreadable:
+        if strict:
+            raise
+        path = str(folder(env) / f"{hid}.json")
+        if path not in _WARNED:
+            _WARNED.add(path)
+            logger.warning("permissions: %s cannot be read: this household's lowered permissions are NOT in force "
+                           "until it is put right (its last good copy may be %s.bak)", path, path)
+        return {"agents": {}, "log": []}
     except (OSError, ValueError):
         return {"agents": {}, "log": []}
 
 
 def save(env: Mapping[str, str], hid: str, data: Mapping[str, Any]) -> None:
-    """Write it whole, atomically (a temporary file, then a rename); the one before is kept as ``<hid>.json.bak``."""
+    """Write it whole, atomically (a temporary file, then a rename); the one before is kept as ``<hid>.json.bak``.
+    Never on top of a table that cannot be read (:class:`Unreadable`), and such a file is never copied over the
+    ``.bak``, which may be the last good one."""
     path = _file(env, hid)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if path.exists():
+    if _read(env, hid) is not None:
         shutil.copy2(path, path.with_suffix(".json.bak"))
         os.chmod(path.with_suffix(".json.bak"), 0o600)
     tmp = path.with_suffix(".json.tmp")
@@ -124,6 +172,16 @@ def save(env: Mapping[str, str], hid: str, data: Mapping[str, Any]) -> None:
         f.write("\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
+
+
+def _for_writing(env: Mapping[str, str], hid: str, what: str) -> Optional[Dict[str, Any]]:
+    """The table for a writer that is not a person's change (`up`, the dashboard's look): None, with a line in the
+    log, when it cannot be read, so that household is left as it is and the others are still done."""
+    try:
+        return load(env, hid, strict=True)
+    except Unreadable:
+        logger.warning("permissions: %s.json cannot be read, so %s was not written down for it", hid, what)
+        return None
 
 
 def households(env: Mapping[str, str]) -> List[str]:
@@ -521,7 +579,9 @@ def note_built(env: Mapping[str, str], agent: str, role: str = "person", as_buil
     it was last built; only its routines match what was chosen (they always do)."""
     moved: List[Dict[str, str]] = []
     for hid in households(env):
-        data = load(env, hid)
+        data = _for_writing(env, hid, f"what {agent} was built with")
+        if data is None:
+            continue
         want = _sandbox_part((data.get("agents") or {}).get(agent))
         have = _sandbox_part((data.get("sandbox") or {}).get(agent))
         if as_built:
@@ -556,7 +616,9 @@ def note_routines(env: Mapping[str, str], agent: str) -> None:
     """The running agent's routines were just matched to what was chosen (``sync_permission_jobs``): nothing of them
     waits."""
     for hid in households(env):
-        data = load(env, hid)
+        data = _for_writing(env, hid, f"the routines of {agent}")
+        if data is None:
+            continue
         want = _job_part(_sandbox_part((data.get("agents") or {}).get(agent)))
         if routine_levels(data, agent) == want:
             continue
@@ -571,7 +633,9 @@ def take_took(env: Mapping[str, str], skip: Any = ()) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try:
         for hid in households(env):
-            data = load(env, hid)
+            data = _for_writing(env, hid, "what a restart took")
+            if data is None:
+                continue
             took = data.get("took") or []
             mine = [e for e in took if e.get("agent") not in skip]
             if not mine:

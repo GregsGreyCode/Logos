@@ -427,9 +427,13 @@ function restartBanner(ctx, name) {
   else status.textContent = `${n === 1 ? '1 change is' : `${n} changes are`} waiting for ${shown} to restart`;
   const btn = (text, cls, fn) => { const b = h('button', { type: 'button', class: `btn small ${cls}` }, text); b.addEventListener('click', fn); return b; };
   const buttons = [];
+  // While it only waits for the agent to be idle it can be stopped (7 Dec: the wait is up to half an hour); what
+  // waits stays waiting, and both ways to restart are offered again.
+  const stoppedWait = job.reason === 'cancelled';
+  if (running && job.can_cancel) buttons.push(btn('Cancel', 'ghost perm-restart-cancel', () => ctx.cancel(name)));
   if (w && !running) {
-    buttons.push(btn(job.state === 'failed' && job.reason !== 'agent_busy' ? 'Try again' : 'Restart now', 'apply-restart perm-restart-now', () => ctx.restart(name, false)));
-    if (busy || job.reason === 'agent_busy') buttons.push(btn('Restart when idle', 'perm-restart-idle', () => ctx.restart(name, true)));
+    buttons.push(btn(job.state === 'failed' && job.reason !== 'agent_busy' && !stoppedWait ? 'Try again' : 'Restart now', 'apply-restart perm-restart-now', () => ctx.restart(name, false)));
+    if (busy || job.reason === 'agent_busy' || stoppedWait) buttons.push(btn('Restart when idle', 'perm-restart-idle', () => ctx.restart(name, true)));
     buttons.push(btn('Discard', 'ghost perm-restart-discard', () => ctx.discard(name)));
   }
   const bar = h('div', { class: 'apply-bar', hidden: running ? null : '' }, h('span', { class: 'apply-fill',
@@ -529,6 +533,13 @@ export function permissionsPage(body) {
     if (r && r.status === 409 && out.error === 'agent_busy') { delete ctx.jobs[name]; ctx.busy[name] = out.message; drawBanners(); return; }
     ctx.jobs[name] = { state: 'failed', message: out.message || 'It could not be restarted just now. The changes are still waiting.' };
     drawBanners();
+  };
+  ctx.cancel = async (name) => {
+    const r = await api(`${PATH}/restart/cancel`, { method: 'POST', body: { agent: name, household: hid() } }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    if (!alive) return;
+    if (r && r.ok) { clearTimeout(poll); poll = null; ctx.jobs[name] = out; drawBanners(); return; }
+    say(out.message || 'That could not be stopped just now.');
   };
   ctx.discard = async (name) => {
     const w = (ctx.d.waiting || []).find((x) => x.agent === name);

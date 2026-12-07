@@ -69,8 +69,20 @@ _BACKS = {
 _BACKS_ALSO = {"timer": ("cron", "remind", "schedule", "calendar", "event")}
 
 
+#: Every tool named in :data:`_BACKS`, longest first, to find at the end of a prefixed name.
+_KNOWN = sorted({t for tools in _BACKS.values() for t in tools}, key=len, reverse=True)
+
+
 def _bare(tool: Any) -> str:
-    return str(tool or "").strip().lower().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    """The tool's own name. Hermes, whose events these are, names an MCP tool ``mcp_<server>_<tool>``
+    ("mcp_house_set_lights"; the tests had only "mcp__house__set_lights", so until 7 Dec no real house call backed
+    anything: a true "I've turned the lights off" was held back, or the turn asked again and done twice)."""
+    name = str(tool or "").strip().lower().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    if name.startswith("mcp_"):
+        for known in _KNOWN:
+            if name.endswith("_" + known):
+                return known
+    return name
 
 
 def families_of(tool: Any) -> FrozenSet[str]:
@@ -211,9 +223,15 @@ _VAGUE_DOING = _c(rf"^{_LEAD}(?:{_ME}\s+)?(?:send(?:ing)?|sent|start(?:ing|ed))\
 _ANY_ROBOT = _c(rf"\b(?:{_ROBOT}|{_VAC_ING}|{_FR_ROBOT})\b")
 
 
+def _plain(text: Any) -> str:
+    """The text with a typographic apostrophe as a plain one: every pattern here is written with "'" ("I've", "j'ai"),
+    and "I’ve turned off the lights" went past them all (7 Dec)."""
+    return str(text or "").replace("’", "'").replace("‘", "'")
+
+
 def _clauses(text: str) -> List[str]:
     out: List[str] = []
-    for sentence in _SENTENCE.findall(str(text or "")):
+    for sentence in _SENTENCE.findall(_plain(text)):
         if _NOT_A_CLAIM.search(sentence):
             continue                                    # the whole sentence asks, offers, refuses or looks ahead
         for clause in _CLAUSE.split(sentence):
@@ -226,6 +244,7 @@ def _clauses(text: str) -> List[str]:
 def claims(text: str, asked: str = "") -> List[str]:
     """The families of house action ``text`` says the agent just did or is doing, in :data:`FAMILIES` order."""
     found: Set[str] = set()
+    text = _plain(text)
     clauses = _clauses(text)
     for clause in clauses:
         for family, patterns in _CLAIMS.items():

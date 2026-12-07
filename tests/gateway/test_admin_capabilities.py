@@ -900,7 +900,8 @@ def test_every_household_route_is_tested_with_its_household(app):
     assert how == {"PUT /api/v2/permissions": "handler", "PUT /api/v2/speaker/button": "route",
                    "GET /api/v2/house/switches": "route", "PUT /api/v2/house/switches": "route",
                    "POST /api/v2/voice-learn/wake/reset": "route", "POST /api/v2/permissions/restart": "handler",
-                   "POST /api/v2/permissions/discard": "handler", "GET /api/v2/people": "handler",
+                   "POST /api/v2/permissions/discard": "handler", "POST /api/v2/permissions/restart/cancel": "handler",
+                   "GET /api/v2/people": "handler",
                    "GET /api/v2/people/{username}": "route", "PUT /api/v2/people/{username}/household-admin": "route"}
 
 
@@ -964,9 +965,10 @@ def test_restart_and_discard_its_households_admin_only(two, monkeypatch):
         return None
     monkeypatch.setattr(pn, "tell", quiet)
     routes = [("POST", "/api/v2/permissions/restart", pr.handle_restart),
+              ("POST", "/api/v2/permissions/restart/cancel", pr.handle_cancel),          # 7 Dec: stop waiting for idle
               ("POST", "/api/v2/permissions/discard", pr.handle_discard)]
     items = {"permissions_apply": lambda rt: "applied"}
-    for path in ("restart", "discard"):
+    for path in ("restart", "restart/cancel", "discard"):
         url = f"/api/v2/permissions/{path}"
         s, _ = hit(routes, ANN, "POST", url, {"agent": "sam", "household": "rivers"}, items)
         assert s == 403, path                                 # another household's agent
@@ -978,6 +980,7 @@ def test_restart_and_discard_its_households_admin_only(two, monkeypatch):
         assert s == 403, path
     # Her own household's agent with nothing waiting: allowed past the checks.
     assert hit(routes, ANN, "POST", "/api/v2/permissions/restart", {"agent": "bob"}, items)[0] == 409
+    assert hit(routes, ANN, "POST", "/api/v2/permissions/restart/cancel", {"agent": "bob"}, items)[0] == 409
     assert hit(routes, ANN, "POST", "/api/v2/permissions/discard", {"agent": "bob"}, items)[0] == 200
     assert hit(routes, GARY, "POST", "/api/v2/permissions/discard", {"agent": "sam", "household": "rivers"}, items)[0] == 200
 

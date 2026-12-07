@@ -351,6 +351,8 @@ async def handle_pin_remove(request: web.Request) -> web.Response:
     user = _me(request)
     if user is None:
         return _no("unauthenticated", "Sign in again.", 403)
+    if passkeys._limited(request, 10):              # it checks the password: no more guesses than setting one (7 Dec)
+        return _no("rate_limited", passkeys.SLOW_DOWN, 429)
     b = await passkeys._body(request)
     refused = _recent(request, user, b)
     if refused is not None:

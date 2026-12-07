@@ -15,6 +15,7 @@ from gateway.auth.tokens import (
     ACCESS_TOKEN_TTL,
     REFRESH_TOKEN_TTL,
     clear_auth_cookies,
+    decode_access_token_expired_too,
     hash_refresh_token,
     issue_access_token,
     new_sid,
@@ -26,6 +27,21 @@ logger = logging.getLogger(__name__)
 
 _LOCKOUT_MAX_FAILURES = 10
 _LOCKOUT_DURATION_MS  = 15 * 60 * 1000   # 15 minutes
+
+
+DISPLAY_NAME_RULE = "A name is up to 60 characters on one line, without < or >."
+
+
+def clean_display_name(value) -> Optional[str]:
+    """A display name as it may be stored, or None: the rule of the People screen (gateway/people.py
+    check_new_person), for every route that writes one. It is read into other people's agents (their calendars'
+    labels), so until 7 Dec any member could put lines of their own there through PATCH /users/me."""
+    if not isinstance(value, str):
+        return None
+    name = value.strip()
+    if not name or len(name) > 60 or any(c in name for c in "\n\r\t<>"):
+        return None
+    return name
 
 
 def _now_ms() -> int:
@@ -100,7 +116,7 @@ async def handle_register(request: web.Request) -> web.Response:
     Rate-limited and under an email-enumeration-safe response shape.
     """
     ip = request.remote or "unknown"
-    if not check_rate_limit(ip, max_requests=8, window=60):
+    if not check_rate_limit(ip, max_requests=8, window=60, scope="register"):
         return web.json_response({"error": "rate_limited"}, status=429)
 
     settings = auth_db.get_platform_settings()
@@ -117,13 +133,16 @@ async def handle_register(request: web.Request) -> web.Response:
     email        = (body.get("email") or "").strip().lower()
     username     = (body.get("username") or "").strip()
     password     = body.get("password") or ""
-    display_name = (body.get("display_name") or username).strip() or None
+    display_name = body.get("display_name") or username
 
     # Basic validation — aligns with the /setup wizard's admin creation.
     if not email or "@" not in email or len(email) > 254:
         return web.json_response({"error": "invalid_email"}, status=400)
     if not username or not username.replace("_", "").replace("-", "").isalnum() or len(username) > 64:
         return web.json_response({"error": "invalid_username"}, status=400)
+    display_name = clean_display_name(display_name)
+    if display_name is None:
+        return web.json_response({"error": "invalid_display_name", "message": DISPLAY_NAME_RULE}, status=400)
     if _too_short(password):
         return _too_short_response()
 
@@ -177,7 +196,7 @@ async def handle_register(request: web.Request) -> web.Response:
 
 async def handle_login(request: web.Request) -> web.Response:
     ip = request.remote or "unknown"
-    if not check_rate_limit(ip, max_requests=30, window=60):
+    if not check_rate_limit(ip, max_requests=30, window=60, scope="login"):
         return web.json_response({"error": "rate_limited"}, status=429)
 
     try:
@@ -264,16 +283,23 @@ def issue_session(request: web.Request, user: dict, sid: str = "") -> tuple[str,
 
 
 async def handle_logout(request: web.Request) -> web.Response:
+    """Signing out ends the session on the server: its refresh tokens are revoked, by the cookie and by the session's
+    name in the access token (7 Dec: the cookie never came here, so a copied refresh token stayed good for a week;
+    and the route is public, so nothing was written in the audit log either)."""
     raw_refresh = request.cookies.get("refresh_token")
     if raw_refresh:
         try:
             auth_db.revoke_refresh_token(hash_refresh_token(raw_refresh))
         except Exception:
             pass
-
-    user = request.get("current_user")
-    if user:
-        auth_db.write_audit_log(user.get("sub"), "logout", ip_address=request.remote)
+    token = request.cookies.get("access_token")
+    user = decode_access_token_expired_too(token) if token else None
+    if user and user.get("sub"):
+        try:
+            auth_db.revoke_session_tokens(str(user.get("sid") or ""))
+            auth_db.write_audit_log(user["sub"], "logout", ip_address=request.remote)
+        except Exception:
+            logger.exception("logout: the session could not be ended on the server")
 
     resp = web.Response(status=204)
     clear_auth_cookies(resp)
@@ -349,9 +375,16 @@ async def handle_users_me_patch(request: web.Request) -> web.Response:
         auth_db.update_user_settings(user_payload["sub"], **settings_fields)
 
     if "display_name" in body:
-        auth_db.update_user(user_payload["sub"], display_name=body["display_name"])
+        name = clean_display_name(body["display_name"])
+        if name is None:
+            return web.json_response({"error": "invalid_display_name", "message": DISPLAY_NAME_RULE}, status=400)
+        auth_db.update_user(user_payload["sub"], display_name=name)
 
     if "new_password" in body:
+        # It checks the password, so it is limited as signing in is (7 Dec: it gave unlimited guesses to whoever
+        # held an unlocked session).
+        if not check_rate_limit(request.remote or "unknown", max_requests=10, window=60, scope="password"):
+            return web.json_response({"error": "rate_limited"}, status=429)
         current_password = body.get("current_password", "")
         new_password     = body.get("new_password", "")
         if not current_password or not new_password:
@@ -431,6 +464,8 @@ async def handle_users_post(request: web.Request) -> web.Response:
 
     if _too_short(body["password"]):
         return _too_short_response()
+    if body.get("display_name") is not None and clean_display_name(body["display_name"]) is None:
+        return web.json_response({"error": "invalid_display_name", "message": DISPLAY_NAME_RULE}, status=400)
     if auth_db.get_user_by_email(body["email"]):
         return web.json_response({"error": "email_exists"}, status=409)
 
@@ -445,7 +480,7 @@ async def handle_users_post(request: web.Request) -> web.Response:
         username=body["username"],
         password_hash=hash_password(body["password"]),
         role=role,
-        display_name=body.get("display_name"),
+        display_name=clean_display_name(body.get("display_name")),
     )
     auth_db.write_audit_log(
         request["current_user"]["sub"], "create_user",
@@ -470,6 +505,10 @@ async def handle_users_patch(request: web.Request) -> web.Response:
         return web.json_response({"error": "invalid_json"}, status=400)
 
     updates = {f: body[f] for f in ("role", "status", "display_name") if f in body}
+    if "display_name" in updates:
+        updates["display_name"] = clean_display_name(updates["display_name"])
+        if updates["display_name"] is None:
+            return web.json_response({"error": "invalid_display_name", "message": DISPLAY_NAME_RULE}, status=400)
     if "role" in updates:
         updates["role"] = normalize_role(updates["role"])
         if not updates["role"]:

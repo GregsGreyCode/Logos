@@ -131,7 +131,9 @@ def listing(rt: Any, env: Mapping[str, str]) -> Dict[str, Any]:
                                 for p in hh.members(homes, hid)]})
     outside = [{"username": u, "display_name": d} for u, d in sorted(names.items(), key=lambda x: x[1].lower())
                if u not in homes]
+    # ``broken``: the file is there and cannot be read (hh.read): why nothing is listed and nothing can be changed.
     return {"households": out, "outside": outside, "walls": data is not None, "saved": hh.read(env) is not None,
+            "broken": hh.broken_why(env) if (data or {}).get("broken") else "",
             "addons": [{"id": k, "label": v, "first_only": hh.FIRST_ONLY.get(k, "")} for k, v in hh.ADDONS.items()]}
 
 

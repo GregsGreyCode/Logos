@@ -71,6 +71,15 @@ def decode_access_token(token: str) -> Optional[dict]:
         return None
 
 
+def decode_access_token_expired_too(token: str) -> Optional[dict]:
+    """The payload of a token Logos signed, even one that has run out: who is signing out (the 15 minutes may be
+    over by then). Never to let anyone in."""
+    try:
+        return pyjwt.decode(token, _secret(), algorithms=[ALGORITHM], options={"verify_exp": False})
+    except pyjwt.PyJWTError:
+        return None
+
+
 def issue_refresh_token() -> tuple[str, str]:
     """Returns (raw_token, sha256_hash). Store hash, send raw in cookie."""
     raw    = secrets.token_hex(32)
@@ -92,14 +101,22 @@ def _cookie(name: str, value: str, path: str, max_age: int, http_only: bool = Tr
     return "; ".join(parts)
 
 
+# The refresh token goes to /auth/refresh and to /auth/logout (7 Dec): under its old path, /auth/refresh alone, signing
+# out never saw it, so it stayed good on the server for up to a week.
+REFRESH_PATH = "/auth"
+_OLD_REFRESH_PATH = "/auth/refresh"
+
+
 def set_auth_cookies(response, access_token: str, refresh_token: str) -> None:
     csrf = secrets.token_hex(16)
     response.headers.add("Set-Cookie", _cookie(
         "access_token", access_token, "/", ACCESS_TOKEN_TTL, http_only=True
     ))
     response.headers.add("Set-Cookie", _cookie(
-        "refresh_token", refresh_token, "/auth/refresh", REFRESH_TOKEN_TTL, http_only=True
+        "refresh_token", refresh_token, REFRESH_PATH, REFRESH_TOKEN_TTL, http_only=True
     ))
+    # The one a browser holds from before 7 Dec, under the old path: gone, so only one is ever sent.
+    response.headers.add("Set-Cookie", _cookie("refresh_token", "", _OLD_REFRESH_PATH, 0, http_only=True))
     # csrf_token is intentionally NOT HttpOnly — JS must read it
     response.headers.add("Set-Cookie", _cookie(
         "csrf_token", csrf, "/", REFRESH_TOKEN_TTL, http_only=False
@@ -109,7 +126,8 @@ def set_auth_cookies(response, access_token: str, refresh_token: str) -> None:
 def clear_auth_cookies(response) -> None:
     for name, path, http_only in [
         ("access_token",  "/",            True),
-        ("refresh_token", "/auth/refresh", True),
+        ("refresh_token", REFRESH_PATH, True),
+        ("refresh_token", _OLD_REFRESH_PATH, True),
         ("csrf_token",    "/",            False),  # must match creation flag so browser deletes it
     ]:
         response.headers.add("Set-Cookie", _cookie(name, "", path, 0, http_only=http_only))

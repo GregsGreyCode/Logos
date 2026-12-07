@@ -1397,6 +1397,14 @@ def revoke_refresh_token(token_hash: str) -> None:
         )
 
 
+def revoke_session_tokens(sid: str) -> None:
+    """Every refresh token of one session (signing out: the session is over on the server too)."""
+    if not sid:
+        return
+    with _conn() as conn:
+        conn.execute("UPDATE refresh_tokens SET revoked = 1 WHERE sid = ?", (sid,))
+
+
 def revoke_all_user_tokens(user_id: str) -> None:
     with _conn() as conn:
         conn.execute(
@@ -1546,11 +1554,14 @@ def get_session_lock(sid: str) -> Optional[dict]:
 
 
 def bind_session_lock(sid: str, user_id: str, device_id: str, keep_days: int = 30) -> None:
-    """This session is on that locked device, in use and unlocked as of now. Rows long unused are swept."""
+    """This session is on that locked device, in use and unlocked as of now. Rows long unused are swept, but only of
+    a session that is over: one still refreshed (a phone left locked for a month, its page open) keeps its lock and
+    its count of wrong PINs. Until 7 Dec the sweep took those too, and the session came back unlocked."""
     now = int(time.time())
+    alive = "SELECT sid FROM refresh_tokens WHERE sid IS NOT NULL AND revoked = 0 AND expires_at > ?"
     with _conn() as conn:
-        conn.execute("DELETE FROM session_locks WHERE active_at < ?", (now - keep_days * 86400,))
-        conn.execute("DELETE FROM pin_fails WHERE at < ?", (now - keep_days * 86400,))
+        conn.execute(f"DELETE FROM session_locks WHERE active_at < ? AND sid NOT IN ({alive})", (now - keep_days * 86400, now))
+        conn.execute(f"DELETE FROM pin_fails WHERE at < ? AND sid NOT IN ({alive})", (now - keep_days * 86400, now))
         conn.execute("""INSERT INTO session_locks (sid, user_id, device_id, active_at, locked, created_at)
                         VALUES (?, ?, ?, ?, 0, ?)
                         ON CONFLICT(sid) DO UPDATE SET user_id = excluded.user_id, device_id = excluded.device_id,

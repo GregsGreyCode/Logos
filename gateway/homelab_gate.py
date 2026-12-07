@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import os
@@ -288,7 +289,8 @@ def run_action(action: Mapping[str, Any], env: Mapping[str, str]) -> Dict[str, A
         return {"ok": 200 <= status < 300, "status": status, "text": text}
     except MenuError as e:
         return {"ok": False, "status": 0, "text": str(e)}
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        # HTTPException too (7 Dec): an answer that is not HTTP, or cut off in its body, is neither of the others.
         why = type(getattr(e, "reason", None) or e).__name__
         return {"ok": False, "status": 0, "text": f"It did not answer ({why})."}
 
@@ -603,13 +605,20 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
             line = _log(data, now, req["agent"], "failed", req, by=me, rid=rid, status=0)
             save(env, data)
             return 409, {"error": "gone", "message": f"{req['label']} is no longer on the menu, so nothing was done."}, line
-        if not menu["live"]:
+        # Asked in practice mode, and shown to the approver as "approving only writes it down": that is all the
+        # approval does, even if the menu went live meanwhile (7 Dec: it ran for real).
+        if not menu["live"] or req.get("live") is False:
             line = _log(data, now, req["agent"], "approved_practice", action, by=me, rid=rid)
             save(env, data)
             return 200, {"ok": True, "decision": "approve",
-                         "message": f"Approved. Practice mode: {req['label']} was written down, nothing was called."}, line
+                         "message": f"Approved. Practice mode: {req['label']} was written down, nothing was called."
+                                    + (" It was asked before the menu went live: ask again to do it." if menu["live"] else "")}, line
         save(env, data)
-    result = runner(action, env)
+    try:
+        result = runner(action, env)
+    except Exception as e:              # the question is answered and gone by now: what happened is always written down
+        logger.exception("homelab: running %s failed", req["action"])
+        result = {"ok": False, "status": 0, "text": f"It could not be run ({type(e).__name__})."}
     with _LOCK:
         data = load(env)
         line = _log(data, time.time(), req["agent"], "done" if result["ok"] else "failed", action, by=me,

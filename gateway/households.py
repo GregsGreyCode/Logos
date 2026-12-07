@@ -19,6 +19,9 @@ the rule that was there before households existed: the owners of a household age
 agent's household. So an install that never had the file (every install before F50) is exactly one
 household, the first, made of the household agent's owners, and nothing changes for it until an admin
 acts. With no file and no household agent at all there are no walls (``homes`` is None: everyone).
+
+A file that is there and cannot be read (a slip in a hand edit) is not "no file" (7 Dec): the walls stand with nobody
+inside any household, and every change is refused until it is mended (:func:`read`, :data:`BROKEN_WHY`).
 """
 from __future__ import annotations
 
@@ -74,25 +77,79 @@ def path(env: Mapping[str, str]) -> Path:
     return _people_dir(env) / "households.json"
 
 
-def read(env: Mapping[str, str]) -> Optional[dict]:
-    """The file as saved, or None when there is none (or it cannot be read: then as before F50)."""
+#: What a households file that is there but cannot be read counts as (7 Dec): walls with nobody inside any. Before,
+#: it counted as no file at all, so the walls fell (everyone saw everyone, or only the first household was left) and
+#: the next change an admin made wrote that over the file: every household, admin and placement lost for good.
+BROKEN_WHY = ("The households file cannot be read, so nothing was changed and nobody sees across households until it "
+              "is put right: mend {path} by hand, or put back the copy kept beside it ({bak}).")
+_warned: Dict[str, float] = {}
+
+
+def _load(env: Mapping[str, str]) -> tuple:
+    """``("none", None)`` with no file, ``("ok", data)``, or ``("broken", None)``: there, and not what it should be."""
+    p = path(env)
     try:
-        data = json.loads(path(env).read_text())
-    except (OSError, ValueError):
-        return None
+        text = p.read_text()
+    except FileNotFoundError:
+        return "none", None
+    except (OSError, ValueError):                   # no leave to read it, or not text
+        return "broken", None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return "broken", None
     if not isinstance(data, dict) or not isinstance(data.get("households"), list):
-        return None
+        return "broken", None
     data.setdefault("people", {})
-    return data
+    return "ok", data
+
+
+def broken(env: Mapping[str, str]) -> bool:
+    """The file is there and cannot be read (:data:`BROKEN_WHY`)."""
+    return _load(env)[0] == "broken"
+
+
+def broken_why(env: Mapping[str, str]) -> str:
+    p = path(env)
+    return BROKEN_WHY.format(path=p, bak=p.with_suffix(".json.bak").name)
+
+
+def read(env: Mapping[str, str]) -> Optional[dict]:
+    """The file as saved, or None when there is none. One that is there and cannot be read is households with nobody
+    in any (``{"households": [], "people": {}, "broken": True}``): the walls stand, and nothing writes over it
+    (:func:`materialise`, :func:`write`)."""
+    state, data = _load(env)
+    if state != "broken":
+        return data
+    p = path(env)
+    try:
+        stamp = p.stat().st_mtime
+    except OSError:
+        stamp = 0.0
+    if _warned.get(str(p)) != stamp:                # said once for each state of the file, not at every read
+        _warned[str(p)] = stamp
+        import logging
+        logging.getLogger(__name__).error("households: %s cannot be read; nobody sees across households until it is mended", p)
+    return {"households": [], "people": {}, "broken": True}
 
 
 def write(env: Mapping[str, str], data: Mapping[str, Any]) -> None:
+    """Save the file, keeping the one before as ``households.json.bak``. Refused while the file there cannot be
+    read: a change is made on what was read, and nothing was."""
+    if data.get("broken") or broken(env):
+        raise HouseholdError(broken_why(env))
     p = path(env)
     p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = p.with_suffix(".tmp")
     old = os.umask(0o077)
     try:
         tmp.write_text(json.dumps({"version": 1, **data}, indent=1, sort_keys=True, ensure_ascii=False))
+        if p.exists():
+            bak = p.with_suffix(".json.bak")
+            bak_tmp = p.with_suffix(".bak.tmp")
+            bak_tmp.write_bytes(p.read_bytes())
+            os.chmod(bak_tmp, 0o600)
+            os.replace(bak_tmp, bak)
     finally:
         os.umask(old)
     os.chmod(tmp, 0o600)
@@ -269,6 +326,8 @@ def materialise(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]],
     """The file's content, made from what is in force when there is no file yet. With no household agent
     either, everyone becomes a member of the first household, so the first change keeps what they saw."""
     data = read(env)
+    if data is not None and data.get("broken"):
+        raise HouseholdError(broken_why(env))
     if data is not None:
         return data
     data = implicit(agents)
@@ -342,6 +401,22 @@ def move(data: dict, username: str, hid: str) -> None:
             h["admins"] = [u for u in h["admins"] if u != username]
 
 
+def forget(data: dict, username: str) -> bool:
+    """Take someone who is gone for good out of the file: where an admin placed them, and every household's
+    admins (gateway/people.py purge_due). True when anything was there."""
+    username = str(username or "").lower()
+    was = False
+    people = data.get("people") or {}
+    for key in [p for p in people if str(p).lower() == username]:
+        del people[key]
+        was = True
+    for h in data.get("households") or []:
+        if isinstance(h, dict) and any(str(u).lower() == username for u in h.get("admins") or []):
+            h["admins"] = [u for u in h["admins"] if str(u).lower() != username]
+            was = True
+    return was
+
+
 def set_addons(data: dict, hid: str, changes: Mapping[str, Any], env: Optional[Mapping[str, str]] = None) -> Dict[str, bool]:
     """Change a household's add-ons. One it cannot have (:func:`blocked`) cannot be turned on; it can be turned off.
     ``env``: where the speaker's household is configured (none: the first household's, as before)."""
@@ -394,7 +469,7 @@ def fit_owners(agent: dict, env: Mapping[str, str]) -> None:
     and busy times where known. With no households file nothing changes."""
     data = read(env)
     hid = agent_home(agent)
-    if data is None or not hid:
+    if data is None or data.get("broken") or not hid:       # a file that cannot be read moves nobody in or out
         return
     chosen = {str(p).lower(): h for p, h in (data.get("people") or {}).items()}
     owners = [str(o).lower() for o in agent.get("owners") or []]
@@ -460,7 +535,7 @@ def apply_addons(agent: dict, env: Mapping[str, str], first_owners=lambda: ()) -
     reads definitions follows them: Home Assistant (lights, lists), the lists alone, the speaker, email, drafts.
     With no households file, or for an agent of no household, nothing changes."""
     data = read(env)
-    if data is None:
+    if data is None or data.get("broken"):      # a file that cannot be read switches nothing off in a definition
         return
     hid = agent_home(agent)
     if hid is None:

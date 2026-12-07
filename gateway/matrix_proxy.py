@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, Optional
+from urllib.parse import unquote
 
 import aiohttp
 from aiohttp import web
+from yarl import URL
 
 from gateway.auth.middleware import TOKEN_EXPIRED, _still_active, get_user_from_request
 
@@ -51,7 +53,12 @@ async def handle(request: web.Request) -> web.StreamResponse:
     from gateway.auth import app_lock
     if app_lock.is_locked(user):
         return _try_again("Logos is locked on this device; this retries by itself once it is unlocked.")
-    if not request.path.startswith(ALLOWED):
+    # The path that is checked is the path that is sent (7 Dec). "/_matrix/client/%2e%2e/%2e%2e/_synapse/…" began
+    # with an allowed prefix, and the client then folded its dot segments away on the way out: any path of the Matrix
+    # server was reached. So: no "." or ".." segment, however it is written, and the raw path goes on as it came.
+    raw_path = request.raw_path.split("?", 1)[0]
+    segments = unquote(raw_path).replace("\\", "/").split("/")
+    if not raw_path.startswith(ALLOWED) or not request.path.startswith(ALLOWED) or any(seg in (".", "..") for seg in segments):
         return web.json_response({"errcode": "M_NOT_FOUND", "error": "Not passed on by Logos"}, status=404)
     base = await asyncio.to_thread(matrix_url, request.app)
     if not base:
@@ -71,7 +78,7 @@ async def handle(request: web.Request) -> web.StreamResponse:
     request.app["matrix_session"] = session
     headers = {k: v for k, v in request.headers.items() if k in PASS_HEADERS and k != "Content-Length"}
     try:
-        async with session.request(request.method, base + request.path_qs, data=body, headers=headers,
+        async with session.request(request.method, URL(base + request.raw_path, encoded=True), data=body, headers=headers,
                                    allow_redirects=False) as r:
             data = await r.read()
             return web.Response(status=r.status, body=data,

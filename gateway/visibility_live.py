@@ -393,7 +393,9 @@ ALONE = {
 
 def shared_agent(s: Setup) -> Dict[str, Dict[str, Cell]]:
     mine = s.my_agents()
-    users = {n: [o for o in (s.owners[n] or []) if o != s.me and o in s.others] for n in mine}
+    # Everyone else among its owners, in your household or not: those are who agent_chat.may_use lets in (7 Dec: an
+    # owner outside your household was left out, and the page said "you alone" of what they open too).
+    users = {n: [o for o in (s.owners[n] or []) if o != s.me] for n in mine}
     shared = {n: u for n, u in users.items() if u}
     out: Dict[str, Dict[str, Cell]] = {}
     for row, (short, sentence, code) in SHARED_ROWS.items():

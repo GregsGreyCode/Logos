@@ -179,3 +179,21 @@ def test_the_line_said_instead_and_the_chat_note():
     assert cg.claims(cg.COULD_NOT) == [] and cg.claims(cg.COULD_NOT_FR) == []
     note = cg.chat_note("Hoovering the hallway now.", "vacuum")
     assert "“Hoovering the hallway now.”" in note and "robot vacuum" in note and cg.COULD_NOT in note
+
+
+def test_hermes_names_its_mcp_tools_with_one_underscore():
+    # What really arrives (hermes tools/mcp_tool.py: mcp_<server>_<tool>); before 7 Dec none of these backed anything.
+    assert cg.families_of("mcp_house_set_lights") == cg.families_of("mcp__house__set_lights") == {"light", "switch", "scene"}
+    assert "vacuum" in cg.families_of("mcp_house_clean_rooms")
+    assert cg.families_of("mcp_house_vacuum_status") == frozenset()
+    s = cg.Seen()
+    s.see("mcp_house_set_lights")
+    assert s.backed("light")
+    s.result("mcp_house_set_lights", '{"result": "Not done: no such light"}')
+    assert not s.backed("light")
+
+
+def test_a_typographic_apostrophe_is_still_a_claim():
+    assert cg.claims("I’ve turned off the kitchen lights.") == cg.claims("I've turned off the kitchen lights.") == ["light"]
+    assert cg.claims("J’ai lancé l’aspirateur.") == ["vacuum"]
+    assert cg.claims("I can’t turn off the lights.") == []

@@ -29,6 +29,7 @@ import datetime as _dt
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import secrets
@@ -73,6 +74,8 @@ STEP_LABELS = {
     "agent": "Their agent",
     "household": "Household agent",
 }
+
+logger = logging.getLogger(__name__)
 
 
 class PeopleError(Exception):
@@ -486,20 +489,23 @@ class People:
         chat_ok = any(s["id"] == "chat" and s["state"] == "ok" for s in steps)
         cal_ok = any(s["id"] == "calendar" and s["state"] == "ok" for s in steps)
         path = private_agents_dir(self.rt.env) / f"{username}.yaml"
+        # F50: in another household they do not join the first household's agent, but their own household's.
+        first = not options.get("household_id") or options.get("household_id") == "household"
         try:
+            # Their place in that household before the definition, and on a second run too (7 Dec: when it failed,
+            # the definition was already written, so a retry "kept it from before", never placed them and said all was
+            # well). Placed already: nothing is written.
+            if not first:
+                self._join_other_household(username, str(options["household_id"]))
             if path.exists():
                 agent = read_definition(path)
                 step(steps, "definition", "ok", "Kept from before")
             else:
                 mxid = self.matrix().user_id(username) if chat_ok else ""
-                # F50: in another household they do not join the first household's agent, but their own household's.
-                first = not options.get("household_id") or options.get("household_id") == "household"
                 agent = template(self.rt, username, display_name,
                                  {**options, "calendar": bool(options.get("calendar")) and cal_ok,
                                   "household": bool(options.get("household")) and first}, mxid)
                 write_definition(self.rt, agent)
-                if not first:
-                    self._join_other_household(username, str(options["household_id"]))
                 step(steps, "definition", "ok", "Written outside the repo")
         except Exception as e:
             step(steps, "definition", "failed", _plain(e))
@@ -542,6 +548,8 @@ class People:
         from gateway import households as hh
         agents = {n: self.rt.load(n) for n in self.rt.defined()}
         data = hh.materialise(self.rt.env, agents)
+        if (data.get("people") or {}).get(str(username).lower()) == hid and any(h.get("id") == hid for h in data["households"]):
+            return                                      # there already (a second run)
         hh.move(data, username, hid)
         hh.write(self.rt.env, data)
 
@@ -625,19 +633,15 @@ class People:
         meta["household_agents"] = self.household_agents_of(username)     # before they leave its owners
         self.graveyard.make(username)
         if agent:
+            was_running = self._phase(username) == "Ready"
             self.rt.down(username)
-            for kind, vol in zip(("home", "brain"), volumes(username)):
-                if self.rt.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
-                    meta["notes"].append(f"{vol} did not exist")
-                    continue
-                p = self.rt.runner.run(["docker", "run", "--rm", "-v", f"{vol}:/v:ro", HELPER,
-                                        "tar", "-C", "/v", "-czf", "-", "."], text=False)
-                if p.returncode != 0:
-                    raise PeopleError(f"could not back up {vol}; nothing was deleted")
-                check_archive(p.stdout)
-                meta["files"][f"{kind}.tar.gz"] = self.graveyard.write(username, f"{kind}.tar.gz", p.stdout)
-            meta["files"]["definition.yaml"] = self.graveyard.write(username, "definition.yaml", path.read_bytes())
-            self._write_meta(username, meta)            # the backup is safe before anything is deleted
+            try:
+                self._back_up(username, path, meta)
+            except Exception as e:
+                # Nothing was deleted, and it is as it was (7 Dec: they stayed suspended with their agent stopped and
+                # no backup to restore from, with no way back from the People page).
+                self._undo_remove(user, username, was_running)
+                raise e if isinstance(e, PeopleError) else PeopleError(f"could not back up their agent ({_plain(e)}); nothing was deleted")
             path.unlink()
             # The Brain screen's reader holds the brain's volume while it runs (brain_reader, 4 Dec): gone first.
             self.rt.runner.run(["docker", "rm", "-f", f"logos-brainfs-{username}"])
@@ -663,6 +667,46 @@ class People:
         meta["notes"] += self._restart_household_agents(meta["household_agents"])
         self._write_meta(username, meta)
         return meta
+
+    def _phase(self, username: str) -> str:
+        try:
+            return str(self.rt.phase(username))
+        except Exception:
+            return ""
+
+    def _back_up(self, username: str, path: Path, meta: Dict[str, Any]) -> None:
+        """Their agent's home, brain and definition into the graveyard, read back; raises when one could not be."""
+        from gateway.agent_runtime import volumes
+        for kind, vol in zip(("home", "brain"), volumes(username)):
+            if self.rt.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
+                meta["notes"].append(f"{vol} did not exist")
+                continue
+            p = self.rt.runner.run(["docker", "run", "--rm", "-v", f"{vol}:/v:ro", HELPER,
+                                    "tar", "-C", "/v", "-czf", "-", "."], text=False)
+            if p.returncode != 0:
+                raise PeopleError(f"could not back up {vol}; nothing was deleted")
+            check_archive(p.stdout)
+            meta["files"][f"{kind}.tar.gz"] = self.graveyard.write(username, f"{kind}.tar.gz", p.stdout)
+        meta["files"]["definition.yaml"] = self.graveyard.write(username, "definition.yaml", path.read_bytes())
+        self._write_meta(username, meta)            # the backup is safe before anything is deleted
+
+    def _undo_remove(self, user: Mapping[str, Any], username: str, was_running: bool) -> None:
+        """A removal that stopped at the backup: their account as it was (they sign in again: the sessions that were
+        ended stay ended, and an invitation not yet used is sent again), the half-made backup gone so Remove can be
+        pressed again, and their agent started if it ran."""
+        try:
+            self.db.update_user(user["id"], status=user.get("status") or "active")
+        except Exception:
+            logger.exception("people: %s could not be made active again after a failed removal", username)
+        try:
+            self.graveyard.forget(username)
+        except Exception:
+            logger.exception("people: the half-made backup of %s could not be cleared", username)
+        if was_running:
+            try:
+                self.rt.up(username, load_model=False)
+            except Exception:
+                logger.exception("people: %s's agent could not be started again after a failed removal", username)
 
     def household_agents_of(self, username: str) -> List[str]:
         """The household agents this person belongs to (F50: several households): every household agent with them among
@@ -797,6 +841,18 @@ class People:
             user = self.db.get_user_by_username(name)
             if user and user.get("status") != "active":
                 self.db.delete_user(user["id"])
+                user = None
+            if user is None:
+                # Gone for good, so out of the households file too (they stay in it while only removed, for a
+                # restore). 7 Dec: left there, the next person invited under this username was in their household
+                # and one of its household admins, without anyone saying so.
+                try:
+                    from gateway import households as hh
+                    data = hh.read(self.rt.env)
+                    if data is not None and not data.get("broken") and hh.forget(data, name):
+                        hh.write(self.rt.env, data)
+                except Exception as e:
+                    notes.append(f"households: {_plain(e)}")
             self.db.set_people_setup(name, None)
             self.graveyard.forget(name)
             done.append({"username": name, "notes": notes})

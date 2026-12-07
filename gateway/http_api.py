@@ -333,7 +333,7 @@ async def _handle_chat_cancel(request: web.Request) -> web.Response:
 async def _handle_chat(request: web.Request) -> web.StreamResponse:
     # Signed-in users only (the auth middleware); rate-limited per IP as well.
     ip = request.remote or "unknown"
-    if not check_rate_limit(ip, max_requests=30, window=60):
+    if not check_rate_limit(ip, max_requests=30, window=60, scope="chat"):
         raise web.HTTPTooManyRequests(
             text='{"error":"rate_limited"}',
             content_type="application/json",
@@ -629,14 +629,14 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     # ── Accounts (the People screen) ───────────────────────────────────────
     app.router.add_get("/auth/me",       handle_me)
     app.router.add_get("/users/me",      handle_me)
-    app.router.add_patch("/users/me",    handle_users_me_patch)
+    app.router.add_patch("/users/me",    require_csrf(handle_users_me_patch))      # 7 Dec: both were without it
     app.router.add_post(
         "/users",
         require_admin("people")(require_csrf(handle_users_post)),
     )
 
     # ── Web chat with an agent ─────────────────────────────────────────────
-    app.router.add_post("/chat",               _handle_chat)
+    app.router.add_post("/chat",               require_csrf(_handle_chat))
     app.router.add_post("/chat/{task_id}/cancel", require_csrf(_handle_chat_cancel))
     app.router.add_route("OPTIONS", "/chat",   _handle_options)
 

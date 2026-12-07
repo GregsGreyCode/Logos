@@ -138,10 +138,54 @@ def test_names_ids_and_limits(env):
     assert hh.agent_name("household") == "household" and hh.agent_name("rivers") == "household-rivers"
 
 
-def test_a_broken_file_is_ignored_not_fatal(env):
-    hh.path(env).parent.mkdir(parents=True)
-    hh.path(env).write_text("{not json")
-    assert hh.homes(env, AGENTS) == {"alex": "household", "sam": "household"}
+def test_a_file_that_cannot_be_read_keeps_the_walls_and_is_never_written_over(env):
+    # 7 Dec: it counted as no file, so the walls fell and the next change wrote one household over all of them.
+    data = hh.materialise(env, AGENTS, PEOPLE)
+    rivers = hh.create(data, "The Rivers")
+    hh.move(data, "kim", rivers)
+    hh.set_admin(data, rivers, "kim", True, hh.homes_of(data, AGENTS))
+    hh.write(env, data)
+    good = hh.path(env).read_text()
+    hh.path(env).write_text(good[: len(good) // 2])                     # a slip in a hand edit
+    assert hh.broken(env) and hh.read(env) == {"households": [], "people": {}, "broken": True}
+    assert hh.homes(env, AGENTS) == {}                                  # walls, with nobody inside any
+    w = hh.Where(env, AGENTS)
+    assert w.person("alex") is None and w.homes is not None and hh.admin_households(hh.read(env), "kim") == []
+    with pytest.raises(hh.HouseholdError, match="cannot be read"):
+        hh.materialise(env, AGENTS, PEOPLE)
+    with pytest.raises(hh.HouseholdError, match="cannot be read"):
+        hh.write(env, data)
+    assert hh.path(env).read_text() == good[: len(good) // 2]           # still as it was, to be mended
+    house = {"role": "household", "owners": ["alex", "sam"], "matrix": {"allowed_users": ["@alex:x"]}, "house": {"enabled": True}}
+    before = json.dumps(house, sort_keys=True)
+    hh.fit_owners(house, env)
+    hh.apply_addons(house, env)
+    assert json.dumps(house, sort_keys=True) == before                  # nobody moved, nothing switched off
+    for bad in ("[]", '{"households": {}}', ""):
+        hh.path(env).write_text(bad)
+        assert hh.broken(env)
+    hh.path(env).write_text(good)
+    assert not hh.broken(env) and hh.homes(env, AGENTS)["kim"] == rivers
+
+
+def test_a_save_keeps_the_file_before_it(env):
+    data = hh.materialise(env, AGENTS, PEOPLE)
+    hh.write(env, data)
+    bak = hh.path(env).with_suffix(".json.bak")
+    assert not bak.exists()
+    first = hh.path(env).read_text()
+    hh.create(data, "The Rivers")
+    hh.write(env, data)
+    assert bak.read_text() == first and bak.stat().st_mode & 0o777 == 0o600
+    assert len(hh.read(env)["households"]) == 2
+
+
+def test_someone_gone_for_good_is_taken_out_of_the_file():
+    data = {"households": [{"id": "household", "admins": ["Sam", "alex"]}, {"id": "rivers", "admins": ["sam"]}],
+            "people": {"sam": "rivers", "alex": "household"}}
+    assert hh.forget(data, "sam") and not hh.forget(data, "sam")
+    assert data == {"households": [{"id": "household", "admins": ["alex"]}, {"id": "rivers", "admins": []}],
+                    "people": {"alex": "household"}}
 
 
 # ── the endpoints (admin only) ────────────────────────────────────────────────────────────────
@@ -591,3 +635,14 @@ def test_household_usernames_are_kept_for_household_agents(api):
     import gateway.auth.db as auth_db
     from gateway import people as pp
     assert "kept for Logos" in pp.check_new_person("household-rivers", "X", "", api["rt"], auth_db)
+
+
+def test_the_page_says_when_the_file_cannot_be_read_and_changes_nothing(api):
+    code, d = api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    assert code == 201, d
+    hh.path(api["env"]).write_text("{not json")
+    code, d = api["call"]("GET", "/api/v2/households")
+    assert code == 200 and d["households"] == [] and d["walls"] and "cannot be read" in d["broken"]
+    code, d = api["call"]("POST", "/api/v2/households", {"name": "The Lakes"})
+    assert code == 400 and "cannot be read" in d["message"]
+    assert hh.path(api["env"]).read_text() == "{not json"

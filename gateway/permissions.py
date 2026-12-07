@@ -2105,8 +2105,8 @@ def change(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], bod
     raw = body.get("changes") if isinstance(body.get("changes"), list) else [body]
     if not raw or len(raw) > 40:
         raise Refusal("Nothing to change.")
-    before = pt.load(runtime.env, hid)
-    data = pt.load(runtime.env, hid)
+    before = pt.load(runtime.env, hid, strict=True)     # pt.Unreadable (a RuntimeError): "Nothing was changed: …"
+    data = pt.load(runtime.env, hid, strict=True)
     steps = plan(grid, [c for c in raw if isinstance(c, Mapping)], data["agents"])
     done = [e for s in steps for e in [pt.put(data, s["agent"], s["cell"], s["level"], s["base"], user["username"])] if e]
     if not done:

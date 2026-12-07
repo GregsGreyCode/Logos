@@ -137,6 +137,35 @@ def test_the_agent_sees_ids_and_labels_never_addresses(env):
     assert hg.menu_for(env, "house", HOUSE_DEF)["tell"] == hg.NOT_SET_UP
 
 
+def test_asked_in_practice_then_live_still_only_writes_it_down(env):
+    # 7 Dec: the approver was shown "Practice mode: approving only writes it down"; the menu going live must not change that.
+    write_menu(env, {**MENU, "live": False})
+    r = Recorder()
+    _, req, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=r)
+    write_menu(env)
+    status, body, line = hg.decide(env, req["id"], "approve", {"username": "gary", "role": "admin"}, runner=r)
+    assert status == 200 and r.calls == [] and line["event"] == "approved_practice" and "ask again" in body["message"]
+
+
+def test_a_run_that_raises_is_still_written_down(env):
+    write_menu(env)
+    _, req, _ = hg.act(env, "house", HOUSE_DEF, "restart_jellyfin", ADMINS, runner=Recorder())
+    def boom(action, env):
+        raise RuntimeError("no")
+    status, body, line = hg.decide(env, req["id"], "approve", {"username": "gary", "role": "admin"}, runner=boom)
+    assert status == 200 and body["ok"] is False and line["event"] == "failed"
+
+
+def test_an_answer_that_is_not_http_does_not_raise(env, monkeypatch):
+    import http.client
+    class Opener:
+        def open(self, *a, **k):
+            raise http.client.BadStatusLine("SSH-2.0")
+    monkeypatch.setattr(hg.urllib.request, "build_opener", lambda *a: Opener())
+    out = hg.run_action({"url": "http://192.0.2.4/", "method": "GET"}, env)
+    assert out == {"ok": False, "status": 0, "text": "It did not answer (BadStatusLine)."}
+
+
 # ── reads ────────────────────────────────────────────────────────────────────────────────────
 
 def test_practice_mode_calls_nothing(env):

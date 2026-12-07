@@ -189,6 +189,83 @@ def test_only_the_admin_and_never_a_stopped_agent_or_two_at_once(site, env):
     assert bad[0] == 400 and site.ups == []
 
 
+def test_two_presses_at_once_start_one_restart(site, env):
+    # 7 Dec: the look for "is one restarting" came before two waits, so both presses found the place free.
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        both = await asyncio.gather(call("POST", "/api/v2/permissions/restart", {"agent": "alex"}),
+                                    call("POST", "/api/v2/permissions/restart", {"agent": "alex"}))
+        return both, await over()
+    both, job = site.run(steps)
+    assert sorted(c for c, _b in both) == [202, 409] and job["state"] == "done" and site.ups == [("alex", ())]
+
+
+def test_waiting_for_idle_holds_nothing_and_can_be_cancelled(site, env):
+    # 7 Dec: it held the one place for up to half an hour, so no agent could be stopped, started or restarted.
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        site.busy = [True] * 2000
+        asked = await call("POST", "/api/v2/permissions/restart", {"agent": "alex", "when_idle": True})
+        await asyncio.sleep(0.05)
+        held = pr._taken(site.app)
+        inside = site.app["agent_settings_jobs"]["alex"]["state"]
+        shown = (await call("GET", "/api/v2/permissions/restart?agent=alex"))[1]
+        site.user = {"id": "v", "username": "alex", "display_name": "Alex", "role": "user"}
+        other = await call("POST", "/api/v2/permissions/restart/cancel", {"agent": "alex"})
+        site.user = dict(ADMIN)
+        stop = await call("POST", "/api/v2/permissions/restart/cancel", {"agent": "alex"})
+        again = await call("POST", "/api/v2/permissions/restart/cancel", {"agent": "alex"})
+        await asyncio.sleep(0.05)
+        return asked, held, inside, shown, other, stop, again, await over(), (await call("GET", "/api/v2/permissions"))[1]
+    asked, held, inside, shown, other, stop, again, job, grid = site.run(steps)
+    assert asked[0] == 202 and held is None and inside == "queued" and inside not in A.RUNNING
+    assert shown["state"] == "waiting" and shown["can_cancel"] is True and "to be idle" in shown["message"]
+    assert other[0] == 403 and stop[0] == 200 and again[0] == 409
+    assert job["state"] == "failed" and job["reason"] == "cancelled" and "still waiting" in job["message"]
+    assert site.ups == [] and len(grid["waiting"]) == 1
+
+
+def test_waiting_for_idle_ends_when_the_agent_is_stopped_and_waits_its_turn(site, env):
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        site.busy = [True] * 5
+        await call("POST", "/api/v2/permissions/restart", {"agent": "alex", "when_idle": True})
+        site.stopped = {"alex"}                                     # Stop was not refused, and the wait ends by itself
+        stopped = await over()
+        site.stopped = set()
+        other = {"state": "restarting", "started": 0}               # another agent is restarting when this one is idle
+        site.app["agent_settings_jobs"]["household"] = other
+        asked = await call("POST", "/api/v2/permissions/restart", {"agent": "alex", "when_idle": True})
+        await asyncio.sleep(0.05)
+        meanwhile = (await call("GET", "/api/v2/permissions/restart?agent=alex"))[1], list(site.ups)
+        other["state"] = "done"
+        return stopped, asked, meanwhile, await over()
+    stopped, asked, (shown, ups_then), job = site.run(steps)
+    assert stopped["state"] == "failed" and stopped["reason"] == "stopped" and "was stopped" in stopped["message"]
+    assert asked[0] == 202 and shown["state"] == "waiting" and "another agent" in shown["message"] and ups_then == []
+    assert job["state"] == "done" and site.ups == [("alex", ())]
+
+
+def test_restart_now_or_discard_takes_the_place_of_a_wait_for_idle(site, env):
+    async def steps(call, over):
+        await call("PUT", "/api/v2/permissions", LOWER)
+        site.busy = [True] * 2000
+        await call("POST", "/api/v2/permissions/restart", {"agent": "alex", "when_idle": True})
+        gone = await call("POST", "/api/v2/permissions/discard", {"agent": "alex"})
+        await asyncio.sleep(0.05)
+        after, ups_then = (await call("GET", "/api/v2/permissions/restart?agent=alex"))[1], list(site.ups)
+        await call("PUT", "/api/v2/permissions", LOWER)
+        await call("POST", "/api/v2/permissions/restart", {"agent": "alex", "when_idle": True})
+        first = site.app["agent_settings_jobs"]["alex"]
+        site.busy = []
+        now = await call("POST", "/api/v2/permissions/restart", {"agent": "alex"})
+        return gone, after, ups_then, first, now, await over()
+    gone, after, ups_then, first, now, done = site.run(steps)
+    assert gone[0] == 200 and gone[1]["waiting"] == [] and after["state"] == "idle" and ups_then == []
+    assert now[0] == 202 and first["state"] == "failed" and first["reason"] == "cancelled"
+    assert done["state"] == "done" and site.ups == [("alex", ())]
+
+
 def test_a_household_admin_of_another_household_restarts_and_discards_nothing(site, env, monkeypatch):
     from gateway.auth import rbac
 

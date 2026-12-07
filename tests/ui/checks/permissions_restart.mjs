@@ -141,6 +141,14 @@ for (const phone of [false, true]) {
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}permissions-restart-busy.png` });
   await banner.locator('.perm-restart-idle').click();
   ok(await until(page, 'waiting', 3000) && /Waiting for Gary's agent to be idle/.test(await banner.locator('.apply-status').innerText()), `${name}: pressed, it waits for the agent to be idle`);
+  // 7 Dec: the wait can be stopped (it lasts up to half an hour); what waits stays, and both ways to restart are offered again.
+  ok(await banner.locator('.perm-restart-cancel').isVisible() && await inView(page, `${BANNER} .perm-restart-cancel`), `${name}: while it waits, Cancel is offered`);
+  await banner.locator('.perm-restart-cancel').click();
+  ok(await until(page, 'failed', 3000) && /you stopped the wait\. The changes are still waiting/.test(await banner.locator('.apply-status').innerText()), `${name}: cancelled: it says so, and the change still waits`);
+  ok(await banner.locator('.perm-restart-now').innerText() === 'Restart now' && await banner.locator('.perm-restart-idle').isVisible() && await banner.locator('.perm-restart-cancel').count() === 0,
+    `${name}: Restart now and Restart when idle are offered again`);
+  await banner.locator('.perm-restart-idle').click();
+  ok(await until(page, 'waiting', 3000), `${name}: asked again, it waits again`);
   ok(await until(page, 'done') && /1 change is now in force/.test(await banner.locator('.apply-status').innerText()), `${name}: then restarts, and the change is in force`);
 
   // 6. It does not come back: the changes stay waiting, the banner says why, and it can be tried again.

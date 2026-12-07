@@ -83,14 +83,21 @@ _PUBLIC_PATHS = frozenset({
 _rate_store: dict[str, list[float]] = defaultdict(list)
 
 
-def check_rate_limit(ip: str, max_requests: int = 30, window: int = 60) -> bool:
-    """Returns True if the request is allowed, False if rate limited."""
+def check_rate_limit(ip: str, max_requests: int = 30, window: int = 60, scope: str = "") -> bool:
+    """Returns True if the request is allowed, False if rate limited. ``scope``: what is being limited ("login",
+    "chat"), each counted by itself (7 Dec: they shared one count for an address, so ten chat messages in a minute
+    had a new PIN refused, and behind one proxy everyone shared it)."""
     now = time.time()
-    hits = _rate_store[ip]
-    _rate_store[ip] = [t for t in hits if now - t < window]
-    if len(_rate_store[ip]) >= max_requests:
+    key = f"{scope}:{ip}" if scope else ip
+    if len(_rate_store) > 2000:                    # addresses long gone are dropped, not kept for ever
+        for k in [k for k, hits in _rate_store.items() if not hits or now - hits[-1] > 3600]:
+            del _rate_store[k]
+    hits = [t for t in _rate_store.get(key, ()) if now - t < window]
+    if len(hits) >= max_requests:
+        _rate_store[key] = hits
         return False
-    _rate_store[ip].append(now)
+    hits.append(now)
+    _rate_store[key] = hits
     return True
 
 

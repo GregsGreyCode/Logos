@@ -274,7 +274,9 @@ def _me(request: web.Request) -> Optional[dict]:
 
 
 def _limited(request: web.Request, n: int = 30) -> bool:
-    return not check_rate_limit(request.remote or "unknown", max_requests=n, window=60)
+    # One count for the passkey and app lock routes together, as before; apart from signing in with a password and
+    # from chat (7 Dec: ten chat messages in a minute had a new PIN refused).
+    return not check_rate_limit(request.remote or "unknown", max_requests=n, window=60, scope="passkeys")
 
 
 def _audit(request: web.Request, user_id: Optional[str], action: str, **meta: Any) -> None:

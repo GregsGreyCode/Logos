@@ -104,7 +104,12 @@ def perm_grid(hid='household'):
 _PERM_JOBS, _PERM_BUSY, _PERM_FAIL, _PERM_STOPPED = {}, set(), set(), set()
 def perm_job(name):
     j = _PERM_JOBS[name]
-    return {k: j[k] for k in ('state', 'message', 'seconds', 'lines', 'reason') if k in j}
+    return {k: j[k] for k in ('state', 'message', 'seconds', 'lines', 'reason') if k in j} | ({'can_cancel': True} if j['state'] == 'waiting' else {})
+def perm_cancel(body):          # 7 Dec: a wait for idle can be stopped (permission_restart.handle_cancel)
+    j = _PERM_JOBS.get(body.get('agent'))
+    if not j or j['state'] != 'waiting': return 409, {'error': 'nothing_waiting', 'message': 'Nothing is waiting for that agent to be idle.'}
+    j.update(state='failed', reason='cancelled', message='Not restarted: you stopped the wait. The changes are still waiting.')
+    return 200, perm_job(body.get('agent'))
 def perm_restart(body):
     name, hid = body.get('agent'), body.get('household') or 'household'
     w = next((x for x in perm_grid(hid)['waiting'] if x['agent'] == name), None)
@@ -1485,6 +1490,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/people/ann/password-reset':          # 4 Dec: a one-time link to choose a new password
             PEOPLE['/api/v2/people/ann']['password_reset'] = {'expires_at': _NOW + 86400}
             return self.send(200, json.dumps({'username': 'ann', 'token': 'RESETTOKEN-not-a-secret', 'expires_at': _NOW + 86400}).encode(), 'application/json')
+        if p == '/api/v2/permissions/restart/cancel':
+            code, out = perm_cancel(body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p in ('/api/v2/permissions/restart', '/api/v2/permissions/discard'):
             code, out = (perm_restart if p.endswith('/restart') else perm_discard)(body)
             return self.send(code, json.dumps(out).encode(), 'application/json')

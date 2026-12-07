@@ -391,6 +391,8 @@ with the changes failed.
 
 `gateway/permission_restart.py`: `POST /api/v2/permissions/restart` `{agent, household?, when_idle?}` (202, or
 409 `nothing_waiting`, `agent_busy`, `busy`, `stopped`), `GET /api/v2/permissions/restart?agent=`, `POST
+/api/v2/permissions/restart/cancel` `{agent, household?}` (7 Dec: a "Restart when idle" that is still waiting holds
+nothing, so Stop, Start and other restarts go on, and it can be cancelled; 409 once the restart has begun), `POST
 /api/v2/permissions/discard`. Whoever manages Logos, or a household admin for the agents of a household they
 manage (the same check as a change, against the grid the server works out). The grid's GET carries `waiting`
 (the banners' facts) and `restart` (a restart from the page under way); a waiting cell carries `waiting:
