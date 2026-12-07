@@ -59,6 +59,18 @@ CATALOGUE: Dict[str, Dict[str, Any]] = {
         "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 25, "kv_cache": "q8_0",
                      "thinking": "default"},
     },
+    # A smaller copy of the agents' own model (7 Dec, the owner: "add the smaller 3.6 as a candidate"): 3-bit, so with
+    # its picture part it is about 14 GB and nearly all of it fits on a 16 GB card, where the 21 GB Q4_K_M runs the
+    # experts of 25 layers on the CPU. Faster, at some cost in accuracy: the testing ground measures both.
+    "qwen/qwen3.6-35b-a3b-iq3": {
+        "name": "Qwen3.6 35B A3B, smaller", "note": "IQ3_XXS, a 13 GB file: faster than Q4_K_M on a 16 GB graphics card, "
+                                                    "and less accurate. Try it in the testing ground before using it.",
+        "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+        "model": {"file": "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf", "size": 13_211_155_424},
+        "mmproj": {"file": "mmproj-BF16.gguf", "size": 902_822_624},     # a plain name: the PC keeps it beside the model
+        "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 4, "kv_cache": "q8_0",
+                     "thinking": "default"},
+    },
 }
 DOWNLOAD_STATES = ("downloading", "done", "no room", "wrong size", "refused")
 
