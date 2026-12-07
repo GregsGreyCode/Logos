@@ -24,11 +24,24 @@ export function tile(s, big = false) {
 }
 const byline = (s) => (s.author ? `by ${s.author}` : 'No author given');
 
+// A card's description is one short line (7 Dec: long ones made the cards different sizes, or were cut mid-word by
+// the box). Agents are told to write it so (souls/_shared/skills.md); one that is longer shows its first sentence when
+// that fits, else as many whole words as do. The whole description is on the skill's own page.
+export const ABOUT_MAX = 70;
+export function shortAbout(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (t.length <= ABOUT_MAX) return t;
+  const first = (t.match(/^.*?[.!?](?=\s|$)/) || [''])[0];
+  if (first && first.length <= ABOUT_MAX) return first;
+  const cut = t.slice(0, ABOUT_MAX - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 20)).replace(/[\s,;:.\-]+$/, '')}…`;
+}
+
 function card(s) {
   return h('a', { class: 'store-card', href: storeHref(s.slug), 'data-slug': s.slug },
     h('span', { class: 'store-card-top' }, tile(s),
       h('span', { class: 'store-card-head' }, h('strong', { class: 'store-card-name' }, s.name), h('span', { class: 'when store-card-by' }, byline(s)))),
-    h('span', { class: 'store-card-about' }, s.description || 'No description.'),
+    h('span', { class: 'store-card-about', title: s.description && shortAbout(s.description) !== s.description ? s.description : null }, s.description ? shortAbout(s.description) : 'No description.'),
     h('span', { class: 'store-card-foot' }, h('span', { class: 'chip-tag store-cat' }, title(s.category)),
       s.in_library ? h('span', { class: 'chip-tag on store-have' }, 'In your library') : null));
 }

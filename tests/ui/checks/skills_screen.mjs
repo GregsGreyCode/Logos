@@ -38,6 +38,20 @@ for (const phone of [true, false]) {
   ok(await page.locator('.skills-library .skill-card[data-shared="bin-day-1a2b3c"]').count() === 1 && /Shared by Sam/.test(await page.locator('.skills-library .skill-card').first().textContent()), `${n}: the household's shared skills, as cards`);
   ok(await page.locator('.skills-agent .skill-card[data-skill]').count() >= 2, `${n}: and each agent's own`);
   await page.screenshot({ path: `${OUT}/skills-screen-${n}-home.png`, fullPage: false });
+  // 7 Dec: a section's explanation is behind its ⓘ, and every card is the same size with its description whole.
+  {
+    const home = page.locator('.skills-home');
+    ok(!/Every agent here looks in these/.test(await home.innerText()), `${n}: a section's explanation is folded away`);
+    await home.locator('.skills-library .st-info').click();
+    ok(/Every agent here looks in these before writing a skill of its own/.test(await home.innerText()), `${n}: its ⓘ opens it`);
+    await home.locator('.skills-library .st-info').click();
+    const cards = await home.locator('.skill-card').evaluateAll((els) => els.map((e) => {
+      const a = e.querySelector('.store-card-about');
+      return { h: Math.round(e.getBoundingClientRect().height), cut: a.scrollHeight > a.clientHeight + 1, len: a.textContent.length };
+    }));
+    ok(cards.length >= 2 && new Set(cards.map((c) => c.h)).size === 1, `${n}: every skill card is the same height (${cards.map((c) => c.h).join(', ')})`);
+    ok(cards.every((c) => !c.cut && c.len <= 70), `${n}: no description is cut, each 70 characters at most`);
+  }
   await tap(page.locator('.skills-agent .skill-card[data-skill$="~plant-care"]').first()); await page.waitForTimeout(1200);
   ok(/#\/skills\/[^/]+(~|%7E)plant-care$/.test(page.url()) && /Plant care/.test(await page.locator('.skill-one .skill-name').textContent()), `${n}: a card opens the skill's own page`);
   if (phone) ok(await page.locator('.topbar .topbar-back[href="#/skills/home"]').isVisible(), `${n}: its back arrow goes to In your home`);

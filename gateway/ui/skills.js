@@ -9,8 +9,8 @@
 // then theirs. Each skill, request and store skill opens its own page (#/skills/<kind>~<id>), with its actions.
 // Old links (#/settings/skills/…) land here (app.js).
 import { h, api, getJSON, when, loading, emptyState, ask, subpage, isAdmin } from './util.js';
-import { setRow, group, actionRow, openRow, blocks } from './setting.js';
-import { storePage, storeHref, STORE, tile } from './skill-store.js';
+import { setRow, group, actionRow, openRow, blocks, tip } from './setting.js';
+import { storePage, storeHref, STORE, tile, shortAbout } from './skill-store.js';
 
 const PATH = '/api/v2/skills';
 const WANTED = `${PATH}/wanted`;
@@ -128,8 +128,8 @@ const wantedList = () => getJSON(WANTED).then((w) => (w && w.wanted) || []).catc
 function homeCard({ name, by, about, href, chips, attrs }) {
   const kids = [h('span', { class: 'store-card-top' }, tile({ name: readable(name), slug: name }),
     h('span', { class: 'store-card-head' }, h('strong', { class: 'store-card-name' }, readable(name)), h('span', { class: 'when store-card-by' }, by))),
-  h('span', { class: 'store-card-about' }, about || 'No description.'),
-  chips.length ? h('span', { class: 'store-card-foot' }, ...chips) : null];
+  h('span', { class: 'store-card-about', title: about && shortAbout(about) !== about ? about : null }, about ? shortAbout(about) : 'No description.'),
+  h('span', { class: 'store-card-foot' }, ...chips)];      // always there, so a card without tags is as tall as one with
   const card = href ? h('a', { class: 'store-card skill-card', href, ...attrs }, ...kids) : h('div', { class: 'store-card skill-card locked', ...attrs }, ...kids);
   return h('div', { role: 'listitem', class: 'store-cell' }, card);
 }
@@ -145,12 +145,16 @@ function homePart(pane, alive) {
 
 function drawHome(pane, d) {
   const lib = d.library || [];
-  const head = (title, note, cls) => h('header', { class: `skills-sec-head${cls ? ` ${cls}` : ''}` }, h('h2', {}, title), note ? h('p', { class: 'when' }, note) : null);
+  // The line that explains a section is behind its ⓘ (7 Dec), not under every heading.
+  const head = (title, note, cls) => {
+    const t = note ? tip(title, note) : null;
+    return h('header', { class: `skills-sec-head${cls ? ` ${cls}` : ''}` }, h('h2', {}, title, t ? ' ' : null, t ? t.btn : null), t ? t.more : null);
+  };
   // No store: a short line on where one comes from (the details for whoever manages Logos).
+  const storeTip = tip('the skill store', 'A store is a catalogue of skills other people published, to read and add here.',
+    isAdmin() ? 'To set one up, give Logos its address: docs/skills.md, “The skill store”.' : 'Whoever manages Logos can set one up.');
   const noStore = shop && !shop.set ? h('div', { class: 'skills-no-store', role: 'note' },
-    h('strong', {}, 'No skill store yet.'),
-    h('span', { class: 'when' }, isAdmin() ? ' A store is a catalogue of skills other people published, to read and add here. To set one up, give Logos its address: docs/skills.md, “The skill store”.'
-      : ' A store is a catalogue of skills other people published, to read and add here. Whoever manages Logos can set one up.')) : null;
+    h('strong', {}, 'No skill store yet.'), ' ', storeTip.btn, storeTip.more) : null;
   const libCards = lib.map((e) => homeCard({ name: e.name, href: sharedHref(e.id), attrs: { 'data-shared': e.id }, about: e.description,
     by: [e.store ? `From the skill store, added by ${e.shared_by_name}` : `Shared by ${e.shared_by_name}`, e.household_name, day(e.shared_at)].filter(Boolean).join(' · '),
     chips: [e.store ? chip('From the store') : chip('Shared', true)] }));

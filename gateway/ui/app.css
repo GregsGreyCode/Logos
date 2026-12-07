@@ -3746,6 +3746,15 @@ a.skill-row:hover strong { text-decoration: underline; }
 .skills-sec-head p { margin: 0; }
 .skills-sec > .none { margin: 0; }
 .skill-card .store-card-by { white-space: normal; }
+/* Every card the same size, nothing cut (7 Dec): the name on one line, the line under it two at most, the description
+   short by rule (skill-store.js shortAbout: 70 characters) in a space that always holds it, the tags' row always there. */
+.store-card-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.skill-card .store-card-head { min-height: calc(1.25 * var(--t-lg) + 2 * 1.4em); }
+.store-card-about { line-height: 1.45; min-height: calc(3 * 1.45em); }
+.skill-card .store-card-foot, .store-card .store-card-foot { min-height: 24px; }
+.skills-sec-head h2 .st-info { vertical-align: middle; margin-left: 4px; }
+.skills-sec-head .st-tip { margin-top: 6px; max-width: 60ch; }
+.skills-no-store .st-tip { margin-top: 8px; }
 .skill-card.locked { box-shadow: none; opacity: .85; }
 .skill-card.locked:hover { transform: none; border-color: inherit; }
 .skills-no-store { padding: 12px 16px; border-radius: var(--r-card); border: 1px dashed var(--line); background: var(--surface); }
@@ -3754,7 +3763,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 @media (max-width: 599px) {
   .skills-screen { padding-top: 14px; }
   .skills-tabs { align-self: stretch; width: auto; }
-  .skill-card .store-card-about { -webkit-line-clamp: 2; }
+  .skill-card .store-card-about, .store-card-about { -webkit-line-clamp: 2; min-height: calc(2 * 1.45em); }
   .skills-tabs button { flex: 1 0 auto; justify-content: center; min-height: 44px; }
 }
 

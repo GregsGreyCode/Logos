@@ -61,6 +61,20 @@ function textBox({ title = '', titleEl = null, short, keep, labelFor, info }) {
   return h('div', { class: 'st-text' }, head, t ? s : null, ...ks);
 }
 
+// An ⓘ on its own, for a page that is not made of setting rows (Skills, the Model PC card; 7 Dec): the button, and
+// the words it opens in place. `{ btn, more }`: put the button beside the heading and `more` under it.
+export function tip(title, ...lines) {
+  const more = h('div', { class: 'st-more when st-tip', id: uid('st-more'), hidden: true, 'data-title': title }, ...nodes(lines.filter(Boolean)));
+  const btn = h('button', { type: 'button', class: 'st-info', 'aria-expanded': 'false', 'aria-controls': more.id,
+    'aria-label': `More about ${title || 'this'}`, title: 'More about this', 'data-fs-ignore': '' }, h('span', { 'aria-hidden': 'true' }, 'i'));
+  btn.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    more.hidden = !more.hidden;
+    btn.setAttribute('aria-expanded', String(!more.hidden));
+  });
+  return { btn, more };
+}
+
 // One setting: { title, short, keep, more, control, after, labelFor, cls, attrs }.
 export function setRow({ title = '', short = '', keep = [], more = null, control = null, after = [], labelFor = null, cls = '', attrs = {} }) {
   const row = h('div', { class: `st-row${cls ? ` ${cls}` : ''}`, ...attrs });

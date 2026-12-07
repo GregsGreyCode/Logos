@@ -3,6 +3,7 @@
 // config.yaml from this list and restarts llama-swap when it changed, so nothing is typed on the PC. For whoever
 // manages Logos. Logos sends settings, never a command: the page says so where a model is changed.
 import { h, api, getJSON, modelName, ask, formSheet } from './util.js';
+import { tip } from './setting.js';
 
 const PATH = '/api/v2/models/pc';
 const count = (n) => Number(n || 0).toLocaleString();
@@ -12,18 +13,7 @@ const gb = (n) => `${(Number(n || 0) / 2 ** 30).toFixed(1)} GB`;
 
 // The explanations are behind an ⓘ, as on the Settings pages (7 Dec: the card and its sheets read as walls of text):
 // the button, and the words it opens in place. What warns of a loss stays in view where it is said.
-let infoSeq = 0;
-export function info(title, ...lines) {
-  const more = h('div', { class: 'st-more when pc-more', id: `pc-more-${++infoSeq}`, hidden: '' }, lines.filter(Boolean).map((t) => h('p', {}, t)));
-  const btn = h('button', { type: 'button', class: 'st-info', 'aria-expanded': 'false', 'aria-controls': more.id,
-    'aria-label': `More about ${title}`, title: 'More about this', 'data-fs-ignore': '' }, h('span', { 'aria-hidden': 'true' }, 'i'));
-  btn.addEventListener('click', (e) => {
-    e.preventDefault(); e.stopPropagation();
-    more.hidden = !more.hidden;
-    btn.setAttribute('aria-expanded', String(!more.hidden));
-  });
-  return { btn, more };
-}
+export const info = tip;
 
 async function send(method, path, body) {
   const r = await api(path, { method, body }).catch(() => null);
