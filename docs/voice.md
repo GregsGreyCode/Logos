@@ -467,8 +467,9 @@ is the same in English and French:
   sound towards the level of speech, so a TV that is much quieter in the room arrives less so, and
   more so the longer it goes on. The loudness test therefore drops less on the real speaker than
   the figures below suggest; how much less is not known until it is tried there.
-- **The proper fix is not built**: Logos ending the turn itself, as soon as it has a whole command,
-  through the Home Assistant integration. That would also end the wait.
+- **The proper fix** is Logos ending the turn itself, as soon as it has a whole command, through the
+  Home Assistant integration: built 7 Dec, off by default and not yet tried on the real speaker
+  ("Logos ends the listening itself", below). It also ends the wait.
 
 **The values, and why.** Wrongly cutting you off is worse than keeping TV words, so each leans
 towards keeping (the constants `TRIM_…` in `gateway/stt.py`, each with its reason). Measured 6 Dec on
@@ -499,7 +500,8 @@ on one that had not. When the TV is dropped, less is turned into words, which sa
 
 **In the record.** The `heard` stage of the request's record (above) has `listened` (seconds of
 audio Home Assistant sent), `stopped` (`pause`, or `limit` when it ran to 14.5 s or more: worked out
-from the length, Home Assistant does not say why it stopped), `trimmed` (seconds dropped, 0 when
+from the length, Home Assistant does not say why it stopped; or `complete` when Logos ended the
+listening itself, below), `trimmed` (seconds dropped, 0 when
 none) and `why` (`quieter` or `other_voice`). Activity shows it in the opened request: "Heard: 2.1 s
 of speech. Listened 14.9 s, stopped at the limit; dropped the last 11.6 s (quieter than the
 request)". `docker logs logos-stt` says the same in numbers. These are there only when Logos's own
@@ -510,6 +512,113 @@ figures reach the record today).
 `scripts/logos-agent up household`: the container is made again and says "what follows a request is
 kept (STT_TRIM=0)" as it starts. The record still says how long was listened to. Without the line
 it is on.
+
+### Logos ends the listening itself (7 Dec, off by default, not yet tried on the real speaker)
+
+Dropping the TV's words puts the request right, but you still wait for Home Assistant to stop
+listening. This ends the wait for the requests Logos does itself: as soon as "turn off the kitchen
+lights" has been heard and a short pause follows, the listening stops and the lights go off, whatever
+the TV says next.
+
+**Why it needs the Logos integration in Home Assistant.** Home Assistant's own Wyoming speech to
+text sends all the audio before it reads anything back, so the server has no way to say "that was
+the whole request". The Logos integration (the private `logos-voice-pe` repository, 0.5.0) has its
+own speech to text entity, which talks to the same `logos-stt` and reads while it sends.
+
+**How a turn goes.**
+
+1. The entity tells `logos-stt` that it reads while it sends (a Wyoming event, `logos-stream`), then
+   sends the audio as it comes.
+2. At a pause, `logos-stt` makes the words so far and sends them (`logos-heard`: the words and how
+   much audio they cover). A pause here is 0.4 s at least 20 dB under the request's loud level, found
+   the same way as above; the words are made at most three times a turn.
+3. The entity asks Logos: `POST /api/v2/voice/complete` with the words and the speaker's token (the
+   one `voice/converse` uses). The answer is `{"complete": true}` or `false` and nothing else.
+4. On yes, the entity stops taking audio, tells `logos-stt` which words it means (`logos-end`) and
+   ends the audio. `logos-stt` makes the final words from the audio up to that pause alone, so
+   nothing said after it is in them. Home Assistant goes on to the conversation, and the speaker's
+   microphone stops.
+5. On no, nothing changes: the audio goes on until Home Assistant's own silence detection ends it,
+   as before, and what follows the request is trimmed as above.
+
+**Where the yes or no is decided, and why there.** In the dashboard (`gateway/voice_complete.py`),
+because that is where the fixed commands live; the integration asks, not `logos-stt`. The speech to
+text container faces the home network with no login, so it holds no token for the dashboard and
+never calls out, and that stays so. The integration already has Logos's address and the speaker's
+token.
+
+**Asking changes nothing.** The route only says yes or no. It does not do the request, answer it,
+post it, learn from it or keep it; the wake word is looked at without being used up; a question
+waiting for its answer is left alone; for a light command the house is read, never switched. The
+words then arrive at `voice/converse` as always, and everything is decided there.
+
+**What counts as whole.** Only what the fixed handlers do at once from the words alone, with the
+same matchers, in English and French:
+
+| Whole | Never whole (waits for Home Assistant, as before) |
+| --- | --- |
+| "stop", "OK" while a timer rings | anything for the agent |
+| a timer or alarm with its length or time; cancel, pause, "how long on the timer" | "set a timer" with no length yet |
+| the time, the date, the volume, the music, "stop", "never mind" | a follow-up without the wake word (it may answer a question) |
+| one of the agent's routine phrases | lists ("add milk …": people pause between the things they add) |
+| a light or scene command the house has, one scene only | undo, yes or no, a scene that several rooms have |
+| | words that end as if more is coming: "… and", "… for", "… pour", a comma |
+| | anything that fails or takes too long (the house not answering within 1.5 s) |
+
+**The risk: cutting you off.** If you pause for 0.4 s in the middle of a longer request whose first
+part is a request of its own, the first part is done and the rest is not heard: "set a timer for
+five minutes … and thirty seconds" sets five minutes; "what time is it … in Tokyo" tells the time
+here. That is the price of not waiting, it is why this is off unless switched on, and it is the first
+thing to watch when trying it. The words-so-far check on "more is coming" catches only sentences
+that visibly hang.
+
+**What it cannot do.** A TV within about 20 dB of your voice leaves no pause to find, so nothing is
+asked and Home Assistant decides as before (the speaker levels its sound, which narrows that gap:
+"What the speaker sends", below). The listening limit, next, is the backstop for that. Requests for
+the agent are never ended early.
+
+**A listening limit.** `STT_LISTEN_MAX_S=10` (3 to 14, off by default) tells the same entity to stop
+after that many seconds whatever is heard, instead of Home Assistant's 15. The record then says
+`limit`. It needs the entity with "Let Logos end the listening" on, and it cuts off anyone still
+speaking at that point.
+
+**What it costs.** Measured 7 Dec in the `logos-stt` image on this dev machine (4 threads, read
+sentences from the image's reference voices, not the real speaker): making the words so far takes
+about 0.11 s for 1 to 1.5 s of audio, 0.14 s for 2 s, 0.16 s for 3 s, 0.21 s for 4 s, 0.28 s for 6 s
+and 0.39 s for 8 s. So a three-second request is ended about 0.4 s (the pause) + 0.16 s (the words)
++ the question to Logos after its last word; the question was not measured (two hops on the home
+network, and for a light command one read of the house). With no TV that is about what Home
+Assistant's own second of silence takes; with a TV it replaces a wait of up to 15 s. A request that
+is never whole pays for up to three of these while it is still being spoken, and nothing at its
+end. The final words are made once more, from less audio than before.
+
+**In the record.** `stopped` is `complete` ("stopped by Logos: the request was whole"), `listened`
+is what had been sent by then, and `trimmed` is what arrived after the pause while the question was
+asked. `docker logs logos-stt` has a line per look ("at a pause: 2.3 s so far in 0.14 s") and says
+"ended here: a whole request" on the final one. Never the words.
+
+**Switching it on** (three switches, each off by default; any one off is today's behaviour):
+
+1. On the Logos machine, add `STT_END=1` to `~/.config/logos/speaker` and run
+   `scripts/logos-agent up household`. `logos-stt` says "a whole request ends the turn (STT_END=1)"
+   as it starts, and the dashboard's route starts saying yes (it reads the same file).
+2. In Home Assistant, update the Logos integration, open its Configure, add its speech to text
+   entity and choose that entity as the voice assistant's speech to text.
+3. In the same Configure, switch on "Let Logos end the listening".
+
+Do 2 without 3 first: the entity then behaves exactly like Home Assistant's own Wyoming speech to
+text, which checks the new entity by itself.
+
+**Switching it off.** Any one of: "Let Logos end the listening" off in the integration; the
+voice assistant's speech to text back to the Wyoming one; or `STT_END=1` removed and
+`scripts/logos-agent up household`. `logos-stt` sends the new events only to a client that asked
+for them, and a `logos-stt` or a Logos without any of this is simply never asked, so the two sides
+can be updated in either order.
+
+**Not yet checked.** Everything above ran against stand-ins: the pause finding on made-up sound,
+the route with a stand-in house, the integration in a test Home Assistant (2026.2.3) with a stand-in
+server and with `logos-stt`'s own code without its models. Not on the real speaker, not through the
+installed Home Assistant, and not with a real TV.
 
 ### In the chat (V1.3, 27 Nov)
 

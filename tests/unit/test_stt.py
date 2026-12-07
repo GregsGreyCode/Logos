@@ -117,7 +117,8 @@ def env_for(tmp_path, text=None):
 def test_off_unless_the_speaker_file_names_a_port(tmp_path):
     assert stt_host.settings(env_for(tmp_path)) is None
     assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\n")) is None
-    assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\n")) == {"bind": "192.0.2.20", "port": 10300, "trim": True}
+    assert stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\n")) == {
+        "bind": "192.0.2.20", "port": 10300, "trim": True, "end": False, "limit": 0.0}
     with pytest.raises(stt_host.SttError):
         stt_host.settings(env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10200\n"))     # the speaker voices' port
     with pytest.raises(stt_host.SttError):
@@ -357,3 +358,287 @@ def test_the_switch_is_in_the_speaker_file_and_on_by_default(tmp_path):
     env = env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\nSTT_TRIM=0\n")
     assert stt_host.SttHost(rt, env, probe=lambda a: True).up() is True
     assert "STT_TRIM=0" in " ".join(next(a for a in rt.argvs if a[:2] == ["docker", "run"]))
+
+
+# ── Ending the turn here (7 Dec) ─────────────────────────────────────────────────────────────
+
+def test_the_switches_are_in_the_speaker_file_and_off_by_default(tmp_path):
+    base = "TTS_BIND=192.0.2.20\nSTT_PORT=10300\n"
+    conf = stt_host.settings(env_for(tmp_path, base + "STT_END=1\nSTT_LISTEN_MAX_S=10\n"))
+    assert conf["end"] is True and conf["limit"] == 10.0
+    for odd in ("2", "15", "soon", ""):                                          # outside 3 to 14 s: no limit
+        assert stt_host.settings(env_for(tmp_path, base + f"STT_LISTEN_MAX_S={odd}\n"))["limit"] == 0.0
+    assert stt_host.settings(env_for(tmp_path, base + "STT_END=yes\n"))["end"] is False     # only "1" is on
+    rt = Runtime()
+    assert stt_host.SttHost(rt, env_for(tmp_path, base), probe=lambda a: True).up() is True
+    run = " ".join(next(a for a in rt.argvs if a[:2] == ["docker", "run"]))
+    assert "STT_END=0" in run and "STT_LISTEN_MAX_S=0" in run
+    rt = Runtime()
+    stt_host.SttHost(rt, env_for(tmp_path, base + "STT_END=1\nSTT_LISTEN_MAX_S=8\n"), probe=lambda a: True).up()
+    run = " ".join(next(a for a in rt.argvs if a[:2] == ["docker", "run"]))
+    assert "STT_END=1" in run and "STT_LISTEN_MAX_S=8" in run
+    assert stt.Ears("", "", "").end is False and stt.Ears("", "", "").limit_s == 0.0
+    assert stt.Ears("", "", "", limit_s=2.0).limit_s == 0.0 and stt.Ears("", "", "", limit_s=9.0).limit_s == 9.0
+
+
+def feed(turn, audio, chunk_s=0.03):
+    """The audio in the small pieces Home Assistant sends: [(seconds in when found, seconds of request)]."""
+    pcm, step, found = pcm_of(audio), int(chunk_s * vp.RATE) * 2, []
+    for i in range(0, len(pcm), step):
+        upto = turn.add(pcm[i:i + step])
+        if upto:
+            found.append((round(min(i + step, len(pcm)) / 2 / vp.RATE, 1), round(upto / vp.RATE, 1)))
+    return found
+
+
+def test_a_pause_is_found_as_the_audio_arrives():
+    audio = take(sound(2.0, -12), room(0.8), sound(6.0, -32, seed=1))            # the request, a pause, a TV
+    assert feed(stt.Turn(tries=1), audio) == [(2.4, 2.3)]                        # 0.4 s into the pause; 0.3 s of it kept
+    assert feed(stt.Turn(), audio)[0] == (2.4, 2.3)                              # (the TV's own gaps are pauses too)
+    assert feed(stt.Turn(), take(sound(8.0, -12))) == []                         # no pause: nothing to ask about
+    assert feed(stt.Turn(), take(room(3.0), room(3.0, seed=3))) == []            # only the room
+    assert feed(stt.Turn(), take(sound(0.2, -12), room(1.0), sound(3.0, -35, seed=1))) == []    # a click
+    assert feed(stt.Turn(), take(sound(2.0, -12), room(0.3), sound(2.0, -12, seed=1))) == []    # a gap inside a sentence
+    many = take(*[part for k in range(6) for part in (sound(1.5, -12, seed=k), room(0.6))])
+    assert len(feed(stt.Turn(), many)) == stt.END_TRIES                          # a few times a turn at most
+    assert feed(stt.Turn(tries=0), audio) == []                                  # only a limit: never asked
+    odd = stt.Turn()
+    assert [odd.add(pcm_of(audio)[i:i + 333]) for i in range(0, 80000, 333)].count(None) < 241   # any chunk size
+    assert feed(stt.Turn(tries=1), audio, chunk_s=1.0) == [(3.0, 2.3)]           # found in one big piece too
+
+
+def test_the_same_pauses_whether_the_audio_is_whole_or_arriving():
+    import numpy as np
+    audio = take(sound(1.5, -12), room(0.9), sound(2.0, -12, seed=1), room(0.8), sound(5.0, -35, seed=2))
+    whole = stt.Pauses(stt.END_PAUSE_S)
+    at = [i for i, level in enumerate(stt.frame_levels(audio).tolist()) if whole.step(level)]
+    assert [(round((i + 1) * 0.02, 1)) for i in at] == [1.9, 4.8]
+    assert [found for found, _ in feed(stt.Turn(), np.asarray(audio))] == [1.9, 4.8]
+
+
+def test_the_listening_limit():
+    turn = stt.Turn(limit_s=3.0)
+    pcm = pcm_of(sound(4.0, -12))
+    assert turn.add(pcm[:int(2.9 * vp.RATE) * 2]) is None and not turn.over()
+    turn.add(pcm[int(2.9 * vp.RATE) * 2:])
+    assert turn.over() and turn.seconds == 4.0
+    none = stt.Turn()
+    none.add(pcm)
+    assert not none.over()                                                       # no limit: Home Assistant's own
+
+
+def test_ended_at_a_whole_request_only_that_is_heard():
+    audio = take(sound(2.0, -12), room(0.8), sound(1.0, -14, seed=1))            # the TV as loud as the person
+    upto = int(2.3 * vp.RATE)
+    text, emb, q = DeafEars("", "", "").hear(pcm_of(audio), vp.RATE, 2, 1, False, "complete", upto)
+    assert text == "2.3" and q == {**q, "listened": 3.8, "stopped": "complete", "trimmed": 1.5} and "why" not in q
+    assert emb[0] <= upto
+    text, _, q = DeafEars("", "", "").hear(pcm_of(audio), vp.RATE, 2, 1, False, "complete", 10 ** 9)
+    assert text == "3.8" and q["trimmed"] == 0.0                                 # a length it never had: all kept
+    text, _, q = DeafEars("", "", "").hear(pcm_of(audio), vp.RATE, 2, 1, False, "limit", 0)
+    assert text == "3.8" and q["stopped"] == "limit"                             # at the limit: the usual trim, if any
+    assert DeafEars("", "", "").hear(pcm_of(audio), vp.RATE, 2, 1)[2]["stopped"] == "pause"
+
+
+@pytest.fixture
+def wyoming(monkeypatch):
+    """Stand-ins for the wyoming package (in the image, not in the test environment): just enough for
+    stt.make_handler. What the handler writes is kept in ``written``."""
+    import sys
+
+    class Event:
+        def __init__(self, type, data=None, payload=None):
+            self.type, self.data, self.payload = type, data or {}, payload
+
+    def kind(name, *fields):
+        class Kind:
+            def __init__(self, *a, **kw):
+                for k in fields:
+                    setattr(self, k, None)
+                for k, v in list(zip(fields, a)) + list(kw.items()):
+                    setattr(self, k, v)
+
+            def event(self):
+                data = {k: getattr(self, k) for k in fields if k != "audio"}
+                return Event(name, data, getattr(self, "audio", None))
+
+            @staticmethod
+            def is_type(t):
+                return t == name
+
+            @staticmethod
+            def from_event(e):
+                return Kind(**e.data, **({"audio": e.payload} if "audio" in fields else {}))
+        return Kind
+
+    class Handler:
+        def __init__(self, *a, **kw):
+            self.written = []
+
+        async def write_event(self, event):
+            self.written.append((event.type, dict(event.data)))
+
+    mods = {
+        "wyoming": types.ModuleType("wyoming"),
+        "wyoming.asr": types.SimpleNamespace(Transcribe=kind("transcribe", "name", "language"),
+                                             Transcript=kind("transcript", "text", "language")),
+        "wyoming.audio": types.SimpleNamespace(AudioStart=kind("audio-start", "rate", "width", "channels"),
+                                               AudioChunk=kind("audio-chunk", "rate", "width", "channels", "audio"),
+                                               AudioStop=kind("audio-stop")),
+        "wyoming.event": types.SimpleNamespace(Event=Event),
+        "wyoming.info": types.SimpleNamespace(Describe=kind("describe"), Info=kind("info", "asr"),
+                                              **{n: (lambda **kw: kw) for n in ("AsrModel", "AsrProgram", "Attribution")}),
+        "wyoming.ping": types.SimpleNamespace(Ping=kind("ping"), Pong=kind("pong")),
+        "wyoming.server": types.SimpleNamespace(AsyncEventHandler=Handler),
+    }
+    for name, mod in mods.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    return types.SimpleNamespace(Event=Event, **vars(mods["wyoming.asr"]), **vars(mods["wyoming.audio"]))
+
+
+class ScriptEars(DeafEars):
+    """Says what it was told to for each length of audio (to 0.1 s); the length for any other."""
+
+    def __init__(self, script, **kw):
+        super().__init__("", "", "", **kw)
+        self.script, self.made = script, []
+
+    def transcribe(self, audio):
+        s = round(len(audio) / vp.RATE, 1)
+        self.made.append(s)
+        return self.script.get(s, f"{s}")
+
+
+def speak(wy, ears, audio, client, reads=True, heard=None):
+    """One turn through the real handler. ``client(text) -> bool`` plays the Home Assistant side: asked with each
+    ``logos-heard``, True ends the turn as the integration does. Returns (what was written, seconds sent)."""
+    async def run():
+        h = stt.make_handler(ears, heard or stt.Heard())()
+        await h.handle_event(wy.Transcribe(language="en").event())
+        if reads:
+            await h.handle_event(wy.Event(stt.STREAM_EVENT))
+        await h.handle_event(wy.AudioStart(rate=vp.RATE, width=2, channels=1).event())
+        pcm, step, sent, seen = pcm_of(audio), 960, 0, 0
+        for i in range(0, len(pcm), step):
+            await h.handle_event(wy.AudioChunk(rate=vp.RATE, width=2, channels=1, audio=pcm[i:i + step]).event())
+            sent = min(i + step, len(pcm))
+            if h.asking is not None and not h.asking.done():
+                await asyncio.wait([h.asking])                               # the words so far are made meanwhile
+            new, seen = h.written[seen:], len(h.written)
+            stop = [d for t, d in new if t == stt.STOP_EVENT]
+            done = [d for t, d in new if t == stt.HEARD_EVENT and client(d["text"])]
+            if done:
+                await h.handle_event(wy.Event(stt.END_EVENT, {"why": "complete", "samples": done[0]["samples"]}))
+            if done or stop:
+                break
+        assert await h.handle_event(wy.AudioStop().event()) is False
+        return h.written, round(sent / 2 / vp.RATE, 1)
+    return asyncio.run(run())
+
+
+LIGHTS = "Turn off the kitchen lights."
+REQUEST_THEN_TV = lambda: take(sound(2.0, -12), room(0.8), sound(9.0, -32, seed=1))     # noqa: E731
+
+
+def test_a_whole_request_ends_the_turn_and_the_tv_after_it_is_never_sent(wyoming):
+    ears, heard = ScriptEars({2.3: LIGHTS}, end=True), stt.Heard()
+    written, sent = speak(wyoming, ears, REQUEST_THEN_TV(), lambda text: text == LIGHTS, heard=heard)
+    assert written == [(stt.HEARD_EVENT, {"text": LIGHTS, "samples": int(2.3 * vp.RATE)}),
+                       ("transcript", {"text": LIGHTS, "language": "en"})]
+    assert sent <= 2.6                                                       # 11.8 s were coming: the TV never arrived
+    row = heard.find()[0]
+    assert row["stopped"] == "complete" and row["listened"] == sent and row["trimmed"] == round(sent - 2.3, 1)
+    assert "why" not in row
+
+
+def test_an_unfinished_request_is_listened_to_until_home_assistant_stops(wyoming):
+    audio = take(sound(1.2, -12), room(0.7), sound(1.5, -12, seed=1), room(1.2))     # "Set a timer … for ten minutes."
+    ears, heard, asked = ScriptEars({1.5: "Set a timer", 3.7: "Set a timer for ten minutes."}, end=True), stt.Heard(), []
+    written, sent = speak(wyoming, ears, audio, lambda text: asked.append(text) or text.endswith("minutes."), heard=heard)
+    assert asked == ["Set a timer", "Set a timer for ten minutes."]          # each pause asked; only the second is whole
+    assert [t for t, _ in written] == [stt.HEARD_EVENT, stt.HEARD_EVENT, "transcript"]
+    assert written[-1][1]["text"] == "Set a timer for ten minutes." and heard.find()[0]["stopped"] == "complete"
+    # Never whole (it is for the agent): every bit is sent, and the turn ends as it always has.
+    ears, heard = ScriptEars({}, end=True), stt.Heard()
+    written, sent = speak(wyoming, ears, audio, lambda text: False, heard=heard)
+    assert sent == 4.6 and written[-1] == ("transcript", {"text": "4.6", "language": "en"})
+    assert heard.find()[0]["stopped"] == "pause" and heard.find()[0]["trimmed"] == 0.0
+
+
+def test_switched_off_or_with_home_assistants_own_client_nothing_new_is_sent(wyoming):
+    for ears, reads in ((ScriptEars({}), True),                      # STT_END not set, a client that reads
+                        (ScriptEars({}, end=True), False),           # switched on, Home Assistant's own Wyoming client
+                        (ScriptEars({}), False)):
+        heard = stt.Heard()
+        written, sent = speak(wyoming, ears, REQUEST_THEN_TV(), lambda text: True, reads=reads, heard=heard)
+        assert written == [("transcript", {"text": "2.3", "language": "en"})]    # the words alone, the TV trimmed
+        assert sent == 11.8 and ears.made == [2.3]                               # all of it sent; made once, at the end
+        assert heard.find()[0]["stopped"] == "pause" and heard.find()[0]["why"] == "quieter"
+
+
+def test_a_length_the_server_never_sent_does_not_cut_the_audio(wyoming):
+    async def run():
+        ears, heard = ScriptEars({}, end=True), stt.Heard()
+        h = stt.make_handler(ears, heard)()
+        await h.handle_event(wyoming.Event(stt.STREAM_EVENT))
+        await h.handle_event(wyoming.AudioStart(rate=vp.RATE, width=2, channels=1).event())
+        await h.handle_event(wyoming.AudioChunk(rate=vp.RATE, width=2, channels=1,
+                                                audio=pcm_of(take(sound(2.0, -12), room(0.2)))).event())
+        await h.handle_event(wyoming.Event(stt.END_EVENT, {"why": "complete", "samples": 1600}))
+        await h.handle_event(wyoming.AudioStop().event())
+        return h.written, heard.find()[0]
+    written, row = asyncio.run(run())
+    assert written == [("transcript", {"text": "2.2", "language": "en"})] and row["stopped"] == "pause"
+
+
+def test_the_listening_limit_tells_the_client_to_stop(wyoming):
+    ears, heard = ScriptEars({}, limit_s=4.0), stt.Heard()                   # a limit alone: the words are never asked
+    written, sent = speak(wyoming, ears, take(sound(9.0, -12)), lambda text: True, heard=heard)
+    assert written == [(stt.STOP_EVENT, {"why": "limit"}), ("transcript", {"text": "4.0", "language": "en"})]
+    assert sent == 4.0 and heard.find()[0]["stopped"] == "limit" and ears.made == [4.0]
+
+
+def test_the_wake_words_second_check_is_never_ended_here(wyoming):
+    async def run():
+        ears = ScriptEars({}, end=True, limit_s=3.0)
+        h = stt.make_handler(ears, stt.Heard())()
+        await h.handle_event(wyoming.Transcribe(name=stt.CHECK_NAME).event())
+        await h.handle_event(wyoming.Event(stt.STREAM_EVENT))
+        await h.handle_event(wyoming.AudioStart(rate=vp.RATE, width=2, channels=1).event())
+        await h.handle_event(wyoming.AudioChunk(rate=vp.RATE, width=2, channels=1,
+                                                audio=pcm_of(take(sound(2.0, -12), room(2.0)))).event())
+        await h.handle_event(wyoming.AudioStop().event())
+        return h.written
+    assert asyncio.run(run()) == [("transcript", {"text": "4.0", "language": None})]
+
+
+def test_the_whole_way_with_the_dashboards_answer(wyoming, tmp_path, monkeypatch):
+    """The handler here, and Logos's own yes or no (gateway/voice_complete.py) as the client's answer."""
+    from gateway import timers_api, voice_complete, wake_host
+    from tests.unit.test_fast_home import FakeLinks, fast
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("LOGOS_VOICE_AGENT", raising=False)
+    env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\nSTT_END=1\n")
+    wake_host.forget()
+    f, svc = fast(tmp_path)
+    app = {"agent_links": FakeLinks(), "fast_home": f,
+           "timers": timers_api.Timers({"HOME": str(tmp_path)}, path=tmp_path / "timers.json")}
+
+    def whole(text):
+        return voice_complete.enabled() and asyncio.run(voice_complete.whole(app, text))
+
+    def client(text):                                    # speak() runs its own loop: ask from a thread, as HTTP would
+        out = []
+        t = threading.Thread(target=lambda: out.append(whole(text)))
+        t.start()
+        t.join()
+        return out[0]
+    audio = take(sound(1.2, -12), room(0.7), sound(1.5, -12, seed=1), room(0.8), sound(8.0, -32, seed=2))
+    ears = ScriptEars({1.5: "Turn off the", 3.7: LIGHTS}, end=True)
+    written, sent = speak(wyoming, ears, audio, client)
+    assert [d.get("text") for _, d in written] == ["Turn off the", LIGHTS, LIGHTS] and sent <= 4.0
+    assert svc.ha.http.calls == []                       # asked twice, and no light was switched by the asking
+    ears = ScriptEars({1.5: "What's the weather", 3.7: "What's the weather like tomorrow?"}, end=True)
+    written, sent = speak(wyoming, ears, audio, client)  # for the agent: never whole, Home Assistant decides
+    assert sent == 12.2 and written[-1][0] == "transcript"

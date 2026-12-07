@@ -9,6 +9,9 @@ the CAM++ voice model and the reference voices. It has two doors:
       TTS_BIND=192.0.2.20      # this machine's LAN address
       STT_PORT=10300           # switches Logos speech-to-text on (Wyoming's usual port)
       STT_TRIM=0               # optional: keep what follows a request (a TV); dropped by default (gateway/stt.py)
+      STT_END=1                # optional: a whole request Logos does itself ends the listening (off by default;
+                               # needs the Logos integration's speech to text in Home Assistant, docs/voice.md)
+      STT_LISTEN_MAX_S=10      # optional: stop listening after this many seconds (3 to 14; off by default)
 
   No ``STT_PORT``: off, and Home Assistant keeps its own Whisper.
 - **HTTP for the dashboard, on 127.0.0.1 only** (port 8101), with a token made here
@@ -47,8 +50,10 @@ class SttError(Exception):
 
 
 def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
-    """``{"bind", "port", "trim"}`` when Logos speech-to-text is switched on, else None. ``trim``: what follows a
-    request is dropped before the words are made (on unless ``STT_TRIM=0``)."""
+    """``{"bind", "port", "trim", "end", "limit"}`` when Logos speech-to-text is switched on, else None. ``trim``:
+    what follows a request is dropped before the words are made (on unless ``STT_TRIM=0``). ``end``: a whole request
+    ends the turn (off unless ``STT_END=1``). ``limit``: seconds of listening at most (``STT_LISTEN_MAX_S``, 3 to
+    14; 0: Home Assistant's own limit)."""
     env = os.environ if env is None else env
     conf = tts_host.settings(env)              # TTS_BIND, checked there
     if conf is None:
@@ -67,7 +72,12 @@ def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]
     if not 1 <= port <= 65535 or port == conf["port"]:
         raise SttError(f"{tts_host.config_dir(env) / tts_host.SETTINGS_FILE}: STT_PORT must be a port number, "
                        "not the speaker voices' port")
-    return {"bind": conf["bind"], "port": port, "trim": values.get("STT_TRIM", "1").strip() != "0"}
+    try:
+        limit = float(values.get("STT_LISTEN_MAX_S", "").strip() or 0)
+    except ValueError:
+        limit = 0.0
+    return {"bind": conf["bind"], "port": port, "trim": values.get("STT_TRIM", "1").strip() != "0",
+            "end": values.get("STT_END", "0").strip() == "1", "limit": limit if 3.0 <= limit <= 14.0 else 0.0}
 
 
 def token(env: Optional[Mapping[str, str]] = None) -> str:
@@ -150,6 +160,7 @@ class SttHost:
                      "-p", f"127.0.0.1:{HTTP_PORT}:{HTTP_PORT}",
                      *mounts, "-e", f"STT_TOKEN={key}", "-e", "HOME=/tmp",
                      "-e", f"STT_TRIM={1 if conf['trim'] else 0}",
+                     "-e", f"STT_END={1 if conf['end'] else 0}", "-e", f"STT_LISTEN_MAX_S={conf['limit']:g}",
                      IMAGE, "python", "/app/stt.py"])
         self.wait(conf)
         return True

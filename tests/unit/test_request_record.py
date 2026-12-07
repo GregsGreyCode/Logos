@@ -126,6 +126,8 @@ def test_why_listening_stopped_is_kept_as_numbers_and_fixed_words():
     assert heard(listened=9.2, stopped="pause", trimmed=5.0, why="other_voice") == (
         "Heard: 2.1 s of speech. Listened 9.2 s, stopped at a pause; dropped the last 5 s (a different voice from the request)")
     assert heard() == "Heard: 2.1 s of speech"                               # Home Assistant's own speech to text
+    assert heard(listened=2.6, stopped="complete", trimmed=0.3) == (        # 7 Dec: Logos ended the listening itself
+        "Heard: 2.1 s of speech. Listened 2.6 s, stopped by Logos: the request was whole; dropped the last 0.3 s")
     dirty = rr.clean({"path": [{"stage": "heard", "listened": SECRET, "stopped": SECRET, "trimmed": SECRET, "why": SECRET},
                                {"stage": "heard", "listened": 3.0, "trimmed": 0, "why": "quieter"},
                                {"stage": "wake", "outcome": "name", "listened": 3.0, "stopped": "limit"}]})

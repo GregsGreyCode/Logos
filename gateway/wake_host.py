@@ -351,6 +351,24 @@ def agent_for(conversation_id: str = "", env: Optional[Mapping[str, str]] = None
     return None
 
 
+def peek_agent(env: Optional[Mapping[str, str]] = None, now: Optional[float] = None) -> Optional[str]:
+    """The agent :func:`agent_for` would hand the next request to because its name was just heard or the button
+    held, without using the detection up: for asking about a request while it is still being heard
+    (gateway/voice_complete.py). None when nothing fresh woke the speaker (a follow-up is told apart by its
+    conversation, which is not known yet). Changes nothing; never raises."""
+    now = time.time() if now is None else now
+    try:
+        with _lock:
+            fresh = [r for r in _heard(env) if 0 <= now - float(r.get("at") or 0) <= HEARD_S
+                     and float(r["at"]) not in _used]
+            if fresh:
+                return str(max(fresh, key=lambda r: float(r["at"]))["agent"])
+            held = [a for a, t in _pressed if 0 <= now - t <= PRESS_S]
+            return str(held[-1]) if held else None
+    except Exception:
+        return None
+
+
 _stops_seen: set = set()                # stop-phrase detections the ringing loop has acted on ("at" values)
 
 
