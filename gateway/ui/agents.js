@@ -294,7 +294,7 @@ export async function agentsView(root, [agentArg, sub, third]) {
     detail.replaceChildren(...[                  // (a null would print as the word "null")
       h('div', { class: 'routines-top' },
         h('p', { class: 'routines-intro' }, `What ${agent.display_name} does on its own.`),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => newRoutine(yours.length) }, '+ New routine'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn routine-new', onclick: () => newRoutine(yours.length) }, '+ New routine'),
           h('a', { class: 'btn quiet', href: `#/agents/${agent.name}/settings` }, 'Settings'),
           // On a phone the cards are hidden: Stop or Start sits here instead.
           (() => { const b = powerButton(agent); if (b) b.classList.add('phone-only'); return b; })())),

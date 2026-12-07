@@ -2297,9 +2297,19 @@ html.dialog-open { overflow: hidden; }
 .tip-dots { display: flex; gap: 5px; flex: 1; justify-content: center; }
 .tip-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
 .tip-dots span.on { background: var(--accent-text); }
-.tip-target { outline: 2px solid var(--accent-text); outline-offset: 4px; border-radius: var(--r-card); transition: outline-color .2s; }
+.tip-target { outline: 2px solid var(--accent-text); outline-offset: 4px; border-radius: var(--r-card); transition: outline-color .2s;
+  animation: tip-ring 1.5s ease-out 2; }                /* ringed while its card is up; the ring spreads twice to catch the eye */
+@keyframes tip-ring { from { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-text) 60%, transparent); } to { box-shadow: 0 0 0 18px transparent; } }
+/* 7 Dec, a computer: the card beside what it is about (tips.js place()), with a small pointer to it */
+.tip-card.tip-anchored { right: auto; bottom: auto; margin: 0; width: 340px; }
+.tip-card.tip-anchored::before { content: ''; position: absolute; width: 12px; height: 12px; background: var(--surface); border: 1px solid var(--line); transform: rotate(45deg); }
+.tip-card.tip-below::before { top: -7px; left: calc(var(--tip-arrow, 28px) - 6px); border-right: 0; border-bottom: 0; }
+.tip-card.tip-above::before { bottom: -7px; left: calc(var(--tip-arrow, 28px) - 6px); border-left: 0; border-top: 0; }
+.tip-card.tip-right::before { left: -7px; top: calc(var(--tip-arrow, 28px) - 6px); border-right: 0; border-top: 0; }
+.tip-card.tip-left::before { right: -7px; top: calc(var(--tip-arrow, 28px) - 6px); border-left: 0; border-bottom: 0; }
+.tip-card.tip-inside::before { display: none; }
 .tip-target.tip-round { border-radius: 50%; }      /* a round button (the Calendar's Add, a microphone) keeps its shape while it is pointed at */
-[data-anim="off"] .tip-card { animation: none; }
+[data-anim="off"] .tip-card, [data-anim="off"] .tip-target { animation: none; }
 
 /* F40 Settings › Email */
 .mail-steps { display: grid; gap: 14px; margin: 8px 0 12px; padding: 0; list-style: none; }

@@ -10,6 +10,9 @@
 //   - news: true is for people who had already seen the screen's own set when it changed: the new or corrected
 //     cards, once. A new person never gets it (their own set already says it) and it is marked seen with theirs.
 // A step with must: true is only shown when what it points at is on the page (Lights on Home, an agent with a voice).
+// 7 Dec: on a computer a card sits beside what it is about, with a small pointer, and that thing is ringed while the card
+// is up (place()). `desk` is what a card with no `at` points at on a computer (last: true takes the last one on the page,
+// the newest message). With nothing to point at, the card stays in the corner as before; a phone is as it was.
 // At most MAX_CARDS cards in one go: a set that does not fit waits for the next visit. Keys are only ever added:
 // one taken away or renamed would show its cards again to everyone.
 import { h } from './util.js';
@@ -20,7 +23,7 @@ const MAX_CARDS = 4;
 export const SETS = [
   // ---------------------------------------------------------------- Home
   { key: 'home', screen: 'home', steps: [
-    { title: 'Your day at a glance', text: 'Weather, your calendar, messages and lists. Tap anything to open it.' },
+    { title: 'Your day at a glance', text: 'Weather, your calendar, messages and lists. Tap anything to open it.', desk: '.home-widgets' },
     { title: 'Make it yours', text: 'Tap Edit Home, or press and hold a widget. Then tap a widget for its controls: up, down, Compact or Full, and the bin. Hold one to drag it.', at: '.home-edit-link, .home-edit-foot' },
     { title: 'Ask your agent', text: 'Type a question here, or tap the microphone and say it. It goes to your agent’s chat.', at: '.home-ask', must: true },
     { title: 'Dim with a slide', text: 'Tap a room to switch it on or off. Slide your finger along it to set how bright; it changes when you let go.', at: '.home-light', must: true },
@@ -35,7 +38,7 @@ export const SETS = [
   // ---------------------------------------------------------------- Agents (the list of them)
   { key: 'agents', screen: 'agents', steps: [
     { title: 'Your agents', text: 'Each mark is an agent. Tap one to open its chats.', at: '.agent-mark' },
-    { title: 'Move your agents', text: 'Press and hold an agent until it lifts, then drag it where you like. Drop it on another and they swap places.' },
+    { title: 'Move your agents', text: 'Press and hold an agent until it lifts, then drag it where you like. Drop it on another and they swap places.', desk: '.agent-mark' },
     { title: 'Speak to one', text: 'Tap the small microphone on an agent and talk. Tap ■ and your words go to its chat.', at: '.mark-mic', must: true },
     { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-new' },
   ] },
@@ -48,7 +51,7 @@ export const SETS = [
   // ---------------------------------------------------------------- A chat with an agent
   { key: 'chat', screen: 'chat', steps: [
     { title: 'Type or speak', text: 'Write a message, or tap the microphone and talk. Tap ■ to send it, or the bin to throw it away.', at: '.mic-btn' },
-    { title: 'Tap a message', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.' },
+    { title: 'Tap a message', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg', last: true },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
   { key: 'chat.phone', screen: 'chat', only: 'phone', steps: [
@@ -61,7 +64,7 @@ export const SETS = [
   ] },
   { key: 'chat.2', screen: 'chat', news: true, steps: [
     { title: 'Tap to record', text: 'A voice message is a tap, not a hold: tap the microphone, talk, then tap ■ to send it.', at: '.mic-btn' },
-    { title: 'Tap a message', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.' },
+    { title: 'Tap a message', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg', last: true },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
   // ---------------------------------------------------------------- A group chat
@@ -70,7 +73,7 @@ export const SETS = [
   ] },
   // ---------------------------------------------------------------- Notifications
   { key: 'notifications', screen: 'notifications', steps: [
-    { title: 'What happened', text: 'Messages, agent updates and changes, by day. Tap one to read it in full and mark it read; an Open button then takes you to the chat, page or event.' },
+    { title: 'What happened', text: 'Messages, agent updates and changes, by day. Tap one to read it in full and mark it read; an Open button then takes you to the chat, page or event.', desk: '.feed-item' },
     { title: 'Needs you', text: 'What waits for your answer sits at the top. Answer on the card: Accept, Decline, or Reply to say it in your own words.', at: '.feed.needs' },
     { title: 'More', text: 'Under ⋯: Mark all read, and Notification settings, where each kind can be Alert (phone too), Quiet (here only) or Off.', at: '.nb-more-btn' },
   ] },
@@ -79,13 +82,13 @@ export const SETS = [
   ] },
   // ---------------------------------------------------------------- An agent's routines
   { key: 'routines', screen: 'routines', steps: [
-    { title: 'Routines', text: 'Things your agent does on its own, on a schedule: briefings, digests, reminders. Switch any of them off here.' },
-    { title: 'Make your own', text: 'Tap + New routine and say or type what and when, like "every Friday at 5, remind me to put the bins out".' },
+    { title: 'Routines', text: 'Things your agent does on its own, on a schedule: briefings, digests, reminders. Switch any of them off here.', desk: '.card.routine' },
+    { title: 'Make your own', text: 'Tap + New routine and say or type what and when, like "every Friday at 5, remind me to put the bins out".', desk: '.routine-new' },
   ] },
   // ---------------------------------------------------------------- Calendar
   { key: 'calendar', screen: 'calendar', steps: [
     { title: 'Tap a day', text: 'Tap a day to see it in full, add to it, or open an event to change or share it.', at: '.cal-day.today' },
-    { title: 'Show, hide, colour', text: 'Tap a name to hide that calendar or bring it back. The gear beside them changes colours and adds calendars of your own, like Travel.', at: '.cal-types' },
+    { title: 'Show, hide, colour', text: 'Tap a name to hide that calendar or bring it back. The gear beside them changes colours and adds calendars of your own, like Travel.', at: '.cal-types', desk: '.cal-legend' },
   ] },
   { key: 'calendar.phone', screen: 'calendar', only: 'phone', steps: [
     { title: 'Change month', text: 'Swipe left or right across the month. To jump further, tap the month’s name at the top and pick one.', at: '.cal-title-btn' },
@@ -103,13 +106,13 @@ export const SETS = [
   // ---------------------------------------------------------------- Brain: its folders, and a page
   { key: 'brain', screen: 'brain', steps: [
     { title: 'Step in or peek', text: 'Tap a folder’s name to go inside it. Tap the small arrow beside it to see what is inside without leaving.', at: '.bt-chev', must: true },
-    { title: 'Find a page', text: 'Type two letters or more. Pages with that name come first, then pages that mention it. ✕ clears the search.', at: '.bt-search-input' },
-    { title: 'Keep pages close', text: 'Open a page or folder and tap the pin: it then sits under Pinned at the top of the brain. Recent holds the pages you opened last.' },
+    { title: 'Find a page', text: 'Type two letters or more. Pages with that name come first, then pages that mention it. ✕ clears the search.', at: '.bt-search' },
+    { title: 'Keep pages close', text: 'Open a page or folder and tap the pin: it then sits under Pinned at the top of the brain. Recent holds the pages you opened last.', desk: '#bt-shelf-pinned, #bt-shelf-recent' },
   ] },
   { key: 'brainPage', screen: 'brainPage', steps: [
     { title: 'Ask, or edit', text: 'Type or say what to add and your agent files it. Edit lets you change the page yourself: it saves as you type, Close when done.', at: '.bt-edit' },
     { title: 'Tick, fold, pin', text: 'Tap a to-do’s box to tick it right here. Tap a heading to fold it. The pin keeps this page at the top of the brain.', at: '.bt-pin' },
-    { title: 'Nothing is lost', text: 'In Edit, History of this page shows the page as it was after each change, and brings an earlier one back.' },
+    { title: 'Nothing is lost', text: 'In Edit, History of this page shows the page as it was after each change, and brings an earlier one back.', desk: '.bt-edit' },
   ] },
   // ---------------------------------------------------------------- An agent's Vault
   { key: 'vault', screen: 'vault', steps: [
@@ -150,8 +153,39 @@ export function keyFor(name, rest = []) {
 
 const seen = () => { const v = getPref('tips_seen', []); return Array.isArray(v) ? v : []; };
 const device = () => (window.matchMedia('(max-width: 599px)').matches ? 'phone' : 'desktop');
-const shown = (sel) => !!sel && [...document.querySelectorAll(sel)].find((el) => el.getClientRects().length);
+const shown = (sel, last = false) => {
+  if (!sel) return null;
+  const all = [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length);
+  return (last ? all[all.length - 1] : all[0]) || null;
+};
+const wide = () => window.matchMedia('(min-width: 761px)').matches;      // as the card's own rule in app.css
+const SIDES = ['tip-below', 'tip-above', 'tip-right', 'tip-left', 'tip-inside'];
 let card = null;
+
+// On a computer: the card beside what it is about. Below it when there is room, else above, to its right, to its left;
+// and for something larger than the window (a whole feed), inside its top right corner. Returns the side, or ''.
+export function place(mine, at) {
+  mine.classList.remove('tip-anchored', ...SIDES);
+  mine.style.left = ''; mine.style.top = ''; mine.style.removeProperty('--tip-arrow');
+  if (!at || !wide()) return '';
+  mine.classList.add('tip-anchored');
+  const r = at.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
+  const cw = mine.offsetWidth, ch = mine.offsetHeight, G = 14, M = 12;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const big = r.width > cw * 1.5;                                    // a wide thing: the card under its start, not its middle
+  const cx = big ? r.left + 32 : r.left + r.width / 2, cy = r.top + r.height / 2;
+  const alongX = () => clamp(big ? r.left : cx - cw / 2, M, W - cw - M), alongY = () => clamp(cy - ch / 2, M, H - ch - M);
+  let side, left, top;
+  if (r.bottom + G + ch <= H - M && r.bottom >= 0) { side = 'below'; top = r.bottom + G; left = alongX(); }
+  else if (r.top - G - ch >= M && r.top <= H) { side = 'above'; top = r.top - G - ch; left = alongX(); }
+  else if (r.right + G + cw <= W - M) { side = 'right'; left = r.right + G; top = alongY(); }
+  else if (r.left - G - cw >= M) { side = 'left'; left = r.left - G - cw; top = alongY(); }
+  else { side = 'inside'; left = clamp(r.right - cw - 16, M, W - cw - M); top = clamp(r.top + 16, M, H - ch - M); }
+  mine.style.left = `${Math.round(left)}px`; mine.style.top = `${Math.round(top)}px`;
+  mine.style.setProperty('--tip-arrow', `${Math.round(side === 'below' || side === 'above' ? clamp(cx - left, 22, cw - 22) : clamp(cy - top, 20, ch - 20))}px`);
+  mine.classList.add(`tip-${side}`);
+  return side;
+}
 
 // The sets to show on this screen now, with their steps: {keys to remember, steps}.
 export function due(screen, has = shown) {
@@ -178,6 +212,7 @@ export function hide() {
   if (!card) return;
   const leaving = card;
   card.remove(); card = null;
+  if (leaving.unbind) leaving.unbind();
   for (const el of document.querySelectorAll('.tip-target')) el.classList.remove('tip-target', 'tip-round');
   if (leaving.onLeave) leaving.onLeave();
 }
@@ -187,7 +222,7 @@ export function show(key, stillHere = () => true) {
   hide();
   if (!key || !SETS.some((s) => s.screen === key)) return;
   if (!due(key, () => true).keys.length) return;                           // nothing left to show here: no card, no timer
-  let i = 0, steps = [], keys = [], saved = false;
+  let i = 0, steps = [], keys = [], saved = false, target = null, waiting = 0;
   const done = (all) => {
     if (saved) return;
     saved = true;
@@ -213,15 +248,22 @@ export function show(key, stillHere = () => true) {
     for (const el of document.querySelectorAll('.tip-target')) el.classList.remove('tip-target', 'tip-round');
     mine.classList.remove('tip-top');
     // The first of them that shows (Edit Home is at the top on a desktop, at the foot of Home on a phone).
-    const at = shown(s.at);
-    if (!at) return;
+    const at = (wide() && shown(s.desk, s.last)) || shown(s.at, s.last);      // a computer's own target first
+    target = at;
+    if (!at) { place(mine, null); return; }
     at.classList.add('tip-target');
     if (parseFloat(getComputedStyle(at).borderRadius) >= at.offsetWidth / 2 - 1) at.classList.add('tip-round');   // a round button stays round
-    if (getComputedStyle(at).position !== 'fixed') at.scrollIntoView({ block: 'center' });
+    // (something taller than the window, a whole feed, is not scrolled to its middle: its start is what is shown)
+    if (getComputedStyle(at).position !== 'fixed' && at.offsetHeight < window.innerHeight * 0.8) at.scrollIntoView({ block: 'center' });
+    if (place(mine, at)) return;                                        // a computer: beside it
     // What the tip is about must not be under the card: then the card goes to the top instead.
     const r = at.getBoundingClientRect(), c = mine.getBoundingClientRect();
     if (r.bottom > c.top - 8 && r.top < c.bottom) mine.classList.add('tip-top');
   };
+  // The page scrolls, or the window changes size: the card stays with what it is about.
+  const follow = () => { if (waiting || !target) return; waiting = requestAnimationFrame(() => { waiting = 0; if (card === mine && target && target.isConnected) place(mine, target); }); };
+  window.addEventListener('scroll', follow, true); window.addEventListener('resize', follow);
+  mine.unbind = () => { window.removeEventListener('scroll', follow, true); window.removeEventListener('resize', follow); };
   next.addEventListener('click', () => { if (i < steps.length - 1) { i += 1; draw(); } else { done(false); hide(); } });
   skip.addEventListener('click', () => { done(true); hide(); });
   setTimeout(() => {                       // after the screen has drawn and settled
