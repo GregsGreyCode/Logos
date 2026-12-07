@@ -90,11 +90,15 @@ function linkSheet(v, repaint) {
   const also = first ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
   const where = h('input', { type: 'url', name: 'where', value: location.origin, required: '' });
   const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The line to paste into PowerShell on the PC, opened as administrator', 'data-fs-ignore': '' });
-  formSheet({ title: 'Link the model PC', save: 'Make the line', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
+  const copy = h('button', { type: 'button', class: 'btn', hidden: '', onclick: async () => {
+    line.focus(); line.select();
+    try { await navigator.clipboard.writeText(line.value); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select it and copy'; }
+  } }, 'Copy the line');
+  const sheet = formSheet({ title: 'Link the model PC', save: 'Make the line', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
     body: [h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
       h('p', { class: 'when' }, 'Logos shows one line, once. On the PC, open PowerShell as administrator (right-click Start, then Terminal (Admin) or Windows PowerShell (Admin)) and paste it. It installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher, lets the local network reach the model through the firewall and links the PC. A PC linked before stops being linked: paste the new line on it.'),
       also ? h('label', { class: 'pc-also', for: 'pc-also' }, also, ` Also download ${first.name} (${gb(first.size)}) and add it. ${first.note}`) : null,
-      line],
+      line, copy],
     onSave: async ({ msg }) => {
       let url;
       try { url = new URL(where.value); } catch (e) { return 'That is not an address.'; }
@@ -104,7 +108,10 @@ function linkSheet(v, repaint) {
       line.value = r.out.line;
       if (also && also.checked) await send('POST', `${PATH}/download`, { id: first.id });
       if (also) also.disabled = true;
-      line.hidden = false; where.readOnly = true;
+      line.hidden = false; where.readOnly = true; copy.hidden = false;
+      // The line is made once: the button that made it goes (greyed out, it looked broken, 7 Dec) and Cancel becomes Done.
+      sheet.save.hidden = true;
+      const done = sheet.panel.querySelector('.fs-cancel'); if (done) done.textContent = 'Done';
       msg.textContent = 'Copy this line now: it is not shown again. Paste it into PowerShell opened as administrator on the PC, which shows here within 10 seconds of it finishing.';
       line.focus(); line.select();
       repaint();
