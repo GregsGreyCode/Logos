@@ -72,7 +72,7 @@ for (const phone of [true, false]) {
   // The store: a hero, a search box, chips, a grid of cards.
   const shop = page.locator('.skill-store');
   ok((await shop.locator('.store-title').textContent()).trim() === 'Skill store' && /Example skill store/.test(await shop.locator('.store-from').textContent()), `${n}: its name and whose store it is`);
-  ok(/Read one before you add it/.test(await shop.locator('.store-lead').textContent()), `${n}: one line says to read before adding`);
+  ok(/Read a skill before you add it/.test(await shop.locator('.store-lead').textContent()), `${n}: one line says to read before adding`);
   const search = shop.locator('.store-search');
   ok(await search.isVisible() && (await search.boundingBox()).height >= 44, `${n}: a search box, 44 px`);
   const chips = shop.locator('.store-chip');
@@ -119,7 +119,7 @@ for (const phone of [true, false]) {
   ok(!/\bnull\b|undefined/.test(await det.evaluate((e) => [...e.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join(' '))), `${n}: nothing stray on the page`);
   ok((await det.locator('.store-pre').textContent()) === TEXT, `${n}: the whole text, exactly`);
   const look = det.locator('.store-look');
-  ok(/Before you add it/.test(await look.textContent()) && /written by someone outside your household/.test(await look.textContent()), `${n}: "Before you add it" says what a skill is`);
+  ok(/Before you add it/.test(await look.textContent()) && /Written outside your household/.test(await look.textContent()), `${n}: "Before you add it" says what a skill is`);
   ok(await look.locator('.store-warn').count() === 2 && /Line 10 · a link/.test(await look.locator('.store-warn').first().textContent()) && /Line 11 · a command/.test(await look.locator('.store-warn').nth(1).textContent())
     && /curl https:\/\/files\.example\.net/.test(await look.locator('.store-warn-text').nth(1).textContent()), `${n}: each line to look at, with its number, what it is and its words`);
   ok(await look.evaluate((e) => e.classList.contains('some')) && (await look.boundingBox()).y < (await det.locator('.store-pre').boundingBox()).y, `${n}: that list is marked and comes before the text`);
@@ -161,7 +161,7 @@ for (const phone of [true, false]) {
   // From Wanted to the store.
   await page.goto(`${BASE}/#/skills/wanted~c3d4e5f6a7`); await page.waitForTimeout(1200);
   const w = page.locator('.wanted-one');
-  ok(/From the store/.test(await w.locator('.wanted-store').textContent()) && /found this in the skill store and asked for it/.test(await w.locator('.wanted-note').textContent()), `${n}: a request for a store skill says where it is from, and that the agent did not read it`);
+  ok(/From the store/.test(await w.locator('.wanted-store').textContent()) && /found this in the skill store and saw only its name/.test(await w.locator('.wanted-note').textContent()), `${n}: a request for a store skill says where it is from, and that the agent did not read it`);
   ok((await w.locator('.wanted-open-store a').getAttribute('href')) === '#/skills/store~weekly-dinner-plan', `${n}: with a line that opens that skill in the store`);
 
   // The library's copy says where it came from.
@@ -170,9 +170,9 @@ for (const phone of [true, false]) {
   ok(/From the skill store/.test(await page.locator('.skill-by').textContent()) && /Added by Alex · published by Example authors/.test(await page.locator('.skill-by').textContent()), `${n}: the library's copy says it is from the store, who added it and who published it`);
 
   // No store set; a store that cannot be read.
-  store = { set: false, may_add: true, how: 'No skill store is set up. Whoever manages Logos sets LOGOS_SKILLS_STORE_URL in the dashboard’s environment.' };
+  store = { set: false, may_add: true, how: 'To set one up, give Logos a store’s address: docs/skills.md, “The skill store”.' };
   await page.goto(`${BASE}/#/skills/store`); await page.waitForTimeout(1200);
-  ok(/No skill store is set up/.test(await shop.textContent()) && /LOGOS_SKILLS_STORE_URL/.test(await shop.textContent()) && !(await shop.locator('.store-search').isVisible()), `${n}: with no store set, who could set one is told how, and there is no search box`);
+  ok(/No skill store is set up/.test(await shop.textContent()) && /docs\/skills\.md/.test(await shop.textContent()) && !(await shop.locator('.store-search').isVisible()), `${n}: with no store set, who could set one is told how, and there is no search box`);
   await page.goto(`${BASE}/#/skills`); await page.waitForTimeout(1200);
   ok(await page.locator('.skills-tab-store').count() === 0 && (await page.locator('.skills-tab-home').getAttribute('aria-selected')) === 'true',
     `${n}: with none set up the screen opens on In your home, with no Store tab`);

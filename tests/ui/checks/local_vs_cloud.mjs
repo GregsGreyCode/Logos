@@ -52,7 +52,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(v['opus-5.5'].verdict === 'saves £6.09', `${n}: Opus (${v['opus-5.5'].verdict})`);
   const notes = await page.locator(`${card} .cost-notes`).textContent();
   ok(/electricity only/i.test(notes) && /hardware/.test(notes), `${n}: says it is electricity only, no hardware`);
-  ok(/Haiku 5\.5's cache-read price is not published: assumed 10 %/.test(notes) && /cache-write premium is left out/.test(notes), `${n}: the cache price assumptions are labelled`);
+  ok(/Haiku 5\.5's cache-read price is not published: assumed 10 %/.test(notes) && /cache-write premium left out/.test(notes), `${n}: the cache price assumptions are labelled`);
   ok(/30 W of GPU idle draw is left out \(measured/.test(notes), `${n}: the idle baseline is explained`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.locator(`${card} .card`).screenshot({ path: `${OUT}/local-vs-cloud-${n}.png` });

@@ -73,6 +73,9 @@ python -m pytest -q tests
 
 Record a decision that is hard to reverse as an ADR in `docs/adr/`.
 
+Words on screen follow [docs/ui-text.md](docs/ui-text.md): short lines in view, longer ones behind
+ⓘ, no internals (file names, component names) on everyday pages. `tests/unit/test_ui_text.py` checks the last.
+
 ## Pull requests
 
 - Branch from `v2`. Name the branch after the story, for example `s1.11-rename-docs`.

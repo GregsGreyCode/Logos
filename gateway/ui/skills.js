@@ -189,7 +189,7 @@ function wantedPart(pane, alive) {
     const n = document.querySelector('.skills-tab-wanted .skills-tab-n');
     if (n && !wanted.length) n.remove();
     if (!wanted.length) {
-      pane.replaceChildren(emptyState({ icon: 'bulb', heading: 'Nothing wanted', text: 'When an agent is asked for something it has no tool and no skill for, it notes it here for you to look at.' }));
+      pane.replaceChildren(emptyState({ icon: 'bulb', heading: 'Nothing wanted', text: 'What an agent is asked for and has no skill for shows here.' }));
       return;
     }
     pane.replaceChildren(blocks(group('Wanted', { cls: 'skills-wanted', label: 'Wanted', note: 'What an agent was asked for and had no skill for.' },
@@ -346,9 +346,10 @@ async function wantedOne(body, id, wide, alive) {
       setRow({ title: 'Asked', short: w.count > 1 ? `${w.count}×, first ${day(w.first_at)}, last ${day(w.last_at)}` : day(w.first_at), cls: 'wanted-asked' }),
       w.again ? setRow({ title: 'Asked again', short: 'It came up again after it was marked done.', cls: 'wanted-again' }) : null),
     w.why ? h('div', { class: 'st-content skill-content wanted-why' }, h('p', {}, w.why)) : '',
-    h('p', { class: 'when wanted-note' }, w.store ? `${w.agent_name} found this in the skill store and asked for it. It saw the name and one line, not the skill; nothing was fetched or changed.`
-      : `${w.agent_name} had no tool and no skill for this, and the household’s library had none. Nothing was fetched or changed.`),
-    w.store ? group('', { label: 'In the store' }, openRow({ title: 'Open in the skill store', short: 'Read it there, then add it to your library or not.', href: storeHref(w.store), cls: 'skill-row wanted-open-store' })) : '',
+    // What the agent saw and did stays in view (privacy): one line.
+    h('p', { class: 'when wanted-note' }, w.store ? `${w.agent_name} found this in the skill store and saw only its name and one line. Nothing was fetched.`
+      : 'Nothing was fetched or changed.'),
+    w.store ? group('', { label: 'In the store' }, openRow({ title: 'Open in the skill store', short: 'Read it before you add it.', href: storeHref(w.store), cls: 'skill-row wanted-open-store' })) : '',
     w.may_settle ? group('', { label: 'Settle' },
       actionRow({ title: 'Done', short: 'A skill or a tool covers it now.', label: 'Done', btnCls: 'wanted-done', onClick: (ev) => settle(ev, 'done') }),
       actionRow({ title: 'Dismiss', short: `Set it aside. ${w.agent_name} is told not to ask for it again.`, label: 'Dismiss', danger: true, btnCls: 'wanted-dismiss',

@@ -278,7 +278,7 @@ turns that on).
 | Outside world | [web-reader.md](docs/web-reader.md), [network-approvals.md](docs/network-approvals.md), [mail.md](docs/mail.md), [advisor.md](docs/advisor.md), [homelab-safety.md](docs/homelab-safety.md) and [home-connectors.md](docs/home-connectors.md) (the home network: a fixed menu, Jellyseerr, Docmost spaces) |
 | Models | [model-gateway.md](docs/model-gateway.md), [llama-swap.md](docs/llama-swap.md), [model-downtime.md](docs/model-downtime.md) |
 | Running it | [agent-jobs.md](docs/agent-jobs.md), [secrets.md](docs/secrets.md), [backups.md](docs/backups.md), [alerts.md](docs/alerts.md), [daily-changes.md](docs/daily-changes.md), [metrics.md](docs/metrics.md), [model-metrics.md](docs/model-metrics.md) |
-| Design | [architecture/](docs/architecture/), [adr/](docs/adr/), [project/REPO_STRUCTURE.md](docs/project/REPO_STRUCTURE.md) |
+| Design | [architecture/](docs/architecture/), [adr/](docs/adr/), [project/REPO_STRUCTURE.md](docs/project/REPO_STRUCTURE.md), [ui-text.md](docs/ui-text.md) (words on screen) |
 | History | [archive/v1/](docs/archive/v1/) |
 
 ## Tests

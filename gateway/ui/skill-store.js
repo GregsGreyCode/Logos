@@ -65,7 +65,7 @@ export function storePage(body, slug, wide, alive) {
   const page = h('section', { class: 'skill-store', 'aria-label': 'Skill store' },
     h('header', { class: 'store-hero' },
       h('div', { class: 'store-hero-text' }, h('h2', { class: 'store-title' }, 'Skill store'), name,
-        h('p', { class: 'store-lead' }, 'Skills other people published. Read one before you add it: your agents will follow what it says.'))),
+        h('p', { class: 'store-lead' }, 'Read a skill before you add it: your agents will follow it.'))),
     tools, count, grid);
   body.replaceChildren(page);
 
@@ -93,7 +93,7 @@ export function storePage(body, slug, wide, alive) {
     if (!d.set) {
       tools.hidden = true; count.hidden = true;
       grid.replaceChildren(h('div', { class: 'store-none' }, emptyState({ icon: 'bulb', heading: 'No skill store is set up',
-        text: d.may_add ? d.how : 'Whoever manages Logos can set one up. Until then, your agents use the skills they write and the ones shared in your household.' })));
+        text: d.may_add ? d.how : 'Whoever manages Logos can set one up.' })));
       return;
     }
     name.textContent = d.name || '';
@@ -184,7 +184,7 @@ async function storeOne(body, slug, wide, alive) {
         h('ul', { class: 'skill-problems' }, ...problems.map((p) => h('li', {}, p.line ? `Line ${p.line}: ${p.rule}` : `Somewhere: ${p.rule}`)))) : null,
       h('section', { class: `store-look${warns.length ? ' some' : ''}`, 'aria-label': 'Before you add it' },
         h('h3', { class: 'store-h' }, 'Before you add it'),
-        h('p', { class: 'store-look-lead' }, 'A skill is a set of instructions your agents will follow, written by someone outside your household. Read all of it.'),
+        h('p', { class: 'store-look-lead' }, 'Written outside your household, and your agents will follow it. Read all of it.'),
         warns.length ? h('p', { class: 'store-look-n' }, `${warns.length === 1 ? '1 line looks' : `${warns.length} lines look`} like a command, a link, or contact with something outside:`) : null,
         warns.length ? h('ul', { class: 'store-warns' }, ...warns.map((w) => h('li', { class: `store-warn ${w.kind}` },
           h('span', { class: 'store-warn-what' }, `Line ${w.line} · ${w.what}`), h('code', { class: 'store-warn-text' }, w.text))))

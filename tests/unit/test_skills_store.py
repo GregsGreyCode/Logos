@@ -259,7 +259,7 @@ def test_with_no_store_set_the_page_says_how_and_a_broken_one_says_why(shop):
     holder["cat"] = None
     (_, none), (_, brief), (s, one) = run(("GET", "/api/v2/skills/store", None, "alex"), ("GET", "/api/v2/skills/store?brief=1", None, "sam"),
                                           ("GET", "/api/v2/skills/store/plant-care", None, "alex"))
-    assert none["set"] is False and st.STORE_ENV in none["how"] and brief == {"set": False, "may_add": False}
+    assert none["set"] is False and "docs/skills.md" in none["how"] and brief == {"set": False, "may_add": False}
     assert s == 502
 
     def broken(rel, cap):
