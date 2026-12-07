@@ -624,6 +624,41 @@ class FastHome:
             reply = fh.sentence(m, cat, lang, level)
             return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha)
 
+    def whole(self, agent: str, text: str, definition: Optional[Mapping[str, Any]] = None) -> bool:
+        """Blocking. Would :meth:`attempt` do these words at once as a light or scene command? Asked while the
+        request is still being heard (gateway/voice_complete.py), so it changes nothing: no question is taken, no
+        last command made stale, nothing switched, counted or saved; the house is only read (``fast_index``, as
+        :meth:`attempt` reads it). It says no where :meth:`attempt` would have to ask or look at what came before
+        (an undo, an answer to a question, a scene in several rooms), and for lists, where people pause between
+        the things they add."""
+        text = str(text or "").strip()[:MAX_TEXT]
+        definition = definition if definition is not None else self.definition(agent)
+        if not text or not uses_fast_home(definition) or self.off(agent):
+            return False
+        hid = self.household(definition)
+        if not hid:
+            return False
+        lib = self.library(hid)
+        if not lib.enabled or fh.undo_kind(text)[0] or fh.answer_to_offer(text):
+            return False
+        hit = lib.lookup(text)
+        if hit is not None and str(hit[1].get("agent") or "") not in ("", agent):
+            hit = None
+        if hit is not None and str(hit[1].get("action") or "").startswith("list_"):
+            return False
+        if hit is None and not fh.homeish(text) and not self._sceneish(agent, text):
+            return False
+        call = self.call
+        cat = fh.Catalogue.build(call(agent, "fast_index", {}),
+                                 self.words(agent) if self._words_per_agent else self.words())
+        if hit is not None:
+            return lib.valid(hit[1], cat)
+        m = fh.match(text, cat)
+        if m is not None and not lib.blocked(m.key) and m.confidence >= fh.CONFIDENT and m.targets and fh.quick_ok(m):
+            return True
+        sm = fh.match_scene(text, cat)
+        return sm is not None and not lib.blocked(sm.key) and len(sm.scenes) == 1
+
     # the robot vacuum (4 Dec; gateway/quick_vacuum.py)
 
     def _vacuum(self, agent: str, hid: str, context: str, who: str, text: str, lang: str,

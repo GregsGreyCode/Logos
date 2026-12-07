@@ -536,6 +536,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _models_catalogue.register(app)
     from gateway import voice_converse as _voice_converse  # Voice V1: the house speaker, through Home Assistant
     _voice_converse.register(app)
+    from gateway import voice_complete as _voice_complete  # is what the speaker heard so far a whole request? (yes or no)
+    _voice_complete.register(app)
     from gateway import voice_timing as _voice_timing    # how long each speaker turn took, end to end (numbers only)
     _voice_timing.register(app, hermes_home / _voice_timing.FILE)
     from gateway import request_record as _request_record    # what handled each request and how it ended (fixed words only)

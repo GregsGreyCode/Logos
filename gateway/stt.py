@@ -32,6 +32,18 @@ Two doors, kept apart:
 What followed the request is dropped before the words are made (6 Dec, :func:`find_trim`): a TV keeps Home
 Assistant listening, and the fixed commands need the request alone. ``STT_TRIM=0`` keeps everything.
 
+Ending the turn (7 Dec, off unless ``STT_END=1``; not yet tried on the real speaker). Home Assistant's own Wyoming
+client reads nothing until it has sent all the audio, so nothing here can end its listening. A client that reads
+while it sends says so first (the event ``logos-stream``; the Logos integration for Home Assistant does). For that
+client only, at each pause in the audio so far (:class:`Turn`; a few times a turn at most) the words so far are
+made and sent (``logos-heard``: ``{"text", "samples"}``). The client asks Logos whether they are a whole request
+Logos does itself (``POST /api/v2/voice/complete``, gateway/voice_complete.py: this container holds no token for
+the dashboard and never calls out), and when they are it stops sending: ``logos-end`` ``{"why": "complete",
+"samples"}``, then the usual end of audio. The words are then made from the audio up to that pause alone.
+``STT_LISTEN_MAX_S`` (off by default): after that many seconds the same client is told to stop (``logos-stop``).
+A client that does not say ``logos-stream`` is sent none of this, and a server without it ignores the event: either
+side works with the other as before.
+
 Never logged or kept: the words and the audio. The log line has the length, the speech found and
 the time taken. Runs in the ``logos-stt`` container (infra/stt/Dockerfile; gateway/stt_host.py).
 Stdlib only apart from what :func:`main` imports, so the logic can be tested without the models.
@@ -124,6 +136,21 @@ TRIM_VOICE_TRIES = 2           # at most two comparisons a request (50 to 90 ms 
                                # with many pauses cannot add more than about 0.2 s
 LISTEN_LIMIT_S = 14.5          # audio this long ran to Home Assistant's own limit (about 15 s), not to a pause
 
+# ── Ending the turn (7 Dec; off unless STT_END=1) ────────────────────────────────────────────
+# For a client that reads while it sends (it says ``logos-stream``). The pause is found as above, by level; what
+# decides is never the pause but the words: only a whole request Logos does itself ends the turn (the client asks
+# the dashboard), so these values need not lean as far towards waiting as the ones above.
+STREAM_EVENT = "logos-stream"  # client -> here, before the audio: "I read while I send"
+HEARD_EVENT = "logos-heard"    # here -> client, at a pause: {"text": the words so far, "samples": how much audio}
+END_EVENT = "logos-end"        # client -> here, before the end of audio: {"why": "complete", "samples": as sent}
+STOP_EVENT = "logos-stop"      # here -> client: {"why": "limit"}, the listening limit below was reached
+END_PAUSE_S = 0.4              # a pause is this long here: the gaps inside a sentence are mostly under 0.3 s
+END_TRIES = 3                  # the words so far are made at most this many times a turn. Each costs 0.11 to
+                               # 0.16 s for 1 to 3 s of audio and 0.39 s for 8 s (measured 7 Dec in the image, 4
+                               # threads; docs/voice.md), so a TV full of pauses cannot keep the processor busy
+END_MIN_LIMIT_S, END_MAX_LIMIT_S = 3.0, 14.0     # STT_LISTEN_MAX_S outside these is off: under 3 s cuts requests
+                                                 # short, and Home Assistant's own limit comes at about 15 s
+
 class Heard:
     """Recent embeddings, by the hash of their words. In memory only. While ``keep_audio`` (someone opted in
     to "Help the speaker learn my voice"), each command's speech too, for :data:`AUDIO_KEEP_S` at most."""
@@ -187,9 +214,12 @@ class Ears:
     words (NVIDIA's speech-to-text, English and French without being told which) and
     CAM++ for the voice. Both run on sherpa-onnx."""
 
-    def __init__(self, words_dir: str, speaker_model: str, cohort_dir: str, threads: int = 4, trim: bool = True):
+    def __init__(self, words_dir: str, speaker_model: str, cohort_dir: str, threads: int = 4, trim: bool = True,
+                 end: bool = False, limit_s: float = 0.0):
         self.words_dir, self.speaker_model, self.cohort_dir, self.threads = words_dir, speaker_model, cohort_dir, threads
         self.trim = trim                         # drop what follows the request (find_trim); STT_TRIM=0: off
+        self.end = end                           # send the words so far at a pause (Turn); STT_END=1: on
+        self.limit_s = limit_s if END_MIN_LIMIT_S <= limit_s <= END_MAX_LIMIT_S else 0.0    # STT_LISTEN_MAX_S
         self._words = self._extractor = None
         self._cohorts: Dict[str, List[List[float]]] = {}
         self._lock = threading.Lock()
@@ -244,22 +274,29 @@ class Ears:
         text = str(st.result.text or "").strip()
         return hw.put_right(text, self.household, self.names) if hw else text
 
-    def hear(self, pcm: bytes, rate: int, width: int, channels: int, with_audio: bool = False) -> tuple:
+    def hear(self, pcm: bytes, rate: int, width: int, channels: int, with_audio: bool = False,
+             stopped: str = "", upto: int = 0) -> tuple:
         """(words, embedding or None, quality) for a spoken command; with ``with_audio``, also its speech
         (trimmed, 16 kHz mono, 16-bit) for :meth:`Heard.add`.
 
         What followed the request (a TV, after a pause) is dropped first (:func:`find_trim`), so neither the words
         nor the voice embedding are made from it; the quality then also says how long was listened to, why that
-        stopped and what was dropped (:func:`listening`)."""
+        stopped and what was dropped (:func:`listening`).
+
+        ``stopped`` (7 Dec): the turn was ended here and not by Home Assistant. ``complete``: the words up to
+        ``upto`` samples were a whole request, so they alone are heard (what arrived while that was asked is
+        dropped, and no other pause is looked for); ``limit``: the listening limit was reached."""
         audio = to_float(pcm, rate, width, channels)
         with self._lock:                                 # one at a time
             keep, why = len(audio), ""
-            if self.trim:
+            if stopped == "complete" and 0 < upto <= len(audio):
+                keep = upto
+            elif self.trim:
                 try:
                     keep, why = find_trim(audio, self.unlike)
                 except Exception as e:                   # never the request's problem: everything is kept
                     print(f"could not look for a pause ({type(e).__name__})", flush=True)
-            heard = listening(audio, keep, why)
+            heard = listening(audio, keep, why, stopped)
             audio = audio[:keep]
             text = self.transcribe(audio)
             take = vp.analyse(audio.tolist())
@@ -434,6 +471,73 @@ def _loudest(db, frames: int) -> float:
     return float(10 * np.log10(np.max(power[frames:] - power[:-frames]) / frames + 1e-12))
 
 
+class Pauses:
+    """Finds the pauses in a run of 20 ms levels (:func:`frame_levels`), one level at a time, so the same rule serves
+    a whole recording (:func:`find_trim`) and audio still arriving (:class:`Turn`). A pause is ``pause_s`` of levels
+    at least :data:`TRIM_PAUSE_DROP_DB` under the loud level (the 90th percentile) of what came before it, once
+    there has been :data:`TRIM_MIN_SPEECH_S` of sound near that level above :data:`TRIM_SPEECH_FLOOR_DB`."""
+
+    def __init__(self, pause_s: float = TRIM_PAUSE_S):
+        self.pause = round(pause_s / TRIM_FRAME_S)
+        self.before: List[float] = []            # the levels so far, sorted, without the pauses
+        self.run = 0                             # quiet levels in a row
+        self.loud = -120.0                       # the loud level when the last level was looked at
+
+    def step(self, level: float) -> bool:
+        """True when this level makes the quiet run exactly a pause long (once per pause)."""
+        import bisect
+        before = self.before
+        loud = self.loud = before[int(len(before) * 0.9)] if before else -120.0
+        near = len(before) - bisect.bisect_left(before, loud - TRIM_PAUSE_DROP_DB)
+        if (loud < TRIM_SPEECH_FLOOR_DB or near < TRIM_MIN_SPEECH_S / TRIM_FRAME_S
+                or level >= loud - TRIM_PAUSE_DROP_DB):
+            bisect.insort(before, level)
+            self.run = 0
+            return False
+        self.run += 1
+        return self.run == self.pause
+
+
+class Turn:
+    """One turn's audio as it arrives (16 kHz, 16-bit, mono), for ending it here: where the pauses are, and whether
+    the listening limit was reached. Levels only; the caller keeps the audio."""
+
+    def __init__(self, tries: int = END_TRIES, pause_s: float = END_PAUSE_S, limit_s: float = 0.0):
+        self.tries, self.limit_s = tries, limit_s
+        self._watch = Pauses(pause_s)
+        self._left = b""                         # less than one 20 ms frame, waiting for the rest of it
+        self._frames = 0
+
+    def add(self, pcm: bytes) -> Optional[int]:
+        """More audio. When a pause has just been found and a try is left: how many samples from the start hold
+        the request so far (to the pause and :data:`TRIM_KEEP_AFTER_S` into it); else None."""
+        import numpy as np
+        size = int(vp.RATE * TRIM_FRAME_S)
+        data = self._left + pcm
+        n = len(data) // (2 * size)
+        self._left = data[n * 2 * size:]
+        found = None
+        if n:
+            levels = frame_levels(np.frombuffer(data[:n * 2 * size], dtype="<i2").astype(np.float32) / 32768.0)
+            for level in levels.tolist():
+                self._frames += 1
+                if self._watch.step(level):
+                    start = self._frames - self._watch.pause
+                    found = (start + min(self._watch.pause, round(TRIM_KEEP_AFTER_S / TRIM_FRAME_S))) * size
+        if found is None or self.tries <= 0:
+            return None
+        self.tries -= 1
+        return found
+
+    @property
+    def seconds(self) -> float:
+        return self._frames * TRIM_FRAME_S
+
+    def over(self) -> bool:
+        """The listening limit was reached (never when there is none)."""
+        return bool(self.limit_s) and self.seconds >= self.limit_s
+
+
 def find_trim(audio, unlike: Optional[Callable[[Any, Any], Optional[float]]] = None) -> tuple:
     """``(samples to keep, why)``: where what follows the request starts, and why it is dropped (``quieter`` or
     ``other_voice``); ``(len(audio), "")`` when everything is kept.
@@ -444,23 +548,16 @@ def find_trim(audio, unlike: Optional[Callable[[Any, Any], Optional[float]]] = N
     ``unlike`` (the likeness of the voices in two pieces of audio, None when it cannot tell) says it is another
     voice (``other_voice``). Otherwise that pause was the person's own, and the next one is asked. Levels and
     voices only, no words: the same in any language."""
-    import bisect
     db = frame_levels(audio)
     per_s = 1 / TRIM_FRAME_S
     pause, peak = round(TRIM_PAUSE_S * per_s), round(TRIM_TAIL_PEAK_S * per_s)
     size = int(vp.RATE * TRIM_FRAME_S)
-    before: List[float] = []                     # the levels so far, sorted, without the pauses
-    run = compared = 0
+    watch = Pauses(TRIM_PAUSE_S)
+    compared = 0
     for i, level in enumerate(db.tolist()):
-        loud = before[int(len(before) * 0.9)] if before else -120.0
-        near = len(before) - bisect.bisect_left(before, loud - TRIM_PAUSE_DROP_DB)
-        if loud < TRIM_SPEECH_FLOOR_DB or near < TRIM_MIN_SPEECH_S * per_s or level >= loud - TRIM_PAUSE_DROP_DB:
-            bisect.insort(before, level)
-            run = 0
+        if not watch.step(level):
             continue
-        run += 1
-        if run != pause:
-            continue
+        loud = watch.loud
         start, rest = i + 1 - pause, db[i + 1:]
         if len(rest) < TRIM_MIN_TAIL_S * per_s:
             break                                # the end: only Home Assistant's own wait is left
@@ -484,11 +581,14 @@ def _sounding(piece, loud: float) -> float:
     return float((frame_levels(piece) >= loud - 2 * TRIM_PAUSE_DROP_DB).sum()) * TRIM_FRAME_S
 
 
-def listening(audio, keep: int, why: str) -> dict:
+def listening(audio, keep: int, why: str, stopped: str = "") -> dict:
     """What the request's record says of the listening (gateway/request_record.py): numbers and fixed words.
-    ``stopped`` is worked out from the length: Home Assistant does not say why it stopped."""
+    ``stopped``: ``complete`` or ``limit`` when the turn was ended here (:class:`Turn`); otherwise it is worked out
+    from the length, as Home Assistant does not say why it stopped."""
     listened = len(audio) / vp.RATE
-    return {"listened": round(listened, 1), "stopped": "limit" if listened >= LISTEN_LIMIT_S else "pause",
+    if stopped not in ("complete", "limit"):
+        stopped = "limit" if listened >= LISTEN_LIMIT_S else "pause"
+    return {"listened": round(listened, 1), "stopped": stopped,
             "trimmed": round((len(audio) - keep) / vp.RATE, 1), **({"why": why} if why and keep < len(audio) else {})}
 
 
@@ -508,6 +608,7 @@ def make_handler(ears: Ears, heard: Heard):
     import asyncio
     from wyoming.asr import Transcribe, Transcript
     from wyoming.audio import AudioChunk, AudioStart, AudioStop
+    from wyoming.event import Event
     from wyoming.info import Describe
     from wyoming.ping import Ping, Pong
     from wyoming.server import AsyncEventHandler
@@ -520,6 +621,27 @@ def make_handler(ears: Ears, heard: Heard):
             self.pcm = bytearray()
             self.fmt = (vp.RATE, 2, 1)
             self.check = False                            # the wake words' second check (gateway/wake.py)
+            # Ending the turn here (7 Dec): only for a client that said it reads while it sends, and only when
+            # switched on (STT_END=1) or a listening limit is set (STT_LISTEN_MAX_S).
+            self.reads = False
+            self.turn: Optional[Turn] = None
+            self.asking = None                            # the words so far being made (one at a time)
+            self.sent: set = set()                        # the "samples" of each logos-heard sent
+            self.ended = ("", 0)                          # (why, samples) the client ended the turn with
+            self.limited = False                          # logos-stop was sent
+
+        async def _so_far(self, pcm: bytes, samples: int) -> None:
+            """The words so far, to the client (never logged, nothing kept, no voice sample)."""
+            started = time.monotonic()
+            try:
+                text = await asyncio.to_thread(ears.words_only, pcm, *self.fmt)
+            except Exception as e:
+                print(f"at a pause: could not transcribe ({type(e).__name__})", flush=True)
+                return
+            if text:
+                self.sent.add(samples)
+                await self.write_event(Event(HEARD_EVENT, {"text": text, "samples": samples}))
+            print(f"at a pause: {samples / vp.RATE:.1f} s so far in {time.monotonic() - started:.2f} s", flush=True)
 
         async def handle_event(self, event) -> bool:
             if Describe.is_type(event.type):
@@ -527,6 +649,16 @@ def make_handler(ears: Ears, heard: Heard):
                 return True
             if Ping.is_type(event.type):
                 await self.write_event(Pong().event())
+                return True
+            if event.type == STREAM_EVENT:
+                self.reads = True
+                return True
+            if event.type == END_EVENT:
+                data = event.data or {}
+                try:
+                    self.ended = (str(data.get("why") or ""), int(data.get("samples") or 0))
+                except (TypeError, ValueError):
+                    self.ended = ("", 0)
                 return True
             if Transcribe.is_type(event.type):
                 # The model hears the language itself. The wake words' second check names itself: words only,
@@ -536,15 +668,31 @@ def make_handler(ears: Ears, heard: Heard):
             if AudioStart.is_type(event.type):
                 s = AudioStart.from_event(event)
                 self.pcm, self.fmt = bytearray(), (s.rate, s.width, s.channels)
+                self.turn, self.sent, self.ended, self.limited = None, set(), ("", 0), False
+                if self.reads and not self.check and self.fmt == (vp.RATE, 2, 1) and (ears.end or ears.limit_s):
+                    self.turn = Turn(tries=END_TRIES if ears.end else 0, limit_s=ears.limit_s)
                 return True
             if AudioChunk.is_type(event.type):
                 c = AudioChunk.from_event(event)
                 if len(self.pcm) < MAX_AUDIO_S * c.rate * c.width * c.channels:
                     self.pcm += c.audio
+                if self.turn is not None:
+                    upto = self.turn.add(c.audio)
+                    if upto and (self.asking is None or self.asking.done()):
+                        self.asking = asyncio.ensure_future(self._so_far(bytes(self.pcm[:upto * 2]), upto))
+                    if not self.limited and self.turn.over():
+                        self.limited = True
+                        await self.write_event(Event(STOP_EVENT, {"why": "limit"}))
                 return True
             if AudioStop.is_type(event.type):
                 started = time.monotonic()
                 pcm, self.pcm = bytes(self.pcm), bytearray()
+                if self.asking is not None and not self.asking.done():
+                    self.asking.cancel()                  # too late to matter: nothing more is sent before the words
+                # Ended here: by the client for words this server sent it (never a length of its own choosing), or
+                # at the listening limit.
+                why, upto = self.ended
+                stopped = ("complete" if why == "complete" and upto in self.sent else "limit" if self.limited else "")
                 if self.check:
                     try:
                         text = await asyncio.to_thread(ears.words_only, pcm, *self.fmt)
@@ -558,9 +706,9 @@ def make_handler(ears: Ears, heard: Heard):
                 speech = None
                 try:
                     if heard.keep_audio:
-                        text, emb, q, speech = await asyncio.to_thread(ears.hear, pcm, *self.fmt, True)
+                        text, emb, q, speech = await asyncio.to_thread(ears.hear, pcm, *self.fmt, True, stopped, upto)
                     else:
-                        text, emb, q = await asyncio.to_thread(ears.hear, pcm, *self.fmt)
+                        text, emb, q = await asyncio.to_thread(ears.hear, pcm, *self.fmt, False, stopped, upto)
                 except Exception as e:
                     print(f"could not transcribe ({type(e).__name__})", flush=True)
                     text, emb, q = "", None, {}
@@ -569,7 +717,8 @@ def make_handler(ears: Ears, heard: Heard):
                 await self.write_event(Transcript(text=text or NOTHING_HEARD, language="en").event())
                 seconds = len(pcm) / max(1, self.fmt[0] * self.fmt[1] * self.fmt[2])
                 dropped = f", the last {q['trimmed']} s dropped: {q.get('why')}" if q.get("trimmed") else ""
-                print(f"heard {seconds:.1f} s ({q.get('speech', 0)} s of speech{dropped}) in "
+                ended = {"complete": ", ended here: a whole request", "limit": ", ended here: the limit"}.get(stopped, "")
+                print(f"heard {seconds:.1f} s ({q.get('speech', 0)} s of speech{dropped}{ended}) in "
                       f"{time.monotonic() - started:.2f} s", flush=True)
                 return False                              # one command per connection, as Home Assistant expects
             return True
@@ -679,6 +828,13 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
     return Handler
 
 
+def _number(raw: Any) -> float:
+    try:
+        return float(str(raw).strip() or 0)
+    except ValueError:
+        return 0.0
+
+
 def main() -> int:
     import asyncio
     from wyoming.server import AsyncServer
@@ -687,7 +843,9 @@ def main() -> int:
         if os.path.exists(os.environ.get("STT_TOKEN_FILE", "/run/stt.token")) else os.environ.get("STT_TOKEN", "")
     ears = Ears(os.environ.get("STT_WORDS", "/models/words"), os.environ.get("STT_SPEAKER", "/models/campplus.onnx"),
                 os.environ.get("STT_COHORT", "/models/cohort"), threads=int(os.environ.get("STT_THREADS", "4")),
-                trim=os.environ.get("STT_TRIM", "1") != "0")       # on unless switched off (gateway/stt_host.py)
+                trim=os.environ.get("STT_TRIM", "1") != "0",       # on unless switched off (gateway/stt_host.py)
+                end=os.environ.get("STT_END", "0") == "1",         # off unless switched on
+                limit_s=_number(os.environ.get("STT_LISTEN_MAX_S", "")))
     heard = Heard()
     ears.words()
     ears.extractor()
@@ -699,8 +857,11 @@ def main() -> int:
 
     async def run() -> None:
         server = AsyncServer.from_uri(f"tcp://0.0.0.0:{port}")
+        limit = f"{ears.limit_s:g} s (STT_LISTEN_MAX_S)" if ears.limit_s else "Home Assistant's"
         print(f"speech to text: listening on {port} (Wyoming) and {HTTP_PORT} (dashboard); what follows a "
-              f"request is {'dropped' if ears.trim else 'kept (STT_TRIM=0)'}", flush=True)
+              f"request is {'dropped' if ears.trim else 'kept (STT_TRIM=0)'}; a whole request "
+              f"{'ends the turn (STT_END=1)' if ears.end else 'does not end the turn'}; listening limit: {limit}",
+              flush=True)
         await server.run(make_handler(ears, heard))
 
     asyncio.run(run())

@@ -31,7 +31,8 @@ timings (gateway/voice_timing.py, whose keeping this shares), owner-only::
   ``heard`` (speech to text; when Logos's own speech to text heard it: ``seconds`` of speech in what was kept,
   ``listened``: seconds of audio Home Assistant sent, ``stopped``: ``pause``, or ``limit`` when the audio ran to
   Home Assistant's limit of about 15 s (worked out from the length: Home Assistant decides when to stop and does
-  not say why), ``trimmed``: seconds dropped from the end before the words were made, 0 when none, and ``why``:
+  not say why), or when Logos ended the listening itself (gateway/stt.py ``Turn``, 7 Dec): ``complete`` (the
+  words so far were a whole request Logos does itself) or ``limit`` (its own, shorter limit), ``trimmed``: seconds dropped from the end before the words were made, 0 when none, and ``why``:
   ``quieter`` or ``other_voice`` than the request; gateway/stt.py ``find_trim``),
   ``wake`` (by ``name``, a held ``button``, a ``follow_up`` without the name, the ``stop_word`` of a ringing timer;
   ``other`` where Home Assistant's own wake word wakes the speaker and Logos cannot tell which),
@@ -86,7 +87,7 @@ REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_to
            "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word")
 MODEL = ("on", "off", "unknown")
 #: The heard stage's own words (gateway/stt.py ``listening``): why listening stopped, and why its end was dropped.
-STOPPED = ("pause", "limit")
+STOPPED = ("pause", "limit", "complete")
 TRIM_WHY = ("quieter", "other_voice")
 _AGENT = re.compile(r"[a-z0-9_-]{1,64}")
 _DEVICE = re.compile(r"[^A-Za-z0-9_.:-]")
@@ -316,7 +317,8 @@ WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "fol
               "stop_word": "Woken by “stop” while a timer rang", "none": "No wake word",
               "other": "Woken by Home Assistant's own wake word, or a follow-up"}
 MODEL_WORDS = {"on": "the AI computer was on", "off": "the AI computer was off", "unknown": ""}
-STOPPED_WORDS = {"pause": "stopped at a pause", "limit": "stopped at the limit"}
+STOPPED_WORDS = {"pause": "stopped at a pause", "limit": "stopped at the limit",
+                 "complete": "stopped by Logos: the request was whole"}
 TRIM_WORDS = {"quieter": "quieter than the request", "other_voice": "a different voice from the request"}
 
 
