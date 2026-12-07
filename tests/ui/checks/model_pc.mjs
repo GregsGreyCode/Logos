@@ -26,7 +26,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/135,168-token window · one reply at a time · thinking: the model's own · experts of 25 layers on the CPU · KV cache Q8_0 · sees photos/.test(t), `${n}: a model's settings in words`);
   ok(/thinking: low/.test(t) && /Model-A-Q4_K_M\.gguf/.test(t), `${n}: the second model, and the file by its name only`);
   ok(!/C:\\models/.test(t), `${n}: no folder paths on the card`);
-  ok(/Logos sends settings, never a command/.test(t), `${n}: what Logos can do on the PC, in a line`);
+  ok(!/Logos sends settings, never a command/.test(t), `${n}: the card's explanation is folded away`);
+  await page.locator(`${SEC} .card-title .st-info`).click();
+  ok(/Logos sends settings, never a command/.test(await text()), `${n}: the ⓘ opens what Logos can do on the PC`);
+  await page.locator(`${SEC} .card-title .st-info`).click();
   const local = await page.locator('section[aria-label^="Local model on"]').innerText().catch(() => '');
   ok(/settings under Model PC below/.test(local) && !/Changes to config\.yaml need llama-swap restarted/.test(local), `${n}: the local model card points here, not at config.yaml`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
@@ -77,7 +80,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.getByRole('button', { name: 'Download a model' }).click();
   await sheet.waitFor();
   ok(/Model C/.test(await sheet.innerText()) && /37\.0 GB · For a graphics card with 16 GB/.test(await sheet.innerText()), `${n}: the models that can be downloaded, with size and what they need`);
-  ok(/huggingface\.co/.test(await sheet.innerText()), `${n}: it says where the files come from`);
+  await sheet.locator('.st-info').click();
+  ok(/huggingface\.co/.test(await sheet.innerText()), `${n}: the ⓘ says where the files come from`);
   await sheet.getByRole('button', { name: 'Download Model C' }).click(); await page.waitForTimeout(400);
   await sheet.getByRole('button', { name: 'Done' }).click();
   await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(400);
@@ -100,7 +104,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // Not linked: one line and the way in; linking shows the line once.
   await reset({ linked: false, models: [], seen_at: null, heard: false, files: [] }); await open();
   t = await text();
-  ok(/Not linked/.test(t) && /Until then the PC uses its own config\.yaml/.test(t), `${n}: an unlinked PC says what linking does`);
+  await page.locator(`${SEC} .card-title .st-info`).click();
+  ok(/Not linked/.test(t) && /Until the PC is linked it uses its own config\.yaml/.test(await text()), `${n}: an unlinked PC's ⓘ says what it uses until then`);
   ok(await page.getByRole('button', { name: 'Add a model' }).count() === 0, `${n}: nothing to add before linking`);
   await page.getByRole('button', { name: 'Link the PC' }).click();
   await sheet.waitFor();
@@ -109,7 +114,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok((await asked()).some((x) => x[0] === 'download' && x[1] === 'example/model-c'), `${n}: and asks for it`);
   const line = await sheet.locator('.pc-line').inputValue();
   ok(/^& \(\[scriptblock\]::Create\(\(irm 'http:\/\/127\.0\.0\.1:\d+\/api\/v2\/model-pc\/setup\.ps1'\)\)\) -Url 'http:\/\/127\.0\.0\.1:\d+' -Token 'made-up-token-for-the-check'$/.test(line), `${n}: the line to paste sets the PC up and links it (${line.slice(0, 50)}…)`);
-  ok(/installs what runs the model/.test(await sheet.innerText()) && /open PowerShell as administrator/.test(await sheet.innerText()), `${n}: the sheet says what the line does, and to open PowerShell as administrator`);
+  ok(/opened as administrator/.test(await sheet.innerText()), `${n}: the sheet says to open PowerShell as administrator, in view`);
+  await sheet.locator('.st-info').click();
+  ok(/installs what runs the model/.test(await sheet.innerText()) && /right-click Start/.test(await sheet.innerText()), `${n}: the ⓘ says what the line does and how to open PowerShell as administrator`);
   ok(await sheet.getByRole('button', { name: 'Make the line' }).count() === 0 && await sheet.getByRole('button', { name: 'Done' }).count() === 1
     && await sheet.getByRole('button', { name: 'Copy the line' }).isVisible(), `${n}: once made, the button is gone: Copy the line and Done instead`);
   ok(/not shown again/.test(await sheet.innerText()), `${n}: it says the line is shown once`);

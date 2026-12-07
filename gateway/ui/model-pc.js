@@ -10,6 +10,21 @@ const THINKING = { default: 'the model\'s own', off: 'off', low: 'low', high: 'h
 const base = (p) => String(p || '').split(/[\\/]/).pop();
 const gb = (n) => `${(Number(n || 0) / 2 ** 30).toFixed(1)} GB`;
 
+// The explanations are behind an ⓘ, as on the Settings pages (7 Dec: the card and its sheets read as walls of text):
+// the button, and the words it opens in place. What warns of a loss stays in view where it is said.
+let infoSeq = 0;
+export function info(title, ...lines) {
+  const more = h('div', { class: 'st-more when pc-more', id: `pc-more-${++infoSeq}`, hidden: '' }, lines.filter(Boolean).map((t) => h('p', {}, t)));
+  const btn = h('button', { type: 'button', class: 'st-info', 'aria-expanded': 'false', 'aria-controls': more.id,
+    'aria-label': `More about ${title}`, title: 'More about this', 'data-fs-ignore': '' }, h('span', { 'aria-hidden': 'true' }, 'i'));
+  btn.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    more.hidden = !more.hidden;
+    btn.setAttribute('aria-expanded', String(!more.hidden));
+  });
+  return { btn, more };
+}
+
 async function send(method, path, body) {
   const r = await api(path, { method, body }).catch(() => null);
   const out = r ? await r.json().catch(() => ({})) : {};
@@ -69,11 +84,12 @@ function edit(v, m, repaint, { copy = false } = {}) {
   const start = copy ? { ...m, id: `${m.id}-copy` } : m;
   const isNew = copy || !m.id;
   const { form, read } = modelForm(v, start, isNew);
+  const about = info('changing a model', 'The PC restarts the model server within about 10 seconds of saving.',
+    'Logos sends these settings only; the PC builds the command itself, for model files that exist there.',
+    (v.files || []).length ? '' : 'The PC has not listed its model files yet, so only the files already in use can be chosen.');
   formSheet({ title: isNew ? (copy ? `A copy of ${modelName(m.id)}` : 'Add a model') : modelName(m.id), cls: 'cost-sheet pc-sheet',
     focus: form.querySelector(isNew ? '[name="id"]' : '[name="window"]'), ready: isNew ? () => true : null,
-    body: [form, h('p', { class: 'when' }, 'Saving restarts the model server on the PC within about 10 seconds: a reply in progress is lost. '
-      + 'Logos sends these settings only; the PC builds the command itself, for model files that exist there.'),
-      (v.files || []).length ? null : h('p', { class: 'when' }, 'The PC has not listed its model files yet, so only the files already in use can be chosen.')],
+    body: [form, h('p', { class: 'when pc-keep' }, 'Saving restarts the model server: a reply in progress is lost. ', about.btn), about.more],
     onSave: async () => {
       const one = read();
       if (isNew && v.models.some((x) => x.id === one.id)) return 'Another model already has that name.';
@@ -90,13 +106,16 @@ function linkSheet(v, repaint) {
   const also = first ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
   const where = h('input', { type: 'url', name: 'where', value: location.origin, required: '' });
   const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The line to paste into PowerShell on the PC, opened as administrator', 'data-fs-ignore': '' });
+  const aboutLink = info('linking the PC', 'To open PowerShell as administrator: right-click Start, then Terminal (Admin) or Windows PowerShell (Admin).',
+    'The line installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher, lets the local network reach the model through the firewall and links the PC.',
+    'The line is shown once. On a PC that was linked before, paste the new line.');
   const copy = h('button', { type: 'button', class: 'btn', hidden: '', onclick: async () => {
     line.focus(); line.select();
     try { await navigator.clipboard.writeText(line.value); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select it and copy'; }
   } }, 'Copy the line');
   const sheet = formSheet({ title: 'Link the model PC', save: 'Make the line', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
     body: [h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
-      h('p', { class: 'when' }, 'Logos shows one line, once. On the PC, open PowerShell as administrator (right-click Start, then Terminal (Admin) or Windows PowerShell (Admin)) and paste it. It installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher, lets the local network reach the model through the firewall and links the PC. A PC linked before stops being linked: paste the new line on it.'),
+      h('p', { class: 'when pc-keep' }, 'Makes one line to paste into PowerShell, opened as administrator, on the PC. A PC linked before stops being linked. ', aboutLink.btn), aboutLink.more,
       also ? h('label', { class: 'pc-also', for: 'pc-also' }, also, ` Also download ${first.name} (${gb(first.size)}) and add it. ${first.note}`) : null,
       line, copy],
     onSave: async ({ msg }) => {
@@ -137,8 +156,10 @@ function downloadSheet(v, repaint) {
       ev.target.textContent = r.ok ? 'Asked' : (r.out.error || 'Could not ask');
       if (r.ok) repaint();
     } }, 'Download'))));
+  const aboutDl = info('downloading a model', 'The PC fetches the files from huggingface.co into C:\\llama\\models and goes on where it stopped after a restart.',
+    'The model is added with settings for a 16 GB graphics card; change them after.', 'A download carries on while a game runs.');
   formSheet({ title: 'Download a model', save: 'Done', cls: 'cost-sheet pc-sheet', ready: () => true,
-    body: [h('p', { class: 'when' }, 'The PC fetches the files from huggingface.co into C:\\llama\\models, in the background, and goes on where it stopped after a restart. When they are there, Logos adds the model with settings for a 16 GB graphics card; change them after.'),
+    body: [h('p', { class: 'when pc-keep' }, 'The PC downloads it in the background; Logos adds the model when it is there. ', aboutDl.btn), aboutDl.more,
       h('ul', { class: 'pc-models' }, list)],
     onSave: async () => true });
 }
@@ -159,6 +180,9 @@ export function modelPcCard(v, repaint) {
         if (!r.ok) { status.textContent = r.out.error || 'Could not remove it.'; return; }
         repaint();
       } }, 'Remove'))));
+  const aboutCard = info('the model PC', 'The models the AI computer serves, and their settings, are kept here. The PC asks Logos every 10 seconds and applies what changed; nothing is typed on the PC.',
+    v.linked ? (v.models.length ? '' : 'Until a model is added here, the PC keeps using its own config.yaml.') : 'Until the PC is linked it uses its own config.yaml.',
+    'Logos sends settings, never a command. Which model each agent uses is the agent\'s own setting.');
   const restart = h('button', { type: 'button', class: 'btn', onclick: async () => {
     if (!await ask({ title: 'Restart the model server?', text: 'On the PC, within about 10 seconds. A reply in progress is lost; the model loads again on the next message.', yes: 'Restart' })) return;
     restart.disabled = true;
@@ -169,10 +193,10 @@ export function modelPcCard(v, repaint) {
   return h('section', { 'aria-label': 'Model PC' },
     h('div', { class: 'card m-pc' },
       h('p', { class: 'label' }, 'Model PC'),
-      h('div', { class: 'card-title' }, h('h2', {}, 'Models on the PC'), h('span', { class: `status ${st.level}` }, st.text)),
-      !v.linked ? h('p', { class: 'when' }, 'Link the PC and its models, their settings and restarts are done from here; nothing is typed on the PC. Until then the PC uses its own config.yaml.') : null,
+      h('div', { class: 'card-title' }, h('h2', {}, 'Models on the PC ', aboutCard.btn), h('span', { class: `status ${st.level}` }, st.text)),
+      aboutCard.more,
       v.error ? h('div', { class: 'notice' }, `The PC left out: ${v.error}`) : null,
-      v.linked && !v.models.length ? h('p', { class: 'when' }, 'No models here yet, so the PC keeps using its own config.yaml. Add the ones it should serve.') : null,
+      v.linked && !v.models.length ? h('p', { class: 'when' }, 'No models here yet.') : null,
       rows.length ? h('ul', { class: 'pc-models' }, rows) : null,
       (v.downloads || []).length ? h('ul', { class: 'pc-models pc-downloads' }, v.downloads.map((d) => h('li', { class: 'pc-model' },
         h('div', {}, h('strong', {}, d.name), h('div', { class: 'when' }, downloadWords(d)),
@@ -185,8 +209,7 @@ export function modelPcCard(v, repaint) {
         v.linked && (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint) }, 'Download a model') : null,
         v.linked ? restart : null,
         h('button', { type: 'button', class: v.linked ? 'btn ghost' : 'btn', onclick: () => linkSheet(v, repaint) }, v.linked ? 'Link again' : 'Link the PC'),
-        status),
-      h('p', { class: 'when' }, 'Logos sends settings, never a command. Which model each agent uses is the agent\'s own setting.')));
+        status)));
 }
 
 // The card, or nothing: only whoever manages Logos may read it.
