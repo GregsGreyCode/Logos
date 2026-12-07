@@ -635,6 +635,8 @@ _GRAMMAR: List[Tuple[str, "re.Pattern[str]"]] = [(k, re.compile(p)) for k, p in 
     ("set", rf"^(?:set |put )?{_X} (?:to |at )?(?P<n>[0-9]{{1,3}}) percent$"),
     ("set", rf"^(?:mets |met )?{_X} a (?P<n>[a-z0-9 ]+?) percent$"),
     ("step", rf"^(?:make|turn|set|get)? ?{_X} (?P<d>brighter|dimmer|darker|lighter|up|down)$"),
+    # "Turn up kitchen." (7 Dec): had been learnt as a fixed 50%, which dimmed a brighter kitchen.
+    ("step", rf"^(?:turn|bring|put) (?P<d>up|down) {_X}$"),
 ]]
 
 
