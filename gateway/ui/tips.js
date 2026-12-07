@@ -13,6 +13,8 @@
 // 7 Dec: on a computer a card sits beside what it is about, with a small pointer, and that thing is ringed while the card
 // is up (place()). `desk` is what a card with no `at` points at on a computer (last: true takes the last one on the page,
 // the newest message). With nothing to point at, the card stays in the corner as before; a phone is as it was.
+// deskText (and deskTitle) are a card's words on a computer, where they differ: a mouse clicks, right-clicks and drags,
+// it does not tap, hold or swipe.
 // At most MAX_CARDS cards in one go: a set that does not fit waits for the next visit. Keys are only ever added:
 // one taken away or renamed would show its cards again to everyone.
 import { h } from './util.js';
@@ -24,16 +26,16 @@ export const SETS = [
   // ---------------------------------------------------------------- Home
   { key: 'home', screen: 'home', steps: [
     { title: 'Your day at a glance', text: 'Weather, your calendar, messages and lists. Tap anything to open it.', desk: '.home-widgets' },
-    { title: 'Make it yours', text: 'Tap Edit Home, or press and hold a widget. Then tap a widget for its controls: up, down, Compact or Full, and the bin. Hold one to drag it.', at: '.home-edit-link, .home-edit-foot' },
+    { title: 'Make it yours', deskText: 'Click Edit, top right, then drag a widget to move it. Point at a widget, or click it, for its controls: Compact or Full, and the bin.', text: 'Tap Edit Home, or press and hold a widget. Then tap a widget for its controls: up, down, Compact or Full, and the bin. Hold one to drag it.', at: '.home-edit-link, .home-edit-foot' },
     { title: 'Ask your agent', text: 'Type a question here, or tap the microphone and say it. It goes to your agent’s chat.', at: '.home-ask', must: true },
-    { title: 'Dim with a slide', text: 'Tap a room to switch it on or off. Slide your finger along it to set how bright; it changes when you let go.', at: '.home-light', must: true },
+    { title: 'Dim with a slide', deskText: 'Click a room to switch it on or off. Drag along it to set how bright; it changes when you let go.', text: 'Tap a room to switch it on or off. Slide your finger along it to set how bright; it changes when you let go.', at: '.home-light', must: true },
   ] },
   { key: 'home.phone', screen: 'home', only: 'phone', steps: [
     { title: 'Pull down to refresh', text: 'At the top of a screen, pull down and let go to fetch what is new. It works everywhere except inside a chat.' },
     { title: 'Closing a panel', text: 'Swipe a panel down by its handle, tap outside it, or use your phone’s Back. If you typed something, it asks first.' },
   ] },
   { key: 'home.2', screen: 'home', news: true, steps: [
-    { title: 'Dim with a slide', text: 'Tap a room to switch it on or off. Slide your finger along it to set how bright; it changes when you let go.', at: '.home-light', must: true },
+    { title: 'Dim with a slide', deskText: 'Click a room to switch it on or off. Drag along it to set how bright; it changes when you let go.', text: 'Tap a room to switch it on or off. Slide your finger along it to set how bright; it changes when you let go.', at: '.home-light', must: true },
   ] },
   // ---------------------------------------------------------------- Agents (the list of them)
   { key: 'agents', screen: 'agents', steps: [
@@ -43,7 +45,7 @@ export const SETS = [
     { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-new' },
   ] },
   { key: 'agents.more', screen: 'agents', later: true, steps: [
-    { title: 'Quiet a chat', text: 'Press and hold a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', at: '.void-group', must: true },
+    { title: 'Quiet a chat', deskText: 'Right-click a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', text: 'Press and hold a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', at: '.void-group', must: true },
   ] },
   { key: 'agents.2', screen: 'agents', news: true, steps: [
     { title: 'Hold moves, tap talks', text: 'Press and hold an agent to move it. To speak to one, tap the small microphone on it, talk, then tap ■ to send.', at: '.mark-mic' },
@@ -51,20 +53,20 @@ export const SETS = [
   // ---------------------------------------------------------------- A chat with an agent
   { key: 'chat', screen: 'chat', steps: [
     { title: 'Type or speak', text: 'Write a message, or tap the microphone and talk. Tap ■ to send it, or the bin to throw it away.', at: '.mic-btn' },
-    { title: 'Tap a message', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg', last: true },
+    { title: 'Tap a message', deskTitle: 'Click a message', deskText: 'Click a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg.tappable, .msg', last: true },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
   { key: 'chat.phone', screen: 'chat', only: 'phone', steps: [
     { title: 'Back to everyone', text: 'Swipe right from the left side, or pinch, to return to all your agents. The ‹ does it too.', at: '.agent-back' },
   ] },
   { key: 'chat.more', screen: 'chat', later: true, steps: [
-    { title: 'Separate conversations', text: '+ New starts a conversation on one subject. Its first message becomes its title.', at: '.mx-chip.add, .mx-new' },
+    { title: 'Separate conversations', deskText: '+ New in your Chats list starts a new subject. Its first message is its title.', desk: '.mx-new', text: '+ New starts a conversation on one subject. Its first message becomes its title.', at: '.mx-chip.add, .mx-new' },
     { title: 'Stop an answer', text: 'While your agent is thinking and the box is empty, the send button becomes ■. Tap it to make the agent stop.', at: '.send-btn' },
     { title: 'Photos and files', text: 'The 📎 adds up to ten photos or files. They wait above the box. Add your message, then send them together.', at: '.mx-attach' },
   ] },
   { key: 'chat.2', screen: 'chat', news: true, steps: [
     { title: 'Tap to record', text: 'A voice message is a tap, not a hold: tap the microphone, talk, then tap ■ to send it.', at: '.mic-btn' },
-    { title: 'Tap a message', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg', last: true },
+    { title: 'Tap a message', deskTitle: 'Click a message', deskText: 'Click a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg.tappable, .msg', last: true },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
   // ---------------------------------------------------------------- A group chat
@@ -74,16 +76,16 @@ export const SETS = [
   // ---------------------------------------------------------------- Notifications
   { key: 'notifications', screen: 'notifications', steps: [
     { title: 'What happened', text: 'Messages, agent updates and changes, by day. Tap one to read it in full and mark it read; an Open button then takes you to the chat, page or event.', desk: '.feed-item' },
-    { title: 'Needs you', text: 'What waits for your answer sits at the top. Answer on the card: Accept, Decline, or Reply to say it in your own words.', at: '.feed.needs' },
+    { title: 'Needs you', text: 'What waits for your answer sits at the top. Answer on the card: Accept, Decline, or Reply to say it in your own words.', at: 'section[aria-label="Needs you"]' },
     { title: 'More', text: 'Under ⋯: Mark all read, and Notification settings, where each kind can be Alert (phone too), Quiet (here only) or Off.', at: '.nb-more-btn' },
   ] },
   { key: 'notifications.2', screen: 'notifications', news: true, steps: [
-    { title: 'Open and answer', text: 'Tap a line and an Open button takes you to the chat, page or event. What waits for your answer sits at the top, to answer on the card.', at: '.feed.needs' },
+    { title: 'Open and answer', text: 'Tap a line and an Open button takes you to the chat, page or event. What waits for your answer sits at the top, to answer on the card.', at: 'section[aria-label="Needs you"]' },
   ] },
   // ---------------------------------------------------------------- An agent's routines
   { key: 'routines', screen: 'routines', steps: [
     { title: 'Routines', text: 'Things your agent does on its own, on a schedule: briefings, digests, reminders. Switch any of them off here.', desk: '.card.routine' },
-    { title: 'Make your own', text: 'Tap + New routine and say or type what and when, like "every Friday at 5, remind me to put the bins out".', desk: '.routine-new' },
+    { title: 'Make your own', text: 'Use + New routine and say or type what and when, like "every Friday at 5, remind me to put the bins out".', desk: '.routine-new' },
   ] },
   // ---------------------------------------------------------------- Calendar
   { key: 'calendar', screen: 'calendar', steps: [
@@ -95,12 +97,12 @@ export const SETS = [
     { title: 'Move the + button', text: 'Hold the round + for a moment, then drag it wherever suits your thumb. It stays there. Settings › Layout puts it back.', at: '.cal-add' },
   ] },
   { key: 'calendar.desktop', screen: 'calendar', only: 'desktop', steps: [
-    { title: 'Change month', text: 'Tap the month’s name at the top to pick another month. The arrow keys move from day to day.', at: '.cal-title-btn' },
+    { title: 'Change month', deskText: 'Click the month’s name to pick another. ← and → change month; on a day, they move by day.', text: 'Tap the month’s name at the top to pick another month. The arrow keys move from day to day.', at: '.cal-title-btn' },
   ] },
   // ---------------------------------------------------------------- Lists
   { key: 'lists', screen: 'lists', steps: [
     { title: 'Open and fold', text: 'Tap a list’s name to open it or fold it away. Inside, tap an item’s words to change it, give it a date, or move it to another list.', at: '.list-toggle' },
-    { title: 'Put them in order', text: 'Drag the dotted handle at the edge of a list to move it up or down. Inside a list, the small dots beside an item move that item.', at: '.list-handle' },
+    { title: 'Put them in order', deskText: 'Drag the dotted handle on a list, or its top, to move it. Inside a list, the small dots beside an item move that item.', text: 'Drag the dotted handle at the edge of a list to move it up or down. Inside a list, the small dots beside an item move that item.', at: '.list-handle' },
     { title: 'Pin to Home', text: 'The pin keeps a list on your Home screen, or takes it off. Only your Home changes. Share and Delete are at the foot of an open list.', at: '.list-home' },
   ] },
   // ---------------------------------------------------------------- Brain: its folders, and a page
@@ -110,9 +112,9 @@ export const SETS = [
     { title: 'Keep pages close', text: 'Open a page or folder and tap the pin: it then sits under Pinned at the top of the brain. Recent holds the pages you opened last.', desk: '#bt-shelf-pinned, #bt-shelf-recent' },
   ] },
   { key: 'brainPage', screen: 'brainPage', steps: [
-    { title: 'Ask, or edit', text: 'Type or say what to add and your agent files it. Edit lets you change the page yourself: it saves as you type, Close when done.', at: '.bt-edit' },
-    { title: 'Tick, fold, pin', text: 'Tap a to-do’s box to tick it right here. Tap a heading to fold it. The pin keeps this page at the top of the brain.', at: '.bt-pin' },
-    { title: 'Nothing is lost', text: 'In Edit, History of this page shows the page as it was after each change, and brings an earlier one back.', desk: '.bt-edit' },
+    { title: 'Ask, or edit', deskText: 'Type or say what to add and your agent files it. Edit lets you change the page yourself: it saves as you type; Done closes it.', text: 'Type or say what to add and your agent files it. Edit lets you change the page yourself: it saves as you type, Close when done.', at: '.bt-edit' },
+    { title: 'Tick, fold, pin', text: 'Tap a to-do’s box to tick it right here. Tap a heading to fold it. The pin keeps this page at the top of the brain.', at: '.bt-pin', desk: '.doc-tools .bt-pin' },
+    { title: 'Nothing is lost', deskText: 'In Edit, History shows the page as it was after each change, and brings an earlier one back.', text: 'In Edit, History of this page shows the page as it was after each change, and brings an earlier one back.', desk: '.bt-edit' },
   ] },
   // ---------------------------------------------------------------- An agent's Vault
   { key: 'vault', screen: 'vault', steps: [
@@ -159,6 +161,7 @@ const shown = (sel, last = false) => {
   return (last ? all[all.length - 1] : all[0]) || null;
 };
 const wide = () => window.matchMedia('(min-width: 761px)').matches;      // as the card's own rule in app.css
+const mouse = () => wide() && window.matchMedia('(hover: hover) and (pointer: fine)').matches;     // (a wide tablet is touched: it keeps the phone's words)
 const SIDES = ['tip-below', 'tip-above', 'tip-right', 'tip-left', 'tip-inside'];
 let card = null;
 
@@ -241,7 +244,9 @@ export function show(key, stillHere = () => true) {
   mine.onLeave = () => { if (steps.length && i === steps.length - 1) done(false); };
   const draw = () => {
     const s = steps[i];
-    title.textContent = s.title; text.textContent = s.text;
+    // A computer's own words: a card's deskText where the thing is done another way; otherwise a mouse clicks where a finger taps.
+    const pc = mouse(), click = (w) => w.replace(/\bTap\b/g, 'Click').replace(/\btap\b/g, 'click');
+    title.textContent = pc ? s.deskTitle || click(s.title) : s.title; text.textContent = pc ? s.deskText || click(s.text) : s.text;
     next.textContent = i < steps.length - 1 ? 'Next' : 'Got it';
     dots.replaceChildren(...steps.map((_, j) => h('span', { class: j === i ? 'on' : '' })));
     skip.style.visibility = i > 0 ? 'hidden' : '';
