@@ -64,7 +64,7 @@ DOWNLOAD_STATES = ("downloading", "done", "no room", "wrong size", "refused")
 
 # The watcher Logos serves (7 Dec): its version and the file's sha256 go in every answer, so a PC whose
 # watcher is another version fetches the file and checks it against the hash. Watchers before version 4 do
-# not do this: the setup line is run once more on those PCs.
+# not do this: the setup command is run once more on those PCs.
 SCRIPT_DIR = Path(__file__).resolve().parents[1] / "infra" / "gpu-pc"
 WATCHER_FILE = "logos-gpu-watch.ps1"
 SELF_UPDATING_FROM = 4                 # the first watcher version that updates itself
@@ -114,7 +114,7 @@ def _behind(report: Mapping[str, Any], prev: Mapping[str, Any], served: str) -> 
 
 def _watcher_state(seen: Mapping[str, Any], served: str, heard: bool, now: float) -> str:
     """'' (the served version, or nothing to say), 'updating' (it will fetch the new one by itself) or 'old'
-    (it cannot, could not, or has not for some minutes: the setup line is run again)."""
+    (it cannot, could not, or has not for some minutes: the setup command is run again)."""
     if not heard or not served or seen.get("watcher") == served:
         return ""
     if seen.get("update_error") or not _updates_itself(seen.get("watcher")):

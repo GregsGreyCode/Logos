@@ -110,12 +110,25 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/The PC's watcher is updating itself \(version 4 to 5\)/.test(t) && !/watcher is old/.test(t), `${n}: a watcher that updates itself says so`);
   await reset({ watcher: '3', watcher_served: '4', watcher_state: 'old' }); await open();
   t = await text();
-  ok(/The PC's watcher is old: run the setup line again/.test(t) && /It is version 3; Logos serves version 4\./.test(t) && !/updating itself/.test(t), `${n}: an old watcher says to run the setup line again`);
-  ok(await page.locator(`${SEC} .notice.pc-watcher`).count() === 1 && await page.getByRole('button', { name: 'Link again' }).isVisible(), `${n}: as a notice, with Link again there to make the line`);
+  ok(/The PC's watcher is old: run the setup command again/.test(t) && /It is version 3; Logos serves version 4\./.test(t) && !/updating itself/.test(t), `${n}: an old watcher says to run the setup command again`);
+  ok(await page.locator(`${SEC} .notice.pc-watcher`).count() === 1 && await page.getByRole('button', { name: 'Set up again' }).isVisible(), `${n}: as a notice, with Set up again there for a new command`);
+  // A linked PC: getting a new command asks first, because the PC stops answering until it is run (7 Dec: it went quiet
+  // with no warning). Cancel keeps the link: nothing is asked of the server.
+  {
+    const before = (await asked()).length;
+    await page.getByRole('button', { name: 'Set up again' }).click(); await sheet.waitFor();
+    ok(/Set up the model PC again/.test(await sheet.innerText()), `${n}: the sheet says it sets the PC up again`);
+    await sheet.getByRole('button', { name: 'Get setup command' }).click();
+    const q = page.locator('.ask-panel', { hasText: 'Get a new setup command?' }); await q.waitFor();
+    ok(/Get a new setup command\?/.test(await q.innerText()) && /stops answering until the new command is run/.test(await q.innerText()), `${n}: it asks first, saying the PC stops answering`);
+    await q.getByRole('button', { name: 'Cancel' }).click(); await page.waitForTimeout(300);
+    ok((await asked()).length === before && await sheet.locator('.pc-line').isHidden(), `${n}: Cancel asks nothing of the server and shows no command`);
+    await sheet.getByRole('button', { name: /Cancel|Done/ }).first().click(); await page.waitForTimeout(300);
+  }
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the notice`);
   await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-old-watcher-${n}.png` });
   await reset({ watcher: '4', watcher_served: '5', watcher_state: 'old', watcher_error: 'the watcher could not update itself to version 5: the file fetched does not have the sha256 Logos named' }); await open();
-  ok(/watcher is old: run the setup line again.*The PC said: the watcher could not update itself to version 5/.test(await text()), `${n}: an update that failed says why`);
+  ok(/watcher is old: run the setup command again.*The PC said: the watcher could not update itself to version 5/.test(await text()), `${n}: an update that failed says why`);
 
   // Not linked: one line and the way in; linking shows the line once.
   await reset({ linked: false, models: [], seen_at: null, heard: false, files: [] }); await open();
@@ -123,19 +136,20 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.locator(`${SEC} .card-title .st-info`).click();
   ok(/Not linked/.test(t) && /Until the PC is linked it uses its own config\.yaml/.test(await text()), `${n}: an unlinked PC's ⓘ says what it uses until then`);
   ok(await page.getByRole('button', { name: 'Add a model' }).count() === 0, `${n}: nothing to add before linking`);
-  await page.getByRole('button', { name: 'Link the PC' }).click();
+  await page.getByRole('button', { name: 'Set up the PC' }).click();
   await sheet.waitFor();
   ok(/Also download Model C \(37\.0 GB\) and add it/.test(await sheet.innerText()) && await sheet.locator('#pc-also').isChecked(), `${n}: linking offers to download a model too`);
-  await sheet.getByRole('button', { name: 'Make the line' }).click(); await page.waitForTimeout(400);
+  await sheet.getByRole('button', { name: 'Get setup command' }).click(); await page.waitForTimeout(400);
+  ok(await page.locator('.ask-panel', { hasText: 'Get a new setup command?' }).count() === 0, `${n}: a first set-up asks nothing first`);
   ok((await asked()).some((x) => x[0] === 'download' && x[1] === 'example/model-c'), `${n}: and asks for it`);
   const line = await sheet.locator('.pc-line').inputValue();
   ok(/^& \(\[scriptblock\]::Create\(\(irm 'http:\/\/127\.0\.0\.1:\d+\/api\/v2\/model-pc\/setup\.ps1'\)\)\) -Url 'http:\/\/127\.0\.0\.1:\d+' -Token 'made-up-token-for-the-check'$/.test(line), `${n}: the line to paste sets the PC up and links it (${line.slice(0, 50)}…)`);
-  ok(/opened as administrator/.test(await sheet.innerText()), `${n}: the sheet says to open PowerShell as administrator, in view`);
+  ok(/Paste the command in PowerShell on the PC, run as administrator\./.test(await sheet.innerText()), `${n}: the sheet says to run PowerShell as administrator, in view`);
   await sheet.locator('.st-info').click();
   ok(/installs what runs the model/.test(await sheet.innerText()) && /right-click Start/.test(await sheet.innerText()), `${n}: the ⓘ says what the line does and how to open PowerShell as administrator`);
-  ok(await sheet.getByRole('button', { name: 'Make the line' }).count() === 0 && await sheet.getByRole('button', { name: 'Done' }).count() === 1
-    && await sheet.getByRole('button', { name: 'Copy the line' }).isVisible(), `${n}: once made, the button is gone: Copy the line and Done instead`);
-  ok(/not shown again/.test(await sheet.innerText()), `${n}: it says the line is shown once`);
+  ok(await sheet.getByRole('button', { name: 'Get setup command' }).count() === 0 && await sheet.getByRole('button', { name: 'Done' }).count() === 1
+    && await sheet.getByRole('button', { name: 'Copy', exact: true }).isVisible(), `${n}: once made, the button is gone: Copy and Done instead`);
+  ok(/not shown again/.test(await sheet.innerText()), `${n}: it says the command is shown once`);
   await sheet.screenshot({ path: `${OUT}/model-pc-link-${n}.png` });
   ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
   await ctx.close();

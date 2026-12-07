@@ -39,7 +39,7 @@ export function watcherWords(v) {
   if (v.watcher_state === 'updating') return `The PC's watcher is updating itself (version ${v.watcher} to ${v.watcher_served}).`;
   if (v.watcher_state !== 'old') return '';
   const has = v.watcher ? `It is version ${v.watcher}; Logos serves version ${v.watcher_served}.` : `Logos serves version ${v.watcher_served}.`;
-  return `The PC's watcher is old: run the setup line again (Link again makes a new one). ${has}${v.watcher_error ? ` The PC said: ${v.watcher_error}` : ''}`;
+  return `The PC's watcher is old: run the setup command again (Set up again gives a new one). ${has}${v.watcher_error ? ` The PC said: ${v.watcher_error}` : ''}`;
 }
 
 export function modelWords(m) {
@@ -105,33 +105,35 @@ function linkSheet(v, repaint) {
   const first = (v.catalogue || []).find((c) => !c.have);
   const also = first ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
   const where = h('input', { type: 'url', name: 'where', value: location.origin, required: '' });
-  const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The line to paste into PowerShell on the PC, opened as administrator', 'data-fs-ignore': '' });
-  const aboutLink = info('linking the PC', 'To open PowerShell as administrator: right-click Start, then Terminal (Admin) or Windows PowerShell (Admin).',
-    'The line installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher, lets the local network reach the model through the firewall and links the PC.',
-    'The line is shown once. On a PC that was linked before, paste the new line.');
+  const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The setup command, to paste into PowerShell on the PC, opened as administrator', 'data-fs-ignore': '' });
+  const aboutLink = info('setting up the PC', 'To open PowerShell as administrator: right-click Start, then Terminal (Admin) or Windows PowerShell (Admin).',
+    'The command installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher, lets the local network reach the model through the firewall and links the PC.',
+    'The command is shown once. On a PC that was set up before, paste the new one.');
   const copy = h('button', { type: 'button', class: 'btn', hidden: '', onclick: async () => {
     line.focus(); line.select();
     try { await navigator.clipboard.writeText(line.value); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select it and copy'; }
-  } }, 'Copy the line');
-  const sheet = formSheet({ title: 'Link the model PC', save: 'Make the line', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
+  } }, 'Copy');
+  const sheet = formSheet({ title: v.linked ? 'Set up the model PC again' : 'Set up the model PC', save: 'Get setup command', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
     body: [h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
-      h('p', { class: 'when pc-keep' }, 'Makes one line to paste into PowerShell, opened as administrator, on the PC. A PC linked before stops being linked. ', aboutLink.btn), aboutLink.more,
+      h('p', { class: 'when pc-keep' }, 'Paste the command in PowerShell on the PC, run as administrator. ', aboutLink.btn), aboutLink.more,
       also ? h('label', { class: 'pc-also', for: 'pc-also' }, also, ` Also download ${first.name} (${gb(first.size)}) and add it. ${first.note}`) : null,
       line, copy],
     onSave: async ({ msg }) => {
+      if (v.linked && !await ask({ title: 'Get a new setup command?', yes: 'Get new command', danger: true,
+        text: 'The PC stops answering until the new command is run on it.' })) return '';
       let url;
       try { url = new URL(where.value); } catch (e) { return 'That is not an address.'; }
       if (!/^https?:$/.test(url.protocol)) return 'An address starting with http:// or https:// is needed.';
       const r = await send('POST', `${PATH}/link`, { url: url.origin });
-      if (!r.ok || !r.out.line) return r.out.error || 'Could not make the line.';
+      if (!r.ok || !r.out.line) return r.out.error || 'Could not get the setup command.';
       line.value = r.out.line;
       if (also && also.checked) await send('POST', `${PATH}/download`, { id: first.id });
       if (also) also.disabled = true;
       line.hidden = false; where.readOnly = true; copy.hidden = false;
-      // The line is made once: the button that made it goes (greyed out, it looked broken, 7 Dec) and Cancel becomes Done.
+      // The command is made once: the button that made it goes (greyed out, it looked broken, 7 Dec) and Cancel becomes Done.
       sheet.save.hidden = true;
       const done = sheet.panel.querySelector('.fs-cancel'); if (done) done.textContent = 'Done';
-      msg.textContent = 'Copy this line now: it is not shown again. Paste it into PowerShell (as administrator) on the PC.';
+      msg.textContent = 'Copy it now: it is not shown again.';
       line.focus(); line.select();
       repaint();
       return null;
@@ -210,7 +212,7 @@ export function modelPcCard(v, repaint) {
         v.linked ? h('button', { type: 'button', class: 'btn', onclick: () => edit(v, {}, repaint) }, 'Add a model') : null,
         v.linked && (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint) }, 'Download a model') : null,
         v.linked ? restart : null,
-        h('button', { type: 'button', class: v.linked ? 'btn ghost' : 'btn', onclick: () => linkSheet(v, repaint) }, v.linked ? 'Link again' : 'Link the PC'),
+        h('button', { type: 'button', class: v.linked ? 'btn ghost' : 'btn', onclick: () => linkSheet(v, repaint) }, v.linked ? 'Set up again' : 'Set up the PC'),
         status)));
 }
 

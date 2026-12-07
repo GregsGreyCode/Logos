@@ -10,7 +10,7 @@ or a restart was asked for. Nothing is typed on the PC to add a model, change a 
 
 One line pasted into PowerShell on the PC does all of it (7 Dec):
 
-1. In Logos: **Models › Model PC › Link the PC** (or `scripts/logos-models pc link http://<Logos address>:8091`).
+1. In Logos: **Models › Model PC › Set up the PC** (then **Get setup command**) (or `scripts/logos-models pc link http://<Logos address>:8091`).
    It shows the line once.
 2. On the PC, open PowerShell **as administrator** (right-click Start, then Terminal (Admin) or Windows
    PowerShell (Admin)) and paste it. It fetches `infra/gpu-pc/logos-pc-setup.ps1` from your own Logos and
@@ -45,7 +45,7 @@ line is fetched over the address you give, so on plain `http://` anyone on the s
 passing: use it on a network you trust, or give an `https://` address.
 
 **Updating the watcher** (7 Dec, watcher version 4). After Logos is updated the PC's watcher updates itself, so
-the setup line is not pasted again. Every answer to the watcher names the version of the watcher file this Logos
+the setup command is not pasted again. Every answer to the watcher names the version of the watcher file this Logos
 serves and that file's sha256. A watcher of another version fetches `/api/v2/model-pc/watch.ps1` from the same
 Logos, checks that the file has that sha256, that it is the watcher, that it says the version Logos named and that
 it reads as PowerShell, keeps its own file as `logos-gpu-watch.ps1.previous`, puts the new one in its place and
@@ -54,11 +54,11 @@ stop and then runs the task; a watcher holds a lock for as long as it runs, so t
 model server is left running; if Windows stops it with the old watcher, the new one starts it within seconds
 and the model loads again on the next message. A try that failed, or one for the same file, is not made again
 for an hour, and the reason shows on the card. The card says "The PC's watcher is updating itself" meanwhile, and
-"The PC's watcher is old: run the setup line again" when it has not after five minutes, could not, or is a
+"The PC's watcher is old: run the setup command again" when it has not after five minutes, could not, or is a
 watcher before version 4 (those cannot update themselves: run the line once more on a PC set up before 7 Dec).
 
 Why this gives Logos nothing new on the PC: Logos already decides what the watcher is, by serving the file the
-setup line installs. The answer still carries settings and never script text; the only file that can arrive
+setup command installs. The answer still carries settings and never script text; the only file that can arrive
 is the one Logos serves, and the hash ties that download (not signed in, possibly over plain `http://`) to the
 answer, which the PC asked for with its own token from its own Logos. Someone on the network who alters the
 download changes its hash and it is refused; someone who can alter the answer itself already holds the token's
@@ -74,7 +74,7 @@ it on; the same goes for the watcher updating itself. A PC set up by hand can st
 **On the Models page** (7 Dec; for whoever manages Logos): the **Model PC** card lists the models with their settings
 in words and says whether the PC is there and has applied them ("Running with these settings", "A game is running on
 the PC, so the model is off", "Not heard from since …"). Change, Copy and Remove on each model, Add a model (its file
-pickers offer the `.gguf` files the PC reported), Restart the model server, and Link the PC (the line to paste is shown
+pickers offer the `.gguf` files the PC reported), Restart the model server, and Set up the PC (the command to paste is shown
 once). Saving a change restarts the model server on the PC within about 10 seconds. Code: `gateway/ui/model-pc.js`,
 screen check `tests/ui/checks/model_pc.mjs`.
 
@@ -116,7 +116,7 @@ Logos sends settings, never a command. The watcher builds llama-server's command
 fields above only: numbers within fixed ranges, a thinking level and cache type from fixed lists, and
 paths that are plain `.gguf` files existing on the PC. The program is always `llama-server.exe` beside the
 watcher. So whoever controls Logos can choose which model the PC runs and how, and nothing else, short of
-changing the watcher file Logos serves, which the setup line and the watcher's own update install
+changing the watcher file Logos serves, which the setup command and the watcher's own update install
 ("Updating the watcher" above).
 
 The PC calls Logos (`POST /api/v2/model-pc/sync`); nothing new listens on the PC. The call carries the
