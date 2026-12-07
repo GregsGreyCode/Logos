@@ -45,6 +45,7 @@ _PUBLIC_PATHS = frozenset({
     "/api/v2/voice/converse",  # the house speaker (Home Assistant); checks its own token (gateway/voice_converse.py)
     "/api/v2/voice/button",  # the house speaker's button (Home Assistant); checks the same token (gateway/speaker_button.py)
     "/api/v2/voice/speakers",  # the speakers' timer sync (Home Assistant); checks the same token (gateway/speaker_timers.py)
+    "/api/v2/voice/complete",  # the house speaker asking whether the words so far are a whole request; the same token (gateway/voice_complete.py)
     "/api/v2/alert-text",  # an agent's first words for a phone alert; checks the agent's own token
                            # (gateway/alert_text.py), and the sandbox may reach only this path
     "/api/v2/models-dev/api.json",  # the public models.dev catalogue, read only, for hermes in the sandboxes

@@ -193,3 +193,11 @@ def test_a_personal_agent_without_the_house_has_no_light_commands(home):
     f, _ = fast(home, definitions={"household": {**HOUSEHOLD, "house": {"enabled": False}}})
     app = app_for(home, f, timers(home), definition={**HOUSEHOLD, "house": {"enabled": False}})
     assert ask(app, "Turn off the kitchen lights.") == [False]
+
+
+def test_the_speaker_reaches_the_route_without_a_dashboard_sign_in():
+    """The route checks the speaker's own token, so the sign-in layer must let it through to do that (7 Dec: it
+    was not on the list, every question was refused before the token was looked at, and no turn could end early)."""
+    from gateway import voice_complete
+    from gateway.auth.middleware import _PUBLIC_PATHS
+    assert voice_complete.PATH in _PUBLIC_PATHS
