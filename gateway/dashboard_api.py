@@ -2020,7 +2020,7 @@ def local_model_view(runtime: Any) -> dict:
                     defs, m["key"], int(inst.get("context_length") or 0), int(inst.get("parallel") or 0),
                     applied, lambda n: bool((agent_settings.overlay(runtime.env, n).get("model") or {}).get("context_length")))
         except Exception as e:
-            view["error"] = f"The model server did not answer ({type(e).__name__})."
+            view.update(_model_server_off(type(e).__name__))
             view["advice"] = model_server.advice(None, float(hw.get("vram_gb") or 0))
         servers.append(view)
     gw = model_gateway.ModelGateway(runtime)
@@ -2028,6 +2028,28 @@ def local_model_view(runtime: Any) -> dict:
     return {"servers": servers,
             "queue": model_server.queue(http, f"http://{gw.bind_address()}:{model_gateway.GUARD_PORT}/guard/health"),
             "speed": model_server.speed(((logs.stdout or "") + (logs.stderr or "")).splitlines())}
+
+
+def _model_server_off(kind: str, pc: Optional[Mapping[str, Any]] = None) -> Dict[str, str]:
+    """What the Models page says of a model server that did not answer (7 Dec): the reason the AI computer's own
+    watcher gave when it was heard from lately (gateway/model_ready.from_pc), in plain words; the error's name is
+    kept apart for whoever looks into it. ``{"off", "title", "error", "error_kind"}``."""
+    from gateway import model_pc, model_ready
+    try:
+        pc = model_pc.view() if pc is None else pc
+        why = model_ready.from_pc(pc)
+    except Exception:
+        pc, why = {}, None
+    if why == model_ready.GAME:
+        game = str(pc.get("game") or "").strip()
+        return {"off": "game", "title": "Busy with a game", "error_kind": kind,
+                "error": f"The AI computer is running a game{f' ({game})' if game else ''}, so its model server is stopped. "
+                         "The agents answer again when the game is closed."}
+    if why == model_ready.OFF:
+        return {"off": "stopped", "title": "Model server stopped", "error_kind": kind,
+                "error": "The AI computer is on, but its model server is not running. Messages wait until it is back."}
+    return {"off": "unknown", "title": "Not answering", "error_kind": kind,
+            "error": "The model server did not answer: the AI computer may be off or asleep. Messages wait until it is back."}
 
 
 async def handle_local_model(request: web.Request) -> web.Response:

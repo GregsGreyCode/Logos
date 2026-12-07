@@ -91,3 +91,14 @@ def test_house_services_only_where_their_container_exists():
     assert got == {"Matrix": True, "Mail service": False}            # no calendar containers here
     assert d._sandboxes(Rt(), {"gary": {}, "bela": {}, "household": {}}) == {
         "bela": False, "gary": True, "household": False}
+
+
+def test_a_model_server_that_does_not_answer_says_why_in_plain_words():
+    from gateway import dashboard_api as d
+    heard = {"linked": True, "heard": True, "running": False}
+    game = d._model_server_off("URLError", {**heard, "game": "somegame"})
+    assert game["off"] == "game" and "(somegame)" in game["error"] and "URLError" not in game["error"] and game["error_kind"] == "URLError"
+    assert d._model_server_off("URLError", {**heard, "game": ""})["off"] == "stopped"
+    for pc in ({}, {**heard, "running": True}, {**heard, "heard": False, "game": "somegame"}, {"linked": False, "heard": True, "game": "x"}):
+        off = d._model_server_off("TimeoutError", pc)           # nothing known lately: no reason is made up
+        assert off["off"] == "unknown" and "may be off or asleep" in off["error"]

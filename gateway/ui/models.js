@@ -192,8 +192,10 @@ function serverBlock(srv, canChange, repaint) {
   const where = h('div', { class: 'card-where' }, h('span', { class: 'when' }, srv.server), gpuLine(srv, canChange, repaint));
   const parts = [h('h2', { class: 'label' }, 'Local model')];
   if (!srv.up) {
-    parts.push(where);
-    parts.push(h('div', { class: 'notice' }, srv.error || 'The model server is off, or that PC is busy.'));
+    // 7 Dec: a card like the others (the bare notice sat against the next card), with the reason in plain words
+    parts.push(h('div', { class: 'cards' }, h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, h('h2', {}, srv.title || 'Not answering'), h('span', { class: 'status down' }, 'Off')),
+      where, h('p', { class: 'when', title: srv.error_kind || '' }, srv.error || 'The model server is off, or that PC is busy.'))));
     return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
   }
   const cards = [];
@@ -287,7 +289,7 @@ async function localModel(repaint) {
       + (q.slots === 1 ? ' (one at a time: the house speaker first, then messages in order, scheduled jobs last)' : ` (at most ${q.slots} at once)`)) : null,
     q && (q.line || []).length ? h('p', { class: 'when queue-line' }, 'In line: ' + q.line.map((w, n) =>
       `${n + 1}. ${{ speaker: 'house speaker', person: 'a message', scheduled: 'a scheduled job' }[w.who] || w.who} (${w.seconds < 90 ? `${w.seconds} s` : `${Math.round(w.seconds / 60)} min`})`).join(', ')) : null));
-  return h('div', {}, d.servers.map((srv) => serverBlock(srv, d.can_change, repaint)), speed);
+  return h('div', { class: 'models-local' }, d.servers.map((srv) => serverBlock(srv, d.can_change, repaint)), speed);
 }
 
 // ── Local vs cloud (28 Nov): the electricity the model PC used, against what Claude would have cost ──
