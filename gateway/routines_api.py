@@ -42,6 +42,9 @@ What such a routine is, and how it is checked and kept, is :mod:`gateway.routine
 
 (``/routines`` itself is the page's "At a time" routines, gateway/dashboard_api.py; hence the sub-path.)
 
+    GET    /api/v2/routines                                every routine this person may see, across agents (7 Dec:
+                                                           the one Routines page; read only, :func:`handle_all`)
+
 Never logged: a phrase, a label, a line or a request. Only the agent, that one ran, and how many steps.
 """
 from __future__ import annotations
@@ -781,8 +784,90 @@ async def handle_delete(request: Any) -> Any:
     return web.json_response(await asyncio.to_thread(listing, request.app, name, definition))
 
 
+# ── every routine this person may see, for the one Routines page (7 Dec) ──────────────────────
+
+ALL_PATH = "/api/v2/routines"
+#: The jobs behind each built-in routine (gateway/agent_runtime.py ROUTINE_JOBS): its last run is theirs.
+BUILT_IN_JOBS = {"briefing": ("morning-briefing", "morning-briefing-weekend"), "digest": ("weekly-digest",),
+                 "changes": ("changes-daily", "changes-week")}
+ASKED_FOR = "A routine someone asked for"          # as the Activity timeline words it (gateway/run_timeline.py view)
+
+
+def _jobs(runtime: Any, name: str) -> Optional[List[Dict[str, Any]]]:
+    """The agent's scheduled jobs as /status lists them (dashboard_api.parse_jobs); None when it did not answer
+    (stopped, or not running). Blocking."""
+    from gateway import dashboard_api as da
+    try:
+        return da.parse_jobs(runtime.sbx(name, "export HERMES_HOME=/opt/data; hermes cron list"))
+    except Exception:
+        return None
+
+
+def _timed(runtime: Any, name: str, yours: bool) -> Dict[str, Any]:
+    """The "At a time" routines of one agent: its built-in ones as people may set them, the jobs it runs and the
+    ones Settings › Permissions paused. For someone who sees the agent only as an admin, a job someone asked for
+    is not named (its name may say what it is for), as on the Activity timeline. Blocking."""
+    from gateway import dashboard_api as da
+    try:
+        built_in = da.routines_view(runtime, name)
+    except Exception:
+        built_in = {}
+    jobs = _jobs(runtime, name)
+    if jobs is not None and not yours:
+        jobs = [j if j["managed"] else {**j, "name": "", "label": ASKED_FOR} for j in jobs]
+    try:
+        paused = da.routines_paused(runtime, name)
+    except Exception:
+        paused = []
+    return {"built_in": built_in, "jobs": jobs, "paused": paused}
+
+
+def _spoken(app: Any, name: str, definition: Mapping[str, Any], yours: bool) -> List[Dict[str, Any]]:
+    """The "When you say" routines of one agent, each with its last run only. For an admin's view of someone
+    else's agent: whether it is on, the kinds of its steps and its last run's outcomes (fixed words), never its
+    name, phrases or words. Blocking."""
+    if not uses(definition):
+        return []
+    try:
+        rows = listing(app, name, definition)["routines"] if yours else [
+            {"id": a["id"], "enabled": a["enabled"], "steps": [{"kind": s["kind"], "by": ro.step_by(s)} for s in a["steps"]],
+             "runs": store(app, name).runs(a["id"])} for a in store(app, name).all()]
+    except Exception as e:                       # a name the settings folder refuses, a file that cannot be read
+        logger.info("routines: %s's could not be listed (%s)", name, type(e).__name__)
+        return []
+    return [{**{k: v for k, v in r.items() if k != "runs"}, "last": (r.get("runs") or [None])[0]} for r in rows]
+
+
+async def handle_all(request: Any) -> Any:
+    """GET /api/v2/routines — every routine this person may see, across agents, for the one Routines page. Read
+    only: each change still goes through that agent's own routes (and their check).
+
+    Whose: the Activity timeline's rule (dashboard_api._timeline_scope): the agents that are theirs (their own, and
+    the household's agent they share), and, for whoever manages Logos or a household admin for their household,
+    every other agent too, seen as an admin (``yours`` false): times, kinds and outcomes, no names someone chose."""
+    from aiohttp import web
+    from gateway import agent_chat, dashboard_api as da
+    user, runtime, viewable, _admin_of = await da._timeline_scope(request)
+    if runtime is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    stopped = await asyncio.to_thread(da._stopped, runtime)
+
+    async def one(name: str, owners: Any) -> Dict[str, Any]:
+        definition = await asyncio.to_thread(runtime.load, name)
+        yours = agent_chat.may_use(owners, user["username"])
+        timed, spoken = await asyncio.gather(asyncio.to_thread(_timed, runtime, name, yours),
+                                             asyncio.to_thread(_spoken, request.app, name, definition, yours))
+        return {"name": name, "display_name": agent_name(name, definition), "yours": yours,
+                "household": definition.get("role") == "household", "stopped": name in stopped,
+                "spoken_ok": uses(definition), "timed": timed, "spoken": spoken}
+
+    agents = await asyncio.gather(*(one(n, o) for n, o in sorted(viewable.items())))
+    return web.json_response({"agents": list(agents)})
+
+
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
+    app.router.add_get(ALL_PATH, handle_all)
     app.router.add_get(PATH, handle_list)
     app.router.add_get(PATH + "/options", handle_options)
     app.router.add_post(PATH, require_csrf(handle_create))
