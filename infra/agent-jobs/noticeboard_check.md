@@ -1,6 +1,8 @@
 Noticeboard check. Something new is waiting for you on the household noticeboard.
 
-Call read_messages once. Then, for what is under "messages":
+Logos has already fetched it for you: it is above, under "Script Output", exactly as read_messages
+would show it. Do not call read_messages; only if that block says the noticeboard could not be
+fetched, call read_messages once. Then, for what is under "messages":
 
 - fyi: note it in your brain's inbox if it is useful. Never reply to an FYI.
 - question, shared_change, reminder: DO NOT answer it now, and do not act on it. Your person
@@ -9,8 +11,8 @@ Call read_messages once. Then, for what is under "messages":
 - anything under expired_requests: the other agent did not answer in time. Tell your person.
 
 During this check you must not call send_message at all, and you do not need any other tool:
-no files, no brain pages, no searching. If read_messages returns nothing new, stop and reply
-with exactly [SILENT].
+no files, no brain pages, no searching. If nothing new is there, stop and reply with exactly
+[SILENT].
 
 Then write the message for your person, at most six short lines, in plain words. For each
 request say whose agent is asking and what it asks, then how to answer, like this:

@@ -25,6 +25,27 @@ connection, so it cannot tell the agent's scheduled job from a chat where a pers
 
 hermes's pre_tool_call says neither the platform nor the job; pre_llm_call gives both (platform and
 the job's prompt as the user message), so those sessions are remembered from there.
+
+**A task that goes round in circles is ended, and a job that ends that way says nothing (7 Dec).** A person's
+noticeboard check never called read_messages; it asked for the same missing brain page 34 times, every one after the
+third refused (below), until hermes's step cap, and its muddled last words reached its person's chat. Now:
+
+- after STOP_AFTER refusals of the same call in one task, the task is stopped: every further tool call is refused,
+  and the next request to the model goes without tools (``llm_request`` middleware), so the model has to answer in
+  words and the turn ends there. hermes gives a plugin no way to end a turn itself (a ``pre_tool_call`` block only
+  refuses one call, and a refused call is never counted by hermes's own loop guard), so this is the way.
+- In a scheduled job such an answer, one written after hermes's step cap (seen from ``post_api_request``: the call at
+  ``agent.max_turns`` still asked for tools) and hermes's own loop guard's "I stopped retrying" are replaced
+  (``transform_llm_output``) by ``[CRON_FAILURE]`` and a fixed reason. hermes then records the run as failed with
+  that reason (the Activity page: "went round in circles", "ran out of steps"; the failure digest counts it) and
+  sends only its failure notice, to the job's failure lane: ``local`` for every Logos job, so nothing reaches the
+  chat. A chat's answer is left as it is.
+
+**The noticeboard check is given its messages (7 Dec).** Its pre-run script (infra/agent-jobs/noticeboard_peek.py)
+puts what read_messages would return into the prompt, after FETCHED_MARK, marking nothing read. Once the check has
+answered (``post_llm_call``: an answer that is not a failure), exactly those messages are marked read (the
+noticeboard's ``/seen``). A check that failed or was stopped leaves them unread, and the next check shows them again.
+In the household's check the open questions among them may be answered, as if read_messages had shown them.
 """
 from __future__ import annotations
 
@@ -48,7 +69,7 @@ KEEP = 500
 REFUSAL = ("Not sent: this scheduled job does not send messages to other agents or anyone else. Its reply "
            "goes to your person only. If something should be shared, say so in your reply and let them ask.")
 ANSWER_REFUSAL = ("Not sent: during this check you may answer only a question that one of your own people's agents "
-                  "asked you and that read_messages showed you as still open, and only back to the agent that "
+                  "asked you and that this check's messages showed as still open, and only back to the agent that "
                   "asked. A reminder or a shared change is not answered here: it goes to the group in your report, "
                   "and the people decide.")
 
@@ -56,6 +77,10 @@ _lock = threading.Lock()
 _jobs: dict = {}                           # session id -> when it was seen as a scheduled job
 _answers: dict = {}                        # those of them that may answer: session -> the agents they may answer
 _questions: dict = {}                      # session -> {question id: asking agent}, as read_messages showed them
+_stops: dict = {}                          # session -> (why its task was stopped: "loop" | "cap", when)
+_fetched: dict = {}                        # noticeboard check -> {"ids": [...], "expired": [...]} its prompt carried
+
+FETCHED_MARK = "[Logos fetched the noticeboard for this check:]"   # infra/agent-jobs/noticeboard_peek.py MARK
 
 
 def _log(event: str, **fields) -> None:
@@ -67,19 +92,54 @@ def _log(event: str, **fields) -> None:
         pass
 
 
+def fetched(user_message) -> dict:
+    """What noticeboard_peek.py put into a check's prompt: the JSON line after FETCHED_MARK ({} when none)."""
+    text = str(user_message or "")
+    at = text.find(FETCHED_MARK)
+    if at < 0:
+        return {}
+    line = text[at + len(FETCHED_MARK):].lstrip("\r\n").split("\n", 1)[0]
+    try:
+        got = json.loads(line)
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
 def _remember(session_id="", platform="", user_message="", **_):
-    if session_id and str(platform) in JOB_PLATFORMS and MARK in str(user_message or ""):
+    if not session_id:
+        return None
+    with _lock:
+        _stops.pop(session_id, None)       # a new turn: what stopped the last one is over
+        _fetched.pop(session_id, None)
+    if str(platform) in JOB_PLATFORMS and MARK in str(user_message or ""):
+        got = fetched(user_message)
         with _lock:
             _jobs[session_id] = time.time()
             if ANSWERS_MARK in str(user_message or ""):
                 found = ANSWERS_FROM.search(str(user_message))
                 _answers[session_id] = {n.strip() for n in (found.group(1) if found else "").split(",") if n.strip()}
+            if got:
+                _fetched[session_id] = {"ids": _ids(got.get("messages")), "expired": _ids(got.get("expired_requests"))}
             if len(_jobs) > KEEP:
                 for sid, _t in sorted(_jobs.items(), key=lambda kv: kv[1])[: len(_jobs) - KEEP]:
-                    _jobs.pop(sid, None)
-                    _answers.pop(sid, None)
-                    _questions.pop(sid, None)
+                    for d in (_jobs, _answers, _questions, _fetched, _stops):
+                        d.pop(sid, None)
+        if got:
+            _note_questions(session_id, got)
+    with _lock:
+        if len(_stops) > KEEP:
+            for sid, _v in sorted(_stops.items(), key=lambda kv: kv[1][1])[: len(_stops) - KEEP]:
+                _stops.pop(sid, None)
     return None
+
+
+def _ids(items) -> list:
+    out = []
+    for m in items if isinstance(items, list) else []:
+        if isinstance(m, dict) and isinstance(m.get("id"), int) and not isinstance(m.get("id"), bool):
+            out.append(m["id"])
+    return out
 
 
 def _named(tool_name, names) -> bool:
@@ -107,11 +167,17 @@ def _seen(tool_name="", args=None, result=None, session_id="", **_):
     read_messages returned. Only these may be answered in that job."""
     if not session_id or not _named(tool_name, READ_TOOLS):
         return None
+    _note_questions(session_id, _payload(result))
+    return None
+
+
+def _note_questions(session_id, got) -> None:
+    """The open questions from the household's own people's agents in what the noticeboard showed this check (its
+    read_messages, or what Logos fetched into its prompt)."""
     with _lock:
         members = _answers.get(session_id)
-    if members is None:
+    if members is None or not isinstance(got, dict):
         return None
-    got = _payload(result)
     open_qs = {}
     for m in list(got.get("messages") or []) + list(got.get("waiting_for_your_answer") or []):
         if not isinstance(m, dict) or m.get("kind") != "question" or m.get("already_answered") or m.get("expired"):
@@ -135,8 +201,9 @@ def blocked(tool_name: str) -> bool:
 # conversation went back to the model), holding up a question at the house speaker. Any session:
 # a call repeated with the very same arguments more than REPEAT_LIMIT times within one task (a gap
 # of REPEAT_GAP_S starts a new one) is refused, and the model is told to use what it has.
-# A refusal does not end the task, and hermes's own loop guard never counts a refused call: the step cap
-# (agent.max_turns, gateway/agent_runtime.py MAX_TURNS) is what stops a model that keeps asking.
+# hermes's own loop guard never counts a refused call, so on 7 Dec a model asked 34 times until the step cap
+# (agent.max_turns, gateway/agent_runtime.py MAX_TURNS). Now STOP_AFTER refusals of the same call stop the task:
+# see "the task is stopped" below.
 REPEAT_LIMIT = 3
 REPEAT_GAP_S = 600
 REPEAT_REFUSAL = ("Not run: you have already made this exact call {n} times in this task, and it gave the same "
@@ -195,10 +262,18 @@ def answerable(session_id: str, args) -> bool:
 
 def _check(tool_name="", args=None, session_id="", **_):
     if session_id:
+        with _lock:
+            stopped = session_id in _stops
+        if stopped:
+            _log("stopped_refused", tool=tool_name, session=str(session_id)[:16])
+            return {"action": "block", "message": STOPPED_REFUSAL}
         n = repeated(session_id, tool_name, args)
         if n > REPEAT_LIMIT:
             _log("repeat_refused", tool=tool_name, times=n, session=str(session_id)[:16])
             logger.warning("job-limits: %s refused, the same call %d times", tool_name, n)
+            if n - REPEAT_LIMIT >= STOP_AFTER:
+                stop(session_id, "loop", tool=tool_name)
+                return {"action": "block", "message": STOPPED_REFUSAL}
             return {"action": "block", "message": REPEAT_REFUSAL.format(n=n - 1)}
     if not blocked(tool_name):
         return None
@@ -220,7 +295,149 @@ def _check(tool_name="", args=None, session_id="", **_):
     return {"action": "block", "message": REFUSAL}
 
 
+# ── the task is stopped (7 Dec) ───────────────────────────────────────────────────────────
+STOP_AFTER = 3                             # refusals of the same call in one task, then the task is stopped
+STOPPED_REFUSAL = ("Not run, and this task is now stopped: you asked for the same thing again and again. No more "
+                   "tools in this task. Answer now, in plain words, with what you have.")
+STOPPED_NOTE = ("[Logos: this task was stopped because the same tool call was asked for again and again. You have "
+                "no tools now. Answer in plain words with what you have, or say briefly that you could not do it.]")
+FAILURE_MARKER = "[CRON_FAILURE]"          # hermes: a job whose answer starts with this line is recorded as failed
+# The reasons a stopped job is recorded with. gateway/run_timeline.py finds these words in the run's error.
+EVIDENCE = {"loop": "Stopped: it went round in circles, asking for the same step again and again.",
+            "cap": "Stopped: it ran out of steps before it finished."}
+HERMES_HALT = "I stopped retrying because I kept running"    # hermes's own loop guard's answer (run_agent.py)
+_max_turns: list = []
+
+
+def stop(session_id: str, why: str, **fields) -> None:
+    with _lock:
+        if session_id in _stops:
+            return
+        _stops[session_id] = (why, time.time())
+    _log("task_stopped", why=why, session=str(session_id)[:16], **fields)
+    logger.warning("job-limits: task stopped (%s)", why)
+
+
+def stopped(session_id: str) -> str:
+    with _lock:
+        return (_stops.get(session_id) or ("",))[0]
+
+
+def max_turns() -> int:
+    """agent.max_turns in this agent's config (gateway/agent_runtime.py MAX_TURNS); 0 when not known."""
+    if not _max_turns:
+        n = 0
+        try:
+            text = open(os.path.join(HOME, "config.yaml"), encoding="utf-8").read()
+            try:
+                import yaml
+                n = int(((yaml.safe_load(text) or {}).get("agent") or {}).get("max_turns") or 0)
+            except ImportError:
+                found = re.search(r"(?m)^\s+max_turns:\s*(\d+)", text)
+                n = int(found.group(1)) if found else 0
+        except (OSError, ValueError, TypeError, AttributeError):
+            n = 0
+        _max_turns.append(n)
+    return _max_turns[0]
+
+
+def strip_tools(request=None, session_id="", **_):
+    """``llm_request`` middleware: a stopped task's next request goes without tools, and says why, so the model
+    answers in words and hermes ends the turn."""
+    if not session_id or not isinstance(request, dict) or not stopped(session_id):
+        return None
+    req = dict(request)
+    for k in ("tools", "tool_choice", "parallel_tool_calls"):
+        req.pop(k, None)
+    if isinstance(req.get("messages"), list):
+        req["messages"] = list(req["messages"]) + [{"role": "user", "content": STOPPED_NOTE}]
+    return {"request": req, "source": "plugin", "name": "logos-job-limits", "reason": "task stopped"}
+
+
+def _counted(session_id="", platform="", api_call_count=0, assistant_tool_call_count=0, **_):
+    """``post_api_request``: a scheduled job whose last allowed model call still asked for tools ran out of steps
+    (hermes then asks for a summary, without hooks, and hands that over as the answer)."""
+    if not session_id or str(platform) not in JOB_PLATFORMS:
+        return None
+    cap = max_turns()
+    try:
+        if cap and int(api_call_count or 0) >= cap and int(assistant_tool_call_count or 0) > 0:
+            stop(session_id, "cap", calls=int(api_call_count))
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def _finish(response_text="", session_id="", platform="", **_):
+    """``transform_llm_output``: a scheduled job that was stopped, ran out of steps, or was halted by hermes's own
+    loop guard ends as a failure with a fixed reason, never with what the model said then."""
+    if not session_id or str(platform) not in JOB_PLATFORMS:
+        return None
+    text = str(response_text or "")
+    if text.lstrip().startswith(FAILURE_MARKER):
+        return None
+    why = stopped(session_id)
+    if not why and text.lstrip().startswith(HERMES_HALT):
+        why = "loop"
+        stop(session_id, why, by="hermes")
+    if not why:
+        return None
+    _log("job_failed", why=why, session=str(session_id)[:16])
+    return f"{FAILURE_MARKER}\n{EVIDENCE[why]}"
+
+
+def post_seen(ids, expired) -> bool:
+    """The noticeboard's ``/seen``, with this agent's own token (replaced in tests)."""
+    import urllib.request
+    env = {}
+    try:
+        with open(os.path.join(HOME, ".env"), encoding="utf-8") as f:
+            for line in f:
+                key, eq, value = line.strip().partition("=")
+                if eq and not key.startswith("#"):
+                    env[key] = value.strip().strip("\"'")
+    except OSError:
+        pass
+    env.update({k: v for k, v in os.environ.items() if k.startswith("LOGOS_NOTICEBOARD_")})
+    url, token = env.get("LOGOS_NOTICEBOARD_POLL_URL"), env.get("LOGOS_NOTICEBOARD_TOKEN")
+    if not url or not token:
+        return False
+    req = urllib.request.Request(url.rstrip("/") + "/seen", data=json.dumps({"ids": ids, "expired": expired}).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                                 method="POST")
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return 200 <= r.status < 300
+
+
+def _after(session_id="", platform="", assistant_response="", **_):
+    """``post_llm_call``: a noticeboard check that answered (not a failure) marks read what its prompt carried."""
+    if not session_id:
+        return None
+    with _lock:
+        got = _fetched.pop(session_id, None)
+    if not got or str(platform) not in JOB_PLATFORMS or (not got["ids"] and not got["expired"]):
+        return None
+    text = str(assistant_response or "").strip()
+    if not text or text.startswith(FAILURE_MARKER) or stopped(session_id):
+        _log("left_unread", session=str(session_id)[:16], ids=got["ids"])
+        return None
+    try:
+        ok = post_seen(got["ids"], got["expired"])
+    except Exception as e:                     # the next check shows them again: told twice, never lost
+        ok = False
+        logger.warning("job-limits: noticeboard messages not marked read: %s: %s", type(e).__name__, e)
+    _log("marked_read" if ok else "mark_read_failed", session=str(session_id)[:16], ids=got["ids"])
+    return None
+
+
 def register(ctx):
     ctx.register_hook("pre_llm_call", _remember)
     ctx.register_hook("pre_tool_call", _check)
     ctx.register_hook("post_tool_call", _seen)
+    ctx.register_hook("post_api_request", _counted)
+    ctx.register_hook("transform_llm_output", _finish)
+    ctx.register_hook("post_llm_call", _after)
+    if hasattr(ctx, "register_middleware"):
+        ctx.register_middleware("llm_request", strip_tools)
+    else:
+        logger.error("job-limits: hermes has no llm_request middleware; a stopped task keeps its tools until the step cap")

@@ -88,6 +88,7 @@ When a tool refuses what you asked (a path it will not write to, a command it bl
 answer: tell your person plainly that it did not work and why. Never try `sudo`, and never reach the
 same thing another way (the terminal instead of the file tool, another path): a command that needs
 their approval leaves them waiting on a question they did not expect.
+When a tool says Not run because you repeated the same call, stop calling it and answer with what you have.
 
 ### Timers, alarms and reminders
 

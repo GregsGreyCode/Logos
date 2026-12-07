@@ -609,14 +609,17 @@ PRESENCE_PENALTY = 1.5
 
 
 def add_presence_penalty(path: str, body: bytes) -> bytes:
-    """Give a chat request :data:`PRESENCE_PENALTY` unless it sets its own. Anything else passes."""
-    if not path.split("?", 1)[0].endswith("/chat/completions") or b"presence_penalty" in body:
+    """Give a chat request :data:`PRESENCE_PENALTY` unless it sets its own. Anything else passes. Every model,
+    and every kind of request (a chat, the house speaker, a scheduled job): nothing here looks at the model's
+    name. 7 Dec: only the request's own field counts; before, the word anywhere in it (a page the agent had
+    read that mentions it) left the request without one."""
+    if not path.split("?", 1)[0].endswith("/chat/completions"):
         return body
     try:
         req = json.loads(body)
     except ValueError:
         return body
-    if not isinstance(req, dict):
+    if not isinstance(req, dict) or "presence_penalty" in req:
         return body
     req["presence_penalty"] = PRESENCE_PENALTY
     return json.dumps(req).encode()

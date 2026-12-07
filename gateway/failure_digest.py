@@ -127,6 +127,15 @@ for _kind, (_one, _many) in {"chat": ("reply", "replies"), "job": ("job", "jobs"
          f"kind={_kind}&outcome=queued")
     _add(f"{_kind}.missed", _kind, "agent", "problem",
          (f"1 {_one} did not run at its time", f"{{n}} {_many} did not run at their time"), f"kind={_kind}&outcome=missed")
+# 7 Dec: a scheduled job (or noticeboard check) Logos stopped (infra/agent-plugins/logos-job-limits): it asked for the
+# same step again and again, or used all its steps. Recorded as failed; nothing of it went to the chat.
+for _kind, _one, _many in (("job", "job", "jobs"), ("noticeboard", "check", "checks")):
+    _add(f"{_kind}.failed.loop", _kind, "agent", "problem",
+         (f"1 {_one} went round in circles and was stopped", f"{{n}} {_many} went round in circles and were stopped"),
+         f"kind={_kind}&outcome=failed&why=loop")
+    _add(f"{_kind}.failed.cap", _kind, "agent", "problem",
+         (f"1 {_one} ran out of steps before it finished", f"{{n}} {_many} ran out of steps before they finished"),
+         f"kind={_kind}&outcome=failed&why=cap")
 
 # Routines: a step that was not done, by its kind (routines.STEPS) and who does it (routines.step_by).
 STEP_WORDS = {"timer": "timer", "say": "say-a-line", "scene": "scene", "lights": "lights", "list_add": "list",
@@ -220,7 +229,8 @@ def from_runs(agent: str, runs: Iterable[Mapping[str, Any]]) -> List[Item]:
         start = float(r.get("start") or 0)
         key = ""
         if outcome == "failed":
-            key = f"{kind}.failed.{r.get('why') if r.get('why') in ('ai_off', 'no_reply') else 'unknown'}"
+            why = r.get("why")
+            key = f"{kind}.failed.{why}" if f"{kind}.failed.{why}" in LINES else f"{kind}.failed.unknown"
         elif outcome in ("queued", "missed"):
             key = f"{kind}.{outcome}"
         if key:

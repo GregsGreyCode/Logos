@@ -50,6 +50,15 @@ docker run --rm -v logos-noticeboard:/d:ro alpine:3 sh -c \
 - **Regular check.** Every ten minutes a small script in each sandbox asks the noticeboard whether
   anything new is waiting (`infra/agent-jobs/noticeboard_state.py`). The model runs only when
   something is: a new message, or one of the agent's own requests expiring.
+- **Given its messages (7 Dec 2026).** A person's check once never called `read_messages`: it read
+  brain pages instead, asked for the same missing page 34 times, and its muddled last words reached
+  the chat. Now a second script (`infra/agent-jobs/noticeboard_peek.py`) fetches what
+  `read_messages` would return from the poll port's `GET /peek`, which marks nothing read, and puts it
+  in the check's prompt; nothing new, and the model does not run. The messages stay unread until the
+  check has answered: the `logos-job-limits` plugin then marks exactly those read (`POST /seen`). A
+  check that fails, or is stopped for going round in circles, leaves them unread, and the next check
+  (within half an hour, `noticeboard_state.py`'s retry) shows them again. `read_messages` is still
+  there, for a check whose script could not reach the noticeboard, and for chats.
 - **Rules.** `souls/_shared/noticeboard.md` is added to the soul of every agent on the noticeboard.
   The person decides, not the agent. During the check an agent may not answer anything: it files
   FYIs and passes each question, reminder or shared change to its person with the request number.
@@ -125,7 +134,7 @@ Checked from inside a sandbox, with the policy in `infra/agent-image/policy.yaml
 | The model server directly (rule `lm_studio`), the public internet, the OpenShell gateway, another agent's API | Blocked |
 | The model gateway's admin API and web UI | Refused (only `/v1/**` is allowed) |
 | The noticeboard with a method or tool outside the list | Refused by the sandbox policy itself |
-| The noticeboard's poll port, any path but `/pending` and `/urgent` | Refused |
+| The noticeboard's poll port, anything but `GET /pending`, `/urgent`, `/peek` and `POST /seen` | Refused |
 | Another agent's noticeboard identity | Not possible without that agent's token |
 
 The noticeboard port is inspected as MCP: only `initialize`, `notifications/initialized`, `ping`,
@@ -159,6 +168,7 @@ agents (`answers_mark()`).
 Tightened on 1 Dec: in that job the plugin lets a `send_message` of kind `answer` through only when its
 `reply_to` is a **question** from one of those agents that the noticeboard listed as open in that same job's
 `read_messages` (the plugin's `post_tool_call` hook reads the real result, which the model cannot make up),
+or in what Logos fetched into the job's prompt (7 Dec; the plugin reads it from the prompt, before the model),
 and only to the agent that asked, once. An answer to a reminder or a shared change, to a question from
 anyone else, or to an id it was never shown is refused, and so is every other kind. A reminder or a shared
 change waits on the people (the group chat or the dashboard), never on the check.

@@ -120,6 +120,26 @@ def test_runs_routine_steps_and_the_homelab_gate_are_lines_too():
     assert SECRET not in json.dumps(d)                    # a step's own reason and an action's label never get in
 
 
+def test_a_job_that_went_round_in_circles_is_counted_by_its_reason():
+    """7 Dec: a noticeboard check asked for the same missing page 34 times; Logos now stops such a job and records why
+    (gateway/run_timeline.py STOPPED). The digest counts it, apart from a failure with no reason kept."""
+    t = MID - DAY + 7200
+    runs = [{"start": t, "kind": "job", "outcome": "failed", "why": "loop"},
+            {"start": t + 1, "kind": "job", "outcome": "failed", "why": "loop"},
+            {"start": t + 2, "kind": "noticeboard", "outcome": "failed", "why": "loop"},
+            {"start": t + 3, "kind": "job", "outcome": "failed", "why": "cap"},
+            {"start": t + 4, "kind": "chat", "outcome": "failed", "why": "loop"},      # not a reason a chat has: unknown
+            {"start": t + 5, "kind": "job", "outcome": "failed", "why": ""}]
+    lines = by_key(fd.digest(period="yesterday", now=NOW, agents=AGENTS, items=fd.from_runs("gary", runs)))
+    assert lines["job.failed.loop"]["text"] == "Scheduled jobs: 2 jobs went round in circles and were stopped"
+    assert lines["noticeboard.failed.loop"]["text"] == "Noticeboard checks: 1 check went round in circles and was stopped"
+    assert lines["job.failed.cap"]["text"] == "Scheduled jobs: 1 job ran out of steps before it finished"
+    assert lines["job.failed.unknown"]["count"] == 1 and lines["chat.failed.unknown"]["count"] == 1
+    assert lines["job.failed.loop"]["agents"][0]["open"].endswith("kind=job&outcome=failed&why=loop")
+    from gateway import run_timeline
+    assert {f"job.failed.{why}" for why in run_timeline.STOPPED_WHY} <= set(fd.LINES)
+
+
 def test_every_line_is_made_of_fixed_words_only():
     for key, line in fd.LINES.items():
         assert line.where in fd.WHERE_WORDS and line.layer in fd.LAYER_WORDS and line.kind in fd.KINDS, key

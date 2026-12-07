@@ -199,6 +199,7 @@ def repo(tmp_path):
     (jobs / "brain_commit.sh").write_text("#!/bin/sh\n")
     (jobs / "brain_inbox_state.sh").write_text("#!/bin/sh\n")
     (jobs / "noticeboard_state.py").write_text("print('latest message 0')\n")
+    (jobs / "noticeboard_peek.py").write_text("print('')\n")
     (jobs / "noticeboard_check.md").write_text("Noticeboard check.\n")
     (jobs / "noticeboard_urgent.py").write_text("print('')\n")
     (jobs / "weekly_digest.md").write_text("Weekly digest.\n")
@@ -1058,6 +1059,7 @@ network_policies:
         created = [c[-1] for c in runner.matching("openshell", "sandbox", "exec") if "cron create" in c[-1]]
         (job,) = [c for c in created if "noticeboard-check" in c]
         assert "--monitor-script noticeboard_state.py" in job and "--deliver matrix" in job
+        assert "--script noticeboard_peek.py" in job and "--failure-deliver local" in job   # 7 Dec: given its messages
         assert '"3,13,23,33,43,53 * * * *"' in job
         (digest,) = [c for c in created if "weekly-digest" in c]
         assert '"20 18 * * 0"' in digest and "--deliver matrix" in digest

@@ -175,6 +175,31 @@ def built(home, stops=()):
     return raw, run_timeline.build(raw, NOW, stops=list(stops))
 
 
+def test_a_job_logos_stopped_says_why_in_one_word_and_nothing_else(home):
+    """7 Dec: a check that went round in circles, or ran out of steps, is stopped by logos-job-limits and recorded as
+    failed with a fixed reason; the reader turns that into one word, never the error."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("logos_job_limits_rt", Path(__file__).resolve().parents[2]
+                                                  / "infra" / "agent-plugins" / "logos-job-limits" / "__init__.py")
+    jl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(jl)
+    e = sqlite3.connect(home / "cron" / "executions.db")
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t))
+    e.executemany("insert into executions values (?, ?, ?, ?, ?, ?, ?)", [
+        ("x8", "nb", "failed", iso(NOW - 2 * H), iso(NOW - 2 * H), iso(NOW - 2 * H + 90), f"{jl.EVIDENCE['loop']} {SECRET}"),
+        ("x9", "job1", "failed", iso(NOW - 7 * H), iso(NOW - 7 * H), iso(NOW - 7 * H + 900), jl.EVIDENCE["cap"]),
+        ("x10", "job1", "failed", iso(NOW - 8 * H), iso(NOW - 8 * H), iso(NOW - 8 * H + 9), SECRET)])
+    e.commit()
+    raw, out = read(home)
+    assert SECRET not in out
+    assert sorted(x[5] for x in raw["executions"] if x[1] == "failed") == ["", "", "", "cap", "loop"]
+    b = run_timeline.build(raw, NOW)
+    why = {(r["kind"], r["start"]): r["why"] for r in b["runs"] if r["outcome"] == "failed"}
+    assert why[("noticeboard", NOW - 2 * H)] == "loop" and why[("job", NOW - 7 * H)] == "cap" and why[("job", NOW - 8 * H)] == ""
+    assert run_timeline.build({**raw, "executions": [x[:5] for x in raw["executions"]]}, NOW)["runs"]   # an older reader's rows
+
+
 def test_build_outcomes(home):
     raw, b = built(home, stops=[NOW - 4 * H + 30])
     by = {(r["kind"], r.get("job") or r["sid"], r["start"]): r for r in b["runs"]}
