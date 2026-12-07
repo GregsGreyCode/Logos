@@ -563,6 +563,10 @@ class Store:
         """The last runs of one routine, newest first."""
         return list(reversed(self._runs().get(aid, [])))
 
+    def every_run(self) -> List[Dict[str, Any]]:
+        """The kept runs of every routine of this agent (what failed and why: gateway/failure_digest.py)."""
+        return [run for rows in self._runs().values() for run in rows]
+
     def run_start(self, aid: str, where: str, trigger: str, steps: List[Mapping[str, Any]]) -> str:
         """A run begins: every step "not reached" until it is. Returns the run's id ("" when it could not be kept)."""
         rid = "r" + secrets.token_hex(4)

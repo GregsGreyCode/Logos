@@ -997,6 +997,59 @@ def job_words(name: str) -> str:
 
 # ── S6.6: the activity timeline (times, kinds and outcomes; never content) ─────
 
+async def _timeline_scope(request: web.Request) -> tuple:
+    """Whose activity this person may see: ``(user, runtime, viewable, admin_of)``. ``viewable``: name -> owners, the
+    agents that are theirs and, for whoever manages Logos, every agent (a household admin: every agent of their
+    household, ``agents_all``); ``admin_of``: the ones they see as that admin. ``runtime`` None: no backend."""
+    from gateway import households_api
+    user = _user(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return user, None, {}, set()
+    shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
+    where = await households_api.where_for(request.app, user)
+    admin_of = {n for n in shown if rbac.is_admin(user, "agents_all", household=households_api.agent_household(where, n))}
+    viewable = {n: o for n, o in shown.items() if n in admin_of or agent_chat.may_use(o, user["username"])}
+    return user, runtime, viewable, admin_of
+
+
+async def _runs_seen(request: web.Request, user: Mapping[str, str], runtime: Any, name: str, owners: Any, admin: bool,
+                     first: str, records_as: str = "", read: bool = True) -> Optional[Dict[str, Any]]:
+    """One agent's runs from the day ``first`` on, as this person may see them (``run_timeline.view``: ``runs`` and
+    ``checks``); None when its records could not be read. Finished days come from gateway/activity_history.py, today
+    from one read of the agent's records (``read=False``: the kept days only, no read). ``records_as``: the agent's
+    display name, to put each request's record beside its run (gateway/request_record.py); "" leaves them out."""
+    from gateway import activity_history as ah, request_record, run_timeline
+    history = request.app.get("activity_history")
+    now = time.time()
+    today_key = ah.day_of(now)
+    jobs: Dict[str, Any] = {}
+    runs: List[dict] = []
+    checks: Dict[str, int] = {}
+    if read or history is None:
+        raw, built = await ah.refresh(request.app, runtime, name)
+        if raw is None:
+            return None
+        jobs = dict(raw.get("jobs") or {})
+        runs, checks = list(built["runs"]), dict(built.get("checks") or {})
+    if history is not None:                                    # finished days as kept; today as just read
+        past, past_checks, past_jobs = await asyncio.to_thread(history.past, name, first)
+        runs = past + [r for r in runs if ah.day_of(r["start"]) == today_key]
+        checks = {**past_checks, **{k: n for k, n in checks.items() if k == today_key}}
+        jobs = {**past_jobs, **jobs}
+    records = request.app.get(request_record.KEY)
+    if records is not None and records_as:                     # what handled each request, beside the runs
+        runs = request_record.with_runs(runs, records.of(name), records_as)
+    may_use = agent_chat.may_use(owners, user["username"])
+    sole_owner = owners is not None and len(owners) == 1
+    prefix = conversation_prefix(user["id"])
+    return run_timeline.view(
+        {"runs": runs, "checks": checks}, agent=name, jobs=jobs, may_use=may_use, admin=admin,
+        visible=lambda s: visible_conversation(s, user["id"], sole_owner, user["username"]),
+        chat_id=lambda sid: sid[len(prefix):] if sid.startswith(prefix) else None,
+        job_label=job_words, managed=lambda n: n in MANAGED, own_agent=may_use and sole_owner)
+
+
 async def handle_timeline(request: web.Request) -> web.Response:
     """GET /api/v2/agents/{name}/timeline?days=1..30 — the agent's runs (gateway/run_timeline.py), for the Activity
     dashboard: ``runs`` in the range, ``before`` the range before it in short (for "vs the previous period"),
@@ -1009,19 +1062,12 @@ async def handle_timeline(request: web.Request) -> web.Response:
     6 Dec: requests at the house speaker and chat messages Logos answered itself come from Logos's own record of
     each request (gateway/request_record.py), joined to the runs so nothing is counted twice; who sees which row is
     still decided by ``run_timeline.view``."""
-    from gateway import activity_history as ah, request_record, run_timeline
-    from gateway import households_api
-    user = _user(request)
-    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    from gateway import activity_history as ah, run_timeline
+    user, runtime, viewable, admin_of = await _timeline_scope(request)
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
     name = request.match_info["name"]
-    shown = await asyncio.to_thread(agent_chat.sync_definitions, runtime, auth_db)
-    where = await households_api.where_for(request.app, user)
-    # Whoever manages Logos: every agent's; a household admin: every agent's of their household (agents_all).
-    admin_of = {n for n in shown if rbac.is_admin(user, "agents_all", household=households_api.agent_household(where, n))}
     admin = name in admin_of
-    viewable = {n: o for n, o in shown.items() if n in admin_of or agent_chat.may_use(o, user["username"])}
     if name not in viewable:
         raise web.HTTPNotFound(text='{"error":"not_found"}', content_type="application/json")
     owners = viewable[name]
@@ -1045,27 +1091,10 @@ async def handle_timeline(request: web.Request) -> web.Response:
                            "since": int(run_timeline.since_for(days, now)),
                            "daily": {k: {"messages": n} for k, n in (activity.per_day(name, first) if activity else {}).items()},
                            "model": history.model_days(first) if history else {}}
-    raw, built = await ah.refresh(request.app, runtime, name)
-    if raw is None:
+    seen = await _runs_seen(request, user, runtime, name, owners, admin, first, records_as=out["display_name"])
+    if seen is None:
         out.update(runs=[], before=[], checks={}, error="unreadable")
         return web.json_response(out)
-    jobs: Dict[str, Any] = dict(raw.get("jobs") or {})
-    runs, checks = list(built["runs"]), dict(built.get("checks") or {})
-    if history is not None:                                    # finished days as kept; today as just read
-        past, past_checks, past_jobs = await asyncio.to_thread(history.past, name, first)
-        runs = past + [r for r in runs if ah.day_of(r["start"]) == today_key]
-        checks = {**past_checks, **{k: n for k, n in checks.items() if k == today_key}}
-        jobs = {**past_jobs, **jobs}
-    records = request.app.get(request_record.KEY)
-    if records is not None:                                    # what handled each request, beside the runs
-        runs = request_record.with_runs(runs, records.of(name), out["display_name"])
-    sole_owner = owners is not None and len(owners) == 1
-    prefix = conversation_prefix(user["id"])
-    seen = run_timeline.view(
-        {"runs": runs, "checks": checks}, agent=name, jobs=jobs, may_use=may_use, admin=admin,
-        visible=lambda s: visible_conversation(s, user["id"], sole_owner, user["username"]),
-        chat_id=lambda sid: sid[len(prefix):] if sid.startswith(prefix) else None,
-        job_label=job_words, managed=lambda n: n in MANAGED, own_agent=may_use and sole_owner)
     cut = out["since"]
     begin = run_timeline.since_for(2 * days, now)
     shown_runs = sorted(seen["runs"], key=lambda r: r["start"], reverse=True)
@@ -1074,6 +1103,74 @@ async def handle_timeline(request: web.Request) -> web.Response:
     out["before"] = [[r["start"], r["seconds"], r["kind"], r["outcome"], r["tools"], r["label"]]
                      for r in shown_runs if begin <= r["start"] < cut]
     out["checks"] = {k: n for k, n in seen["checks"].items() if k >= first}
+    return web.json_response(out)
+
+
+# ── what failed and why (7 Dec): gateway/failure_digest.py ─────────────────────
+
+async def handle_failure_digest(request: web.Request) -> web.Response:
+    """GET /api/v2/failure-digest?period=yesterday|today|week — what was not done or not answered, grouped by its
+    fixed reason and counted, against the period before (gateway/failure_digest.py). Counts and fixed words only.
+
+    Who sees what follows the Activity page, because the same rows are counted (:func:`_timeline_scope`,
+    :func:`_runs_seen`): a person gets the digest of the agents that are theirs (on a shared agent, the speaker's
+    requests, its jobs and routines, and their own chats); whoever manages Logos, or a household admin for their
+    household, gets every agent's. The homelab gate's refusals go to whoever approves homelab actions, and the
+    speaker's misheard count to whoever manages Logos. ``agents`` lists whose failures are counted."""
+    from gateway import activity_history as ah, failure_digest as fd, request_record, routines_api
+    user, runtime, viewable, admin_of = await _timeline_scope(request)
+    if runtime is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    period = request.query.get("period") if request.query.get("period") in fd.PERIODS else "yesterday"
+    now = time.time()
+    before = fd.window(period, now)[0]
+    first = fd.first_day(period, now)
+    history = request.app.get("activity_history")
+    yesterday = ah.day_minus(ah.day_of(now), 1)
+    names: Dict[str, str] = {}
+    for n in sorted(viewable):
+        d = await asyncio.to_thread(runtime.load, n)
+        names[n] = str(d.get("display_name") or n)
+
+    async def one(n: str) -> tuple:
+        # A finished day is in the kept days once yesterday is: only then is the agent's own record not read again.
+        kept = history is not None and (await asyncio.to_thread(history.load, n))["through"] >= yesterday
+        seen = await _runs_seen(request, user, runtime, n, viewable[n], n in admin_of, first,
+                                read=period != "yesterday" or not kept)
+        items = fd.from_runs(n, seen["runs"]) if seen is not None else []
+        try:
+            items += fd.from_routines(n, await asyncio.to_thread(routines_api.store(request.app, n).every_run))
+        except Exception:                                      # a name the settings folder refuses: no routines
+            pass
+        return items, seen is None
+    got = await asyncio.gather(*(one(n) for n in names))
+    items = [i for found, _ in got for i in found]
+    unread = [names[n] for n, (_, failed) in zip(names, got) if failed]
+    store = request.app.get(request_record.KEY)
+    rows = store.recent(request_record.KEEP_S / 86400) if store is not None else []
+    since, until = fd.window(period, now)[1:]
+    spoken = [r for r in rows if r["where"] == "speaker" and r["agent"] in names]
+    items += fd.from_records(spoken)
+    env = getattr(runtime, "env", None)
+    if env is not None and rbac.is_admin(user, "homelab_approve"):
+        from gateway import homelab_gate
+        try:
+            items += fd.from_homelab(await asyncio.to_thread(homelab_gate.recent, env, before))
+        except Exception as e:
+            logger.info("failure digest: the homelab log was not read (%s)", type(e).__name__)
+    misheard = None
+    if rbac.is_admin(user):                                    # the speaker's own numbers: one count for the house
+        from gateway import voice_learn
+        try:
+            misheard = await asyncio.to_thread(voice_learn.weeks, env)
+        except Exception:
+            misheard = None
+    out = fd.digest(period=period, now=now, agents=names, items=items, unread=unread, misheard=misheard,
+                    seen={"speaker": sum(1 for r in spoken if since <= r["at"] < until)},
+                    known_from={"speaker": min(r["at"] for r in rows)} if rows else {},
+                    model_days=history.model_days(first) if history is not None else None)
+    out["agents"] = [{"name": n, "display_name": names[n], "yours": agent_chat.may_use(viewable[n], user["username"])}
+                     for n in names]
     return web.json_response(out)
 
 
@@ -3167,6 +3264,7 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/{action}", require_csrf(handle_job_action))
     app.router.add_get("/api/v2/agents/{name}/routines", handle_routines)
     app.router.add_get("/api/v2/agents/{name}/timeline", handle_timeline)
+    app.router.add_get("/api/v2/failure-digest", handle_failure_digest)
     app.router.add_put("/api/v2/agents/{name}/routines", require_csrf(handle_routines))
     app.router.add_get("/api/v2/activity", handle_activity)
     app.router.add_get("/api/v2/home", handle_home)

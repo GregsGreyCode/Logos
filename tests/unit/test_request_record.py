@@ -544,7 +544,9 @@ def test_the_plugins_tool_and_what_it_says_when_logos_does_not_answer(monkeypatc
     assert sent == [{"op": "requests"}]                                      # nothing of the question goes out
     monkeypatch.setattr(p, "_post", lambda body, timeout=4.0, conf=None: {})
     assert "do not guess" in json.loads(p.recent_requests({}))["tell"]
-    assert p.RECENT_REQUESTS["parameters"]["properties"] == {} and "no words" in p.RECENT_REQUESTS["description"]
+    # Its one argument is a period from a fixed list (7 Dec, gateway/failure_digest.py): still no way to send words.
+    assert list(p.RECENT_REQUESTS["parameters"]["properties"]) == ["period"] and "no words" in p.RECENT_REQUESTS["description"]
+    assert p.RECENT_REQUESTS["parameters"]["properties"]["period"]["enum"] == ["yesterday", "today", "week"]
     from gateway import model_guard
     assert "recent_requests" in model_guard.SPEAKER_TOOLS                    # asked at the speaker too
     soul = (REPO / "souls/_shared/routines.md").read_text()

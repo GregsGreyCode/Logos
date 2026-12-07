@@ -50,6 +50,7 @@ which layer answered and how it ended.
 Shown: in Activity (:func:`with_runs`, merged with the speaker runs it already had), to the agent itself
 (:func:`for_agent`, its ``recent_requests`` tool: "why didn't that work?"), and as a small "Done by Logos" on
 what Logos posted or answered in the chat (the plugins' ``org.logos.speaker`` ``by`` and ``org.logos.by``).
+Counted by reason over a day or a week, against the period before: gateway/failure_digest.py (7 Dec).
 """
 from __future__ import annotations
 

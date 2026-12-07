@@ -26,8 +26,8 @@
 .act-filters { display: flex; flex-direction: column; gap: 8px; }
 .act-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .act-range { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-ctl); background: var(--chip); }
-.act-seg { min-height: var(--ctl-sm); padding: 0 14px; border: 0; border-radius: calc(var(--r-ctl) - 3px); background: transparent; color: var(--ink); }
-.act-seg.on { background: var(--surface); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+.act-seg, .act-digest-seg { min-height: var(--ctl-sm); padding: 0 14px; border: 0; border-radius: calc(var(--r-ctl) - 3px); background: transparent; color: var(--ink); }
+.act-seg.on, .act-digest-seg.on { background: var(--surface); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
 .act-chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl-sm); padding: 0 12px; border-radius: var(--r-pill);
   border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: var(--t-sm); }
 .act-chip.on { background: var(--accent-soft); border-color: var(--accent-text); color: var(--accent-text); font-weight: 600; }
@@ -76,9 +76,9 @@
 .activity-agents .chip-pill { min-height: var(--ctl-sm); }
 
 @media (max-width: 599px) {
-  .act-seg, .act-chip, .act-job select, .act-clear, .activity-agents .chip-pill { min-height: var(--ctl); }
+  .act-seg, .act-digest-seg, .act-chip, .act-job select, .act-clear, .activity-agents .chip-pill { min-height: var(--ctl); }
   .act-range { display: flex; width: 100%; }
-  .act-seg { flex: 1; }
+  .act-seg, .act-digest-seg { flex: 1; }
   .act-job, .act-job select { width: 100%; }
   .act-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .act-bar-row { grid-template-columns: minmax(0, 8em) minmax(0, 1fr); }
@@ -91,4 +91,25 @@
   .act-fold { display: inline-flex; min-height: 44px; }
   .act-filter-more { display: none; }
   .act-filter-more.open { display: flex; flex-direction: column; gap: 8px; }
+}
+
+/* What failed and why (7 Dec, gateway/failure_digest.py): one line per reason, most first. */
+.act-digest { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.act-digest-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.act-digest-head h2 { margin: 0; }
+.act-digest-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.act-digest-headline { margin: 0; font-weight: 600; }
+.act-digest-headline.none { font-weight: 400; color: var(--muted); }
+.act-digest-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.act-digest-line { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); min-width: 0; }
+.act-digest-text { overflow-wrap: anywhere; }
+.act-digest-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--t-sm); }
+.act-digest-layer { font-size: var(--t-xs); }
+.act-digest-whose { color: var(--muted); }
+.act-digest-open { color: var(--accent-text); min-height: 24px; display: inline-flex; align-items: center; }
+.act-digest-more > summary { cursor: pointer; color: var(--accent-text); font-size: var(--t-sm); min-height: 32px; display: flex; align-items: center; }
+.act-digest-more .when, .act-digest-context, .act-digest-foot, .act-digest-unread { margin: 0; }
+.act-digest-lines.plain .act-digest-line { color: var(--muted); font-size: var(--t-sm); }
+@media (max-width: 599px) {
+  .act-digest-open { min-height: var(--ctl-sm); }
 }
