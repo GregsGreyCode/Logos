@@ -369,3 +369,9 @@ def test_a_persons_own_question_is_sent_at_once_from_their_budget_and_is_only_th
             break
         time.sleep(0.02)
     assert svc.claude.calls[1] == ("claude-sonnet-5-5", QUESTION, True)    # the web only when asked for
+
+
+def test_the_local_models_side_by_side_answer_loses_its_thinking():
+    from gateway import dashboard_api
+    assert dashboard_api.local_answer_text("<think>hmm\nlet me see</think>\n\nA yearly service.  ") == "A yearly service."
+    assert dashboard_api.local_answer_text("") == ""

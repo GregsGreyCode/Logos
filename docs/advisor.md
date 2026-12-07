@@ -37,6 +37,10 @@ the yes, so there is no second step. The same checks are made as for an agent's 
 of birth and the length are stopped before anything leaves), it comes out of your own monthly budget, and the answer
 appears under "Asked so far" on that screen. It is not posted to your chat and your agent does not see it.
 
+Tick **Ask the local model too, side by side** and the same words also go to the house's own model: one call with
+no agent, no tools and no memory, waiting its turn behind the agents' replies. The two answers appear next to each
+other, Claude's with its cost and the local one with how long it took. The local answer is not kept.
+
 Whoever manages budgets has "Budgets you look after" beside their own budget on the same screen.
 
 ## Budget and log

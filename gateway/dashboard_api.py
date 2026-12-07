@@ -2271,6 +2271,62 @@ async def handle_advisor_ask(request: web.Request) -> web.Response:
     return web.json_response(out, status=status)
 
 
+ADVISOR_LOCAL_SYSTEM = "You are helping someone at home. Answer the question; you do not know who they are."
+ADVISOR_LOCAL_MAX_CHARS = 8000
+
+
+def local_answer_text(out: str) -> str:
+    """The local model's answer without its thinking (a reasoning model may put it inline)."""
+    import re
+    return re.sub(r"(?s)<think>.*?</think>", "", out or "").strip()
+
+
+async def handle_advisor_local(request: web.Request) -> web.Response:
+    """POST /api/v2/advisor/local {question} -> {answer, model, seconds}: the same question to the house's own model
+    (7 Dec, the Advisor's side by side), to compare with Claude's answer. One call with the words Claude gets and
+    nothing else: no agent, no tools, no memory, nothing kept. It goes through the model guard, so it waits its turn
+    behind the agents' replies, and never through the model gateway, which could reach a paid provider."""
+    import time
+    import aiohttp
+    user = _user(request)
+    try:
+        question = str((await request.json()).get("question") or "").strip()
+    except Exception:
+        return web.json_response({"error": "invalid_request"}, status=400)
+    if len(question) < 10 or len(question) > ADVISOR_LOCAL_MAX_CHARS:
+        return web.json_response({"error": "Write the whole question (up to 8,000 characters)."}, status=400)
+    from gateway import model_gateway
+    agents = await _visible_agents(request, user["username"])
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    url, model = "", {}
+    for info in agents.values():
+        m = (info.get("definition") or {}).get("model") or {}
+        bind = ""
+        if m.get("gateway"):
+            bind = await asyncio.to_thread(model_gateway.ModelGateway(runtime).bind_address) if runtime else ""
+        url = model_gateway.local_chat_url(m, bind) if bind or not m.get("gateway") else ""
+        if url:
+            model = m
+            break
+    if not url:
+        return web.json_response({"error": "There is no local model to ask."}, status=400)
+    body = {"model": model["default"], "temperature": 0.3, "max_tokens": 4000,
+            "messages": [{"role": "system", "content": ADVISOR_LOCAL_SYSTEM}, {"role": "user", "content": question}]}
+    started = time.monotonic()
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=600)) as s:
+            async with s.post(url, json=body) as r:
+                r.raise_for_status()
+                out = (await r.json())["choices"][0]["message"].get("content") or ""
+    except Exception as e:
+        logger.warning("advisor local: model call failed: %s", type(e).__name__)
+        return web.json_response({"error": "The local model did not answer."}, status=503)
+    answer = local_answer_text(out)
+    if not answer:
+        return web.json_response({"error": "The local model gave no answer."}, status=502)
+    return web.json_response({"answer": answer, "model": str(model["default"]), "seconds": round(time.monotonic() - started, 1)})
+
+
 async def handle_advisor_budget(request: web.Request) -> web.Response:
     """POST /api/v2/advisor-budget/ask {reason}: the signed-in person asks the admin for more.
     POST /api/v2/advisor-budget/{person}/{raise|reset|no} {dollars}: whoever manages budgets answers (4 Dec):
@@ -3138,6 +3194,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/models/progress", handle_model_progress)
     app.router.add_get("/api/v2/advisor", handle_advisor)
     app.router.add_post("/api/v2/advisor/ask", require_csrf(handle_advisor_ask))
+    app.router.add_post("/api/v2/advisor/local", require_csrf(handle_advisor_local))
     app.router.add_post("/api/v2/advisor/{rid}/{action}", require_csrf(handle_advisor_decide))
     app.router.add_post("/api/v2/advisor-budget/{action}", require_csrf(handle_advisor_budget))
     app.router.add_post("/api/v2/advisor-budget/{person}/{action}", require_csrf(handle_advisor_budget))
