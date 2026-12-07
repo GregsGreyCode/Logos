@@ -278,7 +278,7 @@ class Service:
         if person not in {a["person"] for a in self.agents.values()}:
             raise Refused("the Claude Advisor is not set up for you yet.")
         question = str(question or "").strip()
-        model = str(model or "sonnet").lower()
+        model = str(model or "haiku").lower()          # your own question: the cheapest unless you choose (7 Dec)
         if model not in MODELS:
             raise Refused("model is haiku, sonnet or opus.")
         kind = "research" if search and searches_on(model, "research") else "writing"

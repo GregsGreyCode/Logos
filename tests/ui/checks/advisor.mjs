@@ -40,6 +40,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.evaluate((b) => fetch(`${b}/__advisor_posts?reset=1`), base);
   await page.locator('.adv-ask button[type=submit]').click(); await page.waitForTimeout(200);
   ok(/whole question/.test(await page.locator('.adv-ask [role=status]').innerText()), `${n}: an empty question is not sent`);
+  ok(await page.locator('.adv-ask select').inputValue() === 'haiku', `${n}: Haiku is chosen to start with`);
   await page.locator('#adv-ask').fill('What is a fair price for servicing a gas boiler?');
   await page.locator('.adv-ask select').selectOption('haiku');
   ok(await page.locator('.adv-web:not(.adv-both)').isHidden(), `${n}: Haiku has no web search to offer`);

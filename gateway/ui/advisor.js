@@ -110,7 +110,7 @@ function askBox(d, state, refresh) {
   text.value = state.draft || '';
   text.addEventListener('input', () => { state.draft = text.value; });
   const pick = h('select', { 'aria-label': 'Model', class: 'adv-model' }, MODELS.map(([v, n, what]) =>
-    h('option', { value: v, selected: v === (state.model || 'sonnet') }, n)));
+    h('option', { value: v, selected: v === (state.model || 'haiku') }, n)));
   const what = h('p', { class: 'when adv-model-what' });
   const web = h('input', { type: 'checkbox', id: 'adv-web', checked: state.search ? '' : null });
   const webRow = h('label', { class: 'adv-web', for: 'adv-web' }, web, ' Search the web');
@@ -172,7 +172,7 @@ function logEntry(r, agents, state, refresh) {
 let NAMES = {};
 export async function advisorView(root) {
   let alive = true;
-  const state = { draft: '', model: 'sonnet', search: false, watch: null, said: '', local: {}, opened: new Set() };
+  const state = { draft: '', model: 'haiku', search: false, watch: null, said: '', local: {}, opened: new Set() };
   let AGENTS = {};
   const names = Promise.all([
     getJSON('/api/v2/me/people').then((d) => { NAMES = Object.fromEntries((d.people || []).map((p) => [p.username, p.display_name])); }).catch(() => {}),
