@@ -156,6 +156,22 @@ def test_an_agent_that_is_down_is_spoken_about_not_raised(home):
     assert status == 200 and tts.unmark(out["speech"])[0] == vc.DOWN and out["continue"] is False
 
 
+def test_an_answer_that_is_all_details_says_it_is_in_the_chat_never_something_went_wrong(home):
+    """7 Dec: the model began every reply with "Details:" (copied from its earlier ones): nothing was before it, and
+    the speaker said FAILED. The details stay off the speaker (they may be private); the chat line is said."""
+    links = FakeLinks(FakeClient([ev("run_completed", "Details: Your dentist is on Thursday at 10:30.")]))
+
+    def app():
+        a = web.Application()
+        a["agent_links"] = links
+        vc.register(a)
+        return a
+    status, out = _post(app, {"Authorization": f"Bearer {vc.token()}"}, {"text": "when is my dentist", "device_id": "pe1"})
+    assert status == 200
+    words = tts.unmark(out["speech"])[0]
+    assert words == vc.ONLY_IN_CHAT and "dentist" not in words
+
+
 def test_french_is_answered_in_french_in_a_french_voice(home):
     """V3.4: Béla speaks French; Home Assistant still says the pipeline's "en"."""
     links = FakeLinks(FakeClient([ev("run_completed", "C'est fait, la cuisine est allumée.")]))
@@ -186,7 +202,7 @@ def test_english_keeps_the_instructions_as_they_were(home):
 
 
 def test_the_speakers_own_lines_have_french_versions():
-    assert set(vc.FRENCH) == {vc.SLOW, vc.DOWN, vc.FAILED}      # the model-off lines: tests/unit/test_request_record.py
+    assert set(vc.FRENCH) == {vc.SLOW, vc.DOWN, vc.FAILED, vc.ONLY_IN_CHAT}      # the model-off lines: tests/unit/test_request_record.py
     from gateway import speech_lang
     assert all(speech_lang.detect(t) == "fr" for t in vc.FRENCH.values())
 

@@ -79,6 +79,9 @@ PROBE_AT = "04:30"
 SLOW = "That's taking me a while. I'll put the answer in our chat."
 DOWN = "I can't reach my agent right now. Try again in a minute."
 FAILED = "Sorry, something went wrong while I was working that out."
+#: 7 Dec: an answer that is all "Details:" (the model copied that from its earlier replies) has nothing to read out;
+#: the details stay off the speaker (they may be private), and this is said instead of FAILED.
+ONLY_IN_CHAT = "I've put the answer in our chat."
 #: An agent whose "Answers at the speaker" is at No access in Settings › Permissions, reached all the same (the
 #: speaker's own wake word, a held button, a follow-up): this, and nothing is asked of it.
 #: A household admin may change Permissions too (rbac ``permissions_edit``), so both are named.
@@ -91,6 +94,7 @@ FRENCH = {
     SLOW: "Ça me prend un moment. Je mettrai la réponse dans notre conversation.",
     DOWN: "Je n'arrive pas à joindre mon agent. Réessaie dans une minute.",
     FAILED: "Désolé, quelque chose s'est mal passé.",
+    ONLY_IN_CHAT: "J'ai mis la réponse dans notre conversation.",
 }
 
 #: Logos could not do it itself and the agent cannot think: the AI computer is off, or busy with a game (6 Dec;
@@ -1082,7 +1086,8 @@ async def handle_converse(request: "Any") -> "Any":
                                              own_chat=known and _own_chat(request.app, agent, learn["who"].username))
         else:
             said = ""
-        said = said or spoken(presence.spoken_part(words)) or FAILED
+        said = said or spoken(presence.spoken_part(words)) or (
+            ONLY_IN_CHAT if outcome == "ok" and str(words or "").strip() else FAILED)
         offered = request.app["voice_offered"]                     # session -> when it last offered more help
         if outcome == speaker_privacy.OUTCOME:
             pass

@@ -428,20 +428,29 @@ def targets_of(phrase: str, cat: Catalogue) -> Tuple[List[Target], float]:
     return out, conf
 
 
-# 7 Dec: right after the wake word the start of "turn" is often clipped and the speech-to-text writes a
-# sound-alike ("Time on balcony", "Sound on the balcony", "Turn of kitchen"). Only these words, only followed by
-# on/off, and the rest must still name a light or room exactly: anything else goes to the agent as before.
-_TURNISH = ("time", "sound", "tone", "ton", "tom", "tim", "term", "tern", "ten", "torn", "tune", "tuned", "turned",
-            "turns", "tan", "town", "learn", "burn", "earn", "tour", "tool", "done")
-_MISHEARD_TURN = re.compile(rf"^(?:(?:{'|'.join(_TURNISH)}) (?P<v>on|off)|turn (?P<of>of)) ")   # one guess, never two
+# 7 Dec: right after the wake word the start of "turn" is often clipped and the speech-to-text writes something else
+# ("Time on balcony", "Sun on balcony", "Sound on the balcony", "Tunnel balcony", "Turn of kitchen"). One unclear
+# word before on/off is read as "turn", unless it is a word that changes the meaning; the rest must still name a
+# light or room exactly (match() checks), so anything else goes to the agent as before.
+_KEEPS_MEANING = {"what", "whats", "which", "who", "why", "how", "when", "where", "is", "are", "was", "were", "do",
+                  "does", "did", "dont", "don't", "not", "no", "never", "leave", "keep", "left", "stay", "stays",
+                  "still", "if", "can", "could", "should", "would", "will", "wont", "put", "come", "go", "get", "got",
+                  "anything", "something", "nothing", "everything", "music", "play", "tv", "telly", "radio"}
+_ONE_WORD_ON_OFF = re.compile(r"^(?P<w>[a-z']+) (?P<v>on|off|of) (?P<rest>.+)$")
+_MERGED_TURN_ON = re.compile(r"^(?:tunnel|turnon|turn-on|tune in|tunin) (?P<rest>.+)$")
 
 
 def heard_as_turn(s: str) -> str:
-    """``s`` with a misheard "turn" (and "of" for "off" after it) put right, or ``s`` unchanged."""
-    m = _MISHEARD_TURN.match(s)
-    if not m:
+    """``s`` with a clipped or misheard "turn" put right ("of" for "off" only after a real "turn"), or unchanged."""
+    m = _MERGED_TURN_ON.match(s)
+    if m:
+        return "turn on " + m.group("rest")
+    m = _ONE_WORD_ON_OFF.match(s)
+    if not m or m.group("w") in _KEEPS_MEANING:
         return s
-    return "turn " + ("off" if m.group("of") else m.group("v")) + " " + s[m.end():]
+    if m.group("v") == "of":
+        return f"turn off {m.group('rest')}" if m.group("w") == "turn" else s       # one guess, never two
+    return f"turn {m.group('v')} {m.group('rest')}"
 
 
 def match(text: Any, cat: Catalogue) -> Optional[Match]:
