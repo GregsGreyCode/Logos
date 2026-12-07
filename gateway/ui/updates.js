@@ -197,7 +197,7 @@ export async function updatesView(root, _args, state, embedded = false) {
         h('ul', { class: 'upd-undo' }, ...undo),
         h('p', { class: 'upd-sheet-head' }, restarts.length ? 'What restarts:' : 'Nothing restarts; only background services that changed are updated.'),
         restarts.length ? h('ul', { class: 'upd-sheet-restarts' }, ...restarts.map(([n, v]) => h('li', {}, h('span', {}, n), h('span', { class: 'when' }, v)))) : '',
-        h('p', { class: 'when' }, 'Brains, memory and Matrix logins are kept. The next "Update now" brings these changes back.'));
+        h('p', { class: 'when' }, 'Brains, memory and chat sign-ins are kept. The next "Update now" brings these changes back.'));
       go.disabled = false;
     }).catch(() => { body.replaceChildren(h('p', { class: 'notice' }, 'Could not check that version. Try again in a moment.')); go.hidden = true; });
   }
@@ -277,7 +277,7 @@ export async function updatesView(root, _args, state, embedded = false) {
     r.push(line({ glyph: 'gear', name: 'Background services', value: 'only those that changed' }));
     // An update is for the whole of Logos: it restarts these for everyone, in every household (said to whoever presses it).
     const all = (p.agents || []).length ? `Each agent listed stops answering for about a minute, for everyone who uses it, in every household. ` : '';
-    restartBox.replaceChildren(...group('What will restart', r, [], `${all}Brains, memory and Matrix logins are kept.`));
+    restartBox.replaceChildren(...group('What will restart', r, [], `${all}Brains, memory and chat sign-ins are kept.`));
   }
 
   function renderSteps(d) {

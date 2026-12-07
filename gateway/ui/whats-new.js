@@ -141,7 +141,7 @@ export function showSheet(data) {
   };
   const d = dialog({ label: "What's new in Logos", cls: 'wn-panel', onClose: () => { open = null; done(); } },
     h('h2', { class: 'wn-title' }, "What's new in Logos"),
-    h('p', { class: 'when wn-lead' }, 'Logos was updated. Here is what changed.'),
+    h('p', { class: 'when wn-lead' }, 'Logos was updated.'),
     h('div', { class: 'wn-body' }, ...lines(data.groups || [], data.more || 0)),
     h('div', { class: 'row wn-actions' },
       h('button', { type: 'button', class: 'btn wn-ok', onclick: () => d.close() }, 'Got it'),
@@ -187,7 +187,7 @@ export function whatsNewPage(body) {
   let alive = true;
   const since = sinceOf();
   const back = since ? returnRoute() : '';
-  const top = () => intro({ title: "What's new", short: since ? 'Logos was updated. Here is what changed.' : 'What changed in Logos over the last 30 days.' });
+  const top = () => (since ? null : intro({ title: "What's new", short: 'The last 30 days.' }));
   const done = () => { try { sessionStorage.removeItem(BACK_KEY); } catch (e) { /* none */ } location.hash = back || '#/home'; };
   const sw = showSwitch();
   body.replaceChildren(blocks(top(), sw, loading('rows', 4)));

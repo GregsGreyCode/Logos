@@ -40,9 +40,7 @@ function drawSide(el, movable) {
 const KINDS = {
   bottom: {
     title: 'Bottom bar', cls: 'tab-bar', listName: 'On the bar', head: ['home'], tail: [], max: MAX_TABS - 1, min: 1,
-    short: 'On a phone: the screens along the bottom.',
     more: `On a phone, in this order: Home first, then up to ${MAX_TABS - 1} more, then your initial. The other screens are under your initial.`,
-    topWords: 'Your phone’s bar, left to right. Your initial is always last.',
     restWords: 'Under your initial.',
     screens: (admin) => Object.keys(TAB_SCREENS).filter((s) => s !== 'home' && mayOpen(s, admin)),
     read: (admin) => phoneTabs(admin).slice(1),
@@ -52,9 +50,8 @@ const KINDS = {
   },
   side: {
     title: 'Sidebar', cls: 'side-nav', listName: 'In the sidebar', head: ['home'], tail: ['settings'], max: Infinity, min: 0,
-    short: 'On a computer or tablet: the menu on the left.',
+    short: 'The menu on the left.',
     more: 'On a computer or tablet: Home first and Settings last, your screens between them in your order. The ones you take out are under More, just above Settings.',
-    topWords: 'Your side menu, top to bottom.',
     restWords: 'Under More, just above Settings.',
     screens: () => sideScreens(),
     read: () => sideNav(),
@@ -180,7 +177,7 @@ export function openNavEditor(kind, admin) {
   reset.addEventListener('click', () => change(K.defaults().filter((t) => screens.includes(t)), () => reset, 'Back to the usual menu'));
   draw();
   sheet({ title: K.title, body: [
-    h('div', { class: `nav-edit-top nav-edit-top-${kind}` }, top, h('p', { class: 'when' }, K.topWords)),
+    h('div', { class: `nav-edit-top nav-edit-top-${kind}` }, top),
     h('section', { class: 'nav-edit-sec' }, h('h3', { class: 'nav-edit-head' }, K.listName), onList, full),
     restSec,
     kind === 'side' && admin ? h('p', { class: 'when' }, 'People, Models and Claude Advisor stay under Manage.') : null,

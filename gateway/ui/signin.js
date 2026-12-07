@@ -23,7 +23,7 @@ const LOCK_TIMES = [
 const LOCK_WAYS = [
   { value: 'finger', label: 'Fingerprint', short: 'This device’s fingerprint, face or screen lock.' },
   { value: 'pin', label: 'PIN code', short: 'A code of 4 to 8 digits that you choose for Logos.' }];
-const LOCK_MORE = 'Off unless you turn it on. With it on, Logos shows nothing of yours on this device until it is unlocked: every time you open it, or after you have been away for a while. It is for a phone left on a table or lent to someone; it is not a second password. The server keeps the lock, so nothing is fetched while it is locked. Notifications still arrive and show their text as now. “Use password instead” on the lock screen always works: it signs you in afresh.';
+const LOCK_MORE = 'Logos shows nothing of yours on this device until it is unlocked. It is for a phone left on a table or lent to someone, not a second password. Notifications still arrive and show their text as now. “Use password instead” on the lock screen always works.';
 
 // A sheet to type a PIN in: a new one (twice; saved when it closes) or the one you have. The PIN, or '' when closed.
 // The fields show dots but are not password fields, so nothing offers to save or fill them.
@@ -88,7 +88,7 @@ export function signInPage(body) {
   const lockSlot = slot();
   const lockMsg = h('p', { class: 'when pk-lock-msg', role: 'status' });
   const introSlot = slot(intro({ title: 'Sign-in', short: 'Sign in with your fingerprint or face instead of your password.',
-      more: 'Add a device and it signs you in to Logos with its own fingerprint, face or screen lock: one touch, nothing to type. Each device is added once, on that device. Your password still works, and is how you get back in with a new or lost phone.' }));
+      more: 'Each device is added once, on that device. Your password still works, and is how you get back in with a new or lost phone.' }));
   body.replaceChildren(blocks(
     ...introSlot.nodes,
     ...list.nodes, ...addSlot.nodes, ...lockSlot.nodes,
@@ -97,7 +97,7 @@ export function signInPage(body) {
   function open(p) {
     const name = h('input', { id: 'pk-name', type: 'text', value: p.name, maxlength: '40', autocomplete: 'off' });
     const facts = [`Added ${when(p.created_at)}`, p.last_used_at ? `last used ${when(p.last_used_at)}` : 'not used yet'].join(' · ');
-    const remove = actionRow({ title: 'Remove this device', short: 'Its fingerprint stops signing you in to Logos. Your password still works, and you can add the device again.', label: 'Remove', danger: true,
+    const remove = actionRow({ title: 'Remove this device', short: 'Its fingerprint stops signing you in. Your password still works.', label: 'Remove', danger: true,
       btnCls: 'pk-remove', btnAttrs: { 'aria-label': `Remove ${p.name}` },
       onClick: async (ev) => {
         ev.target.disabled = true;
@@ -125,23 +125,23 @@ export function signInPage(body) {
     if (!alive || !data) return;
     const mine = data.passkeys || [], hereId = passkey.here();
     if (!data.enabled) {              // fingerprint sign-in is not set up for this Logos: only the app lock, with a PIN
-      introSlot.fill(intro({ title: 'Sign-in', short: 'Your password signs you in. Logos can also lock itself on this device.' }));
+      introSlot.fill();
       list.fill(); addSlot.fill(); drawLock(false); return;
     }
     const row = (p) => openRow({ title: p.name, cls: 'pk-row', attrs: { 'data-passkey': p.id },
       short: [p.id === hereId ? 'This device' : null, p.last_used_at ? `Last used ${when(p.last_used_at)}` : `Added ${when(p.created_at)}, not used yet`].filter(Boolean).join(' · '),
       label: `${p.name}: rename or remove`, onOpen: () => { msg.textContent = ''; open(p); } });
     list.fill(group('Devices', { label: 'Devices that sign in with a fingerprint or face', after: msg },
-      ...(mine.length ? mine.map(row) : [setRow({ title: 'None yet', short: 'Add this device below, on each device you use.', cls: 'pk-none' })])));
+      ...(mine.length ? mine.map(row) : [setRow({ title: 'None yet', short: 'Add each device from that device.', cls: 'pk-none' })])));
     const hasHere = mine.some((p) => p.id === hereId);
     drawLock(mine.some((p) => p.id === hereId) && can && (data.origins || []).includes(location.origin));
     if (!(data.origins || []).includes(location.origin)) {
       // Another address of the same Logos that passkeys were not set up for (docs/passkeys.md): the device would refuse.
       addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', cls: 'pk-elsewhere',
-        short: 'Fingerprint sign-in is not set up for this address of Logos. Open Logos at its usual address to add a device.' })));
+        short: 'Not set up for this address: open Logos at its usual address.' })));
     } else if (!can) {
       addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', cls: 'pk-cannot',
-        short: 'This device has no fingerprint, face or screen lock that Logos can use here. Open Logos on the phone you want to add.' })));
+        short: 'No fingerprint, face or screen lock Logos can use here.' })));
     } else if (mine.length >= (data.max || 10)) {
       addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', short: `You have ${mine.length} already. Remove one you no longer use first.` })));
     } else if (hasHere) {
@@ -173,7 +173,7 @@ export function signInPage(body) {
     // The PIN to turn a PIN lock on with: the one they have (typed once), or a new one made now.
     const pinFor = () => (appLock.current().has_pin
       ? pinSheet({ title: 'Your PIN code', text: 'Type your PIN code to lock Logos with it.' })
-      : pinSheet({ title: 'Choose a PIN code', text: 'A code of 4 to 8 digits for Logos on your devices. You will type it to open Logos when it is locked.', fresh: true }));
+      : pinSheet({ title: 'Choose a PIN code', text: 'For Logos on all your devices.', fresh: true }));
     const proveAndTurnOn = async (mode, way) => {
       let pin = '';
       if (way === 'pin') { pin = await pinFor(); if (!pin) return ''; } else lockMsg.textContent = 'Give your fingerprint or face to turn this on.';
@@ -219,7 +219,7 @@ export function signInPage(body) {
         onClick: async () => {
           lockMsg.textContent = '';
           const pin = await pinSheet({ title: lock.has_pin ? 'Change your PIN code' : 'Choose a PIN code', fresh: true,
-            text: 'A code of 4 to 8 digits for Logos on your devices. You will type it to open Logos when it is locked.' });
+            text: 'For Logos on all your devices.' });
           await again();
           if (pin) lockMsg.textContent = lock.has_pin ? 'PIN code changed.' : (lock.mode ? 'PIN code set. It opens the lock too.' : 'PIN code set. Choose when Logos locks, above.');
         } }),
