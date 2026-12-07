@@ -1984,6 +1984,20 @@ def _local_definitions(runtime: Any) -> Dict[str, Mapping[str, Any]]:
     return out
 
 
+def _port_answers(base: str, timeout: float = 1.0) -> bool:
+    """Whether anything listens at a model server's address. A Windows PC whose model server is stopped (a game is
+    running) does not refuse the connection, it says nothing, so each question then waited its whole time limit
+    and the Models page took about 15 seconds to show (7 Dec). On a home network a second is ample."""
+    import socket
+    from urllib.parse import urlsplit
+    u = urlsplit(base if "//" in base else "//" + base)
+    try:
+        with socket.create_connection((u.hostname or "", u.port or (443 if u.scheme == "https" else 80)), timeout=timeout):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
 def local_model_view(runtime: Any) -> dict:
     """Everything the "Local model" section shows, one block per local model server. Blocking."""
     from gateway import agent_settings, local_models, model_gateway, model_server
@@ -2001,6 +2015,8 @@ def local_model_view(runtime: Any) -> dict:
         hw = known.get(key, {})
         view: Dict[str, Any] = {"server": key, "want": want, "up": False, "hardware": hw}
         try:
+            if not _port_answers(base):
+                raise ConnectionError("nothing listens there")
             listed = [model_server.describe(m) for m in model_server.models(http, base)]
             vram = float(hw.get("vram_gb") or 0)
             ours = next((m for m in listed if m["key"] in want), None)

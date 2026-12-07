@@ -287,3 +287,19 @@ def test_the_watcher_checks_what_it_is_asked_to_download():
     text = (Path(model_pc.__file__).resolve().parents[1] / "infra/gpu-pc/logos-gpu-watch.ps1").read_text()
     assert "https://huggingface.co/$repo/resolve/main/$file" in text       # one site, never an address from Logos
     assert "$repo -notmatch" in text and "$file -notmatch" in text and "Join-Path $ModelsDir $file" in text
+
+
+def test_a_model_server_that_says_nothing_is_found_out_in_a_second():
+    """A stopped model server on Windows drops the connection without refusing it (7 Dec: the Models page waited
+    about 15 seconds). 192.0.2.1 is an address nothing answers at."""
+    import socket
+    import time as _t
+    t = _t.monotonic()
+    assert dashboard_api._port_answers("http://192.0.2.1:8080", timeout=0.3) is False
+    assert _t.monotonic() - t < 2
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
+    try:
+        assert dashboard_api._port_answers(f"http://127.0.0.1:{srv.getsockname()[1]}") is True
+    finally:
+        srv.close()
+    assert dashboard_api._port_answers("not an address") is False
