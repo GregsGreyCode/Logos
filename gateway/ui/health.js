@@ -48,14 +48,14 @@ export function healthPage(body) {
     } });
   const aNote = h('p', { class: 'when appearance-note', role: 'status' });
   body.replaceChildren(blocks({ cls: 'health-page' },
-    intro({ title: 'Health', short: 'Logos checks itself: backups, the model server, the disk, the agents.',
+    intro({ title: 'Health', short: 'Logos checks itself: backups, the AI computer, the disk, the agents.',
       keep: ['Plain words only: no addresses, keys or messages.'],
-      more: ['The same checks as logos doctor on the server, run here every six hours and when you press Check now (at most once a minute). They only read: nothing is changed, and the agents are not disturbed.',
-        'A check that needs a look says so. For the details (which file, which command fixes it), run logos doctor on the server.'] }),
+      more: ['The checks only read: nothing is changed, and the agents are not disturbed.',
+        'For the details of a check, run logos doctor on the server.'] }),
     ...list.nodes,
     group('', { label: 'Check now', cls: 'health-foot', after: msg }, checkBtn),
     group('Alerts', { label: 'Alerts', after: aNote },
-      setRow({ title: 'Tell me when something fails', short: 'A phone alert when a check turns red, once. Off to begin with.',
+      setRow({ title: 'Tell me when something fails', short: 'A phone alert when a check turns red.',
         labelFor: 'health-alerts', cls: 'health-alerts-row', control: alerts }))));
 
   function draw(d) {

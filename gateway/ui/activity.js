@@ -405,7 +405,7 @@ function digestCard() {
         h('ul', { class: 'act-digest-lines' }, d.lines.slice(DIGEST_FIRST).map((r) => digestLine(r, many)))) : null,
       (d.by_design || []).length ? h('details', { class: 'act-digest-more' },
         h('summary', {}, `Not answered on purpose (${purpose.toLocaleString()})`),
-        h('p', { class: 'when' }, 'A permission, the wake word, or something private: the rules worked as set. Not counted above.'),
+        h('p', { class: 'when' }, 'The rules worked as set: a permission, the wake word, privacy.'),
         h('ul', { class: 'act-digest-lines' }, d.by_design.map((r) => digestLine(r, many)))) : null,
       (d.gone || []).length ? h('details', { class: 'act-digest-more' },
         h('summary', {}, `No longer happening (${d.gone.length})`),
@@ -521,8 +521,8 @@ export async function activityView(root, name) {
       picker,
       h('div', { class: 'activity-top' },
         h('p', { class: 'activity-today' }, h('strong', {}, 'Today '), summary),
-        h('p', { class: 'when' }, d.admin_view ? `When ${d.display_name} worked and how it went: never what was said.`
-          : 'When it worked and how it went: what was said stays in the chat.')),
+        h('p', { class: 'when' }, d.admin_view ? `How ${d.display_name} worked: never what was said.`
+          : 'How it worked: never what was said.')),
       d.error ? h('div', { class: 'notice' }, `${d.display_name} could not be read just now.`) : null,
       digest.el,
       filterBar(s, allJobs, change),
