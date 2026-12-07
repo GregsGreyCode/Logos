@@ -35,6 +35,12 @@ try {
   const steps = await quick.locator('.run-steps li').allInnerTexts();
   ok(steps.join(' | ') === 'Heard: 2.1 s of speech | Woken by its name | Logos did it: quick command | Answer: said aloud', `the stages, in order (${steps.join(' | ')})`);
   ok(await quick.locator('.run-used').count() === 0, 'no "No tools used." under a request Logos did');
+  // Why listening stopped, and what was dropped from the end (a TV after the request), in plain words.
+  const tv = row('Answered by Household agent');
+  await tv.locator('button.run-row').click(); await desk.waitForTimeout(200);
+  const tvHeard = (await tv.locator('.run-steps li').allInnerTexts())[0];
+  ok(tvHeard === 'Heard: 2.1 s of speech. Listened 14.9 s, stopped at the limit; dropped the last 11.6 s (quieter than the request)',
+    `the heard stage says how long was listened to, why it stopped and what was dropped (${tvHeard})`);
   await game.locator('button.run-row').click(); await desk.waitForTimeout(200);
   const gameSteps = await game.locator('.run-steps li').allInnerTexts();
   ok(gameSteps.length === 5 && /None matched: it sounded like a quick command/.test(gameSteps[2]) && gameSteps[3] === 'Not handed to Household agent: the AI computer was busy with a game',

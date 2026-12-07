@@ -8,6 +8,7 @@ the CAM++ voice model and the reference voices. It has two doors:
 
       TTS_BIND=192.0.2.20      # this machine's LAN address
       STT_PORT=10300           # switches Logos speech-to-text on (Wyoming's usual port)
+      STT_TRIM=0               # optional: keep what follows a request (a TV); dropped by default (gateway/stt.py)
 
   No ``STT_PORT``: off, and Home Assistant keeps its own Whisper.
 - **HTTP for the dashboard, on 127.0.0.1 only** (port 8101), with a token made here
@@ -46,7 +47,8 @@ class SttError(Exception):
 
 
 def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
-    """``{"bind", "port"}`` when Logos speech-to-text is switched on, else None."""
+    """``{"bind", "port", "trim"}`` when Logos speech-to-text is switched on, else None. ``trim``: what follows a
+    request is dropped before the words are made (on unless ``STT_TRIM=0``)."""
     env = os.environ if env is None else env
     conf = tts_host.settings(env)              # TTS_BIND, checked there
     if conf is None:
@@ -65,7 +67,7 @@ def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]
     if not 1 <= port <= 65535 or port == conf["port"]:
         raise SttError(f"{tts_host.config_dir(env) / tts_host.SETTINGS_FILE}: STT_PORT must be a port number, "
                        "not the speaker voices' port")
-    return {"bind": conf["bind"], "port": port}
+    return {"bind": conf["bind"], "port": port, "trim": values.get("STT_TRIM", "1").strip() != "0"}
 
 
 def token(env: Optional[Mapping[str, str]] = None) -> str:
@@ -147,6 +149,7 @@ class SttHost:
                      "-p", f"{conf['bind']}:{conf['port']}:{WYOMING_PORT}",
                      "-p", f"127.0.0.1:{HTTP_PORT}:{HTTP_PORT}",
                      *mounts, "-e", f"STT_TOKEN={key}", "-e", "HOME=/tmp",
+                     "-e", f"STT_TRIM={1 if conf['trim'] else 0}",
                      IMAGE, "python", "/app/stt.py"])
         self.wait(conf)
         return True

@@ -111,6 +111,31 @@ def test_only_the_fixed_words_and_numbers_get_in():
     assert rr.clean({"device": "0123456789abcdef0123"})["device"] == "0123456789ab"            # a speaker's id, cut short
 
 
+def test_why_listening_stopped_is_kept_as_numbers_and_fixed_words():
+    """6 Dec: a TV kept the speaker listening; the record says how long, why it stopped and what was dropped."""
+    row = {"at": 1.0, "speech": 2.1, "embedding": [0.1], "snr": 20, "listened": 14.9, "stopped": "limit",
+           "trimmed": 11.6, "why": "quieter"}                                # Logos's speech to text row (GET /heard)
+    rec = rr.clean(rr.speaker_record(agent="household", device="pe1", at=1.0, seconds=0.3, speech_s=row["speech"],
+                                     listening=row, tried=["quick_command"], handler="quick_command", end="logos"))
+    assert rec["path"][0] == {"stage": "heard", "outcome": "ok", "seconds": 2.1, "listened": 14.9, "stopped": "limit",
+                              "trimmed": 11.6, "why": "quieter"}             # and nothing else of the row
+    assert rr.steps(rec, "Home")[0] == ("Heard: 2.1 s of speech. Listened 14.9 s, stopped at the limit; "
+                                        "dropped the last 11.6 s (quieter than the request)")
+    heard = lambda **kw: rr.steps(rr.clean({"path": [{"stage": "heard", "seconds": 2.1, **kw}]}), "Home")[0]
+    assert heard(listened=3.4, stopped="pause", trimmed=0) == "Heard: 2.1 s of speech. Listened 3.4 s, stopped at a pause"
+    assert heard(listened=9.2, stopped="pause", trimmed=5.0, why="other_voice") == (
+        "Heard: 2.1 s of speech. Listened 9.2 s, stopped at a pause; dropped the last 5 s (a different voice from the request)")
+    assert heard() == "Heard: 2.1 s of speech"                               # Home Assistant's own speech to text
+    dirty = rr.clean({"path": [{"stage": "heard", "listened": SECRET, "stopped": SECRET, "trimmed": SECRET, "why": SECRET},
+                               {"stage": "heard", "listened": 3.0, "trimmed": 0, "why": "quieter"},
+                               {"stage": "wake", "outcome": "name", "listened": 3.0, "stopped": "limit"}]})
+    assert dirty["path"] == [{"stage": "heard", "outcome": "ok"},
+                             {"stage": "heard", "outcome": "ok", "listened": 3.0, "trimmed": 0.0},   # no why without a cut
+                             {"stage": "wake", "outcome": "name"}]            # and only the heard stage has them
+    none = rr.clean(rr.speaker_record(agent="household", device="pe1", at=1.0, seconds=0.3, end="logos", handler="timer"))
+    assert none["path"][0] == {"stage": "heard", "outcome": "ok"}
+
+
 def test_kept_a_fortnight_owner_only_and_bounded(tmp_path):
     now = [1_800_000_000.0]
     path = tmp_path / rr.FILE

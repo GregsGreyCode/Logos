@@ -29,6 +29,9 @@ Two doors, kept apart:
   drops it). The dashboard keeps it only for a person who opted in and whose voice was clearly
   recognised; everything else simply expires here. ``{"keep": false}`` drops what is held at once.
 
+What followed the request is dropped before the words are made (6 Dec, :func:`find_trim`): a TV keeps Home
+Assistant listening, and the fixed commands need the request alone. ``STT_TRIM=0`` keeps everything.
+
 Never logged or kept: the words and the audio. The log line has the length, the speech found and
 the time taken. Runs in the ``logos-stt`` container (infra/stt/Dockerfile; gateway/stt_host.py).
 Stdlib only apart from what :func:`main` imports, so the logic can be tested without the models.
@@ -75,6 +78,51 @@ MAX_WORDS_BODY = 256 * 1024              # Settings › Household words: 100 wor
 AUDIO_KEEP_S = 120                       # a command's speech, for the dashboard to keep (opt-in): then dropped
 MAX_AUDIO_HELD = 10
 
+# ── Dropping what came after the request (6 Dec) ─────────────────────────────────────────────
+# Home Assistant decides when the person has finished, and a TV keeps it listening (up to about 15 s). The fixed
+# commands need the whole sentence and nothing more, so what follows the request is dropped here before the words
+# are made: after a pause, when the rest is clearly not the person going on. Wrongly cutting a person off is worse
+# than keeping TV words, so every value below leans towards keeping. They were set on read speech made to sound like
+# the speaker (the image's reference voices, :func:`speaker_like`; figures in docs/voice.md, "When a TV keeps the
+# speaker listening"), NOT on the real speaker, which levels its sound and so narrows the very difference in
+# loudness this looks for. ``STT_TRIM=0`` switches it off.
+TRIM_FRAME_S = 0.02            # levels are measured per 20 ms, as gateway/voiceprint.py does
+TRIM_PAUSE_S = 0.6             # a pause is this long: the gaps inside a sentence are mostly under 0.3 s. A longer
+                               # one of the person's own costs nothing: what follows it is then compared
+TRIM_PAUSE_DROP_DB = 20.0      # and this far under the request's loud level (its 90th percentile): a real gap. At
+                               # 10 dB the soft end of a sentence counted as a pause and half the test sentences
+                               # lost their last words; at 20 dB none did. The price: a TV less than 20 dB under
+                               # the request leaves no pause until it pauses itself
+TRIM_MIN_SPEECH_S = 0.5        # the request must have this much sound near its loud level before a pause counts:
+                               # a click or a cough is not a request to compare the rest with
+TRIM_SPEECH_FLOOR_DB = -40.0   # and that loud level must be above this (dBFS). The levelled speaker sends speech at
+                               # about -10 and the room at -45 to -51 (docs/voice.md); quieter than -40 the measure
+                               # is not trusted and nothing is dropped
+TRIM_QUIETER_DB = 15.0         # "clearly quieter": the loudest 0.2 s of everything after the pause stays 15 dB
+                               # under the request's loud level. One loud moment anywhere in the rest keeps it all.
+                               # At 12 dB a person going on 6 dB softer lost words in 3% of the tests and 9 dB
+                               # softer in 20%; at 15 dB in 2 and 10 of 119. The price: loudness alone rarely
+                               # drops a TV 15 dB down; one 20 dB down is dropped 9 times in 10
+TRIM_TAIL_PEAK_S = 0.2         # the rest is judged by its loudest 0.2 s (a short word such as "off" lasts that long),
+                               # the request by its 90th percentile: both lean towards keeping
+TRIM_MIN_TAIL_S = 2.5          # nothing is dropped unless this much follows the pause. With nothing else to hear,
+                               # Home Assistant stops about a second after the last word, so less than this is its
+                               # own wait and perhaps a soft last word; more means something kept it listening
+TRIM_KEEP_AFTER_S = 0.3        # kept of the pause itself, so the last word's ending is never clipped
+# A different voice (CAM++, the model the voice prints use): only looked at when the rest is not clearly quieter,
+# and never enough on its own.
+TRIM_VOICE_MIN_S = 2.0         # each side needs this much sound. On 2 s pieces no voice scored under 0.34 against
+                               # itself (120 speaker-like pairs; on 1 s pieces as low as 0.13), so a short request
+                               # is never compared: loudness alone decides
+TRIM_VOICE_UNLIKE = 0.15       # cosine below this = another voice: less than half the lowest same-voice score.
+                               # Only about half of different-voice pairs are under it, so many TV voices are NOT
+                               # caught; and in the pause tests it took one person going on 9 dB softer for
+                               # another voice once in 357 comparisons
+TRIM_VOICE_QUIETER_DB = 3.0    # and the rest must also be at least a little quieter than the request
+TRIM_VOICE_SPAN_S = 4.0        # the first 4 s of the rest are compared with the last 4 s before the pause
+TRIM_VOICE_TRIES = 2           # at most two comparisons a request (50 to 90 ms each, measured 6 Dec), so a TV
+                               # with many pauses cannot add more than about 0.2 s
+LISTEN_LIMIT_S = 14.5          # audio this long ran to Home Assistant's own limit (about 15 s), not to a pause
 
 class Heard:
     """Recent embeddings, by the hash of their words. In memory only. While ``keep_audio`` (someone opted in
@@ -139,8 +187,9 @@ class Ears:
     words (NVIDIA's speech-to-text, English and French without being told which) and
     CAM++ for the voice. Both run on sherpa-onnx."""
 
-    def __init__(self, words_dir: str, speaker_model: str, cohort_dir: str, threads: int = 4):
+    def __init__(self, words_dir: str, speaker_model: str, cohort_dir: str, threads: int = 4, trim: bool = True):
         self.words_dir, self.speaker_model, self.cohort_dir, self.threads = words_dir, speaker_model, cohort_dir, threads
+        self.trim = trim                         # drop what follows the request (find_trim); STT_TRIM=0: off
         self._words = self._extractor = None
         self._cohorts: Dict[str, List[List[float]]] = {}
         self._lock = threading.Lock()
@@ -197,15 +246,32 @@ class Ears:
 
     def hear(self, pcm: bytes, rate: int, width: int, channels: int, with_audio: bool = False) -> tuple:
         """(words, embedding or None, quality) for a spoken command; with ``with_audio``, also its speech
-        (trimmed, 16 kHz mono, 16-bit) for :meth:`Heard.add`."""
+        (trimmed, 16 kHz mono, 16-bit) for :meth:`Heard.add`.
+
+        What followed the request (a TV, after a pause) is dropped first (:func:`find_trim`), so neither the words
+        nor the voice embedding are made from it; the quality then also says how long was listened to, why that
+        stopped and what was dropped (:func:`listening`)."""
         audio = to_float(pcm, rate, width, channels)
         with self._lock:                                 # one at a time
+            keep, why = len(audio), ""
+            if self.trim:
+                try:
+                    keep, why = find_trim(audio, self.unlike)
+                except Exception as e:                   # never the request's problem: everything is kept
+                    print(f"could not look for a pause ({type(e).__name__})", flush=True)
+            heard = listening(audio, keep, why)
+            audio = audio[:keep]
             text = self.transcribe(audio)
             take = vp.analyse(audio.tolist())
             emb = self.embed(take.audio) if take.speech >= vp.MIN_HEARD_S else None
+        quality = {**take.quality(), **heard}
         if with_audio:
-            return text, emb, take.quality(), to_pcm(take.audio) if take.speech > 0 else None
-        return text, emb, take.quality()
+            return text, emb, quality, to_pcm(take.audio) if take.speech > 0 else None
+        return text, emb, quality
+
+    def unlike(self, a, b) -> Optional[float]:
+        """How alike the voices in two pieces of audio are (the cosine of their embeddings), for :func:`find_trim`."""
+        return vp.cosine(self.embed(a), self.embed(b))
 
     def words_only(self, pcm: bytes, rate: int, width: int, channels: int) -> str:
         """Just the words (the wake words' second check): no embedding, nothing kept."""
@@ -346,6 +412,86 @@ def speaker_like(a, seed: int = 0):
     return (a * min(1.0, 0.7 / peak)).astype(np.float32)
 
 
+# ── Dropping what came after the request ─────────────────────────────────────────────────────
+
+def frame_levels(audio):
+    """The level of each 20 ms of ``audio`` (16 kHz floats), in dBFS."""
+    import numpy as np
+    size = int(vp.RATE * TRIM_FRAME_S)
+    n = len(audio) // size
+    if n == 0:
+        return np.zeros(0)
+    frames = np.asarray(audio[:n * size], dtype=np.float64).reshape(n, size)
+    return 10 * np.log10(np.mean(frames ** 2, axis=1) + 1e-12)
+
+
+def _loudest(db, frames: int) -> float:
+    """The level of the loudest ``frames`` in a row (their mean power, in dB); -120 when there are too few."""
+    import numpy as np
+    if len(db) < frames:
+        return -120.0
+    power = np.concatenate(([0.0], np.cumsum(10 ** (np.asarray(db) / 10))))
+    return float(10 * np.log10(np.max(power[frames:] - power[:-frames]) / frames + 1e-12))
+
+
+def find_trim(audio, unlike: Optional[Callable[[Any, Any], Optional[float]]] = None) -> tuple:
+    """``(samples to keep, why)``: where what follows the request starts, and why it is dropped (``quieter`` or
+    ``other_voice``); ``(len(audio), "")`` when everything is kept.
+
+    Each pause in turn (:data:`TRIM_PAUSE_S` at least :data:`TRIM_PAUSE_DROP_DB` under the loud level of what came
+    before it) is asked one question: is everything after it clearly not the person going on? Yes when it never
+    comes back within :data:`TRIM_QUIETER_DB` of the request (``quieter``), or when it is a little quieter and
+    ``unlike`` (the likeness of the voices in two pieces of audio, None when it cannot tell) says it is another
+    voice (``other_voice``). Otherwise that pause was the person's own, and the next one is asked. Levels and
+    voices only, no words: the same in any language."""
+    import bisect
+    db = frame_levels(audio)
+    per_s = 1 / TRIM_FRAME_S
+    pause, peak = round(TRIM_PAUSE_S * per_s), round(TRIM_TAIL_PEAK_S * per_s)
+    size = int(vp.RATE * TRIM_FRAME_S)
+    before: List[float] = []                     # the levels so far, sorted, without the pauses
+    run = compared = 0
+    for i, level in enumerate(db.tolist()):
+        loud = before[int(len(before) * 0.9)] if before else -120.0
+        near = len(before) - bisect.bisect_left(before, loud - TRIM_PAUSE_DROP_DB)
+        if loud < TRIM_SPEECH_FLOOR_DB or near < TRIM_MIN_SPEECH_S * per_s or level >= loud - TRIM_PAUSE_DROP_DB:
+            bisect.insort(before, level)
+            run = 0
+            continue
+        run += 1
+        if run != pause:
+            continue
+        start, rest = i + 1 - pause, db[i + 1:]
+        if len(rest) < TRIM_MIN_TAIL_S * per_s:
+            break                                # the end: only Home Assistant's own wait is left
+        keep = (start + round(TRIM_KEEP_AFTER_S * per_s)) * size
+        rest_loud = _loudest(rest, peak)
+        if rest_loud <= loud - TRIM_QUIETER_DB:
+            return keep, "quieter"
+        if unlike is not None and compared < TRIM_VOICE_TRIES and rest_loud <= loud - TRIM_VOICE_QUIETER_DB:
+            span = int(TRIM_VOICE_SPAN_S * vp.RATE)
+            head, tail = audio[max(0, start * size - span):start * size], audio[(i + 1) * size:(i + 1) * size + span]
+            if min(_sounding(head, loud), _sounding(tail, loud)) >= TRIM_VOICE_MIN_S:
+                compared += 1
+                score = unlike(head, tail)
+                if score is not None and score < TRIM_VOICE_UNLIKE:
+                    return keep, "other_voice"
+    return len(audio), ""
+
+
+def _sounding(piece, loud: float) -> float:
+    """Seconds of ``piece`` that are sound and not the room: within 20 dB of the request's loud level."""
+    return float((frame_levels(piece) >= loud - 2 * TRIM_PAUSE_DROP_DB).sum()) * TRIM_FRAME_S
+
+
+def listening(audio, keep: int, why: str) -> dict:
+    """What the request's record says of the listening (gateway/request_record.py): numbers and fixed words.
+    ``stopped`` is worked out from the length: Home Assistant does not say why it stopped."""
+    listened = len(audio) / vp.RATE
+    return {"listened": round(listened, 1), "stopped": "limit" if listened >= LISTEN_LIMIT_S else "pause",
+            "trimmed": round((len(audio) - keep) / vp.RATE, 1), **({"why": why} if why and keep < len(audio) else {})}
+
+
 # ── Wyoming: speech in, words out ────────────────────────────────────────────────────────────
 
 def info_event():
@@ -422,7 +568,9 @@ def make_handler(ears: Ears, heard: Heard):
                     heard.add(text, emb, q, audio=speech)
                 await self.write_event(Transcript(text=text or NOTHING_HEARD, language="en").event())
                 seconds = len(pcm) / max(1, self.fmt[0] * self.fmt[1] * self.fmt[2])
-                print(f"heard {seconds:.1f} s ({q.get('speech', 0)} s of speech) in {time.monotonic() - started:.2f} s", flush=True)
+                dropped = f", the last {q['trimmed']} s dropped: {q.get('why')}" if q.get("trimmed") else ""
+                print(f"heard {seconds:.1f} s ({q.get('speech', 0)} s of speech{dropped}) in "
+                      f"{time.monotonic() - started:.2f} s", flush=True)
                 return False                              # one command per connection, as Home Assistant expects
             return True
 
@@ -538,7 +686,8 @@ def main() -> int:
     token = open(os.environ.get("STT_TOKEN_FILE", "/run/stt.token")).read().strip() \
         if os.path.exists(os.environ.get("STT_TOKEN_FILE", "/run/stt.token")) else os.environ.get("STT_TOKEN", "")
     ears = Ears(os.environ.get("STT_WORDS", "/models/words"), os.environ.get("STT_SPEAKER", "/models/campplus.onnx"),
-                os.environ.get("STT_COHORT", "/models/cohort"), threads=int(os.environ.get("STT_THREADS", "4")))
+                os.environ.get("STT_COHORT", "/models/cohort"), threads=int(os.environ.get("STT_THREADS", "4")),
+                trim=os.environ.get("STT_TRIM", "1") != "0")       # on unless switched off (gateway/stt_host.py)
     heard = Heard()
     ears.words()
     ears.extractor()
@@ -550,7 +699,8 @@ def main() -> int:
 
     async def run() -> None:
         server = AsyncServer.from_uri(f"tcp://0.0.0.0:{port}")
-        print(f"speech to text: listening on {port} (Wyoming) and {HTTP_PORT} (dashboard)", flush=True)
+        print(f"speech to text: listening on {port} (Wyoming) and {HTTP_PORT} (dashboard); what follows a "
+              f"request is {'dropped' if ears.trim else 'kept (STT_TRIM=0)'}", flush=True)
         await server.run(make_handler(ears, heard))
 
     asyncio.run(run())

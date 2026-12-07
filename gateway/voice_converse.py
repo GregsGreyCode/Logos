@@ -1035,6 +1035,7 @@ async def handle_converse(request: "Any") -> "Any":
             request_record.keep(request.app, request_record.speaker_record(
                 agent=agent, device=device, at=asked_at, seconds=time.time() - asked_at, wake=wake_kind(),
                 speech_s=(timing["heard"] or {}).get("speech") if isinstance(timing["heard"], Mapping) else None,
+                listening=timing["heard"],          # how long was listened to, and what was dropped from the end
                 tried=rr["tried"], handler=handler, asked=asked, sounded=rr["sounded"], end=end, reason=rr["reason"],
                 model=rr["model"], filler=timing["filler"], tools=sum(s.calls for s in rr["seens"]), said=said,
                 logos_first=rr["logos_first"], handed=rr["handed"]))
