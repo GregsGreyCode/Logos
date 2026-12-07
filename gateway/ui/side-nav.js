@@ -56,6 +56,8 @@ export function drawSide() {
   const shown = sideNav();
   for (const id of shown) { const a = links.querySelector(`a[data-view="${id}"]`); if (a) links.insertBefore(a, settings); }
   links.insertBefore(more, settings);
+  // Claude Advisor (7 Dec, everyone's): after your own screens, not among the ones you order.
+  const adv = links.querySelector('a[data-view="advisor"]'); if (adv) links.insertBefore(adv, more);
   const can = sideScreens();
   for (const id of can.filter((s) => !shown.includes(s))) { const a = links.querySelector(`a[data-view="${id}"]`); if (a) list.append(a); }
   // A screen this person cannot open (Skills without agents) is not shown anywhere.

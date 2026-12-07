@@ -40,7 +40,7 @@ const LATER = {
 // Households, People's admin actions) come with the first of them, each in the place it had in the page (before
 // the sheet named beside it), so what overrides what is as before. Under the build's name, as the page's own are.
 const LATER_STYLES = [['activity.css', 'whats-new.css'], ['households.css', 'whats-new.css'], ['files.css', 'whats-new.css'],
-  ['brain.css', 'whats-new.css'], ['models.css', 'whats-new.css'], ['routines.css', 'whats-new.css'], ['permissions.css', 'tab-bar-pick.css'], ['people-audit.css', 'tab-bar-pick.css']];
+  ['brain.css', 'whats-new.css'], ['models.css', 'whats-new.css'], ['routines.css', 'whats-new.css'], ['advisor.css', 'whats-new.css'], ['permissions.css', 'tab-bar-pick.css'], ['people-audit.css', 'tab-bar-pick.css']];
 let stylesIn = null;
 function laterStyles() {
   stylesIn = stylesIn || Promise.all(LATER_STYLES.map(([file, before]) => new Promise((done) => {

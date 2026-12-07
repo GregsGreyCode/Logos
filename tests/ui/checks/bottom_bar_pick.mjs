@@ -120,7 +120,7 @@ async function touchDrag(page, from, to) {
   ok(bar.x > title.x + 200 && Math.abs(bar.y - title.y) < 40, 'desktop: the small bar sits on the right of the row');
   ok(await page.$$eval('.tab-bar-row .bar-prev .bar-prev-tab', (ts) => ts.map((t) => t.dataset.tab || 'me').join()) === 'home,chat,calendar,lists,me', 'desktop: the bar row in order');
   ok(await rowSide() === 'home,chat,noticeboard,calendar,lists,brain,agents,skills,settings', `desktop: the Sidebar row shows the side menu (${await rowSide()})`);
-  ok(await side() === 'home,chat,noticeboard,calendar,lists,brain,agents,skills,settings' && await page.locator('.nav-more').isHidden(), 'desktop: the menu as it was (with Skills since 5 Dec), no More');
+  ok(await side() === 'home,chat,noticeboard,calendar,lists,brain,agents,skills,advisor,settings' && await page.locator('.nav-more').isHidden(), 'desktop: the menu as it was (with Skills since 5 Dec), no More');
   await page.screenshot({ path: `${out}/side-nav-row-desktop.png` });
   await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
   ok(await page.locator('.pick-panel h2').textContent() === 'Bottom bar' && await page.locator('.pick-panel .bar-prev').isVisible(), 'desktop: the bottom bar editor opens as a dialog');
@@ -135,10 +135,10 @@ async function touchDrag(page, from, to) {
   ok(await page.locator('.nav-edit-row.locked').count() === 2, 'desktop: two locked rows');
   await page.screenshot({ path: `${out}/side-nav-editor-desktop.png` });
   await mouseDrag(page, page.locator('.nav-edit-row[data-id="lists"] .nav-edit-grip'), page.locator('.nav-edit-row[data-id="chat"]'));
-  ok(await side() === 'home,lists,chat,noticeboard,calendar,brain,agents,skills,settings', `desktop: a drag reorders the real side menu (${await side()})`);
+  ok(await side() === 'home,lists,chat,noticeboard,calendar,brain,agents,skills,advisor,settings', `desktop: a drag reorders the real side menu (${await side()})`);
   await page.getByRole('button', { name: 'Take Brain out' }).click(); await page.waitForTimeout(200);
   await page.getByRole('button', { name: 'Take Routines out' }).click(); await page.waitForTimeout(250);
-  ok(await side() === 'home,lists,chat,noticeboard,calendar,skills,settings', `desktop: taken out of the menu (${await side()})`);
+  ok(await side() === 'home,lists,chat,noticeboard,calendar,skills,advisor,settings', `desktop: taken out of the menu (${await side()})`);
   ok(await page.$$eval('.pick-panel .side-prev .side-prev-item', (ts) => ts.map((t) => t.dataset.tab).join()).then((s) => s.includes('more')), 'desktop: the small menu shows More');
   ok(JSON.stringify(saved.side_nav) === '["lists","chat","noticeboard","calendar","skills"]', `desktop: kept with the login (${JSON.stringify(saved.side_nav)})`);
   await page.screenshot({ path: `${out}/side-nav-editor-changed-desktop.png` });
@@ -150,7 +150,7 @@ async function touchDrag(page, from, to) {
   await page.locator('.nav-more-list a[data-view="brain"]').click(); await page.waitForTimeout(800);
   ok((await page.evaluate(() => location.hash)).startsWith('#/brain') && await page.locator('.nav-more-list a[data-view="brain"]').getAttribute('aria-current') === 'page', 'desktop: Brain opens from More, lit up');
   await page.reload(); await page.waitForTimeout(1800);
-  ok(await side() === 'home,lists,chat,noticeboard,calendar,skills,settings' && await page.locator('.nav-more-list').isVisible(), 'desktop: kept after a reload; on Brain, More is open');
+  ok(await side() === 'home,lists,chat,noticeboard,calendar,skills,advisor,settings' && await page.locator('.nav-more-list').isVisible(), 'desktop: kept after a reload; on Brain, More is open');
   // Home's Edit: Navbar… opens the side menu's editor
   await page.goto(`${base}/#/home`); await page.waitForTimeout(1500);
   ok(await page.locator('.home-nav-link').isHidden(), 'desktop: no Navbar… until Edit');
@@ -159,7 +159,7 @@ async function touchDrag(page, from, to) {
   await page.locator('.home-nav-link').click(); await page.waitForTimeout(500);
   ok(await page.locator('.pick-panel h2').textContent() === 'Sidebar', 'desktop: Navbar… opens the Sidebar');
   await page.getByRole('button', { name: 'Reset to default' }).click(); await page.waitForTimeout(250);
-  ok(await side() === 'home,chat,noticeboard,calendar,lists,brain,agents,skills,settings' && await page.locator('.nav-more').isHidden(), 'desktop: Reset brings the menu back, no More');
+  ok(await side() === 'home,chat,noticeboard,calendar,lists,brain,agents,skills,advisor,settings' && await page.locator('.nav-more').isHidden(), 'desktop: Reset brings the menu back, no More');
   ok(errs.length === 0, `desktop: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }

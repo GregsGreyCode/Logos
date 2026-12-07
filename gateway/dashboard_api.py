@@ -2250,6 +2250,27 @@ async def handle_advisor_decide(request: web.Request) -> web.Response:
     return web.json_response(out, status=status)
 
 
+async def handle_advisor_ask(request: web.Request) -> web.Response:
+    """POST /api/v2/advisor/ask {question, model, search} - the signed-in person's own question to Claude (7 Dec),
+    sent at once: they typed it and pressed Send. Always as themselves; the advisor makes the same checks as for an
+    agent's question and takes it from their budget."""
+    user = _user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    host, token = _advisor(request)
+    if host is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    status, out = await asyncio.to_thread(
+        _advisor_call, host, token, "POST", f"/approvals/{user['username']}/ask",
+        {"question": str(body.get("question") or ""), "model": str(body.get("model") or ""),
+         "search": body.get("search") is True})
+    logger.info("advisor own question by %s: %s", user["username"], status)
+    return web.json_response(out, status=status)
+
+
 async def handle_advisor_budget(request: web.Request) -> web.Response:
     """POST /api/v2/advisor-budget/ask {reason}: the signed-in person asks the admin for more.
     POST /api/v2/advisor-budget/{person}/{raise|reset|no} {dollars}: whoever manages budgets answers (4 Dec):
@@ -3116,6 +3137,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/models/local", handle_local_model)
     app.router.add_get("/api/v2/models/progress", handle_model_progress)
     app.router.add_get("/api/v2/advisor", handle_advisor)
+    app.router.add_post("/api/v2/advisor/ask", require_csrf(handle_advisor_ask))
     app.router.add_post("/api/v2/advisor/{rid}/{action}", require_csrf(handle_advisor_decide))
     app.router.add_post("/api/v2/advisor-budget/{action}", require_csrf(handle_advisor_budget))
     app.router.add_post("/api/v2/advisor-budget/{person}/{action}", require_csrf(handle_advisor_budget))

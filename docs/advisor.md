@@ -29,6 +29,16 @@ for the purpose, that passed the filter, and that its person approved word for w
 question nobody decides expires after 24 hours and costs nothing. `advisor_budget()` shows spent,
 limit and left.
 
+## Asking Claude yourself
+
+The **Claude Advisor** screen is in everyone's menu (7 Dec). At its top is **Ask Claude**: type a question, pick the
+model, tick "Let it search the web" if it should (Sonnet and Opus only), and press **Send to Claude**. Pressing Send is
+the yes, so there is no second step. The same checks are made as for an agent's question (the household's names, dates
+of birth and the length are stopped before anything leaves), it comes out of your own monthly budget, and the answer
+appears under "Asked so far" on that screen. It is not posted to your chat and your agent does not see it.
+
+Whoever manages budgets has "Budgets you look after" beside their own budget on the same screen.
+
 ## Budget and log
 
 $20 per person per calendar month (UK time), from the costs Claude reports (tokens per model and

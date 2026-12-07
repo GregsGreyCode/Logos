@@ -337,3 +337,35 @@ def test_the_dashboard_is_told_the_raise_limits(mx):
     finally:
         srv.shutdown()
     assert body["raise_limits"] == {"min": adv.RAISE_MIN, "max": adv.RAISE_MAX} == {"min": 1, "max": 200}
+
+
+def test_a_persons_own_question_is_sent_at_once_from_their_budget_and_is_only_theirs(svc):
+    """7 Dec: typed on the Advisor screen and sent by the person; the same checks, no second yes, no chat post."""
+    out = svc.ask_own("gary", QUESTION, "haiku")
+    assert out["status"] == "sending" and out["estimate_max_usd"] > 0
+    for _ in range(100):
+        if svc.history("gary") and svc.history("gary")[0]["status"] == "answered":
+            break
+        time.sleep(0.02)
+    (h,) = svc.history("gary")
+    assert h["status"] == "answered" and h["agent"] == "you" and h["decided_by"] == "gary" and h["model"] == "haiku"
+    assert svc.claude.calls == [("claude-haiku-5-5", QUESTION, False)]
+    assert svc.budget("gary")["spent_usd"] >= 0 and svc.ledger.spent("gary") == adv.cost("haiku", 1200, 300)
+    assert svc.history("bela") == [] and svc.pending("gary") == []
+    assert {r["kind"] for r in svc.ledger.query("SELECT kind FROM posted WHERE id = ?", (h["id"],))} == {"preview", "result"}
+    with pytest.raises(adv.Refused):                                       # what must not leave the house still does not
+        svc.ask_own("gary", "Write a birthday message for Sarah who is turning forty.", "haiku")
+    with pytest.raises(adv.Refused):
+        svc.ask_own("nobody", QUESTION, "haiku")                           # only someone the advisor is set up for
+    with pytest.raises(adv.Refused):
+        svc.ask_own("gary", "too short", "haiku")
+    assert len(svc.claude.calls) == 1
+    svc.ledger.run("INSERT OR REPLACE INTO limits VALUES ('bela', ?, 0.001)", (adv.month(),))
+    with pytest.raises(adv.Refused):
+        svc.ask_own("bela", QUESTION, "opus")                              # never past the budget
+    assert svc.ask_own("gary", QUESTION, "sonnet", search=True)["status"] == "sending"
+    for _ in range(100):
+        if len(svc.claude.calls) == 2:
+            break
+        time.sleep(0.02)
+    assert svc.claude.calls[1] == ("claude-sonnet-5-5", QUESTION, True)    # the web only when asked for

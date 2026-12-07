@@ -15,13 +15,16 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 
   await page.goto(`${BASE}/#/advisor`); await page.waitForTimeout(2000);
-  const send = await box(page, '.advisor-actions .btn:not(.ghost)'), decline = await box(page, '.advisor-actions .btn.ghost');
-  const pick = await box(page, '.advisor-actions select');
+  // (7 Dec: the first card is Ask Claude; these are an agent's question, waiting.)
+  const send = await box(page, '.card:not(.adv-ask) > .advisor-actions .btn:not(.ghost)'), decline = await box(page, '.advisor-actions .btn.ghost');
+  const pick = await box(page, '.card:not(.adv-ask) > .advisor-actions select');
   if (!mob) {
     ok(Math.abs(send.h - decline.h) <= 1 && Math.abs(send.c - decline.c) <= 1, `${n}: Send and Decline share a height and centre (${send.h}/${decline.h}, ${send.c}/${decline.c})`);
     ok(Math.abs(pick.h - send.h) <= 1 && Math.abs(pick.c - send.c) <= 1, `${n}: the model picker matches them (${pick.h}, ${pick.c})`);
     const budget = await page.locator('.budget-row', { hasText: 'Holiday' }).locator('.btn').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [r.height, r.top + r.height / 2]; }).filter(([hh]) => hh > 0));
-    ok(budget.length === 6 && budget.every(([hh, c]) => Math.abs(hh - budget[0][0]) <= 1 && Math.abs(c - budget[0][1]) <= 1), `${n}: +$5, +$10, +$25, Other…, Reset and Decline share a height and centre`);
+    // (7 Dec: the budgets are a narrow column beside the questions: the raise buttons are one row, Reset and Decline the next.)
+    ok(budget.length === 6 && budget.every(([hh]) => Math.abs(hh - budget[0][0]) <= 1) && budget.slice(0, 4).every(([, c]) => Math.abs(c - budget[0][1]) <= 1) && Math.abs(budget[4][1] - budget[5][1]) <= 1,
+      `${n}: +$5, +$10, +$25 and Other… share a height and a row; Reset and Decline the next`);
   } else {
     ok(Math.abs(send.h - decline.h) <= 1, `${n}: Send and Decline share a height`);
   }

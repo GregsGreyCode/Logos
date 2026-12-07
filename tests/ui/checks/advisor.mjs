@@ -7,7 +7,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const page = await browser.newPage({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/advisor`); await page.waitForTimeout(2000);
-  ok(await page.locator('.card .actions select').evaluate((e) => getComputedStyle(e).appearance === 'none'), `${n}: the model picker is styled like the app's`);
+  ok(await page.locator('.card .actions select').first().evaluate((e) => getComputedStyle(e).appearance === 'none'), `${n}: the model picker is styled like the app's`);
   const log = await page.$$eval('.advisor-log > details', (els) => els.length > 1 ? els[1].getBoundingClientRect().top - els[0].getBoundingClientRect().bottom : 0);
   ok(log > 0 && log <= 12, `${n}: the log's entries sit close together (${Math.round(log)}px)`);
   const row = await page.locator('.budget-row', { hasText: 'Holiday' }).evaluate((e) => { const who = e.querySelector('.budget-who').getBoundingClientRect(); return who.width / e.getBoundingClientRect().width; });
@@ -34,6 +34,24 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   for (let i = 0; i < 5 && !btn; i++) { btn = await holiday.locator('.raise-pick button').first().boundingBox(); if (!btn) await page.waitForTimeout(200); }
   ok(btn && btn.x + btn.width <= w, `${n}: the raise buttons fit the screen (${btn ? Math.round(btn.x + btn.width) : 'not found'} of ${w}px)`);
   await page.screenshot({ path: `${process.argv[2] || 'out'}/advisor-raise-${n}.png` });
+  // Ask Claude yourself (7 Dec): your own question, sent by you; no lines about nothing waiting.
+  const words = await page.locator('.advisor-page').innerText();
+  ok(!/Nothing is waiting|wait here for your yes/.test(words), `${n}: no line about nothing waiting, no lead-in`);
+  await page.evaluate((b) => fetch(`${b}/__advisor_posts?reset=1`), base);
+  await page.locator('.adv-ask button[type=submit]').click(); await page.waitForTimeout(200);
+  ok(/whole question/.test(await page.locator('.adv-ask [role=status]').innerText()), `${n}: an empty question is not sent`);
+  await page.locator('#adv-ask').fill('What is a fair price for servicing a gas boiler?');
+  await page.locator('.adv-ask select').selectOption('haiku');
+  ok(await page.locator('.adv-web').isHidden(), `${n}: Haiku has no web search to offer`);
+  await page.locator('.adv-ask select').selectOption('sonnet'); await page.locator('#adv-web').check();
+  await page.locator('.adv-ask button[type=submit]').click(); await page.waitForTimeout(600);
+  const asked = await page.evaluate((b) => fetch(`${b}/__advisor_posts`).then((r) => r.json()), base);
+  ok(JSON.stringify(asked) === JSON.stringify([['/api/v2/advisor/ask', { question: 'What is a fair price for servicing a gas boiler?', model: 'sonnet', search: true }]]),
+    `${n}: the question, the model and the search went to the ask call (${JSON.stringify(asked)})`);
+  ok(await page.locator('#adv-ask').inputValue() === '', `${n}: the box is empty again once sent`);
+  const side = await page.locator('.adv-budget').boundingBox(), ask = await page.locator('.adv-ask').boundingBox();
+  ok(mob ? side.y > ask.y : side.x > ask.x + ask.width - 1, `${n}: the budget is ${mob ? 'under' : 'beside'} the question box`);
+  await page.screenshot({ path: `${process.argv[2] || 'out'}/advisor-ask-${n}.png`, fullPage: true });
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await page.close();
 }

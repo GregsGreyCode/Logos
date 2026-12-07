@@ -1225,6 +1225,9 @@ class H(http.server.BaseHTTPRequestHandler):
             code, out = types_change(p.rsplit('/', 1)[1], body); return self.send(code, json.dumps(out).encode(), 'application/json')
         got = vault_post(p)
         if got: return self.send(got[0], json.dumps(got[1]).encode(), 'application/json')
+        if p == '/api/v2/advisor/ask':
+            ADVISOR_POSTS.append([p, body])
+            return self.send(200, json.dumps({'status': 'sending', 'id': 'own1', 'estimate_max_usd': 0.12}).encode(), 'application/json')
         if p.startswith('/api/v2/advisor-budget/'):
             ADVISOR_POSTS.append([p, body])
             return self.send(200, json.dumps({'change': f"raised by ${body.get('dollars')}"}).encode(), 'application/json')

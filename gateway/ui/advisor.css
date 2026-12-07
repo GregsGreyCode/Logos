@@ -1,0 +1,33 @@
+/* Claude Advisor (7 Dec): somewhere to ask Claude yourself, your budget beside it; an admin has the household's
+   budgets under their own. Everything here is under .advisor-page. */
+.advisor-page { gap: 20px; }
+.advisor-page .adv-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; max-width: 1240px; }
+.advisor-page .adv-main, .advisor-page .adv-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.advisor-page .adv-ask { gap: 12px; padding: 20px; }
+.advisor-page .adv-ask h2 { font-size: 18px; }
+.advisor-page .adv-ask textarea { width: 100%; min-height: 120px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+  background: var(--ground); color: var(--ink); font: inherit; line-height: 1.5; resize: vertical; box-sizing: border-box; }
+.advisor-page .adv-ask textarea:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.advisor-page .adv-ask .actions { flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.advisor-page .adv-ask .actions .btn { margin-left: auto; }
+.advisor-page .adv-web { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-sm); color: var(--muted); cursor: pointer; }
+.advisor-page .adv-web[hidden] { display: none; }
+.advisor-page .adv-budget { gap: 8px; }
+.advisor-page .adv-budget .advisor-left { margin: 0; font-size: 26px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.advisor-page .m-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.advisor-page .m-bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent-text); }
+.advisor-page .m-bar.hot > i { background: var(--warn-ink); }
+.advisor-page .adv-budget .gpu-form { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 6px; }
+.advisor-page .adv-everyone > div { display: flex; flex-direction: column; gap: 10px; }
+.advisor-page .adv-everyone > div > .label { margin: 6px 0 0; }
+.advisor-page .adv-everyone .card.budget-row { grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: 16px; }
+.advisor-page .adv-everyone .budget-row .actions { justify-content: flex-start; }
+.advisor-page .adv-entry > summary { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; cursor: pointer; list-style: none; text-align: left; }
+.advisor-page .adv-entry { padding: 14px 16px; }
+.advisor-page .adv-entry > summary::-webkit-details-marker { display: none; }
+.advisor-page .adv-entry-q { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.advisor-page .adv-entry[open] .adv-entry-q { -webkit-line-clamp: 3; }
+.advisor-page .adv-sending .adv-entry-meta { color: var(--accent-text); }
+@media (min-width: 1000px) {
+  .advisor-page .adv-cols { grid-template-columns: minmax(0, 1fr) 360px; gap: 20px 32px; align-items: start; }
+}

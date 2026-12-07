@@ -1,5 +1,5 @@
-// Advisor screen (story A1): the questions your agent wants to ask Claude, each waiting for you.
-// You see the exact text, pick the model, and press Send; nothing leaves the house before that.
+// Claude Advisor: ask Claude yourself (7 Dec), and the questions your agent wants to ask it, each waiting for you
+// (story A1). You see the exact text, pick the model, and press Send; nothing leaves the house before that.
 import { h, getJSON, api, when, loading, none } from './util.js';
 
 const usd = (n) => `$${Number(n || 0).toFixed(n && n < 0.1 ? 3 : 2)}`;
@@ -19,7 +19,7 @@ function pendingCard(p, refresh) {
     setTimeout(refresh, 1500);
   };
   return h('div', { class: 'card' },
-    h('p', { class: 'when' }, `${p.agent} asks (${p.kind}) · ${when(p.created)} · at most ${usd(p.estimate_max_usd)}`),
+    h('p', { class: 'when' }, `${p.agent} asks (${p.kind}) · ${when(p.created)} · at most ${usd(p.estimate_max_usd)}. Nothing is sent until you say so.`),
     h('blockquote', { class: 'advisor-q' }, p.question),
     h('p', { class: 'when' }, 'This exact text is what Claude will see, with nothing added except "You are helping someone at home."'),
     h('div', { class: 'actions advisor-actions' }, pick,
@@ -61,10 +61,10 @@ function raisePicker(name, lim, act, msg) {
 }
 
 // A3: ask the admin for more; the admin sees everyone's budget and answers.
-function budgetBox(d, refresh) {
+function budgetBox(d, refresh, part = 'all') {      // part: 'mine' (asking for more), 'everyone' (the budgets you look after)
   const out = [];
   const msg = h('p', { class: 'when', role: 'status' });
-  if ((d.budget_requests || []).length) {
+  if (part === 'everyone') { /* only the budgets below */ } else if ((d.budget_requests || []).length) {
     out.push(h('p', { class: 'when' }, `You asked the Household Admin for more: "${d.budget_requests[0].reason}". Waiting for their answer.`));
   } else if (d.person !== d.admin) {
     const reason = h('input', { type: 'text', maxlength: 300, placeholder: 'What is it for?', 'aria-label': 'Reason' });
@@ -75,7 +75,7 @@ function budgetBox(d, refresh) {
       setTimeout(refresh, 1200);
     } }, reason, h('button', { type: 'submit', class: 'btn ghost' }, 'Ask the Household Admin for more'), msg));
   }
-  if (d.everyone) {
+  if (d.everyone && part !== 'mine') {
     const lim = d.raise_limits || { min: 1, max: 200 };
     out.push(h('h2', { class: 'label' }, 'Budgets you look after'));   // 4 Dec: a household admin sees their household's
     for (const [person, info] of Object.entries(d.everyone)) {
@@ -99,46 +99,107 @@ function budgetBox(d, refresh) {
   return h('div', {}, out);
 }
 
+// Ask Claude yourself (7 Dec): your own question, typed here and sent by you. The same checks as for an agent's
+// question are made on the server, and it comes out of your budget; the answer appears under it and in the log.
+function askBox(d, state, refresh) {
+  const text = h('textarea', { id: 'adv-ask', rows: '4', maxlength: 8000, placeholder: 'Ask Claude something. Write it so it stands on its own.' });
+  text.value = state.draft || '';
+  text.addEventListener('input', () => { state.draft = text.value; });
+  const pick = h('select', { 'aria-label': 'Model', class: 'adv-model' }, MODELS.map(([v, n, what]) =>
+    h('option', { value: v, selected: v === (state.model || 'sonnet') }, `${n}: ${what}`)));
+  const web = h('input', { type: 'checkbox', id: 'adv-web', checked: state.search ? '' : null });
+  const webRow = h('label', { class: 'adv-web', for: 'adv-web' }, web, ' Let it search the web');
+  const sync = () => { state.model = pick.value; state.search = web.checked; webRow.hidden = pick.value === 'haiku'; };
+  pick.addEventListener('change', sync); web.addEventListener('change', sync); sync();
+  const status = h('p', { class: 'when', role: 'status' }, state.said || '');
+  const go = h('button', { type: 'submit', class: 'btn' }, 'Send to Claude');
+  const off = !d.key || d.budget.left_usd <= 0;
+  if (off) { go.disabled = true; status.textContent = !d.key ? 'No Anthropic key is set up yet, so nothing can be sent.' : 'Nothing is left of this month’s budget.'; }
+  return h('form', { class: 'card adv-ask', 'aria-label': 'Ask Claude', onsubmit: async (ev) => {
+    ev.preventDefault();
+    const q = text.value.trim();
+    if (q.length < 10) { status.textContent = 'Write the whole question first.'; text.focus(); return; }
+    go.disabled = true; status.textContent = 'Sending…';
+    const r = await post('/api/v2/advisor/ask', { question: q, model: pick.value, search: web.checked && pick.value !== 'haiku' });
+    if (!r.ok) { status.textContent = r.body.error === 'no_backend' ? 'The Claude Advisor is not running.' : (r.body.error || 'Could not send it.'); go.disabled = false; return; }
+    state.draft = ''; state.watch = r.body.id; state.said = `Sent. At most ${usd(r.body.estimate_max_usd)}; the answer appears below.`;
+    refresh();
+  } },
+  h('h2', {}, 'Ask Claude'),
+  h('label', { for: 'adv-ask', class: 'sr' }, 'Your question'), text,
+  h('p', { class: 'when' }, 'This exact text is what Claude sees, with nothing about you or the house added. Names of the household and dates of birth are stopped before they leave.'),
+  h('div', { class: 'actions advisor-actions' }, pick, webRow, go),
+  status);
+}
+
+const WHO = (r, agents) => (r.agent === 'you' ? 'You' : (agents[r.agent] || r.agent));
+const STATUS = { answered: 'Answered', sending: 'Waiting for Claude…', declined: 'Declined', failed: 'No answer', expired: 'Not approved in time' };
+function logEntry(r, agents, open) {
+  return h('details', { class: `card adv-entry adv-${r.status}`, open: open ? '' : null, 'data-id': r.id },
+    h('summary', {}, h('span', { class: 'adv-entry-q' }, r.question),
+      h('span', { class: 'when adv-entry-meta' }, [WHO(r, agents), when(r.created), STATUS[r.status] || r.status, r.model ? (MODELS.find((m) => m[0] === r.model) || [0, r.model])[1] : '',
+        r.cost ? usd(r.cost) : ''].filter(Boolean).join(' · '))),
+    h('p', { class: 'when' }, 'Question'), h('blockquote', { class: 'advisor-q' }, r.question),
+    r.answer ? [h('p', { class: 'when' }, 'Answer'), h('div', { class: 'advisor-a' }, r.answer)] : null,
+    r.note ? h('p', { class: 'when' }, r.note) : null);
+}
+
 // People's names for the budgets (the advisor knows their logins).
 let NAMES = {};
 export async function advisorView(root) {
   let alive = true;
-  const names = getJSON('/api/v2/me/people').then((d) => { NAMES = Object.fromEntries((d.people || []).map((p) => [p.username, p.display_name])); }).catch(() => {});
-  let timer = null;
-  root.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Claude Advisor', h('span', { class: 'beta-tag' }, 'Beta')), loading()));
+  const state = { draft: '', model: 'sonnet', search: false, watch: null, said: '' };
+  let AGENTS = {};
+  const names = Promise.all([
+    getJSON('/api/v2/me/people').then((d) => { NAMES = Object.fromEntries((d.people || []).map((p) => [p.username, p.display_name])); }).catch(() => {}),
+    getJSON('/api/v2/agents').then((d) => { AGENTS = Object.fromEntries((d.agents || []).map((a) => [a.name, a.display_name])); }).catch(() => {})]);
+  let timer = null, quick = null;
+  const title = () => h('h1', {}, 'Claude Advisor', h('span', { class: 'beta-tag' }, 'Beta'));
+  root.replaceChildren(h('div', { class: 'page advisor-page' }, title(), loading()));
   async function paint() {
     let d;
     try { d = await getJSON('/api/v2/advisor'); } catch (e) {
-      root.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'Claude Advisor', h('span', { class: 'beta-tag' }, 'Beta')),
+      root.replaceChildren(h('div', { class: 'page advisor-page' }, title(),
         h('div', { class: 'empty' }, h('h1', {}, e.status === 503 ? 'Not running yet' : 'Could not load it'),
           h('p', {}, e.status === 503 ? 'The Claude Advisor starts with Logos once it is set up on the server.' : 'Try again in a moment.'))));
       return;
     }
     if (!alive) return;
+    // Typing is not lost to a repaint: the words are kept as they are typed (state.draft), and the cursor is put back.
+    const was = root.querySelector('#adv-ask');
+    const caret = was && document.activeElement === was ? [was.selectionStart, was.selectionEnd] : null;
+    if (document.activeElement?.matches?.('.advisor-page select, .advisor-page input')) return;        // (mid-choice: next time)
     const b = d.budget;
     const monthName = new Date(`${b.month}-01T12:00:00`).toLocaleDateString([], { month: 'long' });
-    const parts = [h('header', {}, h('h1', {}, 'Claude Advisor', h('span', { class: 'beta-tag' }, 'Beta')),
-      h('p', { class: 'when lead' }, "Your agent's questions for Claude wait here for your yes."),
-      h('p', { class: 'advisor-left' }, h('strong', {}, `${usd(b.left_usd)} left`), ` · ${usd(b.spent_usd)} of ${usd(b.limit_usd)} used in ${monthName}`))];
-    if (!d.key) parts.push(h('div', { class: 'notice' }, 'No Anthropic key is set up yet, so nothing can be sent.'));
-    parts.push(budgetBox(d, paint));
+    const used = b.limit_usd > 0 ? Math.min(1, b.spent_usd / b.limit_usd) : 1;
+    const budget = h('section', { class: 'card adv-budget', 'aria-label': 'Your budget' },
+      h('p', { class: 'label' }, `Your budget · ${monthName}`),
+      h('p', { class: 'advisor-left' }, h('strong', {}, `${usd(b.left_usd)} left`)),
+      h('span', { class: `m-bar adv-bar${used >= 0.9 ? ' hot' : ''}`, 'aria-hidden': 'true' }, h('i', { style: `width:${Math.round(used * 100)}%` })),
+      h('p', { class: 'when' }, `${usd(b.spent_usd)} of ${usd(b.limit_usd)} used`),
+      budgetBox(d, paint, 'mine'));
+    const looked = d.everyone ? h('section', { class: 'adv-everyone' }, budgetBox(d, paint, 'everyone')) : null;
+    const main = [askBox(d, state, paint)];
+    state.said = '';
     if (d.pending.length) {
-      parts.push(h('h2', { class: 'label' }, `Waiting for you (${d.pending.length})`));
-      parts.push(...d.pending.map((p) => pendingCard(p, paint)));
-    } else parts.push(none('Nothing is waiting for your yes.'));
-    if (d.history.length) {
-      parts.push(h('h2', { class: 'label' }, 'Log'));
-      // The log as one list, its entries close together (23 Nov: they sat a section's gap apart).
-      parts.push(h('div', { class: 'advisor-log' }, ...d.history.map((r) => h('details', { class: 'card' },
-        h('summary', {}, `${when(r.created)} · ${r.status}${r.model ? ` · ${r.model}` : ''}${r.cost ? ` · ${usd(r.cost)}` : ''}`),
-        h('p', { class: 'when' }, 'Question'), h('blockquote', { class: 'advisor-q' }, r.question),
-        r.answer ? [h('p', { class: 'when' }, 'Answer'), h('div', { class: 'advisor-a' }, r.answer)] : null,
-        r.note ? h('p', { class: 'when' }, r.note) : null))));
+      main.push(h('h2', { class: 'label' }, `Your agent wants to ask (${d.pending.length})`));
+      main.push(...d.pending.map((p) => pendingCard(p, paint)));
     }
-    root.replaceChildren(h('div', { class: 'page' }, parts));
+    if (d.history.length) {
+      main.push(h('h2', { class: 'label' }, 'Asked so far'));
+      // The log as one list, its entries close together (23 Nov: they sat a section's gap apart).
+      main.push(h('div', { class: 'advisor-log' }, ...d.history.map((r) => logEntry(r, AGENTS, r.id === state.watch))));
+    }
+    root.replaceChildren(h('div', { class: 'page advisor-page' }, h('header', {}, title()),
+      h('div', { class: 'adv-cols' }, h('div', { class: 'adv-main' }, main), h('aside', { class: 'adv-side' }, [budget, looked].filter(Boolean)))));
+    if (caret) { const now = root.querySelector('#adv-ask'); now.focus(); now.setSelectionRange(caret[0], caret[1]); }
+    // One just sent: look again soon, until its answer is in.
+    const mine = state.watch && d.history.find((r) => r.id === state.watch);
+    clearTimeout(quick);
+    if (mine && mine.status === 'sending') quick = setTimeout(paint, 2500);
   }
   await names;
   await paint();
   timer = setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 15000);
-  return () => { alive = false; clearInterval(timer); };
+  return () => { alive = false; clearInterval(timer); clearTimeout(quick); };
 }

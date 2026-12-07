@@ -271,6 +271,39 @@ class Service:
         self.log(f"{agent} ask_advisor {rid}: waiting for {person} ({kind}, {model})")
         return self.wait(rid)
 
+    def ask_own(self, person: str, question: Any, model: Any = "", search: Any = False) -> dict:
+        """A person's own question (7 Dec), typed on the Advisor screen and sent by them: the same checks as an agent's
+        (what must not leave the house, the length, the budget), no waiting for a yes since pressing Send is the yes.
+        It is theirs in the ledger (agent "you"), counts against their budget, and is not posted to their chat."""
+        if person not in {a["person"] for a in self.agents.values()}:
+            raise Refused("the Claude Advisor is not set up for you yet.")
+        question = str(question or "").strip()
+        model = str(model or "sonnet").lower()
+        if model not in MODELS:
+            raise Refused("model is haiku, sonnet or opus.")
+        kind = "research" if search and searches_on(model, "research") else "writing"
+        if len(question) < 10:
+            raise Refused("write the whole question, standing on its own.")
+        try:
+            self.screen(question)
+        except Refused as e:
+            self.log(f"{person} own question blocked: {e}")
+            raise Refused(f"Nothing was sent: {e}")
+        b = self.budget(person)
+        if worst_case(model, question, kind) > b["left_usd"]:
+            raise Refused(f"this could cost more than the ${b['left_usd']:.2f} you have left this month.")
+        if self.ask_claude is None:
+            raise Refused("the advisor has no Anthropic key yet (~/.config/logos/advisor.env).")
+        rid = secrets.token_hex(4)
+        self.ledger.run("INSERT INTO requests (id, agent, person, kind, model, question, hash, status, created, month) "
+                        "VALUES (?, 'you', ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                        (rid, person, kind, model, question, hashlib.sha256(question.encode()).hexdigest(), now(), month()))
+        for what in ("preview", "result"):                 # the answer is on the screen it was asked from
+            self.ledger.run("INSERT OR IGNORE INTO posted VALUES (?, ?)", (what, rid))
+        self.log(f"{person} asked Claude directly {rid} ({kind}, {model})")
+        out = self.decide(person, rid, True, person, model, background=True)
+        return {**out, "estimate_max_usd": round(worst_case(model, question, kind), 2)}
+
     def wait(self, rid: str) -> dict:
         deadline = now() + self.wait_seconds
         while True:
@@ -767,6 +800,9 @@ def make_handler(svc: Service):
                 try:
                     body = self._body()
                     parts = self.path.strip("/").split("/")      # approvals/<person>/<id>/<send|decline>
+                    if parts[2] == "ask" and len(parts) == 3:      # approvals/<person>/ask: their own question, sent now
+                        return self._send(200, svc.ask_own(parts[1], body.get("question"), body.get("model"),
+                                                           body.get("search") is True))
                     if parts[2] == "budget":                       # approvals/<person>/budget/<ask|raise|reset|no>
                         if parts[3] == "ask":
                             return self._send(200, svc.request_more_budget(parts[1], body.get("reason")))

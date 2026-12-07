@@ -1557,7 +1557,7 @@ function index(state, id, extra = {}) {
     group('Voice and home', shown('Voice and home').map(sectionRow)),
     extra.agents || '',
     group('Logos', [...shown('Logos').map(sectionRow),
-      ...ELSEWHERE.filter((e) => admin || (e.href === '#/people' && can('people_view')))     // a household admin: People (4 Dec)
+      ...ELSEWHERE.filter((e) => admin || e.href === '#/advisor' || (e.href === '#/people' && can('people_view')))     // a household admin: People (4 Dec)
         .map((e) => row({ href: e.href, name: e.name, glyph: e.icon, cls: ' set-elsewhere' }))]),
     h('p', { class: 'none set-nomatch', hidden: true }, 'No setting matches.'),
     h('section', { class: 'set-group set-end' },
