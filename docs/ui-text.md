@@ -1,0 +1,83 @@
+# Words on screen
+
+How explanatory text is written in the dashboard (`gateway/ui/`). Decided 7 Dec 2026.
+
+## Why
+
+Pages had grown paragraphs of grey text that read like notes to whoever wrote the code: which file a
+setting lives in, which component did what, what changed since last week. People using Logos do not
+need them, and they hide the few lines that matter (what will be lost, who can see something). The
+rule is: short words in view, longer ones one tap away, internals in `docs/` and code comments.
+
+## The four buckets
+
+Every explanatory string goes in one of these.
+
+**1. Remove.**
+
+- Text that describes what the person can already see ("Tap Add to add a phrase", "The card above
+  shows…", "Below are…").
+- Text that repeats the heading or the button.
+- Internals: file names and paths, component names, routes, flags, scripts, version history ("since
+  4 Dec"), how it is built. They belong in `docs/` and code comments.
+- Second and third sentences most people never need: drop them, or move them behind ⓘ.
+
+**2. Keep in view.** At most one short sentence each, never folded away:
+
+- what will be lost or cannot be undone ("A reply in progress is lost");
+- privacy, who can see something, recording, costs;
+- why a control is disabled, right next to it;
+- errors, and empty states (one sentence and the action).
+
+**3. Behind ⓘ.** Everything else explanatory, with the helpers below.
+
+**4. Keep.** Labels, values, statuses and the one short line under a heading when the heading alone
+would be unclear (aim for 70 characters or fewer).
+
+Admin screens whose whole purpose is one system (Models, Model PC) may name what the owner must
+recognise and act on, such as llama-swap and its `config.yaml`, but still do not explain internals in
+paragraphs.
+
+## Which helper
+
+All in `gateway/ui/setting.js`. Do not add new patterns, classes or helpers for explanations.
+
+| Where | Use |
+| --- | --- |
+| A settings-style row | `setRow({ title, short, keep, more })`: `short` is the one line, `keep` what must stay in view, `more` goes behind ⓘ (on a wide desktop with a pointer it shows in the side panel) |
+| A section that is already drawn | `explain(section, { short, keep, more })` |
+| Any other heading, card or sheet | `tip(title, ...lines)` returns `{ btn, more }`: put `btn` right after the heading text and `more` directly under the heading |
+| A page's own introduction | `intro({ short, keep, more, title })`, only if the page is not self-explanatory; most pages need none |
+
+## Examples
+
+From the Models, Model PC, Routines and Skills pages (7 Dec 2026):
+
+| Before | After | Bucket |
+| --- | --- | --- |
+| "llama-swap runs this model with the settings in config.yaml on that PC (window, slots, GPU layers, experts, KV cache). Change them there; the card above shows what is running." and a second paragraph on restarting | "Its settings are in config.yaml on that PC." with the restart rule behind ⓘ | shortened, behind ⓘ |
+| "Now: 1 running, 2 waiting (one at a time: the house speaker first, then messages in order, scheduled jobs last)" | "Now: 1 running, 2 waiting · one at a time", the order behind the heading's ⓘ | behind ⓘ |
+| "From the model gateway's records (the model guard does not know which agent asked)." | (removed) | internals |
+| "The brain stays local: every agent answers with the model on the home server, so nothing is sent anywhere and nothing is spent." | "Every agent answers on the home server: nothing is sent out or spent." | privacy, kept in view, shortened |
+| "What <agent> does on its own." above the routines | (removed: the agent bar names the page) | restates the page |
+| "Saving restarts the model server: a reply in progress is lost." | (unchanged) | loss, kept in view |
+| "No skill store is set up. Whoever manages Logos sets LOGOS_SKILLS_STORE_URL in the dashboard's environment…" | "To set one up, give Logos a store's address: docs/skills.md, “The skill store”." | internals |
+
+## Words that stay off the screen
+
+Never on everyday pages, and only where actionable on the admin Models pages:
+
+`config.yaml`, `~/.config/…` and other paths, `llama-swap`, `hermes`, `Bifrost`, `model guard`,
+`model gateway`, `OpenShell`, `sandbox`, `Wyoming`, environment variable names (`LOGOS_*`), script
+names (`scripts/…`), API routes, command-line flags.
+
+Say what it means for the household instead: "the AI computer", not "the model server" (except on
+the Models pages); "Logos", not the component inside it.
+
+## The guard
+
+`tests/unit/test_ui_text.py` scans every string literal in `gateway/ui/*.js` that could be shown
+(it has a space in it, and it is not a class, id, address or selector; comments are skipped) for
+the first group of words above. A word an admin page needs goes in its `ALLOWED` list with the
+reason. `PENDING` lists pages whose review was still running when the guard was added; delete an
+entry once its page is clear.
