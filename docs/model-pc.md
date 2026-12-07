@@ -12,7 +12,8 @@ One line pasted into PowerShell on the PC does all of it (7 Dec):
 
 1. In Logos: **Models › Model PC › Link the PC** (or `scripts/logos-models pc link http://<Logos address>:8091`).
    It shows the line once.
-2. Paste it into PowerShell on the PC. It fetches `infra/gpu-pc/logos-pc-setup.ps1` from your own Logos and
+2. On the PC, open PowerShell **as administrator** (right-click Start, then Terminal (Admin) or Windows
+   PowerShell (Admin)) and paste it. It fetches `infra/gpu-pc/logos-pc-setup.ps1` from your own Logos and
    runs it with Logos's address and the PC's token. That script:
    - downloads llama.cpp (CUDA 13 for an NVIDIA card with driver 580 or newer, CUDA 12 for an older driver,
      Vulkan for any other card) and llama-swap from their GitHub releases into `C:\llama`, unless they are
@@ -20,7 +21,9 @@ One line pasted into PowerShell on the PC does all of it (7 Dec):
    - fetches the watcher from Logos and makes it start when you sign in;
    - writes `C:\llama\logos-link.json` (Logos's address and the PC's token);
    - adds a Windows Firewall rule so the local network, and only it, reaches the model server on port 8080.
-     This is the one step that asks for an administrator.
+     This is the step that needs an administrator; in a PowerShell not opened as one, Windows asks at this
+     point. The watcher itself never runs as administrator. Sign in as the person who uses the PC: the
+     watcher starts when the account that ran the line signs in.
    It is safe to run again, and never touches `config.yaml` or the model files.
 3. Put a model file (`.gguf`) on the PC and give Logos the model (below). Until Logos holds at least one, the
    PC's own `config.yaml` is left alone; the first one written from Logos keeps a copy as

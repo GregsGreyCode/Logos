@@ -89,10 +89,10 @@ function linkSheet(v, repaint) {
   const first = (v.catalogue || []).find((c) => !c.have);
   const also = first ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
   const where = h('input', { type: 'url', name: 'where', value: location.origin, required: '' });
-  const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The line to paste into PowerShell on the PC', 'data-fs-ignore': '' });
+  const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The line to paste into PowerShell on the PC, opened as administrator', 'data-fs-ignore': '' });
   formSheet({ title: 'Link the model PC', save: 'Make the line', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
     body: [h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
-      h('p', { class: 'when' }, 'Logos shows one line to paste into PowerShell on the PC, once. It installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher and links the PC. Windows asks once to let the local network reach the model. A PC linked before stops being linked: paste the new line on it.'),
+      h('p', { class: 'when' }, 'Logos shows one line, once. On the PC, open PowerShell as administrator (right-click Start, then Terminal (Admin) or Windows PowerShell (Admin)) and paste it. It installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher, lets the local network reach the model through the firewall and links the PC. A PC linked before stops being linked: paste the new line on it.'),
       also ? h('label', { class: 'pc-also', for: 'pc-also' }, also, ` Also download ${first.name} (${gb(first.size)}) and add it. ${first.note}`) : null,
       line],
     onSave: async ({ msg }) => {
@@ -105,7 +105,7 @@ function linkSheet(v, repaint) {
       if (also && also.checked) await send('POST', `${PATH}/download`, { id: first.id });
       if (also) also.disabled = true;
       line.hidden = false; where.readOnly = true;
-      msg.textContent = 'Copy this line now: it is not shown again. The PC shows here within 10 seconds of it finishing.';
+      msg.textContent = 'Copy this line now: it is not shown again. Paste it into PowerShell opened as administrator on the PC, which shows here within 10 seconds of it finishing.';
       line.focus(); line.select();
       repaint();
       return null;

@@ -162,7 +162,8 @@ def pc(args):
             if not url.startswith(("http://", "https://")) or any(c in url for c in "'\"` $;|&"):
                 sys.exit("give the address the PC reaches Logos at, for example http://192.0.2.10:8091")
             token = mp.new_token()
-            print("On the model PC, paste this one line into PowerShell (it is shown only now). It installs llama.cpp,\n"
+            print("On the model PC, open PowerShell as administrator (right-click Start > Terminal (Admin)) and paste this\n"
+                  "one line (it is shown only now). It installs llama.cpp,\n"
                   "llama-swap and the watcher where they are missing, and links the PC:\n")
             print(mp.setup_line(url, token) + "\n")
             print("A PC already set up by hand can be linked with this line alone:\n")
