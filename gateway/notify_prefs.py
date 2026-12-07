@@ -144,6 +144,7 @@ FEED_KIND = {
     "chat": "agent_messages",
     "rename": "requests", "rename_done": "requests", "advisor": "requests", "budget": "requests",
     "homelab": "requests", "homelab_done": "requests",          # F27: a homelab change waiting for an admin
+    "model_switch": "requests",                                 # the testing ground's "Switch the agents to …?"
     "network": "network", "network_done": "network",
     "speaker_claim": "speaker",
     "voiceprint": "voice",

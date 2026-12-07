@@ -345,7 +345,9 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
             "restart": int(body.get("restart") or 0) if str(body.get("restart") or "0").lstrip("-").isdigit() else 0,
             "running": bool(body.get("running")), "game": str(body.get("game") or "")[:80],
             "error": str(body.get("error") or "")[:300], "watcher": str(body.get("watcher") or "")[:20],
-            "update_error": str(body.get("update_error") or "")[:300]}
+            "update_error": str(body.get("update_error") or "")[:300],
+            # The llama.cpp build the PC runs, when its watcher says (the testing ground keeps it with each night).
+            "build": re.sub(r"[^A-Za-z0-9._ +-]", "", str(body.get("build") or ""))[:60]}
 
 
 def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:

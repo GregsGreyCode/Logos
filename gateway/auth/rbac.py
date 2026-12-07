@@ -113,10 +113,12 @@ _CAPS = (
                permission="manage_users"),
     Capability("metrics", LOGOS, "Switch the Prometheus /metrics page on or off and make its token.",
                ("GET /api/v2/metrics", "PUT /api/v2/metrics")),
-    Capability("models", LOGOS, "Reload or unload models on the model server, set its hardware, and see every "
-               "agent's model spend and the power cost.",
+    Capability("models", LOGOS, "Reload or unload models on the model server, set its hardware, see every "
+               "agent's model spend and the power cost, and run the weekly model tests and approve a switch they propose.",
                ("POST /api/v2/models/local/{action}", "GET /api/v2/models/local-cost", "PUT /api/v2/models/local-cost",
-                "GET /api/v2/models/pc", "PUT /api/v2/models/pc", "POST /api/v2/models/pc/{action}")),
+                "GET /api/v2/models/pc", "PUT /api/v2/models/pc", "POST /api/v2/models/pc/{action}",
+                "GET /api/v2/models/testing-ground", "PUT /api/v2/models/testing-ground",
+                "POST /api/v2/models/testing-ground/proposal/{action}", "GET /api/v2/models/testing-ground/results/{name}")),
     Capability("outlook_app", LOGOS, "Register the Outlook app that everyone's Outlook mailbox connects through.",
                ("PUT /api/v2/mail/outlook-app",)),
     Capability("widgets_admin", LOGOS, "Set up Home widgets, and see the servers, Proxmox, backups, network and "

@@ -247,6 +247,52 @@ def _model_pc():
             'downloads': [], 'catalogue': [{'id': 'example/model-c', 'name': 'Model C', 'note': 'For a graphics card with 16 GB.', 'size': 37 * 2**30, 'have': False}],
             'choices': {'thinking': ['default', 'off', 'low', 'high', 'xhigh'], 'kv_cache': ['f16', 'q8_0', 'q4_0']}}
 MODEL_PC = {'v': None, 'asked': []}
+# Models › Testing ground (7 Dec, gateway/testing_ground.py view): off, no candidate, one night in the history.
+# checks/testing_ground.mjs changes it: /__testing_ground {set} puts it back with fields set (a proposal, say).
+def _testing_ground():
+    night = {'id': 'n1', 'night': '2026-11-29', 'started': '2026-11-30T01:00', 'ended': '2026-11-30T05:40', 'outcome': 'ran',
+             'current': 'example/model-a', 'candidates': ['example/model-b'], 'rounds': 2, 'builds': ['b7100-0abc123'],
+             'build_changed': True, 'notes': [],
+             'results': {'example/model-a': ['2026-11-30_0100_example-model-a.json'], 'example/model-b': ['2026-11-30_0215_example-model-b.json']},
+             'verdict': {'outcome': 'keep', 'models': {
+                 'example/model-a': {'rate': 0.91, 'write_tps': 65.2, 's_task': 12.5, 'plumbing': {'raw_tool_calls': 0, 'timeouts': 0}},
+                 'example/model-b': {'rate': 0.85, 'write_tps': 55.1, 's_task': 14.0, 'plumbing': {'raw_tool_calls': 3, 'timeouts': 1}}},
+                 'not_counted': {'noticeboard': 'crashed 2 times'},
+                 'summary': 'Keep the current model. example/model-b: filing 68% vs 95%, tool calls not understood: 3; not counted: noticeboard (crashed 2 times)'}}
+    skipped = {'id': 'n0', 'night': '2026-11-22', 'started': '2026-11-23T01:00', 'outcome': 'skipped', 'reason': 'the AI computer was busy',
+               'current': 'example/model-a', 'candidates': ['example/model-b'], 'results': {}, 'builds': [], 'notes': []}
+    return {'settings': {'on': False, 'candidates': [], 'night': 6, 'start': '01:00', 'end': '06:00', 'rounds': 2}, 'switched': None,
+            'current': 'example/model-a', 'offered': ['example/model-a-low', 'example/model-b'],
+            'days': ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], 'next': None,
+            'window': 'Sunday night, 01:00 to 06:00', 'running': False, 'proposal': None, 'history': [night, skipped]}
+TG_PROPOSAL = {'id': 'p1', 'state': 'open', 'night': '2026-12-06', 'made_at': 1796600000, 'current': 'example/model-a', 'candidate': 'example/model-b',
+               'title': 'Switch the agents to example/model-b?', 'summary': 'example/model-b meets the bar: 95% vs 91%, replies 1.62x as fast',
+               'changes': {'agents_model': {'from': 'example/model-a', 'to': 'example/model-b'},
+                           'pc_settings': {'window': 135168, 'parallel': 1, 'thinking': 'default', 'gpu_layers': 99, 'n_cpu_moe': 25, 'kv_cache': 'q8_0', 'mmproj': 'x.gguf'},
+                           'needed': [{'id': 'guard-reasoning-levels', 'what': 'Thinking levels mapped to the ones it takes', 'where': 'gateway/model_guard.py'}],
+                           'no_longer_needed': [{'id': 'guard-presence-penalty', 'what': 'Presence penalty 1.5 against repeating itself', 'where': 'gateway/model_guard.py'}],
+                           'measure_again': [{'id': 'image-tokens', 'what': 'A picture counts as 1,600 tokens', 'where': 'gateway/model_guard.py'}]}}
+TG = {'v': None, 'asked': []}
+def testing_ground_api(method, p, body):
+    if TG['v'] is None: TG['v'] = _testing_ground()
+    v = TG['v']
+    if method == 'GET': return 200, v
+    if method == 'PUT':
+        TG['asked'].append(['put', body])
+        if body.get('on') and not body.get('candidates'): return 400, {'error': 'Pick a candidate to test, or leave it off.'}
+        v['settings'] = {k: body.get(k, v['settings'][k]) for k in v['settings']}
+        v['next'] = '2026-12-14T01:00' if v['settings']['on'] else None
+        return 200, v
+    action = p.rsplit('/', 1)[-1]
+    TG['asked'].append([action])
+    if not v.get('proposal') or v['proposal'].get('state') != 'open': return 409, {'error': 'There is nothing waiting for an answer.'}
+    if action == 'approve':
+        v['proposal'] = {**v['proposal'], 'state': 'approved', 'agents': {'gary': 'switched', 'bela': 'waiting until idle'}}
+        v['settings'] = {**v['settings'], 'on': False, 'candidates': []}
+        v['switched'] = {'from': 'example/model-a', 'to': 'example/model-b'}; v['current'] = 'example/model-b'
+    else:
+        v['proposal'] = None
+    return 200, v
 def model_pc_api(method, p, body):
     if MODEL_PC['v'] is None: MODEL_PC['v'] = _model_pc()
     v = MODEL_PC['v']
@@ -1137,6 +1183,12 @@ class H(http.server.BaseHTTPRequestHandler):
             code, out = model_pc_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__model_pc':
             return self.send(200, json.dumps(MODEL_PC['asked']).encode(), 'application/json')
+        if p == '/api/v2/models/testing-ground':
+            code, out = testing_ground_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__testing_ground':
+            return self.send(200, json.dumps(TG['asked']).encode(), 'application/json')
+        if p.startswith('/api/v2/models/testing-ground/results/'):
+            return self.send(200, json.dumps({'model': 'example/model-a', 'runs': 1}).encode(), 'application/json')
         if p in ('/', '/calendar'):
             html = open(os.path.join(REPO, 'gateway/html/app.html')).read()
             sys.path.insert(0, REPO) if REPO not in sys.path else None
@@ -1285,6 +1337,13 @@ class H(http.server.BaseHTTPRequestHandler):
             MODEL_PC.update(v=_model_pc(), asked=[]); MODEL_PC['v'].update(body.get('set') or {}); return self.send(200, b'{}', 'application/json')
         if p.startswith('/api/v2/models/pc/'):
             code, out = model_pc_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__testing_ground':
+            TG.update(v=_testing_ground(), asked=[])
+            st = body.get('set') or {}
+            if st.pop('proposal', None): TG['v']['proposal'] = dict(TG_PROPOSAL)
+            TG['v'].update(st); return self.send(200, b'{}', 'application/json')
+        if p.startswith('/api/v2/models/testing-ground/proposal/'):
+            code, out = testing_ground_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__passkeys':
             if body.get('reset'): PASSKEYS.update(list=[], recent=False, signed_out=False, challenges={}, n=0, origins=None)
             if body.get('reset'): LOCK.update(device=None, bound=False, locked=False, pin='', fails=0, refused=0, seen=0, hidden=0)
@@ -1369,6 +1428,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_PATCH(self): return self._pk_change('PATCH')
     def do_DELETE(self): return self._pk_change('DELETE')
     def do_PUT(self):
+        if self.path.split('?')[0] == '/api/v2/models/testing-ground':
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            code, out = testing_ground_api('PUT', self.path, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.split('?')[0] == '/api/v2/models/pc':
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = model_pc_api('PUT', self.path, body); return self.send(code, json.dumps(out).encode(), 'application/json')

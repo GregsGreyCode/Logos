@@ -287,3 +287,25 @@ def available(http: Callable[..., bytes], base: str) -> List[str]:
     """Every model the server has downloaded, loaded or not."""
     return sorted(m["id"] for m in listing_v0(http, base)["data"]
                   if m.get("type") != "embeddings")
+
+
+ALL_LOCAL = "all.local.yaml"            # agents/all.local.yaml (gateway/agent_runtime.py ALL_LOCAL)
+
+
+def write_override(agents_dir: Any, model_id: str) -> None:
+    """Point every agent at ``model_id`` (or back at its own with "default") in agents/all.local.yaml: what
+    ``scripts/logos-models local use`` writes, and the testing ground when an admin approves a switch. Other keys
+    of the file are kept; the file goes when nothing is left in it."""
+    import yaml
+    from pathlib import Path
+    override = Path(agents_dir) / ALL_LOCAL
+    current = (yaml.safe_load(override.read_text()) or {}) if override.exists() else {}
+    if model_id == "default":
+        current.pop("model", None)
+    else:
+        current["model"] = {"default": model_id}
+    if current:
+        override.write_text("# Written by scripts/logos-models local use. Untracked; applies to every agent.\n"
+                            + yaml.safe_dump(current, sort_keys=False))
+    elif override.exists():
+        override.unlink()

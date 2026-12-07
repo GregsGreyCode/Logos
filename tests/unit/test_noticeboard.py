@@ -165,6 +165,18 @@ class TestRules:
         assert code(lambda: b.send("bench", "gary", "fyi", "hi")) == "unknown_recipient"
         assert b.send("bench-peer", "bench", "fyi", "hi")["status"] == "sent"
 
+    def test_evals_are_not_rate_limited_but_real_agents_are(self, tmp_path):
+        # 7 Dec: four noticeboard runs in one night (two models, two rounds) send 20 messages bench-peer -> bench;
+        # the third run was refused (rate_limited) and the eval ended in KeyError 'id'.
+        agents = {**AGENTS, "bench": {"token": "t-b", "role": "test"}, "bench-peer": {"token": "t-p", "role": "test"}}
+        b = nb.Board(str(tmp_path / "t.db"), agents, clock=Clock())
+        for i in range(4 * 5):
+            out = b.send("bench-peer", "bench", "question", f"Eval run {i}: a question")
+            assert out["status"] == "sent" and isinstance(out["id"], int)
+        for i in range(nb.DAILY_LIMIT):
+            b.send("gary", "bela", "fyi", f"note {i}")
+        assert code(lambda: b.send("gary", "bela", "fyi", "one more")) == "rate_limited"
+
     def test_history_marks_nothing_read_and_shows_outcomes(self, board):
         q = board.send("gary", "bela", "question", "Free on Saturday?")["id"]
         board.send("household", "bela", "fyi", "Bins on Thursday")

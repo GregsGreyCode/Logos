@@ -195,7 +195,10 @@ class Board:
         sent = self.db.execute(
             "SELECT COUNT(*) FROM messages WHERE sender = ? AND recipient = ? AND kind != 'answer' AND ts > ?",
             (sender, to, now - DAY)).fetchone()[0]
-        if sent >= DAILY_LIMIT:
+        # Between two test agents there is no daily limit: only the evals write there, five messages a noticeboard
+        # run, so the third run in a day (7 Dec: two models, two rounds, one night) was refused and the suite
+        # ended in KeyError 'id'. The limit is for agents writing on their own; the walls above still hold.
+        if sent >= DAILY_LIMIT and not (self._is_test(sender) and self._is_test(to)):
             raise Rejected("rate_limited",
                            f"You have already sent {self.display(to)} {DAILY_LIMIT} messages in the last day. "
                            "Wait, or tell your person instead.")

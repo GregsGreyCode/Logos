@@ -1,0 +1,54 @@
+# Known model-specific workarounds (docs/model-testing-ground.md). When the testing ground proposes switching
+# the agents to another model, the proposal lists from here what the new model needs and what was there only
+# for the old one ("no longer needed"). Nothing is changed or removed by itself: the list is for whoever
+# approves, and dropping a workaround is its own change, tested like any other.
+#
+# Each entry:
+#   id      short name, unique
+#   what    one line, as an admin reads it
+#   where   the file (and function or heading) it lives in
+#   kind    rule (the agents' instructions), guard (the model guard), pc (the model PC or its llama.cpp build),
+#           measure (a figure measured on one model)
+#   models  the models it is for: exact ids or patterns (* and ?), as the model server names them
+#   since   when it was added, and why, in a few words
+- id: guard-reasoning-levels
+  what: The model guard turns a thinking level the model does not take into the nearest one it does (medium to high)
+  where: gateway/model_guard.py fix_reasoning
+  kind: guard
+  models: ["qwen/qwen4*"]
+  since: 6 Dec, Qwen4's template answers 400 to "medium"
+
+- id: rule-refused-tool
+  what: "Judgement rule \"When a tool refuses\": never sudo, never another route round a refusal"
+  where: souls/_shared/judgement.md, When a tool refuses
+  kind: rule
+  models: ["qwen/qwen4*"]
+  since: 6 Dec, Qwen4 tried sudo after a refused write and waited 300 s for an approval
+
+- id: pc-tool-call-parser
+  what: A llama.cpp build on the model PC that understands the model's tool calls (not a raw <tool_call> tag in the answer)
+  where: the model PC (llama.cpp build, Models › Model PC)
+  kind: pc
+  models: ["qwen/qwen4*"]
+  since: 7 Dec, three checks answered with a raw <tool_call> tag
+
+- id: guard-presence-penalty
+  what: The model guard adds presence_penalty 1.5 (Qwen's advice against repeating itself while thinking)
+  where: gateway/model_guard.py add_presence_penalty
+  kind: guard
+  models: ["qwen/qwen3.6*"]
+  since: 20 Nov, four replies lost to a repetition loop in thinking
+
+- id: guard-loop-watch
+  what: The model guard cuts a reply whose thinking goes round in circles, and asks again a little warmer
+  where: gateway/model_guard.py, the loop watch (F33)
+  kind: guard
+  models: ["qwen/qwen3.6*"]
+  since: 21 Nov, 715 s of looping thinking; a safety net, worth keeping until the new model has run a while
+
+- id: image-tokens
+  what: A picture counts as 1,600 tokens in the queue (measured 709 to 1,372 on this model)
+  where: gateway/model_guard.py IMAGE_TOKENS
+  kind: measure
+  models: ["qwen/qwen3.6*"]
+  since: 27 Nov, screenshots made a short chat look too long to share the model

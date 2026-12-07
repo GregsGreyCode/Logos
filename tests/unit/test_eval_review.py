@@ -253,3 +253,15 @@ def test_compare_command_prints_the_table(tmp_path, capsys):
 
 def test_result_file_name_is_safe():
     assert _cli().slug("qwen/qwen3.6-35b-a3b") == "qwen-qwen3.6-35b-a3b"
+
+
+def test_a_refused_peer_message_stops_the_noticeboard_suite_with_the_reason():
+    # 7 Dec: a refused send came back as {"error": "Not sent (rate_limited): ..."} and the suite died on q["id"]
+    # (suite_ran <- KeyError: 'id'). Now it says what the noticeboard answered.
+    cli = _cli()
+    peer = cli.Peer.__new__(cli.Peer)
+    answers = iter([{"id": 7, "status": "sent"}, {"error": "Not sent (rate_limited): You have already sent ..."}])
+    peer.call = lambda tool, **args: next(answers)
+    assert peer.send(to="bench", kind="fyi", text="x")["id"] == 7
+    with pytest.raises(RuntimeError, match="rate_limited"):
+        peer.send(to="bench", kind="question", text="y")
