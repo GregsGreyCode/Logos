@@ -114,7 +114,9 @@ async function open(start, phone = true) {
   await go('#/agents/gary/vault');
   ok(await card.count() === 1 && (await card.innerText()).includes('Pin to keep'), 'its Vault has a card of its own');
   await tap('Got it'); await page.waitForTimeout(300);
-  await go('#/agents/gary');
+  await go('#/agents/gary/routines/new');
+  ok(await card.count() === 0, 'nor does a routine’s builder');
+  await go('#/agents');
   ok(await card.count() === 1 && (await card.innerText()).includes('Routines'), 'and Routines still shows its cards on its own page');
   ok(errs.length === 0, `no page errors ${errs.join('|')}`);
   await ctx.close();

@@ -9,7 +9,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const WORDS = new Set(['Done', 'Failed', 'Queued', 'Stopped', 'Missed', 'Working…']);
 
 const desk = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
-await desk.goto(`${base}/#/agents/gary`); await desk.waitForTimeout(1800);
+await desk.goto(`${base}/#/brain/gary`); await desk.waitForTimeout(1800);      // (an agent page with its pill; Routines is one page for all since 7 Dec)
 await desk.locator('.agent-menu > summary').first().click();
 const items = (await desk.locator('.agent-menu-list a').allInnerTexts()).map((t) => t.replace(/[↗\s]+$/, ''));
 ok(items.includes('Activity'), `desktop: the agent's pill offers Activity (${items.join(', ')})`);

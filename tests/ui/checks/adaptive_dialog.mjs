@@ -116,9 +116,10 @@ for (const [label, opts, want] of SIZES) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const atBottom = async (sel) => { const b = await page.locator(sel).boundingBox(); return b && Math.abs(b.y + b.height - 844) <= 1.5; };
-  await page.goto(`${BASE}/#/agents/gary`); await page.waitForTimeout(1800);
-  await page.locator('button', { hasText: '+ New routine' }).tap(); await page.waitForTimeout(400);
-  ok(await atBottom('.ask-panel[aria-label="New routine"]') && await page.locator('.ask-panel[aria-label="New routine"] .dialog-grip').isVisible(), 'New routine: a sheet from the bottom');
+  await page.goto(`${BASE}/#/agents`); await page.waitForTimeout(1800);
+  await page.locator('.rc-new').tap(); await page.waitForTimeout(400);
+  await page.locator('.rc-kind-time').tap(); await page.waitForTimeout(600);
+  ok(await atBottom('.ask-panel[aria-label="New routine at a time"]') && await page.locator('.ask-panel[aria-label="New routine at a time"] .dialog-grip').isVisible(), 'New routine: a sheet from the bottom');
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   ok(await gone(page), 'New routine: Escape closes it');
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1800);

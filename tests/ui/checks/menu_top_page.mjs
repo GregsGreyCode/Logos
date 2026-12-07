@@ -14,7 +14,7 @@ const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 // (People took the admin back to the last person he had opened).
 const fromTo = [
   ['#/people/ann', 'People', '#/people'], ['#/settings/look', 'Settings', '#/settings'], ['#/chat/gary', 'Agents', '#/chat'],
-  ['#/brain/gary', 'Brain', '#/brain'], ['#/agents/gary', 'Routines', '#/agents'], ['#/lists/To%20do', 'Lists', '#/lists'],
+  ['#/brain/gary', 'Brain', '#/brain'], ['#/agents/gary/routines/new', 'Routines', '#/agents'], ['#/lists/To%20do', 'Lists', '#/lists'],
 ];
 for (const [sub, label, top] of fromTo) {
   await page.goto(`${BASE}/${sub}`); await page.waitForTimeout(1500);
@@ -36,11 +36,11 @@ await page.locator('.brain > .agent-bar .agent-menu > summary').click();
 ok((await page.locator('.brain > .agent-bar .agent-menu-list a').allInnerTexts()).map((t) => t.replace(/[↗\s]+$/, '')).join('|') === 'Chat|Brain|Vault|Routines|Activity|Settings', 'Brain: the pill offers Chat, Brain, Vault, Routines, Activity, Settings');
 await page.locator('.brain > .agent-bar .agent-menu-list a', { hasText: 'Chat' }).click(); await page.waitForTimeout(900);
 ok((await hash()) === '#/chat/gary', `Brain › Chat opens the agent's chat (${await hash()})`);
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/gary`); await page.waitForTimeout(1800);
-ok(await page.locator('.agents-page > .agent-bar .agent-menu > summary').isVisible(), 'Routines: the pill on a desktop, in the title band');
-// The band is the one agent bar (UI review, 28 Nov): the agent's name and the pill share it.
-const pill = await page.locator('.agents-page > .agent-bar .agent-menu > summary').boundingBox(), t = await page.locator('.agents-page > .agent-bar .agent-bar-switch').boundingBox();
-ok(pill.y < 60 && t.y < 60, `Routines: the pill and the agent's name share the band (pill y=${Math.round(pill.y)}, name y=${Math.round(t.y)})`);
+// The agent pill's Routines opens the one Routines page, filtered to that agent (7 Dec).
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/brain/gary`); await page.waitForTimeout(1800);
+await page.locator('.brain > .agent-bar .agent-menu > summary').click(); await page.waitForTimeout(300);
+await page.locator('.brain > .agent-bar .agent-menu-list a', { hasText: 'Routines' }).click(); await page.waitForTimeout(1500);
+ok((await hash()) === '#/agents?agent=gary' && await page.locator('.rc-chip[aria-pressed=true]').textContent() === "Gary's agent", `Brain › Routines opens Routines filtered to the agent (${await hash()})`);
 // Phone: the bottom bar and the account sheet.
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 const ph = await ctx.newPage();
@@ -58,7 +58,7 @@ for (const [sub, view, top] of [['#/chat/gary', 'chat', '#/chat'], ['#/lists/To%
   await ph.locator(`.tabbar a[data-view="${view}"]`).tap(); await ph.waitForTimeout(900);
   ok((await phash()) === top, `phone: the ${view} tab from Home, after ${sub}, opens ${top} (${await phash()})`);
 }
-for (const [sub, view, top] of [['#/people/ann', 'people', '#/people'], ['#/settings/look', 'settings', '#/settings'], ['#/agents/gary', 'agents', '#/agents']]) {
+for (const [sub, view, top] of [['#/people/ann', 'people', '#/people'], ['#/settings/look', 'settings', '#/settings'], ['#/agents/gary/routines/new', 'agents', '#/agents']]) {
   await ph.goto(`${BASE}/${sub}`); await ph.waitForTimeout(1800);
   await ph.locator('.tabbar a[data-view="home"]').tap(); await ph.waitForTimeout(900);
   await ph.locator('#acct-btn').tap(); await ph.waitForTimeout(500);

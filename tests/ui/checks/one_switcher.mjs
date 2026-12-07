@@ -1,6 +1,6 @@
 // One agent bar on every agent screen (UI review, recommendation 6, 28 Nov): as Home Assistant's one top bar, the same
 // ‹ back, name ▾ (the agents, then the groups) and view pill in the same place in an agent's chat, its Brain, Routines and
-// Settings, and in a group (its picture and members in the name, no views: its ≡ where the pill is). Desktop and phone.
+// Settings, and in a group (7 Dec: Routines is one page for every agent now, so its Activity stands in for it) (its picture and members in the name, no views: its ≡ where the pill is). Desktop and phone.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -8,7 +8,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const out = process.argv[2] || '.';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}/`;
 const GROUP = '#/chat/household/group/' + encodeURIComponent('!group:test');
-const SCREENS = [['chat', '#/chat/gary', 'Chat'], ['brain', '#/brain/gary', 'Brain'], ['routines', '#/agents/gary', 'Routines'],
+const SCREENS = [['chat', '#/chat/gary', 'Chat'], ['brain', '#/brain/gary', 'Brain'], ['activity', '#/agents/gary/activity', 'Activity'],
   ['settings', '#/agents/gary/settings', 'Settings'], ['group', GROUP, null]];
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const near = (a, b, d = 2) => a != null && b != null && Math.abs(a - b) <= d;
@@ -70,8 +70,8 @@ for (const [tag, opts] of [
     ok(ticked.length === 1 && ticked[0] === (view ? "Gary's agent" : 'Household Group'), `${tag} ${name}: the one you are in is ticked (${ticked})`);
     const box = await pop.boundingBox();
     ok(box && box.x >= 0 && box.x + box.width <= opts.viewport.width, `${tag} ${name}: the list fits on the screen`);
-    if (name === 'routines') await page.screenshot({ path: `${out}/one-switcher-${tag}-routines-open.png` });
-    const want = { chat: '#/chat/household', brain: '#/brain/household', routines: '#/agents/household', settings: '#/agents/household/settings', group: '#/chat/household' }[name];
+    if (name === 'activity') await page.screenshot({ path: `${out}/one-switcher-${tag}-activity-open.png` });
+    const want = { chat: '#/chat/household', brain: '#/brain/household', activity: '#/agents/household/activity', settings: '#/agents/household/settings', group: '#/chat/household' }[name];
     await pop.locator('.switch-item', { hasText: 'Household agent' }).click(); await page.waitForTimeout(1200);
     ok(await page.evaluate(() => location.hash) === want, `${tag} ${name}: picking an agent keeps you in the same view (${await page.evaluate(() => location.hash)})`);
   }

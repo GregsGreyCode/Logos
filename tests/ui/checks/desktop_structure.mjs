@@ -6,7 +6,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 const widths = new Set(); const bands = {};
-for (const hash of ['#/home', '#/chat', '#/noticeboard', '#/brain/gary', '#/agents/gary', '#/settings', '#/people']) {
+for (const hash of ['#/home', '#/chat', '#/noticeboard', '#/brain/gary', '#/agents', '#/settings', '#/people']) {
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/` + hash); await page.waitForTimeout(1800);
   widths.add(Math.round((await page.locator('.nav').boundingBox()).width));
   bands[hash] = await page.evaluate(() => { const h = [...document.querySelectorAll('#view h1')].find((e) => e.offsetParent && e.getBoundingClientRect().top < 60);

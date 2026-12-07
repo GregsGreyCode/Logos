@@ -10,8 +10,9 @@ ok(!/Changed \./.test(foot), `brain footer reads well: "${foot}"`);
 const heads = await page.$$eval('.tree-head', (els) => els.map((e) => { const l = e.querySelector('.label').getBoundingClientRect(), b = e.querySelector('.tree-add')?.getBoundingClientRect(); return b ? Math.abs((l.top + l.height / 2) - (b.top + b.height / 2)) : 0; }));
 ok(heads.every((d) => d <= 3), `each + level with its heading (${heads.map(Math.round)})`);
 await page.screenshot({ path: process.argv[2] + '/desk/b2-brain.png' });
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents/gary`); await page.waitForTimeout(2000);
-const cards = await page.locator('.agent-cards').boundingBox(), list = await page.locator('.routines').boundingBox();
-ok(Math.abs(cards.x - list.x) <= 2 && cards.height <= 56, `routines: the picker is a row of small tabs, in line with the list (${Math.round(cards.height)} px tall)`);
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents`); await page.waitForTimeout(2000);
+// (7 Dec: one page for every agent; whose routines is a row of chips, in line with the list under it.)
+const chips = await page.locator('.rc-filter').boundingBox(), list = await page.locator('.rc-lists').boundingBox();
+ok(chips && list && Math.abs(chips.x - list.x) <= 2 && chips.height <= 56, `routines: the agent filter is one row of small chips, in line with the list (${chips && Math.round(chips.height)} px tall)`);
 await page.screenshot({ path: process.argv[2] + '/desk/b2-routines.png' });
 await browser.close();
