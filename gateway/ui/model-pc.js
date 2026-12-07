@@ -33,6 +33,15 @@ export function pcStatus(v, now = Date.now() / 1000) {
   return { level: 'up', text: `${v.running ? 'Running' : 'The model server is starting'} with these settings (heard ${ago})` };
 }
 
+// The PC's watcher is not the version Logos serves. A watcher from version 4 fetches the new one by itself within
+// seconds; an older one, or one that could not, needs the setup line once more (gateway/model_pc.py _watcher_state).
+export function watcherWords(v) {
+  if (v.watcher_state === 'updating') return `The PC's watcher is updating itself (version ${v.watcher} to ${v.watcher_served}).`;
+  if (v.watcher_state !== 'old') return '';
+  const has = v.watcher ? `It is version ${v.watcher}; Logos serves version ${v.watcher_served}.` : `Logos serves version ${v.watcher_served}.`;
+  return `The PC's watcher is old: run the setup line again (Link again makes a new one). ${has}${v.watcher_error ? ` The PC said: ${v.watcher_error}` : ''}`;
+}
+
 export function modelWords(m) {
   return [`${count(m.window)}-token window`, m.parallel === 1 ? 'one reply at a time' : `${m.parallel} slots`,
     `thinking: ${THINKING[m.thinking] || m.thinking}`,
@@ -186,6 +195,8 @@ export function modelPcCard(v, repaint) {
       h('div', { class: 'card-title' }, h('h2', {}, 'Models on the PC ', aboutCard.btn), h('span', { class: `status ${st.level}` }, st.text)),
       aboutCard.more,
       v.error ? h('div', { class: 'notice' }, `The PC left out: ${v.error}`) : null,
+      v.watcher_state === 'old' ? h('div', { class: 'notice pc-watcher' }, watcherWords(v)) : null,
+      v.watcher_state === 'updating' ? h('p', { class: 'when pc-watcher' }, watcherWords(v)) : null,
       v.linked && !v.models.length ? h('p', { class: 'when' }, 'No models here yet.') : null,
       rows.length ? h('ul', { class: 'pc-models' }, rows) : null,
       (v.downloads || []).length ? h('ul', { class: 'pc-models pc-downloads' }, v.downloads.map((d) => h('li', { class: 'pc-model' },

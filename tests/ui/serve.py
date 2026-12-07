@@ -237,7 +237,7 @@ def _model_pc():
     one = lambda mid, **kw: {'id': mid, 'model': lib + r'\Model-A-Q4_K_M.gguf', 'mmproj': lib + r'\mmproj-Model-A.gguf', 'window': 135168,
                              'parallel': 1, 'gpu_layers': 99, 'n_cpu_moe': 25, 'kv_cache': 'q8_0', 'thinking': 'default', **kw}
     return {'linked': True, 'since': 1796500000, 'revision': 'aaaa', 'heard': True, 'seen_at': _time.time() - 6, 'applied': True,
-            'running': True, 'game': '', 'error': '', 'watcher': '2',
+            'running': True, 'game': '', 'error': '', 'watcher': '4', 'watcher_served': '4', 'watcher_state': '', 'watcher_error': '',
             'models': [one('example/model-a'), one('example/model-a-low', thinking='low')],
             'files': [{'path': lib + r'\Model-A-Q4_K_M.gguf', 'size': 21 * 2**30}, {'path': lib + r'\mmproj-Model-A.gguf', 'size': 9 * 2**28},
                       {'path': lib + r'\Model-B-Q4_K_M.gguf', 'size': 17 * 2**30}, {'path': lib + r'\mmproj-Model-B.gguf', 'size': 9 * 2**28}],

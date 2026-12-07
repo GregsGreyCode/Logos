@@ -195,6 +195,11 @@ def pc(args):
         state = "a game is running, the model is off" if v["game"] else ("llama-swap running" if v["running"] else "llama-swap not running")
         print(f"PC heard {ago} s ago ({state}); settings {'applied' if v['applied'] else 'not applied yet'}"
               + ("" if v["heard"] else "; QUIET: is the watcher running?"))
+        if v.get("watcher_state") == "updating":
+            print(f"the PC's watcher is updating itself (version {v['watcher']} to {v['watcher_served']})")
+        elif v.get("watcher_state") == "old":
+            print(f"the PC's watcher is old (version {v['watcher'] or '?'}, Logos serves {v['watcher_served']}): run the setup line again"
+                  + (f"; the PC said: {v['watcher_error']}" if v.get("watcher_error") else ""))
     for d in v.get("downloads") or []:
         print(f"  downloading {d['name']}: {d['got'] / 2**30:.1f} of {d['size'] / 2**30:.1f} GB ({d['state']})")
         if v["error"]:

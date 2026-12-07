@@ -1,5 +1,6 @@
 """The model PC's settings kept in Logos: what is accepted, what the watcher is told, who may ask."""
 import asyncio
+import hashlib
 import re
 import stat
 from pathlib import Path
@@ -127,7 +128,10 @@ def test_the_api_admin_sets_the_watcher_reads_nobody_else(tmp_path, monkeypatch)
             r = await c.put("/api/v2/models/pc", json={"models": [{"id": "a", "model": GGUF, "thinking": "low"}]}, headers=h)
             assert r.status == 200 and (await r.json())["models"][0]["thinking"] == "low"
             got = await (await c.post(model_pc.SYNC_PATH, json={"running": True}, headers={"Authorization": f"Bearer {token}"})).json()
-            assert set(got) == {"models", "revision", "restart", "downloads"} and got["models"][0]["model"] == GGUF
+            assert set(got) == {"models", "revision", "restart", "downloads", "watcher"} and got["models"][0]["model"] == GGUF
+            assert set(got["watcher"]) == {"version", "sha256"}                    # a version and a hash, never script text
+            served = await c.get("/api/v2/model-pc/watch.ps1")                     # what the PC fetches is what the hash names
+            assert hashlib.sha256(await served.read()).hexdigest() == got["watcher"]["sha256"]
             assert (await (await c.post("/api/v2/models/pc/restart", headers=h)).json())["applied"] is False
             seen = await (await c.get("/api/v2/models/pc")).json()
             assert seen["heard"] and "token" not in seen and "hash" not in seen
@@ -287,6 +291,109 @@ def test_the_watcher_checks_what_it_is_asked_to_download():
     text = (Path(model_pc.__file__).resolve().parents[1] / "infra/gpu-pc/logos-gpu-watch.ps1").read_text()
     assert "https://huggingface.co/$repo/resolve/main/$file" in text       # one site, never an address from Logos
     assert "$repo -notmatch" in text and "$file -notmatch" in text and "Join-Path $ModelsDir $file" in text
+
+
+# ── the watcher keeps itself current (7 Dec) ────────────────────────────────
+
+WATCH = REPO / "infra" / "gpu-pc" / "logos-gpu-watch.ps1"
+
+
+def test_the_served_watchers_version_is_read_from_its_version_line(tmp_path):
+    assert model_pc.watcher_version("# a\n$Version  = '12'   # told to Logos\n") == "12"
+    assert model_pc.watcher_version("# a\r\n$Version = '4'\r\n") == "4"
+    assert model_pc.watcher_version("    if ($x) { $Version = '9' }\n") == ""        # only the line that sets it
+    assert model_pc.watcher_version("$Version = 'x; calc'\n") == "" and model_pc.watcher_version("") == ""
+    served = model_pc.served_watcher()
+    assert served == {"version": "4", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
+    f = tmp_path / "w.ps1"
+    f.write_bytes(b"# w\r\n$Version = '7'\r\n")
+    assert model_pc.served_watcher(f) == {"version": "7", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+    f.write_bytes(b"# w\r\n$Version = '10'\r\n")                                    # the file changed: read again
+    assert model_pc.served_watcher(f)["version"] == "10"
+    f.write_bytes(b"# no version here\n")
+    assert model_pc.served_watcher(f) == {"version": "", "sha256": ""}               # nothing to update to
+    assert model_pc.served_watcher(tmp_path / "missing.ps1") == {"version": "", "sha256": ""}
+    assert model_pc.served_watcher() == served
+
+
+def test_the_answer_names_the_served_watcher_and_nothing_to_run(tmp_path):
+    p = _linked(tmp_path)
+    want = model_pc.sync({"watcher": "3"}, p)
+    assert want["watcher"] == model_pc.served_watcher() and len(want["watcher"]["sha256"]) == 64
+    assert set(want) == {"models", "revision", "restart", "downloads", "watcher"}
+
+
+def _serving(monkeypatch, version):
+    monkeypatch.setattr(model_pc, "served_watcher", lambda file=None: {"version": version, "sha256": "0" * 64 if version else ""})
+
+
+def _call(p, monkeypatch, at, **body):
+    monkeypatch.setattr(model_pc.time, "time", lambda: at)
+    model_pc.sync(body, p)
+
+
+def test_the_view_says_when_the_pcs_watcher_is_not_the_one_served(tmp_path, monkeypatch):
+    p = _linked(tmp_path)
+    _serving(monkeypatch, "5")
+    t = 1_800_000_000
+    _call(p, monkeypatch, t, watcher="5")
+    v = model_pc.view(p, now=t)
+    assert v["watcher"] == "5" and v["watcher_served"] == "5" and v["watcher_state"] == "" and v["watcher_error"] == ""
+    # Versions 1 to 3 (and one that names none) cannot update themselves: old at once.
+    for old in ("3", "1", "", "x"):
+        _call(p, monkeypatch, t, watcher=old)
+        assert model_pc.view(p, now=t)["watcher_state"] == "old", old
+    # Version 4 can: updating for a few minutes of calls that follow one another, old after.
+    for dt in range(0, model_pc.UPDATING_FOR + 40, 10):
+        _call(p, monkeypatch, t + dt, watcher="4")
+        assert model_pc.view(p, now=t + dt)["watcher_state"] == ("updating" if dt <= model_pc.UPDATING_FOR else "old"), dt
+    late = t + model_pc.UPDATING_FOR + 30
+    assert model_pc.view(p, now=late + model_pc.QUIET_AFTER + 1)["watcher_state"] == ""    # a quiet PC: that is said instead
+    # The PC was off for a day: it gets its few minutes again.
+    _call(p, monkeypatch, late + 86400, watcher="4")
+    assert model_pc.view(p, now=late + 86400)["watcher_state"] == "updating"
+    # Logos now serves another version: the count starts again.
+    for dt in range(10, model_pc.UPDATING_FOR, 10):
+        _call(p, monkeypatch, late + 86400 + dt, watcher="4")
+    _serving(monkeypatch, "6")
+    _call(p, monkeypatch, late + 86400 + model_pc.UPDATING_FOR, watcher="4")
+    _call(p, monkeypatch, late + 86400 + model_pc.UPDATING_FOR + 10, watcher="4")
+    assert model_pc.view(p, now=late + 86400 + model_pc.UPDATING_FOR + 10)["watcher_state"] == "updating"
+    # It tried and could not: old, with what it said (cut to a line).
+    _call(p, monkeypatch, t, watcher="4", update_error="the file fetched does not have the sha256 Logos named" + "x" * 500)
+    v = model_pc.view(p, now=t)
+    assert v["watcher_state"] == "old" and v["watcher_error"].startswith("the file fetched") and len(v["watcher_error"]) == 300
+    # Updated: nothing more to say.
+    _call(p, monkeypatch, t, watcher="6")
+    assert model_pc.view(p, now=t)["watcher_state"] == "" and "behind" not in model_pc.load(model_pc.seen_path(p))
+    # No watcher file to serve: nothing is said, and the answer names no version.
+    _serving(monkeypatch, "")
+    _call(p, monkeypatch, t, watcher="3")
+    assert model_pc.view(p, now=t)["watcher_state"] == ""
+
+
+def test_the_watcher_updates_itself_only_from_the_hashed_file_and_never_in_a_loop():
+    """The PowerShell side is not run here; these hold it to what the Logos side and the docs promise."""
+    ps = WATCH.read_text()
+    assert ps.startswith("# logos-gpu-watch.ps1:") and "'^# logos-gpu-watch\\.ps1:'" in ps     # the first line it checks for
+    assert "update_error = [string]$script:UpdateError" in ps
+    update = ps.split("function Update-Watcher {")[1].split("function Sync-Logos")[0]
+    assert "$script:LogosUrl + '/api/v2/model-pc/watch.ps1'" in update and "Authorization" not in update   # public path, no token sent
+    assert "Get-FileHash -LiteralPath $new -Algorithm SHA256" in update and "$got -ne $sha" in update
+    assert update.index("$got -ne $sha") < update.index("Move-Item -LiteralPath $new -Destination $Self")   # checked before it replaces
+    assert "if ($v -eq $Version)" in update and "if ($says -eq $Version)" in update   # the same version: nothing to do
+    assert "Parser]::ParseFile($new" in update                                       # a file that does not parse is not put in place
+    assert '$previous = "$Self.previous"' in update and "Copy-Item -LiteralPath $Self -Destination $previous" in update
+    assert update.count("-lt 3600") == 2 and "Read-Json $UpdateFile" in update        # once an hour, also across restarts
+    assert update.index("Write-Update $sha $false") < update.index("Invoke-WebRequest")   # the try is noted before it is made
+    # Logos's answer gives a version and a hash; no text from it is ever run.
+    assert "$want.watcher" in ps and "Invoke-Expression" not in ps and "iex " not in ps and "-EncodedCommand" not in ps
+    assert "[scriptblock]" not in ps.lower() and "-Command" not in ps
+    # One watcher at a time, and the restart goes through the scheduled task.
+    assert ps.count("Global\\LogosGpuWatch") == 2 and "another watcher is running: this one stops" in ps
+    assert "schtasks /Run /TN $Task" in ps and "-WatcherPid $PID" in ps
+    setup = (WATCH.parent / "logos-pc-setup.ps1").read_text()
+    assert "logos-gpu-restart.ps1" in setup                                          # the setup stops a restart in progress too
 
 
 def test_a_model_server_that_says_nothing_is_found_out_in_a_second():
