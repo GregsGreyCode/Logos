@@ -155,4 +155,5 @@ if __name__ == "__main__":
     try:
         {"save": save, "restore": restore, "origin": origin, "remember": remember}[sys.argv[1]]()
     except Exception as e:          # never fail `up`; the job then simply starts fresh
-        print(f"{'job origins not set' if sys.argv[1:2] == ['origin'] else 'monitor state not carried'}: {type(e).__name__}: {e}")
+        what = {"origin": "job origins not set", "remember": "last runs not kept"}.get(sys.argv[1] if sys.argv[1:] else "", "monitor state not carried")
+        print(f"{what}: {type(e).__name__}: {e}")

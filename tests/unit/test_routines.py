@@ -587,3 +587,21 @@ def test_the_kinds_in_the_docs_are_the_kinds_in_the_code():
     doc = (REPO / "docs/routines.md").read_text()
     for kind in list(ro.TRIGGERS) + list(ro.STEPS):
         assert f"`{kind}`" in doc
+
+
+def test_a_kept_last_run_is_given_only_to_logos_own_jobs():
+    """7 Dec: a job Logos made again takes its last run from the agent's kept file; one someone asked for that reuses
+    an old name ("reminder") has not run, and says so."""
+    from gateway import routines_api
+    listing = ("Scheduled jobs:\n"
+               "  aaaaaaaaaaaa [active]\n    Name:      weekly-digest\n    Schedule:  40 18 * * 0\n"
+               "  bbbbbbbbbbbb [active]\n    Name:      reminder\n    Schedule:  once\n")
+    kept = '{"weekly-digest": {"last_run_at": "2026-12-06T18:40:00+00:00", "last_status": "ok"}, ' \
+           '"reminder": {"last_run_at": "2026-11-30T18:00:00+00:00", "last_status": "ok"}}'
+
+    class Runtime:
+        def sbx(self, name, script, input=None):
+            return kept if "last_runs" in script else listing
+    jobs = {j["name"]: j for j in routines_api._jobs(Runtime(), "gary")}
+    assert jobs["weekly-digest"]["last_run"].startswith("2026-12-06T18:40") and jobs["weekly-digest"]["last_ok"]
+    assert jobs["reminder"]["last_run"] is None

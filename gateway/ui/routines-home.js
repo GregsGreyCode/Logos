@@ -75,10 +75,9 @@ const REPEATS = [['daily', 'Every day'], ['weekdays', 'Weekdays'], ['weekends', 
 const isoDay = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 export function whenOf(s) {
   s = s || {};
-  if (s.kind === 'once' && s.run_at) {
-    const d = new Date(s.run_at);
-    if (!Number.isNaN(d.getTime())) return { repeat: 'once', time: hm(d), date: isoDay(d) };
-  }
+  // As the agent's clock says it, like a cron line's time: the agent reads the time sent back on its own clock.
+  const at = s.kind === 'once' && String(s.run_at || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+  if (at) return { repeat: 'once', time: `${at[2]}:${at[3]}`, date: at[1] };
   const m = s.kind === 'cron' && String(s.expr || '').match(/^(\d{1,2}) (\d{1,2}) \* \* (\S+)$/);
   if (m) {
     const time = `${two(m[2])}:${two(m[1])}`;
@@ -294,7 +293,7 @@ export async function routinesHome(root) {
     return '';
   }
   const timeField = (label, value) => h('label', { class: 'routine-field' }, h('span', { class: 'when' }, label),
-    h('input', { type: 'time', value, step: '300', 'aria-label': label }));
+    h('input', { type: 'time', value, step: '60', 'aria-label': label }));
   // A built-in routine's times (the timed editor of before, in a sheet with Save: same fields, same route).
   function editBuiltIn(a, key, name) {
     const cfg = a.timed.built_in[key];
@@ -342,7 +341,7 @@ export async function routinesHome(root) {
     const repeat = h('select', { id: 'rj-repeat', 'aria-label': 'Repeats' },
       ...(was.repeat === 'custom' ? [h('option', { value: 'custom', selected: '' }, schedule(d.schedule.display || j.schedule))] : []),
       ...REPEATS.map(([v, w]) => h('option', { value: v, selected: v === was.repeat ? '' : null }, w)));
-    const timeIn = h('input', { type: 'time', id: 'rj-time', value: was.time || '09:00', step: '300', 'aria-label': 'Time' });
+    const timeIn = h('input', { type: 'time', id: 'rj-time', value: was.time || '09:00', step: '60', 'aria-label': 'Time' });
     const dateIn = h('input', { type: 'date', id: 'rj-date', value: was.date || isoDay(new Date(Date.now() + 86400000)), 'aria-label': 'Day' });
     const timeBox = h('label', { class: 'routine-field rj-time' }, h('span', { class: 'when' }, 'At'), timeIn);
     const dateBox = h('label', { class: 'routine-field rj-date' }, h('span', { class: 'when' }, 'On'), dateIn);

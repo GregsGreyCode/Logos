@@ -892,7 +892,7 @@ def routines_home():
 JOB_PROMPTS = {'5b621202444f': 'Ask Gary one question a day, to get to know him better.',
                'ea3114aa4471': 'Book a table for the birthday dinner.'}
 JOB_SCHED = {'5b621202444f': {'kind': 'cron', 'expr': '0 10 * * *', 'run_at': '', 'display': 'every day at 10am'},
-             'ea3114aa4471': {'kind': 'once', 'expr': '', 'run_at': '2026-11-27T09:00:00+00:00', 'display': 'once at 2026-11-27 09:00'}}
+             'ea3114aa4471': {'kind': 'once', 'expr': '', 'run_at': '2026-11-27T14:37:00+05:00', 'display': 'once at 2026-11-27 14:37'}}
 JOB_EDITS = []
 def job_detail(jid):
     job = next((j for j in (EXTRA.get('/api/v2/agents/gary/status') or {}).get('jobs', []) if j['id'] == jid), None)

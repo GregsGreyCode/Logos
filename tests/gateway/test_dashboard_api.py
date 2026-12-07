@@ -602,6 +602,9 @@ class StatusRuntime(Runtime):
 
     def sbx(self, name, script, input=None):
         self.scripts.append((name, script))
+        if script.endswith("/opt/hermes/.venv/bin/python -"):      # Run now: queued for the next tick
+            self.inputs = getattr(self, "inputs", []) + [input]
+            return '{"ok": true}'
         if script == "python3 -":                                   # a job read or changed (routines, 7 Dec)
             self.inputs = getattr(self, "inputs", []) + [input]
             if "'cron', 'edit'" in input:
@@ -702,7 +705,10 @@ def test_a_routine_someone_asked_for_is_read_and_changed_on_the_page(status):
     assert args == {"id": "ea3114aa4471", "name": "Book dinner", "schedule": "0 9 * * 1-5", "prompt": "Book it; it's \"fine\"."}
     assert go("u-gary", "POST", edit, body={"schedule": "2026-12-24T09:00"})[0] == 200
     assert go("u-gary", "POST", "/api/v2/agents/gary/jobs/ea3114aa4471/run") == (200, {"ok": True})
-    assert rt.scripts[-1] == ("gary", "export HERMES_HOME=/opt/data; hermes cron run ea3114aa4471")
+    assert rt.scripts[-1] == ("gary", "export HERMES_HOME=/opt/data; /opt/hermes/.venv/bin/python -")
+    assert "trigger_job('ea3114aa4471')" in rt.inputs[-1]                          # queued, not run there and then
+    for own in ("weekly-digest", "Weekly-Digest extra", "brain-commit"):          # never one of Logos's own names
+        assert go("u-gary", "POST", edit, body={"name": own})[0] == 400, own
 
 
 def test_the_household_agents_routines_are_changed_only_by_a_household_admin(status, monkeypatch):

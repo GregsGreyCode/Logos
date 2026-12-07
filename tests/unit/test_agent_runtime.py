@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import time
 
 import yaml
 import subprocess
@@ -1602,7 +1603,8 @@ def test_a_routine_change_puts_back_only_the_routine_jobs(repo, monkeypatch):
                "  aaaaaaaaaaaa [active]\n    Name:      morning-briefing\n"
                "  bbbbbbbbbbbb [active]\n    Name:      weekly-digest\n"
                "  cccccccccccc [active]\n    Name:      brain-commit\n"
-               "  dddddddddddd [active]\n    Name:      daily-question\n")
+               "  dddddddddddd [active]\n    Name:      daily-question\n"
+               "  eeeeeeeeeeee [active]\n    Name:      weekly-digest\n")          # twice, left by a fault (7 Dec)
 
     class Runner(FakeRunner):
         def run(self, argv, *, input=None, text=True):
@@ -1618,11 +1620,33 @@ def test_a_routine_change_puts_back_only_the_routine_jobs(repo, monkeypatch):
     r.refresh_routines("gary")
     scripts = [c[-1] for c in runner.calls if c[:3] == ["openshell", "sandbox", "exec"]]
     removed = [s.split()[-1] for s in scripts if "cron remove" in s]
-    assert removed == ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]                 # not brain-commit, not daily-question
+    assert removed == ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "eeeeeeeeeeee"]   # both copies; not brain-commit, daily-question
     created = [s for s in scripts if "cron create" in s]
     assert any("--name morning-briefing " in s and '"45 6 * * 1-5"' in s for s in created)
     assert any("--name weekly-digest " in s and '"0 19 * * 5"' in s for s in created)
     assert not any("brain-commit" in s or "noticeboard" in s for s in created)
+
+
+def test_routine_jobs_are_put_back_one_at_a_time_per_agent(repo, monkeypatch):
+    """7 Dec review: two quick changes put back side by side could leave a job twice. The second waits its turn."""
+    import threading
+    r = rt(repo, FakeRunner(LISTING))
+    inside, most, gate = [0], [0], threading.Lock()
+
+    def slow(name):
+        with gate:
+            inside[0] += 1; most[0] = max(most[0], inside[0])
+        time.sleep(0.05)
+        with gate:
+            inside[0] -= 1
+        return {}
+    monkeypatch.setattr(r, "load", slow)
+    for m in ("install_briefing", "install_digest", "install_changes"):
+        monkeypatch.setattr(r, m, lambda *a: None)
+    workers = [threading.Thread(target=r.refresh_routines, args=("gary",)) for _ in range(3)]
+    [w.start() for w in workers]
+    [w.join() for w in workers]
+    assert most[0] == 1
 
 
 class TestStopStart:

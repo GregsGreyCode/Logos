@@ -1417,8 +1417,11 @@ async def handle_routines(request: web.Request) -> web.Response:
     # indicate it's saved or exit" while it waited), so that goes on after; an agent not running takes the choice
     # when it next starts.
     def put_back() -> None:
-        if before is not None:
-            refresh_moved_briefings(runtime, name, before)
+        try:
+            if before is not None:
+                refresh_moved_briefings(runtime, name, before)
+        except Exception as e:
+            logger.warning("routines: other agents' briefings after %s's change: %s", name, e)
         try:
             runtime.refresh_routines(name)
         except Exception as e:
@@ -1467,6 +1470,22 @@ _JOB_EDIT = ("import json, os, subprocess\na = json.loads({args})\nargv = ['herm
              "for k in ('name', 'schedule', 'prompt'):\n    if k in a: argv += ['--' + k, a[k]]\n"
              "p = subprocess.run(argv, capture_output=True, text=True, env=dict(os.environ, HERMES_HOME='/opt/data'))\n"
              "print(json.dumps({{'rc': p.returncode, 'out': (p.stdout + p.stderr)[-400:]}}))\n")
+
+
+def _own_job_name(title: str) -> bool:
+    """Whether a name would pass for one of Logos's own jobs (7 Dec review: a routine renamed "weekly-digest" was taken
+    for the digest). Logos finds its jobs by the first word of a name (agent_runtime.named_jobs), in any case here."""
+    from gateway import agent_runtime as ar
+    first = title.split()[0].lower() if title.split() else ""
+    return first in MANAGED or first in ar.MANAGED_JOBS or first in JOB_LABELS
+
+
+# Run inside the agent: a job queued for the scheduler's next tick, so the request does not wait for the run
+# (`hermes cron run` runs it there and then: minutes, holding the page).
+_JOB_TRIGGER = ("import json\nfrom cron.jobs import trigger_job\ntry:\n    j = trigger_job({id})\n"
+                "    print(json.dumps({{'ok': bool(j)}}))\nexcept ValueError as e:\n"
+                "    print(json.dumps({{'ok': False, 'why': str(e)}}))\n")
+HERMES_PYTHON = "export HERMES_HOME=/opt/data; /opt/hermes/.venv/bin/python -"
 
 
 def _last_json(out: str) -> Any:
@@ -1537,6 +1556,8 @@ async def handle_job_edit(request: web.Request) -> web.Response:
         title = str(body["name"] or "").strip()
         if not title or len(title) > JOB_NAME_MAX or any(c in title for c in "\r\n\t"):
             return web.json_response({"error": "invalid_name", "message": f"Give it a name of up to {JOB_NAME_MAX} characters."}, status=400)
+        if _own_job_name(title):
+            return web.json_response({"error": "invalid_name", "message": "That name is one of Logos's own. Pick another."}, status=400)
         args["name"] = title
     if "schedule" in body:
         when = str(body["schedule"] or "").strip()
@@ -1569,7 +1590,8 @@ async def handle_job_edit(request: web.Request) -> web.Response:
 
 async def handle_job_action(request: web.Request) -> web.Response:
     """POST /api/v2/agents/{name}/jobs/{job}/{pause|resume|remove|run} — for jobs people asked their agent
-    for. Logos's own jobs are changed on the Routines page, not here. ``run``: once, at the scheduler's next tick."""
+    for. Logos's own jobs are changed on the Routines page, not here. ``run``: once, at the scheduler's next tick
+    (queued, not waited for)."""
     import re as _re
     name, info, user = await _agent_or_404(request)
     job_id, action = request.match_info["job"], request.match_info["action"]
@@ -1586,7 +1608,12 @@ async def handle_job_action(request: web.Request) -> web.Response:
             return web.json_response({"error": "not_found"}, status=404)
         if job["managed"]:
             return web.json_response({"error": "managed", "message": "That one is part of how the agent works."}, status=400)
-        await asyncio.to_thread(runtime.sbx, name, f"{hermes} {action} {job_id}")
+        if action == "run":
+            out = _last_json(await asyncio.to_thread(runtime.sbx, name, HERMES_PYTHON, _JOB_TRIGGER.format(id=repr(job_id))))
+            if not (isinstance(out, dict) and out.get("ok")):
+                return web.json_response({"error": "refused", "message": "That one has finished. Ask the agent for it again."}, status=400)
+        else:
+            await asyncio.to_thread(runtime.sbx, name, f"{hermes} {action} {job_id}")
     except Exception as e:
         logger.warning("job %s: %s: %s", action, name, e)
         return web.json_response({"error": "agent_unreachable", "message": "Could not reach the agent."}, status=503)

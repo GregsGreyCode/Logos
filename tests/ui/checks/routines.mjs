@@ -71,7 +71,9 @@ for (const phone of [true, false]) {
     `${n}: Weekdays 09:00 saved as a time only, and the sheet closes (${JSON.stringify(edits)})`);
   ok(await card('Daily question').locator('.rc-saved').count() === 1, `${n}: the card says Saved`);
   await tap(card('Birthday restaurant booking').locator('.rc-open')); await page.waitForSelector('.rj-sheet');
-  ok(await page.inputValue('#rj-repeat') === 'once' && await page.locator('.rj-date').isVisible(), `${n}: a once-only one opens as Once, with its day`);
+  ok(await page.inputValue('#rj-repeat') === 'once' && await page.locator('.rj-date').isVisible() && await page.inputValue('#rj-date') === '2026-11-27',
+    `${n}: a once-only one opens as Once, with its day`);
+  ok(await page.inputValue('#rj-time') === '14:37', `${n}: its time as the agent's clock says it, any minute (not this browser's zone)`);
   await page.fill('#rj-what', `Book a table for six (${n}).`);
   await tap(page.locator('.rj-sheet .rj-run')); await page.waitForTimeout(300);
   ok(/runs it in the next minute/.test(await page.locator('.rj-sheet .fs-msg').textContent()), `${n}: Run now says when`);

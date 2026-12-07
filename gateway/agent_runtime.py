@@ -25,6 +25,7 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -359,6 +360,17 @@ class SubprocessRunner:
 # morning briefing, the weekly digest and the daily changes. Their choices are kept beside Logos's other
 # state, outside git, and laid over each agent's definition whenever it is loaded, so a deploy keeps them.
 ROUTINE_KEYS = ("briefing", "digest", "changes")
+# One putting back of an agent's routine jobs at a time (7 Dec review: two quick changes ran side by side and could
+# leave the digest twice, since each removed the old job and then made its own).
+_ROUTINE_LOCKS: dict = {}
+_ROUTINE_LOCKS_GUARD = threading.Lock()
+
+
+def _routine_lock(name: str) -> threading.Lock:
+    with _ROUTINE_LOCKS_GUARD:
+        return _ROUTINE_LOCKS.setdefault(name, threading.Lock())
+
+
 ROUTINE_JOBS = ("morning-briefing", "morning-briefing-check", "morning-briefing-weekend",
                 "morning-briefing-weekend-check", "weekly-digest", "changes-daily", "changes-week", "changes-check")
 
@@ -1417,15 +1429,20 @@ class AgentRuntime:
 
     def job_ids(self, name: str) -> dict[str, str]:
         """Map cron job name -> id from `hermes cron list`."""
-        ids, last = {}, None
+        return dict(self.named_jobs(name))
+
+    def named_jobs(self, name: str) -> list[tuple[str, str]]:
+        """(cron job name, id) for every job `hermes cron list` shows, two of one name included."""
+        out, last = [], None
         for line in self.sbx(name, f"{HERMES} cron list").splitlines():
             m = re.match(r"\s+([0-9a-f]{8,})\s+\[", line)
             if m:
                 last = m.group(1)
             m = re.match(r"\s+Name:\s+(\S+)", line)
             if m and last:
-                ids[m.group(1)] = last
-        return ids
+                out.append((m.group(1), last))
+                last = None
+        return out
 
     def install_digest(self, name: str, agent: Mapping[str, Any], tz: str) -> None:
         """Sunday evening: what the brain learned this week, sent to the person (a routine)."""
@@ -1475,17 +1492,20 @@ class AgentRuntime:
 
     def refresh_routines(self, name: str) -> list:
         """Put the routine jobs back as the agent's definition and people's choices now say, without
-        touching anything else (the dashboard calls this after a change). Returns the job names."""
-        agent = self.load(name)
-        tz = agent.get("timezone", "UTC")
-        self.sbx(name, f"{HERMES_PY} remember")     # their last runs, kept for the Routines page (7 Dec)
-        for job, jid in self.job_ids(name).items():
-            if job in ROUTINE_JOBS:
-                self.sbx(name, f"{HERMES} cron remove {jid}")
-        self.install_briefing(name, agent, tz)
-        self.install_digest(name, agent, tz)
-        self.install_changes(name, agent, tz)
-        return sorted(j for j in self.job_ids(name) if j in ROUTINE_JOBS)
+        touching anything else (the dashboard calls this after a change). Returns the job names. One at a time per
+        agent, reading the choices once it is its turn; every copy of a routine job goes (one left twice by an
+        earlier fault included)."""
+        with _routine_lock(name):
+            agent = self.load(name)
+            tz = agent.get("timezone", "UTC")
+            self.sbx(name, f"{HERMES_PY} remember")     # their last runs, kept for the Routines page (7 Dec)
+            for job, jid in self.named_jobs(name):
+                if job in ROUTINE_JOBS:
+                    self.sbx(name, f"{HERMES} cron remove {jid}")
+            self.install_briefing(name, agent, tz)
+            self.install_digest(name, agent, tz)
+            self.install_changes(name, agent, tz)
+            return sorted(j for j in self.job_ids(name) if j in ROUTINE_JOBS)
 
     def has_permission_job(self, agent: Mapping[str, Any], job: str) -> bool:
         """Whether this agent's definition gives it this routine at all (one of permission_table.JOB_CELLS' jobs)."""
