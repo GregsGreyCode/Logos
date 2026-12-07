@@ -246,7 +246,10 @@ What every area shares:
   log of the last 50 changes, `{at, by, agent, cell, from, to}`. A cell that is not in it is what the agent's
   definition gives. No file at all is exactly the behaviour before stage 2: each service's config is
   byte for byte the same (unit tests pin this, per service). It is written atomically (a temporary file, then a
-  rename) and the one before is kept as `<household>.json.bak`. Setting a cell back to its definition's
+  rename); the one before is kept as `<household>.json.bak` and what was written as `<household>.json.good`. A table
+  that is there and cannot be read (a slip in a hand edit) opens nothing (7 Dec): what is enforced is its last good
+  copy (`.good`, else `.bak`), every change is refused with "Nothing was changed: the permissions of this household
+  could not be read", and the log says so as an error. To mend it, copy `.good` over it. Setting a cell back to its definition's
   level removes the override. `gateway/permission_table.py`.
 - **Ceilings.** A cell can only be lowered. The most it may be set to is the level the agent's definition
   gives it now, so nothing here grants more than `calendar_host` can. On top of that, each cell lists the

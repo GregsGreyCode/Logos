@@ -117,10 +117,11 @@ class Unreadable(RuntimeError):
 _WARNED: set = set()        # the files already said to be unreadable, once each until they read again
 
 
-def _read(env: Mapping[str, str], hid: str) -> Optional[Dict[str, Any]]:
+def _read(env: Mapping[str, str], hid: str, path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
     """The table as it is on disk, cleaned; None with no file. :class:`Unreadable` for one that is there and cannot
-    be read."""
-    path = _file(env, hid)
+    be read. ``path``: a copy of it to read instead (:func:`_last_good`)."""
+    main = path is None
+    path = path or _file(env, hid)
     try:
         raw = json.loads(path.read_text())
     except FileNotFoundError:
@@ -129,8 +130,22 @@ def _read(env: Mapping[str, str], hid: str) -> Optional[Dict[str, Any]]:
         raise Unreadable(hid) from e
     if not isinstance(raw, dict):
         raise Unreadable(hid)
-    _WARNED.discard(str(path))
+    if main:
+        _WARNED.discard(str(path))
     return _clean(raw)
+
+
+def _last_good(env: Mapping[str, str], hid: str) -> Optional[Dict[str, Any]]:
+    """The table as it was last saved, from the copies :func:`save` keeps beside it: ``<hid>.json.good`` (the same
+    as what was saved), else ``<hid>.json.bak`` (the one before that). None when neither can be read."""
+    for suffix in (".json.good", ".json.bak"):
+        try:
+            got = _read(env, hid, _file(env, hid).with_suffix(suffix))
+        except Unreadable:
+            continue
+        if got is not None:
+            return got
+    return None
 
 
 def load(env: Mapping[str, str], hid: str, strict: bool = False) -> Dict[str, Any]:
@@ -138,33 +153,49 @@ def load(env: Mapping[str, str], hid: str, strict: bool = False) -> Dict[str, An
 
     ``strict``, for whoever is about to save: a table that is there and cannot be read raises :class:`Unreadable`
     (7 Dec: it came back empty, the change was saved on top of it and every lowered cell of the household was gone,
-    the ``.bak`` one save later). Without it nothing is raised and such a table reads as empty, as before, with a
-    warning in the log once: what is enforced is then each agent's definition. Whether an unreadable table should
-    instead refuse everything is still to be decided by the owner; nothing here changes what the readers do."""
+    the ``.bak`` one save later).
+
+    Without it, for whoever enforces: a table that cannot be read is read from its last good copy, so what was
+    lowered stays lowered (the owner's decision, 7 Dec: an unreadable table must not open anything; before, it read
+    as empty and every agent of the household had what its definition says). Only with no copy either does it read
+    as empty, and the log says so as an error: the table names the agents it lowers, so without any copy there is
+    nothing to say whom to refuse."""
     try:
         return _read(env, hid) or {"agents": {}, "log": []}
     except Unreadable:
         if strict:
             raise
-        path = str(folder(env) / f"{hid}.json")
+        path = str(_file(env, hid))
+        kept = _last_good(env, hid)
         if path not in _WARNED:
             _WARNED.add(path)
-            logger.warning("permissions: %s cannot be read: this household's lowered permissions are NOT in force "
-                           "until it is put right (its last good copy may be %s.bak)", path, path)
-        return {"agents": {}, "log": []}
+            if kept is not None:
+                logger.error("permissions: %s cannot be read: its last good copy is in force, and nothing can be "
+                             "changed until it is put right (copy %s.good over it)", path, path)
+            else:
+                logger.error("permissions: %s cannot be read and no copy of it is kept: this household's lowered "
+                             "permissions are NOT in force until it is put right", path)
+        return kept or {"agents": {}, "log": []}
     except (OSError, ValueError):
         return {"agents": {}, "log": []}
 
 
+def _copy(src: Path, dst: Path) -> None:
+    tmp = dst.with_name(dst.name + ".tmp")
+    shutil.copy2(src, tmp)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, dst)
+
+
 def save(env: Mapping[str, str], hid: str, data: Mapping[str, Any]) -> None:
-    """Write it whole, atomically (a temporary file, then a rename); the one before is kept as ``<hid>.json.bak``.
-    Never on top of a table that cannot be read (:class:`Unreadable`), and such a file is never copied over the
-    ``.bak``, which may be the last good one."""
+    """Write it whole, atomically (a temporary file, then a rename); the one before is kept as ``<hid>.json.bak``
+    and what was written as ``<hid>.json.good`` (what is enforced if the table itself is later damaged,
+    :func:`load`). Never on top of a table that cannot be read (:class:`Unreadable`), and such a file is never
+    copied over a copy."""
     path = _file(env, hid)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if _read(env, hid) is not None:
-        shutil.copy2(path, path.with_suffix(".json.bak"))
-        os.chmod(path.with_suffix(".json.bak"), 0o600)
+        _copy(path, path.with_suffix(".json.bak"))
     tmp = path.with_suffix(".json.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -172,6 +203,7 @@ def save(env: Mapping[str, str], hid: str, data: Mapping[str, Any]) -> None:
         f.write("\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
+    _copy(path, path.with_suffix(".json.good"))
 
 
 def _for_writing(env: Mapping[str, str], hid: str, what: str) -> Optional[Dict[str, Any]]:

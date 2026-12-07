@@ -2,8 +2,8 @@
 change was saved on top of it, and every lowered cell of the household was gone, its ``.bak`` one save later. Now:
 with no file the table is empty, as before; one that cannot be read is never written over, by a person's change (the
 page says "Nothing was changed: the permissions of this household could not be read.") or by `up` and the
-dashboard's own look (which leave that household alone and say so in the log). Reading it is as before, with a
-warning: what the readers should do with such a table is not decided yet."""
+dashboard's own look (which leave that household alone and say so in the log). What is enforced meanwhile is its
+last good copy (the owner's decision, 7 Dec): what was lowered stays lowered."""
 import json
 import logging
 
@@ -46,8 +46,8 @@ def test_one_that_cannot_be_read_is_never_written_over(env, text, caplog):
     with pytest.raises(pt.Unreadable):
         pt.save(env, "home", {"agents": {}, "log": []})
     assert path.read_text() == text and json.loads(bak.read_text())["agents"] == GOOD["agents"]
-    with caplog.at_level(logging.WARNING):                          # read as before, and said once
-        assert pt.load(env, "home") == {"agents": {}, "log": []} and pt.load(env, "home")["agents"] == {}
+    with caplog.at_level(logging.WARNING):                          # read from its last good copy, and said once
+        assert pt.load(env, "home")["agents"] == GOOD["agents"] == pt.load(env, "home")["agents"]
     assert len([r for r in caplog.records if "cannot be read" in r.getMessage()]) == 1
     path.write_text(bak.read_text())                                # put right by hand: it reads, and is written, again
     assert pt.load(env, "home", strict=True)["agents"] == GOOD["agents"]
@@ -84,3 +84,23 @@ def test_the_page_says_nothing_was_changed(env, monkeypatch):
     first, change, now, good = site.run(steps)
     assert first[0] == 200 and now == BROKEN and json.loads(good)["agents"]["alex"]["email.read"] == "none"
     assert change[0] == 502 and change[1]["message"] == "Nothing was changed: the permissions of this household could not be read."
+
+
+def test_what_was_lowered_stays_lowered_from_the_last_good_copy(env, caplog):
+    # The owner's decision (7 Dec): a table that cannot be read opens nothing. What is enforced is its last good copy.
+    path = break_it(env)
+    with caplog.at_level(logging.ERROR):
+        assert pt.load(env, "home")["agents"] == GOOD["agents"]
+        assert pt.overrides(env) == {"alex": {"email.read": "none"}}
+    assert "last good copy is in force" in caplog.text
+    with pytest.raises(pt.Unreadable):
+        pt.load(env, "home", strict=True)                           # and still nothing is saved on top of it
+    path.with_suffix(".json.good").write_text("nor this")           # the copy damaged too: the one before it
+    assert pt.load(env, "home")["agents"] == {}                     # (the first save had nothing before it)
+    pt.save(env, "rivers", GOOD)
+    pt.save(env, "rivers", {"agents": {"alex": {"email.read": "none", "email.send": "none"}}, "log": []})
+    rivers = pt.folder(env) / "rivers.json"
+    rivers.write_text(BROKEN)
+    rivers.with_suffix(".json.good").unlink()
+    assert pt.load(env, "rivers")["agents"] == GOOD["agents"]       # the .bak: one save behind, never empty
+    assert sorted(pt.households(env)) == ["home", "rivers"]         # the copies are not households
