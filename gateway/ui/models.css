@@ -54,6 +54,20 @@
 .models-page .pc-model { padding: 14px 0; }
 .models-page .m-pc > .actions { padding-top: 14px; border-top: 1px solid var(--line); }
 
+/* Testing ground */
+.models-page .m-tg .st-list { margin-top: 6px; }
+.models-page .tg-proposal { display: grid; gap: 8px; margin: 12px 0; }
+.models-page .tg-proposal h3, .models-page .tg-history h3 { margin: 0; font-size: 1rem; }
+.models-page .tg-list h3 { font-size: .9rem; color: var(--muted); font-weight: 600; }
+.models-page .tg-list ul, .models-page .tg-agents { margin: 4px 0 0; padding-left: 1.2em; }
+.models-page .tg-proposal > .actions { padding-top: 4px; }
+.models-page .tg-history { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.models-page .tg-night > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.models-page .tg-verdict { margin-top: 2px; }
+.models-page .tg-form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.models-page .tg-cand, .tg-sheet .tg-cand { display: flex; gap: 8px; align-items: center; }
+.tg-sheet .tg-form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+
 /* Local vs cloud */
 .models-page .m-card-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
 .models-page .m-card-head > div:first-child { display: grid; gap: 4px; }

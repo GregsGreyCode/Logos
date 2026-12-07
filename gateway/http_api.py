@@ -592,6 +592,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _local_cost.register(app)
     from gateway import model_pc as _model_pc           # the model PC's settings: its watcher asks Logos what to run
     _model_pc.register(app)
+    from gateway import testing_ground as _testing_ground  # Models › Testing ground: candidates tested weekly at night
+    _testing_ground.register(app)
     from gateway import matrix_proxy as _matrix_proxy   # M1: the browser's Matrix device reaches the server here
     _matrix_proxy.register(app)
     from gateway import updates as _updates

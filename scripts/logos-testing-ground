@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""The model testing ground's night (docs/model-testing-ground.md): the agents' model against the candidates.
+
+Usage:
+  scripts/logos-testing-ground run --night YYYY-MM-DD   the night that began that evening, until its end time
+                                                       (the dashboard starts this itself, as a systemd user unit)
+  scripts/logos-testing-ground run --now [--hours H]   one now, starting no new run after H hours (default 5)
+  scripts/logos-testing-ground status                  the settings, a waiting proposal and the last nights
+
+It refuses to start when the AI computer is off or busy with a game, waits for the model queue to be quiet three
+looks running before each run, and runs `scripts/logos-eval --all --model <id>` (the throwaway bench agent only;
+the real agents keep their model) for the current model and each candidate in turn, for the rounds set on the
+Models page. No new run starts after the end time. The verdict, and a proposal for an admin when a candidate
+meets the bar, are kept in ~/.config/logos/testing-ground/. Nothing switches without an admin's approval.
+"""
+import argparse, datetime as dt, json, re, subprocess, sys, time, urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from gateway import testing_ground as tg  # noqa: E402
+
+SAVED = re.compile(r"^saved: (.+\.json)\s*$")
+
+
+def say(s):
+    print(f"{time.strftime('%H:%M')} {s}", flush=True)
+
+
+def definitions(rt):
+    out = {}
+    for name in rt.defined():
+        d = rt.load(name)
+        if d.get("sandbox", True) is not False and d.get("dashboard") is not False:
+            out[name] = d
+    return out
+
+
+def run_eval(model):
+    """scripts/logos-eval --all --model <id>, its output passed on; the result file it saved, or None."""
+    argv = [sys.executable, str(REPO / "scripts" / "logos-eval"), "--all", "--model", model]
+    saved = None
+    try:
+        proc = subprocess.Popen(argv, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        started = time.time()
+        for line in proc.stdout:
+            print(line.rstrip(), flush=True)
+            m = SAVED.match(line.strip())
+            if m:
+                saved = REPO / m.group(1)
+            if time.time() - started > tg.RUN_TIMEOUT_S:
+                proc.kill()
+                say(f"{model}: stopped after {tg.RUN_TIMEOUT_S // 3600} hours")
+                break
+        proc.wait(timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        say(f"{model}: the eval did not run: {type(e).__name__}: {e}")
+    return saved if saved and saved.exists() else None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=["run", "status"])
+    ap.add_argument("--night", help="the evening the night began (YYYY-MM-DD)")
+    ap.add_argument("--now", action="store_true", help="start now, whatever the night and window")
+    ap.add_argument("--hours", type=float, default=5.0, help="with --now: no new run after this many hours")
+    args = ap.parse_args()
+    store = tg.Store()
+    settings = store.settings()
+    if args.what == "status":
+        print(json.dumps({"settings": settings, "proposal": store.proposal(), "history": store.history()[-5:]},
+                         indent=1, ensure_ascii=False))
+        return 0
+    from gateway import agent_runtime, model_gateway, model_pc, model_server
+    rt = agent_runtime.AgentRuntime(REPO)
+    http = rt.runner.http
+    current = tg.current_model(definitions(rt))
+    if args.now:
+        night = dt.date.today().isoformat() + "-now"
+        end = dt.datetime.now() + dt.timedelta(hours=args.hours)
+    elif args.night:
+        evening = dt.date.fromisoformat(args.night)
+        night, end = args.night, tg.window_for(evening, settings)[1]
+    else:
+        ap.error("give --night YYYY-MM-DD or --now")
+    guard = f"http://{model_gateway.ModelGateway(rt).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
+    base = str((rt.load("bench").get("model") or {}).get("base_url") or "").rstrip("/")
+
+    def read_queue():
+        return model_server.queue(http, guard)
+
+    def pc_state():
+        try:
+            pc = model_pc.view()
+        except Exception:
+            pc = None
+        try:
+            off = bool(json.loads(http(guard, timeout=3)).get("model_server_off"))
+        except Exception:
+            off = None
+        return pc, off
+
+    def read_build(model):
+        """The llama.cpp build: what the PC's watcher reported, else what llama-server says of itself."""
+        seen = model_pc.load(model_pc.seen_path())
+        if seen.get("build"):
+            return str(seen["build"])
+        root = re.sub(r"/v1$", "", base)
+        for url in (f"{root}/upstream/{model}/props", f"{root}/props"):
+            try:
+                with urllib.request.urlopen(url, timeout=5) as r:
+                    info = json.load(r).get("build_info")
+                if info:
+                    return str(info)[:60]
+            except Exception:
+                continue
+        return ""
+
+    say(f"night {night}: {current} against {', '.join(settings.get('candidates') or []) or 'nothing'}, "
+        f"{settings.get('rounds')} round(s), no new run after {end:%H:%M}")
+    rec = tg.run_night(night=night, settings=settings, current=current, end=end, now=dt.datetime.now,
+                       sleep=time.sleep, read_queue=read_queue, pc_state=pc_state, run_eval=run_eval,
+                       read_build=read_build, store=store, say=say)
+    pc_models = (model_pc.load().get("models") or [])
+    proposal = tg.finish(store, rec, tg.load_registry(), pc_models, time.time())
+    say(f"{rec.get('outcome')}: " + ((rec.get("verdict") or {}).get("summary") or rec.get("reason") or ""))
+    if proposal:
+        say(f"proposed for an admin's approval: {proposal['title']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

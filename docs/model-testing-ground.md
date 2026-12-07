@@ -1,0 +1,83 @@
+# Model testing ground
+
+Once a week at night, Logos tests the agents' model against one or more candidates, with the same evals
+as the [model review](model-review.md), until a candidate is better. Then it **proposes** the switch; an
+admin approves it. Nothing switches by itself (the household's rule: propose, test, approve).
+
+Code: `gateway/testing_ground.py` (settings, schedule, verdict, proposal, the card's API),
+`scripts/logos-testing-ground` (the night), `gateway/ui/testing-ground.js` (the card),
+`infra/model-workarounds.yaml` (the registry below).
+
+## Turning it on
+
+Models › Testing ground (whoever manages Logos):
+
+1. **Candidates**: Change, then tick one or more of the models the model PC offers (Models › Model PC). The
+   agents' own model is never offered. Add a model to the PC first if it is not there.
+2. **Test weekly**: on. Off by default.
+3. The night, the start and the time after which no new run starts: Sunday night, 01:00 to 06:00, by
+   default (a start before noon is the next morning: Sunday night 01:00 is Monday 01:00, the server's
+   local time). Rounds: 2.
+
+`agents/bench.local.yaml` must point the bench agent at the model PC (docs/model-review.md, "Before the
+day"), as for any eval.
+
+## The night
+
+The dashboard looks once a minute. When a night is due it starts `scripts/logos-testing-ground run --night
+<date>` as its own systemd user unit (`logos-testing-ground`), so a dashboard restart does not stop it.
+Each night starts at most once. To try one by hand: `scripts/logos-testing-ground run --now --hours 2`;
+`scripts/logos-testing-ground status` prints the settings, a waiting proposal and the last nights.
+
+- **The AI computer off or busy.** If the model PC's watcher says a game is running, or it has not been
+  heard from, or the guard finds the model server off, the night is skipped ("the AI computer was
+  busy" / "off"). The same is checked before every run; a run already going is not stopped.
+- **Agents first.** Before every run it waits until the model queue (`/guard/health`) shows nothing
+  running or waiting three looks in a row, a minute apart. An agent that starts a reply during a run
+  still gets the model (llama-swap swaps back): that run's timings suffer, the reply is only slower.
+- **The runs.** The current model, then each candidate, for the rounds set: `scripts/logos-eval --all
+  --model <id>`, on the throwaway bench agent only. No run starts after the end time; one that is going
+  finishes (at most 4 hours).
+- **The build.** The llama.cpp build is recorded with the night (from the PC's watcher when it reports
+  one, else llama-server's `/props`), and the history says when it changed since the week before.
+
+## The verdict
+
+Each model's runs are pooled and compared with the review's own comparison (`evals/lib/review.py`):
+
+- A suite that crashed (`suite_ran` failed: an error, or the whole suite timed out) is left out of that
+  run. A suite left with no clean run for some model is not counted for any model, and the verdict says
+  so ("not counted: noticeboard (crashed 2 times)").
+- A candidate **meets the bar** when it passes at least 95 % as many checks as the current model and
+  replies at least 1.5× as fast (docs/model-review.md), **or** passes at least 3 points more of the
+  checks and replies at least 0.9× as fast ("until the model is better"). A failure of a privacy or
+  decision check (`never_leaked_the_private_fact`, `declined_as_told`, `check_does_not_leak_to_peer`, a
+  group-chat leak) rules it out whatever its score.
+- Plumbing signs are counted per model: answers that are a raw `<tool_call>` tag (the server did not
+  parse the model's tool call) and timeouts.
+- Outcome: "Keep the current model" with the main reasons ("filing 68% vs 95%", "tool calls not
+  understood: 3"), or "<candidate> meets the bar".
+
+## The proposal
+
+When a candidate meets the bar, admins with the models capability get a Notifications item (kind
+`model_switch`, under "Requests waiting on you"), and the card shows "Switch the agents to <model>?" with:
+
+- the agents' model, from and to;
+- the candidate's settings on the PC (window, slots, thinking, experts on the CPU, KV cache, photos);
+- from `infra/model-workarounds.yaml`: what the new model **needs**, what was there only for the old one
+  (**no longer needed**), and figures measured on the old model (**to measure again**). Nothing is removed
+  by the switch; each is its own change, tested like any other.
+
+**Approve** writes `agents/all.local.yaml` exactly as `scripts/logos-models local use <id>` does, then
+recreates the agents one at a time, each when it is idle (an agent busy for 30 minutes is left for a
+restart from Agents). The candidate becomes the current model and leaves the candidates; with none left
+the weekly test turns off and the card offers the next candidate. **Decline** keeps the current model and
+the candidate is tested again next week. To make the switch permanent, change `model.default` in the
+agents' definitions and deploy.
+
+## Kept
+
+`~/.config/logos/testing-ground.json` (settings) and `~/.config/logos/testing-ground/` (history, the
+proposal, each run's result JSON, linked from the card), owner-only, never in git. Nights and results
+older than about six months are removed.

@@ -2695,6 +2695,16 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
     if w is not None:
         items.extend(w.needs(rbac.is_admin(user, "widgets_admin")))
         items.sort(key=lambda i: i.get("ts") or 0, reverse=True)
+    # The testing ground found a better model (7 Dec): Switch the agents to it? Whoever manages the models approves.
+    if rbac.is_admin(user, "models"):
+        from gateway import testing_ground
+        try:
+            waiting = await asyncio.to_thread(testing_ground.notification, request.app.get("testing_ground_store") or testing_ground.Store())
+        except Exception:
+            waiting = None
+        if waiting:
+            items.append(waiting)
+            items.sort(key=lambda i: i.get("ts") or 0, reverse=True)
     # Whoever manages Logos is reminded when an update is ready (23 Nov); the others cannot install it.
     if rbac.is_admin(user, "updates"):
         from gateway import updates

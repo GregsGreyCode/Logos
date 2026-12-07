@@ -2,6 +2,7 @@
 // the paid fallbacks have cost this month. All figures come from the model gateway's records.
 import { h, getJSON, api, none, loading, modelName, ask, formSheet } from './util.js';
 import { modelPc } from './model-pc.js';
+import { testingGround } from './testing-ground.js';
 import { tip } from './setting.js';
 let pcManaged = false;                 // the model PC's config.yaml is written from Logos (model-pc.js)
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
@@ -456,6 +457,8 @@ export async function modelsView(root) {
     const pc = d.all_agents ? await modelPc(() => paint()) : { linked: false, node: null };
     if (!alive) return;
     pcManaged = pc.linked;
+    const ground = d.all_agents ? await testingGround(() => paint()) : null;     // weekly model tests at night (7 Dec)
+    if (!alive) return;
     const local = await localModel(() => paint());
     if (!alive) return;
     // Without a paid provider "who answers" is a short list: a card beside "Replies this week". With one it has the
@@ -481,6 +484,7 @@ export async function modelsView(root) {
       ...local.blocks,
       paidOn ? local.speed : h('div', { class: 'm-cols' }, local.speed, who),
       pc.node,
+      ground,
       paidOn ? who : null,
     ];
 

@@ -160,3 +160,6 @@ twice as long is not faster.
 
 To switch the agents to a model that meets the bar, change `model.default` in the agents'
 definitions (or try it first with `scripts/logos-models local use <id>`) and deploy.
+
+To keep testing a candidate once a week at night until it is better, with a proposal for an admin to
+approve when it meets the bar, see [model-testing-ground.md](model-testing-ground.md).
