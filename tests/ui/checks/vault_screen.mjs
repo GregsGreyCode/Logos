@@ -74,8 +74,11 @@ ok(/Name: Kettle warranty/.test(flat(await kettle.innerText())) && /Sent with: �
 ok(await kettle.locator('mark.file-hit').count() === 2 && (await kettle.locator('mark').first().innerText()).toLowerCase() === 'warranty', 'desktop: the matched words are marked');
 const boiler = flat(await desk.locator('.file-row[data-id="a00000000003"] .file-why').innerText());
 ok(/In the note: …the boiler warranty expires 2027…/.test(boiler), `desktop: or where in the note ("${boiler}")`);
-ok(/Searched by words and meaning\./.test(await desk.locator('.files-how').innerText()) && /within about ten minutes/.test(await desk.locator('.files-how').innerText()),
-  'desktop: says how it searched, and that contents are searched through the note');
+ok(/Searched by words and meaning\./.test(await desk.locator('.files-how').innerText()) && !/within about ten minutes/.test(await desk.locator('.files-how').innerText()),
+  'desktop: says how it searched; the rest waits behind its ⓘ');
+await desk.click('.files-how .st-info');
+ok(/within about ten minutes/.test(await desk.locator('.files-how').innerText()) && await desk.locator('.files-how .st-info').getAttribute('aria-expanded') === 'true',
+  'desktop: its ⓘ says that contents are searched through the note');
 ok(await desk.locator('.vault-sort option[value="best"]').count() === 1 && await desk.locator('.vault-sort').inputValue() === 'best', 'desktop: a search is best first');
 await desk.screenshot({ path: `${out}/desk/vault-search.png`, fullPage: true });
 ok((await types.allInnerTexts()).map(flat).join(' | ') === 'All types 2 · 95 KB | Documents 2 · 95 KB', `desktop: while searching, the overview counts what was found (${(await types.allInnerTexts()).map(flat).join(' | ')})`);

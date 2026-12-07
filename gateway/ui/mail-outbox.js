@@ -46,11 +46,12 @@ export function outboxGroup(d, { reconnect, openKey = '' }) {
         label: `Draft: ${x.subject || 'no subject'}, to ${x.to || 'nobody yet'}`, onOpen: () => openDraft(x.key, { onClose: load, reconnect, boxes }) });
     });
     for (const m of need) {
-      rows.push(actionRow({ title: 'Reconnect to allow sending', short: `${m.address || 'This Outlook mailbox'} can save drafts but not send from Logos yet. You can always send from your own mail app.`,
+      rows.push(actionRow({ title: 'Reconnect to allow sending', short: `${m.address || 'This Outlook mailbox'} can save drafts but not send from Logos yet.`,
+        more: 'You can always send from your own mail app.',
         label: 'Reconnect', cls: 'mail-send-reconnect-row', btnCls: 'mail-send-reconnect', btnAttrs: { 'aria-label': `Reconnect ${m.address || 'this mailbox'} to allow sending` },
         onClick: () => reconnect(m) }));
     }
-    holder.replaceChildren(group('Drafts to send', { cls: 'mail-outbox', note: `Replies ${who} wrote for you. Only you can send them; ${who} never can.` },
+    holder.replaceChildren(group('Drafts to send', { cls: 'mail-outbox', note: `Only you can send these; ${who} never can.` },
       ...(rows.length ? rows : []), said ? h('p', { class: 'when mail-outbox-said', role: 'status' }, said) : null));
     said = '';
     // Looked at again when the next one is due to leave (at most every half minute), and soon while one is leaving.
@@ -108,7 +109,7 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
     const cannot = !v.can_send;
     const m = boxes.find((x) => x.address === v.inbox);
     const reconnectNote = cannot ? h('div', { class: 'mail-draft-cannot' },
-      h('p', { class: 'when' }, `${v.inbox || 'This mailbox'} was connected without permission to send, so Logos cannot send this for you yet. It is in your Drafts: you can send it from your own mail app.`),
+      h('p', { class: 'when' }, `${v.inbox || 'This mailbox'} was connected without permission to send. It is in your Drafts, to send from your mail app.`),
       m && reconnect ? h('button', { type: 'button', class: 'btn quiet mail-send-reconnect', onclick: () => { close(); reconnect(m); } }, 'Reconnect to allow sending')
         : h('a', { class: 'btn quiet mail-send-reconnect-link', href: '#/settings/email', onclick: () => close() }, 'Open Settings › Email')) : null;
     if (cannot) send.hidden = true;

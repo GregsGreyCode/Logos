@@ -11,6 +11,7 @@
 // a list at the side and the files a table (name, type, size, sent).
 import { h, api, getJSON, icon, ICONS, loading, emptyState } from './util.js';
 import { agentBar } from './agents-void.js';
+import { tip } from './setting.js';
 
 const PIN = ['M9 3h6l-1 6 3.5 3.5h-11L10 9z', 'M12 12.5V21'];
 const TABS = [['kept', 'Kept'], ['pinned', 'Pinned'], ['deleted', 'Deleted']];
@@ -163,9 +164,9 @@ export async function filesView(root, name) {
   // How it searched, above the results, from the server's `search` ("words and meaning", "words only (…)").
   function howLine() {
     const off = /unavailable/.test(how) ? 'meaning search is unavailable right now' : 'meaning search is off';
+    const t = tip('How files are searched', 'What a file says is searched through its note, written within about ten minutes of it arriving. Until then a file is found by its name, the message it came with and who sent it.');
     return h('div', { class: 'when files-how' },
-      h('p', {}, how.startsWith('words and meaning') ? 'Searched by words and meaning.' : `Searched by words only: ${off}.`),
-      h('p', { class: 'files-how-more' }, 'What a file says is searched through its note, written within about ten minutes of it arriving; until then a file is found by its name, the message it came with and who sent it.'));
+      h('p', {}, how.startsWith('words and meaning') ? 'Searched by words and meaning.' : `Searched by words only: ${off}.`, ' ', t.btn), t.more);
   }
 
   function pool(snippets) {
@@ -285,7 +286,7 @@ export async function filesView(root, name) {
   const head = mine ? agentBar(mine, 'files', agents) : null;
   page.replaceChildren(
     h('h1', { class: `agents-title${head ? ' visually-hidden' : ''}` }, `${who}: Vault`),
-    h('p', { class: 'when files-intro' }, `Photos and documents sent to ${who}, by type. Each is kept for 90 days after it was last sent; pin one to keep it. Deleted files can be restored for 30 days.`),
+    h('p', { class: 'when files-intro' }, 'Kept 90 days unless pinned. Deleted ones can be restored for 30 days.'),
     h('div', { class: 'files-controls' }, h('div', { class: 'search-box' }, searchBox), tabBar),
     h('div', { class: 'vault-body' },
       typeBar,
