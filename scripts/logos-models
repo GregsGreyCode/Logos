@@ -190,6 +190,12 @@ def pc(args):
                 print("never a game: " + ", ".join(v["not_games"]))
             if v["game"]:
                 print(f"running now as a game: {v['game']}")
+            # 7 Dec: games the PC counted by folder (never typed here), the newest first.
+            low = {n.lower() for n in v["games"] + v["not_games"]}
+            folder = [g for g in v["seen_games"] if g["how"] == "folder" and g["name"].lower() not in low]
+            if folder:
+                print("counted by folder: " + ", ".join(
+                    f"{g['name']} ({max(0, int(time.time() - g['at'])) // 60} min ago)" for g in folder))
             if v["running_now"]:
                 ago = int(time.time() - (v["running_now_at"] or 0))
                 print(f"largest programs on the PC {ago // 60} min ago: " + ", ".join(v["running_now"]))

@@ -1,6 +1,7 @@
 """The model PC's settings kept in Logos: what is accepted, what the watcher is told, who may ask."""
 import asyncio
 import hashlib
+import json
 import re
 import stat
 from pathlib import Path
@@ -325,7 +326,7 @@ def test_the_served_watchers_version_is_read_from_its_version_line(tmp_path):
     assert model_pc.watcher_version("    if ($x) { $Version = '9' }\n") == ""        # only the line that sets it
     assert model_pc.watcher_version("$Version = 'x; calc'\n") == "" and model_pc.watcher_version("") == ""
     served = model_pc.served_watcher()
-    assert served == {"version": "6", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
+    assert served == {"version": "7", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
     f = tmp_path / "w.ps1"
     f.write_bytes(b"# w\r\n$Version = '7'\r\n")
     assert model_pc.served_watcher(f) == {"version": "7", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
@@ -498,6 +499,45 @@ def test_what_runs_now_is_kept_as_names_only_and_at_most_eight(tmp_path, monkeyp
     assert model_pc.view(p, now=t + 10)["running_now"] == []
 
 
+def test_the_games_the_pc_counted_are_remembered_by_name_newest_first(tmp_path, monkeypatch):
+    """7 Dec: games found by folder showed nowhere. The game the PC pauses for, and (watcher 7) every running program
+    it counts, are remembered: names only, at most 20, with when, and whether the name was on the list then."""
+    p = _linked(tmp_path)
+    model_pc.add_game("ExampleCraft", "games", p)
+    t = 1_800_000_000
+    monkeypatch.setattr(model_pc.time, "time", lambda: t)
+    model_pc.sync({"watcher": "6", "game": "Valorant-Win64-Shipping"}, p)          # a watcher before 7: the game only
+    v = model_pc.view(p, now=t)
+    assert v["seen_games"] == [{"name": "Valorant-Win64-Shipping", "at": t, "how": "folder"}] and v["running_games"] == []
+    monkeypatch.setattr(model_pc.time, "time", lambda: t + 60)
+    model_pc.sync({"watcher": "7", "game": "", "running_now": ["ExampleCraft", "Browser"],
+                   "running_games": ["examplecraft", "C:\\Games\\x.exe", "Other.exe", 5]}, p)
+    v = model_pc.view(p, now=t + 60)
+    assert v["running_games"] == ["examplecraft", "Other"]
+    assert v["seen_games"] == [{"name": "examplecraft", "at": t + 60, "how": "name"}, {"name": "Other", "at": t + 60, "how": "folder"},
+                               {"name": "Valorant-Win64-Shipping", "at": t, "how": "folder"}]
+    # A call that did not look keeps what it saw, and does not refresh those games' time.
+    monkeypatch.setattr(model_pc.time, "time", lambda: t + 70)
+    model_pc.sync({"watcher": "7", "game": "Valorant-Win64-Shipping"}, p)
+    v = model_pc.view(p, now=t + 70)
+    assert v["running_games"] == ["examplecraft", "Other"] and v["seen_games"][0] == {"name": "Valorant-Win64-Shipping", "at": t + 70, "how": "folder"}
+    assert [g["at"] for g in v["seen_games"][1:]] == [t + 60, t + 60]
+    # At most 20, the oldest go; a name that is not a process name is never kept.
+    for i in range(25):
+        monkeypatch.setattr(model_pc.time, "time", lambda i=i: t + 100 + i)
+        model_pc.sync({"game": f"G{i}"}, p)
+    model_pc.sync({"game": "C:\\Users\\<you>\\game.exe"}, p)
+    seen = model_pc.view(p)["seen_games"]
+    assert len(seen) == model_pc.MAX_SEEN_GAMES and seen[0]["name"] == "G24" and seen[-1]["name"] == "G5"
+    assert not any("\\" in g["name"] for g in seen)
+    # What a hand-edited file holds is checked again.
+    raw = json.loads(model_pc.seen_path(p).read_text())
+    raw["seen_games"] = [{"name": "a/b", "at": 1, "how": "folder"}, {"name": "Ok", "at": "x", "how": "folder"}, {"name": "Ok2", "at": 1, "how": "?"}, "x"]
+    model_pc.seen_path(p).write_text(json.dumps(raw))
+    model_pc.sync({}, p)
+    assert model_pc.view(p)["seen_games"] == []
+
+
 def test_a_watcher_before_5_still_syncs_without_the_new_fields(tmp_path):
     p = _linked(tmp_path)
     model_pc.ask_download(QWEN, p)
@@ -555,8 +595,9 @@ def test_the_api_keeps_the_games_and_asks_the_pc_to_look(tmp_path, monkeypatch):
 def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos():
     """The PowerShell side is not run here (no PowerShell on the server): these hold version 5 to its promises."""
     ps = WATCH.read_text()
-    assert re.search(r"^\$Version\s*=\s*'6'", ps, re.M)
-    find = ps.split("function Find-Game {")[1].split("\n}\n")[0]
+    assert re.search(r"^\$Version\s*=\s*'7'", ps, re.M)
+    find = ps.split("function Find-Games {")[1].split("\n}\n")[0]
+    assert "function Find-Game { Find-Games | Select-Object -First 1 }" in ps                  # one rule for both
     assert "$script:Games" in find and "$script:NeverGames" in find and "$GameDirs" in find and "$Extra" in find   # added to, not instead of
     assert "$never -notcontains $name" in find
     sync = ps.split("function Sync-Logos")[1].split("\n}\n")[0]
@@ -576,12 +617,18 @@ def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos()
     for leak in ("MainWindowTitle", ".Path", "UserName", "CommandLine", "GetOwner"):
         assert leak not in now
     assert "running_now = @(Get-RunningNow)" in sync and "-ge 300" in sync and "$script:LookNext" in sync
+    # Watcher 7: the running programs it counts as games, by the same rules (Find-Games), names only, at most 8.
+    games = ps.split("function Get-RunningGames {")[1].split("\n}\n")[0]
+    assert "@(Find-Games)" in games and "-ge 8" in games and "$NameRule" in games
+    for leak in ("MainWindowTitle", ".Path", "UserName", "CommandLine", "GetOwner"):
+        assert leak not in games
+    assert "running_games = @(Get-RunningGames)" in sync
     assert not re.search(r"C:\\Users\\(?!<you>)[A-Za-z]", ps)                               # public repo: no real profile
 
 
-def test_the_served_watcher_is_version_5_with_its_own_sha():
+def test_the_served_watcher_is_version_7_with_its_own_sha():
     served = model_pc.served_watcher()
-    assert served["version"] == "6" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
+    assert served["version"] == "7" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
 
 
 def test_riot_games_count_as_games_and_its_launchers_never_do():

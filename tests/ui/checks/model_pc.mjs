@@ -2,7 +2,8 @@
 // whether the PC is there and has applied the list; a model is changed, copied, added and removed in a form whose
 // file pickers offer the PC's own .gguf files; the restart is asked for; linking shows the line once; a game, a
 // quiet PC, a left-out model and an unlinked PC each say so. Games by process name are added and removed, with
-// Running now offering what the PC saw; a download paused for a game says which.
+// Running now offering what the PC saw; a download paused for a game says which. 7 Dec (later): every button one
+// height, next to the part it acts on; the games the PC counted by folder are listed.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -35,6 +36,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/settings under Model PC below/.test(local) && !/Changes to config\.yaml need llama-swap restarted/.test(local), `${n}: the local model card points here, not at config.yaml`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-${n}.png` });
+  // 7 Dec (the owner: buttons "at different height", away from what they act on): each next to its part, one height.
+  const boxes = await page.locator(`${SEC} .btn`).evaluateAll((bs) => bs.filter((b) => b.offsetParent).map((b) => {
+    const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), h: Math.round(r.height), top: Math.round(r.top) };
+  }));
+  ok(boxes.length >= 9 && new Set(boxes.map((b) => b.h)).size === 1, `${n}: every button on the card is one height (${[...new Set(boxes.map((b) => b.h))].join(', ')} px)`);
+  const inRow = async (sel, names) => {
+    const tops = []; for (const nm of names) tops.push(await page.locator(`${SEC} ${sel}`).getByRole('button', { name: nm, exact: true }).evaluate((b) => Math.round(b.getBoundingClientRect().top)).catch(() => null));
+    return tops.every((x) => x !== null) && (mob || new Set(tops).size === 1);
+  };
+  ok(await inRow('.pc-models-head', ['Add a model', 'Download a model']), `${n}: Add a model and Download a model are in the models' header${mob ? '' : ', side by side'}`);
+  ok(await inRow('.pc-state', ['Restart the model server', 'Set up again']), `${n}: Restart and Set up again are with the PC's state`);
+  ok(await page.locator(`${SEC} .pc-state .btn.ghost`).count() === 2 && await page.locator(`${SEC} .pc-models-head .btn:not(.ghost)`).count() === 1, `${n}: the PC's buttons are quiet, Add a model the one primary`);
 
   // Change one: the thinking level; the name cannot be changed; saving sends the whole list.
   await page.getByRole('button', { name: 'Change example/model-a-low' }).click();
@@ -118,16 +131,30 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.locator(`${SEC} input[name="game"]`).fill('ExampleLauncher'); await page.locator(`${SEC} select[name="list"]`).selectOption('not_games');
   await page.locator(`${SEC} .pc-games`).getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(400);
   ok(/ExampleLauncher/.test(await page.locator(`${SEC} ul[aria-label="Never a game"]`).innerText()), `${n}: a name that is never a game`);
-  // Running now: the PC's largest programs, by name, with Add beside those not listed.
-  await page.locator(`${SEC} .pc-running > summary`).click();
+  // Running now (7 Dec, later): a plain list under its own header, Look now in that header; each program says what it
+  // is to the PC (a game by name, by its folder, never one) or offers Add.
   const run = page.locator(`${SEC} .pc-running`);
-  ok(/ExampleShooter/.test(await run.innerText()) && /Seen 2 min ago/.test(await run.innerText()), `${n}: Running now lists what the PC saw, and when`);
-  ok(await run.getByRole('button', { name: 'Add ExampleCraft as a game' }).count() === 0 && /A game/.test(await run.innerText()), `${n}: one already a game says so, without Add`);
-  await run.getByRole('button', { name: 'Add ExampleShooter as a game' }).click(); await page.waitForTimeout(400);
-  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'games', 'ExampleShooter']), `${n}: Add beside a running program adds it`);
-  ok(await page.locator(`${SEC} .pc-running`).getAttribute('open') !== null, `${n}: Running now stays open after adding`);
+  ok(await run.locator('.pc-head').getByRole('button', { name: 'Look now' }).count() === 1, `${n}: Look now is in the Running now header`);
+  ok(/ExampleShooter/.test(await run.innerText()) && /Seen 2 min ago/.test(await run.locator('.pc-head').innerText()), `${n}: Running now lists what the PC saw, and when`);
+  const mark = async (name) => (await run.locator('li', { hasText: name }).innerText()).replace(/\s+/g, ' ');
+  ok(/A game · games folder/.test(await mark('ExampleShooter')), `${n}: a game found by folder says so (${await mark('ExampleShooter')})`);
+  ok(/A game$/.test((await mark('ExampleCraft')).trim()) && await run.getByRole('button', { name: 'Add ExampleCraft as a game' }).count() === 0, `${n}: one on the games list says so, without Add`);
+  await run.getByRole('button', { name: 'Add ExampleBrowser as a game' }).click(); await page.waitForTimeout(400);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'games', 'ExampleBrowser']), `${n}: Add beside a running program adds it`);
   await page.locator(`${SEC} .pc-running`).getByRole('button', { name: 'Look now' }).click(); await page.waitForTimeout(300);
-  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['look']) && /Asked: the PC says within about 20 seconds/.test(await text()), `${n}: Look now asks the PC`);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['look']), `${n}: Look now asks the PC`);
+  await page.locator(`${SEC} .pc-running li`, { hasText: 'ExamplePainter' }).waitFor({ timeout: 8000 }).catch(() => {});
+  ok(/ExamplePainter/.test(await page.locator(`${SEC} .pc-running`).innerText()) && /Seen just now/.test(await page.locator(`${SEC} .pc-running`).innerText()), `${n}: and the list is drawn again once the PC has answered`);
+  // Counted as games: the names typed here, and those the PC counted by folder, with when it last saw them.
+  const seenRows = page.locator(`${SEC} ul[aria-label="Seen as games"]`);
+  t = (await seenRows.innerText()).replace(/\s+/g, ' ');
+  ok(/ExampleQuest-Win64-Shipping games folder · seen 2 h ago/.test(t) && /ExampleShooter games folder · seen 2 min ago/.test(t), `${n}: games the PC counted by folder are listed, with when (${t.slice(0, 80)})`);
+  ok(!/ExampleCraft/.test(t), `${n}: a game on the list is not listed twice`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-games-card-${n}.png` });
+  await seenRows.getByRole('button', { name: 'ExampleQuest-Win64-Shipping is never a game' }).click(); await page.waitForTimeout(400);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'not_games', 'ExampleQuest-Win64-Shipping'])
+    && /ExampleQuest-Win64-Shipping/.test(await page.locator(`${SEC} ul[aria-label="Never a game"]`).innerText())
+    && !/ExampleQuest/.test(await page.locator(`${SEC} ul[aria-label="Seen as games"]`).innerText()), `${n}: Never a game moves a game found by folder to that list`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the games`);
   await page.locator(`${SEC} .pc-games`).screenshot({ path: `${OUT}/model-pc-games-${n}.png` });
   await page.locator(`${SEC} ul[aria-label="Games"]`).getByRole('button', { name: 'Remove Example Racer' }).click(); await page.waitForTimeout(400);

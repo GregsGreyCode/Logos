@@ -19,6 +19,8 @@ changed or restarted from Logos (Models page, or ``scripts/logos-models pc``) an
   process names kept here as games, and those on the "never a game" list as not. While a game runs (and for the
   same quiet time as the model after it) the PC's downloads pause. To help fill the list the watcher reports,
   every few minutes or when asked ("Look now"), the names of the largest programs with a window: names only.
+  Logos remembers the last 20 games the PC counted (by name, with when), so games found by folder show too;
+  watcher 7 also says which running programs it counts as games (``running_games``).
 - **The watcher keeps itself current.** The answer names the version of the watcher this Logos serves and
   the file's sha256; a watcher of another version fetches the file (the one in this repo, served without
   sign-in), checks it against that hash and restarts as it. Never script text in the answer.
@@ -82,6 +84,9 @@ DOWNLOAD_STATES = ("downloading", "paused", "done", "no room", "wrong size", "re
 # A name is a process name as Windows shows it, without ".exe"; the watcher compares without regard to case.
 GAME_LISTS = ("games", "not_games")
 MAX_GAMES, MAX_GAME_NAME, MAX_RUNNING_NOW = 50, 60, 8
+# 7 Dec (the owner: "how do I see the list of already accepted games?"): the games the PC has counted, remembered
+# by name with when it last saw each, so those found by folder (never typed here) show on the card too.
+MAX_SEEN_GAMES = 20
 _GAME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,%d}" % (MAX_GAME_NAME - 1))
 
 
@@ -151,6 +156,21 @@ def _names(raw: Any, cap: int) -> List[str]:
         if len(out) >= cap:
             break
     return out
+
+
+def _seen_games(prev: Any, now_games: List[str], named: List[str], at: int) -> List[Dict[str, Any]]:
+    """The games the PC has counted, newest first, at most MAX_SEEN_GAMES: {name, at, how}. ``how`` is 'name' when
+    the name was on the games list kept here when the PC saw it, else 'folder' (its folder rule, or the watcher's own
+    $Extra). Names only, each checked; never a path."""
+    keep: Dict[str, Dict[str, Any]] = {}
+    for e in prev if isinstance(prev, list) else []:
+        if isinstance(e, Mapping) and isinstance(e.get("at"), int) and e.get("how") in ("name", "folder"):
+            for n in _names([e.get("name")], 1):
+                keep.setdefault(n.lower(), {"name": n, "at": e["at"], "how": e["how"]})
+    low = {n.lower() for n in named}
+    for n in now_games:
+        keep[n.lower()] = {"name": n, "at": at, "how": "name" if n.lower() in low else "folder"}
+    return sorted(keep.values(), key=lambda e: -e["at"])[:MAX_SEEN_GAMES]
 
 # The watcher Logos serves (7 Dec): its version and the file's sha256 go in every answer, so a PC whose
 # watcher is another version fetches the file and checks it against the hash. Watchers before version 4 do
@@ -460,10 +480,17 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
     if behind:
         report["behind"] = behind
     # What runs on the PC now, when the watcher looked this time (watcher 5); otherwise what it saw last.
-    if isinstance(body, Mapping) and "running_now" in body:
-        report.update(running_now=_names(body.get("running_now"), MAX_RUNNING_NOW), running_now_at=report["at"])
+    # Watcher 7 adds which programs it counts as games at that moment (running_games, same rules as the game it pauses for).
+    looked = isinstance(body, Mapping) and "running_now" in body
+    if looked:
+        report.update(running_now=_names(body.get("running_now"), MAX_RUNNING_NOW), running_now_at=report["at"],
+                      running_games=_names(body.get("running_games"), MAX_RUNNING_NOW))
     elif isinstance(prev.get("running_now"), list):
-        report.update(running_now=_names(prev["running_now"], MAX_RUNNING_NOW), running_now_at=prev.get("running_now_at"))
+        report.update(running_now=_names(prev["running_now"], MAX_RUNNING_NOW), running_now_at=prev.get("running_now_at"),
+                      running_games=_names(prev.get("running_games"), MAX_RUNNING_NOW))
+    # Every game the PC names (the one it pauses for, on every call; all it counts, when it looked) is remembered.
+    counted = _names([report["game"]] + (report.get("running_games", []) if looked else []), MAX_RUNNING_NOW + 1)
+    report["seen_games"] = _seen_games(prev.get("seen_games"), counted, list(conf.get("games") or []), report["at"])
     save(report, seen_path(path))   # its own file: a call never writes over a change
     conf = _finish_downloads(conf, report, path)
     # "watcher" is a version and a hash, never script text: the file itself is only ever the repo's, fetched
@@ -516,6 +543,7 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
                           for d in conf.get("downloads") or [] if d in CATALOGUE],
             "games": list(conf.get("games") or []), "not_games": list(conf.get("not_games") or []),
             "running_now": seen.get("running_now") or [], "running_now_at": seen.get("running_now_at"),
+            "running_games": seen.get("running_games") or [], "seen_games": seen.get("seen_games") or [],
             "look": int(conf.get("look") or 0),
             "catalogue": [{"id": k, "name": c["name"], "note": c["note"],
                            "size": sum(c[p]["size"] for p in ("model", "mmproj") if c.get(p)),

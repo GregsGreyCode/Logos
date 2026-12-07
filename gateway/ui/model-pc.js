@@ -193,14 +193,30 @@ export function checkGame(raw, v, list = 'games') {
   return { name };
 }
 
-let runningOpen = false;            // the Running now fold stays open across a repaint
 const ago = (at, now = Date.now() / 1000) => {
   const s = Math.max(0, Math.round(now - at));
-  return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
 };
+const has = (list, n) => (list || []).some((x) => x.toLowerCase() === String(n).toLowerCase());
+
+// Games the PC counted that nobody typed here (7 Dec, the owner: "how do I see the list of already accepted games?"):
+// what Logos remembered of the PC's reports (gateway/model_pc.py _seen_games), found by folder, on neither list now.
+export function folderGames(v) {
+  return (v.seen_games || []).filter((g) => g.how === 'folder' && !has(v.games, g.name) && !has(v.not_games, g.name));
+}
+
+// What a running program is to the PC: a game by name, never one, a game by its folder (watcher 7 says, or it was
+// seen counted), or nothing yet ('').
+export function runningMark(v, n) {
+  if (has(v.games, n)) return 'A game';
+  if (has(v.not_games, n)) return 'Never a game';
+  if (has(v.running_games, n) || (v.game && v.game.toLowerCase() === n.toLowerCase()) || folderGames(v).some((g) => g.name.toLowerCase() === n.toLowerCase())) return 'A game · games folder';
+  return '';
+}
 
 // Games by process name (7 Dec): besides the programs in games folders, the PC counts these as games (the model and
-// downloads stop while one runs) and never counts the "never a game" ones.
+// downloads stop while one runs) and never counts the "never a game" ones. 7 Dec (later): one list of what counts,
+// typed or seen; Running now as a plain list with Look now in its own header.
 function gamesPart(v, repaint) {
   const msg = h('p', { class: 'when pc-game-msg', role: 'status' });
   const change = async (action, name, list) => {
@@ -212,6 +228,10 @@ function gamesPart(v, repaint) {
   const names = (list, label) => h('ul', { class: 'pc-names', 'aria-label': label }, (v[list] || []).map((n) => h('li', {},
     h('span', {}, n),
     h('button', { type: 'button', class: 'pc-x', 'aria-label': `Remove ${n}`, title: 'Remove', onclick: () => change('remove-game', n, list) }, '×'))));
+  const seen = folderGames(v);
+  const counted = h('ul', { class: 'pc-rows pc-seen', 'aria-label': 'Seen as games' }, seen.map((g) => h('li', {},
+    h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, g.name), h('span', { class: 'when' }, `games folder · seen ${ago(g.at)}`)),
+    h('button', { type: 'button', class: 'pc-link', 'aria-label': `${g.name} is never a game`, onclick: () => change('add-game', g.name, 'not_games') }, 'Never a game'))));
   const input = h('input', { type: 'text', name: 'game', maxlength: 64, placeholder: 'Process name, e.g. javaw', autocapitalize: 'none',
     autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Process name' });
   const which = h('select', { name: 'list', 'aria-label': 'Add as' }, h('option', { value: 'games' }, 'Game'), h('option', { value: 'not_games' }, 'Never a game'));
@@ -222,37 +242,48 @@ function gamesPart(v, repaint) {
     await change('add-game', c.name, which.value);
   } }, input, which, h('button', { type: 'submit', class: 'btn' }, 'Add'));
   const now = v.running_now || [];
+  const when = h('span', { class: 'when' }, v.running_now_at ? `Seen ${ago(v.running_now_at)}` : '');
+  // Look now (7 Dec): asks the PC, then reads again until it has answered (about 20 s) and draws the list anew.
   const look = h('button', { type: 'button', class: 'btn ghost', onclick: async () => {
-    look.disabled = true;
+    look.disabled = true; when.textContent = 'Asking the PC…';
     const r = await send('POST', `${PATH}/look`);
-    msg.textContent = r.ok ? 'Asked: the PC says within about 20 seconds.' : (r.out.error || 'Could not ask.');
+    if (!r.ok) { msg.textContent = r.out.error || 'Could not ask.'; look.disabled = false; return; }
+    for (let i = 0; i < 15; i++) {
+      await new Promise((ok) => setTimeout(ok, 3000));
+      if (!look.isConnected) return;
+      const nv = await getJSON(PATH).catch(() => null);
+      if (nv && nv.running_now_at && nv.running_now_at !== v.running_now_at) { repaint(); return; }
+    }
+    when.textContent = 'The PC has not answered yet';
     look.disabled = false;
   } }, 'Look now');
-  const running = h('details', { class: 'pc-running', ...(runningOpen ? { open: '' } : {}), ontoggle: (e) => { runningOpen = e.target.open; } },
-    h('summary', {}, 'Running now'),
-    now.length ? h('ul', { class: 'pc-models' }, now.map((n) => {
-      const c = checkGame(n, v, 'games');
-      return h('li', { class: 'pc-model' }, h('div', {}, h('strong', {}, n)),
-        h('div', { class: 'actions' }, c.error
-          ? h('span', { class: 'when' }, (v.games || []).some((g) => g.toLowerCase() === n.toLowerCase()) ? 'A game' : 'Never a game')
-          : h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Add ${n} as a game`, onclick: () => change('add-game', c.name, 'games') }, 'Add')));
-    })) : h('p', { class: 'when' }, 'The PC has not said yet.'),
-    h('div', { class: 'actions' }, look, v.running_now_at ? h('span', { class: 'when' }, `Seen ${ago(v.running_now_at)}`) : null));
+  const running = h('div', { class: 'pc-running' },
+    h('div', { class: 'pc-head pc-running-head' }, h('h4', {}, 'Running now'), when, h('div', { class: 'pc-acts' }, look)),
+    now.length ? h('ul', { class: 'pc-rows', 'aria-label': 'Running now' }, now.map((n) => {
+      const mark = runningMark(v, n), c = mark ? null : checkGame(n, v, 'games');
+      return h('li', {}, h('span', { class: 'pc-row-name' }, n),
+        mark ? h('span', { class: 'when pc-mark' }, mark)
+          : c.error ? null : h('button', { type: 'button', class: 'pc-link', 'aria-label': `Add ${n} as a game`, onclick: () => change('add-game', c.name, 'games') }, 'Add as a game'));
+    })) : h('p', { class: 'when' }, 'The PC has not said yet.'));
   const about = info('games', 'While a game runs the model and downloads stop; they come back 2 minutes after it closes.',
-    'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA, Riot) count without being listed.',
+    'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA, Riot) count without being listed: those the PC has counted show with when it last saw them.',
     'A name is the process name Task Manager shows on its Details tab, with or without .exe.',
     'Never a game: a name that is not a game even in a games folder, such as a launcher.',
     'Running now: the largest programs with a window on the PC, by name only.');
+  const any = (v.games || []).length || seen.length;
   return h('div', { class: 'pc-games' },
     h('h3', {}, 'Games ', about.btn), about.more,
-    (v.games || []).length ? names('games', 'Games') : h('p', { class: 'when' }, 'Only programs in games folders.'),
-    (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('span', { class: 'when' }, 'Never a game'), names('not_games', 'Never a game')) : null,
+    h('h4', {}, 'Counted as games'),
+    (v.games || []).length ? names('games', 'Games') : null,
+    seen.length ? counted : null,
+    any ? null : h('p', { class: 'when' }, 'None seen yet: programs in games folders count without being listed.'),
+    (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('h4', {}, 'Never a game'), names('not_games', 'Never a game')) : null,
     form, msg, running);
 }
 
 export function modelPcCard(v, repaint) {
   const st = pcStatus(v);
-  const status = h('p', { class: 'when', role: 'status' });
+  const status = h('p', { class: 'when pc-msg', role: 'status' });
   const rows = v.models.map((m) => h('li', { class: 'pc-model' },
     h('div', {}, h('strong', { title: m.id }, modelName(m.id)), h('div', { class: 'when' }, modelWords(m)),
       h('div', { class: 'when pc-file', title: m.model }, base(m.model))),
@@ -271,21 +302,31 @@ export function modelPcCard(v, repaint) {
   const aboutCard = info('the model PC', 'The PC checks here every 10 seconds and applies what changed.',
     v.linked ? (v.models.length ? '' : 'Until a model is added here, the PC keeps using its own config.yaml.') : 'Until the PC is linked it uses its own config.yaml.',
     'Logos sends settings, never a command. Which model each agent uses is the agent\'s own setting.');
-  const restart = h('button', { type: 'button', class: 'btn', onclick: async () => {
+  const restart = h('button', { type: 'button', class: 'btn ghost', onclick: async () => {
     if (!await ask({ title: 'Restart the model server?', text: 'On the PC, within about 10 seconds. A reply in progress is lost; the model loads again on the next message.', yes: 'Restart' })) return;
     restart.disabled = true;
     const r = await send('POST', `${PATH}/restart`);
     status.textContent = r.ok ? 'Asked: the PC restarts it within about 10 seconds.' : (r.out.error || 'Could not ask for a restart.');
     restart.disabled = false;
   } }, 'Restart the model server');
+  // 7 Dec (the owner: the buttons were "at different height", away from what they act on): each part has its own
+  // header row with its buttons at the right. The PC itself: its state, Restart and Set up again. The models: Add and
+  // Download. Games › Running now: Look now. Every .btn on the card is one height (app.css .m-pc .btn).
+  const setup = h('button', { type: 'button', class: v.linked ? 'btn ghost' : 'btn', onclick: () => linkSheet(v, repaint) }, v.linked ? 'Set up again' : 'Set up the PC');
   return h('section', { 'aria-label': 'Model PC' },
     h('div', { class: 'card m-pc' },
       h('p', { class: 'label' }, 'Model PC'),
-      h('div', { class: 'card-title' }, h('h2', {}, 'Models on the PC ', aboutCard.btn), h('span', { class: `status ${st.level}` }, st.text)),
-      aboutCard.more,
+      h('div', { class: 'pc-head pc-state' }, h('span', { class: `status ${st.level}` }, st.text),
+        h('div', { class: 'pc-acts' }, v.linked ? restart : null, setup)),
+      status,
       v.error ? h('div', { class: 'notice' }, `The PC left out: ${v.error}`) : null,
       v.watcher_state === 'old' ? h('div', { class: 'notice pc-watcher' }, watcherWords(v)) : null,
       v.watcher_state === 'updating' ? h('p', { class: 'when pc-watcher' }, watcherWords(v)) : null,
+      h('div', { class: 'card-title pc-head pc-models-head' }, h('h2', {}, 'Models on the PC ', aboutCard.btn),
+        v.linked ? h('div', { class: 'pc-acts' },
+          h('button', { type: 'button', class: 'btn', onclick: () => edit(v, {}, repaint) }, 'Add a model'),
+          (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint) }, 'Download a model') : null) : null),
+      aboutCard.more,
       v.linked && !v.models.length ? h('p', { class: 'when' }, 'No models here yet.') : null,
       rows.length ? h('ul', { class: 'pc-models' }, rows) : null,
       (v.downloads || []).length ? h('ul', { class: 'pc-models pc-downloads' }, v.downloads.map((d) => h('li', { class: 'pc-model' },
@@ -294,13 +335,7 @@ export function modelPcCard(v, repaint) {
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Stop downloading ${d.name}`, onclick: async () => {
           await send('POST', `${PATH}/cancel-download`, { id: d.id }); repaint();
         } }, 'Stop'))))) : null,
-      v.linked ? gamesPart(v, repaint) : null,
-      h('div', { class: 'actions' },
-        v.linked ? h('button', { type: 'button', class: 'btn', onclick: () => edit(v, {}, repaint) }, 'Add a model') : null,
-        v.linked && (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint) }, 'Download a model') : null,
-        v.linked ? restart : null,
-        h('button', { type: 'button', class: v.linked ? 'btn ghost' : 'btn', onclick: () => linkSheet(v, repaint) }, v.linked ? 'Set up again' : 'Set up the PC'),
-        status)));
+      v.linked ? gamesPart(v, repaint) : null));
 }
 
 // The card, or nothing: only whoever manages Logos may read it.

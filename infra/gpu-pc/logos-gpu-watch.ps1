@@ -14,7 +14,8 @@
 #      game runs (the part fetched stays) and go on after the same 2 minutes.
 # It also starts llama-swap at logon, so it doubles as the launcher.
 # To help fill the games list it tells Logos, every 5 minutes or when asked (Look now), the process names of the
-# 8 largest programs with a window: names only, never paths, window titles or user names.
+# 8 largest programs with a window, and (since version 7) of those it counts as games: names only, never paths,
+# window titles or user names.
 # Logos handles a gap by itself: messages wait and are answered when the model is back
 # (docs/model-downtime.md).
 #
@@ -44,7 +45,7 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '6'                            # told to Logos, so the Models page can say the script is old
+$Version  = '7'                            # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -69,9 +70,9 @@ $script:Games = @(); $script:NeverGames = @()
 $Log = Join-Path $Dir 'gpu-watch.log'
 function Say($text) { Add-Content $Log ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $text) }
 
-function Find-Game {
-    # A name given (here or in Logos) is a game even when it looks like a helper; a never-a-game name never is.
-    # -contains compares without regard to case, as Windows does with process names.
+function Find-Games {
+    # Every process counted as a game now. A name given (here or in Logos) is a game even when it looks like a
+    # helper; a never-a-game name never is. -contains compares without regard to case, as Windows does.
     $named = @($Extra) + @($script:Games)
     $never = @($NotGames) + @($script:NeverGames)
     Get-Process | Where-Object {
@@ -80,8 +81,10 @@ function Find-Game {
         ($never -notcontains $name) -and (
             ($named -contains $name) -or
             (-not ($NotGameLike | Where-Object { $name -like $_ }) -and $path -and ($GameDirs | Where-Object { $path -like "*$_*" })))
-    } | Select-Object -First 1
+    }
 }
+
+function Find-Game { Find-Games | Select-Object -First 1 }      # the first one is enough to stop the model
 
 function Get-Names($list) {                         # names from Logos's answer, checked; at most 50
     return @(@($list) | Where-Object { ($_ -is [string]) -and ($_ -match $NameRule) } | Select-Object -First 50)
@@ -93,6 +96,18 @@ function Get-RunningNow {
     $names = @()
     $big = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Sort-Object WorkingSet64 -Descending
     foreach ($p in $big) {
+        $n = [string]$p.Name
+        if (($n -match $NameRule) -and ($names -notcontains $n)) { $names += $n }
+        if ($names.Count -ge 8) { break }
+    }
+    return $names
+}
+
+# 7 Dec (version 7): the process names it counts as games now, by the rules above, at most 8, sent beside
+# running_now so Logos can show games found by folder too. Names only, as there.
+function Get-RunningGames {
+    $names = @()
+    foreach ($p in @(Find-Games)) {
         $n = [string]$p.Name
         if (($n -match $NameRule) -and ($names -notcontains $n)) { $names += $n }
         if ($names.Count -ge 8) { break }
@@ -417,7 +432,7 @@ function Sync-Logos($gameName) {
                update_error = [string]$script:UpdateError; paused_for = [string]$script:PausedFor }
     # What runs now (names only), every 5 minutes or on the call after Logos asked (Look now).
     if ($script:LookNext -or ((Get-Date) - $script:LookedAt).TotalSeconds -ge 300) {
-        $fields.running_now = @(Get-RunningNow)
+        $fields.running_now = @(Get-RunningNow); $fields.running_games = @(Get-RunningGames)
         $script:LookedAt = Get-Date; $script:LookNext = $false
     }
     $body = $fields | ConvertTo-Json -Depth 4 -Compress

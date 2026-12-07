@@ -251,6 +251,9 @@ def _model_pc():
                       {'path': lib + r'\Model-B-Q4_K_M.gguf', 'size': 17 * 2**30}, {'path': lib + r'\mmproj-Model-B.gguf', 'size': 9 * 2**28}],
             'games': ['ExampleCraft'], 'not_games': [], 'running_now': ['ExampleShooter', 'ExampleBrowser', 'ExampleCraft'],
             'running_now_at': _time.time() - 120, 'look': 0,
+            # 7 Dec: what the PC counted as games (watcher 7 names the running ones; Logos remembers the last 20 seen).
+            'running_games': ['ExampleShooter'], 'seen_games': [{'name': 'ExampleShooter', 'at': _time.time() - 120, 'how': 'folder'},
+              {'name': 'ExampleCraft', 'at': _time.time() - 3600, 'how': 'name'}, {'name': 'ExampleQuest-Win64-Shipping', 'at': _time.time() - 7200, 'how': 'folder'}],
             'downloads': [], 'catalogue': [{'id': 'example/model-c', 'name': 'Model C', 'note': 'For a graphics card with 16 GB.', 'size': 37 * 2**30, 'have': False}],
             'choices': {'thinking': ['default', 'off', 'low', 'high', 'xhigh'], 'kv_cache': ['f16', 'q8_0', 'q4_0']}}
 MODEL_PC = {'v': None, 'asked': []}
@@ -325,7 +328,8 @@ def model_pc_api(method, p, body):
             v[lst] = v[lst] + [name]
         else: v[lst] = [n for n in v[lst] if n.lower() != name.lower()]
         return 200, v
-    if action == 'look': v['look'] += 1; return 200, v
+    if action == 'look':          # the PC answers at once here: Look now reads again until it has
+        v['look'] += 1; v.update(running_now=v['running_now'] + ['ExamplePainter'], running_now_at=_time.time()); return 200, v
     if action == 'restart': v['applied'] = False; return 200, v
     if action == 'link':
         v.update(linked=True); tok = 'made-up-token-for-the-check'
