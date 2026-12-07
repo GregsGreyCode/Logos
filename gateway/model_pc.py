@@ -48,7 +48,8 @@ _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML c
 DOWNLOAD_DIR = "C:\\llama\\models"
 CATALOGUE: Dict[str, Dict[str, Any]] = {
     "qwen/qwen4-35b-a3b": {
-        "name": "Qwen4 35B A3B", "note": "Q4_K_M, a 36 GB file. For a graphics card with 16 GB and a PC with 32 GB of memory or more.",
+        "name": "Qwen4 35B A3B", "note": "Q4_K_M, a 36 GB file. For a graphics card with 16 GB and 32 GB of memory spare for it, on top of "
+                               "what Windows and other programs use.",
         "repo": "lmstudio-community/Qwen4-35B-A3B-GGUF",
         "model": {"file": "Qwen4-35B-A3B-Q4_K_M.gguf", "size": 36_078_191_840},
         "mmproj": {"file": "mmproj-Qwen4-35B-A3B-BF16.gguf", "size": 902_821_984},
