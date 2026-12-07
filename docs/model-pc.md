@@ -26,6 +26,16 @@ One line pasted into PowerShell on the PC does all of it (7 Dec):
    PC's own `config.yaml` is left alone; the first one written from Logos keeps a copy as
    `config.yaml.before-logos`.
 
+**Downloading a model** (7 Dec). Linking offers to download a model too, and **Download a model** on the card (or
+`scripts/logos-models pc download <id>`) asks at any time. Logos holds a short catalogue (`CATALOGUE` in
+`gateway/model_pc.py`: a project and file names on huggingface.co, each file's exact size, and the settings the
+model is added with). The watcher fetches the files with `curl.exe` into `C:\\llama\\models`, hidden, and goes on
+where it stopped after a restart or a lost connection; a file gets its name only when it has its full size. The
+card shows how far it is, and why not when the disk has no room. When every file is there, Logos adds the model
+with the catalogue's settings (they suit a 16 GB graphics card; change them after) and the PC serves it. A model
+already on the list keeps its settings. Logos never sends an address: the watcher only fetches from
+huggingface.co, a project and file name it checks itself. A download goes on while a game runs.
+
 The two scripts are served at `/api/v2/model-pc/setup.ps1` and `/api/v2/model-pc/watch.ps1` without a sign-in:
 they are the files in this repo and hold nothing of the household. The token is only in the pasted line. The
 line is fetched over the address you give, so on plain `http://` anyone on the same network could alter it in

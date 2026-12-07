@@ -42,6 +42,64 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}")
 _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML could read as more than a path
 
 
+# Models the PC can be asked to download (7 Dec): a project and file names on huggingface.co, their exact
+# sizes (how the PC knows a file is whole) and the settings the model is added with once the files are there.
+# The settings suit a 16 GB graphics card; a smaller card wants more layers' experts on the CPU (n_cpu_moe).
+DOWNLOAD_DIR = "C:\\llama\\models"
+CATALOGUE: Dict[str, Dict[str, Any]] = {
+    "qwen/qwen4-35b-a3b": {
+        "name": "Qwen4 35B A3B", "note": "Q4_K_M, a 36 GB file. For a graphics card with 16 GB and a PC with 32 GB of memory or more.",
+        "repo": "lmstudio-community/Qwen4-35B-A3B-GGUF",
+        "model": {"file": "Qwen4-35B-A3B-Q4_K_M.gguf", "size": 36_078_191_840},
+        "mmproj": {"file": "mmproj-Qwen4-35B-A3B-BF16.gguf", "size": 902_821_984},
+        "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 25, "kv_cache": "q8_0",
+                     "thinking": "default"},
+    },
+}
+DOWNLOAD_STATES = ("downloading", "done", "no room", "wrong size", "refused")
+
+
+def _wanted_files(ids: Any) -> List[Dict[str, Any]]:
+    out = []
+    for mid in ids or []:
+        c = CATALOGUE.get(mid)
+        for part in ("model", "mmproj"):
+            if c and c.get(part):
+                out.append({"repo": c["repo"], "file": c[part]["file"], "size": c[part]["size"]})
+    return out
+
+
+def ask_download(model_id: str, path: Optional[Path] = None) -> None:
+    """Ask the PC to fetch a model from the catalogue. Logos adds it to the models when the files are there."""
+    if model_id not in CATALOGUE:
+        raise ValueError("That model is not one Logos can ask the PC to download.")
+    conf = load(path)
+    if not conf.get("hash"):
+        raise ValueError("Link the PC first.")
+    if model_id not in (conf.get("downloads") or []):
+        conf["downloads"] = list(conf.get("downloads") or []) + [model_id]
+        save(conf, path)
+
+
+def cancel_download(model_id: str, path: Optional[Path] = None) -> None:
+    """Stop asking: the PC stops fetching, and keeps what it has so asking again goes on from there."""
+    conf = load(path)
+    if model_id in (conf.get("downloads") or []):
+        conf["downloads"] = [d for d in conf["downloads"] if d != model_id]
+        save(conf, path)
+
+
+def _download_view(model_id: str, reported: Mapping[str, Any]) -> Dict[str, Any]:
+    c = CATALOGUE[model_id]
+    parts = [c[p] for p in ("model", "mmproj") if c.get(p)]
+    got = sum(min(int((reported.get(f["file"]) or {}).get("got") or 0), f["size"]) for f in parts)
+    states = [str((reported.get(f["file"]) or {}).get("state") or "") for f in parts]
+    problem = next((st for st in states if st in ("no room", "wrong size", "refused")), "")
+    return {"id": model_id, "name": c["name"], "got": got, "size": sum(f["size"] for f in parts),
+            "state": problem or ("done" if states and all(st == "done" for st in states) else
+                                 "downloading" if any(states) else "asked")}
+
+
 def config_path(env: Optional[Mapping[str, str]] = None) -> Path:
     env = os.environ if env is None else env
     base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME", str(Path.home())), ".config")
@@ -209,7 +267,15 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
                 files.append({"path": f["path"][:400], "size": int(f.get("size") or 0)})
             except (TypeError, ValueError):
                 continue
-    return {"at": int(time.time()), "files": files,
+    downloads = []
+    for d in (body.get("downloads") or [])[:20]:
+        if isinstance(d, Mapping) and isinstance(d.get("file"), str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.gguf", d["file"]):
+            try:
+                downloads.append({"file": d["file"], "got": max(0, int(d.get("got") or 0)),
+                                  "state": d.get("state") if d.get("state") in DOWNLOAD_STATES else ""})
+            except (TypeError, ValueError):
+                continue
+    return {"at": int(time.time()), "files": files, "downloads": downloads,
             "applied": str(body.get("applied") or "")[:32],
             "restart": int(body.get("restart") or 0) if str(body.get("restart") or "0").lstrip("-").isdigit() else 0,
             "running": bool(body.get("running")), "game": str(body.get("game") or "")[:80],
@@ -219,8 +285,30 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
 def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
     """The watcher's call: keep what it reported, answer what the PC should run."""
     conf = load(path)
-    save(_report(body if isinstance(body, Mapping) else {}), seen_path(path))   # its own file: a call never writes over a change
-    return {"models": conf.get("models") or [], "revision": revision(conf), "restart": int(conf.get("restart") or 0)}
+    report = _report(body if isinstance(body, Mapping) else {})
+    save(report, seen_path(path))   # its own file: a call never writes over a change
+    conf = _finish_downloads(conf, report, path)
+    return {"models": conf.get("models") or [], "revision": revision(conf), "restart": int(conf.get("restart") or 0),
+            "downloads": _wanted_files(conf.get("downloads"))}
+
+
+def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path]) -> Dict[str, Any]:
+    """A download whose files are all on the PC becomes a model, with the catalogue's settings, and is no longer
+    asked for. A model with that name already is left as its people set it. The paths are Logos's own (the folder
+    the watcher downloads into and the catalogue's file names), never what the PC reported."""
+    done = {d["file"] for d in report.get("downloads") or [] if d.get("state") == "done"}
+    for mid in list(conf.get("downloads") or []):
+        c = CATALOGUE.get(mid)
+        if c and not all(c[p]["file"] in done for p in ("model", "mmproj") if c.get(p)):
+            continue
+        if c and not any(m.get("id") == mid for m in conf.get("models") or []):
+            put_model({"id": mid, "model": DOWNLOAD_DIR + "\\" + c["model"]["file"],
+                       "mmproj": DOWNLOAD_DIR + "\\" + c["mmproj"]["file"] if c.get("mmproj") else "",
+                       **c["settings"]}, path)
+        conf = load(path)
+        conf["downloads"] = [d for d in conf.get("downloads") or [] if d != mid]
+        save(conf, path)
+    return conf
 
 
 def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, Any]:
@@ -237,6 +325,11 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
             "applied": bool(seen) and (not has_models or seen.get("applied") == rev) and int(seen.get("restart") or 0) >= restart,
             "running": bool(seen.get("running")), "game": seen.get("game") or "", "error": seen.get("error") or "",
             "files": seen.get("files") or [], "watcher": seen.get("watcher") or "",
+            "downloads": [_download_view(d, {x["file"]: x for x in seen.get("downloads") or []})
+                          for d in conf.get("downloads") or [] if d in CATALOGUE],
+            "catalogue": [{"id": k, "name": c["name"], "note": c["note"],
+                           "size": sum(c[p]["size"] for p in ("model", "mmproj") if c.get(p)),
+                           "have": any(m.get("id") == k for m in conf.get("models") or [])} for k, c in CATALOGUE.items()],
             "choices": {"thinking": list(THINKING), "kv_cache": list(KV_CACHE)}}
 
 
@@ -292,7 +385,14 @@ async def handle_action(request: Any) -> Any:
                 setup_line(url, "x" * 20)
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
-    if action == "restart":
+    if action in ("download", "cancel-download"):
+        try:
+            body = await request.json() if request.can_read_body else {}
+            mid = str(body.get("id") or "") if isinstance(body, dict) else ""
+            await asyncio.to_thread(ask_download if action == "download" else cancel_download, mid, path)
+        except ValueError as e:
+            return web.json_response({"error": str(e) or "That was not understood."}, status=400)
+    elif action == "restart":
         await asyncio.to_thread(ask_restart, path)
     elif action == "link":
         token = await asyncio.to_thread(new_token, path)             # shown now, never again

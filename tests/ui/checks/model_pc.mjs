@@ -73,6 +73,22 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Asked: the PC restarts it within about 10 seconds/.test(await text()), `${n}: the restart is asked for`);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['restart']), `${n}: the restart reached the server`);
 
+  // Download a model: asked of the PC, shown with how far it is, and stopped.
+  await page.getByRole('button', { name: 'Download a model' }).click();
+  await sheet.waitFor();
+  ok(/Model C/.test(await sheet.innerText()) && /37\.0 GB · For a graphics card with 16 GB/.test(await sheet.innerText()), `${n}: the models that can be downloaded, with size and what they need`);
+  ok(/huggingface\.co/.test(await sheet.innerText()), `${n}: it says where the files come from`);
+  await sheet.getByRole('button', { name: 'Download Model C' }).click(); await page.waitForTimeout(400);
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(400);
+  ok(/Downloading: 12\.0 of 37\.0 GB \(32%\)/.test(await text()), `${n}: how far the download is`);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['download', 'example/model-c']), `${n}: the download was asked for`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-download-${n}.png` });
+  await page.getByRole('button', { name: 'Stop downloading Model C' }).click(); await page.waitForTimeout(400);
+  ok(!/Downloading:/.test(await text()), `${n}: stopped`);
+  await reset({ downloads: [{ id: 'example/model-c', name: 'Model C', got: 0, size: 37 * 2 ** 30, state: 'no room' }] }); await open();
+  ok(/Not downloading: the PC's disk has no room for it/.test(await text()), `${n}: no room on the PC says so`);
+
   // What the PC is doing, in the status.
   await reset({ game: 'ExampleGame' }); await open();
   ok(/A game is running on the PC, so the model is off/.test(await text()), `${n}: a game says so`);
@@ -88,7 +104,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await page.getByRole('button', { name: 'Add a model' }).count() === 0, `${n}: nothing to add before linking`);
   await page.getByRole('button', { name: 'Link the PC' }).click();
   await sheet.waitFor();
+  ok(/Also download Model C \(37\.0 GB\) and add it/.test(await sheet.innerText()) && await sheet.locator('#pc-also').isChecked(), `${n}: linking offers to download a model too`);
   await sheet.getByRole('button', { name: 'Make the line' }).click(); await page.waitForTimeout(400);
+  ok((await asked()).some((x) => x[0] === 'download' && x[1] === 'example/model-c'), `${n}: and asks for it`);
   const line = await sheet.locator('.pc-line').inputValue();
   ok(/^& \(\[scriptblock\]::Create\(\(irm 'http:\/\/127\.0\.0\.1:\d+\/api\/v2\/model-pc\/setup\.ps1'\)\)\) -Url 'http:\/\/127\.0\.0\.1:\d+' -Token 'made-up-token-for-the-check'$/.test(line), `${n}: the line to paste sets the PC up and links it (${line.slice(0, 50)}…)`);
   ok(/installs what runs the model/.test(await sheet.innerText()), `${n}: the sheet says what the line does`);

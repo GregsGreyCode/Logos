@@ -127,7 +127,7 @@ def test_the_api_admin_sets_the_watcher_reads_nobody_else(tmp_path, monkeypatch)
             r = await c.put("/api/v2/models/pc", json={"models": [{"id": "a", "model": GGUF, "thinking": "low"}]}, headers=h)
             assert r.status == 200 and (await r.json())["models"][0]["thinking"] == "low"
             got = await (await c.post(model_pc.SYNC_PATH, json={"running": True}, headers={"Authorization": f"Bearer {token}"})).json()
-            assert set(got) == {"models", "revision", "restart"} and got["models"][0]["model"] == GGUF
+            assert set(got) == {"models", "revision", "restart", "downloads"} and got["models"][0]["model"] == GGUF
             assert (await (await c.post("/api/v2/models/pc/restart", headers=h)).json())["applied"] is False
             seen = await (await c.get("/api/v2/models/pc")).json()
             assert seen["heard"] and "token" not in seen and "hash" not in seen
@@ -195,3 +195,95 @@ def test_the_scripts_served_are_the_repos_files_and_hold_no_token():
     assert "/api/v2/model-pc/watch.ps1" in setup and "logos-link.json" in setup
     assert "RemoteAddress LocalSubnet" in setup               # the firewall opens to the local network only
     assert "config.yaml" not in setup.split("param(")[1]       # the setup never writes llama-swap's config
+
+
+# ── downloads (7 Dec) ───────────────────────────────────────────────────────
+
+QWEN = "qwen/qwen4-35b-a3b"
+
+
+def _linked(tmp_path):
+    p = tmp_path / "pc.json"
+    model_pc.new_token(p)
+    return p
+
+
+def test_a_download_is_asked_of_the_pc_as_files_on_huggingface_with_their_sizes(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.ask_download(QWEN, p)
+    model_pc.ask_download(QWEN, p)                                   # asked twice is asked once
+    want = model_pc.sync({}, p)["downloads"]
+    c = model_pc.CATALOGUE[QWEN]
+    assert want == [{"repo": c["repo"], "file": c["model"]["file"], "size": c["model"]["size"]},
+                    {"repo": c["repo"], "file": c["mmproj"]["file"], "size": c["mmproj"]["size"]}]
+    assert model_pc.view(p)["downloads"][0]["state"] == "asked"
+
+
+def test_only_a_model_from_the_catalogue_and_only_on_a_linked_pc(tmp_path):
+    with pytest.raises(ValueError):
+        model_pc.ask_download("someone/anything", _linked(tmp_path))
+    with pytest.raises(ValueError):
+        model_pc.ask_download(QWEN, tmp_path / "not-linked.json")
+
+
+def test_progress_is_what_the_pc_reported_and_never_more_than_the_file(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.ask_download(QWEN, p)
+    c = model_pc.CATALOGUE[QWEN]
+    model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": 10 ** 12, "state": "downloading"},
+                                 {"file": "../evil.gguf", "got": 5, "state": "done"},
+                                 {"file": c["mmproj"]["file"], "got": 7, "state": "made up"}]}, p)
+    d = model_pc.view(p)["downloads"][0]
+    assert d["got"] == c["model"]["size"] + 7 and d["state"] == "downloading" and d["size"] == c["model"]["size"] + c["mmproj"]["size"]
+
+
+def test_a_problem_on_the_pc_shows(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.ask_download(QWEN, p)
+    model_pc.sync({"downloads": [{"file": model_pc.CATALOGUE[QWEN]["model"]["file"], "got": 0, "state": "no room"}]}, p)
+    assert model_pc.view(p)["downloads"][0]["state"] == "no room"
+
+
+def test_when_every_file_is_there_the_model_is_added_with_logoss_own_paths(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.ask_download(QWEN, p)
+    c = model_pc.CATALOGUE[QWEN]
+    before = model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": 1, "state": "done"}]}, p)
+    assert before["models"] == [] and before["downloads"]             # one of two files: still asked for
+    after = model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": 1, "state": "done"},
+                                         {"file": c["mmproj"]["file"], "got": 1, "state": "done"}]}, p)
+    assert after["downloads"] == []
+    (m,) = after["models"]
+    assert m["id"] == QWEN and m["model"] == "C:\\llama\\models\\" + c["model"]["file"]
+    assert m["mmproj"].endswith("\\" + c["mmproj"]["file"]) and m["window"] == 135168 and m["parallel"] == 1
+    assert after["revision"] == model_pc.revision(model_pc.load(p))   # the PC applies it on this very answer
+
+
+def test_a_model_already_on_the_list_keeps_its_settings(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.put_model({"id": QWEN, "model": "C:\\models\\mine.gguf", "window": 8192}, p)
+    model_pc.ask_download(QWEN, p)
+    c = model_pc.CATALOGUE[QWEN]
+    after = model_pc.sync({"downloads": [{"file": c[k]["file"], "got": 1, "state": "done"} for k in ("model", "mmproj")]}, p)
+    assert after["downloads"] == [] and after["models"][0]["model"] == "C:\\models\\mine.gguf"
+    assert model_pc.view(p)["catalogue"][0]["have"] is True
+
+
+def test_stopping_a_download_stops_asking(tmp_path):
+    p = _linked(tmp_path)
+    model_pc.ask_download(QWEN, p)
+    model_pc.cancel_download(QWEN, p)
+    assert model_pc.sync({}, p)["downloads"] == [] and model_pc.view(p)["downloads"] == []
+
+
+def test_the_catalogues_settings_are_ones_logos_accepts():
+    for mid, c in model_pc.CATALOGUE.items():
+        model_pc.clean({"id": mid, "model": model_pc.DOWNLOAD_DIR + "\\" + c["model"]["file"], **c["settings"]})
+        assert re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", c["repo"]) and c["model"]["size"] > 0
+
+
+def test_the_watcher_checks_what_it_is_asked_to_download():
+    from pathlib import Path
+    text = (Path(model_pc.__file__).resolve().parents[1] / "infra/gpu-pc/logos-gpu-watch.ps1").read_text()
+    assert "https://huggingface.co/$repo/resolve/main/$file" in text       # one site, never an address from Logos
+    assert "$repo -notmatch" in text and "$file -notmatch" in text and "Join-Path $ModelsDir $file" in text

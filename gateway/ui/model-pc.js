@@ -85,12 +85,15 @@ function edit(v, m, repaint, { copy = false } = {}) {
     } });
 }
 
-function linkSheet(repaint) {
+function linkSheet(v, repaint) {
+  const first = (v.catalogue || []).find((c) => !c.have);
+  const also = first ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
   const where = h('input', { type: 'url', name: 'where', value: location.origin, required: '' });
   const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The line to paste into PowerShell on the PC', 'data-fs-ignore': '' });
   formSheet({ title: 'Link the model PC', save: 'Make the line', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
     body: [h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
       h('p', { class: 'when' }, 'Logos shows one line to paste into PowerShell on the PC, once. It installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher and links the PC. Windows asks once to let the local network reach the model. A PC linked before stops being linked: paste the new line on it.'),
+      also ? h('label', { class: 'pc-also', for: 'pc-also' }, also, ` Also download ${first.name} (${gb(first.size)}) and add it. ${first.note}`) : null,
       line],
     onSave: async ({ msg }) => {
       let url;
@@ -99,12 +102,38 @@ function linkSheet(repaint) {
       const r = await send('POST', `${PATH}/link`, { url: url.origin });
       if (!r.ok || !r.out.line) return r.out.error || 'Could not make the line.';
       line.value = r.out.line;
+      if (also && also.checked) await send('POST', `${PATH}/download`, { id: first.id });
+      if (also) also.disabled = true;
       line.hidden = false; where.readOnly = true;
       msg.textContent = 'Copy this line now: it is not shown again. The PC shows here within 10 seconds of it finishing.';
       line.focus(); line.select();
       repaint();
       return null;
     } });
+}
+
+// "12.3 of 36.9 GB", or what is in the way.
+export function downloadWords(d) {
+  const problem = { 'no room': 'the PC\'s disk has no room for it', 'wrong size': 'the file is not the size expected', refused: 'the PC refused it (its watcher is older than this Logos?)' }[d.state];
+  if (problem) return `Not downloading: ${problem}`;
+  if (d.state === 'asked') return 'Asked: the PC starts within about 10 seconds';
+  return `Downloading: ${(Number(d.got || 0) / 2 ** 30).toFixed(1)} of ${gb(d.size)} (${Math.floor(100 * d.got / Math.max(1, d.size))}%)`;
+}
+
+function downloadSheet(v, repaint) {
+  const list = (v.catalogue || []).map((c) => h('li', { class: 'pc-model' },
+    h('div', {}, h('strong', {}, c.name), h('div', { class: 'when' }, `${gb(c.size)} · ${c.note}`),
+      c.have ? h('div', { class: 'when' }, 'Already on the list: its settings are kept, only the files are fetched.') : null),
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', 'aria-label': `Download ${c.name}`, onclick: async (ev) => {
+      ev.target.disabled = true;
+      const r = await send('POST', `${PATH}/download`, { id: c.id });
+      ev.target.textContent = r.ok ? 'Asked' : (r.out.error || 'Could not ask');
+      if (r.ok) repaint();
+    } }, 'Download'))));
+  formSheet({ title: 'Download a model', save: 'Done', cls: 'cost-sheet pc-sheet', ready: () => true,
+    body: [h('p', { class: 'when' }, 'The PC fetches the files from huggingface.co into C:\\llama\\models, in the background, and goes on where it stopped after a restart. When they are there, Logos adds the model with settings for a 16 GB graphics card; change them after.'),
+      h('ul', { class: 'pc-models' }, list)],
+    onSave: async () => true });
 }
 
 export function modelPcCard(v, repaint) {
@@ -137,10 +166,17 @@ export function modelPcCard(v, repaint) {
       v.error ? h('div', { class: 'notice' }, `The PC left out: ${v.error}`) : null,
       v.linked && !v.models.length ? h('p', { class: 'when' }, 'No models here yet, so the PC keeps using its own config.yaml. Add the ones it should serve.') : null,
       rows.length ? h('ul', { class: 'pc-models' }, rows) : null,
+      (v.downloads || []).length ? h('ul', { class: 'pc-models pc-downloads' }, v.downloads.map((d) => h('li', { class: 'pc-model' },
+        h('div', {}, h('strong', {}, d.name), h('div', { class: 'when' }, downloadWords(d)),
+          d.state === 'downloading' ? h('progress', { max: d.size, value: d.got, 'aria-label': `${d.name}: downloaded so far` }) : null),
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Stop downloading ${d.name}`, onclick: async () => {
+          await send('POST', `${PATH}/cancel-download`, { id: d.id }); repaint();
+        } }, 'Stop'))))) : null,
       h('div', { class: 'actions' },
         v.linked ? h('button', { type: 'button', class: 'btn', onclick: () => edit(v, {}, repaint) }, 'Add a model') : null,
+        v.linked && (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint) }, 'Download a model') : null,
         v.linked ? restart : null,
-        h('button', { type: 'button', class: v.linked ? 'btn ghost' : 'btn', onclick: () => linkSheet(repaint) }, v.linked ? 'Link again' : 'Link the PC'),
+        h('button', { type: 'button', class: v.linked ? 'btn ghost' : 'btn', onclick: () => linkSheet(v, repaint) }, v.linked ? 'Link again' : 'Link the PC'),
         status),
       h('p', { class: 'when' }, 'Logos sends settings, never a command. Which model each agent uses is the agent\'s own setting.')));
 }

@@ -595,6 +595,8 @@ details.card summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .pc-form select, .pc-form input { width: 100%; box-sizing: border-box; min-width: 0; }
 .pc-form select { min-height: 40px; padding: 0 10px; border-radius: var(--r-small); border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; max-width: 100%; }
 .pc-where { display: grid; gap: 4px; }
+.pc-also { display: block; margin: 10px 0; }
+.pc-downloads progress { width: 100%; max-width: 360px; height: 6px; margin-top: 6px; accent-color: var(--accent, #5b6cff); }
 .pc-where input, .pc-line { width: 100%; min-height: 40px; padding: 8px 10px; border-radius: var(--r-small); border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; box-sizing: border-box; }
 .pc-line { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; overflow-wrap: anywhere; resize: vertical; }
 /* Advisor screen */
