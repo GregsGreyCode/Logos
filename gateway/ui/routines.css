@@ -1,44 +1,153 @@
-/* Routines (7 Dec): laid out for a computer as well as a phone. Whose routines is a row of small tabs; the two kinds
-   (at a time, when you say) are two columns, each with its heading and its own New; a phrase routine is a card like a
-   timed one. Everything here is under .routines-page. */
-.routines-page .agent-picks { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px;
-  background: var(--surface); align-self: flex-start; width: auto; max-width: 100%; -webkit-mask-image: none; mask-image: none; }
-.routines-page .agent-pick { display: flex; padding: 0; border: 0; background: none; border-radius: 999px; }
-.routines-page .agent-pick.picked { padding: 0; border: 0; background: var(--chip); }
-.routines-page .agent-pick .agent-card-link { flex-direction: row; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px;
-  font-size: var(--t-sm); white-space: nowrap; }
-.routines-page .agent-pick:not(.picked) strong { font-weight: 500; color: var(--muted); }
-.routines-page .agent-pick .status { font-size: var(--t-xs); color: var(--muted); }
-.routines-page .agent-pick .status::before { content: '· '; }
-.routines-page .agent-pick .agent-card-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
-.routines-page .routines { max-width: 760px; gap: 16px; }
-.routines-page .routines-top { flex-direction: row; align-items: center; justify-content: space-between; }
-.routines-page .routines-top .btn { align-self: auto; }
-.routines-page .ro-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; position: relative; }
-.routines-page .ro-col-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; }
-.routines-page .ro-col-head .ro-at-a-time { margin: 0; flex: 1 1 220px; }
-.routines-page .ro-col .btn.routine-new, .routines-page .ro-col-add { flex: none; min-height: 36px; padding: 0 14px; font-size: var(--t-sm); }
-.routines-page .ro-col-add { display: none; }
-.routines-page .ro-col-say .ro-group { margin-top: 0; }
-/* A phrase routine: a card, as a timed one is */
-.routines-page .ro-list { display: flex; flex-direction: column; gap: 10px; border: 0; background: none; }
-.routines-page .ro-list > .ro-row, .routines-page .ro-list > .ro-new { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card, 16px); background: var(--surface); }
-.routines-page .ro-list > .ro-new { border-style: dashed; background: none; }
-/* New routine: room to write, and examples to start from */
+/* Routines (7 Dec): one page for every routine (routines-home.js) and the builder of a spoken one (routines.js).
+   Phone first (360-412 px), then two columns on a wide screen. */
+
+/* ── the page ── */
+.rc-page { display: flex; flex-direction: column; gap: 14px; }
+/* The title band, as every page's (app.css P1), with New routine at its end on a computer. */
+.page > header.rc-head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+@media (min-width: 600px) {
+  .page > header.rc-head { margin: -32px -40px 0; padding: 0 76px 0 40px; min-height: 68px; border-bottom: 1px solid var(--line); }
+  .page > header.rc-head > h1 { margin: 0; padding: 0; border: 0; min-height: 0; background: none; }
+}
+.rc-new { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.rc-new .icon { display: block; width: 18px; height: 18px; stroke-width: 2.2; }
+.rc-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-filter[hidden] { display: none; }
+.rc-note:empty { display: none; }
+.rc-lists { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.rc-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rc-group-head { display: flex; align-items: center; gap: 8px; }
+.rc-group-head .st-h { margin: 0; }
+.rc-cards { display: flex; flex-direction: column; gap: 10px; }
+.rc-empty { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.rc-empty p { margin: 0; }
+
+/* A card: what it is and does on the left (the whole of it opens it), its switch on the right, apart from the
+   place a tap opens it. */
+.rc-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 14px 16px; }
+.rc-open { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; text-decoration: none; cursor: pointer; }
+.rc-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }       /* the card is the target */
+.rc-open:focus-visible { outline: none; }
+.rc-card:has(.rc-open:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.rc-switch { position: relative; z-index: 1; margin-top: 2px; }
+.rc-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.rc-when { color: var(--ink); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.rc-does { color: var(--muted); font-size: var(--t-sm); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.rc-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; font-size: var(--t-xs); color: var(--muted); }
+.rc-who { padding: 1px 8px; border-radius: 999px; background: var(--chip); }
+.rc-last::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
+.rc-last-done::before { background: var(--ok); }
+.rc-last-failed { color: var(--bad); }
+.rc-last-failed::before { background: var(--bad); }
+.rc-card.off .rc-name, .rc-card.off .rc-when { color: var(--muted); }
+.rc-card.rc-keep { padding: 10px 16px; }
+.rc-card.rc-keep .rc-name { font-weight: 500; }
+.rc-card.rc-paused .rc-does { white-space: normal; }
+.rc-card.rc-unnamed .rc-name { font-weight: 500; font-style: italic; }
+
+/* New routine: at a time, or when you say? */
+.rc-kinds { display: flex; flex-direction: column; gap: 10px; }
+.rc-kind { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface);
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.rc-kind:hover, .rc-kind:focus-visible { border-color: var(--accent-text); }
+
+/* New routine at a time: room to write, and examples to start from */
+.nr-panel textarea { width: 100%; box-sizing: border-box; }
 .nr-examples { display: flex; flex-wrap: wrap; gap: 6px; }
 .nr-example { cursor: pointer; font: inherit; font-size: var(--t-xs); text-align: left; white-space: normal; padding: 6px 12px; min-height: 32px;
   border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); }
 .nr-example:hover { color: var(--ink); border-color: var(--muted); }
 @media (min-width: 761px) { .ask-panel.nr-panel { width: min(600px, calc(100vw - 48px)); max-width: none; } .nr-panel textarea { min-height: 96px; } }
 
-@media (min-width: 1000px) {
-  .routines-page .agent-cards { max-width: none; }
-  .routines-page .routines { max-width: 1240px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 40px; align-items: start; }
-  .routines-page .routines > :not(.ro-col) { grid-column: 1 / -1; }
-  .routines-page .routine-cards { display: flex; flex-direction: column; gap: 10px; }
-  .routines-page .ro-col-add { display: inline-flex; align-items: center; position: absolute; top: 0; right: 0; }
-  .routines-page .ro-col-say .ro-list > .ro-new { display: none; }               /* its New is at the heading here */
-  .routines-page .ro-col-say .st-hnote { padding-right: 150px; }
+@media (max-width: 599px) {
+  .rc-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }     /* the top bar says it */
+  .rc-head { min-height: 0; }
+  /* New routine: a round button over the bottom corner, as the Calendar's Add (the side follows Settings › Layout). */
+  .rc-new { position: fixed; z-index: 15; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
+    width: 56px; height: 56px; min-height: 56px; padding: 0; border-radius: 50%; justify-content: center; box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
+  .rc-new .icon { width: 26px; height: 26px; }
+  .rc-new-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  html.handles-left .rc-new { right: auto; left: 16px; }
+  .rc-page { padding-bottom: 88px; }                      /* the last card scrolls out from under it */
 }
-/* One phrase routine, or a new one: a column to read on a computer, not rows as wide as the window */
-@media (min-width: 761px) { .ro-page > * { width: 100%; max-width: 720px; } }
+@media (min-width: 1000px) {
+  .rc-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; align-items: start; }
+  .rc-lists > :not(.rc-group) { grid-column: 1 / -1; }
+}
+
+/* ── the builder ── */
+.rb-page { display: flex; flex-direction: column; gap: 14px; }
+.rb-head-actions { display: flex; gap: 8px; flex: none; }
+.rb-head-actions .btn { min-height: var(--ctl-sm); }
+.topbar-save { flex: none; margin-left: auto; }
+.topbar-save:disabled { opacity: .45; }
+@media (min-width: 600px) { .topbar-save { display: none; } }
+.in-builder .topbar-bell { display: none; }
+.rb-msg:empty { display: none; }
+.rb-msg { margin: 0; color: var(--accent-text); }
+.rb-body { display: flex; flex-direction: column; gap: 16px; }
+.rb-label { font-size: var(--t-sm); color: var(--muted); }
+.rb-h { margin: 0; font: 600 var(--t-lg)/1.2 var(--font-display); }
+.rb-templates { display: flex; flex-direction: column; gap: 6px; }
+.rb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rb-chips .act-chip { text-decoration: none; color: inherit; }
+
+/* The chain: "When I say" and the steps, joined by a line, as the sentence it makes. */
+.rb-chain { position: relative; display: flex; flex-direction: column; gap: 10px; padding-left: 16px; border-left: 2px solid var(--line); margin-left: 6px; }
+.rb-node { position: relative; }
+.rb-trigger { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--accent-text); border-radius: var(--r-card); background: var(--accent-soft); }
+.rb-trigger::before, .rb-then::before { content: ''; position: absolute; left: -24px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent-text); }
+.rb-then { position: relative; padding-top: 4px; }
+.rb-then::before { top: 9px; background: var(--muted); }
+.rb-phrase-row { display: flex; gap: 6px; align-items: center; }
+.rb-phrase, .rb-text, .rb-num, .rb-unit, .rb-select { min-height: var(--ctl); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+  background: var(--surface); color: var(--ink); font: inherit; box-sizing: border-box; min-width: 0; }
+.rb-phrase { flex: 1; font-size: var(--t-lg); }
+.rb-text { width: 100%; }
+.rb-row-tools { display: flex; align-items: center; gap: 8px; }
+.rb-add-phrase { padding: 6px 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; }
+.rb-add-phrase:disabled { color: var(--muted); cursor: default; }
+.rb-x { flex: none; width: 40px; height: 40px; }
+.rb-x .icon, .rb-tool .icon { display: block; width: 18px; height: 18px; }
+.rb-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.rb-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 4px; padding: 10px 6px 10px 14px; border: 1px solid var(--line);
+  border-radius: var(--r-card); background: var(--surface); }
+.rb-dot { position: absolute; left: -29px; top: 12px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--chip); color: var(--ink); font-size: var(--t-xs); font-weight: 600; border: 2px solid var(--ground); }
+.rb-step-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rb-step-kind { font-size: var(--t-sm); font-weight: 600; }
+.rb-who { font-weight: 400; color: var(--muted); }
+.rb-by-agent { border-color: var(--accent-text); }
+.rb-edit { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.rb-len { display: flex; gap: 6px; }
+.rb-num { width: 76px; }
+.rb-pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: var(--ctl); padding: 0 12px;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.rb-pick-empty { border-style: dashed; border-color: var(--accent-text); color: var(--accent-text); }
+.rb-chev { color: var(--muted); }
+.rb-tools { display: flex; flex-direction: column; align-items: center; }
+.rb-tool { width: 36px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; border-radius: 8px; }
+.rb-tool:disabled { opacity: .3; cursor: default; }
+.rb-tool:not(:disabled):hover { color: var(--ink); background: var(--chip); }
+.rb-none { margin: 0; }
+.rb-add { display: flex; flex-direction: column; gap: 8px; }
+.rb-add-head { display: flex; align-items: center; gap: 8px; }
+.rb-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.rb-kind { min-height: var(--ctl-sm); padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
+  font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.rb-kind:not(:disabled):hover { border-color: var(--accent-text); color: var(--accent-text); }
+.rb-kind:disabled { opacity: .4; cursor: default; }
+.rb-reads { margin: 0; padding: 10px 14px; border-radius: var(--r-card); background: var(--chip); color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.rb-field { display: flex; flex-direction: column; gap: 6px; }
+.rb-on-row { display: flex; align-items: center; gap: 10px; }
+.rb-on-row .when { flex: 1; }
+.rb-runs { display: flex; flex-direction: column; gap: 8px; }
+.rb-run-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rb-run { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-sm); }
+.rb-run-bad strong { color: var(--bad); }
+.rb-end { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ro-targets { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 0; }
+.ro-target { display: flex; align-items: center; gap: 6px; }
+@media (min-width: 761px) { .rb-page > :not(.subpage-head) { width: 100%; max-width: 720px; } .rb-head-actions { margin-left: auto; } }
+@media (max-width: 599px) { .rb-page { padding-bottom: 32px; } }

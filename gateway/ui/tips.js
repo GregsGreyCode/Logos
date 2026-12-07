@@ -84,8 +84,8 @@ export const SETS = [
   ] },
   // ---------------------------------------------------------------- An agent's routines
   { key: 'routines', screen: 'routines', steps: [
-    { title: 'Routines', text: 'Things your agent does on its own, on a schedule: briefings, digests, reminders. Switch any of them off here.', desk: '.card.routine' },
-    { title: 'Make your own', text: 'Use + New routine and say or type what and when, like "every Friday at 5, remind me to put the bins out".', desk: '.routine-new' },
+    { title: 'Routines', text: 'Everything your agents do on their own, and what happens when you say a phrase. Tap one to open it; its switch turns it off.', desk: '.rc-card' },
+    { title: 'Make your own', text: 'Use New routine: a phrase and steps, like "tea time": wait 3 minutes, then say "Your teas are ready". Or a time, in your words.', desk: '.rc-new' },
   ] },
   // ---------------------------------------------------------------- Calendar
   { key: 'calendar', screen: 'calendar', steps: [
@@ -144,9 +144,9 @@ export function keyFor(name, rest = []) {
   if (name === 'home') return 'home';
   if (name === 'chat') return !rest[0] ? 'agents' : rest[1] === 'group' ? 'group' : 'chat';
   if (name === 'noticeboard') return rest[0] ? null : 'notifications';      // not on its log (30 Nov)
-  // An agent's own pages: its routines are the first; Vault has a card of its own; Activity and Settings have none
-  // (6 Dec: they showed the Routines cards, which were then never seen on Routines).
-  if (name === 'agents' && rest[0]) return !rest[1] ? 'routines' : rest[1] === 'vault' ? 'vault' : null;
+  // Routines (7 Dec: one page for every agent); an agent's own pages: Vault has a card of its own; Activity, Settings and
+  // a routine's builder have none (6 Dec: they showed the Routines cards, which were then never seen on Routines).
+  if (name === 'agents') return !rest[0] ? 'routines' : rest[1] === 'vault' ? 'vault' : null;
   if (name === 'calendar' || name === 'lists') return name;
   if (name === 'brain') return rest.length > 1 && rest[rest.length - 1] !== '' ? 'brainPage' : 'brain';
   if (name === 'settings') return rest[0] ? null : 'settings';

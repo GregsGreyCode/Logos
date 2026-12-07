@@ -1,0 +1,384 @@
+// Routines (7 Dec, from the owner's phone): "When I go to a routine page I expect to be able to create routines,
+// assess which ones exist so far and edit them if I need. Going to the routines page of a specific agent seems like the
+// wrong way round." So one page with every routine the person may see, across agents, grouped by how it starts ("When
+// you say", "At a time"), with a filter by agent; one New routine button; each routine a card that says what it does,
+// who does it and how its last run went, its switch on the right, and a tap opens it.
+// Whose routines: the Activity timeline's rule, decided by the server (GET /api/v2/routines, gateway/routines_api.py
+// handle_all): your own agent's, the household agent's, and other people's only as an admin, then read only and
+// without anything they chose (names, phrases, words). Changes go through each agent's own routes, as before.
+// The spoken ones open in the builder (routines.js); a timed one opens in a sheet: a built-in one's times, or how to
+// change one you asked the agent for. Old addresses (#/agents/<agent>) come here filtered to that agent (app.js).
+import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, sheet, icon, ICONS, focusIfKeyboard } from './util.js';
+import { tip, toggle } from './setting.js';
+import { TEMPLATES, builderHref, stepShort } from './routines.js';
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// The jobs behind each built-in routine (gateway/routines_api.py BUILT_IN_JOBS), and every job that is part of one:
+// those are shown as the built-in card, not again on their own.
+const BUILT_IN_JOBS = { briefing: ['morning-briefing', 'morning-briefing-weekend'], digest: ['weekly-digest'], changes: ['changes-daily', 'changes-week'] };
+const PART_OF_BUILT_IN = new Set(['morning-briefing', 'morning-briefing-check', 'morning-briefing-weekend',
+  'morning-briefing-weekend-check', 'weekly-digest', 'changes-daily', 'changes-week', 'changes-check']);
+
+// ── times, always 24-hour (7 Dec: "07:00", "10am" and "next 10:00" were on one screen) ──────────────
+
+const two = (n) => String(n).padStart(2, '0');
+const hm = (d) => `${two(d.getHours())}:${two(d.getMinutes())}`;
+// A moment, as near as it is: "today 07:00", "yesterday 18:00", "Mon 10:00", "4 Dec 10:00".
+export function dayTime(d) {
+  const days = Math.round((new Date(new Date().toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (days === 0) return `today ${hm(d)}`;
+  if (days === 1) return `yesterday ${hm(d)}`;
+  if (days === -1) return `tomorrow ${hm(d)}`;
+  if (days > 0 && days < 7) return `${DAYS[d.getDay()].slice(0, 3)} ${hm(d)}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hm(d)}`;
+}
+// "10am", "6:30 pm" -> "10:00", "18:30".
+const h24 = (s) => s.replace(/\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\b/gi, (_, hr, mn, ap) =>
+  `${two((Number(hr) % 12) + (ap.toLowerCase() === 'p' ? 12 : 0))}:${mn || '00'}`);
+// When a job runs, in words: Logos's own as cron, the agent's own as it wrote them ("every day at 10am").
+export function schedule(s) {
+  s = String(s || '').trim();
+  if (/^once at /.test(s)) { const d = new Date(s.slice(8).replace(' ', 'T')); return Number.isNaN(d.getTime()) ? h24(s) : `Once, ${dayTime(d)}`; }
+  const m = s.match(/^(\S+) (\S+) \* \* (\S+)$/);
+  if (!m) {
+    const t = h24(s).replace(/^every day at /i, 'Daily ').replace(/^every weekday at /i, 'Weekdays ')
+      .replace(/^every (sun|mon|tues|wednes|thurs|fri|satur)day at /i, (_, d) => `${d.charAt(0).toUpperCase()}${d.slice(1).toLowerCase()}days `);
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  const [, min, hour, dow] = m;
+  if (min === '*' && hour === '*') return 'Every minute';
+  if (/^\*\/\d+$/.test(min) && hour === '*') return `Every ${min.slice(2)} minutes`;
+  // An agent's own minutes (its time slot, gateway/agent_slots.py): "5,20,35,50" is every 15 minutes from :05.
+  const list = min.split(',').map(Number);
+  if (hour === '*' && list.length > 1 && list.every((v, i) => Number.isInteger(v) && (i === 0 || v - list[i - 1] === list[1] - list[0]))
+      && list[list.length - 1] + (list[1] - list[0]) === 60 + list[0]) {
+    return `Every ${list[1] - list[0]} minutes, from :${two(list[0])}`;
+  }
+  if (hour === '*') return /^\d+$/.test(min) ? `Hourly at :${two(min)}` : 'Hourly';
+  const at = `${two(hour)}:${two(min)}`;
+  const named = { '1-5': 'Weekdays', '0,6': 'Weekends', '6,0': 'Weekends' };
+  return dow === '*' ? `Daily ${at}` : `${named[dow] || `${DAYS[Number(dow) % 7]}s`} ${at}`;
+}
+// A job someone asked for is named by the agent ("daily-question"): shown as words.
+const named = (j) => (j.managed || !j.name ? j.label : (j.label || j.name).replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()));
+
+// How the last run went: { state: done | failed | started | none, at: Date | null }.
+function jobLast(jobs) {
+  const ran = jobs.filter((j) => j.last_run).map((j) => ({ j, d: new Date(j.last_run) })).filter((x) => !Number.isNaN(x.d.getTime()));
+  if (!ran.length) return { state: 'none', at: null };
+  const top = ran.sort((a, b) => b.d - a.d)[0];
+  return { state: top.j.last_ok ? 'done' : 'failed', at: top.d };
+}
+function runLast(run) {
+  if (!run) return { state: 'none', at: null };
+  const out = (run.steps || []).map((s) => s.outcome);
+  const state = out.some((o) => o === 'failed' || o === 'skipped') ? 'failed' : out.every((o) => o === 'done' || o === 'handed') ? 'done' : 'started';
+  return { state, at: new Date((run.at || 0) * 1000) };
+}
+const LAST_WORD = { done: 'Done', failed: 'Failed', started: 'Started' };
+const lastWords = (l) => (l.state === 'none' ? 'Not run yet' : `${LAST_WORD[l.state]} ${dayTime(l.at)}`);
+
+async function send(method, url, payload) {
+  const r = await api(url, { method, body: payload }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  return { ok: !!(r && r.ok), status: r ? r.status : 0, out };
+}
+const agentPath = (a) => `/api/v2/agents/${encodeURIComponent(a.name)}`;
+
+// ── the page ─────────────────────────────────────────────────────────────────────────────────
+
+export async function routinesHome(root) {
+  let alive = true, data = null;
+  const query = () => new URLSearchParams(location.hash.split('?')[1] || '');
+  let only = query().get('agent') || '';
+  const note = h('p', { class: 'when rc-note', role: 'status' });
+  const say = (t) => { note.textContent = t; };
+  // One New routine: at the head of the page on a computer; on a phone a round button over the bottom corner, in
+  // reach of the thumb, as the Calendar's Add (calendar.css).
+  const newBtn = h('button', { type: 'button', class: 'btn rc-new', 'aria-label': 'New routine', title: 'New routine', onclick: () => chooseKind() },
+    icon(ICONS.plus), h('span', { class: 'rc-new-word' }, 'New routine'));
+  const filters = h('div', { class: 'rc-filter', role: 'group', 'aria-label': 'Whose routines' });
+  const list = h('div', { class: 'rc-lists' }, loading('cards', 3));
+  root.replaceChildren(h('div', { class: 'page rc-page' },
+    h('header', { class: 'rc-head' }, h('h1', {}, 'Routines'), newBtn), filters, note, list));
+
+  try { data = await getJSON('/api/v2/routines'); } catch (e) {
+    list.replaceChildren(h('div', { class: 'notice' }, 'Routines could not be loaded just now.'));
+    return () => { alive = false; };
+  }
+  if (!alive) return () => {};
+  // Yours first (your own agent, then the household's), then those you see as an admin.
+  const order = (a) => (a.yours ? (a.household ? 1 : 0) : 2);
+  const agents = (data.agents || []).sort((x, y) => order(x) - order(y) || x.display_name.localeCompare(y.display_name));
+  if (only && !agents.some((a) => a.name === only)) only = '';
+  const yours = agents.filter((a) => a.yours);
+  const many = agents.length > 1;
+  // "... to <agent>" on a spoken one only when the list shows more than one agent's.
+  const several = () => many && !only;
+
+  // The agent a new spoken routine is for: the one filtered to when it is yours, else your own, else the household's.
+  const hearer = () => {
+    const f = agents.find((a) => a.name === only && a.yours && a.spoken_ok);
+    return f || yours.find((a) => !a.household && a.spoken_ok) || yours.find((a) => a.spoken_ok) || null;
+  };
+
+  // ── cards ──
+  // { key, agent, name, when, does, who, last, on (null: no switch), flip(on), open(), cls }
+  function card(it) {
+    const opener = it.href ? h('a', { class: 'rc-open', href: it.href }) : h('button', { type: 'button', class: 'rc-open', onclick: it.open });
+    opener.append(...[h('span', { class: 'rc-name' }, it.name),
+      h('span', { class: 'rc-when' }, it.when),
+      it.does ? h('span', { class: 'rc-does' }, it.does) : null,
+      h('span', { class: 'rc-meta' }, h('span', { class: 'rc-who' }, it.who),
+        it.last ? h('span', { class: `rc-last rc-last-${it.last.state}` }, lastWords(it.last)) : null)].filter(Boolean));     // (append prints a null)
+    const el = h('article', { class: `card rc-card${it.on === false ? ' off' : ''}${it.cls ? ` ${it.cls}` : ''}`, 'data-key': it.key, 'data-agent': it.agent.name }, opener);
+    if (it.on !== null && it.on !== undefined) {
+      const sw = toggle({ label: `${it.name}: on or off`, checked: it.on, onChange: async (on, e) => {
+        e.target.disabled = true;
+        say('Saving…');
+        const m = await it.flip(on).catch(() => 'That did not save just now.');
+        e.target.disabled = false;
+        if (m) { e.target.checked = !on; say(m); return; }
+        el.classList.toggle('off', !on);
+        say(on ? `“${it.name}” is on.` : `“${it.name}” is off.`);
+      } });
+      sw.classList.add('rc-switch');
+      el.append(sw);
+    }
+    return el;
+  }
+
+  const whoName = (a) => a.display_name;
+  function spokenItems(a) {
+    return (a.spoken || []).map((r) => {
+      if (!a.yours) {
+        // An admin's view of someone else's: whether it is on, the kinds of its steps, how it last went. Nothing more.
+        const kinds = [...new Set((r.steps || []).map((s) => ({ timer: 'Timer', wait: 'Wait', say: 'Say', scene: 'Scene', lights: 'Lights', list_add: 'List', ask_agent: 'Ask' }[s.kind] || 'Step')))];
+        return { key: `say:${a.name}:${r.id}`, agent: a, name: `A routine of ${whoName(a)}`, when: 'When someone says its phrase', does: kinds.join(' · '),
+          who: (r.steps || []).some((s) => s.kind === 'ask_agent') ? `Logos and ${whoName(a)}` : 'Logos', last: runLast(r.last), on: null, cls: 'rc-theirs rc-unnamed',
+          open: () => theirs(a), enabled: r.enabled };
+      }
+      const steps = (r.steps || []).map((s) => stepShort(s, whoName(a)));
+      const does = steps.join(' · ');
+      return { key: `say:${a.name}:${r.id}`, agent: a, name: r.name, href: builderHref(a.name, r.id),
+        when: `When you say ${(r.trigger.phrases || []).map((p) => `“${p}”`).join(' or ')}${several() ? ` to ${whoName(a)}` : ''}`,
+        does: does.charAt(0).toUpperCase() + does.slice(1),
+        who: (r.steps || []).some((s) => s.kind === 'ask_agent') ? `Logos and ${whoName(a)}` : 'Logos',
+        last: runLast(r.last), on: r.enabled,
+        flip: async (on) => {
+          const { ok, out } = await send('PUT', `${agentPath(a)}/routines/spoken/${encodeURIComponent(r.id)}`, { enabled: on });
+          if (ok) r.enabled = on;
+          return ok ? '' : (out.message || 'That did not save just now.');
+        } };
+    });
+  }
+
+  function timedItems(a) {
+    const t = a.timed || {}, B = t.built_in || {}, jobs = t.jobs || [], n = whoName(a);
+    const out = [];
+    const jobsOf = (key) => jobs.filter((j) => BUILT_IN_JOBS[key].includes(j.name));
+    const builtIn = (key, name, when, does) => {
+      const cfg = B[key];
+      out.push({ key: `time:${a.name}:${key}`, agent: a, name, when: when(cfg), does, who: n, last: jobs.length ? jobLast(jobsOf(key)) : null,
+        on: a.yours ? cfg.enabled : null, cls: a.yours ? '' : 'rc-theirs',
+        flip: (on) => { const { runs, ...rest } = cfg; return putBuiltIn(a, key, { ...rest, enabled: on }, runs ? { runs } : {}); }, open: () => (a.yours ? editBuiltIn(a, key, name) : theirs(a)) });
+    };
+    // A briefing that would go at the same minute as another agent's is sent a few minutes later: it says so.
+    const sent = (c, k) => (c.runs && c.runs[k] ? ` (sent ${c.runs[k]})` : '');
+    if (B.briefing) builtIn('briefing', 'Morning briefing', (c) => `Weekdays ${c.weekdays}${sent(c, 'weekdays')}, weekends ${c.weekends}${sent(c, 'weekends')}`, `${n} writes ${a.yours ? 'your' : 'its'} morning briefing`);
+    if (B.digest) builtIn('digest', 'Weekly digest', (c) => `${DAYS[Number(c.day) % 7]}s ${c.time}`, `${n} sends the week’s digest`);
+    if (B.changes) builtIn('changes', 'What changed', (c) => `Daily ${c.time}`, `${n} posts what changed, in the group chat`);
+    // One someone asked the agent for: its switch pauses it; to change it, ask the agent.
+    for (const j of jobs.filter((x) => !x.managed)) {
+      out.push({ key: `job:${a.name}:${j.id}`, agent: a, name: named(j), when: schedule(j.schedule),
+        does: a.yours ? `${n} does what was asked, in its chat` : 'Only its people see what it is', who: n, last: jobLast([j]),
+        on: a.yours ? j.active : null, cls: a.yours ? '' : 'rc-theirs rc-unnamed',
+        flip: async (on) => {
+          const r = await api(`${agentPath(a)}/jobs/${j.id}/${on ? 'resume' : 'pause'}`, { method: 'POST' }).catch(() => null);
+          if (r && r.ok) j.active = on;
+          return r && r.ok ? '' : 'That did not work just now.';
+        },
+        open: () => (a.yours ? editJob(a, j) : theirs(a)) });
+    }
+    // Paused by Settings › Permissions (5 Dec): out of the agent until that access is back. Nothing to switch.
+    for (const p of t.paused || []) {
+      out.push({ key: `paused:${a.name}:${p.job}`, agent: a, name: p.name.charAt(0).toUpperCase() + p.name.slice(1), when: 'Paused',
+        does: `${n} ${p.why}`, who: n, last: null, on: null, cls: 'rc-paused',
+        open: () => info(p.name.charAt(0).toUpperCase() + p.name.slice(1), [`Paused: ${n} ${p.why}.`,
+          p.waits ? `It stops when ${n} next starts.` : 'It starts again by itself when that is turned back on in Settings › Permissions.']) });
+    }
+    // How the agent keeps itself going (Logos sets these up): listed like the rest, last, with nothing to switch.
+    for (const j of jobs.filter((x) => x.managed && !PART_OF_BUILT_IN.has(x.name))) {
+      out.push({ key: `keep:${a.name}:${j.id}`, agent: a, name: j.label, when: schedule(j.schedule), does: '', who: `Built in · ${n}`,
+        last: jobLast([j]), on: null, cls: 'rc-keep',
+        open: () => info(j.label, [`${schedule(j.schedule)}. Part of how ${n} keeps itself going: Logos sets it up, and there is nothing to change.`, lastWords(jobLast([j])) + '.']) });
+    }
+    return out;
+  }
+
+  // ── what a tap opens ──
+  function info(title, lines) {
+    sheet({ title, body: lines.map((l) => h('p', {}, l)) });
+  }
+  function theirs(a) {
+    info(`A routine of ${a.display_name}`, [`You see it as an admin: when it runs and how it went. What it is called and what it does are for the people ${a.display_name} belongs to.`]);
+  }
+  // `keep`: what the page shows beside it until the server says again (a briefing's "(sent 07:03)").
+  async function putBuiltIn(a, key, value, keep = {}) {
+    const { ok, out } = await send('PUT', `${agentPath(a)}/routines`, { [key]: value });
+    if (!ok) return out.message || 'Not saved.';
+    if (out.routines && out.routines[key]) a.timed.built_in = out.routines; else a.timed.built_in[key] = { ...value, ...keep };
+    if (out.message) setTimeout(() => say(out.message), 0);       // saved, used when the agent next starts
+    return '';
+  }
+  const timeField = (label, value) => h('label', { class: 'routine-field' }, h('span', { class: 'when' }, label),
+    h('input', { type: 'time', value, step: '300', 'aria-label': label }));
+  // A built-in routine's times (the timed editor of before, in a sheet with Save: same fields, same route).
+  function editBuiltIn(a, key, name) {
+    const cfg = a.timed.built_in[key];
+    const f = {};
+    let fields;
+    if (key === 'briefing') { f.weekdays = timeField('Weekdays', cfg.weekdays); f.weekends = timeField('Weekends', cfg.weekends); fields = [f.weekdays, f.weekends]; }
+    if (key === 'digest') {
+      f.day = h('label', { class: 'routine-field' }, h('span', { class: 'when' }, 'Day'),
+        h('select', { 'aria-label': 'Day' }, ...DAYS.map((d, i) => h('option', { value: String(i), selected: i === Number(cfg.day) ? '' : null }, d))));
+      f.time = timeField('Time', cfg.time); fields = [f.day, f.time];
+    }
+    if (key === 'changes') { f.time = timeField('Time', cfg.time); fields = [f.time]; }
+    const val = (el) => el.querySelector('input, select').value;
+    const job = jobLast((a.timed.jobs || []).filter((j) => BUILT_IN_JOBS[key].includes(j.name)));
+    formSheet({ title: name, cls: 'rc-sheet', body: [h('div', { class: 'routine-fields' }, ...fields),
+      h('p', { class: 'when' }, `${a.display_name} does it at these times. Last run: ${lastWords(job).toLowerCase()}.`)],
+    onSave: async () => {
+      const value = key === 'briefing' ? { enabled: cfg.enabled, weekdays: val(f.weekdays), weekends: val(f.weekends) }
+        : key === 'digest' ? { enabled: cfg.enabled, day: Number(val(f.day)), time: val(f.time) } : { enabled: cfg.enabled, time: val(f.time) };
+      // A briefing's "(sent …)" stays only beside a time that did not change.
+      const runs = Object.fromEntries(Object.entries(cfg.runs || {}).filter(([k]) => value[k] === cfg[k]));
+      const m = await putBuiltIn(a, key, value, Object.keys(runs).length ? { runs } : {});
+      if (m) return m;
+      draw();
+      say(`Saved: ${name}.`);
+      return true;
+    } });
+  }
+  function editJob(a, j) {
+    const n = a.display_name;
+    const del = h('button', { type: 'button', class: 'btn danger rc-delete', onclick: async () => {
+      if (!await ask({ title: `Delete “${named(j)}”?`, text: `${n} will stop doing it. You can always ask again.`, yes: 'Delete', danger: true })) return;
+      del.disabled = true;
+      const r = await api(`${agentPath(a)}/jobs/${j.id}/remove`, { method: 'POST' }).catch(() => null);
+      if (!r || !r.ok) { del.disabled = false; say('That did not work just now.'); return; }
+      a.timed.jobs = a.timed.jobs.filter((x) => x.id !== j.id);
+      close();
+      draw();
+      say(`Deleted: ${named(j)}.`);
+    } }, 'Delete');
+    const close = sheet({ title: named(j), body: [
+      h('p', {}, `${schedule(j.schedule)}${j.active ? '' : ' · paused'}. Last run: ${lastWords(jobLast([j])).toLowerCase()}.`),
+      h('p', { class: 'when' }, `Asked of ${n} in a chat. To change it, ask ${n}, for example “move this to 09:00”.`),
+      h('div', { class: 'row' }, del)] });
+  }
+
+  // ── New routine: at a time, or when you say? ──
+  function chooseKind() {
+    const own = hearer();
+    if (!yours.length) { info('New routine', ['You have no agent of your own to make one for.']); return; }
+    const pick = (cls, title, words, fn) => h('button', { type: 'button', class: `rc-kind ${cls}`, onclick: () => { close(); fn(); } },
+      h('strong', {}, title), h('span', { class: 'when' }, words));
+    const close = sheet({ title: 'New routine', body: [h('div', { class: 'rc-kinds' },
+      own ? pick('rc-kind-say', 'When you say…', 'A phrase, then steps Logos does at once: a wait, a line said, the lights.',
+        () => { location.hash = builderHref(own.name); }) : null,
+      pick('rc-kind-time', 'At a time', 'Tell your agent what and when, in your words. It sets it up.', () => newTimed()))] });
+  }
+  // At a time (22 Nov): say or type what and when; the agent sets it up (it understands "every other Friday at 6" better
+  // than a form would), in its chat, and the new one appears here.
+  async function newTimed() {
+    const d = await getJSON('/api/v2/agents').catch(() => ({ agents: [] }));
+    const can = (d.agents || []).filter((a) => yours.some((y) => y.name === a.name));
+    const first = can.find((a) => a.name === only) || can.find((a) => !a.household) || can[0];
+    if (!first) { info('New routine', ['Your agent could not be found just now.']); return; }
+    const pickAgent = can.length > 1 ? h('select', { id: 'nr-agent' }, ...can.map((a) => h('option', { value: a.name, selected: a === first ? '' : null }, a.display_name))) : null;
+    const agentOf = () => can.find((a) => a.name === (pickAgent ? pickAgent.value : first.name)) || first;
+    const text = h('textarea', { id: 'nr-text', rows: '3', placeholder: 'e.g. Every Friday at 18:00, remind me to put the bins out' });
+    const msg = h('p', { class: 'when', role: 'status' });
+    const go = h('button', { type: 'submit', class: 'btn' }, 'Set it up');
+    const had = (a) => ((agents.find((x) => x.name === a.name) || {}).timed || {}).jobs || [];
+    const { layer, close } = dialog({ label: 'New routine at a time', form: true, cls: 'nr-panel', onsubmit: async (e) => {
+      e.preventDefault();
+      const what = text.value.trim(), a = agentOf();
+      if (!what) { msg.textContent = 'Type what it should do, and when.'; return; }
+      go.disabled = true; msg.textContent = 'Sending…';
+      try {
+        const [mx, { pickRoom }] = await Promise.all([import('./mx.js'), import('./chat-mx.js')]);
+        const c = await mx.get();
+        const room = pickRoom(c, a.matrix_id);
+        if (!room) throw new Error('no chat with the agent yet');
+        await c.sendMessage(room.roomId, { msgtype: 'm.text', body: `Please set up a routine for me (a scheduled job): ${what}` });
+      } catch (err) { msg.textContent = `Not sent: ${err.message}. Connect this device to your chats in Settings › Chats & devices.`; go.disabled = false; return; }
+      msg.textContent = `${a.display_name} is setting it up… This can take a minute or two; its answer is in your chat too.`;
+      const before = had(a).filter((j) => !j.managed).length;
+      for (let i = 0; i < 60 && layer.isConnected; i++) {          // up to five minutes: the list grows when the job exists
+        await new Promise((ok) => setTimeout(ok, 5000));
+        const st = await getJSON(`${agentPath(a)}/status`).catch(() => null);
+        if (st && (st.jobs || []).filter((j) => !j.managed).length > before) { msg.textContent = 'Set up.'; await reload(); setTimeout(close, 900); return; }
+      }
+      if (layer.isConnected) { msg.textContent = `Nothing new yet: see what ${a.display_name} said in your chat.`; go.disabled = false; }
+    } },
+    h('h2', {}, 'New routine at a time'), h('p', {}, 'What should it do, and when?'),
+    pickAgent ? h('label', { for: 'nr-agent', class: 'field-label' }, 'Who sets it up') : null, pickAgent,
+    h('label', { for: 'nr-text', class: 'sr' }, 'What and when'), text,
+    h('div', { class: 'nr-examples', role: 'group', 'aria-label': 'Examples to start from' },
+      ...['Every Friday at 18:00, remind me to put the bins out', 'Every weekday at 08:00, tell me today’s weather and my first event',
+        'On the 1st of each month, remind me to read the meters'].map((t) => h('button', { type: 'button', class: 'chip nr-example',
+        onclick: () => { text.value = t; text.focus(); } }, t))),
+    msg, h('div', { class: 'row' }, go, h('button', { type: 'button', class: 'btn quiet', onclick: () => close() }, 'Cancel')));
+    focusIfKeyboard(text);
+  }
+
+  // ── drawing ──
+  function drawFilter() {
+    if (!many) { filters.hidden = true; return; }
+    const chip = (word, value) => h('button', { type: 'button', class: `act-chip rc-chip${only === value ? ' on' : ''}`, 'aria-pressed': String(only === value), 'data-agent': value || 'all',
+      onclick: () => { only = value; history.replaceState(history.state, '', value ? `#/agents?agent=${encodeURIComponent(value)}` : '#/agents'); draw(); } }, word);
+    filters.replaceChildren(chip('All', ''), ...agents.map((a) => chip(a.display_name, a.name)));
+  }
+  function section(cls, title, tipLines, items, empty) {
+    const more = tip(title, ...tipLines);
+    return h('section', { class: `rc-group ${cls}`, 'aria-label': title },
+      h('div', { class: 'rc-group-head' }, h('h2', { class: 'st-h' }, title), more.btn), more.more,
+      items.length ? h('div', { class: 'rc-cards' }, ...items.map(card)) : empty);
+  }
+  function draw() {
+    drawFilter();
+    const shown = agents.filter((a) => !only || a.name === only);
+    const said = shown.flatMap(spokenItems);
+    const timed = shown.flatMap(timedItems);
+    // Built in ones of the agent's own last; the rest as they come (built-in times, then ones asked for, then paused).
+    timed.sort((x, y) => (x.cls === 'rc-keep') - (y.cls === 'rc-keep'));
+    const own = hearer();
+    const starters = own ? h('div', { class: 'rc-empty' }, h('p', { class: 'when' }, 'Nothing yet. Start from one of these:'),
+      h('div', { class: 'rb-chips' }, ...TEMPLATES.map((t) => h('a', { class: 'act-chip rc-template', href: builderHref(own.name, 'new', t.key) }, t.name))))
+      : h('p', { class: 'when rc-empty' }, 'Nothing yet.');
+    const notices = shown.filter((a) => a.yours).map((a) => (a.stopped
+      ? h('p', { class: 'notice rc-stopped' }, `${a.display_name} is stopped, so its routines do not run. `, h('a', { href: `#/agents/${encodeURIComponent(a.name)}/settings` }, 'Start it in its settings'), '.')
+      : a.timed && a.timed.jobs == null ? h('p', { class: 'notice' }, `${a.display_name} did not answer, so what you asked it for could not be listed.`) : null)).filter(Boolean);
+    if (!agents.length) {
+      list.replaceChildren(emptyState({ icon: 'clock', heading: 'No agents yet', text: 'Routines are what your agent does on its own. You have no agent yet.' }));
+      newBtn.hidden = true;
+      return;
+    }
+    list.replaceChildren(...notices,
+      section('rc-say', 'When you say', ['Say the phrase to the agent at a speaker, or write it in its chat. Logos does the steps straight away, without the model.',
+        'A step that asks the agent is done by the agent, so it takes longer.'], said, starters),
+      section('rc-time', 'At a time', ['Started by the clock and done by the agent: briefings, digests, reminders you asked it for.',
+        'Built-in ones are part of how the agent keeps itself going; there is nothing to set on them.',
+        'To add one, use New routine and tell the agent what and when.'], timed, h('p', { class: 'when rc-empty' }, 'Nothing yet.')));
+  }
+  async function reload() {
+    const d = await getJSON('/api/v2/routines').catch(() => null);
+    if (d && alive) { data = d; agents.splice(0, agents.length, ...(d.agents || []).sort((x, y) => order(x) - order(y) || x.display_name.localeCompare(y.display_name))); draw(); }
+  }
+  draw();
+  return () => { alive = false; };
+}
