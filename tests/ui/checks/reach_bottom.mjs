@@ -78,6 +78,21 @@ async function backOn(page) {
   await page.evaluate(() => import('/ui/notices.js').then((n) => { n.hide('calm'); n.hide('reach2'); }));
   await page.waitForTimeout(300);
 
+  // "Logos was updated · See what's new" (whats-new.js; 7 Dec: "the see what's new can be moved to the bottom above the
+  // navbar too"): in the same bottom stack, above the connection message, neither over the other nor the bar.
+  await page.evaluate(() => import('/ui/whats-new.js').then((w) => w.updatedToast('abc1234')));
+  await page.waitForTimeout(400);
+  c = await lowCards(page);
+  const upd = c.find((x) => x.id === 'updated'), conn = c.find((x) => x.id === 'reach');
+  ok(upd && conn && await page.locator('.screen-notes-low > .updated-note').isVisible(), `home: "Logos was updated" in the bottom stack too (${c.map((x) => x.id).join(',')})`);
+  ok(upd && conn && upd.bottom <= conn.y && conn.bottom <= tabs.y + 1 && apart(upd, conn) && apart(upd, tabs) && apart(conn, tabs),
+    `home: the connection message nearest the bar, "Logos was updated" above it, no overlap (${fmt(upd)} / ${fmt(conn)} / bar at ${Math.round(tabs.y)})`);
+  ok(await page.locator('.screen-notes-low > .updated-note').getByRole('button', { name: "See what's new" }).isVisible()
+    && await page.locator('.screen-notes-low > .updated-note .screen-note-x').isVisible(), 'home: with See what\'s new and Dismiss');
+  await page.screenshot({ path: `${OUT}/reach-bottom-updated.png` });
+  await page.locator('.screen-notes-low > .updated-note .screen-note-x').click(); await page.waitForTimeout(300);
+  ok(await page.locator('.updated-note').count() === 0, 'home: Dismiss takes it away');
+
   // No tab bar (the keyboard is up): just above the bottom edge.
   await keyboard(page, true); await page.waitForTimeout(300);
   c = await lowCards(page);
@@ -114,6 +129,17 @@ async function backOn(page) {
   await backOn(page);
   ok(await page.locator('.reach-bar').count() === 0 && !(await page.evaluate(() => document.documentElement.classList.contains('notes-low'))),
     'back: the line and the room for it go');
+  // "Logos was updated" alone (on the chat: above its box; on Home: just above the bar).
+  await page.evaluate(() => import('/ui/whats-new.js').then((w) => w.updatedToast('abc1234')));
+  await page.waitForTimeout(2300);
+  c = await lowCards(page);
+  const comp3 = await rect(page, '#view form.composer');
+  ok(c.length === 1 && c[0].id === 'updated' && comp3 && c[0].bottom <= comp3.y + 1 && c[0].bottom >= comp3.y - 12, `chat: "Logos was updated" alone, above the box (${fmt(c[0])})`);
+  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(1800);
+  await page.evaluate(() => import('/ui/whats-new.js').then((w) => w.updatedToast('abc1234')));
+  await page.waitForTimeout(400);
+  c = await lowCards(page);
+  ok(c.length === 1 && c[0].id === 'updated' && c[0].bottom <= tabs.y + 1 && c[0].bottom >= tabs.y - 12, `home: "Logos was updated" alone, just above the bar (${fmt(c[0])})`);
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);
   await ctx.close();
 }
@@ -129,6 +155,11 @@ async function backOn(page) {
   ok(b && Math.abs(b.x + b.width - 1424) <= 2 && b.y >= 76 && b.y <= 90 && b.width <= 370, `desk: top right, below the header band, as before (${fmt(b)})`);
   ok(await page.locator('.screen-notes-low > .screen-note').count() === 0 && !(await page.evaluate(() => document.documentElement.classList.contains('notes-low'))),
     'desk: nothing in the phone\'s bottom stack');
+  await page.evaluate(() => import('/ui/whats-new.js').then((w) => w.updatedToast('abc1234')));
+  await page.waitForTimeout(400);
+  const u = await rect(page, '.screen-notes:not(.screen-notes-low) > .updated-note');
+  ok(u && Math.abs(u.x + u.width - 1424) <= 2 && u.y >= 76 && u.y <= 90, `desk: "Logos was updated" top right as before (${fmt(u)})`);
+  await page.evaluate(() => import('/ui/notices.js').then((n) => n.hide('updated')));
   await backOn(page);
   // Narrowed to a phone and back: a connection message changes stack (one shown directly: the screen's own requests,
   // answered on a resize, would take the real one away).

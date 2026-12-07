@@ -5,7 +5,8 @@
 // you pick another), below the screen's header band and clear of the left menu and the chat's box; on a phone just under
 // the top bar. The newest is on top; past three, the older ones fold into "+N more".
 // 7 Dec ("place 'Logos is disconnected' and Tailscale errors to the bottom of the screen above the navbar on mobile"):
-// on a phone a connection message (show(id, { low: true }): can't reach Logos) has a stack of its own at the bottom,
+// on a phone a connection message (show(id, { low: true }): can't reach Logos) has a stack of its own at the bottom
+// (and, the same day, "Logos was updated · See what's new" above it: low, rank 1),
 // just above the tab bar, or above the chat's box when one is at the bottom, or the screen's edge when neither is there.
 // The newest is nearest the bar; the page's content gets room under it so nothing is hidden. On a computer it stays in
 // the one stack, as before.
@@ -62,6 +63,7 @@ export function show(id, o = {}) {
   }
   it.where = o.where || null;
   it.low = !!o.low;
+  it.rank = o.rank || 0;                  // in the low stack: 0 nearest the bar (connection), higher above it
   const el = it.el;
   el.className = `screen-note screen-note-${o.tone || 'calm'}${o.cls ? ` ${o.cls}` : ''}`;
   el.setAttribute('role', o.role || 'status');
@@ -105,12 +107,13 @@ export function hide(id) {
 export const has = (id) => items.has(id);
 
 // Each card in its stack: a connection message on a phone in the low one, everything else in the corner one; newest first
-// in each (the low stack is drawn bottom up, so first is nearest the bar). Only moved when out of place, so a role=alert
+// in each (the low stack is drawn bottom up, so first is nearest the bar; a connection message, rank 0, before the
+// "Logos was updated" card, rank 1). Only moved when out of place, so a role=alert
 // card is not put in again (and read out again) at every draw.
 function sort() {
   const byAge = [...items.values()].sort((a, b) => b.n - a.n);
   const lowHere = phone();
-  for (const [box, mine] of [[stack, byAge.filter((it) => !(it.low && lowHere))], [low, byAge.filter((it) => it.low && lowHere)]]) {
+  for (const [box, mine] of [[stack, byAge.filter((it) => !(it.low && lowHere))], [low, byAge.filter((it) => it.low && lowHere).sort((a, b) => a.rank - b.rank)]]) {
     const now = [...box.querySelectorAll(':scope > .screen-note')];
     if (now.length === mine.length && now.every((el, i) => el === mine[i].el)) continue;
     for (const it of mine) box.insertBefore(it.el, box === stack ? more : null);
