@@ -199,7 +199,7 @@ function cameras(d, expand, compact) {
     return h('a', { class: 'w-cam', href: '#/home', 'aria-label': words, onclick: (e) => e.preventDefault() },
       h('img', { src: `/api/v2/widgets/cameras/snapshot/${encodeURIComponent(c.name)}?t=${t}`, alt: '', loading: 'lazy' }),
       h('span', { class: 'w-cam-label' }, words));
-  })), compact ? '' : h('p', { class: 'when' }, 'Snapshots, not live video, through Logos.')];
+  }))];
 }
 
 // Compact: each agent and how many messages today, without when the last went. Each agent is a link to
