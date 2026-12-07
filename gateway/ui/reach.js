@@ -7,6 +7,9 @@
 // phone opening the app often has its Tailscale link still waking for a few seconds. So the line waits until the
 // server has been out of reach for GRACE_MS without a break, looking every few seconds; any answer in between ends
 // it, and coming back to the app starts the wait again (time asleep does not count).
+// 7 Dec, later ("it needs to not appear when I reopen the app; only if it doesn't load after ten seconds"): a phone
+// in the background has no network, so looks made there failed and the line was up the moment the app came back.
+// Now nothing counts while the app is out of sight, and coming back takes any line down and starts the 10 s again.
 
 import * as notices from './notices.js';
 
@@ -36,8 +39,11 @@ function draw() {
     actions: [{ label: 'Try again', onClick: () => check(true) }] });
 }
 
+const hidden = () => document.visibilityState === 'hidden';
+
 async function check(byHand = false) {
   if (checking) return;
+  if (hidden() && !byHand) { clearTimeout(timer); timer = null; return; }   // out of sight: nothing counts
   checking = true;
   const btn = bar && bar.querySelector('.reach-again');
   if (btn && byHand) { btn.disabled = true; btn.textContent = 'Trying…'; }
@@ -45,6 +51,7 @@ async function check(byHand = false) {
   checking = false;
   if (btn) { btn.disabled = false; btn.textContent = 'Try again'; }
   if (ok) { back(); return; }
+  if (hidden() && !byHand) return;                    // went out of sight while it looked: that look does not count
   if (!since) since = Date.now();
   // Not yet out of reach for long enough (and not asked by hand): look again soon, saying nothing.
   if (!down && !byHand && Date.now() - since < GRACE_MS) { clearTimeout(timer); timer = setTimeout(() => { timer = null; check(); }, LOOK_MS); return; }
@@ -66,6 +73,7 @@ function back() {
 
 // A request got no answer: look again shortly, then say so if it is still out of reach.
 export function lost() {
+  if (hidden()) return;                               // a request that failed in the background says nothing
   if (!since) since = Date.now();
   if (down || timer) return;
   timer = setTimeout(() => { timer = null; check(); }, LOOK_MS);
@@ -81,8 +89,12 @@ export const isDown = () => down;
 
 window.addEventListener('online', () => { if (down) check(); });
 // Back in the app: the wait starts again from now (asleep, nothing could load), and a line already up looks again.
+// Out of sight: stop looking. Back: no line from before, and the 10 s start now; one look at once, so a server
+// that answers ends it straight away and one that does not gets its full 10 s before anything is said.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  if (since && !down) since = Date.now();
-  if (down) check();
+  if (hidden()) { clearTimeout(timer); timer = null; return; }
+  const was = down || since;
+  down = false; since = 0;
+  if (bar) { notices.hide('reach'); bar = null; }
+  if (was) { since = Date.now(); clearTimeout(timer); timer = null; check(); }
 });
