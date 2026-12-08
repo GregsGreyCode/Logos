@@ -2438,7 +2438,21 @@ async def model_queue(request: web.Request, names: bool, stop: bool = False) -> 
         return {"known": False}
     url = f"http://{model_gateway.ModelGateway(runtime).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
     got = await asyncio.to_thread(model_server.queue_now, runtime.runner.http, url, names, stop)
-    return {"known": True, **got} if got is not None else {"known": False}
+    if got is None:
+        return {"known": False}
+    # What is parked until the AI computer is back (gateway/waiting_work.py): the list as it was last read, at once;
+    # a new read, when one is due, goes on behind this answer and is there for the next.
+    from gateway import waiting_work
+    if waiting_work.stale(time.time(), bool(got.get("off"))) and not waiting_work.reading.get("task"):
+        async def read() -> None:
+            try:
+                await asyncio.to_thread(waiting_work.refresh, runtime)
+            except Exception as e:
+                logger.info("waiting work: the read failed (%s)", type(e).__name__)
+            finally:
+                waiting_work.reading["task"] = None
+        waiting_work.reading["task"] = asyncio.create_task(read())
+    return {"known": True, **got, **waiting_work.view(waiting_work.cached(), names)}
 
 
 @rbac.require_admin("models", who=lambda r: _user(r))

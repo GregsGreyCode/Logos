@@ -242,6 +242,7 @@ FAKE['/api/v2/models/queue'] = {'known': True, 'off': False, 'one_at_a_time': Tr
   'waiting': [{'id': 8, 'key': 8, 'who': 'speaker', 'agent': 'Household', 'seconds': 3, 'est_tokens': 9000}, {'id': 9, 'key': 9, 'who': 'person', 'agent': "Gary's agent", 'seconds': 200, 'est_tokens': 35000}],
   'recent': [{'key': 6, 'who': 'person', 'agent': "Gary's agent", 'ended': int(datetime.datetime.now().timestamp()) - 120, 'seconds': 8.7, 'first_s': 1.2, 'waited_s': 84.8, 'status': 200},
              {'key': 5, 'who': 'scheduled', 'agent': 'Household', 'ended': int(datetime.datetime.now().timestamp()) - 200, 'seconds': 127.1, 'first_s': 119.0, 'waited_s': 0, 'status': 200}]}
+FAKE['/api/v2/models/queue'].update({'parked_n': 0, 'parked_kinds': {'message': 0, 'job': 0}, 'parked': [], 'parked_more': 0})   # gateway/waiting_work.py
 _QUEUE_START, QUEUE_STOPPED = json.dumps(FAKE['/api/v2/models/queue']), []
 FAKE['/api/v2/models/local'] = {'can_change': True, 'queue': {'waiting': 2, 'running': 1, 'slots': 1, 'server_slots': 3,
                                                        'line': [{'who': 'speaker', 'seconds': 3}, {'who': 'scheduled', 'seconds': 200}]},
@@ -1571,6 +1572,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps({'stopped': True, **q}).encode(), 'application/json')
         if p == '/__queue':                                     # what was stopped; {reset: true} puts the queue back
             if body.get('reset'): FAKE['/api/v2/models/queue'] = json.loads(_QUEUE_START); QUEUE_STOPPED.clear()
+            if isinstance(body.get('set'), dict): FAKE['/api/v2/models/queue'].update(body['set'])      # e.g. what waits for the AI computer
             return self.send(200, json.dumps({'stopped': list(QUEUE_STOPPED)}).encode(), 'application/json')
         if p in ('/__spotify', '/api/v2/spotify/connect', '/api/v2/spotify/control'):
             code, out = spotify_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')

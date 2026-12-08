@@ -65,6 +65,30 @@ fallback: agents wait, and nothing is lost. People see this as "the AI computer 
 - **`noticeboard_state.py`**: the half-hour retry stamp while a message is unread.
 - **Sandbox rule `model_health`**: `GET /guard/health` only.
 
+## One list of what is waiting
+
+Step 1 of one queue (8 Dec). Each kind of work still looks after its own second try, exactly as above; what is new is
+that Logos reads what they keep and shows it as one list, on the Models page under the live queue ("The model now",
+**Waiting for the AI computer (n)**) and as a count in the Model queue widget and in the block's folded line.
+
+- **What is in it** (`gateway/waiting_work.py`): every agent's waiting chat messages (`waitlist.json`: the place and
+  the time only, never the session or a word of the message) and its scheduled jobs that failed because the AI
+  computer was off and will be run again (`cron/jobs.json` with `.rerun_after_outage`; which ones is decided by
+  `rerun_after_outage.due` itself, so the list and the re-run can not disagree).
+- **A row**: whose agent, what ("a message in Matrix", or the job's name), since when, and when it is tried ("when the
+  AI computer is back", for a job "today", for the nightly tidy "before 09:00"; a message older than 12 hours gets a
+  note instead of an answer). Messages first, then jobs, the oldest first.
+- **Who sees what**: whoever manages the models sees the rows; anyone else only how many of each kind
+  (`GET /api/v2/models/queue`: `parked`, `parked_n`, `parked_kinds`, `parked_more`).
+- **How it is read**: a short-lived helper container per agent, no network, the agent's home read-only. The list is
+  kept and read again every 20 seconds while the AI computer is off or something waits, every 2 minutes otherwise, so
+  a row can be up to that old.
+- **Not in it**: noticeboard checks (they retry every half hour, but nothing in the agent's files says a message is
+  unread *because* the AI computer was off), web chat (the message waits in the browser) and the house speaker (it is
+  answered at once, never kept).
+- **Not built yet (step 2)**: one releaser. Each agent still watches for the model and re-sends by itself; nothing
+  here changes when or how anything is tried.
+
 ## Limits
 
 - A voice note sent while the model server is offline cannot be re-sent by `/retry` (hermes cannot

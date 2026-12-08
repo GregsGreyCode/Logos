@@ -31,7 +31,10 @@ function stopButton(r, took) {
 export function queueRows(d, { compact = false, lately = 6, took = null } = {}) {
   if (!d || !d.known) return [h('p', { class: 'when mdq-none' }, 'The queue could not be read just now.')];
   const out = [];
-  if (d.off) out.push(h('p', { class: 'when mdq-off' }, 'The AI computer is off: messages wait until it is back.'));
+  // 8 Dec: what is parked until the AI computer is back (gateway/waiting_work.py), one list for every agent.
+  const parkedN = d.parked_n || 0;
+  if (d.off) out.push(h('p', { class: 'when mdq-off' }, parkedN ? 'The AI computer is off. What waits for it is listed below.'
+    : 'The AI computer is off. A chat message sent now is answered when it is back; a scheduled job that fails runs again the same day.'));
   const running = d.running || [], waiting = d.waiting || [];
   const stop = (r) => (d.can_stop && took && r.id != null ? stopButton(r, took) : '');
   out.push(h('div', { class: 'mdq-now' }, ...(running.length ? running.map((r) => h('div', { class: `w-row mdq-run${r.seconds >= SLOW_S ? ' slow' : ''}` },
@@ -46,6 +49,7 @@ export function queueRows(d, { compact = false, lately = 6, took = null } = {}) 
         h('span', { class: 'w-meta' }, `waiting ${secs(r.seconds)}`), stop(r)))),
       compact && waiting.length > 3 ? h('p', { class: 'when' }, `and ${waiting.length - 3} more`) : '');
   }
+  if (parkedN) out.push(...parkedRows(d, compact));
   const recent = (d.recent || []).slice(0, lately);
   if (!compact && recent.length) {
     out.push(h('p', { class: 'mdq-head' }, 'Lately'),
@@ -54,6 +58,25 @@ export function queueRows(d, { compact = false, lately = 6, took = null } = {}) 
         h('span', { class: 'w-meta' }, `${secs(r.seconds || 0)}${r.first_s >= 10 ? `, ${secs(r.first_s)} of it reading` : ''}${r.waited_s >= 5 ? ` · waited ${secs(r.waited_s)}` : ''}`)))));
   }
   return out;
+}
+
+// Waiting for the AI computer: a row each (who, what, since when, when it is tried). A small widget, or someone who
+// may not see the agents' names, gets the count only, by kind.
+const KINDS = { message: ['message', 'messages'], job: ['scheduled job', 'scheduled jobs'] };
+export const parkedWords = (d) => {
+  const k = d.parked_kinds || {};
+  const parts = Object.keys(KINDS).filter((x) => k[x]).map((x) => `${k[x]} ${KINDS[x][k[x] === 1 ? 0 : 1]}`);
+  return parts.join(', ') || `${d.parked_n}`;
+};
+function parkedRows(d, compact) {
+  const n = d.parked_n || 0, rows = d.parked || [];
+  const head = h('p', { class: 'mdq-head mdq-parked-head' }, `Waiting for the AI computer (${n})`);
+  if (compact || !rows.length) return [head, h('p', { class: 'when mdq-parked-n' }, `${parkedWords(d)}, tried again when it is back.`)];
+  return [head, h('div', { class: 'mdq-parked' }, ...rows.map((r) => h('div', { class: `w-row mdq-park mdq-park-${r.kind}` },
+    h('span', { class: 'mdq-at' }, `since ${clock(r.since)}`),
+    h('span', { class: 'w-name' }, `${r.agent} · ${r.what}`),
+    h('span', { class: 'w-meta' }, r.next)))),
+  d.parked_more ? h('p', { class: 'when' }, `and ${d.parked_more} more`) : ''];
 }
 
 // The pipeline (8 Dec): the same queue as a picture. Each request is a chip in its kind's colour (the house speaker,
@@ -122,15 +145,20 @@ export function queueCard() {
     body.replaceChildren(...queueRows(d, { lately: all ? 12 : 3, took: show }));
     const n = ((d && d.recent) || []).length;
     more.hidden = n <= 3; more.textContent = all ? 'Show fewer' : `Show ${n - 3} more`;
+    // Folded to one line on the Models page (board.js): that line follows the queue too, not only the minute's redraw.
+    const line = node.parentElement && node.parentElement.querySelector(':scope > .arr-fold-row .arr-fold-sum');
+    if (line && summary()) line.textContent = summary();
   };
   more.onclick = () => { all = !all; show(last); };
   // One line, for the block folded: who has the model and how many wait.
   const summary = () => {
     const d = last;
-    if (!d || !d.known) return '';
-    if (d.off) return 'The AI computer is off';
+    if (!d) return 'Reading the queue…';
+    if (!d.known) return 'The queue could not be read just now';
     const run = (d.running || [])[0], wait = (d.waiting || []).length;
-    return `${run ? `${whose(run)}, ${secs(run.seconds)}` : 'Idle'}${wait ? ` · ${wait} in line` : ''}`;
+    const parked = d.parked_n ? ` · ${d.parked_n} waiting for the AI computer` : '';
+    if (d.off) return `The AI computer is off${parked}`;
+    return `${run ? `${whose(run)}, ${secs(run.seconds)}` : 'Idle'}${wait ? ` · ${wait} in line` : ''}${parked}`;
   };
   async function look() {
     if (!alive) return;
