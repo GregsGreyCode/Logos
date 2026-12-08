@@ -117,7 +117,7 @@ def transcript(msgs, last_summary=""):
 
 def ask(base_url, model, key, body, timeout=600):
     data = json.dumps({"model": model, "max_tokens": 900, "temperature": 0.2,
-                       "chat_template_kwargs": {"enable_thinking": False},
+                       "reasoning_effort": "none",      # as Logos's other plain asks: no thinking first
                        "messages": [{"role": "system", "content": PROMPT},
                                     {"role": "user", "content": body}]}).encode()
     req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=data,
