@@ -4341,3 +4341,19 @@ button.run-row { cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) { .mdp-run.busy::before, .mdp-chip.run, .mdp-pips .now { animation: none; } .mdp-chip { transition: none; } }
 [data-anim="off"] .mdp-run.busy::before, [data-anim="off"] .mdp-chip.run, [data-anim="off"] .mdp-pips .now { animation: none; }
+
+/* An arrangeable board on another screen than Home (8 Dec; board.js arrangeable: the Models page). The grid, the edit
+   outlines, the handle and the corners are Home's own (.home-widgets, .home-widget above); this is only what differs:
+   under 1100 px the blocks are a plain list, each with its name and Up / Down while arranging. */
+.arr-host { position: relative; }
+.arr-tools { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 36px; }
+.arr-tools .home-grid-tools { margin-left: 0; }
+.home-widgets.arr-board:not(.free) { display: flex; flex-direction: column; gap: 20px; }
+.home-widgets.arr-board:not(.free) > .home-widget { grid-row-end: auto; }
+.home-widgets.arr-board.editing { padding-top: 14px; }
+.home-widgets.arr-board.editing:not(.free) { gap: 30px; }
+.home-widgets.arr-board.editing:not(.free) > .home-widget { cursor: default; }
+.arr-board .widget-bar.arr-list { flex-wrap: nowrap; }
+.arr-board .widget-bar.arr-list::after { content: none; }
+.arr-board .widget-bar.arr-list > .widget-steps { order: 0; margin-left: auto; }
+.arr-board .widget-bar.arr-list > .widget-step, .arr-board .widget-bar.arr-list .widget-step { min-width: 40px; min-height: 40px; }

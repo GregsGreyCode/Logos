@@ -234,6 +234,9 @@ def wants_personal_on_home(prefs: Mapping[str, Any]) -> bool:
     return isinstance(chosen, dict) and any(v is True and str(k).startswith("personal/") for k, v in chosen.items())
 
 
+_BLOCK_KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")     # a block of an arrangeable screen (the Models page)
+
+
 def _pref_ok(key: str, value: Any) -> bool:
     if key == "widgets":
         from gateway.widgets import KINDS          # F42: the homelab widgets too
@@ -271,7 +274,19 @@ def _pref_ok(key: str, value: Any) -> bool:
             return (isinstance(c, dict) and set(c) == {"x", "y", "w", "h"} and all(isinstance(c[k], int) and not isinstance(c[k], bool) for k in c)
                     and 0 <= c["x"] <= 11 and 1 <= c["w"] <= 12 and c["x"] + c["w"] <= 12 and 0 <= c["y"] <= 1_000_000 and 0 <= c["h"] <= 1_000_000)      # no practical limit: a widget may go as far down as you like
         return (isinstance(value, dict) and len(value) <= 40 and all((w in WIDGETS or w in KINDS) and cell(c) for w, c in value.items()))
-    if key == "widget_grid_width":
+    if key == "models_grid":
+        # The Models page's own layout (8 Dec; gateway/ui/board.js arrangeable): the same 12-column places as Home's,
+        # for its blocks ("queue", "speed", "server-192-0-2-10-8080", …): short plain names, not a fixed list
+        def place(c: Any) -> bool:
+            return (isinstance(c, dict) and set(c) == {"x", "y", "w", "h"} and all(isinstance(c[k], int) and not isinstance(c[k], bool) for k in c)
+                    and 0 <= c["x"] <= 11 and 1 <= c["w"] <= 12 and c["x"] + c["w"] <= 12 and 0 <= c["y"] <= 1_000_000 and 0 <= c["h"] <= 1_000_000)
+        return (isinstance(value, dict) and len(value) <= 40
+                and all(isinstance(b, str) and bool(_BLOCK_KEY.match(b)) and place(c) for b, c in value.items()))
+    if key == "models_order":
+        # Its blocks in this person's order (a phone's list; it follows the desktop's layout, reading down then across)
+        return (isinstance(value, list) and len(value) <= 40 and len(set(map(str, value))) == len(value)
+                and all(isinstance(b, str) and bool(_BLOCK_KEY.match(b)) for b in value))
+    if key in ("widget_grid_width", "models_grid_width"):
         # The board width (px) the desktop layout was arranged at: Home re-tidies it for a different width (30 Nov)
         return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20_000
     if key == "band_place":

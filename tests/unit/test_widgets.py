@@ -591,6 +591,22 @@ def test_the_looks_and_the_desktop_widget_layout_are_validated_by_the_server():
         assert not d._pref_ok("widget_grid", bad), bad
 
 
+def test_the_models_page_layout_is_validated_by_the_server():
+    # 8 Dec: the Models page's blocks are arranged like Home's widgets (gateway/ui/board.js); each person's own.
+    from gateway import dashboard_api as d
+    ok = {"queue": {"x": 0, "y": 0, "w": 12, "h": 0}, "server-192-0-2-10-8080": {"x": 0, "y": 40, "w": 6, "h": 30}}
+    assert d._pref_ok("models_grid", ok) and d._pref_ok("models_grid", {})
+    for bad in ({"queue": {"x": 7, "y": 0, "w": 6, "h": 0}}, {"queue": {"x": 0, "y": 0, "w": 0, "h": 0}},
+                {"queue": {"x": 0, "y": 0, "w": 6, "h": 0, "hs": "full"}}, {"Queue!": {"x": 0, "y": 0, "w": 6, "h": 0}},
+                {"": {"x": 0, "y": 0, "w": 6, "h": 0}}, {"queue": {"x": True, "y": 0, "w": 6, "h": 0}}, [], "x", {"queue": None},
+                {f"b{i}": {"x": 0, "y": 0, "w": 6, "h": 0} for i in range(41)}):
+        assert not d._pref_ok("models_grid", bad), bad
+    assert d._pref_ok("models_order", ["queue", "speed", "server-192-0-2-10-8080"]) and d._pref_ok("models_order", [])
+    for bad in (["queue", "queue"], ["Queue"], [1], "queue", ["x" * 81]):
+        assert not d._pref_ok("models_order", bad), bad
+    assert d._pref_ok("models_grid_width", 1180) and not d._pref_ok("models_grid_width", "1180") and not d._pref_ok("models_grid_width", -1)
+
+
 def test_the_list_home_opened_on_is_still_accepted_though_no_longer_read():
     from gateway import dashboard_api as d
     assert d._pref_ok("home_list_first", "Shopping list") and d._pref_ok("home_list_first", "")

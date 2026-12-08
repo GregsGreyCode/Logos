@@ -5,6 +5,7 @@ import { modelPc } from './model-pc.js';
 import { testingGround } from './testing-ground.js';
 import { tip } from './setting.js';
 import { queueCard } from './model-queue.js';
+import { arrangeable } from './board.js';
 let pcManaged = false;                 // the model PC's config.yaml is written from Logos (model-pc.js)
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
 
@@ -293,8 +294,8 @@ function serverBlock(srv, canChange, repaint) {
 async function localModel(repaint) {
   let d;
   try { d = await getJSON('/api/v2/models/local'); } catch (e) {
-    return { blocks: [h('section', { 'aria-label': 'Local model' }, h('div', { class: 'card m-hero' }, h('p', { class: 'label' }, 'Local model'),
-      h('p', { class: 'when' }, 'Could not read the local model servers.')))], speed: null };
+    return { blocks: [{ id: 'local', name: 'Local model', node: h('section', { 'aria-label': 'Local model' }, h('div', { class: 'card m-hero' }, h('p', { class: 'label' }, 'Local model'),
+      h('p', { class: 'when' }, 'Could not read the local model servers.'))) }], speed: null };
   }
   if (!d.servers || !d.servers.length) return { blocks: [], speed: null };
   const s = d.speed;
@@ -305,7 +306,9 @@ async function localModel(repaint) {
   // The queue itself (what runs now, who is in line) is its own card since 8 Dec: model-queue.js.
   const speed = h('section', { 'aria-label': 'Replies this week' }, h('div', { class: 'card' }, h('h2', {}, 'Replies this week'),
     figs.length ? stats(figs) : none('No replies recorded yet.')));
-  return { blocks: d.servers.map((srv) => serverBlock(srv, d.can_change, repaint)), speed };
+  // Each server is a block of the page's board (8 Dec), named by its address so its place stays its own.
+  return { blocks: d.servers.map((srv) => ({ id: `server-${String(srv.server).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`.slice(0, 80),
+    name: `Local model on ${srv.server}`, node: serverBlock(srv, d.can_change, repaint) })), speed };
 }
 
 // ── Local vs cloud (28 Nov): the electricity the model PC used, against what Claude would have cost ──
@@ -443,14 +446,27 @@ export function holdPlace(root, draw) {
   if (sc) sc.scrollTop += by; else window.scrollBy(0, by);
 }
 
+// The smallest each block may be made on the board, in pixels [width, height]: under these its content is cut off
+// (measured, tests/ui/checks/models_arrange.mjs).
+const BLOCK_MIN = { any: [340, 120], server: [600, 200], queue: [620, 200], speed: [300, 140], who: [300, 140], pc: [420, 160], ground: [420, 160],
+  cost: [780, 200], totals: [420, 140], overtime: [420, 200] };
+
 export async function modelsView(root) {
   let alive = true;
   let timer = null;
   const costState = { period: 'today' };
   const queue = queueCard();            // what has the model now and who waits (8 Dec): kept across repaints, it asks by itself
+  // 8 Dec: the blocks are arranged like Home's widgets (board.js): moved and resized on a wide screen, put in order on a
+  // phone; each person's own. The title, the status and a notice stay at the top. The page itself is kept between
+  // draws, so a place, a drag under way and the queue card's own refresh survive the minute's repaint.
+  const arr = arrangeable({ what: 'Models', prefs: { grid: 'models_grid', width: 'models_grid_width', order: 'models_order' },
+    minPx: (id) => BLOCK_MIN[id.startsWith('server-') ? 'server' : id] || BLOCK_MIN.any });
+  const head = h('header', { class: 'm-head' }), notice = h('div', { class: 'notice', hidden: true });
+  const page = h('div', { class: 'page models-page' }, head, notice, arr.tools, arr.node);
   root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), loading()));
 
   async function paint() {
+    if (arr.busy()) return;               // a block is being dragged or resized: the next minute draws
     let d;
     try { d = await getJSON('/api/v2/models'); } catch (e) {
       root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')),
@@ -507,15 +523,15 @@ export async function modelsView(root) {
           h('div', { class: 'when' }, a.current
             ? `Last answered by ${a.current.kind === 'local' ? 'Local' : a.current.provider} · ${modelName(a.current.model)}, ${ago(a.current.last_call)}` : 'No calls yet')))) : none('No agents yet.'),
         h('p', { class: 'when' }, note)));
+    // Side by side to start with, as they were: "Replies this week" and the short "Who answers" (no paid provider).
     const sections = [
-      h('header', { class: 'm-head' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('section', { 'aria-label': 'Status' }, statusLine(d))),
-      d.error ? h('div', { class: 'notice' }, d.error) : null,
       ...local.blocks,
-      local.blocks.length ? queue.node : null,
-      paidOn ? local.speed : h('div', { class: 'm-cols' }, local.speed, who),
-      pc.node,
-      ground,
-      paidOn ? who : null,
+      local.blocks.length ? { id: 'queue', name: 'The model now', node: queue.node } : null,
+      { id: 'speed', name: 'Replies this week', node: local.speed, cols: paidOn ? 12 : 6 },
+      paidOn ? null : { id: 'who', name: 'Who answers', node: who, cols: 6 },
+      { id: 'pc', name: 'Model PC', node: pc.node },
+      { id: 'ground', name: 'Testing ground', node: ground },
+      paidOn ? { id: 'who', name: 'Who answers', node: who } : null,
     ];
 
     if (d.all_agents) {                               // whole-household figures: whoever manages Logos
@@ -529,7 +545,7 @@ export async function modelsView(root) {
           draw();
         }));
         draw();
-        sections.push(slot);
+        sections.push({ id: 'cost', name: 'Local vs cloud', node: slot });
       }
     }
 
@@ -546,7 +562,7 @@ export async function modelsView(root) {
         toggle.textContent = table.hidden ? 'Show these figures as a table' : 'Hide the table';
       } }, 'Show these figures as a table');
       sections.push(
-        h('section', { 'aria-label': 'Totals' },
+        { id: 'totals', name: 'All agents this month', node: h('section', { 'aria-label': 'Totals' },
           h('h2', { class: 'label' }, 'All agents this month'),
           h('div', { class: 'cards tiles' },
             h('div', { class: 'card tile' }, h('p', { class: 'when' }, 'Spent'), h('div', { class: 'figure' }, usd(d.total.month_usd)),
@@ -556,8 +572,8 @@ export async function modelsView(root) {
             // Names people know, not provider ids ("anthropic" is the Claude Advisor's spend, 23 Nov).
             d.providers.map((p) => h('div', { class: 'card tile' }, h('p', { class: 'when' }, p.kind === 'local' ? 'Local model' : PROVIDER_NAMES[p.provider] || p.provider),
               h('div', { class: 'figure' }, p.kind === 'local' ? 'Free' : usd(p.usd)),
-              h('p', { class: 'when' }, `${count(p.requests)} requests`))))),
-        h('section', { 'aria-label': 'Over time' },
+              h('p', { class: 'when' }, `${count(p.requests)} requests`))))) },
+        { id: 'overtime', name: 'Over time', node: h('section', { 'aria-label': 'Over time' },
           h('div', { class: 'cards charts' },
             h('div', { class: 'card' }, h('h2', {}, 'Requests per day'),
               columns(d.daily, requestSeries, { label: 'Requests per day over the last 30 days, local and paid' })),
@@ -566,12 +582,18 @@ export async function modelsView(root) {
               ? h('div', { class: 'card' }, h('h2', {}, 'Paid spend per day'),
                 columns(d.daily, [{ key: 'usd', label: 'Spend', cls: 's2' }], { money: true, label: 'Paid spend per day over the last 30 days' }))
               : h('div', { class: 'card' }, h('h2', {}, 'Paid spend per day'), h('p', { class: 'when' }, 'Nothing paid in the last 30 days.'))),
-          toggle, table));
+          toggle, table) });
     }
-    holdPlace(root, () => root.replaceChildren(h('div', { class: 'page models-page' }, sections)));
+    if (arr.busy()) return;               // picked up while this was being fetched: its place is not drawn over
+    holdPlace(root, () => {
+      head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('section', { 'aria-label': 'Status' }, statusLine(d)));
+      notice.hidden = !d.error; notice.textContent = d.error || '';
+      if (page.parentElement !== root) root.replaceChildren(page);
+      arr.set(sections);
+    });
   }
 
   await paint();
   timer = setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 60000);
-  return () => { alive = false; clearInterval(timer); queue.stop(); };
+  return () => { alive = false; clearInterval(timer); queue.stop(); arr.stop(); };
 }

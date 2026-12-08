@@ -101,10 +101,8 @@ export function compact(items, movingId = null) {
 export const defaultWidth = (screenWidth) => (screenWidth >= 2300 ? 3 : screenWidth >= 1500 ? 4 : 6);   // by the screen: four columns, three, or two
 // The fewest columns a widget may span on a board this wide (a pixel minimum is more columns on a small screen), and the
 // fewest rows.
-export const minCols = (id, size, boardWidth) => {
-  const m = metrics(boardWidth || 1100);
-  return clamp(Math.ceil((minPx(id, size)[0] + GAPX) / m.stepX - 1e-6), 1, COLS);
-};
+export const colsFor = (px, boardWidth) => clamp(Math.ceil((px + GAPX) / metrics(boardWidth || 1100).stepX - 1e-6), 1, COLS);   // the columns that hold this many pixels
+export const minCols = (id, size, boardWidth) => colsFor(minPx(id, size)[0], boardWidth);
 export const minRows = (id, size) => Math.max(MIN_H, rowsFor(minPx(id, size)[1]));
 // A place made to respect its minimum: wider or taller if it is less (a fixed height only; 0 stays "as tall as its content").
 export function atLeast(c, id, size, boardWidth) {
