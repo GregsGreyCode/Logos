@@ -28,7 +28,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 FILE = "agent-slots.json"
 #: Logos's jobs that call the model (or wake it through a monitor script): these get the agent's slot.
 MODEL_JOBS = ("mail-calendar", "plan-kinds", "noticeboard-check", "vault-digest", "consolidate", "weekly-digest",
-              "changes-daily", "changes-week")
+              "changes-daily", "changes-week", "thread-summaries")
 BRIEFING_STEP = 3            # minutes a later slot's briefing moves when it would go with another's
 
 

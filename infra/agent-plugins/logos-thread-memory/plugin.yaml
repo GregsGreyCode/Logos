@@ -1,0 +1,11 @@
+name: logos-thread-memory
+label: A thread keeps its history across days
+kind: standalone
+version: 1.0.0
+description: >
+  A thread is one topic the person keeps coming back to. The daily fresh start (session_reset) leaves threads alone,
+  and when a thread's conversation did start afresh (before 8 Dec, or after a restart), the agent is given the
+  thread's summary and its last few messages, so it carries on where it left off. The summaries are written by the
+  thread-summaries job (infra/agent-jobs/thread_summaries.py) once a thread has been quiet for an hour.
+author: Logos
+provides_hooks: [pre_gateway_dispatch, pre_llm_call]

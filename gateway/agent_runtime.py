@@ -73,13 +73,13 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
-                 "logos-reply-mention", "logos-job-where")
+                 "logos-reply-mention", "logos-job-where", "logos-thread-memory")
 NOTE_HELPER = "logos_note.py"       # infra/agent-plugins/logos_note.py, imported by the plugins above
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar", "plan-kinds",
                 "weekly-digest", "morning-briefing", "morning-briefing-weekend", "morning-briefing-check",
                 "morning-briefing-weekend-check", "rerun-after-outage", "model-watch", "changes-daily",
-                "changes-week", "changes-check", "lists-mirror",
+                "changes-week", "changes-check", "lists-mirror", "thread-summaries",
                 # Retired (one post now covers both): still listed so `up` removes them from sandboxes.
                 "changes-homelab", "changes-logos", "changes-homelab-week", "changes-logos-week")
 # Story DC2: the daily changes. One script under two names (it reads its own name): the day, and
@@ -922,9 +922,9 @@ class AgentRuntime:
             p for p in LOGOS_PLUGINS if p not in (shape.get("plugins") or ()))
         reset = agent.get("session_reset")
         if reset and str(reset.get("mode", "none")) != "none":
-            # hermes no longer resets conversations on a timer; this catalog plugin (baked into the
-            # image) starts a fresh session on the first message after the daily boundary.
-            cfg.setdefault("plugins", {"enabled": []})["enabled"].append(RESET_PLUGIN)
+            # hermes no longer resets conversations on a timer; the catalog plugin RESET_PLUGIN (baked into the
+            # image) starts a fresh session on the first message after the daily boundary. 8 Dec: it is called by
+            # logos-thread-memory (one of LOGOS_PLUGINS), which leaves threads out, so it is not enabled itself.
             cfg["session_reset"] = {k: reset[k] for k in ("mode", "at_hour", "idle_minutes") if k in reset}
         nb = _sibling("noticeboard_host")
         if nb.uses_noticeboard(agent) and noticeboard_token:
@@ -1586,7 +1586,7 @@ class AgentRuntime:
                        "noticeboard_urgent.py", "briefing_today.py", "briefing_check.py",
                        "carry_monitor_state.py", "rerun_after_outage.py", "model_watch.py",
                        "changes_facts.py", "changes_check.py", "changelog_book.py", "lists_mirror.py", "vault_digest.py",
-                       "mail_calendar_state.py", "plan_kinds_state.py"):
+                       "mail_calendar_state.py", "plan_kinds_state.py", "thread_summaries.py"):
             self.put(home, f"scripts/{script}", (self.jobs_dir / script).read_text(), mode="0750")
         for script in CHANGES_SCRIPTS:
             self.put(home, f"scripts/{script}", (self.jobs_dir / "changes_facts.py").read_text(), mode="0750")
@@ -1623,6 +1623,10 @@ class AgentRuntime:
                            f'--workdir /opt/data/brain --timezone {tz} --continuity --deliver local {model}'
                            f'"{at("consolidate", "0 3 * * *", con.get("schedule"))}" "$(cat)"',
                      input=logos_job(self.jobs_dir / "consolidate.md"))
+        # 8 Dec: a summary of each thread quiet for an hour, for the agent when that thread's conversation starts
+        # afresh (logos-thread-memory). Script only; it asks the model directly, once a thread.
+        self.sbx(name, f'{HERMES} cron create --name thread-summaries --no-agent --script thread_summaries.py '
+                       f'--timezone {tz} --deliver local "{at("thread-summaries", "*/15 * * * *")}"')
         self.install_digest(name, agent, tz)
         nbh = _sibling("noticeboard_host")
         if nbh.uses_noticeboard(agent):

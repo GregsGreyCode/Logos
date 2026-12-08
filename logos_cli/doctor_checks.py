@@ -148,7 +148,7 @@ try:
             literal += 1
     mode = re.search(r"(?m)^session_reset:\s*\n(?:[ \t]+.*\n)*?[ \t]+mode:\s*['\"]?(\w+)", text)
     hour = re.search(r"(?m)^session_reset:\s*\n(?:[ \t]+.*\n)*?[ \t]+at_hour:\s*(\d+)", text)
-    out["config"] = {"literal_bearer": literal, "reset_plugin": "hermes-session-reset-policy" in text,
+    out["config"] = {"literal_bearer": literal, "reset_plugin": "hermes-session-reset-policy" in text or "logos-thread-memory" in text,
                      "reset_mode": mode.group(1) if mode else "", "reset_hour": int(hour.group(1)) if hour else None}
 except OSError:
     pass
@@ -207,9 +207,13 @@ try:
             args = (boundary, boundary, boundary)
         else:
             rows, args = "messages", (boundary, boundary)
+        # 8 Dec: a thread keeps its conversation across days (logos-thread-memory): only the main chats are reset.
+        threads = ("coalesce(s.thread_id, '') = ''" if "thread_id" in {r[1] for r in c.execute("pragma table_info(sessions)")}
+                   else "1")
         after, stale = c.execute(
             "select count(*), coalesce(sum(s.started_at < ?), 0) from " + rows + " m join sessions s on s.id = m.session_id "
-            "where m.role = 'user' and m.timestamp >= ? and s.source in " + chat + " and " + sent, args).fetchone()
+            "where m.role = 'user' and m.timestamp >= ? and s.source in " + chat + " and " + sent + " and " + threads,
+            args).fetchone()
         last = c.execute("select max(started_at) from sessions where source in " + chat).fetchone()[0]
         out["sessions"] = {"messages_since": int(after or 0), "in_old_session": int(stale or 0),
                            "last_started": float(last or 0)}

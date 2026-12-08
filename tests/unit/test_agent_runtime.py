@@ -215,6 +215,7 @@ def repo(tmp_path):
     (jobs / "mail_calendar_state.py").write_text("print('')\n")
     (jobs / "mail_calendar.md").write_text("Mail check.\n")
     (jobs / "plan_kinds_state.py").write_text("print('')\n")
+    (jobs / "thread_summaries.py").write_text("print('')\n")
     (jobs / "plan_kinds.md").write_text("Plan kinds.\n")
     (jobs / "changes_summary.md").write_text("Daily changes.\n")
     (jobs / "rerun_after_outage.py").write_text("print('')\n")
@@ -255,7 +256,7 @@ def repo(tmp_path):
     at_plugin.mkdir(parents=True)
     (at_plugin / "__init__.py").write_text("def register(ctx):\n    pass\n")
     (at_plugin / "plugin.yaml").write_text("name: logos-alert-text\n")
-    for extra in ("logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where"):
+    for extra in ("logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where", "logos-thread-memory"):
         d = tmp_path / "infra" / "agent-plugins" / extra
         d.mkdir(parents=True)
         (d / "__init__.py").write_text("def register(ctx):\n    pass\n")
@@ -1222,18 +1223,18 @@ network_policies:
             "updates": {"check": False}, "model_catalog": {"enabled": False},   # no calling home
             "models_dev": {"url": "http://172.17.0.1:8091/api/v2/models-dev/api.json"},  # Logos's copy of the catalogue
             "memory": {"memory_char_limit": 6000},
-            "plugins": {"enabled": ["logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time", "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where"]},
+            "plugins": {"enabled": ["logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time", "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where", "logos-thread-memory"]},
             "stt": {"enabled": False}}
 
-    def test_config_text_session_reset_enables_the_plugin(self, repo):
+    def test_config_text_session_reset_is_set_and_called_through_thread_memory(self, repo):
         r = rt(repo)
         agent = r.load("alpha")
         agent["session_reset"] = {"mode": "daily", "at_hour": 3}
         cfg = art.yaml.safe_load(r.config_text("alpha", agent))
-        assert cfg["plugins"] == {"enabled": ["logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time", "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where", "hermes-session-reset-policy"]}
+        assert cfg["plugins"] == {"enabled": ["logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time", "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where", "logos-thread-memory"]}
         assert cfg["session_reset"] == {"mode": "daily", "at_hour": 3}
         agent["session_reset"] = {"mode": "none"}
-        assert art.yaml.safe_load(r.config_text("alpha", agent))["plugins"] == {"enabled": ["logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time", "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where"]}
+        assert art.yaml.safe_load(r.config_text("alpha", agent))["plugins"] == {"enabled": ["logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time", "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where", "logos-thread-memory"]}
 
     def test_config_text_without_brain_index_keeps_default_memory_limit(self, repo):
         r = rt(repo)
@@ -1272,7 +1273,7 @@ network_policies:
             "plugins/logos-speaker-chat/__init__.py", "plugins/logos-speaker-chat/plugin.yaml",
             "plugins/logos-speaker-say/__init__.py", "plugins/logos-speaker-say/plugin.yaml",
             "plugins/logos-rename/__init__.py", "plugins/logos-rename/plugin.yaml",
-            "plugins/logos-household-words/__init__.py", "plugins/logos-household-words/plugin.yaml", "plugins/logos-prefs/__init__.py", "plugins/logos-prefs/plugin.yaml", "plugins/logos-homelab/__init__.py", "plugins/logos-homelab/plugin.yaml", "plugins/logos-skills-library/__init__.py", "plugins/logos-skills-library/plugin.yaml", "plugins/logos-fast-home/__init__.py", "plugins/logos-fast-home/plugin.yaml", "plugins/logos-steer-guard/__init__.py", "plugins/logos-steer-guard/plugin.yaml", "plugins/logos-reply-mention/__init__.py", "plugins/logos-reply-mention/plugin.yaml", "plugins/logos-job-where/__init__.py", "plugins/logos-job-where/plugin.yaml", "SOUL.md"]
+            "plugins/logos-household-words/__init__.py", "plugins/logos-household-words/plugin.yaml", "plugins/logos-prefs/__init__.py", "plugins/logos-prefs/plugin.yaml", "plugins/logos-homelab/__init__.py", "plugins/logos-homelab/plugin.yaml", "plugins/logos-skills-library/__init__.py", "plugins/logos-skills-library/plugin.yaml", "plugins/logos-fast-home/__init__.py", "plugins/logos-fast-home/plugin.yaml", "plugins/logos-steer-guard/__init__.py", "plugins/logos-steer-guard/plugin.yaml", "plugins/logos-reply-mention/__init__.py", "plugins/logos-reply-mention/plugin.yaml", "plugins/logos-job-where/__init__.py", "plugins/logos-job-where/plugin.yaml", "plugins/logos-thread-memory/__init__.py", "plugins/logos-thread-memory/plugin.yaml", "SOUL.md"]
         out = capsys.readouterr().out
         assert "alpha: Ready" in out
         assert "jobs: brain-commit, consolidate" in out

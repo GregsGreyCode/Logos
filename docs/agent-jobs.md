@@ -38,6 +38,11 @@ each other, and behind people's chats. Since 4 Dec each agent has its own **time
   the same minute does the later slot's go 3 minutes later (its plain fallback 15 minutes after that).
   Agents › Routines shows it: "Weekdays 07:00 (sent 07:03)".
 
+`thread-summaries` (every 15 minutes at the agent's minutes, no agent: it asks the model directly) writes a summary of
+each thread quiet for an hour with something new since its last one, at most three a run, into the agent's
+`thread-summaries.json`; the logos-thread-memory plugin gives it to the agent when that thread's conversation started
+afresh, with the thread's last six messages. Threads are never given the daily fresh start (8 Dec).
+
 ## What does not move
 
 Jobs that never call the model keep their times: `brain-commit` (hourly), `brain-index` (:50),

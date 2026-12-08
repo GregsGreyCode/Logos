@@ -984,6 +984,7 @@ JOB_LABELS = {
     "changes-week": "What changed this week (Sundays)",
     "changes-check": "Send a plain list if the changes post failed",
     "lists-mirror": "Copy the shared lists into the household notes",
+    "thread-summaries": "Summarise threads that have gone quiet",
 }
 #: Jobs Logos installs and replaces on every update. Anything else is a reminder an agent set,
 #: which its person may cancel. Kept in step with gateway/agent_runtime.py MANAGED_JOBS (tested).
