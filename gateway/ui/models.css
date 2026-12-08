@@ -3,6 +3,8 @@
    on a computer, one under another on a phone. Everything here is under .models-page, so no other screen changes. */
 .models-page { gap: 20px; }
 .models-page > :not(.m-head) { width: 100%; max-width: 1240px; }            /* (the title's strip still runs edge to edge) */
+/* 8 Dec: the board of blocks uses the whole width, as Home's does: a wider window has room for more blocks side by side. */
+.models-page > .arr-host, .models-page > .arr-tools { max-width: none; }
 .models-page .status-line > summary { padding: 6px 0; }
 /* A computer: the status sits in the title's strip, at its right; Details drops a small panel under it */
 @media (min-width: 600px) {
