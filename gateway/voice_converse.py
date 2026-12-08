@@ -349,9 +349,18 @@ def _sounds_like(heard: str, name: str) -> bool:
     return prev[-1] <= (2 if len(b) <= 5 else len(b) // 3)
 
 
+#: Quoted words in an answer (what they asked, a name): a question mark inside is not a question to them.
+_QUOTED = re.compile(r"“[^”]*”|\"[^\"]*\"|«[^»]*»")
+
+
 def expects_reply(text: str) -> bool:
-    """The answer ends by asking something."""
-    return text.rstrip().rstrip('"\'”’)').endswith("?")
+    """The answer asks them something: a question anywhere in it, not only at the end (8 Dec: "Would you like me to
+    turn on the living room lights? I can set them warm. Let me know!" closed the mic). A question in quotes does not
+    count, nor an offer of more help unless it ends the answer."""
+    text = str(text or "")
+    if text.rstrip().rstrip('"\'”’)').endswith("?"):
+        return True                                  # as before: ends by asking (the one offer of more help too)
+    return "?" in drop_offers(_QUOTED.sub("", text))
 
 
 #: What people say to end a conversation with the speaker (then it stops listening).
@@ -433,7 +442,7 @@ def keep_listening(heard: str, said: str, followups: int = 0) -> bool:
         return False   # closed, or sent away: a goodbye that ends in a question must not open the mic again
     # Only when the answer needs one (1 Dec: "it should only reopen if the context requires it"): a question
     # back ("Which room?"). A statement ends it; a correction starts with the wake word again.
-    if not str(said or "").rstrip().rstrip('"\'”’)').endswith("?"):
+    if not expects_reply(said):
         return False
     return followups < MAX_FOLLOWUPS
 

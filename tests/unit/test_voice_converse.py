@@ -640,3 +640,13 @@ def test_a_restart_of_the_agent_starts_the_speaker_conversation_afresh(tmp_path)
     assert vc.session_for("household", "pe1", datetime(2026, 11, 28, 9), env=env) == "voice-household-pe1-20261128"   # a new day: as ever
     (tmp_path / "logos" / "agent-up" / "household").write_text("rubbish")
     assert vc.session_for("household", "pe1", datetime(2026, 11, 27, 14), env=env) == before
+
+
+def test_a_question_inside_the_answer_keeps_listening():
+    """8 Dec: the agent asked, then went on ("… lights? I can set them warm. Let me know!"), and the mic closed."""
+    assert vc.keep_listening("tea time", "Would you like me to turn on the living room lights? I can set them warm. Let me know!")
+    assert vc.keep_listening("x", "I'm not sure what you mean, could you clarify? I don't have any timers.")
+    assert vc.keep_listening("x", "Balcony light on. Anything else?")                 # as before
+    assert not vc.keep_listening("x", "You asked “what's on?”, and nothing is on today.")
+    assert not vc.keep_listening("x", "Done: balcony light on.")
+    assert not vc.keep_listening("thanks", "Is there anything else? I can help.")
