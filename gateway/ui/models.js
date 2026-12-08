@@ -471,7 +471,7 @@ export async function modelsView(root) {
   // 8 Dec: the blocks are arranged like Home's widgets (board.js): moved and resized on a wide screen, put in order on a
   // phone; each person's own. The title, the status and a notice stay at the top. The page itself is kept between
   // draws, so a place, a drag under way and the queue card's own refresh survive the minute's repaint.
-  const arr = arrangeable({ what: 'Models', prefs: { grid: 'models_grid', width: 'models_grid_width', order: 'models_order', folded: 'models_folded', hidden: 'models_hidden' },
+  const arr = arrangeable({ what: 'Models', prefs: { grid: 'models_grid', width: 'models_grid_width', order: 'models_order', folded: 'models_folded', shown: 'models_shown' },
     minPx: (id) => BLOCK_MIN[kindOf(id)] || BLOCK_MIN.any, fitPx: (id) => BLOCK_FIT[kindOf(id)] || BLOCK_FIT.any });
   const head = h('header', { class: 'm-head' }), notice = h('div', { class: 'notice', hidden: true });
   const page = h('div', { class: 'page models-page' }, head, notice, arr.extras, arr.node);

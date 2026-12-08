@@ -292,7 +292,11 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
     tidyCols: fitPx ? fitCols : null, tidyFits: !!fitPx, prefs, isEditing: () => editing, onPersist: () => keepOrder() });
   // Folded to one line, and taken off the page (8 Dec): each person's own, kept with the login (prefs.folded, prefs.hidden).
   const listOf = (key) => (key ? [...(getPref(key, []) || [])] : []);
-  let folded = new Set(listOf(prefs.folded)), hidden = new Set(listOf(prefs.hidden));
+  // 8 Dec, later ("this should just be copied from home ... the page starts with only the words"): as on Home, a block
+  // is on the page only once it was added. `shown` is what this person added (prefs.shown); the rest are offered in
+  // the tray while arranging. `hidden` is asked like a set, so the rest of this file reads as it did.
+  let folded = new Set(listOf(prefs.folded)), shown = new Set(listOf(prefs.shown));
+  const hidden = { has: (id) => !shown.has(id), add: (id) => shown.delete(id), delete: (id) => shown.add(id) };
   const keep = (key, set) => { if (key) setPref(key, [...set]).catch(() => {}); };
   function show(b, id) {
     const isFolded = folded.has(id);
@@ -318,7 +322,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
   }
   function hide(id, v) {
     if (v) hidden.add(id); else hidden.delete(id);
-    keep(prefs.hidden, hidden);
+    keep(prefs.shown, shown);
     const b = blocks.get(id);
     if (b) show(b, id);
     drawHidden();
@@ -355,7 +359,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
           free ? act('+', 'Wider:', () => grid.widen(id, TRACK), 'arr-wide') : null,
           free ? act('Fit', 'Fit to its content:', () => grid.fit(id), 'arr-fit') : null,
           act(isFolded ? 'Unfold' : 'Fold', isFolded ? 'Show all of' : 'Fold to one line:', () => fold(id, !isFolded), 'arr-fold'),
-          act('Hide', 'Take off this page:', () => hide(id, true), 'arr-hide'))));
+          act('✕', 'Take off this page:', () => hide(id, true), 'arr-hide'))));
     }
   }
   const editBtn = h('button', { type: 'button', class: 'home-edit-link', onclick: () => setEditing(!editing) });
@@ -363,7 +367,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
     h('button', { type: 'button', class: 'btn quiet small home-tidy', title: 'Pack everything neatly, in the same order', onclick: () => grid.tidy() }, 'Tidy up'),
     h('button', { type: 'button', class: 'linkish small home-reset', onclick: () => {
       given.forEach((id, i) => { const el = blocks.get(id)?.el; if (el && board.children[i] !== el) board.insertBefore(el, board.children[i] || null); });   // the screen's own order again
-      folded = new Set(); hidden = new Set(); keep(prefs.folded, folded); keep(prefs.hidden, hidden);      // everything shown again, whole
+      folded = new Set(); keep(prefs.folded, folded);      // whole again (what is on the page stays, as on Home)
       for (const [id, b] of blocks) show(b, id);
       drawHidden(); decorate();
       grid.reset(); setPref(prefs.order, []).catch(() => {});
@@ -374,10 +378,18 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
   const foldAll = h('button', { type: 'button', class: 'linkish small arr-fold-all', hidden: true });
   function drawHidden() {
     const off = [...blocks].filter(([id]) => hidden.has(id));
-    hiddenRow.hidden = !off.length;
+    // The tray, as Home's: what can be added, while arranging. With nothing on the page yet, the page says so.
+    const none = blocks.size > 0 && off.length === blocks.size;
+    hiddenRow.hidden = !(editing ? off.length : none);
+    hiddenRow.classList.toggle('arr-empty', none && !editing);
+    const addAll = () => { for (const [id] of off) shown.add(id); keep(prefs.shown, shown); for (const [id, b] of blocks) show(b, id);
+      drawHidden(); if (editing) decorate(); grid.apply(); requestAnimationFrame(() => { grid.apply(); if (grid.on()) grid.tidy(); }); };
     hiddenRow.replaceChildren(...(editing
-      ? [h('span', { class: 'when' }, 'Hidden:'), ...off.map(([id, b]) => h('button', { type: 'button', class: 'btn quiet small arr-show', 'aria-label': `Show ${b.name}`, onclick: () => hide(id, false) }, `+ ${b.name}`))]
-      : [h('button', { type: 'button', class: 'linkish small arr-hidden-n', onclick: () => setEditing(true) }, `${off.length} hidden`)]));
+      ? [h('span', { class: 'label' }, 'Add'), ...off.map(([id, b]) => h('button', { type: 'button', class: 'btn quiet small arr-show', 'aria-label': `Add ${b.name}`, onclick: () => hide(id, false) }, `+ ${b.name}`)),
+        off.length > 1 ? h('button', { type: 'button', class: 'linkish small arr-add-all', onclick: addAll }, 'Add all') : null]
+      : [h('p', { class: 'when' }, `Nothing is on this page yet. Choose what ${what} shows: each block can be moved, resized, folded or taken off again.`),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn arr-choose', onclick: () => setEditing(true) }, 'Choose blocks'),
+          h('button', { type: 'button', class: 'btn quiet arr-add-all', onclick: addAll }, 'Add all'))]));
     const open = [...blocks.keys()].filter((id) => !hidden.has(id)), allFolded = open.length > 0 && open.every((id) => folded.has(id));
     foldAll.hidden = !editing || !open.length;
     foldAll.textContent = allFolded ? 'Unfold all' : 'Fold all';
@@ -399,6 +411,26 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
     requestAnimationFrame(() => requestAnimationFrame(() => grid.syncGrips()));
   }
   setEditing(false);
+  // While arranging, the whole block picks up, not only its handle, as on Home (8 Dec: "I can't move the model board
+  // widgets": the handle showed only under the pointer). A mouse after a few pixels, a finger after a short press without
+  // moving; its own buttons stay buttons. The click that ends a drag presses nothing.
+  board.addEventListener('pointerdown', (e) => {
+    if (!editing || !grid.on() || e.button > 0 || e.target.closest('button, a, input, select, textarea, label')) return;
+    const el = e.target.closest('.home-widget');
+    if (!el || el.parentElement !== board || board.querySelector('.dragging, .resizing')) return;
+    const touch = e.pointerType === 'touch', pid = e.pointerId, x0 = e.clientX, y0 = e.clientY;
+    if (!touch) e.preventDefault();
+    let timer = null;
+    const off = () => { clearTimeout(timer); window.removeEventListener('pointermove', watch); window.removeEventListener('pointerup', off); window.removeEventListener('pointercancel', off); };
+    const lift = (ev) => { off(); grid.move(el, ev); };
+    function watch(ev) {
+      if (ev.pointerId !== pid) return;
+      const far = Math.hypot(ev.clientX - x0, ev.clientY - y0);
+      if (touch) { if (far > 10) off(); } else if (far > 4) lift(ev);
+    }
+    window.addEventListener('pointermove', watch); window.addEventListener('pointerup', off); window.addEventListener('pointercancel', off);
+    if (touch) timer = setTimeout(() => lift(e), 380);
+  });
   const mq = matchMedia(WIDE);
   const onMode = () => { tidyTools.hidden = !editing || !grid.on(); if (editing) decorate(); grid.apply(); };
   mq.addEventListener('change', onMode);

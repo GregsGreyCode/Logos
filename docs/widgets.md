@@ -216,9 +216,10 @@ taken off):
   after **Tidy up**, each block has the width that suits it, in quarters of the board, and its own height, so short
   blocks sit side by side instead of each taking the whole width.
 - **On a block's edit bar**: **−** and **+** (a quarter narrower or wider), **Fit** (its own height again), **Fold**
-  (one line: its name and what it says now; the line opens it again, **Fold all** does every block) and **Hide** (off
-  the page; "Hidden: + name" puts it back while arranging, "2 hidden" says so otherwise). Kept with the login:
-  `models_folded`, `models_hidden`. Reset layout shows everything again, whole.
+  (one line: its name and what it says now; the line opens it again, **Fold all** does every block) and **Hide** (✕, off
+  the page). As on Home, a block is on the page only once it was added: the page starts with the status words and one
+  line ("Choose blocks", "Add all"), and while arranging a tray lists what can be added ("Add: + name"). Kept with the
+  login: `models_folded`, `models_shown`. While arranging, the whole block picks up, not only its handle.
 - **Edit itself** is in the title's strip at its right, as on Home; on a phone it is a pencil in the top bar beside
   the title (no row of its own).
 - Shorter blocks on the Models page: Pause the model is a block of its own (`pause`), Loaded with is one line until

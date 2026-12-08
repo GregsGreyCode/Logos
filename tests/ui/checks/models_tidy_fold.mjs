@@ -59,18 +59,24 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   ok((await boxes(page)).who.w > w0 * 1.5 && state.prefs.models_grid.who.w === 6, 'Wider: a step wider, kept');
   // hide and put back
   await page.getByRole('button', { name: 'Take off this page: Testing ground' }).click({ force: true }); await page.waitForTimeout(500);
-  ok(!(await boxes(page)).ground && (state.prefs.models_hidden || []).join() === 'ground', 'Hide: off the page, kept');
-  ok(/Hidden/.test(await page.locator('.arr-hidden').innerText()) && await page.getByRole('button', { name: 'Show Testing ground' }).isVisible(), 'and offered back while arranging');
+  ok(!(await boxes(page)).ground && !(state.prefs.models_shown || ['ground']).includes('ground'), 'taken off the page, kept');
+  ok(/Add/i.test(await page.locator('.arr-hidden').innerText()) && await page.getByRole('button', { name: 'Add Testing ground' }).isVisible(), 'and offered in the tray while arranging, as on Home');
   await page.locator('.m-band .home-edit-link').click(); await page.waitForTimeout(400);
-  ok(/1 hidden/.test(await page.locator('.arr-hidden').innerText()), 'after Done: how many are hidden');
+  ok(!await page.locator('.arr-hidden').isVisible(), 'after Done the tray is away');
   await page.screenshot({ path: `${OUT}/models-tidy-desktop.png`, fullPage: true });
   await row.click(); await page.waitForTimeout(500);
   ok((await boxes(page)).pc.h > 200 && (state.prefs.models_folded || []).length === 0, 'the folded line opens the block again');
   await page.reload(); await page.waitForTimeout(3000);
   ok(!(await boxes(page)).ground, 'after a reload it is still hidden');
-  await page.locator('.arr-hidden-n').click(); await page.waitForTimeout(300);
-  await page.getByRole('button', { name: 'Show Testing ground' }).click(); await page.waitForTimeout(600);
-  ok(!!(await boxes(page)).ground && (state.prefs.models_hidden || []).length === 0, 'put back');
+  await page.locator('.m-band .home-edit-link').click(); await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Add Testing ground' }).click(); await page.waitForTimeout(600);
+  ok(!!(await boxes(page)).ground && state.prefs.models_shown.includes('ground'), 'put back from the tray');
+  // the whole block picks up, not only its handle
+  await page.locator('.arr-board > [data-widget="who"]').scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+  const who = await page.locator('.arr-board > [data-widget="who"]').boundingBox(), x0 = who.x + who.width / 2, y0 = who.y + who.height - 20;
+  const before = { ...state.prefs.models_grid.who };
+  await page.mouse.move(x0, y0); await page.mouse.down(); await page.mouse.move(x0 - 300, y0 + 10, { steps: 6 }); await page.mouse.move(x0 - 600, y0 + 20, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(600);
+  ok(state.prefs.models_grid.who.x < before.x, `a block is dragged from anywhere on it (column ${before.x} to ${state.prefs.models_grid.who.x})`);
   await page.locator('.arr-fold-all').click(); await page.waitForTimeout(600);
   b = await boxes(page);
   ok(Object.values(b).every((x) => x.h < 70) && /Unfold all/.test(await page.locator('.arr-fold-all').innerText()), 'Fold all: every block one line');
@@ -82,6 +88,25 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   const lw = page.locator('details.m-loaded').first();
   ok(!(await lw.evaluate((e) => e.open)) && /token window/.test(await lw.locator('summary').innerText()), 'Loaded with is one line until opened');
   ok(errs.length === 0, `no script errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+
+{ // a first visit: only the words at the top, and the blocks to choose
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const state = await withPrefs(page, { models_shown: [] });
+  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(500);
+  await page.goto(URL); await page.waitForTimeout(3000);
+  ok(Object.keys(await boxes(page)).length === 0 && await page.locator('.m-band section').isVisible(), 'a first visit: only the status words at the top');
+  ok(/Nothing is on this page yet/.test(await page.locator('.arr-hidden').innerText()), 'and one line saying how to add blocks');
+  await page.locator('.arr-choose').click(); await page.waitForTimeout(400);
+  ok(await page.getByRole('button', { name: 'Add The model now' }).isVisible() && await page.getByRole('button', { name: 'Add Model PC' }).isVisible(), 'Choose blocks: every block is listed in the tray');
+  await page.getByRole('button', { name: 'Add The model now' }).click(); await page.waitForTimeout(700);
+  const b = await boxes(page);
+  ok(Object.keys(b).join() === 'queue' && state.prefs.models_shown.join() === 'queue', 'one added: on the page, kept');
+  await page.locator('.arr-hidden .arr-add-all').click(); await page.waitForTimeout(1500);
+  ok(Object.keys(await boxes(page)).length >= 7, 'Add all puts the rest on');
+  await page.screenshot({ path: `${OUT}/models-first-visit.png`, fullPage: true });
   await ctx.close();
 }
 

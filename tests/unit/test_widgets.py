@@ -604,7 +604,7 @@ def test_the_models_page_layout_is_validated_by_the_server():
     assert d._pref_ok("models_order", ["queue", "speed", "server-192-0-2-10-8080"]) and d._pref_ok("models_order", [])
     for bad in (["queue", "queue"], ["Queue"], [1], "queue", ["x" * 81]):
         assert not d._pref_ok("models_order", bad), bad
-    assert d._pref_ok("models_folded", ["pc", "ground"]) and d._pref_ok("models_hidden", ["overtime"]) and not d._pref_ok("models_hidden", ["a b"])
+    assert d._pref_ok("models_folded", ["pc", "ground"]) and d._pref_ok("models_shown", ["queue", "overtime"]) and not d._pref_ok("models_shown", ["a b"])
     assert d._pref_ok("models_grid_width", 1180) and not d._pref_ok("models_grid_width", "1180") and not d._pref_ok("models_grid_width", -1)
 
 
