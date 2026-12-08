@@ -29,6 +29,8 @@ both that person); ``change`` only for one that person made. At most ``TYPES_PER
 the household's permissions table may turn it off (``calendar.types``, Settings › Permissions). Deleting stays on
 the Calendar screen (its events are moved or deleted, asked each time). Logged and audited by key, never by name.
 
+Set-up from the chat (8 Dec) is the third path, ``/api/v2/agent-prefs/setup``, with the same token: gateway/agent_setup.py.
+
 Standard library only at the top: scripts/logos-agent loads this file by path (agent_runtime._sibling).
 """
 from __future__ import annotations
@@ -320,3 +322,5 @@ async def handle_calendar_type(request: Any) -> Any:
 def register(app: Any) -> None:
     app.router.add_post(PATH, handle_morning)
     app.router.add_post(CAL_PATH, handle_calendar_type)
+    from gateway import agent_setup          # set-up from the chat: the third path, the same token
+    agent_setup.register(app)

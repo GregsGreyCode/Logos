@@ -401,7 +401,8 @@ network_policies:
   agent_prefs:                     # a person's own agent reads or sets when their morning starts
                                    # (gateway/agent_prefs.py, tool my_morning), and makes or changes its
                                    # person's event types (tools add_calendar, change_calendar). The
-                                   # dashboard, two paths, POST only. Removed for shared agents.
+                                   # dashboard, three paths, POST only (the third:
+                                   # set-up from the chat, gateway/agent_setup.py). Removed for shared agents.
     endpoints:
       - host: 192.0.2.1
         port: 8091
@@ -411,6 +412,7 @@ network_policies:
         rules:
           - allow: {method: POST, path: /api/v2/agent-prefs/morning}
           - allow: {method: POST, path: /api/v2/agent-prefs/calendar-type}
+          - allow: {method: POST, path: /api/v2/agent-prefs/setup}
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

@@ -509,3 +509,24 @@ def test_soul_tells_ones_own_agent_it_can_set_the_morning(setup, repo):
     assert "my_morning" in r.soul_text(r.load("alpha")) and "my mornings start at 8" in r.soul_text(r.load("alpha"))
     (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: [gary, sam]"))
     assert "my_morning" not in r.soul_text(r.load("alpha"))                     # a shared agent: no tool, no rule
+
+
+def test_soul_tells_ones_own_agent_about_set_up_from_the_chat(setup, repo):
+    # gateway/agent_setup.py (8 Dec): what is set up for its person, links to Settings, never a password in the chat
+    r, *_ = setup
+    (repo / "souls/_shared/setup.md").write_text((REPO / "souls/_shared/setup.md").read_text())
+    assert "setup_status" in r.soul_text(r.load("alpha")) and "Never ask for or accept a password" in r.soul_text(r.load("alpha"))
+    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: [gary, sam]"))
+    assert "setup_status" not in r.soul_text(r.load("alpha"))                   # a shared agent: no tool, no rule
+
+
+def test_the_sandbox_of_ones_own_agent_reaches_the_three_prefs_paths(repo, env, setup):
+    from gateway import agent_prefs as ap, agent_setup as su
+    r, *_ = setup
+    (repo / "infra/agent-image").mkdir(parents=True, exist_ok=True)
+    (repo / "infra/agent-image/policy.yaml").write_text((REPO / "infra/agent-image/policy.yaml").read_text())
+    import yaml
+    rule = yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]["agent_prefs"]["endpoints"][0]
+    assert rule["rules"] == [{"allow": {"method": "POST", "path": p}} for p in (ap.PATH, ap.CAL_PATH, su.PATH)]
+    (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: [gary, sam]"))
+    assert "agent_prefs" not in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]

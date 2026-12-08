@@ -375,7 +375,7 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  agent_prefs:                     # a person's own agent: their morning, their event types (dashboard, two paths, POST)
+  agent_prefs:                     # a person's own agent: their morning, event types, set-up (dashboard, three paths, POST)
     endpoints:
       - host: 192.0.2.1
         port: 8091
@@ -385,6 +385,7 @@ network_policies:
         rules:
           - allow: {method: POST, path: /api/v2/agent-prefs/morning}
           - allow: {method: POST, path: /api/v2/agent-prefs/calendar-type}
+          - allow: {method: POST, path: /api/v2/agent-prefs/setup}
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

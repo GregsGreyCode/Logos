@@ -1014,6 +1014,8 @@ class AgentRuntime:
                 text += (self.repo / "souls/_shared/name.md").read_text().rstrip() + "\n\n"
         if _sibling("agent_prefs").uses_prefs(agent) and (self.repo / "souls/_shared/morning.md").exists():
             text += (self.repo / "souls/_shared/morning.md").read_text().rstrip() + "\n\n"     # when its person's morning starts
+        if _sibling("agent_prefs").uses_prefs(agent) and (self.repo / "souls/_shared/setup.md").exists():
+            text += (self.repo / "souls/_shared/setup.md").read_text().rstrip() + "\n\n"       # set-up from the chat
         text += (self.repo / "souls/_shared/brain.md").read_text()
         if _sibling("skills_library").uses_library(agent) and (self.repo / "souls/_shared/skills.md").exists():
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/skills.md").read_text()   # look in the library first
@@ -1846,8 +1848,9 @@ class AgentRuntime:
         else:
             rules.pop("fast_home", None)
         ap = _sibling("agent_prefs")
-        if ap.uses_prefs(agent) and "agent_prefs" in rules:      # its person's morning and event types: those two paths only
-            point("agent_prefs", self.prefs_url(), rest_rules=[("POST", ap.PATH), ("POST", ap.CAL_PATH)])
+        if ap.uses_prefs(agent) and "agent_prefs" in rules:      # its person's morning, event types and set-up: those three paths only
+            point("agent_prefs", self.prefs_url(), rest_rules=[("POST", ap.PATH), ("POST", ap.CAL_PATH),
+                                                               ("POST", _sibling("agent_setup").PATH)])
         else:
             rules.pop("agent_prefs", None)
         hg = _sibling("homelab_gate")

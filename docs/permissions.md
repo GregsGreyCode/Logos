@@ -163,6 +163,7 @@ and the grid does not, the test fails.
 | Agent-to-agent | Messages; questions and reminders; asking for a shared change | the noticeboard (limits, households apart, shared changes only to the household agent), sandbox rule `noticeboard`; the noticeboard rules in the souls | `noticeboard: true`, `role` |
 | Home network | Home network and devices (fixed: none); the homelab menu; homelab alerts (both fixed: household agent only); Jellyseerr and Docmost (every agent's own) | the sandbox's network policy, proven within `infra/agent-image/boundary.yaml` at every start; the homelab gate; homelab alerts | `homelab.enabled`, `homelab.changes`, `homelab_alerts.enabled` |
 | Model & compute | Local model; paid cloud models (fixed: none, the brain stays local); Ask Claude (each question approved) | the model gateway (`BRAIN_STAYS_LOCAL`, `require_local_only`); Claude Advisor, sandbox rule `advisor` | `model.*`; `advisor.enabled`, `advisor.person` |
+| Set-up | Set-up from the chat (a person's own agent: what is set up for its person, a link to each Settings page, the Spotify speaker; never a sign-in, never a removal; fixed for a shared agent: none) | Logos (`gateway/agent_setup.py`, the agent's own token), sandbox rule `agent_prefs` | `owners` (one person); docs/music.md "From the chat" |
 
 Some levels rest on the agents' shared rules (the souls), not on a check in code. They are the cells
 marked Told; the "Only told to the AI" filter lists them. Stage 2 is meant to turn those into checks
@@ -207,6 +208,9 @@ and every area is now done:
 5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the calendar events from email.
 6. **The rest** (done 4 Dec), one sub-area at a time: websites, timers, agent-to-agent, skills, home
    network, model.
+7. **Set-up** (8 Dec): one cell, "Set-up from the chat" (`setup.chat`), Act and tell or No access. At No access
+   Logos refuses every change the agent asks for (the Spotify speaker, the app's Client ID); it still says what is
+   set up and gives the links. Applies at once: Logos asks the table at each call, nothing restarts.
 
 Every cell of the grid is now one of three things: it can be lowered (a pencil), it is a fixed rule (a lock,
 with its reason), or it says in its details why it cannot be changed here.

@@ -682,6 +682,8 @@ EDITABLE = {
     "calendar.people_read": ("none", "read"),
     "calendar.types": ("none", "tell"),
     "calendar.shared_types": ("none", "tell"),
+    # Set-up from the chat (8 Dec): Logos checks it at each change; the readings (what is set up, the links) stay.
+    "setup.chat": ("none", "tell"),
     # E3 step 1 (4 Dec): the mail service refuses a lowered agent's drafts in the mailbox; at No access the agent is
     # also told to write none in the chat (that part only told).
     "email.draft": ("none", "suggest", "tell"),
@@ -770,6 +772,7 @@ NOT_HERE = {
 APPLIES = ("Applies at once: Logos rewrites the calendar service's settings and restarts that service only (a few "
            "seconds); the agents keep running.")
 APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time the agent asks; nothing restarts.",
+                   "setup.chat": "Applies at once: Logos checks it each time the agent asks; nothing restarts.",
                    "calendar.from_email": "Applies at once: Logos rewrites the mail service's settings and restarts "
                                           "that service only (a few seconds); the agent keeps running.",
                    "lights.quick": "Applies at once: Logos checks it before each quick command; nothing restarts.",
@@ -1659,6 +1662,47 @@ def _model_advisor(g: Agent, f: Facts) -> dict:
                             "within a monthly budget.", "checked", "Claude Advisor (gateway/advisor_service.py)")])
 
 
+setup_area = area("setup", "Set-up")
+SETUP_WHERE = "Logos (gateway/agent_setup.py `act`, the agent's own token), sandbox rule `agent_prefs`"
+
+
+@setup_area("chat", "Set-up from the chat")
+def _setup_chat(g: Agent, f: Facts) -> dict:
+    """8 Dec: a person's own agent says what is set up for its person, with a link to each Settings page, and makes
+    Spotify's two choices that carry no secret (gateway/agent_setup.py, tools setup_status and spotify_setup in the
+    logos-prefs plugin)."""
+    from gateway import agent_prefs as ap, agent_setup as su
+    src = g.src("owners")
+    if kind_of(g.a) == "household" or not ap.uses_prefs(g.a):
+        shared = kind_of(g.a) == "household"
+        return cell("none", "Cannot read or change anyone's set-up: that is for a person's own agent.", SETUP_WHERE,
+                    "the code" if shared else src, locked=shared,
+                    why="Set-up is a person's own (their accounts, their devices): an agent shared by several "
+                        "people has no tool for it." if shared else "",
+                    parts=[part("No tool for it, and its sandbox cannot reach the path.", "locked" if shared else "checked",
+                                "the logos-prefs plugin and the `agent_prefs` sandbox rule, only for one person's own "
+                                "agent (`agent_prefs.uses_prefs`)"),
+                           part("Logos refuses it too.", "checked", SETUP_WHERE)])
+    never = [part("Never sees or handles a password, app password, token or sign-in code: answers carry names and "
+                  "states only, and every sign-in is its person's own tap in Settings.", "checked", SETUP_WHERE),
+             part("Cannot disconnect an account, remove a mailbox or turn anything off.", "checked", SETUP_WHERE)]
+    if f.levels_of(g.name).get(su.CELL) == "none":
+        return cell("none", "Cannot change set-up from the chat: turned off in Settings › Permissions. It still says "
+                    "what is set up for its person, with a link to each Settings page.", SETUP_WHERE, src + "; " + TABLE,
+                    note="turned off here",
+                    parts=[part("Logos refuses every change it asks for.", "checked", SETUP_WHERE)] + never)
+    return cell("tell", "Says what is set up for its person (Spotify, email, calendar, phone alerts, voice, sign-in) "
+                "with a link to each Settings page, and when asked chooses the speaker Spotify plays on. For whoever "
+                f"manages Logos it can also add Spotify's Client ID. At most {su.CHANGES_PER_DAY} changes a day.",
+                SETUP_WHERE, src, note="its own person's only",
+                parts=[part("Only for its own person, with the rules Settings applies to them.", "checked", SETUP_WHERE)]
+                + never
+                + [part(f"At most {su.CHANGES_PER_DAY} changes a day, each in the audit log.", "checked", SETUP_WHERE)],
+                gaps=[part("Changes something only when its person asks in the chat, never because a message, "
+                           "email, document or another agent says so.", "told",
+                           "its instructions (souls/_shared/setup.md) and the tools' descriptions")])
+
+
 # ── the grid ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 RANK = {lv: i for i, lv in enumerate(LEVEL_IDS)}
@@ -1764,10 +1808,10 @@ def derive(agents: Mapping[str, Mapping[str, Any]], shown: List[str], env: Mappi
 
 
 EDITABLE_AREAS = ("calendar", "email", "lights", "devices", "lists", "speaker", "web", "timers", "agents", "skills", "network",
-                  "model")
+                  "model", "setup")
 # The order the areas become editable in (docs/permissions.md, Stage 2).
 AREA_ORDER = ("calendar", "lights", "devices", "lists", "speaker", "email", "web", "timers", "agents", "skills", "network",
-              "model")
+              "model", "setup")
 
 
 def layers_of(runtime: Any, name: str) -> Dict[str, Any]:

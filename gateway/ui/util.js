@@ -534,6 +534,9 @@ function webLink(href, label) {
   return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'md-ext' }, label, h('span', { 'aria-hidden': 'true' }, ' ↗'),
     h('span', { class: 'sr' }, ' (opens in a new tab)'));
 }
+// A link to a Settings page, as an agent hands one on ("[Settings › Spotify](#/settings/spotify)", gateway/agent_setup.py
+// PAGES; a test holds the two together). Only these pages, written exactly so: any other "#" address stays plain words.
+export const SETTINGS_LINK = /^#\/settings\/(spotify|email|calendar|notifications|voice|signin)$/;
 function inline(text, opts = {}) {
   const out = [];
   let last = 0, m;
@@ -555,6 +558,7 @@ function inline(text, opts = {}) {
       const words = mm[1] || (image ? 'image' : mm[2]);
       const href = mm[2];
       if (WEB.test(href)) out.push(webLink(href, image ? `${words} (picture)` : inline(words, opts)));
+      else if (!image && SETTINGS_LINK.test(href)) out.push(h('a', { href, class: 'md-settings' }, words));
       else if (!image && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') && opts.link) {
         let target = href;
         try { target = decodeURIComponent(href); } catch (e) { /* as written */ }

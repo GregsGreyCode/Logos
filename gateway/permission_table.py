@@ -325,7 +325,7 @@ CELLS = (
     "calendar.other_write", "calendar.own_read", "calendar.own_write", "calendar.people_read", "calendar.shared_types",
     "calendar.types", "devices.switches", "devices.vacuum", "email.draft", "email.read", "lights.lights", "lights.quick",
     "lights.scenes", "lists.household", "lists.personal", "model.advisor", "network.alerts", "network.connectors",
-    "network.homelab", "skills.library", "speaker.answers", "speaker.private", "speaker.say", "timers.timers",
+    "network.homelab", "setup.chat", "skills.library", "speaker.answers", "speaker.private", "speaker.say", "timers.timers",
     "web.search",
 )
 CLOSED = {cell: "none" for cell in CELLS}

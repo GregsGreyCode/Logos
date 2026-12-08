@@ -104,7 +104,7 @@
 .bt-pin .icon, .bt-outline .icon { width: 19px; height: 19px; }
 .wikilink { color: var(--accent-text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .wikilink.missing { color: var(--muted); text-decoration-style: dashed; cursor: help; }
-.md-ext { color: var(--accent-text); }
+.md-ext, .md-settings { color: var(--accent-text); }
 .doc-body blockquote, .msg blockquote { margin: 0 0 10px; padding: 2px 0 2px 14px; border-left: 3px solid var(--line); color: var(--muted); }
 .doc-body hr, .msg hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .doc-body ul ul, .doc-body ol ol, .doc-body ul ol, .doc-body ol ul, .msg ul ul, .msg ol ol, .msg ul ol, .msg ol ul { margin: 2px 0 2px; padding-left: 22px; }

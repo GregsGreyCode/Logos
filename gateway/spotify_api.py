@@ -53,10 +53,14 @@ def _me(request: web.Request) -> dict:
 
 
 def _home(request: web.Request, username: str) -> tuple:
-    """Blocking: (the person's household id or None, its name, its other people)."""
+    return home_of(_runtime(request), _env(request), username)
+
+
+def home_of(rt: Any, env: Mapping[str, str], username: str) -> tuple:
+    """Blocking: (the person's household id or None, its name, its other people). Also for a person's own agent
+    asking for them (gateway/agent_setup.py)."""
     from gateway import households as hh, voice_id
     from gateway.households_api import agents_of
-    rt, env = _runtime(request), _env(request)
     try:
         agents = agents_of(rt)
         data = hh.current(env, agents)

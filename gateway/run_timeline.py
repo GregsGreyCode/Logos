@@ -59,7 +59,7 @@ TOOL_WORDS = {
     "clarify": "a question to you", "delegate_task": "a helper", "vision_analyze": "images", "video_analyze": "video",
     "image_generate": "image maker", "text_to_speech": "speech", "send_message": "messages", "react_to_message": "reactions",
     "vault_search": "vault search", "say_on_speaker": "speaker", "set_my_name": "its name", "my_morning": "briefing settings",
-    "add_calendar": "calendar", "change_calendar": "calendar",
+    "add_calendar": "calendar", "change_calendar": "calendar", "setup_status": "set-up", "spotify_setup": "Spotify set-up",
     "voice_transcripts": "voice notes", "skills_library_search": "shared skills", "skills_library_take": "shared skills", "skills_library_want": "shared skills", "skills_store_search": "skill store", "skills_store_request": "skill store",
 }
 TOOL_PREFIXES = {
