@@ -32,6 +32,12 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   const head = await page.locator('.m-head .m-band').boundingBox();
   ok(await edit.isVisible() && head.y < 70 && /Edit/.test(await edit.innerText()), 'desktop: Edit is in the title\'s strip, at its right, as on Home');
   await edit.click(); await page.waitForTimeout(500);
+  // While arranging, the title's strip with Done stays at the top as the page scrolls, as on Home.
+  await page.mouse.wheel(0, 900); await page.waitForTimeout(400);
+  const done = await page.locator('.m-band .home-edit-link').boundingBox();
+  ok(await page.evaluate(() => scrollY) > 300 && done && done.y >= 0 && done.y < 80, `desktop: Done stays at the top while arranging (${done && Math.round(done.y)})`);
+  await page.screenshot({ path: `${OUT}/models-editing-scrolled-desktop.png` });
+  await page.mouse.wheel(0, -2000); await page.waitForTimeout(300);
   await page.locator('.home-tidy').click(); await page.waitForTimeout(1500);
   let b = await boxes(page);
   const server = Object.keys(b).find((k) => k.startsWith('server-'));

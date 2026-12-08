@@ -11,6 +11,9 @@
   .models-page .m-head { position: relative; }
   .models-page .m-head > .m-band { position: absolute; top: -32px; right: 56px; height: 68px; display: flex; align-items: center; gap: 18px; }
   .models-page .status-line > summary { padding: 0; border-bottom: 0; }
+  /* While arranging (8 Dec: as on Home), the title's strip with Done stays at the top as the page scrolls. */
+  /* (its status and Done sit 32px above the head itself, in the strip: the head stops that far down, its ground drawn up over the gap) */
+  .models-page > .m-head:has(.home-edit-link.done) { position: sticky; top: 32px; z-index: 6; background: var(--ground); box-shadow: 0 -36px 0 var(--ground); }
   .models-page .status-line[open] > p { position: absolute; z-index: 5; top: 58px; right: 0; width: 340px; margin: 0; padding: 12px 14px;
     border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); }
 }
