@@ -139,14 +139,18 @@ the lists never restarts the model server. A watcher before version 5 ignores th
 On the card, under **Pause the model** (8 Dec: was Games; a program that is not a game, such as a photo
 editor that needs the graphics card, goes on the same list):
 
-- **Pauses for**: the names added here, with × to remove one, then the games the PC has counted that nobody
-  typed (found by folder), each with when it was last seen ("Valorant-Win64-Shipping · games folder · seen 2 h ago")
-  and **Never pause** to put it on the other list. Logos remembers, in `model-pc-seen.json`, the last 20 games the PC
+- **Pauses for**: one row per program, each with why it is there and one thing to do: the names added here
+  ("added here", **Remove**), then the games the PC has counted that nobody typed (found by folder), each with when
+  it was last seen ("Valorant-Win64-Shipping · in a games folder · seen 2 h ago") and **Never pause** to put it on
+  the other list. Logos remembers, in `model-pc-seen.json`, the last 20 games the PC
   named (`seen_games`: name, time, and `how`: `name` when it was on the games list then, else `folder`): the game
   it pauses for, sent on every call by any watcher, and from watcher 7 every running program it counts
   (`running_games`). Names only, each checked as above; never a path. A name from the watcher's own `$Extra` also
-  shows as "games folder".
-- **Never pauses for**, with ×, when there is one; then one field to add a name to pause for or never to pause for.
+  shows as "in a games folder".
+- A name taken off the list is forgotten from what the PC reported, and for 15 minutes what the PC counts by that
+  name is not kept: the PC still has the old list until its next call, and its next report would otherwise bring the
+  name back as "in a games folder". A program really in a games folder is counted again after that.
+- **Never pauses for**, a row each with **Remove**, when there is one; then one field to add a name to pause for or never to pause for.
 - **Running now** · Seen … ago, with **Look now** at the right of that header: the process names of the largest
   programs with a window on the PC (by memory in use, at most 8). Each says what it is to the PC: "Pauses" (on the
   list), "Pauses · games folder" (counted by the PC: in `running_games`, the game it pauses for, or seen counted),

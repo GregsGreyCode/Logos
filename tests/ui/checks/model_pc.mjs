@@ -147,25 +147,36 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const mark = async (name) => (await run.locator('li', { hasText: name }).innerText()).replace(/\s+/g, ' ');
   ok(/Pauses · games folder/.test(await mark('ExampleShooter')), `${n}: a game found by folder says so (${await mark('ExampleShooter')})`);
   ok(/Pauses$/.test((await mark('ExampleCraft')).trim()) && await run.getByRole('button', { name: 'Pause for ExampleCraft' }).count() === 0, `${n}: one on the games list says so, without Add`);
+  // The page stays where it was (8 Dec, the owner: adding a program and taking it off "moved me twice"): the page is
+  // drawn anew after a change, and what was in view stays in the same place on screen.
+  const runHead = page.locator(`${SEC} .pc-running h4`);
+  const placeAt = async (loc) => { await loc.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 120)); await page.waitForTimeout(100); };
+  const topOf = (loc) => loc.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await placeAt(runHead); const runWas = await topOf(runHead);
   await run.getByRole('button', { name: 'Pause for ExampleBrowser' }).click(); await page.waitForTimeout(400);
+  ok(Math.abs(await topOf(runHead) - runWas) <= 2, `${n}: adding from Running now keeps the page where it was (${runWas} → ${await topOf(runHead)})`);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'games', 'ExampleBrowser']), `${n}: Add beside a running program adds it`);
   await page.locator(`${SEC} .pc-running`).getByRole('button', { name: 'Look now' }).click(); await page.waitForTimeout(300);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['look']), `${n}: Look now asks the PC`);
   await page.locator(`${SEC} .pc-running li`, { hasText: 'ExamplePainter' }).waitFor({ timeout: 8000 }).catch(() => {});
   ok(/ExamplePainter/.test(await page.locator(`${SEC} .pc-running`).innerText()) && /Seen just now/.test(await page.locator(`${SEC} .pc-running`).innerText()), `${n}: and the list is drawn again once the PC has answered`);
   // Counted as games: the names typed here, and those the PC counted by folder, with when it last saw them.
-  const seenRows = page.locator(`${SEC} ul[aria-label="Seen as games"]`);
+  const seenRows = page.locator(`${SEC} ul[aria-label="Pauses for"]`);
   t = (await seenRows.innerText()).replace(/\s+/g, ' ');
-  ok(/ExampleQuest-Win64-Shipping games folder · seen 2 h ago/.test(t) && /ExampleShooter games folder · seen 2 min ago/.test(t), `${n}: games the PC counted by folder are listed, with when (${t.slice(0, 80)})`);
-  ok(!/ExampleCraft/.test(t), `${n}: a game on the list is not listed twice`);
+  ok(/ExampleQuest-Win64-Shipping in a games folder · seen 2 h ago/.test(t) && /ExampleShooter in a games folder · seen 2 min ago/.test(t), `${n}: games the PC counted by folder are listed, with when (${t.slice(0, 80)})`);
+  ok((t.match(/ExampleCraft/g) || []).length === 1 && /ExampleCraft added here Remove/.test(t), `${n}: a name added here is listed once, says so, with Remove`);
+  ok(await seenRows.getByRole('button', { name: 'Never pause for ExampleShooter' }).count() === 1 && await seenRows.getByRole('button', { name: 'Remove ExampleShooter' }).count() === 0, `${n}: one counted by its folder offers Never pause, not Remove`);
   await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-games-card-${n}.png` });
   await seenRows.getByRole('button', { name: 'Never pause for ExampleQuest-Win64-Shipping' }).click(); await page.waitForTimeout(400);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'not_games', 'ExampleQuest-Win64-Shipping'])
     && /ExampleQuest-Win64-Shipping/.test(await page.locator(`${SEC} ul[aria-label="Never pauses for"]`).innerText())
-    && !/ExampleQuest/.test(await page.locator(`${SEC} ul[aria-label="Seen as games"]`).innerText()), `${n}: Never a game moves a game found by folder to that list`);
+    && !/ExampleQuest/.test(await page.locator(`${SEC} ul[aria-label="Pauses for"]`).innerText()), `${n}: Never a game moves a game found by folder to that list`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the games`);
   await page.locator(`${SEC} .pc-games`).screenshot({ path: `${OUT}/model-pc-games-${n}.png` });
+  const listHead = page.locator(`${SEC} .pc-games h4`, { hasText: 'Pauses for' }).first();
+  await placeAt(listHead); const listWas = await topOf(listHead);
   await page.locator(`${SEC} ul[aria-label="Pauses for"]`).getByRole('button', { name: 'Remove Example Racer' }).click(); await page.waitForTimeout(400);
+  ok(Math.abs(await topOf(listHead) - listWas) <= 2, `${n}: removing one keeps the page where it was (${listWas} → ${await topOf(listHead)})`);
   ok(!/Example Racer/.test(await page.locator(`${SEC} ul[aria-label="Pauses for"]`).innerText()) && JSON.stringify((await asked()).at(-1)) === JSON.stringify(['remove-game', 'games', 'Example Racer']), `${n}: a game is removed`);
 
   // What the PC is doing, in the status.

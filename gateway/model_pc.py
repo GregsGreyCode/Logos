@@ -123,12 +123,32 @@ def add_game(name: Any, kind: str = "games", path: Optional[Path] = None) -> Dic
     return conf
 
 
+# A name taken off the games list (8 Dec, the owner: a chat app, taken off, came back as "games folder"): the PC
+# has the old list until its next call, so its next report still counts it, and that was then taken for its folder
+# rule. For UNLISTED_FOR after it is taken off, a name the PC counts is not remembered; what the PC said of it before
+# is forgotten at once. A program really in a games folder is counted again after that.
+UNLISTED_FOR = 15 * 60
+
+
+def _unlisted(conf: Mapping[str, Any], now: float) -> set:
+    got = conf.get("unlisted")
+    return {k for k, at in (got.items() if isinstance(got, Mapping) else []) if isinstance(at, (int, float)) and now - at < UNLISTED_FOR}
+
+
 def remove_game(name: Any, kind: str = "games", path: Optional[Path] = None) -> Dict[str, Any]:
     kind = _which(kind)
     conf = load(path)
     low = name.strip().lower() if isinstance(name, str) else ""
     low = low[:-4].rstrip() if low.endswith(".exe") else low
     conf[kind] = [n for n in conf.get(kind) or [] if n.lower() != low]
+    if kind == "games" and low:
+        now = int(time.time())
+        conf["unlisted"] = {**{k: conf["unlisted"][k] for k in _unlisted(conf, now)}, low: now}
+        seen = load(seen_path(path))
+        if seen:
+            seen["seen_games"] = [e for e in seen.get("seen_games") or [] if not (isinstance(e, Mapping) and str(e.get("name", "")).lower() == low)]
+            seen["running_games"] = [n for n in seen.get("running_games") or [] if not (isinstance(n, str) and n.lower() == low)]
+            save(seen, seen_path(path))
     save(conf, path)
     return conf
 
@@ -489,7 +509,11 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
         report.update(running_now=_names(prev["running_now"], MAX_RUNNING_NOW), running_now_at=prev.get("running_now_at"),
                       running_games=_names(prev.get("running_games"), MAX_RUNNING_NOW))
     # Every game the PC names (the one it pauses for, on every call; all it counts, when it looked) is remembered.
-    counted = _names([report["game"]] + (report.get("running_games", []) if looked else []), MAX_RUNNING_NOW + 1)
+    gone = _unlisted(conf, report["at"])
+    if gone:
+        report["running_games"] = [n for n in report.get("running_games", []) if n.lower() not in gone]
+    counted = [n for n in _names([report["game"]] + (report.get("running_games", []) if looked else []), MAX_RUNNING_NOW + 1)
+               if n.lower() not in gone]
     report["seen_games"] = _seen_games(prev.get("seen_games"), counted, list(conf.get("games") or []), report["at"])
     save(report, seen_path(path))   # its own file: a call never writes over a change
     conf = _finish_downloads(conf, report, path)

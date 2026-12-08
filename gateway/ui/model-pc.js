@@ -225,13 +225,15 @@ function gamesPart(v, repaint) {
     repaint();
     return true;
   };
-  const names = (list, label) => h('ul', { class: 'pc-names', 'aria-label': label }, (v[list] || []).map((n) => h('li', {},
-    h('span', {}, n),
-    h('button', { type: 'button', class: 'pc-x', 'aria-label': `Remove ${n}`, title: 'Remove', onclick: () => change('remove-game', n, list) }, '×'))));
+  // One list per kind, a row each (8 Dec, the owner: × beside some names and "Never pause" beside others, under one
+  // heading, was not clear): the name, why it is there, and one thing to do.
+  const typed = (list) => (v[list] || []).map((n) => h('li', {},
+    h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, n), h('span', { class: 'when' }, 'added here')),
+    h('button', { type: 'button', class: 'pc-link', 'aria-label': `Remove ${n}`, onclick: () => change('remove-game', n, list) }, 'Remove')));
   const seen = folderGames(v);
-  const counted = h('ul', { class: 'pc-rows pc-seen', 'aria-label': 'Seen as games' }, seen.map((g) => h('li', {},
-    h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, g.name), h('span', { class: 'when' }, `games folder · seen ${ago(g.at)}`)),
-    h('button', { type: 'button', class: 'pc-link', 'aria-label': `Never pause for ${g.name}`, onclick: () => change('add-game', g.name, 'not_games') }, 'Never pause'))));
+  const byFolder = seen.map((g) => h('li', {},
+    h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, g.name), h('span', { class: 'when' }, `in a games folder · seen ${ago(g.at)}`)),
+    h('button', { type: 'button', class: 'pc-link', 'aria-label': `Never pause for ${g.name}`, onclick: () => change('add-game', g.name, 'not_games') }, 'Never pause')));
   const input = h('input', { type: 'text', name: 'game', maxlength: 64, placeholder: 'Process name, e.g. javaw', autocapitalize: 'none',
     autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Process name' });
   const which = h('select', { name: 'list', 'aria-label': 'Add as' }, h('option', { value: 'games' }, 'Pause for it'), h('option', { value: 'not_games' }, 'Never pause for it'));
@@ -275,10 +277,10 @@ function gamesPart(v, repaint) {
   return h('div', { class: 'pc-games' },
     h('h3', {}, 'Pause the model ', about.btn), about.more,
     h('h4', {}, 'Pauses for'),
-    (v.games || []).length ? names('games', 'Pauses for') : null,
-    seen.length ? counted : null,
-    any ? null : h('p', { class: 'when' }, 'Nothing yet: games in games folders count without being listed.'),
-    (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('h4', {}, 'Never pauses for'), names('not_games', 'Never pauses for')) : null,
+    any ? h('ul', { class: 'pc-rows', 'aria-label': 'Pauses for' }, typed('games'), byFolder)
+      : h('p', { class: 'when' }, 'Nothing yet: games in games folders count without being listed.'),
+    (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('h4', {}, 'Never pauses for'),
+      h('ul', { class: 'pc-rows', 'aria-label': 'Never pauses for' }, typed('not_games'))) : null,
     form, msg, running);
 }
 

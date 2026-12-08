@@ -639,3 +639,26 @@ def test_riot_games_count_as_games_and_its_launchers_never_do():
     assert "'\\Riot Games\\'" in dirs
     for name in ("RiotClientServices", "RiotClientUx", "LeagueClient", "LeagueClientUx"):
         assert f"'{name}'" in never, name
+
+
+def test_a_name_taken_off_the_list_does_not_come_back_as_a_games_folder_one_8_dec(tmp_path, monkeypatch):
+    """8 Dec: a program taken off the games list came back under it as "in a games folder": the PC's next report,
+    made with the old list, still counted it. What the PC said of it is forgotten, and for 15 minutes it is not
+    remembered again; after that a program really in a games folder is counted again."""
+    p = _linked(tmp_path)
+    t = 1_800_000_000
+    monkeypatch.setattr(model_pc.time, "time", lambda: t)
+    model_pc.add_game("ExampleChat.Root", "games", p)
+    model_pc.sync({"watcher": "7", "game": "ExampleChat.Root", "running_now": ["ExampleChat.Root"], "running_games": ["ExampleChat.Root"]}, p)
+    model_pc.remove_game("ExampleChat.Root", "games", p)
+    v = model_pc.view(p, now=t)
+    assert v["games"] == [] and v["running_games"] == [] and v["seen_games"] == []
+    # The PC's next call still has the old list: what it counts by that name is not kept.
+    monkeypatch.setattr(model_pc.time, "time", lambda: t + 300)
+    model_pc.sync({"watcher": "7", "game": "ExampleChat.Root", "running_now": ["ExampleChat.Root"], "running_games": ["ExampleChat.Root"]}, p)
+    v = model_pc.view(p, now=t + 300)
+    assert v["running_games"] == [] and v["seen_games"] == [] and v["running_now"] == ["ExampleChat.Root"]
+    # Once the PC has had time to take the new list, what it counts is its own rule again.
+    monkeypatch.setattr(model_pc.time, "time", lambda: t + 16 * 60)
+    model_pc.sync({"watcher": "7", "game": "", "running_now": ["ExampleChat.Root"], "running_games": ["ExampleChat.Root"]}, p)
+    assert model_pc.view(p, now=t + 16 * 60)["seen_games"] == [{"name": "ExampleChat.Root", "at": t + 16 * 60, "how": "folder"}]

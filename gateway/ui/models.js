@@ -411,6 +411,38 @@ function localVsCloud(c, agents, state, redraw, refresh) {
       costSettings(c.settings, refresh)));
 }
 
+// Keep the reader's place (8 Dec, the owner, on phone and desktop: adding a program and taking it off "moved me
+// twice"). The page is drawn anew after every change and every minute; the heading nearest the top of the view is
+// found again in the new page (by its words, and which of that wording it was) and put back where it was on screen.
+const scroller = (el) => {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+};
+const headings = (root) => [...root.querySelectorAll('h1, h2, h3, h4')];
+const keyOf = (el, all) => {
+  const words = `${el.tagName}|${el.textContent.trim()}`;
+  return `${words}|${all.filter((x) => `${x.tagName}|${x.textContent.trim()}` === words).indexOf(el)}`;
+};
+export function holdPlace(root, draw) {
+  const all = headings(root);
+  const shown = all.filter((el) => el.getClientRects().length);
+  const top = (el) => el.getBoundingClientRect().top;
+  // The first heading in view; else the last one above it (the reader is in its section).
+  const anchor = shown.find((el) => top(el) >= 0 && top(el) < window.innerHeight) || shown.filter((el) => top(el) < 0).pop();
+  const key = anchor ? keyOf(anchor, all) : null, was = anchor ? top(anchor) : 0;
+  draw();
+  if (!key) return;
+  const now = headings(root), again = now.find((el) => keyOf(el, now) === key);
+  if (!again) return;
+  const by = top(again) - was;
+  if (Math.abs(by) < 1) return;
+  const sc = scroller(root);
+  if (sc) sc.scrollTop += by; else window.scrollBy(0, by);
+}
+
 export async function modelsView(root) {
   let alive = true;
   let timer = null;
@@ -536,7 +568,7 @@ export async function modelsView(root) {
               : h('div', { class: 'card' }, h('h2', {}, 'Paid spend per day'), h('p', { class: 'when' }, 'Nothing paid in the last 30 days.'))),
           toggle, table));
     }
-    root.replaceChildren(h('div', { class: 'page models-page' }, sections));
+    holdPlace(root, () => root.replaceChildren(h('div', { class: 'page models-page' }, sections)));
   }
 
   await paint();
