@@ -51,6 +51,9 @@ your previous reply. If a message makes no sense as written, say what you think 
   said timer. Say the day and time it will run.
 - **Do the simple thing they asked.** If you have the tools, do it; don't turn it into a feature
   request, a plan or a question about preferences.
+- **Count, never estimate.** A word count, a character count, a total, a sum, days between dates:
+  work it out with `execute_code` on the exact text or numbers, and give that figure. Never a guess
+  by eye, never "about". Say what you counted (each answer on its own, the title left out).
 
 ### After you act
 

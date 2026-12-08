@@ -939,3 +939,37 @@ def test_the_page_says_which_pictures_could_not_go_and_nothing_when_all_went():
     assert "![a.png](/api/files/f1/a.png)" in two and "*2 pictures sent with this could not be attached (" in two
     assert "0123456789ab: not a picture; b\\_\\[x\\](y).png: Docmost did not take it" in two     # their words are never markdown
     assert two.endswith(").*\n\nStatus: New")
+
+
+class LinkDocmost(FakeDocmost):
+    """Docmost links: a slug id the API takes as pageId. One page is in a space this login cannot see (404)."""
+    SLUGS = {"HoStS12345": "hosts", "ToDo123456": "todo"}
+
+    def call(self, path, body):
+        if path == "/api/pages/info" and body["pageId"] not in self.PAGES:
+            if body["pageId"] not in self.SLUGS:
+                import urllib.error
+                raise urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+            out = super().call(path, {**body, "pageId": self.SLUGS[body["pageId"]]})
+            out["data"]["id"] = self.SLUGS[body["pageId"]]
+            return out
+        return super().call(path, body)
+
+
+def test_a_docmost_link_is_read_with_the_docs_tools_or_said_to_be_closed_8_dec(svc):
+    """8 Dec: a person gave their agent a link to a page in their own Docmost space: read_page refused it as a private
+    name, and the docs tools did not know links."""
+    svc.docs = ws.Docs(LinkDocmost(), ["home"], log=lambda m: None)
+    svc.pages = object()                                     # never reached for a Docmost link
+    assert ws.docmost_slug("https://docs.example/s/BW/p/hosts-HoStS12345") == "HoStS12345"
+    assert ws.docmost_slug("https://docs.example/p/HoStS12345?x=1") == "HoStS12345"
+    assert ws.docmost_slug("https://example.org/p/") == ""
+    got = svc.read_page("gary", "https://docs.example/s/HL/p/hosts-HoStS12345", "a summary")
+    assert got["title"] == "Hosts" and "read_doc" in got["note"]
+    assert svc.docs.read("gary", {"page": "https://docs.example/s/HL/p/hosts-HoStS12345"})["page"] == "hosts"
+    for link in ("https://docs.example/s/BW/p/todo-ToDo123456",           # in this Docmost, outside the docs
+                 "https://docs.examplehouse.example/s/BW/p/course-PrIvAtE123"):  # a space it cannot see
+        with pytest.raises(ws.Refused, match="cannot read"):
+            svc.read_page("gary", link, "a summary")
+    with pytest.raises(ws.Refused, match="cannot read"):
+        svc.docs.read("gary", {"page": "https://docs.example/s/BW/p/todo-ToDo123456"})

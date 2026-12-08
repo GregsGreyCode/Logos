@@ -638,6 +638,23 @@ class Service:
         if agent in self.web_off:
             raise Refused(WEB_OFF)
         address = str(url or "").strip()
+        if self.docs is not None and docmost_slug(address):
+            # 8 Dec: a link to the household's own Docmost is read with the docs tools, never fetched from outside
+            # (it also names the household, which the privacy filter refuses).
+            known = self.docs.by_link(address)
+            if known:
+                out = self.docs.read(agent, {"page": known})
+                out["note"] += " (Read from Docmost with read_doc; ask for the next part if the answer is further down.)"
+                return out
+            ours = known is False
+            if not ours:
+                try:
+                    self.filter.check(urllib.parse.unquote(address))
+                except Refused:
+                    ours = True                  # it names the household: their own Docmost, in a space we cannot see
+            if ours:
+                self.log(f"{agent} read_page: a Docmost page outside the readable docs")
+                raise Refused(NOT_OPEN)
         self.filter.check(urllib.parse.unquote(address))
         return self.pages.read(agent, address, question)
 
@@ -1215,6 +1232,19 @@ def parts_of(text: str, size: int = DOC_PART) -> List[str]:
     return out
 
 
+#: A Docmost page's address: ``/s/<space>/p/<title>-<slugId>`` or ``/p/<slugId>``; the slug id is the last part.
+DOCMOST_LINK = re.compile(r"^https?://[^/]+(?:/s/[^/?#]+)?/p/(?:[^/?#]*-)?([A-Za-z0-9]{8,16})(?:[/?#].*)?$")
+#: 8 Dec: a person gave their agent a link to a page in their own Docmost space, which Logos's login cannot see.
+NOT_OPEN = ("that page is in a part of the household's Docmost you cannot read: only the HomeLab docs are open to "
+            "agents. Ask your person to paste the text here, or the Household Admin to open that space to Logos.")
+
+
+def docmost_slug(url: Any) -> str:
+    """The slug id in a Docmost page's address, or ""."""
+    m = DOCMOST_LINK.match(str(url or "").strip())
+    return m.group(1) if m else ""
+
+
 class Docs:
     """Read-only: the pages under ``roots`` (and nothing else in Docmost), found by search or listing."""
 
@@ -1270,7 +1300,29 @@ class Docs:
         for pid, p in pages.items():
             if fold(p["title"]) == fold(page):
                 return pid
+        if docmost_slug(page):
+            known = self.by_link(page)
+            if known is False:
+                raise Refused(NOT_OPEN)
+            return known
         return None
+
+    def by_link(self, url: str):
+        """A Docmost link's page: its id when it may be read, False when it is in this Docmost but outside the
+        readable pages (or in a space this login cannot see), None when this Docmost does not know it."""
+        slug = docmost_slug(url)
+        if not slug:
+            return None
+        try:
+            info = (self.dm.call("/api/pages/info", {"pageId": slug}) or {}).get("data") or {}
+        except urllib.error.HTTPError as e:
+            return False if e.code == 403 else None
+        except Exception:
+            return None
+        pid = info.get("id")
+        if not pid:
+            return None
+        return pid if pid in self.pages() else False
 
     def list(self, agent: str) -> Dict[str, Any]:
         pages = self.pages()
