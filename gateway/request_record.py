@@ -33,7 +33,9 @@ timings (gateway/voice_timing.py, whose keeping this shares), owner-only::
   Home Assistant's limit of about 15 s (worked out from the length: Home Assistant decides when to stop and does
   not say why), or when Logos ended the listening itself (gateway/stt.py ``Turn``, 7 Dec): ``complete`` (the
   words so far were a whole request Logos does itself) or ``limit`` (its own, shorter limit), ``trimmed``: seconds dropped from the end before the words were made, 0 when none, and ``why``:
-  ``quieter`` or ``other_voice`` than the request; gateway/stt.py ``find_trim``),
+  ``quieter`` or ``other_voice`` than the request; gateway/stt.py ``find_trim``; ``filled``, 8 Dec: seconds of the
+  command's start put in front from the wake word service's audio, 0 when nothing was missing, absent when there was
+  none to use; gateway/stt.py ``Fills``),
   ``wake`` (by ``name``, a held ``button``, a ``follow_up`` without the name, the ``stop_word`` of a ringing timer;
   ``other`` where Home Assistant's own wake word wakes the speaker and Logos cannot tell which),
   ``logos`` (the handlers ``tried``, and the ``handler`` that took it, or ``no_match``),
@@ -143,7 +145,7 @@ def _stage(raw: Any) -> Optional[Dict[str, Any]]:
     if sec is not None:
         out["seconds"] = sec
     if name == "heard":
-        for key in ("listened", "trimmed"):
+        for key in ("listened", "trimmed", "filled"):      # filled: 8 Dec, put in front from the wake
             sec = _seconds(raw.get(key))
             if sec is not None:
                 out[key] = sec
@@ -309,7 +311,7 @@ def _speaker_row(*, agent: str, device: str, at: float, seconds: float, wake: st
                  listening: Optional[Mapping[str, Any]], tried: Any, handler: str, asked: bool, sounded: bool, end: str,
                  reason: str, model: str, filler: bool, tools: int, said: bool, logos_first: bool,
                  handed: bool) -> Dict[str, Any]:
-    listened = {k: listening[k] for k in ("listened", "stopped", "trimmed", "why")
+    listened = {k: listening[k] for k in ("listened", "stopped", "trimmed", "why", "filled")
                 if listening.get(k) is not None} if isinstance(listening, Mapping) else {}
     path: List[Dict[str, Any]] = [{"stage": "heard", "outcome": "ok", **({"seconds": speech_s} if speech_s else {}),
                                    **listened},
@@ -451,7 +453,8 @@ def _listened(s: Mapping[str, Any]) -> str:
     stopped = STOPPED_WORDS.get(s.get("stopped"), "")
     why = TRIM_WORDS.get(s.get("why"), "")
     return (f". Listened {s['listened']:g} s" + (f", {stopped}" if stopped else "")
-            + (f"; dropped the last {s['trimmed']:g} s" + (f" ({why})" if why else "") if s.get("trimmed") else ""))
+            + (f"; dropped the last {s['trimmed']:g} s" + (f" ({why})" if why else "") if s.get("trimmed") else "")
+            + (f"; +{s['filled']:g} s from the wake" if s.get("filled") else ""))
 
 
 def _handler(rec: Mapping[str, Any]) -> str:

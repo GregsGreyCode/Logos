@@ -43,6 +43,13 @@ for (const phone of [true, false]) {
     ok(await row.count() === 1 && await row.locator('input[role="switch"]').isChecked() && await row.locator('.st-info').count() === 1,
       `${n}: ${id} is a switch under ${group}, on, with an ⓘ`);
   }
+  // 8 Dec: the start of a command said straight after the name, heard from the wake's audio: under Hearing, on, and
+  // its row says how many requests had their start filled in.
+  const gap = page.locator('.speaker-tests-hearing [data-test="gap_free_start"]');
+  ok(await gap.count() === 1 && await gap.locator('input[role="switch"]').isChecked() && await gap.locator('.st-info').count() === 1,
+    `${n}: gap_free_start is a switch under Hearing, on, with an ⓘ`);
+  ok((await gap.locator('.st-short').textContent()) === 'On 40 (75%) · Off 0 (–) · start filled in 14 (0.42 s)',
+    `${n}: its row says how many had their start filled in (${await gap.locator('.st-short').textContent()})`);
   ok(await page.locator('[data-test="listen_again"] input').count() === 0, `${n}: the firmware's own is shown, with no switch`);
   ok(await page.locator('[data-test="wake_sound"] input[role="switch"]').isChecked(), `${n}: Home Assistant's wake sound is a real switch, on`);
   // ⓘ: the longer words, behind the button

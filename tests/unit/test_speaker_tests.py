@@ -78,7 +78,8 @@ def test_the_wake_service_gets_its_own_and_the_clip_test_while_recording(env):
     folder.mkdir(parents=True)
     flip("wake_at_once", False, env)
     assert json.loads((folder / st.WAKE_FILE).read_text()) == {"on": {"wake_at_once": False, "name_near_miss": True,
-                                                                      "unclear_capture": False}}
+                                                                      "unclear_capture": False,
+                                                                      "gap_free_start": True}}      # 8 Dec
     assert not (folder / st.CLIPS_FILE).exists()
     flip("unclear_capture", True, env)
     clips = json.loads((folder / st.CLIPS_FILE).read_text())
@@ -115,7 +116,7 @@ def test_the_wake_service_reads_its_switches_again_within_seconds(tmp_path):
 def test_speech_to_text_and_the_agents_get_theirs(env):
     flip("stt_trim", False, env)
     got = st.for_stt(env)
-    assert got == {"stt_trim": False, "stt_end": False, "capture_until": 0.0}
+    assert got == {"stt_trim": False, "stt_end": False, "gap_free_start": True, "capture_until": 0.0}
     flip("time_and_date", False, env)
     assert st.for_agents(env) == {"turn_time_now": False, "failed_tool_no_claim": True, "voice_note_context": True}
     flip("voice_note_context", False, env)
@@ -222,6 +223,23 @@ def test_results_count_each_switch_on_and_off_over_the_last_7_days():
     assert got["requests"] == 2 and got["first"] == 1
     assert got["switches"]["turn_guess"] == {"on": {"n": 1, "first": 1}, "off": {"n": 1, "first": 0}}
     assert set(got["switches"]) == set(st.IDS)
+
+
+def test_gap_free_start_counts_the_requests_whose_start_was_filled_in():
+    """8 Dec: of the requests made with it on, how many had the start of the command won back from the wake's audio,
+    and by how much on average (the heard stage's ``filled``)."""
+    now = 1_800_000_000.0
+
+    def with_fill(at, filled, tests=("gap_free_start",)):
+        r = rec(at, tests=tests)
+        if filled is not None:
+            r["path"][0]["filled"] = filled
+        return r
+    rows = [with_fill(now - 400, 0.4), with_fill(now - 300, 0.6), with_fill(now - 200, 0.0),
+            with_fill(now - 100, None), with_fill(now - 50, 0.9, tests=())]          # off: not counted as filled
+    got = st.results(rows, now)["switches"]["gap_free_start"]
+    assert got["on"]["n"] == 4 and got["off"]["n"] == 1 and got["filled"] == {"n": 2, "s": 0.5}
+    assert st.BY_ID["gap_free_start"].group == "hearing" and set(st.BY_ID["gap_free_start"].where) == {"wake", "stt"}
 
 
 # ── each switch, both ways ───────────────────────────────────────────────────────────────────

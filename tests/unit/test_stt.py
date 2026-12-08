@@ -642,3 +642,258 @@ def test_the_whole_way_with_the_dashboards_answer(wyoming, tmp_path, monkeypatch
     ears = ScriptEars({1.5: "What's the weather", 3.7: "What's the weather like tomorrow?"}, end=True)
     written, sent = speak(wyoming, ears, audio, client)  # for the agent: never whole, Home Assistant decides
     assert sent == 12.2 and written[-1][0] == "transcript"
+
+
+# ── Gap-free start: the audio around a wake (8 Dec) ──────────────────────────────────────────
+
+# Parakeet's tokens for "Alexa, turn on the balcony." as sherpa-onnx 2.0.1 gives them in the image (start, duration).
+ALEXA_TOKENS = [" Ale", "x", "a", ",", " tur", "n", " on", " the", " bal", "c", "ony", "."]
+ALEXA_STARTS = [0.08, 0.32, 0.48, 0.64, 0.80, 0.96, 1.12, 1.28, 1.36, 1.52, 1.68, 1.84]
+ALEXA_DURS = [0.08, 0.16, 0.16, 0.08, 0.16, 0.16, 0.16, 0.08, 0.16, 0.16, 0.16, 0.08]
+
+
+def test_tokens_become_words_with_times():
+    words = stt.words_of(ALEXA_TOKENS, ALEXA_STARTS, ALEXA_DURS)
+    assert [w[0] for w in words] == ["Alexa", "turn", "on", "the", "balcony"]
+    assert words[0][1:] == (0.08, pytest.approx(0.64), 2) and words[1][1:] == (0.8, pytest.approx(1.12), 5)
+    no_durations = stt.words_of(["▁Juno", "▁what", "'s", "▁on"], [0.1, 0.5, 0.7, 0.9])
+    assert [w[0] for w in no_durations] == ["Juno", "what's", "on"] and no_durations[0][2] == 0.5
+
+
+def test_the_words_after_the_name_as_written():
+    text, end = stt.after_name(ALEXA_TOKENS, ALEXA_STARTS, ALEXA_DURS, "Alexa", before_s=1.0)
+    assert text == "Turn on the balcony." and end == pytest.approx(0.64)
+    # the name must have been said before Home Assistant's own stream starts
+    assert stt.after_name(ALEXA_TOKENS, ALEXA_STARTS, ALEXA_DURS, "Alexa", before_s=0.05) is None
+    assert stt.after_name(ALEXA_TOKENS, ALEXA_STARTS, ALEXA_DURS, "Juno", before_s=1.0) is None
+    assert stt.after_name([" Alexa", "."], [0.1, 0.5], [], "Alexa", 1.0) == ("", pytest.approx(0.5))   # only the name
+
+
+def words(*spec):
+    """("word", start) pairs as words_of gives them (each 0.2 s long)."""
+    return [(w, t, t + 0.2, i) for i, (w, t) in enumerate(spec)]
+
+
+def test_the_name_however_parakeet_writes_it_and_its_last_appearance():
+    for heard in (["Alexa"], ["Alexia"], ["Elexa"], ["Lexa"], ["Alex"], ["Alexor"], ["a", "lexa"], ["Alexa's"]):
+        spec = [(w, 0.2 * i) for i, w in enumerate(heard + ["turn", "on"])]
+        assert stt.find_name(words(*spec), "Alexa", 9.0) == len(heard) - 1, heard
+    for heard in ("Alexis", "Lexus", "Annexe", "Texas"):
+        assert stt.find_name(words((heard, 0.0), ("turn", 0.3)), "Alexa", 9.0) is None, heard
+    said_twice = words(("Alexa", 0.0), ("um", 0.4), ("Alexa", 0.8), ("lights", 1.2))
+    assert stt.find_name(said_twice, "Alexa", 9.0) == 2                 # cut after the last: never the name again
+    assert stt.find_name(said_twice, "Alexa", 0.5) == 0                 # … that came before the stream started
+    # a call before the name, a short name heard exactly, a French phrase, accents
+    assert stt.find_name(words(("Hey", 0.0), ("Juno", 0.2), ("lights", 0.5)), "Hey Juno", 9.0) == 1
+    assert stt.find_name(words(("June", 0.0), ("lights", 0.5)), "Hey Juno", 9.0) is None     # short: no near miss
+    assert stt.find_name(words(("Zoé", 0.0), ("allume", 0.3)), "Zoe", 9.0) == 0
+    assert stt.find_name(words(("Fin", 0.0), ("on", 0.3)), "Finn", 9.0) == 0
+
+
+def noise(seconds, seed, db=-20):
+    import numpy as np
+    return (np.random.default_rng(seed).standard_normal(int(seconds * vp.RATE)) * 10 ** (db / 20)).astype(np.float32)
+
+
+def test_overlap_is_removed_by_cross_correlation():
+    import numpy as np
+    R = vp.RATE
+    fill = noise(3.0, 1)
+    after = noise(2.0, 2)
+    # zero overlap: Home Assistant's stream follows the fill on
+    assert stt.find_overlap(fill, after) is None
+    assert np.array_equal(stt.fill_prefix(fill, after), fill[-int(stt.FILL_TAKE_S * R):])
+    # it starts 0.5 s before the fill's end: only what is missing goes in front
+    head = np.concatenate([fill[int(2.5 * R):], after])
+    assert stt.find_overlap(fill, head) == int(2.5 * R)
+    assert np.array_equal(stt.fill_prefix(fill, head), fill[int(0.0 * R):int(2.5 * R)])
+    # an overlap shorter than the half second looked at (0.2 s)
+    head = np.concatenate([fill[int(2.8 * R):], after])
+    assert stt.find_overlap(fill, head) == int(2.8 * R)
+    assert len(stt.fill_prefix(fill, head)) == int(2.5 * R) and np.array_equal(stt.fill_prefix(fill, head)[-10:],
+                                                                               fill[int(2.8 * R) - 10:int(2.8 * R)])
+    # all of it already in the stream (it started 2 s before the fill's end): the 1 s before that, nothing twice
+    head = np.concatenate([fill[int(1.0 * R):], after])
+    assert stt.find_overlap(fill, head) == int(1.0 * R) and np.array_equal(stt.fill_prefix(fill, head), fill[:R])
+    head = np.concatenate([fill, after])
+    assert stt.find_overlap(fill, head) == 0 and len(stt.fill_prefix(fill, head)) == 0
+    # a silent start cannot be lined up: taken as following on
+    assert stt.find_overlap(fill, np.zeros(R, dtype=np.float32)) is None
+    # never more than FILL_TAKE_S
+    long = noise(6.0, 3)
+    assert len(stt.fill_prefix(long, after)) == int(stt.FILL_TAKE_S * R)
+
+
+def test_fills_are_taken_once_by_the_request_that_follows():
+    fills = stt.Fills()
+    a = fills.add({"at": 100.0, "phrase": "Alexa", "detected": 2.0}, "A", now=100.0)
+    assert fills.take(started=104.5, now=104.5) is None                   # too late: another request
+    assert fills.take(started=100.4, now=100.5) is a                      # the next request after the wake
+    assert fills.take(started=100.4, now=100.5) is None                   # once
+    b = fills.add({"at": 200.0, "phrase": "Alexa", "detected": 2.0}, "B", now=200.0)
+    c = fills.add({"at": 201.0, "phrase": "Alexa", "detected": 2.0}, "C", now=201.0)
+    assert fills.take(started=200.6, now=201.5) is c and fills.take(started=200.6, now=201.5) is b   # the newest first
+    fills.add({"at": 300.0, "phrase": "Alexa", "detected": 2.0}, "D", now=300.0)
+    assert fills.take(started=299.5, now=300.1) is not None              # stamped a little after the stream started
+    fills.add({"at": 400.0, "phrase": "Alexa", "detected": 2.0}, "E", now=400.0)
+    assert len(fills) == 1 and fills.take(started=400.1, now=431.0) is None and len(fills) == 0    # gone after 30 s
+    for t in range(10):
+        fills.add({"at": 500.0 + t, "phrase": "Alexa", "detected": 2.0}, t, now=500.0 + t)
+    assert len(fills) == stt.FILL_HELD
+
+
+class NameEars(DeafEars):
+    """Parakeet stood in for: each piece of audio is heard as words, one per 0.5 s, from a script by its length; the
+    words of a stream that starts with the fill begin with "Alexa"."""
+
+    def __init__(self, **kw):
+        super().__init__("", "", "", fill_key="k1", **kw)
+        self.timed = []
+
+    def _timed(self, audio):
+        self.timed.append(round(len(audio) / vp.RATE, 1))
+        n = int(len(audio) / vp.RATE / 0.5)
+        toks = [" Alexa", ","] + [f" w{i}" for i in range(n - 1)] + ["."]
+        starts = [0.5, 0.95] + [1.0 + 0.5 * i for i in range(n - 1)] + [0.5 * n]
+        return toks, starts, [0.5, 0.05] + [0.5] * (n - 1) + [0.05]
+
+
+def fill_event(wy, ears_key="k1", at=None, seconds=2.6, payload=None):
+    import time as _time
+    return wy.Event(stt.FILL_EVENT, {"key": ears_key, "at": _time.time() if at is None else at, "phrase": "Alexa",
+                                     "rate": vp.RATE, "detected": int(2.6 * vp.RATE)},
+                    payload if payload is not None else pcm_of(noise(seconds, 5)))
+
+
+def request(wy, ears, audio, fill=None, before=(), heard=None):
+    """A fill (or nothing) from the wake service, then one request from Home Assistant through the real handler."""
+    async def run():
+        for ev in before:
+            assert await stt.make_handler(ears, heard or stt.Heard())().handle_event(ev) is False
+        h = stt.make_handler(ears, heard or stt.Heard())()
+        await h.handle_event(wy.Transcribe(language="en").event())
+        await h.handle_event(wy.AudioStart(rate=vp.RATE, width=2, channels=1).event())
+        pcm = pcm_of(audio)
+        for i in range(0, len(pcm), 960):
+            await h.handle_event(wy.AudioChunk(rate=vp.RATE, width=2, channels=1, audio=pcm[i:i + 960]).event())
+        assert await h.handle_event(wy.AudioStop().event()) is False
+        return h.written
+    return asyncio.run(run())
+
+
+def test_the_start_of_the_command_is_heard_from_the_wake(wyoming, capsys):
+    ears, heard = NameEars(), stt.Heard()
+    audio = take(sound(2.0, -12, seed=7), room(1.0))                    # what Home Assistant sends: 3 s
+    written = request(wyoming, ears, audio, before=[fill_event(wyoming)], heard=heard)
+    # 2.5 s of the fill in front (the name heard in it at 0.5-1.0 s), the words after the name only
+    assert ears.timed == [5.5] and written[-1][1]["text"].startswith("W0 w1")
+    row = heard.find()[0]
+    assert row["filled"] == pytest.approx(1.5) and row["fill"] == "name" and row["listened"] == 3.0
+    out = capsys.readouterr().out
+    assert "heard 3.0 s +1.5 s from the wake (" in out and "w0" not in out.lower().replace("w0 w1", "")
+    assert len(ears.fills) == 0                                          # used once, gone
+
+
+def test_no_fill_stale_fill_or_switched_off_is_the_old_behaviour_exactly(wyoming):
+    import time as _time
+    audio = take(sound(2.0, -12, seed=7), room(1.0))
+    plain = request(wyoming, DeafEars("", "", ""), audio)
+    for ears, before in ((NameEars(), []),                                               # no fill came
+                         (NameEars(), [fill_event(wyoming, at=_time.time() - 10)]),      # a stale one
+                         (NameEars(), [fill_event(wyoming, ears_key="wrong")]),          # not from the wake service
+                         (NameEars(), [fill_event(wyoming, payload=b"\0" * (vp.RATE * 2 * 9))])):   # too long
+        heard = stt.Heard()
+        assert request(wyoming, ears, audio, before=before, heard=heard) == plain
+        row = heard.find()[0]
+        assert "filled" not in row and "fill" not in row and ears.timed == []
+    ears = NameEars()
+    ears.set_tests({"gap_free_start": False})
+    heard = stt.Heard()
+    assert request(wyoming, ears, audio, before=[fill_event(wyoming)], heard=heard) == plain
+    assert "filled" not in heard.find()[0] and len(ears.fills) == 0      # dropped as it came
+    assert DeafEars("", "", "").filling() is False                       # no key: never
+
+
+def test_a_fill_with_no_name_in_it_is_heard_as_before(wyoming):
+    class NoName(NameEars):
+        def _timed(self, audio):
+            toks, starts, durs = super()._timed(audio)
+            return [" Banana"] + toks[1:], starts, durs
+    ears, heard = NoName(), stt.Heard()
+    audio = take(sound(2.0, -12, seed=7), room(1.0))
+    assert request(wyoming, ears, audio, before=[fill_event(wyoming)], heard=heard) == \
+        request(wyoming, DeafEars("", "", ""), audio)
+    assert heard.find()[0]["filled"] == 0.0 and heard.find()[0]["fill"] == "none"
+
+
+def test_the_wake_check_never_takes_a_fill(wyoming):
+    async def run():
+        ears = NameEars()
+        await stt.make_handler(ears, stt.Heard())().handle_event(fill_event(wyoming))
+        h = stt.make_handler(ears, stt.Heard())()
+        await h.handle_event(wyoming.Transcribe(name=stt.CHECK_NAME).event())
+        await h.handle_event(wyoming.AudioStart(rate=vp.RATE, width=2, channels=1).event())
+        await h.handle_event(wyoming.AudioChunk(rate=vp.RATE, width=2, channels=1, audio=pcm_of(sound(2.0, -12))).event())
+        await h.handle_event(wyoming.AudioStop().event())
+        return h.written, ears
+    written, ears = asyncio.run(run())
+    assert written == [("transcript", {"text": "2.0", "language": None})] and len(ears.fills) == 1 and ears.timed == []
+
+
+def test_the_words_so_far_have_the_start_too(wyoming):
+    """STT_END: the words so far are made with the fill in front, so the question to Logos has the whole command;
+    the pauses and the samples the client is told stay Home Assistant's."""
+    ears = NameEars(end=True)
+    heard = stt.Heard()
+
+    async def run():
+        await stt.make_handler(ears, heard)().handle_event(fill_event(wyoming))
+        h = stt.make_handler(ears, heard)()
+        await h.handle_event(wyoming.Transcribe(language="en").event())
+        await h.handle_event(wyoming.Event(stt.STREAM_EVENT))
+        await h.handle_event(wyoming.AudioStart(rate=vp.RATE, width=2, channels=1).event())
+        pcm = pcm_of(REQUEST_THEN_TV())
+        for i in range(0, len(pcm), 960):
+            await h.handle_event(wyoming.AudioChunk(rate=vp.RATE, width=2, channels=1, audio=pcm[i:i + 960]).event())
+            if h.asking is not None and not h.asking.done():
+                await asyncio.wait([h.asking])
+            if any(t == stt.HEARD_EVENT for t, _ in h.written):
+                break
+        await h.handle_event(wyoming.AudioStop().event())
+        return h.written
+    written = asyncio.run(run())
+    so_far = next(d for t, d in written if t == stt.HEARD_EVENT)
+    assert so_far["samples"] == int(2.3 * vp.RATE) and so_far["text"].startswith("W0")
+    assert ears.timed[0] == pytest.approx(2.5 + 2.3, abs=0.1)
+
+
+def test_the_fill_is_never_written_to_disk(wyoming, monkeypatch, tmp_path):
+    import builtins
+    import os as _os
+    opened = []
+    real_open, real_os_open = builtins.open, _os.open
+
+    def watch_open(file, mode="r", *a, **kw):
+        if any(c in str(mode) for c in "wax+"):
+            opened.append(str(file))
+        return real_open(file, mode, *a, **kw)
+
+    def watch_os_open(path, flags, *a, **kw):
+        if flags & (_os.O_WRONLY | _os.O_RDWR | _os.O_CREAT):
+            opened.append(str(path))
+        return real_os_open(path, flags, *a, **kw)
+    monkeypatch.setattr(builtins, "open", watch_open)
+    monkeypatch.setattr(_os, "open", watch_os_open)
+    work = tmp_path / "cwd"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    request(wyoming, NameEars(), take(sound(2.0, -12, seed=7), room(1.0)), before=[fill_event(wyoming)])
+    assert opened == [] and list(work.iterdir()) == []
+
+
+def test_the_container_gets_its_key(tmp_path):
+    rt = Runtime()
+    env = env_for(tmp_path, "TTS_BIND=192.0.2.20\nSTT_PORT=10300\n")
+    stt_host.SttHost(rt, env, probe=lambda a: True).up()
+    run = next(a for a in rt.argvs if a[:2] == ["docker", "run"])
+    assert f"STT_FILL_KEY={stt_host.fill_key(env)}" in run and stt_host.fill_key(env) != stt_host.token(env)

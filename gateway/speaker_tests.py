@@ -78,6 +78,11 @@ SWITCHES: Tuple[Switch, ...] = (
     Switch("stt_end", "End listening at a whole request", "hearing", False, ("stt",),
            "At a pause, a whole request Logos does itself ends the listening. Needs the Logos integration's "
            "speech-to-text in Home Assistant. A setting in the speaker file, when there is one, wins over this."),
+    # 8 Dec: "Alexa, turn on the balcony" in one breath reached speech-to-text as "Balcony.": Home Assistant gives it
+    # only what comes after the wake (gateway/stt.py Fills, gateway/wake.py Ring).
+    Switch("gap_free_start", "Hear a command said straight after the name", "hearing", True, ("wake", "stt"),
+           "The wake word service holds the last seconds in memory; speech-to-text finds where the name ends and puts "
+           "what followed it in front of the request. Off: only what Home Assistant sends after the wake, as before."),
     Switch("unclear_sorry", "Say when speech had no words", "hearing", True, ("logos",),
            "Woken for certain, and speech heard with no words made of it: the speaker says \"Sorry, I didn't catch "
            "that.\" and the request is recorded. Off: silence, as before."),
@@ -404,6 +409,12 @@ def results(records: Iterable[Mapping[str, Any]], now: Optional[float] = None, d
             side[k]["n"] += 1
             side[k]["first"] += int(ok)
         out[sid] = side
+    # 8 Dec, gap_free_start: of the requests made with it on, how many had their start filled in from the wake, and by
+    # how much on average (the heard stage's ``filled``): whether it does anything at all.
+    if "gap_free_start" in out:
+        got = [float(s["filled"]) for r, _ in judged if "gap_free_start" in r["tests"] for s in r.get("path") or []
+               if s.get("stage") == "heard" and isinstance(s.get("filled"), (int, float)) and s["filled"] > 0]
+        out["gap_free_start"]["filled"] = {"n": len(got), "s": round(sum(got) / len(got), 2) if got else 0.0}
     return {"switches": out, "requests": len(judged), "first": sum(int(ok) for _, ok in judged), "days": days}
 
 

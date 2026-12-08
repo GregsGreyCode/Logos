@@ -625,6 +625,94 @@ the route with a stand-in house, the integration in a test Home Assistant (2026.
 server and with `logos-stt`'s own code without its models. Not on the real speaker, not through the
 installed Home Assistant, and not with a real TV.
 
+### A command said straight after the name (8 Dec, speaker test `gap_free_start`, on)
+
+"Alexa, turn on the balcony" said in one breath reached speech-to-text as "Balcony.", "Sun on balcony",
+"Turn off Balk". Logos put many of those right in words, but the start of the audio itself was missing.
+
+**Where it went.** Home Assistant (2026.2.3, `homeassistant/components/wyoming/wake_word.py` and
+`assist_pipeline/pipeline.py`) streams the speaker to `logos-wake` in 10 ms chunks until it reads the Detection; it then
+keeps the one chunk it was waiting for (`queued_audio`) and starts speech-to-text with that. Everything before reached
+the wake service only. The pipeline has its own buffer for this (`audio_seconds_to_buffer`), but it is 0 unless the
+pipeline is started with other wake word settings: no satellite in Home Assistant (ESPHome, the Voice PE, Wyoming
+satellites) passes any, and there is no setting for it in the UI or YAML; only the `assist_pipeline/run` websocket
+call takes it. So changing Home Assistant is not a setting but a code change, and this is done on our side instead.
+
+How much: the keyword spotter decodes in steps of 0.32 s, so a Detection comes 0.31-0.71 s after the name ends (median
+0.55 s; measured 8 Dec, below); with no pause after the name, that is 0.1-0.6 s of the command (median 0.4 s): "turn
+on the" in "turn on the balcony". The second check runs alongside since 7 Dec and adds nothing to this.
+
+**What is done.**
+
+1. `logos-wake` keeps each stream's last 10 s in memory (`gateway/wake.py` `Ring`). At a Detection it sends the last 3 s
+   before it, and whatever still arrives until Home Assistant hangs up (it does so on reading the Detection; at most 1 s,
+   sent 0.5 s after the wake at the latest), to `logos-stt` (a Wyoming event, `logos-wake-fill`, over the address the
+   second check already uses). With a key: `logos-stt` faces the LAN, so a fill without the key both containers are given
+   (`STT_FILL_KEY`, `WAKE_FILL_KEY`, made from the dashboard's speech-to-text token but not that token) is refused.
+2. `logos-stt` holds it in memory (`gateway/stt.py` `Fills`), for the next request whose stream starts within 3 s
+   after the wake (or 1 s before its stamp). Wyoming does not say which speaker a stream is from, so this is matched
+   by time, like the agent called: two speakers woken within a second of each other could swap. Used once, dropped
+   after 30 s, four at most.
+3. When that request ends, the last 2.5 s of the fill before the point where Home Assistant's stream starts in it go in
+   front of the request. The point is found by cross-correlation of the stream's first 0.5 s with the fill (the two are
+   the same digital audio, so a real overlap scores about 1.0; a silent start cannot be lined up and is taken as
+   following on): nothing is heard twice.
+4. The words are made from the two together, **name and all**, and everything up to the end of the wake name is dropped
+   from the words, by Parakeet's own token times: the last appearance of the name (from `names.json`, through the
+   wake service: "Hey Juno" looks for "juno") that starts before Home Assistant's stream does, written as Parakeet may
+   write it ("Alexa", "Alexia", "Elexa", "Lexa", "Alex", "Alexor", "a lexa"; a name under 5 letters exactly). The
+   punctuation after it goes and the first letter becomes a capital: "Alexa, turn on the balcony." gives "Turn on the
+   balcony." The words after the name never hold it again.
+5. No name heard there: the words are made from Home Assistant's audio alone, as before.
+
+The trim of what follows a request and "Logos ends the listening" look at Home Assistant's audio as before (the pauses,
+`samples` and `upto` are its own). The words so far that "Logos ends the listening" sends are made the same way as the
+final words, so Logos is asked about "turn on the balcony", not "balcony". The voice (voice prints) and the speech
+measured are from the end of the name on.
+
+**Why the name is heard and then dropped, not cut out of the audio.** The first version cut the audio at the name's
+end by the token times. Parakeet's times are in steps of 0.08 s and the boundary inside "Alexaturn" is not clean:
+of 18 requests the cut (at the next word's start) gave the command clean 6 times, a piece of the name 9 times ("a
+turn on the balcony", "Sir, turn off …", "us set a timer"; "Next a …", "Lexaturn …" when cut at the name's own end)
+and nothing at all 3 times, and no margin either way did better. Heard whole, the name is a word of its own and is
+dropped exactly: 18 of 18, and 32 of 32 with every voice that woke. It costs about 0.1 s more work (up to 2.5 s more
+audio per request).
+
+**Nothing on disk.** The wake service's ring and the fill are in memory only and go with the stream or after 30 s;
+`docker logs` never has words or sound. The timed clip test (`unclear_capture`) is unchanged.
+
+**In the record and the log.** The `heard` stage gains `filled`: seconds of the command after the name that Home
+Assistant had not sent (0 when nothing was missing; absent when no fill came or the test is off); Activity shows "+0.4 s
+from the wake". `docker logs logos-stt`: `heard 2.1 s +0.4 s from the wake (…)`, or "(the wake's audio had no name in
+it)". **On the Tests page** the row says, beside on and off, how many requests had their start filled in and by how
+much on average ("start filled in 14 (0.42 s)"). To see whether it helps, turn it off for a few days and compare
+"worked first time" with it on and off; the clipped-word helps (`turn_guess`, `clipped_names`) should then be needed
+less with it on.
+
+**Measured (8 Dec, this machine, synthetic only).** Twelve English Piper voices saying "Alexa turn on the balcony",
+"Alexa, turn off the kitchen lights" and "Alexa set a timer for five minutes", three French voices "Alexa, allume le
+balcon", each with 1 s of room before, 2 s after (-55 dBFS); streamed in real time through the real `logos-wake` (the
+shipped "Alexa" with its second check) and the real `logos-stt`, Home Assistant's side played as its code does
+(`queued_audio`).
+
+| | woke | the command heard whole |
+| --- | --- | --- |
+| Before (switch off) | 34 of 39 | 3 of 34: "Balcony.", "the kitchen lights.", "for five minutes.", "Thank you.", and 10 with no words at all ("[unclear]") |
+| With it (on) | 34 of 39 | 34 of 34, the French too ("Allume le balcon.") |
+
+The Detection came 0.31-0.71 s after the name ended (median 0.55 s; it lands on the spotter's 0.32 s steps), and Home
+Assistant's stream started 0.07-0.56 s after the command did (median 0.40 s). Making the words took about 0.1 s longer
+(median 0.33 s against 0.22 s on this machine, 4 threads). Parakeet often makes no words at all of audio that starts
+in the middle of a word, which is why "[unclear]" was so common without it.
+
+**Not yet checked** on the real speaker, through the installed Home Assistant, or with a real voice. The levelled
+speaker audio, a room and a person pausing differently may change the numbers; the matching by time with two speakers
+is untested.
+
+**Switching it off.** Settings › Speaker › Tests › Hearing, "Hear a command said straight after the name". Both
+containers follow within seconds (the wake service reads `tests.json`; speech-to-text gets the switch with the
+household words). Off is exactly the behaviour before: nothing is kept or sent.
+
 ### Speaker tests (7 Dec)
 
 Many changes to how the speaker wakes, hears, understands and answers went in on one day, and nobody
@@ -640,6 +728,7 @@ before the switches existed), where it applies and an ⓘ line.
 | Waking | Wake sound (Home Assistant's own `switch.<speaker>_wake_sound`, read and set there) | as set in HA | Home Assistant |
 | Waking | Its name stops a ringing timer (`name_stops_ring`): what was said after the name is answered as usual | on | Logos |
 | Waking | Listens again 0.1 s after an answer (the firmware's; shown, not a switch) | on | firmware |
+| Hearing | Hear a command said straight after the name (`gap_free_start`): see "A command said straight after the name" | on | wake, speech-to-text |
 | Hearing | Drop what follows the request (`stt_trim`); `STT_TRIM` in the speaker file wins | on | speech-to-text |
 | Hearing | End listening at a whole request (`stt_end`); `STT_END` in the speaker file wins | off | speech-to-text |
 | Hearing | Say when speech had no words (`unclear_sorry`): "Sorry, I didn't catch that." | on | Logos |
@@ -1939,8 +2028,8 @@ Home, what's on tomorrow?", clean, in room noise at 10 dB SNR, and 20 dB quieter
   bare "Home" woke 5 times in the same speech, which is why Home has only "Hey Home". A false wake
   costs a question to Home or Finn that nobody asked; the speaker's light shows it.
 - **Latency:** the detection arrives 0.39 s (median; 0.65 s p90) after the end of the name, in
-  real time. Home Assistant keeps the audio from before the detection for speech-to-text, so the
-  question can follow the name without a pause (the words may then start with the name).
+  real time. (8 Dec: Home Assistant does *not* keep the audio from before the detection for speech-to-text, as this
+  said; a question said straight after the name lost its start. See "A command said straight after the name".)
 - **Cost while it listens:** 3.4 % of one core (AMD Ryzen AI 9 HX 370) and 83 MB, streaming two
   minutes of quiet room noise.
 

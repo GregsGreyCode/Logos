@@ -20,6 +20,13 @@ so a new or changed name works as soon as the file below changes.
   ``confirm.json`` beside it (``{"wake", "id", "confirmed": true | false | null, "answered", "took", "at"}``; null:
   speech-to-text did not answer). ``voice/converse`` waits briefly for it, and answers nothing when it says
   "not the name" (a false wake shows as a brief light on the speaker).
+- **The start of the command (8 Dec, speaker test ``gap_free_start``).** Home Assistant sends this service everything
+  until it reads the Detection, and speech-to-text only what follows; the spotter fires 0.3-0.7 s after the name
+  ends, so a command said in one breath after it lost its first words ("Alexa, turn on the balcony" -> "Balcony.").
+  Each stream's last :data:`RING_S` are kept in memory (:class:`Ring`); at a wake, the last :data:`FILL_BEFORE_S`
+  and what still arrives until the stream stops go to Logos speech-to-text (``logos-wake-fill``, with the key
+  ``WAKE_FILL_KEY``), which hears them with the request and drops the words up to the name (gateway/stt.py
+  ``Fills``). Never on disk.
 - **Nothing is kept.** Audio goes through the model and is dropped; the log has the phrase, its
   threshold and when, never sound or words. Test mode's words stay in this process's memory only
   (:class:`TestLog`), never on disk.
@@ -81,6 +88,12 @@ CHECK_TIMEOUT_S = 2.5
 CHECK_NAME = "logos-wake-check"   # Wyoming transcribe name: gateway/stt.py answers words only
 NAME_LIKE = 0.75             # how alike a heard word must be to the name (difflib ratio)
 FILLERS = {"HEY", "HI", "OK", "OKAY", "HELLO", "YO", "ALRIGHT"}
+# Gap-free start (8 Dec, speaker test gap_free_start): the audio around a wake, to Logos speech-to-text.
+FILL_EVENT = "logos-wake-fill"   # gateway/stt.py FILL_EVENT
+RING_S = 10.0                    # each stream's last seconds, in memory only
+FILL_BEFORE_S = 3.0              # sent from before the Detection: the name and what followed it
+FILL_AFTER_S = 1.0               # and at most this much that still arrives after it
+FILL_WAIT_S = 0.5                # sent when the stream stops (Home Assistant hangs up on reading the Detection), or then
 
 
 def spell(phrase: str) -> str:
@@ -302,6 +315,61 @@ async def check(address: tuple, pcm: bytes, rate: int, timeout: float = CHECK_TI
         return await asyncio.wait_for(ask(), timeout)
     except (OSError, asyncio.TimeoutError, ValueError):
         return None
+
+
+class Ring:
+    """A stream's last ``seconds`` of 16-bit audio, in memory only (8 Dec, gap-free start). Never written anywhere:
+    :meth:`last` is handed to speech-to-text at a wake (:func:`push_fill`) and the ring goes with the stream."""
+
+    def __init__(self, seconds: float = RING_S, rate: int = 16000) -> None:
+        import collections
+        self.size = int(seconds * rate) * 2
+        self._chunks: "collections.deque[bytes]" = collections.deque()
+        self._n = 0
+
+    def add(self, pcm: bytes) -> None:
+        if not pcm:
+            return
+        self._chunks.append(bytes(pcm))
+        self._n += len(pcm)
+        while self._chunks and self._n - len(self._chunks[0]) >= self.size:
+            self._n -= len(self._chunks.popleft())
+
+    def last(self, seconds: float, rate: int = 16000) -> bytes:
+        """The last ``seconds`` (whole samples), or all there is."""
+        want = min(self._n, int(seconds * rate) * 2)
+        return b"".join(self._chunks)[self._n - want:] if want else b""
+
+    def clear(self) -> None:
+        self._chunks.clear()
+        self._n = 0
+
+    def __len__(self) -> int:
+        return self._n
+
+
+def fill_key(env: Optional[Mapping[str, str]] = None) -> str:
+    """The key speech-to-text takes the audio around a wake with (``WAKE_FILL_KEY``, gateway/wake_host.py); "" when
+    there is none (older hosts): nothing is sent."""
+    return (os.environ if env is None else env).get("WAKE_FILL_KEY", "").strip()
+
+
+async def push_fill(address: tuple, key: str, row: Mapping, pcm: bytes, timeout: float = 2.0) -> bool:
+    """The audio around a wake to Logos speech-to-text (gateway/stt.py ``logos-wake-fill``): ``row`` is ``{"at",
+    "phrase", "rate", "detected"}`` (detected: the samples before the Detection), ``pcm`` 16-bit mono. Fire and
+    forget: True when it was written."""
+    import asyncio
+    from wyoming.client import AsyncTcpClient
+    from wyoming.event import Event
+
+    async def send() -> None:
+        async with AsyncTcpClient(*address) as client:
+            await client.write_event(Event(FILL_EVENT, {"key": key, **row}, payload=pcm))
+    try:
+        await asyncio.wait_for(send(), timeout)
+        return True
+    except (OSError, asyncio.TimeoutError, ValueError):
+        return False
 
 
 def check_address(env: Optional[Mapping[str, str]] = None) -> Optional[tuple]:
@@ -702,6 +770,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
     test_rows = test_rows if test_rows is not None else TestLog()
     maybes: dict = {}                 # phrase id -> when the second check last turned it down (monotonic)
     checks: set = set()               # the second checks running alongside a wake already sent (kept referenced)
+    key = fill_key()                  # 8 Dec: gap-free start; none: nothing is kept or sent
 
     # Named note, not event: inside handle_event(self, event) the Wyoming event hides a function called event, and
     # every "maybe" then ended the stream with "Event object is not callable" (3 Dec). ``levels``: Gain.numbers().
@@ -739,6 +808,50 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             self.test_checked = 0.0
             self.cuts = Utterances()
             self.hits: list = []      # (stream s, phrase id, "first" | "willing") while testing
+            self.ring = Ring()        # 8 Dec: the stream's last RING_S, in memory only (gap-free start)
+            self.fill: Optional[dict] = None    # the audio around the last wake, until it is sent
+
+        def _filling(self) -> bool:
+            """Gap-free start (speaker test ``gap_free_start``): on, with somewhere to send to and the key."""
+            return bool(key) and spotter.check_address is not None and switch_on(state, "gap_free_start")
+
+        def _start_fill(self, p: Mapping, rate: int) -> None:
+            """A Detection was just sent: the last :data:`FILL_BEFORE_S` go to speech-to-text with what still arrives
+            until the stream stops (:meth:`_send_fill`). The name is in it, whichever spotter heard it."""
+            import asyncio
+            self._flush_fill()
+            before = self.ring.last(FILL_BEFORE_S, rate)
+            fill = {"row": {"at": round(time.time(), 3), "phrase": p["phrase"], "rate": rate,
+                            "detected": len(before) // 2},
+                    "before": before, "after": bytearray(), "done": asyncio.Event()}
+            self.fill = fill
+            task = asyncio.ensure_future(self._send_fill(fill))
+            checks.add(task)
+            task.add_done_callback(checks.discard)
+
+        def _flush_fill(self) -> None:
+            """The stream stopped (or another wake came): the fill waiting for more audio goes now."""
+            if self.fill is not None:
+                self.fill["done"].set()
+                self.fill = None
+
+        async def _send_fill(self, fill: dict) -> None:
+            import asyncio
+            try:
+                await asyncio.wait_for(fill["done"].wait(), FILL_WAIT_S)
+            except asyncio.TimeoutError:
+                pass
+            fill["done"].set()
+            if self.fill is fill:
+                self.fill = None
+            pcm = fill["before"] + bytes(fill["after"])
+            fill["before"], fill["after"] = b"", bytearray()
+            if not await push_fill(spotter.check_address, key, fill["row"], pcm):
+                print("wake words: the start of the command could not be sent to speech-to-text", flush=True)
+
+        async def disconnect(self) -> None:
+            self._flush_fill()           # Home Assistant hangs up as soon as it has read the Detection
+            self.ring.clear()
 
         def _testing(self, gain_default: bool) -> bool:
             now = time.monotonic()
@@ -779,6 +892,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             self.willing = spotter.lenient if self.stream is not None else None
             self.lstream = self.willing.create_stream() if self.willing is not None else None
             self.recent, self.recent_n = [], 0
+            self._flush_fill()
+            self.ring.clear()
 
         def _keep(self, audio, rate: int) -> None:
             self.recent.append(audio)
@@ -814,6 +929,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             print(f"heard {p['phrase']!r} -> {p['agent']} ({how}) at {at_ms / 1000:.2f} s into the stream; "
                   f"{self.gain.levels()}", flush=True)
             await self.write_event(Detection(name=reported_name(self.names, pid), timestamp=at_ms).event())
+            if self._filling():               # 8 Dec: the start of the command, to speech-to-text
+                self._start_fill(p, rate)
             clips = test_mode(os.path.join(os.path.dirname(heard_path), CLIPS_FILE))
             if clips and clips.get("only") != "turned_down":      # 7 Dec: after the detection is sent
                 import asyncio
@@ -900,6 +1017,15 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                 rate = chunk.rate or self.rate
                 t = self.samples / rate
                 self.samples += len(chunk.audio) // 2
+                # 8 Dec, gap-free start: what arrives after a wake joins its fill; every chunk goes in the ring first,
+                # so the one that wakes it is in what is sent. Memory only.
+                fill = self.fill
+                if fill is not None and not fill["done"].is_set() and len(fill["after"]) < FILL_AFTER_S * rate * 2:
+                    fill["after"] += chunk.audio
+                if self._filling():
+                    self.ring.add(chunk.audio)
+                elif len(self.ring):
+                    self.ring.clear()
                 raw = pcm_to_float(chunk.audio)
                 testing = self._testing(os.environ.get("WAKE_GAIN", "0") == "1")
                 audio = self.gain(raw, rate, t)
@@ -971,6 +1097,8 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                 if not self.detected:
                     await self.write_event(NotDetected().event())
                 self.stream = None
+                self._flush_fill()
+                self.ring.clear()
                 return True
             return False                     # nothing else is answered
 

@@ -20,7 +20,9 @@ const pct = (part, n) => (n ? `${Math.round((100 * part) / n)}%` : '–');
 // "On 12 (75%) · Off 3 (33%)": requests with it on and off, and the share that worked first time.
 function counts(res) {
   if (!res || (!res.on.n && !res.off.n)) return 'No requests yet';
-  return `On ${res.on.n} (${pct(res.on.first, res.on.n)}) · Off ${res.off.n} (${pct(res.off.first, res.off.n)})`;
+  // 8 Dec, gap_free_start: how many had their start filled in from the wake, and by how much on average.
+  const filled = res.filled && res.filled.n ? ` · start filled in ${res.filled.n} (${res.filled.s} s)` : '';
+  return `On ${res.on.n} (${pct(res.on.first, res.on.n)}) · Off ${res.off.n} (${pct(res.off.first, res.off.n)})${filled}`;
 }
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 

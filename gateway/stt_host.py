@@ -24,6 +24,7 @@ with the speaker voices.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -97,6 +98,13 @@ def token(env: Optional[Mapping[str, str]] = None) -> str:
             with os.fdopen(fd, "w") as f:
                 f.write(secrets.token_urlsafe(32) + "\n")
     return path.read_text().strip()
+
+
+def fill_key(env: Optional[Mapping[str, str]] = None) -> str:
+    """The key the wake word service sends the audio around a wake with (8 Dec, gap-free start; gateway/stt.py
+    ``Fills``): made from the dashboard's token, so it needs no file of its own, and is not that token (the wake
+    container faces the LAN). gateway/wake_host.py gives it to that container."""
+    return hmac.new(token(env).encode(), b"logos-wake-fill", hashlib.sha256).hexdigest()[:32]
 
 
 def base_url() -> str:
@@ -180,6 +188,7 @@ class SttHost:
                      "-p", f"{conf['bind']}:{conf['port']}:{WYOMING_PORT}",
                      "-p", f"127.0.0.1:{HTTP_PORT}:{HTTP_PORT}",
                      *mounts, "-e", f"STT_TOKEN={key}", "-e", "HOME=/tmp",
+                     "-e", f"STT_FILL_KEY={fill_key(self.env)}",     # 8 Dec: the wake service's audio (gap-free start)
                      *(["-e", f"STT_TRIM={1 if conf['trim'] else 0}"] if conf["trim"] is not None else []),
                      *(["-e", f"STT_END={1 if conf['end'] else 0}"] if conf["end"] is not None else []),
                      "-e", f"STT_LISTEN_MAX_S={conf['limit']:g}",

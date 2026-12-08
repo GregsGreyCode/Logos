@@ -136,6 +136,15 @@ def test_why_listening_stopped_is_kept_as_numbers_and_fixed_words():
                              {"stage": "wake", "outcome": "name"}]            # and only the heard stage has them
     none = rr.clean(rr.speaker_record(agent="household", device="pe1", at=1.0, seconds=0.3, end="logos", handler="timer"))
     assert none["path"][0] == {"stage": "heard", "outcome": "ok"}
+    # 8 Dec, gap-free start: the seconds of the command won back from the wake's audio (never words)
+    filled = rr.clean(rr.speaker_record(agent="household", device="pe1", at=1.0, seconds=0.3, speech_s=1.2,
+                                        listening={"listened": 2.0, "stopped": "pause", "trimmed": 0, "filled": 0.43,
+                                                   "fill": "name"}, end="logos", handler="quick_command"))
+    assert filled["path"][0] == {"stage": "heard", "outcome": "ok", "seconds": 1.2, "listened": 2.0, "stopped": "pause",
+                                 "trimmed": 0.0, "filled": 0.43}
+    assert rr.steps(filled, "Home")[0] == "Heard: 1.2 s of speech. Listened 2 s, stopped at a pause; +0.43 s from the wake"
+    assert heard(listened=2.0, stopped="pause", filled=0.0) == "Heard: 2.1 s of speech. Listened 2 s, stopped at a pause"
+    assert rr.clean({"path": [{"stage": "heard", "filled": SECRET}]})["path"] == [{"stage": "heard", "outcome": "ok"}]
 
 
 def test_kept_a_fortnight_owner_only_and_bounded(tmp_path):

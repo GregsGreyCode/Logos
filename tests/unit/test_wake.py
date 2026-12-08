@@ -847,3 +847,174 @@ def test_nothing_heard_after_not_the_name_is_no_false_wake_for_the_tuning(heard,
     out, links, _ = _converse(heard, monkeypatch, tmp_path, False, text=NOTHING_HEARD)
     assert out["speech"] == "" and links.asked == []
     assert not (wake_host.state_dir(heard[0]) / "signals.json").exists()
+
+
+# ── gap-free start: the audio around a wake, to speech-to-text (8 Dec) ──────
+
+def test_the_ring_keeps_the_last_seconds_in_memory():
+    ring = wake.Ring(seconds=1.0, rate=100)               # 200 bytes
+    for i in range(30):
+        ring.add(bytes([i]) * 20)                         # 10 samples a chunk
+    assert 200 <= len(ring) < 220
+    assert ring.last(0.2, rate=100) == bytes([28]) * 20 + bytes([29]) * 20
+    assert ring.last(5.0, rate=100)[-20:] == bytes([29]) * 20 and len(ring.last(5.0, rate=100)) == len(ring)
+    ring.add(b"")
+    ring.clear()
+    assert len(ring) == 0 and ring.last(1.0, rate=100) == b""
+    assert wake.fill_key({"WAKE_FILL_KEY": " k "}) == "k" and wake.fill_key({}) == ""
+
+
+def _pcm(n, value):
+    return int(value).to_bytes(2, "little", signed=True) * n
+
+
+def fill_handler(wy, tmp_path, monkeypatch, *, first=(), willing=(), key="k1", tests=None):
+    """A wake handler with the gap-free start's key; what it sends to speech-to-text is kept in ``sent``."""
+    import time as _time
+    sent = []
+
+    async def fake_push(address, k, row, pcm, timeout=2.0):
+        sent.append((k, dict(row), pcm))
+        return True
+    if key:
+        monkeypatch.setenv("WAKE_FILL_KEY", key)
+    else:
+        monkeypatch.delenv("WAKE_FILL_KEY", raising=False)
+    monkeypatch.setattr(wake, "push_fill", fake_push)
+    if tests is not None:
+        (tmp_path / wake.TESTS_FILE).write_text(json.dumps({"on": tests}))
+    wake._tests.update(at=-1e9, state=None)
+    h, _ = run_handler(wy, tmp_path, monkeypatch, first=first, willing=willing)
+    return h, sent
+
+
+def audio_chunk(wy, value, n=1600):
+    return wy.AudioChunk(rate=16000, width=2, channels=1, audio=_pcm(n, value)).event()
+
+
+def test_a_wake_sends_the_seconds_before_it_and_what_follows_until_the_stream_stops(wy, tmp_path, monkeypatch):
+    import asyncio
+
+    async def go():
+        h, sent = fill_handler(wy, tmp_path, monkeypatch, first=["", "", "", "alexa"])
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        for v in range(1, 5):                                  # 0.1 s each; the 4th wakes it
+            await h.handle_event(audio_chunk(wy, v))
+        assert len(detections(h, wy)) == 1 and sent == []      # the Detection is never held up for this
+        for v in (5, 6):                                       # still arriving after the Detection
+            await h.handle_event(audio_chunk(wy, v))
+        await h.handle_event(wy.AudioStop().event())
+        await _settle()
+        return sent, h
+    sent, h = asyncio.run(go())
+    assert len(sent) == 1
+    key, row, pcm = sent[0]
+    assert key == "k1" and row == {"at": row["at"], "phrase": "Alexa", "rate": 16000, "detected": 4 * 1600}
+    assert row["detected"] == 4 * 1600                         # the chunk that woke it is in what came before
+    assert pcm == b"".join(_pcm(1600, v) for v in range(1, 7))
+    assert len(h.ring) == 0 and h.fill is None                 # nothing held once the stream stopped
+
+
+def test_long_before_is_cut_to_three_seconds_and_a_hang_up_sends_it(wy, tmp_path, monkeypatch):
+    import asyncio
+
+    async def go():
+        h, sent = fill_handler(wy, tmp_path, monkeypatch, first=[""] * 49 + ["alexa"])
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        for v in range(50):                                    # 5 s
+            await h.handle_event(audio_chunk(wy, v))
+        await h.disconnect()                                   # Home Assistant hangs up on reading the Detection
+        await _settle()
+        return sent
+    (_, row, pcm), = asyncio.run(go())
+    assert len(pcm) == int(wake.FILL_BEFORE_S * 16000) * 2 and row["detected"] == len(pcm) // 2
+    assert pcm[-2:] == _pcm(1, 49) and pcm[:2] == _pcm(1, 20)
+
+
+def test_with_no_stop_it_goes_after_a_moment_and_after_audio_is_capped(wy, tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(wake, "FILL_WAIT_S", 0.05)
+
+    async def go():
+        h, sent = fill_handler(wy, tmp_path, monkeypatch, first=["alexa"])
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        for v in range(1, 20):                                 # 1.8 s after the wake
+            await h.handle_event(audio_chunk(wy, v))
+        await asyncio.sleep(0.1)
+        return sent
+    (_, row, pcm), = asyncio.run(go())
+    assert row["detected"] == 1600 and len(pcm) == 1600 * 2 + int(wake.FILL_AFTER_S * 16000) * 2
+
+
+def test_a_maybe_sends_it_too(wy, tmp_path, monkeypatch):
+    import asyncio
+
+    async def go():
+        h, sent = fill_handler(wy, tmp_path, monkeypatch, willing=["alexa"])
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        await h.handle_event(audio_chunk(wy, 3))
+        await h.handle_event(wy.AudioStop().event())
+        await _settle()
+        return sent
+    (_, row, pcm), = asyncio.run(go())
+    assert row["detected"] == 1600 and pcm == _pcm(1600, 3)      # woken on a "maybe": the check decides, as before
+
+
+def test_switched_off_without_a_key_or_in_test_mode_nothing_is_kept_or_sent(wy, tmp_path, monkeypatch):
+    import asyncio
+    import time as _time
+
+    async def go(**kw):
+        h, sent = fill_handler(wy, tmp_path, monkeypatch, first=["", "alexa"], **kw)
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        await h.handle_event(audio_chunk(wy, 1))
+        ring = len(h.ring)
+        await h.handle_event(audio_chunk(wy, 2))
+        await h.handle_event(wy.AudioStop().event())
+        await _settle()
+        return h, sent, ring
+    h, sent, ring = asyncio.run(go(tests={"gap_free_start": False}))
+    assert len(detections(h, wy)) == 1 and sent == [] and ring == 0          # the wake itself as before
+    (tmp_path / wake.TESTS_FILE).unlink()
+    h, sent, ring = asyncio.run(go(key=""))
+    assert len(detections(h, wy)) == 1 and sent == [] and ring == 0
+    (tmp_path / wake.TEST_FILE).write_text(json.dumps({"until": _time.time() + 60}))
+    h, sent, _ = asyncio.run(go())
+    assert detections(h, wy) == [] and sent == []
+
+
+def test_the_audio_is_never_written_to_disk(wy, tmp_path, monkeypatch):
+    import asyncio
+
+    async def go():
+        h, sent = fill_handler(wy, tmp_path, monkeypatch, first=["", "alexa"])
+        await h.handle_event(wy.AudioStart(rate=16000).event())
+        for v in (1111, 2222, 3333):
+            await h.handle_event(audio_chunk(wy, v))
+        await h.handle_event(wy.AudioStop().event())
+        await _settle()
+        return sent
+    assert asyncio.run(go())
+    files = [p for p in tmp_path.rglob("*") if p.is_file()]
+    assert {p.name for p in files} <= {wake.HEARD_FILE, wake.EVENTS_FILE}
+    for p in files:
+        assert _pcm(4, 2222) not in p.read_bytes()
+
+
+def test_the_wake_container_gets_the_same_key_as_speech_to_text(tmp_path):
+    from gateway import stt_host
+    env = env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\nSTT_PORT=10300\n")
+    defs = {"gary": {"speaker_name": "Finn"}}
+    rt = Runtime(defs)
+    assert wake_host.WakeHost(rt, env, probe=lambda a: True, user="1000:1000").up() is True
+    run = " ".join(next(a for a in rt.argvs if a[:2] == ["docker", "run"]))
+    key = stt_host.fill_key(env)
+    assert f"WAKE_FILL_KEY={key}" in run and len(key) == 32 and key not in stt_host.token(env)
+    rt2 = Runtime(defs)
+    stt_host.SttHost(rt2, env, probe=lambda a: True).up()
+    assert f"STT_FILL_KEY={key}" in " ".join(next(a for a in rt2.argvs if a[:2] == ["docker", "run"]))
+    # Without speech-to-text there is nowhere to send it: no key either.
+    rt3 = Runtime(defs)
+    wake_host.WakeHost(rt3, env_for(tmp_path, "TTS_BIND=192.0.2.20\nWAKE_PORT=10400\n"), probe=lambda a: True,
+                       user="1000:1000").up()
+    assert "WAKE_FILL_KEY" not in " ".join(next(a for a in rt3.argvs if a[:2] == ["docker", "run"]))

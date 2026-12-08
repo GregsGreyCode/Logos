@@ -527,8 +527,13 @@ class WakeHost:
         except Exception:
             stt = None
         check = f"{'172.17.0.1' if stt and stt['bind'] in ('0.0.0.0', '::') else (stt or {}).get('bind')}:{stt['port']}" if stt else ""
+        # 8 Dec: and the audio around each wake, with a key speech-to-text knows too (gap-free start).
+        try:
+            fill = stt_host.fill_key(self.env) if stt else ""
+        except Exception:
+            fill = ""
         stamp = hashlib.sha256((json.dumps(conf, sort_keys=True) + self.user + SERVER_FILE.read_text()
-                                + dockerfile + check).encode()).hexdigest()[:16]
+                                + dockerfile + check + fill).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
             return False
         self.ensure_image()
@@ -543,6 +548,7 @@ class WakeHost:
                      "-v", f"{folder}:/state", "-v", f"{SERVER_FILE}:/app/wake.py:ro",
                      "-e", "WAKE_STATE=/state", "-e", f"WAKE_PORT={PORT}", "-e", "HOME=/tmp",
                      *(["-e", f"WAKE_CHECK={check}"] if check else []),
+                     *(["-e", f"WAKE_FILL_KEY={fill}"] if check and fill else []),
                      "-e", f"WAKE_GAIN={1 if conf.get('gain') else 0}",
                      *(["-e", f"WAKE_FIXED_DB={conf['fixed_db']:g}"] if conf.get("fixed_db") else []),
                      IMAGE, "python", "/app/wake.py"])

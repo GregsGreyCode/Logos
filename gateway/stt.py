@@ -44,6 +44,16 @@ the dashboard and never calls out), and when they are it stops sending: ``logos-
 A client that does not say ``logos-stream`` is sent none of this, and a server without it ignores the event: either
 side works with the other as before.
 
+Gap-free start (8 Dec, speaker test ``gap_free_start``). Home Assistant sends the wake word service everything until
+the Detection reaches it, and speech-to-text only what comes after; the spotter fires 0.3-0.7 s after the name ends,
+so "Alexa, turn on the balcony" said in one breath arrived here as "balcony". The wake word service now keeps the last
+seconds of its stream in memory and, at a wake, sends them here (the event ``logos-wake-fill``, with a key only the
+two containers have: :class:`Fills`). The last :data:`FILL_TAKE_S` before Home Assistant's stream starts (lined up by
+cross-correlation, :func:`fill_prefix`) go in front of it, the words are made from the two together, name and all,
+and everything up to the name is dropped from the words (:func:`after_name`, by Parakeet's own token times). Cutting
+the audio at the name's end instead left pieces of it ("Next a turn on the balcony", "Lexaturn …"): measured, below
+and docs/voice.md. In memory only, used once, gone after :data:`FILL_KEEP_S`.
+
 Never logged or kept: the words and the audio. The log line has the length, the speech found and
 the time taken. Runs in the ``logos-stt`` container (infra/stt/Dockerfile; gateway/stt_host.py).
 Stdlib only apart from what :func:`main` imports, so the logic can be tested without the models.
@@ -159,6 +169,22 @@ END_TRIES = 3                  # the words so far are made at most this many tim
 END_MIN_LIMIT_S, END_MAX_LIMIT_S = 3.0, 14.0     # STT_LISTEN_MAX_S outside these is off: under 3 s cuts requests
                                                  # short, and Home Assistant's own limit comes at about 15 s
 
+# ── Gap-free start (8 Dec; speaker test gap_free_start) ─────────────────────────────────────
+FILL_EVENT = "logos-wake-fill"  # wake service -> here: {"key", "at", "phrase", "rate", "detected"} + the audio
+FILL_FRESH_S = 3.0             # a request's stream must start at most this long after the wake it is filled from
+FILL_EARLY_S = 1.0             # … or this long before it (the wake's stamp is taken just after its Detection)
+FILL_KEEP_S = 30.0             # a fill not taken by then is dropped
+FILL_HELD = 4                  # and never more than this many held
+FILL_MAX_IN_S = 8.0            # a fill longer than this is refused (the wake service sends about 3.5 s)
+FILL_TAKE_S = 2.5              # put in front of a request at most: the name and what followed it. The name ends
+                               # 0.3-0.7 s before Home Assistant's stream starts and lasts about half a second; 1.5 s
+                               # once lost a name heard as "Alexor" (8 Dec, 32 synthetic requests), 2.0 and 2.5 none
+FILL_ALIGN_S = 0.5             # the start of Home Assistant's stream looked for in the fill
+FILL_MIN_OVERLAP_S = 0.1       # an overlap shorter than this is not looked for
+FILL_MATCH = 0.8               # normalised cross-correlation: the same audio (a sample-exact copy scores 1.0)
+FILL_QUIET_DB = -60.0          # a stream start quieter than this cannot be told apart: no overlap is assumed
+FILL_CALLS = {"hey", "hi", "ok", "okay", "hello", "dis", "salut", "bonjour"}    # a call before a name ("Hey Juno")
+
 class Heard:
     """Recent embeddings, by the hash of their words. In memory only. While ``keep_audio`` (someone opted in
     to "Help the speaker learn my voice"), each command's speech too, for :data:`AUDIO_KEEP_S` at most."""
@@ -223,8 +249,11 @@ class Ears:
     CAM++ for the voice. Both run on sherpa-onnx."""
 
     def __init__(self, words_dir: str, speaker_model: str, cohort_dir: str, threads: int = 4,
-                 trim: Optional[bool] = None, end: Optional[bool] = None, limit_s: float = 0.0):
+                 trim: Optional[bool] = None, end: Optional[bool] = None, limit_s: float = 0.0, fill_key: str = ""):
         self.words_dir, self.speaker_model, self.cohort_dir, self.threads = words_dir, speaker_model, cohort_dir, threads
+        # 8 Dec: the audio around a wake, from the wake word service (gap_free_start); without its key, never taken
+        self.fill_key = fill_key
+        self.fills = Fills()
         # 7 Dec: None (not set in the speaker file): the speaker test's switch decides (self.tests, from POST /words).
         self.trim = trim                         # drop what follows the request (find_trim); STT_TRIM=0: off
         self.end = end                           # send the words so far at a pause (Turn); STT_END=1: on
@@ -258,6 +287,10 @@ class Ears:
 
     def ending(self) -> bool:
         return self.end if self.end is not None else self.tests.get("stt_end", False) is True
+
+    def filling(self) -> bool:
+        """Gap-free start (8 Dec): the speaker test's switch, and a key to take the wake service's audio with."""
+        return bool(self.fill_key) and self.tests.get("gap_free_start", FILL_DEFAULT) is not False
 
     def capturing(self, now: Optional[float] = None) -> bool:
         try:
@@ -304,8 +337,44 @@ class Ears:
         text = str(st.result.text or "").strip()
         return hw.put_right(text, self.household, self.names) if hw else text
 
+    def _timed(self, audio) -> tuple:
+        """Parakeet's tokens for ``audio`` with their start times and durations (8 Dec, for :func:`after_name`).
+        The caller holds the lock."""
+        import numpy as np
+        rec = self.words()
+        st = rec.create_stream()
+        st.accept_waveform(vp.RATE, np.asarray(audio, dtype=np.float32))
+        rec.decode_stream(st)
+        r = st.result
+        return list(r.tokens), list(r.timestamps), list(getattr(r, "durations", None) or [])
+
+    def after_name(self, audio, before: int, phrase: str) -> Optional[tuple]:
+        """``(the words after the wake name, where the name ends in samples)`` for ``audio`` that starts with a fill
+        (``before``: its samples), put right like any words; None when the name is not heard there. The caller holds
+        the lock."""
+        got = after_name(*self._timed(audio), phrase, before / vp.RATE)
+        if got is None:
+            return None
+        text, end = got
+        return (hw.put_right(text, self.household, self.names) if hw and text else text), int(end * vp.RATE)
+
+    @staticmethod
+    def fill_before(entry: Optional[dict], head) -> Any:
+        """What goes in front of a request's audio from its fill (:func:`fill_prefix`): an array (empty when nothing
+        is there), None without a fill. Worked out once per fill, so the words so far and the final words agree."""
+        import numpy as np
+        if entry is None:
+            return None
+        if entry.get("prefix") is None:
+            try:
+                entry["prefix"] = fill_prefix(entry["audio"], head).astype(np.float32)
+            except Exception as e:
+                print(f"wake fill: could not line it up ({type(e).__name__})", flush=True)
+                entry["prefix"] = np.zeros(0, dtype=np.float32)
+        return entry["prefix"]
+
     def hear(self, pcm: bytes, rate: int, width: int, channels: int, with_audio: bool = False,
-             stopped: str = "", upto: int = 0) -> tuple:
+             stopped: str = "", upto: int = 0, fill: Optional[dict] = None) -> tuple:
         """(words, embedding or None, quality) for a spoken command; with ``with_audio``, also its speech
         (trimmed, 16 kHz mono, 16-bit) for :meth:`Heard.add`.
 
@@ -315,8 +384,18 @@ class Ears:
 
         ``stopped`` (7 Dec): the turn was ended here and not by Home Assistant. ``complete``: the words up to
         ``upto`` samples were a whole request, so they alone are heard (what arrived while that was asked is
-        dropped, and no other pause is looked for); ``limit``: the listening limit was reached."""
+        dropped, and no other pause is looked for); ``limit``: the listening limit was reached.
+
+        ``fill`` (8 Dec, gap-free start): this request's fill from the wake service (:class:`Fills`). Its last seconds
+        before Home Assistant's stream go in front, the words are made from the two together and what precedes the end
+        of the name is dropped from them (:meth:`after_name`); the voice and the speech measured are from the name's
+        end on. The trim and ``upto`` still look at Home Assistant's audio alone. The quality then says how much of
+        the command was won back (``filled``, seconds after the name; 0 when nothing was or the name was not heard:
+        then the words are made as before, from Home Assistant's audio alone)."""
+        import numpy as np
         audio = to_float(pcm, rate, width, channels)
+        before = self.fill_before(fill, audio)
+        n = len(before) if before is not None else 0
         with self._lock:                                 # one at a time
             keep, why = len(audio), ""
             if stopped == "complete" and 0 < upto <= len(audio):
@@ -328,8 +407,16 @@ class Ears:
                     print(f"could not look for a pause ({type(e).__name__})", flush=True)
             heard = listening(audio, keep, why, stopped)
             audio = audio[:keep]
-            text = self.transcribe(audio)
-            take = vp.analyse(audio.tolist())
+            got = self.after_name(np.concatenate([before, audio]), n, fill["row"]["phrase"]) if n else None
+            if got is not None:
+                text, cut = got
+                spoken = np.concatenate([before, audio])[cut:]
+                heard["filled"], heard["fill"] = round(max(0, n - cut) / vp.RATE, 2), "name"
+            else:
+                text, spoken = self.transcribe(audio), audio
+                if fill is not None:
+                    heard["filled"], heard["fill"] = 0.0, "none"
+            take = vp.analyse(spoken.tolist())
             emb = self.embed(take.audio) if take.speech >= vp.MIN_HEARD_S else None
         quality = {**take.quality(), **heard}
         if with_audio:
@@ -340,10 +427,17 @@ class Ears:
         """How alike the voices in two pieces of audio are (the cosine of their embeddings), for :func:`find_trim`."""
         return vp.cosine(self.embed(a), self.embed(b))
 
-    def words_only(self, pcm: bytes, rate: int, width: int, channels: int) -> str:
-        """Just the words (the wake words' second check): no embedding, nothing kept."""
+    def words_only(self, pcm: bytes, rate: int, width: int, channels: int, fill: Optional[dict] = None) -> str:
+        """Just the words (the wake words' second check, the words so far): no embedding, nothing kept. ``fill``: as
+        for :meth:`hear`, so the words so far start as the final words will."""
+        import numpy as np
         audio = to_float(pcm, rate, width, channels)
+        before = self.fill_before(fill, audio)
         with self._lock:
+            if before is not None and len(before):
+                got = self.after_name(np.concatenate([before, audio]), len(before), fill["row"]["phrase"])
+                if got is not None:
+                    return got[0]
             return self.transcribe(audio)
 
     def from_recording(self, path: str, note: bool = False) -> dict:
@@ -622,6 +716,196 @@ def listening(audio, keep: int, why: str, stopped: str = "") -> dict:
             "trimmed": round((len(audio) - keep) / vp.RATE, 1), **({"why": why} if why and keep < len(audio) else {})}
 
 
+# ── Gap-free start: the audio around a wake (8 Dec) ──────────────────────────────────────────
+# Home Assistant streams the speaker to the wake word service until it reads the Detection, then starts the speech to
+# text stream with the chunk after it (homeassistant/components/wyoming/wake_word.py ``queued_audio``; the pipeline's
+# own buffer, ``audio_seconds_to_buffer``, is 0 for every satellite). The spotter fires 0.3-0.7 s after the name ends,
+# so whatever followed the name in that time never came here.
+
+#: The switch's default here, before the dashboard has sent the switches (gateway/speaker_tests.py ``gap_free_start``).
+FILL_DEFAULT = True
+
+
+class Fills:
+    """The audio around the last few wakes, as the wake word service sent it (16 kHz floats): in memory only, each
+    taken once (:meth:`take`) by the request whose stream started just after it, none kept past :data:`FILL_KEEP_S`.
+    Wyoming does not say which speaker a stream is from, so the match is by time, as for the agent called
+    (gateway/wake_host.py)."""
+
+    def __init__(self) -> None:
+        self._rows: List[dict] = []
+        self._lock = threading.Lock()
+
+    def _drop_old(self, now: float) -> None:
+        self._rows = [e for e in self._rows if now - e["got"] <= FILL_KEEP_S][-FILL_HELD:]
+
+    def add(self, row: Mapping[str, Any], audio, now: Optional[float] = None) -> dict:
+        """``row``: ``{"at": the wake (epoch s), "phrase", "detected": seconds into the audio}``."""
+        now = time.time() if now is None else now
+        entry = {"row": dict(row), "at": float(row["at"]), "audio": audio, "got": now, "prefix": None}
+        with self._lock:
+            self._drop_old(now)
+            self._rows.append(entry)
+            self._drop_old(now)
+        return entry
+
+    def take(self, started: float, now: Optional[float] = None) -> Optional[dict]:
+        """The fill of the wake a stream that started at ``started`` (epoch s) follows: the newest one from at most
+        :data:`FILL_FRESH_S` before it (or :data:`FILL_EARLY_S` after); it is then gone from here."""
+        now = time.time() if now is None else now
+        with self._lock:
+            self._drop_old(now)
+            near = [e for e in self._rows if -FILL_EARLY_S <= started - e["at"] <= FILL_FRESH_S]
+            if not near:
+                return None
+            entry = max(near, key=lambda e: e["at"])
+            self._rows.remove(entry)
+            return entry
+
+    def __len__(self) -> int:
+        return len(self._rows)
+
+
+def _plain(word: str) -> str:
+    """A word as letters only, lower case, no accents ("Zoé," -> "zoe")."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(word or ""))
+    return "".join(c for c in t if c.isalpha() and not unicodedata.combining(c)).lower()
+
+
+def _sound(word: str) -> str:
+    """Roughly as it sounds: "ph" as "f", doubled letters as one (as gateway/wake.py ``sound``)."""
+    import re
+    return re.sub(r"(.)\1+", r"\1", word.replace("ph", "f"))
+
+
+def _edits(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def like_name(heard: str, name: str) -> bool:
+    """Whether a heard word (or words run together) is the wake name as Parakeet may write it: the same sound, or for
+    a name of 5 letters or more one sound off ("Alexia", "Elexa", "Lexa", "Alex") or a final "er" or "or" for "a" ("Alexer", "Alexor")."""
+    h, n = _sound(_plain(heard)), _sound(_plain(name))
+    if not h or not n:
+        return False
+    if h == n:
+        return True
+    if len(n) < 5:
+        return False
+    if h[-2:] in ("er", "or", "ar") and n.endswith("a"):
+        h = h[:-2] + "a"
+    return _edits(h, n) <= 1
+
+
+_PUNCT = set(".,!?;:…\"«»¿¡-")
+
+
+def words_of(tokens: List[str], starts: List[float], durations: Optional[List[float]] = None) -> List[tuple]:
+    """Parakeet's tokens as words with times, ``[(word, start s, end s, its last token's index)]``. A token starting
+    with a space (or sentencepiece's "▁") starts a word; punctuation ends one. A token ends after its duration (TDT
+    models give one), else where the next token starts."""
+    out: List[list] = []
+    open_word = False
+    n = min(len(tokens), len(starts))
+    for i in range(n):
+        tok = str(tokens[i])
+        text = tok.replace("▁", " ").strip()
+        start = float(starts[i])
+        if durations and i < len(durations) and float(durations[i]) > 0:
+            end = start + float(durations[i])
+        else:
+            end = float(starts[i + 1]) if i + 1 < n else start + 0.08
+        if not text or all(c in _PUNCT for c in text):
+            open_word = False
+            continue
+        if tok[:1] in (" ", "▁") or not open_word:
+            out.append([text, start, end, i])
+            open_word = True
+        else:
+            out[-1][0] += text
+            out[-1][2], out[-1][3] = end, i
+    return [tuple(w) for w in out]
+
+
+def find_name(words: List[tuple], phrase: str, before_s: float) -> Optional[int]:
+    """The index in ``words`` (:func:`words_of`) of the last word of the wake name's LAST appearance that starts
+    before ``before_s`` (where Home Assistant's own stream begins: the name was said before it), so the words kept
+    never hold it again. The name is the phrase less a call ("Hey Juno" -> "juno"), heard as one word or as two or
+    three run together ("a lexa"). None when it is not there."""
+    target = [w for w in (_plain(x) for x in str(phrase or "").split()) if w]
+    name = "".join([w for w in target if w not in FILL_CALLS] or target)
+    if not name:
+        return None
+    plain = [_plain(w[0]) for w in words]
+    last = None
+    for i in range(len(words)):
+        if float(words[i][1]) >= before_s:
+            break
+        for k in (1, 2, 3):
+            if i + k <= len(words) and like_name("".join(plain[i:i + k]), name):
+                last = i + k - 1
+                break
+    return last
+
+
+def after_name(tokens: List[str], starts: List[float], durations: Optional[List[float]], phrase: str,
+               before_s: float) -> Optional[tuple]:
+    """``(the words after the wake name, the name's end in seconds)`` from Parakeet's tokens (:func:`find_name`):
+    the tokens after it as written, the punctuation that followed the name dropped and the first letter a capital
+    ("Alexa, turn on the balcony." -> "Turn on the balcony."). None when the name is not there."""
+    words = words_of(tokens, starts, durations)
+    at = find_name(words, phrase, before_s)
+    if at is None:
+        return None
+    last = words[at][3]
+    rest = "".join(str(t).replace("▁", " ") for t in tokens[last + 1:]).strip()
+    rest = rest.lstrip("".join(_PUNCT) + " ")
+    return (rest[:1].upper() + rest[1:]), float(words[at][2])
+
+
+def find_overlap(fill, head) -> Optional[int]:
+    """Where the start of Home Assistant's stream (``head``, its first :data:`FILL_ALIGN_S`) is in ``fill``: the
+    sample it starts at, or None when it is not there (or too quiet to tell). By normalised cross-correlation (FFT),
+    over the part that overlaps, which may be shorter than ``head`` at the fill's end (at least
+    :data:`FILL_MIN_OVERLAP_S`). The two are the same digital stream, so a real overlap scores about 1.0."""
+    import numpy as np
+    f = np.asarray(fill, dtype=np.float64)
+    h = np.asarray(head, dtype=np.float64)[:int(FILL_ALIGN_S * vp.RATE)]
+    n, m, low = len(h), len(f), int(FILL_MIN_OVERLAP_S * vp.RATE)
+    if n < low or m < low:
+        return None
+    floor = 10 ** (FILL_QUIET_DB / 10)
+    if float(np.mean(h * h)) < floor:
+        return None
+    size = 1 << int(np.ceil(np.log2(n + m)))
+    corr = np.fft.irfft(np.fft.rfft(f, size) * np.conj(np.fft.rfft(h, size)), size)[:m]
+    cf = np.concatenate(([0.0], np.cumsum(f * f)))
+    ch = np.concatenate(([0.0], np.cumsum(h * h)))
+    j = np.arange(m)
+    overlap = np.minimum(n, m - j)
+    ef, eh = cf[j + overlap] - cf[j], ch[overlap]
+    score = corr / np.sqrt(ef * eh + 1e-20)
+    score[(overlap < low) | (eh < floor * overlap) | (ef < floor * overlap)] = -1.0
+    best = int(np.argmax(score))
+    return best if score[best] >= FILL_MATCH else None
+
+
+def fill_prefix(fill, head):
+    """What goes in front of Home Assistant's stream: the last :data:`FILL_TAKE_S` of the fill before the point where
+    the stream starts in it (:func:`find_overlap`), or before the fill's end when the stream is not in it (they then
+    follow on). So nothing is heard twice, and the name is in it to be found."""
+    j = find_overlap(fill, head)
+    stop = len(fill) if j is None else j
+    return fill[max(0, stop - int(FILL_TAKE_S * vp.RATE)):stop]
+
+
 # ── Wyoming: speech in, words out ────────────────────────────────────────────────────────────
 
 def info_event():
@@ -659,12 +943,47 @@ def make_handler(ears: Ears, heard: Heard):
             self.sent: set = set()                        # the "samples" of each logos-heard sent
             self.ended = ("", 0)                          # (why, samples) the client ended the turn with
             self.limited = False                          # logos-stop was sent
+            self.started = 0.0                            # when this request's audio started (epoch s), for its fill
+            self.fill: Optional[dict] = None              # its fill from the wake service (gap-free start, 8 Dec)
+            self.fill_looked = False
 
-        async def _so_far(self, pcm: bytes, samples: int) -> None:
-            """The words so far, to the client (never logged, nothing kept, no voice sample)."""
+        def _fill(self) -> Optional[dict]:
+            """This request's fill (:class:`Fills`), taken once, when first needed: by then the wake service has sent
+            it (it sends as soon as its stream stops, a few ms after the wake). Never for the second check."""
+            if not self.fill_looked:
+                self.fill_looked = True
+                if not self.check and self.fmt == (vp.RATE, 2, 1) and ears.filling():
+                    self.fill = ears.fills.take(self.started)
+            return self.fill
+
+        def _got_fill(self, event) -> None:
+            """The audio around a wake, from the wake service (``logos-wake-fill``): kept in memory for the request
+            that follows (:class:`Fills`). Refused without the key."""
+            data = event.data if isinstance(event.data, Mapping) else {}
+            given = str(data.get("key") or "")
+            if not ears.fill_key or not hmac.compare_digest(given.encode(), ears.fill_key.encode()):
+                print("wake fill: refused (not from the wake service)", flush=True)
+                return
+            if not ears.filling():
+                return                                    # switched off: dropped as it came
+            pcm = event.payload or b""
+            try:
+                at, detected = float(data["at"]), int(data.get("detected") or 0)
+                rate = int(data.get("rate") or vp.RATE)
+            except (KeyError, TypeError, ValueError):
+                return
+            if rate != vp.RATE or not pcm or len(pcm) > FILL_MAX_IN_S * vp.RATE * 2:
+                return
+            ears.fills.add({"at": at, "phrase": str(data.get("phrase") or "")[:80], "detected": detected / vp.RATE},
+                           to_float(pcm, vp.RATE, 2, 1))
+
+        async def _so_far(self, pcm: bytes, samples: int, fill: Optional[dict] = None) -> None:
+            """The words so far, to the client (never logged, nothing kept, no voice sample). ``fill``: the request's
+            fill from the wake (gap-free start), so the words so far have the start of the command too; the pauses
+            are still found in Home Assistant's audio alone, and ``samples`` counts its samples."""
             started = time.monotonic()
             try:
-                text = await asyncio.to_thread(ears.words_only, pcm, *self.fmt)
+                text = await asyncio.to_thread(ears.words_only, pcm, *self.fmt, fill)
             except Exception as e:
                 print(f"at a pause: could not transcribe ({type(e).__name__})", flush=True)
                 return
@@ -683,6 +1002,9 @@ def make_handler(ears: Ears, heard: Heard):
             if event.type == STREAM_EVENT:
                 self.reads = True
                 return True
+            if event.type == FILL_EVENT:
+                self._got_fill(event)
+                return False                              # one fill per connection
             if event.type == END_EVENT:
                 data = event.data or {}
                 try:
@@ -699,6 +1021,7 @@ def make_handler(ears: Ears, heard: Heard):
                 s = AudioStart.from_event(event)
                 self.pcm, self.fmt = bytearray(), (s.rate, s.width, s.channels)
                 self.turn, self.sent, self.ended, self.limited = None, set(), ("", 0), False
+                self.started, self.fill, self.fill_looked = time.time(), None, False
                 ending = ears.ending()
                 if self.reads and not self.check and self.fmt == (vp.RATE, 2, 1) and (ending or ears.limit_s):
                     self.turn = Turn(tries=END_TRIES if ending else 0, limit_s=ears.limit_s)
@@ -710,7 +1033,7 @@ def make_handler(ears: Ears, heard: Heard):
                 if self.turn is not None:
                     upto = self.turn.add(c.audio)
                     if upto and (self.asking is None or self.asking.done()):
-                        self.asking = asyncio.ensure_future(self._so_far(bytes(self.pcm[:upto * 2]), upto))
+                        self.asking = asyncio.ensure_future(self._so_far(bytes(self.pcm[:upto * 2]), upto, self._fill()))
                     if not self.limited and self.turn.over():
                         self.limited = True
                         await self.write_event(Event(STOP_EVENT, {"why": "limit"}))
@@ -735,11 +1058,13 @@ def make_handler(ears: Ears, heard: Heard):
                           f"in {time.monotonic() - started:.2f} s", flush=True)
                     return False
                 speech = None
+                fill = self._fill()
                 try:
                     if heard.keep_audio:
-                        text, emb, q, speech = await asyncio.to_thread(ears.hear, pcm, *self.fmt, True, stopped, upto)
+                        text, emb, q, speech = await asyncio.to_thread(ears.hear, pcm, *self.fmt, True, stopped, upto,
+                                                                       fill)
                     else:
-                        text, emb, q = await asyncio.to_thread(ears.hear, pcm, *self.fmt, False, stopped, upto)
+                        text, emb, q = await asyncio.to_thread(ears.hear, pcm, *self.fmt, False, stopped, upto, fill)
                 except Exception as e:
                     print(f"could not transcribe ({type(e).__name__})", flush=True)
                     text, emb, q = "", None, {}
@@ -753,7 +1078,10 @@ def make_handler(ears: Ears, heard: Heard):
                                                   language="en").event())
                 dropped = f", the last {q['trimmed']} s dropped: {q.get('why')}" if q.get("trimmed") else ""
                 ended = {"complete": ", ended here: a whole request", "limit": ", ended here: the limit"}.get(stopped, "")
-                print(f"heard {seconds:.1f} s ({q.get('speech', 0)} s of speech{dropped}{ended}) in "
+                # 8 Dec: the start of the command won back from the wake's audio (gap-free start); never the words
+                filled = (f" +{q['filled']:.1f} s from the wake" if q.get("fill") == "name" else
+                          " (the wake's audio had no name in it)" if q.get("fill") == "none" else "")
+                print(f"heard {seconds:.1f} s{filled} ({q.get('speech', 0)} s of speech{dropped}{ended}) in "
                       f"{time.monotonic() - started:.2f} s", flush=True)
                 return False                              # one command per connection, as Home Assistant expects
             return True
@@ -940,7 +1268,8 @@ def main() -> int:
                 # Set in the speaker file: that; not set (7 Dec): the speaker test's switch (on for trim, off for end).
                 trim=None if os.environ.get("STT_TRIM", "") == "" else os.environ["STT_TRIM"] != "0",
                 end=None if os.environ.get("STT_END", "") == "" else os.environ["STT_END"] == "1",
-                limit_s=_number(os.environ.get("STT_LISTEN_MAX_S", "")))
+                limit_s=_number(os.environ.get("STT_LISTEN_MAX_S", "")),
+                fill_key=os.environ.get("STT_FILL_KEY", ""))        # 8 Dec: the wake service's audio (gap-free start)
     heard = Heard()
     ears.words()
     ears.extractor()
@@ -957,7 +1286,8 @@ def main() -> int:
         print(f"speech to text: listening on {port} (Wyoming) and {HTTP_PORT} (dashboard); what follows a "
               f"request is {'the speaker test switch' if ears.trim is None else 'dropped' if ears.trim else 'kept (STT_TRIM=0)'}"
               f"; a whole request {'the speaker test switch' if ears.end is None else 'ends the turn (STT_END=1)' if ears.end else 'does not end the turn'}"
-              f"; listening limit: {limit}",
+              f"; listening limit: {limit}"
+              f"; the start of a command from the wake: {'the speaker test switch' if ears.fill_key else 'off (no key)'}",
               flush=True)
         await server.run(make_handler(ears, heard))
 
