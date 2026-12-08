@@ -1394,6 +1394,18 @@ class Library:
                 return key, f"“{q}” already means the {sm.scenes[0].name} scene, without a command."
         return key, ""
 
+    def understood_as(self, text: Any, cat: Optional[Catalogue] = None) -> str:
+        """Which kind of thing Logos understands by itself these words are ("lights", "scenes"; gateway/understood.py
+        KINDS), "" when they are not: the same test as :meth:`problem`'s "already means ..., without a command". For
+        the page, which then lists what that kind understands (8 Dec: it said so, without showing what)."""
+        said = " ".join(str(text or "").split())
+        key = skeleton(said)
+        if cat is None or not key or key in self._keys or self.blocked(key):
+            return ""
+        if match(said, cat) is not None:
+            return "lights"
+        return "scenes" if match_scene(said, cat) is not None else ""
+
     def add_phrase(self, cid: str, text: Any, cat: Optional[Catalogue] = None) -> str:
         """Add a typed phrase to a command (raises :class:`PhraseProblem` with the reason)."""
         if cid not in self.data["commands"]:

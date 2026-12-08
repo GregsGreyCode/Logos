@@ -1786,9 +1786,10 @@ async def _body(request: Any) -> Dict[str, Any]:
     return body
 
 
-def _refused(message: str, status: int = 409) -> Any:
+def _refused(message: str, status: int = 409, understood: str = "") -> Any:
     from aiohttp import web
-    return web.json_response({"error": "refused", "message": message}, status=status)
+    return web.json_response({"error": "refused", "message": message, **({"understood": understood} if understood else {})},
+                             status=status)
 
 
 def _entry_of(body: Mapping[str, Any], cat: Optional[fh.Catalogue]) -> Dict[str, Any]:
@@ -1812,11 +1813,14 @@ async def handle_check(request: Any) -> Any:
     body = await _body(request)
     cid = str(body.get("id") or "") or None
 
-    def check() -> Tuple[str, str]:
+    def check() -> Tuple[str, str, str]:
         cat = fast.house_catalogue(hid, _runtime(request.app)) if house else None
-        return fast.library(hid).problem(str(body.get("text") or ""), cat, cid)
-    key, why = await asyncio.to_thread(check)
-    return web.json_response({"key": key, "problem": why})
+        lib, text = fast.library(hid), str(body.get("text") or "")
+        key, why = lib.problem(text, cat, cid)
+        return key, why, lib.understood_as(text, cat) if why else ""
+    key, why, kind = await asyncio.to_thread(check)
+    # "understood": the kind Logos already understands these words as (8 Dec: the page lists what that kind takes).
+    return web.json_response({"key": key, "problem": why, **({"understood": kind} if kind else {})})
 
 
 async def handle_create(request: Any) -> Any:
@@ -1877,16 +1881,23 @@ async def handle_add_phrase(request: Any) -> Any:
     cid = request.match_info["id"]
     body = await _body(request)
 
+    kind: List[str] = []
+
     def add() -> str:
         cat = fast.house_catalogue(hid, _runtime(request.app)) if house else None
         with fast.lock:
-            return fast.library(hid).add_phrase(cid, str(body.get("text") or ""), cat)
+            lib, text = fast.library(hid), str(body.get("text") or "")
+            try:
+                return lib.add_phrase(cid, text, cat)
+            except fh.PhraseProblem:
+                kind.append(lib.understood_as(text, cat))
+                raise
     try:
         key = await asyncio.to_thread(add)
     except KeyError:
         return _refused("That command is no longer there.", 404)
     except fh.PhraseProblem as e:
-        return _refused(str(e))
+        return _refused(str(e), understood=kind[0] if kind else "")
     _audit(user, "quick_command_phrase_added", hid)
     return web.json_response({**(await asyncio.to_thread(fast.listing, hid)), "id": cid, "key": key})
 

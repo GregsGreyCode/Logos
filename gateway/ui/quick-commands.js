@@ -11,7 +11,7 @@
 // from the end of Routines › Ready-made (heardSheet, leftSheet); the last ones done, with Undo, are on the agent's
 // Activity page (justDone). The household's own on/off switch is gone: Settings › Permissions' Quick commands cell,
 // per agent, is the one off switch. A command's own page stays here, and goes back to Routines.
-import { h, api, getJSON, when, loading, emptyState, sheet, ask } from './util.js';
+import { h, api, getJSON, when, loading, emptyState, sheet, formSheet, ask } from './util.js';
 import { setRow, group, button, actionRow, openRow, valueButton, toggle, choice, blocks } from './setting.js';
 
 const PATH = '/api/v2/quick-commands';
@@ -157,6 +157,9 @@ export function justDone() {
 
 // ── one command (or a new one) ───────────────────────────────────────────────────────────────
 
+// A command just made says so on its own page, which opens next (8 Dec: nothing said it had worked).
+let flash = null;
+
 function commandPage(body, id, wide) {
   let alive = true, close = null, data = null, house = null;
   const isNew = id === null;
@@ -166,7 +169,15 @@ function commandPage(body, id, wide) {
   // A new command's choices, kept here until it is made ("New command from this": the words heard, in the address).
   const heard = isNew ? hashQuery().get('phrase') : '';
   const draft = { kind: 'lights', scene: '', entities: [], on: true, brightness: null, phrases: heard ? [heard] : [] };
-  const msg = h('p', { class: 'when', role: 'status' });
+  // What just happened ("Saved: 80%."), at the bottom of the screen wherever the page is scrolled to (setting.css; 8 Dec:
+  // it was the last line of the page, out of sight on a phone). A success goes after a few seconds; a problem stays.
+  const msg = h('p', { class: 'when qc-msg', role: 'status' });
+  let msgTimer = 0;
+  const tell = (text, stay = false) => {
+    clearTimeout(msgTimer);
+    msg.textContent = text;
+    if (text && !stay) msgTimer = setTimeout(() => { msg.textContent = ''; }, 6000);
+  };
   const box = blocks({ cls: 'qc-one' }, loading('rows', 4));
   body.replaceChildren(...(wide ? [h('a', { href: back, class: 'st-back qc-back' }, '‹ Routines')] : []), box);
 
@@ -199,18 +210,23 @@ function commandPage(body, id, wide) {
   async function save(next, done) {
     if (isNew) { Object.assign(draft, next); draw(); return true; }
     const was = now();
-    msg.textContent = 'Saving…';
+    tell('Saving…', true);
     const { ok, out } = await send('PUT', at(`/commands/${encodeURIComponent(id)}`), payload({ ...was, ...next }));
-    if (!ok) { msg.textContent = out.message || 'That did not save just now.'; draw(); return false; }
+    if (!ok) { tell(out.message || 'That did not save just now.', true); draw(); return false; }
     data = out;
     if (out.id && out.id !== id) { location.replace(quickCommandHref(out.id, hid)); return true; }   // the same as another: one now
     draw();
-    msg.textContent = done || 'Saved.';
+    tell(done || 'Saved.');
     return true;
   }
 
-  // The lights and rooms, ticked: in a sheet.
+  // The lights and rooms, ticked: in a sheet with Cancel and Done always in view (8 Dec: Done was under the whole list,
+  // out of sight until scrolled to, in a house with many rooms).
   function pickLights() {
+    if (!targets().length) {
+      close = sheet({ title: 'Which lights', onClose: () => { close = null; }, body: [h('p', { class: 'none' }, 'The house could not be asked just now: try again in a moment.')] });
+      return;
+    }
     const chosen = new Set(now().entities);
     const list = h('div', { class: 'settings-choices st-options qc-targets', role: 'group', 'aria-label': 'Lights and rooms' },
       targets().map((t) => h('label', { class: 'st-option', 'data-id': t.id },
@@ -219,15 +235,14 @@ function commandPage(body, id, wide) {
         h('span', { class: 'st-option-text' }, h('strong', {}, t.name),
           h('span', { class: 'when block' }, t.kind === 'room' ? `Room · ${plural(t.lights, 'light')}` : (t.room || 'Light'))),
         h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
-    const note = h('p', { class: 'when', role: 'status' });
-    const done = h('button', { type: 'button', class: 'btn qc-lights-done', onclick: async () => {
-      if (!chosen.size) { note.textContent = 'Pick at least one.'; return; }
-      const keep = targets().map((t) => t.id).filter((x) => chosen.has(x));
-      if (close) close();
-      await save({ kind: 'lights', entities: keep }, 'Saved: the lights it switches.');
-    } }, 'Done');
-    close = sheet({ title: 'Which lights', onClose: () => { close = null; },
-      body: [targets().length ? list : h('p', { class: 'none' }, 'The house could not be asked just now: try again in a moment.'), note, h('div', { class: 'row' }, done)] });
+    const form = formSheet({ title: 'Which lights', body: [list], save: 'Done', cls: 'qc-lights-sheet', ready: () => chosen.size > 0,
+      onClose: () => { close = null; },
+      onSave: async () => {
+        const keep = targets().map((t) => t.id).filter((x) => chosen.has(x));
+        save({ kind: 'lights', entities: keep }, 'Saved: the lights it switches.');
+        return true;
+      } });
+    close = form.close;
   }
 
   // The scene it sets: one of the house's, by room, in a sheet.
@@ -248,33 +263,49 @@ function commandPage(body, id, wide) {
     const input = h('input', { id: 'qc-phrase', type: 'text', maxlength: 80, autocomplete: 'off', spellcheck: 'false',
       placeholder: 'As it is said, or as the speaker hears it' });
     const note = h('p', { class: 'when qc-problem', role: 'status' });
+    // Words Logos already understands by itself are refused (8 Dec: "it tells the user this but doesn't show which
+    // phrases are included"): under the reason, what that kind understands, as Routines › Ready-made lists it.
+    const known = h('div', { class: 'qc-known', hidden: '' });
+    let asked = 0;
+    const showKnown = async (kind) => {
+      const n = ++asked;
+      known.hidden = true;
+      if (!kind) return;
+      const [u, bi] = await Promise.all([getJSON(withHousehold('/api/v2/understood', hid)).catch(() => null), import('./built-in.js')]);
+      const k = u && (u.kinds || []).find((x) => x.id === kind);
+      if (n !== asked || !k) return;
+      known.replaceChildren(h('h3', { class: 'bi-h' }, `${k.title}: understood already`),
+        h('ul', { class: 'bi-list bi-sentences' }, ...k.sentences.map((s) => h('li', { 'data-id': s.id }, bi.said(s.say)))));
+      known.hidden = false;
+    };
     const form = h('form', { class: 'settings-form st-form qc-phrase-form', 'aria-label': 'Add a phrase', onsubmit: async (e) => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text) { note.textContent = 'Type what is said to the speaker.'; input.focus(); return; }
       note.textContent = 'Checking…';
+      showKnown('');
       if (isNew) {
         const { ok, out } = await send('POST', at('/check'), { text });
         const dup = draft.phrases.some((p) => p.trim().toLowerCase() === text.toLowerCase());
-        if (!ok || out.problem || dup) { note.textContent = dup ? `“${text}” is on the list already.` : (out.problem || 'That could not be checked just now.'); return; }
+        if (!ok || out.problem || dup) { note.textContent = dup ? `“${text}” is on the list already.` : (out.problem || 'That could not be checked just now.'); if (!dup) showKnown(out.understood); return; }
         draft.phrases.push(text);
         if (close) close();
         draw();
-        msg.textContent = `Added “${text}”.`;
+        tell(`Added “${text}”.`);
         return;
       }
       const { ok, out } = await send('POST', at(`/commands/${encodeURIComponent(id)}/phrases`), { text });
-      if (!ok) { note.textContent = out.message || 'That did not save just now.'; input.focus(); return; }
+      if (!ok) { note.textContent = out.message || 'That did not save just now.'; showKnown(out.understood); input.focus(); return; }
       data = out;
       if (close) close();
       draw();
-      msg.textContent = `Added “${text}”: it does this from now on.`;
+      tell(`Added “${text}”: it does this from now on.`);
     } },
     h('label', { for: 'qc-phrase', class: 'field-label' }, 'Phrase'), input,
     h('p', { class: 'when' }, 'Misheard wordings too, as the speaker writes them (“the disk lights”).'),
     h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Add'),
       h('button', { type: 'button', class: 'btn quiet', onclick: () => { if (close) close(); } }, 'Cancel')));
-    close = sheet({ title: 'Add a phrase', onClose: () => { close = null; }, body: [form, note] });
+    close = sheet({ title: 'Add a phrase', onClose: () => { close = null; }, body: [form, note, known] });
     setTimeout(() => input.focus(), 0);
   }
 
@@ -284,11 +315,11 @@ function commandPage(body, id, wide) {
       control: button('Remove', async (e) => {
         e.currentTarget.disabled = true;
         if (isNew) { draft.phrases = draft.phrases.filter((x) => x !== p.phrase); draw(); return; }
-        msg.textContent = 'Saving…';
+        tell('Saving…', true);
         const { ok, out } = await send('POST', at('/forget'), { key: p.key });
-        if (!ok) { msg.textContent = out.message || 'That did not work just now.'; draw(); return; }
+        if (!ok) { tell(out.message || 'That did not work just now.', true); draw(); return; }
         data = out; draw();
-        msg.textContent = `Removed “${p.phrase}”.`;
+        tell(`Removed “${p.phrase}”.`);
       }, { attrs: { 'aria-label': `Remove “${p.phrase}”`, disabled: last ? '' : null, title: last ? 'Its only phrase: delete the command instead' : null } }) });
   }
 
@@ -346,9 +377,10 @@ function commandPage(body, id, wide) {
       parts.push(group('', { label: 'Make it', cls: 'qc-make' }, actionRow({ title: 'Make the command', short: ready ? 'Done at once from now on.' : `Pick the ${draft.kind === 'scene' ? 'scene' : 'lights'} and add a phrase first.`,
         label: 'Make', cls: 'qc-create', btnCls: 'qc-create-btn', btnAttrs: { disabled: ready ? null : '' }, onClick: async (e) => {
           e.target.disabled = true;
-          msg.textContent = 'Saving…';
+          tell('Saving…', true);
           const { ok, out } = await send('POST', at('/commands'), { ...payload(draft), phrases: draft.phrases });
-          if (!ok) { msg.textContent = out.message || 'That did not save just now.'; e.target.disabled = false; return; }
+          if (!ok) { tell(out.message || 'That did not save just now.', true); e.target.disabled = false; return; }
+          flash = { id: out.id, text: 'Made: it is done at once from now on.' };
           location.replace(quickCommandHref(out.id, hid));
         } })));
     } else {
@@ -357,12 +389,13 @@ function commandPage(body, id, wide) {
           if (!await ask({ title: 'Delete this command?', text: `${title(c)}, and its ${plural(c.phrases.length, 'phrase')}. The agent does these again.`, yes: 'Delete', danger: true })) return;
           e.target.disabled = true;
           const { ok, out } = await send('POST', at(`/commands/${encodeURIComponent(id)}/delete`), {});
-          if (!ok) { msg.textContent = out.message || 'That did not work just now.'; e.target.disabled = false; return; }
+          if (!ok) { tell(out.message || 'That did not work just now.', true); e.target.disabled = false; return; }
           location.hash = back;
         } })));
     }
     box.replaceChildren(...parts, msg);
+    if (flash && flash.id === id) { tell(flash.text); flash = null; }
   }
 
-  return () => { alive = false; if (close) close(); };
+  return () => { alive = false; clearTimeout(msgTimer); if (close) close(); };
 }

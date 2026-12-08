@@ -268,6 +268,15 @@
 /* Quick commands (3 Dec): a command's page, the lights picker (ticks, as a choice's sheet), a heard row's two buttons. */
 .qc-name { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
 .qc-back { margin-bottom: 8px; }
+/* What just happened on a command's page (8 Dec: it was the page's last line, out of sight on a phone): a pill at the
+   bottom of the screen, over the page, wherever it is scrolled to. */
+.qc-msg:empty { display: none; }
+.qc-msg.qc-msg { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 15; width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 10px 16px;
+  border-radius: 999px; background: var(--ink); color: var(--ground); font-weight: 600; text-align: center; overflow-wrap: anywhere;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .28); }
+@media (max-width: 599px) { .qc-msg.qc-msg { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); } }
+.qc-known { display: flex; flex-direction: column; gap: 8px; }
+.qc-known[hidden] { display: none; }
 .qc-targets .st-option input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .qc-targets .st-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }
 .qc-btns { display: inline-flex; gap: 6px; align-items: center; }

@@ -45,9 +45,11 @@ for (const phone of [false, true]) {
     const req = r.request(), path = new URL(req.url()).pathname.replace('/api/v2/quick-commands', ''), body = req.postData() ? JSON.parse(req.postData()) : null;
     if (req.method() === 'GET') return r.fulfill({ json: path === '/house' ? HOUSE : state });
     calls.push([req.method(), path, body]);
-    const no = (message, status = 409) => r.fulfill({ status, json: { error: 'refused', message } });
+    // 8 Dec: words Logos understands by itself are refused with the kind they are ("understood": "lights").
+    const kindOf = (why) => (/without a command/.test(why) ? { understood: 'lights' } : {});
+    const no = (message, status = 409) => r.fulfill({ status, json: { error: 'refused', message, ...kindOf(message) } });
     let m;
-    if (path === '/check') return r.fulfill({ json: { key: skel(body.text), problem: problem(body.text) } });
+    if (path === '/check') return r.fulfill({ json: { key: skel(body.text), problem: problem(body.text), ...kindOf(problem(body.text)) } });
     if ((m = path.match(/^\/commands\/(\w+)\/phrases$/))) {
       const c = state.commands.find((x) => x.id === m[1]);
       const why = problem(body.text, m[1]);
@@ -131,6 +133,16 @@ for (const phone of [false, true]) {
   const why = await page.locator('.qc-problem').textContent();
   ok(/already does something else/.test(why) && /lounge lights · off/.test(why), `${n}: a phrase another command has is refused, saying which (${why})`);
   ok(await page.locator('.qc-phrases .qc-phrase').count() === 6, `${n}: and nothing is added`);
+  ok(await page.locator('.qc-known').isHidden(), `${n}: another command's phrase lists nothing more`);
+  // 8 Dec: words Logos already understands by itself are refused too, and the sheet lists what that kind understands.
+  await page.locator('#qc-phrase').fill('kitchen light off');
+  await tap(page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true })); await page.waitForTimeout(700);
+  ok(/already means the kitchen lights off/.test(await page.locator('.qc-problem').textContent()), `${n}: words understood already are refused, saying what they mean`);
+  const known = await page.locator('.qc-known').innerText().catch(() => '');
+  ok(/Lights: understood already/.test(known) && /turn off \{light\}/.test(known) && /dim \{light\}/.test(known) && await page.locator('.qc-known .bi-sentences li').count() === 6,
+    `${n}: and the sheet lists what Lights understands (${known.replace(/\n/g, ' | ')})`);
+  await page.screenshot({ path: `${OUT}/quick-known-${n}.png` });
+  ok(await page.locator('.qc-phrases .qc-phrase').count() === 6, `${n}: nothing is added by it`);
   await tap(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })); await page.waitForTimeout(300);
   // Remove one.
   await tap(page.locator('.qc-phrase[data-key="work mode"] button', { hasText: 'Remove' })); await page.waitForTimeout(500);
@@ -146,6 +158,15 @@ for (const phone of [false, true]) {
   ok(calls.at(-1)[0] === 'PUT' && calls.at(-1)[2].brightness === 60 && calls.at(-1)[2].on === true && calls.at(-1)[2].entities.length === desk.entities.length,
     `${n}: the brightness is saved with what else it does`);
   ok(/on, 60%/.test(await page.locator('.qc-name').textContent()) && /60%/.test(await status()), `${n}: the page says the new brightness`);
+  // 8 Dec: what was saved is said in view, wherever the page is scrolled to (it was the page's last line).
+  const inView = () => page.evaluate(() => {
+    const e = document.querySelector('.qc-msg'), b = e.getBoundingClientRect(), bar = document.querySelector('.tabbar');
+    const floor = bar && getComputedStyle(bar).display !== 'none' && getComputedStyle(bar).position === 'fixed' ? bar.getBoundingClientRect().top : innerHeight;
+    return !!e.textContent && b.height > 0 && b.top >= 0 && b.bottom <= floor && b.left >= 0 && b.right <= innerWidth;
+  });
+  await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(100);
+  ok(await inView(), `${n}: "Saved" is in view with the page at its top`);
+  await page.screenshot({ path: `${OUT}/quick-saved-${n}.png` });
 
   // Back to the list: the change shows. Then something heard, made a new command.
   await toRoutines();
@@ -160,14 +181,23 @@ for (const phone of [false, true]) {
   ok(page.url().endsWith('#/settings/quick/new?phrase=turn%20on%20the%20disc%20lamp') && /turn on the disc lamp/.test(await page.locator('.qc-phrases').textContent()),
     `${n}: New command from this starts with the words heard (${page.url().split('#')[1]})`);
   ok(await page.locator('.qc-create-btn').isDisabled(), `${n}: it cannot be made before the lights are picked`);
-  await tap(page.locator('.qc-lights .st-pick'));
+  await tap(page.locator('.qc-lights .st-pick')); await page.waitForTimeout(300);
+  // 8 Dec: Done is in view before any scrolling, however long the list (it was under the list), and waits for a pick.
+  const doneAt = await page.evaluate(() => {
+    const b = document.querySelector('.qc-lights-sheet .fs-save').getBoundingClientRect(), l = document.querySelector('.qc-lights-sheet .fs-body');
+    return { seen: b.top >= 0 && b.bottom <= innerHeight && b.height > 0, scrolls: getComputedStyle(l).overflowY === 'auto' };
+  });
+  ok(doneAt.seen && doneAt.scrolls && await page.locator('.qc-lights-sheet .fs-save').isDisabled(), `${n}: the lights sheet's Done is in view, the list scrolling under it, off until one is picked`);
   await tap(page.getByRole('dialog').locator('label.st-option[data-id="area.bedroom"]'));
+  await page.screenshot({ path: `${OUT}/quick-lights-${n}.png` });
   await tap(page.getByRole('dialog').getByRole('button', { name: 'Done' })); await page.waitForTimeout(300);
   ok(/Bedroom/.test(await page.locator('.qc-lights .st-pick').textContent()) && !(await page.locator('.qc-create-btn').isDisabled()), `${n}: the lights picked, it can be made`);
   await tap(page.locator('.qc-create-btn')); await page.waitForSelector('.qc-name', { timeout: 8000 }); await page.waitForTimeout(400);
   const made = calls.find((c) => c[0] === 'POST' && c[1] === '/commands');
   ok(made && made[2].phrases[0] === 'turn on the disc lamp' && made[2].entities[0] === 'area.bedroom' && made[2].on === true, `${n}: it is made with the words heard and the lights picked`);
   ok(/#\/settings\/quick\/cnew/.test(page.url()) && /Bedroom light · on/.test(await page.locator('.qc-name').textContent()), `${n}: and its page opens`);
+  ok(/^Made: it is done at once from now on\.$/.test(await page.locator('.qc-msg').textContent()) && await inView(), `${n}: which says it was made, in view`);
+  await page.screenshot({ path: `${OUT}/quick-made-${n}.png` });
 
   // Something heard, added to a command there is.
   await openHeard();

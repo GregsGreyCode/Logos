@@ -193,6 +193,13 @@ command the agent learnt replays only for that agent (1 Dec), one made in Settin
 agents. The file from before (version 1, one entry per phrase) is read as commands, the phrases doing the same for
 the same agent together, every phrase kept; it is written as version 2 at the next change.
 
+**A command's page on a phone (8 Dec, three requests from a household member).** "Which lights" is a sheet
+with Cancel and Done at its top, always in view, the list scrolling under them (Done was under the whole list). What
+was just saved ("Saved: 60%.", "Made: it is done at once from now on.") is a line at the bottom of the screen
+wherever the page is scrolled to, gone after a few seconds; a problem stays. A phrase refused because Logos already
+understands it by itself comes back with which kind it is (`understood`: `lights` or `scenes`, from
+`Library.understood_as`), and the sheet lists what that kind understands, as Routines › Ready-made does.
+
 **Undo and corrections (1 Dec: "is there a corrective path?").** Within two minutes of a quick command:
 
 - "undo", "put it back", "revert", "annule": puts back exactly what that command changed (on/off and brightness

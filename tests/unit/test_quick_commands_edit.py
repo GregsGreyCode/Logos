@@ -112,6 +112,11 @@ def test_phrases_are_added_and_removed_and_refused_when_they_mean_something_alre
         with pytest.raises(fh.PhraseProblem) as e:
             lib.add_phrase(office, text, cat)
         assert why in str(e.value), (text, str(e.value))
+    # 8 Dec: which kind of thing Logos understands by itself the words are, for the page to list what that kind takes;
+    # nothing for words refused for another reason.
+    assert lib.understood_as("Turn off the kitchen lights", cat) == "lights" and lib.understood_as("is the hall light on", cat) == "lights"
+    assert [lib.understood_as(x, cat) for x in ("lounge to sleep", "desk lights on", "yes", "  ", "tea time")] == [""] * 5
+    assert lib.understood_as("Turn off the kitchen lights", None) == ""
     # Without the house (it could not be asked), built-in words are not checked; the rest still are.
     assert lib.problem("lounge to sleep", None, office)[1]
     assert lib.remove_phrase(office, "disk light on") and lib.lookup("the disk lights on") is None
@@ -253,6 +258,7 @@ def test_settings_edits_commands_for_household_members_only(tmp_path, monkeypatc
     assert {"id": "light.desk_office", "name": "Desk lamp", "kind": "light", "room": "Office", "lights": 1} in o["house"][1]["targets"]
     assert o["house"][1]["targets"][0]["kind"] == "room" and all(t["id"] != "light.porch" for t in o["house"][1]["targets"])
     assert o["check"][1]["problem"].endswith("already means the kitchen lights off, without a command.")
+    assert o["check"][1]["understood"] == "lights"                    # 8 Dec: the page lists what that kind takes
     status, new = o["new"]
     assert status == 200 and new["heard"] == []                       # made a phrase: no longer "not understood"
     made = next(c for c in new["commands"] if c["id"] == new["id"])

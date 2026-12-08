@@ -26,7 +26,7 @@ async function send(method, url, payload) {
 }
 
 // A sentence with its blanks marked: "set a timer for {time}".
-function said(text) {
+export function said(text) {
   return h('span', { class: 'bi-say' }, ...String(text).split(/(\{[a-z]+\})/).filter(Boolean)
     .map((p) => (/^\{[a-z]+\}$/.test(p) ? h('span', { class: 'bi-blank' }, p) : p)));
 }
