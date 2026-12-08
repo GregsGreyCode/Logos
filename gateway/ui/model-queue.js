@@ -55,13 +55,66 @@ export function queueRows(d, { compact = false, lately = 6, took = null } = {}) 
   return out;
 }
 
+// The pipeline (8 Dec): the same queue as a picture. Each request is a chip in its kind's colour (the house speaker,
+// a message, a scheduled job) that moves from the line into the model and out to done, where its colour drains away
+// and older ones fade. A picture only (aria-hidden): the rows under it say the same in words.
+const TONE = { speaker: 'spk', person: 'msg', scheduled: 'job' };
+const SHORT = { speaker: 'Speaker', person: 'Message', scheduled: 'Scheduled job' };
+const PHASES = ['reading', 'thinking', 'answering'];
+export function pipeline() {
+  const lane = (cls) => h('div', { class: `mdp-lane ${cls}` });
+  const lanes = { wait: lane('mdp-wait'), run: lane('mdp-run'), done: lane('mdp-done') };
+  const col = (cap, el, cls = '') => h('div', { class: `mdp-col ${cls}` }, h('span', { class: 'mdp-cap' }, cap), el);
+  const arrow = () => h('span', { class: 'mdp-arrow' }, '→');
+  const node = h('div', { class: 'mdp', 'aria-hidden': 'true' }, col('In line', lanes.wait), arrow(), col('The model', lanes.run, 'mdp-mid'), arrow(), col('Done', lanes.done));
+  const chips = new Map();
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
+  function update(d) {
+    if (!d || !d.known) return;
+    const was = new Map();
+    for (const [k, el] of chips) if (el.isConnected) was.set(k, el.getBoundingClientRect());
+    const seen = new Set(), fresh = new Set();
+    const put = (r, where, state, n, extra) => {
+      const key = r.key != null ? `k${r.key}` : `${state}${n}`;
+      let el = chips.get(key);
+      if (!el) { el = h('div', {}); chips.set(key, el); fresh.add(key); }
+      seen.add(key);
+      el.className = `mdp-chip ${TONE[r.who] || 'msg'} ${state}`;
+      el.style.setProperty('--age', String(n));
+      el.replaceChildren(h('span', { class: 'mdp-dot' }), h('span', { class: 'mdp-who' }, r.agent || SHORT[r.who] || 'Message'), ...extra);
+      if (where.children[n] !== el) where.insertBefore(el, where.children[n] || null);
+    };
+    (d.waiting || []).slice(0, 6).forEach((r, n) => put(r, lanes.wait, 'wait', n, [h('span', { class: 'mdp-t' }, secs(r.seconds))]));
+    const running = (d.running || []).slice(0, 2);
+    running.forEach((r, n) => put(r, lanes.run, 'run', n, [h('span', { class: 'mdp-t' }, secs(r.seconds)),
+      h('span', { class: 'mdp-pips' }, ...PHASES.map((p) => h('span', { class: p === r.phase ? 'now' : PHASES.indexOf(p) < PHASES.indexOf(r.phase) ? 'on' : '' }))),
+      h('span', { class: 'mdp-phase' }, r.phase || 'working')]));
+    (d.recent || []).slice(0, 5).forEach((r, n) => put(r, lanes.done, 'done', n, [h('span', { class: 'mdp-t' }, r.status === 'stopped' ? 'stopped' : secs(r.seconds || 0))]));
+    for (const [k, el] of chips) if (!seen.has(k)) { el.remove(); chips.delete(k); }
+    lanes.run.classList.toggle('busy', running.length > 0);
+    lanes.run.classList.toggle('off', !!d.off);
+    lanes.run.dataset.idle = d.off ? 'off' : 'idle';
+    if (running[0]) lanes.run.dataset.tone = TONE[running[0].who] || 'msg';
+    if (still()) return;
+    for (const [k, el] of chips) {                      // each chip glides from where it was to where it is now
+      const a = was.get(k), b = el.getBoundingClientRect();
+      if (fresh.has(k)) el.animate([{ opacity: 0, transform: 'translateX(-14px) scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: 'ease-out' });
+      else if (a && (Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1)) {
+        el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: 700, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+    }
+  }
+  return { node, update };
+}
+
 // The Models page's card: asks every few seconds while the page shows. Returns { node, stop }.
 export function queueCard() {
   const body = h('div', { class: 'mdq' }, h('p', { class: 'when' }, 'Loading…'));
+  const pipe = pipeline();
   const node = h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, h('div', { class: 'card' }, h('h2', {}, 'The model now'),
-    h('p', { class: 'when' }, 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last. A long reply holds the others until it ends.'), body));
+    h('p', { class: 'when' }, 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last. A long reply holds the others until it ends.'), pipe.node, body));
   let alive = true, timer = null;
-  const show = (d) => body.replaceChildren(...queueRows(d, { lately: 8, took: show }));
+  const show = (d) => { pipe.update(d); body.replaceChildren(...queueRows(d, { lately: 8, took: show })); };
   async function look() {
     if (!alive) return;
     if (document.visibilityState === 'visible' && node.isConnected) {
@@ -70,7 +123,7 @@ export function queueCard() {
       if (!alive) return;
       if (!document.querySelector('.ask-panel')) show(d);      // not under an open "Stop this request?"
     }
-    timer = setTimeout(look, 4000);
+    timer = setTimeout(look, 2500);
   }
   timer = setTimeout(look, 0);
   return { node, stop: () => { alive = false; clearTimeout(timer); } };

@@ -249,8 +249,10 @@ def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False, s
         out["who"] = r.get("who") if r.get("who") in _KINDS else "person"
         if names and r.get("agent"):
             out["agent"] = str(r["agent"])[:60]
-        if stop and isinstance(r.get("id"), int) and "ended" not in r:
-            out["id"] = r["id"]
+        if isinstance(r.get("id"), int):
+            out["key"] = r["id"]                 # the same request from the line to done: the page moves it along
+            if stop and "ended" not in r:
+                out["id"] = r["id"]
         return out
 
     rows = lambda v: [r for r in (v or []) if isinstance(r, dict)]

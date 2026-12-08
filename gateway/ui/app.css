@@ -4305,3 +4305,44 @@ button.run-row { cursor: pointer; }
 .sp-todo h3 { margin: 0 0 6px; font-size: var(--t-md, 1.05rem); }
 .sp-todo p { margin: 0 0 8px; }
 .sp-todo .row { margin-top: 10px; }
+
+/* The model's pipeline (8 Dec; model-queue.js pipeline): chips in their kind's colour move from the line into the model
+   and out to done, where the colour drains and older ones fade. */
+.mdp { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.15fr) auto minmax(0, 1fr); gap: 10px; align-items: stretch; margin: 12px 0 16px; }
+.mdp-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mdp-cap { font-size: var(--t-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.mdp-arrow { align-self: center; margin-top: 18px; color: var(--muted); }
+.mdp-lane { position: relative; flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 92px; padding: 10px; border: 1px dashed var(--line); border-radius: var(--r-ctl); overflow: hidden; }
+.mdp-wait:empty::after, .mdp-done:empty::after, .mdp-run:empty::after { content: 'empty'; margin: auto; color: var(--muted); font-size: var(--t-sm); opacity: .6; }
+.mdp-run:empty::after { content: attr(data-idle); opacity: .8; }
+.mdp-run { border-style: solid; justify-content: center; align-items: center; --c: var(--ok); }
+.mdp-run[data-tone="spk"] { --c: var(--accent); } .mdp-run[data-tone="job"] { --c: var(--warn-ink); }
+.mdp-run.busy { border-color: color-mix(in srgb, var(--c) 60%, var(--line)); box-shadow: inset 0 0 28px color-mix(in srgb, var(--c) 14%, transparent); }
+.mdp-run.busy::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--c) 22%, transparent) 50%, transparent 70%); background-size: 220% 100%; animation: mdp-sweep 2.4s linear infinite; }
+@keyframes mdp-sweep { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.mdp-chip { --c: var(--ok); position: relative; display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 11px; border-radius: 999px; font-size: var(--t-sm);
+  background: color-mix(in srgb, var(--c) 16%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  transition: filter 2.6s ease, opacity 2.6s ease; }
+.mdp-chip.spk { --c: var(--accent); } .mdp-chip.job { --c: var(--warn-ink); }
+.mdp-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+.mdp-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdp-t { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--t-xs); }
+.mdp-chip.run { flex-wrap: wrap; justify-content: center; row-gap: 6px; padding: 10px 16px; border-radius: var(--r-ctl); font-weight: 600; animation: mdp-pulse 2s ease-in-out infinite; }
+.mdp-chip.run .mdp-t { margin-left: 0; }
+@keyframes mdp-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 45%, transparent); } 50% { box-shadow: 0 0 0 7px transparent; } }
+.mdp-pips { flex-basis: 100%; display: flex; justify-content: center; gap: 4px; }
+.mdp-pips span { width: 22px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--c) 22%, transparent); }
+.mdp-pips .on { background: var(--c); }
+.mdp-pips .now { background: var(--c); animation: mdp-blink 1s ease-in-out infinite; }
+@keyframes mdp-blink { 50% { opacity: .35; } }
+.mdp-phase { flex-basis: 100%; text-align: center; font-weight: 400; font-size: var(--t-xs); color: var(--muted); }
+.mdp-chip.done { filter: grayscale(1); opacity: calc(.8 - var(--age, 0) * .14); }
+.mdp-chip.done .mdp-dot { box-shadow: none; }
+@media (max-width: 560px) {
+  .mdp { grid-template-columns: 1fr; }
+  .mdp-arrow { margin: 0; justify-self: center; transform: rotate(90deg); }
+  .mdp-lane { min-height: 56px; }
+}
+@media (prefers-reduced-motion: reduce) { .mdp-run.busy::before, .mdp-chip.run, .mdp-pips .now { animation: none; } .mdp-chip { transition: none; } }
+[data-anim="off"] .mdp-run.busy::before, [data-anim="off"] .mdp-chip.run, [data-anim="off"] .mdp-pips .now { animation: none; }

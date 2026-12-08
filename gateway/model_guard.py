@@ -1081,7 +1081,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                         "seconds": round(time.monotonic() - began, 1), **record}
                 if was.get("first"):             # how long the model read the prompt before its first word
                     line["first_s"] = round(was["first"] - began, 1)
-                recent.append({"ended": time.time(), **{k: line.get(k) for k in (
+                recent.append({"id": ticket, "ended": time.time(), **{k: line.get(k) for k in (
                     "who", "agent", "waited_s", "seconds", "first_s", "prompt_tokens", "completion_tokens", "status")}})
                 del recent[:-RECENT]
                 log(json.dumps(line), flush=True)

@@ -37,6 +37,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const done = await mq.locator('.mdq-done').allTextContents();
   ok(done.length === 2 && /Gary's agent · a message.*9 s · waited 85 s/.test(done[0]) && /Household · a scheduled job.*2 min, 2 min of it reading/.test(done[1]), `${n}: lately: what each took and waited (${done.join(' | ')})`);
   ok(await mq.locator('.mdq-done.slow').count() === 1, `${n}: the long one stands out`);
+  // The pipeline: the same queue as a picture; the running chip in its kind's colour, done ones drained of colour.
+  ok(await mq.locator('.mdp-wait .mdp-chip').count() === 2 && await mq.locator('.mdp-run .mdp-chip.run.job').count() === 1 && await mq.locator('.mdp-done .mdp-chip.done').count() === 2, `${n}: the pipeline: two in line, one in the model, two done`);
+  ok(await mq.locator('.mdp-done .mdp-chip').first().evaluate((el) => getComputedStyle(el).filter.includes('grayscale')) && await mq.locator('.mdp-pips .now').count() === 1, `${n}: done ones lose their colour; the phase it is at is lit`);
+  ok(await mq.locator('.mdp').getAttribute('aria-hidden') === 'true', `${n}: the picture is not read out (the rows say it)`);
   await mq.screenshot({ path: `${OUT}/models-queue-${n}.png` });
   // Stop: on what runs and on each one waiting, asked first; then it is gone from the card.
   ok(await mq.locator('.mdq-stop').count() === 3 && await mq.getByRole('button', { name: 'Stop Household: a scheduled job' }).isVisible(), `${n}: Stop on the running one and on each one in line`);
