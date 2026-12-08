@@ -115,7 +115,7 @@ _CAPS = (
                ("GET /api/v2/metrics", "PUT /api/v2/metrics")),
     Capability("models", LOGOS, "Reload or unload models on the model server, set its hardware, see every "
                "agent's model spend and the power cost, and run the weekly model tests and approve a switch they propose.",
-               ("POST /api/v2/models/local/{action}", "GET /api/v2/models/local-cost", "PUT /api/v2/models/local-cost",
+               ("POST /api/v2/models/local/{action}", "POST /api/v2/models/queue/stop", "GET /api/v2/models/local-cost", "PUT /api/v2/models/local-cost",
                 "GET /api/v2/models/pc", "PUT /api/v2/models/pc", "POST /api/v2/models/pc/{action}",
                 "GET /api/v2/models/testing-ground", "PUT /api/v2/models/testing-ground",
                 "POST /api/v2/models/testing-ground/proposal/{action}", "GET /api/v2/models/testing-ground/results/{name}")),

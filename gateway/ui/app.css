@@ -4294,3 +4294,4 @@ button.run-row { cursor: pointer; }
 .mdq-done.slow .w-meta, .mdq-run.slow .w-meta { color: var(--warn-ink); }
 .mdq .w-row { flex-wrap: wrap; row-gap: 0; padding: 4px 0; }
 .mdq .w-meta { margin-left: auto; }
+.mdq-stop { flex: none; }

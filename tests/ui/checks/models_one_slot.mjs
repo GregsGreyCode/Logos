@@ -38,6 +38,15 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(done.length === 2 && /Gary's agent · a message.*9 s · waited 85 s/.test(done[0]) && /Household · a scheduled job.*2 min, 2 min of it reading/.test(done[1]), `${n}: lately: what each took and waited (${done.join(' | ')})`);
   ok(await mq.locator('.mdq-done.slow').count() === 1, `${n}: the long one stands out`);
   await mq.screenshot({ path: `${OUT}/models-queue-${n}.png` });
+  // Stop: on what runs and on each one waiting, asked first; then it is gone from the card.
+  ok(await mq.locator('.mdq-stop').count() === 3 && await mq.getByRole('button', { name: 'Stop Household: a scheduled job' }).isVisible(), `${n}: Stop on the running one and on each one in line`);
+  await mq.getByRole('button', { name: 'Stop Household: a scheduled job' }).click(); await page.waitForTimeout(400);
+  ok(/Stop this request\?/.test(await page.evaluate(() => document.body.innerText)) && /answers only “Stopped.”/.test(await page.evaluate(() => document.body.innerText)), `${n}: it asks first, and says what happens`);
+  await page.getByRole('button', { name: 'Stop', exact: true }).last().click(); await page.waitForTimeout(700);
+  const post = (b) => fetch(`http://127.0.0.1:${process.env.PORT || 8779}/__queue`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+  ok(JSON.stringify((await post({})).stopped) === '[7]', `${n}: the request's id is sent`);
+  ok(await mq.locator('.mdq-run').count() === 0 && /Idle/.test(await mq.textContent()) && await mq.locator('.mdq-wait').count() === 2, `${n}: and it is gone from the card`);
+  await post({ reset: true });
   ok(/Its settings are in config\.yaml on that PC/.test(body) && !/Changes to config\.yaml need llama-swap restarted/.test(body), `${n}: one line on where the settings are; the restart rule folded away`);
   await page.locator('section[aria-label^="Local model on"] .config-note .st-info').click();
   body = await page.evaluate(() => document.body.innerText);

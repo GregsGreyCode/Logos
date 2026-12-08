@@ -970,7 +970,7 @@ async def handle_get(request: web.Request) -> web.Response:
         return web.json_response(await timers_api.listing_for(request))
     if kind.id == "queue":                           # an admin kind (_kind_for): the agents' names are shown
         from gateway import dashboard_api
-        got = await dashboard_api.model_queue(request, True)
+        got = await dashboard_api.model_queue(request, True, rbac.is_admin(_who(request), "models"))
         busy, line = len(got.get("running") or []), len(got.get("waiting") or [])
         return web.json_response({"state": "ok", **got, "summary": "" if not got.get("known") else
                                   (f"{line} waiting" if line else "busy" if busy else "idle")})

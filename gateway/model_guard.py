@@ -61,6 +61,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
        "transfer-encoding", "upgrade", "host", "content-length"}
 HEALTH_PATH = "/guard/health"
+CANCEL_PATH = "/guard/cancel"           # POST {"id"}: stop a running or waiting request (the dashboard; no sandbox may)
 # What the person reads when a reply cannot be written (story D2: the agent answers later by itself).
 OFF_MESSAGE = ("I can't answer right now: the AI computer is off. "
                "I'll reply here as soon as it's back on.")
@@ -182,6 +183,13 @@ class Loader:
             return "failed"
 
 
+def is_streamed(body: bytes) -> bool:
+    try:
+        return bool((json.loads(body or b"{}") or {}).get("stream"))
+    except (ValueError, AttributeError):
+        return False
+
+
 def model_of(body: bytes) -> str:
     try:
         return str((json.loads(body or b"{}") or {}).get("model") or "")
@@ -264,6 +272,34 @@ def agent_of(body: bytes) -> str:
         return ""
 
 
+STOP_SAID = "Stopped."        # the whole reply of a request someone stopped (8 Dec): said, shown, and the turn ends
+STOP_MEMORY = 120.0          # seconds the same request, sent again, gets that answer at once (hermes asks again)
+
+
+class Cancelled(Exception):
+    """A waiting request someone stopped (``Gate.cancel``)."""
+
+
+def stopped_body(model: str, stream: bool) -> bytes:
+    """A whole, well-formed reply that says only "Stopped.": the caller's turn ends instead of asking again."""
+    now = int(time.time())
+    if not stream:
+        return json.dumps({"id": "logos-stopped", "object": "chat.completion", "created": now, "model": model,
+                           "choices": [{"index": 0, "finish_reason": "stop",
+                                        "message": {"role": "assistant", "content": STOP_SAID}}],
+                           "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}).encode()
+    return stopped_tail(model, True, role=True)
+
+
+def stopped_tail(model: str, say: bool, role: bool = False) -> bytes:
+    """The end of a streamed reply that was stopped: "Stopped." when it had no answer yet, then its proper close."""
+    def piece(delta: dict, finish) -> bytes:
+        return b"data: " + json.dumps({"id": "logos-stopped", "object": "chat.completion.chunk", "created": int(time.time()),
+                                       "model": model, "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}).encode() + b"\n\n"
+    first = {**({"role": "assistant"} if role else {}), **({"content": STOP_SAID} if say else {})}
+    return (piece(first, None) if first else b"") + piece({}, "stop") + b"data: [DONE]\n\n"
+
+
 class Gate:
     """At most ``slots`` requests at once, and only while their estimated tokens fit ``window()``.
 
@@ -283,6 +319,7 @@ class Gate:
         self.cond = threading.Condition()
         self.running = {}                 # ticket -> tokens
         self.waiting = []                 # (priority, seq, tokens, since, whose)
+        self.cancelled = set()            # seq of waiting requests someone stopped
         self.seq = itertools.count()
         self.stats = {"served": 0, "queued": 0, "waited_total": 0.0, "waited_max": 0.0, "forced": 0}
 
@@ -315,6 +352,11 @@ class Gate:
             self.waiting.append(me)
             queued = False
             while True:
+                if me[1] in self.cancelled:
+                    self.cancelled.discard(me[1])
+                    self.waiting.remove(me)
+                    self.cond.notify_all()
+                    raise Cancelled()
                 waited = self.clock() - me[3]
                 forced = waited >= limit
                 if self._line()[0] is me and (
@@ -338,6 +380,15 @@ class Gate:
             self.cond.notify_all()
             return me[1], waited, forced
 
+    def cancel(self, seq: int) -> bool:
+        """Take a waiting request out of the line (its ``enter`` raises :class:`Cancelled`). False: not waiting."""
+        with self.cond:
+            if not any(w[1] == seq for w in self.waiting):
+                return False
+            self.cancelled.add(seq)
+            self.cond.notify_all()
+            return True
+
     def leave(self, ticket) -> None:
         with self.cond:
             self.running.pop(ticket, None)
@@ -355,7 +406,7 @@ class Gate:
             return {"slots": self.slots, "server_slots": self.room, "running": len(self.running),
                     "waiting": len(self.waiting),
                     # in the order they will go: who (speaker, person, scheduled) and how long so far
-                    "line": [{"who": WHO.get(w[0], "person"), "seconds": round(now - w[3]), "agent": w[4],
+                    "line": [{"id": w[1], "who": WHO.get(w[0], "person"), "seconds": round(now - w[3]), "agent": w[4],
                               "est_tokens": w[2]} for w in self._line()],
                     "tokens_running": sum(self.running.values()), "window": int(self.window() or 0),
                     "served": s["served"], "queued": s["queued"], "forced": s["forced"],
@@ -368,7 +419,7 @@ def doing_view(d: dict, now: float) -> dict:
     ``reading`` (the model reads the prompt: no word back yet), ``thinking`` or ``answering``."""
     watch = d.get("watch")
     phase = "reading" if not d.get("first") else "answering" if watch is not None and watch.answer else "thinking"
-    return {"who": d["who"], "agent": d["agent"], "seconds": round(now - d["since"]), "est_tokens": d["est_tokens"],
+    return {"id": d.get("id"), "who": d["who"], "agent": d["agent"], "seconds": round(now - d["since"]), "est_tokens": d["est_tokens"],
             "waited_s": d["waited_s"], "phase": phase}
 
 
@@ -762,6 +813,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     # the last RECENT finished ones. Whose (the agent's name), what kind, how long and how big: never text.
     doing: dict = {}
     recent: list = []
+    stopped: dict = {}                      # body key -> when someone stopped it (STOP_MEMORY)
     options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0}
     gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump)
     warmer = Warmer(warm_every, warm_idle)
@@ -865,6 +917,45 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             self._write(body)
             self.close_connection = True
 
+        def _cancel(self) -> None:
+            """POST /guard/cancel {"id": n} (8 Dec): stop the request with that id, running or waiting. The model
+            server stops writing when its connection closes; the caller gets "Stopped." as the whole reply."""
+            try:
+                wanted = int((json.loads(self._body() or b"{}") or {}).get("id"))
+            except (ValueError, TypeError, AttributeError):
+                wanted = -1
+            d = doing.get(wanted)
+            if d is not None:
+                d["stop"] = True
+                try:
+                    if d.get("sock") is not None:
+                        d["sock"].shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                done = "running"
+            else:
+                done = "waiting" if gate.cancel(wanted) else ""
+            if done:
+                print(f"request {wanted} stopped by hand ({done})", flush=True)
+            out = json.dumps({"stopped": bool(done), "was": done}).encode()
+            self.send_response(200 if done else 404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self._write(out)
+
+        def _stopped(self, model: str, stream: bool) -> None:
+            """The whole "Stopped." reply, to a caller that has had nothing yet."""
+            out = stopped_body(model, stream)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self._write(out)
+            self.close_connection = True
+
         def _health(self) -> None:
             # Tests the model server's connection (a few seconds at most), so agents waiting for
             # it and the dashboard learn when it is back without sending a model request.
@@ -926,6 +1017,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     return self._health()
                 except (BrokenPipeError, ConnectionResetError):
                     return None                     # the caller gave up (see _health)
+            if self.command == "POST" and self.path == CANCEL_PATH:
+                return self._cancel()
             body = self._body()
             full, short = body, False
             if self.command == "POST":
@@ -947,10 +1040,27 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             # does not wait for its warm-up: it does not read it.
             spoken = warmer.saw(full, self.headers.get("Authorization"), self.path)
             held = warmer.hold(spoken) if spoken and not short else 0.0
-            ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None, whose)
+            model, streamed = model_of(body), is_streamed(body)
+            now = time.monotonic()
+            for k in [k for k, at in stopped.items() if now - at > STOP_MEMORY]:
+                stopped.pop(k, None)
+            if self._key in stopped:                 # the request someone stopped, sent again: the same answer
+                warmer.ended()
+                return self._stopped(model, streamed)
+            try:
+                ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None, whose)
+            except Cancelled:                        # stopped while it waited its turn
+                stopped[self._key] = time.monotonic()
+                warmer.ended()
+                log(json.dumps({"event": "chat", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "who": self._who,
+                                **({"agent": whose} if whose else {}), "est_tokens": tokens, "status": "stopped",
+                                "seconds": 0.0}), flush=True)
+                return self._stopped(model, streamed)
             began, alongside = time.monotonic(), len(gate.running) - 1
-            self._doing = doing[ticket] = {"since": began, "who": self._who, "agent": whose, "est_tokens": tokens,
-                                           "waited_s": round(waited, 1), "first": None, "watch": None}
+            self._doing = doing[ticket] = {"id": ticket, "since": began, "who": self._who, "agent": whose,
+                                           "est_tokens": tokens, "waited_s": round(waited, 1), "first": None,
+                                           "watch": None, "sock": None, "stop": False, "sent": False,
+                                           "model": model, "stream": streamed}
             record = {"speaker": True, **({"held_s": round(held, 1)} if held >= 0.1 else {})} if spoken else {}
             if short:
                 record["short"] = True
@@ -991,6 +1101,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     return {"status": "model_off"}
                 conn = http.client.HTTPConnection(host, port)
                 conn.sock = sock
+                mine = getattr(self, "_doing", None) if is_chat(self.command, self.path) else None
+                if mine is not None:
+                    mine["sock"] = sock              # POST /guard/cancel closes it: the model server stops writing
                 try:
                     sock.settimeout(read_timeout)
                     headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
@@ -1021,9 +1134,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                              if length is None and resp.status == 200 and is_chat(self.command, self.path) and loop_ratio > 0
                              else None)
                     live_id = next(live_ids)
-                    mine = getattr(self, "_doing", None)
-                    if mine is not None and is_chat(self.command, self.path):
-                        mine["first"], mine["watch"] = mine["first"] or time.monotonic(), watch
+                    if mine is not None:
+                        mine["first"], mine["watch"], mine["sent"] = mine["first"] or time.monotonic(), watch, True
                     if watch is not None:
                         live[live_id] = {"since": time.monotonic(), "who": getattr(self, "_who", "person"), "watch": watch}
                     try:
@@ -1031,9 +1143,27 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     finally:
                         live.pop(live_id, None)
                 except (OSError, http.client.HTTPException):
+                    if mine is not None and mine["stop"]:
+                        return self._end_stopped(mine)
                     return {"status": "dropped"}   # either side went away; closing both is all there is to do
                 finally:
                     conn.close()
+
+        def _end_stopped(self, mine: dict) -> dict:
+            """Someone stopped this request: the caller gets "Stopped." (or its answer so far, properly closed)."""
+            stopped[getattr(self, "_key", "")] = time.monotonic()
+            self.close_connection = True
+            try:
+                if not mine["sent"]:
+                    self._stopped(mine["model"], mine["stream"])
+                elif mine["stream"]:
+                    watch = mine.get("watch")
+                    end = stopped_tail(mine["model"], say=not (watch is not None and watch.answer))
+                    self.wfile.write(b"%x\r\n%s\r\n0\r\n\r\n" % (len(end), end))
+                    self.wfile.flush()
+            except OSError:
+                pass
+            return {"status": "stopped"}
 
         def _stream(self, resp, chunk, length, watch, tail):
             """Copy the reply to the caller as it comes; cut it if its thinking loops (F33)."""
@@ -1051,6 +1181,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                           f"{loop_window} characters, {watch.chars} streamed)", flush=True)
                     return {"status": "loop_cut", "loop_ratio": round(watch.worst, 1), "chars": watch.chars}
                 chunk = resp.read1(65536)
+            mine = getattr(self, "_doing", None)
+            if mine is not None and mine.get("stop"):          # its connection was closed by /guard/cancel
+                return self._end_stopped(mine)
             if length is None:
                 self.wfile.write(b"0\r\n\r\n")
             extra = {"loop_ratio": round(watch.worst, 1)} if watch is not None and watch.worst else {}

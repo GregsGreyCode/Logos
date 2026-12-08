@@ -237,11 +237,12 @@ FAKE['/api/v2/models'] = {'month': 'November', 'paid_providers': [], 'agents': [
              'services': [{'name': 'Model gateway', 'up': True, 'what': ''}, {'name': 'Model guard', 'up': True, 'what': ''}], 'sandboxes': {}}}
 # 4 Dec: one reply at a time; the PC still reports 3 slots (the warning), two in line, each agent's context.
 # 8 Dec: what has the model now, who waits and what held it lately (gateway/ui/model-queue.js); POST /__queue sets it.
-FAKE['/api/v2/models/queue'] = {'known': True, 'off': False, 'one_at_a_time': True, 'names': True,
-  'running': [{'who': 'scheduled', 'agent': 'Household', 'seconds': 95, 'phase': 'reading', 'est_tokens': 34700, 'waited_s': 0}],
-  'waiting': [{'who': 'speaker', 'agent': 'Household', 'seconds': 3, 'est_tokens': 9000}, {'who': 'person', 'agent': "Gary's agent", 'seconds': 200, 'est_tokens': 35000}],
+FAKE['/api/v2/models/queue'] = {'known': True, 'off': False, 'one_at_a_time': True, 'names': True, 'can_stop': True,
+  'running': [{'id': 7, 'who': 'scheduled', 'agent': 'Household', 'seconds': 95, 'phase': 'reading', 'est_tokens': 34700, 'waited_s': 0}],
+  'waiting': [{'id': 8, 'who': 'speaker', 'agent': 'Household', 'seconds': 3, 'est_tokens': 9000}, {'id': 9, 'who': 'person', 'agent': "Gary's agent", 'seconds': 200, 'est_tokens': 35000}],
   'recent': [{'who': 'person', 'agent': "Gary's agent", 'ended': int(datetime.datetime.now().timestamp()) - 120, 'seconds': 8.7, 'first_s': 1.2, 'waited_s': 84.8, 'status': 200},
              {'who': 'scheduled', 'agent': 'Household', 'ended': int(datetime.datetime.now().timestamp()) - 200, 'seconds': 127.1, 'first_s': 119.0, 'waited_s': 0, 'status': 200}]}
+_QUEUE_START, QUEUE_STOPPED = json.dumps(FAKE['/api/v2/models/queue']), []
 FAKE['/api/v2/models/local'] = {'can_change': True, 'queue': {'waiting': 2, 'running': 1, 'slots': 1, 'server_slots': 3,
                                                        'line': [{'who': 'speaker', 'seconds': 3}, {'who': 'scheduled', 'seconds': 200}]},
   'speed': {'alone': {'replies': 12, 'median_seconds': 9.5, 'median_tokens_per_s': 64}, 'shared': {'replies': 0}, 'queued': 1, 'longest_wait_s': 4},
@@ -1564,6 +1565,13 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/__job_edits': JOB_EDITS.clear(); return self.send(200, b'{}', 'application/json')
+        if p == '/api/v2/models/queue/stop':                   # 8 Dec: Stop on a running or waiting request
+            q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))
+            for k in ('running', 'waiting'): q[k] = [r for r in q[k] if r.get('id') != body.get('id')]
+            return self.send(200, json.dumps({'stopped': True, **q}).encode(), 'application/json')
+        if p == '/__queue':                                     # what was stopped; {reset: true} puts the queue back
+            if body.get('reset'): FAKE['/api/v2/models/queue'] = json.loads(_QUEUE_START); QUEUE_STOPPED.clear()
+            return self.send(200, json.dumps({'stopped': list(QUEUE_STOPPED)}).encode(), 'application/json')
         if p in ('/__spotify', '/api/v2/spotify/connect', '/api/v2/spotify/control'):
             code, out = spotify_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/notifications/read' and body.get('all') is True:     # Mark all read (8 Dec): everything up to now

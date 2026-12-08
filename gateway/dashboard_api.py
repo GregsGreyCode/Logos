@@ -2392,17 +2392,37 @@ async def handle_model_progress(request: web.Request) -> web.Response:
 async def handle_model_queue(request: web.Request) -> web.Response:
     """GET /api/v2/models/queue — what has the model now, who waits and what held it lately (8 Dec; the Models page
     and the Model queue widget). Any signed-in person; the agents' names only for whoever manages the models."""
-    return web.json_response(await model_queue(request, rbac.is_admin(_user(request), "models")))
+    admin = rbac.is_admin(_user(request), "models")
+    return web.json_response(await model_queue(request, admin, admin))
 
 
-async def model_queue(request: web.Request, names: bool) -> dict:
+@rbac.require_admin("models", who=lambda r: _user(r))
+async def handle_model_queue_stop(request: web.Request) -> web.Response:
+    """POST /api/v2/models/queue/stop {"id"} — stop a running or waiting request (8 Dec: a long turn asked at the
+    house speaker could not be stopped). Whoever manages the models. The agent's turn ends with "Stopped."."""
+    from gateway import model_gateway, model_server
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    try:
+        wanted = int((await request.json()).get("id"))
+    except Exception:
+        return web.json_response({"error": "bad_request", "message": "Which request?"}, status=400)
+    if runtime is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    url = f"http://{model_gateway.ModelGateway(runtime).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
+    done = await asyncio.to_thread(model_server.queue_stop, runtime.runner.http, url, wanted)
+    logger.info("models: request %s %s by %s", wanted, "stopped" if done else "not stopped (already ended)",
+                _user(request).get("username"))
+    return web.json_response({"stopped": done, **(await model_queue(request, True, True))})
+
+
+async def model_queue(request: web.Request, names: bool, stop: bool = False) -> dict:
     """The model's queue now (gateway/model_server.py ``queue_now``); ``{"known": False}`` when it cannot be read."""
     from gateway import model_gateway, model_server
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
         return {"known": False}
     url = f"http://{model_gateway.ModelGateway(runtime).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
-    got = await asyncio.to_thread(model_server.queue_now, runtime.runner.http, url, names)
+    got = await asyncio.to_thread(model_server.queue_now, runtime.runner.http, url, names, stop)
     return {"known": True, **got} if got is not None else {"known": False}
 
 
@@ -3510,6 +3530,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/models/local", handle_local_model)
     app.router.add_get("/api/v2/models/progress", handle_model_progress)
     app.router.add_get("/api/v2/models/queue", handle_model_queue)
+    app.router.add_post("/api/v2/models/queue/stop", handle_model_queue_stop)
     app.router.add_get("/api/v2/advisor", handle_advisor)
     app.router.add_post("/api/v2/advisor/ask", require_csrf(handle_advisor_ask))
     app.router.add_post("/api/v2/advisor/local", require_csrf(handle_advisor_local))

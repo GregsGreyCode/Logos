@@ -996,3 +996,72 @@ def test_health_says_what_has_the_model_and_what_held_it_lately(guard):
     assert done["agent"] == "Household" and done["who"] == "person" and done["status"] == 200
     assert done["seconds"] >= 0 and done["first_s"] >= 0 and done["ended"] > 0
     assert soul not in json.dumps(h)                 # names and numbers, never text
+
+
+# ── 8 Dec: stopping a request by hand (POST /guard/cancel), running or waiting ──
+
+def _ask(port, body, timeout=5):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    conn.request("POST", "/v1/chat/completions", body=json.dumps(body), headers={"Content-Type": "application/json"})
+    return conn
+
+
+def _guard(port, method="GET", path="/guard/health", body=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.request(method, path, body=json.dumps(body) if body is not None else None)
+    r = c.getresponse()
+    return r.status, json.loads(r.read())
+
+
+def test_a_running_reply_is_stopped_and_properly_closed(guard):
+    Upstream.hold = threading.Event()
+    body = {"model": "qwen/q", "stream": True, "messages": [{"role": "user", "content": "long one"}]}
+    try:
+        r = _ask(guard, body).getresponse()
+        assert r.read1(100) == b"data: one\n\n"
+        running = _guard(guard)[1]["doing"]
+        assert len(running) == 1 and isinstance(running[0]["id"], int)
+        assert _guard(guard, "POST", "/guard/cancel", {"id": running[0]["id"]}) == (200, {"stopped": True, "was": "running"})
+        rest = r.read().decode()
+    finally:
+        Upstream.hold.set()
+        Upstream.hold = None
+    assert "data: two" not in rest                       # the model server's reply stopped coming
+    pieces = [json.loads(l[6:]) for l in rest.splitlines() if l.startswith("data: {")]
+    assert pieces[0]["choices"][0]["delta"] == {"content": "Stopped."}     # it had no answer yet: it says so
+    assert pieces[-1]["choices"][0]["finish_reason"] == "stop" and rest.rstrip().endswith("data: [DONE]")
+    for _ in range(40):
+        h = _guard(guard)[1]
+        if h["recent"]:
+            break
+        time.sleep(0.05)
+    assert h["doing"] == [] and h["recent"][-1]["status"] == "stopped" and h["queue"]["running"] == 0
+    # hermes asking again with the same request gets the same answer at once, and the model is not asked
+    Upstream.seen.clear()
+    again = _ask(guard, body).getresponse()
+    assert again.status == 200 and "Stopped." in again.read().decode() and Upstream.seen == []
+    assert _guard(guard, "POST", "/guard/cancel", {"id": 99999})[0] == 404
+
+
+def test_a_waiting_request_is_stopped_before_it_reaches_the_model(guard):
+    Upstream.hold = threading.Event()
+    try:
+        first = _ask(guard, {"model": "qwen/q", "stream": True, "messages": [{"role": "user", "content": "a"}]}).getresponse()
+        first.read1(100)
+        waiting = _ask(guard, {"model": "qwen/q", "messages": [{"role": "user", "content": "b"}]})
+        for _ in range(40):
+            line = _guard(guard)[1]["queue"]["line"]
+            if line:
+                break
+            time.sleep(0.05)
+        assert len(line) == 1
+        Upstream.seen.clear()
+        assert _guard(guard, "POST", "/guard/cancel", {"id": line[0]["id"]}) == (200, {"stopped": True, "was": "waiting"})
+        r = waiting.getresponse()
+        got = json.loads(r.read())
+        assert r.status == 200 and got["choices"][0]["message"]["content"] == "Stopped." and got["choices"][0]["finish_reason"] == "stop"
+        assert Upstream.seen == [] and _guard(guard)[1]["queue"]["waiting"] == 0
+    finally:
+        Upstream.hold.set()
+        Upstream.hold = None
+    first.read()

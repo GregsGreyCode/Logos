@@ -167,3 +167,23 @@ def test_the_queue_says_what_has_the_model_and_names_agents_only_when_asked():
     def down(url, timeout=10, **k):
         raise OSError("refused")
     assert model_server.queue_now(down, "u") is None
+
+
+def test_stopping_a_request_is_for_whoever_may_and_asks_the_guard():
+    # 8 Dec: ids only for whoever may stop; queue_stop posts the id to the guard's /guard/cancel.
+    from gateway import model_server
+    health = {"queue": {"slots": 1, "line": [{"id": 8, "who": "speaker", "seconds": 3}]},
+              "doing": [{"id": 7, "who": "scheduled", "seconds": 95, "phase": "reading"}],
+              "recent": [{"id": 5, "who": "person", "ended": 1.0, "seconds": 2.0}]}
+    http = lambda url, timeout=10, **k: json.dumps(health).encode()
+    plain = model_server.queue_now(http, "http://g/guard/health", names=True)
+    assert not plain["can_stop"] and "id" not in plain["running"][0] and "id" not in plain["waiting"][0]
+    mine = model_server.queue_now(http, "http://g/guard/health", names=True, stop=True)
+    assert mine["can_stop"] and mine["running"][0]["id"] == 7 and mine["waiting"][0]["id"] == 8 and "id" not in mine["recent"][0]
+    sent = []
+
+    def post(url, data=None, headers=None, timeout=10, **k):
+        sent.append((url, json.loads(data)))
+        return json.dumps({"stopped": True, "was": "running"}).encode()
+    assert model_server.queue_stop(post, "http://g/guard/health", 7) is True and sent == [("http://g/guard/cancel", {"id": 7})]
+    assert model_server.queue_stop(lambda *a, **k: (_ for _ in ()).throw(OSError("404")), "http://g/guard/health", 7) is False

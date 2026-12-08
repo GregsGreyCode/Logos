@@ -150,6 +150,15 @@ queues chat requests (`Gate` in `gateway/model_guard.py`):
   called **…**", `gateway/agent_rename.py`): `doing` and `recent` in `/guard/health`, and `agent` in
   each log line. Names and numbers only, never what was said. Whoever manages the models sees the
   agents' names; other people see the kind of work only.
+- **Stopping one (8 Dec).** A long turn asked at the house speaker could not be stopped. Whoever manages
+  the models gets a **Stop** button on the running request and on each one in line (the card and the
+  widget; `POST /api/v2/models/queue/stop`, the guard's `POST /guard/cancel {"id"}`). The guard closes
+  its connection to the model server, which stops writing, and gives the caller a whole, well-formed
+  reply that says only "Stopped." (after the answer so far, when it had begun), so the agent's turn
+  ends there; the same request sent again within two minutes gets that reply at once, without the
+  model. A waiting one never reaches the model. What the agent had already done in that turn (a
+  light switched, a note written) is not undone. No sandbox may call it (their policy allows only
+  `GET /guard/health`).
 
 **Measuring.** Each chat request is logged as one JSON line
 (`docker logs logos-model-guard | grep '"event": "chat"'`): who (person or scheduled), the

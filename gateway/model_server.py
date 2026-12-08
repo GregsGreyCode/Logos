@@ -233,10 +233,11 @@ QUEUE_RECENT = 12
 _KINDS = ("speaker", "person", "scheduled")
 
 
-def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False) -> Optional[dict]:
+def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False, stop: bool = False) -> Optional[dict]:
     """What has the model now, who waits for it and what held it lately (8 Dec, from the guard's ``/guard/health``),
     or None when the guard cannot be read. ``names``: with each agent's name (for whoever manages Logos; other
-    people see the kind of work only). Numbers and names, never what was said."""
+    people see the kind of work only). ``stop``: with each request's id, for :func:`queue_stop` (whoever manages
+    the models). Numbers and names, never what was said."""
     try:
         h = json.loads(http(guard_url, timeout=3)) or {}
     except Exception:
@@ -248,6 +249,8 @@ def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False) -
         out["who"] = r.get("who") if r.get("who") in _KINDS else "person"
         if names and r.get("agent"):
             out["agent"] = str(r["agent"])[:60]
+        if stop and isinstance(r.get("id"), int) and "ended" not in r:
+            out["id"] = r["id"]
         return out
 
     rows = lambda v: [r for r in (v or []) if isinstance(r, dict)]
@@ -259,7 +262,19 @@ def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False) -
             # newest first: what each took, how long of that the model read the prompt, and how long it had waited
             "recent": [row(r, ("ended", "seconds", "first_s", "waited_s", "prompt_tokens", "completion_tokens", "status"))
                        for r in reversed(rows(h.get("recent")))][:QUEUE_RECENT],
-            "names": bool(names)}
+            "names": bool(names), "can_stop": bool(stop)}
+
+
+def queue_stop(http: Callable[..., bytes], guard_url: str, request_id: Any) -> bool:
+    """Stop the running or waiting request with that id (the guard's ``POST /guard/cancel``): the model stops
+    writing and the agent's turn ends with "Stopped.". False: it had already ended, or the guard did not answer."""
+    try:
+        url = guard_url.rsplit("/", 1)[0] + "/cancel"
+        got = json.loads(http(url, data=json.dumps({"id": int(request_id)}).encode(),
+                              headers={"Content-Type": "application/json"}, timeout=5))
+        return bool(got.get("stopped"))
+    except Exception:
+        return False
 
 
 def speed(log_lines: List[str]) -> dict:

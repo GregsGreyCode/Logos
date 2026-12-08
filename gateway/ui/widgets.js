@@ -404,7 +404,12 @@ function music(d, expand, compact) {
 }
 
 // Model queue (8 Dec; model-queue.js): what has the model now, who waits, and (full) what held it lately.
-const queue = (d, expand, compact) => [h('div', { class: `mdq w-queue${compact ? ' compact' : ''}` }, ...queueRows(d, { compact, lately: 4 }))];
+function queue(d, expand, compact) {
+  const root = h('div', { class: `mdq w-queue${compact ? ' compact' : ''}` });
+  const show = (data) => { root.replaceChildren(...queueRows(data, { compact, lately: 4, took: (out) => { forget('/api/v2/widgets/queue'); show(out); } })); };
+  show(d);
+  return [root];
+}
 
 const DRAW = { timers, music, queue, marquee, agents: agentsToday, services, servers, proxmox, backups, adblock, playing, downloads, bookmarks, energy, network, cameras };
 
