@@ -559,6 +559,7 @@ export async function noticeboardView(root, rest, state) {
   if (rest[0] === 'log') return logView(root, state);
   const { feed, markRead, markAllRead, countNew, TYPES, urgent } = await import('./notify.js');
   const opened = new Set();                 // read during this visit (kept new-looking until the server agrees)
+  let lastItems = [];                       // the new ones drawn last, for Mark all read
   const readOne = async (i) => { opened.add(i.id); await markRead(i); countNew().then(setBadge).catch(() => {}); };
   const opens = new Set(), fresh = arrivals();
   let isNew = () => false, drawn = '';
@@ -575,7 +576,10 @@ export async function noticeboardView(root, rest, state) {
   const waitSec = h('section', { 'aria-label': 'Needs you', hidden: true }, needsLabel, waitingBox, needsBox);
   const caught = h('p', { class: 'feed-caught', hidden: true }, '✓ All caught up');
   const allRead = h('button', { type: 'button', class: 'nb-more-item feed-allread', role: 'menuitem', disabled: true, onclick: async () => {
-    allRead.disabled = true; await markAllRead(); load();
+    allRead.disabled = true;
+    await markAllRead(lastItems);
+    countNew().then(setBadge).catch(() => {});             // the bell too (8 Dec: it kept its number)
+    load();
   } }, 'Mark all read');
   const more = moreMenu([allRead, h('a', { class: 'nb-more-item', role: 'menuitem', href: '#/settings/notifications' }, 'Notification settings')]);
   const days = h('div', { class: 'feed-days' }, loading('rows', 6));
@@ -617,6 +621,7 @@ export async function noticeboardView(root, rest, state) {
       needsBox.replaceChildren(...needs.filter((i) => !asks(i)).map(row));
       caught.hidden = !!toDo || rest.some((i) => i.fresh);
       allRead.disabled = !items.some((i) => i.fresh);        // nothing new: nothing to mark
+      lastItems = items.filter((i) => i.fresh);
       // By day, newest first.
       const groups = [];
       for (const i of rest) {

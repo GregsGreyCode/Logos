@@ -41,5 +41,13 @@ ok(await msg.getAttribute('aria-expanded') === 'false', 'a second tap closes it'
 await page.locator('.nb-more-btn').tap(); await page.waitForTimeout(200);       // under ⋯ (30 Nov)
 await page.locator('.feed-allread').tap(); await page.waitForTimeout(500);
 ok(posts.some((p) => p.includes('"all":true')), 'Mark all read');
+// 8 Dec: Mark all read did not clear unread chat messages (they stayed new) nor the bell's number.
+await page.waitForTimeout(1200);
+const freshMsgs = await page.locator('.notifications .feed-item.kind-chat.fresh').count();
+ok(freshMsgs === 0, `after Mark all read no message is still new (${freshMsgs})`);
+const bellAfter = await page.locator('.tab-badge').count() ? Number(await page.locator('.tab-badge').innerText() || 0) : 0;
+const needsLeft = await needsRows.count() + await page.locator('section[aria-label="Needs you"] .cards > .card').count();
+ok(bellAfter <= needsLeft, `the bell (${bellAfter}) counts only what still needs you (${needsLeft})`);
+ok((await page.evaluate(() => window.__mx.receipts || [])).length >= 2, 'the messages are marked read in Matrix too');
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);
 await browser.close();

@@ -1509,6 +1509,10 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/__job_edits': JOB_EDITS.clear(); return self.send(200, b'{}', 'application/json')
+        if p == '/api/v2/notifications/read' and body.get('all') is True:     # Mark all read (8 Dec): everything up to now
+            import time as _t
+            FAKE['/api/v2/notifications']['seen_until'] = _t.time(); FAKE['/api/v2/notifications']['read_ids'] = []
+            return self.send(200, json.dumps({'seen_until': FAKE['/api/v2/notifications']['seen_until'], 'read_ids': []}).encode(), 'application/json')
         if p == '/api/v2/speaker/tests/clips/delete':          # Settings › Speaker › Tests (7 Dec)
             SPEAKER_TESTS['clips'] = 0; return self.send(200, json.dumps(SPEAKER_TESTS).encode(), 'application/json')
         if p == '/__speaker_tests':

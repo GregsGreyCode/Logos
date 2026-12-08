@@ -139,7 +139,8 @@ export async function feed() {
   const chats = hidden.has('agent_messages') && hidden.has('speaker_chat') ? []
     : (await unreadFromAgents(agents).catch(() => [])).filter((i) => !hidden.has(i.speaker ? 'speaker_chat' : 'agent_messages'));
   const items = [...advisor, ...chats, ...brainByDay(outages(server.items || [])), ...between].sort((a, b) => b.ts - a.ts)
-    .map((i) => ({ ...i, fresh: !read.has(i.id) && (i.unread || i.ts > seen) }));
+    // Mark all read (8 Dec) holds for unread chat messages too: before, an unread one stayed new whatever was marked.
+    .map((i) => ({ ...i, fresh: !read.has(i.id) && i.ts > seen }));
   return { items, waiting: nb.waiting || [], seen, read };
 }
 
@@ -167,4 +168,20 @@ export async function markRead(item) {
   }
   await done;
 }
-export const markAllRead = () => api('/api/v2/notifications/read', { method: 'POST', body: { all: true } }).catch(() => {});
+// Everything read (8 Dec): the chat messages among ``items`` are also marked read in Matrix, up to the newest of each
+// room, so they clear in the chat and on the phone as a tap does.
+export async function markAllRead(items = []) {
+  const done = api('/api/v2/notifications/read', { method: 'POST', body: { all: true } }).catch(() => {});
+  const last = {};
+  for (const i of items) if (i.kind === 'chat' && i.room && i.event && (!last[i.room] || i.ts > last[i.room].ts)) last[i.room] = i;
+  if (Object.keys(last).length) {
+    try {
+      const c = await mx.get();
+      await Promise.all(Object.values(last).map((i) => {
+        const ev = c.getRoom(i.room)?.findEventById(i.event);
+        return ev ? c.sendReadReceipt(ev).catch(() => {}) : null;
+      }));
+    } catch (e) { /* the server keeps them read for Logos anyway */ }
+  }
+  await done;
+}
