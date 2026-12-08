@@ -127,7 +127,7 @@ The pieces, opened and joined, are a plain **tar**:
 1. `manifest.json`, first:
 
    ```json
-   {"format": 1, "logos": "1.0.20", "agent_image": "nousresearch/hermes-agent:v0.23.1",
+   {"format": 1, "logos": "2.0.0", "agent_image": "nousresearch/hermes-agent:v0.23.1",
     "created": 1796668800, "exported_by": "gary", "username": "ann", "display_name": "Ann",
     "agent": "ann", "agent_display_name": "Juno",
     "parts": [{"name": "brain", "file": "brain.bundle", "kind": "git-bundle", "what": "Its brain, with its history",

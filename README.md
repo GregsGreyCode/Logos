@@ -75,6 +75,12 @@ Household agent and walls between them. Setup is manual today; see [What you nee
   Birthdays, reminders and alerts, your own extra calendars, and dates found in email as suggestions.
 - **Lists.** Your own lists, and shared ones for the household, kept in Home Assistant (or by Logos
   for a household without it).
+<p align="center">
+  <img src="docs/images/readme/routines-desktop.png" alt="The Routines screen with All selected: routines that start when you say a phrase, each with its phrases, what it does and whose agent it belongs to, then the ready-made ones" width="72%">
+  &nbsp;
+  <img src="docs/images/readme/routines-phone.png" alt="The same Routines screen on a phone, one card for each routine" width="22%">
+</p>
+
 - **Morning briefing and routines.** A short message each morning. The Routines screen has every
   routine in one place: ones that run at a time, ready-made ones to switch on, and ones that start
   when you say a phrase. Ask an agent for a new one in your own words.
@@ -90,7 +96,12 @@ Household agent and walls between them. Setup is manual today; see [What you nee
   and can be searched by words or by meaning.
 - **Skills.** An agent writes down how it did something as a skill it can use again. The Skills
   screen shows them; you can share one into the household's library, after a privacy check, and
-  agents look there before writing a new one. There is no outside marketplace.
+  agents look there before writing a new one. A skill store (optional) is a catalogue of skills
+  you can read and add; an agent can ask for one from it but never adds one itself.
+
+<p align="center">
+  <img src="docs/images/readme/skills-desktop.png" alt="The Skills screen, In your home: a skill shared with the household and the skills each agent wrote, with how often each was used" width="60%">
+</p>
 
 ### The household
 
@@ -113,6 +124,15 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 - **Homelab widgets** (optional): services, Proxmox, backups, ad blocking, media, downloads,
   energy, network speed, cameras and bookmarks.
 - **Homelab alerts and daily changes** for the Household agent.
+
+<p align="center">
+  <img src="docs/images/readme/permissions-desktop.png" alt="Settings, Permissions: how strongly each rule holds, from Locked to Told, and for each area what every agent may do" width="72%">
+</p>
+<p align="center"><em>Permissions: what each agent may do in each area, and how strongly each rule holds.</em></p>
+
+<p align="center">
+  <img src="docs/images/readme/households-desktop.png" alt="Settings, Households: a household with its agent, its people, who is a household admin, and New household" width="60%">
+</p>
 
 <p align="center">
   <img src="docs/images/readme/widgets-desktop.png" alt="Optional homelab widgets on Home: backups, downloads, Proxmox guests, ad blocking, media now playing and bookmarks" width="60%">
@@ -182,6 +202,15 @@ repository, so the speaker cannot be set up from this repository alone.
   puts a check that starts failing in Notifications.
 - **What failed and why.** The Activity screen counts the requests that were not done, grouped by
   reason, against the period before. It asks no model and keeps none of what was said.
+
+<p align="center">
+  <img src="docs/images/readme/health-desktop.png" alt="Settings, Health: checks for backups, the model server, the disk, the agents, keys and passwords, the last update and the server, one failing and one warning" width="49%">
+  <img src="docs/images/readme/updates-desktop.png" alt="Settings, Updates: up to date, the last update, and recent updates with Go back" width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/images/readme/activity-desktop.png" alt="An agent's Activity screen: what was just done with Undo, and What failed and why, each reason counted against the day before" width="72%">
+</p>
 
 ## How it works
 
@@ -358,10 +387,16 @@ Logos stands on other people's open-source work:
 - **[SearXNG](https://github.com/searxng/searxng)**: web search.
 - **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)**, **[Piper](https://github.com/rhasspy/piper)**,
   **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** and
-  **[NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)**: speech.
+  **[NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)**: speech to text, the
+  agents' voices and the wake words.
 - **[Home Assistant](https://www.home-assistant.io)**: lights, lists and the speaker.
-- **[aiohttp](https://github.com/aio-libs/aiohttp)**, **[marked.js](https://github.com/markedjs/marked)**,
-  **[SQLite](https://www.sqlite.org)**, **[Tailwind CSS](https://tailwindcss.com)** and
-  **[Alpine.js](https://alpinejs.dev)**: the gateway and dashboard.
+- **[BGE small](https://huggingface.co/BAAI/bge-small-en-v1.5)** (BAAI): finding notes and documents by meaning.
+- **[py_webauthn](https://github.com/duo-labs/py_webauthn)**: fingerprint and face sign-in.
+- **[aiohttp](https://github.com/aio-libs/aiohttp)**, **[SQLite](https://www.sqlite.org)**,
+  **[Tailwind CSS](https://tailwindcss.com)** and **[Alpine.js](https://alpinejs.dev)**: the gateway and dashboard.
+- **[Inter](https://rsms.me/inter/)**, **[Nunito](https://github.com/googlefonts/nunito)**,
+  **[Space Grotesk](https://github.com/floriankarsten/space-grotesk)** and
+  **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the typefaces.
+- **[Playwright](https://playwright.dev)** and **[pytest](https://pytest.org)**: the tests.
 - **[Anthropic / Claude](https://www.anthropic.com)**: Claude wrote a large part of the code and
   this documentation.

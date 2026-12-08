@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "logos"
-version = "1.0.20"
+version = "2.0.0"
 description = "Logos: a home server for a household's AI agents, each in its own sandbox, with a shared brain, noticeboard and calendar"
 readme = "README.md"
 requires-python = ">=3.11"
