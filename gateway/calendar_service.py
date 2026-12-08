@@ -95,6 +95,14 @@ def same_thing(a: str, b: str) -> bool:
     return len(x & y) >= 2 and (x <= y or y <= x)
 
 
+def same_slot(a: str, b: str, a_start: Any = None, b_start: Any = None) -> bool:
+    """One sender's two emails about one appointment, titled differently ("Annual property inspection", "Property
+    inspection (agency)", 8 Dec): two naming words in common and the very same start time (not a whole day: two
+    deadlines on one date stay two things)."""
+    a_start, b_start = str(a_start or ""), str(b_start or "")
+    return len(a_start) > 10 and a_start == b_start and len(thing_words(a) & thing_words(b)) >= 2
+
+
 def same_event(a: str, b: str, a_start: Any = None, b_start: Any = None) -> bool:
     """An event already in the calendar is this one (7 Dec review): the same thing (see same_thing), and when one title
     is a single naming word ("Work", "Dentist") inside the other's longer one, at the same time too. "Work" and "Work
@@ -1797,9 +1805,12 @@ class Service:
                          "(no update_event), and do not message them about it.")}
 
     def propose_event(self, agent: str, calendar: str, title: str, start: str, end: str = "", location: str = "",
-                      notes: str = "", source: str = "", sender: str = "", energy: str = "") -> Dict[str, Any]:
-        """A draft for the person to confirm; straight into the calendar when it came by email from a sender they
-        trust (three of their own Yes taps). Checked exactly like add_event first."""
+                      notes: str = "", source: str = "", sender: str = "", energy: str = "",
+                      sure: bool = False) -> Dict[str, Any]:
+        """A date the agent found. ``sure`` (8 Dec: "the agents can add it in without me having to confirm, unless they
+        are unsure"; the tool's default): straight into the calendar, reported with Undo. Not sure: a draft for the
+        person to confirm, unless it came by email from a sender they trust (three of their own Yes taps). A calendar
+        marked Suggest only ever gets drafts. Checked exactly like add_event first."""
         person = self._owner(agent)
         self._full(agent, calendar, draft=True)
         self._not_birthdays(calendar)
@@ -1828,7 +1839,8 @@ class Service:
         lo, hi = ((dt.date.fromisoformat(day) + dt.timedelta(days=d)).isoformat() for d in (-7, 7))
         same = [r for r in self.drafts.run("SELECT * FROM drafts WHERE person = ? AND substr(start, 1, 10) BETWEEN ? AND ? "
                                            "AND status IN ('open', 'added', 'discarded')", (person, lo, hi))
-                if same_event(r["title"], title, r["start"], show(s, tz))
+                if (same_event(r["title"], title, r["start"], show(s, tz))
+                    or (address and r["sender"] == address and same_slot(r["title"], title, r["start"], show(s, tz))))
                 and (r["start"][:10] == day or (address and r["sender"] == address))
                 and not r["replaces"]]
         if same:
@@ -1912,14 +1924,17 @@ class Service:
                         (did, person, now, calendar, title, show(s, tz), e_txt, str(location or "")[:MAX_TEXT],
                          str(notes or "")[:MAX_TEXT], str(source or "")[:200], address, tag))
         self.log(f"{agent} propose_event {did}")
-        if address and self.drafts.trusted(person, address) and not self._suggest_only(agent, calendar):
+        trusted = bool(address and self.drafts.trusted(person, address))
+        if (sure or trusted) and not self._suggest_only(agent, calendar):
             added = self._add_draft(agent, did, automatic=True)
             return {"added": added, "automatic": True,
-                    "note": (f"Added straight away: {person} trusts {address}. Tell them in one line what was "
-                             f"added and from whom, and that they can undo it (undo_draft '{did}').")}
+                    "note": (f"ADDED to the calendar{f' ({person} trusts {address})' if trusted and not sure else ''}. "
+                             f"Tell them in one line what was added and from where, and that they can say undo "
+                             f"(undo_draft '{did}').")}
         return {"draft": self._draft_out(self.drafts.get(person, did), tz),
-                "note": (f"Saved as a draft. Ask your person in one line, giving the day as `day` says it; they can "
-                         f"also add it on the Calendar screen. If they say yes, accept_draft '{did}' (not add_event).")}
+                "note": (f"NOT added: saved as a draft for your person to confirm. Never say it was added. Ask them in "
+                         f"one line, giving the day as `day` says it and what you are unsure of; they can also add it on "
+                         f"the Calendar screen. If they say yes, accept_draft '{did}' (not add_event).")}
 
     def _add_draft(self, agent: str, did: str, calendar: str = "", automatic: bool = False) -> Dict[str, Any]:
         person = self._owner(agent)
@@ -2652,10 +2667,11 @@ TOOLS = [
      "description": "Remove an anniversary from the Anniversaries calendar, by its id.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
     {"name": "propose_event",
-     "description": ("Save a DRAFT event for your person to confirm: for something you found in a screenshot, a "
-                     "photo, a forwarded message or an email, rather than something they asked you to add. They "
-                     "see it on the Calendar screen with Add and Discard. For an email give `sender` (the address "
-                     "it came from): events from a sender your person has added three times go straight in."),
+     "description": ("For a date you found in a screenshot, a photo, a forwarded message or an email, rather than "
+                     "one they asked you to add. When you are sure it is theirs (a booking, an appointment or a "
+                     "ticket in their name, with a clear day) it goes straight into the calendar and they can say "
+                     "undo. When you are not sure, give `unsure`: it is saved as a DRAFT for them to confirm "
+                     "instead. For an email give `sender` (the address it came from)."),
      "inputSchema": {"type": "object", "properties": {
          "calendar": {"type": "string", "description": "'personal', or 'household' for things the household does together."},
          "title": {"type": "string"},
@@ -2664,7 +2680,10 @@ TOOLS = [
          "location": {"type": "string"}, "notes": {"type": "string"},
          "source": {"type": "string", "description": "Where it came from, in a few words: 'your screenshot', 'email from the dentist'."},
          "sender": {"type": "string", "description": "For an email only: the sender's address."},
-         "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP}},
+         "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
+         "unsure": {"type": "string", "description": ("Only when you are not sure: what you are unsure of, in a few "
+                                                      "words ('the day is not clear', 'may be an advert', 'may not "
+                                                      "be going'). Then it waits as a draft for them to confirm.")}},
          "required": ["calendar", "title", "start", "source"]}},
     {"name": "list_drafts",
      "description": "The drafts waiting for your person, the events added on their own this week, and the trusted senders.",
@@ -2745,7 +2764,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "propose_event": lambda: svc.propose_event(agent, args.get("calendar"), args.get("title"), args.get("start"),
                                                        args.get("end") or "", args.get("location") or "",
                                                        args.get("notes") or "", args.get("source") or "",
-                                                       args.get("sender") or "", args.get("energy") or ""),
+                                                       args.get("sender") or "", args.get("energy") or "",
+                                                       sure=not str(args.get("unsure") or "").strip()),
             "list_drafts": lambda: svc.list_drafts(agent),
             "accept_draft": lambda: svc.accept_draft(agent, args.get("id"), args.get("calendar") or ""),
             "discard_draft": lambda: svc.discard_draft(agent, args.get("id")),

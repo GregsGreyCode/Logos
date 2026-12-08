@@ -212,9 +212,12 @@ Every call is logged in `docker logs logos-calendar-service`: the agent, the act
 
 ## Draft events (C6, issue #93)
 
-A date an agent *finds* (in a screenshot or photo sent for another reason, a forwarded message, or an email) is not
-added: the agent saves it with `propose_event` as a **draft** and tells its person in one line. A date the person
-*asks* to add (a screenshot with "put this in") is added straight away, as before.
+A date an agent *finds* (in a screenshot or photo sent for another reason, a forwarded message, or an email) goes
+through `propose_event`. When the agent is sure it is the person's (a booking or appointment in their name, a clear
+day) it goes **straight in**, is listed under "Added on their own this week", and the agent says so in one line with
+Undo (8 Dec). When it is not sure it gives `unsure` (what it is unsure of), and the date is saved as a **draft** that
+the agent asks about. A calendar marked **Suggest** only ever gets drafts. A date the person *asks* to add (a
+screenshot with "put this in") is added straight away, as before.
 
 - **Where they wait:** above the calendar on the Calendar screen, each with **Add** and **Discard**; or the person
   answers in the chat and the agent calls `accept_draft` or `discard_draft`. `list_drafts` shows what waits.
@@ -231,12 +234,16 @@ added: the agent saves it with `propose_event` as a **draft** and tells its pers
   not reset the sender's count. On, the service changes the event itself and the agent tells the person in one line.
   The calendar service enforces this, whatever the agent is told.
   "The same thing" is the same title, or every naming word of one title among the other's (two at least), on the
-  same day or, from the same sender, within a week. Two titles that each have a naming word of their own are two
+  same day or, from the same sender, within a week; from the same sender at the very same start time, two naming words
+  in common are enough ("Annual property inspection" and "Property inspection (agency)"). Two titles that each have a naming word of their own are two
   things, even from one sender on one day (two certificates' deadlines), and each gets its own draft.
 - **Trusted senders:** a draft from an email carries its sender's address. When the person has tapped **Add** on
-  three drafts from the same address, its events go straight in, each reported with **Undo** (and listed on the
+  three drafts from the same address, its events go straight in even when the agent is unsure, each reported with **Undo** (and listed on the
   Calendar screen under "Added on their own this week"). A **Discard** starts that address's count again; an
   **Undo** takes it off the list; "Ask first again" on the Calendar screen does the same.
+- **What an email can do:** since 8 Dec an email the agent is sure about is added without asking, so a crafted email
+  could put an event in the person's own calendar (only there, never anyone else's, and never Birthdays); each is
+  reported in the chat with Undo. The trusted list below still cannot be changed by an email.
 - **Why an email cannot trust itself:** the drafts and the list live in the calendar service's own state volume
   (`logos-calendar-drafts`), not in any sandbox. Only an Add made with the person's own editor key counts; an
   agent's `accept_draft` (even when an email talks it into one) never does.

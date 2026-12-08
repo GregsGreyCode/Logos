@@ -14,9 +14,17 @@ def test_the_last_message_is_what_the_person_reads():
     assert "Nothing you wrote before it is sent" in FLAT
 
 
-def test_only_drafts_or_nothing_is_silent():
-    assert "Only drafts were saved, or nothing had a date" in FLAT and "exactly [SILENT] and nothing else" in FLAT
-    assert "Drafts are not messaged" in FLAT and "one notice, not two" in FLAT
+def test_nothing_new_is_silent():
+    assert "Nothing had a date, or propose_event said it was already there" in FLAT
+    assert "exactly [SILENT] and nothing else" in FLAT
+
+
+def test_sure_goes_in_unsure_is_asked():
+    """8 Dec: "the agents can add it in without me having to confirm, unless they are unsure"; and a draft was
+    reported as "Added ... Say undo" while it waited for a tap."""
+    assert "it then goes straight into the calendar" in FLAT and "Give it (what you are unsure of" in FLAT
+    assert 'propose_event answered "NOT added"' in FLAT and "Add it?" in FLAT
+    assert 'Never say "Added" for a draft.' in FLAT
 
 
 def test_what_is_written_is_short_and_to_the_person():

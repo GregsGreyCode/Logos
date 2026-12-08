@@ -1147,3 +1147,39 @@ def test_a_zone_vobject_took_from_pytz_is_replaced_by_a_real_one():
     registerTzid("Europe/Paris", pytz.timezone("Europe/Paris"))
     cs.vtimezone(ZoneInfo("Europe/Paris"))
     assert not hasattr(getTzid("Europe/Paris", False), "localize")
+
+
+
+def _rpc(svc, agent, name, args):
+    import json as _json
+    r = cs.handle_rpc(svc, agent, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                   "params": {"name": name, "arguments": args}})["result"]
+    assert not r.get("isError"), r
+    return _json.loads(r["content"][0]["text"])
+
+
+def test_a_date_the_agent_is_sure_of_goes_straight_in_8_dec(dsvc):
+    """8 Dec: "the agents can add it in without me having to confirm, unless they are unsure"."""
+    out = _rpc(dsvc, "gary", "propose_event", {"calendar": "personal", "title": "Property inspection",
+                                               "start": "2026-12-03 11:30", "source": "email from the agent",
+                                               "sender": "lettings@agent.example"})
+    assert out["automatic"] and out["added"]["title"] == "Property inspection" and "ADDED" in out["note"]
+    assert _events(dsvc, "2026-12-03") == ["Property inspection"]
+    out = _rpc(dsvc, "gary", "propose_event", {"calendar": "personal", "title": "Gig", "start": "2026-12-05",
+                                               "source": "email from a venue", "sender": "news@venue.example",
+                                               "unsure": "may be an advert"})
+    assert out["draft"]["status"] == "open" and "NOT added" in out["note"] and _events(dsvc, "2026-12-05") == []
+
+
+def test_one_senders_two_titles_for_one_appointment_are_one_8_dec(dsvc):
+    a = dsvc.propose_event("gary", "personal", "Annual property inspection", "2026-12-03 11:30",
+                           source="email", sender="lettings@agent.example")
+    b = dsvc.propose_event("gary", "personal", "Property inspection (agency)", "2026-12-03 11:30",
+                           end="2026-12-03 14:30", source="email", sender="lettings@agent.example")
+    assert "draft" in a and ("updated" in b or "already" in b), b
+    # two deadlines on one date from one sender stay two
+    c = dsvc.propose_event("gary", "personal", "First certificate exam expires", "2026-12-04",
+                           source="email", sender="exams@board.example")
+    d = dsvc.propose_event("gary", "personal", "Second certificate exam expires", "2026-12-04",
+                           source="email", sender="exams@board.example")
+    assert "draft" in c and "draft" in d
