@@ -136,20 +136,21 @@ them without regard to case, as Windows does. A name is what Task Manager shows 
 without `.exe` (Logos takes `.exe` off); at most 50 names per list, and a name is on one list only. Changing
 the lists never restarts the model server. A watcher before version 5 ignores them (it updates itself first).
 
-On the card, under **Games**:
+On the card, under **Pause the model** (8 Dec: was Games; a program that is not a game, such as a photo
+editor that needs the graphics card, goes on the same list):
 
-- **Counted as games**: the names added here, with × to remove one, then the games the PC has counted that nobody
+- **Pauses for**: the names added here, with × to remove one, then the games the PC has counted that nobody
   typed (found by folder), each with when it was last seen ("Valorant-Win64-Shipping · games folder · seen 2 h ago")
-  and **Never a game** to put it on that list. Logos remembers, in `model-pc-seen.json`, the last 20 games the PC
+  and **Never pause** to put it on the other list. Logos remembers, in `model-pc-seen.json`, the last 20 games the PC
   named (`seen_games`: name, time, and `how`: `name` when it was on the games list then, else `folder`): the game
   it pauses for, sent on every call by any watcher, and from watcher 7 every running program it counts
   (`running_games`). Names only, each checked as above; never a path. A name from the watcher's own `$Extra` also
   shows as "games folder".
-- **Never a game**, with ×, when there is one; then one field to add a name as a game or as never a game.
+- **Never pauses for**, with ×, when there is one; then one field to add a name to pause for or never to pause for.
 - **Running now** · Seen … ago, with **Look now** at the right of that header: the process names of the largest
-  programs with a window on the PC (by memory in use, at most 8). Each says what it is to the PC: "A game" (on the
-  list), "A game · games folder" (counted by the PC: in `running_games`, the game it pauses for, or seen counted),
-  "Never a game", or **Add as a game**. Look now asks the PC (it answers within about 20 seconds); the card reads
+  programs with a window on the PC (by memory in use, at most 8). Each says what it is to the PC: "Pauses" (on the
+  list), "Pauses · games folder" (counted by the PC: in `running_games`, the game it pauses for, or seen counted),
+  "Never pauses", or **Pause for this**. Look now asks the PC (it answers within about 20 seconds); the card reads
   again every 3 seconds and draws the list anew when the answer is in.
 
 The watcher sends running_now (and from version 7 running_games) every 5 minutes, and on the call after Look now;

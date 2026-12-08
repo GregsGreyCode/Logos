@@ -123,11 +123,11 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // Games by process name: listed, added (".exe" taken off), refused when wrong or already there, removed.
   await reset(); await open();
   const games = page.locator(`${SEC} .pc-games`);
-  ok(/ExampleCraft/.test(await games.locator('ul[aria-label="Games"]').innerText()), `${n}: the games list shows`);
+  ok(/ExampleCraft/.test(await games.locator('ul[aria-label="Pauses for"]').innerText()), `${n}: the games list shows`);
   const gameInput = games.locator('input[name="game"]');
   await gameInput.fill('Example Racer.exe'); await games.getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(400);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'games', 'Example Racer']), `${n}: added without .exe`);
-  ok(/Example Racer/.test(await page.locator(`${SEC} ul[aria-label="Games"]`).innerText()), `${n}: the new game is on the list`);
+  ok(/Example Racer/.test(await page.locator(`${SEC} ul[aria-label="Pauses for"]`).innerText()), `${n}: the new game is on the list`);
   const before = (await asked()).length;
   await page.locator(`${SEC} input[name="game"]`).fill('bad/name'); await page.locator(`${SEC} .pc-games`).getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(200);
   ok(/letters, digits, spaces, \. - _ only, at most 60/.test(await page.locator(`${SEC} .pc-game-msg`).innerText()), `${n}: a name with other characters is refused in place`);
@@ -138,16 +138,16 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // Never a game.
   await page.locator(`${SEC} input[name="game"]`).fill('ExampleLauncher'); await page.locator(`${SEC} select[name="list"]`).selectOption('not_games');
   await page.locator(`${SEC} .pc-games`).getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(400);
-  ok(/ExampleLauncher/.test(await page.locator(`${SEC} ul[aria-label="Never a game"]`).innerText()), `${n}: a name that is never a game`);
+  ok(/ExampleLauncher/.test(await page.locator(`${SEC} ul[aria-label="Never pauses for"]`).innerText()), `${n}: a name that is never a game`);
   // Running now (7 Dec, later): a plain list under its own header, Look now in that header; each program says what it
   // is to the PC (a game by name, by its folder, never one) or offers Add.
   const run = page.locator(`${SEC} .pc-running`);
   ok(await run.locator('.pc-head').getByRole('button', { name: 'Look now' }).count() === 1, `${n}: Look now is in the Running now header`);
   ok(/ExampleShooter/.test(await run.innerText()) && /Seen 2 min ago/.test(await run.locator('.pc-head').innerText()), `${n}: Running now lists what the PC saw, and when`);
   const mark = async (name) => (await run.locator('li', { hasText: name }).innerText()).replace(/\s+/g, ' ');
-  ok(/A game · games folder/.test(await mark('ExampleShooter')), `${n}: a game found by folder says so (${await mark('ExampleShooter')})`);
-  ok(/A game$/.test((await mark('ExampleCraft')).trim()) && await run.getByRole('button', { name: 'Add ExampleCraft as a game' }).count() === 0, `${n}: one on the games list says so, without Add`);
-  await run.getByRole('button', { name: 'Add ExampleBrowser as a game' }).click(); await page.waitForTimeout(400);
+  ok(/Pauses · games folder/.test(await mark('ExampleShooter')), `${n}: a game found by folder says so (${await mark('ExampleShooter')})`);
+  ok(/Pauses$/.test((await mark('ExampleCraft')).trim()) && await run.getByRole('button', { name: 'Pause for ExampleCraft' }).count() === 0, `${n}: one on the games list says so, without Add`);
+  await run.getByRole('button', { name: 'Pause for ExampleBrowser' }).click(); await page.waitForTimeout(400);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'games', 'ExampleBrowser']), `${n}: Add beside a running program adds it`);
   await page.locator(`${SEC} .pc-running`).getByRole('button', { name: 'Look now' }).click(); await page.waitForTimeout(300);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['look']), `${n}: Look now asks the PC`);
@@ -159,18 +159,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/ExampleQuest-Win64-Shipping games folder · seen 2 h ago/.test(t) && /ExampleShooter games folder · seen 2 min ago/.test(t), `${n}: games the PC counted by folder are listed, with when (${t.slice(0, 80)})`);
   ok(!/ExampleCraft/.test(t), `${n}: a game on the list is not listed twice`);
   await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-games-card-${n}.png` });
-  await seenRows.getByRole('button', { name: 'ExampleQuest-Win64-Shipping is never a game' }).click(); await page.waitForTimeout(400);
+  await seenRows.getByRole('button', { name: 'Never pause for ExampleQuest-Win64-Shipping' }).click(); await page.waitForTimeout(400);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'not_games', 'ExampleQuest-Win64-Shipping'])
-    && /ExampleQuest-Win64-Shipping/.test(await page.locator(`${SEC} ul[aria-label="Never a game"]`).innerText())
+    && /ExampleQuest-Win64-Shipping/.test(await page.locator(`${SEC} ul[aria-label="Never pauses for"]`).innerText())
     && !/ExampleQuest/.test(await page.locator(`${SEC} ul[aria-label="Seen as games"]`).innerText()), `${n}: Never a game moves a game found by folder to that list`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the games`);
   await page.locator(`${SEC} .pc-games`).screenshot({ path: `${OUT}/model-pc-games-${n}.png` });
-  await page.locator(`${SEC} ul[aria-label="Games"]`).getByRole('button', { name: 'Remove Example Racer' }).click(); await page.waitForTimeout(400);
-  ok(!/Example Racer/.test(await page.locator(`${SEC} ul[aria-label="Games"]`).innerText()) && JSON.stringify((await asked()).at(-1)) === JSON.stringify(['remove-game', 'games', 'Example Racer']), `${n}: a game is removed`);
+  await page.locator(`${SEC} ul[aria-label="Pauses for"]`).getByRole('button', { name: 'Remove Example Racer' }).click(); await page.waitForTimeout(400);
+  ok(!/Example Racer/.test(await page.locator(`${SEC} ul[aria-label="Pauses for"]`).innerText()) && JSON.stringify((await asked()).at(-1)) === JSON.stringify(['remove-game', 'games', 'Example Racer']), `${n}: a game is removed`);
 
   // What the PC is doing, in the status.
   await reset({ game: 'ExampleGame' }); await open();
-  ok(/A game is running on the PC \(ExampleGame\), so the model is off/.test(await text()), `${n}: a game says so, by name`);
+  ok(/ExampleGame is running on the PC, so the model is off/.test(await text()), `${n}: a game says so, by name`);
   await reset({ heard: false, seen_at: Date.now() / 1000 - 3600 }); await open();
   ok(/Not heard from since/.test(await text()), `${n}: a quiet PC says so`);
   await reset({ error: 'example/model-b: the model file is not on this PC' }); await open();

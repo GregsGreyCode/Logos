@@ -37,7 +37,7 @@ export function pcStatus(v, now = Date.now() / 1000) {
   const s = Math.max(0, Math.round(now - v.seen_at));
   const ago = s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
   if (!v.heard) return { level: 'down', text: `Not heard from since ${ago}: the PC is off, or its watcher is not running` };
-  if (v.game) return { level: 'paid', text: `A game is running on the PC (${v.game}), so the model is off (heard ${ago})` };
+  if (v.game) return { level: 'paid', text: `${v.game} is running on the PC, so the model is off (heard ${ago})` };
   if (!v.applied) return { level: 'paid', text: `Applying the settings… (heard ${ago})` };
   return { level: 'up', text: `${v.running ? 'Running' : 'The model server is starting'} with these settings (heard ${ago})` };
 }
@@ -188,7 +188,7 @@ export function checkGame(raw, v, list = 'games') {
   const has = (l) => (v[l] || []).some((n) => n.toLowerCase() === name.toLowerCase());
   if (has(list)) return { error: `${name} is on the list already.` };
   const other = list === 'games' ? 'not_games' : 'games';
-  if (has(other)) return { error: `${name} is on the ${other === 'games' ? 'games' : 'never a game'} list: remove it there first.` };
+  if (has(other)) return { error: `${name} is on the ${other === 'games' ? 'Pauses for' : 'Never pauses for'} list: remove it there first.` };
   if ((v[list] || []).length >= 50) return { error: 'At most 50 names.' };
   return { name };
 }
@@ -208,9 +208,9 @@ export function folderGames(v) {
 // What a running program is to the PC: a game by name, never one, a game by its folder (watcher 7 says, or it was
 // seen counted), or nothing yet ('').
 export function runningMark(v, n) {
-  if (has(v.games, n)) return 'A game';
-  if (has(v.not_games, n)) return 'Never a game';
-  if (has(v.running_games, n) || (v.game && v.game.toLowerCase() === n.toLowerCase()) || folderGames(v).some((g) => g.name.toLowerCase() === n.toLowerCase())) return 'A game · games folder';
+  if (has(v.games, n)) return 'Pauses';
+  if (has(v.not_games, n)) return 'Never pauses';
+  if (has(v.running_games, n) || (v.game && v.game.toLowerCase() === n.toLowerCase()) || folderGames(v).some((g) => g.name.toLowerCase() === n.toLowerCase())) return 'Pauses · games folder';
   return '';
 }
 
@@ -231,10 +231,10 @@ function gamesPart(v, repaint) {
   const seen = folderGames(v);
   const counted = h('ul', { class: 'pc-rows pc-seen', 'aria-label': 'Seen as games' }, seen.map((g) => h('li', {},
     h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, g.name), h('span', { class: 'when' }, `games folder · seen ${ago(g.at)}`)),
-    h('button', { type: 'button', class: 'pc-link', 'aria-label': `${g.name} is never a game`, onclick: () => change('add-game', g.name, 'not_games') }, 'Never a game'))));
+    h('button', { type: 'button', class: 'pc-link', 'aria-label': `Never pause for ${g.name}`, onclick: () => change('add-game', g.name, 'not_games') }, 'Never pause'))));
   const input = h('input', { type: 'text', name: 'game', maxlength: 64, placeholder: 'Process name, e.g. javaw', autocapitalize: 'none',
     autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Process name' });
-  const which = h('select', { name: 'list', 'aria-label': 'Add as' }, h('option', { value: 'games' }, 'Game'), h('option', { value: 'not_games' }, 'Never a game'));
+  const which = h('select', { name: 'list', 'aria-label': 'Add as' }, h('option', { value: 'games' }, 'Pause for it'), h('option', { value: 'not_games' }, 'Never pause for it'));
   const form = h('form', { class: 'pc-add-game', onsubmit: async (e) => {
     e.preventDefault();
     const c = checkGame(input.value, v, which.value);
@@ -263,21 +263,22 @@ function gamesPart(v, repaint) {
       const mark = runningMark(v, n), c = mark ? null : checkGame(n, v, 'games');
       return h('li', {}, h('span', { class: 'pc-row-name' }, n),
         mark ? h('span', { class: 'when pc-mark' }, mark)
-          : c.error ? null : h('button', { type: 'button', class: 'pc-link', 'aria-label': `Add ${n} as a game`, onclick: () => change('add-game', c.name, 'games') }, 'Add as a game'));
+          : c.error ? null : h('button', { type: 'button', class: 'pc-link', 'aria-label': `Pause for ${n}`, onclick: () => change('add-game', c.name, 'games') }, 'Pause for this'));
     })) : h('p', { class: 'when' }, 'The PC has not said yet.'));
-  const about = info('games', 'While a game runs the model and downloads stop; they come back 2 minutes after it closes.',
+  const about = info('games', 'While a game, or any program listed here, runs the model and downloads stop; they come back 2 minutes after it closes.',
+    'Add any program that needs the graphics card, such as a photo or video editor.',
     'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA, Riot) count without being listed: those the PC has counted show with when it last saw them.',
     'A name is the process name Task Manager shows on its Details tab, with or without .exe.',
-    'Never a game: a name that is not a game even in a games folder, such as a launcher.',
+    'Never pauses for: a name never to pause for, even in a games folder, such as a launcher.',
     'Running now: the largest programs with a window on the PC, by name only.');
   const any = (v.games || []).length || seen.length;
   return h('div', { class: 'pc-games' },
-    h('h3', {}, 'Games ', about.btn), about.more,
-    h('h4', {}, 'Counted as games'),
-    (v.games || []).length ? names('games', 'Games') : null,
+    h('h3', {}, 'Pause the model ', about.btn), about.more,
+    h('h4', {}, 'Pauses for'),
+    (v.games || []).length ? names('games', 'Pauses for') : null,
     seen.length ? counted : null,
-    any ? null : h('p', { class: 'when' }, 'None seen yet: programs in games folders count without being listed.'),
-    (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('h4', {}, 'Never a game'), names('not_games', 'Never a game')) : null,
+    any ? null : h('p', { class: 'when' }, 'Nothing yet: games in games folders count without being listed.'),
+    (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('h4', {}, 'Never pauses for'), names('not_games', 'Never pauses for')) : null,
     form, msg, running);
 }
 
