@@ -604,6 +604,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _whats_new.register(app)
     from gateway import mail_connect as _mail_connect   # F40: connect your own mailbox from Settings › Email
     _mail_connect.register(app)
+    from gateway import spotify_api as _spotify_api      # 8 Dec: your own Spotify, for music at the speaker (docs/music.md)
+    _spotify_api.register(app)
     # The self-hosted fonts (ui/vendor/fonts): aiohttp's file responses use their own table, which lacks .woff2.
     from aiohttp import web_fileresponse as _wf
     getattr(_wf, "CONTENT_TYPES", None) and _wf.CONTENT_TYPES.add_type("font/woff2", ".woff2")

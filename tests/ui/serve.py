@@ -619,6 +619,37 @@ PEOPLE_ADMIN = {'is_admin': True,
 # looks after it was asked for. What was posted is kept for the check to read (/__exports).
 EXPORTS = {'gary': {'job': None, 'exports': [], 'looks': 0}, 'ann': {'job': None, 'exports': [{'id': 'aaaaaaaaaaaaaaaa', 'username': 'ann',
     'created': _NOW - 86400, 'expires': _NOW + 6 * 86400, 'by': 'Gary', 'bytes': 734003200, 'parts': []}], 'looks': 0}, 'posted': [], 'deleted': []}
+# Settings › Spotify (8 Dec; gateway/spotify_api.py): Gary's own account, the household's speaker and the speakers Spotify
+# offers now. POST /__spotify {set: {...}} or {reset: true} puts it in another state; GET /__spotify is what was sent.
+def _spotify_start():
+    return {'configured': True, 'can_configure': True, 'callback': '/api/v2/spotify/callback', 'account': {'name': 'Gary', 'premium': True, 'since': _NOW - 86400},
+            'stale': False, 'household': 'Household', 'in_household': True, 'player': {'name': 'Echo Studio', 'id': 'd1'}, 'others': ['Béla'],
+            'devices': [{'id': 'd1', 'name': 'Echo Studio', 'type': 'Speaker', 'active': False, 'volume': 40},
+                        {'id': 'd2', 'name': "Gary's phone", 'type': 'Smartphone', 'active': True, 'volume': 80}]}
+SPOTIFY = {'state': _spotify_start(), 'sent': []}
+def spotify_api(method, p, body):
+    st = SPOTIFY['state']
+    if p == '/__spotify':
+        if method == 'GET': return 200, {'sent': SPOTIFY['sent'], 'state': st}
+        if body.get('reset'): SPOTIFY['state'] = _spotify_start(); SPOTIFY['sent'] = []
+        SPOTIFY['state'].update(body.get('set') or {}); return 200, {}
+    if method == 'GET' and p == '/api/v2/spotify': return 200, st
+    SPOTIFY['sent'].append({'method': method, 'path': p, **body})
+    if method == 'PUT' and p == '/api/v2/spotify/app':
+        if not re.fullmatch(r'[0-9a-f]{32}', str(body.get('client_id') or '')):
+            return 400, {'error': 'refused', 'message': "That is not a Spotify Client ID: it is 32 letters and digits, on your app's page at developer.spotify.com."}
+        st['configured'] = True; return 200, {'configured': True}
+    if method == 'POST' and p == '/api/v2/spotify/connect':
+        if not st['configured']: return 400, {'error': 'refused', 'message': 'Spotify is not set up here yet: whoever manages Logos does that once, on this page.'}
+        st.update(account={'name': 'Gary', 'premium': True, 'since': _NOW}, stale=False, devices=_spotify_start()['devices']); st.pop('devices_error', None)
+        return 200, {'url': '/#/settings/spotify?spotify=connected'}
+    if method == 'PUT' and p == '/api/v2/spotify/player':
+        if not st['account']: return 400, {'error': 'refused', 'message': 'Connect your Spotify first: the speakers are read from it.'}
+        st['player'] = {'name': body.get('name'), 'id': body.get('id')} if body.get('name') else {}
+        return 200, {'player': st['player']}
+    if method == 'DELETE' and p == '/api/v2/spotify':
+        st.update(account=None, stale=False, devices=None); return 200, {'ok': True}
+    return 404, {'error': 'not_found'}
 def exports_api(method, p, body):
     m = re.fullmatch(r'/api/v2/people/([a-z-]+)/exports(?:/([0-9a-f]{16})(/download)?)?', p)
     if not m: return None
@@ -1382,6 +1413,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, (calendar_host_login_html(html) if on_calendar_host(self.headers.get('Host', ''), CAL_HOST_ENV) else html).encode(), 'text/html')
         if p == '/setup': return self.send(200, open(os.path.join(REPO, 'gateway/html/setup.html'), 'rb').read(), 'text/html')
         if p == '/calendar/login': return self.send(200, open(os.path.join(REPO, 'gateway/html/login.html'), 'rb').read(), 'text/html')
+        if p in ('/__spotify', '/api/v2/spotify'):
+            code, out = spotify_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__exports': return self.send(200, json.dumps({'posted': EXPORTS['posted'], 'deleted': EXPORTS['deleted']}).encode(), 'application/json')
         if re.fullmatch(r'/api/v2/people/[a-z-]+/exports(/.*)?', p):
             code, out = exports_api('GET', p, {}) or (404, {'error': 'not_found'})
@@ -1510,6 +1543,8 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/__job_edits': JOB_EDITS.clear(); return self.send(200, b'{}', 'application/json')
+        if p in ('/__spotify', '/api/v2/spotify/connect'):
+            code, out = spotify_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/notifications/read' and body.get('all') is True:     # Mark all read (8 Dec): everything up to now
             import time as _t
             FAKE['/api/v2/notifications']['seen_until'] = _t.time(); FAKE['/api/v2/notifications']['read_ids'] = []
@@ -1614,6 +1649,8 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if method == 'DELETE' and re.fullmatch(r'/api/v2/people/[a-z-]+/exports/[0-9a-f]{16}', p):
             code, out = exports_api('DELETE', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if method == 'DELETE' and p == '/api/v2/spotify':
+            code, out = spotify_api('DELETE', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/auth/lock/pin' and method == 'DELETE':
             code, out = lock_api('DELETE', p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
         m = re.fullmatch(r'/api/v2/homelab/spaces/([a-z-]+)/([A-Za-z0-9-]+)', p) if method == 'DELETE' else None
@@ -1631,6 +1668,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_PATCH(self): return self._pk_change('PATCH')
     def do_DELETE(self): return self._pk_change('DELETE')
     def do_PUT(self):
+        if self.path.split('?')[0] in ('/api/v2/spotify/app', '/api/v2/spotify/player'):
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            code, out = spotify_api('PUT', self.path.split('?')[0], body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.split('?')[0] == '/api/v2/models/testing-ground':
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = testing_ground_api('PUT', self.path, body); return self.send(code, json.dumps(out).encode(), 'application/json')

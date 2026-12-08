@@ -987,6 +987,17 @@ async def _basics(app: Any, agent: str, definition: Mapping[str, Any], text: str
             if fast is not None and ctx and getattr(fast, "offers", {}).get((agent, ctx)) is not None:
                 return None
         handled, reply, intent = await asyncio.to_thread(speaker_basics.answer, ask, definition, device, lang)
+        # 8 Dec (gateway/speaker_music.py): the speaker that heard it plays nothing itself, so "pause", "next", "stop"
+        # are for the Spotify music a person of this household started on the household's music speaker, if any.
+        # A "stop" in so many words: "never mind" and "cancel" end the turn and leave the music alone.
+        said_stop = ask.kind != "stop" or re.search(r"\b(?:stop|arrete|arretez|pause)\b", timers_api.tm.normalise(text))
+        if said_stop and intent in ("basic_stop", "basic_music_nothing", "basic_music_unknown"):
+            from gateway import speaker_music
+            links = app.get("agent_links")
+            got = await speaker_music.instead_of_basic(app, getattr(links, "runtime", None), agent, definition,
+                                                       "music_stop" if ask.kind == "stop" else ask.kind, lang)
+            if got.handled:
+                return timers_api.Result(True, got.reply, "basic_" + got.intent)
     except Exception as e:
         logger.warning("voice: speaker basics failed (%s)", type(e).__name__)
         return None
@@ -1441,6 +1452,24 @@ async def handle_converse(request: "Any") -> "Any":
             chains[device] = (followups, time.monotonic())
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
                                   "conversation_id": session_id, "agent": agent, "continue": quick.ask})
+    # Music (8 Dec; gateway/speaker_music.py): "play some jazz", "play my playlist Sunday on Béré's Spotify" start
+    # on the household's music speaker from the speaker's own Spotify (their voice, or the name said; "Whose
+    # Spotify?" is asked when neither tells), without the agent. After the quick commands: "put on the lamp" is theirs.
+    if not routine["ask"]:
+        from gateway import speaker_music
+        tune = await speaker_music.at_speaker(request.app, links.runtime, agent, definition, meant, device,
+                                              who.username if who is not None and who.known else "", lang)
+        if tune.handled:
+            took = time.monotonic() - started
+            stats.observe(agent, "quick-command", "fast", "ok", took)
+            logger.info("voice: %s by %s via %s in %.2fs", tune.intent, agent, device[:12], took)
+            learned("ok", tune.reply, tune.intent)
+            record("quick", "ok", handler="quick_command", asked=tune.ask, said=bool(tune.reply))
+            if tune.ask:                                # "Whose Spotify: Greg's or Béré's?": the answer is heard
+                chains[device] = (followups, time.monotonic())
+                _asked_last[device] = time.monotonic()
+            return web.json_response({"speech": speaker_voice.said(request.app, agent, tune.reply) if tune.reply else "",
+                                      "conversation_id": session_id, "agent": agent, "continue": tune.ask})
     # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
     # Counted too (/metrics), to see which kinds are worth adding as quick commands (3 Dec).
     if fast_home.homeish(text) and not routine["ask"]:

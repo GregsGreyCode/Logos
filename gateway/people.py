@@ -665,6 +665,12 @@ class People:
                 meta["notes"].append("their mailbox login was deleted; they connect it again after a restore")
         except Exception as e:
             meta["notes"].append(f"mail: {_plain(e)}")
+        try:
+            from gateway import spotify
+            if spotify.disconnect(self.rt.env, username):
+                meta["notes"].append("their Spotify login was deleted; they connect it again after a restore")
+        except Exception as e:
+            meta["notes"].append(f"spotify: {_plain(e)}")
         self._write_meta(username, meta)
         meta["notes"] += self.refresh_services()
         meta["notes"] += self._restart_household_agents(meta["household_agents"])

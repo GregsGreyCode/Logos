@@ -47,6 +47,7 @@ const SECTIONS = [
   { id: 'privacy', name: 'Who can see what', icon: 'eye', group: 'You' },     // what others can see about you (4 Dec)
   { id: 'signin', name: 'Sign-in', icon: 'lock', group: 'You' },   // fingerprint or face (passkeys, when Logos has them set up) and the app lock (5 Dec)
   { id: 'email', name: 'Email', icon: 'mail', group: 'Connected' },
+  { id: 'spotify', name: 'Spotify', icon: 'play', group: 'Connected' },     // your own Spotify, for music asked at the speaker (8 Dec)
   { id: 'calendar', name: 'Calendar', icon: 'calendar', group: 'Connected' },     // F52: the energy budget
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'Connected' },
   { id: 'voice', name: 'Your voice', icon: 'mic', group: 'Voice and home' },
@@ -839,6 +840,142 @@ function pauseSection(settingsP) {
       more: 'When "Until tomorrow morning" ends, and the earliest a birthday alert arrives. Your own agent can change these when you tell it.',
       control: timesBtn }));
 }
+// Spotify (8 Dec; gateway/spotify_api.py, docs/music.md): each person connects their own account, and the household
+// chooses the Spotify Connect speaker music plays on. Music is then asked for at the house speaker ("play some jazz").
+// Whoever manages Logos gives it the Client ID of an app at developer.spotify.com once.
+const SPOTIFY_BACK = { connected: 'Spotify connected.', cancelled: 'Spotify was not connected.', expired: 'That took too long. Try again.',
+  failed: 'Spotify did not finish the sign-in. Try again.' };
+function spotifyPage(body) {
+  let alive = true, changing = false;
+  const box = slot(loading('rows', 2));
+  const msg = h('p', { class: 'when sp-msg', role: 'status' });
+  // Back from Spotify's own page (#/settings/spotify?spotify=connected): said once, and the address put back.
+  const came = new URLSearchParams(location.hash.split('?')[1] || '').get('spotify');
+  if (came) { msg.textContent = SPOTIFY_BACK[came] || ''; history.replaceState(history.state, '', '#/settings/spotify'); }
+  body.replaceChildren(blocks({ cls: 'sp-page' },
+    intro({ title: 'Spotify', short: 'Ask the house speaker for music, from your own Spotify.',
+      keep: 'Logos only starts, pauses and skips music. It never sees your password.',
+      more: ['Say “play some jazz”, “play my liked songs” or “play the album Kind of Blue”, then “pause”, “next” or “what’s playing”.',
+        'It plays on the speaker chosen below, which need not hear you: an Echo with its microphone off works.',
+        'Disconnecting makes Logos forget your Spotify login.'] }), msg, ...box.nodes));
+  const step = (n, ...kids) => h('li', { class: 'mail-step' }, h('span', { class: 'mail-n', 'aria-hidden': 'true' }, String(n)), h('div', {}, ...kids));
+  const errOf = async (r) => { const d = await r.json().catch(() => ({})); return d.message || d.error || 'That did not work.'; };
+
+  async function load() {
+    let d;
+    try { d = await getJSON('/api/v2/spotify'); } catch (e) { box.fill(h('p', { class: 'none' }, 'Spotify settings could not be loaded just now.')); return; }
+    if (!alive) return;
+    if (!d.configured || changing) return setUp(d);
+    if (!d.account) return notConnected(d);
+    connected(d);
+  }
+
+  async function connect(btn) {
+    btn.disabled = true; msg.textContent = 'Opening Spotify…';
+    const r = await api('/api/v2/spotify/connect', { method: 'POST' }).catch(() => null);
+    btn.disabled = false;
+    if (!r || !r.ok) { msg.textContent = r ? await errOf(r) : 'Logos did not answer.'; return; }
+    const out = await r.json().catch(() => ({}));
+    if (out.url) location.href = out.url;
+  }
+  const connectButton = (label) => { const b = h('button', { type: 'button', class: 'btn sp-connect', onclick: () => connect(b) }, label); return b; };
+  // Whoever manages Logos can put in a different app (a wrong ID pasted).
+  const changeApp = (d) => (d.can_configure ? h('p', { class: 'when' }, h('button', { type: 'button', class: 'linkish sp-change-app',
+    onclick: () => { changing = true; msg.textContent = ''; setUp(d); } }, 'Change the Logos app at Spotify')) : '');
+
+  // Once per Logos: the app at Spotify that every person here signs in through.
+  function setUp(d) {
+    if (!d.can_configure) {
+      box.fill(block('st-form', emptyState({ icon: 'play', heading: 'Spotify is not set up on this Logos yet', text: 'It is added once for everyone, then you can connect here.',
+        action: { admin: true, ask: 'to add it' } })));
+      return;
+    }
+    const address = location.origin + (d.callback || '/api/v2/spotify/callback');
+    const uri = h('input', { id: 'sp-redirect', type: 'text', readonly: '', value: address, 'aria-label': 'Redirect URI', onfocus: (e) => e.target.select() });
+    const id = h('input', { id: 'sp-app', type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: '32 letters and digits' });
+    const save = h('button', { type: 'submit', class: 'btn' }, 'Save');
+    box.fill(block('st-form mail-walk sp-setup', h('p', {}, 'One-time setup for this Logos (about 5 minutes). After this, everyone connects their own Spotify here.'),
+      h('ol', { class: 'plain mail-steps' },
+        step(1, h('strong', {}, 'Make an app at Spotify'), h('p', { class: 'when' }, 'At ', h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'developer.spotify.com › Dashboard'),
+          ', sign in with a Premium account, then Create app. Any name will do, such as “Logos”.')),
+        step(2, h('strong', {}, 'Add this Redirect URI, exactly'), h('div', { class: 'row' }, uri,
+          navigator.clipboard ? h('button', { type: 'button', class: 'btn quiet small sp-copy', onclick: async () => { try { await navigator.clipboard.writeText(address); msg.textContent = 'Address copied.'; } catch (e) { /* select it */ } } }, 'Copy') : ''),
+          h('p', { class: 'when' }, 'It is the address you open Logos on, and must start with https.')),
+        step(3, h('strong', {}, 'Tick “Web API”'), h('p', { class: 'when' }, 'Under “Which API/SDKs are you planning to use?”, then Save. For each other person who will connect, add their Spotify email under User Management.')),
+        step(4, h('strong', {}, 'Paste the Client ID'), h('p', { class: 'when' }, 'From the app’s Settings page at Spotify. There is no secret to copy.'),
+          h('form', { class: 'form', onsubmit: async (e) => {
+            e.preventDefault(); save.disabled = true; msg.textContent = 'Saving…';
+            const r = await api('/api/v2/spotify/app', { method: 'PUT', body: { client_id: id.value.trim() } }).catch(() => null);
+            save.disabled = false;
+            if (!r || !r.ok) { msg.textContent = r ? await errOf(r) : 'Not saved: Logos did not answer.'; return; }
+            changing = false; msg.textContent = 'Saved. Now connect your own Spotify.'; load();
+          } }, h('label', { for: 'sp-app', class: 'field-label' }, 'Client ID'), id,
+          h('div', { class: 'row' }, save, d.configured ? h('button', { type: 'button', class: 'btn quiet', onclick: () => { changing = false; msg.textContent = ''; load(); } }, 'Back') : ''))))));
+  }
+
+  function notConnected(d) {
+    box.fill(group('Your account', { cls: 'sp-account' },
+      setRow({ title: 'Your Spotify', short: 'Not connected.', keep: ['Each person connects their own. Spotify Premium is needed.'], cls: 'sp-mine', control: connectButton('Connect Spotify') })),
+    others(d), changeApp(d));
+  }
+
+  function others(d) {
+    const names = d.others || [];
+    if (!names.length) return '';
+    return h('div', { class: 'sp-others' }, h('p', {}, `Also connected here: ${names.join(', ')}.`),
+      h('p', { class: 'when' }, `The speaker tells by your voice whose Spotify to use. Or say whose: “play some jazz on ${names[0]}’s Spotify”. When it cannot tell, it asks whose.`));
+  }
+
+  function connected(d) {
+    const a = d.account;
+    const again = d.stale || d.devices_error === 'sign_in_again';
+    const mine = again
+      ? setRow({ title: a.name || 'Your Spotify', short: 'Needs connecting again.', keep: ['Spotify no longer accepts the login Logos kept.'], cls: 'sp-mine bad', control: connectButton('Connect again') })
+      : setRow({ title: a.name || 'Your Spotify', short: a.premium ? 'Connected.' : 'Not Premium: Spotify will refuse to play.', cls: `sp-mine${a.premium ? '' : ' bad'}` });
+    const disconnect = actionRow({ title: 'Disconnect', short: 'Logos forgets your Spotify login.', label: 'Disconnect', danger: true, cls: 'sp-disconnect',
+      btnAttrs: { 'aria-label': 'Disconnect your Spotify' }, onClick: async () => {
+        if (!await ask({ title: 'Disconnect your Spotify?', text: 'Logos forgets the login. Music can no longer be asked for from your Spotify until you connect it again.', yes: 'Disconnect', danger: true })) return;
+        const r = await api('/api/v2/spotify', { method: 'DELETE' }).catch(() => null);
+        msg.textContent = r && r.ok ? 'Disconnected.' : r ? await errOf(r) : 'Logos did not answer.';
+        load();
+      } });
+    box.fill(group('Your account', { cls: 'sp-account' }, mine, disconnect), d.in_household ? playsOn(d, again) : '', others(d), changeApp(d));
+  }
+
+  // The household's speaker: one of the Spotify Connect speakers Spotify offers this account now.
+  function playsOn(d, again) {
+    const chosen = d.player && d.player.name ? d.player : null;
+    const devices = d.devices || [];
+    const pick = async (name, id) => {
+      msg.textContent = 'Saving…';
+      const r = await api('/api/v2/spotify/player', { method: 'PUT', body: { name, id } }).catch(() => null);
+      msg.textContent = r && r.ok ? (name ? `Music plays on ${name}.` : 'No speaker chosen.') : r ? await errOf(r) : 'Not saved: Logos did not answer.';
+      load();
+    };
+    const lookAgain = h('button', { type: 'button', class: 'btn quiet small sp-look', onclick: () => { msg.textContent = ''; load(); } }, 'Look again');
+    const rows = [setRow({ title: 'Music plays on', short: chosen ? chosen.name : 'Not chosen yet', cls: 'sp-player',
+      keep: [d.household ? `For everyone in ${d.household}.` : 'For everyone here.'] })];
+    let note = null;
+    if (again) note = h('p', { class: 'when sp-none' }, 'Connect your Spotify again to see its speakers.');
+    else if (d.devices_error) note = h('div', { class: 'sp-none' }, h('p', { class: 'when' }, 'Spotify could not be reached just now.'), h('div', { class: 'row' }, lookAgain));
+    else if (!devices.length) note = h('div', { class: 'sp-none' }, h('p', { class: 'when' }, 'Spotify lists a speaker only while it is awake. Start any song on it from the Spotify app once, then look again.'), h('div', { class: 'row' }, lookAgain));
+    else {
+      for (const dev of devices) {
+        const is = !!chosen && (dev.id === chosen.id || dev.name === chosen.name);
+        rows.push(setRow({ title: dev.name, short: is ? `${dev.type || 'Speaker'} · chosen` : dev.type || '', cls: `sp-device${is ? ' on' : ''}`, attrs: { 'data-device': dev.id },
+          control: is ? null : button('Choose', () => pick(dev.name, dev.id), { attrs: { 'aria-label': `Play music on ${dev.name}` } }) }));
+      }
+    }
+    if (chosen) rows.push(setRow({ title: 'None', short: 'Music cannot be asked for at the speaker.', cls: 'sp-device sp-clear',
+      control: button('Choose', () => pick('', ''), { attrs: { 'aria-label': 'Choose no speaker for music' } }) }));
+    return h('div', { class: 'sp-plays' }, group('Speaker for music', { cls: 'sp-speakers' }, ...rows), note || '',
+      devices.length ? h('p', { class: 'when' }, 'A speaker missing? Start any song on it from the Spotify app once, then ', h('button', { type: 'button', class: 'linkish sp-look', onclick: () => { msg.textContent = ''; load(); } }, 'look again'), '.') : '');
+  }
+
+  load();
+  return () => { alive = false; };
+}
+
 // F40 Email (23 Nov): connect your own mailbox here, no server commands. Gmail with an app password
 // (links straight to Google's pages); Outlook.com with Microsoft's sign-in code, through the one Logos app
 // that whoever manages Logos adds once (walked through below). Only your own mailboxes; read only, except reply drafts where a mailbox allows them (4 Dec).
@@ -1426,6 +1563,8 @@ function statusOf(id, state) {
     const value = b.length > 1 ? `${b.length} mailboxes` : b.length ? ({ gmail: 'Gmail', outlook: 'Outlook' }[b[0].kind] || 'Connected') : 'Not connected';
     return v(failed.length ? 'Not refreshing' : value, failed.length ? `Email: ${failed[0].address || 'a mailbox'} is not refreshing` : null);
   });
+  if (id === 'spotify') return getJSON('/api/v2/spotify?brief=1').then((d) => (d.stale ? v('Needs connecting again', 'Spotify needs connecting again')
+    : v(d.account ? 'Connected' : 'Not connected')));
   if (id === 'metrics') return getJSON('/api/v2/metrics').then((d) => v(d.enabled ? 'On' : 'Off'));
   if (id === 'health') return healthSummary();
   if (id === 'connectors') return homeConnectorsSummary();
@@ -1676,6 +1815,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'layout') body.replaceChildren(blocks(...layoutPage(isAdmin())));
   else if (id === 'metrics') body.replaceChildren(blocks(...metricsPage()));
   else if (id === 'email') done = email(body, sub || '');
+  else if (id === 'spotify') done = spotifyPage(body);
   else if (id === 'speaker' && sub === 'tests') done = speakerTestsPage(body);
   else if (id === 'speaker') done = speaker(body);
   else if (id === 'sites') done = sitesPage(body);

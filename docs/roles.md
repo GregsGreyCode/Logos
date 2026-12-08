@@ -107,6 +107,11 @@ manages Logos (`people`) for anyone: `/api/v2/people/{username}/exports…`. Tho
 so they are not in the table below (it lists routes that always refuse a member); the check is `_allowed` in
 `gateway/agent_export_api.py`, tested in `tests/gateway/test_agent_export_api.py` (a household admin is refused).
 
+Spotify (8 Dec, [music.md](music.md)): everyone connects and disconnects only their own account, and anyone of a
+household who has connected chooses its music speaker (`/api/v2/spotify…`). Only whoever manages Logos (`people`)
+sets the app's Client ID (`PUT /api/v2/spotify/app`); the check is in `gateway/spotify_api.py`, tested in
+`tests/gateway/test_spotify_api.py`.
+
 ## The capabilities
 
 | Capability | Scope | What it allows | Routes that refuse a user | Checked in |

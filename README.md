@@ -149,6 +149,9 @@ repository, so the speaker cannot be set up from this repository alone.
   name at once, with nothing to train.
 - **Quick commands.** Lights, scenes, lists, timers, alarms, the time and the volume are done by
   Logos itself, without the model, in English and French.
+- **Music** (optional). "Play some jazz" starts it on a Spotify Connect speaker, such as an Echo with its
+  microphone off, from the Spotify account of whoever asked: their voice says whose, or "on Sam's Spotify", and
+  when neither tells, Logos asks.
 - **It does not say what it did not do.** An answer claiming the lights were turned off is held
   back unless a command for them really went through.
 
@@ -350,7 +353,7 @@ trying new models, Prometheus and OTLP metrics, and self sign-up (nothing in the
 | Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md), [try-household-flows.md](docs/try-household-flows.md) |
 | Memory | [vault.md](docs/vault.md), [skills.md](docs/skills.md) |
 | Agents together | [noticeboard.md](docs/noticeboard.md) |
-| Voice | [voice.md](docs/voice.md) |
+| Voice | [voice.md](docs/voice.md), [music.md](docs/music.md) (music from your own Spotify) |
 | Outside world | [web-reader.md](docs/web-reader.md), [network-approvals.md](docs/network-approvals.md), [mail.md](docs/mail.md), [advisor.md](docs/advisor.md), [homelab-safety.md](docs/homelab-safety.md) and [home-connectors.md](docs/home-connectors.md) (the home network: a fixed menu, Jellyseerr, Docmost spaces) |
 | Models | [model-gateway.md](docs/model-gateway.md), [llama-swap.md](docs/llama-swap.md), [model-downtime.md](docs/model-downtime.md), [model-pc.md](docs/model-pc.md), [model-review.md](docs/model-review.md), [model-testing-ground.md](docs/model-testing-ground.md) |
 | Running it | [updates.md](docs/updates.md), [whats-new.md](docs/whats-new.md), [doctor.md](docs/doctor.md) (health checks), [failure-digest.md](docs/failure-digest.md) (what failed and why), [agent-jobs.md](docs/agent-jobs.md), [secrets.md](docs/secrets.md), [backups.md](docs/backups.md), [alerts.md](docs/alerts.md), [daily-changes.md](docs/daily-changes.md), [metrics.md](docs/metrics.md), [model-metrics.md](docs/model-metrics.md) |
