@@ -9,7 +9,7 @@
 /* A computer: the status sits in the title's strip, at its right; Details drops a small panel under it */
 @media (min-width: 600px) {
   .models-page .m-head { position: relative; }
-  .models-page .m-head > section { position: absolute; top: -32px; right: 56px; height: 68px; justify-content: center; }
+  .models-page .m-head > .m-band { position: absolute; top: -32px; right: 56px; height: 68px; display: flex; align-items: center; gap: 18px; }
   .models-page .status-line > summary { padding: 0; border-bottom: 0; }
   .models-page .status-line[open] > p { position: absolute; z-index: 5; top: 58px; right: 0; width: 340px; margin: 0; padding: 12px 14px;
     border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); }
@@ -92,3 +92,37 @@
   .models-page .m-loaded .facts { margin-top: 10px; }
   .models-page .m-cost-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
 }
+
+/* 8 Dec: the Models page's board. A block folded to one line; the buttons on its edit bar; what is hidden, to put back. */
+.arr-fold-row { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--r-lg, 16px);
+  background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.arr-fold-row[hidden] { display: none; }
+.arr-fold-row:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.arr-fold-row > strong { flex: none; }
+.arr-fold-mark { flex: none; color: var(--muted); }
+.arr-fold-sum { flex: 1; min-width: 0; color: var(--muted); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arr-fold-open { flex: none; margin-left: auto; color: var(--accent); font-size: var(--t-sm); }
+.arr-acts { display: inline-flex; gap: 4px; margin-left: auto; }
+.arr-act { min-height: 26px; min-width: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--ground); color: inherit; font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.arr-act:hover { border-color: var(--accent); }
+.arr-bar.arr-list .arr-act { min-height: 40px; min-width: 40px; }
+.models-page .m-band .arr-tools { flex: none; min-height: 0; }
+.models-page > .arr-hidden { max-width: none; }
+/* A phone: the title is in the top bar, and Edit is a pencil beside it there (8 Dec: as a pill under the status it cost
+   a whole row). While arranging, Done and its tools are a row of the page. */
+@media (max-width: 599px) {
+  .models-page .m-band .arr-tools:has(> .home-edit-link:not(.done)) { display: contents; }
+  .models-page .m-band .home-edit-link:not(.done) { position: fixed; z-index: 21; right: 58px; top: calc(env(safe-area-inset-top) + (var(--topbar-h) - 40px) / 2);
+    width: 40px; height: 40px; min-width: 40px; padding: 0; border-color: transparent; background: none; }
+  .models-page .m-band .home-edit-link:not(.done) .home-edit-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .models-page .m-band .arr-tools { justify-content: flex-end; flex-wrap: wrap; row-gap: 8px; margin-top: 8px; }
+}
+.arr-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.arr-hidden[hidden] { display: none; }
+/* The local model's "Loaded with" closed: the figures take the card's whole width. */
+@media (min-width: 900px) { .models-page .m-hero-body:has(> details.m-loaded:not([open])) { grid-template-columns: minmax(0, 1fr); } }
+.models-page .tg-earlier > summary { cursor: pointer; padding: 6px 0; color: var(--muted); }
+.models-page .mdq-more { margin-top: 6px; }
+.arr-hidden { justify-content: flex-start; }
+.arr-hidden > .btn { margin: 0; }
+.models-page .m-pause > :first-child { border-top: 0; margin-top: 0; padding-top: 0; }

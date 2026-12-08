@@ -282,7 +282,7 @@ def _pref_ok(key: str, value: Any) -> bool:
                     and 0 <= c["x"] <= 11 and 1 <= c["w"] <= 12 and c["x"] + c["w"] <= 12 and 0 <= c["y"] <= 1_000_000 and 0 <= c["h"] <= 1_000_000)
         return (isinstance(value, dict) and len(value) <= 40
                 and all(isinstance(b, str) and bool(_BLOCK_KEY.match(b)) and place(c) for b, c in value.items()))
-    if key == "models_order":
+    if key in ("models_order", "models_folded", "models_hidden"):       # folded to one line; taken off the page (8 Dec)
         # Its blocks in this person's order (a phone's list; it follows the desktop's layout, reading down then across)
         return (isinstance(value, list) and len(value) <= 40 and len(set(map(str, value))) == len(value)
                 and all(isinstance(b, str) and bool(_BLOCK_KEY.match(b)) for b in value))

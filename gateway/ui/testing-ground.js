@@ -146,7 +146,9 @@ export function testingGroundCard(v, repaint) {
         setRow({ title: 'Candidates', short: s.candidates.length ? s.candidates.map(modelName).join(', ') : (afterSwitch ? 'Pick the next one, or leave it off' : 'None picked'),
           control: h('button', { type: 'button', class: 'btn ghost', onclick: () => settingsSheet(v, repaint) }, afterSwitch ? 'Pick the next' : 'Change') })),
       s.on && v.next ? h('p', { class: 'when tg-next' }, `Next: ${when(v.next)}, against ${modelName(v.current)}`) : null,
-      v.history.length ? h('div', { class: 'tg-history' }, h('h3', {}, 'Last nights'), h('ul', { class: 'pc-models' }, v.history.map(nightRow)))
+      v.history.length ? h('div', { class: 'tg-history' }, h('h3', {}, 'Last night'), h('ul', { class: 'pc-models' }, v.history.slice(0, 1).map(nightRow)),
+        v.history.length > 1 ? h('details', { class: 'tg-earlier' }, h('summary', {}, `${v.history.length - 1} earlier night${v.history.length === 2 ? '' : 's'}`),
+          h('ul', { class: 'pc-models' }, v.history.slice(1).map(nightRow))) : null)
         : h('p', { class: 'when' }, 'No night has run yet.'),
       status));
 }
@@ -155,5 +157,7 @@ export function testingGroundCard(v, repaint) {
 export async function testingGround(repaint) {
   let v;
   try { v = await getJSON(PATH); } catch (e) { return null; }
-  return testingGroundCard(v, repaint);
+  const node = testingGroundCard(v, repaint);
+  if (node) node.dataset.summary = v.running ? 'Testing now' : v.settings && v.settings.on ? 'On: tests weekly at night' : 'Off';
+  return node;
 }

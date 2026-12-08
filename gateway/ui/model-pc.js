@@ -339,12 +339,16 @@ export function modelPcCard(v, repaint) {
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Stop downloading ${d.name}`, onclick: async () => {
           await send('POST', `${PATH}/cancel-download`, { id: d.id }); repaint();
         } }, 'Stop'))))) : null,
-      v.linked ? gamesPart(v, repaint) : null));
+      ));
 }
 
 // The card, or nothing: only whoever manages Logos may read it.
 export async function modelPc(repaint) {
   let v;
   try { v = await getJSON(PATH); } catch (e) { return { linked: false, node: null }; }
-  return { linked: !!(v.linked && v.models.length), node: modelPcCard(v, repaint) };
+  // 8 Dec: "Pause the model" is a block of its own on the Models page (moved, folded or hidden by itself).
+  const st = pcStatus(v);
+  return { linked: !!(v.linked && v.models.length), node: modelPcCard(v, repaint),
+    pause: v.linked ? h('section', { 'aria-label': 'Pause the model' }, h('div', { class: 'card m-pc m-pause' }, gamesPart(v, repaint))) : null,
+    summary: `${st.text}${v.models.length ? ` · ${v.models.length} model${v.models.length === 1 ? '' : 's'}` : ''}` };
 }

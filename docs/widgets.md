@@ -212,8 +212,19 @@ taken off):
 - Kept with the login: `models_grid` (places), `models_grid_width`, `models_order` (the list's order; it follows what
   was arranged on the grid, reading down then across). The server accepts short plain block names, not a fixed list:
   a local model's block is named by its address (`server-192-0-2-10-8080`).
-- With nothing arranged the page is as it was: every block the whole width, Replies this week and Who answers side by
-  side. No block can be made narrower than its content needs (`BLOCK_MIN` in `gateway/ui/models.js`, checked by
+- **Fitted to what a block shows** (8 Dec, `fitPx`; `BLOCK_FIT` in `gateway/ui/models.js`): with nothing arranged, and
+  after **Tidy up**, each block has the width that suits it, in quarters of the board, and its own height, so short
+  blocks sit side by side instead of each taking the whole width.
+- **On a block's edit bar**: **−** and **+** (a quarter narrower or wider), **Fit** (its own height again), **Fold**
+  (one line: its name and what it says now; the line opens it again, **Fold all** does every block) and **Hide** (off
+  the page; "Hidden: + name" puts it back while arranging, "2 hidden" says so otherwise). Kept with the login:
+  `models_folded`, `models_hidden`. Reset layout shows everything again, whole.
+- **Edit itself** is in the title's strip at its right, as on Home; on a phone it is a pencil in the top bar beside
+  the title (no row of its own).
+- Shorter blocks on the Models page: Pause the model is a block of its own (`pause`), Loaded with is one line until
+  opened (remembered on the device), the queue's rule is behind its ⓘ with three rows of Lately until more is asked
+  for, and the testing ground shows the last night with earlier ones behind a line.
+  Checked by `tests/ui/checks/models_tidy_fold.mjs`. No block can be made narrower than its content needs (`BLOCK_MIN` in `gateway/ui/models.js`, checked by
   `tests/ui/checks/models_arrange.mjs`).
 - The page redraws every minute: each block keeps its container, so its place, a drag under way and the queue card's
   own refresh are not disturbed (no redraw happens while a block is being dragged or resized).

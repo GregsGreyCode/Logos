@@ -29,7 +29,11 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Model B: 85% · 55 tokens\/s · 14 s a reply · tool calls not understood: 3 · timeouts: 1/.test(t), `${n}: the candidate's plumbing signs`);
   ok(/Keep the current model\. .*filing 68% vs 95%/.test(t) && /not counted: noticeboard \(crashed 2 times\)/.test(t), `${n}: the verdict, crashed suites named`);
   ok(/llama\.cpp b7100-0abc123 \(new this week\)/.test(t), `${n}: the build, and that it changed`);
-  ok(/Skipped: the AI computer was busy/.test(t), `${n}: a skipped night says why`);
+  // 8 Dec: the last night is in view; earlier ones are behind one line
+  const earlier = page.locator('.tg-earlier');
+  ok(!/Skipped: the AI computer was busy/.test(t) && /1 earlier night/.test(await earlier.locator('summary').innerText()), `${n}: earlier nights are behind one line`);
+  await earlier.locator('summary').click(); await page.waitForTimeout(200);
+  ok(/Skipped: the AI computer was busy/.test(await earlier.innerText()), `${n}: a skipped night says why`);
   ok(await page.locator(`${SEC} .tg-files a`).first().getAttribute('href') === '/api/v2/models/testing-ground/results/2026-11-30_0100_example-model-a.json', `${n}: the full results are linked`);
   ok(!/A candidate meets the bar when/.test(t), `${n}: the explanation is behind the ⓘ`);
   await page.locator(`${SEC} .card-title .st-info`).click();

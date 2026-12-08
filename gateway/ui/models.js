@@ -200,6 +200,10 @@ function contextRows(list) {
       : c.restart ? `runs with ${count(c.runs)} until restarted` : '']);
 }
 
+const LOADED_KEY = 'logos.models.loaded-open';
+const loadedOpen = () => { try { return localStorage.getItem(LOADED_KEY) === '1'; } catch (e) { return false; } };
+const keepLoadedOpen = (v) => { try { localStorage.setItem(LOADED_KEY, v ? '1' : '0'); } catch (e) { /* private mode */ } };
+
 function serverBlock(srv, canChange, repaint) {
   // P5: the server's address and GPU sit in the model card's own heading, and the checks, the
   // reload button and, on LM Studio, "Settings only the LM Studio app can change" at its foot.
@@ -239,10 +243,12 @@ function serverBlock(srv, canChange, repaint) {
       // What it is doing now, large, beside how it was loaded, small. On a phone the settings fold away under the figures.
       const list = h('dl', { class: 'facts' }, rows.flatMap(([k, v, note]) => [h('dt', {}, k),
         h('dd', {}, String(v), note ? h('span', { class: 'when' }, ` · ${note}`) : null)]));
-      const loadedWith = roomy() || !live.length
+      // 8 Dec: how it was loaded is one line until it is opened, on every screen (the card was mostly this table);
+      // opened or closed is remembered on this device, across the minute's redraw.
+      const loadedWith = !live.length
         ? h('div', { class: 'm-loaded' }, h('h3', { class: 'label' }, 'Loaded with'), list)
-        : h('details', { class: 'm-loaded' }, h('summary', {}, h('span', { class: 'label' }, 'Loaded with'),
-          h('span', { class: 'when' }, ` ${count(i.context_length)}-token window · ${i.parallel === 1 ? 'one reply at a time' : `${i.parallel ?? '—'} slots`}`)), list);
+        : h('details', { class: 'm-loaded', open: loadedOpen() ? '' : null, ontoggle: (e) => keepLoadedOpen(e.currentTarget.open) }, h('summary', {}, h('span', { class: 'label' }, 'Loaded with'),
+          h('span', { class: 'when' }, ` ${count(i.context_length)}-token window · ${i.parallel === 1 ? 'one reply at a time' : `${i.parallel ?? '—'} slots`} · ${m.quantization || ''}`)), list);
       cards.push(h('div', { class: 'card m-hero' },
         h('p', { class: 'label' }, 'Local model'),
         h('div', { class: 'card-title' }, h('h2', { title: m.name }, modelName(m.name)),
@@ -308,7 +314,9 @@ async function localModel(repaint) {
     figs.length ? stats(figs) : none('No replies recorded yet.')));
   // Each server is a block of the page's board (8 Dec), named by its address so its place stays its own.
   return { blocks: d.servers.map((srv) => ({ id: `server-${String(srv.server).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`.slice(0, 80),
-    name: `Local model on ${srv.server}`, node: serverBlock(srv, d.can_change, repaint) })), speed };
+    name: `Local model on ${srv.server}`, node: serverBlock(srv, d.can_change, repaint),
+    summary: !srv.up ? 'Off' : (srv.loaded || []).map((m) => modelName(m.name)).join(', ') || 'Nothing loaded' })), speed,
+    speedSummary: figs.length ? `${figs[0][1]} ${figs[0][0].toLowerCase()}` : 'No replies yet' };
 }
 
 // ── Local vs cloud (28 Nov): the electricity the model PC used, against what Claude would have cost ──
@@ -448,8 +456,12 @@ export function holdPlace(root, draw) {
 
 // The smallest each block may be made on the board, in pixels [width, height]: under these its content is cut off
 // (measured, tests/ui/checks/models_arrange.mjs).
-const BLOCK_MIN = { any: [340, 120], server: [600, 200], queue: [620, 200], speed: [300, 140], who: [300, 140], pc: [420, 160], ground: [420, 160],
+const BLOCK_MIN = { any: [340, 120], server: [600, 200], queue: [620, 200], speed: [300, 140], who: [300, 140], pc: [420, 160], pause: [380, 160], ground: [420, 160],
   cost: [780, 200], totals: [420, 140], overtime: [420, 200] };
+// The width that suits what each block shows (8 Dec): where it starts, and what Tidy up gives it, in quarters of the
+// board. Two short blocks then sit side by side instead of each taking the whole width.
+const BLOCK_FIT = { any: 520, server: 760, queue: 700, speed: 380, who: 380, pc: 640, pause: 520, ground: 520, cost: 860, totals: 520, overtime: 760 };
+const kindOf = (id) => (id.startsWith('server-') ? 'server' : id);
 
 export async function modelsView(root) {
   let alive = true;
@@ -459,10 +471,10 @@ export async function modelsView(root) {
   // 8 Dec: the blocks are arranged like Home's widgets (board.js): moved and resized on a wide screen, put in order on a
   // phone; each person's own. The title, the status and a notice stay at the top. The page itself is kept between
   // draws, so a place, a drag under way and the queue card's own refresh survive the minute's repaint.
-  const arr = arrangeable({ what: 'Models', prefs: { grid: 'models_grid', width: 'models_grid_width', order: 'models_order' },
-    minPx: (id) => BLOCK_MIN[id.startsWith('server-') ? 'server' : id] || BLOCK_MIN.any });
+  const arr = arrangeable({ what: 'Models', prefs: { grid: 'models_grid', width: 'models_grid_width', order: 'models_order', folded: 'models_folded', hidden: 'models_hidden' },
+    minPx: (id) => BLOCK_MIN[kindOf(id)] || BLOCK_MIN.any, fitPx: (id) => BLOCK_FIT[kindOf(id)] || BLOCK_FIT.any });
   const head = h('header', { class: 'm-head' }), notice = h('div', { class: 'notice', hidden: true });
-  const page = h('div', { class: 'page models-page' }, head, notice, arr.tools, arr.node);
+  const page = h('div', { class: 'page models-page' }, head, notice, arr.extras, arr.node);
   root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), loading()));
 
   async function paint() {
@@ -523,15 +535,19 @@ export async function modelsView(root) {
           h('div', { class: 'when' }, a.current
             ? `Last answered by ${a.current.kind === 'local' ? 'Local' : a.current.provider} · ${modelName(a.current.model)}, ${ago(a.current.last_call)}` : 'No calls yet')))) : none('No agents yet.'),
         h('p', { class: 'when' }, note)));
+    const local_n = d.agents.filter((a) => a.now.kind === 'local').length;
+    const whoSummary = !d.agents.length ? 'No agents yet' : local_n === d.agents.length ? `${d.agents.length} agent${d.agents.length === 1 ? '' : 's'}, all on the local model`
+      : `${local_n} of ${d.agents.length} on the local model`;
     // Side by side to start with, as they were: "Replies this week" and the short "Who answers" (no paid provider).
     const sections = [
       ...local.blocks,
-      local.blocks.length ? { id: 'queue', name: 'The model now', node: queue.node } : null,
-      { id: 'speed', name: 'Replies this week', node: local.speed, cols: paidOn ? 12 : 6 },
-      paidOn ? null : { id: 'who', name: 'Who answers', node: who, cols: 6 },
-      { id: 'pc', name: 'Model PC', node: pc.node },
-      { id: 'ground', name: 'Testing ground', node: ground },
-      paidOn ? { id: 'who', name: 'Who answers', node: who } : null,
+      local.blocks.length ? { id: 'queue', name: 'The model now', node: queue.node, summary: queue.summary() } : null,
+      { id: 'speed', name: 'Replies this week', node: local.speed, cols: paidOn ? 12 : 6, summary: local.speedSummary },
+      paidOn ? null : { id: 'who', name: 'Who answers', node: who, cols: 6, summary: whoSummary },
+      { id: 'pc', name: 'Model PC', node: pc.node, summary: pc.summary },
+      { id: 'pause', name: 'Pause the model', node: pc.pause, summary: 'For games and other programs on the PC' },
+      { id: 'ground', name: 'Testing ground', node: ground, summary: ground ? ground.dataset.summary : '' },
+      paidOn ? { id: 'who', name: 'Who answers', node: who, summary: whoSummary } : null,
     ];
 
     if (d.all_agents) {                               // whole-household figures: whoever manages Logos
@@ -545,7 +561,7 @@ export async function modelsView(root) {
           draw();
         }));
         draw();
-        sections.push({ id: 'cost', name: 'Local vs cloud', node: slot });
+        sections.push({ id: 'cost', name: 'Local vs cloud', node: slot, summary: 'What running at home saves' });
       }
     }
 
@@ -562,7 +578,7 @@ export async function modelsView(root) {
         toggle.textContent = table.hidden ? 'Show these figures as a table' : 'Hide the table';
       } }, 'Show these figures as a table');
       sections.push(
-        { id: 'totals', name: 'All agents this month', node: h('section', { 'aria-label': 'Totals' },
+        { id: 'totals', name: 'All agents this month', summary: `${usd(d.total.month_usd)} spent`, node: h('section', { 'aria-label': 'Totals' },
           h('h2', { class: 'label' }, 'All agents this month'),
           h('div', { class: 'cards tiles' },
             h('div', { class: 'card tile' }, h('p', { class: 'when' }, 'Spent'), h('div', { class: 'figure' }, usd(d.total.month_usd)),
@@ -573,7 +589,7 @@ export async function modelsView(root) {
             d.providers.map((p) => h('div', { class: 'card tile' }, h('p', { class: 'when' }, p.kind === 'local' ? 'Local model' : PROVIDER_NAMES[p.provider] || p.provider),
               h('div', { class: 'figure' }, p.kind === 'local' ? 'Free' : usd(p.usd)),
               h('p', { class: 'when' }, `${count(p.requests)} requests`))))) },
-        { id: 'overtime', name: 'Over time', node: h('section', { 'aria-label': 'Over time' },
+        { id: 'overtime', name: 'Over time', summary: 'Requests and spend per day', node: h('section', { 'aria-label': 'Over time' },
           h('div', { class: 'cards charts' },
             h('div', { class: 'card' }, h('h2', {}, 'Requests per day'),
               columns(d.daily, requestSeries, { label: 'Requests per day over the last 30 days, local and paid' })),
@@ -586,7 +602,8 @@ export async function modelsView(root) {
     }
     if (arr.busy()) return;               // picked up while this was being fetched: its place is not drawn over
     holdPlace(root, () => {
-      head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('section', { 'aria-label': 'Status' }, statusLine(d)));
+      // 8 Dec: Edit is in the title's strip, at its right, as on Home; on a phone only a pencil, beside the title in the top bar.
+      head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('div', { class: 'm-band' }, h('section', { 'aria-label': 'Status' }, statusLine(d)), arr.tools));
       notice.hidden = !d.error; notice.textContent = d.error || '';
       if (page.parentElement !== root) root.replaceChildren(page);
       arr.set(sections);

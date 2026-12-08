@@ -22,7 +22,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // isEditing(): the resize corners show only then. onPersist(): after the places are kept (Home keeps its order too).
 export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full', contentHeight = () => false, minPx = G.minPx,
   bottom = () => false, defaultCols = () => G.defaultWidth(window.innerWidth), tidyTrack = () => G.defaultWidth(window.innerWidth),
-  prefs = { grid: 'widget_grid', width: 'widget_grid_width' }, isEditing = () => false, onPersist = () => {} }) {
+  prefs = { grid: 'widget_grid', width: 'widget_grid_width' }, isEditing = () => false, onPersist = () => {}, tidyCols = null, tidyFits = false }) {
   const minCols = (id, width) => G.colsFor(minPx(id, sizeOf(id))[0], width);
   const minRows = (id) => Math.max(G.MIN_H, G.rowsFor(minPx(id, sizeOf(id))[1]));
   // A place made to respect its minimum: wider or taller if it is less (a fixed height only; 0 stays "as tall as its content").
@@ -140,9 +140,11 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
       const ids = G.readingOrder(layout, els.map((e) => e.dataset.widget));
       const items = () => ids.map((id) => {
         const c = layout[id] || { w: track, h: 0 };
-        return { id, w: c.w, min: minCols(id, width), h: c.h || G.rowsFor(elOf(id).getBoundingClientRect().height) };
+        // tidyCols: the width that suits what the block shows (the Models page), not the width it happened to have
+        return { id, w: tidyCols ? tidyCols(id, width) : c.w, min: minCols(id, width), h: c.h || G.rowsFor(elOf(id).getBoundingClientRect().height) };
       });
       const place = () => { for (const t of G.tidy(items(), track)) layout[t.id] = { ...(layout[t.id] || { h: 0 }), x: t.x, y: t.y, w: t.w }; api.apply(); };
+      if (tidyFits) for (const id of ids) if (layout[id]) layout[id] = { ...layout[id], h: 0 };      // every block as tall as what it shows
       place();
       requestAnimationFrame(() => { place(); if (keep) api.persist(); });
     },
@@ -230,6 +232,15 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
       };
       window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     },
+    // A step wider or narrower (the buttons on a block's edit bar): never under its minimum, never off the board.
+    widen(id, by) {
+      const c = layout[id], width = board.getBoundingClientRect().width;
+      if (!c) return;
+      const w = clamp(c.w + by, minCols(id, width), G.COLS);
+      placedNow.add(id);
+      layout[id] = { ...c, w, x: clamp(c.x, 0, G.COLS - w) };
+      api.apply(id); api.persist();
+    },
     fit(el) { const id = typeof el === 'string' ? el : el.dataset.widget, c = layout[id]; if (c) { layout[id] = { ...c, h: 0 }; api.apply(); api.persist(); } },
     // Keyboard: arrows move it a column or a row-step; with Alt they resize it.
     key(el, e) {
@@ -261,18 +272,59 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
 // A whole board for a screen whose blocks are only moved and resized (8 Dec: the Models page). On a wide screen the free
 // grid above; under it an ordered list with Up and Down. Each person's own: prefs {grid, width, order}.
 //   const arr = arrangeable({ what: 'Models', prefs: {...}, minPx: (id) => [w, h] });
-//   page.append(arr.tools, arr.node);                 // Edit / Done (with Tidy up and Reset layout), and the board
+//   page.append(arr.tools, arr.extras, arr.node);     // Edit / Done (with Tidy up and Reset layout), what is hidden, and the board
 //   arr.set([{ id, name, node, cols }]);             // again whenever the screen is drawn: the blocks that are there
 // A block keeps its container between draws (its place, a drag under way, its edit bar); only what is inside is put
 // in again. A block no longer given is taken off the board; a new one goes where the given order has it.
-export function arrangeable({ what, prefs, minPx = () => [320, 120] }) {
+export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = null }) {
   const board = h('div', { class: 'home-widgets arr-board' });
   const node = h('div', { class: 'arr-host' }, board);
-  const blocks = new Map();                       // id → { el, name, cols }
+  const blocks = new Map();                       // id → { el, name, cols, summary, row }
   let given = [];                                 // the ids as the screen gave them last: its own order (Reset layout)
   let editing = false;
+  // 8 Dec ("tidy up makes panels that should be a couple of lines take up the whole screen"): with fitPx(id), the width
+  // that suits what a block shows, a block starts at that width and Tidy up gives it that width (in quarters of the
+  // board, never under its minimum) and its own height, so short blocks sit side by side.
+  const TRACK = fitPx ? 3 : 6;
+  const fitCols = (id, width) => Math.min(G.COLS, Math.ceil(Math.max(G.colsFor(fitPx(id), width), G.colsFor(minPx(id)[0], width)) / TRACK) * TRACK);
   const grid = freeGrid({ board, elOf: (id) => blocks.get(id)?.el, name: (id) => blocks.get(id)?.name || id, minPx,
-    defaultCols: (id) => blocks.get(id)?.cols || G.COLS, tidyTrack: () => 6, prefs, isEditing: () => editing, onPersist: () => keepOrder() });
+    defaultCols: (id) => (fitPx ? fitCols(id, board.getBoundingClientRect().width || 1100) : blocks.get(id)?.cols || G.COLS), tidyTrack: () => TRACK,
+    tidyCols: fitPx ? fitCols : null, tidyFits: !!fitPx, prefs, isEditing: () => editing, onPersist: () => keepOrder() });
+  // Folded to one line, and taken off the page (8 Dec): each person's own, kept with the login (prefs.folded, prefs.hidden).
+  const listOf = (key) => (key ? [...(getPref(key, []) || [])] : []);
+  let folded = new Set(listOf(prefs.folded)), hidden = new Set(listOf(prefs.hidden));
+  const keep = (key, set) => { if (key) setPref(key, [...set]).catch(() => {}); };
+  function show(b, id) {
+    const isFolded = folded.has(id);
+    b.el.classList.toggle('off', hidden.has(id));
+    b.el.classList.toggle('arr-folded', isFolded);
+    const inner = [...b.el.children].find((c) => !c.classList.contains('widget-bar') && c !== b.row);
+    if (inner) inner.hidden = isFolded;
+    b.row.hidden = !isFolded;
+    if (isFolded) b.row.replaceChildren(h('span', { class: 'arr-fold-mark', 'aria-hidden': 'true' }, '›'), h('strong', {}, b.name),
+      b.summary ? h('span', { class: 'arr-fold-sum' }, b.summary) : null, h('span', { class: 'arr-fold-open' }, 'Show'));
+    b.row.setAttribute('aria-label', `Show ${b.name}`);
+  }
+  function fold(id, v) {
+    if (v) folded.add(id); else folded.delete(id);
+    keep(prefs.folded, folded);
+    const b = blocks.get(id);
+    if (!b) return;
+    const c = grid.layout()[id];
+    if (c && c.h) grid.fit(id);                    // a stretched height is for the whole block: its own height again
+    show(b, id);
+    if (editing) decorate();
+    grid.apply(); requestAnimationFrame(() => grid.apply());
+  }
+  function hide(id, v) {
+    if (v) hidden.add(id); else hidden.delete(id);
+    keep(prefs.hidden, hidden);
+    const b = blocks.get(id);
+    if (b) show(b, id);
+    drawHidden();
+    if (editing) decorate();
+    grid.apply(); requestAnimationFrame(() => { grid.apply(); if (!v && b) b.el.scrollIntoView({ block: 'nearest' }); });
+  }
   const orderNow = () => [...board.children].map((el) => el.dataset.widget);
   const keepOrder = () => setPref(prefs.order, orderNow()).catch(() => {});
   // One place up or down the list; false at either end.
@@ -293,8 +345,17 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120] }) {
       handle.addEventListener('keydown', (e) => { if (grid.key(b.el, e)) handle.focus(); });
       const step = (up) => h('button', { type: 'button', class: 'widget-step', 'aria-label': `Move ${b.name} ${up ? 'up' : 'down'}`, title: up ? 'Move up' : 'Move down',
         onclick: (e) => { const btn = e.currentTarget; if (moveBy(b.el, up ? -1 : 1)) btn.focus(); } }, up ? '↑' : '↓');
+      if (hidden.has(id)) continue;
+      const act = (label, title, fn, cls = '') => h('button', { type: 'button', class: `arr-act${cls ? ` ${cls}` : ''}`, 'aria-label': `${title} ${b.name}`, title, onclick: fn }, label);
+      const isFolded = folded.has(id);
       b.el.prepend(h('div', { class: `widget-bar arr-bar${free ? '' : ' arr-list'}` }, free ? handle : null, h('span', { class: 'widget-name' }, b.name),
-        free ? null : h('span', { class: 'widget-steps' }, step(true), step(false))));
+        free ? null : h('span', { class: 'widget-steps' }, step(true), step(false)),
+        h('span', { class: 'arr-acts' },
+          free ? act('−', 'Narrower:', () => grid.widen(id, -TRACK), 'arr-narrow') : null,
+          free ? act('+', 'Wider:', () => grid.widen(id, TRACK), 'arr-wide') : null,
+          free ? act('Fit', 'Fit to its content:', () => grid.fit(id), 'arr-fit') : null,
+          act(isFolded ? 'Unfold' : 'Fold', isFolded ? 'Show all of' : 'Fold to one line:', () => fold(id, !isFolded), 'arr-fold'),
+          act('Hide', 'Take off this page:', () => hide(id, true), 'arr-hide'))));
     }
   }
   const editBtn = h('button', { type: 'button', class: 'home-edit-link', onclick: () => setEditing(!editing) });
@@ -302,9 +363,28 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120] }) {
     h('button', { type: 'button', class: 'btn quiet small home-tidy', title: 'Pack everything neatly, in the same order', onclick: () => grid.tidy() }, 'Tidy up'),
     h('button', { type: 'button', class: 'linkish small home-reset', onclick: () => {
       given.forEach((id, i) => { const el = blocks.get(id)?.el; if (el && board.children[i] !== el) board.insertBefore(el, board.children[i] || null); });   // the screen's own order again
+      folded = new Set(); hidden = new Set(); keep(prefs.folded, folded); keep(prefs.hidden, hidden);      // everything shown again, whole
+      for (const [id, b] of blocks) show(b, id);
+      drawHidden(); decorate();
       grid.reset(); setPref(prefs.order, []).catch(() => {});
+      requestAnimationFrame(() => grid.apply());
     } }, 'Reset layout'));
-  const tools = h('div', { class: 'arr-tools' }, tidyTools, editBtn);
+  // What was taken off the page, to put back: shown while arranging; otherwise only how many there are.
+  const hiddenRow = h('div', { class: 'arr-hidden', hidden: true });
+  const foldAll = h('button', { type: 'button', class: 'linkish small arr-fold-all', hidden: true });
+  function drawHidden() {
+    const off = [...blocks].filter(([id]) => hidden.has(id));
+    hiddenRow.hidden = !off.length;
+    hiddenRow.replaceChildren(...(editing
+      ? [h('span', { class: 'when' }, 'Hidden:'), ...off.map(([id, b]) => h('button', { type: 'button', class: 'btn quiet small arr-show', 'aria-label': `Show ${b.name}`, onclick: () => hide(id, false) }, `+ ${b.name}`))]
+      : [h('button', { type: 'button', class: 'linkish small arr-hidden-n', onclick: () => setEditing(true) }, `${off.length} hidden`)]));
+    const open = [...blocks.keys()].filter((id) => !hidden.has(id)), allFolded = open.length > 0 && open.every((id) => folded.has(id));
+    foldAll.hidden = !editing || !open.length;
+    foldAll.textContent = allFolded ? 'Unfold all' : 'Fold all';
+    foldAll.onclick = () => { for (const id of open) { if (allFolded) folded.delete(id); else folded.add(id); const c = grid.layout()[id]; if (c && c.h) c.h = 0; show(blocks.get(id), id); }
+      keep(prefs.folded, folded); drawHidden(); decorate(); grid.apply(); requestAnimationFrame(() => { grid.apply(); grid.persist(); }); };
+  }
+  const tools = h('div', { class: 'arr-tools' }, foldAll, tidyTools, editBtn);
   function setEditing(v) {
     editing = v;
     board.classList.toggle('editing', v);
@@ -313,6 +393,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120] }) {
     editBtn.classList.toggle('done', v);
     tidyTools.hidden = !v || !grid.on();
     const before = v && grid.on() ? grid.contentHeights() : null;
+    drawHidden();
     decorate();
     if (grid.on()) grid.editing(before);
     requestAnimationFrame(() => requestAnimationFrame(() => grid.syncGrips()));
@@ -324,7 +405,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120] }) {
   // A block's height changes with what it shows (a table folded open, figures arriving): the grid places them again.
   const sizes = new ResizeObserver(() => requestAnimationFrame(() => { if (!board.querySelector('.dragging, .resizing')) grid.apply(); }));
   return {
-    node, tools,
+    node, tools, extras: hiddenRow,
     busy: () => !!board.querySelector('.dragging, .resizing'),
     set(list) {
       const now = list.filter((b) => b && b.node);
@@ -335,15 +416,18 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120] }) {
         let b = blocks.get(g.id);
         if (!b) {
           b = { el: h('div', { class: 'home-widget arr-block', 'data-widget': g.id }) };
+          b.row = h('button', { type: 'button', class: 'arr-fold-row', hidden: true, onclick: () => fold(g.id, false) });
+          b.el.append(b.row);
           blocks.set(g.id, b);
           // where the given order has it: after the nearest block before it that is on the board
           const prev = now.slice(0, i).reverse().map((p) => blocks.get(p.id)?.el).find((el) => el && el.parentElement === board);
           if (prev) prev.after(b.el); else board.prepend(b.el);
           sizes.observe(b.el);
         }
-        b.name = g.name; b.cols = g.cols || G.COLS;
-        const old = [...b.el.children].find((c) => !c.classList.contains('widget-bar'));
+        b.name = g.name; b.cols = g.cols || G.COLS; b.summary = g.summary || '';
+        const old = [...b.el.children].find((c) => !c.classList.contains('widget-bar') && c !== b.row);
         if (old !== g.node) { if (old) old.replaceWith(g.node); else b.el.append(g.node); }
+        show(b, g.id);
       });
       if (first) {                                   // this person's order (a phone's list), then any block it does not name
         const order = getPref(prefs.order, []) || [];
@@ -351,6 +435,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120] }) {
         const want = [...board.children].map((el, i) => [el, rank(el), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map((x) => x[0]);
         want.forEach((el, i) => { if (board.children[i] !== el) board.insertBefore(el, board.children[i] || null); });
       }
+      drawHidden();
       if (editing) decorate();
       grid.apply();
       requestAnimationFrame(() => grid.apply());      // twice: the second time with the heights at their widths

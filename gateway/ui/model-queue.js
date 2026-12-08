@@ -2,6 +2,7 @@
 // 4 Dec, so this says what has the model now, who waits for it and what held it lately. On the Models page and in
 // the Model queue widget. Whoever manages the models sees each agent's name; other people see the kind of work only.
 import { h, getJSON, api, ask } from './util.js';
+import { tip } from './setting.js';
 
 const KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job' };
 const PHASE = { reading: 'reading the conversation', thinking: 'thinking', answering: 'answering' };
@@ -111,10 +112,26 @@ export function pipeline() {
 export function queueCard() {
   const body = h('div', { class: 'mdq' }, h('p', { class: 'when' }, 'Loading…'));
   const pipe = pipeline();
-  const node = h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, h('div', { class: 'card' }, h('h2', {}, 'The model now'),
-    h('p', { class: 'when' }, 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last. A long reply holds the others until it ends.'), pipe.node, body));
-  let alive = true, timer = null;
-  const show = (d) => { pipe.update(d); body.replaceChildren(...queueRows(d, { lately: 8, took: show })); };
+  // 8 Dec: the rule is behind the ⓘ, and "Lately" is three rows until more is asked for (the card is short).
+  const about = tip('the queue', 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last. A long reply holds the others until it ends.');
+  const more = h('button', { type: 'button', class: 'linkish small mdq-more', hidden: true });
+  const node = h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, h('div', { class: 'card' }, h('h2', {}, 'The model now ', about.btn), about.more, pipe.node, body, more));
+  let alive = true, timer = null, all = false, last = null;
+  const show = (d) => {
+    last = d; pipe.update(d);
+    body.replaceChildren(...queueRows(d, { lately: all ? 12 : 3, took: show }));
+    const n = ((d && d.recent) || []).length;
+    more.hidden = n <= 3; more.textContent = all ? 'Show fewer' : `Show ${n - 3} more`;
+  };
+  more.onclick = () => { all = !all; show(last); };
+  // One line, for the block folded: who has the model and how many wait.
+  const summary = () => {
+    const d = last;
+    if (!d || !d.known) return '';
+    if (d.off) return 'The AI computer is off';
+    const run = (d.running || [])[0], wait = (d.waiting || []).length;
+    return `${run ? `${whose(run)}, ${secs(run.seconds)}` : 'Idle'}${wait ? ` · ${wait} in line` : ''}`;
+  };
   async function look() {
     if (!alive) return;
     if (document.visibilityState === 'visible' && node.isConnected) {
@@ -126,5 +143,5 @@ export function queueCard() {
     timer = setTimeout(look, 2500);
   }
   timer = setTimeout(look, 0);
-  return { node, stop: () => { alive = false; clearTimeout(timer); } };
+  return { node, summary, stop: () => { alive = false; clearTimeout(timer); } };
 }
