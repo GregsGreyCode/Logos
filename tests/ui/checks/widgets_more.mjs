@@ -9,7 +9,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const now = Date.now() / 1000;
 const kind = (id, name, extra = {}) => ({ id, name, who: 'home', refresh: 60, set_up: true, can_set_up: true, fields: [], ...extra });
 const KINDS = { widgets: [kind('proxmox', 'Proxmox', { uses: 'servers' }), kind('backups', 'Backups'), kind('adblock', 'Ad blocking'),
-  kind('playing', 'Now playing'), kind('downloads', 'Downloads'),
+  kind('playing', 'Jellyfin and Plex'), kind('downloads', 'Downloads'),
   kind('bookmarks', 'Bookmarks', { set_up: false, about: 'Your services, a tap away.',
     fields: [{ key: 'links', label: 'Links', kind: 'lines', value: '' }] })] };
 const DATA = {

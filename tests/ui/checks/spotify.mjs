@@ -51,6 +51,8 @@ await page.getByRole('button', { name: 'Choose no speaker for music' }).tap(); a
 s = await sent(page);
 ok(s.length === 2 && s[1].name === '', 'None clears it');
 ok(/Not chosen yet/.test(await page.locator('.sp-player').textContent()) && await page.locator('.sp-clear').count() === 0, 'then it reads Not chosen yet, with no None row');
+ok(/One step left: choose the speaker/.test(await page.locator('.sp-pick').textContent()) && /Choose the speaker music plays on · next/.test(await page.locator('.sp-step.next').textContent()), 'connected with no speaker chosen: said large, as the step left');
+await page.screenshot({ path: `${OUT}/spotify-pick-speaker.png`, fullPage: true });
 
 // No speaker awake; Spotify not reached.
 await put(page, { set: { devices: [] } }); await open(page);
@@ -91,6 +93,8 @@ ok(s.length === 1 && s[0].method === 'DELETE', 'Disconnect, confirmed, is sent o
 ok(/Disconnected\./.test(await page.locator('.sp-msg').textContent()) && /Not connected/.test(await page.locator('.sp-mine').textContent()), 'then the page says Not connected');
 ok(/Each person connects their own\. Spotify Premium is needed\./.test(await page.locator('.sp-mine').textContent()), 'with who connects, and that Premium is needed');
 ok(await page.locator('.sp-speakers').count() === 0, 'no speakers to choose while not connected');
+ok(/Your Spotify is not connected yet/.test(await page.locator('.sp-todo h3').textContent()) && /that connects nobody/.test(await page.locator('.sp-todo').textContent()), 'said large: set up connects nobody, your own account is still to connect');
+ok(await page.locator('.sp-step').count() === 3 && /Spotify added to this Logos · done/.test(await page.locator('.sp-step.done').textContent()) && /Connect your own Spotify · next/.test(await page.locator('.sp-step.next').textContent()), 'the three steps: the first done, connecting next');
 ok(await fits(page), 'phone, not connected: nothing wider than the screen');
 await page.screenshot({ path: `${OUT}/spotify-not-connected.png` });
 await page.getByRole('button', { name: 'Connect Spotify' }).tap(); await page.waitForTimeout(2200);
@@ -115,7 +119,7 @@ ok(/not a Spotify Client ID/.test(await page.locator('.sp-msg').textContent()), 
 await page.locator('#sp-app').fill('0123456789abcdef0123456789abcdef'); await setup.getByRole('button', { name: 'Save' }).tap(); await page.waitForTimeout(900);
 s = await sent(page);
 ok(s[s.length - 1].path === '/api/v2/spotify/app' && s[s.length - 1].client_id === '0123456789abcdef0123456789abcdef', 'a right one is saved');
-ok(/Now connect your own Spotify/.test(await page.locator('.sp-msg').textContent()) && await page.getByRole('button', { name: 'Connect Spotify' }).isVisible(), 'then Connect Spotify is offered');
+ok(/One more step: connect your own Spotify below/.test(await page.locator('.sp-msg').textContent()) && await page.getByRole('button', { name: 'Connect Spotify' }).isVisible(), 'then Connect Spotify is offered');
 ok(await fits(page), 'phone, set-up: nothing wider than the screen');
 await put(page, { set: { configured: false } }); await open(page);
 ok(await fits(page), 'phone, the steps: nothing wider than the screen');

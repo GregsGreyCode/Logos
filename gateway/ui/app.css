@@ -306,7 +306,7 @@ table.plain td { vertical-align: top; }
 .upd .upd-more .set-name { color: var(--muted); font-weight: 400; }
 .upd .upd-step.todo .set-name { color: var(--muted); font-weight: 400; }
 .upd .upd-step.done .set-name { font-weight: 400; }
-.upd .upd-step.now { background: var(--accent-soft); }
+/* 8 Dec: no filled pill behind the current step (it ran into the row under it): the spinner and the bold say it. */
 .upd .upd-step.now .set-name { font-weight: 600; }
 .upd-foot { margin: 6px 0 0; padding: 0 12px; }
 .upd .upd-log-toggle { color: var(--accent-text); }
@@ -4295,3 +4295,13 @@ button.run-row { cursor: pointer; }
 .mdq .w-row { flex-wrap: wrap; row-gap: 0; padding: 4px 0; }
 .mdq .w-meta { margin-left: auto; }
 .mdq-stop { flex: none; }
+
+/* Settings › Spotify (8 Dec): the steps still to do, said large: saving the Client ID connects nobody. */
+.sp-steps { display: grid; gap: 6px; margin: 4px 0 12px; padding: 0; list-style: none; }
+.sp-step { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.sp-step.next { color: var(--ink, inherit); font-weight: 600; }
+.sp-step.done .mail-n { background: var(--ok); color: var(--surface); border-color: transparent; }
+.sp-todo { padding: 16px; margin: 0 0 14px; border: 1px solid var(--accent); border-radius: var(--r-ctl); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.sp-todo h3 { margin: 0 0 6px; font-size: var(--t-md, 1.05rem); }
+.sp-todo p { margin: 0 0 8px; }
+.sp-todo .row { margin-top: 10px; }

@@ -908,15 +908,30 @@ function spotifyPage(body) {
             const r = await api('/api/v2/spotify/app', { method: 'PUT', body: { client_id: id.value.trim() } }).catch(() => null);
             save.disabled = false;
             if (!r || !r.ok) { msg.textContent = r ? await errOf(r) : 'Not saved: Logos did not answer.'; return; }
-            changing = false; msg.textContent = 'Saved. Now connect your own Spotify.'; load();
+            changing = false; msg.textContent = 'Saved. One more step: connect your own Spotify below.'; load();
           } }, h('label', { for: 'sp-app', class: 'field-label' }, 'Client ID'), id,
           h('div', { class: 'row' }, save, d.configured ? h('button', { type: 'button', class: 'btn quiet', onclick: () => { changing = false; msg.textContent = ''; load(); } }, 'Back') : ''))))));
   }
 
   function notConnected(d) {
-    box.fill(group('Your account', { cls: 'sp-account' },
-      setRow({ title: 'Your Spotify', short: 'Not connected.', keep: ['Each person connects their own. Spotify Premium is needed.'], cls: 'sp-mine', control: connectButton('Connect Spotify') })),
+    // 8 Dec: said large. Saving the Client ID connects nobody, and a quiet row here read as "done" (the speaker then
+    // answered "Nothing is playing").
+    box.fill(steps(d), h('div', { class: 'sp-todo sp-mine', role: 'status' },
+      h('h3', {}, 'Your Spotify is not connected yet'),
+      h('p', {}, 'Spotify is set up on this Logos, but that connects nobody. Until you connect your own account, the speaker cannot play, pause or skip your music.'),
+      h('p', { class: 'when' }, 'Not connected. Each person connects their own. Spotify Premium is needed.'),
+      h('div', { class: 'row' }, connectButton('Connect Spotify'))),
     others(d), changeApp(d));
+  }
+
+  // Where this person is of the three steps, until all are done: added to Logos, their own account, the speaker.
+  function steps(d) {
+    const chosen = !!(d.player && d.player.name), mine = !!d.account && !d.stale;
+    if (mine && (chosen || !d.in_household)) return '';
+    const next = !mine ? 2 : 3;
+    const li = (n, text) => h('li', { class: `sp-step${n < next ? ' done' : n === next ? ' next' : ''}`, 'aria-current': n === next ? 'step' : null },
+      h('span', { class: 'mail-n', 'aria-hidden': 'true' }, n < next ? '✓' : String(n)), h('span', {}, text, n < next ? h('span', { class: 'when' }, ' · done') : n === next ? h('span', { class: 'when' }, ' · next') : ''));
+    return h('ol', { class: 'plain sp-steps', 'aria-label': 'Steps to music at the speaker' }, li(1, 'Spotify added to this Logos'), li(2, 'Connect your own Spotify'), li(3, 'Choose the speaker music plays on'));
   }
 
   function others(d) {
@@ -944,7 +959,10 @@ function spotifyPage(body) {
     const nowRow = again || !n ? '' : setRow({ title: 'Playing now', cls: 'sp-now',
       short: n.title ? `${n.title}${n.by ? ` by ${n.by}` : ''}${n.device ? `, on ${n.device}` : ''}${n.playing ? '' : ' (paused)'}` : n.device ? `Nothing, on ${n.device}` : 'Nothing on this account',
       keep: n.title && n.playing ? [] : ['The speaker can pause and skip only music played from a Spotify account connected here.'] });
-    box.fill(group('Your account', { cls: 'sp-account' }, mine, nowRow, disconnect), d.in_household ? playsOn(d, again) : '', others(d), changeApp(d));
+    const chosen = !!(d.player && d.player.name);
+    const pickOne = !again && d.in_household && !chosen ? h('div', { class: 'sp-todo sp-pick', role: 'status' }, h('h3', {}, 'One step left: choose the speaker'),
+      h('p', {}, 'You are connected. Music cannot be asked for at the speaker until one is chosen under “Speaker for music” below.')) : '';
+    box.fill(steps(d), pickOne, group('Your account', { cls: 'sp-account' }, mine, nowRow, disconnect), d.in_household ? playsOn(d, again) : '', others(d), changeApp(d));
   }
 
   // The household's speaker: one of the Spotify Connect speakers Spotify offers this account now.

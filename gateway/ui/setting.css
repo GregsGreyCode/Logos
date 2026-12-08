@@ -171,7 +171,7 @@
    .upd-* rules in app.css drew them as Element X rows, these put them back to the rows' own measures */
 .upd .st-group { gap: 4px; }
 .upd .st-list > .st-row { min-height: var(--st-row-min, 60px); padding: var(--st-row-pad, 12px) 0; background: none; border-radius: 0; cursor: default; }
-.upd .st-list > .st-row.upd-step.now { background: var(--accent-soft); border-radius: var(--r-ctl); padding-left: 8px; padding-right: 8px; }
+/* 8 Dec: no filled pill behind the current step (it covered the line under it): the spinner and the bold say it. */
 .upd .st-row.upd-status { display: flex; flex-direction: column; align-items: stretch; gap: 8px; border: 0; flex-wrap: nowrap; }
 .upd .upd-status .st-head { gap: 10px; }
 .upd .upd-status .st-title { font: 600 var(--t-lg) var(--font-body); color: var(--ink); }

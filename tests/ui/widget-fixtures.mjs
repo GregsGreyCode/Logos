@@ -4,7 +4,7 @@
 const now = Date.now() / 1000;
 const kind = (id, name, extra = {}) => ({ id, name, who: 'home', refresh: 60, set_up: true, can_set_up: true, fields: [], ...extra });
 export const KINDS = { widgets: [kind('services', 'Services'), kind('servers', 'Servers'), kind('proxmox', 'Proxmox', { uses: 'servers' }),
-  kind('backups', 'Backups'), kind('adblock', 'Ad blocking'), kind('playing', 'Now playing'), kind('downloads', 'Downloads'),
+  kind('backups', 'Backups'), kind('adblock', 'Ad blocking'), kind('playing', 'Jellyfin and Plex'), kind('downloads', 'Downloads'),
   kind('bookmarks', 'Bookmarks'), kind('energy', 'Energy'), kind('network', 'Network'), kind('cameras', 'Cameras'), kind('agents', 'Agents today'), kind('music', 'Music'), kind('queue', 'Model queue')] };
 export const DATA = {
   services: { state: 'needs', summary: '1 down', at: now, down: 1, items: [
@@ -34,9 +34,9 @@ export const DATA = {
     ups: { battery: 100, status: 'Online', on_battery: false, minutes: 52 } },
   network: { state: 'ok', summary: 'Speedtest Tracker', at: now, down: 512, up: 96, ping: 9, tested: '2026-11-23 07:00:00' },
   cameras: { state: 'ok', summary: '2 cameras', at: now, items: [{ name: 'front_door', label: 'person', at: Math.max(now - 3600, new Date().setHours(0, 1, 0, 0) / 1000) }, { name: 'hallway', label: '', at: null }] },
-  queue: { state: 'ok', summary: '1 waiting', at: now, known: true, off: false, one_at_a_time: true, names: true,
-    running: [{ who: 'scheduled', agent: 'Household', seconds: 95, phase: 'reading', est_tokens: 34700 }],
-    waiting: [{ who: 'person', agent: "Gary's agent", seconds: 40, est_tokens: 35000 }],
+  queue: { state: 'ok', summary: '1 waiting', at: now, known: true, off: false, one_at_a_time: true, names: true, can_stop: true,
+    running: [{ id: 7, who: 'scheduled', agent: 'Household', seconds: 95, phase: 'reading', est_tokens: 34700 }],
+    waiting: [{ id: 8, who: 'person', agent: "Gary's agent", seconds: 40, est_tokens: 35000 }],
     recent: [{ who: 'person', agent: "Gary's agent", ended: now - 120, seconds: 8.7, first_s: 1.2, waited_s: 84.8, status: 200 }] },
   music: { state: 'ok', summary: '', at: now, configured: true, connected: true, anyone: true,
     now: { title: 'So What', by: 'Miles Davis', device: 'Echo Studio', playing: true, whose: 'Gary' } },

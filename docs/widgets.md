@@ -16,7 +16,7 @@ up (whoever manages Logos): there it shows a dashed card saying what it shows. O
 | **Proxmox** (VMs and containers) | whoever manages Logos | Nothing more: it uses the Servers setup. |
 | **Backups** | whoever manages Logos | Nothing: Logos's own nightly export always; Proxmox's backup runs once Servers is set up. Failed, or late (Logos over 26 h, Proxmox over 8 days), needs you. Looked at every hour even when nobody opens Home, so a failed or late backup still alerts. |
 | **Ad blocking** | everyone at home | Pi-hole (6+, an app password) or AdGuard Home (its admin login), and the address. |
-| **Now playing** | everyone at home | Jellyfin (an API key) or Plex (an X-Plex-Token), and the address. |
+| **Jellyfin and Plex** ("Now playing" until 8 Dec) | everyone at home | What is playing there now. Jellyfin (an API key) or Plex (an X-Plex-Token), and the address. |
 | **Downloads** | everyone at home | Sonarr and/or Radarr: address and API key (Settings › General). A stalled download needs you. |
 | **Timers** | everyone at home | Nothing: Logos's own. The household's timers and alarms, each with a big countdown (it runs in the browser; Logos is asked every 5 s while one runs, every 30 s when none does), Pause or Resume, +1 min and ✕; a ringing one flashes, with Stop. Quick ones under them: 1, 3, 5, 10, 15 min and Custom (a length, "7" being minutes, and a name). See [voice.md › Timers and alarms](voice.md#timers-and-alarms-2-dec). |
 | **Music** | everyone at home | Nothing here: each person connects their own Spotify in Settings › Spotify ([music.md](music.md)). What a Spotify account of your household plays now, the artist, where ("on Echo Studio") and whose Spotify when more than one is connected, with previous, play or pause and next: the same music as "pause" and "next" at the speaker. Music started from an account not connected here is not seen. Not put on anyone's Home by itself: add it from Home › Edit › Add. Spotify is asked at most every 8 s for the whole household. |
@@ -162,7 +162,7 @@ order that the desktop never moves.
   | Proxmox | a row a guest, running or stopped, without CPU and memory |
   | Backups | "fine", or when it ran for one that is not |
   | Ad blocking | the ring and the share blocked, without the counts and the top blocked |
-  | Now playing | what and where, a line each, without the poster, bar and times |
+  | Jellyfin and Plex | what and where, a line each, without the poster, bar and times |
   | Downloads | the first three, without bars and what is coming this week |
   | Bookmarks | the names as a row of links, without the tiles |
   | Energy | using now and today, without the cost; the UPS only when it is on battery |

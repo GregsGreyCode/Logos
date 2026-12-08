@@ -10,7 +10,7 @@ const now = Date.now() / 1000;
 const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
 const kind = (id, name, extra = {}) => ({ id, name, who: 'home', refresh: 60, set_up: true, can_set_up: true, fields: [], ...extra });
 const KINDS = { widgets: [kind('energy', 'Energy'), kind('network', 'Network'), kind('cameras', 'Cameras'),
-  kind('playing', 'Now playing', { set_up: false, fields: [
+  kind('playing', 'Jellyfin and Plex', { set_up: false, fields: [
     { key: 'product', label: 'Which', kind: 'choice', options: [['jellyfin', 'Jellyfin'], ['plex', 'Plex']], value: '' },
     { key: 'url', label: 'Address', kind: 'url', value: '' }, { key: 'api_key', label: 'API key or token', kind: 'secret', set: false }] })] };
 const DATA = {

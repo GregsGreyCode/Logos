@@ -672,7 +672,7 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
         Field("password", "Password", "secret",
               help="Pi-hole: an app password (Settings › Web interface / API). AdGuard: the admin login."),
     ], fetch_adblock, about="How much of the household's traffic was blocked today, and what most."),
-    Kind("playing", "Now playing", "home", 30, [
+    Kind("playing", "Jellyfin and Plex", "home", 30, [   # "Now playing" until 8 Dec: it read as the music widget (that is Music)
         Field("product", "Which", "choice", options=[["jellyfin", "Jellyfin"], ["plex", "Plex"]]),
         Field("url", "Address", "url", placeholder="http://192.0.2.30:8096"),
         Field("api_key", "API key or token", "secret",
