@@ -2795,6 +2795,9 @@ html.dialog-open { overflow: hidden; }
 .settings-layout { grid-template-columns: 290px minmax(0, 1fr); }
 .set-index { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .settings-layout > .set-index { position: sticky; top: 24px; }
+/* 8 Dec: pinned, and taller than the window, its lower rows could not be reached beside a long page (What's new is 30
+   days long): the list scrolls by itself, within the window. */
+.settings-layout > .set-index { max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 12px; }
 .set-profile { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: var(--r-card);
   color: var(--ink); text-decoration: none; }
 .set-avatar { flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
