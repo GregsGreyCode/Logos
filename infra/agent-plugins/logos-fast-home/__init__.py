@@ -68,7 +68,7 @@ import sys as _sys
 _HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
     _sys.path.insert(0, _HERE)
-from logos_note import from_logos  # noqa: E402
+from logos_note import from_logos, without_notes  # noqa: E402
 
 logger = logging.getLogger("logos.fast_home")
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
@@ -274,8 +274,9 @@ def _post(body: dict, timeout: float = TRY_TIMEOUT, conf: dict = None) -> dict:
 
 
 def words_of(text) -> str:
-    """The person's words: no speaker tag, no group address, no voice-message quotes."""
-    t = _SPEAKER.sub("", str(text or "")).strip()
+    """The person's words: no speaker tag, no group address, no voice-message quotes, no note of Logos's after them
+    (7 Dec, gateway/misheard.py)."""
+    t = _SPEAKER.sub("", without_notes(text)).strip()
     t = _GROUP.sub("", t, count=1).strip()
     if len(t) > 1 and t[0] in "\"“" and t[-1] in "\"”":
         t = t[1:-1].strip()

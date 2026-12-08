@@ -444,3 +444,102 @@ def match(text: Any, cat: fh.Catalogue, bank: Bank, scorer: Any = None, fallback
         return None
     out.match = m
     return out
+
+
+# ── near misses, never acted on (7 Dec, speaker tests misheard_context and firm_second_try) ─────────────────
+# "Turn off Balk." reached the agent, which tried a routine three times and then said it could not turn off devices
+# by name. Logos had the answer half in hand: "Balk" is how "balcony" starts. What scored below the line for acting is
+# still worth telling the agent ("Logos's closest guesses: balcony light off"), and the speaker can ask about the best
+# of them when the agent does nothing. Nothing here does anything: it only ranks.
+
+#: The least a near miss scores to be offered, and how many are.
+NEAR_MIN = 0.45
+NEAR_TOP = 3
+
+
+@dataclass
+class Guess:
+    """One near miss: ``does`` what doing it would do ("balcony light off"), ``name`` what it is done to, said in a
+    sentence ("the balcony light"), ``plain`` its own name as the house has it ("Balcony"), ``command`` words Logos
+    does itself as a quick command ("turn off Balcony"; "" when the words say no on, off or level), ``score``."""
+    does: str
+    name: str
+    plain: str
+    command: str
+    score: float
+
+
+def _name_hit(word: str, name_word: str) -> float:
+    """How near one word heard is to one word of a name: the same 1, the same sound 0.8, the start of it ("balk":
+    balcony) or one letter off 0.7, else 0. Never a word of fewer than 4 letters, but the same word."""
+    if word == name_word:
+        return 1.0
+    if len(word) < fh.SOUND_MIN or word in fh._NOT_SOUNDED or word in fh._NOT_CLIPPED:
+        return 0.0
+    if fh.sound_key(word) == fh.sound_key(name_word):
+        return 0.8
+    if len(name_word) > len(word) and fh._sounds(name_word).startswith(fh._sounds(word)):
+        return 0.7
+    if len(word) >= 5 and len(name_word) >= 5 and fh.lev1(word, name_word):
+        return 0.7
+    return 0.0
+
+
+def _guess(e: Entry, c: Cue, cat: fh.Catalogue, score: float) -> Guess:
+    if e.kind == "scene":
+        sc = e.target[0]
+        label = fh.scene_label(sc)
+        command = f"activate {sc.name}" + (f" in the {sc.room}" if sc.room else "")
+        return Guess(f"scene {label}", label, sc.name, command if c.action else "", round(score, 3))
+    t = e.target
+    label = fh.what([t], cat)
+    if not c.action:
+        return Guess(label, f"the {label}", t.name, "", round(score, 3))
+    if c.action == "brightness":
+        return Guess(f"{label} at {c.level}%", f"the {label}", t.name, f"set {t.name} to {c.level} percent", round(score, 3))
+    return Guess(f"{label} {c.action}", f"the {label}", t.name, f"turn {c.action} {t.name}", round(score, 3))
+
+
+def near(text: Any, cat: fh.Catalogue, bank: Optional[Bank] = None, top: int = NEAR_TOP,
+         least: float = NEAR_MIN) -> List[Guess]:
+    """The house's lights, rooms, switches and scenes the words come nearest to naming, best first, ``top`` at most:
+    each name word near a word heard (the same, the same sound, its start, one letter off), with what the words say to
+    do (on, off, a level; none said: the name alone). Never for a question, a "not", two things or a time, or words
+    too long (:func:`refused`); never a learnt wording. Scored by this house's names only; nothing is done."""
+    try:
+        if refused(text):
+            return []
+        c = cue(text)
+        heard = [w for w in _heard_words(text, cat) if w not in ACTION_WORDS and w != "level"]
+        if not heard:
+            return []
+        bank = bank if bank is not None else build(cat)
+    except Exception:                                # never the request's problem
+        return []
+    best: Dict[str, Tuple[float, Entry]] = {}
+    for e in bank.entries:
+        if e.kind == "learned" or not e.name:
+            continue
+        if c.action == "":
+            if e.action not in ("on", "scene"):
+                continue                             # the name alone: one entry each
+        elif e.kind == "scene":
+            if c.action != "on":
+                continue
+        elif e.action != c.action:
+            continue
+        room = fh._meaning(fh._bare(e.target[0].room)) if e.kind == "scene" else ()
+        hits = [max(_name_hit(w, n) for w in heard) for n in e.name]
+        if min(hits) <= 0:
+            continue                                 # every word of the name must be near something said
+        used = sum(1 for w in heard if any(_name_hit(w, n) for n in tuple(e.name) + tuple(room)))
+        score = (sum(hits) / len(hits)) * (0.5 + 0.5 * used / len(heard))
+        if score >= least and (e.ref not in best or score > best[e.ref][0]):
+            best[e.ref] = (score, e)
+    # A room beats its own light of the same name ("Balcony" and its "Balcony light"), as fh.Catalogue._pick does.
+    rooms = [e for _, e in best.values() if e.kind == "target" and e.target.kind == "room"]
+    ranked = sorted(((s, e) for s, e in best.values() if not (
+        e.kind == "target" and e.target.kind == "light" and any(
+            r.name == e.name and set(e.target.lights) <= set(r.target.lights) for r in rooms))),
+        key=lambda x: (-x[0], x[1].text))
+    return [_guess(e, c, cat, s) for s, e in ranked[:max(0, int(top))]]

@@ -174,6 +174,8 @@ def test_an_answer_that_is_all_details_says_it_is_in_the_chat_never_something_we
 
 def test_french_is_answered_in_french_in_a_french_voice(home):
     """V3.4: Béla speaks French; Home Assistant still says the pipeline's "en"."""
+    from gateway import speaker_tests
+    speaker_tests.save("firm_second_try", False)     # the fake answers with no tool call (gateway/misheard.py)
     links = FakeLinks(FakeClient([ev("run_completed", "C'est fait, la cuisine est allumée.")]))
 
     def app():
@@ -609,6 +611,8 @@ def test_the_plugin_counts_as_listening_only_while_it_polls(home):
 
 
 def test_an_answered_turn_posts_nothing_extra(home, matrix):
+    from gateway import speaker_tests
+    speaker_tests.save("firm_second_try", False)     # the fake answers with no tool call (gateway/misheard.py)
     f = _fast(home)
     out, _ = _turn(ChatLinks(FakeClient([ev("run_completed", "Done.")])), HEARD, fast=f)
     assert tts.unmark(out["speech"])[0] == "Done." and matrix == []                  # the agent posts its own

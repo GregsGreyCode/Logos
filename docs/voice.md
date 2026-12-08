@@ -653,6 +653,7 @@ before the switches existed), where it applies and an ⓘ line.
 | Understanding | Learn from a request said again (`learn_from_retries`): see below | on | Logos |
 | Understanding | Names by how they sound (`names_by_sound`): "balkony", "Sovo" for Soho | on | Logos |
 | Understanding | Whole requests by meaning (`meaning_match`): "can I have the balcony light" | on | Logos |
+| Understanding | Voice notes may be misheard (`voice_note_context`): a voice note in the chat is marked so for the agent | on | agents |
 | Answering | Routines change only when asked (`routines_asked_only`) | on | Logos |
 | Answering | Timers start only when asked (`timers_asked_only`) | on | Logos |
 | Answering | An answer of only details says it is in the chat (`details_in_chat`) | on | Logos |
@@ -660,13 +661,15 @@ before the switches existed), where it applies and an ⓘ line.
 | Answering | … also after other tools (`denied_after_other_tools`): only tools that changed nothing, none of the house's | on | Logos |
 | Answering | A question answered from a reading is believed (`question_read_backed`) | on | Logos |
 | Answering | A failed timer tool backs no claim (`failed_tool_no_claim`) | on | Logos, agents |
+| Answering | The agent knows it may have misheard (`misheard_context`): see below | on | Logos |
+| Answering | A command that did nothing is tried once more (`firm_second_try`): see below | on | Logos |
 
 **Where the switches go.** One file, `~/.config/logos/speaker-tests.json` (owner-only), holds only
 what was changed; it is read again whenever it changes, so a flip applies at once. The wake word
 service gets its own copy in its state folder (`tests.json`, read again every 3 s). The speech-to-text
 container gets its switches with the household words (`POST /words`, every minute and at once on a
-flip). Each agent gets `logos-tests.json` in its home, read by the logos-turn-time and logos-fast-home
-plugins on every turn. `STT_TRIM` and `STT_END` are no longer passed to the container unless they are
+flip). Each agent gets `logos-tests.json` in its home, read by the logos-turn-time, logos-fast-home
+and logos-voice-tag plugins on every turn. `STT_TRIM` and `STT_END` are no longer passed to the container unless they are
 in the speaker file, so the switch decides when they are not.
 
 **What is measured.** Every speaker request's record keeps the ids of the switches that were on
@@ -1395,6 +1398,68 @@ called the right tool 5 times in 12; with a short prompt and only the house tool
 - **Logged and counted:** the timing record has `short` or `handed_over`, the guard's log line `short`, and
   `/metrics` has `logos_voice_handed_over_total{agent}`. Never the words.
 - **Off switch:** `LOGOS_SPEAKER_SHORT=off` in the dashboard's environment (default on).
+
+### Misheard, and a firmer second try (7 Dec)
+
+Three requests on 7 Dec went to the household agent after the quick commands missed them, and none was done:
+"Turn off Balk." (a routine tried three times, then "I don't have the ability to turn off devices by name like
+Balk."), "Turn on kitchen to a hundred percent." (routines, a 5-second timer, then "full brightness" claimed) and
+"It's not a one minute timer" (the timers listed). The agent never knew the words came from speech-to-text, nor which
+names the house has. `gateway/misheard.py`, two speaker tests, both on.
+
+**The agent knows it may have misheard (`misheard_context`).** Every spoken request handed to the agent ends with a
+short note from Logos, in the person's turn (never in the instructions, so the system prompt stays the same and
+cached), in French for a French request:
+
+- the words came from speech-to-text and may be misheard or cut off;
+- the house's names: rooms first, then scenes, switches and lights, 60 at most (`fast_home.house_names`, from the
+  quick commands' catalogue, read once a minute at most, a second's wait at most);
+- which tool does a light, room or scene request (`set_lights`, `activate_scene`, `set_switches`, those the agent
+  has), and that a timer is set only when one is asked for;
+- "Logos's closest guesses: …": up to 3 lights, scenes or switches whose names are near the words heard
+  (`meaning.near`, the same sound and clipped-name scoring as the quick commands, which does nothing itself). None
+  when the words ask something, say "don't", or are a reply.
+
+About 60 words plus the names. The plugins that quote the person's words (the speaker chat post, the quick commands'
+hand-over) drop the note first (`logos_note.without_notes`).
+
+**A command that did nothing is tried once more (`firm_second_try`).** The agent's answer failed when the words look
+like a house command (a command word, or a house name and on or off), no house or timer tool that changes something
+went through in the turn (`set_lights`, `set_switches`, `activate_scene`, undo, the vacuum, `set_timer`,
+`cancel_timer`; looking does not count), and the answer does not ask a question back. A claim of a house action with
+nothing behind it counts too. Then:
+
+- **Once more, in the same conversation:** the same words again, with a firm note: the exact words heard, that they
+  may be misheard, what went wrong ("Your answer was … and no tool changed anything", or "You said … without doing
+  it"), Logos's guesses, and the rule: do ONE thing (the most likely meaning, with the house tool) or ask one short
+  question; no excuses, no routines, no timers unless asked. The first answer is never said; streamed, a first
+  sentence of a command nothing has been done for waits for the end of the turn.
+- **A question back** ("Did you mean the balcony light?") is said and the speaker keeps listening.
+- **Still nothing:** the speaker says "Sorry, I couldn't do that. Did you mean the balcony light?" (French: "Désolé,
+  je n'ai pas pu le faire. Tu voulais dire : Balcony ?"), and keeps listening. A yes within a minute does the guess
+  as a quick command; a no ends it. With no guess, "Sorry, I couldn't do that." alone. The agent's chat gets a post
+  under its own saying what was not said aloud.
+- **Time:** only with at least 5 of the 45 seconds left; else the honest line at once. Too slow, the late answer goes
+  to the chat as for any slow turn.
+- **Recorded:** the request's agent stage has `second_try` (`done`, `asked`, `answered`, `failed` or `slow`) and
+  `second_s`; a request that ended in the honest line has reason `not_done` (not answered, the agent's), and What
+  failed and why counts both. The timing record has `second_s`; the log has the outcome and seconds, never the words.
+
+**The order of the retries.** At most one extra attempt per request:
+
+1. A short-prompt turn that answered `[need more]` goes again with the whole prompt (not an extra attempt: nothing
+   was answered).
+2. claim_guard's retry, with thinking, in a fresh conversation: a house claim with nothing behind it, a refusal of
+   something the agent has tools for, or "there is no such light" without looking (above).
+3. The firm second try, only when step 2 did not run.
+4. Still failed: the honest line. After step 2 failed, straight to the honest line (step 3 never runs). With
+   `firm_second_try` off, everything is as it was before 7 Dec.
+
+**Voice notes in the chat (`voice_note_context`).** A voice note from the phone (hermes's transcript) or from the
+Logos app reaches the agent as a quoted line; the logos-voice-tag plugin now adds a note from Logos to that turn: it
+was speech turned into words, may be misheard or cut off, read it for the most likely meaning and ask one short
+question when it could be two things. Typed messages get no note: every agent's standing rule covers typos
+(`souls/_shared/judgement.md`, "Typos, misspellings and mishearings").
 
 ### Someone saying they are you (27 Nov)
 

@@ -16,3 +16,11 @@ PREFIX = "[Note from Logos, not from your person: "
 def from_logos(text: str) -> str:
     """``text`` as a note from Logos: "[Note from Logos, not from your person: …]"."""
     return PREFIX + str(text).strip() + "]"
+
+
+def without_notes(text) -> str:
+    """The person's own words, without a note of Logos's after them (7 Dec: a spoken request reaches the agent with
+    one at its end, gateway/misheard.py): everything from the first note on is dropped."""
+    t = str(text or "")
+    at = t.find(PREFIX)
+    return t[:at].rstrip() if at >= 0 else t

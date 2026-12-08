@@ -37,6 +37,12 @@ for (const phone of [true, false]) {
     ok(await row.count() === 1 && await row.locator('input[role="switch"]').isChecked() && await row.locator('.st-info').count() === 1,
       `${n}: ${id} is a switch under Understanding, on, with an ⓘ`);
   }
+  // 7 Dec: misheard words. A note for voice notes under Understanding; the note and the firm second try under Answering.
+  for (const [group, id] of [['understanding', 'voice_note_context'], ['answering', 'misheard_context'], ['answering', 'firm_second_try']]) {
+    const row = page.locator(`.speaker-tests-${group} [data-test="${id}"]`);
+    ok(await row.count() === 1 && await row.locator('input[role="switch"]').isChecked() && await row.locator('.st-info').count() === 1,
+      `${n}: ${id} is a switch under ${group}, on, with an ⓘ`);
+  }
   ok(await page.locator('[data-test="listen_again"] input').count() === 0, `${n}: the firmware's own is shown, with no switch`);
   ok(await page.locator('[data-test="wake_sound"] input[role="switch"]').isChecked(), `${n}: Home Assistant's wake sound is a real switch, on`);
   // ⓘ: the longer words, behind the button

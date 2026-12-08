@@ -234,7 +234,7 @@ def test_home_is_told_who_asked(db, heard, monkeypatch, tmp_path):
     out = converse(links, "What's on today?", monkeypatch, tmp_path)
     assert tts.unmark(out["speech"])[0] == "Done."
     text, kw = links.c.started[0]
-    assert text == "[Speaker: Gary] What's on today?" and "The person speaking is Gary" in kw["instructions"]
+    assert text.split("\n\n")[0] == "[Speaker: Gary] What's on today?" and "The person speaking is Gary" in kw["instructions"]
 
 
 def test_a_personal_agent_declines_someone_else_without_running(db, heard, monkeypatch, tmp_path):

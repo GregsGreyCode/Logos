@@ -117,7 +117,9 @@ def test_speech_to_text_and_the_agents_get_theirs(env):
     got = st.for_stt(env)
     assert got == {"stt_trim": False, "stt_end": False, "capture_until": 0.0}
     flip("time_and_date", False, env)
-    assert st.for_agents(env) == {"turn_time_now": False, "failed_tool_no_claim": True}
+    assert st.for_agents(env) == {"turn_time_now": False, "failed_tool_no_claim": True, "voice_note_context": True}
+    flip("voice_note_context", False, env)
+    assert st.for_agents(env)["voice_note_context"] is False
 
 
 def test_send_words_carries_the_switches(env, monkeypatch):

@@ -24,6 +24,11 @@ advisor and so on). An agent gets only the parts its features call for: `soul_te
 `brain.md` and `judgement.md` always, and each feature's file only when that feature is on for the
 agent. They are not editable from the dashboard.
 
+`judgement.md` holds the standing rule on typos and mishearings (7 Dec): every message may be
+misspelt, misheard or cut off; do the clearly most likely, easy-to-undo reading and say what was
+done; ask one short question first when it could mean two things or is hard to undo. Per-message
+notes for speech (the speaker, voice notes) come from Logos, not from here (docs/voice.md).
+
 ## Changing a soul
 
 A change to any of these files reaches an agent at its next restart (`scripts/logos-agent up <name>`

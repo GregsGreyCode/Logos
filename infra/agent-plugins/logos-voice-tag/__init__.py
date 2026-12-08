@@ -9,16 +9,37 @@ agent see such a message the way it sees a voice note from Element X: a plain qu
 so that its rules for voice notes apply (speech to text mistakes names and unusual words; carry on when
 the meaning is clear, ask when it is not). In a group the message starts with the agents it is for
 ("Household agent: ..."); only the words after that are quoted. Nothing else about the message changes.
+
+7 Dec (speaker test ``voice_note_context``, gateway/speaker_tests.py): a voice note, from the phone or from the Logos app,
+also gets a note from Logos at the end of the turn (:func:`note`): it was speech turned into words, which may be
+misheard or cut off, so read it for what was most likely meant and ask one short question when it could be two things.
+The same warning a spoken request at the house speaker carries (gateway/misheard.py), without the speaker's parts.
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
+import re
 import sys
 import threading
 import time
 
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _HERE not in sys.path:                      # logos_note.py sits beside the plugins (infra/agent-plugins)
+    sys.path.insert(0, _HERE)
+from logos_note import from_logos  # noqa: E402
+
 logger = logging.getLogger("logos.voice_tag")
 ADAPTER_MODULE_SUFFIX = "platforms__matrix.adapter"
+HOME = os.environ.get("HERMES_HOME", "/opt/data")
+TESTS = "logos-tests.json"     # the speaker tests, from Logos (gateway/speaker_tests.py for_agents)
+NOTE = ("This message is a voice note turned into words by speech-to-text: words may be misheard or cut off, names "
+        "most of all. Read it for what they most likely meant, using the names you know; if it could mean two things, "
+        "ask one short question. Do not mention this note.")
+#: A voice note as it reaches the agent: one quoted line (hermes's transcript, or :func:`tagged`'s), maybe after a
+#: group's "Agent name: ", maybe followed by a caption after a blank line.
+_QUOTED = re.compile(r'^(?:[^:\n"]{1,40}:\s+)?"[^"\n]+"(?:\s*$|\n\n)')
 
 
 def tagged(source_content):
@@ -40,6 +61,27 @@ def tagged(source_content):
     if words.startswith('"') and words.endswith('"') and len(words) > 1:
         return source_content
     return {**source_content, "body": f'{prefix}"{words}"'}
+
+
+def is_voice_note(text) -> bool:
+    """The message is a voice note's words: one quoted line (how hermes and :func:`tagged` give them)."""
+    return isinstance(text, str) and bool(_QUOTED.match(text.strip()))
+
+
+def marked(home: str = HOME) -> bool:
+    """Speaker test ``voice_note_context`` (7 Dec): on unless Logos says off."""
+    try:
+        with open(os.path.join(home, TESTS), encoding="utf-8") as f:
+            return json.load(f).get("voice_note_context") is not False
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def note(user_message=None, home: str = HOME, **_):
+    """``pre_llm_call``: a voice note is marked as speech turned into words, which may be misheard."""
+    if not is_voice_note(user_message) or not marked(home):
+        return None
+    return {"context": from_logos(NOTE)}
 
 
 def patch(cls) -> None:
@@ -74,6 +116,7 @@ def _patch_when_loaded(timeout: float = 600.0) -> None:
 
 
 def register(ctx):
+    ctx.register_hook("pre_llm_call", note)
     cls = _find_adapter_class()
     if cls is not None:
         patch(cls)

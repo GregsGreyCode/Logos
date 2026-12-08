@@ -53,7 +53,7 @@ def _fresh(tmp_path, monkeypatch):
 def notes(monkeypatch):
     got = []
 
-    async def post_unbacked(app, agent, definition, heard, said, family, username="", retried=False):
+    async def post_unbacked(app, agent, definition, heard, said, family, username="", retried=False, note=""):
         got.append((said, family, retried))
         return True
     monkeypatch.setattr(vc, "post_unbacked", post_unbacked)
@@ -250,7 +250,7 @@ def test_no_such_thing_after_a_tool_call_or_for_a_non_house_question_is_said(not
 def test_a_streamed_denial_is_never_spoken(notes, monkeypatch):
     monkeypatch.setenv(vc.STREAM_ENV, "1")
     c = Runs([ev("token", DENIED + " "), ev("run_completed", DENIED)],
-             [tool("mcp_house_list_lights"), ev("token", "The balcony light is off now. "),
+             [tool("mcp_house_set_lights"), ev("token", "The balcony light is off now. "),
               ev("run_completed", "The balcony light is off now.")])
     _, text = ask(c, body={"stream": True, "text": "turn off the balcony"}, raw=True)
     lines = [json.loads(x) for x in text.splitlines()]

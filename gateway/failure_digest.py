@@ -81,7 +81,8 @@ def _add(key: str, where: str, layer: str, kind: str, words: Any, link: str = ""
 for _why, _words in (("model_off_game", "the AI computer was busy with a game"), ("model_off", "the AI computer was off"),
                      ("agent_down", "the agent could not be reached"),
                      ("agent_failed", "something went wrong while the agent worked on it"),
-                     ("not_backed", "the agent said something was done that it had not done")):
+                     ("not_backed", "the agent said something was done that it had not done"),
+                     ("not_done", "the agent did nothing for a command, even when asked once more")):
     _add(f"speaker.not_answered.{_why}", "speaker", "agent", "problem",
          "{n} request{s} not answered because " + _words, f"kind=voice&why={_why}")
 # 7 Dec: the agent said a timer was set (or what was left on one) and no timer tool ran. Logos did it itself, or said
@@ -130,6 +131,10 @@ _add("speaker.denied_no_tool", "speaker", "agent", "problem",
      ("1 time the agent said something in the house did not exist without checking, and was asked again",
       "{n} times the agent said something in the house did not exist without checking, and was asked again"),
      "kind=voice&why=denied_no_tool")
+# 7 Dec, speaker test firm_second_try (gateway/misheard.py): a command the agent did nothing for, asked once more firmly.
+_add("speaker.second_try", "speaker", "agent", "problem",
+     ("1 time the agent did nothing for a command and was asked once more",
+      "{n} times the agent did nothing for a command and was asked once more"))
 
 # Chat replies, scheduled jobs, noticeboard checks, what Logos asked the agent: the Activity page's runs.
 for _kind, (_one, _many) in {"chat": ("reply", "replies"), "job": ("job", "jobs"), "noticeboard": ("check", "checks"),
@@ -202,7 +207,7 @@ def first_day(period: str, now: float) -> str:
 # ── what each source says went wrong: (key, agent, when, a name for the thing itself) ─────────────────
 
 Item = Tuple[str, str, float, str]
-_NOT_ANSWERED = ("model_off_game", "model_off", "agent_down", "agent_failed", "not_backed")
+_NOT_ANSWERED = ("model_off_game", "model_off", "agent_down", "agent_failed", "not_backed", "not_done")
 _REFUSED = ("permission_off", "voice_not_allowed")
 _RUN_KINDS = ("chat", "job", "noticeboard", "other")
 
@@ -237,6 +242,8 @@ def from_records(records: Iterable[Mapping[str, Any]]) -> List[Item]:
             out.append((key, agent, at, rid))
         if why in ("denied_no_tool", "denied_no_family_tool"):
             out.append(("speaker.denied_no_tool", agent, at, rid))     # asked once more, however it then ended
+        if any(s.get("stage") == "agent" and s.get("second_try") for s in r.get("path") or []):
+            out.append(("speaker.second_try", agent, at, rid))         # 7 Dec: asked once more firmly, however it ended
         if any(s.get("stage") == "logos" and s.get("outcome") == "no_match" and s.get("reason") == "sounded_like_one"
                for s in r.get("path") or []):
             out.append(("speaker.sounded", agent, at, rid))

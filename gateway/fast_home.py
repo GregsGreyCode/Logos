@@ -588,6 +588,35 @@ class Catalogue:
         return hits[0] if len(hits) == 1 else None
 
 
+#: 7 Dec, speaker test misheard_context: at most this many of the house's names go with a spoken request to the agent.
+NAMES_CAP = 60
+
+
+def house_names(cat: Catalogue, cap: int = NAMES_CAP) -> Dict[str, List[str]]:
+    """The house's names as Logos matches against them, for the agent (speaker test ``misheard_context``, 7 Dec):
+    ``{"rooms", "scenes", "switches", "lights"}``, each name once (any case), rooms first and the lights last (there are
+    the most of them), ``cap`` names at most in all. A kind with none is left out."""
+    rooms = [t.name for t in cat.targets if t.kind == "room"]
+    lights = [t.name for t in cat.targets if t.kind == "light" and not t.id.startswith("switch.")]
+    switches = [t.name for t in cat.targets if t.kind == "light" and t.id.startswith("switch.")]
+    scenes = [sc.name for sc in cat.scenes]
+    seen: set = set()
+    out: Dict[str, List[str]] = {}
+    left = max(0, int(cap))
+    for kind, names in (("rooms", rooms), ("scenes", scenes), ("switches", switches), ("lights", lights)):
+        keep = []
+        for n in names:
+            n = " ".join(str(n or "").split())
+            if not n or n.lower() in seen or left <= 0:
+                continue
+            seen.add(n.lower())
+            keep.append(n)
+            left -= 1
+        if keep:
+            out[kind] = keep
+    return out
+
+
 # ── the matcher ──────────────────────────────────────────────────────────────────────────────
 
 @dataclass

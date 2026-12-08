@@ -5,6 +5,7 @@ version: 1.0.0
 description: >
   A message recorded in the Logos app (a voice message turned into words before it was sent) reaches the agent
   as a plain quoted line, exactly as hermes presents a transcribed voice note, so the agent knows it was spoken
-  and that names or words may be misheard (its rules for voice notes apply). Element X shows the plain text.
+  and that names or words may be misheard (its rules for voice notes apply). Element X shows the plain text. Each
+  voice note also gets a note from Logos saying it may be misheard (speaker test voice_note_context).
 author: Logos
-provides_hooks: []
+provides_hooks: [pre_llm_call]

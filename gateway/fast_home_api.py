@@ -106,6 +106,7 @@ MAX_TEXT = 300                  # a chat message longer than this is not a quick
 OFFER_S = 600.0                 # a "Want me to remember …?" not answered by then is dropped
 ASK_S = 40.0                    # "Which room: …?" waits this long for its answer (as a timer's "which one?")
 SCENE_NAMES_FOR = 300.0         # seconds the house's scene names are reused to tell whether words could be a scene
+CATALOGUE_FOR = 60.0            # 7 Dec: the house as last read, reused for the names told to the agent (never to switch)
 
 
 #: Words that say a request was more than one light command (a time, a reminder, a second thing): never learnt.
@@ -351,6 +352,7 @@ class FastHome:
         self.posts.update(self._load_held())             # turns held before a restart of Logos (3 Dec)
         self.scene_asks: Dict[str, SceneAsk] = {}        # context -> "Which room: …?" waiting for its answer
         self._scene_words: Dict[str, Tuple[List[Tuple[str, ...]], float]] = {}   # agent -> its scenes' names, lately
+        self._cats: Dict[str, Tuple[fh.Catalogue, float]] = {}   # agent -> the house as last read for it (7 Dec)
         self.counts: Dict[Tuple[str, str], int] = {}     # (kind, speaker or chat) -> how many, for /metrics
         self.last_done: Dict[str, Done] = {}             # context -> what a quick command did there last (7 Dec)
         # Speaker test meaning_match (7 Dec, gateway/meaning.py): scored by words; by the Logos embedder only where
@@ -421,7 +423,34 @@ class FastHome:
         cat = fh.Catalogue.build(call(agent, "fast_index", {"speaker": speaker} if speaker else {}),
                                  self.words(agent) if self._words_per_agent else self.words())
         self._scene_words[agent] = ([fh._bare(sc.name) for sc in cat.scenes], time.monotonic())
+        if not screen and not speaker:
+            self._cats[agent] = (cat, time.monotonic())
         return cat
+
+    def recent_catalogue(self, agent: str, fresh_for: float = CATALOGUE_FOR) -> fh.Catalogue:
+        """Blocking. The house as :meth:`catalogue` read it for this agent within ``fresh_for`` seconds (a quick command
+        that did not match has nearly always just read it), else read now. For words about the house, never for doing."""
+        got = self._cats.get(agent)
+        if got is not None and time.monotonic() - got[1] < fresh_for:
+            return got[0]
+        return self.catalogue(agent)
+
+    def house_context(self, agent: str, words: str, definition: Optional[Mapping[str, Any]] = None) -> Tuple[
+            Dict[str, List[str]], List[Any]]:
+        """Blocking (7 Dec, speaker tests misheard_context and firm_second_try): what the agent is told with a spoken
+        request Logos did not do: the house's names (fh.house_names) and Logos's closest guesses at what the words meant
+        (gateway/meaning.py ``near``: ranked, never done). ``({}, [])`` for an agent without quick commands, or when the
+        house cannot be read."""
+        definition = definition if definition is not None else self.definition(agent)
+        if not uses_fast_home(definition):
+            return {}, []
+        from gateway import meaning
+        try:
+            cat = self.recent_catalogue(agent)
+        except Exception as e:
+            logger.info("fast-home: %s: no names for the agent (%s)", agent, type(e).__name__)
+            return {}, []
+        return fh.house_names(cat), meaning.near(words, cat)
 
     def count(self, kind: str, context: str) -> None:
         """One more scene or list command (``kind``), at the speaker or in the chat: /metrics, and the log."""

@@ -59,8 +59,8 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from gateway.stt import NOTHING_HEARD, UNCLEAR as UNCLEAR_HEARD
-from gateway import (fast_home, impostor, presence, speaker_privacy, speaker_tests, speaker_voice, speech_lang, voice_id,
-                     voice_learn, wake_host)
+from gateway import (fast_home, impostor, misheard, presence, speaker_privacy, speaker_tests, speaker_voice, speech_lang,
+                     voice_id, voice_learn, wake_host)
 
 logger = logging.getLogger(__name__)
 
@@ -406,6 +406,11 @@ ASKED_WINDOW_S = 120.0
 #: (gateway/fast_home_api.py FastHome.learn_from_retry). In memory only, one per speaker.
 _failed: dict = {}
 RETRY_LEARN_S = 25.0
+#: 7 Dec, speaker test firm_second_try (gateway/misheard.py): "Sorry, I couldn't do that. Did you mean the balcony
+#: light?" said by Logos: speaker -> (when, the agent, the guess). A yes within GUESS_WINDOW_S does it as a quick
+#: command, a no ends it; anything else drops it. In memory only, one per speaker.
+_guessed: dict = {}
+GUESS_WINDOW_S = 60.0
 #: The house actions a turn of the agent's may have done (gateway/claim_guard.py families): one that worked is no failure.
 HOUSE_FAMILIES = {"light", "switch", "scene"}
 
@@ -782,7 +787,7 @@ async def answer_deltas(client: Any, text: str, *, session_id: str, instructions
 
 async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after: float = FILLER_S,
                             wait: float = WAIT_S, clock: Any = time.monotonic,
-                            watch: Any = None, seen: Any = None) -> tuple[str, str, str, bool]:
+                            watch: Any = None, seen: Any = None, hold: Any = None) -> tuple[str, str, str, bool]:
     """Run a turn whose pieces are spoken as they come: ``send(words, filler)`` (awaited) says the filler after
     ``filler_after`` seconds with nothing to say yet (once), and the first sentence as soon as it is complete.
     Returns (outcome, the whole answer, what was already said of it, whether the filler was said). The caller says
@@ -791,7 +796,8 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
     holds the answer (D2: private, and the phone is not home) nothing more is said here. ``seen`` (a
     claim_guard.Seen) is told each tool call too; a first sentence that says a house action was done while no call
     so far backs it is not said here: it waits for the end of the turn, where the caller knows (gateway/claim_guard.py).
-    Any other first sentence is said at once, as before."""
+    ``hold()`` true (7 Dec, speaker test firm_second_try): a command nothing has been done for yet, so its first sentence
+    waits too (the turn may be asked once more). Any other first sentence is said at once, as before."""
     from gateway import claim_guard
     from gateway.hermes_client import HermesError
     started = clock()
@@ -852,7 +858,8 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
             if not state["said"] and not state["waits"] and not state["buf"].lstrip().startswith("["):
                 first = first_sentence(state["buf"])
                 words = spoken(first) if first else ""
-                if words and (claim_guard.looks_unbacked(first, seen) or claim_guard.looks_refusal(first, seen)):
+                if words and (claim_guard.looks_unbacked(first, seen) or claim_guard.looks_refusal(first, seen)
+                              or (hold is not None and hold())):
                     state["waits"] = True        # "Hoovering the hall now." with no call yet: the end of the turn decides
                 elif words:
                     state["said"] = first
@@ -1107,7 +1114,7 @@ async def handle_converse(request: "Any") -> "Any":
     # ``tried``: the fixed handlers looked at so far; ``handed``: the agent was given the words; ``seens``: the tool
     # calls of each pass of its turn (counted, never named).
     rr: dict = {"tried": [], "reason": "", "model": "", "handed": False, "seens": [], "sounded": False,
-                "logos_first": False}
+                "logos_first": False, "second": "", "second_s": None}
 
     def wake_kind() -> str:
         if fresh:
@@ -1126,7 +1133,8 @@ async def handle_converse(request: "Any") -> "Any":
                 listening=timing["heard"],          # how long was listened to, and what was dropped from the end
                 tried=rr["tried"], handler=handler, asked=asked, sounded=rr["sounded"], end=end, reason=rr["reason"],
                 model=rr["model"], filler=timing["filler"], tools=sum(s.calls for s in rr["seens"]), said=said,
-                logos_first=rr["logos_first"], handed=rr["handed"], how=how))
+                logos_first=rr["logos_first"], handed=rr["handed"], how=how, second_try=rr["second"],
+                second_s=rr["second_s"]))
         except Exception as e:                      # never the speaker's problem
             logger.info("request record: not kept (%s)", type(e).__name__)
 
@@ -1141,6 +1149,7 @@ async def handle_converse(request: "Any") -> "Any":
                              **({"retried": True} if timing.get("retried") else {}),
                              **({"short": True} if timing.get("short") else {}),
                              **({"handed_over": True} if timing.get("handed_over") else {}), "stream": timing["stream"], "filler": timing["filler"],
+                             **({"second_s": rr["second_s"]} if rr["second_s"] is not None else {}),
                              **voice_timing.stages(asked_at, timing["first_at"], time.time(),
                                                    (detection or {}).get("heard_at"), timing["heard"])})
             logger.info("voice timing: %s", voice_timing.log_line(rec))
@@ -1196,8 +1205,9 @@ async def handle_converse(request: "Any") -> "Any":
         learned(outcome, said)
         record(path, outcome, said=bool(speech))
         went_wrong(outcome)
+        # The honest line asks about Logos's best guess (7 Dec, firm_second_try): its yes or no is heard too.
         return {"speech": speech, "said": said, "conversation_id": session_id, "agent": agent,
-                "continue": outcome == "ok" and keep_listening(text, said, followups)}
+                "continue": outcome in ("ok", misheard.OUTCOME) and keep_listening(text, said, followups)}
 
     def went_wrong(outcome: str) -> None:
         """Speaker test learn_from_retries (7 Dec): Logos did not do it and the agent made no house call that worked:
@@ -1336,6 +1346,30 @@ async def handle_converse(request: "Any") -> "Any":
         refused = voice_id.refusal(definition, who, home)
     if refused:
         return answer("refused", refused, "refused")
+
+    # 7 Dec, speaker test firm_second_try: the yes or no to Logos's own "Did you mean the balcony light?" (said when
+    # the agent did nothing). A yes does that guess at once, as a quick command; a no ends it; anything else goes on.
+    guessed = _guessed.pop(device, None)
+    if guessed and guessed[1] == agent and time.monotonic() - guessed[0] <= GUESS_WINDOW_S:
+        from gateway import fast_home_api
+        reply = fast_home.answer_to_offer(meant)
+        if reply == "yes":
+            got = await fast_home_api.at_speaker(request.app, agent, definition, guessed[2].command, device,
+                                                 who.username if who is not None and who.known else "", lang, session_id)
+            logger.info("voice: %s via %s: yes to Logos's guess: %s", agent, device[:12],
+                        "done" if got.handled else "not done")
+            if not got.handled:
+                return answer(misheard.OUTCOME, misheard.honest(lang))
+            learned("ok", got.reply, got.intent)
+            record("quick", "ok", handler=request_record.handler_of(got.intent), said=bool(got.reply), how=got.how)
+            return web.json_response({"speech": speaker_voice.said(request.app, agent, got.reply),
+                                      "conversation_id": session_id, "agent": agent, "continue": False})
+        if reply == "no":
+            line = "D'accord." if lang == "fr" else "Okay."
+            _asked_last.pop(device, None)
+            record("quick", "ok", handler="quick_command", said=True)
+            return web.json_response({"speech": speaker_voice.said(request.app, agent, line),
+                                      "conversation_id": session_id, "agent": agent, "continue": False})
 
     # Routines (6 Dec; gateway/routines_api.py): a request that is exactly one of this agent's phrases ("it's
     # tea time") starts its steps at once, without the agent. After the voice checks (it is said to this agent), and
@@ -1478,6 +1512,15 @@ async def handle_converse(request: "Any") -> "Any":
     from gateway import claim_guard
 
     request_words = routine["ask"] or without_wake(text, agent, definition)
+    # 7 Dec, speaker tests misheard_context and firm_second_try (gateway/misheard.py): the house's names and Logos's
+    # closest guesses, read once for the turn (a second at most; none when the house cannot be read). The note goes at
+    # the end of the person's turn, never in the instructions, so the system prompt stays the same turn after turn.
+    misheard_on, firm_on = speaker_tests.on("misheard_context"), speaker_tests.on("firm_second_try")
+    spoke = "fr" if heard == "fr" else "en"          # the request's own language (the answer's may differ)
+    ctx = await misheard.context(request.app, agent, definition, request_words) \
+        if (misheard_on or firm_on) and not routine["ask"] else misheard.Context()
+    if misheard_on and not routine["ask"]:
+        asked = misheard.with_note(asked, misheard.note(spoke, ctx, families_offered(definition)))
 
     def new_seen() -> "claim_guard.Seen":
         rr["seens"].append(claim_guard.Seen())          # each pass's tool calls, counted for the request's record
@@ -1575,6 +1618,68 @@ async def handle_converse(request: "Any") -> "Any":
         timing["short"], timing["handed_over"] = False, True
         return full_instructions
 
+    def give_up(said: str) -> tuple:
+        """The honest line in place of the agent's answer (speaker test firm_second_try): "Sorry, I couldn't do that.",
+        and "Did you mean the balcony light?" when Logos has a guess it can do itself (its yes is then done at once)."""
+        guess = next((g for g in ctx.guesses if getattr(g, "command", "")), None)
+        line = misheard.honest(lang, guess)
+        if guess is not None:
+            _guessed[device] = (time.monotonic(), agent, guess)
+        rr["reason"] = rr["reason"] or request_record.NOT_DONE
+        asyncio.ensure_future(post_unbacked(request.app, agent, definition, request_words, spoken(said), "",
+                                            who.username if who is not None and who.known else "",
+                                            note=misheard.chat_note(spoken(said), line)))
+        return misheard.OUTCOME, line
+
+    async def firm(outcome: str, words: str, run: Any, early: str = "") -> tuple:
+        """Speaker test firm_second_try (7 Dec, gateway/misheard.py): a spoken command that the agent did nothing for
+        (and asked nothing back about), or said it did without doing it, is asked once more in the same conversation
+        with a firm note and Logos's guesses; still nothing, the honest line. At most one extra attempt per request:
+        after claim_guard's retry (``timing["retried"]``), straight to the honest line. ``run(text, seen, wait)`` makes
+        the attempt and returns (outcome, words, what was said of it early). ``early``: the first answer's words
+        already said (streamed): then nothing is changed."""
+        if not firm_on or routine["ask"] or watch.held or early:
+            return outcome, words
+        try:
+            said = presence.spoken_part(words) or ""
+            why = misheard.went_wrong(outcome, said, rr["seens"], request_words, ctx.flat)
+        except Exception as e:                      # a fault here never mutes the speaker
+            logger.warning("voice: whether a command failed was not worked out (%s)", type(e).__name__)
+            return outcome, words
+        if not why:
+            return outcome, words
+        left = WAIT_S - (time.monotonic() - started)
+        if timing.get("retried") or left < misheard.FIRM_MIN_S:
+            logger.info("voice: %s via %s: a command did nothing (%s), %s: the honest line", agent, device[:12], why,
+                        "already asked once more" if timing.get("retried") else f"{left:.1f}s left")
+            rr["second"] = "failed" if timing.get("retried") else ""
+            return give_up(said)
+        logger.info("voice: %s via %s: a command did nothing (%s; %d tool calls seen, %d characters heard): asked once "
+                    "more, firmly", agent, device[:12], why, sum(s.calls for s in rr["seens"]), len(text))
+        asyncio.ensure_future(post_unbacked(request.app, agent, definition, request_words, spoken(said), "",
+                                            who.username if who is not None and who.known else "",
+                                            note=misheard.chat_note(spoken(said))))
+        again = misheard.with_note(voice_id.tagged(request_words, who), misheard.firm_note(
+            spoke, request_words, spoken(said), why, ctx, timers_api.tm.timerish(request_words), families_offered(definition)))
+        nonlocal seen
+        t0 = time.monotonic()
+        seen = second_seen = new_seen()              # what backed() then checks the answer against
+        outcome2, words2, early2 = await run(again, second_seen, max(1.0, left))
+        rr["second_s"] = round(time.monotonic() - t0, 2)
+        said2 = presence.spoken_part(words2) or "" if outcome2 == "ok" else ""
+        if outcome2 == "slow":
+            rr["second"] = "slow"                       # the late answer goes to the chat, as for any slow turn
+        elif outcome2 == "ok" and misheard.asks_back(said2):
+            rr["second"] = "asked"
+        elif outcome2 == "ok" and (early2 or not misheard.went_wrong("ok", said2, [second_seen], request_words, ctx.flat)):
+            rr["second"] = "done" if misheard.did_something([second_seen]) else "answered"
+        else:
+            rr["second"] = "failed"
+        logger.info("voice: %s via %s: the firm second try: %s in %.1fs", agent, device[:12], rr["second"], rr["second_s"])
+        if rr["second"] == "failed":
+            return give_up(said2 or said)
+        return outcome2, words2
+
     if not timing["stream"]:
         outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                        seen=seen)
@@ -1589,6 +1694,13 @@ async def handle_converse(request: "Any") -> "Any":
             speaker_privacy.TURNS.start(agent, session_id, watch)
             outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                            seen=seen, wait=max(1.0, WAIT_S - (time.monotonic() - started)))
+
+        async def run_collect(again: str, second_seen: Any, wait: float) -> tuple:
+            got = await collect(client, again, session_id=session_id, instructions=instructions, watch=watch,
+                                seen=second_seen, wait=wait)
+            return got[0], got[1], ""
+
+        outcome, words = await firm(outcome, words, run_collect)
         outcome, words = await backed(outcome, words)
         return answer(outcome, words, held=watch.held)
 
@@ -1606,11 +1718,17 @@ async def handle_converse(request: "Any") -> "Any":
 
     if said_first:
         await send(said_first, False)
+    # A command nothing has been done for yet: its first sentence waits for the end of the turn (7 Dec, firm_second_try).
+    commanding = firm_on and not routine["ask"] and misheard.command_like(request_words, ctx.flat)
+
+    def hold() -> bool:
+        return commanding and not misheard.did_something(rr["seens"])
+
     from gateway.hermes_client import HermesError
     try:
         outcome, words, early, filler_said = await speak_as_it_comes(
             answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
-            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S, watch=watch, seen=seen)
+            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S, watch=watch, seen=seen, hold=hold)
     except HermesError as e:
         logger.warning("voice: could not start a run: %s", e)
         outcome, words, early, filler_said = "down", DOWN, "", False
@@ -1621,7 +1739,7 @@ async def handle_converse(request: "Any") -> "Any":
                 answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
                 filler="" if filler_said else filler_for(lang, False),
                 filler_after=max(0.0, FILLER_S - (time.monotonic() - started)),
-                wait=max(1.0, WAIT_S - (time.monotonic() - started)), watch=watch, seen=seen)
+                wait=max(1.0, WAIT_S - (time.monotonic() - started)), watch=watch, seen=seen, hold=hold)
             filler_said = filler_said or again
         except HermesError as e:
             logger.warning("voice: could not start the run with every tool: %s", e)
@@ -1636,10 +1754,30 @@ async def handle_converse(request: "Any") -> "Any":
             outcome, words, early, _ = await speak_as_it_comes(
                 answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
                 filler="", filler_after=WAIT_S * 2, wait=max(1.0, WAIT_S - (time.monotonic() - started)),
-                watch=watch, seen=seen)
+                watch=watch, seen=seen, hold=hold)
         except HermesError as e:
             logger.warning("voice: could not start the second run: %s", e)
             outcome, words, early = "down", DOWN, ""
+    streamed: dict = {}
+
+    async def run_stream(again: str, second_seen: Any, wait: float) -> tuple:
+        nonlocal filler_said
+        try:
+            got = await speak_as_it_comes(
+                answer_deltas(client, again, session_id=session_id, instructions=instructions, seen=second_seen), send,
+                filler="" if filler_said else filler_for(lang, False),
+                filler_after=max(0.0, FILLER_S - (time.monotonic() - started)), wait=wait, watch=watch, seen=second_seen,
+                hold=hold)
+        except HermesError as e:
+            logger.warning("voice: could not start the firm second try: %s", e)
+            got = ("down", DOWN, "", False)
+        filler_said = filler_said or got[3]
+        streamed["early"] = got[2]
+        return got[0], got[1], got[2]
+
+    outcome, words = await firm(outcome, words, run_stream, early)
+    if "early" in streamed:
+        early = streamed["early"]                   # the firm try's own first sentence, if it was said already
     outcome, words = await backed(outcome, words)
     out = finish(outcome, words, held=watch.held)
     said = out.pop("said", "") or ""

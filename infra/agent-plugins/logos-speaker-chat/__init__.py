@@ -61,6 +61,12 @@ import threading
 import time
 import urllib.request
 
+import sys as _sys
+_HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
+    _sys.path.insert(0, _HERE)
+from logos_note import without_notes  # noqa: E402
+
 logger = logging.getLogger("logos.speaker_chat")
 
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
@@ -155,8 +161,9 @@ def heard_of(text) -> str:
 
 
 def speaker_of(text) -> tuple:
-    """``(who, words)``: the name Logos recognised by voice ("" when it did not) and the words alone."""
-    t = str(text or "")
+    """``(who, words)``: the name Logos recognised by voice ("" when it did not) and the words alone (7 Dec: without
+    the note Logos puts after a spoken request, gateway/misheard.py)."""
+    t = without_notes(text)
     m = _TAG.match(t)
     return (m.group(1).strip(), t[m.end():]) if m else ("", t)
 

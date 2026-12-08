@@ -115,6 +115,11 @@ SWITCHES: Tuple[Switch, ...] = (
            "\"Make the kitchen as bright as it goes\", \"Can I have the balcony light\": done when the sentence is close "
            "to one command, names it and says on, off or a level. Never a question or a \"not\"; lights, scenes and "
            "switches only."),
+    # 7 Dec: a voice note in the chat (the phone's, or one recorded in the Logos app) reaches the agent with the same
+    # warning as a spoken request (infra/agent-plugins/logos-voice-tag).
+    Switch("voice_note_context", "Voice notes may be misheard", "understanding", True, ("logos",),
+           "A voice note in the chat reaches the agent marked as speech turned into words, which may be misheard or "
+           "cut off: read for what was most likely meant, ask when it could be two things."),
     # Answering
     Switch("routines_asked_only", "Routines change only when asked", "answering", True, ("logos",),
            "At the speaker, an agent makes, changes or deletes a routine only when the request names one (\"routine\", "
@@ -135,6 +140,14 @@ SWITCHES: Tuple[Switch, ...] = (
     Switch("failed_tool_no_claim", "A failed timer tool backs no claim", "answering", True, ("logos",),
            "\"I've cancelled the timer\" after a cancel that found no timer is not said: Logos reads the real "
            "timers instead."),
+    # 7 Dec (gateway/misheard.py): "Turn off Balk." went to the agent, which tried a routine three times and then
+    # said it could not; "It's not a one minute timer" was answered with the list of timers.
+    Switch("misheard_context", "The agent knows it may have misheard", "answering", True, ("logos",),
+           "Each spoken request handed to the agent says it came from speech-to-text, names the house's rooms, "
+           "lights, scenes and switches, and gives Logos's closest guesses."),
+    Switch("firm_second_try", "A command that did nothing is tried once more", "answering", True, ("logos",),
+           "When the agent changed nothing for a command and asked nothing back, it is asked once more, firmly, with "
+           "Logos's guesses. Still nothing: the speaker says so plainly, and asks about the best guess."),
 )
 BY_ID: Dict[str, Switch] = {s.id: s for s in SWITCHES}
 #: The ids a request record may keep: the switches Logos can tell the state of.
@@ -337,9 +350,11 @@ def for_stt(env: Optional[Mapping[str, str]] = None, now: Optional[float] = None
 
 
 def for_agents(env: Optional[Mapping[str, str]] = None) -> Dict[str, bool]:
-    """What every agent's plugins read (:data:`AGENT_FILE`): the day and time on each turn (logos-turn-time), and
-    whether a timer tool's "no such timer" is a failure (logos-fast-home)."""
-    return {"turn_time_now": on("time_and_date", env), "failed_tool_no_claim": on("failed_tool_no_claim", env)}
+    """What every agent's plugins read (:data:`AGENT_FILE`): the day and time on each turn (logos-turn-time),
+    whether a timer tool's "no such timer" is a failure (logos-fast-home), and whether a voice note is marked as
+    possibly misheard (logos-voice-tag, 7 Dec)."""
+    return {"turn_time_now": on("time_and_date", env), "failed_tool_no_claim": on("failed_tool_no_claim", env),
+            "voice_note_context": on("voice_note_context", env)}
 
 
 # ── results ─────────────────────────────────────────────────────────────────────────────────

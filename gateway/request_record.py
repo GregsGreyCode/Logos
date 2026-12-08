@@ -88,7 +88,7 @@ OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_an
 REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
            "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word", "claimed_no_tool",
            "denied_no_tool", "not_the_name", "unclear", "filler", "nothing_said", "denied_no_family_tool",
-           "sounds_like", "meaning", "learned_retry")
+           "sounds_like", "meaning", "learned_retry", "not_done")
 #: 7 Dec, speaker tests names_by_sound, meaning_match and learn_from_retries: how Logos understood a quick command it
 #: did, kept as the ``logos`` stage's ``reason`` (never the record's: nothing went wrong), so it can be reviewed.
 UNDERSTOOD = ("sounds_like", "meaning", "learned_retry")
@@ -99,6 +99,14 @@ CLAIMED = "claimed_no_tool"
 #: gateway/claim_guard.py DENIED): kept on the agent's stage and the record whatever the second try ended as.
 DENIED = "denied_no_tool"
 DENIED_TOOLS = "denied_no_family_tool"       # 7 Dec: the same after other tools, none the house's (claim_guard)
+#: 7 Dec, speaker test firm_second_try (gateway/misheard.py): a spoken command the agent did nothing for, even when asked
+#: once more (or after claim_guard's retry): the speaker said "Sorry, I couldn't do that." instead (``not_answered``).
+NOT_DONE = "not_done"
+#: … and how that one firm second try went, on the agent's stage (``second_try``, with ``second_s`` its seconds):
+#: ``done`` (a house or timer tool did it), ``asked`` (it asked one short question back), ``answered`` (it said
+#: something else that was not a failure), ``failed`` (nothing again: the honest line), ``slow`` (its answer went to the
+#: chat).
+SECOND_TRY = ("done", "asked", "answered", "failed", "slow")
 #: The wake word woke the speaker at once on a "maybe" and its second check then found no name in the words (7 Dec,
 #: gateway/wake.py): nothing answered, the agent never got the words (``not_for_me``).
 NOT_THE_NAME = "not_the_name"
@@ -157,6 +165,11 @@ def _stage(raw: Any) -> Optional[Dict[str, Any]]:
         tools = raw.get("tools")
         if isinstance(tools, int) and not isinstance(tools, bool) and 0 < tools < 1000:
             out["tools"] = tools
+        if raw.get("second_try") in SECOND_TRY:
+            out["second_try"] = raw["second_try"]
+            sec = _seconds(raw.get("second_s"))
+            if sec is not None:
+                out["second_s"] = sec
     return out
 
 
@@ -245,6 +258,7 @@ AGENT_ENDS = {
     "private_held": ("held", "in_chat", "private"),            # gateway/speaker_privacy.py OUTCOME
     "unbacked": ("not_said", "not_answered", "not_backed"),     # gateway/claim_guard.py OUTCOME
     "timer_unbacked": ("not_said", "not_answered", CLAIMED),     # gateway/voice_converse.py TIMER_UNBACKED
+    NOT_DONE: ("not_said", "not_answered", NOT_DONE),            # gateway/misheard.py OUTCOME (7 Dec)
     "failed": ("failed", "not_answered", "agent_failed"),
     "down": ("not_reached", "not_answered", "agent_down"),
     "not_for_me": ("not_for_me", "not_for_me", ""),
@@ -256,7 +270,8 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
                    tried: Any = (), handler: str = "", asked: bool = False,
                    sounded: bool = False, end: str = "", reason: str = "", model: str = "", filler: bool = False,
                    tools: int = 0, said: bool = True, logos_first: bool = False, handed: bool = False,
-                   tests: Optional[List[str]] = None, how: str = "") -> Dict[str, Any]:
+                   tests: Optional[List[str]] = None, how: str = "", second_try: str = "",
+                   second_s: Optional[float] = None) -> Dict[str, Any]:
     """One spoken request's record from what the turn knows as it ends.
 
     ``end``: ``logos`` (the fixed ``handler`` took it; ``asked``: it asked something back), ``refused`` (with the
@@ -266,7 +281,8 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
     agent. ``listening``: Logos's speech to text row for these words (gateway/stt.py ``listening``: how long was
     listened to, why it stopped, what was dropped from the end); only its fixed keys are taken. ``tests``: the speaker
     tests on (gateway/speaker_tests.py); by default those on now. ``how`` (7 Dec): how Logos understood what it did
-    (:data:`UNDERSTOOD`), on its ``logos`` stage."""
+    (:data:`UNDERSTOOD`), on its ``logos`` stage. ``second_try`` and ``second_s`` (7 Dec): how the firm second try
+    went (:data:`SECOND_TRY`) and how long it took, on its ``agent`` stage."""
     row = _speaker_row(agent=agent, device=device, at=at, seconds=seconds, wake=wake, speech_s=speech_s,
                        listening=listening, tried=tried, handler=handler, asked=asked, sounded=sounded, end=end,
                        reason=reason, model=model, filler=filler, tools=tools, said=said, logos_first=logos_first,
@@ -275,6 +291,12 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
         for s in row["path"]:
             if s.get("stage") == "logos" and s.get("outcome") == "done":
                 s["reason"] = how
+    if second_try in SECOND_TRY:
+        for s in row["path"]:
+            if s.get("stage") == "agent":
+                s["second_try"] = second_try
+                if second_s is not None:
+                    s["second_s"] = second_s
     try:
         from gateway import speaker_tests
         row["tests"] = list(tests) if tests is not None else speaker_tests.active()
@@ -401,7 +423,12 @@ REASON_WORDS = {
     "sounds_like": "a name understood by how it sounds",
     "meaning": "understood by what the whole request means",
     "learned_retry": "a wording learnt when a request was said again",
+    "not_done": "{name} did nothing for a command, so the speaker said it could not do it",
 }
+#: How the firm second try went (:data:`SECOND_TRY`), on the agent's line.
+SECOND_WORDS = {"done": "asked once more, it did it", "asked": "asked once more, it asked a question back",
+                "answered": "asked once more, it answered", "failed": "asked once more, it still did nothing",
+                "slow": "asked once more, its answer came too late and went to the chat"}
 WHERE_WORDS = {"speaker": "House speaker", "chat": "Chat message"}
 WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "follow_up": "A follow-up, without its name",
               "stop_word": "Woken by “stop” while a timer rang", "none": "No wake word",
@@ -487,7 +514,9 @@ def steps(rec: Mapping[str, Any], name: str) -> List[str]:
                 out.append(f"Waiting for {name}: {why}; it answers when the AI computer is back")
             else:
                 bits = [MODEL_WORDS.get(s.get("model"), ""), "“One moment.” said first" if s.get("filler") else "",
-                        f"{s['tools']} tool{'' if s['tools'] == 1 else 's'} used" if s.get("tools") else ""]
+                        f"{s['tools']} tool{'' if s['tools'] == 1 else 's'} used" if s.get("tools") else "",
+                        SECOND_WORDS.get(s.get("second_try"), "") + (f" (+{s['second_s']:g} s)" if s.get("second_s")
+                                                                     and s.get("second_try") in SECOND_WORDS else "")]
                 end = {"answered": "it answered" + (f" ({why})" if why else ""), "handed": "", "not_for_me": "it took it as not meant for it",
                        "slow": why, "held": why, "not_said": why, "failed": why}.get(outcome, "")
                 out.append(f"Handed to {name}" + "".join(f"; {b}" for b in bits + [end] if b))

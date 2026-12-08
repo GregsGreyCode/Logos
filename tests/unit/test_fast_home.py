@@ -771,6 +771,8 @@ def test_at_the_speaker_a_light_command_is_done_without_the_agent_and_closes(spe
 
 
 def test_at_the_speaker_anything_else_goes_to_the_agent_and_a_lights_answer_never_offers_more(speaker_home, tmp_path):
+    from gateway import speaker_tests
+    speaker_tests.save("firm_second_try", False)     # its answer changed nothing: with the switch on, asked once more
     f, _ = fast(tmp_path)
     links = FakeLinks()
     out, = _speak(links, f, "turn on the hall and tell me tomorrow's weather")

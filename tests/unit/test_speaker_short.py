@@ -26,6 +26,9 @@ HOME = {"name": "household", "role": "household", "display_name": "Household age
 def _fresh(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    # The fakes here answer a command with no tool call: with firm_second_try on (7 Dec) that is asked once more.
+    from gateway import speaker_tests
+    speaker_tests.save("firm_second_try", False)
     for name in ("LOGOS_VOICE_AGENT", vc.STREAM_ENV, vc.SHORT_ENV, cg.ENV, cg.RETRY_ENV):
         monkeypatch.delenv(name, raising=False)
 

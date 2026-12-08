@@ -65,6 +65,9 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
         out["short"] = True            # the short prompt and the speaker's tools only (voice_converse.short_mode)
     if row.get("handed_over"):
         out["handed_over"] = True      # short at first, then again with every tool (voice_converse.NEED_MORE)
+    v = row.get("second_s")
+    if isinstance(v, _NUM) and not isinstance(v, bool) and 0 <= v < 3600:
+        out["second_s"] = round(float(v), 2)   # 7 Dec: the firm second try's seconds (gateway/misheard.py)
     for k in STAGES:
         v = row.get(k)
         if isinstance(v, _NUM) and not isinstance(v, bool) and 0 <= v < 3600:
@@ -203,6 +206,8 @@ def log_line(rec: Mapping[str, Any]) -> str:
         parts.append("short prompt")
     if rec.get("handed_over"):
         parts.append("handed to the full prompt")
+    if rec.get("second_s") is not None:
+        parts.append(f"firm second try {rec['second_s']:.1f}s")
     for k, word in (("wake_s", "wake→Logos"), ("stt_s", "stt→Logos"), ("first_s", "first words"),
                     ("answer_s", "answer")):
         if k in rec:
