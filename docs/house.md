@@ -198,7 +198,8 @@ with Cancel and Done at its top, always in view, the list scrolling under them (
 was just saved ("Saved: 60%.", "Made: it is done at once from now on.") is a line at the bottom of the screen
 wherever the page is scrolled to, gone after a few seconds; a problem stays. A phrase refused because Logos already
 understands it by itself comes back with which kind it is (`understood`: `lights` or `scenes`, from
-`Library.understood_as`), and the sheet lists what that kind understands, as Routines › Ready-made does.
+`Library.understood_as`), and the sheet lists what that kind understands, as Routines › Ready-made does. The routine
+builder says it too: after Save the list opens with "Saved" on that routine's card, in view, for a few seconds.
 
 **Undo and corrections (1 Dec: "is there a corrective path?").** Within two minutes of a quick command:
 

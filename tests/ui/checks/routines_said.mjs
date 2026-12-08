@@ -124,6 +124,18 @@ for (const phone of [true, false]) {
   await page.locator('.rb-step-say .rb-text').fill('Tea is ready');
   await tap(save); await page.waitForTimeout(400);
   ok(sent((m, id, b) => m === 'PUT' && id === tea.id && b.steps && b.steps[1].text === 'Tea is ready' && b.steps[0].kind === 'timer' && !('by' in b.steps[0])), `${n}: the change is saved, the other step kept`);
+  // 8 Dec: back on the list, the routine's card says "Saved", in view (the list used to open with nothing said).
+  await page.waitForSelector('.rc-card', { timeout: 8000 }); await page.waitForTimeout(300);
+  const savedAt = await page.evaluate((key) => {
+    const c = [...document.querySelectorAll('.rc-card')].find((x) => x.dataset.key === key), s = c && c.querySelector('.rc-saved');
+    if (!s) return null;
+    const b = s.getBoundingClientRect();
+    return { text: s.textContent, seen: b.height > 0 && b.top >= 0 && b.bottom <= innerHeight };
+  }, `say:gary:${tea.id}`);
+  ok(/#\/agents$/.test(page.url()) && savedAt && savedAt.text === 'Saved' && savedAt.seen, `${n}: after Save the list opens with "Saved" on that routine, in view (${JSON.stringify(savedAt)})`);
+  await page.screenshot({ path: `${OUT}/routines-said-saved-${n}.png` });
+  await page.waitForTimeout(4200);
+  ok(await page.locator('.rc-saved').count() === 0, `${n}: and it goes after a few seconds`);
   ok(errs.length === 0, `${n}: no page errors ${errs.join(' | ')}`);
   await page.close();
 }

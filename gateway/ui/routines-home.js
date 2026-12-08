@@ -27,7 +27,7 @@
 // whose and the last run as one muted line. Logos's upkeep jobs fold away at the end of At a time.
 import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, sheet, icon, ICONS, focusIfKeyboard } from './util.js';
 import { tip, toggle } from './setting.js';
-import { builderHref, stepShort } from './routines.js';
+import { builderHref, stepShort, takeSaved } from './routines.js';
 import { movableAdd } from './add-move.js';
 import { builtInItems, quickItems, understoodUrl } from './built-in.js';
 import { heardSheet, leftSheet, quickCommandHref } from './quick-commands.js';
@@ -648,7 +648,14 @@ export async function routinesHome(root) {
     const d = await getJSON('/api/v2/routines').catch(() => null);
     if (d && alive) { data = d; agents.splice(0, agents.length, ...(d.agents || []).sort((x, y) => order(x) - order(y) || x.display_name.localeCompare(y.display_name))); draw(); }
   }
-  draw();
+  // Back from the builder after Save (8 Dec): that routine's card says "Saved", its group open and the card in view.
+  const fresh = takeSaved();
+  if (fresh) {
+    if (folded().includes('rc-say')) setFolded('rc-say', false);
+    markSaved(fresh);
+    const el = [...list.querySelectorAll('.rc-card')].find((c) => c.dataset.key === fresh);
+    if (el) el.scrollIntoView({ block: 'center' });
+  } else draw();
   if (toSection) {
     const sec = list.querySelector(`.rc-group.rc-${toSection === 'said' ? 'say' : 'built'}`);
     if (sec) sec.scrollIntoView({ block: 'start' });

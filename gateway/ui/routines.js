@@ -15,6 +15,10 @@ const path = (agent) => `/api/v2/agents/${encodeURIComponent(agent)}/routines/sp
 export const builderHref = (agent, id = 'new', template = '') =>
   `#/agents/${encodeURIComponent(agent)}/routines/${encodeURIComponent(id)}${template ? `?t=${encodeURIComponent(template)}` : ''}`;
 const LIST = '#/agents';
+// The routine just saved here, for the list it goes back to (routines-home.js): its card says "Saved", in view (8 Dec:
+// after Save the list opened with nothing to say it had worked). Taken once.
+let justSaved = '';
+export const takeSaved = () => { const k = justSaved; justSaved = ''; return k; };
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 // What the builder keeps to until the server says (gateway/routines.py; the server checks again whatever is sent).
 const LIMITS = { phrases: 8, steps: 8, name: 40, phrase: 80, say: 200, label: 40, ask: 300, item: 60, targets: 10,
@@ -440,6 +444,7 @@ export async function routineView(root, agentArg, sub) {
       return;
     }
     first = snap();
+    justSaved = `say:${agentName}:${out.id || id}`;
     location.hash = LIST;
   }
 
