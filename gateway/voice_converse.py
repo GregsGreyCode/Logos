@@ -411,6 +411,11 @@ RETRY_LEARN_S = 25.0
 #: command, a no ends it; anything else drops it. In memory only, one per speaker.
 _guessed: dict = {}
 GUESS_WINDOW_S = 60.0
+#: 8 Dec: the agent asked "Would you like me to turn on the balcony light?" (heard: "Balcony."), the answer was "I meant
+#: that.", and it said the light was on with no call. The reply alone is no command, so the firm try never looked: a
+#: reply to the agent's own question is judged with that question. speaker -> (when, the question). In memory only.
+_asked_back: dict = {}
+ASKED_BACK_S = 90.0
 #: The house actions a turn of the agent's may have done (gateway/claim_guard.py families): one that worked is no failure.
 HOUSE_FAMILIES = {"light", "switch", "scene"}
 
@@ -1061,6 +1066,10 @@ async def handle_converse(request: "Any") -> "Any":
     count, answered = chains.get(device, (0, -1e9))
     fresh = wake_host.woken_since(asked_at)
     followups = 0 if fresh else count + 1
+    # The agent's question, for this turn only (whatever answers it, the next turn starts clean); none on a new wake.
+    prev_q = _asked_back.pop(device, None)
+    if fresh or answered < 0:
+        prev_q = None
     detection = wake_host.last_detection(asked_at) if fresh else None
     runtime = getattr(links, "runtime", None)
     # Woken on a "maybe" (7 Dec, gateway/wake.py): the wake was sent at once so no word of the request was lost, and
@@ -1640,9 +1649,15 @@ async def handle_converse(request: "Any") -> "Any":
         already said (streamed): then nothing is changed."""
         if not firm_on or routine["ask"] or watch.held or early:
             return outcome, words
+        judged = request_words
+        q = prev_q
+        if followups and q and time.monotonic() - q[0] < ASKED_BACK_S:
+            judged = f"{q[1]} {request_words}"       # the reply, with the question it answers
         try:
             said = presence.spoken_part(words) or ""
-            why = misheard.went_wrong(outcome, said, rr["seens"], request_words, ctx.flat)
+            if outcome == "ok" and expects_reply(spoken(said)):     # "Would you like me to …?" too: a reply may follow
+                _asked_back[device] = (time.monotonic(), spoken(said))
+            why = misheard.went_wrong(outcome, said, rr["seens"], judged, ctx.flat)
         except Exception as e:                      # a fault here never mutes the speaker
             logger.warning("voice: whether a command failed was not worked out (%s)", type(e).__name__)
             return outcome, words
@@ -1660,7 +1675,7 @@ async def handle_converse(request: "Any") -> "Any":
                                             who.username if who is not None and who.known else "",
                                             note=misheard.chat_note(spoken(said))))
         again = misheard.with_note(voice_id.tagged(request_words, who), misheard.firm_note(
-            spoke, request_words, spoken(said), why, ctx, timers_api.tm.timerish(request_words), families_offered(definition)))
+            spoke, judged, spoken(said), why, ctx, timers_api.tm.timerish(request_words), families_offered(definition)))
         nonlocal seen
         t0 = time.monotonic()
         seen = second_seen = new_seen()              # what backed() then checks the answer against
@@ -1671,7 +1686,8 @@ async def handle_converse(request: "Any") -> "Any":
             rr["second"] = "slow"                       # the late answer goes to the chat, as for any slow turn
         elif outcome2 == "ok" and misheard.asks_back(said2):
             rr["second"] = "asked"
-        elif outcome2 == "ok" and (early2 or not misheard.went_wrong("ok", said2, [second_seen], request_words, ctx.flat)):
+            _asked_back[device] = (time.monotonic(), spoken(said2))
+        elif outcome2 == "ok" and (early2 or not misheard.went_wrong("ok", said2, [second_seen], judged, ctx.flat)):
             rr["second"] = "done" if misheard.did_something([second_seen]) else "answered"
         else:
             rr["second"] = "failed"

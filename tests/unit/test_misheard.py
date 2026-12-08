@@ -125,13 +125,13 @@ def _fresh(tmp_path, monkeypatch):
     async def at_home(username, env=None, clock=None):
         return True
     monkeypatch.setattr(presence, "at_home", at_home)
-    for d in (vc._chains, vc._guessed, vc._asked_last, vc._failed):
+    for d in (vc._chains, vc._guessed, vc._asked_last, vc._failed, vc._asked_back):
         d.clear()
     # 7 Dec's understanding, before the fixes that would now catch these words before the agent.
     for sid in ("clipped_names", "names_by_sound", "meaning_match", "timer_garbled_start"):
         speaker_tests.save(sid, False)
     yield
-    for d in (vc._chains, vc._guessed, vc._asked_last, vc._failed):
+    for d in (vc._chains, vc._guessed, vc._asked_last, vc._failed, vc._asked_back):
         d.clear()
 
 
@@ -289,6 +289,21 @@ def test_a_garbled_timer_listed_then_set(tmp_path, notes):
     (out,), _ = speak(tmp_path, c, "It's not a one minute timer")
     assert said(out) == "One minute timer, starting now." and len(c.started) == 2
     assert "They asked for a timer: set it with set_timer." in c.started[1][0]
+
+
+def test_a_reply_to_its_own_question_is_judged_with_the_question(tmp_path, notes, monkeypatch):
+    # 8 Dec: heard "Balcony.", asked "Would you like me to turn on the balcony light?", the reply "I meant that.", and
+    # "I will turn on the Balcony light for you. It's now on." with no call: the reply alone is no command.
+    monkeypatch.setenv(cg.RETRY_ENV, "off")
+    c = Runs(answer("Would you like me to turn on the balcony light, or did you mean something else?"),
+             answer("I will turn on the Balcony light for you. It's now on."),
+             tool("mcp_house_set_lights") + answer("Balcony light on."))
+    (first, out), _ = speak(tmp_path, c, "Balcony.", "I meant that.")
+    assert first["continue"] is True
+    assert said(out) == "Balcony light on." and len(c.started) == 3
+    assert "Would you like me to turn on the balcony light" in c.started[2][0]      # the firm note quotes the question
+    assert cg.claims("I will turn on the Balcony light for you. It's now on.") == ["light"]
+    assert cg.claims("It's now on.") == []
 
 
 def test_a_question_back_keeps_listening(tmp_path, notes):

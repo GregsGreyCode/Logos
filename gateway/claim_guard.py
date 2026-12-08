@@ -290,6 +290,11 @@ def _plain(text: Any) -> str:
     return str(text or "").replace("’", "'").replace("‘", "'")
 
 
+_VAGUE_STATE = re.compile(r"^(?:(?:ok(?:ay)?|done|there you go|right)[\s,!.]+)?(?:it|they|that|those|both)(?:'s|'re| is| are)"
+                          r" (?:now )?(?:(?:switched|turned) )?(?:on|off)(?: now)?\b", re.I)
+_ANY_LIGHT = re.compile(rf"\b{_LIGHT}\b", re.I)
+
+
 def _clauses(text: str) -> List[str]:
     out: List[str] = []
     for sentence in _SENTENCE.findall(_plain(text)):
@@ -313,6 +318,10 @@ def claims(text: str, asked: str = "") -> List[str]:
                 found.add(family)
     if "vacuum" not in found and any(_VAGUE_DOING.search(c) for c in clauses) and _ANY_ROBOT.search(str(text or "")):
         found.add("vacuum")
+    # "I will turn on the Balcony light for you. It's now on." (8 Dec, said with no lights call): "it's now on" names
+    # no light, but the answer does.
+    if "light" not in found and any(_VAGUE_STATE.search(c) for c in clauses) and _ANY_LIGHT.search(str(text or "")):
+        found.add("light")
     found |= set(timer_claims(text, asked))
     return [f for f in FAMILIES if f in found]
 
