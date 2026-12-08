@@ -137,3 +137,16 @@
 /* The model now: what waits for the AI computer, a row each. */
 .mdq-park .mdq-at { flex: none; }
 .mdq-park .w-meta { text-align: right; }
+
+/* Fold without arranging (8 Dec): a small button in each block's top corner, in the card's own padding. On a computer it
+   shows when the pointer is on the block (or the keyboard is in it); on a touch screen it is always there, quietly. */
+.arr-block { position: relative; }
+.arr-quick-fold { position: absolute; top: 8px; right: 8px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
+.arr-quick-fold:hover, .arr-quick-fold:focus-visible { color: var(--ink); border-color: var(--accent); }
+.arr-quick-fold[hidden], .arr-board.editing .arr-quick-fold { display: none; }
+@media (hover: hover) {
+  .arr-quick-fold { opacity: 0; transition: opacity .15s; }
+  .arr-block:hover > .arr-quick-fold, .arr-block:focus-within > .arr-quick-fold { opacity: 1; }
+}
+@media (hover: none) { .arr-quick-fold { opacity: .7; } }

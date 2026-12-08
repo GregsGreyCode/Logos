@@ -54,9 +54,12 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   ok(b.pc.h < 70 && /Model PC/.test(await row.innerText()) && /Running with these settings.*2 models/.test(await row.innerText()), `folded: one line, saying what it says now (${b.pc.h}px)`);
   ok((state.prefs.models_folded || []).join() === 'pc', 'kept with the login');
   // width buttons
-  const w0 = b.who.w;
-  await page.getByRole('button', { name: 'Wider: Who answers' }).click({ force: true }); await page.waitForTimeout(500);
-  ok((await boxes(page)).who.w > w0 * 1.5 && state.prefs.models_grid.who.w === 6, 'Wider: a step wider, kept');
+  const w0 = b.ground.w, c0 = state.prefs.models_grid.ground.w;
+  await page.getByRole('button', { name: 'Narrower: Testing ground' }).click({ force: true }); await page.waitForTimeout(500);
+  const c1 = state.prefs.models_grid.ground.w;
+  ok((await boxes(page)).ground.w < w0 && c1 < c0, `Narrower: a step narrower, kept (${c0} → ${c1} columns)`);
+  await page.getByRole('button', { name: 'Wider: Testing ground' }).click({ force: true }); await page.waitForTimeout(500);
+  ok(state.prefs.models_grid.ground.w > c1, `Wider: a step wider, kept (${c1} → ${state.prefs.models_grid.ground.w} columns)`);
   // hide and put back
   await page.getByRole('button', { name: 'Take off this page: Testing ground' }).click({ force: true }); await page.waitForTimeout(500);
   ok(!(await boxes(page)).ground && !(state.prefs.models_shown || ['ground']).includes('ground'), 'taken off the page, kept');
@@ -87,6 +90,44 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   // Loaded with: one line until opened
   const lw = page.locator('details.m-loaded').first();
   ok(!(await lw.evaluate((e) => e.open)) && /token window/.test(await lw.locator('summary').innerText()), 'Loaded with is one line until opened');
+  ok(errs.length === 0, `no script errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+
+{ // the widest a block is made, and folding without arranging (8 Dec: "some of them don't need to be this big";
+  // "why can they only be folded in edit mode?")
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const state = await withPrefs(page);
+  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(500);
+  await page.goto(URL); await page.waitForTimeout(3000);
+  const server = Object.keys(await boxes(page)).find((k) => k.startsWith('server-'));
+  const boardW = Math.round((await page.locator('.arr-board').boundingBox()).width);
+  // A place saved before there was a widest: the model and Who answers the whole width, the model stretched tall.
+  state.prefs.models_grid = { [server]: { x: 0, y: 0, w: 12, h: 60 }, who: { x: 0, y: 70, w: 12, h: 0 } };
+  state.prefs.models_grid_width = boardW;
+  await page.reload(); await page.waitForTimeout(3000);
+  let b = await boxes(page);
+  const inner = await page.locator(`[data-widget="${server}"] > section`).evaluate((e) => Math.round(e.getBoundingClientRect().height));
+  ok(b[server].w <= 1000 && b.who.w <= 600, `a block saved wider than it needs is shown at its widest (${b[server].w}px, ${b.who.w}px of ${boardW})`);
+  ok(b[server].h <= inner + 40, `and as tall as what it shows (${b[server].h}px for ${inner}px)`);
+  await page.locator('.m-band .home-edit-link').click(); await page.waitForTimeout(400);
+  const w0 = b.who.w;
+  for (let i = 0; i < 3; i++) { await page.getByRole('button', { name: 'Wider: Who answers' }).click({ force: true }); await page.waitForTimeout(250); }
+  ok((await boxes(page)).who.w <= 600 && (await boxes(page)).who.w >= w0, 'Wider stops at its widest');
+  ok(await page.getByRole('button', { name: `Fit to its content: ${await page.locator(`[data-widget="${server}"] .widget-name`).innerText()}` }).count() === 0, 'no Fit: every block is as tall as what it shows');
+  ok(!await page.locator('[data-widget="who"] .arr-quick-fold').isVisible(), 'the corner fold is not there while arranging');
+  await page.locator('.m-band .home-edit-link').click(); await page.waitForTimeout(400);
+  // fold without Edit
+  const quick = page.locator('[data-widget="who"] .arr-quick-fold');
+  ok(await quick.evaluate((e) => getComputedStyle(e).opacity) === '0', 'the corner fold is out of sight until the pointer is on the block');
+  await page.locator('[data-widget="who"]').hover(); await page.waitForTimeout(300);
+  ok(await quick.evaluate((e) => getComputedStyle(e).opacity) === '1', 'and shows when it is');
+  await quick.click(); await page.waitForTimeout(500);
+  ok((await boxes(page)).who.h < 70 && (state.prefs.models_folded || []).includes('who'), 'a block folds without Edit, kept');
+  await page.locator('[data-widget="who"] .arr-fold-row').click(); await page.waitForTimeout(500);
+  ok((await boxes(page)).who.h > 70 && !(state.prefs.models_folded || []).includes('who'), 'and opens again from its line');
+  await page.screenshot({ path: `${OUT}/models-widest-desktop.png`, fullPage: true });
   ok(errs.length === 0, `no script errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
@@ -130,6 +171,10 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   await page.locator('.m-band .home-edit-link').tap(); await page.waitForTimeout(400);
   ok((await page.locator('[data-widget="queue"]').boundingBox()).height < 80, 'one line after Done');
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing spills sideways');
+  const q2 = page.locator('[data-widget="who"] .arr-quick-fold');
+  ok(Number(await q2.evaluate((e) => getComputedStyle(e).opacity)) > 0.5, 'phone: the corner fold is always there');
+  await q2.tap(); await page.waitForTimeout(500);
+  ok((state.prefs.models_folded || []).includes('who'), 'and a tap folds the block without Edit');
   ok(errs.length === 0, `no script errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

@@ -20,14 +20,20 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // whole width (Home's Ask). defaultCols(id): columns for one with no place yet; tidyTrack(): the track Tidy up packs to.
 // prefs: {grid, width}: the pref keys the places and the board width they were arranged at are kept under.
 // isEditing(): the resize corners show only then. onPersist(): after the places are kept (Home keeps its order too).
+// The columns that fit within this many pixels (rounded down: a widest is never passed).
+const colsIn = (px, width) => clamp(Math.floor((px + G.GAPX) / G.metrics(width || 1100).stepX + 1e-6), 1, G.COLS);
 export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full', contentHeight = () => false, minPx = G.minPx,
   bottom = () => false, defaultCols = () => G.defaultWidth(window.innerWidth), tidyTrack = () => G.defaultWidth(window.innerWidth),
-  prefs = { grid: 'widget_grid', width: 'widget_grid_width' }, isEditing = () => false, onPersist = () => {}, tidyCols = null, tidyFits = false }) {
+  prefs = { grid: 'widget_grid', width: 'widget_grid_width' }, isEditing = () => false, onPersist = () => {}, tidyCols = null, tidyFits = false,
+  maxPx = () => Infinity }) {
   const minCols = (id, width) => G.colsFor(minPx(id, sizeOf(id))[0], width);
+  // maxPx(id) (8 Dec, the owner: "some of them don't need to be this big"): the widest a block is ever made, by a drag,
+  // Wider, Tidy up or an older saved place; never under its minimum.
+  const maxCols = (id, width) => Math.max(minCols(id, width), Number.isFinite(maxPx(id)) ? colsIn(maxPx(id), width) : G.COLS);
   const minRows = (id) => Math.max(G.MIN_H, G.rowsFor(minPx(id, sizeOf(id))[1]));
   // A place made to respect its minimum: wider or taller if it is less (a fixed height only; 0 stays "as tall as its content").
   const atLeast = (c, id, width) => {
-    const w = Math.max(c.w, minCols(id, width));
+    const w = Math.min(Math.max(c.w, minCols(id, width)), maxCols(id, width));
     return { ...c, w, x: clamp(c.x, 0, G.COLS - w), h: c.h ? Math.max(c.h, minRows(id)) : 0 };
   };
   const mq = matchMedia(WIDE);
@@ -220,7 +226,7 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
         if (ev.pointerId !== pid) return;
         ev.preventDefault();
         const b = board.getBoundingClientRect(), m = G.metrics(b.width), c = layout[id];
-        const w = Math.max(minCols(id, b.width), Math.min(G.COLS - c.x, Math.round((ev.clientX - r0.left + G.GAPX) / m.stepX)));
+        const w = Math.max(minCols(id, b.width), Math.min(G.COLS - c.x, maxCols(id, b.width), Math.round((ev.clientX - r0.left + G.GAPX) / m.stepX)));
         const h = contentHeight(id) ? 0 : Math.max(minRows(id), G.rowsFor(ev.clientY - r0.top - (editExtra.get(id) || 0)));
         layout[id] = { ...c, w, h, ...(h ? { hs: sizeOf(id) } : {}) };
         api.apply(id); api.guide(id);
@@ -236,7 +242,7 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
     widen(id, by) {
       const c = layout[id], width = board.getBoundingClientRect().width;
       if (!c) return;
-      const w = clamp(c.w + by, minCols(id, width), G.COLS);
+      const w = clamp(c.w + by, minCols(id, width), maxCols(id, width));
       placedNow.add(id);
       layout[id] = { ...c, w, x: clamp(c.x, 0, G.COLS - w) };
       api.apply(id); api.persist();
@@ -249,10 +255,10 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
       e.preventDefault();
       placedNow.add(id);
       const dx = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0, dy = e.key === 'ArrowDown' ? 4 : e.key === 'ArrowUp' ? -4 : 0;
-      if (e.altKey && contentHeight(id)) layout[id] = { ...c, w: Math.max(minCols(id, board.getBoundingClientRect().width), Math.min(G.COLS - c.x, c.w + dx)), h: 0 };
+      if (e.altKey && contentHeight(id)) layout[id] = { ...c, w: Math.max(minCols(id, board.getBoundingClientRect().width), Math.min(G.COLS - c.x, maxCols(id, board.getBoundingClientRect().width), c.w + dx)), h: 0 };
       else if (e.altKey) {
         const rows = c.h || G.rowsFor(el.getBoundingClientRect().height);
-        layout[id] = { ...c, w: Math.max(minCols(id, board.getBoundingClientRect().width), Math.min(G.COLS - c.x, c.w + dx)), h: dy ? Math.max(minRows(id), rows + dy) : c.h, ...(dy ? { hs: sizeOf(id) } : {}) };
+        layout[id] = { ...c, w: Math.max(minCols(id, board.getBoundingClientRect().width), Math.min(G.COLS - c.x, maxCols(id, board.getBoundingClientRect().width), c.w + dx)), h: dy ? Math.max(minRows(id), rows + dy) : c.h, ...(dy ? { hs: sizeOf(id) } : {}) };
       } else layout[id] = { ...c, x: Math.max(0, Math.min(G.COLS - c.w, c.x + dx)), y: Math.max(0, c.y + dy) };
       api.apply(id); api.persist();
       return true;
@@ -276,7 +282,7 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
 //   arr.set([{ id, name, node, cols }]);             // again whenever the screen is drawn: the blocks that are there
 // A block keeps its container between draws (its place, a drag under way, its edit bar); only what is inside is put
 // in again. A block no longer given is taken off the board; a new one goes where the given order has it.
-export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = null }) {
+export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = null, maxPx = () => Infinity, contentHeight = () => false }) {
   const board = h('div', { class: 'home-widgets arr-board' });
   const node = h('div', { class: 'arr-host' }, board);
   const blocks = new Map();                       // id → { el, name, cols, summary, row }
@@ -286,8 +292,8 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
   // that suits what a block shows, a block starts at that width and Tidy up gives it that width (in quarters of the
   // board, never under its minimum) and its own height, so short blocks sit side by side.
   const TRACK = fitPx ? 3 : 6;
-  const fitCols = (id, width) => Math.min(G.COLS, Math.ceil(Math.max(G.colsFor(fitPx(id), width), G.colsFor(minPx(id)[0], width)) / TRACK) * TRACK);
-  const grid = freeGrid({ board, elOf: (id) => blocks.get(id)?.el, name: (id) => blocks.get(id)?.name || id, minPx,
+  const fitCols = (id, width) => Math.min(G.COLS, Number.isFinite(maxPx(id)) ? Math.max(colsIn(maxPx(id), width), G.colsFor(minPx(id)[0], width)) : G.COLS, Math.ceil(Math.max(G.colsFor(fitPx(id), width), G.colsFor(minPx(id)[0], width)) / TRACK) * TRACK);
+  const grid = freeGrid({ board, elOf: (id) => blocks.get(id)?.el, name: (id) => blocks.get(id)?.name || id, minPx, maxPx, contentHeight,
     defaultCols: (id) => (fitPx ? fitCols(id, board.getBoundingClientRect().width || 1100) : blocks.get(id)?.cols || G.COLS), tidyTrack: () => TRACK,
     tidyCols: fitPx ? fitCols : null, tidyFits: !!fitPx, prefs, isEditing: () => editing, onPersist: () => keepOrder() });
   // Folded to one line, and taken off the page (8 Dec): each person's own, kept with the login (prefs.folded, prefs.hidden).
@@ -302,9 +308,11 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
     const isFolded = folded.has(id);
     b.el.classList.toggle('off', hidden.has(id));
     b.el.classList.toggle('arr-folded', isFolded);
-    const inner = [...b.el.children].find((c) => !c.classList.contains('widget-bar') && c !== b.row);
+    const inner = [...b.el.children].find((c) => !c.classList.contains('widget-bar') && c !== b.row && c !== b.quick);
     if (inner) inner.hidden = isFolded;
     b.row.hidden = !isFolded;
+    b.quick.hidden = isFolded;
+    b.quick.setAttribute('aria-label', `Fold to one line: ${b.name}`);
     if (isFolded) b.row.replaceChildren(h('span', { class: 'arr-fold-mark', 'aria-hidden': 'true' }, '›'), h('strong', {}, b.name),
       b.summary ? h('span', { class: 'arr-fold-sum' }, b.summary) : null, h('span', { class: 'arr-fold-open' }, 'Show'));
     b.row.setAttribute('aria-label', `Show ${b.name}`);
@@ -357,7 +365,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
         h('span', { class: 'arr-acts' },
           free ? act('−', 'Narrower:', () => grid.widen(id, -TRACK), 'arr-narrow') : null,
           free ? act('+', 'Wider:', () => grid.widen(id, TRACK), 'arr-wide') : null,
-          free ? act('Fit', 'Fit to its content:', () => grid.fit(id), 'arr-fit') : null,
+          free && !contentHeight(id) ? act('Fit', 'Fit to its content:', () => grid.fit(id), 'arr-fit') : null,
           act(isFolded ? 'Unfold' : 'Fold', isFolded ? 'Show all of' : 'Fold to one line:', () => fold(id, !isFolded), 'arr-fold'),
           act('✕', 'Take off this page:', () => hide(id, true), 'arr-hide'))));
     }
@@ -449,7 +457,10 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
         if (!b) {
           b = { el: h('div', { class: 'home-widget arr-block', 'data-widget': g.id }) };
           b.row = h('button', { type: 'button', class: 'arr-fold-row', hidden: true, onclick: () => fold(g.id, false) });
-          b.el.append(b.row);
+          // Folded without arranging (8 Dec, the owner: "if some can be folded why can they only be folded in edit
+          // mode?"): a small fold in the block's corner, beside what it shows; the folded line opens it again.
+          b.quick = h('button', { type: 'button', class: 'arr-quick-fold', title: 'Fold to one line', onclick: () => fold(g.id, true) }, '⌃');
+          b.el.append(b.row, b.quick);
           blocks.set(g.id, b);
           // where the given order has it: after the nearest block before it that is on the board
           const prev = now.slice(0, i).reverse().map((p) => blocks.get(p.id)?.el).find((el) => el && el.parentElement === board);
@@ -457,7 +468,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
           sizes.observe(b.el);
         }
         b.name = g.name; b.cols = g.cols || G.COLS; b.summary = g.summary || '';
-        const old = [...b.el.children].find((c) => !c.classList.contains('widget-bar') && c !== b.row);
+        const old = [...b.el.children].find((c) => !c.classList.contains('widget-bar') && c !== b.row && c !== b.quick);
         if (old !== g.node) { if (old) old.replaceWith(g.node); else b.el.append(g.node); }
         show(b, g.id);
       });
