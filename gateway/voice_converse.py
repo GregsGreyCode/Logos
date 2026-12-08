@@ -163,6 +163,9 @@ MAYBE_NOT_FOR_YOU = (
     f"people talking to each other). If it plainly was not meant for you, reply with exactly {NOT_FOR_ME} and "
     "nothing else; then nothing is said or posted.")
 IN_FRENCH = "They spoke French: reply in French."
+#: 8 Dec: after one French-sounding mishearing the household agent kept answering in French to English requests (its
+#: conversation was in French). Said on every English turn.
+IN_ENGLISH = "They spoke English: reply in English."
 #: A language switched off for this agent in Settings › Speaker: the answer comes in its main language.
 ANSWER_IN = "They spoke {heard}, which you do not speak at the speaker: reply in {lang}."
 
@@ -1830,7 +1833,7 @@ def language_rule(heard: str, lang: str) -> str:
     """What to tell the agent about the language of its answer."""
     if heard != lang:
         return ANSWER_IN.format(heard=speech_lang.name(heard), lang=speech_lang.name(lang))
-    return IN_FRENCH if lang == "fr" else ""
+    return IN_FRENCH if lang == "fr" else IN_ENGLISH
 
 
 def probe_time(env: Optional[Mapping[str, str]] = None) -> Optional[tuple[int, int]]:

@@ -1120,3 +1120,21 @@ def test_a_lights_agent_gets_its_token_address_and_one_sandbox_path(repo, monkey
     assert "fast_home" not in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]
     cur = dict(l.split("=", 1) for l in r.env_file(r.load("alpha"), "logos-home-alpha").splitlines() if "=" in l)
     assert api.TOKEN_ENV not in cur and "logos-fast-home" in art.LOGOS_PLUGINS
+
+
+def test_an_unreachable_light_is_said_plainly_not_done():
+    """8 Dec: the Zigbee adapter was off; "Turn off the balcony" was answered "Done: balcony light off."."""
+    from types import SimpleNamespace
+    from gateway import fast_home_api as api
+    m = SimpleNamespace(targets=["x"], action="off")
+    cat = None
+    orig = fh.what
+    try:
+        fh.what = lambda targets, c: "balcony light"
+        got = api.unreachable_reply({"before": [{"id": "light.b", "state": "unavailable"}]}, m, cat)
+        assert got == "Balcony light isn't responding: Home Assistant can't reach it. Check it has power."
+        assert api.unreachable_reply({"before": [{"id": "light.b", "state": "on"}]}, m, cat) == ""
+        assert api.unreachable_reply({"before": []}, m, cat) == ""
+        assert "ne répond pas" in api.unreachable_reply({"before": [{"id": "l", "state": "unavailable"}]}, m, cat, "fr")
+    finally:
+        fh.what = orig

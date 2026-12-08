@@ -682,7 +682,7 @@ class FastHome:
             self._record(hid, agent, context, who, text, m, cat, list(out.get("before") or []), level)
             if m.source in fh.LIBRARY_SOURCES:
                 lib.used(m.key)
-            reply = fh.sentence(m, cat, lang, level)
+            reply = unreachable_reply(out, m, cat, lang) or fh.sentence(m, cat, lang, level)
             return Result(True, reply, m.action, self._note(who, text, reply), to_ha_s=to_ha,
                           how=m.how or HOW_OF_SOURCE.get(m.source, ""))
 
@@ -1952,3 +1952,27 @@ def register(app: Any) -> None:
     app.router.add_post(SETTINGS_PATH + "/heard/forget", require_csrf(handle_forget_heard))
     from gateway import understood_api               # Routines › Ready-made: what Logos understands, and your wordings (7 Dec)
     understood_api.register(app)
+
+
+# 8 Dec: "Turn off the balcony" answered "Done: balcony light off." while Home Assistant could not reach the light
+# (unavailable since a power cut): nothing happened, and nothing said so. Every light it was asked to switch
+# unreachable: said plainly instead; some of them: said after the answer.
+UNREACHABLE = {"en": "{what} isn't responding: Home Assistant can't reach it. Check it has power.",
+               "fr": "{what} ne répond pas : Home Assistant ne le joint pas. Vérifie qu'il est sous tension."}
+SOME_UNREACHABLE = {"en": " {n} of them didn't respond.", "fr": " {n} ne répondent pas."}
+
+
+def unreachable_reply(out: Mapping[str, Any], m: Any, cat: Any, lang: str = "en") -> str:
+    """The answer when the lights the house service found were unreachable before the call, or ""."""
+    try:
+        before = [b for b in (out or {}).get("before") or [] if isinstance(b, Mapping)]
+        gone = [b for b in before if str(b.get("state") or "") == "unavailable"]
+        if not before or not gone:
+            return ""
+        fr = lang == "fr"
+        if len(gone) == len(before):
+            what = fh.what(m.targets, cat) or ("La lumière" if fr else "The light")
+            return UNREACHABLE["fr" if fr else "en"].format(what=what[:1].upper() + what[1:])
+        return fh.sentence(m, cat, lang) + SOME_UNREACHABLE["fr" if fr else "en"].format(n=len(gone))
+    except Exception:
+        return ""

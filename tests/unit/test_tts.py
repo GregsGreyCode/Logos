@@ -460,7 +460,7 @@ def test_a_language_switched_off_is_answered_in_the_main_one(gw):
 def test_the_speaker_says_which_language_to_answer_in():
     from gateway import voice_converse as vc
     assert vc.language_rule("fr", "fr") == vc.IN_FRENCH
-    assert vc.language_rule("en", "en") == ""
+    assert vc.language_rule("en", "en") == vc.IN_ENGLISH          # 8 Dec: never left to the conversation's language
     assert vc.language_rule("fr", "en") == "They spoke French, which you do not speak at the speaker: reply in English."
 
 
