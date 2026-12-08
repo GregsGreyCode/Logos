@@ -163,14 +163,14 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // Counted as games: the names typed here, and those the PC counted by folder, with when it last saw them.
   const seenRows = page.locator(`${SEC} ul[aria-label="Pauses for"]`);
   t = (await seenRows.innerText()).replace(/\s+/g, ' ');
-  ok(/ExampleQuest-Win64-Shipping in a games folder · seen 2 h ago/.test(t) && /ExampleShooter in a games folder · seen 2 min ago/.test(t), `${n}: games the PC counted by folder are listed, with when (${t.slice(0, 80)})`);
+  ok(/ExampleQuest-Win64-Shipping found by the PC in a games folder · seen 2 h ago/.test(t) && /ExampleShooter found by the PC in a games folder · seen 2 min ago/.test(t), `${n}: games the PC counted by folder are listed, with when (${t.slice(0, 80)})`);
   ok((t.match(/ExampleCraft/g) || []).length === 1 && /ExampleCraft added here Remove/.test(t), `${n}: a name added here is listed once, says so, with Remove`);
-  ok(await seenRows.getByRole('button', { name: 'Never pause for ExampleShooter' }).count() === 1 && await seenRows.getByRole('button', { name: 'Remove ExampleShooter' }).count() === 0, `${n}: one counted by its folder offers Never pause, not Remove`);
-  await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-games-card-${n}.png` });
-  await seenRows.getByRole('button', { name: 'Never pause for ExampleQuest-Win64-Shipping' }).click(); await page.waitForTimeout(400);
+  ok(await seenRows.locator('li', { hasText: 'ExampleShooter' }).getByRole('button').count() === 0, `${n}: a game the PC found by itself is only said, with nothing to press`);
+  await page.locator(`${SEC} input[name="game"]`).fill('ExampleQuest-Win64-Shipping'); await page.locator(`${SEC} select[name="list"]`).selectOption('not_games');
+  await page.locator(`${SEC} .pc-games`).getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(400);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'not_games', 'ExampleQuest-Win64-Shipping'])
     && /ExampleQuest-Win64-Shipping/.test(await page.locator(`${SEC} ul[aria-label="Never pauses for"]`).innerText())
-    && !/ExampleQuest/.test(await page.locator(`${SEC} ul[aria-label="Pauses for"]`).innerText()), `${n}: Never a game moves a game found by folder to that list`);
+    && !/ExampleQuest/.test(await page.locator(`${SEC} ul[aria-label="Pauses for"]`).innerText()), `${n}: one found by folder that is not a game is typed into Never pauses for, and moves there`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the games`);
   await page.locator(`${SEC} .pc-games`).screenshot({ path: `${OUT}/model-pc-games-${n}.png` });
   const listHead = page.locator(`${SEC} .pc-games h4`, { hasText: 'Pauses for' }).first();

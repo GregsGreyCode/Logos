@@ -141,12 +141,13 @@ editor that needs the graphics card, goes on the same list):
 
 - **Pauses for**: one row per program, each with why it is there and one thing to do: the names added here
   ("added here", **Remove**), then the games the PC has counted that nobody typed (found by folder), each with when
-  it was last seen ("Valorant-Win64-Shipping · in a games folder · seen 2 h ago") and **Never pause** to put it on
-  the other list. Logos remembers, in `model-pc-seen.json`, the last 20 games the PC
+  it was last seen ("Valorant-Win64-Shipping · found by the PC in a games folder · seen 2 h ago") and nothing to
+  press: the PC pauses for it by itself, as it should. One that is not a game (a launcher) is typed in the field
+  with **Never pause for it**. Logos remembers, in `model-pc-seen.json`, the last 20 games the PC
   named (`seen_games`: name, time, and `how`: `name` when it was on the games list then, else `folder`): the game
   it pauses for, sent on every call by any watcher, and from watcher 7 every running program it counts
   (`running_games`). Names only, each checked as above; never a path. A name from the watcher's own `$Extra` also
-  shows as "in a games folder".
+  shows as "found by the PC in a games folder".
 - A name taken off the list is forgotten from what the PC reported, and for 15 minutes what the PC counts by that
   name is not kept: the PC still has the old list until its next call, and its next report would otherwise bring the
   name back as "in a games folder". A program really in a games folder is counted again after that.

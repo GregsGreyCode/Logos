@@ -231,9 +231,10 @@ function gamesPart(v, repaint) {
     h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, n), h('span', { class: 'when' }, 'added here')),
     h('button', { type: 'button', class: 'pc-link', 'aria-label': `Remove ${n}`, onclick: () => change('remove-game', n, list) }, 'Remove')));
   const seen = folderGames(v);
+  // Found by the PC (8 Dec, the owner, of "Never pause" beside a game: "it should, no?"): a game it pauses for by
+  // itself says so and offers nothing; the rare one that is not a game goes on Never pauses for with the field below.
   const byFolder = seen.map((g) => h('li', {},
-    h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, g.name), h('span', { class: 'when' }, `in a games folder · seen ${ago(g.at)}`)),
-    h('button', { type: 'button', class: 'pc-link', 'aria-label': `Never pause for ${g.name}`, onclick: () => change('add-game', g.name, 'not_games') }, 'Never pause')));
+    h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, g.name), h('span', { class: 'when' }, `found by the PC in a games folder · seen ${ago(g.at)}`))));
   const input = h('input', { type: 'text', name: 'game', maxlength: 64, placeholder: 'Process name, e.g. javaw', autocapitalize: 'none',
     autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Process name' });
   const which = h('select', { name: 'list', 'aria-label': 'Add as' }, h('option', { value: 'games' }, 'Pause for it'), h('option', { value: 'not_games' }, 'Never pause for it'));
@@ -271,7 +272,7 @@ function gamesPart(v, repaint) {
     'Add any program that needs the graphics card, such as a photo or video editor.',
     'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA, Riot) count without being listed: those the PC has counted show with when it last saw them.',
     'A name is the process name Task Manager shows on its Details tab, with or without .exe.',
-    'Never pauses for: a name never to pause for, even in a games folder, such as a launcher.',
+    'Never pauses for: a program in a games folder that is not a game, such as a launcher: type its name below and pick Never pause for it.',
     'Running now: the largest programs with a window on the PC, by name only.');
   const any = (v.games || []).length || seen.length;
   return h('div', { class: 'pc-games' },
