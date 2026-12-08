@@ -709,6 +709,16 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
     Kind("timers", "Timers", "home", 15, [], _logos_itself, extra={"per_user": True},
          about="Your household's timers and alarms: how long each has left, pause, +1 min, cancel and Stop, and "
                "quick ones to start. Set them at the house speaker too (\"set a pasta timer for 8 minutes\")."),
+    # 8 Dec: what your household's Spotify plays now (gateway/spotify_api.py music_now), with previous, play or pause
+    # and next. Logos's own: each person connects their Spotify in Settings › Spotify, nothing to set up here.
+    Kind("music", "Music", "home", 15, [], _logos_itself, extra={"per_user": True, "offer": False},
+         about="What your household's Spotify plays now and where, with previous, pause and next. Ask for music at "
+               "the house speaker (\"play some jazz\"); connect your Spotify in Settings › Spotify."),
+    # 8 Dec: what has the model now, who waits for it and what held it lately (gateway/model_server.py queue_now; the
+    # Models page's "The model now"). Logos's own, nothing to set up; for whoever manages Logos, with the agents' names.
+    Kind("queue", "Model queue", "admin", 5, [], _logos_itself, extra={"per_user": True},
+         about="What the model is answering now, for which agent and how long so far, who waits in line, and what "
+               "held it lately. One reply runs at a time: the house speaker first, then messages, then scheduled jobs."),
     Kind("marquee", "Las Vegas sign", "home", 120, [
         Field("text", "Your own messages", "lines", required=False, placeholder="Welcome home\nBins out tonight",
               help="One per line; they scroll past in turn."),
@@ -747,7 +757,8 @@ def problem_widgets(is_admin: bool, path: Optional[Path] = None) -> List[Tuple[s
 def household_ready(path: Optional[Path] = None) -> List[str]:
     """The ids of the widgets for everyone ("home", not admin-only) that are set up here, in the KINDS order."""
     conf = load_all(path)
-    return [kid for kid, k in KINDS.items() if k.who == "home" and (conf.get(k.conf_id) or needs_no_setup(k))]
+    return [kid for kid, k in KINDS.items() if k.who == "home" and (conf.get(k.conf_id) or needs_no_setup(k))
+            and k.extra.get("offer", True)]            # Music is added by whoever wants it (not every home has Spotify)
 
 
 # ── setup, kept owner-only ───────────────────────────────────────────────────────────────────
@@ -957,6 +968,15 @@ async def handle_get(request: web.Request) -> web.Response:
     if kind.id == "timers":
         from gateway import timers_api
         return web.json_response(await timers_api.listing_for(request))
+    if kind.id == "queue":                           # an admin kind (_kind_for): the agents' names are shown
+        from gateway import dashboard_api
+        got = await dashboard_api.model_queue(request, True)
+        busy, line = len(got.get("running") or []), len(got.get("waiting") or [])
+        return web.json_response({"state": "ok", **got, "summary": "" if not got.get("known") else
+                                  (f"{line} waiting" if line else "busy" if busy else "idle")})
+    if kind.id == "music":
+        from gateway import spotify_api
+        return web.json_response(await spotify_api.music_now(request))
     if kind.extra.get("per_user"):
         return web.json_response(await agents_today(request))
     if not await _household_has_widgets(request):

@@ -941,3 +941,58 @@ def test_the_guard_leaves_llama_swap_to_its_own_config():
         assert srv.calls == ["/running"]                       # asked once; nothing loaded or listed
     finally:
         srv.shutdown()
+
+
+# ── 8 Dec: whose request has the model, who waits and what held it lately (the Models page's queue) ──
+
+def test_agent_of_reads_only_the_name_the_instructions_give():
+    def body(soul):
+        return json.dumps({"model": "m", "messages": [{"role": "system", "content": soul}, {"role": "user", "content": "x"}]}).encode()
+    assert model_guard.agent_of(body("# General\n\n## Your name\n\nIn Logos you are called **Dev agent**: in the chat.")) == "Dev agent"
+    assert model_guard.agent_of(body('In Logos you are called **Béré’s "own" agent**: in the chat.')) == 'Béré’s "own" agent'
+    assert model_guard.agent_of(body("You are a peer assistant.")) == ""
+    assert model_guard.agent_of(b"") == ""
+
+
+def test_the_gate_says_whose_request_waits():
+    gate = model_guard.Gate(1, lambda: 0)
+    first, _, _ = gate.enter(10, whose="Household")
+    t, out = run_in_thread(gate.enter, 20, model_guard.PERSON, None, "Gary's agent")
+    time.sleep(0.1)
+    line = gate.view()["line"]
+    assert [(w["who"], w["agent"], w["est_tokens"]) for w in line] == [("person", "Gary's agent", 20)]
+    gate.leave(first)
+    t.join(2)
+
+
+def test_health_says_what_has_the_model_and_what_held_it_lately(guard):
+    Upstream.hold = threading.Event()
+    soul = "In Logos you are called **Household**: in the chat."
+    body = json.dumps({"model": "qwen/q", "stream": True, "messages": [{"role": "system", "content": soul}]})
+
+    def health():
+        c = http.client.HTTPConnection("127.0.0.1", guard, timeout=5)
+        c.request("GET", "/guard/health")
+        return json.loads(c.getresponse().read())
+    conn = http.client.HTTPConnection("127.0.0.1", guard, timeout=5)
+    conn.request("POST", "/v1/chat/completions", body=body, headers={"Content-Type": "application/json"})
+    try:
+        r = conn.getresponse()
+        r.read1(100)
+        doing = health()["doing"]
+        assert len(doing) == 1 and doing[0]["agent"] == "Household" and doing[0]["who"] == "person"
+        assert doing[0]["phase"] in ("thinking", "answering") and doing[0]["seconds"] >= 0 and "watch" not in doing[0]
+    finally:
+        Upstream.hold.set()
+        Upstream.hold = None
+    r.read()
+    for _ in range(40):                              # the record is kept once the reply has ended
+        h = health()
+        if h["recent"]:
+            break
+        time.sleep(0.05)
+    assert h["doing"] == [] and len(h["recent"]) == 1
+    done = h["recent"][0]
+    assert done["agent"] == "Household" and done["who"] == "person" and done["status"] == 200
+    assert done["seconds"] >= 0 and done["first_s"] >= 0 and done["ended"] > 0
+    assert soul not in json.dumps(h)                 # names and numbers, never text

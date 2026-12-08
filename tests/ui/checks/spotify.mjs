@@ -32,6 +32,13 @@ ok(await page.locator('.sp-device[data-device]').count() === 2, 'the speakers Sp
 ok(/Speaker · chosen/.test(await page.locator('.sp-device[data-device="d1"]').textContent()) && await page.locator('.sp-device[data-device="d1"] button').count() === 0, 'the chosen one says so and has no button');
 ok(/Also connected here: Béla\./.test(await page.locator('.sp-others').textContent()) && /on Béla’s Spotify/.test(await page.locator('.sp-others').textContent()) && /it asks whose/.test(await page.locator('.sp-others').textContent()),
   'who else is connected here, and how the speaker tells whose Spotify to use');
+ok(/So What by Miles Davis, on Echo Studio/.test(await page.locator('.sp-now').textContent()), 'Playing now: what Spotify says this account plays, and where');
+await put(page, { set: { now: {} } }); await open(page);
+ok(/Nothing on this account/.test(await page.locator('.sp-now').textContent()) && /only music played from a Spotify account connected here/.test(await page.locator('.sp-now').textContent()),
+  'nothing on this account: said so, and that the speaker only sees connected accounts');
+await put(page, { set: { now: { playing: false, device: 'Echo Studio', title: 'So What', by: 'Miles Davis' } } }); await open(page);
+ok(/So What by Miles Davis, on Echo Studio \(paused\)/.test(await page.locator('.sp-now').textContent()), 'paused: said so');
+await put(page, { set: { now: { playing: true, device: 'Echo Studio', title: 'So What', by: 'Miles Davis' } } }); await open(page);
 ok(await fits(page), 'phone, connected: nothing wider than the screen');
 await page.screenshot({ path: `${OUT}/spotify-phone.png`, fullPage: true });
 

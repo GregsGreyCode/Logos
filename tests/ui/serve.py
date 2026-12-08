@@ -236,6 +236,12 @@ FAKE['/api/v2/models'] = {'month': 'November', 'paid_providers': [], 'agents': [
   'status': {'model_server': {'up': True, 'ready': True, 'loaded': [{'model': _SWAP_MODEL, 'context': 135168}], 'wanted': [_SWAP_MODEL]},
              'services': [{'name': 'Model gateway', 'up': True, 'what': ''}, {'name': 'Model guard', 'up': True, 'what': ''}], 'sandboxes': {}}}
 # 4 Dec: one reply at a time; the PC still reports 3 slots (the warning), two in line, each agent's context.
+# 8 Dec: what has the model now, who waits and what held it lately (gateway/ui/model-queue.js); POST /__queue sets it.
+FAKE['/api/v2/models/queue'] = {'known': True, 'off': False, 'one_at_a_time': True, 'names': True,
+  'running': [{'who': 'scheduled', 'agent': 'Household', 'seconds': 95, 'phase': 'reading', 'est_tokens': 34700, 'waited_s': 0}],
+  'waiting': [{'who': 'speaker', 'agent': 'Household', 'seconds': 3, 'est_tokens': 9000}, {'who': 'person', 'agent': "Gary's agent", 'seconds': 200, 'est_tokens': 35000}],
+  'recent': [{'who': 'person', 'agent': "Gary's agent", 'ended': int(datetime.datetime.now().timestamp()) - 120, 'seconds': 8.7, 'first_s': 1.2, 'waited_s': 84.8, 'status': 200},
+             {'who': 'scheduled', 'agent': 'Household', 'ended': int(datetime.datetime.now().timestamp()) - 200, 'seconds': 127.1, 'first_s': 119.0, 'waited_s': 0, 'status': 200}]}
 FAKE['/api/v2/models/local'] = {'can_change': True, 'queue': {'waiting': 2, 'running': 1, 'slots': 1, 'server_slots': 3,
                                                        'line': [{'who': 'speaker', 'seconds': 3}, {'who': 'scheduled', 'seconds': 200}]},
   'speed': {'alone': {'replies': 12, 'median_seconds': 9.5, 'median_tokens_per_s': 64}, 'shared': {'replies': 0}, 'queued': 1, 'longest_wait_s': 4},
@@ -624,6 +630,10 @@ EXPORTS = {'gary': {'job': None, 'exports': [], 'looks': 0}, 'ann': {'job': None
 def _spotify_start():
     return {'configured': True, 'can_configure': True, 'callback': '/api/v2/spotify/callback', 'account': {'name': 'Gary', 'premium': True, 'since': _NOW - 86400},
             'stale': False, 'household': 'Household', 'in_household': True, 'player': {'name': 'Echo Studio', 'id': 'd1'}, 'others': ['Béla'],
+            'now': {'playing': True, 'device': 'Echo Studio', 'title': 'So What', 'by': 'Miles Davis'},
+            # The Music widget on Home (GET /api/v2/widgets/music, POST /api/v2/spotify/control): what the household plays.
+            'music': {'state': 'ok', 'configured': True, 'connected': True, 'anyone': True, 'summary': '', 'at': _NOW,
+                      'now': {'title': 'So What', 'by': 'Miles Davis', 'device': 'Echo Studio', 'playing': True, 'whose': 'Gary'}},
             'devices': [{'id': 'd1', 'name': 'Echo Studio', 'type': 'Speaker', 'active': False, 'volume': 40},
                         {'id': 'd2', 'name': "Gary's phone", 'type': 'Smartphone', 'active': True, 'volume': 80}]}
 SPOTIFY = {'state': _spotify_start(), 'sent': []}
@@ -633,7 +643,8 @@ def spotify_api(method, p, body):
         if method == 'GET': return 200, {'sent': SPOTIFY['sent'], 'state': st}
         if body.get('reset'): SPOTIFY['state'] = _spotify_start(); SPOTIFY['sent'] = []
         SPOTIFY['state'].update(body.get('set') or {}); return 200, {}
-    if method == 'GET' and p == '/api/v2/spotify': return 200, st
+    if method == 'GET' and p == '/api/v2/spotify': return 200, {k: v for k, v in st.items() if k != 'music'}
+    if method == 'GET' and p == '/api/v2/widgets/music': return 200, st['music']
     SPOTIFY['sent'].append({'method': method, 'path': p, **body})
     if method == 'PUT' and p == '/api/v2/spotify/app':
         if not re.fullmatch(r'[0-9a-f]{32}', str(body.get('client_id') or '')):
@@ -647,6 +658,16 @@ def spotify_api(method, p, body):
         if not st['account']: return 400, {'error': 'refused', 'message': 'Connect your Spotify first: the speakers are read from it.'}
         st['player'] = {'name': body.get('name'), 'id': body.get('id')} if body.get('name') else {}
         return 200, {'player': st['player']}
+    if method == 'POST' and p == '/api/v2/spotify/control':
+        m, n = st['music'], st['music'].get('now')
+        if st.get('control_error'): return 502, {'error': 'music_premium', 'message': 'Spotify needs a Premium account to play here.'}
+        if not n: return 409, {'error': 'nothing', 'message': 'Nothing is playing.'}
+        a = body.get('action')
+        if a in ('pause', 'resume'): n['playing'] = a == 'resume'
+        elif a == 'next': n.update(title='Freddie Freeloader', playing=True)
+        elif a == 'previous': n.update(title='So What', playing=True)
+        m['summary'] = '' if n['playing'] else 'paused'
+        return 200, m
     if method == 'DELETE' and p == '/api/v2/spotify':
         st.update(account=None, stale=False, devices=None); return 200, {'ok': True}
     return 404, {'error': 'not_found'}
@@ -1413,7 +1434,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, (calendar_host_login_html(html) if on_calendar_host(self.headers.get('Host', ''), CAL_HOST_ENV) else html).encode(), 'text/html')
         if p == '/setup': return self.send(200, open(os.path.join(REPO, 'gateway/html/setup.html'), 'rb').read(), 'text/html')
         if p == '/calendar/login': return self.send(200, open(os.path.join(REPO, 'gateway/html/login.html'), 'rb').read(), 'text/html')
-        if p in ('/__spotify', '/api/v2/spotify'):
+        if p in ('/__spotify', '/api/v2/spotify', '/api/v2/widgets/music'):
             code, out = spotify_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__exports': return self.send(200, json.dumps({'posted': EXPORTS['posted'], 'deleted': EXPORTS['deleted']}).encode(), 'application/json')
         if re.fullmatch(r'/api/v2/people/[a-z-]+/exports(/.*)?', p):
@@ -1543,7 +1564,7 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if p == '/__job_edits': JOB_EDITS.clear(); return self.send(200, b'{}', 'application/json')
-        if p in ('/__spotify', '/api/v2/spotify/connect'):
+        if p in ('/__spotify', '/api/v2/spotify/connect', '/api/v2/spotify/control'):
             code, out = spotify_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/notifications/read' and body.get('all') is True:     # Mark all read (8 Dec): everything up to now
             import time as _t

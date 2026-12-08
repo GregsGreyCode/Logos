@@ -2917,6 +2917,17 @@ html.dialog-open { overflow: hidden; }
 .w-guest { gap: 4px; padding: 10px 12px; }
 .w-guest strong { font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-dot.idle { background: var(--muted); opacity: .6; }
+/* Music (8 Dec): what the household's Spotify plays now, with previous, play or pause and next. */
+.w-music-in { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.w-music-card { gap: 10px; }
+.w-music-in.compact .w-music-card { flex-direction: row; align-items: center; }
+.w-music-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.w-music-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-music-card.paused strong { color: var(--muted); }
+.w-music-ops { display: flex; gap: 8px; justify-content: flex-start; }
+.w-music-ops .w-music-op { margin: 0; }
+.w-music-op { flex: none; min-width: 44px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+.w-music-op .icon { display: block; width: 18px; height: 18px; fill: currentColor; stroke-width: 2; }
 .w-adblock-card { flex-direction: row; align-items: center; gap: 16px; }
 .w-ring { width: 64px; height: 64px; flex: none; }
 .w-ring circle { fill: none; stroke-width: 5; }
@@ -4272,3 +4283,14 @@ button.run-row { cursor: pointer; }
   /* and the picked widget's name moves to the right, out from under them */
   html.handles-left .home-widgets.editing:not(.free) > .home-widget:is(.picked, :focus-within):not(.dragging, .lifted) > .widget-tag { left: auto; right: 4px; }
 }
+
+/* The model's queue (8 Dec; model-queue.js): what has the model now, who waits, what held it lately. */
+.mdq .w-row { min-height: 36px; }
+.mdq-run .w-name, .mdq-wait .w-name, .mdq-done .w-name { white-space: normal; }
+.mdq-head { margin: 12px 0 2px; font-size: var(--t-sm); font-weight: 600; color: var(--muted); }
+.mdq-n, .mdq-at { flex: none; min-width: 1.6em; color: var(--muted); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.mdq-at { min-width: 3.2em; }
+.mdq-idle, .mdq-none, .mdq-off { margin: 6px 0; }
+.mdq-done.slow .w-meta, .mdq-run.slow .w-meta { color: var(--warn-ink); }
+.mdq .w-row { flex-wrap: wrap; row-gap: 0; padding: 4px 0; }
+.mdq .w-meta { margin-left: auto; }

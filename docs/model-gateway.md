@@ -138,10 +138,18 @@ queues chat requests (`Gate` in `gateway/model_guard.py`):
   requests skip the queue and get the "AI computer is off" answer at once. The "context full" retry
   stays as a backstop.
 - **Who is waiting.** `/guard/health` shows `queue.line`: who is in line (speaker, person,
-  scheduled) and for how long, in the order they will go, and `server_slots`. The Models page shows
-  it; the chat's "is thinking" line says "waiting its turn" when the model is busy with the speaker
-  or a scheduled job, and how many more replies wait (the guard cannot tell which agent a request is
-  for, so it does not name it).
+  scheduled) and for how long, in the order they will go, and `server_slots`. The chat's "is thinking"
+  line says "waiting its turn" when the model is busy with the speaker or a scheduled job, and how many
+  more replies wait.
+- **What holds it (8 Dec).** The Models page's **The model now** card and the **Model queue** widget
+  (`GET /api/v2/models/queue`, `gateway/ui/model-queue.js`) show what has the model this moment
+  (whose, what kind of work, for how long, and whether the model is still reading the conversation,
+  thinking or answering), who is in line, and the last replies with what each took and how long it
+  had waited. A long scheduled job followed by a message that "waited 85 s" is the hold-up. The guard
+  tells whose a request is from the one line every agent's instructions carry ("In Logos you are
+  called **…**", `gateway/agent_rename.py`): `doing` and `recent` in `/guard/health`, and `agent` in
+  each log line. Names and numbers only, never what was said. Whoever manages the models sees the
+  agents' names; other people see the kind of work only.
 
 **Measuring.** Each chat request is logged as one JSON line
 (`docker logs logos-model-guard | grep '"event": "chat"'`): who (person or scheduled), the

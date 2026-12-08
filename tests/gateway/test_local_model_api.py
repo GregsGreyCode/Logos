@@ -143,3 +143,27 @@ def test_model_progress_passes_on_numbers_only(monkeypatch):
         raise OSError("refused")
     rt.runner.http = down
     assert dashboard_api.model_progress(rt) == {"live": None}
+
+
+def test_the_queue_says_what_has_the_model_and_names_agents_only_when_asked():
+    # 8 Dec: the Models page's "The model now" and the Model queue widget.
+    from gateway import model_server
+    health = {"model_server_off": False, "queue": {"slots": 1, "line": [{"who": "speaker", "seconds": 3, "agent": "Household", "est_tokens": 9000, "x": 1}]},
+              "doing": [{"who": "scheduled", "agent": "Household", "seconds": 95, "phase": "reading", "est_tokens": 34700, "waited_s": 0.0, "text": "x"}],
+              "recent": [{"who": "scheduled", "agent": "Household", "ended": 10.0, "seconds": 127.1, "first_s": 119.0, "waited_s": 0.0, "status": 200},
+                         {"who": "person", "agent": "Gary", "ended": 20.0, "seconds": 8.7, "waited_s": 84.8, "status": 200}]}
+    http = lambda url, timeout=10, **k: json.dumps(health).encode()
+    got = model_server.queue_now(http, "http://guard/guard/health", names=True)
+    assert got["one_at_a_time"] and not got["off"] and got["names"]
+    assert got["running"] == [{"seconds": 95, "phase": "reading", "est_tokens": 34700, "waited_s": 0.0, "who": "scheduled", "agent": "Household"}]
+    assert got["waiting"] == [{"seconds": 3, "est_tokens": 9000, "who": "speaker", "agent": "Household"}]
+    assert [r["agent"] for r in got["recent"]] == ["Gary", "Household"]           # newest first
+    plain = model_server.queue_now(http, "http://guard/guard/health")
+    assert "Household" not in json.dumps(plain) and "Gary" not in json.dumps(plain) and plain["running"][0]["who"] == "scheduled"
+    # A guard from before 8 Dec: what streams now, with no phase.
+    old = {"queue": {"slots": 1, "line": []}, "live": [{"who": "person", "seconds": 12, "thinking_chars": 40}]}
+    assert model_server.queue_now(lambda url, timeout=10, **k: json.dumps(old).encode(), "u")["running"] == [{"seconds": 12, "who": "person"}]
+
+    def down(url, timeout=10, **k):
+        raise OSError("refused")
+    assert model_server.queue_now(down, "u") is None

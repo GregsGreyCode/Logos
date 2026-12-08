@@ -229,6 +229,39 @@ def queue(http: Callable[..., bytes], guard_url: str) -> Optional[dict]:
         return None
 
 
+QUEUE_RECENT = 12
+_KINDS = ("speaker", "person", "scheduled")
+
+
+def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False) -> Optional[dict]:
+    """What has the model now, who waits for it and what held it lately (8 Dec, from the guard's ``/guard/health``),
+    or None when the guard cannot be read. ``names``: with each agent's name (for whoever manages Logos; other
+    people see the kind of work only). Numbers and names, never what was said."""
+    try:
+        h = json.loads(http(guard_url, timeout=3)) or {}
+    except Exception:
+        return None
+    q = h.get("queue") if isinstance(h.get("queue"), dict) else {}
+
+    def row(r: Mapping[str, Any], keys: tuple) -> dict:
+        out = {k: r.get(k) for k in keys if r.get(k) is not None}
+        out["who"] = r.get("who") if r.get("who") in _KINDS else "person"
+        if names and r.get("agent"):
+            out["agent"] = str(r["agent"])[:60]
+        return out
+
+    rows = lambda v: [r for r in (v or []) if isinstance(r, dict)]
+    return {"off": bool(h.get("model_server_off")), "one_at_a_time": int(q.get("slots") or 0) == 1,
+            # a guard from before 8 Dec says only what is streaming ("live"): shown as it is, with no phase
+            "running": [row(r, ("seconds", "phase", "est_tokens", "waited_s"))
+                        for r in rows(h.get("doing") if "doing" in h else h.get("live"))],
+            "waiting": [row(r, ("seconds", "est_tokens")) for r in rows(q.get("line"))],
+            # newest first: what each took, how long of that the model read the prompt, and how long it had waited
+            "recent": [row(r, ("ended", "seconds", "first_s", "waited_s", "prompt_tokens", "completion_tokens", "status"))
+                       for r in reversed(rows(h.get("recent")))][:QUEUE_RECENT],
+            "names": bool(names)}
+
+
 def speed(log_lines: List[str]) -> dict:
     """Replies over the guard's log: counts, median seconds and tokens per second, alone and shared."""
     rows = []

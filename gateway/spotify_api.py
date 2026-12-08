@@ -7,6 +7,8 @@
 - ``GET    /api/v2/spotify/callback``  Spotify sends the browser back here; the login is kept, then Settings opens
 - ``PUT    /api/v2/spotify/player``    {name, id}: the Spotify Connect speaker this household's music plays on
 - ``DELETE /api/v2/spotify``           disconnect your own account
+- ``GET    /api/v2/spotify/now``       the Music widget's data: what an account of your household plays now
+- ``POST   /api/v2/spotify/control``   {action: pause | resume | next | previous}: for that music
 
 Always the signed-in person's own account; nothing of a login is ever sent to the browser but the account's name.
 The speaker is the household's: anyone of it who has connected may choose it (they are the ones who see the list).
@@ -17,6 +19,7 @@ import asyncio
 import logging
 import os
 import re
+import time
 import urllib.parse
 from typing import Any, Mapping, Optional
 
@@ -99,6 +102,10 @@ async def handle_get(request: web.Request) -> web.Response:
     if out["account"] and out["configured"] and not out["stale"] and not request.query.get("brief"):
         try:
             out["devices"] = await asyncio.to_thread(spotify.Account(env, username).devices)
+            # What Spotify says this account plays now (8 Dec): the page shows it, so a "nothing is playing" at the
+            # speaker can be checked against it (music started from another account is not this account's).
+            now = await asyncio.to_thread(spotify.Account(env, username).now)
+            out["now"] = {k: now.get(k) for k in ("playing", "device", "title", "by")} if now else {}
         except spotify.SpotifyError as e:
             out["devices_error"] = "sign_in_again" if e.status in (400, 401) else "not_reached"
             out["stale"] = spotify.stale(env, username)
@@ -182,6 +189,85 @@ async def handle_disconnect(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+# ── the Music widget on Home (8 Dec; gateway/widgets.py kind "music", docs/music.md) ─────────────────────────────
+# What the Spotify accounts connected in the viewer's household play now, with previous, play or pause and next: the
+# same music, and the same people, as "pause" and "next" at the speaker. Nothing of a login is sent.
+
+ACTIONS = {"pause": "music_pause", "resume": "music_resume", "next": "music_next", "previous": "music_previous"}
+NOW_KEEP_S = 8                    # Home asks every 15 s, each person's browser: Spotify is asked once for them all
+SETTLE_S = 0.4                    # Spotify says the new song a moment after "next"
+_now_kept: dict = {}              # household -> (when, whose username, what plays)
+
+
+def _listeners(request: web.Request, username: str) -> tuple:
+    """Blocking: (the viewer's household, its people whose Spotify is connected and still accepted, the viewer
+    first). In no household: nobody, so nothing to see or control."""
+    from gateway import speaker_music, voice_id
+    env = _env(request)
+    hid, _, others = _home(request, username)
+    if hid == "":
+        return hid, []
+    everyone = [(username, voice_id.display_name(username))] + list(others)
+    return hid, [speaker_music.Person(n, name) for n, name in everyone
+                 if spotify.connected(env, n) and not spotify.stale(env, n)]
+
+
+async def music_now(request: web.Request, fresh: bool = False) -> dict:
+    """The widget's data: ``{"state", "configured", "connected" (your own), "anyone" (someone of the household),
+    "now": {"title", "by", "device", "playing", "whose"} or None, "summary", "at"}``. ``whose`` only when more than
+    one account is connected."""
+    from gateway import speaker_music
+    me, env = _me(request), _env(request)
+    username = me["username"]
+    out: dict = {"state": "ok", "configured": bool(spotify.app_id(env)), "connected": False, "anyone": False,
+                 "now": None, "summary": "", "at": time.time()}
+    if not out["configured"]:
+        return out
+    hid, people = await asyncio.to_thread(_listeners, request, username)
+    out["connected"] = any(p.username == username for p in people)
+    out["anyone"] = bool(people)
+    if not people:
+        return out
+    key = (hid, tuple(p.username for p in people))
+    kept = _now_kept.get(key)
+    if fresh or kept is None or time.monotonic() - kept[0] > NOW_KEEP_S:
+        acc, now = await asyncio.to_thread(speaker_music._playing, env, people, spotify.player(env, hid), None, True)
+        kept = (time.monotonic(), acc.username if acc is not None else "", now)
+        _now_kept[key] = kept
+    _, whose, now = kept
+    if whose:
+        name = next((p.name for p in people if p.username == whose), "")
+        out["now"] = {"title": now.get("title") or "", "by": now.get("by") or "", "device": now.get("device") or "",
+                      "playing": bool(now.get("playing")), "whose": name if len(people) > 1 else ""}
+        out["summary"] = "" if now.get("playing") else "paused"
+    return out
+
+
+async def handle_now(request: web.Request) -> web.Response:
+    return web.json_response(await music_now(request))
+
+
+async def handle_control(request: web.Request) -> web.Response:
+    """POST /api/v2/spotify/control {"action": pause | resume | next | previous}: for the music an account of your
+    household plays, as "pause" at the speaker. Answers with what plays now."""
+    from gateway import speaker_music
+    me, env = _me(request), _env(request)
+    kind = ACTIONS.get(str((await _body(request)).get("action") or ""))
+    if kind is None:
+        return _refused("That is not something the music can do here.")
+    hid, people = await asyncio.to_thread(_listeners, request, me["username"])
+    if not people:
+        return _refused("Nobody here has connected Spotify: Settings › Spotify.", 409, "not_connected")
+    got = await asyncio.to_thread(speaker_music.control, env, hid, people, kind, "en")
+    _now_kept.clear()
+    if not got.handled:
+        return _refused("Nothing is playing.", 409, "nothing")
+    if got.intent in ("music_failed", "music_premium", "music_sign_in"):
+        return _refused(got.reply or "Spotify did not do that.", 502, got.intent)
+    await asyncio.sleep(SETTLE_S)
+    return web.json_response(await music_now(request, fresh=True))
+
+
 def register(app: web.Application) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/spotify", handle_get)
@@ -190,3 +276,5 @@ def register(app: web.Application) -> None:
     app.router.add_get(CALLBACK, handle_callback)
     app.router.add_put("/api/v2/spotify/player", require_csrf(handle_player))
     app.router.add_delete("/api/v2/spotify", require_csrf(handle_disconnect))
+    app.router.add_get("/api/v2/spotify/now", handle_now)
+    app.router.add_post("/api/v2/spotify/control", require_csrf(handle_control))

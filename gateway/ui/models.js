@@ -4,6 +4,7 @@ import { h, getJSON, api, none, loading, modelName, ask, formSheet } from './uti
 import { modelPc } from './model-pc.js';
 import { testingGround } from './testing-ground.js';
 import { tip } from './setting.js';
+import { queueCard } from './model-queue.js';
 let pcManaged = false;                 // the model PC's config.yaml is written from Logos (model-pc.js)
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
 
@@ -296,19 +297,14 @@ async function localModel(repaint) {
       h('p', { class: 'when' }, 'Could not read the local model servers.')))], speed: null };
   }
   if (!d.servers || !d.servers.length) return { blocks: [], speed: null };
-  const q = d.queue, s = d.speed;
+  const s = d.speed;
   const figs = [];
   if (s && s.alone.replies) figs.push(['On its own', `${s.alone.median_tokens_per_s ?? '—'} tokens/s`, `${s.alone.median_seconds} s per reply · median of ${s.alone.replies}`]);
   if (s && s.shared.replies) figs.push(['Sharing the GPU', `${s.shared.median_tokens_per_s ?? '—'} tokens/s`, `${s.shared.median_seconds} s per reply · ${s.shared.replies} replies`]);
   if (s && (s.alone.replies || s.shared.replies)) figs.push(['Waited in the queue', `${s.queued} ${s.queued === 1 ? 'time' : 'times'}`, `longest ${Math.round(s.longest_wait_s)} s`]);
-  const order = q && q.slots === 1 ? tip('the queue', 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last.') : null;
-  const speed = h('section', { 'aria-label': 'Replies this week' }, h('div', { class: 'card' }, h('h2', {}, 'Replies this week', order ? ' ' : null, order ? order.btn : null),
-    order ? order.more : null,
-    figs.length ? stats(figs) : none('No replies recorded yet.'),
-    q ? h('p', { class: 'when' }, `Now: ${q.running} running, ${q.waiting} waiting`
-      + (q.slots === 1 ? ' · one at a time' : ` · at most ${q.slots} at once`)) : null,
-    q && (q.line || []).length ? h('p', { class: 'when queue-line' }, 'In line: ' + q.line.map((w, n) =>
-      `${n + 1}. ${{ speaker: 'house speaker', person: 'a message', scheduled: 'a scheduled job' }[w.who] || w.who} (${w.seconds < 90 ? `${w.seconds} s` : `${Math.round(w.seconds / 60)} min`})`).join(', ')) : null));
+  // The queue itself (what runs now, who is in line) is its own card since 8 Dec: model-queue.js.
+  const speed = h('section', { 'aria-label': 'Replies this week' }, h('div', { class: 'card' }, h('h2', {}, 'Replies this week'),
+    figs.length ? stats(figs) : none('No replies recorded yet.')));
   return { blocks: d.servers.map((srv) => serverBlock(srv, d.can_change, repaint)), speed };
 }
 
@@ -419,6 +415,7 @@ export async function modelsView(root) {
   let alive = true;
   let timer = null;
   const costState = { period: 'today' };
+  const queue = queueCard();            // what has the model now and who waits (8 Dec): kept across repaints, it asks by itself
   root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), loading()));
 
   async function paint() {
@@ -482,6 +479,7 @@ export async function modelsView(root) {
       h('header', { class: 'm-head' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('section', { 'aria-label': 'Status' }, statusLine(d))),
       d.error ? h('div', { class: 'notice' }, d.error) : null,
       ...local.blocks,
+      local.blocks.length ? queue.node : null,
       paidOn ? local.speed : h('div', { class: 'm-cols' }, local.speed, who),
       pc.node,
       ground,
@@ -543,5 +541,5 @@ export async function modelsView(root) {
 
   await paint();
   timer = setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 60000);
-  return () => { alive = false; clearInterval(timer); };
+  return () => { alive = false; clearInterval(timer); queue.stop(); };
 }

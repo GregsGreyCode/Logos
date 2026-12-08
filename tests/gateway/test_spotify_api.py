@@ -27,6 +27,8 @@ def world(tmp_path, monkeypatch):
                                                                  [(u["username"], u["display_name"]) for u in USERS.values()
                                                                   if u["username"] != username]))
     monkeypatch.setattr(spotify.Account, "devices", lambda self: list(DEVICES))
+    monkeypatch.setattr(spotify.Account, "now", lambda self: {"playing": True, "device": "Echo Studio", "device_id": "d1",
+                                                              "volume": 40, "title": "So What", "by": "Miles Davis"})
     spotify._starts.clear()
     return env
 
@@ -122,6 +124,7 @@ def test_what_is_shown_and_the_households_speaker(world):
         r, d = await call(ANN, "GET", "/api/v2/spotify")
         assert d["account"] == {"name": "Ann", "premium": True, "since": None} and d["others"] == ["Gary"]
         assert d["devices"] == DEVICES and d["player"] == {} and d["household"] == "Household"
+        assert d["now"] == {"playing": True, "device": "Echo Studio", "title": "So What", "by": "Miles Davis"}
         assert "secret" not in json.dumps(d)
         r, d = await call(ANN, "PUT", "/api/v2/spotify/player", {"name": "Someone's TV", "id": "x9"})
         assert r.status == 400 and spotify.player(world, "household") == {}
@@ -135,4 +138,78 @@ def test_what_is_shown_and_the_households_speaker(world):
         assert r.status == 400                                                # not connected: nothing to choose from
         r, d = await call(GARY, "PUT", "/api/v2/spotify/player", {"name": ""})
         assert r.status == 200 and d["player"] == {}
+    run(steps)
+
+
+def test_the_music_widget_says_what_the_household_plays_and_its_buttons_change_it(world, monkeypatch):
+    """8 Dec: Home's Music widget (GET /api/v2/spotify/now is what /api/v2/widgets/music answers with)."""
+    plays = {"gary": {"playing": True, "device": "Echo Studio", "device_id": "d1", "volume": 40, "title": "So What",
+                      "by": "Miles Davis"}}
+    did = []
+    monkeypatch.setattr(spotify.Account, "now", lambda self: dict(plays.get(self.username) or {}))
+    monkeypatch.setattr(spotify.Account, "pause", lambda self: (did.append((self.username, "pause")),
+                                                                plays[self.username].update(playing=False))[0])
+    monkeypatch.setattr(spotify.Account, "play", lambda self, device_id, context="", uris=None: (
+        did.append((self.username, "play")), plays[self.username].update(playing=True))[0])
+    monkeypatch.setattr(spotify.Account, "skip", lambda self, back=False: (
+        did.append((self.username, "previous" if back else "next")), plays[self.username].update(title="Blue in Green"))[0])
+    monkeypatch.setattr(api, "SETTLE_S", 0)
+    api._now_kept.clear()
+
+    async def steps(call):
+        r, d = await call(ANN, "GET", "/api/v2/spotify/now")
+        assert r.status == 200 and d["configured"] is False and d["now"] is None and d["state"] == "ok"
+        spotify.set_app_id(world, CID)
+        r, d = await call(ANN, "GET", "/api/v2/spotify/now")
+        assert d["configured"] is True and d["anyone"] is False and d["connected"] is False and d["now"] is None
+        r, d = await call(ANN, "POST", "/api/v2/spotify/control", {"action": "pause"})
+        assert r.status == 409 and d["error"] == "not_connected" and did == []
+        connect(world, "gary")
+        r, d = await call(ANN, "GET", "/api/v2/spotify/now")         # Ann has not connected: Gary's music, her household's
+        assert d["anyone"] is True and d["connected"] is False
+        assert d["now"] == {"title": "So What", "by": "Miles Davis", "device": "Echo Studio", "playing": True, "whose": ""}
+        assert "secret" not in json.dumps(d)
+        r, d = await call(ANN, "POST", "/api/v2/spotify/control", {"action": "pause"}, csrf=False)
+        assert r.status == 403 and did == []
+        r, d = await call(ANN, "POST", "/api/v2/spotify/control", {"action": "louder"})
+        assert r.status == 400 and did == []
+        r, d = await call(ANN, "POST", "/api/v2/spotify/control", {"action": "pause"})
+        assert r.status == 200 and did == [("gary", "pause")] and d["now"]["playing"] is False and d["summary"] == "paused"
+        r, d = await call(GARY, "POST", "/api/v2/spotify/control", {"action": "resume"})
+        assert did[-1] == ("gary", "play") and d["now"]["playing"] is True and d["connected"] is True
+        r, d = await call(GARY, "POST", "/api/v2/spotify/control", {"action": "next"})
+        assert did[-1] == ("gary", "next") and d["now"]["title"] == "Blue in Green"
+        r, d = await call(GARY, "POST", "/api/v2/spotify/control", {"action": "previous"})
+        assert did[-1] == ("gary", "previous")
+        connect(world, "ann")                                        # two accounts: whose music it is, is said
+        r, d = await call(ANN, "GET", "/api/v2/spotify/now")
+        assert d["now"]["whose"] == "Gary" and d["connected"] is True
+        plays.clear()
+        api._now_kept.clear()
+        r, d = await call(ANN, "GET", "/api/v2/spotify/now")
+        assert d["now"] is None and d["anyone"] is True
+        r, d = await call(ANN, "POST", "/api/v2/spotify/control", {"action": "next"})
+        assert r.status == 409 and d["error"] == "nothing"
+    run(steps)
+
+
+def test_the_music_widget_asks_spotify_once_for_everyone_looking_and_shows_nothing_outside_a_household(world, monkeypatch):
+    asked = []
+    monkeypatch.setattr(spotify.Account, "now", lambda self: (asked.append(self.username), {"playing": True, "device": "Echo Studio",
+                                                                                            "title": "So What", "by": ""})[1])
+    api._now_kept.clear()
+    spotify.set_app_id(world, CID)
+    connect(world, "gary")
+    connect(world, "ann", stale=True)                                # a login Spotify no longer accepts is not asked
+
+    async def steps(call):
+        for _ in range(3):
+            r, d = await call(GARY, "GET", "/api/v2/spotify/now")
+            assert d["now"]["title"] == "So What" and d["now"]["whose"] == ""
+        assert asked == ["gary"]
+        monkeypatch.setattr(api, "_home", lambda request, username: ("", "", []))
+        r, d = await call(GARY, "GET", "/api/v2/spotify/now")
+        assert d["anyone"] is False and d["now"] is None
+        r, d = await call(GARY, "POST", "/api/v2/spotify/control", {"action": "pause"})
+        assert r.status == 409
     run(steps)

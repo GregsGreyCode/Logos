@@ -4,8 +4,9 @@
 // Every kind comes Compact or Full (24 Nov), each person's choice: DRAW[id](data, expand, compact), where Compact
 // keeps what the widget is for and leaves out the rest (said beside each one).
 import { swr, forget } from './cache.js';
-import { h, api, getJSON, when, formSheet } from './util.js';
+import { h, api, getJSON, when, formSheet, icon, ICONS } from './util.js';
 import { agentColour } from './appearance.js';
+import { queueRows } from './model-queue.js';
 
 const SECOND = 1000;
 
@@ -353,7 +354,59 @@ function timers(d, expand, compact) {
   return [root];
 }
 
-const DRAW = { timers, marquee, agents: agentsToday, services, servers, proxmox, backups, adblock, playing, downloads, bookmarks, energy, network, cameras };
+// Music (8 Dec; gateway/spotify_api.py music_now, docs/music.md): what a Spotify account of your household plays now and
+// where, with previous, play or pause and next: the same music as "pause" and "next" at the speaker. Whose it is, only
+// when more than one account is connected. Compact: one line and play or pause. A tap is answered with what plays now.
+function music(d, expand, compact) {
+  const root = h('div', { class: `w-music-in${compact ? ' compact' : ''}` });
+  let data = d, busy = false, said = '';
+  const send = async (action) => {
+    if (busy) return;
+    busy = true; said = ''; draw();
+    const r = await api('/api/v2/spotify/control', { method: 'POST', body: { action } }).catch(() => null);
+    const got = r ? await r.json().catch(() => null) : null;
+    busy = false;
+    if (r && r.ok && got) data = got;
+    else if (got && got.error === 'nothing') data = { ...data, now: null };
+    else said = (got && got.message) || 'Logos did not answer.';
+    forget('/api/v2/widgets/music');
+    draw();
+  };
+  const op = (action, label, shape, cls = '') => h('button', { type: 'button', class: `btn quiet small w-music-op${cls}`, 'aria-label': label, title: label,
+    disabled: busy, onclick: () => send(action) }, icon(ICONS[shape]));
+  function draw() {
+    const n = data && data.now;
+    const note = said ? h('p', { class: 'when w-music-said', role: 'status' }, said) : '';
+    if (!data || !data.configured || !data.anyone) {
+      root.replaceChildren(h('div', { class: 'w-card' }, h('p', {}, data && data.configured ? 'Nobody here has connected Spotify yet.' : 'Spotify is not set up here yet.'),
+        h('p', { class: 'when' }, h('a', { href: '#/settings/spotify' }, data && data.configured ? 'Connect yours in Settings › Spotify' : 'Settings › Spotify'))));
+      return;
+    }
+    if (!n) {
+      root.replaceChildren(h('div', { class: 'w-card' }, h('p', { class: 'w-music-none' }, 'Nothing is playing.'),
+        compact ? '' : h('p', { class: 'when' }, 'Only music from a Spotify account connected here is seen.')), note);
+      return;
+    }
+    const toggle = n.playing ? op('pause', 'Pause the music', 'pause', ' w-music-toggle') : op('resume', 'Play the music', 'play', ' w-music-toggle');
+    const title = n.title || 'Something on Spotify';
+    if (compact) {
+      root.replaceChildren(h('div', { class: `w-card w-music-card${n.playing ? '' : ' paused'}` },
+        h('div', { class: 'w-music-words' }, h('strong', {}, title), h('span', { class: 'when' }, [n.by, n.playing ? '' : 'paused'].filter(Boolean).join(' · ') || n.device)), toggle), note);
+      return;
+    }
+    const where = [n.device ? `on ${n.device}` : '', n.whose ? `${n.whose}’s Spotify` : '', n.playing ? '' : 'paused'].filter(Boolean).join(' · ');
+    root.replaceChildren(h('div', { class: `w-card w-music-card${n.playing ? '' : ' paused'}` },
+      h('div', { class: 'w-music-words' }, h('strong', {}, title), n.by ? h('span', {}, n.by) : '', where ? h('span', { class: 'when' }, where) : ''),
+      h('div', { class: 'w-music-ops', role: 'group', 'aria-label': 'Music' }, op('previous', 'Previous song', 'previous'), toggle, op('next', 'Next song', 'next'))), note);
+  }
+  draw();
+  return [root];
+}
+
+// Model queue (8 Dec; model-queue.js): what has the model now, who waits, and (full) what held it lately.
+const queue = (d, expand, compact) => [h('div', { class: `mdq w-queue${compact ? ' compact' : ''}` }, ...queueRows(d, { compact, lately: 4 }))];
+
+const DRAW = { timers, music, queue, marquee, agents: agentsToday, services, servers, proxmox, backups, adblock, playing, downloads, bookmarks, energy, network, cameras };
 
 // ── one widget on Home ───────────────────────────────────────────────────────────────────────
 

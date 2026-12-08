@@ -27,11 +27,17 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(f['Context: gary'] === '101,376 tokens', `${n}: an agent's context (${f['Context: gary']})`);
   ok(/^101,376 tokens · runs with 118,784 until restarted$/.test(f['Context: household'] || ''), `${n}: one still on another number says it waits for a restart (${f['Context: household']})`);
   let body = await page.evaluate(() => document.body.innerText);
-  ok(/Now: 1 running, 2 waiting · one at a time/.test(body), `${n}: the queue, one at a time`);
-  ok(/In line: 1\. house speaker \(3 s\), 2\. a scheduled job \(3 min\)/.test(body), `${n}: who is in line, in order`);
-  ok(!/house speaker first/.test(body), `${n}: the queue's order rule is folded away`);
-  await page.locator('section[aria-label="Replies this week"] h2 .st-info').click();
-  ok(/the house speaker first, then messages in order, scheduled jobs last/.test(await page.evaluate(() => document.body.innerText)), `${n}: its ⓘ gives the order`);
+  // 8 Dec: the queue is its own card (model-queue.js): what has the model, who waits, what held it lately.
+  const mq = page.locator('section[aria-label="The model now"]');
+  ok(/the house speaker first, then messages in order, scheduled jobs last/.test(await mq.textContent()), `${n}: the queue card gives the order`);
+  ok(/Household · a scheduled job · reading the conversation · about 35k tokens to read/.test(await mq.locator('.mdq-run').textContent()) && /95 s|2 min/.test(await mq.locator('.mdq-run .w-meta').textContent()),
+    `${n}: what has the model now: whose, what kind, what it is at and for how long`);
+  const line = await mq.locator('.mdq-wait').allTextContents();
+  ok(line.length === 2 && /1\.Household · the house speaker.*waiting 3 s/.test(line[0]) && /2\.Gary's agent · a message.*waiting 3 min/.test(line[1]), `${n}: who is in line, in order (${line.join(' | ')})`);
+  const done = await mq.locator('.mdq-done').allTextContents();
+  ok(done.length === 2 && /Gary's agent · a message.*9 s · waited 85 s/.test(done[0]) && /Household · a scheduled job.*2 min, 2 min of it reading/.test(done[1]), `${n}: lately: what each took and waited (${done.join(' | ')})`);
+  ok(await mq.locator('.mdq-done.slow').count() === 1, `${n}: the long one stands out`);
+  await mq.screenshot({ path: `${OUT}/models-queue-${n}.png` });
   ok(/Its settings are in config\.yaml on that PC/.test(body) && !/Changes to config\.yaml need llama-swap restarted/.test(body), `${n}: one line on where the settings are; the restart rule folded away`);
   await page.locator('section[aria-label^="Local model on"] .config-note .st-info').click();
   body = await page.evaluate(() => document.body.innerText);

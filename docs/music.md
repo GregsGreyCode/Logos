@@ -45,6 +45,17 @@ Only the whole request, as with the other quick commands. "Play the news", "play
 "put on", "mets", "lance", "passe" the words must say it is music ("some …", "du …", "the album …", "… on
 Spotify"): "put on the lamp" stays a quick command for the lights, which are tried first.
 
+## On Home: the Music widget
+
+Home › **Edit** › **Add** › **Music** (8 Dec; `gateway/spotify_api.py` `music_now`, kind `music` in
+`gateway/widgets.py`). It says what a Spotify account of your household plays now, the artist, where ("on Echo
+Studio") and, when more than one account is connected, whose Spotify it is, with previous, play or pause and next:
+the same music, and the same people, as "pause" and "next" at the speaker. Compact is one line with play or pause.
+Anyone of the household may use it, connected or not. With nothing playing it says so; music started from a Spotify
+account that is not connected here cannot be seen (Spotify only tells an account about its own music). Not set up, or
+nobody connected: a line and a link to Settings › Spotify. It is not put on anyone's Home by itself. Home asks every
+15 s; Logos asks Spotify at most every 8 s for the whole household, and at once after a button.
+
 ## Whose Spotify
 
 1. **The one named**: "… on Béré's Spotify". Someone of this household who has connected; the name as the speech

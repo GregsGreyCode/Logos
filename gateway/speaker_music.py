@@ -423,18 +423,26 @@ def _playing(env: Mapping[str, str], people: Sequence[Person], chosen: Mapping[s
     """The connected account that plays on the household's speaker now (else on any device), with what it plays."""
     want = spotify._plain(chosen.get("name")) if chosen else ""
     best: Tuple[Optional[spotify.Account], dict] = (None, {})
+    failed = idle = 0
     for p in people:
         acc = spotify.Account(env, p.username, http or spotify._http)
         try:
             now = acc.now()
-        except Exception:
+        except Exception as e:                           # said in the log: "nothing is playing" must be explainable
+            failed += 1
+            logger.warning("music: Spotify did not say what an account plays (%s%s)", type(e).__name__,
+                           f" {e.status}" if isinstance(e, spotify.SpotifyError) else "")
             continue
         if not now or not (now.get("playing") or paused_too):
+            idle += 1
             continue
         if want and spotify._plain(now.get("device")) == want and now.get("playing"):
             return acc, now
         if best[0] is None or (now.get("playing") and not best[1].get("playing")):
             best = (acc, now)
+    if best[0] is None:
+        logger.info("music: no connected account plays anything (%d asked: %d playing nothing, %d not answered)",
+                    len(people), idle, failed)
     return best
 
 
@@ -493,6 +501,7 @@ async def instead_of_basic(app: Any, runtime: Any, agent: str, definition: Mappi
         hid, everyone = await asyncio.to_thread(household, runtime, agent, definition)
         people = [p for p in everyone if spotify.connected(env, p.username)]
         if not people:
+            logger.info("music: nobody of this household has connected Spotify (%d people)", len(everyone))
             return Result()
         return await asyncio.to_thread(control, env, hid, people, kind, "fr" if lang == "fr" else "en", None, http)
     except Exception as e:

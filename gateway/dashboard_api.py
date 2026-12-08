@@ -2389,6 +2389,23 @@ async def handle_model_progress(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(model_progress, runtime))
 
 
+async def handle_model_queue(request: web.Request) -> web.Response:
+    """GET /api/v2/models/queue — what has the model now, who waits and what held it lately (8 Dec; the Models page
+    and the Model queue widget). Any signed-in person; the agents' names only for whoever manages the models."""
+    return web.json_response(await model_queue(request, rbac.is_admin(_user(request), "models")))
+
+
+async def model_queue(request: web.Request, names: bool) -> dict:
+    """The model's queue now (gateway/model_server.py ``queue_now``); ``{"known": False}`` when it cannot be read."""
+    from gateway import model_gateway, model_server
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return {"known": False}
+    url = f"http://{model_gateway.ModelGateway(runtime).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
+    got = await asyncio.to_thread(model_server.queue_now, runtime.runner.http, url, names)
+    return {"known": True, **got} if got is not None else {"known": False}
+
+
 @rbac.require_admin("models", who=lambda r: _user(r))
 async def handle_local_model_action(request: web.Request) -> web.Response:
     """POST /api/v2/models/local/{action} with {"server": "host:port", ...}. Admin only.
@@ -3492,6 +3509,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/models", handle_models)
     app.router.add_get("/api/v2/models/local", handle_local_model)
     app.router.add_get("/api/v2/models/progress", handle_model_progress)
+    app.router.add_get("/api/v2/models/queue", handle_model_queue)
     app.router.add_get("/api/v2/advisor", handle_advisor)
     app.router.add_post("/api/v2/advisor/ask", require_csrf(handle_advisor_ask))
     app.router.add_post("/api/v2/advisor/local", require_csrf(handle_advisor_local))

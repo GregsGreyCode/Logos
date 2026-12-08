@@ -76,6 +76,8 @@ export const ICONS = {
   pulse: ['M3 12h4l3-7 4 14 3-7h4'],
   refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4v7h-7'],
   stop: ['M7 7h10v10H7z'],
+  next: ['M6 5.5v13l9.5-6.5z', 'M18 6v12'],
+  previous: ['M18 5.5v13L8.5 12z', 'M6 6v12'],
   pause: ['M9 6v12', 'M15 6v12'],
   play: ['M8 5.5v13l10.5-6.5z'],
   beside: ['M3 5h18v14H3z', 'M12 5v14'],               // two chats side by side (28 Nov)

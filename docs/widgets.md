@@ -1,6 +1,6 @@
 # Homelab widgets on Home (F42, 23 Nov 2026)
 
-The design covers adding a widget, the widgets (fourteen kinds now, Timers and Bookmarks among them) on a
+The design covers adding a widget, the widgets (sixteen kinds now, Timers, Music and Bookmarks among them) on a
 phone, the states they share and desktop Home. Server: `gateway/widgets.py`. Page: `gateway/ui/widgets.js`.
 
 ## Using them
@@ -19,10 +19,12 @@ up (whoever manages Logos): there it shows a dashed card saying what it shows. O
 | **Now playing** | everyone at home | Jellyfin (an API key) or Plex (an X-Plex-Token), and the address. |
 | **Downloads** | everyone at home | Sonarr and/or Radarr: address and API key (Settings › General). A stalled download needs you. |
 | **Timers** | everyone at home | Nothing: Logos's own. The household's timers and alarms, each with a big countdown (it runs in the browser; Logos is asked every 5 s while one runs, every 30 s when none does), Pause or Resume, +1 min and ✕; a ringing one flashes, with Stop. Quick ones under them: 1, 3, 5, 10, 15 min and Custom (a length, "7" being minutes, and a name). See [voice.md › Timers and alarms](voice.md#timers-and-alarms-2-dec). |
+| **Music** | everyone at home | Nothing here: each person connects their own Spotify in Settings › Spotify ([music.md](music.md)). What a Spotify account of your household plays now, the artist, where ("on Echo Studio") and whose Spotify when more than one is connected, with previous, play or pause and next: the same music as "pause" and "next" at the speaker. Music started from an account not connected here is not seen. Not put on anyone's Home by itself: add it from Home › Edit › Add. Spotify is asked at most every 8 s for the whole household. |
 | **Agents today** | everyone at home | Nothing: Logos counts itself. Messages each of your agents sent today in your chats (not other people's) and when the last went, and whether the AI computer is on. Never what was said. Also exposed to Prometheus: see [metrics.md](metrics.md). |
 | **Las Vegas sign** | everyone at home | Text that scrolls across the top of Home, between the date and Edit, on a wide screen (not shown on a phone). Your own lines, one per line, and RSS or Atom feeds, one address per line, up to 5; each feed item's title scrolls past, so a stock or crypto price feed works as a ticker ("BTC $64,210 (+1.2%)"). Speed: slow, medium or fast. Pauses when pointed at. A feed that fails is skipped, the rest still scroll. Feeds are fetched by the Logos server, never by a browser. |
 | **Bookmarks** | everyone at home | One per line: `Name, address`. |
 | **Energy** | everyone at home | Which Home Assistant sensors: power now, energy today, and optionally a price and the UPS (battery, status, time left). Uses the Home Assistant account Logos already has for the lights; Test lists sensors when one is not found. On battery needs you. |
+| **Model queue** | whoever manages Logos | Nothing: it reads Logos's own model guard. What the model is answering now, for which agent and how long so far, who waits in line, and what held it lately ([model-gateway.md](model-gateway.md)). |
 | **Network** | whoever manages Logos | Speedtest Tracker's address and a read-only API token. Under half the usual download speed needs you. |
 | **Cameras** | whoever manages Logos | Frigate's address (and its login, if it asks). Snapshots come through Logos; the browser never talks to Frigate. |
 
@@ -164,9 +166,11 @@ order that the desktop never moves.
   | Downloads | the first three, without bars and what is coming this week |
   | Bookmarks | the names as a row of links, without the tiles |
   | Energy | using now and today, without the cost; the UPS only when it is on battery |
+  | Model queue | what has the model now and the first three in line, not what ran lately |
   | Network | down and up only |
   | Cameras | the first two snapshots, without the note |
   | Agents today | each agent and how many messages today |
+  | Music | the song and the artist on a line, with play or pause only |
 
   The Las Vegas sign lives in the title band, not on the board, and has no sizes.
 - **Each widget's own minimum size**, Compact and Full, in pixels (`MIN` in `gateway/ui/home-grid.js`), turned into

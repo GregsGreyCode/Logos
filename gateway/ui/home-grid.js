@@ -36,6 +36,8 @@ export const MIN = {
   cameras: { compact: [420, 160], full: [420, 160] },       // a snapshot with its label, two side by side
   agents: { compact: [180, 184], full: [200, 224] },        // two agents and how they are doing today
   timers: { compact: [260, 150], full: [300, 190] },        // one timer with its buttons, and the quick ones under it
+  queue: { compact: [220, 168], full: [330, 202] },         // what has the model and the line (compact), and what held it lately (full)
+  music: { compact: [180, 96], full: [220, 164] },          // one line and play or pause (compact), or song, artist, where and the three buttons (full)
   ask: { compact: [300, 48], full: [300, 48] },            // one size: the box, the microphone and Ask; narrower squeezes "Ask <agent>…" in the box (2 Dec)
 };
 // MIN_TABLE_END

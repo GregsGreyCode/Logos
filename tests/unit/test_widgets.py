@@ -716,3 +716,7 @@ def test_household_ready_leaves_out_admin_only_and_not_set_up(tmp_path):
     ready = widgets.household_ready(p)
     assert "marquee" in ready and "network" not in ready and "servers" not in ready
     assert all(widgets.KINDS[k].who == "home" for k in ready)
+    assert "timers" in ready and "music" not in ready           # 8 Dec: Music is added by whoever wants it
+    assert widgets.needs_no_setup(widgets.KINDS["music"]) and widgets.KINDS["music"].extra.get("per_user")
+    q = widgets.KINDS["queue"]                                   # 8 Dec: the model's queue, for whoever manages Logos
+    assert q.who == "admin" and widgets.needs_no_setup(q) and "queue" not in ready

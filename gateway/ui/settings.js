@@ -939,7 +939,12 @@ function spotifyPage(body) {
         msg.textContent = r && r.ok ? 'Disconnected.' : r ? await errOf(r) : 'Logos did not answer.';
         load();
       } });
-    box.fill(group('Your account', { cls: 'sp-account' }, mine, disconnect), d.in_household ? playsOn(d, again) : '', others(d), changeApp(d));
+    // What Spotify says this account plays now (8 Dec): music started from another account is not seen here.
+    const n = d.now;
+    const nowRow = again || !n ? '' : setRow({ title: 'Playing now', cls: 'sp-now',
+      short: n.title ? `${n.title}${n.by ? ` by ${n.by}` : ''}${n.device ? `, on ${n.device}` : ''}${n.playing ? '' : ' (paused)'}` : n.device ? `Nothing, on ${n.device}` : 'Nothing on this account',
+      keep: n.title && n.playing ? [] : ['The speaker can pause and skip only music played from a Spotify account connected here.'] });
+    box.fill(group('Your account', { cls: 'sp-account' }, mine, nowRow, disconnect), d.in_household ? playsOn(d, again) : '', others(d), changeApp(d));
   }
 
   // The household's speaker: one of the Spotify Connect speakers Spotify offers this account now.

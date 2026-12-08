@@ -198,6 +198,7 @@ BYTES_PER_TOKEN = 3.5        # a deliberately high estimate: JSON and tool schem
 CRON_MARK = b"You are running as a scheduled cron job"
 SPEAKER, PERSON, SCHEDULED = -1, 0, 1     # lower goes first
 SPEAKER_MAX_WAIT = 5.0       # a house-speaker question waits at most this long, then runs alongside if a slot is free (GUARD_SPEAKER_MAX_WAIT)
+RECENT = 40                  # finished requests kept for the Models page's "what held the model"
 AGE_BUMP = 300.0             # seconds waited per step up the order (GUARD_AGE_BUMP); never above people's messages
 WHO = {-1: "speaker", 0: "person", 1: "scheduled"}
 
@@ -247,6 +248,22 @@ def priority(body: bytes) -> int:
     return SPEAKER if WARM_MARK.encode() in body else PERSON
 
 
+#: What every agent's instructions say it is called (gateway/agent_rename.py ``name_section``): the one thing of a
+#: request the guard reads to say whose it is (8 Dec, for the queue on the Models page). A name, never what was said.
+_CALLED = re.compile(rb"In Logos you are called \*\*((?:[^*\\\n]|\\.){1,120}?)\*\*")
+
+
+def agent_of(body: bytes) -> str:
+    """The agent a chat request is for, by the name its instructions give it; "" when they give none."""
+    m = _CALLED.search(body or b"")
+    if not m:
+        return ""
+    try:                                     # the body is JSON: the name as it stands in a JSON string
+        return str(json.loads(b'"' + m.group(1) + b'"'))[:60]
+    except ValueError:
+        return ""
+
+
 class Gate:
     """At most ``slots`` requests at once, and only while their estimated tokens fit ``window()``.
 
@@ -265,7 +282,7 @@ class Gate:
         self.age_bump = age_bump
         self.cond = threading.Condition()
         self.running = {}                 # ticket -> tokens
-        self.waiting = []                 # (priority, seq, tokens, since)
+        self.waiting = []                 # (priority, seq, tokens, since, whose)
         self.seq = itertools.count()
         self.stats = {"served": 0, "queued": 0, "waited_total": 0.0, "waited_max": 0.0, "forced": 0}
 
@@ -288,12 +305,13 @@ class Gate:
         now = self.clock()
         return sorted(self.waiting, key=lambda w: self._rank(w, now))
 
-    def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None) -> tuple:
+    def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None, whose: str = "") -> tuple:
         """Block until this request may run. Returns (ticket, seconds waited, forced).
-        ``max_wait`` overrides the gate's own (a speaker question's is a few seconds)."""
+        ``max_wait`` overrides the gate's own (a speaker question's is a few seconds). ``whose``: the agent's
+        name, for the line the Models page shows."""
         limit = self.max_wait if max_wait is None else max_wait
         with self.cond:
-            me = (prio, next(self.seq), tokens, self.clock())
+            me = (prio, next(self.seq), tokens, self.clock(), whose)
             self.waiting.append(me)
             queued = False
             while True:
@@ -337,11 +355,21 @@ class Gate:
             return {"slots": self.slots, "server_slots": self.room, "running": len(self.running),
                     "waiting": len(self.waiting),
                     # in the order they will go: who (speaker, person, scheduled) and how long so far
-                    "line": [{"who": WHO.get(w[0], "person"), "seconds": round(now - w[3])} for w in self._line()],
+                    "line": [{"who": WHO.get(w[0], "person"), "seconds": round(now - w[3]), "agent": w[4],
+                              "est_tokens": w[2]} for w in self._line()],
                     "tokens_running": sum(self.running.values()), "window": int(self.window() or 0),
                     "served": s["served"], "queued": s["queued"], "forced": s["forced"],
                     "wait_avg_s": round(served / s["served"], 1) if s["served"] else 0.0,
                     "wait_max_s": round(s["waited_max"], 1)}
+
+
+def doing_view(d: dict, now: float) -> dict:
+    """One request that has the model, for ``/guard/health``: whose, what kind, how long, and what it is at:
+    ``reading`` (the model reads the prompt: no word back yet), ``thinking`` or ``answering``."""
+    watch = d.get("watch")
+    phase = "reading" if not d.get("first") else "answering" if watch is not None and watch.answer else "thinking"
+    return {"who": d["who"], "agent": d["agent"], "seconds": round(now - d["since"]), "est_tokens": d["est_tokens"],
+            "waited_s": d["waited_s"], "phase": phase}
 
 
 def usage(tail: bytes) -> dict:
@@ -729,6 +757,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     # thinking and answer so far, and the loop score. Numbers only, never text.
     live: dict = {}
     live_ids = itertools.count(1)
+    # What holds the model now and what held it lately (8 Dec, the Models page's queue): each request that has the
+    # model from the moment it gets it (reading the prompt is most of a cold turn, and nothing streams then), and
+    # the last RECENT finished ones. Whose (the agent's name), what kind, how long and how big: never text.
+    doing: dict = {}
+    recent: list = []
     options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0}
     gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump)
     warmer = Warmer(warm_every, warm_idle)
@@ -852,6 +885,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                        for r in list(live.values())]
             out = json.dumps({"ok": True, "model_server_off": state["off"],
                               "off_since": state["off_since"], "queue": gate.view(), "live": running,
+                              "doing": [doing_view(d, now) for d in list(doing.values())], "recent": list(recent),
                               "warm": warmer.view()}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -908,13 +942,15 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 return self._forward(body)          # lookups, and "the model is off" answers, never queue
             options_for("")                          # keeps the window and slots fresh (every ten minutes)
             tokens, prio = estimate(body), priority(body)
-            self._who = WHO.get(prio, "person")
+            self._who, whose = WHO.get(prio, "person"), agent_of(full)
             # The whole prompt stays the one kept warm (a turn handed over from short needs it); a short request
             # does not wait for its warm-up: it does not read it.
             spoken = warmer.saw(full, self.headers.get("Authorization"), self.path)
             held = warmer.hold(spoken) if spoken and not short else 0.0
-            ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None)
+            ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None, whose)
             began, alongside = time.monotonic(), len(gate.running) - 1
+            self._doing = doing[ticket] = {"since": began, "who": self._who, "agent": whose, "est_tokens": tokens,
+                                           "waited_s": round(waited, 1), "first": None, "watch": None}
             record = {"speaker": True, **({"held_s": round(held, 1)} if held >= 0.1 else {})} if spoken else {}
             if short:
                 record["short"] = True
@@ -927,11 +963,18 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 record.update(self._forward(body) or {})
             finally:
                 gate.leave(ticket)
+                was = doing.pop(ticket, None) or {}
                 warmer.ended()
-                log(json.dumps({"event": "chat", "at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                                "who": WHO.get(prio, "person"), "est_tokens": tokens,
-                                "waited_s": round(waited, 1), "forced": forced, "alongside": alongside,
-                                "seconds": round(time.monotonic() - began, 1), **record}), flush=True)
+                line = {"event": "chat", "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "who": WHO.get(prio, "person"), **({"agent": whose} if whose else {}), "est_tokens": tokens,
+                        "waited_s": round(waited, 1), "forced": forced, "alongside": alongside,
+                        "seconds": round(time.monotonic() - began, 1), **record}
+                if was.get("first"):             # how long the model read the prompt before its first word
+                    line["first_s"] = round(was["first"] - began, 1)
+                recent.append({"ended": time.time(), **{k: line.get(k) for k in (
+                    "who", "agent", "waited_s", "seconds", "first_s", "prompt_tokens", "completion_tokens", "status")}})
+                del recent[:-RECENT]
+                log(json.dumps(line), flush=True)
 
         def _forward(self, body: bytes):
             """Send the request on and stream the reply back. Returns what is known about the reply."""
@@ -978,6 +1021,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                              if length is None and resp.status == 200 and is_chat(self.command, self.path) and loop_ratio > 0
                              else None)
                     live_id = next(live_ids)
+                    mine = getattr(self, "_doing", None)
+                    if mine is not None and is_chat(self.command, self.path):
+                        mine["first"], mine["watch"] = mine["first"] or time.monotonic(), watch
                     if watch is not None:
                         live[live_id] = {"since": time.monotonic(), "who": getattr(self, "_who", "person"), "watch": watch}
                     try:
