@@ -30,8 +30,11 @@ function mkRoom(id, name, members, events, mine = 'join') {
     : type === 'm.room.create' ? { getSender: () => CREATOR[id] || members[0], getContent: () => ({ room_version: (CREATE[id] || {}).room_version || '10' }) } : null) };
   return { roomId: id, name, currentState: state, hasEncryptionStateEvent: () => true, getMyMembership: () => mine, getMember: (u) => mems.find((m) => m.userId === u) || null, getMembers: () => mems,
     getJoinedMemberCount: () => mems.length, getLastActiveTimestamp: () => Date.now(), getLiveTimeline: () => ({ getEvents: () => events }),
-    findEventById: (x) => events.find((e) => e.id === x), getEventReadUpTo: () => (id === D ? events[events.length - 1].id : null), getThreads: () => [], getTypingMembers: () => [], events };
+    findEventById: (x) => events.find((e) => e.id === x), getEventReadUpTo: () => (id === D ? events[events.length - 1].id : null), getThreads: () => [], getTypingMembers: () => [], events,
+    // The room's account data (the conversations' seen marks, 9 Dec), kept over a reload as the chat server keeps it.
+    getAccountData: (type) => { const v = accountData()[`${id}|${type}`]; return v ? { getType: () => type, getContent: () => v } : undefined; } };
 }
+const accountData = () => { try { return JSON.parse(localStorage.getItem('fake.accountData') || '{}'); } catch (e) { return {}; } };
 const G = '!group:test', D = '!dm:test';
 const gev = [
   new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'Hermes — changes-daily' }, HH, 30),
@@ -54,6 +57,12 @@ window.__mx.addEvent = (roomId, content, sender) => { const r = client.getRoom(r
 window.__mx.addThread = (roomId, title, reply) => { const r = client.getRoom(roomId); const root = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: title }, ME);
   const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: reply || 'Done.', 'm.relates_to': { rel_type: 'm.thread', event_id: root.id } }, GA); ev.threadRootId = root.id;
   r.events.push(root, ev); emit('Room.timeline', root, r); emit('Room.timeline', ev, r); return root.id; };
+// One more reply in a conversation (conv_unread): from the agent, or from you (on another device, say).
+window.__mx.addReply = (roomId, rootId, body, sender) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body, 'm.relates_to': { rel_type: 'm.thread', event_id: rootId } }, sender || GA);
+  ev.threadRootId = rootId; r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
+// The seen marks changed on another device: the chat server sends the room's account data again.
+window.__mx.seenElsewhere = (roomId, content) => { const all = accountData(); all[`${roomId}|logos.seen`] = content; localStorage.setItem('fake.accountData', JSON.stringify(all));
+  const r = client.getRoom(roomId); emit('Room.accountData', r.getAccountData('logos.seen'), r); };
 // A conversation whose first message is further back than the page holds (conv_titles_far): only its replies are in the
 // room; the first message comes from the server when asked for by itself (fetchRoomEvent), after `wait` ms.
 window.__mx.far = {};
@@ -102,6 +111,8 @@ const client = {
   getCrypto: () => fakeCrypto,
   downloadKeysForUsers: async (ids) => ({ master_keys: Object.fromEntries(ids.filter((u) => ids_[u]).map((u) => [u, { keys: { [`ed25519:${ids_[u].master}`]: ids_[u].master } }])) }),
   on: (name, f) => handlers.set(name, [...(handlers.get(name) || []), f]), off: () => {},
+  setRoomAccountData: async (roomId, type, content) => { const all = accountData(); all[`${roomId}|${type}`] = JSON.parse(JSON.stringify(content));
+    localStorage.setItem('fake.accountData', JSON.stringify(all)); (window.__mx.accountSaved ||= []).push([roomId, type, all[`${roomId}|${type}`]]); return {}; },
   sendReadReceipt: async (ev) => { (window.__mx.receipts ||= []).push(ev.getId()); }, scrollback, sendTyping: async () => {},
   sendMessage: async (roomId, a, b) => { const r = client.getRoom(roomId); const content = b || a; window.__mx.sent.push([roomId, content]);
     const ev = new Ev(roomId, 'm.room.message', content, ME); r.events.push(ev);
@@ -127,7 +138,8 @@ const client = {
   getEventMapper: () => (raw) => raw?.__ev || raw,
   createThreadListMessagesRequest: async (roomId) => { window.__mx.listAsked = (window.__mx.listAsked || 0) + 1; if (window.__mx.noThreadList) throw new Error('M_UNRECOGNIZED');
     return { chunk: Object.values(window.__mx.listed).filter((t) => t.root.room === roomId).map((t) => ({ event_id: t.root.id, origin_server_ts: t.root.ts, __ev: t.root,
-      unsigned: { 'm.relations': { 'm.thread': { count: t.evs.length, latest_event: { origin_server_ts: Math.max(t.root.ts, ...t.evs.map((e) => e.ts)) } } } } })) }; },
+      unsigned: { 'm.relations': { 'm.thread': { count: t.evs.length, latest_event: { origin_server_ts: Math.max(t.root.ts, ...t.evs.map((e) => e.ts)),
+        sender: [t.root, ...t.evs].sort((a, b) => b.ts - a.ts)[0].s } } } } })) }; },
   relations: async (roomId, id) => ({ events: [...((window.__mx.listed[id] || {}).evs || [])].reverse() }),
   uploadContent: async (blob, opts) => { const id = `mxc://test/up${Object.keys(window.__mx.blobs ||= {}).length}`; window.__mx.blobs[id] = URL.createObjectURL(blob); (window.__mx.uploads ||= []).push({ id, opts, size: blob.size }); return { content_uri: id }; },
   setPusher: async (p) => { (window.__mx.pushers ||= []).push(p); return {}; },

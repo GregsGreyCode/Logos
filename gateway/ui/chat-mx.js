@@ -733,7 +733,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       for (const raw of chunk) {
         const sum = raw?.unsigned?.['m.relations']?.['m.thread'];
         if (!raw?.event_id || !sum) continue;
-        listed.set(raw.event_id, { count: sum.count || 1, last: sum.latest_event?.origin_server_ts || raw.origin_server_ts || 0 });
+        const lastAt = sum.latest_event?.origin_server_ts || raw.origin_server_ts || 0, from = sum.latest_event?.sender || '';
+        // other / mine: when the last reply from someone else, or from you, was (9 Dec: which conversations hold something new)
+        listed.set(raw.event_id, { count: sum.count || 1, last: lastAt, other: from && from !== me ? lastAt : 0, mine: from === me ? lastAt : 0 });
         if (room.findEventById(raw.event_id) || typeof farRoots.get(raw.event_id) === 'object') continue;
         try {
           const ev = toEvent(raw);
@@ -1024,22 +1026,82 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (changed) keep(`chat.titles.${room.roomId}`, keptTitles);
     return list;
   }
+  // ── Which conversations hold something you have not seen (9 Dec: "if i'm up to date with mira in my main chat but
+  // if i've got unread messages in my daily question conversation, i would like it visible ... a little notification
+  // icon next to the conversation title in the chats column"). Matrix's own read mark is one for the whole chat, and
+  // opening any conversation moves it past everything, so it cannot say which conversation was read. Logos keeps
+  // its own: when you last had each conversation on screen, in this chat's account data on the chat server
+  // ("logos.seen": { floor, at: { main | <conversation id>: time } }), so it follows you to your other devices. A
+  // conversation is new when someone else's last message in it is later than that, and later than your own last
+  // message there. "floor": when this began; nothing before it counts, so the first visit starts clean.
+  const SEEN = 'logos.seen';
+  const seen = { floor: 0, at: {} };
+  let seenTimer = null;
+  function seenNow() {
+    const got = room?.getAccountData?.(SEEN)?.getContent?.() || {};
+    if (got.floor && (!seen.floor || got.floor < seen.floor)) seen.floor = Number(got.floor) || 0;
+    for (const [k, v] of Object.entries(got.at || {})) if (Number(v) > (seen.at[k] || 0)) seen.at[k] = Number(v);
+    if (!seen.floor) { seen.floor = Date.now(); saveSeen(); }
+    return seen;
+  }
+  function saveSeen() {
+    if (!room || !c.setRoomAccountData || seenTimer) return;
+    seenTimer = setTimeout(() => {
+      seenTimer = null;
+      if (!alive) return;
+      const since = Date.now() - THREAD_DAYS * 86400000;      // a conversation gone from the list is forgotten
+      for (const k of Object.keys(seen.at)) if (k !== 'main' && seen.at[k] < since) delete seen.at[k];
+      c.setRoomAccountData(room.roomId, SEEN, { floor: seen.floor, at: { ...seen.at } }).catch(() => {});
+    }, 600);
+  }
+  off.push(() => clearTimeout(seenTimer));
+  // Someone else's last message in each conversation, and yours: { other, mine }. Main: the messages in no conversation,
+  // and a scheduled message nobody answered (it is shown in Main, not as a conversation).
+  function lastIn(key) {
+    if (key !== 'main') {
+      const a = replyMap.get(key), b = listed.get(key);
+      return { other: Math.max(a?.other || 0, b?.other || 0), mine: Math.max(a?.mine || 0, b?.mine || 0) };
+    }
+    let other = 0, mine = 0;
+    for (const e of room.getLiveTimeline().getEvents()) {
+      if (e.getType() !== 'm.room.message' || e.isRedacted?.() || e.getContent()['m.relates_to']?.rel_type === 'm.replace') continue;
+      const r = e.threadRootId, inMain = !r || r === e.getId() || (briefs.get(r) === e && (replyMap.get(r)?.count || 1) <= 1);
+      if (!inMain || e.getContent().msgtype === 'm.notice' || cronJob(e)) continue;
+      if (e.getSender() === me) mine = Math.max(mine, e.getTs()); else other = Math.max(other, e.getTs());
+    }
+    return { other, mine };
+  }
+  const here = () => (group || isNew ? null : threadId || 'main');
+  const isUnread = (key) => {
+    if (group || !room) return false;
+    const s = seenNow(), l = lastIn(key);
+    return l.other > Math.max(s.floor, s.at[key] || 0, l.mine);
+  };
+  // The conversation on screen has been seen, up to its last message. Only while the page is on screen.
+  function markSeen() {
+    const key = here();
+    if (!key || !room || document.visibilityState !== 'visible') return;
+    const s = seenNow(), l = lastIn(key);
+    if (l.other > (s.at[key] || 0) && l.other > s.floor) { s.at[key] = l.other; saveSeen(); }
+  }
   const convList = h('div', { class: 'convs' });
   function drawLists() {
     const list = threadsNow();
-    const link = (href, title, last, on) => h('a', { href, class: 'conv-link', 'aria-current': on ? 'true' : null },
-      h('span', { class: 'conv-title' }, title), h('span', { class: 'when' }, last ? when(last / 1000) : ''));
-    convList.replaceChildren(link(main, 'Main conversation', 0, !threadId),
-      ...list.map((t) => link(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.last, t.id === threadId)));
-    const chip = (href, label, on, extra, title = label) => h('a', { href, class: `mx-chip${on ? ' on' : ''}${extra || ''}`, role: 'tab', 'aria-selected': String(!!on), title }, h('span', { class: 'chip-text' }, label));
+    markSeen();
+    const dot = (key, on) => (!on && isUnread(key) ? h('span', { class: 'conv-new', role: 'img', 'aria-label': 'New messages', title: 'New messages' }) : null);
+    const link = (href, title, last, on, key) => { const d = dot(key, on); return h('a', { href, class: `conv-link${d ? ' unread' : ''}`, 'aria-current': on ? 'true' : null },
+      h('span', { class: 'conv-title' }, title), d, h('span', { class: 'when' }, last ? when(last / 1000) : '')); };
+    convList.replaceChildren(link(main, 'Main conversation', 0, !threadId && !isNew, 'main'),
+      ...list.map((t) => link(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.last, t.id === threadId, t.id)));
+    const chip = (href, label, on, extra, title = label, key = null) => { const d = key ? dot(key, on) : null; return h('a', { href, class: `mx-chip${on ? ' on' : ''}${extra || ''}${d ? ' unread' : ''}`, role: 'tab', 'aria-selected': String(!!on), title }, h('span', { class: 'chip-text' }, label), d); };
     // On a phone the conversations panel (☰) opens from the end of this row; the header has the agent bar. + and ☰ say what
     // they are (UI review, 28 Nov: "+, Main and ≡ without labels: a lot to decode").
     const panel = sideBits.convBtn && !pillChats ? h('button', { type: 'button', class: 'mx-chip panel', 'aria-label': 'All conversations', title: 'All conversations',
       onclick: () => sideBits.convBtn.click() }, h('span', { 'aria-hidden': 'true' }, '☰'), ' Chats') : null;
     // + New, then the conversations in a strip of their own that scrolls sideways between it and Chats (29 Nov: the
     // topics ran under Chats), fading at whichever edge has more; the one you are in is scrolled into view.
-    const topics = h('div', { class: 'mx-topics' }, chip(main, 'Main', !threadId, '', 'Main conversation'),
-      ...list.map((t) => chip(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.id === threadId)));
+    const topics = h('div', { class: 'mx-topics' }, chip(main, 'Main', !threadId, '', 'Main conversation', 'main'),
+      ...list.map((t) => chip(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.id === threadId, '', t.title, t.id)));
     const edges = () => {
       const more = topics.scrollWidth - topics.clientWidth;
       topics.classList.toggle('more-left', topics.scrollLeft > 2);
@@ -1114,7 +1176,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     for (const e of room.getLiveTimeline().getEvents()) {
       const r = e.threadRootId;
       if (r && r !== e.getId() && e.getType() === 'm.room.message') {
-        n.set(r, { count: (n.get(r)?.count || 0) + 1, last: e.getTs() });
+        const was = n.get(r), theirs = e.getSender() !== me, edit = e.getContent()['m.relates_to']?.rel_type === 'm.replace';
+        n.set(r, { count: (was?.count || 0) + 1, last: e.getTs(),
+          other: theirs && !edit ? e.getTs() : was?.other || 0, mine: theirs ? was?.mine || 0 : e.getTs() });
         const root = rootOf(r);
         if (!briefs.has(r) && cronJob(root) && e.getSender() === root.getSender()) briefs.set(r, e);
       }
@@ -1452,6 +1516,13 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const retryAll = () => { for (const ev of failedNow()) if ((tries.get(ev) || 0) < 5) resend(ev); };
   // Syncing again after a break (mx.js kick or restart): redraw from the timeline as it now is (1 Dec: a message
   // that came in meanwhile must show without restarting the app), then retry what did not go.
+  // Back on this page, or the marks changed on another device: the dots are worked out again.
+  const seenBack = () => { if (alive && room && !group) drawLists(); };
+  document.addEventListener('visibilitychange', seenBack); off.push(() => document.removeEventListener('visibilitychange', seenBack));
+  if (m.RoomEvent?.AccountData) {
+    const onSeen = (ev, r) => { if (r?.roomId === room?.roomId && ev?.getType?.() === SEEN) seenBack(); };
+    c.on(m.RoomEvent.AccountData, onSeen); off.push(() => c.off(m.RoomEvent.AccountData, onSeen));
+  }
   const onSync = (state, prev) => { if ((state === 'SYNCING' || state === 'PREPARED') && prev !== state && prev !== 'SYNCING') { redraw(); if (prev) retryAll(); } };
   if (m.ClientEvent?.Sync) { c.on(m.ClientEvent.Sync, onSync); off.push(() => c.off(m.ClientEvent.Sync, onSync)); }
   const retryTimer = setInterval(() => { if (navigator.onLine !== false && failedNow().length) retryAll(); }, 10000);

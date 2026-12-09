@@ -1200,6 +1200,10 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .mx-thread-start { margin: 0; text-align: center; }
 a.btn.mx-new { justify-content: center; }
 .conv-link[aria-current="true"] { font-weight: 600; color: var(--accent-text); }
+/* A conversation with something you have not seen (9 Dec): a dot after its title, in the Chats column and on a phone's chips. */
+.conv-new { flex: none; align-self: center; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.conv-link.unread .conv-title { font-weight: 600; }
+.mx-chip .conv-new { margin-left: 7px; }
 .mx-chips { display: none; }
 @media (max-width: 599px) {
   /* + New, the conversations (a strip that scrolls on its own, faded at the edge that has more), then Chats: the topics no
