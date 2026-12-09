@@ -17,7 +17,7 @@ name of a scene, a light or a list item.
 
 ## Where to see it
 
-- **Activity** (an agent's pill › Activity): the card "What failed and why", above the filters.
+- **Activity** (an agent's pill › Activity): the card "What failed and why", folded to one line just above the list of runs (9 Dec); opened, it shows the days and the reasons.
   Choose Yesterday, Today or 7 days. Each line says where it happened, which layer it belongs to
   (Logos's fixed code and its checks, or the agent and the model it thinks with), how many, and how
   that compares with the period before ("▲ 2 more than the day before"). Where the rows behind a

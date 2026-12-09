@@ -97,6 +97,15 @@
 .act-digest { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .act-digest-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .act-digest-head h2 { margin: 0; }
+.act-digest > summary { cursor: pointer; list-style: none; flex-wrap: nowrap; justify-content: flex-start; gap: 4px 12px; min-height: var(--ctl-sm); }
+.act-digest > summary::-webkit-details-marker { display: none; }
+.act-digest > summary::after { content: '▸'; margin-left: auto; color: var(--muted); }
+.act-digest[open] > summary::after { content: '▾'; }
+.act-digest > summary h2 { flex: none; }
+.act-digest-short { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-digest[open] .act-digest-short { display: none; }
+.act-digest:not([open]) { gap: 0; }
+.act-digest-range { align-self: flex-start; }
 .act-digest-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .act-digest-headline { margin: 0; font-weight: 600; }
 .act-digest-headline.none { font-weight: 400; color: var(--muted); }

@@ -11,7 +11,7 @@
 // (#/agents/<name>/activity?range=7&kind=chat,job&outcome=failed&job=…&problems=1). Older days come from the
 // gateway's own copy (gateway/activity_history.py), so a month opens quickly.
 //
-// What failed and why (7 Dec, gateway/failure_digest.py): a card above the filters with, for yesterday, today or
+// What failed and why (7 Dec, gateway/failure_digest.py): a card above the list of runs (folded to one line, 9 Dec) with, for yesterday, today or
 // the last 7 days, what was not done or not answered, grouped by its fixed reason and counted against the period
 // before, for every agent this person may see (whoever manages Logos: all of them). A line opens the rows behind
 // it: this page for that agent, filtered to that kind and reason (&why=…).
@@ -407,6 +407,8 @@ function dashboard(d, s) {
 // fixed lines; here only the layout, and the arrow (more failures is the bad way, said in words too).
 const DIGEST_PERIODS = [{ key: 'yesterday', word: 'Yesterday' }, { key: 'today', word: 'Today' }, { key: 'week', word: '7 days' }];
 const LAYERS = { logos: 'Logos', agent: 'The agent' };
+const DIGEST_OPEN = 'logos-act-digest-open';    // this browser remembers the card open or folded
+const wasOpen = () => { try { return localStorage.getItem(DIGEST_OPEN) === '1'; } catch (e) { return false; } };
 const DIGEST_FIRST = 5;                  // the reasons shown at once; the rest wait behind "more reasons"
 function digestLine(r, many) {
   const more = r.before != null && r.count > r.before, fewer = r.before != null && r.count < r.before;
@@ -427,14 +429,19 @@ function digestCard() {
   const got = new Map();
   const body = h('div', { class: 'act-digest-body' }, loading('rows', 2));
   const seg = h('div', { class: 'act-range act-digest-range', role: 'group', 'aria-label': 'Which days' });
-  const el = h('section', { class: 'card act-digest', 'aria-label': 'What failed and why' },
-    h('div', { class: 'act-digest-head' }, h('h2', {}, 'What failed and why'), seg), body);
+  // 9 Dec: one line until opened ("takes up too much space, in the wrong space"): the name and the count; opened, the
+  // days and the reasons. It sits just above the list of runs, which its lines filter. Open or folded is remembered.
+  const short = h('span', { class: 'act-digest-short when' });
+  const el = h('details', { class: 'card act-digest', 'aria-label': 'What failed and why', open: wasOpen() ? '' : null,
+    ontoggle: () => { try { localStorage.setItem(DIGEST_OPEN, el.open ? '1' : '0'); } catch (e) { /* private window */ } } },
+    h('summary', { class: 'act-digest-head' }, h('h2', {}, 'What failed and why'), short), seg, body);
   const segs = () => seg.replaceChildren(...DIGEST_PERIODS.map((p) => h('button', { type: 'button', class: `act-digest-seg${period === p.key ? ' on' : ''}`,
     'aria-pressed': String(period === p.key), onclick: () => { period = p.key; segs(); load(); } }, p.word)));
   function show(d) {
     const many = (d.agents || []).length > 1;
     const purpose = (d.by_design || []).reduce((n, r) => n + r.count, 0);
     const asked = (d.seen || {}).speaker;
+    short.textContent = d.headline || '';
     body.replaceChildren(...[
       h('p', { class: `act-digest-headline${d.total ? '' : ' none'}` }, d.headline),
       d.lines.length ? h('ul', { class: 'act-digest-lines' }, d.lines.slice(0, DIGEST_FIRST).map((r) => digestLine(r, many))) : null,
@@ -566,11 +573,11 @@ export async function activityView(root, name) {
       glance.el,
       mine ? just.el : null,
       d.error ? h('div', { class: 'notice' }, `${d.display_name} could not be read just now.`) : null,
-      digest.el,
       filterBar(s, allJobs, change),
       side,
       dash.tiles,
       dash.charts,
+      digest.el,
       h('h2', { class: 'act-list-head' }, filtered(s) ? `Runs that match (${dash.runs.length.toLocaleString()})` : 'Every run'),
       sections.length ? h('div', { class: 'run-days' }, ...sections) : none(filtered(s) ? 'No runs match these filters.' : 'Nothing in these days.'),
       more,

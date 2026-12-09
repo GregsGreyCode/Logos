@@ -13,10 +13,15 @@ try {
   const desk = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
   const errs = []; desk.on('pageerror', (e) => errs.push(e.message));
   await desk.goto(`${base}/#/agents/household/activity`); await desk.waitForTimeout(2500);
-  const card = desk.locator('section.act-digest');
+  const card = desk.locator('details.act-digest');
   ok(await card.count() === 1 && await card.locator('h2').innerText() === 'What failed and why', 'the card is on Activity, by its plain name');
-  const above = await desk.evaluate(() => document.querySelector('.act-digest').getBoundingClientRect().top < document.querySelector('.act-filters').getBoundingClientRect().top);
-  ok(above, 'it sits above the filters and the charts');
+  // 9 Dec: one line until opened, just above the list of runs (it took the top of the page).
+  const place = await desk.evaluate(() => { const top = (q) => document.querySelector(q).getBoundingClientRect().top, c = document.querySelector('.act-digest');
+    return { below: top('.act-digest') > top('.act-filters') && top('.act-digest') > top('.act-tiles, .act-tile'), above: top('.act-digest') < top('.act-list-head'), tall: c.getBoundingClientRect().height, open: c.open }; });
+  ok(place.below && place.above, 'it sits under the tiles and charts, just above the list of runs');
+  ok(!place.open && place.tall <= 80, `folded to one line to start with (${Math.round(place.tall)}px)`);
+  ok(/^14 things were not done or not answered yesterday/.test(await card.locator('.act-digest-short').innerText()), 'the folded line says the count');
+  await card.locator('summary.act-digest-head').click(); await desk.waitForTimeout(200);
   ok(await card.locator('.act-digest-seg.on').innerText() === 'Yesterday', 'it opens on the day that just ended');
   const head = await card.locator('.act-digest-headline').innerText();
   ok(/^14 things were not done or not answered yesterday: 3 more than the day before\.$/.test(head), `the headline counts, against the day before ("${head}")`);
@@ -67,19 +72,19 @@ try {
   ok(await one.count() === 1 && await one.getAttribute('aria-pressed') === 'true', 'the filter shows as a chip that is on');
   await one.click(); await desk.waitForTimeout(400);
   ok(!/why=/.test(desk.url()) && await desk.locator('.run-row').count() > 1, 'taking it off shows the other speaker rows again');
-  ok(await desk.locator('section.act-digest .act-digest-seg.on').count() === 1, 'the card is still there after the list is redrawn');
+  ok(await desk.locator('details.act-digest .act-digest-seg.on').count() === 1, 'the card is still there after the list is redrawn');
   // One agent only (a person who is not the admin): no names, one "Show these".
   await fetch(`${base}/__digest/one`);
   await desk.goto(`${base}/#/agents/gary/activity`); await desk.waitForTimeout(300);
   await desk.goto(`${base}/#/agents/household/activity`); await desk.waitForTimeout(2500);
-  const solo = desk.locator('section.act-digest .act-digest-body > .act-digest-lines > .act-digest-line').first();
+  const solo = desk.locator('.act-digest .act-digest-body > .act-digest-lines > .act-digest-line').first();
   ok(flat(await solo.locator('.act-digest-open').innerText()) === 'Show these ›' && !/Counted for/.test(await desk.locator('.act-digest-foot').innerText()), 'with one agent a line just says "Show these"');
   ok(/4 requests not answered because the AI computer was busy with a game/.test(await solo.innerText()), "and counts only that agent's");
   // Nothing failed.
   await fetch(`${base}/__digest/empty`);
   await desk.goto(`${base}/#/agents/gary/activity`); await desk.waitForTimeout(300);
   await desk.goto(`${base}/#/agents/household/activity`); await desk.waitForTimeout(2500);
-  const quiet = desk.locator('section.act-digest');
+  const quiet = desk.locator('.act-digest');
   ok(await quiet.locator('.act-digest-headline').innerText() === 'Nothing failed yesterday: nothing was asked, and nothing ran.', 'nothing to count says so plainly');
   ok(await quiet.locator('.act-digest-line').count() === 0 && await quiet.locator('details').count() === 0, 'and shows no empty lists');
   ok(errs.length === 0, `no page errors ${errs.join('|')}`);
@@ -87,7 +92,8 @@ try {
   await fetch(`${base}/__digest/full`);
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
   await phone.goto(`${base}/#/agents/household/activity`); await phone.waitForTimeout(2500);
-  const box = await phone.locator('section.act-digest').boundingBox();
+  await phone.locator('.act-digest > summary').click(); await phone.waitForTimeout(200);
+  const box = await phone.locator('.act-digest').boundingBox();
   ok(box && box.x >= 0 && box.x + box.width <= 390, 'phone: the card is on the screen');
   const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   ok(wide <= 0, `phone: nothing runs off the side (${wide}px)`);
@@ -95,7 +101,7 @@ try {
   ok(inside, 'phone: every line wraps inside the card');
   const tall = await phone.$$eval('.act-digest-seg, .act-digest-open', (els) => Math.min(...els.map((e) => e.getBoundingClientRect().height)));
   ok(tall >= 32, `phone: the buttons and links are big enough to tap (${Math.round(tall)}px)`);
-  await phone.locator('section.act-digest').screenshot({ path: `${out}/failure-digest-phone.png` });
+  await phone.locator('.act-digest').screenshot({ path: `${out}/failure-digest-phone.png` });
 } finally {
   await fetch(`${base}/__digest/full`).catch(() => {});
   await fetch(`${base}/__timeline/plain`).catch(() => {});
