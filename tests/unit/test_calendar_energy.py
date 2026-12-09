@@ -443,3 +443,39 @@ def test_other_shows_no_kind_of_plan_and_never_warns(svc):
     assert "energy" not in got["Train tickets"] and "energy_guessed" not in got["Train tickets"]
     assert got["Dinner"]["energy"] == "friends_out"
     assert not svc.energy_check("alex", "other", "2026-12-10 19:00").get("warning")
+
+
+def test_time_off_the_budget_counts_for_nothing(svc):
+    """9 Dec: a holiday or visitors, marked off: what happens on those days breaks no rule and the week says so."""
+    turn_on(svc)
+    for d in (7, 8, 10, 11):
+        svc.add_event("alex", "personal", "Out", f"2026-12-{d:02d} 19:00", energy="normal")
+    week = lambda: svc.energy_load("alex", "2026-12-07", "week")["people"][0]
+    assert week()["weeks"][0]["over"] and week()["over"]
+    st = svc.set_energy("edit:alex", {"off": [{"from": "2026-12-07", "to": "2026-12-13"}]})
+    assert st["off"] == [{"from": "2026-12-07", "to": "2026-12-13"}]
+    w = week()
+    assert w["over"] == [] and w["weeks"][0]["outings"] == 0 and len(w["weeks"][0]["off_days"]) == 7
+    assert "energy_warning" not in svc.add_event("alex", "personal", "More", "2026-12-12 19:00", energy="normal")
+    # part of a week: only the days outside it count
+    svc.set_energy("edit:alex", {"off": [{"from": "2026-12-07", "to": "2026-12-08"}]})
+    w = week()["weeks"][0]
+    assert w["outings"] == 3 and w["off_days"] == ["2026-12-07", "2026-12-08"]
+    # other settings leave it alone; an empty list clears it; nonsense is refused
+    assert svc.set_energy("edit:alex", {"rules": {"week": {"n": 5}}})["off"] == [{"from": "2026-12-07", "to": "2026-12-08"}]
+    for bad in ([{"from": "2026-12-09", "to": "2026-12-08"}], [{"from": "soon", "to": "later"}], "december",
+                [{"from": "2026-01-01", "to": "2027-06-01"}]):
+        with pytest.raises(cs.Refused):
+            svc.set_energy("edit:alex", {"off": bad})
+    assert svc.set_energy("edit:alex", {"off": []})["off"] == []
+
+
+def test_a_week_says_its_free_evenings_against_what_you_keep(svc):
+    turn_on(svc, evenings=3)
+    for d in (7, 8, 9):
+        svc.add_event("alex", "personal", "Out", f"2026-12-{d:02d} 19:00", energy="light")
+    w = svc.energy_load("alex", "2026-12-07", "week")["people"][0]["weeks"][0]
+    assert (w["free_evenings"], w["evenings_aim"], w["evenings_short"]) == (2, 3, True)
+    turn_on(svc, evenings={"on": False})
+    w = svc.energy_load("alex", "2026-12-07", "week")["people"][0]["weeks"][0]
+    assert w["evenings_aim"] is None and not w["evenings_short"]

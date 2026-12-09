@@ -806,11 +806,38 @@ RULES = {
     "long": (True, 4, 2, 10),           # time with friends of n hours or more counts as a big event
 }
 MAX_WHY = 300
+# Time off the budget (9 Dec: "we need a way of marking off a specific amount of time"): days that are not counted
+# (a holiday, visitors), as [{"from", "to"}] in a person's settings. What happens on them counts for nothing, so
+# no rule is broken by them and the week's bar says so.
+OFF_MAX, OFF_DAYS = 24, 366
+
+
+def clean_off(raw: Any) -> List[Dict[str, str]]:
+    if not isinstance(raw, list) or len(raw) > OFF_MAX:
+        raise Refused(f"'off' is a list of at most {OFF_MAX} {{from, to}} with dates as YYYY-MM-DD.")
+    out = []
+    for r in raw:
+        try:
+            a, b = dt.date.fromisoformat(str(r["from"])), dt.date.fromisoformat(str(r["to"]))
+        except (KeyError, TypeError, ValueError):
+            raise Refused("Each time off is {from, to} with dates as YYYY-MM-DD.")
+        if b < a or (b - a).days >= OFF_DAYS:
+            raise Refused("A time off ends on or after the day it starts, and is at most a year.")
+        out.append({"from": a.isoformat(), "to": b.isoformat()})
+    return sorted({(o["from"], o["to"]): o for o in out}.values(), key=lambda o: (o["from"], o["to"]))
+
+
+def off_spans(st: Dict[str, Any]) -> List[Tuple[dt.date, dt.date]]:
+    return [(dt.date.fromisoformat(o["from"]), dt.date.fromisoformat(o["to"])) for o in st.get("off") or []]
+
+
+def is_off(d: dt.date, off: Any) -> bool:
+    return any(a <= d <= b for a, b in off or ())
 
 
 def energy_defaults() -> Dict[str, Any]:
     return {"on": False, "checkin": False, "rules": {k: {"on": on, "n": n} for k, (on, n, _, _) in RULES.items()},
-            "weights": dict(WEIGHTS)}
+            "weights": dict(WEIGHTS), "off": []}
 
 
 def clean_energy(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -820,8 +847,14 @@ def clean_energy(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, A
     out = {"on": bool(base.get("on")), "checkin": bool(base.get("checkin")),
            "rules": {k: dict((base.get("rules") or {}).get(k) or energy_defaults()["rules"][k]) for k in RULES},
            "weights": {k: v for k, v in {**WEIGHTS, **(base.get("weights") or {})}.items() if k in KINDS and v in LEVELS}}
+    try:
+        out["off"] = clean_off(base.get("off") or [])
+    except Refused:
+        out["off"] = []
     if not isinstance(raw, dict):
         raise Refused("The energy settings are {on, checkin, rules: {name: {on, n}}, weights: {kind: level}}.")
+    if raw.get("off") is not None:
+        out["off"] = clean_off(raw["off"])
     weights = raw.get("weights")
     if weights is not None:
         if not isinstance(weights, dict):
@@ -927,7 +960,7 @@ def level_of(ev: Dict[str, Any], tag: str, rules: Dict[str, Any], weights: Optio
 
 
 def outing(ev: Dict[str, Any], tz: Any, rules: Dict[str, Any], title: str = "", ref: str = "",
-           weights: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
+           weights: Optional[Dict[str, str]] = None, off: Any = None) -> Optional[Dict[str, Any]]:
     """What an event takes out of a person: {"days", "evenings", "weight", "heavy", "guessed", "tag", "title", "id"},
     or None when it is not an outing. A rest day is one too, with weight 0 and "tag": "rest"."""
     tag, guessed = classify(ev)
@@ -937,6 +970,10 @@ def outing(ev: Dict[str, Any], tz: Any, rules: Dict[str, Any], title: str = "", 
     if level not in ("light", "normal", "heavy", "rest"):
         return None
     days = local_days(ev, tz)
+    if off and level != "rest":             # days marked as time off the budget count for nothing
+        days = [d for d in days if not is_off(d, off)]
+        if not days:
+            return None
     heavy = rules["heavy"]["n"] if rules["heavy"]["on"] else 1
     weight = {"light": 0.5, "normal": 1.0, "heavy": float(heavy), "rest": 0.0}[level]
     return {"days": days, "evenings": evenings_of(ev, tz, days) if level != "rest" else set(), "weight": weight,
@@ -1064,7 +1101,7 @@ def breach_words(b: Dict[str, Any], own: bool = True) -> str:
     return r
 
 
-def week_load(rules: Dict[str, Any], outs: List[Dict[str, Any]], w: dt.date) -> Dict[str, Any]:
+def week_load(rules: Dict[str, Any], outs: List[Dict[str, Any]], w: dt.date, off: Any = None) -> Dict[str, Any]:
     """One week (from Monday ``w``): how many outings, the budget, which days are out, free weekday evenings."""
     days = {w + dt.timedelta(days=k) for k in range(7)}
     counted = [o for o in outs if o["tag"] != "rest" and days & set(o["days"])]
@@ -1072,7 +1109,11 @@ def week_load(rules: Dict[str, Any], outs: List[Dict[str, Any]], w: dt.date) -> 
     out_days = sorted({d for o in counted for d in o["days"] if d in days})
     evenings = {d for o in counted for d in o["evenings"]}
     budget = rules["week"]["n"] if rules["week"]["on"] else None
-    return {"from": w.isoformat(), "to": (w + dt.timedelta(days=6)).isoformat(), "outings": total,
+    aim = rules["evenings"]["n"] if rules["evenings"]["on"] else None
+    free = len([d for d in days if d.weekday() < 5 and d not in evenings])
+    return {"evenings_aim": aim, "evenings_short": aim is not None and free < aim,
+            "off_days": sorted(d.isoformat() for d in days if is_off(d, off)),
+            "from": w.isoformat(), "to": (w + dt.timedelta(days=6)).isoformat(), "outings": total,
             "said": num(total), "budget": budget, "over": budget is not None and total > budget,
             "full": budget is not None and total >= budget,
             "days_out": [d.isoformat() for d in out_days],
@@ -2105,7 +2146,7 @@ class Service:
         their household's that they go to. ``skip``: an event's file name to leave out (the one being changed)."""
         c, tz = self.people[person], self._ptz(person)
         st = self._settings(person)
-        rules, weights = st["rules"], st["weights"]
+        rules, weights, off = st["rules"], st["weights"], off_spans(st)
         a = dt.datetime.combine(lo, dt.time(), tz).astimezone(dt.timezone.utc)
         b = dt.datetime.combine(hi + DAY, dt.time(), tz).astimezone(dt.timezone.utc)
         paths = [c["own"]] + list(c.get("shared") or [])
@@ -2119,7 +2160,7 @@ class Service:
                 if key in seen:
                     continue
                 seen.add(key)
-                o = outing(ev, tz, rules, ref=f"{p}{ev.get('name', '')}", weights=weights)
+                o = outing(ev, tz, rules, ref=f"{p}{ev.get('name', '')}", weights=weights, off=off)
                 if o:
                     out.append(o)
         return out
@@ -2140,7 +2181,7 @@ class Service:
                 continue
             tz = self._ptz(person)
             ev = {"start": s, "end": e, "all_day": all_day, "energy": tag, "title": ""}
-            new = outing(ev, tz, st["rules"], weights=st["weights"])
+            new = outing(ev, tz, st["rules"], weights=st["weights"], off=off_spans(st))
             if not new or new["tag"] == "rest":
                 continue
             first, last = min(new["days"]), max(new["days"])
@@ -2244,7 +2285,7 @@ class Service:
             outs = self._outings(p, lo, hi)
             weeks, w = [], monday_of(first)
             while w <= last:
-                weeks.append(week_load(st["rules"], outs, w))
+                weeks.append(week_load(st["rules"], outs, w, off_spans(st)))
                 w += dt.timedelta(days=7)
             months, m = [], m0
             while m <= m1:
@@ -2462,7 +2503,8 @@ class Service:
         def check(s: dt.datetime, e: dt.datetime) -> str:
             words = []
             for p, st, tz, lo, hi, outs in ready:
-                new = outing({"start": s, "end": e, "all_day": False, "energy": tag}, tz, st["rules"], weights=st["weights"])
+                new = outing({"start": s, "end": e, "all_day": False, "energy": tag}, tz, st["rules"], weights=st["weights"],
+                             off=off_spans(st))
                 if not new:
                     continue
                 mine = [x for x in assess(st["rules"], outs + [new], lo, hi) if x["days"] & set(new["days"])]

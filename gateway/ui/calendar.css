@@ -503,3 +503,13 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 }
 .cal-keyrow > .cal-set-phone { flex: none; color: var(--muted); padding-inline: 10px; }
 .cal-chip.cal-set-phone .icon { width: 18px; height: 18px; display: block; }
+/* 9 Dec: a week of time off (not counted) is hatched; the sheet's time-off rows. */
+.en-strip.off { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 55%, transparent) 0 4px, transparent 4px 8px); }
+.en-week-line.off { color: var(--muted); }
+.cal-settings { max-height: min(78vh, 720px); overflow-y: auto; padding-right: 4px; }
+.cal-off-what { margin: 0 0 6px; }
+.cal-off-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; }
+.cal-off-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.cal-off-dates input[type="date"] { min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); color: var(--ink); font: inherit; min-width: 0; }
+.cal-settings > .st-group + .st-group { margin-top: 18px; }
+.cal-settings .st-h { margin-bottom: 4px; }

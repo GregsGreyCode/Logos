@@ -10,7 +10,7 @@
 //   #/calendar/day/<YYYY-MM-DD>[/<event id>]    the month with that day's card open (Home links here); an old
 //                                                #/calendar/week/... is the month
 import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, ask, dialog, formSheet, sheet } from './util.js';
-import { group, setRow, choice, toggle, openRow } from './setting.js';
+import { group, setRow, choice, toggle, openRow, actionRow } from './setting.js';
 import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
@@ -890,12 +890,28 @@ export async function calendarView(root, rest, state) {
   // F52: a week's load as a strip along the bottom of its row: each day holds its seventh of the bar, so the seven make
   // one; amber when over. Sunday's carries the words for a screen reader (and a pointer's tooltip); no "1/3" on the
   // month itself (3 Dec: it read as a count of events).
+  // 9 Dec: the bar counts outings against the week's budget, or the weekday evenings still free (each person's
+  // choice); a week marked as time off is drawn hatched, with nothing counted.
+  const barShows = () => (getPref('energy_bar_shows', 'outings') === 'evenings' ? 'evenings' : 'outings');
+  const weekSays = (w) => {
+    if (!w) return null;
+    if ((w.off_days || []).length === 7) return { fill: 0, cls: ' off', words: 'This week: time off, not counted' };
+    const part = (w.off_days || []).length ? ` (${w.off_days.length} day${w.off_days.length === 1 ? '' : 's'} off, not counted)` : '';
+    if (barShows() === 'evenings') {
+      const free = w.free_evenings ?? 0, aim = w.evenings_aim;
+      return { fill: free / 5, cls: w.evenings_short ? ' over' : '',
+        words: `This week: ${free} of 5 weekday evenings free${aim != null ? (w.evenings_short ? `, you keep ${aim}` : '') : ''}${part}` };
+    }
+    if (w.budget == null) return null;
+    return { fill: Math.min(1, w.outings / Math.max(1, w.budget)), cls: w.over ? ' over' : w.full ? ' full' : '',
+      words: `This week: ${w.said} of ${w.budget} outings${w.over ? ', over your budget' : w.full ? ', full' : ''}${part}` };
+  };
   const strip = (w, col) => {
-    if (!w || w.budget == null) return null;
-    const fill = Math.max(0, Math.min(1, Math.min(1, w.outings / Math.max(1, w.budget)) * 7 - col));
+    const say = weekSays(w);
+    if (!say) return null;
+    const fill = Math.max(0, Math.min(1, say.fill * 7 - col));
     const last = col === 6;
-    const label = `This week: ${w.said} of ${w.budget} outings${w.over ? ', over your budget' : w.full ? ', full' : ''}`;
-    return h('span', { class: `en-strip${barAt() === 'above' ? ' above' : ''}${w.over ? ' over' : w.full ? ' full' : ''}`, ...(last ? { role: 'img', 'aria-label': label, title: label } : { 'aria-hidden': 'true' }) },
+    return h('span', { class: `en-strip${barAt() === 'above' ? ' above' : ''}${say.cls}`, 'data-shows': barShows(), ...(last ? { role: 'img', 'aria-label': say.words, title: say.words } : { 'aria-hidden': 'true' }) },
       h('span', { class: 'en-strip-fill', style: `width:${Math.round(fill * 100)}%` }));
   };
   // Where the week's bar is drawn (9 Dec, each person's own): below the week (as it began), above it, or not at all.
@@ -921,21 +937,52 @@ export async function calendarView(root, rest, state) {
       control: choice({ name: 'cal-set-bar', id: 'cal-set-bar', label: 'Energy bar', value: barAt(),
         onPick: (v) => { setPref('energy_bar', v); said.textContent = v === 'off' ? 'No bar on the month.' : `The bar is ${v} each week.`; draw(); },
         options: [{ value: 'below', label: 'Below the week' }, { value: 'above', label: 'Above the week' }, { value: 'off', label: 'Hidden' }] }) });
+    const shows = setRow({ title: 'The bar counts', cls: 'cal-set-shows',
+      control: choice({ name: 'cal-set-shows', id: 'cal-set-shows', label: 'The bar counts', value: barShows(),
+        onPick: (v) => { setPref('energy_bar_shows', v); said.textContent = v === 'evenings' ? 'The bar counts free weekday evenings.' : 'The bar counts outings.'; draw(); },
+        options: [{ value: 'outings', label: 'Outings', short: 'Against your week’s budget' }, { value: 'evenings', label: 'Free evenings', short: 'Weekday evenings still free' }] }) });
+    // Time off the budget: days that are not counted (a holiday, visitors).
+    const dayWords = (k) => new Date(`${k}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+    const offList = h('div', { class: 'st-list cal-set-off-list' });
+    let off = st ? [...(st.off || [])] : [];
+    const putOff = async (next, words) => {
+      said.textContent = 'Saving…';
+      const r = await saveEnergy({ settings: { off: next } });
+      said.textContent = r.ok ? words : r.message;
+      if (!r.ok) return false;
+      off = next; drawOff(); forgetEnergy(); loadEnergy(true);
+      return true;
+    };
+    const from = h('input', { type: 'date', id: 'cal-off-from', 'aria-label': 'Time off: first day' });
+    const to = h('input', { type: 'date', id: 'cal-off-to', 'aria-label': 'Time off: last day' });
+    from.addEventListener('change', () => { if (from.value && (!to.value || to.value < from.value)) to.value = from.value; });
+    const addOff = h('button', { type: 'button', class: 'btn small', id: 'cal-off-add', onclick: async () => {
+      if (!from.value || !to.value) { said.textContent = 'Choose the first and the last day.'; return; }
+      if (to.value < from.value) { said.textContent = 'The last day is before the first.'; return; }
+      if (await putOff([...off, { from: from.value, to: to.value }], 'Those days are not counted.')) { from.value = ''; to.value = ''; }
+    } }, 'Add');
+    function drawOff() {
+      offList.replaceChildren(...off.map((o) => actionRow({ title: o.from === o.to ? dayWords(o.from) : `${dayWords(o.from)} – ${dayWords(o.to)}`, label: 'Remove', cls: 'cal-set-off',
+        onClick: () => putOff(off.filter((x) => x !== o), 'Counted again.') })),
+        h('div', { class: 'st-row cal-off-new' }, h('span', { class: 'cal-off-dates' }, from, h('span', { class: 'when', 'aria-hidden': 'true' }, 'to'), to), addOff));
+    }
+    drawOff();
+    const offGroup = h('section', { class: 'st-group cal-set-off-group', 'aria-label': 'Days not counted' },
+      h('h2', { class: 'st-h' }, 'Days not counted'), offList);
     const close = sheet({ title: 'Calendar settings', body: h('div', { class: 'cal-settings st-form' },
-      st && st.on ? group('Energy budget', { cls: 'cal-set-energy' }, bar, rule('week'), rule('row'), rule('recovery'),
+      st && st.on ? group('Energy budget', { cls: 'cal-set-energy' }, bar, shows, ...Object.keys(RULE_WORDS).filter((k) => st.rules[k]).map((k) => rule(k)),
         setRow({ title: 'Weekly check-in', labelFor: 'cal-set-checkin', short: 'Your agent asks on Mondays how last week felt.',
           control: toggle({ id: 'cal-set-checkin', label: 'Weekly check-in', checked: !!st.checkin, onChange: (on) => put({ settings: { checkin: on } }, on ? 'Your agent asks on Mondays.' : 'No Monday question.') }) }),
-        openRow({ title: 'All energy settings', short: 'Every rule, and what each kind of plan costs you', onOpen: () => { close(); location.hash = '#/settings/calendar'; } }))
+        openRow({ title: 'All energy settings', short: 'What each kind of plan costs you, and more', onOpen: () => { close(); location.hash = '#/settings/calendar'; } }))
         : group('Energy budget', { cls: 'cal-set-energy' }, openRow({ title: 'Energy budget', value: 'Off', short: 'The calendar says when plans pile up.', onOpen: () => { close(); location.hash = '#/settings/calendar'; } })),
+      st && st.on ? offGroup : '',
       group('Calendars', { cls: 'cal-set-cals' }, openRow({ title: 'Event types and colours', short: 'Add, edit or delete a type; choose each colour', cls: 'cal-set-types',
-        onOpen: (e) => { const from = setBtn; close(); colours(palNow, from); } })),
+        onOpen: (e) => { const opener = setBtn; close(); colours(palNow, opener); } })),
       said) });
   }
   const weekLine = (key) => {
-    const w = weekOf(key);
-    if (!w || w.budget == null) return null;
-    return h('p', { class: `en-week-line${w.over ? ' over' : w.full ? ' full' : ''}` },
-      `This week: ${w.said} of ${w.budget} outings${w.over ? ', over your budget' : w.full ? ', full' : ''}`);
+    const say = weekSays(weekOf(key));
+    return say ? h('p', { class: `en-week-line${say.cls}` }, say.words) : null;
   };
 
   function drawMonth(map, pal) {

@@ -78,8 +78,10 @@ export function tip(title, ...lines) {
 // One setting: { title, short, keep, more, control, after, labelFor, cls, attrs }.
 export function setRow({ title = '', short = '', keep = [], more = null, control = null, after = [], labelFor = null, cls = '', attrs = {} }) {
   const row = h('div', { class: `st-row${cls ? ` ${cls}` : ''}`, ...attrs });
-  const moreEl = nodes(more).length ? h('div', { class: 'st-more when', id: uid('st-more'), hidden: true, 'data-title': title }, ...nodes(more)) : null;
-  const main = h('div', { class: 'st-main' }, textBox({ title, short, keep, labelFor, info: moreEl ? infoButton(moreEl, title) : null }),
+  // A title given as a node (its words, then a tag such as Preview): the name is its first words, never "[object …]".
+  const name = typeof title === 'string' ? title : ((title && title.firstChild && title.firstChild.textContent) || (title && title.textContent) || '');
+  const moreEl = nodes(more).length ? h('div', { class: 'st-more when', id: uid('st-more'), hidden: true, 'data-title': name }, ...nodes(more)) : null;
+  const main = h('div', { class: 'st-main' }, textBox({ title, short, keep, labelFor, info: moreEl ? infoButton(moreEl, name) : null }),
     control ? h('div', { class: 'st-control' }, control) : null);
   row.append(main, ...(moreEl ? [moreEl] : []), ...[after].flat().filter(Boolean));
   // A phone: the whole row opens its choice, as in a phone's own settings.

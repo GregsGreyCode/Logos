@@ -503,3 +503,13 @@ loose and is dragged anywhere; by default that is one place for every page. Sett
 under it **A place on each page**: turned on, each page's + is moved on its own (they start from where the one
 place was), each page that was moved gets its own **Put back**, and the first row becomes **Put all back**.
 A computer's Add stays in the header and does not move.
+
+### More in Calendar settings (9 Dec 2026, later)
+
+- **The bar counts**: *Outings* against the week's budget (as before), or *Free evenings*: weekday evenings still
+  free out of five, amber when fewer than you keep (`energy_bar_shows`).
+- **Every rule** of the energy budget is in the sheet, not only three.
+- **Days not counted**: time off the budget (a holiday, visitors), as first and last day. What happens on those
+  days counts for nothing: no rule is broken by it, adding an event there gives no warning, and a week wholly off
+  is drawn hatched and says "time off, not counted". Kept in the person's energy settings as `off: [{from, to}]`
+  (at most 24, each at most a year); only the person changes it.

@@ -157,6 +157,8 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # Where a week's energy bar is drawn on the Calendar's month (9 Dec): along the bottom of the week's row,
          # along its top, or not at all (the day's card and the warnings still say it)
          "energy_bar": ("below", "above", "off"),
+         # What that bar counts (9 Dec): outings against the week's budget, or weekday evenings still free
+         "energy_bar_shows": ("outings", "evenings"),
          # A phone's round + keeps a place of its own on each page (9 Dec; gateway/ui/add-move.js "add_at_pages")
          "add_each": (True, False),
          # Where the page's own messages appear on a computer (2 Dec): top right, top left, bottom right, bottom left
