@@ -456,6 +456,19 @@ export async function listsView(root, rest, state) {
   }
 
   let cardNo = 0;
+  // After an item is added (9 Dec: "the bottom of the list should still be visible", to keep adding): the page moves
+  // down just enough that the end of the list is on screen, above a phone's tab bar: the whole foot of the card when
+  // it fits with the Add box and the item just added, else the Add box. Never up, and nothing when it already shows.
+  function showEnd(input) {
+    const form = input.closest('.list-add'), el = input.closest('.list-card');
+    if (!form || !el) return;
+    const bar = document.querySelector('.tabbar'), barTop = bar && bar.getClientRects().length ? bar.getBoundingClientRect().top : innerHeight;
+    const floor = Math.min(innerHeight, barTop) - 12, roof = 84 + 56;        // under the top bar, with room for the last item
+    const box = form.getBoundingClientRect(), end = el.getBoundingClientRect().bottom;
+    const to = end - box.top <= floor - roof ? end : box.bottom;
+    if (to > floor) (document.scrollingElement || document.documentElement).scrollTop += Math.min(to - floor, Math.max(0, box.top - roof));
+  }
+
   function card(l) {
     const open = l.items.filter((i) => !i.done), ticked = l.items.filter((i) => i.done);
     const input = h('input', { type: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Add an item', 'aria-label': `Add to ${l.name}` });
@@ -466,7 +479,7 @@ export async function listsView(root, rest, state) {
       input.disabled = true;
       const out = await change('add', { ...base(l), item: t });
       const again = root.querySelector(`.list-card[data-key="${CSS.escape(`${kindOf(l)}/${l.name}`)}"] .list-add input`);
-      if (out && again) focusIfKeyboard(again);
+      if (out && again) { focusIfKeyboard(again); showEnd(again); }
     } }, input, h('button', { type: 'submit', class: 'btn small' }, 'Add'));
     const personal = kindOf(l) === 'personal';
     const handle = h('button', { type: 'button', class: 'list-handle', 'aria-label': `Move ${l.name}`,
@@ -575,9 +588,16 @@ export async function listsView(root, rest, state) {
         : [emptyState({ icon: 'list', heading: 'No lists yet', text: data.personal
           ? 'Make one with New list, or ask your agent.'
           : 'Make one with New list.' })]));
+    // The page stays where it was over a redraw (9 Dec: "i add a new item and press enter the list ends up coming out
+    // the screen"). Until the board is packed it is only a few pixels tall, so the browser pulled the page to its top
+    // and the Add box, focused then, was left below the screen once the cards had their height: packed at once, and
+    // the page put back where it was.
+    const pageEl = document.scrollingElement || document.documentElement, pageAt = pageEl.scrollTop;
     body.replaceChildren(all,
       h('p', { id: 'lists-move-hint', class: 'visually-hidden' }, 'Arrow keys move the list earlier or later.'),
       h('p', { id: 'lists-item-hint', class: 'visually-hidden' }, 'Up and down arrow keys move the item.'));
+    pack();
+    if (shown && Math.abs(pageEl.scrollTop - pageAt) > 1) pageEl.scrollTop = pageAt;
     requestAnimationFrame(() => {
       pack();
       // Opened from a list on Home (#/lists/<its name>; 4 Dec): that list is the one in view, once.
