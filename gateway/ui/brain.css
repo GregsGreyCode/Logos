@@ -2,7 +2,7 @@
    look dresses it with no rules of its own (but hud's wide display font, below). Desktop: the tree on the left, the page
    on the right. Phone: one or the other, as the address says (.on-page / .on-folder). */
 .brain .brain-body { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; flex: 1; }
-.brain-nav { position: sticky; top: 0; align-self: stretch; min-width: 0; padding: 16px 14px 32px; border-right: 1px solid var(--line);
+.brain-nav { position: sticky; top: 0; align-self: stretch; min-width: 0; padding: 16px 20px 32px; border-right: 1px solid var(--line);
   max-height: calc(100dvh - var(--topbar-h, 56px)); overflow-y: auto; overscroll-behavior: contain; }
 .brain .brain-body > .doc { min-width: 0; }
 

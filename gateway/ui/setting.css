@@ -412,3 +412,7 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 /* Settings › Sign-in: a PIN typed into a form is shown as dots, without being a password field (nothing offers to save it). */
 .pin-input { -webkit-text-security: disc; letter-spacing: .3em; font-variant-numeric: tabular-nums; }
 .pin-pw-box:not([hidden]) { display: grid; gap: 6px; }
+/* Settings' list of headers (9 Dec): its scrollbar sits in the gap beside it, not against the rows' edge. */
+@media (min-width: 600px) {
+  .settings-layout > .set-index { padding-right: 14px; margin-right: -14px; }
+}
