@@ -14,7 +14,7 @@ const SCREENS = [['home', '#/home'], ['agents', '#/chat'], ['chat', '#/chat/gary
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 const st = { seen: [] };
-await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.tips_seen = st.seen; await route.fulfill({ json: d }); });
+await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.setup_tour = 'later'; d.prefs.tips_seen = st.seen; await route.fulfill({ json: d }); });
 await page.route('**/api/v2/me/prefs', async (route) => { const b = JSON.parse(route.request().postData()); if (b.tips_seen) st.seen = b.tips_seen; await route.fulfill({ json: { ok: true } }); });
 await page.goto(`${BASE}/#/settings/tips`); await page.waitForTimeout(1500);
 const card = page.locator('.tip-card');

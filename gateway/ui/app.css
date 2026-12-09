@@ -4371,3 +4371,12 @@ button.run-row { cursor: pointer; }
 .arr-board .widget-bar.arr-list::after { content: none; }
 .arr-board .widget-bar.arr-list > .widget-steps { order: 0; margin-left: auto; }
 .arr-board .widget-bar.arr-list > .widget-step, .arr-board .widget-bar.arr-list .widget-step { min-width: 40px; min-height: 40px; }
+
+/* The set-up walkthrough's bar (setup-tour.js, 9 Dec): above the phone's bottom bar; a card at the foot of a wider screen. */
+.tour-bar { position: fixed; z-index: 58; left: 12px; right: 12px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 10px); display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
+  padding: 10px 14px; background: var(--surface); border: 1px solid var(--accent, var(--line)); border-radius: 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); }
+.tour-where { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; min-width: 0; }
+.tour-count { font-size: 12px; opacity: .75; }
+.tour-acts { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+body.touring .page { padding-bottom: 96px; }
+@media (min-width: 761px) { .tour-bar { left: auto; right: 24px; bottom: 24px; width: min(560px, calc(100vw - 48px)); } }

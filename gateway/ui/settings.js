@@ -10,6 +10,7 @@ import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
 import { tabBarRow, sideBarRow } from './tab-bar-pick.js';
 import { reset as resetTips } from './tips.js';
+import * as tour from './setup-tour.js';
 import { updatesView } from './updates.js';
 import * as push from './push.js';
 import { yourVoice } from './voice-page.js';
@@ -86,6 +87,9 @@ const ELSEWHERE = [
 const WIDE = '(min-width: 820px)';
 // Which sections this person sees: an admin one only with its capability, and one with `when` only while that holds.
 const visible = (s) => (!s.admin || can(s.admin)) && (!s.when || s.when());
+
+// The walkthrough's pages are this person's own: the ones they can open, by their names here.
+tour.use(() => tour.STEPS.map((t) => ({ ...t, sec: SECTIONS.find((s) => s.id === t.id) })).filter((t) => t.sec && visible(t.sec)).map((t) => ({ id: t.id, say: t.say, name: t.sec.name })));
 
 const heading = (text) => h('h2', { class: 'label' }, text);
 
@@ -249,7 +253,10 @@ function tips() {
   // F41: the first-visit tips, once more (each screen shows its tips again next time it opens).
   return [group('Tips', { after: note },
     actionRow({ title: 'First-visit tips', label: 'Show again',
-      btnAttrs: { 'aria-label': 'Show the tips again' }, onClick: () => say(note, resetTips()) }))];
+      btnAttrs: { 'aria-label': 'Show the tips again' }, onClick: () => say(note, resetTips()) }),
+    // 9 Dec: the walk through a person's own choices (setup-tour.js), once more.
+    actionRow({ title: 'Set-up walkthrough', label: 'Go through it again',
+      btnAttrs: { 'aria-label': 'Go through the set-up walkthrough again' }, onClick: () => tour.start() }))];
 }
 
 // Prometheus (F42, 23 Nov): off until switched on here. The token is shown once; only its hash is kept.

@@ -11,6 +11,7 @@ import * as notices from './notices.js';
 import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS, hasAgents, setHasAgents, AGENTS_COPY } from './phone-layout.js';
 import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
+import * as setupTour from './setup-tour.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
@@ -335,7 +336,8 @@ async function route() {
     const put = () => { if (mine === visit && Math.abs(window.scrollY - was) > 2 && window.scrollY < 4) window.scrollTo(0, was); };
     requestAnimationFrame(put); setTimeout(put, 350); setTimeout(put, 900);
   }
-  if (mine === visit) tips.show(tips.keyFor(name, rest), () => mine === visit);    // F41: first visit only
+  if (mine === visit && !setupTour.busy()) tips.show(tips.keyFor(name, rest), () => mine === visit);    // F41: first visit only (not over the set-up walkthrough's bar)
+  if (mine === visit) setupTour.draw();
   if (mine === visit) cleanup = done; else if (done) done();
   setTimeout(warmScreens, 1500);
 }
