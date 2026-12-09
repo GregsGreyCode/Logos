@@ -200,7 +200,10 @@ export function emailView(root, rest) {
       return h('details', { class: `em-msg${m.mine ? ' mine' : ''}`, ...(last ? { open: '' } : {}) },
         h('summary', { class: 'em-msg-head' }, h('span', { class: 'em-msg-who' }, m.mine ? 'You' : m.from || m.address), h('span', { class: 'when em-msg-when' }, ago(m.date)),
           h('span', { class: 'when em-msg-peek' }, (m.text || '').replace(/\s+/g, ' ').slice(0, 120))),
-        h('p', { class: 'when em-msg-to' }, [m.mine ? '' : m.address, m.to ? `to ${m.to}` : '', m.cc ? `cc ${m.cc}` : ''].filter(Boolean).join(' · ')),
+        // 9 Dec: "to <your own address>" on every email sent to you alone said nothing; only who else got it is named.
+        (() => { const me = String(c.inbox || '').toLowerCase(), toMe = !m.mine && !m.cc && String(m.to || '').trim().toLowerCase() === me;
+          const line = [m.mine || m.address === m.from ? '' : m.address, m.to && !toMe ? `to ${m.to}` : '', m.cc ? `cc ${m.cc}` : ''].filter(Boolean).join(' · ');
+          return line ? h('p', { class: 'when em-msg-to' }, line) : null; })(),
         body, more, m.attachments ? h('p', { class: 'when em-att' }, `Attached: ${m.attachments === 'yes' ? 'files (open in your mail app)' : m.attachments}`) : null);
     });
     const who = d.agentName || 'your agent';

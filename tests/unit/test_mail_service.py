@@ -538,3 +538,17 @@ def test_gmail_rows_carry_bcc_for_sorting_only():
            b"Subject: x\r\nDate: Wed, 02 Dec 2026 10:00:00 +0000\r\n\r\nhello\r\n")
     assert ms.parse_message(raw)["bcc_addrs"] == "nurse@surgery.example"
     assert "bcc_addrs" not in ms.Store.COLS
+
+
+def test_a_designed_emails_text_loses_its_padding_and_picture_leftovers_and_nothing_else():
+    """9 Dec: a concert alert on the Email page was a preview line, some 300 characters that show nothing, then
+    pictures' labels and addresses in brackets between the few words it had."""
+    from gateway import mail_service as m
+    body = ("Get your tickets now! " + "‌ " * 300 + "\n[Brand-Logo]\n[Polyphia]\nLive in London next week!\n[Cal-Icon]\n\n"
+            "Wed, Dec 16\n\n[https://t.example/imp?s=1&m=2]\n[https://s.example/a.png] [https://s.example/b.png]\n\n"
+            "[Artist image]\nHappy Garden\n[App-Store] [Google-Play]\n\nUnsubscribe | Manage")
+    assert m.tidy(body) == ("Get your tickets now!\n\n[Polyphia]\nLive in London next week!\n\nWed, Dec 16\n\n"
+                            "Happy Garden\n\nUnsubscribe | Manage")
+    plain = "Hi Sam,\n\nSee [1] and the [EXTERNAL] note, at https://example.org/a?b=1.\n\n[1] the minutes\n\nJo"
+    assert m.tidy(plain) == plain                       # a person's email: every word, bracket and link stays
+    assert m.plain("<p>Hello&nbsp;there</p><img alt='x'><p>[https://s.example/p.gif]</p>") == "Hello there"

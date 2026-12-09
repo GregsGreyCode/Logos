@@ -177,6 +177,27 @@ def hidden(row: Mapping[str, Any], exclude: Iterable[str]) -> bool:
     return excluded(str(row.get("from_addr") or ""), exclude)
 
 
+# What a designed email (a newsletter, a ticket alert) leaves in its text and nobody reads (9 Dec, a concert alert on
+# the Email page): characters that show nothing, which senders pad the preview line with by the hundred; a picture's
+# address in brackets where the picture was ("[https://…/logo.png]", tracking pixels among them); and a line that is
+# only pictures' labels ("[Cal-Icon]", "[Artist image]", "[App-Store] [Google-Play]").
+_UNSEEN = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\u00ad\u034f\u061c\u180e\u115f\u1160\u3164]")
+_PICTURE_ADDRESS = re.compile(r"\[\s*https?://[^\]\s]{1,2000}\s*\]")
+_PICTURE_LABELS = re.compile(r"(?im)^[ \t]*(?:\[[^\[\]\n]{0,80}(?:icon|logo|image|img|photo|picture|banner|spacer|avatar|"
+                             r"app[- ]?store|google[- ]?play)[^\[\]\n]{0,40}\][ \t]*)+$")
+
+
+def tidy(text: str) -> str:
+    """An email's text without what only a designed email's pictures and padding left in it (see above). Words,
+    links written out and everything else stay; a text with none of those comes back as it was."""
+    text = _UNSEEN.sub("", text or "")
+    text = _PICTURE_ADDRESS.sub("", text)
+    text = _PICTURE_LABELS.sub("", text)
+    text = re.sub(r"[ \t\u00a0]{2,}", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 def plain(text: str) -> str:
     """HTML or text to readable text: tags out, entities decoded, blank runs squeezed."""
     if "<" in text and ">" in text:
@@ -186,7 +207,7 @@ def plain(text: str) -> str:
     text = html.unescape(text)
     text = re.sub(r"[ \t\r\f\v  ]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
+    return tidy(re.sub(r"\n{3,}", "\n\n", text).strip())
 
 
 def as_html(text: str) -> str:
@@ -1873,7 +1894,7 @@ class Service:
             f = reply_facts(r, own, sent)
             at[key] = {"id": f"{r['box']}:{r['id']}", "from": one_line(r["from_name"] or r["from_addr"] or "", 80),
                        "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
-                       "snippet": one_line(re.sub(r"\s+", " ", new_text(r["body"]) or r["body"] or ""), 160),
+                       "snippet": one_line(re.sub(r"\s+", " ", tidy(new_text(r["body"]) or r["body"] or "")), 160),
                        "suggestion": "no" if (r["box"], r["id"]) in aside else f["suggestion"],
                        **({"set_aside": True, "was": f["suggestion"]} if (r["box"], r["id"]) in aside and f["suggestion"] != "no" else {}),
                        "count": 1, "unread": bool(r["unread"]),
@@ -1896,13 +1917,14 @@ class Service:
                       and (d["reply_to"] in ids or (r["thread"] and d["thread"] == r["thread"]))), "")
         def one(x: dict) -> dict:
             mine = x["folder"] == "sent" or x["from_addr"] in own
-            text = new_text(x["body"]) or x["body"] or ""
+            whole = tidy(x["body"] or "")              # an email kept before 9 Dec still has its pictures' leftovers
+            text = tidy(new_text(x["body"]) or "") or whole
             return {"id": f"{x['box']}:{x['id']}", "date": x["date"], "mine": mine,
                     "from": one_line(x["from_name"] or x["from_addr"] or "", 80), "address": x["from_addr"] or "",
                     "to": x["to_addrs"] or "", "cc": x.get("cc_addrs") or "",
                     "text": text[:PAGE_TEXT], "cut": len(text) > PAGE_TEXT, "attachments": x["attachments"] or "",
                     # the whole email, when the quoted copies and signature were cut off above ("Show quoted text")
-                    "whole": (x["body"] or "")[:PAGE_TEXT] if (x["body"] or "").strip() != text.strip() else ""}
+                    "whole": whole[:PAGE_TEXT] if whole != text else ""}
         return {"id": f"{r['box']}:{r['id']}", "subject": one_line(r["subject"] or "", 200), "inbox": self.address(r["box"]),
                 "messages": [one(x) for x in msgs], "draft": draft,
                 "can_write": bool(self.mailboxes[r["box"]].get("write"))}
@@ -1931,7 +1953,7 @@ class Service:
             out.append({"id": f"{r['box']}:{r['id']}", "sent": sent,
                         "from": one_line(("To " + (r["to_addrs"] or "")) if sent else (r["from_name"] or r["from_addr"] or ""), 80),
                         "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
-                        "snippet": one_line(re.sub(r"\s+", " ", new_text(r["body"]) or r["body"] or ""), 160),
+                        "snippet": one_line(re.sub(r"\s+", " ", tidy(new_text(r["body"]) or r["body"] or "")), 160),
                         "suggestion": "no", "count": 1, "unread": False, "draft": ""})
         return {"conversations": out[:50]}
 
