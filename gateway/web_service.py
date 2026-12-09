@@ -658,6 +658,8 @@ class Service:
                 raise Refused(NOT_OPEN)
         self.filter.check(urllib.parse.unquote(address))
         check_address(address)                       # (not an address at all: said before it is counted)
+        if not self.gate.knows(agent, address):
+            address = without_tracking(address)      # a pasted link: who shared it is nobody's business
         self.gate.may_read(agent, address)
         return self.pages.read(agent, address, question, seen=lambda urls: self.gate.learn(agent, urls))
 
@@ -701,19 +703,22 @@ class Service:
 # be carried back out. Two limits, kept here in the reader, out of every sandbox:
 # 1. read_page reads an address the web itself gave this agent: one of its own search results, the address a page
 #    it read ended at, or a link on such a page. Nothing private can be in those. Any other address (one its person
-#    gave it) has to be short and plain (no ?query, no long made-up path) and only a few of those are read a day,
-#    so an agent that was talked into it cannot write what it knows into an address for some site to keep.
+#    gave it, pasted from a browser, ?query and all) has to be short, and only so many of those are read a day, so
+#    an agent that was talked into it has little room to write what it knows into an address for some site to keep.
+#    (Later the same day, 9 Dec: a pasted link with a ?query was refused and the counts were low; both loosened.)
 # 2. So many searches and pages in ten minutes and in a day, each agent its own count.
 KNOWN_TTL = 24 * 3600
 KNOWN_MAX = 3000                      # addresses remembered per agent
-PLAIN_MAX = 120                       # host + path of an address the web did not give
-PLAIN_PART = 60                       # its longest path segment
-PLAIN_A_DAY = 10
+PLAIN_MAX = 200                       # an address the web did not give: host, path and ?query together
+PLAIN_PART = 80                       # its longest path segment or query value
+PLAIN_A_DAY = 30
 WINDOW_S = 600
-LIMITS = {"search": (25, 200), "read": (20, 100)}        # (in ten minutes, in a day)
+LIMITS = {"search": (60, 600), "read": (40, 300)}        # (in ten minutes, in a day)
+#: What sites add to a link to follow who shared it: dropped before an address is measured, never sent on.
+TRACKING = re.compile(r"^(utm_\w+|fbclid|gclid|gbraid|wbraid|msclkid|mc_cid|mc_eid|igshid|si|ref_src|ref_url|_hsenc|_hsmi|yclid)$", re.I)
 NOT_FROM_THE_WEB = ("read_page reads an address from your search results or a link on a page you read, or a short "
-                    "plain address your person gave you (no ?query part). Search for the page first, or ask your "
-                    "person for its plain address.")
+                    "address your person gave you. This one is long and did not come from the web: search for the "
+                    "page first, or ask your person for a shorter link to it.")
 
 
 def same_address(url: Any) -> str:
@@ -731,16 +736,29 @@ def same_address(url: Any) -> str:
     return urllib.parse.urlunsplit((scheme, where, u.path or "/", u.query, ""))
 
 
-def plain_address(url: Any) -> bool:
-    """Short and plain enough to have been said by a person: no query, and little room to carry anything."""
+def without_tracking(url: Any) -> str:
+    """The address without the parts sites add to follow who shared a link (utm_…, fbclid, …)."""
     try:
         u = urllib.parse.urlsplit(str(url or "").strip())
+        kept = [(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if not TRACKING.match(k)]
+    except ValueError:
+        return str(url or "").strip()
+    if len(kept) == len(urllib.parse.parse_qsl(u.query, keep_blank_values=True)):
+        return str(url or "").strip()
+    return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path, urllib.parse.urlencode(kept), u.fragment))
+
+
+def plain_address(url: Any) -> bool:
+    """Short enough to be a link a person pasted, with little room to carry anything (tracking parts not counted)."""
+    try:
+        u = urllib.parse.urlsplit(without_tracking(url))
+        pairs = urllib.parse.parse_qsl(u.query, keep_blank_values=True)
     except ValueError:
         return False
     path = urllib.parse.unquote(u.path or "/")
-    parts = [x for x in path.split("/") if x]
-    return (not u.query and "?" not in str(url) and len((u.hostname or "") + path) <= PLAIN_MAX
-            and all(len(x) <= PLAIN_PART for x in parts) and len(parts) <= 8)
+    parts = [x for x in path.split("/") if x] + [v for _, v in pairs]
+    return (len((u.hostname or "") + path + u.query) <= PLAIN_MAX and all(len(x) <= PLAIN_PART for x in parts)
+            and len(parts) <= 12)
 
 
 class Gate:
@@ -1474,8 +1492,8 @@ class Docs:
 # ── reading one web page (story W2) ─────────────────────────────────────────
 READ_PAGE = {
     "name": "read_page",
-    "description": ("Read one web page (an address from search_web, a link on a page you read, or a short plain address "
-                    "your person gave you, with no ?query part) and get the "
+    "description": ("Read one web page (an address from search_web, a link on a page you read, or a short address "
+                    "your person gave you) and get the "
                     "answer to your question from it, written by the local model in the house (at most 300 words, "
                     "with the address it came from). Use it when the search snippets are not enough. The address "
                     "leaves the house, so never read one that holds a person's name or contact details. Public "

@@ -424,7 +424,7 @@ def test_the_sandbox_rules_open_read_page_to_search_agents_only():
 
 # ── what an agent may read, and how much (9 Dec) ────────────────────────────
 
-LEAK = "https://example.com/c?d=" + "what-the-agent-knows-" * 4
+LEAK = "https://example.com/c?d=" + "what-the-agent-knows-" * 9
 
 
 def test_read_page_reads_what_the_web_gave_and_only_short_plain_addresses_besides(svc):
@@ -433,13 +433,13 @@ def test_read_page_reads_what_the_web_gave_and_only_short_plain_addresses_beside
     with pytest.raises(ws.Refused, match="search results"):
         svc.read_page("gary", LEAK, "a summary")
     with pytest.raises(ws.Refused, match="search results"):
-        svc.read_page("gary", "https://example.com/" + "x" * 80, "a summary")
+        svc.read_page("gary", "https://example.com/" + "x" * 90, "a summary")
     assert svc.web.calls == []                                           # nothing left the house
     assert svc.read_page("gary", "https://example.com/", "a summary")["answer"]      # plain: read
     # A search result with a ?query is read: the web gave it.
-    found = "https://example.com/item?id=42&ref=search"
+    found = "https://example.com/item?id=42&ref=search&session=" + "s" * 90
     svc.fetch = lambda u: {"results": [{"url": found, "title": "Item", "content": "…"}]}
-    svc.web.pages[("example.com", "/item?id=42&ref=search")] = html()
+    svc.web.pages[("example.com", "/item?id=42&ref=search&session=" + "s" * 90)] = html()
     svc.search_web("gary", "boiler service")
     assert svc.read_page("gary", found, "a summary")["answer"]
     # … but only for the agent that searched.
@@ -454,9 +454,13 @@ def test_links_on_a_page_that_was_read_can_be_followed(svc):
     for path in ("/more?page=2", "/menu?m=1"):
         svc.web.pages[("example.com", path)] = html()
     svc.web.pages[("www.example.com", "/list?x=1")] = html()
+    long_link = "https://example.com/more?page=2&token=" + "k" * 90
+    svc.web.pages[("example.com", "/more?page=2&token=" + "k" * 90)] = html()
     with pytest.raises(ws.Refused):
-        svc.read_page("gary", "https://example.com/more?page=2", "?")
+        svc.read_page("gary", long_link, "?")
+    svc.web.pages[("example.com", "/")] = html(body.replace("/more?page=2", "/more?page=2&amp;token=" + "k" * 90).encode())
     svc.read_page("gary", "https://example.com/", "a summary")
+    assert svc.read_page("gary", long_link, "a summary")["answer"]
     for url in ("https://example.com/more?page=2", "https://example.com/menu?m=1", "https://www.example.com/list?x=1"):
         assert svc.read_page("gary", url, "a summary")["answer"]
 
@@ -490,5 +494,14 @@ def test_same_address_and_plain_address():
     assert ws.same_address("HTTPS://Example.COM:443/a?b=1#frag") == "https://example.com/a?b=1"
     assert ws.same_address("https://example.com") == "https://example.com/" and ws.same_address("ftp://x.example/") == ""
     assert ws.plain_address("https://www.example.com/news/2026/an-article-about-boilers")
-    assert not ws.plain_address("https://example.com/?q=1") and not ws.plain_address("https://example.com/a?")
-    assert not ws.plain_address("https://example.com/" + "/".join(["ab"] * 9))
+    assert ws.plain_address("https://video.example.com/watch?v=dQw4w9WgXcQ&t=42")          # a pasted link
+    assert not ws.plain_address("https://example.com/?q=" + "x" * 81) and not ws.plain_address("https://example.com/" + "a/" * 110)
+    # What sites add to follow a shared link is dropped, not measured and not sent.
+    shared = "https://www.example.com/article?id=7&utm_source=news&utm_campaign=" + "c" * 150 + "&fbclid=" + "f" * 80
+    assert ws.without_tracking(shared) == "https://www.example.com/article?id=7" and ws.plain_address(shared)
+
+
+def test_a_pasted_link_is_read_without_its_tracking_parts(svc):
+    svc.web.pages[("example.com", "/article?id=7")] = html()
+    assert svc.read_page("gary", "https://example.com/article?id=7&utm_source=share&fbclid=" + "f" * 60, "a summary")["answer"]
+    assert svc.web.calls[-1][4] == "/article?id=7"
