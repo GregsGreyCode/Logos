@@ -279,6 +279,27 @@ it, not the agent's instructions.
 
 Other kinds of messages can join the list later. The inboxes and their switches stay in Settings › Email.
 
+### A designed email, as it was designed (9 Dec 2026)
+
+An email of words is shown as its text, as before. A designed one (a newsletter, a ticket: its HTML has a table or
+a picture) is shown as it was designed:
+
+- **Read when opened, never kept.** `GET /api/v2/mail/inbox/{id}/html` asks the mail service, which reads that one
+  email's HTML from the mailbox then (`html_of` on the Outlook and Gmail clients). It stays in memory for ten
+  minutes (a second look, "Show pictures") and is never written to the copy. Only the mailbox's own person can ask.
+- **A frame that runs nothing.** The page puts it in a frame with no scripts, no forms and no way to move the page
+  (`sandbox` without `allow-scripts`), under its own rule that loads nothing from outside
+  (`Content-Security-Policy: default-src 'none'`; pictures sent inside the email itself are shown). The mail service
+  also takes out scripts, forms, frames and `on…` attributes, but the frame is the barrier, not that.
+- **Pictures are off** until **Show pictures**, each time: loading a sender's picture tells the sender the email was
+  opened, and from where. Links open in a new tab; following one is the person's own act.
+- **Plain text** puts the words back, and **As designed** the frame.
+- **The text itself** (what the agents read, and what the page shows for an email of words) no longer has what only
+  a designed email's pictures left in it: characters that show nothing, a picture's address in brackets, and lines
+  that are only pictures' labels (`tidy`). "to <your own address>" is not said; who else it went to is.
+
+Not done: an email's attachments on the page, and remembering "always show pictures from this sender".
+
 ## Connecting a mailbox
 
 **In the dashboard (F40, 23 Nov 2026; F43, 27 Nov):** Settings › Email. Each person connects only

@@ -50,6 +50,7 @@ Run:  python mail_service.py   (config from $MAIL_CONFIG, state in $MAIL_STATE)
 
 from __future__ import annotations
 
+import base64
 import email
 import email.header
 import email.utils
@@ -208,6 +209,53 @@ def plain(text: str) -> str:
     text = re.sub(r"[ \t\r\f\v  ]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)
     return tidy(re.sub(r"\n{3,}", "\n\n", text).strip())
+
+
+# ── the email as it was designed (9 Dec) ────────────────────────────────────────────────────
+# The Email page showed every email as text, so a designed one (a newsletter, a ticket) lost its layout, its pictures
+# and its buttons. The page may now ask for one email's own HTML, fetched from the mailbox when it is opened and never
+# kept (only for some minutes in memory). What makes it safe to show is on the page: a frame that runs no script, with
+# a rule that loads nothing from outside unless the person asks for the pictures (gateway/ui/email.js). What is taken
+# out here is what such a frame has no use for; it is not the barrier.
+HTML_MAX = 600_000                # characters of one email's HTML sent to the page
+HTML_KEEP_S = 600                 # an opened email's HTML stays in memory this long (a second look, "Show pictures")
+HTML_KEPT = 12
+INLINE_MAX = 2_000_000            # bytes of an email's own pictures (sent inside it) shown with it
+_HTML_BLOCKS = re.compile(r"(?is)<(script|iframe|object|embed|noscript|applet|title)\b.*?</\1\s*>")
+_HTML_TAGS = re.compile(r"(?is)</?(script|iframe|object|embed|applet|form|input|button|select|textarea|link|meta|base|frame|frameset)\b[^>]*>")
+_HTML_ON = re.compile(r"(?is)\s+on[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)")
+_HTML_JS = re.compile(r"(?i)\b(href|src|action|background|formaction)\s*=\s*([\"']?)\s*(?:javascript|vbscript|data\s*:\s*text/html)[^\"'\s>]*")
+_HTML_REMOTE = re.compile(r"(?is)<img\b[^>]*?\bsrc\s*=\s*[\"']?\s*(?:https?:)?//")
+_HTML_DESIGNED = re.compile(r"(?i)<(table|img)\b")
+
+
+def safe_html(text: str) -> str:
+    """An email's HTML without scripts, frames, forms and what refers outside by itself (``link``, ``meta``, ``base``)."""
+    text = _HTML_BLOCKS.sub("", text or "")
+    text = _HTML_TAGS.sub("", text)
+    text = _HTML_ON.sub("", text)
+    return _HTML_JS.sub(r"\1=\2#", text)[:HTML_MAX]
+
+
+def html_of_message(raw: bytes) -> str:
+    """The HTML part of an RFC 822 message ("" when it has none), its own pictures (sent inside it, named by
+    ``cid:``) put in place as data, up to :data:`INLINE_MAX` bytes of them."""
+    msg = email.message_from_bytes(raw or b"")
+    found, inline, size = "", {}, 0
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        kind, cid = part.get_content_type(), (part.get("Content-ID") or "").strip().strip("<>")
+        if kind == "text/html" and not found and not part.get_filename():
+            found = (part.get_payload(decode=True) or b"").decode(part.get_content_charset() or "utf-8", "replace")
+        elif cid and kind in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+            data = part.get_payload(decode=True) or b""
+            if size + len(data) <= INLINE_MAX:
+                size += len(data)
+                inline[cid] = f"data:{kind};base64," + base64.b64encode(data).decode()
+    for cid, data in inline.items():
+        found = found.replace("cid:" + cid, data)
+    return found
 
 
 def as_html(text: str) -> str:
@@ -557,6 +605,23 @@ class Outlook:
             raise Refused(f"Outlook did not answer ({status}).")
         return json.loads(raw or b"{}")
 
+    def html_of(self, row_id: str) -> str:
+        """One message's own HTML ("" when it is plain text), read now, for its person's Email page."""
+        url = f"{GRAPH}/me/messages/{urllib.parse.quote(str(row_id)[2:], safe='')}?$select=body"
+        def go() -> Tuple[int, bytes]:
+            return self.http("GET", url, {"Authorization": "Bearer " + self.token(),
+                                          "Prefer": 'outlook.body-content-type="html"'})
+        status, raw = go()
+        if status == 401:
+            self.access = ""
+            status, raw = go()
+        if status == 404:
+            raise Refused("That email is no longer in your mailbox.", "gone")
+        if status != 200:
+            raise Refused(f"Outlook did not answer ({status}).")
+        body = json.loads(raw or b"{}").get("body") or {}
+        return str(body.get("content") or "") if str(body.get("contentType") or "").lower() == "html" else ""
+
     def fetch(self, folder: str, since: datetime, known: Iterable[str] = (),
               until: Optional[datetime] = None) -> List[dict]:
         """The newest messages (at most MAX) from ``since``, and before ``until`` when given."""
@@ -901,6 +966,17 @@ class Gmail:
             except Exception:
                 raise Refused("It was sent, but Gmail did not remove the draft: delete it from Drafts yourself.", "sent")
         self._session(work)
+
+    def html_of(self, row_id: str) -> str:
+        """One message's own HTML ("" when it is plain text), read now, for its person's Email page."""
+        _, folder, uid = (str(row_id).split(":", 2) + ["", ""])[:3]
+        if folder not in ("inbox", "sent") or not uid.isdigit():
+            return ""
+        def work(imap) -> bytes:
+            imap.select("INBOX" if folder == "inbox" else self._sent_folder(imap), readonly=True)
+            status, parts = imap.uid("FETCH", uid, "(BODY.PEEK[])")
+            return next((p[1] for p in parts or [] if isinstance(p, tuple)), b"")
+        return html_of_message(self._session(work))
 
     def fetch(self, folder: str, since: datetime, known: Iterable[str] = (),
               until: Optional[datetime] = None) -> List[dict]:
@@ -1902,6 +1978,27 @@ class Service:
             out.append(at[key])
         return {"conversations": out[:80], "mailboxes": len(boxes), "days": days}
 
+    def message_html(self, person: str, message_id: Any) -> dict:
+        """One of the person's own emails as it was designed, for their Email page: ``{designed, html, pictures}``.
+        ``designed`` is false for an email that is only words (the page keeps its text, with the quoted copies cut
+        off); ``pictures`` counts the ones that would load from outside. Read from the mailbox now; never kept."""
+        boxes = self.boxes_of(person)
+        bid, _, rest = str(message_id or "").strip().partition(":")
+        rows = self.store.query("SELECT id, subject FROM messages WHERE box = ? AND id = ?", (bid, rest)) if bid in boxes and rest else []
+        if not rows:
+            raise Refused("That email is no longer in Logos's copy of your mailbox.", "gone")
+        kept = self.__dict__.setdefault("_html_kept", {})
+        at, raw = kept.get((bid, rest), (0.0, ""))
+        if time.time() - at > HTML_KEEP_S:
+            read = getattr(self.mailboxes[bid]["client"], "html_of", None)
+            raw = safe_html(read(rest)) if read else ""
+            for k in sorted(kept, key=lambda k: kept[k][0])[:max(0, len(kept) - HTML_KEPT + 1)]:
+                kept.pop(k, None)
+            kept[(bid, rest)] = (time.time(), raw)
+        designed = bool(raw) and bool(_HTML_DESIGNED.search(raw))
+        return {"id": f"{bid}:{rest}", "designed": designed, "html": raw if designed else "",
+                "pictures": len(_HTML_REMOTE.findall(raw)) if designed else 0}
+
     def conversation(self, person: str, message_id: Any) -> dict:
         """One conversation, for the person's own Email page: every email of it oldest first, each as itself (the
         quoted copies of earlier ones cut off), and the draft that answers it, if one waits."""
@@ -2370,6 +2467,7 @@ def make_handler(svc: Service):
             calls = {"list": lambda: svc.drafts_list(person),
                      "inbox": lambda: svc.inbox_view(person),
                      "read": lambda: svc.conversation(person, req.get("id")),
+                     "html": lambda: svc.message_html(person, req.get("id")),
                      "view": lambda: svc.draft_view(person, key),
                      "edit": lambda: svc.draft_edit(person, key, req.get("version"), req.get("subject"), req.get("text"),
                                                     req.get("to"), req.get("cc")),

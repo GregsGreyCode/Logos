@@ -545,7 +545,7 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
     """Always as the signed-in person themselves: there is no way to name anyone else."""
     person = _user(request)["username"]
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
-    if op not in ("view", "inbox", "read", "search"):        # a list is fresh news too; a change makes the Notifications' copy stale
+    if op not in ("view", "inbox", "read", "search", "html"):        # a list is fresh news too; a change makes the Notifications' copy stale
         request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
     if op in ("send", "send_now", "discard", "undo", "edit", "write"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
@@ -561,6 +561,12 @@ async def handle_inbox(request: web.Request) -> web.Response:
     """GET /api/v2/mail/inbox: your recent conversations (who, subject, how it starts), whether each may need an
     answer, and the draft that answers it when one waits. The Email page (9 Dec). Yours only: read as you."""
     return await _drafts_call(request, "inbox")
+
+
+async def handle_message_html(request: web.Request) -> web.Response:
+    """GET /api/v2/mail/inbox/{id}/html: one of your own emails as it was designed (its HTML, read from your mailbox
+    now and not kept), for the Email page to show in a frame that runs nothing and loads nothing by itself."""
+    return await _drafts_call(request, "html", id=request.match_info["id"])
 
 
 async def handle_needs(request: web.Request) -> web.Response:
@@ -656,6 +662,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/mail/search", handle_search)
     app.router.add_post("/api/v2/mail/outbox", handle_write)
     app.router.add_get("/api/v2/mail/inbox/{id}", handle_conversation)
+    app.router.add_get("/api/v2/mail/inbox/{id}/html", handle_message_html)
     app.router.add_post("/api/v2/mail/inbox/{id}/needs", require_csrf(handle_needs))
     app.router.add_get("/api/v2/mail/outbox/{key}", handle_outbox_one)
     app.router.add_put("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_edit))

@@ -12,6 +12,45 @@ import { handOver } from './home.js';
 const WIDE = '(min-width: 900px)';
 const READY = new Set(['saved', 'failed']);
 const ago = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? when(t / 1000) : ''; };
+// ── an email as it was designed (9 Dec) ──────────────────────────────────────────────────────
+// A designed email (a newsletter, a ticket) as text lost its layout, pictures and buttons. Its own HTML is asked for
+// when it is opened (GET /api/v2/mail/inbox/{id}/html: read from the mailbox then, not kept) and shown in a frame
+// that runs no script (sandbox without allow-scripts) and loads nothing from outside (its own Content-Security-Policy:
+// no default source; pictures only when they came inside the email). "Show pictures" draws it again with pictures
+// from outside allowed: that tells the sender it was opened, so it is the person's choice, each time. Links open in a
+// new tab. "Plain text" goes back to the words.
+const FRAME_CSS = 'html{background:#fff;color:#111;font:15px/1.5 system-ui,sans-serif}body{margin:0;padding:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}a{color:#1a54c4}';
+const frameDoc = (html, pictures) => `<!doctype html><html><head><meta charset="utf-8">`
+  + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:${pictures ? ' https:' : ''}; font-src 'none'; form-action 'none'">`
+  + `<base target="_blank"><style>${FRAME_CSS}</style></head><body>${html}</body></html>`;
+async function designed(m, card, body, more, still) {
+  const d = await getJSON(`/api/v2/mail/inbox/${enc(m.id)}/html`).catch(() => null);
+  if (!d || !d.designed || !d.html || !still() || !card.isConnected) return;
+  let pictures = false, plain = false;
+  const frame = h('iframe', { class: 'em-frame', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', title: `Email from ${m.from || m.address}`, referrerpolicy: 'no-referrer' });
+  const fit = () => { try {
+    const doc = frame.contentDocument; if (!doc || !doc.body) return;
+    doc.body.style.zoom = ''; const wide = doc.documentElement.scrollWidth, room = frame.clientWidth;
+    if (wide > room + 1 && room > 0) doc.body.style.zoom = String(Math.max(0.4, room / wide));
+    frame.style.height = `${Math.min(6000, doc.documentElement.scrollHeight + 2)}px`;
+  } catch (e) { /* not ready */ } };
+  frame.addEventListener('load', () => { fit(); setTimeout(fit, 400); setTimeout(fit, 1500); });
+  const picBtn = h('button', { type: 'button', class: 'linkish small' }, 'Show pictures');
+  const textBtn = h('button', { type: 'button', class: 'linkish small' }, 'Plain text');
+  const bar = h('p', { class: 'when em-frame-bar' });
+  const draw = () => {
+    bar.replaceChildren(...[plain ? null : d.pictures && !pictures ? h('span', {}, 'Pictures are off. ') : null,
+      plain ? null : d.pictures && !pictures ? picBtn : null, plain || !d.pictures || pictures ? null : ' · ', textBtn].filter(Boolean));
+    textBtn.textContent = plain ? 'As designed' : 'Plain text';
+    frame.hidden = plain; body.hidden = !plain; if (more) more.hidden = !plain;
+    if (!plain) frame.srcdoc = frameDoc(d.html, pictures);
+  };
+  picBtn.onclick = () => { pictures = true; draw(); };
+  textBtn.onclick = () => { plain = !plain; draw(); };
+  body.before(bar, frame);
+  draw();
+}
+
 const post = (path, body) => api(`/api/v2/mail/outbox/${path}`, body ? { method: 'POST', body } : { method: 'POST' }).catch(() => null);
 const enc = encodeURIComponent;
 // What was read last, kept while the page is open in this window: coming back to the list shows it at once.
@@ -197,7 +236,7 @@ export function emailView(root, rest) {
         e.currentTarget.setAttribute('aria-expanded', String(open)); e.currentTarget.textContent = open ? 'Hide quoted text' : 'Show quoted text';
         body.replaceChildren(...linked(open ? m.whole : m.text));
       } }, 'Show quoted text') : null;
-      return h('details', { class: `em-msg${m.mine ? ' mine' : ''}`, ...(last ? { open: '' } : {}) },
+      const card = h('details', { class: `em-msg${m.mine ? ' mine' : ''}`, ...(last ? { open: '' } : {}) },
         h('summary', { class: 'em-msg-head' }, h('span', { class: 'em-msg-who' }, m.mine ? 'You' : m.from || m.address), h('span', { class: 'when em-msg-when' }, ago(m.date)),
           h('span', { class: 'when em-msg-peek' }, (m.text || '').replace(/\s+/g, ' ').slice(0, 120))),
         // 9 Dec: "to <your own address>" on every email sent to you alone said nothing; only who else got it is named.
@@ -205,6 +244,10 @@ export function emailView(root, rest) {
           const line = [m.mine || m.address === m.from ? '' : m.address, m.to && !toMe ? `to ${m.to}` : '', m.cc ? `cc ${m.cc}` : ''].filter(Boolean).join(' · ');
           return line ? h('p', { class: 'when em-msg-to' }, line) : null; })(),
         body, more, m.attachments ? h('p', { class: 'when em-att' }, `Attached: ${m.attachments === 'yes' ? 'files (open in your mail app)' : m.attachments}`) : null);
+      // As it was designed (9 Dec): asked for when the email is first open; an email of words only keeps its text.
+      const design = () => { if (!m.mine && !card.dataset.asked) { card.dataset.asked = '1'; designed(m, card, body, more, () => alive && sel === mine); } };
+      if (last) design(); else card.addEventListener('toggle', () => { if (card.open) design(); });
+      return card;
     });
     const who = d.agentName || 'your agent';
     const last = [...msgs].reverse().find((m) => !m.mine);

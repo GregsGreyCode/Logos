@@ -552,3 +552,44 @@ def test_a_designed_emails_text_loses_its_padding_and_picture_leftovers_and_noth
     plain = "Hi Sam,\n\nSee [1] and the [EXTERNAL] note, at https://example.org/a?b=1.\n\n[1] the minutes\n\nJo"
     assert m.tidy(plain) == plain                       # a person's email: every word, bracket and link stays
     assert m.plain("<p>Hello&nbsp;there</p><img alt='x'><p>[https://s.example/p.gif]</p>") == "Hello there"
+
+
+def test_an_email_as_it_was_designed_is_read_when_asked_for_its_own_person_only_and_never_kept(svc, tmp_path):
+    """9 Dec: the Email page shows a designed email in a frame. Its HTML is read from the mailbox then, for the person
+    whose mailbox it is, with what a frame has no use for taken out; an email of words only says so and sends none."""
+    asked = []
+    designed = ('<html><head><meta http-equiv="refresh" content="0;url=https://x.example"><script>steal()</script>'
+                '<link rel="stylesheet" href="https://x.example/a.css"><style>td{color:#111}</style></head>'
+                '<body onload="go()"><table><tr><td><a href="javascript:go()" onclick="go()">Deals</a>'
+                '<img src="https://t.example/open.gif"><img src="//t.example/b.png"><img src="data:image/png;base64,AA==">'
+                '<form action="https://x.example"><input name="q"></form><iframe src="https://x.example"></iframe></td></tr></table></body></html>')
+    def html_of(rid):
+        asked.append(rid)
+        return designed if rid == "o:3" else "<div>Could you bring both passports?</div>"
+    svc.mailboxes[G]["client"].html_of = html_of
+    out = svc.message_html("gary", f"{G}:o:3")
+    assert out["designed"] and out["pictures"] == 2                     # the two from outside; not the one inside it
+    for gone in ("<script", "steal()", "<meta", "<link", "<form", "<input", "<iframe", "onload", "onclick", "javascript:"):
+        assert gone not in out["html"], gone
+    assert "<style>td{color:#111}</style>" in out["html"] and ">Deals</a>" in out["html"] and "open.gif" in out["html"]
+    svc.message_html("gary", f"{G}:o:3")
+    assert asked == ["o:3"]                                             # a second look within minutes asks no mailbox
+    words = svc.message_html("gary", f"{G}:o:2")
+    assert words == {"id": f"{G}:o:2", "designed": False, "html": "", "pictures": 0}
+    for who, mid in (("bela", f"{G}:o:3"), ("gary", f"{B}:g:inbox:7"), ("gary", f"{G}:o:404"), ("gary", "")):
+        with pytest.raises(ms.Refused):                                 # someone else's mailbox, or no such email
+            svc.message_html(who, mid)
+    assert asked == ["o:3", "o:2"]
+    assert b"steal" not in (tmp_path / "mail.db").read_bytes() and b"open.gif" not in (tmp_path / "mail.db").read_bytes()
+
+
+def test_a_messages_own_pictures_are_put_in_place_and_a_plain_one_has_no_html():
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["From"], m["Subject"] = "a@example.org", "Hi"
+    m.set_content("Plain words")
+    assert ms.html_of_message(m.as_bytes()) == ""
+    m.add_alternative('<p>Hello <img src="cid:logo1"></p>', subtype="html")
+    m.get_payload()[1].add_related(b"\x89PNG....", maintype="image", subtype="png", cid="<logo1>")
+    out = ms.html_of_message(m.as_bytes())
+    assert "cid:logo1" not in out and 'src="data:image/png;base64,' in out and "<p>Hello" in out
