@@ -624,3 +624,16 @@ function browserName() {
   const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
   return os ? `${b} on ${os}` : b;
 }
+
+// What a message says now: the text of its newest edit by the same sender (Matrix m.replace), or null when it was
+// never changed. An agent whose answers are written into the chat as they come (docs/streaming.md) sends its first
+// words and then edits that message, so the message's own text is only how it began.
+export function latestText(events, ev) {
+  let text = null;
+  for (const e of events) {
+    const c = e.getContent(), rel = c['m.relates_to'] || e.getWireContent?.()?.['m.relates_to'];
+    if (e.getType() === 'm.room.message' && rel?.rel_type === 'm.replace' && rel.event_id === ev.getId()
+      && e.getSender() === ev.getSender() && typeof c['m.new_content']?.body === 'string') text = c['m.new_content'].body;
+  }
+  return text;
+}

@@ -611,6 +611,30 @@ network_policies:
             with pytest.raises(AgentRuntimeError, match="busy_input_mode"):
                 mode({**base, "busy_input_mode": bad})
 
+    def test_streaming_is_a_switch_per_agent_off_unless_set(self, repo):
+        # docs/streaming.md: the answer is written into the chat as it comes, by edits of one message.
+        r = rt(repo)
+        base = {**r.load("alpha"), "matrix": {"enabled": True}}
+        cfg = lambda a: yaml.safe_load(r.config_text("alpha", a))
+        off = cfg(base)
+        assert "streaming" not in off and cfg({**base, "streaming": False}) == off     # nothing changes without it
+        on = cfg({**base, "streaming": True})
+        # Few edits (each is a whole encrypted event): one every 1.5 s at most, and hermes's "long enough, edit
+        # now" rule (which fires on every pass once an answer is past it) out of reach. No cursor character.
+        assert on["streaming"] == {"enabled": True, "transport": "edit", "edit_interval": 1.5,
+                                   "buffer_threshold": 1_000_000, "cursor": ""}
+        assert on["streaming"]["edit_interval"] >= 1 and on["streaming"]["buffer_threshold"] > 100_000
+        assert on["display"]["platforms"] == {
+            "matrix": {"tool_progress": "log", "interim_assistant_messages": False,    # as without it
+                       "show_reasoning": False},                                       # no thinking text in the chat
+            "api_server": {"streaming": False}}                                        # the house speaker's path: as before
+        rest = lambda c: {k: v for k, v in c.items() if k not in ("streaming", "display")}
+        assert rest(on) == rest(off) and on["display"]["busy_input_mode"] == "queue"
+        assert "streaming" not in cfg({**r.load("alpha"), "streaming": True})          # no Matrix chat, nothing to stream into
+        for bad in ("yes", 1, "true"):
+            with pytest.raises(AgentRuntimeError, match="streaming must be true or false"):
+                cfg({**base, "streaming": bad})
+
     def test_telegram_is_refused(self, repo):
         (repo / "agents" / "alpha.local.yaml").write_text("telegram:\n  enabled: true\n")
         with pytest.raises(AgentRuntimeError, match="Telegram is no longer supported"):

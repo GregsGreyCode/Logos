@@ -41,8 +41,12 @@ export async function unreadFromAgents(agents) {
       let from = 0;
       evs.forEach((e, i) => { if (e.getId() === readId || e.getSender() === me) from = i + 1; });
       for (const e of evs.slice(from)) {
-        const body = String(e.getContent()?.body || '');
         if (e.getSender() !== a.matrix_id || e.getType() !== 'm.room.message' || e.getTs() < since) continue;
+        // An edit of a message is not a message (9 Dec: an answer written into the chat as it comes is one message
+        // edited every second or two, docs/streaming.md; each edit was listed as unread, "* " and all). The message
+        // itself is listed once, saying what it says now.
+        if ((e.getContent()['m.relates_to'] || e.getWireContent?.()?.['m.relates_to'])?.rel_type === 'm.replace') continue;
+        const body = String(mx.latestText(evs, e) ?? e.getContent()?.body ?? '');
         if (e.getContent().msgtype === 'm.notice' || !body || CRON_ROOT.test(body)) continue;
         const root = e.threadRootId && e.threadRootId !== e.getId() ? e.threadRootId : null;
         // A group (F36): its name first, and the link opens the group.

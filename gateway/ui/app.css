@@ -1177,6 +1177,8 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .mx-older { align-self: center; font-size: var(--t-sm); }
 .mx-thinking { display: flex; align-items: center; gap: 10px; padding: 0 24px 8px 54px; color: var(--muted); font-size: var(--t-sm); }
 .mx-thinking[hidden] { display: none; }
+/* The answer's words are arriving (written into the chat as they come, docs/streaming.md): no "is thinking" under them. */
+.mx-thinking.writing { display: none; }
 .mx-thinking-mark { width: 16px; height: 16px; flex: none; background: url("/static/logo.svg") center / contain no-repeat;
   animation: logo-cycle 6s linear infinite; }
 [data-motion="still"] .mx-thinking-mark { animation: none; }

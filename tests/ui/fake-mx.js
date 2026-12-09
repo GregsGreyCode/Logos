@@ -52,6 +52,12 @@ window.__mx = { sent: [], stateFails: localStorage.getItem('fake.stateFails') ==
 // Tests may add more group chats before the page draws: localStorage 'fake.groups' = N.
 try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0; i < k; i++) { const id = `!g${i}:test`; rooms.push(mkRoom(id, `Group ${i + 1}${i % 3 === 0 ? ' trip' : ''}`, [ME, BELA, HH], [new Ev(id, 'm.room.message', { msgtype: 'm.text', body: `Plan number ${i + 1}` }, BELA, 60 + i)])); } } catch (e) {}
 window.__mx.addEvent = (roomId, content, sender, ago = 0) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', content, sender || GA, ago); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
+// An edit of an earlier message (Matrix m.replace), as an agent that writes its answer into the chat as it comes sends
+// one every second or two (docs/streaming.md, checks/stream_answer.mjs): the whole text so far, "* " before the fallback.
+window.__mx.editEvent = (roomId, id, body, sender) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: `* ${body}`,
+  'm.new_content': { msgtype: 'm.text', body }, 'm.relates_to': { rel_type: 'm.replace', event_id: id } }, sender || GA); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
+// The agent says it is working (typing), or stops: what keeps "is thinking" on the page between its messages.
+window.__mx.typing = (roomId, on, sender) => emit('RoomMember.typing', {}, { roomId, userId: sender || GA, typing: !!on });
 // A message of yours in a given send state (the library's local echo): 'sending', or 'sent' (the server has it, no echo yet).
 // A conversation (thread) of its own: your first message, then the agent's reply in it.
 window.__mx.addThread = (roomId, title, reply) => { const r = client.getRoom(roomId); const root = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: title }, ME);
@@ -172,6 +178,7 @@ window.__mx.serverSend = (roomId, body, sender) => { const c = [roomId, { msgtyp
 setInterval(() => { if (syncMode === 'ok') emit('sync', 'SYNCING', 'SYNCING'); }, 10000);
 realWatch(client, { ClientEvent: { Sync: 'sync' }, RoomEvent: { Timeline: 'Room.timeline' } });
 export const pushed = realPushed; export const kick = realKick;
+export { latestText } from '/ui/mx.js?real';
 // One window runs the chat (chat_one_window): another window having it shows the bar; Use here is counted.
 export const elsewhere = () => !!window.__mx.elsewhere;
 export const useHere = async () => { window.__mx.usedHere = (window.__mx.usedHere || 0) + 1; };

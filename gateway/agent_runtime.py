@@ -504,6 +504,24 @@ def merge(base: dict, extra: Mapping[str, Any]) -> None:
             base[k] = v
 
 
+# An answer written into the chat as the model writes it (``streaming: true`` in an agent's definition; off unless
+# set; docs/streaming.md). hermes sends the first words as a message, then edits that message (Matrix m.replace) as more
+# arrive. Each edit is a whole new encrypted event carrying the answer so far, so they are kept few:
+# - edit_interval: at most one edit every 1.5 s (hermes's own default is 0.8 s);
+# - buffer_threshold: hermes also edits whenever the answer so far is at least this long, which for any answer past
+#   a line means on every pass of its loop (20 a second); set out of reach, only the interval decides;
+# - transport "edit": Matrix has no other; cursor none (hermes drops it for Matrix anyway).
+STREAMING = {"enabled": True, "transport": "edit", "edit_interval": 1.5, "buffer_threshold": 1_000_000, "cursor": ""}
+
+
+def streaming(agent: Mapping[str, Any]) -> bool:
+    """Whether this agent's answers are written into the chat as they come (``streaming: true``; a switch, so a boolean)."""
+    value = agent.get("streaming", False)
+    if not isinstance(value, bool):
+        raise AgentRuntimeError(f"{agent.get('name')}: streaming must be true or false, not {value!r}")
+    return value
+
+
 BUSY_INPUT_MODES = ("queue", "steer")        # not hermes's "interrupt": it loses the running request
 
 
@@ -940,6 +958,14 @@ class AgentRuntime:
                 # /busy commands (2 Dec: they made no sense in the chat): the dashboard already shows
                 # "<agent> is thinking…", and the message still reaches the agent as before.
                 "busy_ack_enabled": False}
+            if streaming(agent):
+                # The answer appears in the chat as it is written (docs/streaming.md). Only the answer's own words:
+                # hermes sends the model's thinking down another path, shown only with show_reasoning, off here.
+                # In the Matrix chat only: hermes's switch is for every platform, so its HTTP API (the house
+                # speaker's path, gateway/voice_converse.py) is told no.
+                cfg["streaming"] = dict(STREAMING)
+                cfg["display"]["platforms"]["matrix"]["show_reasoning"] = False
+                cfg["display"]["platforms"]["api_server"] = {"streaming": False}
         if agent.get("brain_index", True):
             cfg["memory"] = {"memory_char_limit": MEMORY_CHAR_LIMIT}
         cfg.setdefault("plugins", {"enabled": []})["enabled"].extend(

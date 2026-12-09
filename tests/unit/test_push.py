@@ -123,6 +123,22 @@ def test_notify_sends_to_each_known_phone_and_rejects_the_rest(app):
     assert store.get(gone) is None and store.get(good)
 
 
+def test_an_edit_of_a_message_is_never_an_alert_of_its_own(app):
+    # An agent writing its answer into the chat as it comes edits one message again and again (docs/streaming.md).
+    good = app["push_store"].add("gary", "https://push.example/1", "p", "a", "Pixel")
+    base = {"event_id": "$edit", "room_id": "!r", "sender": "@gary-agent:test", "counts": {"unread": 1},
+            "devices": [{"app_id": "logos.web", "pushkey": good}, {"app_id": "logos.web", "pushkey": "unknown"}]}
+    edit = {"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "x", "m.relates_to": {"rel_type": "m.replace", "event_id": "$first"}}
+    status, out = post(app, {"notification": {**base, "type": "m.room.encrypted", "content": edit}})
+    assert status == 200 and out == {"rejected": []} and app["sent"] == []
+    assert push.is_edit({"content": edit}) and not push.is_edit({}) and not push.is_edit({"content": "x"})
+    # A reply, a message in a conversation, and a message with no content told are not edits: alerts as before
+    # (test_notify_sends_to_each_known_phone_and_rejects_the_rest).
+    for content in ({"ciphertext": "x", "m.relates_to": {"m.in_reply_to": {"event_id": "$q"}}},
+                    {"ciphertext": "x", "m.relates_to": {"rel_type": "m.thread", "event_id": "$root"}}, {"ciphertext": "x"}):
+        assert not push.is_edit({"content": content})
+
+
 def test_notify_from_elsewhere_is_refused(app, monkeypatch):
     monkeypatch.setattr(push, "trusted", lambda remote: False)
     status, _ = post(app, {"notification": {"devices": []}})

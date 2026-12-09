@@ -178,6 +178,22 @@ export function roomNeeds(room, agents, userId) {
   return a.home_room === room?.roomId || creator === userId ? a : null;
 }
 
+// An answer still being written, cut back to where it reads well: the first rows of a table show as lines of | bars |
+// until its |---| row has come, and a row half written as a short one, so those last lines wait for the next words.
+// Not inside a code block, and never the whole of what there is. (An open code block needs nothing: markdown() shows
+// it as code to the end, and hermes closes it in what it sends.)
+export function settled(text) {
+  const lines = String(text).split('\n');
+  let i = lines.length;
+  while (i > 0 && /^\s*\|/.test(lines[i - 1])) i -= 1;
+  if (i === lines.length || (lines.slice(0, i).join('\n').match(/```/g) || []).length % 2) return text;
+  const tail = lines.slice(i), row = /^\s*\|.*\|\s*$/;
+  const table = tail.length >= 2 && row.test(tail[0]) && row.test(tail[1]) && /^[\s|:-]+$/.test(tail[1]);
+  const keep = table ? lines.length - (row.test(tail[tail.length - 1]) ? 0 : 1) : i;
+  const out = lines.slice(0, keep).join('\n');
+  return out.trim() ? out : text;
+}
+
 // The Agents screen's list (22 Nov): each agent's own chat and each group, newest first, with its
 // last message and how many of the others' messages you have not read.
 export function conversationsOf(c, agents) {
@@ -196,9 +212,11 @@ export function conversationsOf(c, agents) {
       && !CRON_ROOT.test(String(e.getContent().body || ''));
     const msgs = all.map((e, i) => [e, i]).filter(([e]) => isMsg(e));
     const last = msgs.length ? msgs[msgs.length - 1][0] : null;
+    // As it reads now: a message changed since (an agent's answer written as it comes starts as its first words).
+    const now = last ? mx.latestText(all, last) : null;
     const unread = msgs.filter(([e, i]) => i > seenUpTo && e.getSender() !== me).length;
     const who = last ? (last.getSender() === me ? 'You' : room.getMember(last.getSender())?.name || '') : '';
-    const text = last ? (last.isDecryptionFailure?.() ? 'Locked message' : String(last.getContent().body || '').replace(/\s+/g, ' ').replace(/[*_`#>]/g, '')) : '';
+    const text = last ? (last.isDecryptionFailure?.() ? 'Locked message' : String(now ?? last.getContent().body ?? '').replace(/\s+/g, ' ').replace(/[*_`#>]/g, '')) : '';
     return { ts: last ? last.getTs() : 0, text, who, unread };
   };
   for (const a of agents.filter((x) => x.matrix_id)) {
@@ -289,6 +307,19 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // The agent's own mark, pulsing in step with its mark in the header (28 Nov).
     h('span', { class: 'mx-thinking-mark', 'aria-hidden': 'true' }, mark(agent, { size: 'tiny' })),
     h('span', { class: 'mx-thinking-text' }, `${agent.display_name} is thinking`, h('span', { class: 'dots', 'aria-hidden': 'true' }, '…'), ' ', thinkingMore));
+  // The line goes as soon as the answer's first words are on the page (an answer written as it comes, docs/streaming.md:
+  // "is thinking" under words appearing was wrong), and comes back if nothing more is written for WRITING_MS while the
+  // agent still works (it went to look something up). Only the line: the agent still counts as working (Stop, the pulse).
+  const WRITING_MS = 4000;
+  let writingAt = 0, writingId = null, writingTimer = null, unsettled = false;
+  const isWriting = () => Date.now() - writingAt < WRITING_MS;
+  function syncWriting() {
+    const on = !thinkingRow.hidden && isWriting() && !!latestShown && latestShown.getId() === writingId;
+    thinkingRow.classList.toggle('writing', on);
+    clearTimeout(writingTimer);
+    // When the writing stops: drawn once more, so the line is right and the answer is shown whole (settled()).
+    if (isWriting() && (on || unsettled)) writingTimer = setTimeout(() => { unsettled = false; if (alive) draw(false); }, WRITING_MS - (Date.now() - writingAt) + 30);
+  }
   const idLine = h('div', { class: 'model-line down mx-identity-line', role: 'alert', hidden: true });
   const modelLine = h('div', { class: 'model-line down', role: 'status', hidden: agent.model_up !== false },
     'AI computer off · your message will queue');
@@ -866,7 +897,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           h('q', { class: 'mx-speaker-heard mx-echo-words' }, ...heardWords(echo, ev.getId()))))];
     } else {
       const plainBody = stripReplyFallback(String(content.body || ''));
-      body = mine ? [plainBody] : markdown(plainBody);
+      const shownBody = fromAgent && ev.getId() === writingId && isWriting() ? settled(plainBody) : plainBody;
+      if (shownBody !== plainBody) unsettled = true;
+      body = mine ? [plainBody] : markdown(shownBody);
       // A chat message Logos answered itself, without the agent (6 Dec; the agent's logos-fast-home plugin marks
       // the reply as it sends it): said quietly under it, so it is plain which of the two answered.
       if (fromAgent && content['org.logos.by'] === 'logos') body.push(h('span', { class: 'mx-by-logos' }, 'Done by Logos'));
@@ -888,7 +921,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const rx = [...(reactions.get(ev.getId()) || [])];
     const seen = mine && rx.some(([k, r]) => ACK.has(k) && r.n > (r.mine ? 1 : 0));
     const chips = rx.filter(([k, r]) => !(mine && ACK.has(k) && !r.mine));
-    const meta = metaFor(ev, mine, edits.has(ev.getId()), showTime, seen);
+    // "edited" is said of a person's message only: an agent's answer written into the chat as it comes is one message
+    // edited every second or two (docs/streaming.md), and its last edit is simply the answer.
+    const meta = metaFor(ev, mine, edits.has(ev.getId()) && !fromAgent, showTime, seen);
     // "Thinking ›" under a reply only with Settings > Show thinking on (21 Nov: off by default).
     const think = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body && getPref('thinking', false) ? thinking(String(content.body)) : null;
     const canReact = ev.getId() && !ev.getId().startsWith('~') && !(ev.isDecryptionFailure && ev.isDecryptionFailure());
@@ -1204,6 +1239,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
 
   let drawnOnce = false;
+  let drawn = null;                          // what draw() last drew with, for growAnswer(): { edits, reactions, inMain, rows }
   // Pinned to the newest message (23 Nov: on a desktop a chat opened short of the bottom, as images,
   // folds and the fade-in grew it after the first scroll): while pinned, anything that makes the log taller
   // keeps it at the bottom; scrolling up unpins it, coming back down pins it again.
@@ -1271,6 +1307,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       e.target.textContent = 'Loading…'; await c.scrollback(room, 30); draw(false);
     } }, 'Earlier messages');
     latestShown = shown[shown.length - 1] || null;
+    drawn = { edits, reactions, inMain, rows: new Map() };
     const voicingTurn = voicing ? h('div', { class: 'mx-turn me voicing' },
       h('div', { class: 'msg user' }, voiceBar(voicing), h('div', { class: 'mx-voice-words wait' }, 'Turning it into words…'))) : null;
     log.replaceChildren(...(threadId ? [] : [older]), ...(shown.length ? shown.map((ev, i) => {
@@ -1281,6 +1318,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       const prev = shown[i - 1];
       const showName = !!group && ev.getSender() !== me && (!prev || cronJob(prev) || prev.getSender() !== ev.getSender() || ev.getTs() - prev.getTs() > 5 * 60000);
       prevShownId = prev ? prev.getId() : null;
+      drawn.rows.set(ev.getId(), { ev, showTime, showName, prev: prevShownId });
       return bubbleFor(ev, edits, reactions, inMain, showTime, showName);
     }) : [none('Nothing said here yet.')]), ...(voicingTurn ? [voicingTurn] : []));
     // Read: tell Matrix this chat has been read up to its newest message (as Element X does), so it
@@ -1302,6 +1340,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       && (!group || (last.getContent()['m.mentions']?.user_ids || []).some((id) => agentIds.has(id))));
     const wasWorking = !thinkingRow.hidden;
     thinkingRow.hidden = !waitingOnAgent && !typing;
+    syncWriting();
     syncWorking();
     syncSend();
     if (wasWorking !== !thinkingRow.hidden && shown.some((e) => e.getSender() === me && e.status === 'sent')) setTimeout(() => redraw(), 0);
@@ -1411,12 +1450,38 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   off.push(() => clearTimeout(progressTimer));
 
   // ── live ───────────────────────────────────────────────────────────────────────────────────
-  let typing = false, timer = null;
-  const redraw = () => { clearTimeout(timer); timer = setTimeout(() => draw(false), 60); };
+  let typing = false, timer = null, due = false;
+  const redraw = () => { clearTimeout(timer); due = true; timer = setTimeout(() => { due = false; draw(false); }, 60); };
+  // An agent's message, or an edit of one, arriving now (not one from the room's past being read back): it is writing.
+  const wrote = (ev, old) => {
+    if (old || !ev || ev.getType?.() !== 'm.room.message' || !agentIds.has(ev.getSender?.()) || Date.now() - (ev.getTs?.() || 0) > 120000) return;
+    const rel = ev.getContent()['m.relates_to'];
+    writingAt = Date.now(); writingId = rel?.rel_type === 'm.replace' ? rel.event_id : ev.getId();
+  };
+  // An answer written into the chat as it comes (docs/streaming.md): the agent sends its first words, then edits that
+  // message every second or two as more arrive. Only that message is drawn again, in its place: the rest of the page is
+  // not rebuilt for it (a picture loading, words being selected, the place scrolled to), and no read receipt goes out
+  // per edit (the next full draw sends one). False when it is anything else, or the page is about to be drawn anyway.
+  function growAnswer(ev) {
+    if (due || !drawn || !alive || !room || !ev || ev.getType?.() !== 'm.room.message' || !agentIds.has(ev.getSender?.())) return false;
+    const now = ev.getContent()['m.new_content'], rel = ev.getContent()['m.relates_to'];
+    if (rel?.rel_type !== 'm.replace' || !now || now.msgtype !== 'm.text') return false;
+    const row = drawn.rows.get(rel.event_id);
+    const was = log.querySelector(`.mx-turn > .msg[data-ev="${CSS.escape(rel.event_id)}"]`)?.parentElement;
+    if (!row || !was || row.ev.getSender() !== ev.getSender() || cronJob(row.ev)) return false;
+    drawn.edits.set(rel.event_id, now);
+    prevShownId = row.prev;
+    was.replaceWith(bubbleFor(row.ev, drawn.edits, drawn.reactions, drawn.inMain, row.showTime, row.showName));
+    syncWriting();
+    return true;
+  }
+  // An edit still locked (an encrypted room hands it over twice: as it arrives, then unlocked): nothing to draw yet.
+  const lockedEdit = (ev) => !!ev && ev.getType?.() === 'm.room.encrypted' && !ev.isDecryptionFailure?.() && agentIds.has(ev.getSender?.())
+    && ev.getWireContent?.()?.['m.relates_to']?.rel_type === 'm.replace' && !!drawn?.rows.has(ev.getWireContent()['m.relates_to'].event_id);
   // A fresh answer from an agent: the AI computer is on, whatever the line said.
   const answered = (ev) => { if (!modelLine.hidden && ev && agentIds.has(ev.getSender?.()) && ev.getType?.() === 'm.room.message' && Date.now() - (ev.getTs?.() || 0) < 120000) showModel(true); };
-  const onTimeline = (ev, r) => { if (room && r && r.roomId === room.roomId) { if (ev?.status) keepSent(ev); answered(ev); redraw(); } };
-  const onDecrypted = (ev) => { if (room && ev.getRoomId() === room.roomId) { answered(ev); redraw(); } };
+  const onTimeline = (ev, r, old) => { if (room && r && r.roomId === room.roomId) { if (ev?.status) keepSent(ev); answered(ev); wrote(ev, old); if (!lockedEdit(ev) && !growAnswer(ev)) redraw(); } };
+  const onDecrypted = (ev) => { if (room && ev.getRoomId() === room.roomId) { answered(ev); wrote(ev, false); if (!growAnswer(ev)) redraw(); } };
   const onTyping = (ev, member) => {
     if (!room || member.roomId !== room.roomId || !(group ? agentIds.has(member.userId) : member.userId === agent.matrix_id)) return;
     // Agents repeat "typing" every few seconds while they work: redraw only when it changes, or the chat

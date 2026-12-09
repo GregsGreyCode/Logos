@@ -208,6 +208,17 @@ def alerts_private(username: str) -> bool:
         return False
 
 
+def is_edit(notification: Mapping[str, Any]) -> bool:
+    """A change to a message already sent (Matrix ``m.replace``), not a new one: never an alert of its own. An agent
+    whose answers are written into the chat as they come (docs/streaming.md) edits its message every second or two,
+    and the phone was already told when the message began. Matrix servers hold these back themselves
+    (``.m.rule.suppress_edits``); this is for one that does not. Read from the part of the event that is not
+    encrypted: who an event is about (``m.relates_to``) stays readable in an encrypted room."""
+    content = notification.get("content")
+    relation = content.get("m.relates_to") if isinstance(content, Mapping) else None
+    return isinstance(relation, Mapping) and relation.get("rel_type") == "m.replace"
+
+
 def from_agent(notification: Dict[str, Any]) -> bool:
     """An agent's Matrix account is ``@<name>-agent:<server>``; a person's is not."""
     return "-agent:" in str(notification.get("sender") or "")
@@ -414,6 +425,8 @@ async def handle_notify(request: web.Request) -> web.Response:
         devices = list(notification.get("devices") or [])
     except (ValueError, KeyError, TypeError):
         return web.json_response({"errcode": "M_BAD_JSON"}, status=400)
+    if is_edit(notification):
+        return web.json_response({"rejected": []})
     store, rejected = _store(request), []
     message = message_for(notification)
     if "clear" in message:
