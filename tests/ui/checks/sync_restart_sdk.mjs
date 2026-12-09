@@ -88,6 +88,17 @@ ok(t.bodies.filter((b) => b === 'lost in the hang').length === 1, `the message f
 ok(t.syncing === 'SYNCING' && after.length >= 2, `and it syncs on (${t.syncing}, ${after.length} polls)`);
 const room = await page.evaluate(() => window.__t.c.getRoom('!r:test').getLiveTimeline().getEvents().map((e) => e.getContent().body).filter(Boolean));
 ok(JSON.stringify(room) === JSON.stringify(['first', 'lost in the hang']), `the room's timeline: ${room.join(' | ')}`);
+
+// 9 Dec: a loop that stops asking with nobody kicking it (the window stayed on screen): a fresh loop by itself, within
+// seconds, not after the 75 s watchdog.
+await page.evaluate(() => { const s = window.__t.c.syncApi; window.__t.old2 = s; const real = s.processSyncResponse.bind(s);
+  s.processSyncResponse = (st, data) => (data.rooms ? new Promise(() => {}) : real(st, data)); });
+mode = 'news';
+await page.waitForTimeout(5000);
+ok(await page.evaluate(() => window.__t.c.syncApi === window.__t.old2), '(a quiet loop is given its few seconds)');
+await page.waitForTimeout(8000);
+t = await page.evaluate(() => ({ fresh: window.__t.c.syncApi !== window.__t.old2, n: window.__t.bodies.filter((b) => b === 'lost in the hang').length, syncing: window.__t.c.getSyncState() }));
+ok(t.fresh && t.n === 2 && t.syncing === 'SYNCING', `a loop that asks no more is replaced by itself, and its message arrives (${t.n}, ${t.syncing})`);
 await page.evaluate(() => window.__t.c.stopClient());
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

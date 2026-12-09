@@ -300,6 +300,7 @@ export const SYNC_STALL_MS = 75000;
 export const STALL_RELOAD_AFTER = 3;        // stall periods after the first kick before the page may start over
 export const PUSH_CHECK_MS = 4000;          // an alert: the chat has this long to get its message before a kick
 export const PUSH_WAIT_MS = 15000;          // then this long before a restart, and this again before a reload
+export const IDLE_LOOP_MS = 8000;          // no poll out and none asked for this long: the loop has stopped asking
 const AWAY_MS = 10000;                      // back after this long hidden: kick anyway (the poll may be dead)
 const STALE_MS = 35000;                     // no sync for this long (a working one answers within 30 s): stale
 let news = Date.now();                      // when the chat last received anything at all
@@ -374,13 +375,23 @@ export function restartSync(why = 'restart', fromKick = false) {
 }
 
 export function watch(c, m) {
-  let visibleSince = Date.now(), hiddenAt = 0, nudged = 0, asked = 0;
+  let visibleSince = Date.now(), hiddenAt = 0, nudged = 0, asked = 0, synced = false;
   watched = c; lastSync = Date.now();
   const OK = new Set(['PREPARED', 'SYNCING', 'CATCHUP']);
   // (A loop that was replaced may still say SYNCING once on its way out: only the running one counts.)
   c.on(m.ClientEvent.Sync, (state) => {
-    if (OK.has(String(state)) && !(c.syncApi && c.syncApi.running === false)) { lastSync = Date.now(); nudged = 0; asked = 0; }
+    if (OK.has(String(state)) && !(c.syncApi && c.syncApi.running === false)) { lastSync = Date.now(); nudged = 0; asked = 0; synced = true; }
   });
+  // A loop that asks no more (9 Dec: back in the window the poll was cut, the catch-up poll was answered, and then
+  // nothing was asked for a minute; a message sent from that window showed "thinking" while the answer, sent 9 s
+  // later, never arrived, and the 75 s watchdog had not yet come round). A working loop always has a poll out, bar
+  // the moment between two: none out and none asked for IDLE_LOOP_MS, a fresh loop takes over.
+  let idleAt = 0, idlePolls = 0;
+  setInterval(() => {
+    if (watched !== c || !synced || !c.clientRunning || reach.isDown() || inflight.size || pollsAsked !== idlePolls) { idleAt = 0; idlePolls = pollsAsked; return; }
+    if (!idleAt) { idleAt = Date.now(); return; }
+    if (Date.now() - idleAt >= IDLE_LOOP_MS) { idleAt = 0; restartSync('idle', true); }
+  }, 2000);
   if (m.RoomEvent && m.RoomEvent.Timeline) {
     c.on(m.RoomEvent.Timeline, (ev, room) => {
       news = Date.now();
