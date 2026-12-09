@@ -169,3 +169,24 @@
 .mdq-pager { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .mdq-pager .when { min-width: 9em; text-align: center; }
 .mdq-pager .btn.small { min-width: 40px; min-height: 36px; margin: 0; }
+
+/* The week (models-week.js, 9 Dec): seven blocks from gateway/model_stats.py. */
+.models-page .mw { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.models-page .mw-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.models-page .mw-head .label { margin: 0; }
+.models-page .mw-sub { margin: 4px 0 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.models-page .mw-why, .models-page .mw-none { margin: 0; }
+.models-page .mw-shares { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.models-page .mw-shares li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; }
+.models-page .mw-share-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.models-page .mw-share-fig { font-variant-numeric: tabular-nums; }
+.models-page .mw-shares .m-bar, .models-page .mw-share-under { grid-column: 1 / -1; }
+.models-page .mw-shares.mw-full .m-bar > i { max-width: 100%; }
+.models-page .mw-multiples { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.models-page .mw-multiples > div { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.models-page .mw .chart { width: 100%; height: auto; display: block; }
+.models-page .mw-line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.models-page .mw-dot { fill: var(--series-1); stroke: var(--surface); stroke-width: 2; }
+.models-page .mw-end { fill: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+.models-page .mw-cross { stroke: var(--muted); stroke-width: 1; }
+.models-page .mw-tools td.bad { color: var(--bad); font-weight: 600; }

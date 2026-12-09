@@ -594,6 +594,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _metrics.register(app)
     from gateway import local_cost as _local_cost       # Models › Local vs cloud: the usage and energy ledger
     _local_cost.register(app)
+    from gateway import model_stats as _model_stats    # Models: the week (first word, failures, tools, time lost, GPU)
+    _model_stats.register(app)
     from gateway import model_pc as _model_pc           # the model PC's settings: its watcher asks Logos what to run
     _model_pc.register(app)
     from gateway import testing_ground as _testing_ground  # Models › Testing ground: candidates tested weekly at night

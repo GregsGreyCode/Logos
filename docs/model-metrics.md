@@ -49,3 +49,33 @@ All are gauges, with `service_name="logos"`.
 
 `logos_model_server_up == 0` is normal whenever the model server's machine is used for
 something else, so it is better as a panel than as an alert.
+
+## The week on the Models page (9 Dec 2026)
+
+Seven blocks a person can add to the Models page (Edit › Add): `gateway/ui/models-week.js`, fed by
+`GET /api/v2/models/stats` (`gateway/model_stats.py`). They answer what people who run agents at home usually watch
+and the page did not show.
+
+| Block | What it says | From |
+| --- | --- | --- |
+| How replies went | The wait for the first word (the middle one, the slowest 1 in 20, the worst), the same with the wait in line, the whole reply, and what failed and why | the guard's `chat` lines: `first_s`, `waited_s`, `seconds`, `status`, `cut`; `chat_off` |
+| Who used the model | Time holding the model, requests and tokens: by agent, and by what asked (people, the speaker, scheduled work, sub-agents) | `agent`, `who` |
+| How full each window got | Per agent: its largest prompt against its window, its usual one, the one now, and how many came within 85 % | `prompt_tokens`, and the window the agent runs with |
+| When it was busy | Requests by hour of the day (the wait and the longest wait in the tooltip), and each day as a table | `waited_s` |
+| Tools | Tool steps per answer; each tool's results and how many reported a failure | `calls`, `tools_back`, `tools_failed` |
+| Was the model there | Share of the watched time the model could answer, time lost to games and to being off, and loads | the 15-second looks at the model PC and the guard |
+| GPU, last 24 hours | Memory, temperature and power, a small chart each | llama-swap's GPU numbers, as five-minute averages |
+
+What the guard adds to a `chat` line for this (names and flags only, never text): `calls` (the reply asked for a
+tool), `cut` (it ran out of room: `finish_reason: length`), `tools_back` and `tools_failed` (the tools whose results
+the request brought back, and which of them said they failed: a JSON result with `error`, `success: false` or
+`ok: false`, or text that starts as an error), `m` (the model). A request refused at once because the model is known
+to be off is logged as `chat_off`, a name of its own so nothing that adds up `chat` lines counts it as a reply.
+
+Kept in `~/.logos/model-stats.json` (owner-only): a row per request for eight days, seconds off per hour and why, each
+load, and 48 hours of GPU points. It starts on the day it is deployed: nothing earlier is rebuilt. Anyone signed in
+can read the totals; the per-agent parts only name the agents that person may see.
+
+Limits, said plainly: how often an agent *compressed* its conversation is not counted (the guard cannot see it), so
+"near the limit" stands in for it. A tool's failure is what its result says; a tool that fails silently is not
+counted. Load time is to the nearest look (15 s). Only requests through the guard are seen (the local model).

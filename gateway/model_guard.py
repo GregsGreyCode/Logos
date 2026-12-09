@@ -359,6 +359,62 @@ def tool_of(body: bytes) -> str:
     return name if isinstance(name, str) and _TOOL_NAME.match(name) else ""
 
 
+# What the tools a request brings back said (9 Dec, the Models page's "Tools": which are used, and which fail). Only
+# their names and whether each reported a failure: a result that is JSON with an ``error`` (or ``success: false``),
+# or text that starts as an error does. Never the result's text.
+_FAILED_TEXT = re.compile(r"^\s*(error\b|failed\b|traceback\b|exception\b|tool .{0,40} (failed|not found))", re.I)
+TOOLS_BACK_MAX = 12
+
+
+def result_failed(content) -> bool:
+    if isinstance(content, list):                      # parts: the text ones
+        content = " ".join(str(p.get("text") or "") for p in content if isinstance(p, dict))
+    if not isinstance(content, str) or not content.strip():
+        return False
+    text = content.strip()
+    if text[:1] == "{":
+        try:
+            got = json.loads(text)
+        except ValueError:
+            got = None
+        if isinstance(got, dict):
+            return bool(got.get("error")) or got.get("success") is False or got.get("ok") is False
+    return bool(_FAILED_TEXT.match(text[:200]))
+
+
+def tools_back(body: bytes) -> tuple:
+    """``(names, failed names)`` of the tool results a chat request ends with (the calls of the assistant message
+    before them, by their ids); ``([], [])`` for a new message. At most :data:`TOOLS_BACK_MAX`."""
+    try:
+        msgs = json.loads(body).get("messages")
+    except (ValueError, TypeError, AttributeError):
+        return [], []
+    if not isinstance(msgs, list):
+        return [], []
+    i = len(msgs) - 1
+    while i >= 0 and isinstance(msgs[i], dict) and msgs[i].get("role") == "tool":
+        i -= 1
+    if i == len(msgs) - 1 or i < 0 or not isinstance(msgs[i], dict) or msgs[i].get("role") != "assistant":
+        return [], []
+    by_id = {}
+    for c in msgs[i].get("tool_calls") or []:
+        if isinstance(c, dict):
+            f = c.get("function") if isinstance(c.get("function"), dict) else c
+            name = f.get("name") if isinstance(f, dict) else None
+            if isinstance(name, str) and _TOOL_NAME.match(name):
+                by_id[str(c.get("id") or len(by_id))] = name
+    names, failed = [], []
+    for n, m in enumerate(msgs[i + 1:][:TOOLS_BACK_MAX]):
+        name = by_id.get(str(m.get("tool_call_id") or "")) or (m.get("name") if isinstance(m.get("name"), str) and _TOOL_NAME.match(m.get("name")) else None) \
+            or (list(by_id.values())[n] if n < len(by_id) else None)
+        if not name:
+            continue
+        names.append(name)
+        if result_failed(m.get("content")):
+            failed.append(name)
+    return names, failed
+
+
 def called_in(data: bytes) -> str:
     """The last tool a piece of a reply calls, by name; "" when it calls none."""
     found = _CALLS.findall(data or b"")
@@ -1136,6 +1192,10 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 if is_chat(self.command, self.path) and self._key in looped:
                     body = warm_after_loop(body)       # hermes asking again after a loop cut
             if not is_chat(self.command, self.path) or time.monotonic() - state["known_off_at"] < known_off:
+                if is_chat(self.command, self.path):    # refused at once, the model known to be off: counted (9 Dec), under
+                    # a name of its own so nothing that adds up the "chat" lines (tokens, cost) takes it for a reply
+                    log(json.dumps({"event": "chat_off", "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                    "who": WHO.get(priority(body), "person"), **({"agent": agent_of(full)} if agent_of(full) else {})}), flush=True)
                 return self._forward(body)          # lookups, and "the model is off" answers, never queue
             options_for("")                          # keeps the window and slots fresh (every ten minutes)
             tokens, prio = estimate(body), priority(body)
@@ -1179,6 +1239,13 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                                            "watch": None, "sock": None, "stop": False, "sent": False,
                                            "model": model, "stream": streamed}
             record = {"speaker": True, **({"held_s": round(held, 1)} if held >= 0.1 else {})} if spoken else {}
+            back, back_failed = tools_back(full)       # the tools this request brings the results of (names only)
+            if back:
+                record["tools_back"] = back
+            if back_failed:
+                record["tools_failed"] = back_failed
+            if model:
+                record["m"] = model[:80]
             if short:
                 record["short"] = True
             try:
@@ -1286,15 +1353,18 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
         def _stream(self, resp, chunk, length, watch, tail):
             """Copy the reply to the caller as it comes; cut it if its thinking loops (F33)."""
             whose, carry, called = getattr(self, "_tools_of", "") if resp.status == 200 else "", b"", False
+            calls_a_tool = False                       # for anyone's request, not only a person's turn (9 Dec)
             while chunk:
                 self.wfile.write(chunk if length is not None else b"%x\r\n%s\r\n" % (len(chunk), chunk))
                 self.wfile.flush()         # streamed replies must not sit in a buffer
                 tail = (tail + chunk)[-4096:]
-                if whose:                  # the tool the model calls, from the moment it names it
+                if resp.status == 200 and (whose or not calls_a_tool):   # the tool the model calls, from the moment it names it
                     name = called_in(carry + chunk)
                     carry = chunk[-_CALL_CARRY:]
                     if name:
-                        tools[whose], called = {"tool": name, "at": time.monotonic()}, True
+                        calls_a_tool = True
+                        if whose:
+                            tools[whose], called = {"tool": name, "at": time.monotonic()}, True
                 if length is not None:
                     break
                 if watch is not None and watch.feed(chunk):
@@ -1313,6 +1383,10 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             if length is None:
                 self.wfile.write(b"0\r\n\r\n")
             extra = {"loop_ratio": round(watch.worst, 1)} if watch is not None and watch.worst else {}
+            if calls_a_tool:
+                extra["calls"] = True                  # this reply asks for a tool: a step of a turn, not its answer
+            if b'"finish_reason":"length"' in tail.replace(b" ", b""):
+                extra["cut"] = True                    # the reply ran out of room before it finished
             return {"status": resp.status, **usage(tail), **extra}
 
         do_GET = do_POST = do_PUT = do_DELETE = _pass

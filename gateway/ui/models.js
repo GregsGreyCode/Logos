@@ -6,6 +6,7 @@ import { testingGround } from './testing-ground.js';
 import { tip } from './setting.js';
 import { queueCard } from './model-queue.js';
 import { arrangeable } from './board.js';
+import { weekBlocks } from './models-week.js';
 let pcManaged = false;                 // the model PC's config.yaml is written from Logos (model-pc.js)
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
 
@@ -468,11 +469,13 @@ export function holdPlace(root, draw) {
 // 600, fine at 400). Under these a figure breaks in the middle ("token s/s", "15 9K") or a name in the queue is cut;
 // above them the content only wraps. tests/ui/checks/models_arrange.mjs holds each block at its smallest.
 const BLOCK_MIN = { any: [320, 120], server: [400, 200], queue: [580, 200], speed: [340, 140], who: [280, 140], pc: [340, 160], pause: [320, 160], ground: [320, 160],
-  cost: [720, 200], totals: [420, 140], overtime: [420, 200] };
+  cost: [720, 200], totals: [420, 140], overtime: [420, 200],
+  week: [340, 200], usage: [300, 160], context: [300, 140], busy: [380, 200], tools: [320, 160], there: [320, 160], gpu: [300, 200] };
 // The width that suits what each block shows (8 Dec): where it starts, and what Tidy up gives it, in the board's
 // columns (board.js: one to four, by its width). Short blocks sit side by side; none is capped (9 Dec: a block can be
 // made as wide as the page), and every row is filled to the board's edge.
-const BLOCK_FIT = { any: 520, server: 760, queue: 700, speed: 380, who: 380, pc: 640, pause: 520, ground: 520, cost: 860, totals: 520, overtime: 760 };
+const BLOCK_FIT = { any: 520, server: 760, queue: 700, speed: 380, who: 380, pc: 640, pause: 520, ground: 520, cost: 860, totals: 520, overtime: 760,
+  week: 560, usage: 460, context: 460, busy: 560, tools: 460, there: 460, gpu: 760 };
 const kindOf = (id) => (id.startsWith('server-') ? 'server' : id);
 
 export async function modelsView(root) {
@@ -561,6 +564,12 @@ export async function modelsView(root) {
       { id: 'ground', name: 'Testing ground', node: ground, summary: ground ? ground.dataset.summary : '' },
       paidOn ? { id: 'who', name: 'Who answers', node: who, summary: whoSummary } : null,
     ];
+
+    // The week (9 Dec, models-week.js): first word, who used it, windows, busy hours, tools, time lost, the GPU's day.
+    let week = null;
+    try { week = await getJSON('/api/v2/models/stats'); } catch (e) { week = null; }
+    if (!alive) return;
+    sections.push(...weekBlocks(week, Object.fromEntries(d.agents.map((a) => [a.name, a.display_name]))));
 
     if (d.all_agents) {                               // whole-household figures: whoever manages Logos
       let c = null;

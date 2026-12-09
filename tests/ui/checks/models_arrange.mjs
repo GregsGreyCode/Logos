@@ -19,8 +19,8 @@ async function withPrefs(page, start = {}) {
   });
   return state;
 }
-const places = (page) => page.$$eval('.arr-board > .home-widget', (els) => Object.fromEntries(els.map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.widget, { x: Math.round(r.left), y: Math.round(r.top + scrollY), w: Math.round(r.width) }]; })));
-const order = (page) => page.$$eval('.arr-board > .home-widget', (els) => els.map((e) => e.dataset.widget));
+const places = (page) => page.$$eval('.arr-board > .home-widget:not(.off)', (els) => Object.fromEntries(els.map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.widget, { x: Math.round(r.left), y: Math.round(r.top + scrollY), w: Math.round(r.width) }]; })));
+const order = (page) => page.$$eval('.arr-board > .home-widget:not(.off)', (els) => els.map((e) => e.dataset.widget));
 const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 const SERVER = 'server-192-0-2-10-8080';
 
@@ -112,7 +112,7 @@ const SERVER = 'server-192-0-2-10-8080';
   const narrow = Object.fromEntries([SERVER, 'queue', 'speed', 'who', 'pc', 'ground', 'cost'].map((id, i) => [id, { x: 0, y: i * 10, w: 1, h: 0 }]));
   await withPrefs(page, { models_grid: narrow, models_grid_width: 1150 });
   await page.goto(URL); await page.waitForTimeout(3500);
-  const got = await page.$$eval('.arr-board > .home-widget', (els) => els.map((e) => {
+  const got = await page.$$eval('.arr-board > .home-widget:not(.off)', (els) => els.map((e) => {
     const r = e.getBoundingClientRect();
     const spills = [...e.querySelectorAll('*')].filter((c) => !c.closest('.table-box, .st-more, [hidden], pre, .upd-log') && c.getClientRects().length && c.getBoundingClientRect().right > r.right + 2 && getComputedStyle(c).position !== 'absolute').length;
     return { id: e.dataset.widget, w: Math.round(r.width), spills };

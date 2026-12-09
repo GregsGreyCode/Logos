@@ -418,28 +418,37 @@ class Ledger:
 
 # ── the dashboard: a look every 15 s, the card's API ─────────────────────────────────────────
 
-def step(ledger: Ledger, runtime: Any) -> None:
-    """Blocking: look at the model PC and the guard, and add what is new to the ledger."""
+def step(ledger: Ledger, runtime: Any, app: Any = None) -> None:
+    """Blocking: look at the model PC and the guard, and add what is new to the ledger. What was read is handed
+    to the Models page's week as well (gateway/model_stats.py), so the PC and the guard are asked once."""
     from gateway import dashboard_api, model_gateway, model_server, model_server_metrics as msm
     http, run = runtime.runner.http, runtime.runner.run
     ledger.start()
     bases = sorted(model_server.wanted(dashboard_api._local_definitions(runtime)))
     snaps = [msm.SCRAPER.get(http, b) for b in bases]
     gw = model_gateway.ModelGateway(runtime)
-    running = 0
+    running, guard_off = 0, None
     try:
         h = json.loads(http(f"http://{gw.bind_address()}:{model_gateway.GUARD_PORT}/guard/health", timeout=3))
         running = int(((h.get("queue") or {}).get("running")) or len(h.get("live") or []))
+        guard_off = bool(h.get("model_server_off")) if "model_server_off" in h else None
     except Exception:
         running = 0
     if snaps:
         ledger.sample(reading(snaps, running))
+    lines: List[str] = []
     try:
         p = run(["docker", "logs", "--timestamps", "--since", ledger.since_arg(), model_gateway.GUARD_CONTAINER])
         if p.returncode == 0:
-            ledger.feed(((p.stdout or "") + "\n" + (p.stderr or "")).splitlines())
+            lines = ((p.stdout or "") + "\n" + (p.stderr or "")).splitlines()
+            ledger.feed(lines)
     except Exception as exc:
         logger.debug("local cost: guard log not read: %s", exc)
+    try:
+        from gateway import model_stats
+        model_stats.take(app, lines, snaps, guard_off)
+    except Exception as exc:                       # never the ledger's problem
+        logger.debug("model stats: not taken: %s", exc)
     ledger.maybe_save()
 
 
@@ -477,7 +486,7 @@ def register(app: Any, file: Optional[Path] = None) -> None:
                 try:
                     runtime = agent_chat.runtime_of(_app.get("sandbox_backend"))
                     if runtime is not None:
-                        await asyncio.to_thread(step, _app["local_cost"], runtime)
+                        await asyncio.to_thread(step, _app["local_cost"], runtime, _app)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:

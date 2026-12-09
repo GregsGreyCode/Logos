@@ -359,7 +359,9 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
     grid.apply(); requestAnimationFrame(() => { grid.apply(); if (!v && b) b.el.scrollIntoView({ block: 'nearest' }); });
   }
   const orderNow = () => [...board.children].map((el) => el.dataset.widget);
-  const keepOrder = () => setPref(prefs.order, orderNow()).catch(() => {});
+  // What is on the page first, in its order; what was never added after it (9 Dec: with blocks not yet added, they
+  // stood first in the kept order, so one added later would have jumped to the top of a phone's list).
+  const keepOrder = () => { const all = orderNow(); return setPref(prefs.order, [...all.filter((id) => !hidden.has(id)), ...all.filter((id) => hidden.has(id))]).catch(() => {}); };
   // One place up or down the list; false at either end.
   function moveBy(el, by) {
     const sib = by < 0 ? el.previousElementSibling : el.nextElementSibling;
