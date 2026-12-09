@@ -45,7 +45,9 @@ const SECTIONS = [
   // the sidebar. Old #/settings/home links land here (app.js).
   { id: 'layout', name: 'Layout', icon: 'layout', group: 'You' },
   { id: 'notifications', name: 'Notifications', icon: 'bell', group: 'You' },     // phone alerts and muting by kind (30 Nov)
-  { id: 'privacy', name: 'Who can see what', icon: 'eye', group: 'You' },     // what others can see about you (4 Dec)
+  // Who can see what (4 Dec): not in the list since 9 Dec (it stood in You and again in Your account); its one row is
+  // the last of Your account, and Permissions links to it.
+  { id: 'privacy', name: 'Who can see what', icon: 'eye', group: null },
   { id: 'signin', name: 'Sign-in', icon: 'lock', group: 'You' },   // fingerprint or face (passkeys, when Logos has them set up) and the app lock (5 Dec)
   { id: 'email', name: 'Email', icon: 'mail', group: 'Connected' },
   { id: 'spotify', name: 'Spotify', icon: 'play', group: 'Connected' },     // your own Spotify, for music asked at the speaker (8 Dec)
@@ -137,7 +139,6 @@ function appearance() {
   const pickNames = (v) => { setMotion(null, v); say(mNote, setPref('names', v)); };
   const anim = getPref('animations', 'on');
   const pickAnim = (v) => { setAnimations(v); say(mNote, setPref('animations', v)); };
-  const pickChat = (v) => { setChatStyle(v); say(mNote, setPref('chat_style', v)); };
   // Your own messages beside a page-style answer (9 Dec): three looks, with a small picture of the one chosen.
   const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': getPref('chat_mine', 'heading') },
     h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a' }), h('span', { class: 'mp-a short' }));
@@ -155,12 +156,9 @@ function appearance() {
       colourRow('Primary and glow', 'Buttons, links, the glow', SWATCHES.primary, mine.primary, pickMine('primary'), true),
       colourRow('Attention', 'Anything waiting on you, and its badge', SWATCHES.attention, mine.attention, pickMine('attention'), true),
       agentsList),
-    // A preview (9 Dec): an agent's answer laid out as a page, not in a bubble.
-    group('Agent answers', { cls: 'chat-style-group' },
-      setRow({ title: h('span', {}, 'Answers as a page', h('span', { class: 'beta-tag' }, 'Preview')), labelFor: 'set-chat-page',
-        more: h('p', {}, 'An agent’s answer fills the width like a page: headings, wide tables, code you can copy, never folded.'),
-        control: toggle({ id: 'set-chat-page', label: 'Answers as a page', checked: getPref('chat_style', 'bubbles') === 'page', onChange: (on) => pickChat(on ? 'page' : 'bubbles') }) }),
-      setRow({ title: 'Your messages', short: 'With answers as a page.', cls: 'chat-mine-row',
+    // How your own messages look beside an agent's answer (9 Dec; answers are always laid out as a page now).
+    group('Chat', { cls: 'chat-style-group' },
+      setRow({ title: 'Your messages', short: 'In a chat with an agent.', cls: 'chat-mine-row',
         control: choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pickMine2,
           options: [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
             { value: 'accent', label: 'Colour', short: 'Your colour, solid' }, { value: 'tint', label: 'Tint', short: 'Your colour, faint' },

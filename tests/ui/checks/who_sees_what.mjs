@@ -30,14 +30,10 @@ for (const mob of [true, false]) {
     const g = gs.find((x) => (x.querySelector('.set-group-title') || {}).textContent === 'You');
     return g ? [...g.querySelectorAll('a.set-row')].map((r) => r.getAttribute('href')) : [];
   });
-  const at = you.indexOf('#/settings/privacy');
-  // Sign-in (passkeys and the app lock, 5 Dec) is always there now, after it.
-  ok(at > 0 && you[at - 1] === '#/settings/notifications' && (at === you.length - 1 || (at === you.length - 2 && you[at + 1] === '#/settings/signin')), `${size}: "Who can see what" in the You group, under Notifications, last but for Sign-in (${at})`);
-  if (mob) {
-    await page.locator('a.set-row[href="#/settings/privacy"]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: `${OUT}/who-list-phone.png` });
-  }
+  // 9 Dec: it stood in the You group and again in Your account. It is in the list no more; its one row is the last
+  // of Your account (checked further down: "linked from Your account").
+  ok(you.length > 0 && !you.includes('#/settings/privacy') && await page.locator('.set-index a.set-row[href="#/settings/privacy"]').count() === 0,
+    `${size}: "Who can see what" is not in the Settings list`);
   await page.goto(`${BASE}/#/settings/privacy`);
   await page.waitForSelector('.wsw-who', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(300);
