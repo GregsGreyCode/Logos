@@ -76,6 +76,7 @@ PROTOCOL_VERSION = "2025-06-18"
 DAYS = 90                         # how much mail is kept
 SYNC_SECONDS = 300
 BODY_MAX = 20000                  # characters of body text kept per message
+PAGE_TEXT = 20000                 # characters of one email shown on the person's own Email page
 READ_MAX = 8000                   # characters handed to the agent by mail_read
 GRAPH = "https://graph.microsoft.com/v1.0"
 LOGIN = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
@@ -1486,13 +1487,8 @@ class Service:
         self.log(f"{agent} mail_read")
         return {"note": UNTRUSTED, "email": view(r, self.address(r["box"]), body=True)}
 
-    def mail_thread(self, agent: str, message_id: str) -> dict:
-        """The whole conversation an email belongs to, oldest first, who said what (the quoted copies
-        of earlier messages cut out), with the facts about the newest email your person received, their
-        other recent emails to that correspondent, and a few of their own emails to write like them."""
-        person = self.person(agent)
-        r = self._find(agent, message_id)
-        own = set(self.own(person))
+    def _thread_rows(self, r: dict) -> List[dict]:
+        """The emails of the conversation ``r`` belongs to, oldest first (the last 30)."""
         if r["thread"]:
             rows = self.store.query("SELECT * FROM messages WHERE box = ? AND thread = ? ORDER BY date", (r["box"], r["thread"]))
         else:
@@ -1500,8 +1496,16 @@ class Service:
             cand = self.store.query("SELECT * FROM messages WHERE box = ? ORDER BY date", (r["box"],))
             rows = [c for c in cand if norm_subject(c["subject"]) == subj and subj
                     and ({c["from_addr"]} | set(addresses(c["to_addrs"]))) & ({r["from_addr"]} | set(addresses(r["to_addrs"])))]
-            rows = rows or [r]
-        rows = rows[-30:]
+        return (rows or [r])[-30:]
+
+    def mail_thread(self, agent: str, message_id: str) -> dict:
+        """The whole conversation an email belongs to, oldest first, who said what (the quoted copies
+        of earlier messages cut out), with the facts about the newest email your person received, their
+        other recent emails to that correspondent, and a few of their own emails to write like them."""
+        person = self.person(agent)
+        r = self._find(agent, message_id)
+        own = set(self.own(person))
+        rows = self._thread_rows(r)
         received = [x for x in rows if x["folder"] == "inbox" and x["from_addr"] not in own]
         latest = received[-1] if received else r
         sent = self._sent(person)
@@ -1789,38 +1793,64 @@ class Service:
                            for r in rows if r["box"] in self.mailboxes and self.mailboxes[r["box"]]["person"] == person],
                 "undo_s": UNDO_S}
 
-    def waiting_for(self, person: str, days: int = 14) -> dict:
-        """For the person's own Email page (9 Dec): the newest email of each conversation that may need an answer
-        (as mail_needs_reply works it out), each with who it is from, its subject and day, and the draft that already
-        answers it, if one waits. Never a text; only to the person themselves."""
+    def _open_drafts(self, person: str) -> List[dict]:
+        return self.store.query("SELECT key, box, reply_to, thread FROM drafts WHERE person = ? AND state IN "
+                                "('saved','waiting','sending','failed')", (person,))
+
+    def inbox_view(self, person: str, days: int = 14) -> dict:
+        """The person's own Email page (9 Dec): their recent conversations, newest first, one line each (who, subject,
+        the start of what it says), whether Logos thinks it needs an answer (as mail_needs_reply works it out) and
+        the draft that answers it, if one waits. Only ever to the person themselves, from the copy."""
         boxes = self.boxes_of(person)
         if not boxes:
-            return {"emails": [], "mailboxes": 0}
+            return {"conversations": [], "mailboxes": 0}
         where, args = self._in(boxes)
         rows = self.store.query(f"SELECT * FROM messages WHERE {where} AND folder = 'inbox' AND date >= ? "
                                 "ORDER BY date DESC", args + (iso(now() - timedelta(days=days)),))
         sent, own = self._sent(person), set(self.own(person))
-        open_ = self.store.query("SELECT key, box, reply_to, thread FROM drafts WHERE person = ? AND state IN "
-                                 "('saved','waiting','sending','failed')", (person,))
+        open_ = self._open_drafts(person)
         by_id = {(d["box"], d["reply_to"]): d["key"] for d in open_ if d["reply_to"]}
         by_thread = {(d["box"], d["thread"]): d["key"] for d in open_ if d["thread"]}
-        seen, out = set(), []
+        at, out = {}, []
         for r in rows:
             if r["from_addr"] in own:
                 continue
             key = (r["box"], r["thread"] or norm_subject(r["subject"]) + "|" + r["from_addr"])
-            if key in seen:
+            if key in at:
+                at[key]["count"] += 1
+                at[key]["draft"] = at[key]["draft"] or by_id.get((r["box"], r["id"])) or ""
                 continue
-            seen.add(key)
             f = reply_facts(r, own, sent)
-            if f["suggestion"] == "no":
-                continue
-            out.append({"id": f"{r['box']}:{r['id']}", "from": one_line(r["from_name"] or r["from_addr"] or "", 80),
-                        "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
-                        "suggestion": f["suggestion"],
-                        "draft": by_id.get((r["box"], r["id"])) or (by_thread.get((r["box"], r["thread"])) if r["thread"] else "") or ""})
-        out.sort(key=lambda e: e["suggestion"] != "reply")
-        return {"emails": out[:25], "mailboxes": len(boxes)}
+            at[key] = {"id": f"{r['box']}:{r['id']}", "from": one_line(r["from_name"] or r["from_addr"] or "", 80),
+                       "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
+                       "snippet": one_line(re.sub(r"\s+", " ", new_text(r["body"]) or r["body"] or ""), 160),
+                       "suggestion": f["suggestion"], "count": 1,
+                       "draft": by_id.get((r["box"], r["id"])) or (by_thread.get((r["box"], r["thread"])) if r["thread"] else "") or ""}
+            out.append(at[key])
+        return {"conversations": out[:80], "mailboxes": len(boxes), "days": days}
+
+    def conversation(self, person: str, message_id: Any) -> dict:
+        """One conversation, for the person's own Email page: every email of it oldest first, each as itself (the
+        quoted copies of earlier ones cut off), and the draft that answers it, if one waits."""
+        boxes = self.boxes_of(person)
+        bid, _, rest = str(message_id or "").strip().partition(":")
+        rows = self.store.query("SELECT * FROM messages WHERE box = ? AND id = ?", (bid, rest)) if bid in boxes and rest else []
+        if not rows:
+            raise Refused("That email is no longer in Logos's copy of your mailbox.", "gone")
+        r, own = rows[0], set(self.own(person))
+        msgs = self._thread_rows(r)
+        ids = {x["id"] for x in msgs}
+        draft = next((d["key"] for d in self._open_drafts(person) if d["box"] == r["box"]
+                      and (d["reply_to"] in ids or (r["thread"] and d["thread"] == r["thread"]))), "")
+        def one(x: dict) -> dict:
+            mine = x["folder"] == "sent" or x["from_addr"] in own
+            text = new_text(x["body"]) or x["body"] or ""
+            return {"id": f"{x['box']}:{x['id']}", "date": x["date"], "mine": mine,
+                    "from": one_line(x["from_name"] or x["from_addr"] or "", 80), "address": x["from_addr"] or "",
+                    "to": x["to_addrs"] or "", "cc": x.get("cc_addrs") or "",
+                    "text": text[:PAGE_TEXT], "cut": len(text) > PAGE_TEXT, "attachments": x["attachments"] or ""}
+        return {"id": f"{r['box']}:{r['id']}", "subject": one_line(r["subject"] or "", 200), "inbox": self.address(r["box"]),
+                "messages": [one(x) for x in msgs], "draft": draft}
 
     def draft_view(self, person: str, key: Any) -> dict:
         row = self._draft_row(person, key)
@@ -2161,7 +2191,8 @@ def make_handler(svc: Service):
                 return self._send(400, {"error": "bad request"})
             key = req.get("key")
             calls = {"list": lambda: svc.drafts_list(person),
-                     "inbox": lambda: svc.waiting_for(person),
+                     "inbox": lambda: svc.inbox_view(person),
+                     "read": lambda: svc.conversation(person, req.get("id")),
                      "view": lambda: svc.draft_view(person, key),
                      "edit": lambda: svc.draft_edit(person, key, req.get("version"), req.get("subject"), req.get("text")),
                      "discard": lambda: svc.draft_discard(person, key),

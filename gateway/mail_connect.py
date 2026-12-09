@@ -545,7 +545,7 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
     """Always as the signed-in person themselves: there is no way to name anyone else."""
     person = _user(request)["username"]
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
-    if op not in ("view", "inbox"):        # a list is fresh news too; a change makes the Notifications' copy stale
+    if op not in ("view", "inbox", "read"):        # a list is fresh news too; a change makes the Notifications' copy stale
         request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
     if op in ("send", "send_now", "discard", "undo", "edit"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
@@ -558,9 +558,14 @@ async def handle_outbox(request: web.Request) -> web.Response:
 
 
 async def handle_inbox(request: web.Request) -> web.Response:
-    """GET /api/v2/mail/inbox: your emails that may need an answer (who from, subject, day; never a text), each with
-    the draft that answers it when one waits. The Email page (9 Dec)."""
+    """GET /api/v2/mail/inbox: your recent conversations (who, subject, how it starts), whether each may need an
+    answer, and the draft that answers it when one waits. The Email page (9 Dec). Yours only: read as you."""
     return await _drafts_call(request, "inbox")
+
+
+async def handle_conversation(request: web.Request) -> web.Response:
+    """GET /api/v2/mail/inbox/{id}: one of your conversations, every email of it, and the draft that answers it."""
+    return await _drafts_call(request, "read", id=request.match_info["id"])
 
 
 async def handle_outbox_one(request: web.Request) -> web.Response:
@@ -628,6 +633,7 @@ def register(app: web.Application) -> None:
     app.router.add_put("/api/v2/mail/drafts", require_csrf(handle_drafts))
     app.router.add_get("/api/v2/mail/outbox", handle_outbox)
     app.router.add_get("/api/v2/mail/inbox", handle_inbox)
+    app.router.add_get("/api/v2/mail/inbox/{id}", handle_conversation)
     app.router.add_get("/api/v2/mail/outbox/{key}", handle_outbox_one)
     app.router.add_put("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_edit))
     app.router.add_delete("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_discard))

@@ -1,9 +1,80 @@
-/* Email (9 Dec, email.js): what waits for you. The rows are Settings' own (setting.css). */
-.email-page .email-acts { display: inline-flex; align-items: center; gap: 12px; }
-.email-page .email-pick, .email-page .email-all { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
-.email-page .email-row.done { color: var(--muted); }
-.email-page .email-row.bad .st-short { color: var(--bad-text, var(--bad)); }
-.email-page .email-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.email-page .email-said { margin: 0; min-width: 0; }
-.email-page .email-send { flex: none; margin-left: auto; }
-@media (pointer: coarse) { .email-page .email-pick, .email-page .email-all { width: 26px; height: 26px; } }
+/* Email (9 Dec, email.js): a list of conversations beside the one being read; two screens on a phone. */
+.email-page .em-panes { display: grid; gap: 0; min-width: 0; }
+.email-page .em-panes.both { grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r, 16px);
+  background: var(--surface); height: calc(100dvh - var(--topbar-h, 68px) - 72px); min-height: 420px; overflow: hidden; }
+.email-page .em-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.email-page .em-panes.both .em-side { border-right: 1px solid var(--line); }
+
+.em-tabs { display: flex; gap: 4px; padding: 10px 12px 0; }
+.em-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.em-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.em-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12px; line-height: 20px; text-align: center; }
+.em-bulk { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.em-bulk[hidden] { display: none; }
+.em-all { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; white-space: nowrap; }
+.em-said { flex: 1; min-width: 0; }
+.em-send { margin-left: auto; flex: none; }
+.em-all-box, .em-pick { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+
+.em-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px; }
+.em-item { display: flex; align-items: flex-start; gap: 4px; border-radius: 12px; }
+.em-item + .em-item { margin-top: 2px; }
+.em-item.on { background: var(--accent-soft); }
+.em-item .em-pick { margin: 16px 0 0 8px; }
+.em-open { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 10px 12px; border: 0; border-radius: 12px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.em-open:hover { background: var(--raised); }
+.em-item.on .em-open:hover { background: none; }
+.em-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.em-who { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-when { flex: none; font-size: 12px; }
+.em-subject, .em-snip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-snip { font-size: 13px; }
+.em-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.em-foot:empty { display: none; }
+.em-box { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-chip { flex: none; margin-top: 4px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; white-space: nowrap; }
+.em-chip.draft { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+.em-chip.need { border-color: transparent; background: var(--warn-bg); color: var(--warn-ink); }
+.em-chip.bad { border-color: var(--bad); color: var(--bad); }
+.em-chip.done, .em-chip.maybe { color: var(--muted); }
+.em-none { padding: 24px 12px; }
+.em-settings { display: block; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+
+.em-read { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 16px; }
+.em-pick-one { margin: auto; }
+.em-head { display: flex; align-items: flex-start; gap: 8px; }
+.em-head-text { min-width: 0; }
+.em-title { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.em-sub { margin: 4px 0 0; overflow-wrap: anywhere; }
+.em-back svg { transform: rotate(180deg); }
+.em-msgs { display: grid; gap: 10px; }
+.em-msg { border: 1px solid var(--line); border-radius: 14px; background: var(--ground); min-width: 0; }
+.em-msg.mine { border-style: dashed; }
+.em-msg-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; cursor: pointer; list-style: none; min-width: 0; }
+.em-msg-head::-webkit-details-marker { display: none; }
+.em-msg-who { font-weight: 600; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-msg-when { flex: none; font-size: 12px; }
+.em-msg-peek { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.em-msg[open] .em-msg-peek { display: none; }
+.em-msg p.em-msg-to { margin: -6px 16px 0; font-size: 12px; overflow-wrap: anywhere; }
+.em-text { padding: 12px 16px 16px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; max-width: 76ch; }
+.em-msg p.em-att { margin: 0 16px 12px; font-size: 13px; }
+.em-reply { border: 1px solid var(--accent); border-radius: 14px; padding: 14px 16px 16px; display: grid; gap: 10px; min-width: 0; max-width: 820px; }
+.em-reply-h { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.em-ask { border-color: var(--line); }
+.em-ask-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.em-how { flex: 1 1 220px; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--ground); color: var(--ink); font: inherit; }
+.em-ask-go { min-height: 44px; }
+
+/* A phone, and a narrow window: the list, then the conversation, each the whole screen. */
+@media (max-width: 899px) {
+  .email-page .em-panes { margin: 0 -8px; }
+  .em-read { padding: 4px 8px 24px; overflow: visible; }
+  .em-list { overflow: visible; padding: 6px 0; }
+  .em-open { min-height: 64px; }
+  .em-tabs { padding: 0 0 4px; }
+  .em-bulk { padding: 8px 4px; }
+  .em-all-box, .em-pick { width: 24px; height: 24px; }
+  .em-text { padding: 10px 14px 14px; }
+}
+.em-read > * { flex: none; }

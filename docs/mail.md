@@ -250,18 +250,25 @@ it, not the agent's instructions.
   the draft; what the agent is told), with made-up Graph, IMAP and SMTP: no test talks to a mail
   provider. Screen check: `tests/ui/checks/mail_send.mjs`.
 
-## The Email page (9 Dec 2026)
+## The Email page (9 Dec 2026, Beta)
 
-`#/email`, in the side menu and the phone's screens: what waits for the person, whichever agent drafted it.
+`#/email`, in the side menu and the phone's screens: the person's own mail as a mail page (`gateway/ui/email.js`).
 
-- **To send**: the drafts, each with Open (the same sheet as everywhere) and a tick; one Send for the ticked ones.
-  Each is sent exactly as it reads then and still waits its "Wait before sending" with Undo. One that needs a
-  second look (a new address, changed meanwhile, no permission to send) is not sent: it stays, to open.
-- **May need a reply**: `GET /api/v2/mail/inbox` (the mail service's `waiting_for`, worked out as
-  `mail_needs_reply` is): who from, subject and day, never a text, with the draft that answers it when one waits,
-  else "Draft a reply", which asks the person's agent in its chat.
+- **The list**: conversations, one row each (who, subject, how it starts, when, and a mark: Draft ready, New email
+  ready, Needs a reply, May need a reply, Sending at…). *Needs you* holds the drafts to send and the emails that may
+  need an answer (worked out as `mail_needs_reply` does); *Inbox* the last two weeks; *Sent* what left in the last day.
+- **The conversation**, beside the list (a second screen on a phone, `#/email/c/<id>`): every email of it as it
+  reads, the newest open, the quoted copies of earlier ones cut off. Under it the draft that answers it, in the same
+  editor as the sheet (`draftPane` in `mail-outbox.js`): change, discard, Send, Undo. With no draft: "Ask <agent> to
+  draft a reply", with a line for what to say, which asks the person's agent in its chat.
+- **Several at once**: tick drafts in the list, one Send. Each is sent exactly as it reads then and still waits its
+  "Wait before sending". One that needs a second look (a new address, changed meanwhile, no permission to send) is
+  not sent: it stays, to open.
+- **Where it comes from**: `GET /api/v2/mail/inbox` and `/api/v2/mail/inbox/{id}` (the mail service's `inbox_view`
+  and `conversation`), asked as the signed-in person with their own token, from the service's copy of their own
+  mailboxes only. Private senders are not in that copy, so they are not here either.
 
-Other kinds of messages can join this list later. The inboxes and their switches stay in Settings › Email.
+Other kinds of messages can join the list later. The inboxes and their switches stay in Settings › Email.
 
 ## Connecting a mailbox
 

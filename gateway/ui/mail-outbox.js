@@ -74,9 +74,19 @@ export function outboxGroup(d, { reconnect, openKey = '' }) {
 // `reconnect(inbox)`: start the sign-in that lets an Outlook mailbox send (only the Email page can; elsewhere the note
 // points there).
 export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [] } = {}) {
+  let pane = null;
+  const slot = h('div', { class: 'mail-draft-slot' });
+  const close = sheet({ title: 'Draft reply', body: slot, onClose: () => { if (pane) pane.stop(); onClose(); } });
+  pane = draftPane(key, { close, reconnect, boxes });
+  slot.append(pane.node);
+}
+
+// The same draft, drawn in a place of the caller's (the Email page shows it under the conversation it answers).
+// `close()`: the draft is done with here (discarded, sent and acknowledged, gone): the caller draws itself again.
+// `inline`: no Close buttons of its own. Returns { node, stop } (stop(): the caller took it off the page).
+export function draftPane(key, { close = () => {}, reconnect = null, boxes = [], inline = false } = {}) {
   const body = h('div', { class: 'mail-draft st-form' }, h('p', { class: 'when' }, 'Opening your draft…'));
   let closed = false, tick = null;
-  const close = sheet({ title: 'Draft reply', body, onClose: () => { closed = true; clearInterval(tick); onClose(); } });
   const gone = (text) => body.replaceChildren(h('p', { class: 'none mail-draft-gone', role: 'status' }, text),
     h('div', { class: 'mail-draft-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Close')));
 
@@ -195,10 +205,10 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
       busy(true);
       const end = Date.now() + left * 1000;
       const at = clock(end / 1000);
-      actions.replaceChildren(h('button', { type: 'button', class: 'btn quiet mail-draft-close', onclick: () => close() }, 'Close'), undo, sendNow);
+      actions.replaceChildren(...[inline ? null : h('button', { type: 'button', class: 'btn quiet mail-draft-close', onclick: () => close() }, 'Close'), undo, sendNow].filter(Boolean));
       const step = () => {
         const s = Math.round((end - Date.now()) / 1000);
-        msg.textContent = s > 60 ? `Sending at ${at}. You can close this: it waits in “Drafts to send” until then.` : s > 0 ? `Sending in ${s} s…` : 'Sending…';
+        msg.textContent = s > 60 ? (inline ? `Sending at ${at}.` : `Sending at ${at}. You can close this: it waits in “Drafts to send” until then.`) : s > 0 ? `Sending in ${s} s…` : 'Sending…';
         if (s <= 0) { clearInterval(tick); undo.disabled = sendNow.disabled = true; settle(); }
       };
       tick = setInterval(step, 1000);
@@ -231,6 +241,7 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
     else if (v.state === 'sending') { busy(true); msg.textContent = 'Sending…'; settle(); }
   }
   show();
+  return { node: body, stop: () => { closed = true; clearInterval(tick); } };
 }
 
 // The chat's own line (4 Dec): while a reply this agent saved waits in your Drafts, the conversation with it says so

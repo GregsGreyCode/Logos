@@ -322,18 +322,25 @@ def test_build_reads_the_switch_and_the_scope(tmp_path):
     assert [s.drafts_state("alex", b) for b in (G, G2, B)] == ["reconnect", "off", "on"]
 
 
-def test_what_waits_for_the_person_is_names_and_subjects_with_the_draft_that_answers(svc):
-    """The Email page (9 Dec): the emails that may need an answer, never a text, each with its waiting draft."""
+def test_the_persons_email_page_lists_conversations_and_opens_one_with_its_draft(svc):
+    """The Email page (9 Dec): the person's recent conversations, and one of them in full with its waiting draft."""
     svc.store.put([{**row("o:20", thread="keys", frm="sam@example.org", subject="Keys for the weekend?",
                           body="Could you leave the keys with me on Friday?", to="alex@hotmail.example", hours=1),
                     "person": "alex", "box": G}])
-    out = svc.waiting_for("alex")
-    mine = [e for e in out["emails"] if e["id"] == f"{G}:o:20"]
+    out = svc.inbox_view("alex")
+    mine = [e for e in out["conversations"] if e["id"] == f"{G}:o:20"]
     assert out["mailboxes"] == 1 and len(mine) == 1 and mine[0]["draft"] == "" and mine[0]["inbox"] == "alex@hotmail.example"
-    assert all(set(e) == {"id", "from", "subject", "date", "inbox", "suggestion", "draft"} for e in out["emails"])
-    assert "keys with me" not in json.dumps(out)
+    assert mine[0]["snippet"].startswith("Could you leave the keys") and mine[0]["suggestion"] in ("reply", "maybe", "no")
     svc.mail_save_draft("alex", f"{G}:o:20", "Yes, Friday is fine.\nAlex")
     key = svc.drafts_list("alex")["drafts"][0]["key"]
-    assert [e["draft"] for e in svc.waiting_for("alex")["emails"] if e["id"] == f"{G}:o:20"] == [key]
-    assert not any(e["inbox"] == "alex@hotmail.example" for e in svc.waiting_for("robin")["emails"])
-    assert svc.waiting_for("nobody") == {"emails": [], "mailboxes": 0}
+    assert [e["draft"] for e in svc.inbox_view("alex")["conversations"] if e["id"] == f"{G}:o:20"] == [key]
+    conv = svc.conversation("alex", f"{G}:o:20")
+    assert conv["draft"] == key and conv["subject"] == "Keys for the weekend?" and conv["inbox"] == "alex@hotmail.example"
+    assert [m["text"] for m in conv["messages"]] == ["Could you leave the keys with me on Friday?"] and conv["messages"][0]["mine"] is False
+    both = svc.conversation("alex", f"{G}:o:2")["messages"]              # the clerk's email and Alex's own answer
+    assert sorted(m["mine"] for m in both) == [False, True]
+    # Only their own: another person's inbox is neither listed nor opened.
+    assert not any(e["inbox"] == "alex@hotmail.example" for e in svc.inbox_view("robin")["conversations"])
+    with pytest.raises(ms.Refused, match="no longer in Logos's copy"):
+        svc.conversation("robin", f"{G}:o:20")
+    assert svc.inbox_view("nobody") == {"conversations": [], "mailboxes": 0}
