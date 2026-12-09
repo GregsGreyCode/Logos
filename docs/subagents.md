@@ -18,6 +18,10 @@ tool; Logos decides whether an agent has it and how far it goes.
 ## What Logos does now
 
 - **Off for every agent** (`delegation` among the disabled tool groups).
+- **The switch** is on the agent's Settings page, under Model: **Sub-agents**, shown to whoever manages Logos and to
+  no one else (a household admin or the agent's own person neither sees nor sets it). It is in use after the
+  restart the page offers. A `subagents:` line in a `.local.yaml` on the machine comes first and shows the switch
+  as fixed.
 - `subagents: true` in an agent's definition turns it on with Logos's limits (`SUBAGENTS` in
   `gateway/agent_runtime.py`): two at a time, three in one turn, 20 model calls each, stopped after ten minutes
   without progress, one level only.

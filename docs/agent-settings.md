@@ -11,6 +11,9 @@ Routines · Settings) or the **Settings** button on its Routines page. The addre
 | Model | The model on the local model server (llama-swap, or LM Studio) and its context window | The model must be on that server (its list is read, nothing is loaded); the window one of 16k, 32k, 64k, 94k, 128k and within what the model takes; asks first when the model is not loaded (a second model in graphics memory). On LM Studio a window larger than the loaded one means a reload, which pauses the agents that share it; on llama-swap the window is fixed by llama-swap's own config and Logos sends none. Notes a small window and a model that cannot see photos (`model.vision` is kept with the choice); the brain-stays-local rule still applies |
 | Chat | Its name; "show what it heard" (the text of each voice note before the answer, `voice_echo`); its name at the house speaker (`speaker_name`, waking to "Hey <name>"); "Think before answering at the speaker" (`speaker_think`, used at once, no restart) | Name: 1-40 ordinary characters, not what another agent or a person is called. Speaker name: one or two words of letters, not a wake word another agent has nor a person's name. Its speaker voice stays in Settings › Speaker (linked). A new name is used at once (see "Agents renaming themselves") |
 
+Under Model, whoever manages Logos (and no one else) also has **Sub-agents** (`subagents`, off by default; see
+[subagents.md](subagents.md)).
+
 One more lives on another page: **Calendar events from email** (C6, `mail: {calendar: true}`), in
 Settings › Email, for an agent that reads its person's mail and has their calendar. Only that person, whoever
 manages Logos, or an admin of the agent's household may change it (not another owner of a shared agent). Flipping the

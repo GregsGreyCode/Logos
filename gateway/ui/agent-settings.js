@@ -173,7 +173,7 @@ export async function agentSettingsView(root, name) {
   // The kind of change only, never the new text (gateway/agent_settings.py changes). Its other people are told too
   // (permission_notices.agent_change).
   const WHAT = { soul: 'Instructions', model: 'Model', display_name: 'Name', speaker_name: 'Name at the speaker',
-    voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Calendar events from email' };
+    voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Calendar events from email', subagents: 'Sub-agents' };
   const changeText = (r) => (r.action === 'stop' ? 'Stopped' : r.action === 'start' ? 'Started'
     : [...new Set((r.what || []).map((k) => WHAT[k] || 'Settings'))].join(', ') || 'Settings');
   const changeMeta = (r) => [when(r.ts), r.by_name || r.by ? `by ${r.by_name || r.by}` : ''].filter(Boolean).join(' · ');
@@ -266,7 +266,19 @@ export async function agentSettingsView(root, name) {
   }
   paintModel();
   fillWindows();
-  const model = group('Model', { label: 'Model', cls: 'agent-model', after: modelNote }, modelRow, windowRow);
+  // Sub-agents (9 Dec; docs/subagents.md): shown to whoever manages Logos only (the server sends it to no one else).
+  // Off unless switched on; in use after the restart, like the model.
+  let subRow = null;
+  if (v.subagents) {
+    const subSw = toggle({ id: 'agent-subagents', label: 'Sub-agents', checked: !!v.subagents.value, disabled: !!v.subagents.locked,
+      onChange: async (on) => { if (!await put({ subagents: on }, subRow)) subSw.input.checked = !on; } });
+    if (v.subagents.locked) subSw.input.dataset.off = '1';
+    subRow = setRow({ title: 'Sub-agents', labelFor: 'agent-subagents', short: 'Helpers it starts for part of a task.', cls: 'agent-subagents-row',
+      keep: v.subagents.locked ? [v.subagents.locked] : [], control: subSw,
+      more: ['Two at a time, three in a turn, 20 model requests each. They wait behind people and the house speaker.',
+        'A turn that uses them takes longer.'] });
+  }
+  const model = group('Model', { label: 'Model', cls: 'agent-model', after: modelNote }, modelRow, windowRow, ...(subRow ? [subRow] : []));
 
   // ── Chat ──────────────────────────────────────────────────────────────────────────────────
   const c = v.chat;

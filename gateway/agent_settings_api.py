@@ -101,7 +101,7 @@ def locked(runtime: Any, name: str) -> Dict[str, str]:
         if not isinstance(data, dict):
             continue
         why = f"Set on this machine in agents/{local.name}, which comes first."
-        for key in CHAT_KEYS:
+        for key in (*CHAT_KEYS, "subagents"):
             if key in data:
                 out[key] = why
         if "speaker_wake" in data:
@@ -309,8 +309,10 @@ def set_names(runtime: Any, name: str, plain: Mapping[str, Any], current: Mappin
     return changed
 
 
-def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: Optional[dict]) -> dict:
-    """Everything the Settings page shows for one agent. Blocking."""
+def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: Optional[dict],
+                  manager: bool = False) -> dict:
+    """Everything the Settings page shows for one agent. Blocking. ``manager``: for whoever manages Logos, who also
+    sees the Sub-agents switch (9 Dec; docs/subagents.md)."""
     from gateway import agent_runtime as ar, wake_host
     env = runtime.env
     agent, plain = runtime.load(name), runtime.load(name, settings=False)
@@ -347,14 +349,17 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
                   "server_up": models is not None, "choices": S.model_choices(models) if models is not None else [],
                   "context_choices": list(S.CONTEXT_CHOICES)},
         "chat": chat,
+        **({"subagents": {"value": agent.get("subagents") is True, "default": plain.get("subagents") is True,
+                          "locked": lock.get("subagents")}} if manager else {}),
         "mail_calendar": mail_calendar_view(runtime, name),
         "pending": S.pending(env, name),
     }
 
 
 def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Optional[dict],
-           people: Optional[Mapping[str, str]] = None, admin: bool = False) -> dict:
-    """Check every change in ``body`` first, then keep them all. Blocking. ``admin``: ``by`` manages Logos.
+           people: Optional[Mapping[str, str]] = None, admin: bool = False, manager: bool = False) -> dict:
+    """Check every change in ``body`` first, then keep them all. Blocking. ``admin``: ``by`` manages Logos or is an
+    admin of the agent's household. ``manager``: ``by`` manages Logos (the Sub-agents switch is theirs alone).
 
     Returns {"changed": [...], "warnings": [...]} or, when a warning must be agreed to and
     ``body.confirm`` is not set, {"confirm": [...warnings]} with nothing kept."""
@@ -411,6 +416,18 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
             new.pop("speaker_think", None)
         else:
             new["speaker_think"] = body["speaker_think"]
+    if "subagents" in body:
+        # Sub-agents hold the one shared model for a long turn, so not every person an agent belongs to may turn
+        # them on: whoever manages Logos only. The limits stay Logos's own (agent_runtime.SUBAGENTS).
+        if not manager:
+            raise S.Invalid("Only whoever manages Logos can change this.")
+        refuse_locked("subagents")
+        if not isinstance(body["subagents"], bool):
+            raise S.Invalid("Sub-agents is on or off.")
+        if body["subagents"] == (plain.get("subagents") is True):
+            new.pop("subagents", None)
+        else:
+            new["subagents"] = body["subagents"]
     if "mail_calendar" in body:
         # C6, from Settings › Email: the person whose mail it is, whoever manages Logos or an admin of the agent's
         # household (``admin``; not another owner of a shared agent: it is about that person's mail).
@@ -518,7 +535,7 @@ async def handle_settings(request: web.Request) -> web.Response:
         models = await asyncio.to_thread(listing, runtime, definition)
         cache[base] = (time.monotonic(), models)
     if request.method == "GET":
-        view = await asyncio.to_thread(settings_view, runtime, name, owners, models)
+        view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_admin(user, "agents_all"))
         return web.json_response({**view, "apply": apply_view(jobs.get(name))})
     if (jobs.get(name) or {}).get("state") in RUNNING:
         return _err(409, "restarting", "The agent is restarting. Change it again once it is back.")
@@ -533,7 +550,8 @@ async def handle_settings(request: web.Request) -> web.Response:
     was_pending = await asyncio.to_thread(S.pending, runtime.env, name)
     try:
         done = await asyncio.to_thread(change, runtime, name, body, user["username"], models, people,
-                                       rbac.is_admin(user, "agents_all", household=request.get("agent_household")))
+                                       rbac.is_admin(user, "agents_all", household=request.get("agent_household")),
+                                       rbac.is_admin(user, "agents_all"))
     except S.Invalid as e:
         return _err(400, "invalid", str(e))
     if "confirm" in done:
@@ -550,7 +568,7 @@ async def handle_settings(request: web.Request) -> web.Response:
         only_names = set(done["changed"]) <= set(agent_rename.NAME_KEYS)
         await agent_rename.apply_live(request.app, runtime, name, before, by=user["username"],
                                       mark_applied=only_names and not was_pending)
-    view = await asyncio.to_thread(settings_view, runtime, name, owners, models)
+    view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_admin(user, "agents_all"))
     return web.json_response({**view, "apply": apply_view(jobs.get(name)), "changed": done["changed"], "warnings": done["warnings"]})
 
 

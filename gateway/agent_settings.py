@@ -42,7 +42,8 @@ HISTORY_KEEP = 20
 DISPLAY_NAME_MAX = 40
 #: The only keys settings.yaml may set. Anything else in the file is ignored, so an edit there can
 #: never reach owners, policy, providers, budgets or anything secret.
-ALLOWED = ("display_name", "voice_echo", "speaker_name", "speaker_wake", "speaker_think")
+#: ``subagents`` (9 Dec): only whoever manages Logos may set it (gateway/agent_settings_api.py), and only true or false.
+ALLOWED = ("display_name", "voice_echo", "speaker_name", "speaker_wake", "speaker_think", "subagents")
 #: Read by Logos on every turn, not by the agent's sandbox: changing them needs no restart.
 LIVE_KEYS = ("speaker_think",)
 MODEL_KEYS = ("default", "context_length", "vision")
@@ -95,6 +96,8 @@ def _clean(data: Any) -> dict:
     if not isinstance(data, dict):
         return {}
     out = {k: data[k] for k in ALLOWED if k in data}
+    if not isinstance(out.get("subagents", False), bool):
+        out.pop("subagents")
     model = data.get("model")
     if isinstance(model, dict):
         m = {k: model[k] for k in MODEL_KEYS if k in model}

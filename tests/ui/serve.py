@@ -790,7 +790,8 @@ FAKE['/api/v2/agents/gary/settings'] = {'name': 'gary', 'display_name': "Gary's 
             'choices': [{'id': 'qwen/qwen3.6-35b-a3b', 'vision': True, 'max_context': 262144, 'loaded': True, 'loaded_context': 96512},
                         {'id': 'google/gemma-3-12b', 'vision': True, 'max_context': 131072, 'loaded': False, 'loaded_context': None}]},
   'chat': {'display_name': {'value': "Gary's agent", 'default': "Gary's agent", 'locked': None},
-           'voice_echo': {'value': False, 'default': False, 'locked': None}}}
+           'voice_echo': {'value': False, 'default': False, 'locked': None}},
+  'subagents': {'value': False, 'default': False, 'locked': None}}
 # The Household agent's settings too (one agent bar, 28 Nov: switching agent on Settings keeps you on Settings).
 FAKE['/api/v2/agents/household/settings'] = {**FAKE['/api/v2/agents/gary/settings'], 'name': 'household', 'display_name': 'Household agent', 'shared': True,
   'chat': {'display_name': {'value': 'Household agent', 'default': 'Household agent', 'locked': None},
@@ -1769,6 +1770,7 @@ class H(http.server.BaseHTTPRequestHandler):
             out = json.loads(json.dumps(FAKE['/api/v2/agents/gary/settings']))
             if 'soul' in body: out['soul'].update(text=body['soul'], custom=True)
             if 'voice_echo' in body: out['chat']['voice_echo']['value'] = bool(body['voice_echo'])
+            if 'subagents' in body and 'subagents' in out: out['subagents']['value'] = bool(body['subagents'])
             if 'speaker_think' in body:
                 if body['speaker_think'] not in ('asked', 'always'):
                     return self.send(400, json.dumps({'error': 'invalid', 'message': 'Think before answering is Only when asked or Always.'}).encode(), 'application/json')

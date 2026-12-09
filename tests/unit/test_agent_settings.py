@@ -568,3 +568,25 @@ def test_a_chosen_name_is_the_chat_name_too_over_one_fixed_in_the_definition(rep
     assert mh.agent_display_name(r.load("alpha", settings=False)) == "Fixed \U0001F916"
     (repo / "agents" / "alpha.local.yaml").write_text('matrix:\n  display_name: "By hand"\n')
     assert mh.agent_display_name(r.load("alpha")) == "By hand"                        # a hand edit on the machine wins
+
+
+def test_sub_agents_are_switched_on_by_whoever_manages_logos_only(client, env):
+    """9 Dec: Settings has a Sub-agents switch. The person an agent belongs to neither sees nor sets it; whoever
+    manages Logos does, and the choice reaches the agent's definition (so its config at the next restart)."""
+    make, r, who, *_ = client
+    (s, seen), (s2, out) = call(make, ("GET", "/api/v2/agents/alpha/settings", None),
+                                ("PUT", "/api/v2/agents/alpha/settings", {"subagents": True}))
+    assert s == 200 and "subagents" not in seen
+    assert s2 == 400 and "manages Logos" in out["message"] and S.overlay(env, "alpha") == {}
+    who["role"] = "admin"
+    (s, seen), (s2, bad), (s3, out) = call(make, ("GET", "/api/v2/agents/alpha/settings", None),
+                                           ("PUT", "/api/v2/agents/alpha/settings", {"subagents": "yes"}),
+                                           ("PUT", "/api/v2/agents/alpha/settings", {"subagents": True}))
+    assert seen["subagents"] == {"value": False, "default": False, "locked": None}
+    assert s2 == 400 and s3 == 200 and out["changed"] == ["subagents"] and out["pending"] is True
+    assert out["subagents"]["value"] is True and r.load("alpha")["subagents"] is True
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"subagents": False}))
+    assert s == 200 and "subagents" not in S.overlay(env, "alpha") and r.load("alpha").get("subagents") is not True
+    # A hand-edited settings file cannot set anything but true or false.
+    S.save_overlay(env, "alpha", {"subagents": "true"})
+    assert "subagents" not in S.overlay(env, "alpha")

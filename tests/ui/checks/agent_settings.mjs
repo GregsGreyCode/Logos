@@ -74,6 +74,14 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await page.locator('.fs-discard button[type=submit]').click(); await page.waitForTimeout(300);
   ok(await nameSheet.count() === 0 && !puts().some((r) => r.includes('Something else')), `${label}: Discard closes it, nothing saved`);
 
+  // Sub-agents (9 Dec): a switch in the Model group, off, for whoever manages Logos (the server sends it to no one else).
+  const sub = page.locator('.agent-model .st-row.agent-subagents-row');
+  ok(await sub.count() === 1 && !(await page.locator('#agent-subagents').isChecked()), `${label}: Sub-agents is a row under Model, off`);
+  await page.locator('label.switch:has(#agent-subagents)').click(); await page.waitForTimeout(500);
+  ok(puts().at(-1).includes('"subagents":true') && await page.locator('#agent-subagents').isChecked(), `${label}: turning it on saves it`);
+  await page.locator('label.switch:has(#agent-subagents)').click(); await page.waitForTimeout(500);
+  ok(puts().at(-1).includes('"subagents":false'), `${label}: and off again`);
+
   // A switch: saved at once; it waits for the restart, so the banner comes.
   const before = puts().length;
   await page.locator('label.switch:has(#chat-echo)').click(); await page.waitForTimeout(500);
