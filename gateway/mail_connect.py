@@ -563,6 +563,13 @@ async def handle_inbox(request: web.Request) -> web.Response:
     return await _drafts_call(request, "inbox")
 
 
+async def handle_needs(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/inbox/{id}/needs {needs: bool}: say an email needs no reply (false), or take that back
+    (true). Kept in Logos only: nothing in the mailbox changes."""
+    b = await _body(request)
+    return await _drafts_call(request, "needs", id=request.match_info["id"], needs=b.get("needs"))
+
+
 async def handle_conversation(request: web.Request) -> web.Response:
     """GET /api/v2/mail/inbox/{id}: one of your conversations, every email of it, and the draft that answers it."""
     return await _drafts_call(request, "read", id=request.match_info["id"])
@@ -649,6 +656,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/mail/search", handle_search)
     app.router.add_post("/api/v2/mail/outbox", handle_write)
     app.router.add_get("/api/v2/mail/inbox/{id}", handle_conversation)
+    app.router.add_post("/api/v2/mail/inbox/{id}/needs", require_csrf(handle_needs))
     app.router.add_get("/api/v2/mail/outbox/{key}", handle_outbox_one)
     app.router.add_put("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_edit))
     app.router.add_delete("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_discard))

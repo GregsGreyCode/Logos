@@ -121,3 +121,4 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
   .em-read.conv .mail-draft > .mail-draft-actions { order: 4; }
   .em-read.conv .mail-draft > label[for="mail-draft-text"] { display: none; }
 }
+.em-head > .em-needs { flex: none; margin-left: auto; align-self: center; }

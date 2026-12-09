@@ -1180,6 +1180,10 @@ class Service:
         self.adopt()
         # E3 step 1: the drafts each agent saved (when, where; never their text), for the daily limit.
         self.store.execute("CREATE TABLE IF NOT EXISTS drafts_saved (agent TEXT, box TEXT, at TEXT, reply_to TEXT)")
+        # 9 Dec: emails a person said need no reply (the Email page). Kept here only: nothing in the mailbox changes.
+        # It is the conversation's newest email that is set aside, so a later one in it is weighed afresh.
+        self.store.execute("CREATE TABLE IF NOT EXISTS no_reply (person TEXT, box TEXT, id TEXT, at TEXT, "
+                           "PRIMARY KEY (person, box, id))")
         # E3 step 2: the drafts a person can send from Logos: where each is (``ref``: the mailbox's own id for it), who
         # it was to and its subject when saved (for the list), and how far it got. Never its text: that is read from
         # the mailbox each time.
@@ -1443,6 +1447,7 @@ class Service:
         inbox_rows = self.store.query(f"SELECT * FROM messages WHERE {where} AND folder = 'inbox' AND date >= ? "
                                       "ORDER BY date DESC", args + (iso(now() - timedelta(days=days)),))
         sent, own = self._sent(person), set(self.own(person))
+        aside = self._set_aside(person)
         seen, out, left = set(), [], {}
         for r in inbox_rows:
             if r["from_addr"] in own:
@@ -1452,6 +1457,8 @@ class Service:
                 continue
             seen.add(key)
             f = reply_facts(r, own, sent)
+            if f["suggestion"] != "no" and (r["box"], r["id"]) in aside:
+                f = {**f, "suggestion": "no", "why": "your person said it needs no reply"}
             if f["suggestion"] == "no":
                 left[f["why"]] = left.get(f["why"], 0) + 1
                 continue
@@ -1821,6 +1828,23 @@ class Service:
         return self.store.query("SELECT key, box, reply_to, thread FROM drafts WHERE person = ? AND state IN "
                                 "('saved','waiting','sending','failed')", (person,))
 
+    def _set_aside(self, person: str) -> set:
+        return {(r["box"], r["id"]) for r in self.store.query("SELECT box, id FROM no_reply WHERE person = ?", (person,))}
+
+    def needs_set(self, person: str, message_id: Any, needs: Any) -> dict:
+        """The person says an email needs no reply (``needs`` false), or takes that back (true). Their own mail only."""
+        bid, _, rest = str(message_id or "").strip().partition(":")
+        if bid not in self.boxes_of(person) or not rest or not isinstance(needs, bool) or \
+                not self.store.query("SELECT id FROM messages WHERE box = ? AND id = ?", (bid, rest)):
+            raise Refused("That email is not one of yours, or 'needs' is not true or false.")
+        if needs:
+            self.store.execute("DELETE FROM no_reply WHERE person = ? AND box = ? AND id = ?", (person, bid, rest))
+        else:
+            self.store.execute("INSERT OR REPLACE INTO no_reply (person, box, id, at) VALUES (?, ?, ?, ?)",
+                               (person, bid, rest, iso(now())))
+        self.log(f"person:{person} needs_reply {'back' if needs else 'set aside'}")
+        return {"ok": True, "needs": needs}
+
     def inbox_view(self, person: str, days: int = 14) -> dict:
         """The person's own Email page (9 Dec): their recent conversations, newest first, one line each (who, subject,
         the start of what it says), whether Logos thinks it needs an answer (as mail_needs_reply works it out) and
@@ -1833,6 +1857,7 @@ class Service:
                                 "ORDER BY date DESC", args + (iso(now() - timedelta(days=days)),))
         sent, own = self._sent(person), set(self.own(person))
         open_ = self._open_drafts(person)
+        aside = self._set_aside(person)
         by_id = {(d["box"], d["reply_to"]): d["key"] for d in open_ if d["reply_to"]}
         by_thread = {(d["box"], d["thread"]): d["key"] for d in open_ if d["thread"]}
         at, out = {}, []
@@ -1849,7 +1874,9 @@ class Service:
             at[key] = {"id": f"{r['box']}:{r['id']}", "from": one_line(r["from_name"] or r["from_addr"] or "", 80),
                        "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
                        "snippet": one_line(re.sub(r"\s+", " ", new_text(r["body"]) or r["body"] or ""), 160),
-                       "suggestion": f["suggestion"], "count": 1, "unread": bool(r["unread"]),
+                       "suggestion": "no" if (r["box"], r["id"]) in aside else f["suggestion"],
+                       **({"set_aside": True, "was": f["suggestion"]} if (r["box"], r["id"]) in aside and f["suggestion"] != "no" else {}),
+                       "count": 1, "unread": bool(r["unread"]),
                        "draft": by_id.get((r["box"], r["id"])) or (by_thread.get((r["box"], r["thread"])) if r["thread"] else "") or ""}
             out.append(at[key])
         return {"conversations": out[:80], "mailboxes": len(boxes), "days": days}
@@ -2325,6 +2352,7 @@ def make_handler(svc: Service):
                      "edit": lambda: svc.draft_edit(person, key, req.get("version"), req.get("subject"), req.get("text"),
                                                     req.get("to"), req.get("cc")),
                      "search": lambda: svc.search(person, req.get("q")),
+                     "needs": lambda: svc.needs_set(person, req.get("id"), req.get("needs")),
                      "write": lambda: svc.draft_write(person, req.get("id"), req.get("text"), req.get("subject"),
                                                       req.get("to"), req.get("cc"), req.get("inbox"), req.get("reply_all")),
                      "discard": lambda: svc.draft_discard(person, key),

@@ -323,3 +323,11 @@ already copied (kept per person before) is given to that mailbox, with when it w
 and an Outlook mailbox keeps Microsoft's rotated token (`outlook-<person>.token` becomes
 `outlook-<id>.token`). The agents get `mail_thread` with the new sandbox rule, so each mail agent
 is restarted by the deploy.
+
+### No reply needed (9 Dec 2026)
+
+An open conversation that Logos thinks needs (or may need) a reply has **No reply needed**. It then leaves Needs
+you, shows "No reply needed" in the Inbox, and your agent's `mail_needs_reply` leaves it out too. **Mark as
+needing a reply** takes it back. Kept in Logos only (`no_reply` table; `POST /api/v2/mail/inbox/{id}/needs`):
+nothing in the mailbox changes. It is the conversation's newest email that is set aside, so a later email in it is
+weighed afresh.

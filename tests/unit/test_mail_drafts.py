@@ -358,3 +358,22 @@ def test_a_draft_says_when_its_person_has_answered_since(svc):
                           to="sam@example.org"), "person": "alex", "box": G, "date": later}])
     assert svc.drafts_list("alex")["drafts"][0]["answered"] is True
     assert [c["suggestion"] for c in svc.inbox_view("alex")["conversations"] if c["id"] == f"{G}:o:40"] == ["no"]
+
+
+def test_a_person_says_an_email_needs_no_reply_and_takes_it_back(svc):
+    """9 Dec: set aside in Logos only; the Email page and the agent's list both leave it; a later email is weighed afresh."""
+    svc.store.put([{**row("o:40", thread="keys2", frm="sam@example.org", subject="Could you bring the keys?",
+                          body="Could you bring the keys on Friday? Can you confirm?", to="alex@hotmail.example", hours=1),
+                    "person": "alex", "box": G}])
+    one = lambda: [e for e in svc.inbox_view("alex")["conversations"] if e["id"] == f"{G}:o:40"][0]
+    asked = lambda: [e["id"] for e in svc.mail_needs_reply("alex")["emails"]] if "emails" in svc.mail_needs_reply("alex") else None
+    was = one()["suggestion"]
+    assert was in ("reply", "maybe") and "set_aside" not in one()
+    assert svc.needs_set("alex", f"{G}:o:40", False) == {"ok": True, "needs": False}
+    assert one()["suggestion"] == "no" and one()["set_aside"] is True and one()["was"] == was
+    assert f"{G}:o:40" not in json.dumps(svc.mail_needs_reply("alex"))
+    svc.needs_set("alex", f"{G}:o:40", True)
+    assert one()["suggestion"] == was and "set_aside" not in one()
+    for who, mid, needs in (("robin", f"{G}:o:40", False), ("alex", f"{G}:nothing", False), ("alex", f"{G}:o:40", "no")):
+        with pytest.raises(ms.Refused):
+            svc.needs_set(who, mid, needs)

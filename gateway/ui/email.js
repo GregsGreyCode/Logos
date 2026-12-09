@@ -119,7 +119,7 @@ export function emailView(root, rest) {
     bulk.hidden = !bulk.children.length;
     listBox.replaceChildren(...(list.length ? list.map((it) => {
       const x = it.draft;
-      const chip = !x ? (it.conv.suggestion === 'reply' ? ['Needs a reply', 'need'] : it.conv.suggestion === 'maybe' ? ['May need a reply', 'maybe'] : null)
+      const chip = !x ? (it.conv.suggestion === 'reply' ? ['Needs a reply', 'need'] : it.conv.suggestion === 'maybe' ? ['May need a reply', 'maybe'] : it.conv.set_aside ? ['No reply needed', 'done'] : null)
         : x.state === 'sent' ? [`Sent ${ago(x.sent).toLowerCase()}`, 'done'] : x.state === 'waiting' ? [x.due ? `Sending at ${clock(x.due)}` : 'Sending…', 'wait'] : x.state === 'sending' ? ['Sending…', 'wait']
           : x.state === 'failed' ? ['Not sent', 'bad'] : x.answered ? ['You replied since', 'done'] : [x.new_email ? 'New email ready' : 'Draft ready', 'draft'];
       const tick = x && READY.has(x.state) && !x.answered ? h('input', { type: 'checkbox', class: 'em-pick', 'aria-label': `Send: ${x.subject || 'no subject'}, to ${x.to || 'nobody yet'}`, ...(picked.has(x.key) ? { checked: '' } : {}),
@@ -167,9 +167,9 @@ export function emailView(root, rest) {
     shown = sel;
     if (pane) { pane.stop(); pane = null; }
     readBox.classList.remove('conv');
-    const head = (subject, sub) => h('header', { class: 'em-head' },
+    const head = (subject, sub, tool = null) => h('header', { class: 'em-head' },
       wide() ? null : h('button', { type: 'button', class: 'icon-btn em-back', 'aria-label': 'Back to the list', onclick: back }, icon(ICONS.chevron)),
-      h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title' }, subject || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null));
+      h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title' }, subject || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null), tool);
     if (!sel) { readBox.replaceChildren(h('p', { class: 'when em-pick-one' }, query || items(d)[tabOf(items(d))].length ? 'Pick an email to read it.' : '')); return; }
     if (sel === 'n/new') { readBox.replaceChildren(head('New email'), compose(d)); return; }
     const [kind, id] = [sel.slice(0, 1), sel.slice(2)];
@@ -226,7 +226,18 @@ export function emailView(root, rest) {
     const scroller = h('div', { class: 'em-msgs' }, ...cards);
     if (reply) reply.classList.add('docked');
     readBox.classList.add('conv');
-    readBox.replaceChildren(...[head(c.subject, `${msgs.length} ${msgs.length === 1 ? 'email' : 'emails'} · ${c.inbox}`), scroller, reply].filter(Boolean));
+    // Logos thinks it needs a reply and you say it does not, or the other way back (9 Dec: "you can't unmark
+    // emails"). Kept in Logos only; a later email in the conversation is weighed afresh.
+    const row = d.convs.find((x) => x.id === id) || {};
+    const flag = async (needs, btn) => {
+      btn.disabled = true;
+      const rr = await api(`/api/v2/mail/inbox/${enc(id)}/needs`, { method: 'POST', body: { needs } }).catch(() => null);
+      if (!rr || !rr.ok) { btn.disabled = false; btn.textContent = 'Not saved: try again'; return; }
+      shown = null; load();
+    };
+    const tool = row.set_aside ? h('button', { type: 'button', class: 'btn quiet small em-needs em-needs-back', onclick: (e) => flag(true, e.currentTarget) }, 'Mark as needing a reply')
+      : (row.suggestion === 'reply' || row.suggestion === 'maybe') && !c.draft ? h('button', { type: 'button', class: 'btn quiet small em-needs em-needs-no', onclick: (e) => flag(false, e.currentTarget) }, 'No reply needed') : null;
+    readBox.replaceChildren(...[head(c.subject, `${msgs.length} ${msgs.length === 1 ? 'email' : 'emails'} · ${c.inbox}`, tool), scroller, reply].filter(Boolean));
     if (wide() && cards.length) { const lastCard = cards[cards.length - 1]; scroller.scrollTop = Math.max(0, lastCard.offsetTop - scroller.offsetTop - 8); }
   }
 
