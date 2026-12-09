@@ -353,3 +353,12 @@ def test_streamed_a_list_naming_a_private_calendar_says_only_the_line(monkeypatc
     assert "Your own calendar and Household." in said and not any("private" in s for s in said)
     assert sp.TURNS.held(*_turn_of(links)) is False
     sp.TURNS.clear()
+
+
+def test_a_private_tool_is_private_under_either_form_of_its_name():
+    """9 Dec: hermes also writes ``mcp__<server>__<tool>``; mail and a person's calendar are private under both."""
+    assert sp.private_tool("mcp__mail__mail_read", PERSONAL) and sp.private_tool("mcp__mail__mail_read", HOUSEHOLD)
+    assert sp.private_tool("mcp__calendar__list_events", PERSONAL)
+    assert not sp.private_tool("mcp__calendar__list_events", HOUSEHOLD)
+    assert not sp.private_tool("mcp__logos_web__weather", PERSONAL)
+    assert sp.private_result("mcp__calendar__list_calendars", "no count here")

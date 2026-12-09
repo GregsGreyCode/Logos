@@ -318,7 +318,8 @@ export async function homeView(root, rest, state) {
   // ── Home is yours to arrange (22 Nov): widgets in your order, dragged into place in Edit ──
   const WIDGETS = { next: 'Next', weather: 'Weather', calendar: 'Calendar', messages: 'Messages', coming: 'Coming up', lights: 'Lights', lists: 'Lists', month: 'Month', ask: 'Ask' };
   // As tall as their content, whatever is dragged: only their width changes (Ask's box).
-  const CONTENT_H = new Set(['ask']);
+  // Always as tall as what they show. Weather since 9 Dec: a height kept from a drag left its frame almost twice its pill.
+  const CONTENT_H = new Set(['ask', 'weather']);
   // Everyone starts with the admin's own arrangement (23 Nov), then moves things as they like (phone-layout.js DEFAULT_WIDGETS).
   // A phone with its own layout shows its own list.
   const chosen = () => (phoneOwn() ? phoneList().map((i) => i.id) : desktopOrder()).filter((x) => x in WIDGETS);

@@ -101,10 +101,19 @@ def household(definition: Mapping[str, Any]) -> bool:
     return (definition or {}).get("role") == "household"
 
 
+def one_form(name: Any) -> str:
+    """A tool's name with single underscores: hermes writes an MCP tool ``mcp__<server>__<tool>`` in some places and
+    ``mcp_<server>_<tool>`` in others (9 Dec), and a private tool is private under either."""
+    name = str(name or "")
+    while "__" in name:
+        name = name.replace("__", "_")
+    return name
+
+
 def private_tool(name: str, definition: Mapping[str, Any], preview: str = "") -> bool:
     """Whether a call of tool ``name`` (``preview``: hermes's short view of its main argument) by this agent reads or
     writes someone's private things."""
-    name = str(name or "")
+    name = one_form(name)
     if name.startswith(MAIL_PREFIX):
         return True
     if household(definition):
@@ -124,7 +133,7 @@ def personal_tool(name: str, definition: Mapping[str, Any], preview: str = "") -
     :func:`private_tool`, or for the household agent one of :data:`PERSONAL_CALENDAR_TOOLS` / :data:`REMINDER_TOOLS`."""
     if private_tool(name, definition, preview):
         return True
-    name = str(name or "")
+    name = one_form(name)
     if not household(definition):
         return False
     if name.startswith(CALENDAR_PREFIX):
@@ -137,7 +146,7 @@ def private_result(name: str, preview: str = "") -> bool:
     thing. Only list_calendars: it names the calendars the agent may use, and a person's event types among them are
     private (their names can say something private). It counts them first in its result; a result without the count
     (not this calendar service's, or cut) is taken as private."""
-    if str(name or "") != LIST_CALENDARS:
+    if one_form(name) != LIST_CALENDARS:
         return False
     m = _PRIVATE_COUNT.search(str(preview or ""))
     return m is None or int(m.group(1)) > 0

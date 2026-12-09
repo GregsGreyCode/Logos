@@ -668,9 +668,12 @@ def short_tools(definition: Mapping[str, Any]) -> list:
     cal = (definition or {}).get("calendar") or {}
     if isinstance(cal, Mapping) and cal.get("enabled"):
         out.append("reading the calendar")
-    web_ = (definition or {}).get("web") or {}
-    if isinstance(web_, Mapping) and web_.get("enabled") and (definition or {}).get("role") != "household":
-        out.append("the weather")                     # the web reader's weather tool (gateway/web_host.py uses_web)
+    # The web reader's weather tool: a person's agent with the web, and the household agent, which reaches the reader
+    # for the changes and has the weather there too (agent_runtime.HOUSEHOLD_READER_TOOLS). 9 Dec: it was left out, so
+    # at the speaker Home was never told it could say the weather.
+    from gateway import web_host
+    if web_host.uses_web(definition or {}) or web_host.uses_changes(definition or {}):
+        out.append("the weather")
     return out
 
 

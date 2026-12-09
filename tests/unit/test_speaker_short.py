@@ -91,7 +91,9 @@ def test_the_short_prompt_names_only_what_this_agent_has():
                          now=datetime(2026, 12, 5, 9, 0))
     assert ": timers, routines, what happened to the last requests and the weather." in head and "lights" not in head.split(".")[0] and "You are juno" in head
     head = vc.short_head({"name": "household", "role": "household", "web": {"enabled": True}}, "household")
-    assert "weather" not in head.split(".")[0]                  # the household agent never has the web reader
+    assert "weather" not in head.split(".")[0]                  # a household agent that does not reach the reader
+    head = vc.short_head({"name": "household", "role": "household", "changes": {"enabled": True}}, "household")
+    assert "the weather" in head.split(".")[0]                  # 9 Dec: with the reader (for the changes) it has the weather
     lights = vc.short_head({"house": {"enabled": True}}, "x").split(".")[0]
     assert lights.endswith(": the lights, scenes, timers, routines and what happened to the last requests")   # the house's default domains
 
@@ -112,6 +114,8 @@ TOOLS = ["mcp_house_set_lights", "mcp_house_list_lights", "mcp_house_activate_sc
          "undo_quick_command", "mcp_calendar_list_events", "mcp_calendar_add_event", "mcp_mail_mail_new",
          "mcp_logos_web_weather", "mcp_logos_web_search_web", "session_search", "cronjob", "send_message",
          "skill_view", "say_on_speaker", "mcp_noticeboard_post"]
+DOUBLE = ["mcp__house__set_lights", "mcp__calendar__list_events", "mcp__logos_web__weather", "mcp__mail__mail_new",
+          "mcp__logos_web__search_web", "set_timer"]           # 9 Dec: the names hermes really sends the model
 KEPT = ["mcp_house_set_lights", "mcp_house_list_lights", "mcp_house_activate_scene", "mcp_house_set_switches",
         "mcp_house_clean_rooms", "mcp_house_add_items", "set_timer", "list_timers", "cancel_timer",
         "undo_quick_command", "mcp_calendar_list_events", "mcp_logos_web_weather"]
@@ -252,3 +256,10 @@ def test_a_retry_with_thinking_after_a_short_turn_has_the_whole_prompt(monkeypat
     (_, k1), (_, k2) = client.started
     assert k1["instructions"].startswith(vc.SHORT_MARK)
     assert vc.SHORT_MARK not in k2["instructions"] and vc.THINK_RULE in k2["instructions"]
+
+
+def test_the_guard_keeps_the_speakers_tools_under_the_names_hermes_sends():
+    """9 Dec: hermes names an MCP tool ``mcp__<server>__<tool>`` on the wire; the short list had one underscore, so a
+    short turn went out without the weather, the calendar and the house tools."""
+    kept = [n for n in DOUBLE if mg.speaker_tool({"type": "function", "function": {"name": n}})]
+    assert kept == ["mcp__house__set_lights", "mcp__calendar__list_events", "mcp__logos_web__weather", "set_timer"]

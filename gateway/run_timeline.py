@@ -80,6 +80,7 @@ SINCE = float(sys.argv[1])
 WORDS, PREFIXES, OTHER = json.loads(sys.argv[2]) if len(sys.argv) > 2 else ({}, {}, "a tool")
 def word(name):
     name = str(name or "")
+    while "__" in name: name = name.replace("__", "_")     # hermes also writes mcp__<server>__<tool> (9 Dec)
     if name in WORDS: return WORDS[name]
     known = next((w for p, w in PREFIXES.items() if name.startswith(p)), None)
     if known: return known

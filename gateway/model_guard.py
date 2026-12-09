@@ -677,6 +677,10 @@ SPEAKER_TOOL_PREFIXES = ("mcp_house_",)     # lights, scenes, switches and plugs
 def speaker_tool(tool) -> bool:
     """A tool definition (OpenAI shape) a short speaker turn keeps."""
     name = str(((tool or {}).get("function") or {}).get("name") or (tool or {}).get("name") or "") if isinstance(tool, dict) else ""
+    # 9 Dec: hermes sends the model ``mcp__<server>__<tool>`` (its mcp_prefixed_tool_name); the names above have one
+    # underscore, so a short turn lost the weather, the calendar and the house tools. Either form is the same tool.
+    while "__" in name:
+        name = name.replace("__", "_")
     return name in SPEAKER_TOOLS or name.startswith(SPEAKER_TOOL_PREFIXES)
 
 
