@@ -463,10 +463,12 @@ export function holdPlace(root, draw) {
   if (sc) sc.scrollTop += by; else window.scrollBy(0, by);
 }
 
-// The smallest each block may be made on the board, in pixels [width, height]: under these its content is cut off
-// (measured, tests/ui/checks/models_arrange.mjs).
-const BLOCK_MIN = { any: [340, 120], server: [600, 200], queue: [620, 200], speed: [300, 140], who: [300, 140], pc: [420, 160], pause: [380, 160], ground: [420, 160],
-  cost: [780, 200], totals: [420, 140], overtime: [420, 200] };
+// The smallest each block may be made on the board, in pixels [width, height]. Looked at one by one on 9 Dec (the
+// owner: "the minimum sizing doesn't work very well"): each was held far wider than what it shows needs (the model at
+// 600, fine at 400). Under these a figure breaks in the middle ("token s/s", "15 9K") or a name in the queue is cut;
+// above them the content only wraps. tests/ui/checks/models_arrange.mjs holds each block at its smallest.
+const BLOCK_MIN = { any: [320, 120], server: [400, 200], queue: [580, 200], speed: [340, 140], who: [280, 140], pc: [340, 160], pause: [320, 160], ground: [320, 160],
+  cost: [720, 200], totals: [420, 140], overtime: [420, 200] };
 // The width that suits what each block shows (8 Dec): where it starts, and what Tidy up gives it, in the board's
 // columns (board.js: one to four, by its width). Short blocks sit side by side; none is capped (9 Dec: a block can be
 // made as wide as the page), and every row is filled to the board's edge.

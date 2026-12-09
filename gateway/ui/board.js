@@ -25,7 +25,11 @@ const colsIn = (px, width) => clamp(Math.floor((px + G.GAPX) / G.metrics(width |
 export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full', contentHeight = () => false, minPx = G.minPx,
   bottom = () => false, defaultCols = () => G.defaultWidth(window.innerWidth), tidyTrack = () => G.defaultWidth(window.innerWidth),
   prefs = { grid: 'widget_grid', width: 'widget_grid_width' }, isEditing = () => false, onPersist = () => {}, tidyCols = null, tidyFits = false,
-  maxPx = () => Infinity, tidyOpts = null, autoTidy = false }) {
+  maxPx = () => Infinity, tidyOpts = null, autoTidy = false, autoSettle = false }) {
+  // autoTidy (9 Dec): a board nobody arranged is laid out by Tidy up's own rules for the width it has, and again at any
+  // other width; nothing is saved, so it stays "not arranged". autoSettle (Home, whose widgets fill in one by one after
+  // the page is drawn): also again as their heights change, until the same heights come round a second time.
+  let inTidy = false; const settled = [];
   const minCols = (id, width) => G.colsFor(minPx(id, sizeOf(id))[0], width);
   // maxPx(id) (8 Dec, the owner: "some of them don't need to be this big"): the widest a block is ever made, by a drag,
   // Wider, Tidy up or an older saved place; never under its minimum.
@@ -60,6 +64,10 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
     // Place every shown widget; `movingId` keeps the place it was given while the others make room.
     apply(movingId = null) {
       if (!mq.matches) return api.off();
+      if (autoTidy && autoSettle && !inTidy && !movingId && !Object.keys(saved).length && !board.querySelector('.dragging, .resizing')) {
+        const sig = widgets().map((el) => `${el.dataset.widget}:${G.rowsFor(el.getBoundingClientRect().height)}`).join() + `@${Math.round(board.getBoundingClientRect().width)}`;
+        if (!settled.includes(sig)) { settled.push(sig); if (settled.length > 6) settled.shift(); return api.tidy(false); }
+      }
       board.classList.add('free');
       const els = widgets();
       const width = board.getBoundingClientRect().width || 900;
@@ -144,13 +152,16 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
       const els = widgets(), width = board.getBoundingClientRect().width || 900, track = tidyTrack();
       if (keep) for (const el of els) placedNow.add(el.dataset.widget);
       // Packed (the Models page): always from the page's own order, so the same blocks land the same way every time.
-      const ids = tidyOpts && tidyOpts.packed ? els.map((e) => e.dataset.widget) : G.readingOrder(layout, els.map((e) => e.dataset.widget));
+      // Laid out by itself (not the person's Tidy up): what sits below everything with no place of its own (Home's Ask) stays there.
+      const all = els.map((e) => e.dataset.widget).filter((id) => keep || !atBottom(id));
+      const ids = (tidyOpts && tidyOpts.packed) || !keep ? all : G.readingOrder(layout, all);
       const items = () => ids.map((id) => {
         const c = layout[id] || { w: track, h: 0 };
         // tidyCols: the width that suits what the block shows (the Models page), not the width it happened to have
-        return { id, w: tidyCols ? tidyCols(id, width) : c.w, min: minCols(id, width), h: c.h || G.rowsFor(elOf(id).getBoundingClientRect().height) };
+        return { id, w: tidyCols ? tidyCols(id, width) : keep ? c.w : Math.max(defaultCols(id), minCols(id, width)), min: minCols(id, width), h: c.h || G.rowsFor(elOf(id).getBoundingClientRect().height) };
       });
-      const place = () => { for (const t of G.tidy(items(), track, tidyOpts || {})) layout[t.id] = { ...(layout[t.id] || { h: 0 }), x: t.x, y: t.y, w: t.w }; api.apply(); };
+      const place = () => { for (const t of G.tidy(items(), track, tidyOpts || {})) layout[t.id] = { ...(layout[t.id] || { h: 0 }), x: t.x, y: t.y, w: t.w };
+        inTidy = true; try { api.apply(); } finally { inTidy = false; } };
       if (tidyFits) for (const id of ids) if (layout[id]) layout[id] = { ...layout[id], h: 0 };      // every block as tall as what it shows
       place();
       requestAnimationFrame(() => { place(); if (keep) api.persist(); });

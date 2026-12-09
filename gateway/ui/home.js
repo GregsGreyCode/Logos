@@ -674,7 +674,10 @@ export async function homeView(root, rest, state) {
   const wide = matchMedia('(min-width: 820px)');   // two columns from an unfolded foldable up
   // ── The desktop grid (F49): widgets placed and sized anywhere on 12 columns (home-grid.js) ──
   const grid = freeGrid({ board, elOf: (id) => SECS[id], name: (id) => WIDGETS[id], sizeOf, contentHeight: (id) => CONTENT_H.has(id),
-    bottom: (id) => id === 'ask', isEditing: () => editing, onPersist: () => save(orderNow()) });
+    bottom: (id) => id === 'ask', isEditing: () => editing, onPersist: () => save(orderNow()),
+    // 9 Dec, as the Models page: Tidy up widens each row to the board's edge (the order is kept: it is the phone's too),
+    // and a Home nobody arranged lays itself out so for the window it is in.
+    tidyOpts: { fill: true }, autoTidy: true, autoSettle: true });
   const ROW = 4, GAP = 22;
   const pack = () => {
     if (grid.on()) { grid.apply(); return; }              // a desktop: the free grid places everything
