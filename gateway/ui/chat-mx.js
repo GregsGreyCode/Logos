@@ -26,6 +26,7 @@ import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
 import { dropZone, takeFiles, filesOf } from './file-drop.js';
 
 const ARCHIVE_DAYS = 30;
+const PAGE_FOLD_AFTER = 6 * 3600000;       // a big answer folds once it is this old (and something was said after it)
 const THREAD_DAYS = 30;
 const JUMP_EVENTS = 600, JUMP_MS = 8000;      // how far back a notification's message is looked for
 const TITLE_MARK = '💬 ';
@@ -904,8 +905,12 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // Long replies fold, but not the newest one while it is the last thing said and under 10 minutes old
     // (23 Nov: a question at the end of a long answer was hidden while it waited on him).
     const fresh = ev === latestShown && Date.now() - ev.getTs() < 10 * 60000;
-    // As a page (9 Dec, a preview; Settings › Appearance): an answer is read whole, never folded.
-    const long = !mine && !fresh && !(fromAgent && chatAsPage()) && (text.length > 700 || text.split('\n').length > 12);
+    // An agent's answer is a page, read whole (9 Dec). It folds only once it is both big and old (the same evening:
+    // "long answers should fold eventually ... so that you can scroll easier in the main conversation"): over about
+    // 2,500 characters or 40 lines, said more than six hours ago, and no longer the last thing said.
+    const lines = text.split('\n').length;
+    const settled = (text.length > 2500 || lines > 40) && ev !== latestShown && Date.now() - ev.getTs() > PAGE_FOLD_AFTER;
+    const long = !mine && !fresh && (fromAgent && chatAsPage() ? settled : (text.length > 700 || lines > 12));
     const folded = long && !unfolded.has(ev.getId());
     if (folded) bubble.classList.add('folded');
     // A long message folds; tap or click the bubble to open it, again to fold it (23 Nov: no "Show all" words).

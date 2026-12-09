@@ -61,6 +61,22 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(!errs.length, `${label}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
+// A big answer folds once it is old (six hours) and something was said after it; a tap opens it. A fresh one never does.
+{
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.goto(BASE + '#/chat/gary'); await page.waitForSelector('.mx-turn');
+  const BIG = '# The whole plan\n\n' + Array.from({ length: 60 }, (_, i) => `Step ${i + 1}: something to do for the move, in a sentence of its own.`).join('\n\n');
+  await page.evaluate((body) => { const r = window.__mx; r.addEvent('!dm:test', { msgtype: 'm.text', body }, undefined, 8 * 60); r.addEvent('!dm:test', { msgtype: 'm.text', body: body.replace('whole plan', 'fresh plan') }); r.addEvent('!dm:test', { msgtype: 'm.text', body: 'Thanks' }, '@gary:test'); }, BIG);
+  await page.waitForTimeout(800);
+  const old = page.locator('.mx-turn.agent .msg.assistant', { hasText: 'The whole plan' }), fresh = page.locator('.mx-turn.agent .msg.assistant', { hasText: 'The fresh plan' });
+  const folded = (l) => l.evaluate((e) => e.classList.contains('folded'));
+  ok(await folded(old) && !(await folded(fresh)), 'a big answer from eight hours ago is folded; the same answer just now is whole');
+  const h0 = (await old.boundingBox()).height;
+  await old.click({ position: { x: 60, y: 30 } }); await page.waitForTimeout(500);
+  const again = page.locator('.mx-turn.agent .msg.assistant', { hasText: 'The whole plan' });
+  ok(!(await folded(again)) && (await again.boundingBox()).height > h0 + 200, 'a tap opens it');
+  await page.close();
+}
 // About 1000 px wide the Chats column opens on the right, under the corner buttons: "+ New chat" stays clear of them.
 {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
