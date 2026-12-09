@@ -6,6 +6,7 @@
 // at a mark, or always (Settings; always on a phone). Motion follows Settings: Full, Calm or Still.
 import { createRecorder } from './voice.js';
 import { handOver } from './home.js';
+import { handFiles, filesOf } from './file-drop.js';
 import { h, getJSON, icon, ICONS, when, loading, reveal, focusIfKeyboard } from './util.js';
 import * as mx from './mx.js';
 import { mutedMark, muteOnHold, onMuteChange, muteOf, muteWords, openMuteMenu, BELL_OFF } from './chat-mute.js';
@@ -274,6 +275,22 @@ export async function voidView(root, agents, others = []) {
     }
     finish(); resetAsk();
   }
+  // A file dropped on one of your agents opens its chat with the file waiting above the message box (9 Dec).
+  const dropMark = (e) => { const el = e.target.closest && e.target.closest('.agent-mark'); return el && el.dataset.href ? el : null; };
+  const dropLit = (el) => { for (const m of field.querySelectorAll('.agent-mark.drop-here')) if (m !== el) m.classList.remove('drop-here'); if (el) el.classList.add('drop-here'); };
+  const isFiles = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+  field.addEventListener('dragover', (e) => { if (!isFiles(e)) return; const el = dropMark(e); dropLit(el); if (el) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  field.addEventListener('dragleave', (e) => { if (!field.contains(e.relatedTarget)) dropLit(null); });
+  field.addEventListener('drop', (e) => {
+    if (!isFiles(e)) return;
+    const el = dropMark(e); dropLit(null);
+    e.preventDefault();
+    if (!el) return;
+    const files = filesOf(e);
+    if (!files.length) return;
+    handFiles(el.dataset.agent, files);
+    location.hash = `#/chat/${el.dataset.agent}`;
+  });
   field.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.mark-mic')) return;                // the microphone is a button, not a handle
     const el = e.target.closest('.agent-mark');

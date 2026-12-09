@@ -23,6 +23,7 @@ import { keepDraft } from './drafts.js';
 import { peek, keep } from './cache.js';
 import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
 import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
+import { dropZone, takeFiles, filesOf } from './file-drop.js';
 
 const ARCHIVE_DAYS = 30;
 const THREAD_DAYS = 30;
@@ -352,16 +353,17 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     h('span', { class: 'when mx-pending-hint' }, `${files.length} ${files.length === 1 ? 'file' : 'files'} · add a message, then send`));
     if (draft) draft.save();
   }
-  picker.addEventListener('change', () => {
-    const picked = [...(picker.files || [])];
-    picker.value = '';
+  picker.addEventListener('change', () => { const picked = [...(picker.files || [])]; picker.value = ''; addFiles(picked); });
+  // Picked, dropped on the conversation, pasted into the box, or dropped on the agent elsewhere (file-drop.js).
+  function addFiles(picked) {
+    if (!picked.length) return;
     const big = picked.filter((f) => f.size > 45 * 1024 * 1024);
     const all = [...files, ...picked.filter((f) => f.size <= 45 * 1024 * 1024)];
     files = all.slice(0, MAX_FILES);
     note.textContent = big.length ? `${big.map((f) => f.name).join(', ')}: too big to send (45 MB at most).`
       : all.length > MAX_FILES ? `${MAX_FILES} at most in one go: the rest were left out.` : '';
     drawPending(); idle(); input.focus();
-  });
+  }
   // Every file uploaded first, then the messages back to back: the photos, then the text.
   async function sendFiles(text) {
     const list = files.slice();
@@ -1655,9 +1657,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     await jumpTo(jumpId);
     if (note.textContent === 'Going back to that message…') note.textContent = '';
   } else draw(true);
+  // Files dropped anywhere on the conversation, or pasted into the box (a screenshot), wait above the box like picked ones.
+  const chatBox = root.querySelector('.chat');
+  if (chatBox) off.push(dropZone(chatBox, addFiles));
+  input.addEventListener('paste', (e) => { const pasted = filesOf(e); if (pasted.length) { e.preventDefault(); addFiles(pasted); } });
   if (isBeside) return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };
   const asked = group ? null : takeAskFull(agent.name);       // a question asked on Home (spoken or typed)
   if (asked) sendText(asked.text, asked.voice);
+  const dropped = group ? [] : takeFiles(agent.name);         // files dropped on this agent elsewhere (the Agents screen)
+  if (dropped.length) addFiles(dropped);
   const drafted = group ? null : takeDraft(agent.name);       // words to finish, from the Calendar
   if (drafted) {
     // After any words already kept for this chat, not over them.

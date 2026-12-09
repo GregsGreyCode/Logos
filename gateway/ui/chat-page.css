@@ -32,3 +32,9 @@
   [data-chat="page"] .mx-turn.agent .msg.assistant:not(.person) { font-size: 16px; line-height: 1.6; }
   [data-chat="page"] .msg.assistant .md-table th, [data-chat="page"] .msg.assistant .md-table td { padding: 8px 10px; }
 }
+/* Files dragged over a conversation (9 Dec): the whole of it says where they will go. */
+.chat.dropping { position: relative; }
+.chat.dropping::after { content: "Drop to attach"; position: absolute; inset: 8px; z-index: 30; display: grid; place-items: center; pointer-events: none;
+  border: 2px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--ground) 82%, transparent);
+  color: var(--ink); font-size: 20px; font-weight: 600; }
+.agent-mark.drop-here { outline: 3px dashed var(--mark, var(--accent)); outline-offset: 6px; border-radius: 50%; }
