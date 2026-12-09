@@ -880,7 +880,11 @@ class AgentRuntime:
         # A task ends after MAX_TURNS model calls (hermes's default is no limit): on 28 Nov a stuck scheduled
         # job read one empty note thousands of times and held the model for hours. A person's requests have
         # needed 14 at most, the jobs about 23.
-        cfg["agent"] = {"auto_recovery_cycles": 0, "disabled_toolsets": ["web", "browser"], "max_turns": MAX_TURNS}
+        cfg["agent"] = {"auto_recovery_cycles": 0, "disabled_toolsets": ["web", "browser"], "max_turns": MAX_TURNS,
+                        # No "⏳ Working — 3 min, iteration 1/40" message posted into the chat during a long turn
+                        # (9 Dec: "maybe useful in a debug mode"): the chat's own "is thinking" line says how long
+                        # and whether it waits its turn, and posts nothing.
+                        "gateway_notify_interval": 0}
         # Sub-agents (hermes's delegate_task; 9 Dec): a child run with a fresh conversation, inside this same
         # sandbox, so it reaches nothing its parent cannot. Until 9 Dec the tool was on for every agent with hermes's
         # own limits: ten children at once, 250 model calls each (this agent's own cap is MAX_TURNS) and no time

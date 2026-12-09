@@ -1367,18 +1367,23 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // From 10 s the model guard is asked what is happening: the model writes one reply at a time (4 Dec),
     // so a reply may be waiting its turn; the minutes are added from 1 min.
     if (secs < 10) { progressTimer = setTimeout(progress, (10 - secs) * 1000 + 50); return; }
+    // How long so far, from 10 s (9 Dec: this line stands in for hermes's own "working" message, now off).
     const mins = Math.floor(secs / 60);
-    const base = mins ? ` · ${mins} min` : '';
-    if (base && !thinkingMore.textContent.startsWith(base)) thinkingMore.textContent = base;
+    const base = mins ? ` · ${mins} min` : ` · ${Math.floor(secs / 10) * 10} s`;
+    if (!thinkingMore.textContent.startsWith(base)) thinkingMore.textContent = base + thinkingMore.textContent.replace(/^ · \d+ (s|min)/, '');
     if (Date.now() - lastProgress > 4000) {
       lastProgress = Date.now();
-      getJSON('/api/v2/models/progress').then((p) => {
+      // This agent's own place in the model's line (9 Dec; the progress alone cannot tell whose reply waits).
+      const own = group ? Promise.resolve(null) : getJSON(`/api/v2/models/queue?agent=${encodeURIComponent(agent.name)}`).catch(() => null);
+      Promise.all([getJSON('/api/v2/models/progress'), own]).then(([p, q]) => {
         if (thinkingRow.hidden) return;
+        const mineWaits = !!(q && q.known && !(q.running || []).length && (q.waiting || []).length);
         const people = (p.live || []).filter((r) => r.who === 'person');
         const line = (p.waiting || []).filter((r) => r.who === 'person');
         const busy = (p.live || []).find((r) => r.who !== 'person');
         let more = '';
         if (p.model_server_off) more = ' · the AI computer is off; the answer comes when it is back';
+        else if (mineWaits) more = q.ahead ? ` · waiting its turn, ${q.ahead} ahead` : ' · waiting its turn';
         else if (!people.length && line.length && busy) {
           // No message is being answered and one is in line: this one is waiting its turn.
           more = busy.who === 'speaker' ? ' · waiting its turn: the model is answering at the house speaker'
@@ -1389,7 +1394,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           more = words ? ` · about ${words.toLocaleString()} words of thinking so far` : '';
         } else if (people.length > 1) more = ` · ${people.length} replies being written`;
         // One reply at a time: say how many wait, as it may be this one (the guard cannot tell whose).
-        if (people.length && line.length) more += line.length === 1 ? ' · 1 more reply waiting its turn' : ` · ${line.length} more replies waiting their turn`;
+        if (!mineWaits && people.length && line.length) more += line.length === 1 ? ' · 1 more reply waiting its turn' : ` · ${line.length} more replies waiting their turn`;
         thinkingMore.textContent = base + more;
       }).catch(() => {});
     }
