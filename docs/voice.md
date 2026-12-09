@@ -251,7 +251,7 @@ tapped. A small sheet asks how it is written, with **Always** (the default) or *
 - **Just here** changes only the words on this screen until it is reloaded; nothing is sent and the
   agent is not asked again.
 
-A message's actions (tap beside the words, or ☺) also have **Fix a word**, to type a word or two that
+A message's actions (tap or click the message) also have **Fix a word**, to type a word or two that
 were heard. A household word itself is never "heard as" another ("Sam" cannot become "Samuel").
 
 ## The house speaker (Home Assistant Voice PE)
