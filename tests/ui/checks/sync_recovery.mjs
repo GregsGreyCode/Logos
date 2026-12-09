@@ -2,6 +2,7 @@
 // restarting the app, though its alert came; the reload meant to fix it waited, as the chat's box had the cursor).
 // The fake Matrix (fake-mx.js) with mx.js's real watchdog: a stuck sync is restarted while something is typed (the
 // words and the cursor stay), an alert while the chat is open kicks the sync, and so does coming back to the app.
+// The fake's loop keeps a poll out as the library's does (9 Dec: mx.js replaces a loop that has none for some seconds).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -89,6 +90,24 @@ ok((await mx(page)).retries === r4, 'away only 3 s with a working sync: left alo
 await page.clock.runFor(3000);
 await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); await page.waitForTimeout(100);
 ok((await mx(page)).retries > r4, 'back from the page cache (pageshow): kicked');
+ok(errs.length === 0, `no page errors ${errs.join('|')}`);
+await page.close();
+
+// 4. A loop that asks no more, with no poll out to cut (9 Dec: a reply never showed and the chat stayed on thinking):
+// a fresh loop by itself within seconds, not after the 75 s of the watchdog. (With the real library: sync_restart_sdk.)
+({ page, errs, logged } = await open());
+await page.clock.runFor(25000); await page.waitForTimeout(200);          // it has synced, and a working loop is left alone
+ok((await mx(page)).restarts === 0, 'a working loop, its poll out: left alone');
+await page.evaluate(() => window.__mx.stall('quiet'));
+await page.evaluate((r) => window.__mx.serverSend(r, 'The oven is hot'), DM);
+await page.clock.runFor(5000); await page.waitForTimeout(200);
+ok((await mx(page)).restarts === 0 && !(await shows(page, 'The oven is hot')), 'asks no more: given its few seconds');
+await page.clock.runFor(8000); await page.waitForTimeout(400);
+s = await mx(page);
+ok(s.restarts === 1 && s.retries === 0 && await shows(page, 'The oven is hot'), 'then a fresh loop by itself, and the message appears');
+ok(logged.includes('resynced=idle-restart') && await page.evaluate(() => window.__unloads) === 0, `logged as resynced=idle-restart, no reload (${logged.join(', ')})`);
+await page.clock.runFor(5 * 60000); await page.waitForTimeout(200);
+ok((await mx(page)).restarts === 1, 'working again: nothing more');
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await page.close();
 await browser.close();

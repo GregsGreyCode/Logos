@@ -5,6 +5,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const base = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
@@ -96,7 +97,9 @@ await page.evaluate(() => { const s = window.__t.c.syncApi; window.__t.old2 = s;
 mode = 'news';
 await page.waitForTimeout(5000);
 ok(await page.evaluate(() => window.__t.c.syncApi === window.__t.old2), '(a quiet loop is given its few seconds)');
-await page.waitForTimeout(8000);
+// (Up to about 14 s from the hang: the watcher looks every 2 s and wants 8 s with nothing asked. A fixed 8 s more here
+// was sometimes a second short, so it is waited for.)
+await until(() => page.evaluate(() => window.__t.c.syncApi !== window.__t.old2 && window.__t.bodies.filter((b) => b === 'lost in the hang').length === 2), 20000);
 t = await page.evaluate(() => ({ fresh: window.__t.c.syncApi !== window.__t.old2, n: window.__t.bodies.filter((b) => b === 'lost in the hang').length, syncing: window.__t.c.getSyncState() }));
 ok(t.fresh && t.n === 2 && t.syncing === 'SYNCING', `a loop that asks no more is replaced by itself, and its message arrives (${t.n}, ${t.syncing})`);
 await page.evaluate(() => window.__t.c.stopClient());

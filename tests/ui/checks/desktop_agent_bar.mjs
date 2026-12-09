@@ -29,5 +29,10 @@ ok(await page.getByText('Show all', { exact: true }).count() === 0, 'a long mess
 // An agent's answer is laid out as a page and never folded (9 Dec: the page style is the only one now).
 ok(await page.locator('.mx-turn.agent .msg.assistant:not(.person).foldable').count() === 0, 'a long answer from the agent is not folded');
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(1500);
-ok(await page.locator('.nav-links .beta-tag').count() === 1 && await page.locator('.nav-group .beta-tag').isVisible(), 'one Beta, on the Manage heading (UI review, 28 Nov: not beside each of People, Models and Claude Advisor)');
+// Beta in the menu: on the Manage heading (UI review, 28 Nov: not beside each of People, Models and Claude Advisor),
+// and beside Email (9 Dec: the Email page is Beta, and it is not under Manage).
+const betas = await page.$$eval('.nav-links .beta-tag', (els) => els.map((e) => { const a = e.closest('a');
+  return a ? a.querySelector('.nav-label').textContent : `heading:${e.closest('.nav-group').querySelector('.nav-group-name').textContent}`; }));
+ok(JSON.stringify(betas.sort()) === JSON.stringify(['Email', 'heading:Manage']) && await page.locator('.nav-group .beta-tag').isVisible() && await page.locator('.nav-links a[data-view="email"] .beta-tag').isVisible(),
+  `Beta in the menu: on the Manage heading and beside Email, not beside People, Models or Claude Advisor (${betas})`);
 await browser.close();

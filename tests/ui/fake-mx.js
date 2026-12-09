@@ -157,25 +157,42 @@ const client = {
 };
 // The sync, as the library runs it, with mx.js's real watchdog on it (kick, restart, pushed; 1 Dec). It says
 // SYNCING every 10 s while well. window.__mx.stall('soft'): the poll hangs until the library is asked to retry (a kick);
-// stall('dead'): the loop itself is stuck until a fresh one is started (a restart). Meanwhile window.__mx.serverSend()
+// stall('dead'): every poll hangs, also a retried one, until a fresh loop is started (a restart); stall('quiet'): the
+// loop asks no more, with nothing to cut or retry (mx.js's idle watcher, 9 Dec). Meanwhile window.__mx.serverSend()
 // keeps a message on the "server"; it reaches the chat once the sync works again.
-import { watch as realWatch, pushed as realPushed, kick as realKick } from '/ui/mx.js?real';
+// As the library's loop, this one always has a poll out while it works, asked through mx.js's own fetchFn (which is
+// how mx.js knows of it: a loop with no poll out for some seconds is taken for one that stopped asking, and replaced).
+// The poll stays in this page: it hangs until it is answered here (every 10 s while well) or cut by a kick.
+import { watch as realWatch, pushed as realPushed, kick as realKick, fetchFn as realFetchFn } from '/ui/mx.js?real';
 let syncMode = 'ok';
 const held = [];
 Object.assign(window.__mx, { retries: 0, restarts: 0 });
 const deliver = (roomId, content, sender) => window.__mx.addEvent(roomId, content, sender);
-function recovered() { syncMode = 'ok'; while (held.length) deliver(...held.shift()); emit('sync', 'SYNCING', 'RECONNECTING'); }
+const FAKE_POLL = '/_matrix/client/v3/sync?fake=1';
+const pageFetch = window.fetch.bind(window);
+let answer = null, out = false;
+window.fetch = (url, o = {}) => (String(url) !== FAKE_POLL ? pageFetch(url, o) : new Promise((res, rej) => {
+  answer = () => res(new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
+  if (o.signal) o.signal.addEventListener('abort', () => rej(new DOMException('The poll was cut', 'AbortError')), { once: true });
+}));
+function poll() {
+  if (out || syncMode === 'quiet') return;
+  out = true;
+  realFetchFn(FAKE_POLL).then(() => { out = false; if (syncMode === 'ok') { emit('sync', 'SYNCING', 'SYNCING'); poll(); } }, () => { out = false; });
+}
+function recovered() { syncMode = 'ok'; while (held.length) deliver(...held.shift()); emit('sync', 'SYNCING', 'RECONNECTING'); poll(); }
 class FakeSync {
   constructor() { this.running = false; }
   stop() { this.running = false; }
   async doSync() { this.running = true; window.__mx.restarts += 1; recovered(); }
 }
 Object.assign(client, { clientRunning: true, clientOpts: {}, buildSyncApiOptions: () => ({}), syncApi: Object.assign(new FakeSync(), { running: true }),
-  retryImmediately: () => { window.__mx.retries += 1; if (syncMode === 'soft') recovered(); return true; } });
-window.__mx.stall = (mode) => { syncMode = mode || 'soft'; };
+  retryImmediately: () => { window.__mx.retries += 1; if (syncMode === 'soft') recovered(); else poll(); return true; } });
+window.__mx.stall = (mode) => { syncMode = mode || 'soft'; if (syncMode === 'quiet' && out && answer) answer(); };
 window.__mx.identityChange = (u, master, wasVerified = false) => { ids_[u] = { master, changed: true, wasVerified }; emit('userTrustStatusChanged', u, vstatus(u)); };
 window.__mx.serverSend = (roomId, body, sender) => { const c = [roomId, { msgtype: 'm.text', body }, sender || GA]; if (syncMode === 'ok') deliver(...c); else held.push(c); };
-setInterval(() => { if (syncMode === 'ok') emit('sync', 'SYNCING', 'SYNCING'); }, 10000);
+setInterval(() => { if (syncMode === 'ok' && out && answer) answer(); }, 10000);
+poll();
 realWatch(client, { ClientEvent: { Sync: 'sync' }, RoomEvent: { Timeline: 'Room.timeline' } });
 export const pushed = realPushed; export const kick = realKick;
 export { latestText } from '/ui/mx.js?real';

@@ -18,9 +18,18 @@ async function setup(typed = '') {
     const mx = await import('/ui/mx.js?real&watchdog');
     window.__w = { retries: [], restarts: 0, reloads: 0, handlers: [] };
     class Sync { constructor() { this.running = false; } stop() { this.running = false; } async doSync() { this.running = true; window.__w.restarts += 1; } }
-    const c = { on: (ev, f) => window.__w.handlers.push([ev, f]), retryImmediately: () => { window.__w.retries.push(Date.now()); return true; },   // waiting to retry (a stuck loop that is not: sync_restart_sdk)
+    // As the library's loop, the stand-in has a poll out once it has synced, asked through mx.js's own fetchFn and kept
+    // in this page (it hangs until the next sync answers it or a kick cuts it), and a retry asks again: mx.js takes a
+    // loop with no poll out for some seconds for one that stopped asking, and replaces it (9 Dec; sync_restart_sdk).
+    const POLL = '/_matrix/client/v3/sync?stand-in=1', pageFetch = window.fetch.bind(window);
+    let answer = null, out = false;
+    window.fetch = (url, o = {}) => (String(url) !== POLL ? pageFetch(url, o) : new Promise((res, rej) => { answer = () => res(new Response('{}'));
+      if (o.signal) o.signal.addEventListener('abort', () => rej(new DOMException('cut', 'AbortError')), { once: true }); }));
+    const poll = () => { if (out) return; out = true; mx.fetchFn(POLL).then(() => { out = false; }, () => { out = false; }); };
+    const c = { on: (ev, f) => window.__w.handlers.push([ev, f]), retryImmediately: () => { window.__w.retries.push(Date.now()); poll(); return true; },   // waiting to retry (a stuck loop that is not: sync_restart_sdk)
       clientRunning: true, clientOpts: {}, buildSyncApiOptions: () => ({}), syncApi: Object.assign(new Sync(), { running: true }) };
-    window.__sync = (state) => window.__w.handlers.filter(([ev]) => ev === 'sync').forEach(([, f]) => f(state));
+    window.__sync = async (state) => { if (out && answer) { answer(); await new Promise((r) => setTimeout(r, 0)); }
+      window.__w.handlers.filter(([ev]) => ev === 'sync').forEach(([, f]) => f(state)); poll(); };
     window.__timeline = (room) => window.__w.handlers.filter(([ev]) => ev === 'timeline').forEach(([, f]) => f({ getRoomId: () => room }, { roomId: room }));
     window.__pushed = (room) => mx.pushed(room);
     window.__opened = (room) => mx.opened(room);
