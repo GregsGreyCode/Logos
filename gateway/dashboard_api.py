@@ -146,6 +146,9 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # How an agent's answer is laid out in its chat (9 Dec, a preview): in a bubble, or as a page (full width,
          # headings, wide tables, code to copy; never folded)
          "chat_style": ("bubbles", "page"),
+         # Your own messages when answers are a page (9 Dec): the question as a heading over its answer, a quiet tint
+         # on the right, or the bubble as before
+         "chat_mine": ("heading", "quiet", "bubble"),
          # What a phone alert shows (23 Nov): who wrote it, or nothing but "Logos · New message"
          "alerts": ("who", "private"),
          # Home on a phone (28 Nov): the desktop's widgets in its order ("same"), or a list of its own ("own": widget_phone)

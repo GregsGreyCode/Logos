@@ -4,7 +4,7 @@
 import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
-import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setHand, LOOKS, current as currentLook } from './appearance.js';
+import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, setHand, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.js';
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
@@ -138,6 +138,10 @@ function appearance() {
   const anim = getPref('animations', 'on');
   const pickAnim = (v) => { setAnimations(v); say(mNote, setPref('animations', v)); };
   const pickChat = (v) => { setChatStyle(v); say(mNote, setPref('chat_style', v)); };
+  // Your own messages beside a page-style answer (9 Dec): three looks, with a small picture of the one chosen.
+  const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': getPref('chat_mine', 'heading') },
+    h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a' }), h('span', { class: 'mp-a short' }));
+  const pickMine2 = (v) => { setChatMine(v); mineShow.dataset.mine = v; say(mNote, setPref('chat_mine', v)); };
   const MOTION_SAYS = { full: 'The agents wander around the Agents screen, breathe, and cycle their colour while they think.',
     calm: 'The agents drift slowly and breathe gently.', still: 'The agents stay where they are and do not move.' };
   const ANIM_SAYS = { on: 'Screens slide in when you swipe, content fades in, and loading shows soft placeholders.',
@@ -154,8 +158,13 @@ function appearance() {
     // A preview (9 Dec): an agent's answer laid out as a page, not in a bubble.
     group('Agent answers', { cls: 'chat-style-group' },
       setRow({ title: h('span', {}, 'Answers as a page', h('span', { class: 'beta-tag' }, 'Preview')), labelFor: 'set-chat-page',
-        more: h('p', {}, 'An agent’s answer fills the width like a page: headings, wide tables, code you can copy, never folded. Your own messages stay small bubbles.'),
-        control: toggle({ id: 'set-chat-page', label: 'Answers as a page', checked: getPref('chat_style', 'bubbles') === 'page', onChange: (on) => pickChat(on ? 'page' : 'bubbles') }) })),
+        more: h('p', {}, 'An agent’s answer fills the width like a page: headings, wide tables, code you can copy, never folded.'),
+        control: toggle({ id: 'set-chat-page', label: 'Answers as a page', checked: getPref('chat_style', 'bubbles') === 'page', onChange: (on) => pickChat(on ? 'page' : 'bubbles') }) }),
+      setRow({ title: 'Your messages', short: 'With answers as a page.', cls: 'chat-mine-row',
+        control: choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pickMine2,
+          options: [{ value: 'heading', label: 'Heading', short: 'Over its answer, no box' }, { value: 'quiet', label: 'Quiet', short: 'On the right, a faint tint' },
+            { value: 'bubble', label: 'Bubble', short: 'A box on the right' }] }) }),
+      mineShow),
     // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.
     group('Movement', { after: mNote },
       setRow({ title: 'Agent movement', short: 'On the Agents screen.', more: optionWords(MOTION_SAYS),

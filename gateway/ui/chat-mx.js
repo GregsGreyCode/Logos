@@ -1660,6 +1660,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // Files dropped anywhere on the conversation, or pasted into the box (a screenshot), wait above the box like picked ones.
   const chatBox = root.querySelector('.chat');
   if (chatBox) off.push(dropZone(chatBox, addFiles));
+  if (chatBox) chatBox.classList.toggle('with-people', !!group);      // people's chats keep bubbles (chat-page.css)
   input.addEventListener('paste', (e) => { const pasted = filesOf(e); if (pasted.length) { e.preventDefault(); addFiles(pasted); } });
   if (isBeside) return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };
   const asked = group ? null : takeAskFull(agent.name);       // a question asked on Home (spoken or typed)

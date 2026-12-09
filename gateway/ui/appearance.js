@@ -95,6 +95,9 @@ export function setAnimations(value) { root.dataset.anim = value === 'off' ? 'of
 // An agent's answers in its chat (9 Dec, a preview): bubbles, or laid out as a page (chat-page.css; chat-mx.js).
 export function setChatStyle(value) { root.dataset.chat = value === 'page' ? 'page' : 'bubbles'; }
 export const chatAsPage = () => root.dataset.chat === 'page';
+// Your own messages beside such an answer (chat-page.css): a heading over it, a quiet tint, or the bubble.
+export const MINE_STYLES = ['heading', 'quiet', 'bubble'];
+export function setChatMine(value) { root.dataset.mine = MINE_STYLES.includes(value) ? value : 'heading'; }
 
 // Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): with "left" the thumb controls of a phone (handles to
 // drag, the round Add button, Home's edit buttons) are on the left. One class on <html>, "handles-left"; the CSS does the rest.
@@ -173,6 +176,7 @@ export function adopt(me) {
   setMotion(p.motion || 'calm', p.names || 'always');   // names shown unless you choose on hover (23 Nov)
   setAnimations(p.animations || 'on');
   setChatStyle(p.chat_style || 'bubbles');
+  setChatMine(p.chat_mine || 'heading');
   setHand(p.hand || 'right');
   if (me && me.look) apply(me.look);
   else { paintColours(); paintBars(); }

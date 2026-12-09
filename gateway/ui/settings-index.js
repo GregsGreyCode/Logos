@@ -14,6 +14,7 @@ export const ROWS = [
   {"p":"appearance","t":"Primary and glow","g":"Colours","s":"Buttons, links, the glow"},
   {"p":"appearance","t":"Attention","g":"Colours","s":"Anything waiting on you, and its badge"},
   {"p":"appearance","t":"Other agents","g":"Colours","s":"Set by their owners"},
+  {"p":"appearance","t":"Your messages","g":"Agent answers","s":"With answers as a page."},
   {"p":"appearance","t":"Agent movement","g":"Movement","s":"On the Agents screen.","m":"Full: The agents wander around the Agents screen, breathe, and cycle their colour while they think. Calm: The agents drift slowly and breathe gently. Still: The agents stay where they are and do not move."},
   {"p":"appearance","t":"Animations","g":"Movement","m":"On: Screens slide in when you swipe, content fades in, and loading shows soft placeholders. Off: Screens change at once, with nothing sliding, fading or shimmering."},
   {"p":"appearance","t":"Agent names on their marks","g":"Movement","m":"On hover: Shown when you point at a mark (always shown on a phone). Always: Each mark has its name and mood under it.","v":"d"},

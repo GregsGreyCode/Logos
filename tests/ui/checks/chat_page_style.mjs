@@ -32,6 +32,18 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(after.copy === 1 && await rich.locator('.md-table table').evaluate((t) => t.getBoundingClientRect().width >= t.closest('.msg').getBoundingClientRect().width - 4), `${label}: code has Copy, the table is as wide as the answer`);
   const mine = await page.locator('.mx-turn.me .msg.user', { hasText: 'Which boiler quote?' }).evaluate((el) => ({ w: el.getBoundingClientRect().width, right: innerWidth - el.getBoundingClientRect().right }));
   ok(mine.w < after.w / 1.5, `${label}: your own message stays a small bubble`);
+  // Your own messages (9 Dec): a heading over the answer by default, or quiet, or the bubble; chosen in Settings.
+  const mineLook = () => page.locator('.mx-turn.me .msg.user', { hasText: 'Which boiler quote?' }).evaluate((el) => { const cs = getComputedStyle(el), r = el.getBoundingClientRect(), a = document.querySelector('.mx-turn.agent .msg.assistant').getBoundingClientRect();
+    return { border: cs.borderTopWidth, bg: cs.backgroundColor, size: parseFloat(cs.fontSize), left: Math.round(r.left - a.left), right: Math.round(a.right - r.right) }; });
+  const head = await mineLook();
+  ok(await page.evaluate(() => document.documentElement.dataset.mine) === 'heading' && head.border === '0px' && head.bg === 'rgba(0, 0, 0, 0)' && Math.abs(head.left) <= 2 && head.size >= 18, `${label}: your message is a heading over the answer, no box (${JSON.stringify(head)})`);
+  await page.evaluate(() => { document.documentElement.dataset.mine = 'quiet'; });
+  const quiet = await mineLook();
+  ok(quiet.border === '0px' && quiet.bg !== 'rgba(0, 0, 0, 0)' && quiet.right <= 2 && quiet.left > 40, `${label}: quiet: on the right, a tint, no border`);
+  await page.evaluate(() => { document.documentElement.dataset.mine = 'bubble'; });
+  const bub = await mineLook();
+  ok(bub.border !== '0px' && bub.right <= 2, `${label}: bubble: the box on the right as before`);
+  await page.evaluate(() => { document.documentElement.dataset.mine = 'heading'; });
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
   await page.screenshot({ path: `${OUT}/chat-page-${label}.png` });
   ok(!errs.length, `${label}: no page errors ${errs.join(' | ')}`);
@@ -45,5 +57,11 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   await page.locator('#set-chat-page').evaluate((el) => (el.closest('label') || el).click());
   await page.waitForFunction(() => document.documentElement.dataset.chat === 'page');
   ok(true, 'settings: "Answers as a page" turns it on at once');
+  const prev = page.locator('.chat-style-group .mine-preview');
+  ok(await prev.getAttribute('data-mine') === 'heading', 'settings: Your messages starts as Heading, with a picture of it');
+  await page.locator('.chat-mine-row select').selectOption('quiet');
+  await page.waitForFunction(() => document.documentElement.dataset.mine === 'quiet');
+  ok(await prev.getAttribute('data-mine') === 'quiet', 'settings: picking Quiet changes it at once, and the picture');
+  await page.screenshot({ path: `${OUT}/chat-mine-settings.png` });
 }
 await browser.close();
