@@ -47,6 +47,7 @@ GUARD_CONTAINER = "logos-model-guard"  # waits up to a minute for the local mode
 GUARD_PORT = 8094
 GUARD_FILE = Path(__file__).with_name("model_guard.py")
 GUARD_UID = "10000:10000"
+GUARD_VOLUME = "logos-guard-state"     # the last finished requests (model_guard.keep_recent): a restart keeps "Done"
 WARM_ENV = "LOGOS_VOICE_WARM_EVERY"     # passed to the guard as GUARD_WARM_EVERY when set
 #: API-key variable in models.env -> Bifrost provider it switches on.
 PAID_PROVIDERS = {
@@ -538,10 +539,14 @@ class ModelGateway:
         if GUARD_CONTAINER in names and label == stamp:
             return url
         self.rt.run(["docker", "rm", "-f", GUARD_CONTAINER], check=False)
+        # Its one writable place (the container is read-only), owned by the guard's user. Without it the guard still
+        # runs and keeps nothing over a restart.
+        self.rt.run(["docker", "run", "--rm", "-v", f"{GUARD_VOLUME}:/v", HELPER, "chown", GUARD_UID, "/v"], check=False)
         self.rt.run(["docker", "run", "-d", "--name", GUARD_CONTAINER, "--restart", "unless-stopped",
                      "--label", f"logos.guard.stamp={stamp}", "--user", GUARD_UID, "--read-only",
                      "-p", f"{self.bind_address()}:{GUARD_PORT}:{GUARD_PORT}",
                      "-v", f"{GUARD_FILE}:/app/model_guard.py:ro",
+                     "-v", f"{GUARD_VOLUME}:/state", "-e", "GUARD_STATE=/state",
                      "-e", f"GUARD_UPSTREAM={upstream.rsplit('/v1', 1)[0]}", "-e", f"GUARD_PORT={GUARD_PORT}",
                      "-e", f"GUARD_LOAD={load}",                # each model's window (model_guard.Loader)
                      *(["-e", f"GUARD_WARM_EVERY={warm}"] if warm else []),

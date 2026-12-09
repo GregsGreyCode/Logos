@@ -210,6 +210,37 @@ SPEAKER_MAX_WAIT = 5.0       # a house-speaker question waits at most this long,
 RECENT = 40                  # finished requests kept for the Models page's "what held the model"
 AGE_BUMP = 300.0             # seconds waited per step up the order (GUARD_AGE_BUMP); never above people's messages
 WHO = {-1: "speaker", 0: "person", 1: "scheduled"}
+RECENT_KEEP_S = 24 * 3600    # finished requests are forgotten after a day
+RECENT_FILE = "recent.json"  # in GUARD_STATE: the same RECENT rows, so a restart (every deploy) does not empty "Done"
+
+
+def load_recent(folder: str, now: float = None) -> list:
+    """The finished requests kept before a restart: at most RECENT, none older than a day. [] on any trouble."""
+    if not folder:
+        return []
+    now = time.time() if now is None else now
+    try:
+        with open(os.path.join(folder, RECENT_FILE), encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        return []
+    kept = [r for r in rows if isinstance(r, dict) and isinstance(r.get("ended"), (int, float))
+            and 0 <= now - r["ended"] < RECENT_KEEP_S] if isinstance(rows, list) else []
+    # Their ids were another run's tickets: negative here, so they never meet a new request's.
+    return [{**r, "id": -(i + 1)} for i, r in enumerate(kept[-RECENT:])]
+
+
+def keep_recent(folder: str, recent: list) -> None:
+    """Whose, what kind, how long and how big: never text (as the rows themselves). Never fails a request."""
+    if not folder:
+        return
+    try:
+        path = os.path.join(folder, RECENT_FILE)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(recent[-RECENT:], f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
 # A sub-agent's request (9 Dec; hermes's delegate_task, docs/subagents.md): a child run started by an agent's turn.
 # hermes sends the child's requests with whatever ``delegation.request_overrides`` says, and Logos writes
 # ``user: "logos-sub:<the agent's name>"`` there (gateway/agent_runtime.py), so the mark is Logos's own and not
@@ -824,7 +855,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                  known_off: float = KNOWN_OFF, slots: int = SLOTS, max_queue_wait: float = MAX_QUEUE_WAIT,
                  log=print, loop_ratio: float = LOOP_RATIO, loop_window: int = LOOP_WINDOW, loop_every: int = LOOP_EVERY,
                  windows: dict = None, warm_every: float = WARM_EVERY, warm_idle: float = WARM_IDLE,
-                 speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP):
+                 speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP, state_dir: str = ""):
     target = urllib.parse.urlsplit(upstream)
     host, port = target.hostname, target.port or 80
     loader = Loader(host, port, windows or {}, log=log)
@@ -842,7 +873,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     # model from the moment it gets it (reading the prompt is most of a cold turn, and nothing streams then), and
     # the last RECENT finished ones. Whose (the agent's name), what kind, how long and how big: never text.
     doing: dict = {}
-    recent: list = []
+    recent: list = load_recent(state_dir)
     stopped: dict = {}                      # body key -> when someone stopped it (STOP_MEMORY)
     options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0}
     gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump)
@@ -1118,6 +1149,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 recent.append({"id": ticket, "ended": time.time(), **{k: line.get(k) for k in (
                     "who", "agent", "waited_s", "seconds", "first_s", "prompt_tokens", "completion_tokens", "status")}})
                 del recent[:-RECENT]
+                keep_recent(state_dir, recent)
                 log(json.dumps(line), flush=True)
 
         def _forward(self, body: bytes):
@@ -1297,7 +1329,8 @@ def main() -> int:
         loop_ratio=float(os.environ.get("GUARD_LOOP_RATIO", str(LOOP_RATIO))),
         windows=json.loads(os.environ.get("GUARD_LOAD") or "{}"), warm_every=warm_every,
         speaker_wait=float(os.environ.get("GUARD_SPEAKER_MAX_WAIT", str(SPEAKER_MAX_WAIT))),
-        age_bump=float(os.environ.get("GUARD_AGE_BUMP", str(AGE_BUMP)))))
+        age_bump=float(os.environ.get("GUARD_AGE_BUMP", str(AGE_BUMP))),
+        state_dir=os.environ.get("GUARD_STATE", "")))
     server.daemon_threads = True
     if warm_every > 0:
         threading.Thread(target=warm_loop, args=(server.RequestHandlerClass, warm_every), daemon=True).start()

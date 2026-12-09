@@ -178,3 +178,17 @@ def test_the_dashboard_passes_the_kind_on_and_an_agents_page_gets_its_sub_agents
     mine = dashboard_api.queue_of_agent({"known": True, **admin}, {"alex", "Alex"})
     assert [r["who"] for r in mine["running"] + mine["waiting"]] == ["sub", "sub"] and len(mine["recent"]) == 1
     assert dashboard_api.queue_of_agent({"known": True, **admin}, {"sam", "Sam"})["running"] == []
+
+
+def test_finished_requests_are_kept_over_a_restart_for_a_day(tmp_path):
+    """9 Dec: "Done" on the Models page was empty after every deploy (the guard restarts, and kept them in memory)."""
+    import time
+    now = time.time()
+    rows = [{"id": 7, "ended": now - 90000, "who": "person", "agent": "Alex", "seconds": 3.0},      # over a day old
+            {"id": 8, "ended": now - 60, "who": "scheduled", "agent": "Alex", "seconds": 5.0}]
+    model_guard.keep_recent(str(tmp_path), rows)
+    back = model_guard.load_recent(str(tmp_path))
+    assert [(r["id"], r["who"], r["seconds"]) for r in back] == [(-1, "scheduled", 5.0)]
+    (tmp_path / model_guard.RECENT_FILE).write_text("not json")
+    assert model_guard.load_recent(str(tmp_path)) == [] and model_guard.load_recent("") == []
+    model_guard.keep_recent("/nonexistent/folder", rows)                # never raises
