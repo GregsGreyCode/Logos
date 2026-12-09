@@ -398,14 +398,23 @@ function localVsCloud(c, agents, state, redraw, refresh) {
   const verdict = (x) => (x.saved >= 0
     ? h('span', { class: 'ok' }, `saves ${money(x.saved, cur)}`)
     : h('span', { class: 'bad' }, `${money(-x.saved, cur)} cheaper on ${short(x.label)}`));
-  const table = h('table', { class: 'plain cost-table' },
-    h('thead', {}, h('tr', {}, h('th', {}, 'On Claude'), h('th', { class: 'num' }, 'Would cost'), h('th', { class: 'num' }, 'Against local'))),
-    h('tbody', {}, p.cloud.map((x) => h('tr', { 'data-model': x.model }, h('td', {}, short(x.label)),
-      h('td', { class: 'num' }, money(x.cost, cur)), h('td', { class: 'num' }, verdict(x))))));
-  const proj = c.projected && state.period === 'this_month' ? h('p', { class: 'cost-projected' },
-    h('strong', {}, `Projected for ${c.month.split(' ')[0]}: `), `electricity ${money(c.projected.local, cur)}; `,
-    c.projected.cloud.map((x) => `${short(x.label)} ${money(x.cost, cur)}`).join(', '),
-    h('span', { class: 'when' }, ` · carries on the last ${c.projected.from_days} days`)) : null;
+  // This month with a projection (9 Dec: "why do we have projected for december in text rather than something
+  // useful?"): the month's end is two columns of the same table, electricity at home as its first row, so each
+  // Claude model's cost by then sits beside what home will have cost and what that saves.
+  const proj = c.projected && state.period === 'this_month' ? c.projected : null;
+  const month = proj ? c.month.split(' ')[0] : '';
+  const then = proj ? new Map(proj.cloud.map((x) => [x.model, x])) : null;
+  const table = h('table', { class: `plain cost-table${proj ? ' cost-month' : ''}` },
+    h('thead', {}, h('tr', {}, h('th', {}, proj ? '' : 'On Claude'), h('th', { class: 'num' }, proj ? 'So far' : 'Would cost'),
+      proj ? h('th', { class: 'num cost-then', title: `Carries on the last ${proj.from_days} days` }, `By end of ${month}`) : null,
+      h('th', { class: 'num' }, proj ? 'Against home by then' : 'Against local'))),
+    h('tbody', {},
+      proj ? h('tr', { class: 'cost-home' }, h('td', {}, 'At home (electricity)'), h('td', { class: 'num' }, money(p.local.total, cur)),
+        h('td', { class: 'num cost-then' }, money(proj.local, cur)), h('td', { class: 'num' }, '')) : null,
+      p.cloud.map((x) => h('tr', { 'data-model': x.model }, h('td', {}, short(x.label)),
+        h('td', { class: 'num' }, money(x.cost, cur)),
+        proj ? h('td', { class: 'num cost-then' }, then.has(x.model) ? money(then.get(x.model).cost, cur) : '') : null,
+        h('td', { class: 'num' }, verdict(proj && then.has(x.model) ? then.get(x.model) : x))))));
   const haiku = (c.prices.models || []).find((m) => (m.assumed || []).includes('cache_read'));
   const notes = h('ul', { class: 'plain cost-notes when' },
     h('li', {}, 'Local cost is the GPU\'s electricity only: not the PC\'s other parts or the hardware.'),
@@ -418,7 +427,7 @@ function localVsCloud(c, agents, state, redraw, refresh) {
       h('div', { class: 'm-card-head' }, h('div', {}, h('p', { class: 'label' }, 'Local vs cloud'), h('h2', {}, 'What running at home saves ', how.btn)), tabs),
       how.more,
       h('div', { class: 'm-cost-body' }, stats(facts), h('div', { class: 'table-box' }, table)),
-      proj, state.period === 'this_month' ? agentShares(agents) : null,
+      state.period === 'this_month' ? agentShares(agents) : null,
       costSettings(c.settings, refresh)));
 }
 

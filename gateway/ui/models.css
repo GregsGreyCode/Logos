@@ -61,6 +61,8 @@
 
 /* Testing ground */
 .models-page .m-tg .st-list { margin-top: 6px; }
+/* 9 Dec: the rows had no room of their own here (Change sat on the line above it) */
+.models-page .m-tg .st-list > .st-row { padding: 12px 0; }
 .models-page .tg-proposal { display: grid; gap: 8px; margin: 12px 0; }
 .models-page .tg-proposal h3, .models-page .tg-history h3 { margin: 0; font-size: 1rem; }
 .models-page .tg-list h3 { font-size: .9rem; color: var(--muted); font-weight: 600; }
@@ -79,6 +81,10 @@
 .models-page .m-card-head .cost-periods { margin: 0; }
 .models-page .m-cost-body { display: grid; gap: 16px 24px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .models-page .cost-card .table-box { margin-top: 0; }
+.models-page .cost-table .cost-home td { color: var(--muted); }
+.models-page .cost-table .cost-then { font-weight: 600; }
+.models-page .cost-table.cost-month td.num { white-space: nowrap; }
+.models-page .cost-table.cost-month td.num:last-child { white-space: normal; }
 .models-page .cost-settings > summary { cursor: pointer; color: var(--muted); }
 /* What explains a card is behind its ⓘ (7 Dec, docs/ui-text.md): the button beside the heading, the words under it. */
 .models-page h2 .st-info, .models-page .config-note .st-info { vertical-align: middle; margin-left: 4px; }

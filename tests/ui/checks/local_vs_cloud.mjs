@@ -61,15 +61,23 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.getByRole('button', { name: 'This month' }).click();
   await page.waitForTimeout(200);
   ok(await page.getByRole('button', { name: 'This month' }).getAttribute('aria-pressed') === 'true', `${n}: This month is chosen`);
-  const proj = await page.locator(`${card} .cost-projected`).textContent().catch(() => '');
-  ok(/^Projected for November: electricity £12\.96; Haiku 5\.5 £4\.62, Sonnet 5\.5 £72\.57, Opus 5\.5 £145\.15/.test(proj), `${n}: projected month (${proj})`);
+  // 9 Dec: the month's end is in the table (it was a sentence under it): a column, with home's electricity as a row.
+  const head = (await page.locator(`${card} .cost-table thead th`).allTextContents()).join(' | ');
+  ok(/So far \| By end of November \| Against home by then$/.test(head), `${n}: the table has the month's end as a column (${head})`);
+  const month = await page.locator(`${card} .cost-table tbody tr`).evaluateAll((rows) => rows.map((r) => [...r.cells].map((c) => c.textContent.trim()).join(' | ')));
+  ok(/^At home \(electricity\) \| £[\d.]+ \| £12\.96 \|/.test(month[0]), `${n}: home's electricity, so far and by the end (${month[0]})`);
+  ok(/^Haiku 5\.5 \| £[\d.]+ \| £4\.62 \| £8\.34 cheaper on Haiku 5\.5$/.test(month[1]) && /^Sonnet 5\.5 \| £[\d.]+ \| £72\.57 \| saves £59\.61$/.test(month[2]) && /\| £145\.15 \| saves £132\.19$/.test(month[3]),
+    `${n}: each Claude model by the month's end, against home (${month.slice(1).join(' ; ')})`);
+  ok(!(await page.locator(`${card} .cost-projected`).count()), `${n}: no sentence about it`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: this month: no sideways scroll`);
+  await page.locator(`${card} .card`).screenshot({ path: `${OUT}/local-vs-cloud-month-${n}.png` });
   const agents = await page.locator(`${card} .cost-agents li`).allTextContents();
   ok(agents.length === 2 && /^Gary's agent 60M in · 2M out · 67 %/.test(agents[0]), `${n}: each agent's share this month (${agents[0]})`);
   f = await facts(page);
   ok(/^87\.4M/.test(f['Tokens in'] || ''), `${n}: month tokens (${f['Tokens in']})`);
   await page.getByRole('button', { name: /^Since / }).click();
   await page.waitForTimeout(200);
-  ok(!(await page.locator(`${card} .cost-projected`).count()) && !(await page.locator(`${card} .cost-agents`).count()), `${n}: since tracking: no projection or agent list`);
+  ok(!(await page.locator(`${card} .cost-then`).count()) && !(await page.locator(`${card} .cost-agents`).count()), `${n}: since tracking: no projection or agent list`);
 
   // Settings: price per kWh, currency, dollar rate, idle baseline
   await page.locator(`${card} .cost-settings > summary`).click();
