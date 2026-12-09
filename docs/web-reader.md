@@ -148,6 +148,26 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   - Whole Docmost spaces, each approved for an agent first, are apart from this and go through the
     homelab gate, not the reader: `DOCMOST_SPACES` in the same file (docs/home-connectors.md).
 
+## What an agent may read, and how much (9 Dec 2026)
+
+The web tools are the one place text from outside reaches an agent, so they are also the way something could be
+carried back out. Two limits, kept in the reader (`Gate` in `gateway/web_service.py`), out of every sandbox:
+
+- **Addresses.** `read_page` reads an address **the web itself gave that agent** in the last day: one of its own
+  search results, the address a page it read ended at, or a link on such a page (hidden links and addresses written
+  out in the text too). Nothing private can be in those. Any other address (one its person gave it) must be
+  **short and plain**: no `?query`, host and path together at most 120 characters, no path part over 60. At most
+  10 of those are read a day. An address made up to carry something out is refused before anything leaves the
+  house, with words that tell the agent to search first.
+- **Counts**, each agent its own: 25 searches and 20 pages in ten minutes, 200 searches and 100 pages a day.
+  Over that the tool says so and the agent answers from what it has.
+
+Both are kept in memory only: a restart of the reader forgets them (an agent then searches again before
+following a link with a `?query`).
+
+What this does not close: search titles and snippets still reach the agent as text (marked as information, not
+instructions), and the agent has its other tools in the same turn.
+
 ## The privacy filter
 
 Every query is checked before it leaves. Refused, with the reason, so the agent can rephrase:

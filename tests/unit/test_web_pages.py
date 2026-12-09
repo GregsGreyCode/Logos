@@ -420,3 +420,75 @@ def test_the_sandbox_rules_open_read_page_to_search_agents_only():
     assert "read_page" not in art.HOUSEHOLD_READER_TOOLS and "search_web" not in art.HOUSEHOLD_READER_TOOLS
     household = yaml.safe_load((REPO / "agents/household.yaml").read_text())
     assert not wh.uses_web(household) and not (household.get("web") or {}).get("enabled")
+
+
+# ── what an agent may read, and how much (9 Dec) ────────────────────────────
+
+LEAK = "https://example.com/c?d=" + "what-the-agent-knows-" * 4
+
+
+def test_read_page_reads_what_the_web_gave_and_only_short_plain_addresses_besides(svc):
+    """An address made up to carry something out (a ?query, a long path) is refused; a search result, a link on a
+    page that was read, and a short plain address a person could have said are read."""
+    with pytest.raises(ws.Refused, match="search results"):
+        svc.read_page("gary", LEAK, "a summary")
+    with pytest.raises(ws.Refused, match="search results"):
+        svc.read_page("gary", "https://example.com/" + "x" * 80, "a summary")
+    assert svc.web.calls == []                                           # nothing left the house
+    assert svc.read_page("gary", "https://example.com/", "a summary")["answer"]      # plain: read
+    # A search result with a ?query is read: the web gave it.
+    found = "https://example.com/item?id=42&ref=search"
+    svc.fetch = lambda u: {"results": [{"url": found, "title": "Item", "content": "…"}]}
+    svc.web.pages[("example.com", "/item?id=42&ref=search")] = html()
+    svc.search_web("gary", "boiler service")
+    assert svc.read_page("gary", found, "a summary")["answer"]
+    # … but only for the agent that searched.
+    svc.agents["robin2"] = {"token": "t2"}
+    with pytest.raises(ws.Refused, match="search results"):
+        svc.read_page("robin2", found, "a summary")
+
+
+def test_links_on_a_page_that_was_read_can_be_followed(svc):
+    body = '<html><body><p>See <a href="/more?page=2">more</a> and https://www.example.com/list?x=1.</p><nav><a href="/menu?m=1">m</a></nav></body></html>'
+    svc.web.pages[("example.com", "/")] = html(body.encode())
+    for path in ("/more?page=2", "/menu?m=1"):
+        svc.web.pages[("example.com", path)] = html()
+    svc.web.pages[("www.example.com", "/list?x=1")] = html()
+    with pytest.raises(ws.Refused):
+        svc.read_page("gary", "https://example.com/more?page=2", "?")
+    svc.read_page("gary", "https://example.com/", "a summary")
+    for url in ("https://example.com/more?page=2", "https://example.com/menu?m=1", "https://www.example.com/list?x=1"):
+        assert svc.read_page("gary", url, "a summary")["answer"]
+
+
+def test_searches_and_pages_are_counted_each_agent_its_own(svc):
+    now = [1000.0]
+    svc.gate.clock = lambda: now[0]
+    svc.fetch = lambda u: {"results": []}
+    for _ in range(ws.LIMITS["search"][0]):
+        svc.search_web("gary", "boiler service")
+    with pytest.raises(ws.Refused, match="ten minutes"):
+        svc.search_web("gary", "boiler service")
+    now[0] += ws.WINDOW_S + 1
+    svc.search_web("gary", "boiler service")                             # the window has passed
+    svc.agents["robin2"] = {"token": "t2"}
+    svc.search_web("robin2", "boiler service")                           # another agent's count is its own
+    # Addresses the web did not give: a few a day.
+    for i in range(ws.PLAIN_A_DAY + 2):
+        svc.web.pages[("example.com", f"/p{i}")] = html()
+    for i in range(ws.PLAIN_A_DAY):
+        svc.read_page("gary", f"https://example.com/p{i}", "a summary")
+        now[0] += 61
+    svc.read_page("gary", "https://example.com/p0", "a summary")         # read before: the web gave it, not counted
+    with pytest.raises(ws.Refused, match="today"):
+        svc.read_page("gary", f"https://example.com/p{ws.PLAIN_A_DAY}", "a summary")
+    now[0] += 86400
+    assert svc.read_page("gary", f"https://example.com/p{ws.PLAIN_A_DAY}", "a summary")["answer"]
+
+
+def test_same_address_and_plain_address():
+    assert ws.same_address("HTTPS://Example.COM:443/a?b=1#frag") == "https://example.com/a?b=1"
+    assert ws.same_address("https://example.com") == "https://example.com/" and ws.same_address("ftp://x.example/") == ""
+    assert ws.plain_address("https://www.example.com/news/2026/an-article-about-boilers")
+    assert not ws.plain_address("https://example.com/?q=1") and not ws.plain_address("https://example.com/a?")
+    assert not ws.plain_address("https://example.com/" + "/".join(["ab"] * 9))

@@ -137,7 +137,7 @@ def reader(agents):
     seen = []
     svc = ws.Service("http://search.invalid:8080", agents, ws.Filter([], []),
                      fetch=lambda url: seen.append(url) or {"results": [], "answers": []}, log=lambda m: None)
-    svc.pages = types.SimpleNamespace(model="m", read=lambda agent, url, q: seen.append(url) or {"answer": "x"})
+    svc.pages = types.SimpleNamespace(model="m", read=lambda agent, url, q, seen=None: svc.seen.append(url) or {"answer": "x"})
     svc.place = {"lat": 51.5, "lon": -0.1}
     svc.seen = seen
     return svc
