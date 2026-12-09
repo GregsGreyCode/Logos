@@ -26,12 +26,8 @@ const covered = await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)
 ok(!covered, 'desktop: the agent switcher is solid: no message bubble is drawn over it');
 await page.keyboard.press('Escape'); await page.mouse.click(900, 600); await page.waitForTimeout(300);
 ok(await page.getByText('Show all', { exact: true }).count() === 0, 'a long message has no "Show all" words');
-const long = page.locator('.msg.foldable').first();
-if (await long.count()) {
-  const before = (await long.boundingBox()).height; await long.click({ position: { x: 40, y: 20 } }); await page.waitForTimeout(500);
-  const after = (await page.locator('.msg.foldable').first().boundingBox()).height;
-  ok(after > before + 40, `a tap on the long message opens it (${Math.round(before)} to ${Math.round(after)}px)`);
-} else ok(false, 'a long message is foldable');
+// An agent's answer is laid out as a page and never folded (9 Dec: the page style is the only one now).
+ok(await page.locator('.mx-turn.agent .msg.assistant:not(.person).foldable').count() === 0, 'a long answer from the agent is not folded');
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(1500);
 ok(await page.locator('.nav-links .beta-tag').count() === 1 && await page.locator('.nav-group .beta-tag').isVisible(), 'one Beta, on the Manage heading (UI review, 28 Nov: not beside each of People, Models and Claude Advisor)');
 await browser.close();

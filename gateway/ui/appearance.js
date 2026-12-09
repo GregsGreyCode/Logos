@@ -92,12 +92,16 @@ export function setMotion(motion, names) {
 }
 // Animations of the screens themselves (slides, swipes, fades, loading): on or off, apart from the agents' movement.
 export function setAnimations(value) { root.dataset.anim = value === 'off' ? 'off' : 'on'; }
-// An agent's answers in its chat (9 Dec, a preview): bubbles, or laid out as a page (chat-page.css; chat-mx.js).
-export function setChatStyle(value) { root.dataset.chat = value === 'page' ? 'page' : 'bubbles'; }
+// An agent's answers in its chat are laid out as a page (chat-page.css; chat-mx.js). A preview with a switch on
+// 9 Dec; the same evening it became the only way ("much nicer and should now be the default (remove the button)").
+// Whatever was saved is ignored; the bubble rules stay for the chats with people.
+export function setChatStyle() { root.dataset.chat = 'page'; }
+setChatStyle();
 export const chatAsPage = () => root.dataset.chat === 'page';
 // Your own messages beside such an answer (chat-page.css): a heading over it, a quiet tint, or the bubble.
 export const MINE_STYLES = ['heading', 'quiet', 'accent', 'tint', 'outline', 'pill', 'bar', 'note', 'rule', 'band', 'quote', 'label', 'bubble'];
 export function setChatMine(value) { root.dataset.mine = MINE_STYLES.includes(value) ? value : 'heading'; }
+setChatMine('heading');
 
 // Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): with "left" the thumb controls of a phone (handles to
 // drag, the round Add button, Home's edit buttons) are on the left. One class on <html>, "handles-left"; the CSS does the rest.

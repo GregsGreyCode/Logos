@@ -21,6 +21,10 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   await page.waitForTimeout(700);
   const rich = page.locator('.mx-turn.agent .msg.assistant', { hasText: 'Boiler quotes' });
   const look = () => rich.evaluate((el) => { const cs = getComputedStyle(el); return { w: el.getBoundingClientRect().width, border: cs.borderTopWidth, bg: cs.backgroundColor, folded: el.classList.contains('folded'), copy: el.querySelectorAll('.mx-copy').length, h1: parseFloat(getComputedStyle(el.querySelector('h2')).fontSize) }; });
+  ok(await page.evaluate(() => document.documentElement.dataset.chat) === 'page', `${label}: answers are a page without choosing it`);
+  await page.evaluate(() => { document.documentElement.dataset.chat = 'bubbles'; });      // the old way, to compare against
+  await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'And another.' }));
+  await page.waitForTimeout(700);
   const before = await look();
   ok(before.folded && before.copy === 0 && before.border !== '0px', `${label}: off, an answer is a bubble as before (folded when long)`);
   await page.evaluate(() => { document.documentElement.dataset.chat = 'page'; });
@@ -70,11 +74,8 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
 // The switch, in Settings › Appearance.
 {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(BASE + '#/settings/appearance'); await page.waitForSelector('#set-chat-page');
-  ok(await page.evaluate(() => document.documentElement.dataset.chat) !== 'page', 'settings: off to begin with');
-  await page.locator('#set-chat-page').evaluate((el) => (el.closest('label') || el).click());
-  await page.waitForFunction(() => document.documentElement.dataset.chat === 'page');
-  ok(true, 'settings: "Answers as a page" turns it on at once');
+  await page.goto(BASE + '#/settings/appearance'); await page.waitForSelector('.chat-mine-row');
+  ok(await page.locator('#set-chat-page').count() === 0, 'settings: no switch for answers as a page any more');
   const prev = page.locator('.chat-style-group .mine-preview');
   ok(await prev.getAttribute('data-mine') === 'heading', 'settings: Your messages starts as Heading, with a picture of it');
   await page.locator('.chat-mine-row select').selectOption('quiet');

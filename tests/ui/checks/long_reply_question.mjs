@@ -15,10 +15,11 @@ ok(!(await last.locator('.msg').evaluate((e) => e.classList.contains('folded')))
 ok((await last.innerText()).includes('Shall I add these'), 'its question is on screen');
 await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Household' }, '@gary:test'));
 await page.waitForTimeout(800);
+// Answers are laid out as a page and never folded (9 Dec: the page style became the only one), so the long reply
+// stays whole after you answer and its question is still there to read, in place.
 const folded = page.locator('.mx-turn.agent', { hasText: 'Here is the rota' });
-ok(await folded.locator('.msg.folded').count() === 1, 'once you have answered, it folds');
-ok((await folded.locator('.mx-asks-label').innerText()).toLowerCase() === 'question', 'labelled "Question" (not "It asks you")');
-ok((await folded.locator('.mx-asks').innerText()).includes('Shall I add these to the Household calendar, or to yours only?'), 'and its question stays visible under the fold');
+ok(await folded.locator('.msg.folded').count() === 0, 'once you have answered, it stays whole (answers are a page)');
+ok((await folded.innerText()).includes('Shall I add these to the Household calendar, or to yours only?'), 'and its question is still there');
 await folded.screenshot({ path: process.argv[2] + '/asks.png' });
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

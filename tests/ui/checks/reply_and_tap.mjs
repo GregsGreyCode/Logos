@@ -63,7 +63,8 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   ok(sent['m.relates_to']?.['m.in_reply_to']?.event_id, `${tag}: and m.in_reply_to`);
   // A person's reply to the message just above shows its quote too (2 Dec: it looked like a new message). Only
   // an agent's answer to the message just above (it marks every answer so) shows none.
-  await page.locator('.log .msg.user').last().click({ position: { x: 10, y: 10 } }); await page.waitForTimeout(300);
+  // On its own words, under its quote: your message has no padding round it now (9 Dec), so its top left is the quote.
+  { const mine = page.locator('.log .msg.user').last(); const box = await mine.boundingBox(); await mine.click({ position: { x: box.width - 10, y: box.height - 8 } }); } await page.waitForTimeout(300);
   await page.locator('.mx-picker .mx-reply').click(); await page.waitForTimeout(200);
   await page.locator('.composer textarea').first().fill('and this one');
   await sendIt(); await page.waitForTimeout(1200);
