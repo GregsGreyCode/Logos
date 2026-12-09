@@ -3319,7 +3319,6 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
   color: var(--ink); font-size: 13px; font-weight: 600; }
 .pp-chip-logos { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
 .pp-chip-hh { box-shadow: inset 0 0 0 1px var(--accent-text, var(--accent)); color: var(--accent-text, var(--accent)); background: none; }
-.pp-chip-you { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .pp-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 0; font-size: 14px; }
 .pp-facts dt { color: var(--muted); }
 .pp-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
@@ -3595,6 +3594,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
    page's edge, and the rows are pulled out by their own padding so their icons do too (the hover fill uses the gutter). */
 .people-page .set-group-title { padding-left: 0; }
 .people-page .set-group > .set-row { margin-left: -12px; width: calc(100% + 12px); }
+.people-face { flex: none; width: 36px; height: 36px; display: grid; place-items: center; font-weight: 600; }
 .people-add { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
 .people-add form { align-self: stretch; }
 

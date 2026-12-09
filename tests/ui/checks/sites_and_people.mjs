@@ -21,8 +21,12 @@ for (const phone of [true, false]) {
   await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2500);
   ok(await page.locator('#view table:not(.audit-grid)').count() === 0, `${n}: People: no table`);
   const people = page.locator('section[aria-label="People"] .set-row');
-  ok(await people.count() === 2 && await people.locator('.set-icon').count() === 2 && await people.locator('.set-chevron').count() === 2, `${n}: each person a row: icon, name, chevron`);
-  ok(/@gary · you/.test(await people.first().locator('.set-value').textContent()), `${n}: with a status line`);
+  ok(await people.count() === 2 && await people.locator('.people-face').count() === 2 && await people.locator('.set-chevron').count() === 2, `${n}: each person a row: their initial, name, chevron`);
+  // 9 Dec: the line is what the person is here (role, agent) and what needs you; never "@name" or "you".
+  { const lines = await people.locator('.set-value').allTextContents();
+    ok(lines.length === 2 && lines.every((t) => t && !/@|\byou\b/i.test(t)) && /No agent/.test(lines[0]) && /^Has not signed in yet/.test(lines[1]),
+      `${n}: with a line that says their role, agent and what needs you, no username and no "you" (${lines.join(' | ')})`);
+    ok(await page.locator('section[aria-label="People"] .set-group-title').count() === 0, `${n}: no second "People" heading under the page's own`); }
   ok(await page.locator('section[aria-label="Invited"] .set-row.two-line').count() === 1, `${n}: invited people in the same row style`);
   ok(!(await page.locator('form[aria-label="Add a person"]').isVisible()) && await page.getByRole('button', { name: 'Add a person' }).isVisible(), `${n}: Add a person is a button`);
   ok(await page.locator('.network-sites').count() === 0, `${n}: the sites are no longer listed in full here`);

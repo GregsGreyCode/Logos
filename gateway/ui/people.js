@@ -81,11 +81,15 @@ export async function peopleView(root, [who], state) {
     }
     if (!alive) return;
     const page = (p) => `#/people/${encodeURIComponent(p.username)}`;     // the server lists only the people you may open
-    const line = (p) => [`@${p.username}`, p.is_you ? 'you' : p.signed_in_before ? '' : 'not signed in yet', p.is_admin ? 'Logos admin' : '',
-      (p.household_admin || []).length ? `household admin of ${p.household_admin.join(', ')}` : '', STATE[p.state] || '', (() => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name); return uses.length ? `uses ${uses.join(', ')}` : 'no agents'; })()]
-      .filter(Boolean).join(' · ');
-    everyone.replaceChildren(h('h2', { class: 'set-group-title' }, 'People'),
-      ...d.people.map((p) => personRow(page(p), p.display_name, line(p), !!STATE[p.state])));
+    // 9 Dec, redone with one intention: who is here, what each is to this Logos, and what needs you. A row is the
+    // person's initial and name, then their role and their agent by name; a state that wants attention stands first.
+    // Not the username (it is on the person's own page) and not "you": nobody needs telling which one they are.
+    const role = (p) => (p.is_admin ? 'Admin' : (p.household_admin || []).length ? 'Household admin' : '');
+    const line = (p) => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name);
+      return [STATE[p.state] || (p.is_you || p.signed_in_before ? '' : 'Has not signed in yet'), role(p), uses.length ? uses.join(', ') : 'No agent'].filter(Boolean).join(' · '); };
+    const face = (p) => h('span', { class: 'avatar people-face', 'aria-hidden': 'true' }, (p.display_name || p.username || '?').trim().slice(0, 1).toUpperCase());
+    everyone.replaceChildren(...d.people.map((p) => { const r = personRow(page(p), p.display_name, line(p), !!STATE[p.state] || !(p.is_you || p.signed_in_before));
+      r.querySelector('.set-icon').replaceWith(face(p)); return r; }));
     if (!d.is_admin) return;
     const invited = d.invited || [], removed = d.removed || [];
     pending.replaceChildren(...[
@@ -230,7 +234,6 @@ async function personView(root, username, state) {
     if (p.is_admin) chips.push(h('span', { class: 'pp-chip pp-chip-logos' }, 'Logos admin'));
     for (const n of p.household_admin || []) chips.push(h('span', { class: 'pp-chip pp-chip-hh' }, `Household admin · ${n}`));
     if (!chips.length) chips.push(h('span', { class: 'pp-chip' }, 'Member'));
-    if (p.is_you) chips.push(h('span', { class: 'pp-chip pp-chip-you' }, 'You'));
     return chips;
   }
 
