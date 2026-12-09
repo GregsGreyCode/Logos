@@ -39,7 +39,7 @@ def test_the_config_leaves_out_the_tools_of_lowered_cells(repo):
     assert cfg["mcp_servers"]["house"]["tools"] == {"exclude": ["activate_scene", "list_scenes", "set_lights"]}
     assert "tools" not in cfg["mcp_servers"]["calendar"]
     assert "logos-homelab" not in cfg["plugins"]["enabled"] and "logos-skills-library" in cfg["plugins"]["enabled"]
-    assert cfg["agent"]["disabled_toolsets"] == ["web", "browser"]
+    assert cfg["agent"]["disabled_toolsets"] == ["web", "browser", "delegation"]
     # A server the agent does not have is not invented for the sake of a rule.
     bare = yaml.safe_load(r.config_text("alpha", r.load("alpha"), shape=pt.shape({"web.search": "none"})))
     assert "mcp_servers" not in bare
@@ -194,3 +194,18 @@ def test_an_agent_that_is_not_running_keeps_its_routine_waiting_for_the_next_res
     assert "plan-kinds" not in _jobs(runner) and "mail-calendar" in _jobs(runner)
     assert [c["kind"] for c in pt.note_built(env, "alpha")] == ["routine"]          # what `up` does once it is Ready
     assert pt.waiting(pt.load(env, "home"), "alpha") == []
+
+
+def test_sub_agents_are_off_unless_asked_for_and_then_held_small(repo):
+    """9 Dec: hermes's delegate_task. Off for every agent; ``subagents: true`` turns it on with Logos's limits
+    (few, flat, short, timed out), never hermes's own (ten at once, 250 model calls each, no time limit)."""
+    r = rt(repo)
+    off = yaml.safe_load(r.config_text("alpha", r.load("alpha")))
+    assert "delegation" in off["agent"]["disabled_toolsets"] and "delegation" not in off
+    on = yaml.safe_load(r.config_text("alpha", {**r.load("alpha"), "subagents": True}))
+    assert "delegation" not in on["agent"]["disabled_toolsets"]
+    d = on["delegation"]
+    assert d["max_spawn_depth"] == 1 and d["orchestrator_enabled"] is False and d["max_concurrent_children"] <= 2
+    assert d["max_iterations"] <= on["agent"]["max_turns"] and 0 < d["child_timeout_seconds"] <= 900 and d["oneshot_max_children"] <= 3
+    for not_yes in ("true", 1, "yes"):
+        assert "delegation" not in yaml.safe_load(r.config_text("alpha", {**r.load("alpha"), "subagents": not_yes}))

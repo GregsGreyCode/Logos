@@ -1217,7 +1217,7 @@ network_policies:
             "_config_version": 53, "timezone": "Europe/London",
             "model": {"default": "some/model", "provider": "lmstudio",
                       "base_url": "http://10.0.0.5:1234/v1", "context_length": 65536},
-            "agent": {"auto_recovery_cycles": 0, "disabled_toolsets": ["web", "browser"], "max_turns": 40},
+            "agent": {"auto_recovery_cycles": 0, "disabled_toolsets": ["web", "browser", "delegation"], "max_turns": 40},
             "tools": {"tool_search": {"enabled": "off"}},
             "context_file_max_chars": 80000,                                   # SOUL.md is never cut
             "cron": {"wrap_response": False, "mirror_delivery": True},         # no header; agent sees its own jobs

@@ -50,6 +50,10 @@ START = ("/opt/hermes/docker/stage2-hook.sh; "
          "exec hermes gateway run")
 MEMORY_CHAR_LIMIT = 6000             # hermes default is 2,200; raised so the brain index has room
 RESET_PLUGIN = "hermes-session-reset-policy"
+# What a sub-agent may use (hermes ``delegation.*``): two at a time, three in one turn, each at most half the
+# parent's model calls, stopped after ten minutes with no progress; one level only, no orchestrating children.
+SUBAGENTS = {"max_concurrent_children": 2, "oneshot_max_children": 3, "max_iterations": 20, "child_timeout_seconds": 600,
+             "max_spawn_depth": 1, "orchestrator_enabled": False}
 # Logos' own hermes plugins (infra/agent-plugins/<name>/), copied into the home by `up`.
 #: The mail tools let through the sandbox rule (gateway/mail_service.py TOOL_NAMES).
 MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
@@ -874,6 +878,15 @@ class AgentRuntime:
         # job read one empty note thousands of times and held the model for hours. A person's requests have
         # needed 14 at most, the jobs about 23.
         cfg["agent"] = {"auto_recovery_cycles": 0, "disabled_toolsets": ["web", "browser"], "max_turns": MAX_TURNS}
+        # Sub-agents (hermes's delegate_task; 9 Dec): a child run with a fresh conversation, inside this same
+        # sandbox, so it reaches nothing its parent cannot. Until 9 Dec the tool was on for every agent with hermes's
+        # own limits: ten children at once, 250 model calls each (this agent's own cap is MAX_TURNS) and no time
+        # limit, on a model that answers one request at a time. Now off unless the definition says
+        # ``subagents: true``, and then held to SUBAGENTS: flat (a child never delegates), few, short, timed out.
+        if agent.get("subagents") is True:
+            cfg["delegation"] = dict(SUBAGENTS)
+        else:
+            cfg["agent"]["disabled_toolsets"].append("delegation")
         # Every tool in view: hermes otherwise hides MCP tools (calendar, noticeboard, web reader)
         # behind a tool_search step, which the local model often skips, so it never sees them.
         # Our agents have about a dozen MCP tools, so the extra context is small.
