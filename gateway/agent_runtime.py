@@ -54,6 +54,9 @@ RESET_PLUGIN = "hermes-session-reset-policy"
 # parent's model calls, stopped after ten minutes with no progress; one level only, no orchestrating children.
 SUBAGENTS = {"max_concurrent_children": 2, "oneshot_max_children": 3, "max_iterations": 20, "child_timeout_seconds": 600,
              "max_spawn_depth": 1, "orchestrator_enabled": False}
+# What marks a sub-agent's model requests for the model guard (gateway/model_guard.py SUB_MARK, a test checks they
+# agree): hermes adds ``delegation.request_overrides`` to every request a child sends, and to no other.
+SUB_MARK = "logos-sub"
 # Logos' own hermes plugins (infra/agent-plugins/<name>/), copied into the home by `up`.
 #: The mail tools let through the sandbox rule (gateway/mail_service.py TOOL_NAMES).
 MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
@@ -884,7 +887,10 @@ class AgentRuntime:
         # limit, on a model that answers one request at a time. Now off unless the definition says
         # ``subagents: true``, and then held to SUBAGENTS: flat (a child never delegates), few, short, timed out.
         if agent.get("subagents") is True:
-            cfg["delegation"] = dict(SUBAGENTS)
+            # The queue knows a child's requests by this (they wait with scheduled work, behind people and the house
+            # speaker) and whose they are: a child is given none of SOUL.md, so its requests carry no name otherwise.
+            shown = " ".join(str(agent.get("display_name") or agent.get("name") or name).split())[:60]
+            cfg["delegation"] = {**SUBAGENTS, "request_overrides": {"user": f"{SUB_MARK}:{shown}"}}
         else:
             cfg["agent"]["disabled_toolsets"].append("delegation")
         # Every tool in view: hermes otherwise hides MCP tools (calendar, noticeboard, web reader)

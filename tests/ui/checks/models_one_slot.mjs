@@ -29,7 +29,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   let body = await page.evaluate(() => document.body.innerText);
   // 8 Dec: the queue is its own card (model-queue.js): what has the model, who waits, what held it lately.
   const mq = page.locator('section[aria-label="The model now"]');
-  ok(/the house speaker first, then messages in order, scheduled jobs last/.test(await mq.textContent()), `${n}: the queue card gives the order`);
+  ok(/the house speaker first, then messages in order, scheduled jobs and sub-agents last/.test(await mq.textContent()), `${n}: the queue card gives the order`);
   ok(/Household · a scheduled job · reading the conversation · about 35k tokens to read/.test(await mq.locator('.mdq-run').textContent()) && /95 s|2 min/.test(await mq.locator('.mdq-run .w-meta').textContent()),
     `${n}: what has the model now: whose, what kind, what it is at and for how long`);
   const line = await mq.locator('.mdq-wait').allTextContents();

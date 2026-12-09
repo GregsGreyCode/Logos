@@ -230,7 +230,7 @@ def queue(http: Callable[..., bytes], guard_url: str) -> Optional[dict]:
 
 
 QUEUE_RECENT = 12
-_KINDS = ("speaker", "person", "scheduled")
+_KINDS = ("speaker", "person", "scheduled", "sub")      # sub: a sub-agent's request (docs/subagents.md)
 
 
 def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False, stop: bool = False) -> Optional[dict]:

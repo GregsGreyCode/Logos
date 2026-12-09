@@ -21,7 +21,8 @@ slots and both slow down on one GPU, so since 4 Dec the model runs one reply at 
 (:data:`SLOTS`, llama-server ``--parallel 1``) and each agent gets nearly the whole window
 (``local_models.auto_context``). Chat requests wait their turn in a queue (:class:`Gate`): a question
 from the house speaker first, then people's messages in the order they came, then scheduled work
-(consolidation, digests, noticeboard checks). Nothing is cut short for the speaker: it goes next.
+(consolidation, digests, noticeboard checks) and sub-agents' requests (:func:`sub_of`) together, in the order
+they came. Nothing is cut short for the speaker: it goes next.
 A request that has waited :data:`AGE_BUMP` seconds moves up one place in that order (scheduled work
 joins people's messages, by arrival), so nothing waits for ever. If the model server still runs
 several slots the guard still sends one reply at a time; only a request that has waited
@@ -209,6 +210,16 @@ SPEAKER_MAX_WAIT = 5.0       # a house-speaker question waits at most this long,
 RECENT = 40                  # finished requests kept for the Models page's "what held the model"
 AGE_BUMP = 300.0             # seconds waited per step up the order (GUARD_AGE_BUMP); never above people's messages
 WHO = {-1: "speaker", 0: "person", 1: "scheduled"}
+# A sub-agent's request (9 Dec; hermes's delegate_task, docs/subagents.md): a child run started by an agent's turn.
+# hermes sends the child's requests with whatever ``delegation.request_overrides`` says, and Logos writes
+# ``user: "logos-sub:<the agent's name>"`` there (gateway/agent_runtime.py), so the mark is Logos's own and not
+# hermes's wording; the model gateway passes ``user`` on. A child's instructions do not carry the agent's name
+# (hermes gives it none of SOUL.md), so the name comes from the mark too.
+# In the queue it stands with scheduled work, in order of arrival: behind the house speaker and every person's
+# message, however many requests a child makes (up to 20 each), and moved up by waiting like a scheduled job, so
+# neither starves the other. Not below scheduled work: a person is often waiting on the turn that started it.
+SUB_MARK = "logos-sub"
+SUB = "sub"                   # the kind shown for it (``who``); its place in the line is SCHEDULED's
 
 
 # A picture costs the model a fixed number of tokens, whatever the size of its base64 text. On 27 Nov
@@ -254,6 +265,20 @@ def priority(body: bytes) -> int:
     if CRON_MARK in body:
         return SCHEDULED
     return SPEAKER if WARM_MARK.encode() in body else PERSON
+
+
+def sub_of(body: bytes):
+    """The agent whose sub-agent sent this chat request ("" when the mark names none), or None for any other
+    request. Only the request's own top-level ``user`` counts: the same words inside a message mean nothing."""
+    if SUB_MARK.encode() not in (body or b""):
+        return None
+    try:
+        user = json.loads(body).get("user")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if not isinstance(user, str) or not (user == SUB_MARK or user.startswith(SUB_MARK + ":")):
+        return None
+    return " ".join(user[len(SUB_MARK) + 1:].split())[:60]
 
 
 #: What every agent's instructions say it is called (gateway/agent_rename.py ``name_section``): the one thing of a
@@ -318,7 +343,7 @@ class Gate:
         self.age_bump = age_bump
         self.cond = threading.Condition()
         self.running = {}                 # ticket -> tokens
-        self.waiting = []                 # (priority, seq, tokens, since, whose)
+        self.waiting = []                 # (priority, seq, tokens, since, whose, kind)
         self.cancelled = set()            # seq of waiting requests someone stopped
         self.seq = itertools.count()
         self.stats = {"served": 0, "queued": 0, "waited_total": 0.0, "waited_max": 0.0, "forced": 0}
@@ -342,13 +367,14 @@ class Gate:
         now = self.clock()
         return sorted(self.waiting, key=lambda w: self._rank(w, now))
 
-    def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None, whose: str = "") -> tuple:
+    def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None, whose: str = "", kind: str = "") -> tuple:
         """Block until this request may run. Returns (ticket, seconds waited, forced).
         ``max_wait`` overrides the gate's own (a speaker question's is a few seconds). ``whose``: the agent's
-        name, for the line the Models page shows."""
+        name, for the line the Models page shows. ``kind``: what the line calls it when that is not its
+        priority's own word (a sub-agent's request, which waits as scheduled work does)."""
         limit = self.max_wait if max_wait is None else max_wait
         with self.cond:
-            me = (prio, next(self.seq), tokens, self.clock(), whose)
+            me = (prio, next(self.seq), tokens, self.clock(), whose, kind)
             self.waiting.append(me)
             queued = False
             while True:
@@ -405,8 +431,8 @@ class Gate:
             now = self.clock()
             return {"slots": self.slots, "server_slots": self.room, "running": len(self.running),
                     "waiting": len(self.waiting),
-                    # in the order they will go: who (speaker, person, scheduled) and how long so far
-                    "line": [{"id": w[1], "who": WHO.get(w[0], "person"), "seconds": round(now - w[3]), "agent": w[4],
+                    # in the order they will go: who (speaker, person, scheduled, sub) and how long so far
+                    "line": [{"id": w[1], "who": w[5] or WHO.get(w[0], "person"), "seconds": round(now - w[3]), "agent": w[4],
                               "est_tokens": w[2]} for w in self._line()],
                     "tokens_running": sum(self.running.values()), "window": int(self.window() or 0),
                     "served": s["served"], "queued": s["queued"], "forced": s["forced"],
@@ -1036,6 +1062,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             options_for("")                          # keeps the window and slots fresh (every ten minutes)
             tokens, prio = estimate(body), priority(body)
             self._who, whose = WHO.get(prio, "person"), agent_of(full)
+            parent = sub_of(body)
+            if parent is not None:                   # a sub-agent's request: with scheduled work, named as its parent's
+                prio, self._who, whose = SCHEDULED, SUB, whose or parent
             # The whole prompt stays the one kept warm (a turn handed over from short needs it); a short request
             # does not wait for its warm-up: it does not read it.
             spoken = warmer.saw(full, self.headers.get("Authorization"), self.path)
@@ -1048,7 +1077,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 warmer.ended()
                 return self._stopped(model, streamed)
             try:
-                ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None, whose)
+                ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None, whose,
+                                                        SUB if parent is not None else "")
             except Cancelled:                        # stopped while it waited its turn
                 stopped[self._key] = time.monotonic()
                 warmer.ended()
@@ -1076,7 +1106,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 was = doing.pop(ticket, None) or {}
                 warmer.ended()
                 line = {"event": "chat", "at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                        "who": WHO.get(prio, "person"), **({"agent": whose} if whose else {}), "est_tokens": tokens,
+                        "who": self._who, **({"agent": whose} if whose else {}), "est_tokens": tokens,
                         "waited_s": round(waited, 1), "forced": forced, "alongside": alongside,
                         "seconds": round(time.monotonic() - began, 1), **record}
                 if was.get("first"):             # how long the model read the prompt before its first word

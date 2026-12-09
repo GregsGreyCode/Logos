@@ -21,7 +21,7 @@
 import { h, getJSON, none, loading, reveal } from './util.js';
 import { agentBar } from './agents-void.js';
 import { justDone } from './quick-commands.js';
-import { pipeline, secs } from './model-queue.js';
+import { pipeline, secs, KIND } from './model-queue.js';
 import { tip } from './setting.js';
 
 // The agent at a glance (7 Dec): disk, vault, brain, routines on and off (gateway/agent_figures.py). Its own line, filled
@@ -75,7 +75,6 @@ function glanceRow(name) {
 // Now (9 Dec: "the user feels and sees the agent processing tasks in realtime"): this agent's own requests to the
 // model as the Models page draws them (in line, the model, done), and the same in words. Its own only
 // (/api/v2/models/queue?agent=): nothing of any other agent but how many are ahead of it.
-const NOW_KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job' };
 function nowRow(name) {
   const pipe = pipeline();
   const words = h('p', { class: 'act-now-words', role: 'status' }, 'Looking…');
@@ -84,8 +83,8 @@ function nowRow(name) {
   const say = (d) => {
     if (!d || !d.known) return 'The model’s queue could not be read just now.';
     const run = (d.running || [])[0], wait = (d.waiting || [])[0];
-    if (run) return `${run.phase ? run.phase.replace(/^./, (c) => c.toUpperCase()) : 'Working'}: ${NOW_KIND[run.who] || 'a request'}, ${secs(run.seconds || 0)}`;
-    if (wait) return `Waiting for the model${d.ahead ? `, ${d.ahead} ahead` : ''}: ${NOW_KIND[wait.who] || 'a request'}, ${secs(wait.seconds || 0)}`;
+    if (run) return `${run.phase ? run.phase.replace(/^./, (c) => c.toUpperCase()) : 'Working'}: ${KIND[run.who] || 'a request'}, ${secs(run.seconds || 0)}`;
+    if (wait) return `Waiting for the model${d.ahead ? `, ${d.ahead} ahead` : ''}: ${KIND[wait.who] || 'a request'}, ${secs(wait.seconds || 0)}`;
     return d.off ? 'The AI computer is off.' : 'Idle';
   };
   async function look() {

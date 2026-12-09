@@ -5,10 +5,12 @@ import { h, getJSON, api, ask } from './util.js';
 import { tip } from './setting.js';
 import { peek, keep } from './cache.js';
 
-const KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job' };
+// sub (9 Dec): a sub-agent's request, a child run an agent's turn started (docs/subagents.md). It waits with scheduled jobs.
+export const KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job', sub: 'a sub-agent' };
 const PHASE = { reading: 'reading the conversation', thinking: 'thinking', answering: 'answering' };
 export const secs = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
-const whose = (r) => (r.agent ? `${r.agent} · ${KIND[r.who] || r.who}` : (KIND[r.who] || r.who).replace(/^./, (c) => c.toUpperCase()));
+const subOf = (r) => (r.agent ? `${r.agent} › sub-agent` : 'Sub-agent');
+const whose = (r) => (r.who === 'sub' ? subOf(r) : r.agent ? `${r.agent} · ${KIND[r.who] || r.who}` : (KIND[r.who] || r.who).replace(/^./, (c) => c.toUpperCase()));
 const size = (r) => (r.est_tokens >= 1000 ? ` · about ${Math.round(r.est_tokens / 1000)}k tokens to read` : '');
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const SLOW_S = 30;                      // a reply this long is what others waited behind
@@ -16,7 +18,7 @@ const SLOW_S = 30;                      // a reply this long is what others wait
 // Stop (whoever manages the models; 8 Dec: a long turn asked at the house speaker could not be stopped): asked first,
 // then the model stops writing and the agent's turn ends with "Stopped.". took(d): the queue as it is afterwards.
 function stopButton(r, took) {
-  const what = `${r.agent ? `${r.agent}: ` : ''}${KIND[r.who] || r.who}`;
+  const what = r.who === 'sub' ? subOf(r) : `${r.agent ? `${r.agent}: ` : ''}${KIND[r.who] || r.who}`;
   const b = h('button', { type: 'button', class: 'btn quiet small mdq-stop', 'aria-label': `Stop ${what}`, onclick: async () => {
     if (!await ask({ title: 'Stop this request?', text: `${what.replace(/^./, (c) => c.toUpperCase())}. The model stops and the agent answers only “Stopped.” Nothing is undone that it already did.`, yes: 'Stop', danger: true })) return;
     b.disabled = true;
@@ -84,8 +86,8 @@ function parkedRows(d, compact) {
 // The pipeline (8 Dec): the same queue as a picture. Each request is a chip in its kind's colour (the house speaker,
 // a message, a scheduled job) that moves from the line into the model and out to done, where its colour drains away
 // and older ones fade. A picture only (aria-hidden): the rows under it say the same in words.
-const TONE = { speaker: 'spk', person: 'msg', scheduled: 'job' };
-const SHORT = { speaker: 'Speaker', person: 'Message', scheduled: 'Scheduled job' };
+const TONE = { speaker: 'spk', person: 'msg', scheduled: 'job', sub: 'sub' };
+const SHORT = { speaker: 'Speaker', person: 'Message', scheduled: 'Scheduled job', sub: 'Sub-agent' };
 const PHASES = ['reading', 'thinking', 'answering'];
 export function pipeline() {
   const lane = (cls) => h('div', { class: `mdp-lane ${cls}` });
@@ -107,7 +109,7 @@ export function pipeline() {
       seen.add(key);
       el.className = `mdp-chip ${TONE[r.who] || 'msg'} ${state}`;
       el.style.setProperty('--age', String(n));
-      el.replaceChildren(h('span', { class: 'mdp-dot' }), h('span', { class: 'mdp-who' }, r.agent || SHORT[r.who] || 'Message'), ...extra);
+      el.replaceChildren(h('span', { class: 'mdp-dot' }), h('span', { class: 'mdp-who' }, r.who === 'sub' ? subOf(r) : r.agent || SHORT[r.who] || 'Message'), ...extra);
       if (where.children[n] !== el) where.insertBefore(el, where.children[n] || null);
     };
     (d.waiting || []).slice(0, 6).forEach((r, n) => put(r, lanes.wait, 'wait', n, [h('span', { class: 'mdp-t' }, secs(r.seconds))]));
@@ -138,7 +140,7 @@ export function queueCard() {
   const body = h('div', { class: 'mdq' }, h('p', { class: 'when' }, 'Loading…'));
   const pipe = pipeline();
   // 8 Dec: the rule is behind the ⓘ, and "Lately" is three rows until more is asked for (the card is short).
-  const about = tip('the queue', 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last. A long reply holds the others until it ends.');
+  const about = tip('the queue', 'One reply at a time: the house speaker first, then messages in order, scheduled jobs and sub-agents last. A long reply holds the others until it ends.');
   const more = h('button', { type: 'button', class: 'linkish small mdq-more', hidden: true });
   const node = h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, h('div', { class: 'card' }, h('h2', {}, 'The model now ', about.btn), about.more, pipe.node, body, more));
   // "Show more" (9 Dec): all that was kept, ten to a page, with older and newer.

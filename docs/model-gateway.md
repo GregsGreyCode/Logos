@@ -127,6 +127,8 @@ queues chat requests (`Gate` in `gateway/model_guard.py`):
   before everything waiting; it does not cut a running reply short, it goes next. Then people's
   messages, first come, first served. A request carrying hermes's "You are running as a scheduled
   cron job" line (consolidation, digests, briefings, noticeboard checks) waits behind both.
+  A sub-agent's request (`who: "sub"`, known by the `user: "logos-sub:<agent>"` field Logos has hermes add
+  to a child run's requests) waits with scheduled work, by arrival: see [subagents.md](subagents.md).
 - **Nothing waits for ever.** Every 5 minutes (`AGE_BUMP`, `GUARD_AGE_BUMP`) in line moves a
   request one step up: scheduled work then joins people's messages by arrival, so a busy chat
   cannot hold a job back for good (never ahead of the speaker). Only the first in line may go, so a
