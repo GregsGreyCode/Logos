@@ -906,8 +906,13 @@ export async function calendarView(root, rest, state) {
     return { fill: Math.min(1, w.outings / Math.max(1, w.budget)), cls: w.over ? ' over' : w.full ? ' full' : '',
       words: `This week: ${w.said} of ${w.budget} outings${w.over ? ', over your budget' : w.full ? ', full' : ''}${part}` };
   };
-  const strip = (w, col) => {
+  // Too much while an event type with a lower budget is on (9 Dec): the week is over, and says which days.
+  const weekSaysAll = (w) => {
     const say = weekSays(w);
+    return say && w.during ? { ...say, cls: ' over', words: `${say.words}. ${w.during}` } : say;
+  };
+  const strip = (w, col) => {
+    const say = weekSaysAll(w);
     if (!say) return null;
     const fill = Math.max(0, Math.min(1, say.fill * 7 - col));
     const last = col === 6;
@@ -941,6 +946,20 @@ export async function calendarView(root, rest, state) {
       control: choice({ name: 'cal-set-shows', id: 'cal-set-shows', label: 'The bar counts', value: barShows(),
         onPick: (v) => { setPref('energy_bar_shows', v); said.textContent = v === 'evenings' ? 'The bar counts free weekday evenings.' : 'The bar counts outings.'; draw(); },
         options: [{ value: 'outings', label: 'Outings', short: 'Against your week’s budget' }, { value: 'evenings', label: 'Free evenings', short: 'Weekday evenings still free' }] }) });
+    // Fewer outings while one of your own event types is on (9 Dec: days of lower energy, a busy spell at work).
+    let during = st ? { ...(st.during || {}) } : {};
+    const typeRows = ((st && st.types) || []).map((t) => setRow({ title: t.name, cls: 'cal-set-during', attrs: { 'data-type': t.key },
+      control: choice({ name: `cal-during-${t.key}`, id: `cal-during-${t.key}`, label: `Outings during ${t.name}`, value: t.key in during ? String(during[t.key]) : 'usual',
+        onPick: async (v) => {
+          const next = { ...during };
+          if (v === 'usual') delete next[t.key]; else next[t.key] = Number(v);
+          said.textContent = 'Saving…';
+          const r = await saveEnergy({ settings: { during: next } });
+          said.textContent = r.ok ? (v === 'usual' ? `${t.name}: your usual budget.` : `During ${t.name}: ${v === '0' ? 'no outings' : `at most ${v}`}.`) : r.message;
+          if (r.ok) { during = next; forgetEnergy(); loadEnergy(true); }
+        },
+        options: [{ value: 'usual', label: 'Usual budget' }, { value: '0', label: 'No outings' }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `At most ${n}` }))] }) }));
+    const duringGroup = typeRows.length ? group('Fewer outings during', { cls: 'cal-set-during-group' }, ...typeRows) : '';
     // Time off the budget: days that are not counted (a holiday, visitors).
     const dayWords = (k) => new Date(`${k}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
     const offList = h('div', { class: 'st-list cal-set-off-list' });
@@ -975,13 +994,14 @@ export async function calendarView(root, rest, state) {
           control: toggle({ id: 'cal-set-checkin', label: 'Weekly check-in', checked: !!st.checkin, onChange: (on) => put({ settings: { checkin: on } }, on ? 'Your agent asks on Mondays.' : 'No Monday question.') }) }),
         openRow({ title: 'All energy settings', short: 'What each kind of plan costs you, and more', onOpen: () => { close(); location.hash = '#/settings/calendar'; } }))
         : group('Energy budget', { cls: 'cal-set-energy' }, openRow({ title: 'Energy budget', value: 'Off', short: 'The calendar says when plans pile up.', onOpen: () => { close(); location.hash = '#/settings/calendar'; } })),
+      st && st.on ? duringGroup : '',
       st && st.on ? offGroup : '',
       group('Calendars', { cls: 'cal-set-cals' }, openRow({ title: 'Event types and colours', short: 'Add, edit or delete a type; choose each colour', cls: 'cal-set-types',
         onOpen: (e) => { const opener = setBtn; close(); colours(palNow, opener); } })),
       said) });
   }
   const weekLine = (key) => {
-    const say = weekSays(weekOf(key));
+    const say = weekSaysAll(weekOf(key));
     return say ? h('p', { class: `en-week-line${say.cls}` }, say.words) : null;
   };
 

@@ -513,3 +513,12 @@ A computer's Add stays in the header and does not move.
   days counts for nothing: no rule is broken by it, adding an event there gives no warning, and a week wholly off
   is drawn hatched and says "time off, not counted". Kept in the person's energy settings as `off: [{from, to}]`
   (at most 24, each at most a year); only the person changes it.
+
+### Fewer outings during an event type (9 Dec 2026)
+
+Calendar settings › **Fewer outings during**: each event type of your own (for example one that tracks a period,
+or a busy spell at work) can lower the budget while it is on: *Usual budget*, *No outings*, or *At most 1–5*.
+The days of that type's events, run together, are one stretch; more outings than that inside it is a warning
+when adding an event, shows in the week's line and turns the bar amber. The type's name is said to that person
+(and their own agent) only: anyone else who sees the load is told the days and the number, never the name.
+Kept as `during: {type key: n}` in the person's energy settings.

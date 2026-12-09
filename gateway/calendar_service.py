@@ -827,6 +827,24 @@ def clean_off(raw: Any) -> List[Dict[str, str]]:
     return sorted({(o["from"], o["to"]): o for o in out}.values(), key=lambda o: (o["from"], o["to"]))
 
 
+# Fewer outings during an event type (9 Dec, a request: a type that tracks days of lower energy should lower the
+# budget while it is on): {type key: n} in a person's settings, for event types of their own. While an event of that type is
+# on (its days, run together), more than n outings breaks the rule. The type's name is said to that person only.
+DURING_MAX, DURING_TOP = 12, 7
+_TYPE_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+
+
+def clean_during(raw: Any) -> Dict[str, int]:
+    if not isinstance(raw, dict) or len(raw) > DURING_MAX:
+        raise Refused(f"'during' is {{event type: most outings while it is on}}, at most {DURING_MAX} types.")
+    for k, n in raw.items():
+        if not isinstance(k, str) or not _TYPE_KEY.match(k):
+            raise Refused("'during' names event types by their key.")
+        if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= DURING_TOP:
+            raise Refused(f"'during': a whole number of outings from 0 to {DURING_TOP}.")
+    return dict(sorted(raw.items()))
+
+
 def off_spans(st: Dict[str, Any]) -> List[Tuple[dt.date, dt.date]]:
     return [(dt.date.fromisoformat(o["from"]), dt.date.fromisoformat(o["to"])) for o in st.get("off") or []]
 
@@ -837,7 +855,7 @@ def is_off(d: dt.date, off: Any) -> bool:
 
 def energy_defaults() -> Dict[str, Any]:
     return {"on": False, "checkin": False, "rules": {k: {"on": on, "n": n} for k, (on, n, _, _) in RULES.items()},
-            "weights": dict(WEIGHTS), "off": []}
+            "weights": dict(WEIGHTS), "off": [], "during": {}}
 
 
 def clean_energy(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -855,6 +873,12 @@ def clean_energy(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, A
         raise Refused("The energy settings are {on, checkin, rules: {name: {on, n}}, weights: {kind: level}}.")
     if raw.get("off") is not None:
         out["off"] = clean_off(raw["off"])
+    try:
+        out["during"] = clean_during(base.get("during") or {})
+    except Refused:
+        out["during"] = {}
+    if raw.get("during") is not None:
+        out["during"] = clean_during(raw["during"])
     weights = raw.get("weights")
     if weights is not None:
         if not isinstance(weights, dict):
@@ -1000,7 +1024,8 @@ def span_words(a: dt.date, b: dt.date) -> str:
     return f"{a.day} {a:%b} – {b.day} {b:%b}"
 
 
-def assess(rules: Dict[str, Any], outs: List[Dict[str, Any]], lo: dt.date, hi: dt.date) -> List[Dict[str, Any]]:
+def assess(rules: Dict[str, Any], outs: List[Dict[str, Any]], lo: dt.date, hi: dt.date,
+           during: Any = None) -> List[Dict[str, Any]]:
     """Every rule broken between ``lo`` and ``hi`` (both included): {"rule", "days" (the days it is about), and what
     it says}. Weeks and months are looked at only when they are wholly inside."""
     R = {k: v for k, v in rules.items() if v.get("on")}
@@ -1071,6 +1096,11 @@ def assess(rules: Dict[str, Any], outs: List[Dict[str, Any]], lo: dt.date, hi: d
     for d in sorted(rest):
         if d in out_days and lo <= d <= hi:
             found.append({"rule": "rest", "days": {d}, "day": d})
+    for span in during or ():                  # while an event of a type is on: at most n outings
+        total = sum(o["weight"] for o in outs if o["tag"] != "rest" and span["days"] & set(o["days"]))
+        if total > span["n"]:
+            found.append({"rule": "during", "days": set(span["days"]), "total": total, "n": span["n"],
+                          "label": span["label"], "from": min(span["days"]), "to": max(span["days"])})
     return found
 
 
@@ -1096,6 +1126,12 @@ def breach_words(b: Dict[str, Any], own: bool = True) -> str:
                 else f"only {b['quiet']} quiet weekend{'s' if b['quiet'] != 1 else ''} left in {name}, {'you want' if own else 'wants'} {b['n']}")
     if r == "recovery":
         return f"out on {b['day']:%a} {b['day'].day} {b['day']:%b}, too soon after a big event ({b['after']:%a} {b['after'].day})"
+    if r == "during":
+        many = f"{num(b['total'])} outing{'' if b['total'] == 1 else 's'}"
+        keep = "none" if not b["n"] else str(b["n"])
+        if own:
+            return f"{many} during {b['label']} ({span_words(b['from'], b['to'])}), you keep it to {keep}"
+        return f"{many} on {span_words(b['from'], b['to'])}, keeps those days to {keep}"      # never the type's name
     if r == "rest":
         return f"{b['day']:%a} {b['day'].day} {b['day']:%b} is a rest day{' you kept free' if own else ''}"
     return r
@@ -2131,6 +2167,42 @@ class Service:
         except (Refused, ValueError):
             return energy_defaults()
 
+    def _own_types(self, person: str) -> Dict[str, Dict[str, str]]:
+        """A person's own event types (their further calendars): {key: {"path", "label"}}."""
+        out: Dict[str, Dict[str, str]] = {}
+        for name, a in self.agents.items():
+            if not a.get("editor") or self._me(name) != person:
+                continue
+            for key, cal in (a.get("full") or {}).items():
+                if cal.get("extra") and cal.get("owner") == person:
+                    out[key] = {"path": cal["path"], "label": str(cal.get("label") or key)}
+        return out
+
+    def _during(self, person: str, st: Dict[str, Any], lo: dt.date, hi: dt.date) -> List[Dict[str, Any]]:
+        """The times an event type with a lower budget is on, between ``lo`` and ``hi``: its days run together,
+        [{"key", "label", "n", "days"}]."""
+        want = st.get("during") or {}
+        types = {k: v for k, v in self._own_types(person).items() if k in want} if want else {}
+        if not types:
+            return []
+        tz = self._ptz(person)
+        a = dt.datetime.combine(lo, dt.time(), tz).astimezone(dt.timezone.utc)
+        b = dt.datetime.combine(hi + DAY, dt.time(), tz).astimezone(dt.timezone.utc)
+        got = self._read([t["path"] for t in types.values()], a, b)
+        out = []
+        for key, t in types.items():
+            days = sorted({d for ev in got[t["path"]] if not ev.get("cancelled") and overlaps(ev, a, b, tz)
+                           for d in local_days(ev, tz)})
+            run: List[dt.date] = []
+            for d in days + [None]:
+                if d is not None and run and d == run[-1] + DAY:
+                    run.append(d)
+                    continue
+                if run:
+                    out.append({"key": key, "label": t["label"], "n": want[key], "days": set(run)})
+                run = [d] if d is not None else []
+        return out
+
     def _ptz(self, person: str) -> ZoneInfo:
         try:
             return ZoneInfo(self.people.get(person, {}).get("timezone") or "UTC")
@@ -2187,7 +2259,8 @@ class Service:
             first, last = min(new["days"]), max(new["days"])
             lo = dt.date(first.year, first.month, 1) - dt.timedelta(days=8)
             hi = dt.date(last.year + last.month // 12, last.month % 12 + 1, 1) + dt.timedelta(days=7)
-            found = assess(st["rules"], self._outings(person, lo, hi, skip) + [new], lo, hi)
+            found = assess(st["rules"], self._outings(person, lo, hi, skip) + [new], lo, hi,
+                           self._during(person, st, lo, hi))
             mine = [b for b in found if b["days"] & set(new["days"])]
             if mine:
                 out.append({"person": person, "label": self.people[person].get("label") or person.capitalize(),
@@ -2292,8 +2365,14 @@ class Service:
                 months.append(month_quiet(st["rules"], outs, m, today))
                 m = dt.date(m.year + m.month // 12, m.month % 12 + 1, 1)
             wlo, whi = monday_of(first), monday_of(last) + dt.timedelta(days=6)
-            over = [b for b in assess(st["rules"], outs, lo, hi)
-                    if any(wlo <= d <= whi for d in b["days"]) and max(b["days"]) >= today]
+            found = assess(st["rules"], outs, lo, hi, self._during(p, st, lo, hi))
+            over = [b for b in found if any(wlo <= d <= whi for d in b["days"]) and max(b["days"]) >= today]
+            for b in found:                         # a week with too much during an event type is over too
+                if b["rule"] == "during":
+                    for wk in weeks:
+                        if any(wk["from"] <= d.isoformat() <= wk["to"] for d in b["days"]):
+                            wk["over"] = True
+                            wk["during"] = breach_words(b, p == me)
             one.update({"weeks": weeks, "months": months, "over": [breach_words(b, p == me) for b in over],
                         "rules": {k: v["n"] for k, v in st["rules"].items() if v["on"]}, "checkin": st["checkin"]})
             if p == me:
@@ -2352,7 +2431,8 @@ class Service:
                 "limits": {k: [lo, hi] for k, (_, _, lo, hi) in RULES.items()},
                 "suggestion": sug, "changed": rows[0]["changed"] if rows else None, "by": rows[0]["by"] if rows else None,
                 "members": [{"key": p, "name": self.people[p].get("label") or p.capitalize()} for p in members],
-                "kinds": list(KINDS), "levels": list(LEVELS), "person": person}
+                "kinds": list(KINDS), "levels": list(LEVELS), "person": person,
+                "types": [{"key": k, "name": v["label"]} for k, v in sorted(self._own_types(person).items())]}
 
     def set_energy(self, agent: str, settings: Any = None, suggestion: str = "") -> Dict[str, Any]:
         """Change a person's own settings: only with their own editor key (the Settings screen), never by an agent."""
@@ -2496,18 +2576,18 @@ class Service:
             first, last = a.astimezone(tz).date(), b.astimezone(tz).date()
             lo = dt.date(first.year, first.month, 1) - dt.timedelta(days=8)
             hi = dt.date(last.year + last.month // 12, last.month % 12 + 1, 1) + dt.timedelta(days=7)
-            ready.append((p, st, tz, lo, hi, self._outings(p, lo, hi)))
+            ready.append((p, st, tz, lo, hi, self._outings(p, lo, hi), self._during(p, st, lo, hi)))
         if not ready:
             return None
 
         def check(s: dt.datetime, e: dt.datetime) -> str:
             words = []
-            for p, st, tz, lo, hi, outs in ready:
+            for p, st, tz, lo, hi, outs, during in ready:
                 new = outing({"start": s, "end": e, "all_day": False, "energy": tag}, tz, st["rules"], weights=st["weights"],
                              off=off_spans(st))
                 if not new:
                     continue
-                mine = [x for x in assess(st["rules"], outs + [new], lo, hi) if x["days"] & set(new["days"])]
+                mine = [x for x in assess(st["rules"], outs + [new], lo, hi, during) if x["days"] & set(new["days"])]
                 if mine:
                     text = "; ".join(breach_words(x, p == me) for x in mine)
                     words.append(text if p == me else f"{self.people[p].get('label') or p}: {text}")

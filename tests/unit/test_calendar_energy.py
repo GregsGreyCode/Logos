@@ -479,3 +479,30 @@ def test_a_week_says_its_free_evenings_against_what_you_keep(svc):
     turn_on(svc, evenings={"on": False})
     w = svc.energy_load("alex", "2026-12-07", "week")["people"][0]["weeks"][0]
     assert w["evenings_aim"] is None and not w["evenings_short"]
+
+
+def test_fewer_outings_while_an_event_type_is_on(svc):
+    """9 Dec: an event type of the person's own lowers the budget while it is on; its name is theirs alone."""
+    svc.dav.cals["/alex/cycle/"] = {}
+    svc.agents["edit:alex"]["full"]["cycle"] = {"path": "/alex/cycle/", "label": "Cycle", "extra": True, "owner": "alex"}
+    turn_on(svc)
+    turn_on(svc, "sam")
+    st = svc.set_energy("edit:alex", {"during": {"cycle": 1}})
+    assert st["during"] == {"cycle": 1} and st["types"] == [{"key": "cycle", "name": "Cycle"}]
+    svc.add_event("edit:alex", "cycle", "On", "2026-12-08", "2026-12-10")         # Tue 8 to Thu 10, all day
+    assert "energy_warning" not in svc.add_event("alex", "personal", "Dinner", "2026-12-08 19:00", energy="normal")
+    out = svc.add_event("alex", "personal", "Cinema", "2026-12-10 19:00", energy="normal")
+    assert out["energy_warning"] == "2 outings during Cycle (8–10 Dec), you keep it to 1"
+    assert "energy_warning" not in svc.add_event("alex", "personal", "Later", "2026-12-12 12:00", "2026-12-12 13:00", energy="normal")
+    me = svc.energy_load("alex", "2026-12-07", "week")["people"][0]
+    assert me["weeks"][0]["over"] and "during Cycle" in me["weeks"][0]["during"] and any("Cycle" in w for w in me["over"])
+    # someone else who sees the load is told the days, never the type's name
+    seen = [p for p in svc.energy_load("sam", "2026-12-07", "week")["people"] if p["key"] == "alex"][0]
+    assert seen["over"] and not any("Cycle" in w for w in seen["over"]) and "Cycle" not in json.dumps(seen)
+    # a household event on those days warns Sam's side without the name either
+    out = svc.add_event("sam", "household", "Friends over", "2026-12-09 19:00", energy="normal")
+    assert "3 outings on 8–10 Dec, keeps those days to 1" in out["energy_warning"] and "Cycle" not in out["energy_warning"]
+    for bad in ({"cycle": 9}, {"Not A Key": 1}, ["cycle"], {"cycle": True}):
+        with pytest.raises(cs.Refused):
+            svc.set_energy("edit:alex", {"during": bad})
+    assert svc.set_energy("edit:alex", {"during": {}})["during"] == {}

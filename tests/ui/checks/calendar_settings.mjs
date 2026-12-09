@@ -24,7 +24,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 900 
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const press = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
   const RULES = { week: [3, 1, 14], row: [2, 1, 7], evenings: [2, 0, 5], weekend: [1, 1, 2], quiet: [1, 1, 4], heavy: [2, 1, 4], recovery: [1, 1, 3], long: [4, 2, 10] };
-  state = { on: true, off: [], puts: [], prefs: [], settings: { on: true, checkin: true, off: [], rules: Object.fromEntries(Object.entries(RULES).map(([k, v]) => [k, { on: k !== 'recovery', n: v[0] }])),
+  state = { on: true, off: [], puts: [], prefs: [], settings: { on: true, checkin: true, off: [], during: {}, types: [{ key: 'cycle', name: 'Cycle' }], rules: Object.fromEntries(Object.entries(RULES).map(([k, v]) => [k, { on: k !== 'recovery', n: v[0] }])),
     limits: Object.fromEntries(Object.entries(RULES).map(([k, v]) => [k, [v[1], v[2]]])), weights: {}, defaults: { rules: {}, weights: {} }, members: [] } };
   const one = (month) => (state.on ? { on: true, weeks: weeksOf(month), months: [], over: [], rules: { week: 3 } } : { on: false });
   const next = (m) => { const [y, mm] = m.split('-').map(Number); const d = new Date(y, mm, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
@@ -37,6 +37,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 900 
     if (r.request().method() === 'PUT') { const b = JSON.parse(r.request().postData()); state.puts.push(b);
       for (const [k, v] of Object.entries((b.settings || {}).rules || {})) state.settings.rules[k] = { ...state.settings.rules[k], ...v };
       if ('checkin' in (b.settings || {})) state.settings.checkin = b.settings.checkin;
+      if ('during' in (b.settings || {})) state.settings.during = b.settings.during;
       if ('off' in (b.settings || {})) { state.off = b.settings.off; state.settings.off = b.settings.off; } }
     r.fulfill({ json: { ...state.settings, on: state.on } });
   });
@@ -69,6 +70,13 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 900 
   await page.waitForFunction(() => document.querySelector('.cal-day .en-strip[data-shows="evenings"]'));
   ok(/3 of 5 weekday evenings free, you keep 4/.test(await tip()) && await page.locator('.cal-day .en-strip.over').count() > 0, `${label}: or free evenings, amber when short (${await tip()})`);
   await pick('cal-set-shows', 'outings');
+  // Fewer outings during one of your own event types.
+  await pick('cal-during-cycle', '1');
+  await page.waitForFunction(() => /During Cycle: at most 1/.test((document.querySelector('.cal-set-said') || {}).textContent || ''));
+  ok(JSON.stringify(state.settings.during) === '{"cycle":1}', `${label}: an event type of your own lowers the budget while it is on (${JSON.stringify(state.settings.during)})`);
+  await pick('cal-during-cycle', 'usual');
+  await page.waitForFunction(() => /usual budget/.test((document.querySelector('.cal-set-said') || {}).textContent || ''));
+  ok(JSON.stringify(state.settings.during) === '{}', `${label}: and back to the usual budget`);
   // Days not counted: a week marked off is hatched and says so; removed, it counts again.
   const wk = iso(monday(new Date())), wkEnd = iso(add(monday(new Date()), 6));
   await page.locator('#cal-off-from').fill(wk); await page.locator('#cal-off-to').fill(wkEnd);
