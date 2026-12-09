@@ -22,7 +22,7 @@ const pills = await desk.locator('.run-outcome').allInnerTexts();
 ok(pills.every((p) => WORDS.has(p)), `desktop: outcomes in the one set of words (${[...new Set(pills)].join(', ')})`);
 const heads = await desk.locator('.run-day-head').allInnerTexts();
 ok(heads[0].startsWith('Today') && heads[1].startsWith('Yesterday'), `desktop: grouped by day (${heads.join(', ')})`);
-ok(/7 messages sent/.test(await desk.locator('.activity-today').innerText()), 'desktop: today\'s counts beside the runs');
+ok(/7\s+messages sent/.test(await desk.locator('.activity-today').innerText()), 'desktop: today\'s counts beside the runs');
 ok((await desk.locator('.run-checks').first().innerText()).includes('212 quick checks'), 'desktop: quick checks counted, not listed');
 const first = await desk.locator('.run-row').nth(1).innerText();
 ok(/14 s/.test(first) && /3 tools/.test(first), `desktop: a row shows how long and how many tools ("${first.replace(/\n/g, ' | ')}")`);
@@ -50,7 +50,7 @@ await desk.locator('.activity-agents .chip-pill', { hasText: "Béla's agent" }).
 ok(desk.url().endsWith('#/agents/bela/activity'), 'admin: another person\'s agent opens');
 ok(await desk.locator('button.run-row').count() === 0 && await desk.locator('.run-row').count() === 9, 'admin: its runs are shown, none opens');
 ok(await desk.locator('.run-used').count() === 0 && /3 tools/.test(await desk.locator('.run-days').innerText()), 'admin: tool counts, never tool names');
-ok(/never what was said/.test(await desk.locator('.activity-top').innerText()), 'admin: says it never shows what was said');
+ok(/never what was said/.test(await desk.locator('.activity-top').textContent()) && await desk.locator('.activity-today .st-info').isVisible(), 'admin: says it never shows what was said');
 ok((await desk.locator('.run-label').allInnerTexts()).includes('A routine someone asked for'), 'admin: someone\'s own routine is not named');
 await desk.screenshot({ path: `${out}/desk/activity-admin.png`, fullPage: true });
 await desk.locator('button', { hasText: 'Load more' }).click(); await desk.waitForTimeout(800);

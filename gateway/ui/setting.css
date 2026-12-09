@@ -442,3 +442,19 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
   .lists-page .lists-sec-head { justify-content: flex-end; min-height: 28px; }
   html.handles-left .lists-page .lists-sec-head { justify-content: flex-start; flex-direction: row; }
 }
+/* Activity's top (9 Dec): Now (this agent's requests moving through the model), then figures as blocks. */
+.activity-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 14px; align-items: start; }
+@media (max-width: 899px) { .activity-top { grid-template-columns: minmax(0, 1fr); } }
+.act-figs, .act-now { border: 1px solid var(--line); border-radius: var(--r-card, 14px); background: var(--surface); padding: 12px 14px; min-width: 0; }
+.act-figs-head, .act-now-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.act-figs-h { margin: 0; font-size: var(--t-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.act-figs-row { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 8px; }
+.act-fig { display: flex; flex-direction: column; min-width: 0; }
+.act-fig-n { font-size: 22px; line-height: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.act-fig-l { font-size: var(--t-xs); color: var(--muted); }
+.act-fig.bad .act-fig-n { color: var(--bad); }
+.act-now-words { margin: 0 0 0 auto; font-size: var(--t-sm); color: var(--muted); }
+.act-now.busy .act-now-words { color: var(--ink); }
+.act-now .mdp { margin-top: 10px; }
+.activity-top .st-tip { margin: 6px 0 0; }
+@media (max-width: 599px) { .act-now:not(.busy) .mdp { display: none; } }

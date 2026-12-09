@@ -21,6 +21,8 @@
 import { h, getJSON, none, loading, reveal } from './util.js';
 import { agentBar } from './agents-void.js';
 import { justDone } from './quick-commands.js';
+import { pipeline, secs } from './model-queue.js';
+import { tip } from './setting.js';
 
 // The agent at a glance (7 Dec): disk, vault, brain, routines on and off (gateway/agent_figures.py). Its own line, filled
 // when it answers (the numbers can take a few seconds the first time), and kept across redraws of the page.
@@ -43,16 +45,65 @@ export function glanceWords(f) {
   }
   return parts;
 }
+// One figure as a block (9 Dec: "reduce the Today 66 runs ... agent 319mb on disk to proper blocks for information
+// instead of bare text"): the number large, what it counts under it.
+const fig = (value, label, cls = '') => h('div', { class: `act-fig${cls ? ` ${cls}` : ''}` }, h('strong', { class: 'act-fig-n' }, value), h('span', { class: 'act-fig-l' }, label));
+function glanceFigs(f) {
+  const out = [];
+  if (f.home_bytes != null) out.push(fig(bytesWords(f.home_bytes), 'on disk'));
+  if (f.vault_files != null) out.push(fig(f.vault_files.toLocaleString(), `file${f.vault_files === 1 ? '' : 's'} in its vault (${bytesWords(f.vault_bytes)})`));
+  if (f.brain_pages != null) out.push(fig(f.brain_pages.toLocaleString(), `brain page${f.brain_pages === 1 ? '' : 's'} (${bytesWords(f.brain_bytes)})`));
+  const kinds = Object.values(f.routines || {});
+  if (kinds.length) {
+    const on = kinds.reduce((n, k) => n + (k.on || 0), 0), off = kinds.reduce((n, k) => n + (k.off || 0), 0);
+    out.push(fig(String(on), `routine${on === 1 ? '' : 's'} on${off ? `, ${off} off` : ''}`));
+  }
+  return out;
+}
 function glanceRow(name) {
-  const el = h('p', { class: 'when act-glance', 'aria-live': 'polite' });
+  const el = h('section', { class: 'act-figs act-glance', 'aria-label': 'This agent' });
   el.hidden = true;
   const refresh = () => getJSON(`/api/v2/agents/${encodeURIComponent(name)}/figures`).then((f) => {
-    const parts = glanceWords(f || {});
-    el.hidden = !parts.length;
-    el.replaceChildren(h('strong', {}, 'This agent '), parts.join(' · '));
+    const figs = glanceFigs(f || {});
+    el.hidden = !figs.length;
+    el.replaceChildren(h('h2', { class: 'act-figs-h' }, 'This agent'), h('div', { class: 'act-figs-row' }, ...figs));
   }).catch(() => {});
   refresh();
   return { el, refresh };
+}
+
+// Now (9 Dec: "the user feels and sees the agent processing tasks in realtime"): this agent's own requests to the
+// model as the Models page draws them (in line, the model, done), and the same in words. Its own only
+// (/api/v2/models/queue?agent=): nothing of any other agent but how many are ahead of it.
+const NOW_KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job' };
+function nowRow(name) {
+  const pipe = pipeline();
+  const words = h('p', { class: 'act-now-words', role: 'status' }, 'Looking…');
+  const el = h('section', { class: 'act-now', 'aria-label': 'Now' }, h('div', { class: 'act-now-head' }, h('h2', { class: 'act-figs-h' }, 'Now'), words), pipe.node);
+  let alive = true, timer = 0;
+  const say = (d) => {
+    if (!d || !d.known) return 'The model’s queue could not be read just now.';
+    const run = (d.running || [])[0], wait = (d.waiting || [])[0];
+    if (run) return `${run.phase ? run.phase.replace(/^./, (c) => c.toUpperCase()) : 'Working'}: ${NOW_KIND[run.who] || 'a request'}, ${secs(run.seconds || 0)}`;
+    if (wait) return `Waiting for the model${d.ahead ? `, ${d.ahead} ahead` : ''}: ${NOW_KIND[wait.who] || 'a request'}, ${secs(wait.seconds || 0)}`;
+    return d.off ? 'The AI computer is off.' : 'Idle';
+  };
+  async function look() {
+    if (!alive) return;
+    if (document.visibilityState === 'visible' && el.isConnected) {
+      const d = await getJSON(`/api/v2/models/queue?agent=${encodeURIComponent(name)}`).catch(() => null);
+      if (!alive) return;
+      const text = say(d);
+      if (words.textContent !== text) words.textContent = text;
+      el.classList.toggle('busy', !!(d && ((d.running || []).length || (d.waiting || []).length)));
+      // One agent's page: each chip says the kind of work, not the agent's name again.
+      const bare = (rows) => (rows || []).map(({ agent, ...r }) => r);
+      if (d && d.known) pipe.update({ ...d, running: bare(d.running), waiting: bare(d.waiting), recent: bare(d.recent) });
+    }
+    timer = setTimeout(look, 2500);
+  }
+  timer = setTimeout(look, 300);
+  return { el, stop: () => { alive = false; clearTimeout(timer); } };
 }
 
 // The one set of words for how a run ended.
@@ -509,6 +560,8 @@ export async function activityView(root, name) {
   const yours = getJSON('/api/v2/agents').then((d) => d.agents || []).catch(() => []);
   const digest = digestCard();
   const glance = glanceRow(name);
+  const now = nowRow(name);
+  const never = tip('what Activity shows', 'How it worked: never what was said.');
   const just = justDone();
 
   async function fetchRange(fresh) {
@@ -558,19 +611,22 @@ export async function activityView(root, name) {
       `Load more (${plural(keys.length - shownDays, 'more day')})`) : null;
     const todays = (d.runs || []).filter((r) => dayKey(r.start) === dayKey(Date.now() / 1000));
     const failedToday = todays.filter((r) => r.outcome === 'failed').length;
-    const summary = [plural(todays.length, 'run'), failedToday ? `${failedToday} failed` : null,
-      `${plural(d.today?.messages || 0, 'message')} sent`].filter(Boolean).join(' · ');
+    const sentN = d.today?.messages || 0;
+    const todayFigs = [fig(todays.length.toLocaleString(), todays.length === 1 ? 'run' : 'runs'),
+      failedToday ? fig(String(failedToday), 'failed', 'bad') : null,
+      fig(sentN.toLocaleString(), `message${sentN === 1 ? '' : 's'} sent`)].filter(Boolean);
     const side = s.all && admin ? await allAgents(d.agents, s) : null;
     if (!alive) return;
     view.replaceChildren(...[head, page].filter(Boolean));
     page.replaceChildren(...[
       h('h1', { class: `agents-title${head ? ' visually-hidden' : ''}` }, `${d.display_name}: activity`),
       picker,
+      now.el,
       h('div', { class: 'activity-top' },
-        h('p', { class: 'activity-today' }, h('strong', {}, 'Today '), summary),
-        h('p', { class: 'when' }, d.admin_view ? `How ${d.display_name} worked: never what was said.`
-          : 'How it worked: never what was said.')),
-      glance.el,
+        h('section', { class: 'act-figs activity-today', 'aria-label': 'Today' },
+          h('div', { class: 'act-figs-head' }, h('h2', { class: 'act-figs-h' }, 'Today'), never.btn), never.more,
+          h('div', { class: 'act-figs-row' }, ...todayFigs)),
+        glance.el),
       mine ? just.el : null,
       d.error ? h('div', { class: 'notice' }, `${d.display_name} could not be read just now.`) : null,
       filterBar(s, allJobs, change),
@@ -590,5 +646,5 @@ export async function activityView(root, name) {
   }
   await draw();
   timer = setInterval(() => { if (alive && !document.hidden) { draw(true); digest.refresh(); glance.refresh(); just.refresh(); } }, 60000);
-  return () => { alive = false; digest.stop(); just.stop(); clearInterval(timer); };
+  return () => { alive = false; digest.stop(); just.stop(); now.stop(); clearInterval(timer); };
 }

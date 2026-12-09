@@ -2427,7 +2427,30 @@ async def handle_model_queue(request: web.Request) -> web.Response:
     """GET /api/v2/models/queue — what has the model now, who waits and what held it lately (8 Dec; the Models page
     and the Model queue widget). Any signed-in person; the agents' names only for whoever manages the models."""
     admin = rbac.is_admin(_user(request), "models")
+    one = str(request.query.get("agent") or "")
+    if one:
+        # One agent's own requests, for its Activity page (9 Dec): for whoever may open that page, with its name;
+        # nothing of any other agent, not even that something else has the model.
+        _u, runtime, viewable, _a = await _timeline_scope(request)
+        if runtime is None or one not in viewable:
+            return web.json_response({"error": "not_found"}, status=404)
+        d = await asyncio.to_thread(runtime.load, one)
+        return web.json_response(queue_of_agent(await model_queue(request, True), {one, str(d.get("display_name") or one)}))
     return web.json_response(await model_queue(request, admin, admin))
+
+
+def queue_of_agent(q: Mapping[str, Any], names: set) -> dict:
+    """The model's queue cut down to one agent's requests: its own running, waiting and recent rows, and how many
+    others are ahead of it in the line (a number only). Never another agent's name or work."""
+    if not q.get("known", True) or "running" not in q:
+        return {"known": False}
+    mine = lambda rows: [r for r in rows or [] if r.get("agent") in names]
+    line = q.get("waiting") or []
+    first = next((i for i, r in enumerate(line) if r.get("agent") in names), None)
+    busy_other = any(r.get("agent") not in names for r in q.get("running") or [])
+    return {"known": True, "off": bool(q.get("off")), "running": mine(q.get("running")), "waiting": mine(line),
+            "recent": mine(q.get("recent")), "names": True, "can_stop": False,
+            "ahead": (first + (1 if busy_other else 0)) if first is not None else 0}
 
 
 @rbac.require_admin("models", who=lambda r: _user(r))
