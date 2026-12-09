@@ -4,7 +4,7 @@
 import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
-import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setHand, LOOKS, current as currentLook } from './appearance.js';
+import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setHand, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
 import { tabBarRow, sideBarRow } from './tab-bar-pick.js';
@@ -136,6 +136,7 @@ function appearance() {
   const pickNames = (v) => { setMotion(null, v); say(mNote, setPref('names', v)); };
   const anim = getPref('animations', 'on');
   const pickAnim = (v) => { setAnimations(v); say(mNote, setPref('animations', v)); };
+  const pickChat = (v) => { setChatStyle(v); say(mNote, setPref('chat_style', v)); };
   const MOTION_SAYS = { full: 'The agents wander around the Agents screen, breathe, and cycle their colour while they think.',
     calm: 'The agents drift slowly and breathe gently.', still: 'The agents stay where they are and do not move.' };
   const ANIM_SAYS = { on: 'Screens slide in when you swipe, content fades in, and loading shows soft placeholders.',
@@ -149,6 +150,11 @@ function appearance() {
       colourRow('Primary and glow', 'Buttons, links, the glow', SWATCHES.primary, mine.primary, pickMine('primary'), true),
       colourRow('Attention', 'Anything waiting on you, and its badge', SWATCHES.attention, mine.attention, pickMine('attention'), true),
       agentsList),
+    // A preview (9 Dec): an agent's answer laid out as a page, not in a bubble.
+    group('Agent answers', { cls: 'chat-style-group' },
+      setRow({ title: h('span', {}, 'Answers as a page', h('span', { class: 'beta-tag' }, 'Preview')), labelFor: 'set-chat-page',
+        more: h('p', {}, 'An agent’s answer fills the width like a page: headings, wide tables, code you can copy, never folded. Your own messages stay small bubbles.'),
+        control: toggle({ id: 'set-chat-page', label: 'Answers as a page', checked: getPref('chat_style', 'bubbles') === 'page', onChange: (on) => pickChat(on ? 'page' : 'bubbles') }) })),
     // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.
     group('Movement', { after: mNote },
       setRow({ title: 'Agent movement', short: 'On the Agents screen.', more: optionWords(MOTION_SAYS),

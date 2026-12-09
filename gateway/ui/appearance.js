@@ -92,6 +92,9 @@ export function setMotion(motion, names) {
 }
 // Animations of the screens themselves (slides, swipes, fades, loading): on or off, apart from the agents' movement.
 export function setAnimations(value) { root.dataset.anim = value === 'off' ? 'off' : 'on'; }
+// An agent's answers in its chat (9 Dec, a preview): bubbles, or laid out as a page (chat-page.css; chat-mx.js).
+export function setChatStyle(value) { root.dataset.chat = value === 'page' ? 'page' : 'bubbles'; }
+export const chatAsPage = () => root.dataset.chat === 'page';
 
 // Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): with "left" the thumb controls of a phone (handles to
 // drag, the round Add button, Home's edit buttons) are on the left. One class on <html>, "handles-left"; the CSS does the rest.
@@ -169,6 +172,7 @@ export function adopt(me) {
   agentColours = { ...((me && me.agent_colours) || {}) };
   setMotion(p.motion || 'calm', p.names || 'always');   // names shown unless you choose on hover (23 Nov)
   setAnimations(p.animations || 'on');
+  setChatStyle(p.chat_style || 'bubbles');
   setHand(p.hand || 'right');
   if (me && me.look) apply(me.look);
   else { paintColours(); paintBars(); }

@@ -12,7 +12,7 @@ const newId = () => Math.random().toString(36).slice(2, 12);
 const WHERE = { web: 'web', matrix: 'Matrix', telegram: 'Telegram', scheduled: 'Scheduled job' };
 const READ_ONLY_NOTE = {
   matrix: 'This conversation carries on in your chat with the agent.',
-  telegram: 'Telegram is no longer used. Start a new conversation here.',
+  telegram: 'Telegram is no longer used. Start a new chat here.',
   scheduled: 'A scheduled job the agent ran on its own.',
 };
 
@@ -648,7 +648,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   side.append(
     h('div', { class: 'side-top' }, h('button', { type: 'button', class: 'side-hide', 'aria-label': 'Hide conversations',
       title: 'Hide conversations', 'aria-controls': 'chat-side', onclick: () => tuck(true) }, icon(['M9 6l6 6-6 6']))),
-    h('button', { type: 'button', class: 'btn', onclick: () => { closeSide(false); location.hash = `#/chat/${agent.name}/${newId()}`; } }, 'New conversation'),
+    h('button', { type: 'button', class: 'btn', onclick: () => { closeSide(false); location.hash = `#/chat/${agent.name}/${newId()}`; } }, 'New chat'),
     h('label', { class: 'toggle phone-toggle', for: 'show-thinking',
       title: "Show the agent's reasoning and each tool it used, with what went in and what came back" }, thinkingBox, ' Show thinking'),
     h('label', { class: 'toggle phone-toggle', for: 'show-jobs' }, jobsBox, ' Show scheduled jobs'),

@@ -18,6 +18,7 @@ import { takeAskFull, takeDraft } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark, viewPill } from './agents-void.js';
 import { getPref } from './prefs.js';
+import { chatAsPage } from './appearance.js';
 import { keepDraft } from './drafts.js';
 import { peek, keep } from './cache.js';
 import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
@@ -251,7 +252,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   let alive = true;
   const off = [];
   const log = h('div', { class: 'log', role: 'log', 'aria-live': 'polite' }, loading('bubbles', 6));
-  const input = h('textarea', { id: inputId, rows: '1', placeholder: isNew ? 'Start a new conversation: its first message is its title'
+  const input = h('textarea', { id: inputId, rows: '1', placeholder: isNew ? 'Start a new chat: its first message is its title'
     : threadId ? 'Reply' : `Message ${agent.display_name}` });
   // The box grows with what is in it, up to about half the screen, so a long message or a voice
   // transcript can be read and scrolled before it is sent (21 Nov).
@@ -270,7 +271,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const crumb = threadId ? h('a', { href: main, class: 'mx-crumb', 'aria-label': `Main conversation with ${agent.display_name}` },
     h('span', { class: 'mx-crumb-agent' }, agent.display_name), ' · Main conversation ›') : null;
   const threadAgent = threadId ? h('span', { class: 'mx-thread-agent' }, agent.display_name) : null;
-  const convTitle = h('span', { class: 'mx-conv-title' }, isNew ? 'New conversation' : '');
+  const convTitle = h('span', { class: 'mx-conv-title' }, isNew ? 'New chat' : '');
   const chipsRow = h('div', { class: 'mx-chips phone-only', role: 'tablist', 'aria-label': 'Chats' });
   // Send (23 Nov): the arrow when there is something to send; with nothing in the box and the agent working,
   // it is Stop (■), which asks the agent to stop; otherwise it rests. The microphone is a button of its own,
@@ -889,11 +890,20 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const think = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body && getPref('thinking', false) ? thinking(String(content.body)) : null;
     const canReact = ev.getId() && !ev.getId().startsWith('~') && !(ev.isDecryptionFailure && ev.isDecryptionFailure());
     const bubble = h('div', { class: `msg ${mine ? 'user' : 'assistant'}${mine || fromAgent ? '' : ' person'}`, 'data-ev': ev.getId() || '' }, ...body);
+    if (fromAgent && chatAsPage()) {            // code to copy, a wide table free to scroll on its own
+      for (const pre of bubble.querySelectorAll('pre')) {
+        const copy = h('button', { type: 'button', class: 'btn quiet small mx-copy', onclick: async (e) => { e.stopPropagation();
+          try { await navigator.clipboard.writeText(pre.querySelector('code').textContent); copy.textContent = 'Copied'; } catch (err) { copy.textContent = 'Not copied'; }
+          setTimeout(() => { copy.textContent = 'Copy'; }, 1500); } }, 'Copy');
+        const box = h('div', { class: 'mx-code' }); pre.replaceWith(box); box.append(copy, pre);
+      }
+    }
     const text = stripReplyFallback(String(content.body || ''));
     // Long replies fold, but not the newest one while it is the last thing said and under 10 minutes old
     // (23 Nov: a question at the end of a long answer was hidden while it waited on him).
     const fresh = ev === latestShown && Date.now() - ev.getTs() < 10 * 60000;
-    const long = !mine && !fresh && (text.length > 700 || text.split('\n').length > 12);
+    // As a page (9 Dec, a preview; Settings › Appearance): an answer is read whole, never folded.
+    const long = !mine && !fresh && !(fromAgent && chatAsPage()) && (text.length > 700 || text.split('\n').length > 12);
     const folded = long && !unfolded.has(ev.getId());
     if (folded) bubble.classList.add('folded');
     // A long message folds; tap or click the bubble to open it, again to fold it (23 Nov: no "Show all" words).
@@ -1108,7 +1118,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       topics.classList.toggle('more-right', more - topics.scrollLeft > 2);
     };
     topics.addEventListener('scroll', edges, { passive: true });
-    chipsRow.replaceChildren(...[chip(`${main}/thread/new`, '+ New', isNew, ' add', 'New conversation'), topics, panel].filter(Boolean));   // no Chats chip since Chat in the pill does it: never the word "null" (30 Nov)
+    chipsRow.replaceChildren(...[chip(`${main}/thread/new`, '+ New chat', isNew, ' add', 'New chat'), topics, panel].filter(Boolean));   // no Chats chip since Chat in the pill does it: never the word "null" (30 Nov)
     requestAnimationFrame(() => {
       const on = topics.querySelector('.mx-chip.on');
       if (on && (on.offsetLeft < topics.scrollLeft || on.offsetLeft + on.offsetWidth > topics.scrollLeft + topics.clientWidth)) {
@@ -1248,7 +1258,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const shown = events.filter((ev) => (ev.getType() === 'm.room.message' || (ev.isEncrypted() && ev.isDecryptionFailure()))
       && !(ev.getContent()['m.relates_to']?.rel_type === 'm.replace') && !ev.isRedacted()
       && (!inMain || group || !ev.threadRootId || ev.threadRootId === ev.getId()));
-    if (isNew) { log.replaceChildren(none('A new conversation.')); return; }
+    if (isNew) { log.replaceChildren(none('A new chat.')); return; }
     if (threadId) { const t = rootOf(threadId); convTitle.textContent = readable(t) ? titleOf(t) : keptTitles[threadId] || 'Conversation'; }
     const older = h('button', { type: 'button', class: 'linkish mx-older', onclick: async (e) => {
       e.target.textContent = 'Loading…'; await c.scrollback(room, 30); draw(false);
@@ -1616,7 +1626,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // The column's head lines up with the chat's (28 Nov: "the alignment sucks"): "Chats" and "+ New" on the
     // row the chat's name is on, the same line under both.
     h('div', { class: 'col-head' }, h('h2', { class: 'label' }, 'Chats'),
-      h('a', { href: `${main}/thread/new`, class: 'linkish mx-new', 'aria-label': 'New conversation', title: 'New conversation' }, '+ New')),
+      h('a', { href: `${main}/thread/new`, class: 'linkish mx-new', 'aria-label': 'New chat', title: 'New chat' }, '+ New chat')),
     convList,
     h('h2', { class: 'label' }, 'Archive (old web chats)'), archive,
     ...(sideBits.toggles || []));

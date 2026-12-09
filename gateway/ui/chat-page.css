@@ -1,0 +1,34 @@
+/* Agent answers as a page (9 Dec, a preview; Settings › Appearance › Answers as a page; data-chat="page" on <html>).
+   An agent's answer is laid out like a document: the full reading width, no bubble, headings, wide tables, code to
+   copy. Your own messages (and other people's) stay bubbles. Step 1 of the chat's move away from back-and-forth. */
+[data-chat="page"] .mx-turn { width: 100%; max-width: 860px; margin-inline: auto; }
+[data-chat="page"] .mx-turn.agent { margin-left: auto; align-items: stretch; }
+[data-chat="page"] .mx-turn.agent .msg.assistant:not(.person) { align-self: stretch; max-width: none; padding: 2px 0 4px; border: 0; border-radius: 0; background: none; box-shadow: none;
+  font-size: 16px; line-height: 1.65; }
+[data-chat="page"] .mx-turn.me + .mx-turn.agent { margin-top: 6px; }
+[data-chat="page"] .mx-turn.agent .mx-sender.bot { font-family: var(--font-display); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+[data-chat="page"] .mx-turn.me .msg.user { background: var(--raised); color: var(--ink); border: 1px solid var(--line); max-width: min(560px, 86%); }
+[data-chat="page"] .msg.assistant p { margin: 0 0 14px; }
+[data-chat="page"] .msg.assistant h1, [data-chat="page"] .msg.assistant h2, [data-chat="page"] .msg.assistant h3, [data-chat="page"] .msg.assistant h4 {
+  font-family: var(--font-display); line-height: 1.25; margin: 22px 0 10px; }
+[data-chat="page"] .msg.assistant > :first-child { margin-top: 0; }
+[data-chat="page"] .msg.assistant h1, [data-chat="page"] .msg.assistant h2 { font-size: 22px; }
+[data-chat="page"] .msg.assistant h3 { font-size: 18px; } [data-chat="page"] .msg.assistant h4 { font-size: 16px; }
+[data-chat="page"] .msg.assistant ul, [data-chat="page"] .msg.assistant ol { margin: 0 0 14px; padding-left: 24px; }
+[data-chat="page"] .msg.assistant li { margin: 4px 0; }
+[data-chat="page"] .msg.assistant blockquote { margin: 0 0 14px; padding: 2px 0 2px 16px; border-left: 3px solid var(--accent); color: var(--muted); }
+[data-chat="page"] .msg.assistant hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
+[data-chat="page"] .msg.assistant .md-table { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+[data-chat="page"] .msg.assistant .md-table table { width: 100%; border-collapse: collapse; font-size: 15px; }
+[data-chat="page"] .msg.assistant .md-table th { text-align: left; background: var(--raised); font-weight: 600; }
+[data-chat="page"] .msg.assistant .md-table th, [data-chat="page"] .msg.assistant .md-table td { padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+[data-chat="page"] .msg.assistant .md-table tr:last-child td { border-bottom: 0; }
+[data-chat="page"] .mx-code { position: relative; margin: 0 0 16px; }
+[data-chat="page"] .mx-code pre { margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; line-height: 1.5; }
+[data-chat="page"] .mx-code .mx-copy { position: absolute; top: 8px; right: 8px; min-height: 28px; padding: 0 10px; font-size: 12px; opacity: .75; }
+[data-chat="page"] .mx-code .mx-copy:hover, [data-chat="page"] .mx-code .mx-copy:focus-visible { opacity: 1; }
+[data-chat="page"] .msg.assistant :not(pre) > code { padding: 1px 6px; border-radius: 6px; background: var(--raised); font-size: 14px; }
+@media (max-width: 599px) {
+  [data-chat="page"] .mx-turn.agent .msg.assistant:not(.person) { font-size: 16px; line-height: 1.6; }
+  [data-chat="page"] .msg.assistant .md-table th, [data-chat="page"] .msg.assistant .md-table td { padding: 8px 10px; }
+}
