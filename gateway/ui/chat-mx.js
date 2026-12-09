@@ -944,8 +944,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // "long answers should fold eventually ... so that you can scroll easier in the main conversation"): over about
     // 2,500 characters or 40 lines, said more than six hours ago, and no longer the last thing said.
     const lines = text.split('\n').length;
-    const settled = (text.length > 2500 || lines > 40) && ev !== latestShown && Date.now() - ev.getTs() > PAGE_FOLD_AFTER;
-    const long = !mine && !fresh && (fromAgent && chatAsPage() ? settled : (text.length > 700 || lines > 12));
+    const bigAndOld = (text.length > 2500 || lines > 40) && ev !== latestShown && Date.now() - ev.getTs() > PAGE_FOLD_AFTER;
+    const long = !mine && !fresh && (fromAgent && chatAsPage() ? bigAndOld : (text.length > 700 || lines > 12));
     const folded = long && !unfolded.has(ev.getId());
     if (folded) bubble.classList.add('folded');
     // A long message folds; tap or click the bubble to open it, again to fold it (23 Nov: no "Show all" words).
