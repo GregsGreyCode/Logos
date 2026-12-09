@@ -660,3 +660,20 @@ def test_details_in_chat(env, tmp_path, monkeypatch):
     flip("details_in_chat", False, env)
     out, _ = _speak(tmp_path, monkeypatch, None, "Alexa, when is my dentist", links=VCLinks(FakeClient(list(answer))))
     assert tts.unmark(out["speech"])[0] == vc.FAILED
+
+
+def test_stop_the_timer_after_the_name_stopped_the_ring_says_it_stopped(env, tmp_path, monkeypatch):
+    """9 Dec: "Alexa, stop the timer" over a ringing one. The name stops the ringing first (the ringing loop), so
+    the words find nothing ringing: the answer is still "Timer stopped.", never "there is no timer"."""
+    from gateway import tts, timers as tm
+    from tests.unit.test_timers import svc
+    for words in ("Alexa, stop the timer", "Alexa, cancel the timer", "Alexa stop"):
+        t, clock = svc(tmp_path / words.replace(" ", "_").replace(",", ""))
+        t.handle("set a timer for 1 minute", context="x", household="household")
+        clock.t += 60
+        t.store.tick()
+        hit = t.stop_ringing("wake word")                             # as the ringing loop does on hearing the name
+        t.word_stop, t.word_stop_how = (t.clock(), tm.said_change("stop", hit, t.clock(), hit[0].lang)), "wake word"
+        assert t.store.ringing(None) == []
+        out, _ = _speak(tmp_path, monkeypatch, t, words)
+        assert tts.unmark(out["speech"])[0] == "Timer stopped.", (words, out["speech"])

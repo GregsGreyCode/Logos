@@ -1302,6 +1302,19 @@ async def handle_converse(request: "Any") -> "Any":
             # what was said after it is then answered as usual.
             timers_api.stop_by_word(request.app, "wake word")
     if fresh and timers_svc is not None and getattr(timers_svc, "word_stop_how", "") == "wake word":
+        # 9 Dec: "Alexa, stop the timer" over a ringing one. The name had already stopped the ringing, so nothing
+        # rang any more when the words came, and they were answered "there is no timer to stop". Words that ask to
+        # stop, just after the name stopped one, are that stop: "Timer stopped."
+        kept = getattr(timers_svc, "word_stop", None)
+        if kept and timers_svc.clock() - kept[0] <= timers_api.WORD_STOP_SAY_S and not timers_svc.store.ringing(None):
+            try:
+                said = without_wake(text, agent, await asyncio.to_thread(links.runtime.load, agent) if links else {})
+            except Exception:
+                said = text
+            cmd = timers_api.tm.parse(said) or timers_api.tm.parse(text)
+            if (timers_api.tm.stops_ringing(said) or timers_api.tm.stops_ringing(text) or timers_api.tm.is_stop(said)[0]
+                    or (cmd is not None and cmd.action == "cancel" and not cmd.label)):
+                return timer_answer(timers_api.stop_at_speaker(request.app, device, how="words"))
         timers_svc.word_stop = None                 # words followed the name: "Timer stopped." is not said for it
 
     links = request.app.get("agent_links")
