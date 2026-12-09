@@ -381,7 +381,7 @@ class Outlook:
     def _write(self, method: str, url: str, payload: Optional[dict]) -> Tuple[int, dict]:
         """One request that creates, changes or deletes a draft. Only ever under /me/messages/, never anything that
         sends (that is :meth:`send_draft` alone, with its own token)."""
-        if not url.startswith(GRAPH + "/me/messages/") or re.search(r"/send|sendmail", url, re.I):
+        if not (url.startswith(GRAPH + "/me/messages/") or url == GRAPH + "/me/messages") or re.search(r"/send|sendmail", url, re.I):
             raise Refused("The mail service only saves drafts.")
         data = json.dumps(payload).encode() if payload is not None else None
         status, raw = self.http(method, url, {"Authorization": "Bearer " + self.token(write=True),
@@ -428,6 +428,22 @@ class Outlook:
         return {"to": who("toRecipients"), "cc": who("ccRecipients"),
                 "subject": saved.get("subject") or draft.get("subject") or "",
                 "link": saved.get("webLink") or draft.get("webLink") or "", "ref": str(draft["id"])}
+
+    def new_draft(self, to: List[str], cc: List[str], subject: str, text: str) -> dict:
+        """A new email (9 Dec: not a reply to anything) in this mailbox's Drafts. Saved, never sent."""
+        people = lambda xs: [{"emailAddress": {"address": a}} for a in xs]
+        message: Dict[str, Any] = {"subject": one_line(subject, 300), "body": {"contentType": "HTML", "content": as_html(text)},
+                                   "toRecipients": people(to), "ccRecipients": people(cc)}
+        status, draft = self._write("POST", GRAPH + "/me/messages", {**message, "internetMessageHeaders": [
+            {"name": "X-Logos-Draft", "value": "1"}]})
+        if status == 400:                     # Graph would not take the mark: carry on without it
+            status, draft = self._write("POST", GRAPH + "/me/messages", message)
+        if status in (401, 403):
+            raise Refused(READ_ONLY)
+        if status not in (200, 201) or not draft.get("id"):
+            raise Refused(f"Outlook did not save the draft ({status}). Write it in the chat instead.")
+        return {"to": ", ".join(to), "cc": ", ".join(cc), "subject": draft.get("subject") or one_line(subject, 300),
+                "link": draft.get("webLink") or "", "ref": str(draft["id"])}
 
     # ── the person's own draft (E3 step 2): read it again, change it, discard it, send it ───────────────
 
@@ -685,6 +701,36 @@ class Gmail:
             return {"to": str(msg["To"] or ""), "cc": str(msg["Cc"] or ""), "subject": str(msg["Subject"] or ""),
                     "link": "https://mail.google.com/mail/?authuser="
                             + urllib.parse.quote(self.cfg.get("address") or "") + "#drafts",
+                    "ref": str(msg["Message-ID"] or "")}
+        finally:
+            try:
+                imap.logout()
+            except Exception:
+                pass
+
+    def new_draft(self, to: List[str], cc: List[str], subject: str, text: str) -> dict:
+        """A new email (9 Dec: not a reply to anything) appended to Drafts with the \\Draft flag. Never sent."""
+        import email.message
+        own = self.cfg.get("address") or ""
+        msg = email.message.EmailMessage()
+        msg["From"] = one_line(own)
+        msg["To"] = one_line(", ".join(to), 2000)
+        if cc:
+            msg["Cc"] = one_line(", ".join(cc), 2000)
+        msg["Subject"] = one_line(subject, 300)
+        msg["Date"] = email.utils.formatdate()
+        msg["Message-ID"] = email.utils.make_msgid(domain=(own.rsplit("@", 1)[-1] or "logos.invalid"))
+        msg["X-Logos-Draft"] = "1"
+        msg.set_content(text)
+        imap = self.connect()
+        self._login(imap)
+        try:
+            drafts = self._special(imap, "\\Drafts", '"[Gmail]/Drafts"')
+            status, _ = imap.append(drafts, "(\\Draft)", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
+            if status != "OK":
+                raise Refused("Gmail did not save the draft. Write it in the chat instead.")
+            return {"to": str(msg["To"] or ""), "cc": str(msg["Cc"] or ""), "subject": str(msg["Subject"] or ""),
+                    "link": "https://mail.google.com/mail/?authuser=" + urllib.parse.quote(own) + "#drafts",
                     "ref": str(msg["Message-ID"] or "")}
         finally:
             try:
@@ -1053,6 +1099,8 @@ def reply_facts(msg: Mapping[str, Any], own: Iterable[str], sent: List[Mapping[s
 THREAD_BUDGET = 12000             # characters of a conversation handed over in full
 THREAD_PART = 3000                # most of one message
 THREAD_SHORT = 300                # an older message when the conversation is long
+NEW_TO = re.compile(r"[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")   # a new email's address, as typed
+NEW_DRAFT_PEOPLE = 5                   # to and cc together, for a new email an agent drafts
 DRAFT_NOTE = ("You can never send email: you only write drafts, and only your person sends one, after checking it. "
               "If your person wants a reply, write the draft in the chat for them to copy into their own mail app.")
 READ_ONLY = ("This mailbox was connected read-only: reconnect it in Settings › Email to let me save drafts. "
@@ -1523,13 +1571,97 @@ class Service:
             return "off"
         return "on" if box.get("write") else "reconnect"
 
-    def mail_save_draft(self, agent: str, message_id: Any, body: Any, subject: Any = "", reply_all: Any = False) -> dict:
-        """Save a reply to one email in the Drafts of the mailbox it came to, threaded to it. Never sends."""
+    def _knows(self, box: str, address: str) -> bool:
+        """Whether this mailbox's copy holds an email from or to that address."""
+        a = address.strip().lower()
+        like = f"%{a}%"
+        return bool(a) and bool(self.store.query(
+            "SELECT 1 FROM messages WHERE box = ? AND (lower(from_addr) = ? OR lower(to_addrs) LIKE ? OR "
+            "lower(cc_addrs) LIKE ?) LIMIT 1", (box, a, like, like)))
+
+    def _new_draft(self, agent: str, person: str, to: Any, cc: Any, subject: Any, body: Any, inbox: Any) -> dict:
+        """A new email, not an answer to one (9 Dec: asked to save a new email, the agent could only offer to put it
+        under an unrelated conversation). To the addresses given; saved in Drafts, never sent. Its person sees who it
+        goes to before sending, and is asked once more for an address their mailbox has never written to or heard from."""
+        def listed(v: Any) -> List[str]:
+            items = v if isinstance(v, list) else re.split(r"[,;]\s*", str(v or ""))
+            return list(dict.fromkeys(email.utils.parseaddr(str(a))[1].strip() or str(a).strip() for a in items if str(a).strip()))
+        tos, ccs = listed(to), listed(cc)
+        if not tos:
+            raise Refused("Give `id` (the email to answer), or for a new email `to` (who it goes to) and `subject`.")
+        bad = [a for a in tos + ccs if not NEW_TO.fullmatch(a)]
+        if bad:
+            raise Refused(f"{bad[0][:80]!r} is not an email address. Ask your person for the address; never guess one.")
+        if len(tos) + len(ccs) > NEW_DRAFT_PEOPLE:
+            raise Refused(f"A new email from you goes to at most {NEW_DRAFT_PEOPLE} people.")
+        subj = one_line(subject, 300)
+        if not subj:
+            raise Refused("A new email needs a subject.")
+        mine = self.boxes(agent, inbox)
+        on = [b for b in mine if self.drafts_state(agent, b) == "on"]
+        if not on:
+            state = self.drafts_state(agent, mine[0]) if mine else "off"
+            raise Refused(READ_ONLY if state == "reconnect" else
+                          "Your person has not let you save drafts in their mailbox: they can turn it on in Settings › "
+                          "Email. Write the draft in the chat instead.")
+        if len(on) > 1:                                    # the inbox that already writes with this person, if one does
+            known = [b for b in on if self._knows(b, tos[0])]
+            if len(known) != 1:
+                raise Refused("Which inbox should it be sent from? Ask your person, then give `inbox`: "
+                              + ", ".join(self.address(b) for b in on) + ".")
+            on = known
+        box = on[0]
+        text = self._draft_text(agent, body)
+        client = self.mailboxes[box]["client"]
+        if not hasattr(client, "new_draft"):
+            raise Refused("This kind of mailbox cannot keep drafts from Logos. Write the draft in the chat.")
+        saved = client.new_draft(tos, ccs, subj, text)
+        self.store.execute("INSERT INTO drafts_saved VALUES (?, ?, ?, ?)", (agent, box, iso(now()), ""))
+        if saved.get("ref"):
+            self.store.execute("INSERT INTO drafts (key, agent, person, box, reply_to, thread, ref, at, to_addrs, subject, "
+                               "state) VALUES (?, ?, ?, ?, '', '', ?, ?, ?, ?, 'saved')",
+                               (secrets.token_hex(8), agent, person, box, saved["ref"], iso(now()),
+                                ", ".join(x for x in (saved.get("to"), saved.get("cc")) if x), saved.get("subject") or ""))
+        self.log(f"{agent} mail_save_draft: new email saved in {box}")
+        first = [a for a in tos + ccs if not self._knows(box, a)]
+        out = {"saved": True, "sent": False, "new_email": True, "inbox": self.address(box), "to": saved.get("to") or "",
+               "subject": saved.get("subject") or "",
+               "note": ("Saved in your person's Drafts as a new email, NOT sent. Tell them who it is to and from which "
+                        "inbox, and: \"I've drafted it. It's in Drafts to send in Logos (Settings › Email): press Send "
+                        "when you're happy\". Only they can send it. Never say it was sent or that you will send it."
+                        + (f" Their mailbox has never written to or heard from {', '.join(first)}: say so, and ask "
+                           "them to check the address." if first else ""))}
+        if saved.get("cc"):
+            out["cc"] = saved["cc"]
+        if saved.get("link"):
+            out["open"] = saved["link"]
+        return out
+
+    def _draft_text(self, agent: str, body: Any) -> str:
+        """The draft's text, checked, and the day's limit."""
+        text = str(body or "").replace("\r\n", "\n").strip()
+        if not text:
+            raise Refused("The draft has no text.")
+        if len(text) > DRAFT_MAX:
+            raise Refused(f"The draft is too long (over {DRAFT_MAX} characters). Make it shorter.")
+        done = self.store.query("SELECT COUNT(*) AS n FROM drafts_saved WHERE agent = ? AND at >= ?",
+                                (agent, iso(now())[:10]))[0]["n"]
+        if done >= DRAFTS_PER_DAY:
+            raise Refused(f"You have saved {DRAFTS_PER_DAY} drafts today, the most in a day. Write this one in the "
+                          "chat instead.")
+        return text
+
+    def mail_save_draft(self, agent: str, message_id: Any, body: Any, subject: Any = "", reply_all: Any = False,
+                        to: Any = "", cc: Any = "", inbox: Any = "") -> dict:
+        """Save a reply to one email in the Drafts of the mailbox it came to, threaded to it; or, with no email to
+        answer, a new email to ``to``. Never sends."""
         person = self.person(agent)
         level = self.drafts_level(agent)
         if level != "tell":
             raise Refused("The household's permissions do not let you save drafts in the mailbox."
                           + (" Write the draft in the chat instead." if level == "suggest" else ""))
+        if not str(message_id or "").strip():
+            return self._new_draft(agent, person, to, cc, subject, body, inbox)
         r = self._find(agent, message_id)                 # only its own person's mailboxes
         if r["folder"] == "sent" or (r["from_addr"] or "").lower() in set(self.own(person)):
             # Their own email: answer the newest email they received in that conversation.
@@ -1546,17 +1678,7 @@ class Service:
                           "in Settings › Email. Write the draft in the chat instead.")
         if state == "reconnect":
             raise Refused(READ_ONLY)
-        text = str(body or "").replace("\r\n", "\n").strip()
-        if not text:
-            raise Refused("The draft has no text.")
-        if len(text) > DRAFT_MAX:
-            raise Refused(f"The draft is too long (over {DRAFT_MAX} characters). Make it shorter.")
-        today = iso(now())[:10]
-        done = self.store.query("SELECT COUNT(*) AS n FROM drafts_saved WHERE agent = ? AND at >= ?",
-                                (agent, today))[0]["n"]
-        if done >= DRAFTS_PER_DAY:
-            raise Refused(f"You have saved {DRAFTS_PER_DAY} drafts today, the most in a day. Write this one in the "
-                          "chat instead.")
+        text = self._draft_text(agent, body)
         client = self.mailboxes[r["box"]]["client"]
         if not hasattr(client, "save_draft"):
             raise Refused("This kind of mailbox cannot keep drafts from Logos. Write the draft in the chat.")
@@ -1636,6 +1758,9 @@ class Service:
     def _outside(self, row: Mapping[str, Any], live: Mapping[str, Any]) -> List[str]:
         """Who the draft goes to that is not in the conversation it answers (nor one of the person's own addresses)."""
         known = set(self.own(row["person"]))
+        if not row["reply_to"]:                # a new email: whoever this mailbox has never written to or heard from
+            everyone = [str(a).strip() for k in ("to", "cc", "bcc") for a in live.get(k) or []]
+            return list(dict.fromkeys(a for a in everyone if a and a.lower() not in known and not self._knows(row["box"], a)))
         about = self.store.query("SELECT from_addr, to_addrs, cc_addrs FROM messages WHERE box = ? AND (id = ? OR "
                                  "(thread != '' AND thread = ?))", (row["box"], row["reply_to"], row["thread"] or ""))
         for m in about:
@@ -1660,7 +1785,7 @@ class Service:
                             "subject": r["subject"] or "", "saved": r["at"], "state": r["state"], "why": r["why"] or "",
                             "undo_s": self._undo_left(r), "sent": r["done_at"] if r["state"] == "sent" else None,
                             "due": (float(r["due"]) if r["state"] == "waiting" and r["due"] else None),
-                            "agent": r["agent"] or "", "reply_from": sender(r)}
+                            "agent": r["agent"] or "", "reply_from": sender(r), "new_email": not r["reply_to"]}
                            for r in rows if r["box"] in self.mailboxes and self.mailboxes[r["box"]]["person"] == person],
                 "undo_s": UNDO_S}
 
@@ -1677,7 +1802,7 @@ class Service:
                 "version": live["version"], "state": row["state"], "why": row["why"] or "", "saved": row["at"],
                 "undo_s": self._undo_left(row), "outside": self._outside(row, live),
                 "due": (float(row["due"]) if row["state"] == "waiting" and row["due"] else None),
-                "can_send": bool(box.get("send")),
+                "can_send": bool(box.get("send")), "new_email": not row["reply_to"],
                 "replying_to": ({"from": orig[0]["from_name"] or orig[0]["from_addr"], "address": orig[0]["from_addr"],
                                  "subject": orig[0]["subject"], "date": orig[0]["date"]} if orig else None)}
 
@@ -1738,8 +1863,9 @@ class Service:
                 raise Refused("The draft has nobody to send to. Add someone in your mail app.")
             outside = self._outside(row, live)
             if outside and confirm_outside is not True:
-                raise Refused("This goes to someone who is not in the conversation: " + ", ".join(outside) + ".",
-                              "confirm_outside", outside=outside)
+                raise Refused(("This goes to someone this mailbox has never written to or heard from: " if not row["reply_to"]
+                               else "This goes to someone who is not in the conversation: ") + ", ".join(outside) + ".",
+                              "confirm_outside", outside=outside, new_email=not row["reply_to"])
             due = time.time() + wait_s
             self._set(row["key"], state="waiting", due=due, version=live["version"], why="")
         self.log(f"{person} pressed Send on a draft in {row['box']}: sending in {wait_s} s")
@@ -1898,15 +2024,20 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}},
                      "required": ["ids"]}},
     {"name": "mail_save_draft",
-     "description": ("Save a reply you wrote in your person's Drafts, in the inbox the email came to, as a reply to "
-                     "it (same conversation). It is NOT sent: your person checks and sends it themselves. Only where "
-                     "mail_thread says drafts_here is 'on'. Replies to the sender only, unless reply_all."),
+     "description": ("Save an email you wrote in your person's Drafts. It is NOT sent: your person checks and sends it "
+                     "themselves. A reply: give id; it is saved in the inbox the email came to, in the same email "
+                     "conversation, to the sender only unless reply_all (only where mail_thread says drafts_here is "
+                     "'on'). A new email, about something no email conversation is about: leave id out and give to "
+                     "and subject. Never put a new subject under an unrelated email conversation."),
      "inputSchema": {"type": "object", "properties": {
-         "id": {"type": "string", "description": "The email to answer (mail_thread's reply_to_id)."},
+         "id": {"type": "string", "description": "The email to answer (mail_thread's reply_to_id). Leave out for a new email."},
+         "to": {"type": "string", "description": "New email only: the address it goes to (several: commas). One your person gave or their mail shows; never a guess."},
+         "cc": {"type": "string", "description": "New email only: addresses to copy in. Only if your person asks."},
+         "inbox": {"type": "string", "description": "New email only: which of your person's inboxes it is sent from, if they have several."},
          "body": {"type": "string", "description": "The reply's text only, plain text: no quoted earlier emails."},
-         "subject": {"type": "string", "description": "Only to change the subject (default: Re: the email's)."},
+         "subject": {"type": "string", "description": "A new email's subject. For a reply only to change it (default: Re: the email's)."},
          "reply_all": {"type": "boolean", "description": "Also to everyone else on the email. Only if your person asks."}},
-         "required": ["id", "body"]}},
+         "required": ["body"]}},
 ]
 TOOL_NAMES = [t["name"] for t in TOOLS]
 
@@ -1936,7 +2067,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "mail_read": lambda: svc.mail_read(agent, args.get("id") or ""),
             "mail_thread": lambda: svc.mail_thread(agent, args.get("id") or ""),
             "mail_save_draft": lambda: svc.mail_save_draft(agent, args.get("id") or "", args.get("body"),
-                                                           args.get("subject") or "", args.get("reply_all")),
+                                                           args.get("subject") or "", args.get("reply_all"),
+                                                           args.get("to") or "", args.get("cc") or "", args.get("inbox") or ""),
         }
         if name not in calls:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}

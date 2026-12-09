@@ -49,6 +49,12 @@ class GraphHTTP:
             cc = [{"emailAddress": {"address": "ana@example.com"}}] if url.endswith("All") else []
             return 201, json.dumps({"id": "DRAFT/1=", "subject": "RE: Giving notice", "toRecipients": to,
                                     "ccRecipients": cc, "webLink": "https://outlook.live.com/owa/?ItemID=DRAFT"}).encode()
+        if method == "POST" and url.endswith("/me/messages"):                # a new email (9 Dec)
+            sent = json.loads(body)
+            if "internetMessageHeaders" in sent and not self.header_ok:
+                return 400, b'{"error": {"code": "ErrorInvalidProperty"}}'
+            return 201, json.dumps({"id": "NEW/1=", "subject": sent["subject"], "toRecipients": sent["toRecipients"],
+                                    "webLink": "https://outlook.live.com/owa/?ItemID=NEW"}).encode()
         if method == "PATCH":
             return 200, json.dumps({"id": "DRAFT/1=", "subject": json.loads(body).get("subject") or "RE: Giving notice",
                                     "webLink": "https://outlook.live.com/owa/?ItemID=DRAFT"}).encode()
@@ -244,8 +250,46 @@ def test_over_rpc(svc):
         "name": "mail_save_draft", "arguments": {"id": f"{G}:o:2", "body": "Yes."}}})["result"]
     assert not r["isError"] and json.loads(r["content"][0]["text"])["saved"] is True
     tool = next(t for t in ms.TOOLS if t["name"] == "mail_save_draft")
-    assert tool["inputSchema"]["required"] == ["id", "body"]
-    assert set(tool["inputSchema"]["properties"]) == {"id", "body", "subject", "reply_all"}    # no free To or Cc
+    assert tool["inputSchema"]["required"] == ["body"]                 # id for a reply; to and subject for a new email
+    assert set(tool["inputSchema"]["properties"]) == {"id", "body", "subject", "reply_all", "to", "cc", "inbox"}
+
+
+# ── a new email (9 Dec: "save the new email into drafts": the agent could only offer an unrelated conversation) ──
+
+def test_a_new_email_is_saved_in_drafts_never_sent(svc):
+    out = svc.mail_save_draft("alex", "", "Afternoon,\nTwo things: the bins and the refund.\nAlex",
+                              subject="Bin rota and refund", to="clerk@council.example")
+    assert out["saved"] and out["sent"] is False and out["new_email"] and out["to"] == "clerk@council.example"
+    assert out["inbox"] == "alex@hotmail.example" and "NOT sent" in out["note"] and "never written to" not in out["note"]
+    posts = [(m, u, json.loads(b)) for m, u, _h, b in svc.http.calls if m == "POST" and u.endswith("/me/messages")]
+    assert len(posts) == 1 and posts[0][2]["subject"] == "Bin rota and refund"
+    assert posts[0][2]["toRecipients"] == [{"emailAddress": {"address": "clerk@council.example"}}]
+    assert not any("send" in u.lower() for _m, u, _h, _b in svc.http.calls if "/me/" in u)
+    row = svc.store.query("SELECT * FROM drafts WHERE person = ?", ("alex",))[0]
+    assert row["reply_to"] == "" and row["ref"] == "NEW/1=" and row["state"] == "saved"
+    assert svc.drafts_list("alex")["drafts"][0]["new_email"] is True
+
+
+def test_a_new_email_to_someone_new_says_so_and_bad_addresses_are_refused(svc):
+    out = svc.mail_save_draft("alex", "", "Hello", subject="Hello", to="Sam <sam@new.example>")
+    assert out["to"] == "sam@new.example" and "never written to or heard from sam@new.example" in out["note"]
+    for kw, words in (({"to": "the council"}, "not an email address"), ({"to": ""}, "Give `id`"),
+                      ({"to": "a@b.example", "subject": ""}, "needs a subject"),
+                      ({"to": ", ".join(f"p{i}@b.example" for i in range(6))}, "at most 5")):
+        with pytest.raises(ms.Refused, match=words):
+            svc.mail_save_draft("alex", "", "Hello", **{"subject": "Hi", **kw})
+
+
+def test_a_new_email_from_gmail_and_only_where_drafts_are_on(svc):
+    out = svc.mail_save_draft("robin", "", "Coucou", subject="Samedi", to="lea@example.fr", cc="ana@example.com")
+    folder, flags, raw = svc.imap.appended[-1]
+    msg = email.message_from_bytes(raw)
+    assert out["saved"] and folder == '"[Gmail]/Brouillons"' and "Draft" in flags
+    assert msg["To"] == "lea@example.fr" and msg["Cc"] == "ana@example.com" and msg["Subject"] == "Samedi"
+    assert msg["In-Reply-To"] is None and msg["X-Logos-Draft"] == "1"
+    svc.mailboxes[G]["drafts"] = False
+    with pytest.raises(ms.Refused, match="has not let you save drafts"):
+        svc.mail_save_draft("alex", "", "Hello", subject="Hi", to="clerk@council.example")
 
 
 def test_no_agent_has_a_way_to_send():

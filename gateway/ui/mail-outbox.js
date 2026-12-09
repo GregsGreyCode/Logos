@@ -96,7 +96,7 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
     text.value = v.text || '';
     const changed = () => subject.value.trim() !== (v.subject || '').trim() || text.value.trim() !== (v.text || '').trim();
     const outside = (v.outside || []).length
-      ? h('p', { class: 'mail-draft-outside', role: 'note' }, `Not in the conversation: ${v.outside.join(', ')}. Logos asks once more before sending to them.`) : null;
+      ? h('p', { class: 'mail-draft-outside', role: 'note' }, `${v.new_email ? 'Never written to or heard from in this inbox' : 'Not in the conversation'}: ${v.outside.join(', ')}. Logos asks once more before sending to them.`) : null;
     const send = h('button', { type: 'button', class: 'btn mail-draft-send' }, 'Send');
     const discard = h('button', { type: 'button', class: 'btn quiet st-danger mail-draft-discard' }, 'Discard');
     const save = h('button', { type: 'button', class: 'btn quiet mail-draft-save', disabled: '' }, 'Save changes');
@@ -156,7 +156,8 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
         const e = await errOf(r);
         if (e.code === 'confirm_outside') {
           const names = (e.more.outside || []).join(', ');
-          if (!await ask({ title: 'Send outside this conversation?', text: `${names} ${(e.more.outside || []).length > 1 ? 'are' : 'is'} not in the conversation this answers. Send it to them too?`, yes: 'Send', cls: 'mail-outside-ask' })) {
+          const fresh = !!e.more.new_email;      // a new email (9 Dec): nobody is "in the conversation"; what counts is an address this inbox has never seen
+          if (!await ask({ title: fresh ? 'Send to a new address?' : 'Send outside this conversation?', text: fresh ? `This inbox has never written to or heard from ${names}. Check the address, then send.` : `${names} ${(e.more.outside || []).length > 1 ? 'are' : 'is'} not in the conversation this answers. Send it to them too?`, yes: 'Send', cls: 'mail-outside-ask' })) {
             busy(false); msg.textContent = 'Not sent.'; return;
           }
           r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version, confirm_outside: true });
@@ -223,7 +224,7 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
       v.replying_to ? line('Replying to', `${v.replying_to.from || v.replying_to.address}: ${v.replying_to.subject || '(no subject)'}${saved(v.replying_to.date) ? `, ${saved(v.replying_to.date)}` : ''}`, 'mail-draft-re') : null,
       outside,
       h('label', { class: 'mail-draft-label', for: 'mail-draft-subject' }, 'Subject'), subject,
-      h('label', { class: 'mail-draft-label', for: 'mail-draft-text' }, 'Your reply'), text,
+      h('label', { class: 'mail-draft-label', for: 'mail-draft-text' }, v.new_email ? 'Your email' : 'Your reply'), text,
       h('p', { class: 'when mail-draft-hint' }, 'To change who it goes to, open it in your mail app.'),
       reconnectNote, msg, actions].filter(Boolean));
     if (v.state === 'waiting') waiting(Number(v.undo_s) || 0);
@@ -248,12 +249,12 @@ export function chatDrafts(agent) {
     if (!mine.length) { strip.hidden = true; strip.replaceChildren(); }
     else {
       const one = (x) => h('button', { type: 'button', class: 'chat-draft-open', 'data-draft': x.key,
-        'aria-label': `Open the draft reply${x.reply_from ? ` to ${x.reply_from}` : ''}`,
+        'aria-label': x.new_email ? `Open the draft email to ${x.to || 'send'}` : `Open the draft reply${x.reply_from ? ` to ${x.reply_from}` : ''}`,
         onclick: () => openDraft(x.key, { onClose: load }) }, 'Open draft');
-      const words = (x) => (x.reply_from ? `A reply to ${x.reply_from} is ready to send` : 'A reply is ready to send');
+      const words = (x) => (x.new_email ? `A new email${x.to ? ` to ${x.to}` : ''} is ready to send` : x.reply_from ? `A reply to ${x.reply_from} is ready to send` : 'A reply is ready to send');
       strip.replaceChildren(...(mine.length <= 2
         ? mine.map((x) => h('p', { class: 'chat-draft' }, h('span', { class: 'chat-draft-words' }, words(x)), one(x)))
-        : [h('p', { class: 'chat-draft' }, h('span', { class: 'chat-draft-words' }, `${mine.length} replies are ready to send`),
+        : [h('p', { class: 'chat-draft' }, h('span', { class: 'chat-draft-words' }, `${mine.length} ${mine.some((x) => x.new_email) ? 'emails' : 'replies'} are ready to send`),
             h('a', { class: 'chat-draft-open', href: '#/settings/email' }, 'Open drafts'))]));
       strip.hidden = false;
     }

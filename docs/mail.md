@@ -48,7 +48,7 @@ judged by its sender only: someone else's email with a private sender in Cc is k
 | `mail_search` | Words, a name or an address, in subject, sender, recipients and text |
 | `mail_read` | One email in full (first 8,000 characters), attachment names only |
 | `mail_thread` | The whole conversation, oldest first, who said what (quoted copies cut out); the person's other recent emails to that correspondent; three of their own emails to write like them; the reply facts of the newest received email; `reply_to_id` (that email) and `drafts_here` (below) |
-| `mail_save_draft` | E3 step 1: a reply saved in the Drafts of the inbox the email came to, threaded to it; never sent (below) |
+| `mail_save_draft` | E3 step 1: a reply saved in the Drafts of the inbox the email came to, threaded to it; or, without an email to answer, a new email to the addresses given (9 Dec); never sent (below) |
 
 The morning briefing gets one line: how many emails need a reply ("reply" only), and the first senders.
 
@@ -101,6 +101,14 @@ mailbox's own **Drafts** with `mail_save_draft`, as a reply in the same conversa
 person it is there to check and send themselves. **The agent still sends nothing**: the person presses
 Send in their own mail app, or in Settings › Email › Drafts to send (E3 step 2, below).
 
+- **A new email (9 Dec 2026)**: asked to write to someone about something no email is about, the agent could only
+  offer to put it under an unrelated conversation. `mail_save_draft` without `id` now takes `to`, `subject`,
+  `body` (and `cc`, `inbox`): a new email in Drafts, at most 5 people, addresses the person gave or their
+  mail shows. It is sent from the only inbox with drafts on, or the one that already writes with that address;
+  otherwise the agent asks which. Until 9 Dec the tool took no addresses at all, so a hidden instruction in an
+  email could not make the agent address anything; what stands in its place: only the person sends, the draft
+  shows who it is to, and an address the inbox has never written to or heard from is said to the person by the
+  agent and asked about once more before sending ("Send to a new address?").
 - **How, per provider** (`gateway/mail_service.py`):
   - Outlook.com: Microsoft Graph `POST /me/messages/{id}/createReply` (or `createReplyAll`), which
     threads it; then `PATCH /me/messages/{draft}` sets its body to the agent's text alone (plain text
