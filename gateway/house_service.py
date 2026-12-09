@@ -30,9 +30,10 @@ see the same list in the Home Assistant app and every agent with the ``todo`` do
 
 Creating a list (``create_list``) is the one thing that needs a Home Assistant ADMIN: a new list
 is a new "Local To-do" config entry. When the optional admin login is configured
-(``ha_admin_url``/``ha_admin_token``), :class:`ListMaker` holds it and can do two things with it:
-run the ``local_todo`` config flow with a checked name, and (for ``move_list`` to personal, after
-the items are copied) remove the one Local To-do entry with that name. It never reads states or calls
+(``ha_admin_url``/``ha_admin_token``), :class:`ListMaker` holds it and can do three things with it:
+run the ``local_todo`` config flow with a checked name, (for ``move_list`` to personal, after
+the items are copied) remove the one Local To-do entry with that name, and (``rename_list``, 9 Dec,
+from the Lists screen only) give that entry and its list another name. It never reads states or calls
 services; everything else, including finding the new list afterwards, uses the non-admin login.
 The admin token is never logged or returned. At most ``CREATE_PER_DAY`` lists per agent a day.
 
@@ -367,12 +368,12 @@ class HomeAssistant:
 
 
 class ListMaker:
-    """The admin login, good for two things: a new Local To-do list (Home Assistant's
-    ``local_todo`` config flow) and removing one by its name. It has no way to read states or call
-    services."""
+    """The admin login, good for three things: a new Local To-do list (Home Assistant's
+    ``local_todo`` config flow), removing one by its name and (9 Dec) renaming one. It has no way to read
+    states or call services."""
 
-    def __init__(self, url: str, token: str, http: Optional[Callable] = None):
-        self._ha = HomeAssistant(url, token, http)
+    def __init__(self, url: str, token: str, http: Optional[Callable] = None, ws: Optional[Callable] = None):
+        self._ha = HomeAssistant(url, token, http, ws)
 
     def _call(self, method: str, path: str, payload: Any = None) -> Any:
         try:
@@ -430,6 +431,34 @@ class ListMaker:
         if not entry_id:
             return False
         self._call("DELETE", f"/api/config/config_entries/entry/{entry_id}")
+        return True
+
+    def rename(self, name: str, new: str, entity_id: str) -> bool:
+        """Rename the Local To-do list whose config entry is called ``name`` (as :meth:`remove` finds it) to ``new``
+        (9 Dec). False, with nothing changed, when there is no such entry. Two admin commands on Home Assistant's
+        websocket (it has no other way): the name the list is shown under (the entity registry's, which is what
+        every screen and agent reads), then the config entry's title, so that Logos still knows the list as one it
+        made and can remove it later. The entity id and the items stay as they are. If the title will not change
+        the name is put back, so the two never disagree."""
+        entry_id = self.removable().get(self._norm(name), "")
+        if not entry_id or not entity_id.startswith("todo."):
+            return False
+        ws = self._ha.ws
+        if ws is None:
+            raise Refused("Home Assistant cannot be asked to rename a list from here.")
+        named = {"type": "config/entity_registry/update", "entity_id": entity_id}
+        try:
+            ws(self._ha.url, self._ha.token, [{**named, "name": new}])
+        except (OSError, ValueError) as e:
+            raise Refused(f"Home Assistant did not rename it ({e}), so nothing was changed.")
+        try:
+            ws(self._ha.url, self._ha.token, [{"type": "config_entries/update", "entry_id": entry_id, "title": new}])
+        except (OSError, ValueError) as e:
+            try:
+                ws(self._ha.url, self._ha.token, [{**named, "name": None}])
+            except (OSError, ValueError):
+                pass
+            raise Refused(f"Home Assistant did not rename it ({e}), so nothing was changed.")
         return True
 
     def _abandon(self, flow_id: str) -> None:
@@ -2242,6 +2271,51 @@ class Service:
         self.log(f"{agent} deleted a personal list of {person}")
         return {"deleted": which["name"], "kind": "personal", "items": len(which.get("items") or [])}
 
+    def rename_list(self, agent: str, name: Any, new_name: Any, shared: Optional[bool] = None) -> Dict[str, Any]:
+        """Give a list another name (9 Dec: "edit list titles (personal and shared lists)"): one of the person's own, or
+        a shared one. Only from Logos's own Lists screen (its person, the dashboard token), never on an agent's say-so.
+        The items, their order and what is ticked stay. A shared list is renamed in Home Assistant with the admin
+        login (:meth:`ListMaker.rename`); only a Local To-do list made under its name can be, as for deleting one."""
+        self._need_lists(agent, change=True)
+        if not getattr(self._screen, "on", False):
+            raise Refused("Lists are renamed by a person, on the Lists screen, not here.")
+        if not str(name or "").strip():
+            raise Refused("Say which list to rename.")
+        new = clean_list_name(new_name)
+        with self._lists_lock:
+            kind, where, which = self._find(agent, str(name or ""), shared)
+            self._may_change(agent, kind)
+            if kind == "shared":
+                title = where.name(where.lists[which])
+                if title == new:
+                    return {"list": title, "kind": "shared", "id": which, "unchanged": True}
+                other = self._same_list(where, new, among=[e for e in sorted(where.lists) if e != which])
+                if other:
+                    raise Refused(f"There is already a shared list called “{where.name(where.lists[other])}”.")
+                if self.lists_admin is None:
+                    raise Refused("Renaming a shared list needs Home Assistant admin access: the Household Admin can "
+                                  "turn it on (docs/house.md, 'Creating lists'). Until then it can be renamed in the "
+                                  "Home Assistant app.")
+                why = self._why_kept(where, which)        # never a same-named Local To-do list in place of this one
+                if why:
+                    raise Refused(f"“{title}” can't be renamed here: {why.replace('remov', 'renam')}. "
+                                  "It can be renamed in the Home Assistant app.")
+                if not self.lists_admin.rename(title, new, which):
+                    raise Refused(f"'{title}' is not a Local To-do list made under this name, so it cannot be renamed "
+                                  "from here. It can be renamed in the Home Assistant app.")
+                self.log(f"house: {agent} renamed shared list {which} (Lists screen)")
+                return {"list": new, "kind": "shared", "id": which, "renamed_from": title}
+            person = self._person(agent)
+            if which["name"] == new:
+                return {"list": new, "kind": "personal", "unchanged": True}
+            other = next((x for x in where if x is not which and self._same_name(new, x["name"])), None)
+            if other:
+                raise Refused(f"You already have a list called “{other['name']}”.")
+            was, which["name"] = which["name"], new
+            self.personal.save(person, where)
+        self.log(f"{agent} renamed a personal list of {person} (Lists screen)")
+        return {"list": new, "kind": "personal", "renamed_from": was}
+
 
 # ── MCP over HTTP ────────────────────────────────────────────────────────────
 
@@ -2509,13 +2583,16 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
             "move_list": lambda: svc.move_list(agent, args.get("name") or args.get("list"), args.get("to"),
                                                args.get("copy")),
             "delete_list": lambda: svc.delete_list(agent, args.get("name") or args.get("list"), shared),
+            "rename_list": lambda: svc.rename_list(agent, args.get("name") or args.get("list"), args.get("new_name"),
+                                                   shared),
         }
         # What its domains give it: a tool Settings › Permissions took away still answers, with why (the methods refuse).
         offered = {t["name"] for t in tools_for(svc, agent, lowered=False)}
         if "set_lights" in offered:
             offered.add("fast_index")
         if person and "todo" in (svc.agents[agent].get("domains") or []):
-            offered.add("delete_list")           # the Lists screen deletes a shared list (4 Dec); never offered to a model            # Logos's quick commands only: not listed, same permissions
+            offered.add("delete_list")           # the Lists screen deletes a shared list (4 Dec); never offered to a model
+            offered.add("rename_list")           # the Lists screen renames a list (9 Dec); never offered to a model            # Logos's quick commands only: not listed, same permissions
         if name not in calls or name not in offered:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}
         svc._screen.on = person                  # Logos's own screens: the lists too are its person's, not lowered

@@ -619,6 +619,14 @@ def test_prepared_lists_are_deleted_and_edited_in_their_own_household_only(api):
     assert pl.get(rt, "kim")["lists"][0]["items"] == [{"text": "Seeds", "due": "2027-03-01", "details": "peas", "done": False}]
     assert pl.apply(rt, "kim", "change", {"list": "Garden", "item": "Seeds", "due": "", "details": "beans"})["ok"]
     assert pl.get(rt, "kim")["lists"][0]["items"][0] == {"text": "Seeds", "due": "", "details": "beans", "done": False}
+    # 9 Dec: a list renamed, its items as they were; not onto another list's name.
+    assert pl.apply(rt, "kim", "create", {"name": "Jobs", "shared": True})["ok"]
+    assert pl.apply(rt, "kim", "rename", {"name": "garden", "new_name": "Allotment"})["ok"]
+    assert [(l["name"], len(l["items"])) for l in pl.get(rt, "kim")["lists"]] == [("Allotment", 1), ("Jobs", 0)]
+    assert "already a list" in pl.apply(rt, "kim", "rename", {"name": "Jobs", "new_name": "allotment"})["message"]
+    assert pl.apply(rt, "bela", "rename", {"name": "Allotment", "new_name": "Ours"})["error"] == "refused"
+    assert pl.apply(rt, "kim", "rename", {"name": "Allotment", "new_name": "Garden"})["ok"]
+    assert pl.apply(rt, "kim", "delete", {"name": "Jobs"})["ok"]
     # The Hills: none of the Rivers' lists, and nothing of theirs deleted or changed.
     assert pl.get(rt, "bela")["lists"] == []
     for action, args in (("delete", {"name": "Garden"}), ("change", {"list": "Garden", "item": "Seeds", "due": ""})):

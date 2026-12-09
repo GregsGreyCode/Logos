@@ -105,6 +105,32 @@ def _env(app: Any) -> Mapping[str, str]:
     return os.environ
 
 
+def list_renamed(app: Any, runtime: Any, username: str, old: str, new: str) -> int:
+    """Blocking. A household list was renamed on the Lists screen (9 Dec): the routines of every agent in that
+    person's household that add to it now add to it under its new name (a step holds the list's name, so they would
+    have stopped finding it). Only that household's agents: another household's list of the same name is not this
+    one. How many routines changed; 0 when it cannot be worked out (they are then as they were)."""
+    try:
+        from gateway import households as hh
+        from gateway.households_api import agents_of
+        agents = agents_of(runtime)
+        homes = hh.homes(runtime.env, agents)
+        hid = (homes or {}).get(username)
+        if homes is not None and not hid:
+            return 0
+        n = 0
+        for name, agent in agents.items():
+            if homes is not None and hh.agent_household(agent, homes) != hid:
+                continue
+            try:
+                n += store(app, name).rename_list(old, new)
+            except Exception:
+                continue
+        return n
+    except Exception:
+        return 0
+
+
 def store(app: Any, agent: str) -> ro.Store:
     svc = app.get("timers")
     clock = getattr(svc, "clock", None)

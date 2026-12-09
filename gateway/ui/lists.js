@@ -289,6 +289,33 @@ export async function listsView(root, rest, state) {
     await change('move', { name: l.name, kind: 'shared', to: 'personal', copy: true }, `“${l.name}” is copied to your lists.`);
   }
 
+  // Rename a list (9 Dec: "edit list titles (personal and shared lists)"): the pencil at the foot of the open card. The
+  // same list under another name: its items, their order and what is ticked stay. What is yours about it goes with it
+  // to the new name: open or folded, its place in your order, on your Home or not.
+  function rename(l) {
+    const input = h('input', { id: 'list-rename-name', type: 'text', maxlength: 40, autocomplete: 'off', value: l.name });
+    formSheet({ title: 'Rename list', cls: 'lists-dialog', focus: input,
+      body: [h('label', { for: 'list-rename-name', class: 'field-label' }, 'Name'), input],
+      onSave: async () => {
+        const n = input.value.trim().replace(/\s+/g, ' ');
+        if (!n) { input.focus(); return 'Write a name first.'; }
+        if (n === l.name) return true;
+        const kind = kindOf(l), oldKey = keyOf(l), wasPeeked = peeked.has(oldKey);
+        const open = openKeys(), order = getPref(ORDER, []), home = homeChoices();
+        const out = await change('rename', { name: l.name, kind, new_name: n }, `“${l.name}” is “${n}” now.`);
+        if (!out) return msg.textContent;
+        const key = `${kind}/${out.list || n}`, said = msg.textContent;
+        if (wasPeeked) { peeked.delete(oldKey); peeked.add(key); }
+        if (open.has(oldKey)) { open.delete(oldKey); open.add(key); await setPref(OPEN, [...open]); }
+        if (Array.isArray(order) && order.includes(oldKey)) await setPref(ORDER, order.map((k) => (k === oldKey ? key : k)));
+        if (oldKey in home) { const { [oldKey]: on, ...rest } = home; await setPref(ON_HOME, { ...rest, [key]: on }); }
+        forget(HOME_LISTS);
+        draw();
+        msg.textContent = said;
+        return true;
+      } });
+  }
+
   // Delete a list (4 Dec: the household's too, Home Assistant's or Logos's own): it asks first, then Undo puts it back
   // with its items, their due dates and notes, ticked ones ticked. Whoever may change a household list may delete it,
   // as with its items; a list of your own only you (the house service gives you no one else's).
@@ -542,6 +569,8 @@ export async function listsView(root, rest, state) {
           ? h('button', { type: 'button', class: 'btn small quiet list-copy', title: `Can't be made yours: ${l.not_movable || 'Home Assistant keeps it'}`,
             onclick: () => copyMine(l) }, 'Copy to mine')
           : h('button', { type: 'button', class: 'btn small quiet list-move', onclick: () => move(l) }, personal ? 'Share' : 'Make mine'),
+      h('button', { type: 'button', class: 'icon-btn list-rename', 'aria-label': `Rename ${l.name}`, title: 'Rename the list',
+        onclick: () => { msg.textContent = ''; rename(l); } }, icon(ICONS.pencil)),
       // Delete as a bin, like an item's (2 Dec: Share and the word Delete squeezed "Video games" onto two lines).
       // Every list has one (4 Dec): yours, and the household's wherever they are kept; it asks first, and Undo follows.
       h('button', { type: 'button', class: 'icon-btn list-delete', 'aria-label': `Delete ${l.name}`, title: 'Delete the list',

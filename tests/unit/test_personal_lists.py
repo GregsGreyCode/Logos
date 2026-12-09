@@ -503,3 +503,90 @@ def test_every_agent_that_works_the_lists_gets_the_screens_own_token_in_the_conf
     assert cfg["agents"]["household"][hh.DASHBOARD_TOKEN] == "d-h"
     assert hh.DASHBOARD_TOKEN not in cfg["agents"]["lamp"] and "gone" not in cfg["agents"]
     assert hh.DASHBOARD_TOKEN not in json.dumps(hh.service_config(agents, tokens, ha))
+
+
+def renaming_ws(fake, fail=""):
+    """Home Assistant's websocket for the admin login, as far as a rename goes: the entity registry's name is what the
+    list is shown under, the config entry keeps its own title. ``fail``: a command type it refuses."""
+    sent, was = [], {}
+
+    def ws(url, token, commands):
+        assert token == ADMIN                                  # only the admin login renames lists
+        for c in commands:
+            sent.append(c)
+            if c["type"] == fail:
+                raise ValueError(f"Home Assistant refused {fail}")
+            if c["type"] == "config/entity_registry/update":
+                for s in fake.states:
+                    if s["entity_id"] == c["entity_id"]:
+                        was.setdefault(c["entity_id"], s["attributes"]["friendly_name"])
+                        s["attributes"]["friendly_name"] = c["name"] or was[c["entity_id"]]
+            elif c["type"] == "config_entries/update":
+                for e in fake.entries:
+                    if e["entry_id"] == c["entry_id"]:
+                        e["title"] = c["title"]
+        return [{} for _ in commands]
+    ws.sent = sent
+    return ws
+
+
+def test_a_list_is_renamed_only_from_the_lists_screen(tmp_path):
+    # 9 Dec: "edit list titles (personal and shared lists)". A person on the Lists screen renames a list of their own
+    # or a shared one; its items stay; an agent is never offered it and is refused.
+    lists = {"todo.shopping_list": ("Shopping list", []),
+             "todo.garden": ("Garden", [{"summary": "Seeds", "status": "needs_action"},
+                                        {"summary": "Rake", "status": "completed"}])}
+    svc, fake = make(tmp_path, lists, entries=[{"entry_id": "e7", "domain": "local_todo", "title": "Garden"}])
+    ws = svc.lists_admin._ha.ws = renaming_ws(fake)
+    svc.create_list("bela", "Video games")
+    svc.add_items("bela", "video games", ["Zelda"])
+    svc.create_list("bela", "Books")
+    tools = hs.handle_rpc(svc, "bela", {"id": 1, "method": "tools/list"}, person=True)["result"]["tools"]
+    assert "rename_list" not in [t["name"] for t in tools]          # no model is shown it
+    assert "unknown tool" in rpc(svc, "bela", "rename_list", {"name": "Video games", "new_name": "Games"})
+    assert saved(tmp_path, "bela")["lists"][0]["name"] == "Video games" and not ws.sent
+
+    # A personal list: the same list, its items as they were, under the new name.
+    out = rpc(svc, "bela", "rename_list", {"name": "video games", "new_name": " Games  to play ", "shared": False}, person=True)
+    assert out == {"list": "Games to play", "kind": "personal", "renamed_from": "Video games"}
+    mine = saved(tmp_path, "bela")["lists"]
+    assert [l["name"] for l in mine] == ["Games to play", "Books"] and [i["text"] for i in mine[0]["items"]] == ["Zelda"]
+    # Not onto another of your lists, not a name with other signs in it, not nothing; only its capitals is fine.
+    assert "already have a list called “Books”" in rpc(svc, "bela", "rename_list", {"name": "Games to play", "new_name": "books", "shared": False}, person=True)
+    assert "letters, numbers" in rpc(svc, "bela", "rename_list", {"name": "Books", "new_name": "Books!", "shared": False}, person=True)
+    assert "Say what" in rpc(svc, "bela", "rename_list", {"name": "Books", "new_name": " ", "shared": False}, person=True)
+    assert rpc(svc, "bela", "rename_list", {"name": "Books", "new_name": "BOOKS", "shared": False}, person=True)["list"] == "BOOKS"
+    # Another person's list is not there to rename.
+    assert "Games to play" not in str(rpc(svc, "gary", "rename_list", {"name": "Games to play", "new_name": "Mine", "shared": False}, person=True)) \
+        or saved(tmp_path, "bela")["lists"][0]["name"] == "Games to play"
+    assert saved(tmp_path, "bela")["lists"][0]["name"] == "Games to play"
+
+    # A shared list: renamed in Home Assistant with the admin login, the name shown and the entry's title together.
+    out = rpc(svc, "household", "rename_list", {"name": "garden", "new_name": "Allotment"}, person=True)
+    assert out == {"list": "Allotment", "kind": "shared", "id": "todo.garden", "renamed_from": "Garden"}
+    assert ws.sent == [{"type": "config/entity_registry/update", "entity_id": "todo.garden", "name": "Allotment"},
+                       {"type": "config_entries/update", "entry_id": "e7", "title": "Allotment"}]
+    seen = svc.list_items("household", "allotment", done=True)["lists"][0]
+    assert seen["list"] == "Allotment" and "Seeds" in str(seen["open"]) and "Rake" in str(seen["done"])
+    # Still one Logos can delete afterwards (the entry's title went with it).
+    assert rpc(svc, "household", "delete_list", {"name": "Allotment"}, person=True)["deleted"] == "Allotment"
+
+
+def test_a_shared_list_that_cannot_be_renamed_is_left_alone(tmp_path):
+    lists = {"todo.shopping_list": ("Shopping list", []), "todo.garden": ("Garden", []), "todo.jobs": ("Jobs", [])}
+    svc, fake = make(tmp_path, lists, entries=[{"entry_id": "e7", "domain": "local_todo", "title": "Garden"}])
+    ws = svc.lists_admin._ha.ws = renaming_ws(fake)
+    # Not a Local To-do list made under this name (the built-in shopping list, one renamed in Home Assistant).
+    assert "can't be renamed here" in rpc(svc, "household", "rename_list", {"name": "Shopping list", "new_name": "Food"}, person=True)
+    # Not onto another shared list.
+    assert "already a shared list called “Jobs”" in rpc(svc, "household", "rename_list", {"name": "Garden", "new_name": "jobs"}, person=True)
+    assert not ws.sent
+    # Home Assistant refuses the entry's title: the name shown is put back, so the two never disagree.
+    ws = svc.lists_admin._ha.ws = renaming_ws(fake, fail="config_entries/update")
+    assert "nothing was changed" in rpc(svc, "household", "rename_list", {"name": "Garden", "new_name": "Allotment"}, person=True)
+    assert [c.get("name", c.get("title")) for c in ws.sent] == ["Allotment", "Allotment", None]
+    assert fake.entries[0]["title"] == "Garden"
+    assert svc.list_items("household", "garden")["lists"][0]["list"] == "Garden"
+    # No admin login: said so.
+    svc.lists_admin = None
+    assert "needs Home Assistant admin access" in rpc(svc, "household", "rename_list", {"name": "Garden", "new_name": "Allotment"}, person=True)

@@ -613,3 +613,44 @@ def test_a_kept_last_run_is_given_only_to_logos_own_jobs():
     jobs = {j["name"]: j for j in routines_api._jobs(Runtime(), "gary")}
     assert jobs["weekly-digest"]["last_run"].startswith("2026-12-06T18:40") and jobs["weekly-digest"]["last_ok"]
     assert jobs["reminder"]["last_run"] is None
+
+
+def test_a_renamed_household_list_is_followed_by_the_steps_that_add_to_it(tmp_path):
+    # 9 Dec: a list renamed on the Lists screen. A step holds the list's name, so every step that adds to it is
+    # given the new one; other lists' steps, and everything else about the routine, stay.
+    st = store(tmp_path)
+    phrase = lambda words: {"kind": "phrase", "phrases": [words]}
+    milk = st.create({"trigger": phrase("we are out of milk"),
+                      "steps": [{"kind": "list_add", "list": "Shopping list", "item": "Milk"},
+                                {"kind": "say", "text": "On the list."},
+                                {"kind": "list_add", "list": "To do", "item": "Check the fridge"}]}, GARY)
+    jobs = st.create({"trigger": phrase("the bins are full"),
+                      "steps": [{"kind": "list_add", "list": "To do", "item": "Bins"}]}, GARY)
+    assert st.rename_list("the shopping list", "Food shop") == 1
+    now = {a["id"]: a for a in st.all()}
+    assert [s.get("list") for s in now[milk["id"]]["steps"]] == ["Food shop", None, "To do"]
+    assert now[jobs["id"]] == jobs and now[milk["id"]]["changed"] == milk["changed"]
+    assert {k: v for k, v in now[milk["id"]].items() if k != "steps"} == {k: v for k, v in milk.items() if k != "steps"}
+    assert st.rename_list("To do", "Jobs") == 2 and st.rename_list("To do", "Jobs") == 0
+    assert st.rename_list("", "Jobs") == 0 and store(tmp_path, "gary").rename_list("Jobs", "Tasks") == 0
+
+
+def test_only_the_renamers_household_has_its_routines_changed(tmp_path, monkeypatch):
+    # Another household's list of the same name is another list: its agents' routines are left alone.
+    from types import SimpleNamespace
+    from gateway import households as hh, households_api
+    step = {"trigger": {"kind": "phrase", "phrases": ["we are out of milk"]},
+            "steps": [{"kind": "list_add", "list": "Shopping list", "item": "Milk"}]}
+    for agent in ("household", "gary", "rivers"):
+        store(tmp_path, agent).create(step, GARY)
+    agents = {"household": {"home": "main"}, "gary": {"owners": ["gary"]}, "rivers": {"home": "rivers"}}
+    monkeypatch.setattr(households_api, "agents_of", lambda rt: agents)
+    monkeypatch.setattr(hh, "homes", lambda e, a: {"gary": "main", "kim": "rivers"})
+    monkeypatch.setattr(hh, "agent_household", lambda agent, homes: agent.get("home") or homes.get(agent["owners"][0]))
+    app, rt = {"timers": SimpleNamespace(env=env(tmp_path))}, SimpleNamespace(env=env(tmp_path))
+    assert api.list_renamed(app, rt, "gary", "Shopping list", "Food") == 2
+    assert [store(tmp_path, a).all()[0]["steps"][0]["list"] for a in agents] == ["Food", "Food", "Shopping list"]
+    assert api.list_renamed(app, rt, "nobody", "Shopping list", "Food") == 0
+    # One household, none set up: every agent's.
+    monkeypatch.setattr(hh, "homes", lambda e, a: None)
+    assert api.list_renamed(app, rt, "gary", "Shopping list", "Food") == 1

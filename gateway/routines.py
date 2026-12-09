@@ -551,6 +551,26 @@ class Store:
             self._save([new if a["id"] == aid else a for a in rows])
         return new
 
+    def rename_list(self, old: str, new: str) -> int:
+        """A household list has another name (9 Dec, renamed on the Lists screen): every step here that adds to
+        ``old`` adds to ``new`` from now on. Names are compared as a step's list is found ("The Shopping List" is
+        "shopping"). How many routines changed; nothing else about them does."""
+        from gateway import quick_lists as ql
+        want, new = ql.bare(old), house_name(new, MAX_THING, "The list's name")
+        if not want:
+            return 0
+        with _lock:
+            rows, hit = self.all(), 0
+            for a in rows:
+                mine = [s for s in a["steps"] if s.get("kind") == "list_add" and ql.bare(s.get("list")) == want
+                        and s.get("list") != new]
+                for s in mine:
+                    s["list"] = new
+                hit += bool(mine)
+            if hit:
+                self._save(rows)
+        return hit
+
     def delete(self, aid: str) -> bool:
         with _lock:
             rows = self.all()

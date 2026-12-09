@@ -164,6 +164,14 @@ def test_a_list_is_deleted_with_the_dashboards_own_token(monkeypatch):
     home.list_change(object(), "household", "change", {"list": "Shopping", "item": "Milk", "due": ""}, post=post)
     assert calls == [("screen-tok", "delete_list", {"name": "Shopping"}),
                      ("agent-tok", "change_item", {"list": "Shopping", "item": "Milk", "due": ""})]
+    # 9 Dec: a rename goes with the screen's token too, and its arguments are checked first.
+    args = home.list_args("rename", {"name": "Shopping", "kind": "shared", "new_name": "  Food   shop "}, True)
+    assert args == {"shared": True, "name": "Shopping", "new_name": "Food shop"}
+    home.list_change(object(), "household", "rename", args, post=post)
+    assert calls[-1] == ("screen-tok", "rename_list", args)
+    for bad in ({"name": "Shopping"}, {"new_name": "Food"}, {"name": "Shopping", "new_name": "  "}):
+        with pytest.raises(ValueError):
+            home.list_args("rename", bad, True)
 
 
 def test_delete_endpoint_audits_and_passes_refusals_on(monkeypatch):
@@ -201,6 +209,44 @@ def test_delete_endpoint_audits_and_passes_refusals_on(monkeypatch):
     assert s_no == 409 and "Local To-do" in no["message"]
     assert s_mine == 400 and "own agent" in mine["message"] and len(done) == 2
     assert [a[1] for a in audit] == ["list_delete"]
+
+
+def test_a_renamed_shared_list_takes_its_routines_with_it(monkeypatch):
+    # 9 Dec: renaming is audited, and a shared list's routines are pointed at the new name (a personal one has none).
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from gateway import dashboard_api as d, routines_api
+    monkeypatch.setattr(d, "_user", lambda r: {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"})
+
+    async def visible(request, username):
+        return {**AGENTS, "gary": {"name": "gary", "owners": ["gary"], "house": {"domains": ["todo"]}}}
+    monkeypatch.setattr(d, "_visible_agents", visible)
+    monkeypatch.setattr(home, "lists_agent", lambda agents, username: ("gary", True))
+    monkeypatch.setattr(d.agent_chat, "runtime_of", lambda backend: "rt")
+    audit, followed = [], []
+    monkeypatch.setattr(home, "list_change", lambda rt, agent, action, args: (
+        {"error": "refused", "message": "no"} if args["name"] == "Fails" else
+        {"list": args["new_name"], "kind": "shared" if args.get("shared") else "personal", "renamed_from": args["name"]}))
+    monkeypatch.setattr(d.auth_db, "write_audit_log", lambda *a, **k: audit.append(a))
+    monkeypatch.setattr(routines_api, "list_renamed",
+                        lambda app, rt, username, old, new: followed.append((rt, username, old, new)) or len(followed))
+
+    async def run():
+        app = web.Application()
+        app.router.add_post("/api/v2/lists/{action}", d.handle_lists_change)
+        async with TestClient(TestServer(app)) as c:
+            post = lambda body: c.post("/api/v2/lists/rename", json=body)
+            return [await (await post(b)).json() for b in (
+                {"name": "Shopping", "kind": "shared", "new_name": "Food"},
+                {"name": "To do", "kind": "shared", "new_name": "Jobs"},
+                {"name": "Games", "kind": "personal", "new_name": "To play"},
+                {"name": "Fails", "kind": "shared", "new_name": "Other"})]
+    one, two, mine, no = asyncio.run(run())
+    assert followed == [("rt", "gary", "Shopping", "Food"), ("rt", "gary", "To do", "Jobs")]
+    assert one["note"] == "“Shopping” is “Food” now, and in the routine that adds to it." and one["routines_updated"] == 1
+    assert two["note"] == "“To do” is “Jobs” now, and in the 2 routines that add to it."
+    assert "note" not in mine and no["error"] == "refused"
+    assert [a[1] for a in audit] == ["list_rename"] * 3
 
 
 def test_a_move_and_the_lists_go_with_the_dashboards_own_token_and_say_what_cannot_be_moved(monkeypatch):

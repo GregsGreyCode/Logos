@@ -556,7 +556,7 @@ shared?"; never anything private on a shared list; moving and deleting only when
 yes.
 
 **Removing a Home Assistant list** (`move_list` to personal, from the Lists screen's "Make mine")
-uses the admin login (see [Creating lists](#creating-lists)) for its second and last kind of
+uses the admin login (see [Creating lists](#creating-lists)) for its second kind of
 call: it lists the Local To-do entries (`GET /api/config/config_entries/entry?domain=local_todo`)
 and deletes the one whose title is exactly the list's name (`DELETE
 /api/config/config_entries/entry/<id>`). A move is all or nothing (4 Dec: a "Make mine" on the
@@ -581,12 +581,27 @@ List integration, a renamed list), and the screen says why. The screen asks firs
 Undo, which makes the list again and puts its items back (with due dates and notes, ticked ones
 ticked); Home Assistant gives the new list a new entity id. Deleting is written to the audit log.
 
+**Renaming a list** (9 Dec) is done by a person on the Lists screen too (the pencil at the foot of
+an open card), never by an agent: the screen calls `rename_list` with the same dashboard token as a
+delete. The list keeps its items, their order and what is ticked. A personal list just gets the
+new name. A shared one is renamed in Home Assistant with the admin login, over its websocket (it
+has no other way): `config/entity_registry/update` sets the name the list is shown under, then
+`config_entries/update` sets the Local To-do entry's title to match, so Logos still knows the list
+as one it made and can delete it or make it personal later. If the title will not change, the name
+is put back. The entity id (`todo.…`) does not change. The same lists that can't be deleted can't
+be renamed here (the Shopping List integration, one renamed in Home Assistant, no admin login),
+and the screen says why. A name is checked as a new list's is, and may not be one another list of
+that kind has. A routine step that adds to a shared list holds the list's name, so after a shared list is
+renamed the dashboard gives the new name to every such step in the routines of that household's
+agents (`routines_api.list_renamed`; another household's list of the same name is left alone), and
+the screen says how many routines that was. Renaming is written to the audit log.
+
 **The Lists screen.** Logos has a Lists screen (`#/lists`; in the menu on a desktop, in the
 tab bar on a phone, and Home's Lists label opens it): one board of cards, each marked with
 your initial (only you see it) or a house (the household's). Add, tick, put back and remove
 items; edit an item's words, due date and notes, or move it to another list (added there, then
 taken off this one); make a list (yours or shared); share one of yours or make a shared one
-yours; delete any list you can change (yours, or the household's), each asked first, with Undo. It goes
+yours; rename a list; delete any list you can change (yours, or the household's), each asked first, with Undo. It goes
 through `/api/v2/lists` with your own agent's house token, so the service decides exactly as it
 does for the agent (`lists_agent` in `gateway/home.py`). Someone whose own agent does not work
 the lists sees the shared lists only, through the household agent. Items and list cards can be dragged

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -87,6 +88,14 @@ def change(lists: List[Dict[str, Any]], action: str, args: Mapping[str, Any]) ->
         l = _find(lists, args["name"])
         lists.remove(l)
         return f"“{l['name']}” deleted."
+    if action == "rename":                      # 9 Dec: the same list under another name, its items as they are
+        l, new = _find(lists, args["name"]), args["new_name"]
+        if any(x is not l and x["name"].casefold() == new.casefold() for x in lists):
+            raise ValueError(f"There is already a list called “{new}”.")
+        if not re.fullmatch(r"(?:[^\W_]|[ '\u2019&-])+", new):
+            raise ValueError("A list name is letters, numbers, spaces and ' & - only.")
+        l["name"] = new
+        return ""
     if action == "move":
         raise ValueError("Personal lists need your own agent.")
     l = _find(lists, args["list"])

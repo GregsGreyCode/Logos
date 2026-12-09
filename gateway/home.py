@@ -715,7 +715,8 @@ def tick_item(runtime: Any, agent: str, list_name: str, item: str, done: bool = 
 
 LIST_ACTIONS = {"add": "add_items", "tick": "tick_items", "untick": "add_items", "change": "change_item",
                 "reorder": "move_item",
-                "remove": "remove_items", "create": "create_list", "move": "move_list", "delete": "delete_list"}
+                "remove": "remove_items", "create": "create_list", "move": "move_list", "delete": "delete_list",
+                "rename": "rename_list"}
 
 
 def lists_agent(agents: Mapping[str, Mapping[str, Any]], username: str) -> Tuple[Optional[str], bool]:
@@ -747,10 +748,14 @@ def list_args(action: str, body: Mapping[str, Any], personal: bool) -> Dict[str,
         raise ValueError("Personal lists need your own agent.")
     if personal and kind:
         args["shared"] = kind == "shared"
-    if action in ("create", "move", "delete"):
+    if action in ("create", "move", "delete", "rename"):
         args["name"] = text("name", 40) or text("list", 40)
         if not args["name"]:
             raise ValueError("Say which list.")
+        if action == "rename":                   # a list's new name (9 Dec); the house service checks its letters
+            args["new_name"] = re.sub(r"\s+", " ", text("new_name", 40))
+            if not args["new_name"]:
+                raise ValueError("Write the new name.")
         if action == "move":
             if body.get("to") not in ("shared", "personal"):
                 raise ValueError("Move it to shared or personal.")
@@ -827,9 +832,9 @@ def list_change(runtime: Any, agent: str, action: str, args: Mapping[str, Any], 
     """One change with the agent's house key: what the service answered, or ``{"error", "message"}``."""
     from gateway import house_host
     host = house_host.HouseHost(runtime)
-    # Deleting or moving a list goes with the dashboard's own token (4 Dec): the one a shared list may be deleted or made
-    # personal with (never the agent's own).
-    token = (getattr(host, "list_screen_token", host.token_for)(agent) if action in ("delete", "move")
+    # Deleting, moving or renaming a list goes with the dashboard's own token (4 Dec): the one a shared list may be
+    # deleted, made personal or (9 Dec) renamed with (never the agent's own).
+    token = (getattr(host, "list_screen_token", host.token_for)(agent) if action in ("delete", "move", "rename")
              else _screen_token(host, agent))
     if not token:
         return {"error": "no_house", "message": "Lists are not set up."}

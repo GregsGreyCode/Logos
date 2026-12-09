@@ -3433,7 +3433,7 @@ def housemates(runtime: Any, username: str) -> List[str]:
 
 
 async def handle_lists_change(request: web.Request) -> web.Response:
-    """POST /api/v2/lists/{action} (add, tick, untick, change, reorder, remove, create, move, delete) — one change on the Lists
+    """POST /api/v2/lists/{action} (add, tick, untick, change, reorder, remove, create, move, delete, rename) — one change on the Lists
     screen, through your own agent's house key with exactly its rights (or the shared agent's, for shared lists)."""
     from gateway import home
     user = _user(request)
@@ -3453,14 +3453,23 @@ async def handle_lists_change(request: web.Request) -> web.Response:
         out = await asyncio.to_thread(_prepared_lists().apply, runtime, user["username"], action, args)    # F50
         if out is None:
             return web.json_response({"error": "no_lists", "message": "Lists are not set up."}, status=503)
-        if out.get("ok") and action == "delete":
-            auth_db.write_audit_log(user["id"], "list_delete", target_type="list", target_id=args["name"][:40],
+        if out.get("ok") and action in ("delete", "rename"):
+            auth_db.write_audit_log(user["id"], f"list_{action}", target_type="list", target_id=args["name"][:40],
                                     ip_address=request.remote)
         return web.json_response(out, status=200 if out.get("ok") else 409)
     out = await asyncio.to_thread(home.list_change, runtime, name, action, args)
-    if not out.get("error") and action in ("move", "delete"):
+    if not out.get("error") and action in ("move", "delete", "rename"):
         auth_db.write_audit_log(user["id"], f"list_{action}", target_type="list", target_id=args["name"][:40],
                                 ip_address=request.remote)
+    if not out.get("error") and action == "rename" and out.get("kind") == "shared" and out.get("renamed_from"):
+        # The routines that add to it go on adding to it (9 Dec: a step holds the list's name).
+        from gateway import routines_api
+        n = await asyncio.to_thread(routines_api.list_renamed, request.app, runtime, user["username"],
+                                    str(out["renamed_from"]), str(out.get("list") or args["new_name"]))
+        if n:
+            out["routines_updated"] = n
+            out["note"] = (f"“{out['renamed_from']}” is “{out.get('list') or args['new_name']}” now, and in the "
+                           f"{'routine that adds' if n == 1 else f'{n} routines that add'} to it.")
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 
 

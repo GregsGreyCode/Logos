@@ -3964,10 +3964,11 @@ a.skill-row:hover strong { text-decoration: underline; }
 .lists-sec-head > .lists-whose { margin: 0; min-width: 0; }
 .list-home[aria-pressed="true"] { color: var(--accent); }
 .list-home[aria-pressed="true"] .icon { fill: var(--accent-soft); }
-.list-delete { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
+.list-delete, .list-rename { flex: none; width: 36px; height: 36px; color: var(--muted); border: 0; background: none; }
 .list-delete:hover:not(:disabled) { color: var(--bad); }
-.list-delete .icon { width: 18px; height: 18px; }
-@media (max-width: 599px) { .list-delete { width: 44px; height: 44px; } }
+.list-rename:hover:not(:disabled) { color: var(--ink); }            /* the pencil beside the bin (9 Dec): rename the list */
+:is(.list-delete, .list-rename) .icon { width: 18px; height: 18px; }
+@media (max-width: 599px) { .list-delete, .list-rename { width: 44px; height: 44px; } }
 /* A list deleted (4 Dec): Undo, in the line under the heading */
 .lists-msg .lists-undo { font: inherit; font-weight: 600; min-height: 32px; cursor: pointer; }
 /* Edit item (4 Dec): its words, due date, notes and list, one under the other, full width on a phone and a desktop */

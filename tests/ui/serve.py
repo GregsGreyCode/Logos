@@ -1128,6 +1128,14 @@ def lists_change(action, b):
             at = near + (1 if b.get('after') else 0)
         l['items'].insert(at, it)
         return 200, {'list': l['name'], 'moved': it['text']}
+    if action == 'rename':                  # the same list under another name (9 Dec); not onto another of its kind
+        new = ' '.join((b.get('new_name') or '').split())
+        if any(x is not l and x['kind'] == l['kind'] and x['name'].lower() == new.lower() for x in LISTS['lists']):
+            return 409, {'error': 'refused', 'message': f"There is already a list called “{new}”."}
+        if l.get('movable') is False:
+            return 409, {'error': 'refused', 'message': f"“{l['name']}” can't be renamed here: {l['not_movable']}. It can be renamed in the Home Assistant app."}
+        was, l['name'] = l['name'], new
+        return 200, {'list': new, 'kind': l['kind'], 'renamed_from': was}
     if action == 'delete': LISTS['lists'].remove(l); return 200, {'deleted': l['name'], 'kind': l['kind']}
     if action == 'move':                    # all or nothing, as the house service (4 Dec); copy: the shared one stays
         if b['to'] == 'personal' and b.get('copy') is True:
