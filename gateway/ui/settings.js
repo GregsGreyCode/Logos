@@ -127,16 +127,11 @@ function appearance() {
   const agentsList = loading('rows', 2);
   // Agent colours: the same for everyone. You set those you may use (your own, the household's).
   getJSON('/api/v2/agents').then((d) => {
-    // Agents you cannot recolour: one row, their dots, set by their owners.
-    const others = d.others || [];
-    const fixed = others.length ? [setRow({ title: 'Other agents', short: 'Set by their owners', cls: 'colour-row',
-      control: h('span', { class: 'fixed-list' }, others.map((a) => h('span', { class: 'fixed-agent', title: a.display_name },
-        agentColour(a.name) ? h('span', { class: 'swatch-fixed', style: `background:${agentColour(a.name)}` })
-          : h('span', { class: `dot ${a.name}`, style: 'width:20px;height:20px' })))) })] : [];
+    // Agents you cannot recolour are not listed (9 Dec: "should we even mention it?"): nothing to choose there.
     agentsList.replaceWith(...(d.agents || []).map((a) => colourRow(a.display_name,
       a.shared ? 'Shared: either of you can change it' : 'Everyone sees this colour', SWATCHES.agent, agentColour(a.name),
       (c) => { setAgentColour(a.name, c); say(cNote, api(`/api/v2/agents/${a.name}/colour`, { method: 'PUT', body: { colour: c } }).then((r) => r.ok)); },
-      false, `var(--agent-${a.name}, var(--${a.name}, var(--accent)))`)), ...fixed);
+      false, `var(--agent-${a.name}, var(--${a.name}, var(--accent)))`)));
   }).catch(() => agentsList.replaceWith(setRow({ title: 'Agent colours', short: 'They could not be listed just now.' })));
   const motion = getPref('motion', 'calm'), names = getPref('names', 'always');
   const pickMotion = (v) => { setMotion(v, null); say(mNote, setPref('motion', v)); };

@@ -26,6 +26,10 @@ import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
 import { dropZone, takeFiles, filesOf } from './file-drop.js';
 
 const ARCHIVE_DAYS = 30;
+// Where each conversation was left, for this page's life (9 Dec: opened the first time, a conversation shows its end;
+// going back and forth between conversations, each is where it was). Not kept once something new was said in it.
+const leftAt = new Map();
+const LEFT_KEEP = 30 * 60000;
 const PAGE_FOLD_AFTER = 6 * 3600000;       // a big answer folds once it is this old (and something was said after it)
 const THREAD_DAYS = 30;
 const JUMP_EVENTS = 600, JUMP_MS = 8000;      // how far back a notification's message is looked for
@@ -1734,7 +1738,21 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (!here) { draw(true); note.textContent = 'Going back to that message…'; }
     await jumpTo(jumpId);
     if (note.textContent === 'Going back to that message…') note.textContent = '';
-  } else draw(true);
+  } else {
+    draw(true);
+    const was = room ? leftAt.get(`${room.roomId}|${threadId || ''}`) : null;
+    const lastNow = room ? (eventsNow().at(-1) || null) : null;
+    if (was && !was.atEnd && Date.now() - was.at < LEFT_KEEP && lastNow && lastNow.getId() === was.last) {
+      pinned = false;
+      const put = () => { log.scrollTop = Math.max(0, log.scrollHeight - log.clientHeight - was.fromEnd); };
+      put(); requestAnimationFrame(put);
+    }
+  }
+  off.unshift(() => {                        // first of the clean-up, while the list is still on the page
+    if (!room || !log.isConnected || !log.clientHeight) return;
+    const fromEnd = log.scrollHeight - log.scrollTop - log.clientHeight, last = eventsNow().at(-1);
+    leftAt.set(`${room.roomId}|${threadId || ''}`, { fromEnd, atEnd: fromEnd < 80, at: Date.now(), last: last ? last.getId() : '' });
+  });
   // Files dropped anywhere on the conversation, or pasted into the box (a screenshot), wait above the box like picked ones.
   const chatBox = root.querySelector('.chat');
   if (chatBox) off.push(dropZone(chatBox, addFiles));
