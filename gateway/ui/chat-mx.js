@@ -853,7 +853,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       // "done by Logos" (6 Dec): Logos did it itself, without the agent (a quick command, a timer, a routine).
       const sp = content['org.logos.speaker'], all = String(content.body || ''), cut = all.indexOf('\n\n');
       body = [h('div', { class: 'mx-speaker' }, h('span', { class: 'mx-voice-mic', 'aria-hidden': 'true' }, icon(ICONS.mic)),
-        h('div', {}, h('span', { class: 'mx-speaker-label' }, `${typeof sp.who === 'string' && sp.who ? `${sp.who} at the house speaker` : 'Heard at the house speaker'}${sp.held ? ' · private, not said aloud' : sp.late ? ' · answered here' : ''}${sp.by === 'logos' ? ' · done by Logos' : ''}`),
+        h('div', {}, h('span', { class: 'mx-speaker-label' }, `${typeof sp.who === 'string' && sp.who ? `${sp.who} at the house speaker` : 'Heard at the house speaker'}${sp.held ? ' · private, not said aloud' : sp.kept ? ' · asked earlier, done now' : sp.late ? ' · answered here' : ''}${sp.by === 'logos' ? ' · done by Logos' : ''}`),
           h('q', { class: 'mx-speaker-heard' }, ...heardWords(sp.heard, ev.getId())))),
       ...markdown(cut >= 0 ? all.slice(cut + 2) : all)];
       heardText = sp.heard;

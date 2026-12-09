@@ -35,6 +35,7 @@ def _fresh_follow_ups():
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("LOGOS_VOICE_AGENT", raising=False)
+    monkeypatch.setenv("LOGOS_SPEAKER_KEEP", "off")     # the line and its record alone; the question after it (9 Dec) is tests/unit/test_voice_converse.py's
     return tmp_path
 
 

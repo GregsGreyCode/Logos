@@ -45,6 +45,9 @@ so it is end-to-end encrypted like any of its replies:
   reach the push: the room is encrypted, so Matrix's own rule that keeps notices quiet cannot see it is one.
 - **The chat conversation is told** (hermes's own delivery mirror, as for scheduled messages), so "what
   did I just ask the speaker?" in the chat has an answer.
+- **A request kept until the AI computer was back** (9 Dec, gateway/speaker_kept.py: the speaker asked "Shall I do
+  it when it's back?" and the person said yes) runs in a session ``voice-<agent>-kept-<id>``. Its exchange is posted
+  as "🔊 Asked at the house speaker earlier, done now:", a normal message that alerts (``late`` and ``kept``).
 - Only this agent's speaker sessions: the nightly timing check (``voice-probe-…``) is not posted.
 - It never delays the answer: the post goes on the gateway's loop in the background, and any failure
   is only logged. Nothing here logs what was said.
@@ -74,6 +77,8 @@ AGENT_ENV, ROOM_ENV = "LOGOS_AGENT_NAME", "MATRIX_HOME_ROOM"
 KEY = "org.logos.speaker"
 HEADER = "🔊 Heard at the house speaker:"
 HELD_HEADER = "🔒 From the speaker (private, so not said aloud):"
+KEPT_HEADER = "🔊 Asked at the house speaker earlier, done now:"
+KEPT_MARK = "-kept-"         # gateway/speaker_kept.py SESSION_MARK
 FAST_TOKEN_ENV, FAST_URL_ENV = "LOGOS_FAST_HOME_TOKEN", "LOGOS_FAST_HOME_URL"   # logos-fast-home's door to Logos
 HELD_TIMEOUT = 3.0
 SPEAKER_WAIT_S = 42.0       # voice_converse.py WAIT_S (45) less the time before the run starts here
@@ -168,19 +173,22 @@ def speaker_of(text) -> tuple:
     return (m.group(1).strip(), t[m.end():]) if m else ("", t)
 
 
-def header_for(who: str, held: bool = False) -> str:
+def header_for(who: str, held: bool = False, kept: bool = False) -> str:
+    if kept:
+        return f"🔊 {who} asked at the house speaker earlier, done now:" if who else KEPT_HEADER
     if held:
         return f"🔒 From the speaker, {who} asked (private, so not said aloud):" if who else HELD_HEADER
     return f"🔊 {who} at the house speaker:" if who else HEADER
 
 
 def content_for(heard: str, answer: str, late: bool, to_html=None, who: str = "", held: bool = False,
-                by: str = "") -> dict:
+                by: str = "", kept: bool = False) -> dict:
     """The Matrix message: the words heard, quoted, then the answer. A notice (quiet) unless the speaker said the
     answer is in the chat: it came late, or it was held as private. ``by``: ``logos`` when Logos did it itself."""
     heard = heard_of(heard)
     answer = str(answer or "").strip()[:MAX_ANSWER]
-    body = f"{header_for(who, held)}\n> “{heard}”\n\n{answer}"
+    head = header_for(who, held, kept)
+    body = f"{head}\n> “{heard}”\n\n{answer}"
     answer_html = ""
     if to_html is not None:
         try:
@@ -189,13 +197,13 @@ def content_for(heard: str, answer: str, late: bool, to_html=None, who: str = ""
             answer_html = ""
     if not answer_html:
         answer_html = "<p>" + html.escape(answer).replace("\n", "<br>") + "</p>"
-    said = html.escape(header_for(who, held)[2:])
-    formatted = (f"<p>{header_for(who, held)[:1]} <em>{said}</em></p>"
+    said = html.escape(head[2:])
+    formatted = (f"<p>{head[:1]} <em>{said}</em></p>"
                  f"<blockquote>“{html.escape(heard)}”</blockquote>{answer_html}")
     return {"msgtype": "m.text" if late or held else "m.notice", "body": body,
             "format": "org.matrix.custom.html", "formatted_body": formatted,
             KEY: {"heard": heard, "late": bool(late), **({"held": True} if held else {}), **({"who": who} if who else {}),
-                  **({"by": "logos"} if by == "logos" else {})}}
+                  **({"by": "logos"} if by == "logos" else {}), **({"kept": True} if kept else {})}}
 
 
 def mirror_text(heard: str, answer: str, who: str = "", held: bool = False, own: bool = False) -> str:
@@ -271,7 +279,8 @@ async def _held_then_send(adapter, room: str, heard: str, answer: str, late: boo
     held, own = False, ""
     if session_id and all(logos_settings().values()):
         held, own = await asyncio.get_running_loop().run_in_executor(None, ask_route, session_id)
-    content = content_for(heard, answer, late, getattr(adapter, "_markdown_to_html", None), who, held, by)
+    content = content_for(heard, answer, late, getattr(adapter, "_markdown_to_html", None), who, held, by,
+                          kept=KEPT_MARK in session_id)
     if own:
         content[KEY]["own"] = True
         try:
@@ -392,7 +401,7 @@ def finished(session_id=None, turn_id=None, user_message=None, assistant_respons
     if not heard or not answer.strip():
         logger.info("speaker chat: nothing to post (no %s)", "words" if not heard else "answer")
         return None
-    late = t0 is not None and time.monotonic() - t0 >= SPEAKER_WAIT_S
+    late = (t0 is not None and time.monotonic() - t0 >= SPEAKER_WAIT_S) or KEPT_MARK in str(session_id or "")
     try:
         post(heard, answer, late, conf, who=who, session_id=str(session_id or ""))
     except Exception as e:                              # never the turn's problem

@@ -870,6 +870,17 @@ its scheduled messages go; for Home, the room everyone in the household shares),
   for at most a day, and removed as soon as the plugin has them. Logos never sends one itself: it holds
   no keys for the room, so it could only send it unencrypted. The alert follows Settings ›
   Notifications › At the house speaker, as for the agent's own posts. The words are never logged.
+- **"Shall I do it when it's back?" (9 Dec, `gateway/speaker_kept.py`)**: when the model cannot answer (the AI
+  computer is off, or busy with a game) the speaker says so and asks. The reply is heard without the name:
+  - **Yes** ("yes", "okay", "please", "oui"…): the speaker says "OK. I'll do it when it's back, and put the answer in
+    the chat." The chat gets "Kept: it will be done when the AI computer is back, and answered here." When the model
+    answers again (looked at every 30 seconds while something is kept), Logos hands the request to the agent, told
+    when it was asked and that a request only for that moment (a light, a timer) is not to be done late. The answer
+    is posted as "🔊 Asked at the house speaker earlier, done now:", a message that alerts. Nothing is said aloud.
+  - **No**, no reply within 45 seconds, or another request: not kept; the chat gets its "Not done" line as above.
+
+  Kept in `~/.logos/speaker-kept.json` (readable by Logos only): at most 20, for at most 12 hours, three goes each.
+  Not asked when the agent itself cannot be reached. Off with `LOGOS_SPEAKER_KEEP=off`.
 - A turn that sounded like a quick command but was not matched is counted (never its words): in the
   log, and as `logos_voice_quick_missed_total` on `/metrics`, to see which quick commands are worth
   adding. Its words are kept only in the household's quick-commands library file, for Settings › Quick

@@ -479,6 +479,7 @@ def _message(post):
 
 def test_the_ai_computer_off_the_turn_is_held_for_the_agent_and_not_logged(home, monkeypatch, matrix, caplog):
     _model_off(monkeypatch)
+    monkeypatch.setenv("LOGOS_SPEAKER_KEEP", "off")      # as before 9 Dec: nothing is asked, nothing kept
     caplog.set_level("INFO")
     links = ChatLinks(FakeClient([]))
     f = _fast(home)
@@ -512,6 +513,7 @@ def test_an_agent_that_cannot_be_reached_gets_the_turn_when_its_plugin_asks_agai
 
 def test_while_its_plugin_listens_the_turn_goes_to_it_at_once(home, monkeypatch, matrix):
     _model_off(monkeypatch)
+    monkeypatch.setenv("LOGOS_SPEAKER_KEEP", "off")      # as before 9 Dec: nothing is asked, nothing kept
     f = _fast(home)
     _plugin_gets(f)                                     # the plugin is polling
     assert f.listening("household")
@@ -650,3 +652,126 @@ def test_a_question_inside_the_answer_keeps_listening():
     assert not vc.keep_listening("x", "You asked “what's on?”, and nothing is on today.")
     assert not vc.keep_listening("x", "Done: balcony light on.")
     assert not vc.keep_listening("thanks", "Is there anything else? I can help.")
+
+
+# -- 9 Dec: "Shall I do it when it's back?" (gateway/speaker_kept.py) -------------------------------------------------
+
+def _turns(links, texts, fast, between=None):
+    """Several turns at one speaker, one app; ``between(app)`` runs after the last."""
+    from gateway import alert_text
+    seen = {}
+
+    async def run():
+        a = web.Application()
+        a["agent_links"] = links
+        a["alert_text"], a["alert_speaker"] = alert_text.Kept(), alert_text.Kept()
+        a["fast_home"] = fast
+        vc.register(a)
+        seen["app"] = a
+        outs = []
+        async with TestClient(TestServer(a)) as c:
+            for text in texts:
+                r = await c.post(vc.PATH, json={"text": text, "device_id": "pe1"},
+                                 headers={"Authorization": f"Bearer {vc.token()}"})
+                outs.append(await r.json())
+                await asyncio.sleep(0.2)
+            if between is not None:
+                seen["between"] = await between(a)
+        return outs
+    return asyncio.run(run()), seen
+
+
+@pytest.fixture
+def keeping(home, monkeypatch):
+    from gateway import speaker_kept
+    monkeypatch.setenv("LOGOS_HOME", str(home / "logos-home"))
+    monkeypatch.delenv("LOGOS_SPEAKER_KEEP", raising=False)
+    vc._keep_q.clear()
+    vc._chains.clear()
+    yield speaker_kept
+    vc._keep_q.clear()
+
+
+def test_the_ai_computer_off_the_speaker_asks_and_a_yes_keeps_the_request_until_it_is_back(home, monkeypatch, matrix,
+                                                                                         keeping, caplog):
+    from gateway import agent_chat, model_ready
+    _model_off(monkeypatch)
+    caplog.set_level("INFO")
+    client = FakeClient([])
+    f = _fast(home)
+
+    async def back(app):
+        store = keeping.store_of(app)
+        row, = store.waiting()
+        assert row["words"] == "email the plumber about friday" and row["agent"] == "household" and row["tries"] == 0
+        assert stat.S_IMODE(store.path.stat().st_mode) == 0o600
+        assert await keeping.look(app) == 0 and len(store.waiting()) == 1      # still off: it stays kept, not counted
+        assert client.started == []
+
+        async def on(model, http, backup=False):
+            return
+            yield
+        monkeypatch.setattr(agent_chat, "wake_model", on)
+
+        async def deltas(c, text, *, session_id, instructions, seen=None):
+            client.started.append((text, session_id, instructions))
+            yield "done", "Emailed the plumber."
+        monkeypatch.setattr(vc, "answer_deltas", deltas)
+        assert await keeping.look(app) == 1 and store.waiting() == []
+        return client.started
+
+    (first, second), seen = _turns(ChatLinks(client), ["email the plumber about friday", "Yes please"], f, back)
+    said = tts.unmark(first["speech"])[0]
+    assert said == vc.model_off_line("en", "model_off", "Home") + " Shall I do it when it's back?"
+    assert first["continue"] is True                                           # the yes is heard without the name
+    assert tts.unmark(second["speech"])[0] == keeping.KEPT["en"] and second["continue"] is False
+    post, = _plugin_gets(f)                                                    # one line in the chat: kept, not "Not done"
+    assert post["heard"] == "email the plumber about friday" and post["answer"].endswith(vc.NOT_DONE["kept"])
+    (text, session_id, told), = seen["between"]
+    assert text == "email the plumber about friday" and session_id.startswith("voice-household-kept-")
+    assert "said yes" in told and "not said aloud" in told
+    assert not any("plumber" in r.getMessage() for r in caplog.records)        # never the words in the log
+
+
+@pytest.mark.parametrize("reply, line", [("No thanks", "DROPPED"), ("what time is it", None)])
+def test_a_no_or_anything_else_keeps_nothing(home, monkeypatch, matrix, keeping, reply, line):
+    _model_off(monkeypatch)
+    f = _fast(home)
+
+    async def kept(app):
+        return keeping.store_of(app).waiting()
+    (first, second), seen = _turns(ChatLinks(FakeClient([])), ["email the plumber", reply], f, kept)
+    assert seen["between"] == []
+    if line:
+        assert tts.unmark(second["speech"])[0] == getattr(keeping, line)["en"]
+        post, = _plugin_gets(f)
+        assert post["answer"].endswith("Not done: the AI computer is off.")
+    else:                                                                      # a request of its own, answered as one
+        assert tts.unmark(second["speech"])[0] not in (keeping.KEPT["en"], keeping.DROPPED["en"])
+        post = _plugin_gets(f)[0]                                              # and the first one's chat says so at once
+        assert post["heard"] == "email the plumber" and post["answer"].endswith("Not done: the AI computer is off.")
+
+
+def test_a_kept_request_is_dropped_after_twelve_hours_and_after_three_failed_goes(tmp_path, keeping):
+    clock = Clock()
+    store = keeping.Store(tmp_path, clock)
+    a = store.add("household", "one", "gary", "en")
+    assert keeping.Store(tmp_path, clock).waiting()[0]["words"] == "one"       # outlives a restart
+    assert [store.tried(a["id"]) for _ in range(3)] == [1, 2, 3]
+    clock.t += keeping.KEEP_S + 1
+    assert store.waiting() == [] and keeping.Store(tmp_path, clock).waiting() == []
+
+
+def test_a_kept_requests_answer_is_posted_as_done_late_and_alerts():
+    import importlib.util
+    from pathlib import Path
+    path = Path(vc.__file__).resolve().parent.parent / "infra" / "agent-plugins" / "logos-speaker-chat" / "__init__.py"
+    spec = importlib.util.spec_from_file_location("speaker_chat_kept_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    from gateway import speaker_kept
+    assert mod.KEPT_MARK == speaker_kept.SESSION_MARK
+    assert mod.is_speaker_session(speaker_kept.session_for("household", "ab12"), "household")
+    m = mod.content_for("email the plumber", "Emailed.", True, None, "Gary", kept=True)
+    assert m["msgtype"] == "m.text" and m["body"].startswith("🔊 Gary asked at the house speaker earlier, done now:")
+    assert m[mod.KEY]["kept"] is True and m[mod.KEY]["late"] is True
