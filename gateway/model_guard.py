@@ -328,6 +328,48 @@ def agent_of(body: bytes) -> str:
         return ""
 
 
+# ── the tool an agent's turn is at (9 Dec) ──────────────────────────────────────────────────
+# The chat's "… is thinking" line says what kind of thing the agent is doing ("checking the calendar"). The guard is
+# the one place that sees it as it happens, at no cost: the model's reply names the tool it calls, and the agent's
+# next request ends with that tool's result. A tool's NAME only: never its arguments, never what came back.
+TOOL_MEMORY = 900.0          # seconds a tool is remembered with no further request (a turn that died half-way)
+_TOOL_NAME = re.compile(r"[A-Za-z0-9_.\-]{1,80}\Z")
+#: A tool call's name in a reply, streamed or whole. Inside a message's text the quotes are escaped, so never a match.
+_CALLS = re.compile(rb'"function"\s*:\s*\{\s*"name"\s*:\s*"([A-Za-z0-9_.\-]{1,80})"')
+_CALL_CARRY = 160            # bytes kept between chunks: a name cut in two by a chunk's end is still found
+
+
+def tool_of(body: bytes) -> str:
+    """The tool a chat request brings the result of: when its last messages are tool results, the name of the last
+    tool the assistant message before them called; "" otherwise (a new message, or nothing to go by)."""
+    try:
+        msgs = json.loads(body).get("messages")
+    except (ValueError, TypeError, AttributeError):
+        return ""
+    if not isinstance(msgs, list):
+        return ""
+    i = len(msgs) - 1
+    while i >= 0 and isinstance(msgs[i], dict) and msgs[i].get("role") == "tool":
+        i -= 1
+    if i == len(msgs) - 1 or i < 0 or not isinstance(msgs[i], dict) or msgs[i].get("role") != "assistant":
+        return ""
+    calls = msgs[i].get("tool_calls")
+    last = calls[-1] if isinstance(calls, list) and calls else None
+    name = ((last.get("function") or {}).get("name") if isinstance(last.get("function"), dict) else last.get("name")) if isinstance(last, dict) else None
+    return name if isinstance(name, str) and _TOOL_NAME.match(name) else ""
+
+
+def called_in(data: bytes) -> str:
+    """The last tool a piece of a reply calls, by name; "" when it calls none."""
+    found = _CALLS.findall(data or b"")
+    return found[-1].decode("ascii") if found else ""
+
+
+def tools_view(tools: dict, now: float) -> dict:
+    """``{agent: tool name}`` for ``/guard/health``: what each agent's turn in progress last called."""
+    return {a: t["tool"] for a, t in list(tools.items()) if now - t["at"] <= TOOL_MEMORY}
+
+
 STOP_SAID = "Stopped."        # the whole reply of a request someone stopped (8 Dec): said, shown, and the turn ends
 STOP_MEMORY = 120.0          # seconds the same request, sent again, gets that answer at once (hermes asks again)
 
@@ -873,6 +915,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     # model from the moment it gets it (reading the prompt is most of a cold turn, and nothing streams then), and
     # the last RECENT finished ones. Whose (the agent's name), what kind, how long and how big: never text.
     doing: dict = {}
+    tools: dict = {}     # agent -> {"tool", "at"}: the tool its turn in progress last called (see tool_of)
     recent: list = load_recent(state_dir)
     stopped: dict = {}                      # body key -> when someone stopped it (STOP_MEMORY)
     options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0}
@@ -1037,7 +1080,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                        for r in list(live.values())]
             out = json.dumps({"ok": True, "model_server_off": state["off"],
                               "off_since": state["off_since"], "queue": gate.view(), "live": running,
-                              "doing": [doing_view(d, now) for d in list(doing.values())], "recent": list(recent),
+                              "doing": [doing_view(d, now) for d in list(doing.values())], "tools": tools_view(tools, now), "recent": list(recent),
                               "warm": warmer.view()}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1100,6 +1143,15 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             parent = sub_of(body)
             if parent is not None:                   # a sub-agent's request: with scheduled work, named as its parent's
                 prio, self._who, whose = SCHEDULED, SUB, whose or parent
+            # A person's turn only (a scheduled job's tools are not the chat's): the tool this request brings the
+            # result of; a request that brings none is a new message, and what the turn before did is forgotten.
+            self._tools_of = whose if whose and prio == PERSON and parent is None else ""
+            if self._tools_of:
+                at_tool = tool_of(full)
+                if at_tool:
+                    tools[self._tools_of] = {"tool": at_tool, "at": time.monotonic()}
+                else:
+                    tools.pop(self._tools_of, None)
             # The whole prompt stays the one kept warm (a turn handed over from short needs it); a short request
             # does not wait for its warm-up: it does not read it.
             spoken = warmer.saw(full, self.headers.get("Authorization"), self.path)
@@ -1233,10 +1285,16 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
 
         def _stream(self, resp, chunk, length, watch, tail):
             """Copy the reply to the caller as it comes; cut it if its thinking loops (F33)."""
+            whose, carry, called = getattr(self, "_tools_of", "") if resp.status == 200 else "", b"", False
             while chunk:
                 self.wfile.write(chunk if length is not None else b"%x\r\n%s\r\n" % (len(chunk), chunk))
                 self.wfile.flush()         # streamed replies must not sit in a buffer
                 tail = (tail + chunk)[-4096:]
+                if whose:                  # the tool the model calls, from the moment it names it
+                    name = called_in(carry + chunk)
+                    carry = chunk[-_CALL_CARRY:]
+                    if name:
+                        tools[whose], called = {"tool": name, "at": time.monotonic()}, True
                 if length is not None:
                     break
                 if watch is not None and watch.feed(chunk):
@@ -1250,6 +1308,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             mine = getattr(self, "_doing", None)
             if mine is not None and mine.get("stop"):          # its connection was closed by /guard/cancel
                 return self._end_stopped(mine)
+            if whose and not called:   # a whole reply that calls no tool: the turn's answer
+                tools.pop(whose, None)
             if length is None:
                 self.wfile.write(b"0\r\n\r\n")
             extra = {"loop_ratio": round(watch.worst, 1)} if watch is not None and watch.worst else {}

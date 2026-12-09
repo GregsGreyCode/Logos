@@ -67,6 +67,56 @@ TOOL_PREFIXES = {
     "mcp_homelab_alerts_": "homelab alerts", "mcp_advisor_": "Claude Advisor", "mcp_logos_web_": "web reader",
 }
 OTHER_TOOL = "a tool"
+# What an agent is doing while it uses a tool, for the chat's "… is thinking" line (9 Dec; :func:`doing_words`): by the
+# tool's kind above, with the few tools that deserve their own words first. A tool with no words here says nothing.
+DOING_KINDS = {
+    "web search": "searching the web", "web pages": "reading a page", "browser": "using the browser",
+    "commands": "running a command", "files": "working with its files", "memory": "checking its memory",
+    "past chats": "looking through past chats", "skills": "reading its skills", "routines": "looking at routines",
+    "to-do list": "updating its to-do list", "a helper": "asking a helper", "images": "looking at a picture",
+    "video": "looking at a video", "image maker": "making a picture", "vault search": "searching its notes",
+    "speaker": "speaking at the house speaker", "voice notes": "reading voice notes",
+    "shared skills": "looking at shared skills", "skill store": "looking at the skill store",
+    "calendar": "checking the calendar", "mail": "reading email", "noticeboard": "checking the noticeboard",
+    "home": "checking the house", "homelab alerts": "checking the homelab alerts", "Claude Advisor": "asking Claude Advisor",
+}
+_LISTS = ("add_items", "change_item", "create_list", "delete_list", "list_items", "move_item", "move_list",
+          "remove_items", "tick_items")
+DOING_TOOLS = {
+    **{f"mcp_{s}_search_web": "searching the web" for s in ("logos_web", "web")},
+    **{f"mcp_{s}_read_page": "reading a page" for s in ("logos_web", "web")},
+    **{f"mcp_{s}_weather": "checking the weather" for s in ("logos_web", "web")},
+    **{f"mcp_logos_web_{t}": "reading the documents" for t in ("list_docs", "read_doc", "search_docs")},
+    "mcp_logos_web_recent_changes": "reading what changed in Logos",
+    "mcp_logos_web_add_private_name": "", "mcp_logos_web_file_request": "",
+    **{f"mcp_house_{t}": "checking the lists" for t in _LISTS},
+    **{f"mcp_calendar_{t}": "updating the calendar" for t in (
+        "add_event", "update_event", "cancel_event", "propose_event", "accept_draft", "discard_draft", "undo_draft",
+        "add_birthday", "change_birthday", "remove_birthday", "add_anniversary", "change_anniversary",
+        "remove_anniversary", "set_kind", "protect_rest")},
+    "mcp_mail_mail_search": "searching email", "mcp_mail_mail_save_draft": "writing an email draft",
+    "mcp_noticeboard_send_message": "writing on the noticeboard",
+    "write_file": "writing a file", "patch": "writing a file", "read_file": "reading a file",
+    "search_files": "searching its files", "session_search": "searching past chats",
+    "set_timer": "setting a timer", "list_timers": "checking the timers", "cancel_timer": "cancelling a timer",
+    **{t: "looking at routines" for t in ("list_routines", "routine_options", "create_routine", "change_routine", "delete_routine")},
+    "homelab_actions": "checking the homelab", "homelab_run": "working on the homelab",
+    # said by nothing: the chat itself shows these, or they are housekeeping
+    "clarify": "", "send_message": "", "react_to_message": "", "set_my_name": "", "my_morning": "", "setup_status": "",
+    "spotify_setup": "", "text_to_speech": "", "add_calendar": "", "change_calendar": "",
+}
+
+
+def doing_words(name) -> str:
+    """What an agent is doing while it uses the tool called ``name``, in a few plain words ("checking the calendar");
+    "" for a tool with no words of its own (never the tool's name: a raw name tells a person nothing)."""
+    name = str(name or "")[:80]
+    while "__" in name:                     # hermes writes mcp__<server>__<tool> as well as mcp_<server>_<tool>
+        name = name.replace("__", "_")
+    if name in DOING_TOOLS:
+        return DOING_TOOLS[name]
+    kind = TOOL_WORDS.get(name) or next((w for p, w in TOOL_PREFIXES.items() if name.startswith(p)), "")
+    return DOING_KINDS.get(kind, "")
 # A failed job Logos stopped (infra/agent-plugins/logos-job-limits, 7 Dec), found by these words in its error.
 STOPPED = (("loop", "went round in circles"), ("cap", "ran out of steps"))
 

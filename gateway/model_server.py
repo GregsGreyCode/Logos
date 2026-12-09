@@ -233,11 +233,13 @@ QUEUE_RECENT = 12
 _KINDS = ("speaker", "person", "scheduled", "sub")      # sub: a sub-agent's request (docs/subagents.md)
 
 
-def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False, stop: bool = False) -> Optional[dict]:
+def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False, stop: bool = False,
+              tools: bool = False) -> Optional[dict]:
     """What has the model now, who waits for it and what held it lately (8 Dec, from the guard's ``/guard/health``),
     or None when the guard cannot be read. ``names``: with each agent's name (for whoever manages Logos; other
     people see the kind of work only). ``stop``: with each request's id, for :func:`queue_stop` (whoever manages
-    the models). Numbers and names, never what was said."""
+    the models). ``tools``: with ``{agent: tool name}``, the tool each agent's turn in progress last called (for
+    one agent's own view only: gateway/dashboard_api.py ``queue_of_agent``). Numbers and names, never what was said."""
     try:
         h = json.loads(http(guard_url, timeout=3)) or {}
     except Exception:
@@ -264,7 +266,9 @@ def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False, s
             # newest first: what each took, how long of that the model read the prompt, and how long it had waited
             "recent": [row(r, ("ended", "seconds", "first_s", "waited_s", "prompt_tokens", "completion_tokens", "status"))
                        for r in reversed(rows(h.get("recent")))][:QUEUE_RECENT],
-            "names": bool(names), "can_stop": bool(stop)}
+            "names": bool(names), "can_stop": bool(stop),
+            **({"tools": {str(a)[:60]: str(t)[:80] for a, t in h["tools"].items() if isinstance(t, str)}}
+               if tools and isinstance(h.get("tools"), dict) else {})}
 
 
 def queue_stop(http: Callable[..., bytes], guard_url: str, request_id: Any) -> bool:

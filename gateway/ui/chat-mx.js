@@ -1400,7 +1400,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         } else if (people.length > 1) more = ` · ${people.length} replies being written`;
         // One reply at a time: say how many wait, as it may be this one (the guard cannot tell whose).
         if (!mineWaits && people.length && line.length) more += line.length === 1 ? ' · 1 more reply waiting its turn' : ` · ${line.length} more replies waiting their turn`;
-        thinkingMore.textContent = base + more;
+        // What the agent is doing, by the tool its turn last called ("checking the calendar", 9 Dec): the kind of
+        // thing only; not once it writes the answer, and not while its reply waits for the model.
+        const tool = q && q.known && !mineWaits && !p.model_server_off && !/writing the answer/.test(more) ? String(q.tool || '') : '';
+        thinkingMore.textContent = base + (tool ? ` · ${tool}` : '') + more;
       }).catch(() => {});
     }
     progressTimer = setTimeout(progress, 5000);
