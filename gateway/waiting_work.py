@@ -1,35 +1,29 @@
-"""One list of the work that waits for the AI computer (8 Dec, step 1 of the one queue).
+"""One list of the work that waits for the AI computer, as the Models page is sent it.
 
-When the AI computer is off, each kind of work looks after its own second try (docs/model-downtime.md): a chat
-message is kept by the agent's ``logos-waitlist`` plugin and sent again when the model is back; a scheduled job that
-failed is run once more by ``rerun_after_outage.py``. This module changes none of that. It only *reads* what those two
-keep, in every agent, and puts it in one list, so the Models page can show everything that is parked and when it will
-be tried, as rows that stay still between tries.
+Since 9 Dec the list is **told by the agents themselves** and kept by Logos (gateway/parked_work.py): each agent
+reports its whole parked set when it changes. This module turns those stored rows into what the page shows, and that
+costs nothing when nothing changed: the rows are in memory, no container is started and no database is read.
 
-What is read, per agent, by a short-lived helper container with no network and the agent's home read-only (the way
-gateway/run_timeline.py and gateway/agent_stats.py read): from ``waitlist.json`` each waiting conversation's
-*platform and time only* (its key, the session id, and any text never leave the volume); from ``cron/jobs.json`` each
-job's id, name and whether its last failure was the AI computer being off; from ``.rerun_after_outage`` which of those
-were run again already. Which jobs still wait is decided by ``rerun_after_outage.due`` itself (through
-run_timeline), so the list and the thing that re-runs can not disagree.
+The agents still do the retrying (docs/model-downtime.md): a chat message is kept by the agent's ``logos-waitlist``
+plugin and sent again when the model is back; a scheduled job that failed is run once more by
+``rerun_after_outage.py``; a noticeboard check tries again by itself. Nothing here changes that.
+
+**An agent that has never reported** (one made before 9 Dec and not made again since) is still read the old way, by a
+short-lived helper container with no network and its home read-only: from ``waitlist.json`` each waiting
+conversation's platform and time only, from ``cron/jobs.json`` each job's id, name and whether its last failure was
+the AI computer being off, from ``.rerun_after_outage`` which were run again. That read happens at most every
+:data:`FALLBACK_SECONDS` and never for an agent that has reported; it goes away once every agent reports.
 
 Not in the list:
 
-- **noticeboard checks**: they try again by themselves every half hour while a message is unread, but nothing in the
-  agent's files says "unread because the AI computer was off" (the half-hour stamp is kept after the message is read:
-  infra/agent-jobs/noticeboard_state.py), so a row for them would be a guess;
 - **web chat**: the message waits in the person's browser, not in Logos;
 - **the house speaker**: a request there is answered at once ("the AI computer is off"), never kept.
 
-An item is ``{agent, kind: "message" | "job", what, since, next, gives_up}``: ``what`` is the place a message came
-from ("a message in Matrix") or the job's name, never a word of a message; ``next`` says in plain words when it is
-tried; ``gives_up`` is when it no longer will be (a message after 12 hours gets a note instead of an answer; a job runs
-again only the same day, the nightly tidy only before 09:00). Messages first, then jobs, as the model's own queue
-orders them; the oldest first within each.
-
-The reads are slow (a container per agent), and the Models page asks every few seconds, so the list is kept:
-:func:`cached` answers at once with the last list, :func:`stale` says when a new read is due (sooner while the AI
-computer is off or something waits), and :func:`refresh` does it (blocking: run it in a thread, one at a time).
+An item is ``{agent, kind: "message" | "job" | "noticeboard", what, since, next, gives_up}``, and ``heard`` (when its
+agent last reported) with ``quiet: true`` when that is too long ago to take the row as current. ``what`` is the place
+a message came from ("a message in Matrix"), the job's name, or "a noticeboard check": never a word of a message.
+``next`` says in plain words when it is tried; ``gives_up`` is when it no longer will be. Messages first, then jobs,
+then noticeboard checks; the oldest first within each.
 """
 from __future__ import annotations
 
@@ -43,10 +37,10 @@ from typing import Any, Dict, List, Mapping, Optional
 logger = logging.getLogger(__name__)
 
 MAX_AGE = 12 * 3600          # a waiting message older than this gets a note, not an answer (logos-waitlist MAX_AGE)
-BUSY_SECONDS = 20            # between reads while the AI computer is off or something waits
-QUIET_SECONDS = 120          # between reads otherwise
+FALLBACK_SECONDS = 300       # between looks at who has never reported (and the old read of those agents)
 SHOWN = 50                   # at most this many rows are sent
-KINDS = ("message", "job")
+KINDS = ("message", "job", "noticeboard")
+NEXT_NOTICEBOARD = "within 30 minutes, by itself"
 PLACES = {"matrix": "Matrix", "telegram": "Telegram", "signal": "Signal", "whatsapp": "WhatsApp", "discord": "Discord",
           "slack": "Slack", "email": "email", "sms": "SMS"}
 NEXT_BACK = "when the AI computer is back"
@@ -137,8 +131,9 @@ def ordered(rows: List[dict]) -> List[dict]:
     return sorted(rows, key=lambda r: (KINDS.index(r["kind"]) if r["kind"] in KINDS else len(KINDS), r["since"], r["agent"]))
 
 
-def waiting(runtime: Any, now: float = 0.0) -> List[dict]:
-    """The whole list, read now from every agent. Blocks (a helper container per agent): run it in a thread."""
+def waiting(runtime: Any, now: float = 0.0, skip: Any = ()) -> List[dict]:
+    """The old read: every agent not in ``skip`` (those that report), read now from its files. Blocks (a helper
+    container per agent read): run it in a thread. Each row carries ``_name``, the agent's own name."""
     from gateway import agent_stats
     now = now or time.time()
     rows: List[dict] = []
@@ -149,45 +144,88 @@ def waiting(runtime: Any, now: float = 0.0) -> List[dict]:
         return []
     for name in names:
         try:
+            try:
+                _names[name] = str((runtime.load(name) or {}).get("display_name") or name)
+            except Exception:
+                _names.setdefault(name, name)
+            if name in skip:
+                continue
             raw = parse(agent_stats._run(runtime, f"logos-home-{name}", "/opt/data", "/usr/local/bin/python3",
                                          agent_stats.AGENT_IMAGE, ["-c", READER]))
             if raw is None:
                 continue
-            try:
-                shown = str((runtime.load(name) or {}).get("display_name") or name)
-            except Exception:
-                shown = name
-            rows.extend(items(shown, raw, now))
+            rows.extend({**r, "_name": name} for r in items(_names[name], raw, now))
         except Exception as e:
             logger.info("waiting work: %s could not be read (%s)", name, type(e).__name__)
     return ordered(rows)
 
 
-# ── the list as it was last read ───────────────────────────────────────────────
+# ── the list as the agents told it ──────────────────────────────────────────────
+
+_names: Dict[str, str] = {}                   # agent -> the name to show (learnt at each look, :func:`refresh`)
+
+
+def _job_next(since: float, until: Optional[float]) -> str:
+    """When a parked job is still run again, from its own ``until``: today, before an hour, or until a day."""
+    if not until:
+        return NEXT_BACK
+    a, b = dt.datetime.fromtimestamp(since).astimezone(), dt.datetime.fromtimestamp(until).astimezone()
+    if b.date() == a.date():
+        return f"{NEXT_BACK}, before {b:%H:%M}"
+    if b.date() == a.date() + dt.timedelta(days=1) and (b.hour, b.minute) == (0, 0):
+        return f"{NEXT_BACK}, today"
+    return f"{NEXT_BACK}, until {(b - dt.timedelta(seconds=1)):%A}"
+
+
+def told(stored: List[dict], now: float) -> List[dict]:
+    """The stored rows (gateway/parked_work.Store.rows) as the page shows them."""
+    from gateway import parked_work
+    out: List[dict] = []
+    for r in stored:
+        kind, since, until = r["kind"], float(r["since"]), r.get("until")
+        if kind == "message":
+            what, nxt = _place(r.get("label") or ""), ("a note instead of an answer, " if until and now > until else "") + NEXT_BACK
+        elif kind == "job":
+            what, nxt = r.get("label") or "a scheduled job", _job_next(since, until)
+        else:
+            what, nxt = "a noticeboard check", NEXT_NOTICEBOARD
+        heard = float(r.get("reported_at") or 0)
+        out.append({"agent": _names.get(r["agent"], r["agent"]), "kind": kind, "what": what, "since": since, "next": nxt,
+                    "gives_up": until, "heard": heard, "quiet": now - heard > parked_work.QUIET_AFTER})
+    return out
+
+
+# ── agents that have never reported: the old read, rarely ───────────────────────────
 
 _kept: Dict[str, Any] = {"at": 0.0, "rows": []}
 _reading = threading.Lock()
-reading: Dict[str, Any] = {"task": None}      # the read going on behind an answer (gateway/dashboard_api.model_queue)
+reading: Dict[str, Any] = {"task": None}      # the look going on behind an answer (gateway/dashboard_api.model_queue)
 
 
-def cached() -> List[dict]:
-    return list(_kept["rows"])
+def cached(store: Any = None, now: float = 0.0) -> List[dict]:
+    """The whole list now: what the agents told (``store``: gateway/parked_work.Store; from memory), and for an agent
+    that has never reported its rows as last read. No container, and no database unless a report came since."""
+    now = now or time.time()
+    reporters = store.reporters() if store is not None else {}
+    rows = told(store.rows(now), now) if store is not None else []
+    rows += [{k: v for k, v in r.items() if k != "_name"} for r in _kept["rows"] if r.get("_name") not in reporters]
+    return ordered(rows)
 
 
 def stale(now: float, off: bool = False) -> bool:
-    """Is a new read due? Sooner while the AI computer is off or something waits."""
-    return now - _kept["at"] >= (BUSY_SECONDS if off or _kept["rows"] else QUIET_SECONDS)
+    """Is a look at who has never reported due? (``off`` is not used any more: the agents tell.)"""
+    return now - _kept["at"] >= FALLBACK_SECONDS
 
 
-def refresh(runtime: Any, now: float = 0.0) -> List[dict]:
-    """Read again and keep it; one read at a time (a second caller gets the kept list). Blocks."""
+def refresh(runtime: Any, now: float = 0.0, store: Any = None) -> List[dict]:
+    """Learn the agents' names, and read the old way those that have never reported; one at a time. Blocks."""
     if not _reading.acquire(blocking=False):
-        return cached()
+        return cached(store, now)
     try:
         now = now or time.time()
         _kept["at"] = now                  # stamped first: a slow read is not started again under itself
-        _kept["rows"] = waiting(runtime, now)
-        return cached()
+        _kept["rows"] = waiting(runtime, now, skip=set(store.reporters()) if store is not None else ())
+        return cached(store, now)
     finally:
         _reading.release()
 
@@ -195,6 +233,7 @@ def refresh(runtime: Any, now: float = 0.0) -> List[dict]:
 def forget() -> None:
     """For tests: nothing kept."""
     _kept.update(at=0.0, rows=[])
+    _names.clear()
     reading["task"] = None
 
 

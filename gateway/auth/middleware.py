@@ -60,6 +60,8 @@ _PUBLIC_PATHS = frozenset({
                                     # own token (gateway/agent_prefs.py); the sandbox reaches only this path
     "/api/v2/agent-prefs/calendar-type",  # a person's own agent making or changing its person's event types; the
                                           # same token (gateway/agent_prefs.py); the sandbox reaches only this path
+    "/api/v2/agent-parked",  # an agent saying what it has parked until the AI computer is back: kinds, names and
+                             # times, never text; its own token (gateway/parked_work.py); only this path
     "/api/v2/agent-prefs/setup",  # a person's own agent saying what is set up for its person and choosing the
                                   # Spotify speaker; the same token (gateway/agent_setup.py); only this path
     "/api/v2/fast-home",  # an agent's quick commands (lights at once, learning, undo); checks the agent's own

@@ -52,12 +52,23 @@ _HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("
 if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
     _sys.path.insert(0, _HERE)
 from logos_note import from_logos  # noqa: E402
+try:                                            # 9 Dec: tells Logos what is parked (logos_parked.py, beside the plugins)
+    import logos_parked as _parked  # noqa: E402
+except Exception:                               # an older home without it: nothing is reported, all else as before
+    _parked = None
 
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
 STORE = os.path.join(HOME, "waitlist.json")
 LOG = os.path.join(HOME, "logs", "waitlist.log")
 POLL = 30.0                       # seconds between "is the model server back?" while something waits
 MAX_AGE = 12 * 3600               # older than this: a note instead of an answer (decided 19 Nov)
+# 9 Dec: the rules are Logos's (gateway/outage_rules.py), written into this home; the constants here are what an
+# agent made before that keeps using.
+_RULES = _parked.rules(HOME) if _parked else {}
+try:
+    MAX_AGE = int(_RULES.get("message_max_age_s") or MAX_AGE)
+except (TypeError, ValueError):
+    pass
 TURN_LIMIT = 15 * 60              # longest wait for one re-sent answer before the next
 RESENDS = 2                       # tries per waiting conversation: the re-send, and once more if it failed
 DB = os.path.join(HOME, "state.db")
@@ -108,6 +119,16 @@ def save(waiting: dict) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(waiting, f)
     os.replace(tmp, STORE)
+    _tell_logos()
+
+
+def _tell_logos() -> None:
+    """The list changed: Logos hears of it shortly, on another thread (never holds up a turn)."""
+    if _parked is not None:
+        try:
+            _parked.poke(HOME)
+        except Exception:
+            pass
 
 
 def is_off(*texts) -> bool:
@@ -315,7 +336,7 @@ def patch_failed_turn_notice() -> bool:
 # ── a scheduled job stopped by the outage ─────────────────────────────────────
 
 # Jobs rerun_after_outage.py does not queue (its NOT_QUEUED; kept the same by a test).
-NOT_QUEUED = ("morning-briefing", "morning-briefing-weekend", "noticeboard-check", "noticeboard-urgent")
+NOT_QUEUED = tuple(_RULES.get("not_queued") or ("morning-briefing", "morning-briefing-weekend", "noticeboard-check", "noticeboard-urgent"))
 
 
 def job_off_notice(job: dict) -> str:
@@ -395,6 +416,7 @@ def _note_for_next_turn(session_id="", **_):
 
 
 def register(ctx):
+    _tell_logos()                 # once at start: Logos learns this agent reports (sent only if new or changed)
     patch_failed_turn_notice()
     patch_cron_failure_notice()
     ctx.register_hook("post_api_request", _forget_failure)

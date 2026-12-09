@@ -67,27 +67,55 @@ fallback: agents wait, and nothing is lost. People see this as "the AI computer 
 
 ## One list of what is waiting
 
-Step 1 of one queue (8 Dec). Each kind of work still looks after its own second try, exactly as above; what is new is
-that Logos reads what they keep and shows it as one list, on the Models page under the live queue ("The model now",
-**Waiting for the AI computer (n)**) and as a count in the Model queue widget and in the block's folded line.
+The agent does the work, Logos knows about it (9 Dec). Each kind of work still looks after its own second try,
+exactly as above. What an agent has parked it **tells Logos**, and Logos keeps one stored list, shown on the Models
+page under the live queue ("The model now", **Waiting for the AI computer (n)**), as a count in the Model queue
+widget and in the block's folded line.
 
-- **What is in it** (`gateway/waiting_work.py`): every agent's waiting chat messages (`waitlist.json`: the place and
-  the time only, never the session or a word of the message) and its scheduled jobs that failed because the AI
-  computer was off and will be run again (`cron/jobs.json` with `.rerun_after_outage`; which ones is decided by
-  `rerun_after_outage.due` itself, so the list and the re-run can not disagree).
-- **A row**: whose agent, what ("a message in Matrix", or the job's name), since when, and when it is tried ("when the
-  AI computer is back", for a job "today", for the nightly tidy "before 09:00"; a message older than 12 hours gets a
-  note instead of an answer). Messages first, then jobs, the oldest first.
+```
+ AGENT (each one)                                   LOGOS
+ waitlist.json ─┐                                   POST /api/v2/agent-parked
+ cron/jobs.json ─┼─ logos_parked.py ── its whole ──► parked_work.db ── in memory ──► Models page
+ .rerun stamp  ─┘   (when it changed)   parked set   (replaces that agent's rows)    (asks every 2.5 s)
+ still retries its own work                         retries nothing
+```
+
+- **A report is the agent's whole parked set**, never one event (`infra/agent-plugins/logos_parked.py`). Logos
+  replaces that agent's rows with it in one transaction, so a lost report is put right by the next and nothing is
+  reconciled. A report older than the one kept (`seq`) is dropped.
+- **When one is sent**: when the set changed (the waiting list was written: changes within 2 seconds are one
+  report; the five-minute rerun job looks too, which is how a failed job is noticed), and every 10 minutes while
+  something is parked. **An agent with nothing parked and nothing changed sends nothing.** Its first report ever is
+  sent even when empty, so Logos knows the agent reports. Sending takes at most 3 seconds on its own thread (or
+  after the job script's work); a failure is swallowed and carried by the next.
+- **What is sent and stored**, per item: its kind (`message`, `job`, `noticeboard`), an opaque key (a hash salted in
+  the agent's own home: Logos cannot turn it back into a session), the platform's name or the job's name, when it
+  was parked and until when it is tried. **Never** message text, a session id or a room id; a report carrying any
+  other field is refused, not stored. At most 200 items and 32 KiB, 30 reports a minute per agent.
+- **Where**: `~/.config/logos/parked_work.db` (`gateway/parked_work.py`), two small tables: `parked (agent, key, kind,
+  label, since, until)` and `reporters (agent, seq, reported_at)`. The page's answer is a list in memory; the
+  database is read again only after a report changed it.
+- **A row**: whose agent, what ("a message in Matrix", the job's name, or "a noticeboard check"), since when, and
+  when it is tried ("when the AI computer is back", for a job "today", for the nightly tidy "before 09:00"; a
+  message past 12 hours gets a note instead of an answer; a noticeboard check "within 30 minutes, by itself").
+  Messages first, then jobs, then noticeboard checks, the oldest first.
+- **Noticeboard checks** are in the list now: the agent knows its last check could not run because the AI computer
+  was off (the job's own last failure). It does not know which notices are unread, and does not say.
+- **An agent not heard from** for half an hour while it has rows: its rows stay as last told, greyed, "not heard
+  from this agent since 14:05". After a day they are dropped (an agent that was removed).
 - **Who sees what**: whoever manages the models sees the rows; anyone else only how many of each kind
   (`GET /api/v2/models/queue`: `parked`, `parked_n`, `parked_kinds`, `parked_more`).
-- **How it is read**: a short-lived helper container per agent, no network, the agent's home read-only. The list is
-  kept and read again every 20 seconds while the AI computer is off or something waits, every 2 minutes otherwise, so
-  a row can be up to that old.
-- **Not in it**: noticeboard checks (they retry every half hour, but nothing in the agent's files says a message is
-  unread *because* the AI computer was off), web chat (the message waits in the browser) and the house speaker (it is
-  answered at once, never kept).
-- **Not built yet (step 2)**: one releaser. Each agent still watches for the model and re-sends by itself; nothing
-  here changes when or how anything is tried.
+- **The rules are in one place** (`gateway/outage_rules.py`): 12 hours for a message, the same day for a job, the
+  nightly tidy before 09:00, and the jobs never run again. Logos writes them into each agent's home
+  (`outage_rules.json`) when the agent is made; the waiting list and the rerun script read that file. A job
+  catching up on a later day is one line of that table (`days`); no value was changed by moving them.
+- **An agent made before 9 Dec** has no reporter, no path and no rules file: it behaves exactly as before (its own
+  constants), and Logos reads its files the way it did on 8 Dec (`gateway/waiting_work.py`: a short-lived helper
+  container, no network, the home read-only), at most every five minutes, until the agent is made again
+  (`scripts/logos-agent up <name>`) and reports once. Then that read never happens for it again.
+- **Not in it**: web chat (the message waits in the browser) and the house speaker (answered at once, never kept).
+- **Not built**: one releaser. Each agent still watches for the model and re-sends by itself.
+- **Sandbox rule `parked_work`**: `POST /api/v2/agent-parked` only, every agent.
 
 ## Limits
 

@@ -151,8 +151,9 @@ queues chat requests (`Gate` in `gateway/model_guard.py`):
   each log line. Names and numbers only, never what was said. Whoever manages the models sees the
   agents' names; other people see the kind of work only.
 - **What waits for the AI computer (8 Dec).** The same answer carries what is parked until it is back
-  (`parked`, `parked_n`, `parked_kinds`, `parked_more`; `gateway/waiting_work.py`): every agent's waiting
-  chat messages and the scheduled jobs that will be run again, read from the agents' own files. The guard
+  (`parked`, `parked_n`, `parked_kinds`, `parked_more`): every agent's waiting chat messages, the scheduled
+  jobs that will be run again and a noticeboard check the outage stopped. Since 9 Dec the agents tell Logos
+  themselves (`POST /api/v2/agent-parked`, `gateway/parked_work.py`) and the answer is a list in memory. The guard
   does not hold these: each is tried again by the part that kept it (docs/model-downtime.md, "One list of
   what is waiting").
 - **Stopping one (8 Dec).** A long turn asked at the house speaker could not be stopped. Whoever manages

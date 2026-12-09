@@ -33,6 +33,19 @@ try {
     ok(/Household · weekly-digest/.test(last) && /today/.test(last), `${n}: a scheduled job by its name, tried again today`);
     ok(/What waits for it is listed below/.test(text), `${n}: the off line points at the list`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
+    // 9 Dec: the agents tell Logos themselves. A noticeboard check the outage stopped is a row; an agent not heard
+    // from for half an hour has its rows as last told, and said so.
+    const more = { ...PARKED, parked_n: 5, parked_kinds: { message: 3, job: 1, noticeboard: 1 }, parked: [...PARKED.parked,
+      { agent: 'Household', kind: 'noticeboard', what: 'a noticeboard check', since: now - 900, next: 'within 30 minutes, by itself', gives_up: null, heard: now - 30, quiet: false },
+      { agent: "Bela's agent", kind: 'message', what: 'a message in Matrix', since: now - 5000, next: 'when the AI computer is back', gives_up: now + 30000, heard: now - 2400, quiet: true }] };
+    await post({ set: { ...more, names: true } }); await page.waitForTimeout(3000);
+    const nb = await mq.locator('.mdq-park-noticeboard').innerText(), quiet = await mq.locator('.mdq-park.mdq-quiet').innerText();
+    ok(/Household · a noticeboard check/.test(nb) && /within 30 minutes, by itself/.test(nb), `${n}: a noticeboard check the outage stopped is a row`);
+    ok(/Bela's agent/.test(quiet) && /not heard from this agent since \d/.test(quiet) && await mq.locator('.mdq-quiet').count() === 1, `${n}: an agent not heard from is said so, its row as last told`);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: still no sideways scroll`);
+    await post({ set: { ...more, parked: [], names: false } }); await page.waitForTimeout(3000);
+    ok(/3 messages, 1 scheduled job, 1 noticeboard check, tried again/.test(await mq.innerText()), `${n}: the count names noticeboard checks too`);
+    await post({ set: { ...PARKED, names: true } }); await page.waitForTimeout(3000);
     await mq.screenshot({ path: `${OUT}/models-parked-${n}.png` });
     // Someone who may not see names: the count by kind only
     await post({ set: { parked: [], names: false } }); await page.waitForTimeout(3000);

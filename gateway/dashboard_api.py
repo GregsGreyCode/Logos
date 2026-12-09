@@ -2440,19 +2440,26 @@ async def model_queue(request: web.Request, names: bool, stop: bool = False) -> 
     got = await asyncio.to_thread(model_server.queue_now, runtime.runner.http, url, names, stop)
     if got is None:
         return {"known": False}
-    # What is parked until the AI computer is back (gateway/waiting_work.py): the list as it was last read, at once;
-    # a new read, when one is due, goes on behind this answer and is there for the next.
-    from gateway import waiting_work
-    if waiting_work.stale(time.time(), bool(got.get("off"))) and not waiting_work.reading.get("task"):
+    # What is parked until the AI computer is back: the agents tell Logos themselves (gateway/parked_work.py), so this is
+    # a list in memory. Every five minutes a look, behind this answer, at who has never reported (an agent not made
+    # again since 9 Dec is still read the old way, gateway/waiting_work.py).
+    from gateway import parked_work, waiting_work
+    told = None
+    if getattr(runtime, "env", None) is not None:        # (a stand-in runtime in a test has none: no store is opened)
+        try:
+            told = parked_work.store(runtime.env)
+        except Exception as e:
+            logger.info("parked work: the store could not be opened (%s)", type(e).__name__)
+    if waiting_work.stale(time.time()) and not waiting_work.reading.get("task"):
         async def read() -> None:
             try:
-                await asyncio.to_thread(waiting_work.refresh, runtime)
+                await asyncio.to_thread(waiting_work.refresh, runtime, 0.0, told)
             except Exception as e:
                 logger.info("waiting work: the read failed (%s)", type(e).__name__)
             finally:
                 waiting_work.reading["task"] = None
         waiting_work.reading["task"] = asyncio.create_task(read())
-    return {"known": True, **got, **waiting_work.view(waiting_work.cached(), names)}
+    return {"known": True, **got, **waiting_work.view(waiting_work.cached(told), names)}
 
 
 @rbac.require_admin("models", who=lambda r: _user(r))

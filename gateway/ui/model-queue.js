@@ -62,7 +62,7 @@ export function queueRows(d, { compact = false, lately = 6, took = null } = {}) 
 
 // Waiting for the AI computer: a row each (who, what, since when, when it is tried). A small widget, or someone who
 // may not see the agents' names, gets the count only, by kind.
-const KINDS = { message: ['message', 'messages'], job: ['scheduled job', 'scheduled jobs'] };
+const KINDS = { message: ['message', 'messages'], job: ['scheduled job', 'scheduled jobs'], noticeboard: ['noticeboard check', 'noticeboard checks'] };
 export const parkedWords = (d) => {
   const k = d.parked_kinds || {};
   const parts = Object.keys(KINDS).filter((x) => k[x]).map((x) => `${k[x]} ${KINDS[x][k[x] === 1 ? 0 : 1]}`);
@@ -72,10 +72,11 @@ function parkedRows(d, compact) {
   const n = d.parked_n || 0, rows = d.parked || [];
   const head = h('p', { class: 'mdq-head mdq-parked-head' }, `Waiting for the AI computer (${n})`);
   if (compact || !rows.length) return [head, h('p', { class: 'when mdq-parked-n' }, `${parkedWords(d)}, tried again when it is back.`)];
-  return [head, h('div', { class: 'mdq-parked' }, ...rows.map((r) => h('div', { class: `w-row mdq-park mdq-park-${r.kind}` },
+  // 9 Dec: the agents tell Logos themselves; one not heard from for half an hour has its rows as last told, said so.
+  return [head, h('div', { class: 'mdq-parked' }, ...rows.map((r) => h('div', { class: `w-row mdq-park mdq-park-${r.kind}${r.quiet ? ' mdq-quiet' : ''}` },
     h('span', { class: 'mdq-at' }, `since ${clock(r.since)}`),
     h('span', { class: 'w-name' }, `${r.agent} · ${r.what}`),
-    h('span', { class: 'w-meta' }, r.next)))),
+    h('span', { class: 'w-meta' }, r.quiet ? `not heard from this agent since ${clock(r.heard)}` : r.next)))),
   d.parked_more ? h('p', { class: 'when' }, `and ${d.parked_more} more`) : ''];
 }
 

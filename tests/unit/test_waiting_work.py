@@ -128,22 +128,22 @@ def test_who_may_not_see_names_gets_counts_only_and_at_most_fifty_rows_are_sent(
     rows = [{"agent": "Household", "kind": "message", "what": "a message in Matrix", "since": float(i), "next": "n", "gives_up": 1.0} for i in range(55)]
     rows.append({"agent": "Gary's agent", "kind": "job", "what": "weekly-digest", "since": 1.0, "next": "n", "gives_up": 2.0})
     full = ww.view(rows, True)
-    assert full["parked_n"] == 56 and len(full["parked"]) == 50 and full["parked_more"] == 6 and full["parked_kinds"] == {"message": 55, "job": 1}
+    assert full["parked_n"] == 56 and len(full["parked"]) == 50 and full["parked_more"] == 6 and full["parked_kinds"] == {"message": 55, "job": 1, "noticeboard": 0}
     plain = ww.view(rows, False)
-    assert plain["parked"] == [] and plain["parked_n"] == 56 and plain["parked_kinds"] == {"message": 55, "job": 1}
+    assert plain["parked"] == [] and plain["parked_n"] == 56 and plain["parked_kinds"] == {"message": 55, "job": 1, "noticeboard": 0}
     assert "Household" not in json.dumps(plain) and "weekly-digest" not in json.dumps(plain)
-    assert ww.view([], True) == {"parked_n": 0, "parked_kinds": {"message": 0, "job": 0}, "parked": [], "parked_more": 0}
+    assert ww.view([], True) == {"parked_n": 0, "parked_kinds": {"message": 0, "job": 0, "noticeboard": 0}, "parked": [], "parked_more": 0}
 
 
-def test_the_list_is_kept_and_read_again_sooner_while_something_waits():
+def test_the_old_read_is_kept_and_done_again_only_every_five_minutes():
+    # Since 9 Dec the agents tell Logos themselves (tests/unit/test_parked_work.py); this read is only for an agent
+    # that never reported, and rare.
     ww.forget()
     now = _noon_today().timestamp()
     assert ww.stale(now) and ww.cached() == []
-    rt = _Runtime({"gary": json.dumps({"waiting": [], "jobs": {}, "rerun": []})})
-    assert ww.refresh(rt, now) == []
-    assert not ww.stale(now + 60) and ww.stale(now + 60, off=True) and ww.stale(now + ww.QUIET_SECONDS)   # quiet: every two minutes; off: every 20 s
-    rt2 = _Runtime({"gary": json.dumps({"waiting": [["matrix", now]], "jobs": {}, "rerun": []})})
-    assert len(ww.refresh(rt2, now + 200)) == 1 and ww.stale(now + 200 + ww.BUSY_SECONDS) and not ww.stale(now + 205)
+    rt = _Runtime({"gary": json.dumps({"waiting": [["matrix", now]], "jobs": {}, "rerun": []})})
+    assert len(ww.refresh(rt, now)) == 1 and "_name" not in ww.cached()[0]
+    assert not ww.stale(now + 60) and not ww.stale(now + 60, off=True) and ww.stale(now + ww.FALLBACK_SECONDS)
     ww.forget()
 
 

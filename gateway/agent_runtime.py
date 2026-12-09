@@ -74,6 +74,7 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
                  "logos-reply-mention", "logos-job-where", "logos-thread-memory")
+PARKED_HELPER = "logos_parked.py"   # infra/agent-plugins/logos_parked.py: an agent tells Logos what it parked
 NOTE_HELPER = "logos_note.py"       # infra/agent-plugins/logos_note.py, imported by the plugins above
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
                 "mail-calendar", "plan-kinds",
@@ -1144,6 +1145,10 @@ class AgentRuntime:
         """Where an agent's quick commands go first (gateway/fast_home_api.py): the dashboard, like the alerts."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("fast_home_api").PATH)
 
+    def parked_url(self) -> str:
+        """Where every agent says what it has parked until the AI computer is back (gateway/parked_work.py)."""
+        return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("parked_work").PATH)
+
     def prefs_url(self) -> str:
         """Where a person's own agent reads and sets their morning (gateway/agent_prefs.py): the dashboard."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_prefs").PATH)
@@ -1231,6 +1236,15 @@ class AgentRuntime:
         else:
             cur.pop(fq.TOKEN_ENV, None)
             cur.pop(fq.URL_ENV, None)
+        pw = _sibling("parked_work")
+        if pw.uses_parked(agent):
+            # Every agent tells Logos what it parked until the AI computer is back (gateway/parked_work.py).
+            cur[pw.TOKEN_ENV] = pw.token_for(agent["name"], key=at.key(self.env))
+            cur[pw.URL_ENV] = self.parked_url()
+            cur["LOGOS_AGENT_NAME"] = agent["name"]
+        else:
+            cur.pop(pw.TOKEN_ENV, None)
+            cur.pop(pw.URL_ENV, None)
         ap = _sibling("agent_prefs")
         if ap.uses_prefs(agent):
             # One person's own agent reads and sets when their morning starts (gateway/agent_prefs.py).
@@ -1847,6 +1861,11 @@ class AgentRuntime:
             point("fast_home", self.fast_home_url(), rest_rules=[("POST", fq.PATH)])
         else:
             rules.pop("fast_home", None)
+        pw = _sibling("parked_work")
+        if pw.uses_parked(agent) and "parked_work" in rules:     # what it parked until the AI computer is back: that one path only
+            point("parked_work", self.parked_url(), rest_rules=[("POST", pw.PATH)])
+        else:
+            rules.pop("parked_work", None)
         ap = _sibling("agent_prefs")
         if ap.uses_prefs(agent) and "agent_prefs" in rules:      # its person's morning, event types and set-up: those three paths only
             point("agent_prefs", self.prefs_url(), rest_rules=[("POST", ap.PATH), ("POST", ap.CAL_PATH),
@@ -2276,6 +2295,11 @@ class AgentRuntime:
             tok(alh.TOKEN_ENV), shape=shape), mode="0600")
         # Beside the plugins, not one itself (no plugin.yaml): what they add to a turn is marked as Logos's.
         self.put(home, f"plugins/{NOTE_HELPER}", (self.repo / "infra" / "agent-plugins" / NOTE_HELPER).read_text())
+        # 9 Dec: what the agent tells Logos it has parked (plugins and the rerun script both use it), and the outage
+        # rules, which are Logos's (gateway/outage_rules.py), for the waiting list and the rerun script to read.
+        self.put(home, f"plugins/{PARKED_HELPER}", (self.repo / "infra" / "agent-plugins" / PARKED_HELPER).read_text())
+        orules = _sibling("outage_rules")
+        self.put(home, orules.FILE, orules.text())
         for plugin in LOGOS_PLUGINS:
             for path in sorted((self.repo / "infra" / "agent-plugins" / plugin).iterdir()):
                 if path.is_file():

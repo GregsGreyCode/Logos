@@ -242,7 +242,7 @@ FAKE['/api/v2/models/queue'] = {'known': True, 'off': False, 'one_at_a_time': Tr
   'waiting': [{'id': 8, 'key': 8, 'who': 'speaker', 'agent': 'Household', 'seconds': 3, 'est_tokens': 9000}, {'id': 9, 'key': 9, 'who': 'person', 'agent': "Gary's agent", 'seconds': 200, 'est_tokens': 35000}],
   'recent': [{'key': 6, 'who': 'person', 'agent': "Gary's agent", 'ended': int(datetime.datetime.now().timestamp()) - 120, 'seconds': 8.7, 'first_s': 1.2, 'waited_s': 84.8, 'status': 200},
              {'key': 5, 'who': 'scheduled', 'agent': 'Household', 'ended': int(datetime.datetime.now().timestamp()) - 200, 'seconds': 127.1, 'first_s': 119.0, 'waited_s': 0, 'status': 200}]}
-FAKE['/api/v2/models/queue'].update({'parked_n': 0, 'parked_kinds': {'message': 0, 'job': 0}, 'parked': [], 'parked_more': 0})   # gateway/waiting_work.py
+FAKE['/api/v2/models/queue'].update({'parked_n': 0, 'parked_kinds': {'message': 0, 'job': 0, 'noticeboard': 0}, 'parked': [], 'parked_more': 0})   # gateway/waiting_work.py
 _QUEUE_START, QUEUE_STOPPED = json.dumps(FAKE['/api/v2/models/queue']), []
 FAKE['/api/v2/models/local'] = {'can_change': True, 'queue': {'waiting': 2, 'running': 1, 'slots': 1, 'server_slots': 3,
                                                        'line': [{'who': 'speaker', 'seconds': 3}, {'who': 'scheduled', 'seconds': 200}]},

@@ -21,6 +21,24 @@ DONE = os.path.join(HOME, ".rerun_after_outage")
 OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")   # the last: older outputs
 UNTIL = {"consolidate": 9}                            # rerun only before this hour, the same day (others: 24)
 NOT_QUEUED = ("morning-briefing", "morning-briefing-weekend", "noticeboard-check", "noticeboard-urgent")
+DAYS = {}                                             # days after the day it failed a job may still be rerun (others: 0)
+
+
+def _rules():
+    """9 Dec: the rules are Logos's (gateway/outage_rules.py), written into this home as outage_rules.json. Without the
+    file (an agent made before that, or this file read on the Logos machine) the constants above stay."""
+    global UNTIL, NOT_QUEUED, DAYS
+    try:
+        r = json.load(open(os.path.join(HOME, "outage_rules.json")))
+        jobs = {k: v for k, v in r["jobs"].items() if k != "default"}
+        until = {k: int(v.get("before_hour", 24)) for k, v in jobs.items() if int(v.get("before_hour", 24)) < 24}
+        days = {k: int(v.get("days", 0)) for k, v in jobs.items() if int(v.get("days", 0)) > 0}
+        UNTIL, NOT_QUEUED, DAYS = until, tuple(r["not_queued"]), days
+    except Exception:
+        pass
+
+
+_rules()
 
 
 def env():
@@ -52,12 +70,31 @@ def due(jobs, now, done):
         except (KeyError, TypeError, ValueError):
             continue
         key = f"{job.get('id')} {failure['at']}"
-        if failed.date() == now.date() and now.hour < until and key not in done:
+        if 0 <= (now.date() - failed.date()).days <= DAYS.get(job.get("name"), 0) and now.hour < until and key not in done:
             out.append((job["id"], key))
     return out
 
 
+def tell_logos():
+    """9 Dec: what this agent has parked, told to Logos when it changed (plugins/logos_parked.py; at most 3 seconds,
+    and nothing is sent when nothing changed). Never stops this script."""
+    try:
+        import sys
+        sys.path.insert(0, os.path.join(HOME, "plugins"))
+        import logos_parked
+        logos_parked.report(HOME)
+    except Exception:
+        pass
+
+
 def main():
+    try:
+        rerun()
+    finally:
+        tell_logos()
+
+
+def rerun():
     try:
         data = json.load(open(os.path.join(HOME, "cron", "jobs.json")))
         jobs = data.get("jobs", data) if isinstance(data, dict) else data

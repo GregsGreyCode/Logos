@@ -341,6 +341,20 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
+  parked_work:                     # what this agent has parked until the AI computer is back: kinds, names
+                                   # and times, never text (gateway/parked_work.py). The dashboard, one path,
+                                   # POST only. Every agent, shared ones too.
+    endpoints:
+      - host: 192.0.2.1
+        port: 8091
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [192.0.2.1/32]
+        rules:
+          - allow: {method: POST, path: /api/v2/agent-parked}
+    binaries:
+      - path: /opt/hermes/tools/python-*/bin/python3*
+
   alerts:                          # a reply's words for the person's phone alert (gateway/alert_text.py).
                                    # The dashboard, one path, POST only. Filled in with the Matrix rule
                                    # and removed with it.

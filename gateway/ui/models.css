@@ -150,3 +150,4 @@
   .arr-block:hover > .arr-quick-fold, .arr-block:focus-within > .arr-quick-fold { opacity: 1; }
 }
 @media (hover: none) { .arr-quick-fold { opacity: .7; } }
+.mdq-park.mdq-quiet { opacity: .6; }
