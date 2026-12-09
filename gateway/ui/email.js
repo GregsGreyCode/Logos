@@ -100,7 +100,7 @@ export function emailView(root, rest) {
   function drawList() {
     const d = kept; if (!d) return;
     const all = items(d);
-    const parts = [['needs', 'Needs you', all.needs.length], ['inbox', 'Inbox', 0], ['sent', 'Sent', 0]].filter(([id]) => id !== 'sent' || all.sent.length);
+    const parts = [['inbox', 'Inbox', 0], ['needs', 'Needs you', all.needs.length], ['sent', 'Sent', 0]].filter(([id]) => id !== 'sent' || all.sent.length);
     const tab = tabOf(all);
     tabsBox.replaceChildren(...parts.map(([id, name, n]) => h('button', { type: 'button', role: 'tab', class: 'em-tab', 'data-tab': id, 'aria-selected': String(tab === id),
       onclick: () => { chosen = id; if (wide()) { sel = ''; shown = null; draw(); } else drawList(); } }, name, n ? h('span', { class: 'em-count' }, String(n)) : null)));
