@@ -39,21 +39,44 @@
   color: var(--ink); font-size: 20px; font-weight: 600; }
 .agent-mark.drop-here { outline: 3px dashed var(--mark, var(--accent)); outline-offset: 6px; border-radius: 50%; }
 /* Your own messages beside a page-style answer (9 Dec; Settings › Appearance › Your messages; data-mine on <html>).
-   heading: the question over its answer, in the answer's column, no box. quiet: on the right, a faint tint, no
-   border. bubble: the rule above. Only words, and only with an agent: a photo or file you sent, and every message
-   in a chat with people (who said what), keep the bubble. */
-[data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) { align-items: flex-start; margin-top: 18px; }
-[data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { align-self: flex-start; max-width: none; padding: 0; border: 0; border-radius: 0;
-  background: none; box-shadow: none; color: var(--ink); font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.3; }
-[data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) .mx-foot { justify-content: flex-start; }
-[data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) .mx-thread-link { align-self: flex-start; }
-[data-chat="page"][data-mine="quiet"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { border: 0; box-shadow: none; color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 7%, transparent); }
-@media (max-width: 599px) { [data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { font-size: 18px; } }
+   A dozen looks to try (the household picks the ones to keep); "bubble" is the rule above. Only words, and only with
+   an agent: a photo or file you sent, and every message in a chat with people (who said what), keep the bubble.
+   Heading sits on the right (it read as part of the answer on the left). quote and label are the two on the left. */
 /* The small picture of it in Settings. */
-.mine-preview { display: flex; flex-direction: column; gap: 6px; margin: 4px 16px 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; max-width: 420px; }
+.mine-preview { display: flex; flex-direction: column; gap: 8px; margin: 4px 16px 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; max-width: 420px; }
 .mine-preview .mp-q { align-self: flex-end; padding: 6px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); color: var(--ink); font-size: 13px; }
-.mine-preview[data-mine="quiet"] .mp-q { border-color: transparent; background: color-mix(in srgb, var(--ink) 7%, transparent); }
-.mine-preview[data-mine="heading"] .mp-q { align-self: flex-start; padding: 0; border: 0; background: none; font-family: var(--font-display); font-size: 16px; font-weight: 600; }
 .mine-preview .mp-a { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .mine-preview .mp-a.short { width: 60%; }
+[data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { max-width: min(640px, 90%); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.3; text-align: right; }
+.mine-preview[data-mine="heading"] .mp-q {  padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font-family: var(--font-display); font-size: 16px; font-weight: 600; line-height: 1.3; text-align: right; }
+[data-chat="page"][data-mine="quiet"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { border: 0; box-shadow: none; color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.mine-preview[data-mine="quiet"] .mp-q { border: 0; box-shadow: none; color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+[data-chat="page"][data-mine="accent"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { border: 0; background: var(--accent); color: var(--accent-ink); }
+.mine-preview[data-mine="accent"] .mp-q { border: 0; background: var(--accent); color: var(--accent-ink); }
+[data-chat="page"][data-mine="tint"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { border: 0; box-shadow: none; color: var(--ink); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.mine-preview[data-mine="tint"] .mp-q { border: 0; box-shadow: none; color: var(--ink); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+[data-chat="page"][data-mine="outline"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { background: none; box-shadow: none; color: var(--ink); border: 1.5px solid var(--accent); }
+.mine-preview[data-mine="outline"] .mp-q { background: none; box-shadow: none; color: var(--ink); border: 1.5px solid var(--accent); }
+[data-chat="page"][data-mine="pill"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { border: 0; box-shadow: none; border-radius: 999px; padding: 6px 16px; font-size: 14px; color: var(--ink); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.mine-preview[data-mine="pill"] .mp-q { border: 0; box-shadow: none; border-radius: 999px; padding: 6px 16px; font-size: 14px; color: var(--ink); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+[data-chat="page"][data-mine="bar"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { padding: 2px 14px 2px 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); border-right: 3px solid var(--accent); text-align: right; }
+.mine-preview[data-mine="bar"] .mp-q { padding: 2px 14px 2px 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); border-right: 3px solid var(--accent); text-align: right; }
+[data-chat="page"][data-mine="note"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); color: var(--muted); font-style: italic; text-align: right; }
+.mine-preview[data-mine="note"] .mp-q { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); color: var(--muted); font-style: italic; text-align: right; }
+[data-chat="page"][data-mine="rule"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { align-self: stretch; max-width: none; padding: 0 0 8px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); border-bottom: 1px solid var(--line); font-weight: 600; text-align: right; }
+.mine-preview[data-mine="rule"] .mp-q { align-self: stretch; max-width: none; padding: 0 0 8px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); border-bottom: 1px solid var(--line); font-weight: 600; text-align: right; }
+[data-chat="page"][data-mine="band"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { align-self: stretch; max-width: none; padding: 12px 16px; border: 0; box-shadow: none; border-radius: 12px; color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.mine-preview[data-mine="band"] .mp-q { align-self: stretch; max-width: none; padding: 12px 16px; border: 0; box-shadow: none; border-radius: 12px; color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+[data-chat="page"][data-mine="quote"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { align-self: flex-start; padding: 2px 0 2px 14px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); border-left: 3px solid var(--accent); color: var(--muted); font-style: italic; }
+[data-chat="page"][data-mine="quote"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) { align-items: flex-start; margin-top: 14px; }
+[data-chat="page"][data-mine="quote"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) .mx-foot { justify-content: flex-start; }
+[data-chat="page"][data-mine="quote"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) .mx-thread-link { align-self: flex-start; }
+.mine-preview[data-mine="quote"] .mp-q { align-self: flex-start; padding: 2px 0 2px 14px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); border-left: 3px solid var(--accent); color: var(--muted); font-style: italic; }
+[data-chat="page"][data-mine="label"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { align-self: flex-start; max-width: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font-weight: 600; }
+[data-chat="page"][data-mine="label"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) { align-items: flex-start; margin-top: 14px; }
+[data-chat="page"][data-mine="label"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) .mx-foot { justify-content: flex-start; }
+[data-chat="page"][data-mine="label"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) .mx-thread-link { align-self: flex-start; }
+.mine-preview[data-mine="label"] .mp-q { align-self: flex-start; max-width: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font-weight: 600; }
+[data-chat="page"][data-mine="label"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file))::before, .mine-preview[data-mine="label"] .mp-q::before { content: "You"; display: block; margin-bottom: 2px; font-family: var(--font-display); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+[data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) { margin-top: 18px; }
+@media (max-width: 599px) { [data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { font-size: 18px; } }

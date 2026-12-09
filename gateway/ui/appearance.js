@@ -96,7 +96,7 @@ export function setAnimations(value) { root.dataset.anim = value === 'off' ? 'of
 export function setChatStyle(value) { root.dataset.chat = value === 'page' ? 'page' : 'bubbles'; }
 export const chatAsPage = () => root.dataset.chat === 'page';
 // Your own messages beside such an answer (chat-page.css): a heading over it, a quiet tint, or the bubble.
-export const MINE_STYLES = ['heading', 'quiet', 'bubble'];
+export const MINE_STYLES = ['heading', 'quiet', 'accent', 'tint', 'outline', 'pill', 'bar', 'note', 'rule', 'band', 'quote', 'label', 'bubble'];
 export function setChatMine(value) { root.dataset.mine = MINE_STYLES.includes(value) ? value : 'heading'; }
 
 // Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): with "left" the thumb controls of a phone (handles to

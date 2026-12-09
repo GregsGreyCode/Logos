@@ -36,18 +36,36 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   const mineLook = () => page.locator('.mx-turn.me .msg.user', { hasText: 'Which boiler quote?' }).evaluate((el) => { const cs = getComputedStyle(el), r = el.getBoundingClientRect(), a = document.querySelector('.mx-turn.agent .msg.assistant').getBoundingClientRect();
     return { border: cs.borderTopWidth, bg: cs.backgroundColor, size: parseFloat(cs.fontSize), left: Math.round(r.left - a.left), right: Math.round(a.right - r.right) }; });
   const head = await mineLook();
-  ok(await page.evaluate(() => document.documentElement.dataset.mine) === 'heading' && head.border === '0px' && head.bg === 'rgba(0, 0, 0, 0)' && Math.abs(head.left) <= 2 && head.size >= 18, `${label}: your message is a heading over the answer, no box (${JSON.stringify(head)})`);
+  ok(await page.evaluate(() => document.documentElement.dataset.mine) === 'heading' && head.border === '0px' && head.bg === 'rgba(0, 0, 0, 0)' && head.right <= 2 && head.left > 40 && head.size >= 18, `${label}: your message is a heading on the right, no box (${JSON.stringify(head)})`);
   await page.evaluate(() => { document.documentElement.dataset.mine = 'quiet'; });
   const quiet = await mineLook();
   ok(quiet.border === '0px' && quiet.bg !== 'rgba(0, 0, 0, 0)' && quiet.right <= 2 && quiet.left > 40, `${label}: quiet: on the right, a tint, no border`);
   await page.evaluate(() => { document.documentElement.dataset.mine = 'bubble'; });
   const bub = await mineLook();
   ok(bub.border !== '0px' && bub.right <= 2, `${label}: bubble: the box on the right as before`);
+  // Every look: drawn, inside the answer's column, nothing wider than the screen; quote and label sit on the left.
+  for (const k of ['accent', 'tint', 'outline', 'pill', 'bar', 'note', 'rule', 'band', 'quote', 'label']) {
+    await page.evaluate((v) => { document.documentElement.dataset.mine = v; }, k);
+    const m = await mineLook();
+    const leftOnes = ['quote', 'label', 'rule', 'band'].includes(k);
+    ok(m.left >= -2 && m.right >= -2 && (leftOnes ? m.left <= 2 : m.left > 40) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: ${k} is drawn in the column (${JSON.stringify(m)})`);
+    if (label === 'desktop') await page.locator('.mx-turn.me', { hasText: 'Which boiler quote?' }).screenshot({ path: `${OUT}/mine-${k}.png` });
+  }
   await page.evaluate(() => { document.documentElement.dataset.mine = 'heading'; });
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
   await page.screenshot({ path: `${OUT}/chat-page-${label}.png` });
   ok(!errs.length, `${label}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
+}
+// About 1000 px wide the Chats column opens on the right, under the corner buttons: "+ New chat" stays clear of them.
+{
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  await page.goto(BASE + '#/chat/gary'); await page.waitForSelector('.side .col-head .mx-new'); await page.waitForTimeout(400);
+  const hit = await page.evaluate(() => { const n = document.querySelector('.side .col-head .mx-new').getBoundingClientRect();
+    return [...document.querySelectorAll('.avatar-btn, .agent-bar button, .chat-head button')].filter((b) => b.getBoundingClientRect().bottom <= 70).some((b) => { const r = b.getBoundingClientRect(); return r.width && n.left < r.right && r.left < n.right && n.top < r.bottom && r.top < n.bottom; }); });
+  const top = await page.evaluate(() => Math.round(document.querySelector('.side .col-head').getBoundingClientRect().top));
+  ok(!hit && top >= 60, `1000 px: the Chats head starts below the page's head (${top} px), "+ New chat" clear of the corner buttons`);
+  await page.close();
 }
 // The switch, in Settings › Appearance.
 {

@@ -148,7 +148,7 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "chat_style": ("bubbles", "page"),
          # Your own messages when answers are a page (9 Dec): the question as a heading over its answer, a quiet tint
          # on the right, or the bubble as before
-         "chat_mine": ("heading", "quiet", "bubble"),
+         "chat_mine": ("heading", "quiet", "accent", "tint", "outline", "pill", "bar", "note", "rule", "band", "quote", "label", "bubble"),
          # What a phone alert shows (23 Nov): who wrote it, or nothing but "Logos · New message"
          "alerts": ("who", "private"),
          # Home on a phone (28 Nov): the desktop's widgets in its order ("same"), or a list of its own ("own": widget_phone)

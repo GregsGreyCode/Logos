@@ -162,7 +162,12 @@ function appearance() {
         control: toggle({ id: 'set-chat-page', label: 'Answers as a page', checked: getPref('chat_style', 'bubbles') === 'page', onChange: (on) => pickChat(on ? 'page' : 'bubbles') }) }),
       setRow({ title: 'Your messages', short: 'With answers as a page.', cls: 'chat-mine-row',
         control: choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pickMine2,
-          options: [{ value: 'heading', label: 'Heading', short: 'Over its answer, no box' }, { value: 'quiet', label: 'Quiet', short: 'On the right, a faint tint' },
+          options: [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
+            { value: 'accent', label: 'Colour', short: 'Your colour, solid' }, { value: 'tint', label: 'Tint', short: 'Your colour, faint' },
+            { value: 'outline', label: 'Outline', short: 'A line in your colour' }, { value: 'pill', label: 'Pill', short: 'Small and round' },
+            { value: 'bar', label: 'Bar', short: 'A line down the right' }, { value: 'note', label: 'Note', short: 'Grey italics, no box' },
+            { value: 'rule', label: 'Rule', short: 'A line under it, full width' }, { value: 'band', label: 'Band', short: 'A band across the page' },
+            { value: 'quote', label: 'Quote', short: 'On the left, a line beside it' }, { value: 'label', label: 'Label', short: 'On the left, under "You"' },
             { value: 'bubble', label: 'Bubble', short: 'A box on the right' }] }) }),
       mineShow),
     // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.

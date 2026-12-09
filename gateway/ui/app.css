@@ -1143,10 +1143,11 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .mx-react.mine { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .mx-turn .msg { position: relative; }
 .mx-react-open { position: absolute; top: 4px; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1px solid var(--line);
-  background: var(--surface); color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s; }
+  background: var(--surface); color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .mx-turn.agent .mx-react-open { right: -32px; }
 .mx-turn.me .mx-react-open { left: -32px; }
-.mx-turn:hover .mx-react-open, .mx-react-open:focus-visible { opacity: 1; }
+/* 9 Dec: not shown for a mouse any more (a click on the message opens the same row); only when the keyboard reaches it. */
+.mx-react-open:focus-visible { opacity: 1; pointer-events: auto; }
 .mx-picker { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-pill);
   background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
 .mx-picker button { min-width: 40px; height: 40px; padding: 0 6px; border: 0; border-radius: 20px; background: transparent; color: var(--ink);
@@ -4123,6 +4124,9 @@ a.skill-row:hover strong { text-decoration: underline; }
     margin: -20px -20px 8px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
     border-bottom: 1px solid var(--line); }
 }
+/* Between the phone and the wide desktop the column opens on the right, under the page's own corner (the ⋯ and your
+   initial): "+ New chat" sat beneath them (9 Dec, about 1000 px wide). The column starts below the page's head. */
+@media (min-width: 600px) and (max-width: 1099px) { .side.pin-wide:not(.tucked) { top: var(--col-head-h, 68px); border-top: 1px solid var(--line); } }
 
 /* ── The phone laid out like a photo-sharing app (29 Nov) ───────────────────────────────────
    The tab bar is icons only (each keeps its name as aria-label and title); the one you are on is
