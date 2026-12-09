@@ -41,12 +41,15 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   await page.locator('.home-tidy').click(); await page.waitForTimeout(1500);
   let b = await boxes(page);
   const server = Object.keys(b).find((k) => k.startsWith('server-'));
-  ok(b.queue.y === b[server].y && b.queue.x > b[server].x, 'Tidy up: the model and the queue side by side');
-  ok(b.speed.w < b.queue.w * 0.6 && b.who.w < b.queue.w * 0.6 && b.speed.y === b.who.y, 'and the two short blocks a quarter of the board each, beside one another');
-  const board = (await page.locator('.arr-board').boundingBox()).width;
+  // 9 Dec ("when I open it wider it looks awful and has large wasted gaps"): every row is filled to the board's edge.
+  const bb = await page.locator('.arr-board').boundingBox(), edge = Math.round(bb.x + bb.width);
+  const ragged = (bx) => Object.entries(bx).filter(([k, x]) => x.x + x.w < edge - 3 && !Object.entries(bx).some(([o, y]) => o !== k && y.x > x.x + x.w - 3 && y.x < x.x + x.w + 40 && y.y < x.y + x.h && y.y + y.h > x.y)).map(([k]) => k);
+  ok(ragged(b).length === 0, `Tidy up: every block ends at the board's edge or at the next block (${ragged(b).join(', ') || 'all'})`);
+  ok(b.speed.w < b[server].w * 0.7 && b.speed.y === b[server].y && b.speed.x > b[server].x, 'a short block sits beside the model, not under it');
+  const board = bb.width;
   ok(Object.values(b).every((x) => x.w < board - 200), 'no block takes the whole width of a wide screen');
   const kept = state.prefs.models_grid || {};
-  ok(Object.values(kept).every((c) => c.h === 0) && kept.speed.w === 3 && kept.who.w === 3, 'kept: every block as tall as what it shows');
+  ok(Object.values(kept).every((c) => c.h === 0), 'kept: every block as tall as what it shows');
   // fold
   await page.getByRole('button', { name: 'Fold to one line: Model PC' }).click({ force: true }); await page.waitForTimeout(500);
   b = await boxes(page);
@@ -54,12 +57,12 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   ok(b.pc.h < 70 && /Model PC/.test(await row.innerText()) && /Running with these settings.*2 models/.test(await row.innerText()), `folded: one line, saying what it says now (${b.pc.h}px)`);
   ok((state.prefs.models_folded || []).join() === 'pc', 'kept with the login');
   // width buttons
-  const w0 = b.ground.w, c0 = state.prefs.models_grid.ground.w;
-  await page.getByRole('button', { name: 'Narrower: Testing ground' }).click({ force: true }); await page.waitForTimeout(500);
-  const c1 = state.prefs.models_grid.ground.w;
-  ok((await boxes(page)).ground.w < w0 && c1 < c0, `Narrower: a step narrower, kept (${c0} → ${c1} columns)`);
-  await page.getByRole('button', { name: 'Wider: Testing ground' }).click({ force: true }); await page.waitForTimeout(500);
-  ok(state.prefs.models_grid.ground.w > c1, `Wider: a step wider, kept (${c1} → ${state.prefs.models_grid.ground.w} columns)`);
+  const w0 = b.queue.w, c0 = state.prefs.models_grid.queue.w;
+  await page.getByRole('button', { name: 'Narrower: The model now' }).click({ force: true }); await page.waitForTimeout(500);
+  const c1 = state.prefs.models_grid.queue.w;
+  ok((await boxes(page)).queue.w < w0 && c1 < c0, `Narrower: a step narrower, kept (${c0} → ${c1} columns)`);
+  await page.getByRole('button', { name: 'Wider: The model now' }).click({ force: true }); await page.waitForTimeout(500);
+  ok(state.prefs.models_grid.queue.w > c1, `Wider: a step wider, kept (${c1} → ${state.prefs.models_grid.queue.w} columns)`);
   // hide and put back
   await page.getByRole('button', { name: 'Take off this page: Testing ground' }).click({ force: true }); await page.waitForTimeout(500);
   ok(!(await boxes(page)).ground && !(state.prefs.models_shown || ['ground']).includes('ground'), 'taken off the page, kept');
@@ -103,18 +106,20 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   await page.goto(URL); await page.waitForTimeout(3000);
   const server = Object.keys(await boxes(page)).find((k) => k.startsWith('server-'));
   const boardW = Math.round((await page.locator('.arr-board').boundingBox()).width);
-  // A place saved before there was a widest: the model and Who answers the whole width, the model stretched tall.
+  // 9 Dec: no block has a widest any more ("nor does it allow maximum sizing of a widget"): a place saved the whole
+  // width is shown the whole width. The model stretched tall is still as tall as what it shows.
   state.prefs.models_grid = { [server]: { x: 0, y: 0, w: 12, h: 60 }, who: { x: 0, y: 70, w: 12, h: 0 } };
   state.prefs.models_grid_width = boardW;
   await page.reload(); await page.waitForTimeout(3000);
   let b = await boxes(page);
   const inner = await page.locator(`[data-widget="${server}"] > section`).evaluate((e) => Math.round(e.getBoundingClientRect().height));
-  ok(b[server].w <= 1000 && b.who.w <= 600, `a block saved wider than it needs is shown at its widest (${b[server].w}px, ${b.who.w}px of ${boardW})`);
+  ok(b[server].w >= boardW - 2 && b.who.w >= boardW - 2, `a block saved the whole width is shown the whole width (${b[server].w}px, ${b.who.w}px of ${boardW})`);
   ok(b[server].h <= inner + 40, `and as tall as what it shows (${b[server].h}px for ${inner}px)`);
   await page.locator('.m-band .home-edit-link').click(); await page.waitForTimeout(400);
-  const w0 = b.who.w;
-  for (let i = 0; i < 3; i++) { await page.getByRole('button', { name: 'Wider: Who answers' }).click({ force: true }); await page.waitForTimeout(250); }
-  ok((await boxes(page)).who.w <= 600 && (await boxes(page)).who.w >= w0, 'Wider stops at its widest');
+  for (let i = 0; i < 3; i++) { await page.getByRole('button', { name: 'Narrower: Who answers' }).click({ force: true }); await page.waitForTimeout(250); }
+  const wn = (await boxes(page)).who.w;
+  for (let i = 0; i < 14; i++) { await page.getByRole('button', { name: 'Wider: Who answers' }).click({ force: true }); await page.waitForTimeout(120); }
+  ok(wn < boardW - 200 && (await boxes(page)).who.w >= boardW - 2, `Wider goes on to the whole width of the page (${wn}px → ${(await boxes(page)).who.w}px)`);
   ok(await page.getByRole('button', { name: `Fit to its content: ${await page.locator(`[data-widget="${server}"] .widget-name`).innerText()}` }).count() === 0, 'no Fit: every block is as tall as what it shows');
   ok(!await page.locator('[data-widget="who"] .arr-quick-fold').isVisible(), 'the corner fold is not there while arranging');
   await page.locator('.m-band .home-edit-link').click(); await page.waitForTimeout(400);
@@ -176,6 +181,26 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   await q2.tap(); await page.waitForTimeout(500);
   ok((state.prefs.models_folded || []).includes('who'), 'and a tap folds the block without Edit');
   ok(errs.length === 0, `no script errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+}
+{ // 9 Dec: a page nobody arranged lays itself out for the window, at every width, and again when the window changes
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+  const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const state = await withPrefs(page);
+  await page.goto(URL); await page.waitForTimeout(2500);
+  for (const w of [1280, 1920, 2560, 1500]) {
+    await page.setViewportSize({ width: w, height: 1000 }); await page.waitForTimeout(1200);
+    const bx = await boxes(page), bb = await page.locator('.arr-board').boundingBox(), edge = Math.round(bb.x + bb.width);
+    const ragged = Object.entries(bx).filter(([k, x]) => x.x + x.w < edge - 3 && !Object.entries(bx).some(([o, y]) => o !== k && y.x > x.x + x.w - 3 && y.x < x.x + x.w + 40 && y.y < x.y + x.h && y.y + y.h > x.y)).map(([k]) => k);
+    const over = Object.entries(bx).filter(([k, x]) => Object.entries(bx).some(([o, y]) => o !== k && x.x < y.x + y.w - 2 && y.x < x.x + x.w - 2 && x.y < y.y + y.h - 2 && y.y < x.y + x.h - 2)).map(([k]) => k);
+    const cols = new Set(Object.values(bx).map((x) => x.x)).size;
+    ok(ragged.length === 0 && over.length === 0, `${w}px, not arranged: every row is filled to the edge, nothing overlaps (${cols} columns; ragged: ${ragged.join(', ') || 'none'})`);
+    const cut = await page.$$eval('.arr-board > .home-widget:not(.off)', (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 2).map((e) => e.dataset.widget));
+    ok(cut.length === 0, `${w}px: no block's content is cut off (${cut.join(', ') || 'none'})`);
+    if (w === 2560) ok(cols >= 3, `${w}px: a wide window has more columns, not wider gaps (${cols})`);
+  }
+  ok(!state.prefs.models_grid || !Object.keys(state.prefs.models_grid).length, 'and nothing was saved: it is not an arrangement of the person\'s own');
+  ok(errs.length === 0, `no page errors ${errs.join('|')}`);
   await ctx.close();
 }
 await browser.close();

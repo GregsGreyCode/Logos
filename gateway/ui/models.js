@@ -467,12 +467,10 @@ export function holdPlace(root, draw) {
 // (measured, tests/ui/checks/models_arrange.mjs).
 const BLOCK_MIN = { any: [340, 120], server: [600, 200], queue: [620, 200], speed: [300, 140], who: [300, 140], pc: [420, 160], pause: [380, 160], ground: [420, 160],
   cost: [780, 200], totals: [420, 140], overtime: [420, 200] };
-// The width that suits what each block shows (8 Dec): where it starts, and what Tidy up gives it, in quarters of the
-// board. Two short blocks then sit side by side instead of each taking the whole width.
+// The width that suits what each block shows (8 Dec): where it starts, and what Tidy up gives it, in the board's
+// columns (board.js: one to four, by its width). Short blocks sit side by side; none is capped (9 Dec: a block can be
+// made as wide as the page), and every row is filled to the board's edge.
 const BLOCK_FIT = { any: 520, server: 760, queue: 700, speed: 380, who: 380, pc: 640, pause: 520, ground: 520, cost: 860, totals: 520, overtime: 760 };
-// The widest each block is ever made (8 Dec, the owner: "some of them don't need to be this big", of the local model):
-// a drag, Wider, Tidy up and a place saved before stop there; and every block is as tall as what it shows.
-const BLOCK_MAX = { any: 1000, server: 960, queue: 1000, speed: 560, who: 560, pc: 1000, pause: 800, ground: 800, cost: 1400, totals: 800, overtime: 1200 };
 const kindOf = (id) => (id.startsWith('server-') ? 'server' : id);
 
 export async function modelsView(root) {
@@ -484,8 +482,7 @@ export async function modelsView(root) {
   // phone; each person's own. The title, the status and a notice stay at the top. The page itself is kept between
   // draws, so a place, a drag under way and the queue card's own refresh survive the minute's repaint.
   const arr = arrangeable({ what: 'Models', prefs: { grid: 'models_grid', width: 'models_grid_width', order: 'models_order', folded: 'models_folded', shown: 'models_shown' },
-    minPx: (id) => BLOCK_MIN[kindOf(id)] || BLOCK_MIN.any, fitPx: (id) => BLOCK_FIT[kindOf(id)] || BLOCK_FIT.any,
-    maxPx: (id) => BLOCK_MAX[kindOf(id)] || BLOCK_MAX.any, contentHeight: () => true });
+    minPx: (id) => BLOCK_MIN[kindOf(id)] || BLOCK_MIN.any, fitPx: (id) => BLOCK_FIT[kindOf(id)] || BLOCK_FIT.any, contentHeight: () => true });
   const head = h('header', { class: 'm-head' }), notice = h('div', { class: 'notice', hidden: true });
   const page = h('div', { class: 'page models-page' }, head, notice, arr.extras, arr.node);
   root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), loading()));

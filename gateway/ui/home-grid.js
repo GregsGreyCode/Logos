@@ -117,7 +117,12 @@ export function atLeast(c, id, size, boardWidth) {
 // it, so the order reads the same; nothing is left hanging over a gap (Home packs widgets upward, and a tidied Home is
 // already packed). Heights are kept. items: [{id, w, h, min}] in reading order (h in rows, measured for one as tall as its
 // content; min: its fewest columns). Returns [{id, x, y, w}].
-export function tidy(items, track = 6) {
+//
+// opts (9 Dec, the Models page: "when I open it wider it looks awful and has large wasted gaps"):
+// - packed: each goes to the highest free spot whatever came before it, so a short block fills a hole beside a tall one;
+// - fill: then every block is widened to the right as far as nothing is in its way, so a row ends at the board's edge
+//   and not wherever its blocks' own widths happened to stop.
+export function tidy(items, track = 6, opts = {}) {
   const placed = [];
   let prev = null;
   for (const it of items) {
@@ -128,13 +133,22 @@ export function tidy(items, track = 6) {
     for (let x = 0; x + w <= COLS; x += track) {
       const cand = { ...it, x, w };
       const y = dropY(placed, cand, x);
-      const after = !prev || y > prev.y || (y === prev.y && x > prev.x);
+      const after = opts.packed || !prev || y > prev.y || (y === prev.y && x > prev.x);
       if (after && (!best || y < best.y || (y === best.y && x < best.x))) best = { ...cand, y };
       if (!latest || y > latest.y) latest = { ...cand, y };
     }
     const spot = best || latest;                       // none after the one before: as far down as it can go
     placed.push(spot);
     prev = spot;
+  }
+  if (opts.fill) {
+    // Widest free run first for the ones highest up; a block grows a track at a time while the strip to its right, as
+    // tall as itself, is empty. Then the same to the left, for a block left alone at the right of its row.
+    const free = (it, x, w) => x >= 0 && x + w <= COLS && !placed.some((p) => p !== it && hits(p, { w, h: it.h }, x, it.y));
+    for (const it of [...placed].sort(byPlace)) {
+      while (free(it, it.x + it.w, track)) it.w += track;
+      while (free(it, it.x - track, track)) { it.x -= track; it.w += track; }
+    }
   }
   return placed.map(({ id, x, y, w }) => ({ id, x, y, w }));
 }

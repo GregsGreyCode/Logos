@@ -25,7 +25,7 @@ const colsIn = (px, width) => clamp(Math.floor((px + G.GAPX) / G.metrics(width |
 export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full', contentHeight = () => false, minPx = G.minPx,
   bottom = () => false, defaultCols = () => G.defaultWidth(window.innerWidth), tidyTrack = () => G.defaultWidth(window.innerWidth),
   prefs = { grid: 'widget_grid', width: 'widget_grid_width' }, isEditing = () => false, onPersist = () => {}, tidyCols = null, tidyFits = false,
-  maxPx = () => Infinity }) {
+  maxPx = () => Infinity, tidyOpts = null, autoTidy = false }) {
   const minCols = (id, width) => G.colsFor(minPx(id, sizeOf(id))[0], width);
   // maxPx(id) (8 Dec, the owner: "some of them don't need to be this big"): the widest a block is ever made, by a drag,
   // Wider, Tidy up or an older saved place; never under its minimum.
@@ -143,13 +143,14 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
     tidy(keep = true) {
       const els = widgets(), width = board.getBoundingClientRect().width || 900, track = tidyTrack();
       if (keep) for (const el of els) placedNow.add(el.dataset.widget);
-      const ids = G.readingOrder(layout, els.map((e) => e.dataset.widget));
+      // Packed (the Models page): always from the page's own order, so the same blocks land the same way every time.
+      const ids = tidyOpts && tidyOpts.packed ? els.map((e) => e.dataset.widget) : G.readingOrder(layout, els.map((e) => e.dataset.widget));
       const items = () => ids.map((id) => {
         const c = layout[id] || { w: track, h: 0 };
         // tidyCols: the width that suits what the block shows (the Models page), not the width it happened to have
         return { id, w: tidyCols ? tidyCols(id, width) : c.w, min: minCols(id, width), h: c.h || G.rowsFor(elOf(id).getBoundingClientRect().height) };
       });
-      const place = () => { for (const t of G.tidy(items(), track)) layout[t.id] = { ...(layout[t.id] || { h: 0 }), x: t.x, y: t.y, w: t.w }; api.apply(); };
+      const place = () => { for (const t of G.tidy(items(), track, tidyOpts || {})) layout[t.id] = { ...(layout[t.id] || { h: 0 }), x: t.x, y: t.y, w: t.w }; api.apply(); };
       if (tidyFits) for (const id of ids) if (layout[id]) layout[id] = { ...layout[id], h: 0 };      // every block as tall as what it shows
       place();
       requestAnimationFrame(() => { place(); if (keep) api.persist(); });
@@ -161,6 +162,8 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
       if (!savedAt) { savedAt = width; return; }                 // arranged before widths were kept: this is its width
       // As arranged (or, with nothing arranged, placed afresh: twice, the second time with the heights at this width)
       const asArranged = () => { layout = { ...saved }; api.apply(); };
+      // Nothing arranged by hand (9 Dec): laid out for this width, every row filled, and again at any other width.
+      if (autoTidy && !Object.keys(saved).length) { layout = {}; api.tidy(false); return; }
       // At another width the arrangement is kept as well (2 Dec: "on desktop I don't think my home ever stays the same"):
       // the 12 columns stretch with the board, so it is the same picture. Only when a widget would be squeezed under its
       // minimum at this width is it all tidied for this width instead (not saved).
@@ -179,6 +182,7 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
     },
     reset() { layout = {}; saved = {}; placedNow.clear(); savedAt = Math.round(board.getBoundingClientRect().width); setPref(prefs.grid, {}).catch(() => {}); api.apply(); },
     layout: () => layout,
+    arranged: () => Object.keys(saved).length > 0,
     persist() {
       const ids = widgets().map((e) => e.dataset.widget);
       saved = G.clean(layout, ids);
@@ -291,11 +295,17 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
   // 8 Dec ("tidy up makes panels that should be a couple of lines take up the whole screen"): with fitPx(id), the width
   // that suits what a block shows, a block starts at that width and Tidy up gives it that width (in quarters of the
   // board, never under its minimum) and its own height, so short blocks sit side by side.
+  // 9 Dec ("when I open it wider it looks awful and has large wasted gaps"): the board is cut into as many equal
+  // columns as fit blocks of a comfortable width (one to four), a block takes one or more of them, a short block goes in
+  // the hole beside a tall one, and every row is filled to the board's edge. Until someone arranges the page by hand it
+  // is laid out so by itself, at every width.
+  const TRACK_PX = 460;
+  const trackNow = () => { const n = Math.max(1, Math.min(4, Math.floor(((board.getBoundingClientRect().width || 1100) + G.GAPX) / (TRACK_PX + G.GAPX)))); return G.COLS / n; };
   const TRACK = fitPx ? 3 : 6;
-  const fitCols = (id, width) => Math.min(G.COLS, Number.isFinite(maxPx(id)) ? Math.max(colsIn(maxPx(id), width), G.colsFor(minPx(id)[0], width)) : G.COLS, Math.ceil(Math.max(G.colsFor(fitPx(id), width), G.colsFor(minPx(id)[0], width)) / TRACK) * TRACK);
+  const fitCols = (id, width) => { const t = trackNow(); return Math.min(G.COLS, Math.max(Math.round(G.colsFor(fitPx(id), width) / t), Math.ceil(G.colsFor(minPx(id)[0], width) / t), 1) * t); };
   const grid = freeGrid({ board, elOf: (id) => blocks.get(id)?.el, name: (id) => blocks.get(id)?.name || id, minPx, maxPx, contentHeight,
-    defaultCols: (id) => (fitPx ? fitCols(id, board.getBoundingClientRect().width || 1100) : blocks.get(id)?.cols || G.COLS), tidyTrack: () => TRACK,
-    tidyCols: fitPx ? fitCols : null, tidyFits: !!fitPx, prefs, isEditing: () => editing, onPersist: () => keepOrder() });
+    defaultCols: (id) => (fitPx ? fitCols(id, board.getBoundingClientRect().width || 1100) : blocks.get(id)?.cols || G.COLS), tidyTrack: () => (fitPx ? trackNow() : TRACK),
+    tidyCols: fitPx ? fitCols : null, tidyFits: !!fitPx, tidyOpts: fitPx ? { packed: true, fill: true } : null, autoTidy: !!fitPx, prefs, isEditing: () => editing, onPersist: () => keepOrder() });
   // Folded to one line, and taken off the page (8 Dec): each person's own, kept with the login (prefs.folded, prefs.hidden).
   const listOf = (key) => (key ? [...(getPref(key, []) || [])] : []);
   // 8 Dec, later ("this should just be copied from home ... the page starts with only the words"): as on Home, a block
@@ -379,7 +389,7 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
       for (const [id, b] of blocks) show(b, id);
       drawHidden(); decorate();
       grid.reset(); setPref(prefs.order, []).catch(() => {});
-      requestAnimationFrame(() => grid.apply());
+      requestAnimationFrame(() => (fitPx ? grid.tidy(false) : grid.apply()));
     } }, 'Reset layout'));
   // What was taken off the page, to put back: shown while arranging; otherwise only how many there are.
   const hiddenRow = h('div', { class: 'arr-hidden', hidden: true });
@@ -480,6 +490,10 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
       }
       drawHidden();
       if (editing) decorate();
+      // Not arranged by hand: laid out to fill this width (the first time, and when a block comes or goes); afterwards
+      // only placed again, so nothing jumps as figures change.
+      const fresh = !!fitPx && grid.on() && !grid.arranged() && (first || now.some((g) => !grid.layout()[g.id]));
+      if (fresh) { grid.apply(); grid.tidy(false); return; }
       grid.apply();
       requestAnimationFrame(() => grid.apply());      // twice: the second time with the heights at their widths
     },
