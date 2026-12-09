@@ -15,7 +15,8 @@ const ago = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? wh
 const post = (path, body) => api(`/api/v2/mail/outbox/${path}`, body ? { method: 'POST', body } : { method: 'POST' }).catch(() => null);
 const enc = encodeURIComponent;
 // What was read last, kept while the page is open in this window: coming back to the list shows it at once.
-let kept = null, tab = 'needs';
+// The view chosen ('' until one is: then Needs you when something does, else the Inbox; 9 Dec).
+let kept = null, chosen = '';
 // An email's text with its links to press (http and https only; opened in a new tab, telling the site nothing).
 function linked(text) {
   const out = []; let at = 0;
@@ -35,6 +36,7 @@ export function emailView(root, rest) {
   let sel = '', query = '', found = null, seeking = null, auto = false;
   try { sel = rest && rest[0] && rest[1] ? `${rest[0]}/${decodeURIComponent(rest[1])}` : ''; } catch (e) { sel = ''; }
   const wide = () => matchMedia(WIDE).matches;
+  const tabOf = (all) => (chosen && (chosen !== 'sent' || all.sent.length) ? chosen : all.needs.length ? 'needs' : 'inbox');
   const listBox = h('div', { class: 'em-list', role: 'list' });
   const readBox = h('section', { class: 'em-read', 'aria-label': 'Conversation' });
   const tabsBox = h('div', { class: 'em-tabs', role: 'tablist', 'aria-label': 'Which emails' });
@@ -99,9 +101,9 @@ export function emailView(root, rest) {
     const d = kept; if (!d) return;
     const all = items(d);
     const parts = [['needs', 'Needs you', all.needs.length], ['inbox', 'Inbox', 0], ['sent', 'Sent', 0]].filter(([id]) => id !== 'sent' || all.sent.length);
-    if (!parts.some(([id]) => id === tab)) tab = 'needs';
+    const tab = tabOf(all);
     tabsBox.replaceChildren(...parts.map(([id, name, n]) => h('button', { type: 'button', role: 'tab', class: 'em-tab', 'data-tab': id, 'aria-selected': String(tab === id),
-      onclick: () => { tab = id; if (wide()) { sel = ''; shown = null; draw(); } else drawList(); } }, name, n ? h('span', { class: 'em-count' }, String(n)) : null)));
+      onclick: () => { chosen = id; if (wide()) { sel = ''; shown = null; draw(); } else drawList(); } }, name, n ? h('span', { class: 'em-count' }, String(n)) : null)));
     const plainRow = (c) => ({ id: `c/${c.id}`, draft: null, conv: c, who: c.from, subject: c.subject, date: c.date, snippet: c.snippet });
     const list = query ? (found || []).map(plainRow) : all[tab];
     tabsBox.hidden = !!query;
@@ -163,10 +165,11 @@ export function emailView(root, rest) {
     if (shown === sel && readBox.isConnected) return;
     shown = sel;
     if (pane) { pane.stop(); pane = null; }
+    readBox.classList.remove('conv');
     const head = (subject, sub) => h('header', { class: 'em-head' },
       wide() ? null : h('button', { type: 'button', class: 'icon-btn em-back', 'aria-label': 'Back to the list', onclick: back }, icon(ICONS.chevron)),
       h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title' }, subject || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null));
-    if (!sel) { readBox.replaceChildren(h('p', { class: 'when em-pick-one' }, tab === 'needs' && !query && !items(d).needs.length ? 'Nothing needs you.' : 'Pick an email to read it.')); return; }
+    if (!sel) { readBox.replaceChildren(h('p', { class: 'when em-pick-one' }, query || items(d)[tabOf(items(d))].length ? 'Pick an email to read it.' : '')); return; }
     if (sel === 'n/new') { readBox.replaceChildren(head('New email'), compose(d)); return; }
     const [kind, id] = [sel.slice(0, 1), sel.slice(2)];
     const done = () => { shown = null; if (!wide()) sel = ''; load(); };
@@ -219,7 +222,11 @@ export function emailView(root, rest) {
       reply = h('div', { class: 'em-reply em-ask' }, h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`),
         h('form', { class: 'em-ask-row', onsubmit: askIt }, how, h('button', { type: 'submit', class: 'btn em-ask-go' }, 'Draft a reply')), ownBtn);
     }
-    readBox.replaceChildren(...[head(c.subject, `${msgs.length} ${msgs.length === 1 ? 'email' : 'emails'} · ${c.inbox}`), h('div', { class: 'em-msgs' }, ...cards), reply].filter(Boolean));
+    const scroller = h('div', { class: 'em-msgs' }, ...cards);
+    if (reply) reply.classList.add('docked');
+    readBox.classList.add('conv');
+    readBox.replaceChildren(...[head(c.subject, `${msgs.length} ${msgs.length === 1 ? 'email' : 'emails'} · ${c.inbox}`), scroller, reply].filter(Boolean));
+    if (wide() && cards.length) { const lastCard = cards[cards.length - 1]; scroller.scrollTop = Math.max(0, lastCard.offsetTop - scroller.offsetTop - 8); }
   }
 
   function draw() {
@@ -229,6 +236,7 @@ export function emailView(root, rest) {
     const w = wide();
     // Beside the list, the first of what the list shows; nothing when it is empty (9 Dec: "Needs you is empty so
     // why are we showing the first inbox mail").
+    const tab = tabOf(items(d));
     if (w && auto && !query && !items(d)[tab].some((it) => it.id === sel)) { sel = ''; shown = null; }   // the one opened by itself left the list
     if (w && !sel && !query) { const first = items(d)[tab][0]; if (first) { sel = first.id; auto = true; } }
     const side = h('div', { class: 'em-side' }, top, tabsBox, bulk, listBox,

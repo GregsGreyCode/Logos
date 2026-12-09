@@ -28,7 +28,8 @@ for (const [label, opts] of sizes) {
     { id: 'aaaa0001:m3', from: 'Parcel Service', subject: 'Your parcel is on its way', date: '2026-12-07T09:00:00Z', inbox: 'alex@gmail.example', snippet: 'Expected Thursday.', suggestion: 'no', count: 1, draft: '' }];
   const M = { m1: [{ id: 'a', date: '2026-12-07T10:00:00Z', mine: true, from: 'Alex', address: 'alex@gmail.example', to: 'sam@example.org', cc: '', text: 'Where were you thinking?', attachments: '' },
                    { id: 'b', date: '2026-12-08T18:00:00Z', mine: false, from: 'Sam Carter', address: 'sam@example.org', to: 'alex@gmail.example', cc: '', text: 'We thought the new place by the river: https://example.org/menu.\n\nSam', whole: 'We thought the new place by the river: https://example.org/menu.\n\nSam\n\nOn Monday Alex wrote:\n> Where were you thinking?', attachments: 'menu.pdf' }],
-              m2: [{ id: 'c', date: '2026-12-08T12:00:00Z', mine: false, from: 'Robin', address: 'robin@example.org', to: 'alex@gmail.example', cc: '', text: 'Could you leave the keys with me?', attachments: '' }] };
+              m3: [{ id: 'd', date: '2026-12-07T09:00:00Z', mine: false, from: 'Parcel Service', address: 'post@parcel.example', to: 'alex@gmail.example', cc: '', text: 'Expected Thursday.', attachments: '' }],
+              m2: [{ id: 'c', date: '2026-12-08T12:00:00Z', mine: false, from: 'Robin', address: 'robin@example.org', to: 'alex@gmail.example', cc: '', text: 'Could you leave the keys with me?\n\n' + 'A long paragraph about the weekend. '.repeat(120), attachments: '' }] };
   const sends = [], wrote = [], edits = []; let empty = false;
   await page.route('**/api/v2/mail**', async (route) => {
     const r = route.request(), u = new URL(r.url());
@@ -144,12 +145,17 @@ for (const [label, opts] of sizes) {
   ok(true, `${label}: "Draft a reply" goes to the agent's chat`);
   if (!phone) {
     empty = true;
-    await page.goto(`${BASE}/#/home`); await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-none');
-    await page.waitForTimeout(1500);                   // the fresh answer is in
-    ok(/Nothing needs you/.test(await page.locator('.em-read').textContent()) && await page.locator('.em-read .em-msg').count() === 0, 'desktop: with nothing needing you, no email is opened by itself');
-    await press(page.locator('.em-tab[data-tab="inbox"]'));
+    await page.goto(`${BASE}/#/home`); await page.reload(); await page.goto(`${BASE}/#/email`);
     await page.waitForSelector('.em-read .em-head');
-    ok(/Your parcel/.test(await page.locator('.em-read').textContent()), 'desktop: Inbox, chosen, shows its first');
+    ok(await page.locator('.em-tab[data-tab="inbox"]').getAttribute('aria-selected') === 'true' && /Your parcel/.test(await page.locator('.em-read').textContent()), 'desktop: with nothing needing you, the Inbox is shown, its first email open');
+    await press(page.locator('.em-tab[data-tab="needs"]'));
+    await page.waitForSelector('.em-none');
+    ok((await page.locator('.email-page').textContent()).split('Nothing needs you').length === 2 && await page.locator('.em-read .em-msg').count() === 0, 'desktop: Needs you, chosen while empty, says so once and opens nothing');
+    empty = false;
+    await page.goto(`${BASE}/#/home`); await page.reload(); await page.setViewportSize({ width: 1280, height: 700 }); await page.goto(`${BASE}/#/email/c/${encodeURIComponent('aaaa0001:m2')}`);
+    await page.waitForSelector('.em-read .em-ask-go');
+    const fold = await page.evaluate(() => { const b = document.querySelector('.em-ask-go').getBoundingClientRect(); return b.bottom <= innerHeight && b.top > 0; });
+    ok(fold, 'desktop: "Draft a reply" is in view without scrolling');
     await page.goto(`${BASE}/#/home`); await page.waitForTimeout(600);
     ok(await page.locator('.nav-links a[data-view="email"] .beta-tag').isVisible(), 'desktop: Email is in the side menu, marked Beta');
   }
