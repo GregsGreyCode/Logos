@@ -34,7 +34,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.route('**/api/v2/calendar/senders/forget', async (r) => { posts.push(['forget', JSON.parse(r.request().postData()).address]); r.fulfill({ json: { forgotten: 'x' } }); });
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1300);
 
-  const box = page.locator('.cal-drafts');
+  const box = page.locator('#cal-drafts'), added = page.locator('#cal-added');
   ok(await box.isVisible() && (await box.locator('.label').textContent()) === 'To add? (2)', `${n}: two drafts above the calendar`);
   const d1 = box.locator('[data-draft="d1"]');
   const t1 = await d1.innerText();
@@ -51,8 +51,11 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     return { h: Math.round(r.height), gap: Math.round(Math.max(0, ...gaps)) };
   });
   ok(geo.gap <= 8 && geo.h <= 220, `${n}: a draft card is compact, its lines together (${geo.h} px tall, widest gap ${geo.gap} px)`);
-  ok(await box.locator('details', { hasText: 'Added on their own this week (1)' }).count() === 1
-    && await box.locator('details', { hasText: 'Added without asking, from one sender' }).count() === 1, `${n}: the automatic adds and trusted senders fold away`);
+  ok(await added.locator('details', { hasText: 'Added on their own this week (1)' }).count() === 1
+    && await added.locator('details', { hasText: 'Added without asking, from one sender' }).count() === 1, `${n}: the automatic adds and trusted senders fold away`);
+  // 9 Dec: they stood above the calendar; they belong below it, and the drafts box holds only what waits for an answer.
+  { const [a, c] = [await added.boundingBox(), await page.locator('.cal-body').boundingBox()];
+    ok(a && c && a.y >= c.y + c.height - 1 && await box.locator('details').count() === 0, `${n}: and they are below the calendar, not above it`); }
 
   await d1.locator('button', { hasText: 'Add' }).click(); await page.waitForTimeout(500);
   ok(posts.at(-1).join() === 'd1,accept' && /From now on, events from info@dentist.example go straight in/.test(await page.locator('.cal-note').innerText()),
@@ -64,8 +67,8 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(posts.at(-1).join() === 'd2,discard', `${n}: Discard throws it away`);
   ok(counted > 0, `${n}: and the bell's number is counted again at once (2 Dec), not on the next minute`);
 
-  await box.locator('summary', { hasText: 'Added on their own' }).click();
-  await box.locator('button', { hasText: 'Undo' }).click(); await page.waitForTimeout(500);
+  await added.locator('summary', { hasText: 'Added on their own' }).click();
+  await added.locator('button', { hasText: 'Undo' }).click(); await page.waitForTimeout(500);
   ok(posts.at(-1).join() === 'd3,undo' && /club@yoga.example is asked about again/.test(await page.locator('.cal-note').innerText()), `${n}: Undo takes it out and the sender is asked about again`);
   ok(await box.isHidden(), `${n}: nothing left, nothing shown`);
   // #/calendar/drafts (30 Nov): a calendar suggestion in Notifications opens straight on the drafts.

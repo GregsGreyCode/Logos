@@ -428,6 +428,7 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
    senders fold away under them. */
 .cal-drafts { display: grid; gap: .5rem; margin: 0; }
 .cal-drafts > .label { margin: 0; }
+.cal-added { margin-top: .75rem; }
 .cal-draft { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
   padding: .6rem .75rem; border-left: 3px dashed var(--accent, currentColor); }
 .cal-draft-what { display: grid; align-content: start; gap: .1rem; min-width: 0; flex: 1 1 16rem; }   /* a row: 16rem wide, not tall (.card is a column; 1 Dec) */

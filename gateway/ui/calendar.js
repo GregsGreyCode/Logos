@@ -544,9 +544,12 @@ export async function calendarView(root, rest, state) {
   // Draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email, to add or throw
   // away here. Above the calendar, only when there is something.
   const draftsBox = h('section', { class: 'cal-drafts', id: 'cal-drafts', 'aria-label': 'Drafts to add', tabindex: '-1', hidden: true });
+  // What was added without asking (this week's, with Undo; the senders trusted to): below the calendar (9 Dec: the
+  // folded line stood above it), only when there is something.
+  const addedBox = h('section', { class: 'cal-drafts cal-added', id: 'cal-added', 'aria-label': 'Added without asking', hidden: true });
   const band = h('header', { class: 'page-band cal-band' }, h('h1', { class: 'visually-hidden' }, 'Calendar'));
   // Entered as the Calendar app (/calendar) in a browser: the offer to install it (calendar-app.js); else nothing.
-  const page = h('div', { class: 'page calendar' }, band, bar, keyRow, note, installHint(), draftsBox, body);
+  const page = h('div', { class: 'page calendar' }, band, bar, keyRow, note, installHint(), draftsBox, body, addedBox);
   root.replaceChildren(page);
   // On a phone "‹ November 2026 ›" takes the top bar's middle, where "Calendar" was (29 Nov), so Month · Week ·
   // Day · List and the month itself move up a row. Back in the page's own bar on a wider screen, and when you leave.
@@ -1663,7 +1666,7 @@ export async function calendarView(root, rest, state) {
   async function loadDrafts() {
     const d = await getJSON('/api/v2/calendar/drafts').catch(() => null);
     if (!alive) return;
-    if (!d || d.error) { draftsBox.hidden = true; return; }
+    if (!d || d.error) { draftsBox.hidden = true; addedBox.hidden = true; return; }
     drawDrafts(d);
     if (toDrafts) {
       toDrafts = false;
@@ -1706,11 +1709,14 @@ export async function calendarView(root, rest, state) {
       open.length ? h('h2', { class: 'label' }, (() => { const word = open.every((x) => x.replaces) ? 'To change?' : 'To add?';
         return open.length === 1 ? word : `${word} (${open.length})`; })()) : null,
       ...open.map(card),
+    ].filter(Boolean));
+    addedBox.replaceChildren(...[
       auto.length ? h('details', { class: 'cal-draft-more' }, h('summary', {}, `Added on their own this week (${auto.length})`), h('ul', {}, auto.map(autoRow))) : null,
       trusted.length ? h('details', { class: 'cal-draft-more' }, h('summary', {}, `Added without asking, from ${trusted.length === 1 ? 'one sender' : `${trusted.length} senders`}`),
         h('p', { class: 'when' }, `After you add ${d.trust_after || 3} events from the same email address, its events go straight in.`), h('ul', {}, trusted.map(trustRow))) : null,
     ].filter(Boolean));
     draftsBox.hidden = !draftsBox.childElementCount;
+    addedBox.hidden = !addedBox.childElementCount;
   }
 
   state.refresh = () => { loadDrafts(); return load(true); };
