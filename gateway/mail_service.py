@@ -77,6 +77,7 @@ DAYS = 90                         # how much mail is kept
 SYNC_SECONDS = 300
 BODY_MAX = 20000                  # characters of body text kept per message
 PAGE_TEXT = 20000                 # characters of one email shown on the person's own Email page
+PERSON_PEOPLE = 20                # who an email the person writes or re-addresses on their Email page may go to
 READ_MAX = 8000                   # characters handed to the agent by mail_read
 GRAPH = "https://graph.microsoft.com/v1.0"
 LOGIN = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
@@ -191,6 +192,12 @@ def plain(text: str) -> str:
 def as_html(text: str) -> str:
     """A draft's plain text for Outlook: escaped, its lines kept."""
     return "<div>" + "<br>\n".join(html.escape(line) for line in text.split("\n")) + "</div>"
+
+
+def addresses_typed(v: Any) -> List[str]:
+    """The addresses in what someone typed ("Sam <sam@x.example>, pat@y.example"), each once, in order."""
+    items = v if isinstance(v, list) else re.split(r"[,;]\s*", str(v or ""))
+    return list(dict.fromkeys(email.utils.parseaddr(str(a))[1].strip() or str(a).strip() for a in items if str(a).strip()))
 
 
 def one_line(value: Any, most: int = 200) -> str:
@@ -478,9 +485,13 @@ class Outlook:
                 "subject": str(d.get("subject") or ""),
                 "text": str((d.get("body") or {}).get("content") or "").replace("\r\n", "\n").strip()}
 
-    def edit_draft(self, ref: str, subject: str, text: str) -> None:
-        status, _ = self._write("PATCH", self._draft_url(ref), {"subject": subject,
-                                                               "body": {"contentType": "HTML", "content": as_html(text)}})
+    def edit_draft(self, ref: str, subject: str, text: str, to: Optional[List[str]] = None,
+                   cc: Optional[List[str]] = None) -> None:
+        change: Dict[str, Any] = {"subject": subject, "body": {"contentType": "HTML", "content": as_html(text)}}
+        if to is not None:                    # the person changed who it goes to (9 Dec)
+            change["toRecipients"] = [{"emailAddress": {"address": a}} for a in to]
+            change["ccRecipients"] = [{"emailAddress": {"address": a}} for a in cc or []]
+        status, _ = self._write("PATCH", self._draft_url(ref), change)
         if status == 404:
             raise Refused(DRAFT_GONE, "gone")
         if status in (401, 403):
@@ -796,8 +807,10 @@ class Gmail:
             return self._fields(self._parsed(raw)) if uid else None
         return self._session(work)
 
-    def edit_draft(self, ref: str, subject: str, text: str) -> None:
-        """The same draft with a new subject and text: saved again under the same Message-ID, the old copy removed."""
+    def edit_draft(self, ref: str, subject: str, text: str, to: Optional[List[str]] = None,
+                   cc: Optional[List[str]] = None) -> None:
+        """The same draft with a new subject and text (and, when given, who it goes to): saved again under the same
+        Message-ID, the old copy removed."""
         def work(imap) -> None:
             drafts, uid, raw = self._draft(imap, ref)
             if not uid:
@@ -807,6 +820,12 @@ class Gmail:
             msg["Subject"] = one_line(subject, 300)
             del msg["Date"]
             msg["Date"] = email.utils.formatdate()
+            if to is not None:
+                del msg["To"]
+                del msg["Cc"]
+                msg["To"] = ", ".join(to)
+                if cc:
+                    msg["Cc"] = ", ".join(cc)
             msg.clear_content()
             msg.set_content(text)
             status, _ = imap.append(drafts, "(\\Draft)", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
@@ -1587,9 +1606,7 @@ class Service:
         """A new email, not an answer to one (9 Dec: asked to save a new email, the agent could only offer to put it
         under an unrelated conversation). To the addresses given; saved in Drafts, never sent. Its person sees who it
         goes to before sending, and is asked once more for an address their mailbox has never written to or heard from."""
-        def listed(v: Any) -> List[str]:
-            items = v if isinstance(v, list) else re.split(r"[,;]\s*", str(v or ""))
-            return list(dict.fromkeys(email.utils.parseaddr(str(a))[1].strip() or str(a).strip() for a in items if str(a).strip()))
+        listed = addresses_typed
         tos, ccs = listed(to), listed(cc)
         if not tos:
             raise Refused("Give `id` (the email to answer), or for a new email `to` (who it goes to) and `subject`.")
@@ -1818,13 +1835,14 @@ class Service:
             key = (r["box"], r["thread"] or norm_subject(r["subject"]) + "|" + r["from_addr"])
             if key in at:
                 at[key]["count"] += 1
+                at[key]["unread"] = at[key]["unread"] or bool(r["unread"])
                 at[key]["draft"] = at[key]["draft"] or by_id.get((r["box"], r["id"])) or ""
                 continue
             f = reply_facts(r, own, sent)
             at[key] = {"id": f"{r['box']}:{r['id']}", "from": one_line(r["from_name"] or r["from_addr"] or "", 80),
                        "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
                        "snippet": one_line(re.sub(r"\s+", " ", new_text(r["body"]) or r["body"] or ""), 160),
-                       "suggestion": f["suggestion"], "count": 1,
+                       "suggestion": f["suggestion"], "count": 1, "unread": bool(r["unread"]),
                        "draft": by_id.get((r["box"], r["id"])) or (by_thread.get((r["box"], r["thread"])) if r["thread"] else "") or ""}
             out.append(at[key])
         return {"conversations": out[:80], "mailboxes": len(boxes), "days": days}
@@ -1848,9 +1866,103 @@ class Service:
             return {"id": f"{x['box']}:{x['id']}", "date": x["date"], "mine": mine,
                     "from": one_line(x["from_name"] or x["from_addr"] or "", 80), "address": x["from_addr"] or "",
                     "to": x["to_addrs"] or "", "cc": x.get("cc_addrs") or "",
-                    "text": text[:PAGE_TEXT], "cut": len(text) > PAGE_TEXT, "attachments": x["attachments"] or ""}
+                    "text": text[:PAGE_TEXT], "cut": len(text) > PAGE_TEXT, "attachments": x["attachments"] or "",
+                    # the whole email, when the quoted copies and signature were cut off above ("Show quoted text")
+                    "whole": (x["body"] or "")[:PAGE_TEXT] if (x["body"] or "").strip() != text.strip() else ""}
         return {"id": f"{r['box']}:{r['id']}", "subject": one_line(r["subject"] or "", 200), "inbox": self.address(r["box"]),
-                "messages": [one(x) for x in msgs], "draft": draft}
+                "messages": [one(x) for x in msgs], "draft": draft,
+                "can_write": bool(self.mailboxes[r["box"]].get("write"))}
+
+    def search(self, person: str, query: Any) -> dict:
+        """The person's own search (9 Dec), over the copy of their mailboxes: received and sent, newest first, one
+        row per conversation."""
+        boxes = self.boxes_of(person)
+        words = [w for w in re.findall(r"[\w@.'-]+", str(query or "").lower()) if len(w) > 1][:6]
+        if not boxes or not words:
+            return {"conversations": []}
+        where, args = self._in(boxes)
+        where, args = [where], list(args)
+        for w in words:
+            where.append("lower(subject || ' ' || from_name || ' ' || from_addr || ' ' || to_addrs || ' ' || "
+                         "cc_addrs || ' ' || body) LIKE ?")
+            args.append(f"%{w}%")
+        rows = self.store.query(f"SELECT * FROM messages WHERE {' AND '.join(where)} ORDER BY date DESC LIMIT 200", tuple(args))
+        seen, out = set(), []
+        for r in rows:
+            key = (r["box"], r["thread"] or r["id"])
+            if key in seen:
+                continue
+            seen.add(key)
+            sent = r["folder"] == "sent"
+            out.append({"id": f"{r['box']}:{r['id']}", "sent": sent,
+                        "from": one_line(("To " + (r["to_addrs"] or "")) if sent else (r["from_name"] or r["from_addr"] or ""), 80),
+                        "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
+                        "snippet": one_line(re.sub(r"\s+", " ", new_text(r["body"]) or r["body"] or ""), 160),
+                        "suggestion": "no", "count": 1, "unread": False, "draft": ""})
+        return {"conversations": out[:50]}
+
+    def _people(self, to: Any, cc: Any) -> Tuple[List[str], List[str]]:
+        tos, ccs = addresses_typed(to), addresses_typed(cc)
+        if not tos:
+            raise Refused("Say who it goes to.")
+        bad = [a for a in tos + ccs if not NEW_TO.fullmatch(a)]
+        if bad:
+            raise Refused(f"{bad[0][:80]!r} is not an email address.")
+        if len(tos) + len(ccs) > PERSON_PEOPLE:
+            raise Refused(f"At most {PERSON_PEOPLE} people from here: for more, use your mail app.")
+        return tos, ccs
+
+    def draft_write(self, person: str, message_id: Any, text: Any, subject: Any = "", to: Any = "", cc: Any = "",
+                    inbox: Any = "", reply_all: Any = False) -> dict:
+        """A draft the person writes themselves on their Email page (9 Dec): a reply to ``message_id``, or with none a
+        new email to ``to``. Saved in their Drafts like their agent's are (and shown, changed and sent the same way);
+        never sent here."""
+        body = str(text or "").replace("\r\n", "\n").strip()
+        if not body:
+            raise Refused("The email has no text.")
+        if len(body) > DRAFT_MAX:
+            raise Refused(f"The email is too long (over {DRAFT_MAX} characters).")
+        boxes = self.boxes_of(person)
+        own = set(self.own(person))
+        if str(message_id or "").strip():
+            bid, _, rest = str(message_id).strip().partition(":")
+            rows = self.store.query("SELECT * FROM messages WHERE box = ? AND id = ?", (bid, rest)) if bid in boxes and rest else []
+            if not rows:
+                raise Refused("That email is no longer in Logos's copy of your mailbox.", "gone")
+            r = rows[0]
+            if r["folder"] == "sent" or (r["from_addr"] or "").lower() in own:      # answer the newest one received
+                got = [x for x in self._thread_rows(r) if x["folder"] == "inbox" and (x["from_addr"] or "").lower() not in own]
+                if not got:
+                    raise Refused("There is nothing received in this conversation to answer. Write a new email.")
+                r = got[-1]
+            box, reply_to, thread = r["box"], r["id"], r["thread"] or ""
+        else:
+            tos, ccs = self._people(to, cc)
+            if not one_line(subject, 300):
+                raise Refused("A new email needs a subject.")
+            want = str(inbox or "").strip().lower()
+            mine = [b for b in boxes if not want or want in (b, self.address(b).lower())]
+            if len(mine) != 1:
+                raise Refused("Choose which inbox it is sent from.")
+            box, reply_to, thread, r = mine[0], "", "", None
+        cfg = self.mailboxes[box]
+        if not cfg.get("write"):
+            raise Refused(f"{self.address(box)} was connected for reading only: reconnect it in Settings › Email to "
+                          "write from Logos.")
+        client = cfg["client"]
+        if r is not None:
+            saved = client.save_draft(r, body, one_line(subject, 300), reply_all is True, list(own))
+        else:
+            saved = client.new_draft(tos, ccs, one_line(subject, 300), body)
+        if not saved.get("ref"):
+            raise Refused("The mailbox did not keep the draft.")
+        key = secrets.token_hex(8)
+        self.store.execute("INSERT INTO drafts (key, agent, person, box, reply_to, thread, ref, at, to_addrs, subject, "
+                           "state) VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, 'saved')",
+                           (key, person, box, reply_to, thread, saved["ref"], iso(now()),
+                            ", ".join(x for x in (saved.get("to"), saved.get("cc")) if x), saved.get("subject") or ""))
+        self.log(f"{person} wrote a draft in {box}")
+        return {"key": key}
 
     def draft_view(self, person: str, key: Any) -> dict:
         row = self._draft_row(person, key)
@@ -1869,7 +1981,8 @@ class Service:
                 "replying_to": ({"from": orig[0]["from_name"] or orig[0]["from_addr"], "address": orig[0]["from_addr"],
                                  "subject": orig[0]["subject"], "date": orig[0]["date"]} if orig else None)}
 
-    def draft_edit(self, person: str, key: Any, version: Any, subject: Any, text: Any) -> dict:
+    def draft_edit(self, person: str, key: Any, version: Any, subject: Any, text: Any, to: Any = None,
+                   cc: Any = None) -> dict:
         cancelled = False
         with self.send_lock:                     # changing one that waits to be sent cancels that send (4 Dec)
             row = self._draft_row(person, key)
@@ -1888,8 +2001,16 @@ class Service:
         if len(body) > DRAFT_MAX:
             raise Refused(f"The draft is too long (over {DRAFT_MAX} characters).")
         title = one_line(subject, 300) or live["subject"]
-        self.mailboxes[row["box"]]["client"].edit_draft(row["ref"], title, body)
-        self._set(row["key"], subject=title, why="", state="saved")
+        if to is None:
+            self.mailboxes[row["box"]]["client"].edit_draft(row["ref"], title, body)
+            self._set(row["key"], subject=title, why="", state="saved")
+        else:
+            # Who it goes to, changed by the person (9 Dec). For a reply the row keeps whom it was first addressed
+            # to: anyone added who is not in the conversation is still asked about once more at Send (_outside).
+            tos, ccs = self._people(to, cc)
+            self.mailboxes[row["box"]]["client"].edit_draft(row["ref"], title, body, tos, ccs)
+            self._set(row["key"], subject=title, why="", state="saved",
+                      **({} if row["reply_to"] else {"to_addrs": ", ".join(tos + ccs)}))
         self.log(f"{person} changed a draft in {row['box']}" + (" (its waiting send was cancelled)" if cancelled else ""))
         return {**self.draft_view(person, key), "cancelled_send": cancelled}
 
@@ -2194,7 +2315,11 @@ def make_handler(svc: Service):
                      "inbox": lambda: svc.inbox_view(person),
                      "read": lambda: svc.conversation(person, req.get("id")),
                      "view": lambda: svc.draft_view(person, key),
-                     "edit": lambda: svc.draft_edit(person, key, req.get("version"), req.get("subject"), req.get("text")),
+                     "edit": lambda: svc.draft_edit(person, key, req.get("version"), req.get("subject"), req.get("text"),
+                                                    req.get("to"), req.get("cc")),
+                     "search": lambda: svc.search(person, req.get("q")),
+                     "write": lambda: svc.draft_write(person, req.get("id"), req.get("text"), req.get("subject"),
+                                                      req.get("to"), req.get("cc"), req.get("inbox"), req.get("reply_all")),
                      "discard": lambda: svc.draft_discard(person, key),
                      "send": lambda: svc.draft_send(person, key, req.get("version"), req.get("confirm_outside"),
                                                     req.get("wait")),

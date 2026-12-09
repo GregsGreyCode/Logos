@@ -268,6 +268,15 @@ it, not the agent's instructions.
   and `conversation`), asked as the signed-in person with their own token, from the service's copy of their own
   mailboxes only. Private senders are not in that copy, so they are not here either.
 
+- **Second pass (9 Dec)**: a search of the copy (`GET /api/v2/mail/search?q=`, received and sent); unread
+  conversations marked (as the mailbox had them at the last sync; opening one here does not mark it read there);
+  links in an email can be pressed; "Show quoted text" shows the whole email; **New email** and "Write it yourself"
+  save a draft the person wrote (`POST /api/v2/mail/outbox`, the service's `draft_write`: needs a login that may
+  write, not the agent's drafts switch); and To and Cc can be changed in the draft editor (`PUT …/outbox/{key}`
+  with `to`, `cc`). Someone added to a reply who is not in the conversation is still asked about once more at Send.
+  With nothing in *Needs you*, no email is opened by itself.
+- **Not yet**: formatted (HTML) emails and pictures, opening attachments, archive and delete, marking read.
+
 Other kinds of messages can join the list later. The inboxes and their switches stay in Settings › Email.
 
 ## Connecting a mailbox

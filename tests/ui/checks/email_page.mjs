@@ -23,22 +23,30 @@ for (const [label, opts] of sizes) {
   };
   const C = [
     { id: 'aaaa0001:m1', from: 'Sam Carter', subject: 'Dinner on Friday', date: '2026-12-08T18:00:00Z', inbox: 'alex@gmail.example', snippet: 'We thought the new place by the river.', suggestion: 'reply', count: 2, draft: 'k1' },
-    { id: 'aaaa0001:m2', from: 'Robin', subject: 'Keys for the weekend', date: '2026-12-08T12:00:00Z', inbox: 'alex@gmail.example', snippet: 'Could you leave the keys with me?', suggestion: 'maybe', count: 1, draft: '' },
+    { id: 'aaaa0001:m2', from: 'Robin', subject: 'Keys for the weekend', date: '2026-12-08T12:00:00Z', inbox: 'alex@gmail.example', snippet: 'Could you leave the keys with me?', suggestion: 'maybe', count: 1, draft: '', unread: true },
     { id: 'aaaa0001:m4', from: 'Pat', subject: 'The invoice', date: '2026-12-08T10:00:00Z', inbox: 'alex@gmail.example', snippet: 'Could you send it again?', suggestion: 'reply', count: 1, draft: 'k3' },
     { id: 'aaaa0001:m3', from: 'Parcel Service', subject: 'Your parcel is on its way', date: '2026-12-07T09:00:00Z', inbox: 'alex@gmail.example', snippet: 'Expected Thursday.', suggestion: 'no', count: 1, draft: '' }];
   const M = { m1: [{ id: 'a', date: '2026-12-07T10:00:00Z', mine: true, from: 'Alex', address: 'alex@gmail.example', to: 'sam@example.org', cc: '', text: 'Where were you thinking?', attachments: '' },
-                   { id: 'b', date: '2026-12-08T18:00:00Z', mine: false, from: 'Sam Carter', address: 'sam@example.org', to: 'alex@gmail.example', cc: '', text: 'We thought the new place by the river.\n\nSam', attachments: 'menu.pdf' }],
+                   { id: 'b', date: '2026-12-08T18:00:00Z', mine: false, from: 'Sam Carter', address: 'sam@example.org', to: 'alex@gmail.example', cc: '', text: 'We thought the new place by the river: https://example.org/menu.\n\nSam', whole: 'We thought the new place by the river: https://example.org/menu.\n\nSam\n\nOn Monday Alex wrote:\n> Where were you thinking?', attachments: 'menu.pdf' }],
               m2: [{ id: 'c', date: '2026-12-08T12:00:00Z', mine: false, from: 'Robin', address: 'robin@example.org', to: 'alex@gmail.example', cc: '', text: 'Could you leave the keys with me?', attachments: '' }] };
-  const sends = [];
+  const sends = [], wrote = [], edits = []; let empty = false;
   await page.route('**/api/v2/mail**', async (route) => {
     const r = route.request(), u = new URL(r.url());
+    if (u.pathname.endsWith('/mail/search')) return route.fulfill({ json: { conversations: /keys/i.test(u.searchParams.get('q')) ? [{ ...C[1], suggestion: 'no', unread: false }] : [] } });
+    if (u.pathname.endsWith('/mail/inbox') && empty) return route.fulfill({ json: { mailboxes: 1, conversations: [C[3]] } });
     if (u.pathname.endsWith('/mail/inbox')) return route.fulfill({ json: { mailboxes: 1, conversations: C.map((c) => ({ ...c, draft: c.draft && ['saved', 'waiting'].includes(D[c.draft].state) ? c.draft : '' })) } });
     const cm = u.pathname.match(/\/mail\/inbox\/(.+)$/);
     if (cm) { const id = decodeURIComponent(cm[1]), c = C.find((x) => x.id === id), k = id.split(':')[1];
-      return c && M[k] ? route.fulfill({ json: { id, subject: c.subject, inbox: c.inbox, draft: c.draft, messages: M[k] } }) : route.fulfill({ status: 409, json: { error: 'refused', code: 'gone', message: 'That email is no longer in Logos\'s copy of your mailbox.' } }); }
+      return c && M[k] ? route.fulfill({ json: { id, subject: c.subject, inbox: c.inbox, draft: c.draft && ['saved', 'waiting'].includes(D[c.draft].state) ? c.draft : '', messages: M[k], can_write: true } }) : route.fulfill({ status: 409, json: { error: 'refused', code: 'gone', message: 'That email is no longer in Logos\'s copy of your mailbox.' } }); }
     const m = u.pathname.match(/\/mail\/outbox(?:\/([^/]+))?(?:\/(send|undo|now))?$/);
     if (!m) return route.fulfill({ json: S });
     const [, key, act] = m;
+    const body = r.postData() ? JSON.parse(r.postData()) : null;
+    if (!key && r.method() === 'POST') { wrote.push(body); const k = `w${wrote.length}`;
+      D[k] = { to: body.to || 'robin@example.org', subject: body.subject || 'Re: Keys for the weekend', state: 'saved', saved: '2026-12-09T09:00:00Z', text: body.text, new_email: !body.id };
+      return route.fulfill({ json: { key: k } }); }
+    if (!key && empty) return route.fulfill({ json: { drafts: [] } });
+    if (key && !act && r.method() === 'PUT') { edits.push(body); if (body.to) D[key].to = body.to; D[key].text = body.text; }
     if (!key) return route.fulfill({ json: { drafts: Object.entries(D).map(([k, d]) => ({ key: k, inbox: 'alex@gmail.example', ...d })) } });
     if (!act) return route.fulfill({ json: { key, ...D[key], to: [D[key].to], cc: [], bcc: [], version: 'v1', inbox: 'alex@gmail.example', kind: 'gmail', can_send: true, outside: [], undo_s: D[key].state === 'waiting' ? 300 : 0 } });
     if (act === 'send') {
@@ -57,10 +65,14 @@ for (const [label, opts] of sizes) {
   ok(/Sam Carter/.test(await first.textContent()) && /We thought the new place/.test(await first.textContent()) && /Draft ready/.test(await first.textContent()), `${label}: a row says who, the subject, how it starts and that a draft is ready`);
   ok(/New email ready/.test(await page.locator('[data-draft="k2"]').textContent()) && /May need a reply/.test(await page.locator('[data-item="c/aaaa0001:m2"]').textContent()), `${label}: a new email and a "may need a reply" say so`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
+  ok(await page.locator('.em-item.unread').count() === 1 && await page.locator('[data-item="c/aaaa0001:m2"] .em-dot').count() === 1, `${label}: an unread one is marked`);
   // Open the conversation: the emails as they read, the draft under them.
   if (phone) { ok(await page.locator('.em-read').count() === 0, 'phone: the list alone first'); await press(first.locator('.em-open')); }
   await page.waitForSelector('.em-read .em-msg');
   ok(await page.locator('.em-read .em-msg').count() === 2 && await page.locator('.em-read .em-msg[open] .em-text').innerText().then((t) => /new place by the river/.test(t)), `${label}: the conversation opens: its emails, the newest one open to read`);
+  ok(await page.locator('.em-msg[open] .em-text a[href="https://example.org/menu"][target="_blank"][rel~="noopener"]').count() === 1, `${label}: a link in an email can be pressed (the full stop after it left out)`);
+  await press(page.locator('.em-msg[open] .em-whole'));
+  ok(/On Monday Alex wrote/.test(await page.locator('.em-msg[open] .em-text').innerText()), `${label}: "Show quoted text" shows the whole email`);
   ok(/menu\.pdf/.test(await page.locator('.em-read .em-att').textContent()) && await page.locator('.em-msg.mine').count() === 1, `${label}: your own email is marked, an attachment is named`);
   await page.waitForSelector('.em-read .em-reply #mail-draft-text');
   ok(await page.locator('#mail-draft-text').inputValue() === 'Yes, Friday at seven works.' && await page.locator('.em-reply .mail-draft-send').isVisible(), `${label}: the draft that answers it is under it, with Send`);
@@ -90,6 +102,37 @@ for (const [label, opts] of sizes) {
   await press(page.locator('.em-reply .mail-draft-undo'));
   await page.waitForFunction(() => /still in your Drafts/.test((document.querySelector('.mail-draft-msg') || {}).textContent || ''));
   ok(D.k1.state === 'saved', `${label}: Undo, from the conversation, brings it back`);
+  // Search, over the mailbox's copy.
+  if (phone) { await press(page.locator('.em-back')); await page.waitForSelector('.em-item'); }
+  await page.locator('.em-search-in').fill('keys');
+  await page.waitForFunction(() => document.querySelectorAll('.em-item').length === 1 && /Robin/.test(document.querySelector('.em-list').textContent));
+  ok(await page.locator('.em-tabs').isHidden(), `${label}: search lists what was found`);
+  await page.locator('.em-search-in').fill('zzz');
+  await page.waitForFunction(() => /Nothing found/.test(document.querySelector('.em-list').textContent));
+  await page.locator('.em-search-in').fill('');
+  await page.waitForFunction(() => document.querySelectorAll('.em-item').length === 4);
+  // Write the reply yourself.
+  await press(page.locator('[data-item="c/aaaa0001:m2"] .em-open'));
+  await page.waitForSelector('.em-own-go');
+  await press(page.locator('.em-own-go'));
+  await page.locator('.em-own-text').fill('Yes, I will leave them with you.');
+  await press(page.locator('.em-own .em-save'));
+  await page.waitForFunction(() => document.querySelector('.em-own-go'));
+  ok(wrote.length === 1 && wrote[0].id === 'aaaa0001:m2' && wrote[0].text === 'Yes, I will leave them with you.', `${label}: "Write it yourself" saves your own reply as a draft`);
+  // A new email, and who it goes to changed in the editor.
+  if (phone) { await press(page.locator('.em-back')); await page.waitForSelector('.em-item'); }
+  await press(page.locator('.em-new'));
+  await page.waitForSelector('.em-compose');
+  await page.locator('#em-to').fill('clerk@council.example'); await page.locator('#em-subject').fill('Street lights'); await page.locator('#em-text').fill('Two are out.');
+  await press(page.locator('.em-compose .em-save'));
+  await page.waitForSelector('.em-reply #mail-draft-to');
+  ok(wrote.length === 2 && wrote[1].to === 'clerk@council.example' && wrote[1].subject === 'Street lights' && wrote[1].inbox === 'alex@gmail.example'
+    && await page.locator('#mail-draft-to').inputValue() === 'clerk@council.example' && await page.locator('.em-reply .mail-draft-send').isVisible(), `${label}: New email: written, saved as a draft, then shown with Send`);
+  ok(await page.locator('.mail-draft-save').isDisabled(), `${label}: Save changes waits for a change`);
+  await page.locator('#mail-draft-to').fill('clerk@council.example, mayor@council.example');
+  await press(page.locator('.mail-draft-save'));
+  await page.waitForFunction(() => /Saved/.test((document.querySelector('.mail-draft-msg') || {}).textContent || ''));
+  ok(edits.length === 1 && edits[0].to === 'clerk@council.example, mayor@council.example' && edits[0].cc === '', `${label}: who it goes to can be changed in the draft`);
   // The agent is asked in its chat.
   if (phone) { await press(page.locator('.em-back')); await page.waitForSelector('.em-item'); }
   await press(page.locator('[data-item="c/aaaa0001:m2"] .em-open'));
@@ -100,6 +143,13 @@ for (const [label, opts] of sizes) {
   const asked = await page.evaluate(() => sessionStorage.getItem('logos-ask') || '');
   ok(true, `${label}: "Draft a reply" goes to the agent's chat`);
   if (!phone) {
+    empty = true;
+    await page.goto(`${BASE}/#/home`); await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-none');
+    await page.waitForTimeout(1500);                   // the fresh answer is in
+    ok(/Nothing needs you/.test(await page.locator('.em-read').textContent()) && await page.locator('.em-read .em-msg').count() === 0, 'desktop: with nothing needing you, no email is opened by itself');
+    await press(page.locator('.em-tab[data-tab="inbox"]'));
+    await page.waitForSelector('.em-read .em-head');
+    ok(/Your parcel/.test(await page.locator('.em-read').textContent()), 'desktop: Inbox, chosen, shows its first');
     await page.goto(`${BASE}/#/home`); await page.waitForTimeout(600);
     ok(await page.locator('.nav-links a[data-view="email"] .beta-tag').isVisible(), 'desktop: Email is in the side menu, marked Beta');
   }

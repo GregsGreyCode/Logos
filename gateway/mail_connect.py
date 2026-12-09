@@ -545,9 +545,9 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
     """Always as the signed-in person themselves: there is no way to name anyone else."""
     person = _user(request)["username"]
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
-    if op not in ("view", "inbox", "read"):        # a list is fresh news too; a change makes the Notifications' copy stale
+    if op not in ("view", "inbox", "read", "search"):        # a list is fresh news too; a change makes the Notifications' copy stale
         request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
-    if op in ("send", "send_now", "discard", "undo", "edit"):
+    if op in ("send", "send_now", "discard", "undo", "edit", "write"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
     return web.json_response(out, status=status if status in (200, 400, 409, 503) else 502)
 
@@ -576,8 +576,21 @@ async def handle_outbox_one(request: web.Request) -> web.Response:
 async def handle_outbox_edit(request: web.Request) -> web.Response:
     """PUT /api/v2/mail/outbox/{key} {version, subject, text}: change its subject and text."""
     b = await _body(request)
+    more = {"to": b.get("to"), "cc": b.get("cc")} if "to" in b else {}       # who it goes to, when the person changed it
     return await _drafts_call(request, "edit", key=request.match_info["key"], version=b.get("version"),
-                              subject=b.get("subject"), text=b.get("text"))
+                              subject=b.get("subject"), text=b.get("text"), **more)
+
+
+async def handle_search(request: web.Request) -> web.Response:
+    """GET /api/v2/mail/search?q=: your own search of your mailboxes' copy (received and sent)."""
+    return await _drafts_call(request, "search", q=str(request.query.get("q") or "")[:200])
+
+
+async def handle_write(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/outbox {id?, text, subject?, to?, cc?, inbox?, reply_all?}: a draft you write yourself: a
+    reply to email ``id``, or a new email. Saved in your Drafts; sending is the same Send as for any draft."""
+    b = await _body(request)
+    return await _drafts_call(request, "write", **{k: b.get(k) for k in ("id", "text", "subject", "to", "cc", "inbox", "reply_all")})
 
 
 async def handle_outbox_discard(request: web.Request) -> web.Response:
@@ -633,6 +646,8 @@ def register(app: web.Application) -> None:
     app.router.add_put("/api/v2/mail/drafts", require_csrf(handle_drafts))
     app.router.add_get("/api/v2/mail/outbox", handle_outbox)
     app.router.add_get("/api/v2/mail/inbox", handle_inbox)
+    app.router.add_get("/api/v2/mail/search", handle_search)
+    app.router.add_post("/api/v2/mail/outbox", handle_write)
     app.router.add_get("/api/v2/mail/inbox/{id}", handle_conversation)
     app.router.add_get("/api/v2/mail/outbox/{key}", handle_outbox_one)
     app.router.add_put("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_edit))

@@ -104,7 +104,12 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
     const subject = h('input', { type: 'text', id: 'mail-draft-subject', value: v.subject || '', maxlength: '300', autocomplete: 'off' });
     const text = h('textarea', { id: 'mail-draft-text', rows: '9', spellcheck: 'true' });
     text.value = v.text || '';
-    const changed = () => subject.value.trim() !== (v.subject || '').trim() || text.value.trim() !== (v.text || '').trim();
+    // Who it goes to (9 Dec: changeable here): addresses with commas between. Bcc stays as the mail app has it.
+    const toIn = h('input', { type: 'text', id: 'mail-draft-to', class: 'mail-draft-people', value: (v.to || []).join(', '), autocomplete: 'off', inputmode: 'email', autocapitalize: 'off', spellcheck: 'false' });
+    const ccIn = h('input', { type: 'text', id: 'mail-draft-cc', class: 'mail-draft-people', value: (v.cc || []).join(', '), autocomplete: 'off', inputmode: 'email', autocapitalize: 'off', spellcheck: 'false' });
+    const tidy = (x) => x.split(/[,;]/).map((a) => a.trim().toLowerCase()).filter(Boolean).join(',');
+    const peopleChanged = () => tidy(toIn.value) !== tidy((v.to || []).join(',')) || tidy(ccIn.value) !== tidy((v.cc || []).join(','));
+    const changed = () => peopleChanged() || subject.value.trim() !== (v.subject || '').trim() || text.value.trim() !== (v.text || '').trim();
     const outside = (v.outside || []).length
       ? h('p', { class: 'mail-draft-outside', role: 'note' }, `${v.new_email ? 'Never written to or heard from in this inbox' : 'Not in the conversation'}: ${v.outside.join(', ')}. Logos asks once more before sending to them.`) : null;
     const send = h('button', { type: 'button', class: 'btn mail-draft-send' }, 'Send');
@@ -113,8 +118,8 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
     const undo = h('button', { type: 'button', class: 'btn mail-draft-undo' }, 'Undo');
     const sendNow = h('button', { type: 'button', class: 'btn mail-draft-now' }, 'Send now');
     const actions = h('div', { class: 'mail-draft-actions' }, discard, save, send);
-    const busy = (on) => { for (const b of [send, discard, save]) b.disabled = on; if (!on) save.disabled = !changed(); subject.disabled = text.disabled = on; };
-    for (const f of [subject, text]) f.addEventListener('input', () => { save.disabled = !changed(); });
+    const busy = (on) => { for (const b of [send, discard, save]) b.disabled = on; if (!on) save.disabled = !changed(); subject.disabled = text.disabled = toIn.disabled = ccIn.disabled = on; };
+    for (const f of [subject, text, toIn, ccIn]) f.addEventListener('input', () => { save.disabled = !changed(); });
 
     const cannot = !v.can_send;
     const m = boxes.find((x) => x.address === v.inbox);
@@ -134,7 +139,8 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
     };
     async function saveNow() {
       if (!text.value.trim()) { msg.textContent = 'The draft has no text.'; return null; }
-      const r = await call(`/${encodeURIComponent(key)}`, 'PUT', { version: v.version, subject: subject.value, text: text.value });
+      const r = await call(`/${encodeURIComponent(key)}`, 'PUT', { version: v.version, subject: subject.value, text: text.value,
+        ...(peopleChanged() ? { to: toIn.value, cc: ccIn.value } : {}) });
       if (closed) return null;
       if (!r || !r.ok) { await refused(r); return null; }
       return r.json();
@@ -229,13 +235,14 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
     }
 
     body.replaceChildren(...[
-      line('From', v.inbox, 'mail-draft-from'), line('To', (v.to || []).join(', ') || 'nobody yet', 'mail-draft-to'),
-      line('Cc', (v.cc || []).join(', '), 'mail-draft-cc'), line('Bcc', (v.bcc || []).join(', '), 'mail-draft-bcc'),
+      line('From', v.inbox, 'mail-draft-from'),
+      h('div', { class: 'mail-draft-who mail-draft-to' }, h('label', { class: 'when', for: 'mail-draft-to' }, 'To'), toIn),
+      h('div', { class: 'mail-draft-who mail-draft-cc' }, h('label', { class: 'when', for: 'mail-draft-cc' }, 'Cc'), ccIn),
+      line('Bcc', (v.bcc || []).join(', '), 'mail-draft-bcc'),
       v.replying_to ? line('Replying to', `${v.replying_to.from || v.replying_to.address}: ${v.replying_to.subject || '(no subject)'}${saved(v.replying_to.date) ? `, ${saved(v.replying_to.date)}` : ''}`, 'mail-draft-re') : null,
       outside,
       h('label', { class: 'mail-draft-label', for: 'mail-draft-subject' }, 'Subject'), subject,
       h('label', { class: 'mail-draft-label', for: 'mail-draft-text' }, v.new_email ? 'Your email' : 'Your reply'), text,
-      h('p', { class: 'when mail-draft-hint' }, 'To change who it goes to, open it in your mail app.'),
       reconnectNote, msg, actions].filter(Boolean));
     if (v.state === 'waiting') waiting(Number(v.undo_s) || 0);
     else if (v.state === 'sending') { busy(true); msg.textContent = 'Sending…'; settle(); }

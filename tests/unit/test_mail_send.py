@@ -53,6 +53,13 @@ class Graph:
                                 "text": ""}
             return 201, json.dumps({"id": did, "subject": "RE: Giving notice",
                                     "toRecipients": [{"emailAddress": {"address": "clerk@council.example"}}]}).encode()
+        if method == "POST" and url.endswith("/me/messages"):            # a new email
+            self.n += 1
+            did, new = f"DRAFT{self.n}", json.loads(body)
+            who = lambda k: [r["emailAddress"]["address"] for r in new.get(k) or []]
+            self.drafts[did] = {"to": who("toRecipients"), "cc": who("ccRecipients"), "bcc": [], "subject": new["subject"],
+                                "text": ms.plain(new["body"]["content"])}
+            return 201, json.dumps({"id": did, "subject": new["subject"]}).encode()
         did = re.search(r"/me/messages/([^/?]+)", url).group(1)
         if did not in self.drafts:
             return 404, b"{}"
@@ -72,6 +79,9 @@ class Graph:
                 d["subject"] = change["subject"]
             if "body" in change:
                 d["text"] = ms.plain(change["body"]["content"])
+            for k, f in (("toRecipients", "to"), ("ccRecipients", "cc")):
+                if k in change:
+                    d[f] = [r["emailAddress"]["address"] for r in change[k]]
             return 200, json.dumps({"id": did, "subject": d["subject"]}).encode()
         if method == "DELETE":
             assert headers["Authorization"] == "Bearer W"
@@ -345,11 +355,58 @@ def test_edit_changes_subject_and_text_only_with_the_version_shown(svc):
     assert e.value.code == "changed"
     new = svc.draft_edit("alex", key, view["version"], "Re: Notice", "Both passports, yes.")
     assert (new["subject"], new["text"]) == ("Re: Notice", "Both passports, yes.") and new["version"] != view["version"]
-    assert new["to"] == view["to"]                                    # recipients are not changed from here
+    assert new["to"] == view["to"]                                    # recipients stay unless given
     with pytest.raises(ms.Refused, match="no text"):
         svc.draft_edit("alex", key, new["version"], "S", "  ")
     with pytest.raises(ms.Refused, match="too long"):
         svc.draft_edit("alex", key, new["version"], "S", "x" * (ms.DRAFT_MAX + 1))
+
+
+def test_the_person_changes_who_it_goes_to_and_is_still_asked_about_someone_new(svc):
+    key = saved(svc)
+    view = svc.draft_view("alex", key)
+    with pytest.raises(ms.Refused, match="not an email address"):
+        svc.draft_edit("alex", key, view["version"], "S", "T", "the council", "")
+    with pytest.raises(ms.Refused, match="Say who it goes to"):
+        svc.draft_edit("alex", key, view["version"], "S", "T", "", "")
+    new = svc.draft_edit("alex", key, view["version"], "Re: Notice", "Yes.", "clerk@council.example, Sam <sam@new.example>", "pat@new.example")
+    assert new["to"] == ["clerk@council.example", "sam@new.example"] and new["cc"] == ["pat@new.example"]
+    assert new["outside"] == ["sam@new.example", "pat@new.example"]        # not in the conversation: asked once more
+    with pytest.raises(ms.Refused) as e:
+        svc.draft_send("alex", key, new["version"])
+    assert e.value.code == "confirm_outside" and not svc.http.sent
+
+
+def test_the_person_writes_a_reply_and_a_new_email_themselves(svc):
+    key = svc.draft_write("alex", f"{G}:o:2", "Both, yes.\nAlex")["key"]
+    view = svc.draft_view("alex", key)
+    assert view["to"] == ["clerk@council.example"] and view["new_email"] is False and view["replying_to"]["subject"] == "Giving notice"
+    assert svc.conversation("alex", f"{G}:o:2")["draft"] == key
+    new = svc.draft_write("alex", "", "Good afternoon.", subject="Bins", to="clerk@council.example", cc="sam@new.example")["key"]
+    v = svc.draft_view("alex", new)
+    assert v["new_email"] and v["to"] == ["clerk@council.example"] and v["cc"] == ["sam@new.example"] and v["text"] == "Good afternoon."
+    assert v["outside"] == ["sam@new.example"]
+    assert {d["key"]: d["agent"] for d in svc.drafts_list("alex")["drafts"]} == {key: "", new: ""}
+    assert not svc.http.sent                                             # written, never sent
+    for kw, words in (({"text": " "}, "no text"), ({"text": "x", "to": "a@b.example"}, "needs a subject"),
+                      ({"text": "x", "subject": "S"}, "Say who"), ({"text": "x", "id": f"{B}:g:inbox:21"}, "no longer in")):
+        with pytest.raises(ms.Refused, match=words):
+            svc.draft_write("alex", kw.get("id", ""), kw["text"], subject=kw.get("subject", ""), to=kw.get("to", ""))
+    svc.mailboxes[G]["write"] = False
+    with pytest.raises(ms.Refused, match="reading only"):
+        svc.draft_write("alex", f"{G}:o:2", "x")
+
+
+def test_the_persons_search_and_unread(svc):
+    svc.store.put([{**row("o:30", thread="t30", frm="sam@example.org", subject="Skiing in March", body="Shall we book the chalet?",
+                          to="alex@hotmail.example", hours=2), "person": "alex", "box": G, "unread": True}])
+    found = svc.search("alex", "chalet")["conversations"]
+    assert [c["id"] for c in found] == [f"{G}:o:30"] and found[0]["snippet"].startswith("Shall we book")
+    assert svc.search("robin", "chalet") == {"conversations": []} and svc.search("alex", " ") == {"conversations": []}
+    mine = {c["id"]: c["unread"] for c in svc.inbox_view("alex")["conversations"]}
+    assert mine[f"{G}:o:30"] is True
+    svc.store.execute("UPDATE messages SET unread = 0 WHERE id = 'o:30'")
+    assert {c["id"]: c["unread"] for c in svc.inbox_view("alex")["conversations"]}[f"{G}:o:30"] is False
 
 
 def test_discard_deletes_it_and_a_waiting_one_is_not_sent(svc):

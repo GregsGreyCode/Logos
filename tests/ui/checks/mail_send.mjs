@@ -82,7 +82,7 @@ for (const [label, opts] of sizes) {
   // Open one: what it says, who to, what it answers.
   await press(rows.nth(0).locator('.st-open')); await page.waitForTimeout(600);
   const sheetText = await page.locator('.mail-draft').textContent();
-  ok(/From alex@gmail\.example/.test(sheetText) && /To sam@example\.org/.test(sheetText) && /Replying to Sam: Dinner on Friday/.test(sheetText), `${label}: the sheet shows the mailbox, who it goes to and the email it answers`);
+  ok(/From alex@gmail\.example/.test(sheetText) && await page.locator('#mail-draft-to').inputValue() === 'sam@example.org' && /Replying to Sam: Dinner on Friday/.test(sheetText), `${label}: the sheet shows the mailbox, who it goes to and the email it answers`);
   ok(!/null|undefined/.test(sheetText), `${label}: no stray "null" in the sheet`);
   ok(await page.locator('#mail-draft-subject').inputValue() === 'Re: Dinner on Friday' && (await page.locator('#mail-draft-text').inputValue()).startsWith('Yes, Friday works.'), `${label}: and the subject and text, in fields`);
   ok(await page.locator('.mail-draft-save').isDisabled() && await page.locator('.mail-draft-send').isEnabled(), `${label}: Save changes is greyed until something changed; Send is there`);

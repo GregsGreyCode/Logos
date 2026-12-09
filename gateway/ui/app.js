@@ -288,6 +288,7 @@ async function route() {
   const centred = name === 'home' ? new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: innerWidth < 390 ? 'short' : 'long' })
     : name === 'chat' && !rest[0] ? 'Agents' : name === 'noticeboard' ? 'Notifications' : !inAgent && NAMES[name] ? NAMES[name] : null;
   document.getElementById('screen-name').textContent = centred !== null ? centred : tabbed ? '' : (NAMES[name] || '');
+  if (name === 'email') document.getElementById('screen-name').append(Object.assign(document.createElement('span'), { className: 'beta-tag', textContent: 'Beta' }));
   document.documentElement.classList.toggle('on-home', name === 'home');
   document.documentElement.classList.toggle('title-centred', centred !== null);
   document.documentElement.classList.toggle('screen-tabbed', tabbed);

@@ -416,3 +416,6 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 @media (min-width: 600px) {
   .settings-layout > .set-index { padding-right: 14px; margin-right: -14px; }
 }
+/* A draft's To and Cc, changeable (9 Dec): the name beside its field. */
+.mail-draft-who { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); align-items: center; gap: 8px; }
+.mail-draft .mail-draft-who input[type="text"] { min-height: 40px; padding: 6px 12px; }
