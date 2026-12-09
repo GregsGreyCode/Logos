@@ -1,0 +1,66 @@
+/* The first-run setup (onboarding.js; docs/onboarding.md): the whole screen, one column, its rows the Settings rows.
+   Everything is drawn from the look's own tokens (ground, surface, line, accent, radii, fonts), so it follows the look
+   and light or dark as they are chosen in its second step. */
+html.in-setup .topbar, html.in-setup .nav, html.in-setup .tabbar, html.in-setup .acct-corner, html.in-setup .ptr { display: none !important; }
+html.in-setup .main { display: block; padding-bottom: 0; }
+
+.setup { --st-row-pad: 12px; --st-row-min: 60px; min-height: 100vh; min-height: 100dvh; display: flex; justify-content: center; box-sizing: border-box;
+  padding: env(safe-area-inset-top) 0 0; }
+.setup-col { width: 100%; max-width: 560px; min-width: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: 0 16px; }
+
+/* The top: the Logos mark, how far along, Skip for now. */
+.setup-top { display: flex; align-items: center; gap: 14px; min-height: 56px; }
+.setup-logo { flex: none; }
+.setup-progress { flex: 1; min-width: 0; display: flex; gap: 5px; }
+.setup-progress span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.setup-progress span.done { background: color-mix(in srgb, var(--accent-text) 55%, var(--line)); }
+.setup-progress span.now { background: var(--accent-text); }
+.setup-skip { flex: none; min-height: 44px; min-width: 44px; padding: 0 2px; font-size: var(--t-md); white-space: nowrap; }
+
+/* The step. */
+.setup-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 18px 0 24px; }
+.setup-count { margin: 0; font-size: var(--t-xs); letter-spacing: 0.04em; text-transform: uppercase; }
+.setup-title { margin: -8px 0 4px; font-family: var(--font-display); font-size: 30px; line-height: 1.15; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.setup-title:focus, .setup-title:focus-visible { outline: none; }      /* focused by the page so it is read out: not a control */
+.setup-body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.setup-body > * { min-width: 0; }
+.setup-body .st-group > .st-list, .setup-body .setup-energy .st-list { padding: 0 14px; border: var(--card-border); border-radius: var(--r-card); background: var(--card-bg); box-shadow: var(--card-shadow); }
+.setup-body .st-group > .st-h { margin-bottom: 6px; }
+.setup-body .mine-preview { margin: 4px 0 14px; max-width: none; }
+.setup-body .st-group > .mine-preview { margin: 10px 0 0; background: var(--card-bg); }
+/* A row that opens a page (Connect, Done): its words wrap, and what it is set to stays on the right with the ›. */
+.setup-body .st-open { flex-wrap: nowrap; }
+.setup-body .st-open .st-text { flex: 1 1 0; min-width: 0; }
+.setup-body .st-open .st-short.st-clip { white-space: normal; }
+.setup-body .st-open .st-value { white-space: nowrap; max-width: none; }
+.setup-energy { display: flex; flex-direction: column; gap: 22px; }
+
+/* The agent's own mark, in its colour, over the first and the last step. */
+.setup-hero { display: flex; justify-content: center; padding: 14px 0 6px; }
+.setup-hero .agent-mark { --glyph: 72px; cursor: default; }
+.setup-hero .agent-mark .mark-label { opacity: 1; position: static; margin-top: 12px; }
+.setup-hero .agent-mark .mark-label > span { display: none; }      /* its name only: how it is doing belongs to Agents */
+.setup-tick { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 34px; }
+
+/* Back and Next: at the foot of the screen, under the thumb, whatever the step's length. */
+.setup-foot { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  margin: 0 -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--ground); border-top: 1px solid var(--line); }
+.setup-foot .btn { min-width: 112px; margin: 0; }
+.setup-foot .setup-next { margin-left: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-anim="off"]) .setup-main { animation: setup-in .22s ease-out; }
+}
+@keyframes setup-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* A computer: the column on a card in the middle of the window. The card keeps its size from step to step and a long
+   step scrolls inside it, so Back and Next never move. */
+@media (min-width: 600px) {
+  .setup { height: 100vh; height: 100dvh; min-height: 0; align-items: center; padding: 32px 16px; }
+  .setup-col { height: min(760px, 100%); padding: 8px 0 0; border: var(--card-border); border-radius: var(--r-sheet); background: var(--card-bg); box-shadow: var(--card-shadow); overflow: hidden; }
+  .setup-top { padding: 0 32px; flex: none; }
+  .setup-main { min-height: 0; overflow-y: auto; padding: 18px 32px 24px; }
+  .setup-body .st-group > .st-list, .setup-body .setup-energy .st-list { background: var(--ground); }
+  .setup-body .st-group > .mine-preview { background: var(--ground); }
+  .setup-foot { position: static; flex: none; margin: 0; padding: 16px 32px; background: none; }
+}

@@ -98,7 +98,7 @@ const say = async (note, p) => { note.textContent = (await p) ? 'Saved: it follo
 
 // One colour, as a row (3 Dec: rows of one shape): its name, one short line, and the colour now with ›, opening
 // a sheet of six tested swatches, any colour, and (for your own colours) back to the look's.
-function colourRow(name, help, list, value, onPick, resettable, usual = 'var(--accent)') {
+export function colourRow(name, help, list, value, onPick, resettable, usual = 'var(--accent)') {
   let now = value || '';
   const dot = h('span', { class: 'st-colour-dot', 'aria-hidden': 'true' });
   const words = (v) => (v ? 'Custom' : (resettable ? 'Look’s own' : 'Usual'));
@@ -119,29 +119,52 @@ function colourRow(name, help, list, value, onPick, resettable, usual = 'var(--a
   return setRow({ title: name, short: help, control: btn, cls: 'colour-row' });
 }
 
+// The rows below are also the steps of the first-run setup (onboarding.js, 9 Dec): each is made here once and used in
+// both places, so a choice made there is the same choice, kept the same way.
+// Your own two colours (Settings › Appearance › Colours).
+export function ownColourRows(note) {
+  const mine = myColours();
+  const pickMine = (key) => (c) => { setMine({ [key]: c }); say(note, setPref(key, c)); };
+  return [colourRow('Primary and glow', 'Buttons, links, the glow', SWATCHES.primary, mine.primary, pickMine('primary'), true),
+    colourRow('Attention', 'Anything waiting on you, and its badge', SWATCHES.attention, mine.attention, pickMine('attention'), true)];
+}
+// An agent's colour, the same for everyone: set by the people it belongs to.
+export function agentColourRow(a, note, title = a.display_name) {
+  return colourRow(title, a.shared ? 'Shared: either of you can change it' : 'Everyone sees this colour', SWATCHES.agent, agentColour(a.name),
+    (c) => { setAgentColour(a.name, c); say(note, api(`/api/v2/agents/${a.name}/colour`, { method: 'PUT', body: { colour: c } }).then((r) => r.ok)); },
+    false, `var(--agent-${a.name}, var(--${a.name}, var(--accent)))`);
+}
+// Your own messages beside a page-style answer (9 Dec): the choice, and a small picture of the one chosen.
+export function yourMessages(note) {
+  const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': getPref('chat_mine', 'heading') },
+    h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a' }), h('span', { class: 'mp-a short' }));
+  const pick = (v) => { setChatMine(v); mineShow.dataset.mine = v; say(note, setPref('chat_mine', v)); };
+  return [setRow({ title: 'Your messages', short: 'In a chat with an agent.', cls: 'chat-mine-row',
+    control: choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pick,
+      options: [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
+        { value: 'accent', label: 'Colour', short: 'Your colour, solid' }, { value: 'tint', label: 'Tint', short: 'Your colour, faint' },
+        { value: 'outline', label: 'Outline', short: 'A line in your colour' }, { value: 'pill', label: 'Pill', short: 'Small and round' },
+        { value: 'bar', label: 'Bar', short: 'A line down the right' }, { value: 'note', label: 'Note', short: 'Grey italics, no box' },
+        { value: 'rule', label: 'Rule', short: 'A line under it, full width' }, { value: 'band', label: 'Band', short: 'A band across the page' },
+        { value: 'quote', label: 'Quote', short: 'On the left, a line beside it' }, { value: 'label', label: 'Label', short: 'On the left, under "You"' },
+        { value: 'bubble', label: 'Bubble', short: 'A box on the right' }] }) }),
+  mineShow];
+}
+
 function appearance() {
   const { looksBox, modeBox, note } = lookControls();
   const cNote = savedNote(), mNote = savedNote();
-  const mine = myColours();
-  const pickMine = (key) => (c) => { setMine({ [key]: c }); say(cNote, setPref(key, c)); };
   const agentsList = loading('rows', 2);
   // Agent colours: the same for everyone. You set those you may use (your own, the household's).
   getJSON('/api/v2/agents').then((d) => {
     // Agents you cannot recolour are not listed (9 Dec: "should we even mention it?"): nothing to choose there.
-    agentsList.replaceWith(...(d.agents || []).map((a) => colourRow(a.display_name,
-      a.shared ? 'Shared: either of you can change it' : 'Everyone sees this colour', SWATCHES.agent, agentColour(a.name),
-      (c) => { setAgentColour(a.name, c); say(cNote, api(`/api/v2/agents/${a.name}/colour`, { method: 'PUT', body: { colour: c } }).then((r) => r.ok)); },
-      false, `var(--agent-${a.name}, var(--${a.name}, var(--accent)))`)));
+    agentsList.replaceWith(...(d.agents || []).map((a) => agentColourRow(a, cNote)));
   }).catch(() => agentsList.replaceWith(setRow({ title: 'Agent colours', short: 'They could not be listed just now.' })));
   const motion = getPref('motion', 'calm'), names = getPref('names', 'always');
   const pickMotion = (v) => { setMotion(v, null); say(mNote, setPref('motion', v)); };
   const pickNames = (v) => { setMotion(null, v); say(mNote, setPref('names', v)); };
   const anim = getPref('animations', 'on');
   const pickAnim = (v) => { setAnimations(v); say(mNote, setPref('animations', v)); };
-  // Your own messages beside a page-style answer (9 Dec): three looks, with a small picture of the one chosen.
-  const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': getPref('chat_mine', 'heading') },
-    h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a' }), h('span', { class: 'mp-a short' }));
-  const pickMine2 = (v) => { setChatMine(v); mineShow.dataset.mine = v; say(mNote, setPref('chat_mine', v)); };
   const MOTION_SAYS = { full: 'The agents wander around the Agents screen, breathe, and cycle their colour while they think.',
     calm: 'The agents drift slowly and breathe gently.', still: 'The agents stay where they are and do not move.' };
   const ANIM_SAYS = { on: 'Screens slide in when you swipe, content fades in, and loading shows soft placeholders.',
@@ -152,21 +175,10 @@ function appearance() {
     // The looks stay pictures to choose from (3 Dec: "genuinely visual"), under the same heading as every group.
     h('section', { class: 'st-group look-group', 'aria-label': 'Look' }, h('h2', { class: 'st-h' }, 'Look'), looksBox, modeBox, note),
     group('Colours', { cls: 'colours-group', after: cNote },
-      colourRow('Primary and glow', 'Buttons, links, the glow', SWATCHES.primary, mine.primary, pickMine('primary'), true),
-      colourRow('Attention', 'Anything waiting on you, and its badge', SWATCHES.attention, mine.attention, pickMine('attention'), true),
+      ...ownColourRows(cNote),
       agentsList),
     // How your own messages look beside an agent's answer (9 Dec; answers are always laid out as a page now).
-    group('Chat', { cls: 'chat-style-group' },
-      setRow({ title: 'Your messages', short: 'In a chat with an agent.', cls: 'chat-mine-row',
-        control: choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pickMine2,
-          options: [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
-            { value: 'accent', label: 'Colour', short: 'Your colour, solid' }, { value: 'tint', label: 'Tint', short: 'Your colour, faint' },
-            { value: 'outline', label: 'Outline', short: 'A line in your colour' }, { value: 'pill', label: 'Pill', short: 'Small and round' },
-            { value: 'bar', label: 'Bar', short: 'A line down the right' }, { value: 'note', label: 'Note', short: 'Grey italics, no box' },
-            { value: 'rule', label: 'Rule', short: 'A line under it, full width' }, { value: 'band', label: 'Band', short: 'A band across the page' },
-            { value: 'quote', label: 'Quote', short: 'On the left, a line beside it' }, { value: 'label', label: 'Label', short: 'On the left, under "You"' },
-            { value: 'bubble', label: 'Bubble', short: 'A box on the right' }] }) }),
-      mineShow),
+    group('Chat', { cls: 'chat-style-group' }, ...yourMessages(mNote)),
     // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.
     group('Movement', { after: mNote },
       setRow({ title: 'Agent movement', short: 'On the Agents screen.', more: optionWords(MOTION_SAYS),
@@ -216,6 +228,15 @@ const optionWords = (says) => Object.entries(says).map(([k, t]) => h('p', {}, h(
 // computer's layout, or one of its own, the same switch as in Home's Edit (phone-layout.js); in words (5 Dec) "Same as
 // computer" or "Separate". Arrange Home opens Home in its Edit, in the group of the device you are on: Home's Edit
 // arranges the Home of this screen (a phone's, below PHONE_MAX; a computer's above), so it is not offered for the other.
+export function handRow(note) {
+  return setRow({ title: 'Phone hand', short: 'The side for thumb controls.',
+    more: optionWords({ right: 'A list’s handle, New list, the Calendar’s round Add and Home’s edit buttons are on the right.',
+      left: 'They are on the left, under your left thumb. Only on a phone: a computer keeps them where they are.' }),
+    control: choice({ name: 'hand', label: 'Phone hand', value: getPref('hand', 'right') === 'left' ? 'left' : 'right',
+      onPick: (v) => { setHand(v); say(note, setPref('hand', v)); },
+      options: [{ value: 'right', label: 'Right', short: 'Thumb controls on the right' },
+        { value: 'left', label: 'Left', short: 'Thumb controls on the left' }] }) });
+}
 function layoutPage(admin) {
   const note = savedNote();
   const pickLayout = (value) => say(note, setPhoneMode(value));
@@ -230,13 +251,7 @@ function layoutPage(admin) {
           { value: 'own', label: 'Separate', short: 'Arranged with Edit on Home, on the phone' }] }) }),
     onPhone ? arrange() : null,
     // Which hand holds the phone (5 Dec; after the Home rows, so Arrange Home stays under Phone layout): Left puts the thumb controls on the left (appearance.js setHand).
-    setRow({ title: 'Phone hand', short: 'The side for thumb controls.',
-      more: optionWords({ right: 'A list’s handle, New list, the Calendar’s round Add and Home’s edit buttons are on the right.',
-        left: 'They are on the left, under your left thumb. Only on a phone: a computer keeps them where they are.' }),
-      control: choice({ name: 'hand', label: 'Phone hand', value: getPref('hand', 'right') === 'left' ? 'left' : 'right',
-        onPick: (v) => { setHand(v); say(note, setPref('hand', v)); },
-        options: [{ value: 'right', label: 'Right', short: 'Thumb controls on the right' },
-          { value: 'left', label: 'Left', short: 'Thumb controls on the left' }] }) }),
+    handRow(note),
     ...plusRows(note),
     // F51: your phone's bottom bar, and (3 Dec) the side menu of a computer or tablet, each shown as it is (tab-bar-pick.js).
     tabBarRow(admin)),
@@ -249,9 +264,9 @@ function tips() {
   return [group('Tips', { after: note },
     actionRow({ title: 'First-visit tips', label: 'Show again',
       btnAttrs: { 'aria-label': 'Show the tips again' }, onClick: () => say(note, resetTips()) }),
-    // 9 Dec: the walk through a person's own choices (setup-tour.js), once more.
-    actionRow({ title: 'Set-up walkthrough', label: 'Go through it again',
-      btnAttrs: { 'aria-label': 'Go through the set-up walkthrough again' }, onClick: () => tour.start() }))];
+    // 9 Dec: the set-up, once more (onboarding.js, then the walk through these pages, setup-tour.js): from its first
+    // step, showing what is chosen now. It writes nothing unless a row is changed.
+    openRow({ title: 'Set up again', short: 'Your first steps, once more', href: '#/setup/welcome', cls: 'setup-again' }))];
 }
 
 // Prometheus (F42, 23 Nov): off until switched on here. The token is shown once; only its hash is kept.
@@ -384,26 +399,33 @@ function speakerSpeed() {
 const MIN_PASSWORD = 10;
 
 // Your account (3 Dec: rows): the username, which never changes; the name and the password each open a small form.
-function account(state) {
-  const note = h('p', { class: 'result when', role: 'status' });
-  const send = async (body) => {
-    const r = await api('/users/me', { method: 'PATCH', body });
-    const out = await r.json().catch(() => ({}));
-    note.textContent = r.ok ? 'Saved.' : (out.message || out.error || 'Could not save.');
-    return r.ok;
-  };
+// Your name (also the first row of the first-run setup, onboarding.js): the value with ›, its field in a small form.
+// onSaved(name): told once it is kept.
+const sendAccount = async (body, note) => {
+  const r = await api('/users/me', { method: 'PATCH', body });
+  const out = await r.json().catch(() => ({}));
+  note.textContent = r.ok ? 'Saved.' : (out.message || out.error || 'Could not save.');
+  return r.ok;
+};
+export function nameRow(state, note, { title = 'Name', short = 'Your name in chats stays as it was.', onSaved = null } = {}) {
   const nameBtn = valueButton({ value: state.me.display_name || '', label: 'Name', cls: 'acc-name-pick', onOpen: () => {
     const name = h('input', { id: 'acc-name', type: 'text', value: state.me.display_name || '', autocomplete: 'name' });
     formSheet({ title: 'Your name', cls: 'acc-name-sheet', focus: name,
       body: h('div', { class: 'settings-form form st-form' }, h('label', { for: 'acc-name', class: 'field-label' }, 'Name'), name),
       onSave: async () => {
         const body = { display_name: name.value.trim() };
-        if (!await send(body)) return note.textContent;
+        if (!await sendAccount(body, note)) return note.textContent;
         state.me.display_name = body.display_name; nameBtn.setValue(body.display_name);
         for (const el of document.querySelectorAll('.who')) el.textContent = body.display_name;
+        if (onSaved) onSaved(body.display_name);
         return true;
       } });
   } });
+  return setRow({ title, short, control: nameBtn, cls: 'acc-name-row' });
+}
+function account(state) {
+  const note = h('p', { class: 'result when', role: 'status' });
+  const send = (body) => sendAccount(body, note);
   const passBtn = valueButton({ value: 'Change', label: 'Password', cls: 'acc-pass-pick', onOpen: () => {
     const cur = h('input', { id: 'acc-cur', type: 'password', autocomplete: 'current-password' });
     const next = h('input', { id: 'acc-new', type: 'password', autocomplete: 'new-password', placeholder: `At least ${MIN_PASSWORD} characters` });
@@ -429,7 +451,7 @@ function account(state) {
     .then((d) => { exportRow.hidden = !(d.can || d.job || (d.exports || []).length); }).catch(() => {});
   return [group('Your account', { after: note },
     setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
-    setRow({ title: 'Name', short: 'Your name in chats stays as it was.', control: nameBtn }),
+    nameRow(state, note),
     setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }),
     exportRow,
     whoSeesWhatLink())];
@@ -445,8 +467,11 @@ function chat() {
       control: choice({ name: 'panel', label: 'Chats panel', value: getPref('panel', 'slide'), onPick: (v) => saved(setPref('panel', v)),
         options: [{ value: 'slide', label: 'Slides away', short: 'Tucks away after a moment' }, { value: 'open', label: 'Stays open', short: 'Always beside the conversation' }] }) }),
     // "Show scheduled jobs" is gone (21 Nov): scheduled messages arrive in the chat itself now.
-    setRow({ title: 'Show thinking', short: 'The agent’s reasoning and tools, under its reply.', labelFor: 'set-thinking',
-      control: toggle({ id: 'set-thinking', label: 'Show thinking', checked: !!getPref('thinking', false), onChange: (on) => saved(setPref('thinking', on)) }) }))];
+    thinkingRow(note))];
+}
+export function thinkingRow(note) {
+  return setRow({ title: 'Show thinking', short: 'The agent’s reasoning and tools, under its reply.', labelFor: 'set-thinking',
+    control: toggle({ id: 'set-thinking', label: 'Show thinking', checked: !!getPref('thinking', false), onChange: (on) => say(note, setPref('thinking', on)) }) });
 }
 // M1: connect this browser as one of your Matrix devices, unlock it with the recovery key, and see
 // or sign out your devices. Two steps (21 Nov): password, then recovery key.
@@ -650,7 +675,9 @@ function matrix(state, redraw) {
 }
 // Phone notifications (F37): on or off for this device, a test, and your other devices that have them.
 // 3 Dec (one row shape): each a row; the page's explanation one line with More.
-function notifications(state, focus = '') {
+// This phone's alerts (Settings › Notifications › This phone; and a step of the first-run setup, onboarding.js): on or
+// off for this device, a test, the other devices, and what an alert shows.
+export function thisPhoneGroup(state) {
   const box = h('div', {}, loading('rows', 2));
   const msg = h('p', { class: 'when', role: 'status' });
   async function show() {
@@ -708,12 +735,15 @@ function notifications(state, focus = '') {
       onPick: (v) => { privacy.querySelector('.st-short').textContent = LOCK[v]; say(cNote, setPref('alerts', v)); },
       options: [{ value: 'who', label: 'Who wrote it', short: 'The sender, and an agent’s first words' }, { value: 'private', label: 'Nothing', short: 'Only “Logos · New message”' }] }) });
   show();
+  return group('This phone', { cls: 'notify-this-phone', list: box, after: [msg, cNote] });
+}
+function notifications(state, focus = '') {
   const settingsP = getJSON('/api/v2/notifications/settings');
   settingsP.catch(() => {});
   return [
     intro({ title: 'Notifications', short: 'Alert: also on your phone. Quiet: here only. Off: not shown.',
       more: 'Messages are end-to-end encrypted: an alert never has a person\'s words, only an agent\'s first words (see What an alert shows).' }),
-    group('This phone', { cls: 'notify-this-phone', list: box, after: [msg, cNote] }),
+    thisPhoneGroup(state),
     pauseSection(settingsP), onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
 }
 

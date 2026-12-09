@@ -16,7 +16,7 @@ import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
 import { installHint } from './calendar-app.js';
 import { movableAdd } from './add-move.js';
-import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySettings, saveEnergy, RULE_WORDS, TAG_WORDS, TAGS } from './energy.js';
+import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySettings, saveEnergy, RULE_WORDS, TAG_WORDS, TAGS, barRows, barAt, barShows, checkinRow } from './energy.js';
 
 const MIN = 60000;
 const VIEWS = [['month', 'Month'], ['list', 'List']];
@@ -895,7 +895,6 @@ export async function calendarView(root, rest, state) {
   // month itself (3 Dec: it read as a count of events).
   // 9 Dec: the bar counts outings against the week's budget, or the weekday evenings still free (each person's
   // choice); a week marked as time off is drawn hatched, with nothing counted.
-  const barShows = () => (getPref('energy_bar_shows', 'outings') === 'evenings' ? 'evenings' : 'outings');
   const weekSays = (w) => {
     if (!w) return null;
     if ((w.off_days || []).length === 7) return { fill: 0, cls: ' off', words: 'This week: time off, not counted' };
@@ -923,7 +922,6 @@ export async function calendarView(root, rest, state) {
       h('span', { class: 'en-strip-fill', style: `width:${Math.round(fill * 100)}%` }));
   };
   // Where the week's bar is drawn (9 Dec, each person's own): below the week (as it began), above it, or not at all.
-  const barAt = () => { const v = getPref('energy_bar', 'below'); return v === 'above' || v === 'off' ? v : 'below'; };
   async function calSettings() {
     const st = energy ? await energySettings(true) : null;
     const said = h('p', { class: 'when cal-set-said', role: 'status' });
@@ -941,14 +939,7 @@ export async function calendarView(root, rest, state) {
           onPick: (v) => put({ settings: { rules: { [k]: v === 'off' ? { on: false } : { on: true, n: Number(v) } } } }, `${w.name}: ${v === 'off' ? 'off' : w.unit(Number(v))}.`),
           options: [{ value: 'off', label: 'Off' }, ...nums.map((n) => ({ value: String(n), label: w.unit(n) }))] }) });
     };
-    const bar = setRow({ title: 'Energy bar', short: 'Each week’s line on the month.', cls: 'cal-set-bar',
-      control: choice({ name: 'cal-set-bar', id: 'cal-set-bar', label: 'Energy bar', value: barAt(),
-        onPick: (v) => { setPref('energy_bar', v); said.textContent = v === 'off' ? 'No bar on the month.' : `The bar is ${v} each week.`; draw(); },
-        options: [{ value: 'below', label: 'Below the week' }, { value: 'above', label: 'Above the week' }, { value: 'off', label: 'Hidden' }] }) });
-    const shows = setRow({ title: 'The bar counts', cls: 'cal-set-shows',
-      control: choice({ name: 'cal-set-shows', id: 'cal-set-shows', label: 'The bar counts', value: barShows(),
-        onPick: (v) => { setPref('energy_bar_shows', v); said.textContent = v === 'evenings' ? 'The bar counts free weekday evenings.' : 'The bar counts outings.'; draw(); },
-        options: [{ value: 'outings', label: 'Outings', short: 'Against your week’s budget' }, { value: 'evenings', label: 'Free evenings', short: 'Weekday evenings still free' }] }) });
+    const [bar, shows] = barRows({ said, redraw: draw });
     // Fewer outings while one of your own event types is on (9 Dec: days of lower energy, a busy spell at work).
     let during = st ? { ...(st.during || {}) } : {};
     const typeRows = ((st && st.types) || []).map((t) => setRow({ title: t.name, cls: 'cal-set-during', attrs: { 'data-type': t.key },
@@ -993,8 +984,7 @@ export async function calendarView(root, rest, state) {
       h('h2', { class: 'st-h' }, 'Days not counted'), offList);
     const close = sheet({ title: 'Calendar settings', body: h('div', { class: 'cal-settings st-form' },
       st && st.on ? group('Energy budget', { cls: 'cal-set-energy' }, bar, shows, ...Object.keys(RULE_WORDS).filter((k) => st.rules[k]).map((k) => rule(k)),
-        setRow({ title: 'Weekly check-in', labelFor: 'cal-set-checkin', short: 'Your agent asks on Mondays how last week felt.',
-          control: toggle({ id: 'cal-set-checkin', label: 'Weekly check-in', checked: !!st.checkin, onChange: (on) => put({ settings: { checkin: on } }, on ? 'Your agent asks on Mondays.' : 'No Monday question.') }) }),
+        checkinRow({ id: 'cal-set-checkin', checked: !!st.checkin, put }),
         openRow({ title: 'All energy settings', short: 'What each kind of plan costs you, and more', onOpen: () => { close(); location.hash = '#/settings/calendar'; } }))
         : group('Energy budget', { cls: 'cal-set-energy' }, openRow({ title: 'Energy budget', value: 'Off', short: 'The calendar says when plans pile up.', onOpen: () => { close(); location.hash = '#/settings/calendar'; } })),
       st && st.on ? duringGroup : '',

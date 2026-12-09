@@ -175,11 +175,16 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # Private requests at the speaker go to your own chat with Home (4 Dec; gateway/speaker_private.py): on unless off
          "speaker_private": ("on", "off"),
          # Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): "left" moves thumb controls to the left
-         "hand": ("right", "left")}
+         "hand": ("right", "left"),
+         # The first-run setup (9 Dec; gateway/ui/onboarding.js, docs/onboarding.md): "todo" is written when an account
+         # is first used (start_onboarding, below), so the page opens the setup by itself; "done" once its last step
+         # was reached, "skipped" after Skip for now. An account without it (everyone from before) is never sent there.
+         "onboarded": ("todo", "done", "skipped")}
 # ST2: your own colours, any "#rrggbb" (the page keeps text readable whatever is picked); "" = the look's own
 COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _CAL_KEY = re.compile(r"^[a-z0-9_-]{1,40}$")
+_STEP_KEY = re.compile(r"^[a-z]{1,20}$")
 _TIP_KEY = re.compile(r"^[a-z][A-Za-z0-9]{0,29}(\.[a-z0-9]{1,20})?$")
 
 
@@ -374,6 +379,10 @@ def _pref_ok(key: str, value: Any) -> bool:
         return shelf_ok(value)
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
+    if key == "onboard_step":
+        # The step of the first-run setup someone was on, to resume there. Any short name, not a fixed list: a page
+        # newer or older than this server must not have its step refused.
+        return isinstance(value, str) and bool(_STEP_KEY.match(value))
     from gateway import notify_prefs                # muting by kind (30 Nov)
     muting = notify_prefs.valid(key, value)
     if muting is not None:
@@ -389,6 +398,20 @@ def prefs_of(user_id: str) -> Dict[str, Any]:
     except ValueError:
         saved = {}
     return {k: v for k, v in (saved if isinstance(saved, dict) else {}).items() if _pref_ok(k, v)}
+
+
+def start_onboarding(user_id: str) -> bool:
+    """Mark an account as new, once: its first page opens the first-run setup (gateway/ui/onboarding.js). Called where an
+    account is first used (an accepted invitation, the first setup of a new Logos), never for an account that already has
+    an answer (todo, done or skipped). True when it was marked."""
+    if not user_id:
+        return False
+    raw = _raw_ui(str(user_id))
+    if "onboarded" in raw:
+        return False
+    raw["onboarded"] = "todo"
+    auth_db.update_user_settings(str(user_id), ui_prefs=json.dumps(raw, sort_keys=True))
+    return True
 
 
 def agent_colours() -> Dict[str, str]:

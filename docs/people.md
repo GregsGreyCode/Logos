@@ -19,6 +19,8 @@ Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `
 2. **They open the link and choose a password** (at least 10 characters). Their account becomes active and they are signed in.
    The same password makes their chat account (`@<username>:<server>`) and their calendar account, while they wait; it is
    not kept anywhere else. If one of those fails, the rest still happens and their page says what failed.
+   Their first screen is the first-run setup ([onboarding.md](onboarding.md)): their name, their agent's name and colour,
+   the look, alerts, layout.
 3. **In the background** (a minute or two):
    - their agent's definition is written from the template (below), outside the repo;
    - the agent gets its chat account, and a direct chat with the person, encrypted, is made from the agent's side: it shows

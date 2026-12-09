@@ -94,6 +94,7 @@ export function busy() {
   const a = document.activeElement;
   if (a && a !== document.body && (a.isContentEditable || a.matches('textarea, select, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]):not([type=color])'))) return true;
   if (document.documentElement.classList.contains('dialog-open')) return true;
+  if (document.documentElement.classList.contains('in-setup')) return true;      // the first-run setup (onboarding.js): after it
   return !!document.querySelector('.sheet:not([hidden]), .tip-card, .mx-view, [role="menu"]:not([hidden])');
 }
 

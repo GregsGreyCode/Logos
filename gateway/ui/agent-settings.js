@@ -40,6 +40,29 @@ function diffView(before, after) {
     ...out.map((r) => (r === '…' ? h('div', { class: 'diff-line skip' }, '…') : r)));
 }
 
+// One of an agent's names as a row (its page's Chat group; the first-run setup's "Your agent", onboarding.js): the value
+// with ›, its field in a form sheet whose Save keeps it at once. chat: the agent's settings' `chat` (changed here once
+// kept); put(body, row): the caller's save, true when kept (it says why not on the row); fresh(): `chat` after it.
+export function agentNameRow({ id, key, title, label, short, hint, locked, max, chat: c, put, fresh = () => ({}) }) {
+  const shown = () => (c[key].value || '—');
+  let row = null;
+  const btn = valueButton({ value: shown(), label, disabled: !!locked, cls: `${id}-open`, onOpen: () => {
+    const input = h('input', { type: 'text', id, maxlength: String(max), value: c[key].value, autocomplete: 'off' });
+    formSheet({ title, cls: `${id}-sheet`, focus: input,
+      body: h('div', { class: 'st-form' }, h('label', { for: id, class: 'field-label' }, label), input, hint ? h('p', { class: 'when' }, hint()) : null),
+      onSave: async ({ msg }) => {
+        if (!await put({ [key]: input.value }, row)) return (row.querySelector('.st-saved') || msg).textContent;
+        c[key] = fresh()[key] || { ...c[key], value: input.value.trim() };
+        btn.setValue(shown());
+        return true;
+      } });
+  } });
+  row = setRow({ title, short, keep: locked ? [locked] : [], control: btn, cls: `${id}-row` });
+  row.opener = btn;
+  if (locked) btn.dataset.off = '1';
+  return row;
+}
+
 export async function agentSettingsView(root, name) {
   let alive = true, running = false;
   let poll = null, hideDone = null;
@@ -283,25 +306,7 @@ export async function agentSettingsView(root, name) {
   // ── Chat ──────────────────────────────────────────────────────────────────────────────────
   const c = v.chat;
   // A name: the value with ›, its field in a form sheet (a dialog on a desktop) whose Save keeps it, at once.
-  const nameRow = ({ id, key, title, label, short, hint, locked, max }) => {
-    const shown = () => (c[key].value || '—');
-    let row = null;
-    const btn = valueButton({ value: shown(), label, disabled: !!locked, cls: `${id}-open`, onOpen: () => {
-      const input = h('input', { type: 'text', id, maxlength: String(max), value: c[key].value, autocomplete: 'off' });
-      formSheet({ title, cls: `${id}-sheet`, focus: input,
-        body: h('div', { class: 'st-form' }, h('label', { for: id, class: 'field-label' }, label), input, hint ? h('p', { class: 'when' }, hint()) : null),
-        onSave: async ({ msg }) => {
-          if (!await put({ [key]: input.value }, row)) return (row.querySelector('.st-saved') || msg).textContent;
-          c[key] = v.chat[key] || { ...c[key], value: input.value.trim() };
-          btn.setValue(shown());
-          return true;
-        } });
-    } });
-    row = setRow({ title, short, keep: locked ? [locked] : [], control: btn, cls: `${id}-row` });
-    row.opener = btn;
-    if (locked) btn.dataset.off = '1';
-    return row;
-  };
+  const nameRow = (o) => agentNameRow({ ...o, chat: c, put, fresh: () => v.chat });
   const nameR = nameRow({ id: 'chat-name', key: 'display_name', title: 'Name', label: 'Name', short: 'In Logos, and its name in chats.', max: 40,
     locked: c.display_name.locked, hint: () => `Default: ${c.display_name.default}.` });
   let echo = null, spkR = null;

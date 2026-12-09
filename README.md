@@ -349,7 +349,7 @@ trying new models, Prometheus and OTLP metrics, and self sign-up (nothing in the
 | Topic | Docs |
 | --- | --- |
 | Chat | [matrix.md](docs/matrix.md), [matrix-chat.md](docs/matrix-chat.md), [push.md](docs/push.md) |
-| People | [people.md](docs/people.md), [households.md](docs/households.md), [roles.md](docs/roles.md) (who can do what), [permissions.md](docs/permissions.md) (what each agent may do), [passkeys.md](docs/passkeys.md) (fingerprint or face sign-in), [app-lock.md](docs/app-lock.md) (lock Logos on a device), [agent-settings.md](docs/agent-settings.md), [agent-export.md](docs/agent-export.md) (take an agent to another Logos) |
+| People | [people.md](docs/people.md), [onboarding.md](docs/onboarding.md) (a new person's first-run setup), [households.md](docs/households.md), [roles.md](docs/roles.md) (who can do what), [permissions.md](docs/permissions.md) (what each agent may do), [passkeys.md](docs/passkeys.md) (fingerprint or face sign-in), [app-lock.md](docs/app-lock.md) (lock Logos on a device), [agent-settings.md](docs/agent-settings.md), [agent-export.md](docs/agent-export.md) (take an agent to another Logos) |
 | Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md), [try-household-flows.md](docs/try-household-flows.md) |
 | Memory | [vault.md](docs/vault.md), [skills.md](docs/skills.md) |
 | Agents together | [noticeboard.md](docs/noticeboard.md) |

@@ -381,6 +381,11 @@ async def handle_invite_accept(request: web.Request) -> web.Response:
     if not inv:
         return _refuse(GONE, 410, "invite_unusable")
     auth_db.update_user(user["id"], password_hash=hash_password(password), status="active")
+    try:                                                # their first page opens the first-run setup (docs/onboarding.md)
+        from gateway.dashboard_api import start_onboarding
+        start_onboarding(user["id"])
+    except Exception:                                   # never a reason to refuse the invitation
+        logger.info("invite: the first-run setup was not marked for a new account")
     auth_db.write_audit_log(user["id"], "invite_accepted", target_type="user", target_id=user["id"],
                             metadata={"username": user["username"]}, ip_address=request.remote)
     options = inv.get("options") or {}

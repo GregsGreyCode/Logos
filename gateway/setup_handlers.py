@@ -225,6 +225,14 @@ def complete_setup(admin_raw: object, second_raw: object = None) -> tuple[dict, 
             display_name=second["name"],
         )
 
+    # A new Logos: both open the first-run setup of the dashboard on their first page (docs/onboarding.md).
+    for new in (admin_user, second_user):
+        try:
+            from gateway.dashboard_api import start_onboarding
+            if new:
+                start_onboarding(new["id"])
+        except Exception:                               # never a reason to fail the setup
+            pass
     auth_db.mark_setup_completed()
     if _token_path:
         _token_path.unlink(missing_ok=True)

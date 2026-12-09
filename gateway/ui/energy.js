@@ -4,6 +4,7 @@
 // saving. Nothing is ever blocked: you decide. Everything goes through your own keys (gateway/home.py energy_call).
 import { h, api, getJSON, loading, ask } from './util.js';
 import { setRow, intro, group, actionRow, button, choice, toggle, blocks, slot } from './setting.js';
+import { getPref, setPref } from './prefs.js';
 
 const PATH = '/api/v2/me/energy';
 // The rules, in the order and words people see them; `at` says which side of the number the rule is on.
@@ -55,6 +56,44 @@ export const saveEnergy = save;
 
 const range = ([lo, hi]) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 
+// Rows made once and used in more than one place (9 Dec): Settings › Calendar, the Calendar's own settings sheet and
+// the first-run setup (onboarding.js). `put(payload, words)` is the caller's save (it says the words once kept).
+// Turning the budget on asks two questions first.
+export function energyQuestions(data, { put, cancel }) {
+  const lim = data.limits || {};
+  let week = data.rules.week.n, after = data.rules.recovery.on ? data.rules.recovery.n : 0;
+  const start = button('Start', () => put({ settings: { on: true, rules: { week: { on: true, n: week },
+    recovery: after ? { on: true, n: after } : { on: false } } } }, 'On. The calendar and your agent keep an eye on it now.'), { cls: 'en-start' });
+  const stop = button('Not now', cancel, { cls: 'en-cancel' });
+  return group('Two questions first', { cls: 'en-questions' },
+    setRow({ title: 'Outings a week', short: 'Evenings or days out that feel right.', cls: 'en-q',
+      more: 'Anything outside the house counts, a work evening too.',
+      control: choice({ name: 'en-q-week', id: 'en-q-week', label: 'Outings a week', value: String(week), onPick: (v) => { week = Number(v); },
+        options: range(lim.week || [1, 14]).map((n) => ({ value: String(n), label: `${n} a week` })) }) }),
+    setRow({ title: 'After a big day', short: 'A wedding, a trip: what you need after.', cls: 'en-q',
+      control: choice({ name: 'en-q-after', id: 'en-q-after', label: 'After a big day', value: String(after), onPick: (v) => { after = Number(v); },
+        options: [[0, 'Fine next day'], [1, 'One quiet day'], [2, 'Two quiet days']].map(([v, label]) => ({ value: String(v), label })) }) }),
+    setRow({ title: 'Turn it on', short: 'You can change everything after.', cls: 'en-q-go', control: h('span', { class: 'en-q-buttons' }, start, stop) }));
+}
+// The Monday question.
+export function checkinRow({ id, checked, put, more = null }) {
+  return setRow({ title: 'Weekly check-in', labelFor: id, short: 'Your agent asks on Mondays how last week felt.', more,
+    control: toggle({ id, label: 'Weekly check-in', checked, onChange: (on) => put({ settings: { checkin: on } }, on ? 'Your agent asks on Mondays how last week felt.' : 'No Monday question.') }) });
+}
+// Each week's line on the Calendar's month: where it is drawn, and what it counts (prefs energy_bar, energy_bar_shows).
+export const barAt = () => { const v = getPref('energy_bar', 'below'); return v === 'above' || v === 'off' ? v : 'below'; };
+export const barShows = () => (getPref('energy_bar_shows', 'outings') === 'evenings' ? 'evenings' : 'outings');
+export function barRows({ said, redraw = () => {} }) {
+  return [setRow({ title: 'Energy bar', short: 'Each week’s line on the month.', cls: 'cal-set-bar',
+    control: choice({ name: 'cal-set-bar', id: 'cal-set-bar', label: 'Energy bar', value: barAt(),
+      onPick: (v) => { setPref('energy_bar', v); said.textContent = v === 'off' ? 'No bar on the month.' : `The bar is ${v} each week.`; redraw(); },
+      options: [{ value: 'below', label: 'Below the week' }, { value: 'above', label: 'Above the week' }, { value: 'off', label: 'Hidden' }] }) }),
+  setRow({ title: 'The bar counts', cls: 'cal-set-shows',
+    control: choice({ name: 'cal-set-shows', id: 'cal-set-shows', label: 'The bar counts', value: barShows(),
+      onPick: (v) => { setPref('energy_bar_shows', v); said.textContent = v === 'evenings' ? 'The bar counts free weekday evenings.' : 'The bar counts outings.'; redraw(); },
+      options: [{ value: 'outings', label: 'Outings', short: 'Against your week’s budget' }, { value: 'evenings', label: 'Free evenings', short: 'Weekday evenings still free' }] }) })];
+}
+
 // Settings › Calendar: the energy budget (3 Dec: every Settings page one shape). Its one line with More; off, one
 // row with Turn on (two questions first); on, each rule a row whose value is Off or its number, what each kind of plan
 // costs you, the weekly check-in, and Turn off last.
@@ -86,22 +125,7 @@ export function energyPage(body) {
       actionRow({ title: 'Energy budget', short: 'Off', label: 'Turn on', btnCls: 'en-on',
         onClick: () => { asking = true; draw(); } }));
   }
-  function questions() {
-    const lim = data.limits || {};
-    let week = data.rules.week.n, after = data.rules.recovery.on ? data.rules.recovery.n : 0;
-    const start = button('Start', () => put({ settings: { on: true, rules: { week: { on: true, n: week },
-      recovery: after ? { on: true, n: after } : { on: false } } } }, 'On. The calendar and your agent keep an eye on it now.'), { cls: 'en-start' });
-    const cancel = button('Not now', () => { asking = false; draw(); }, { cls: 'en-cancel' });
-    return group('Two questions first', { cls: 'en-questions' },
-      setRow({ title: 'Outings a week', short: 'Evenings or days out that feel right.', cls: 'en-q',
-        more: 'Anything outside the house counts, a work evening too.',
-        control: choice({ name: 'en-q-week', id: 'en-q-week', label: 'Outings a week', value: String(week), onPick: (v) => { week = Number(v); },
-          options: range(lim.week || [1, 14]).map((n) => ({ value: String(n), label: `${n} a week` })) }) }),
-      setRow({ title: 'After a big day', short: 'A wedding, a trip: what you need after.', cls: 'en-q',
-        control: choice({ name: 'en-q-after', id: 'en-q-after', label: 'After a big day', value: String(after), onPick: (v) => { after = Number(v); },
-          options: [[0, 'Fine next day'], [1, 'One quiet day'], [2, 'Two quiet days']].map(([v, label]) => ({ value: String(v), label })) }) }),
-      setRow({ title: 'Turn it on', short: 'You can change everything after.', cls: 'en-q-go', control: h('span', { class: 'en-q-buttons' }, start, cancel) }));
-  }
+  const questions = () => energyQuestions(data, { put, cancel: () => { asking = false; draw(); } });
   // A rule: Off, or its number ("at most 3 a week").
   function ruleRow(k) {
     const r = data.rules[k], w = RULE_WORDS[k], lim = (data.limits || {})[k] || [0, 9];
@@ -142,10 +166,8 @@ export function energyPage(body) {
       group('Your rules', { cls: 'en-rules' }, ...Object.keys(RULE_WORDS).map(ruleRow)),
       weightsGroup(),
       group('More', { cls: 'en-more' },
-        setRow({ title: 'Weekly check-in', labelFor: 'en-checkin', short: 'Your agent asks on Mondays how last week felt.',
-          more: 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.',
-          control: toggle({ id: 'en-checkin', label: 'Weekly check-in', checked: !!data.checkin,
-            onChange: (on) => put({ settings: { checkin: on } }, on ? 'Your agent asks on Mondays how last week felt.' : 'No Monday question.') }) }),
+        checkinRow({ id: 'en-checkin', checked: !!data.checkin, put,
+          more: 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.' }),
         setRow({ title: 'Keep days free', short: 'On the Calendar: + then Keep free.', cls: 'en-rest-moved' }),
         actionRow({ title: 'Back to the usual numbers', short: 'Every rule and cost as they started.', label: 'Reset', btnCls: 'en-reset',
           onClick: () => put({ settings: { rules: data.defaults.rules, weights: data.defaults.weights } }, 'Back to the usual numbers.') }),

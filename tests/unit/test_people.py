@@ -595,6 +595,10 @@ def test_the_invitation_works_once_and_the_secret_is_never_kept_or_logged(api, c
                                who=None, csrf=False)
     assert code == 200 and "access_token" in cookies
     assert auth_db.get_user_by_username("ann")["status"] == "active"
+    # A new person: their first page opens the first-run setup (docs/onboarding.md). Whoever was here before is not marked.
+    ann_prefs = json.loads(auth_db.get_user_settings(auth_db.get_user_by_username("ann")["id"])["ui_prefs"] or "{}")
+    gary_prefs = json.loads(auth_db.get_user_settings(auth_db.get_user_by_username("gary")["id"])["ui_prefs"] or "{}")
+    assert ann_prefs.get("onboarded") == "todo" and "onboarded" not in gary_prefs
     assert call("POST", "/auth/invite/accept", {"token": token, "password": "another long one"},
                 who=None, csrf=False)[0] == 410                                    # once
     steps = {s["id"]: s["state"] for s in auth_db.get_people_setup("ann")}

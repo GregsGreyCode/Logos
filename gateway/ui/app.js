@@ -15,7 +15,7 @@ import * as setupTour from './setup-tour.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
-import { h, api, getJSON, ask, loginPath, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, can, roleWord, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause } from './util.js';
+import { h, api, getJSON, ask, loginPath, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, can, roleWord, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause, calendarApp } from './util.js';
 import { adopt } from './appearance.js';
 import * as mx from './mx.js';
 import * as push from './push.js';
@@ -37,12 +37,15 @@ const LATER = {
   models: later(() => import('./models.js').then((m) => m.modelsView)),
   updates: later(() => import('./updates.js').then((m) => m.updatesView)),
   advisor: later(() => import('./advisor.js').then((m) => m.advisorView)),
+  // The first-run setup (9 Dec; onboarding.js, docs/onboarding.md): full screen, no menus; opened by itself for a new
+  // person (below, once their choices are known) and from Settings › Tips › Set up again.
+  setup: later(() => import('./onboarding.js').then((m) => m.setupView)),
 };
 // The style sheets only those screens use (an agent's Activity and Vault, the Brain, Settings › Permissions and
 // Households, People's admin actions) come with the first of them, each in the place it had in the page (before
 // the sheet named beside it), so what overrides what is as before. Under the build's name, as the page's own are.
 const LATER_STYLES = [['activity.css', 'whats-new.css'], ['households.css', 'whats-new.css'], ['files.css', 'whats-new.css'],
-  ['brain.css', 'whats-new.css'], ['email.css', 'whats-new.css'], ['models.css', 'whats-new.css'], ['routines.css', 'whats-new.css'], ['advisor.css', 'whats-new.css'], ['permissions.css', 'tab-bar-pick.css'], ['people-audit.css', 'tab-bar-pick.css']];
+  ['brain.css', 'whats-new.css'], ['email.css', 'whats-new.css'], ['models.css', 'whats-new.css'], ['routines.css', 'whats-new.css'], ['advisor.css', 'whats-new.css'], ['onboarding.css', 'whats-new.css'], ['permissions.css', 'tab-bar-pick.css'], ['people-audit.css', 'tab-bar-pick.css']];
 let stylesIn = null;
 function laterStyles() {
   stylesIn = stylesIn || Promise.all(LATER_STYLES.map(([file, before]) => new Promise((done) => {
@@ -58,7 +61,7 @@ let slideNext = null;               // 'left' or 'right': the next screen slides
 let cleanup = null;
 
 const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calendar', lists: 'Lists', noticeboard: 'Notifications', agents: 'Routines', models: 'Models',
-  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault', skills: 'Skills', email: 'Email' };
+  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault', skills: 'Skills', email: 'Email', setup: 'Set up Logos' };
 // Your initial, last in the phone's tab bar (29 Nov), lights up on the screens in the account panel that no tab
 // lights (route, below): Settings and what only whoever manages Logos uses; Routines only when there is no Agents
 // tab (which it lights, as it always has); since F51 (30 Nov) also a screen taken off the bar.
@@ -281,6 +284,10 @@ async function route() {
   // (A routine's builder is not: it has the top bar, with its title and Save, like any page under another.)
   const agentPage = name === 'agents' && !!rest[0] && rest[1] !== 'routines';
   document.documentElement.classList.toggle('in-agent', (name === 'chat' && !!rest[0]) || name === 'brain' || agentPage);
+  // The first-run setup takes the whole screen: no top bar, menu or tab bar (onboarding.css). Left before it was
+  // finished or skipped, a small card offers the way back (setupBar, below).
+  document.documentElement.classList.toggle('in-setup', name === 'setup');
+  setupBar(name);
   // The top bar's middle (21-23 Nov): Home's date, and on the other two tabs their name, centred,
   // between the logo and your initial. Inside an agent its own bar takes over.
   // Every other screen too (23 Nov: "Settings" sat further in, behind a divider, than the others).
@@ -369,6 +376,19 @@ function warmScreens() {
     LATER[name]().then((v) => { views[name] = views[name] || v; }).catch(() => {}).finally(() => idle(next));
   };
   idle(next);
+}
+
+// The first-run setup, left midway (to connect email, or by a link): "Setup is not finished · Continue", in the page's
+// message stack (on a phone the low one, above the bottom bar, so it covers nothing), on every screen but the setup
+// itself; ✕ puts it away until Logos is opened again. Gone once the setup is finished or skipped (prefs `onboarded`;
+// onboarding.js). Not in the Calendar app, which is only the calendar.
+let setupBarOff = false;
+function setupBar(name) {
+  const due = !setupBarOff && name !== 'setup' && !calendarApp() && getPref('onboarded', '') === 'todo';
+  if (!due) { notices.hide('setup'); return; }
+  if (notices.has('setup')) return;
+  notices.show('setup', { tone: 'calm', cls: 'update-bar setup-bar', low: true, rank: 2, text: [h('strong', {}, 'Setup is not finished.')],
+    actions: [{ label: 'Continue', onClick: () => { location.hash = '#/setup'; } }], dismiss: () => { setupBarOff = true; }, dismissLabel: 'Later' });
 }
 
 const state = { me: null };
@@ -553,6 +573,12 @@ document.addEventListener('visibilitychange', activity);
 window.addEventListener('online', activity);
 window.addEventListener('pageshow', (e) => { if (e.persisted) activity(); });
 window.addEventListener('hashchange', route);
+// A new person (prefs `onboarded` "todo": written when their invitation was accepted, dashboard_api.start_onboarding)
+// lands on the first-run setup instead of Home, until it is finished or skipped. Only Home is replaced: a link to
+// somewhere else (a notification, the way back from connecting something) opens what it names, with the card above.
+if (getPref('onboarded', '') === 'todo' && !calendarApp() && /^(#\/?(home\/?)?)?$/.test(location.hash.split('?')[0])) {
+  try { history.replaceState(history.state, '', '#/setup'); } catch (e) { /* Home, with the card */ }
+}
 // A menu item always opens the top of its section (4 Dec: People took the admin back to the last person he had
 // opened). The 23 Nov memory (each section reopening its last sub-page) is gone: the menus, the phone's bottom bar
 // and its sheet are plain links to the section's start. Back still steps through where you were.
@@ -661,7 +687,7 @@ const pull = (() => {
     root.style.transform = px > 0 ? `translateY(${px}px)` : '';
     if (!px && settle) setTimeout(() => { root.style.transition = ''; }, 300);
   };
-  const skip = (t) => !phone() || running || window.scrollY > 0 || document.documentElement.classList.contains('in-agent')
+  const skip = (t) => !phone() || running || window.scrollY > 0 || document.documentElement.classList.contains('in-agent') || document.documentElement.classList.contains('in-setup')
     || document.documentElement.classList.contains('in-conv') || document.querySelector('.sheet:not([hidden]), .ask-layer, .home-widgets.editing')
     || (t.closest && t.closest('textarea, input, select, [contenteditable], .topbar, .tabbar, .widget-handle, .list-handle, .item-handle, .home-light, .home-lights-sec, .table-box, pre, .mx-chips'));
   document.addEventListener('touchstart', (e) => {

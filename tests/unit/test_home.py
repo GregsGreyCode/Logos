@@ -896,3 +896,37 @@ def test_where_the_calendars_add_button_was_dragged_to_is_two_fractions_or_nothi
     assert all(d._pref_ok("calendar_add_at", v) for v in (None, {"x": 0, "y": 1}, {"x": 0.25, "y": 0.613}))
     assert not any(d._pref_ok("calendar_add_at", v) for v in ("", {}, {"x": 0.5}, {"x": 0.5, "y": 1.2}, {"x": -0.1, "y": 0.5},
                                                               {"x": True, "y": 0.5}, {"x": "0.5", "y": 0.5}, {"x": 0.5, "y": 0.5, "z": 1}, [0.5, 0.5]))
+
+
+def test_onboarding_prefs_and_the_mark_for_a_new_person(monkeypatch):
+    """The first-run setup (docs/onboarding.md): its two prefs, and start_onboarding marks an account once, keeping
+    what it has, and never an account that already has an answer."""
+    import json
+    from gateway import dashboard_api as d
+    assert all(d._pref_ok("onboarded", v) for v in ("todo", "done", "skipped"))
+    assert not any(d._pref_ok("onboarded", v) for v in ("", "new", True, None, 1, ["todo"]))
+    assert all(d._pref_ok("onboard_step", v) for v in ("welcome", "look", "alerts", "done"))
+    assert not any(d._pref_ok("onboard_step", v) for v in ("", "Look", "step-2", "a" * 21, 3, None, ["look"], "look/../x"))
+
+    rows = {"new": {"ui_prefs": None}, "old": {"ui_prefs": json.dumps({"hand": "left", "seen_until": 5})},
+            "done": {"ui_prefs": json.dumps({"onboarded": "done"})}}
+
+    class DB:
+        @staticmethod
+        def get_user_settings(uid):
+            return rows.get(uid)
+
+        @staticmethod
+        def update_user_settings(uid, **fields):
+            rows[uid].update(fields)
+
+    monkeypatch.setattr(d, "auth_db", DB)
+    assert d.start_onboarding("new") is True and d.prefs_of("new") == {"onboarded": "todo"}
+    assert d.start_onboarding("new") is False                       # once
+    assert d.start_onboarding("old") is True
+    assert json.loads(rows["old"]["ui_prefs"]) == {"hand": "left", "seen_until": 5, "onboarded": "todo"}    # the rest is kept
+    assert d.start_onboarding("done") is False and d.prefs_of("done") == {"onboarded": "done"}
+    assert d.start_onboarding("") is False
+    # Someone from before this shipped has no such pref: the page never opens the setup for them.
+    rows["before"] = {"ui_prefs": json.dumps({"hand": "right"})}
+    assert "onboarded" not in d.prefs_of("before")
