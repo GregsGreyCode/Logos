@@ -127,3 +127,9 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-frame { display: block; width: calc(100% - 32px); max-width: 720px; height: 240px; margin: 4px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .em-msg p.em-frame-bar { margin: 6px 16px 2px; font-size: 12px; }
 @media (max-width: 599px) { .em-frame { width: calc(100% - 20px); margin: 4px 10px 12px; } }
+
+/* The files sent with an email (9 Dec): each a download, read from the mailbox when pressed. */
+.em-files { list-style: none; margin: 0 16px 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.em-file { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; font-size: 13px; }
+.em-file:hover { background: var(--hover, rgba(127,127,127,.12)); }
+.em-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

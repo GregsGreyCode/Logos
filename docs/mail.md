@@ -298,7 +298,15 @@ a picture) is shown as it was designed:
   a designed email's pictures left in it: characters that show nothing, a picture's address in brackets, and lines
   that are only pictures' labels (`tidy`). "to <your own address>" is not said; who else it went to is.
 
-Not done: an email's attachments on the page, and remembering "always show pictures from this sender".
+- **Always from this sender.** Once pictures are shown, "Always from <address>" keeps that choice: that sender's
+  later emails show their pictures at once, and "Stop always showing them" takes it back. Kept in Logos per person
+  (`pictures_always`; `POST /api/v2/mail/inbox/{id}/pictures {on}`), by the sender's address as the email states it,
+  which a sender can forge: it saves a press, it is not a proof of who sent it.
+- **Attached files.** An email's files are listed under it (name and size) when it is opened, and one is read from
+  the mailbox when pressed (`GET /api/v2/mail/inbox/{id}/files` and `.../files/{n}`; `files_of` on the clients).
+  Never kept. Always handed over as a download of unnamed kind (`application/octet-stream`, `nosniff`, a sandboxing
+  content policy), so the browser never opens a sender's file as a page of Logos. At most 20 MB each; larger ones are
+  opened in the mailbox. Pictures placed inside a designed email are not listed as files.
 
 ## Connecting a mailbox
 

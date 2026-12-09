@@ -26,7 +26,7 @@ const frameDoc = (html, pictures) => `<!doctype html><html><head><meta charset="
 async function designed(m, card, body, more, still) {
   const d = await getJSON(`/api/v2/mail/inbox/${enc(m.id)}/html`).catch(() => null);
   if (!d || !d.designed || !d.html || !still() || !card.isConnected) return;
-  let pictures = false, plain = false;
+  let pictures = !!d.always, plain = false, always = !!d.always;
   const frame = h('iframe', { class: 'em-frame', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', title: `Email from ${m.from || m.address}`, referrerpolicy: 'no-referrer' });
   const fit = () => { try {
     const doc = frame.contentDocument; if (!doc || !doc.body) return;
@@ -37,10 +37,19 @@ async function designed(m, card, body, more, still) {
   frame.addEventListener('load', () => { fit(); setTimeout(fit, 400); setTimeout(fit, 1500); });
   const picBtn = h('button', { type: 'button', class: 'linkish small' }, 'Show pictures');
   const textBtn = h('button', { type: 'button', class: 'linkish small' }, 'Plain text');
+  // Always for this sender (9 Dec): kept in Logos for this person, by the sender's address; taken back in one press.
+  const alwaysBtn = h('button', { type: 'button', class: 'linkish small em-pics-always' }, '');
+  alwaysBtn.onclick = async () => {
+    const want = !always;
+    const r = await api(`/api/v2/mail/inbox/${enc(m.id)}/pictures`, { method: 'POST', body: { on: want } }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    if (!r || r.always !== want) return;
+    always = want; if (want) pictures = true; draw();
+  };
   const bar = h('p', { class: 'when em-frame-bar' });
   const draw = () => {
-    bar.replaceChildren(...[plain ? null : d.pictures && !pictures ? h('span', {}, 'Pictures are off. ') : null,
-      plain ? null : d.pictures && !pictures ? picBtn : null, plain || !d.pictures || pictures ? null : ' · ', textBtn].filter(Boolean));
+    alwaysBtn.textContent = always ? 'Stop always showing them' : `Always from ${m.address || 'this sender'}`;
+    const pics = plain || !d.pictures ? [] : pictures ? [alwaysBtn, ' · '] : [h('span', {}, 'Pictures are off. '), picBtn, ' · '];
+    bar.replaceChildren(...pics, textBtn);
     textBtn.textContent = plain ? 'As designed' : 'Plain text';
     frame.hidden = plain; body.hidden = !plain; if (more) more.hidden = !plain;
     if (!plain) frame.srcdoc = frameDoc(d.html, pictures);
@@ -243,10 +252,20 @@ export function emailView(root, rest) {
         (() => { const me = String(c.inbox || '').toLowerCase(), toMe = !m.mine && !m.cc && String(m.to || '').trim().toLowerCase() === me;
           const line = [m.mine || m.address === m.from ? '' : m.address, m.to && !toMe ? `to ${m.to}` : '', m.cc ? `cc ${m.cc}` : ''].filter(Boolean).join(' · ');
           return line ? h('p', { class: 'when em-msg-to' }, line) : null; })(),
-        body, more, m.attachments ? h('p', { class: 'when em-att' }, `Attached: ${m.attachments === 'yes' ? 'files (open in your mail app)' : m.attachments}`) : null);
+        body, more, m.attachments ? h('p', { class: 'when em-att' }, m.attachments === 'yes' ? 'Attached files' : `Attached: ${m.attachments}`) : null);
+      // The files sent with it (9 Dec): listed when the email is first open, each read from the mailbox when pressed.
+      const files = async () => {
+        const at = card.querySelector('.em-att'); if (!at || at.dataset.asked) return; at.dataset.asked = '1';
+        const f = await getJSON(`/api/v2/mail/inbox/${enc(m.id)}/files`).catch(() => null);
+        if (!f || !Array.isArray(f.files) || !f.files.length || !at.isConnected) return;
+        const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+        at.replaceWith(h('ul', { class: 'em-files', 'aria-label': 'Attached files' }, ...f.files.map((x) => h('li', {},
+          h('a', { class: 'em-file', href: `/api/v2/mail/inbox/${enc(m.id)}/files/${x.n}`, download: x.name },
+            h('span', { class: 'em-file-name' }, x.name), h('span', { class: 'when' }, size(x.size)))))));
+      };
       // As it was designed (9 Dec): asked for when the email is first open; an email of words only keeps its text.
       const design = () => { if (!m.mine && !card.dataset.asked) { card.dataset.asked = '1'; designed(m, card, body, more, () => alive && sel === mine); } };
-      if (last) design(); else card.addEventListener('toggle', () => { if (card.open) design(); });
+      if (last) { design(); files(); } else card.addEventListener('toggle', () => { if (card.open) { design(); files(); } });
       return card;
     });
     const who = d.agentName || 'your agent';

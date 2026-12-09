@@ -545,7 +545,7 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
     """Always as the signed-in person themselves: there is no way to name anyone else."""
     person = _user(request)["username"]
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
-    if op not in ("view", "inbox", "read", "search", "html"):        # a list is fresh news too; a change makes the Notifications' copy stale
+    if op not in ("view", "inbox", "read", "search", "html", "files", "pictures_always"):        # a list is fresh news too; a change makes the Notifications' copy stale
         request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
     if op in ("send", "send_now", "discard", "undo", "edit", "write"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
@@ -567,6 +567,40 @@ async def handle_message_html(request: web.Request) -> web.Response:
     """GET /api/v2/mail/inbox/{id}/html: one of your own emails as it was designed (its HTML, read from your mailbox
     now and not kept), for the Email page to show in a frame that runs nothing and loads nothing by itself."""
     return await _drafts_call(request, "html", id=request.match_info["id"])
+
+
+async def handle_pictures_always(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/inbox/{id}/pictures {on: bool}: always show the pictures of emails from this email's sender,
+    or stop. Kept in Logos only, for you only."""
+    b = await _body(request)
+    return await _drafts_call(request, "pictures_always", id=request.match_info["id"], on=b.get("on"))
+
+
+async def handle_message_files(request: web.Request) -> web.Response:
+    """GET /api/v2/mail/inbox/{id}/files: the files sent with one of your own emails (name, kind, size)."""
+    return await _drafts_call(request, "files", id=request.match_info["id"])
+
+
+async def handle_message_file(request: web.Request) -> web.Response:
+    """GET /api/v2/mail/inbox/{id}/files/{n}: one of them, read from your mailbox now and not kept. Always handed
+    over as a download of unnamed kind, so the browser never opens a sender's file as a page of Logos."""
+    import base64
+    from urllib.parse import quote
+    person = _user(request)["username"]
+    try:
+        n = int(request.match_info["n"])
+    except ValueError:
+        return web.json_response({"error": "No such file."}, status=400)
+    status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person,
+                                          {"op": "files", "id": request.match_info["id"], "n": n})
+    if status != 200 or not isinstance(out, dict) or "data" not in out:
+        return web.json_response(out if isinstance(out, dict) else {}, status=status if status in (400, 409, 503) else 502)
+    name = str(out.get("name") or "attachment").replace("\r", " ").replace("\n", " ")
+    plain = "".join(c if c.isascii() and (c.isalnum() or c in " ._-()") else "_" for c in name) or "attachment"
+    return web.Response(body=base64.b64decode(out["data"]), headers={
+        "Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox; default-src 'none'", "Cache-Control": "no-store",
+        "Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}"})
 
 
 async def handle_needs(request: web.Request) -> web.Response:
@@ -663,6 +697,9 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/mail/outbox", handle_write)
     app.router.add_get("/api/v2/mail/inbox/{id}", handle_conversation)
     app.router.add_get("/api/v2/mail/inbox/{id}/html", handle_message_html)
+    app.router.add_get("/api/v2/mail/inbox/{id}/files", handle_message_files)
+    app.router.add_get("/api/v2/mail/inbox/{id}/files/{n}", handle_message_file)
+    app.router.add_post("/api/v2/mail/inbox/{id}/pictures", require_csrf(handle_pictures_always))
     app.router.add_post("/api/v2/mail/inbox/{id}/needs", require_csrf(handle_needs))
     app.router.add_get("/api/v2/mail/outbox/{key}", handle_outbox_one)
     app.router.add_put("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_edit))

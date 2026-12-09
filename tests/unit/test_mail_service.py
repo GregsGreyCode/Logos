@@ -575,7 +575,7 @@ def test_an_email_as_it_was_designed_is_read_when_asked_for_its_own_person_only_
     svc.message_html("gary", f"{G}:o:3")
     assert asked == ["o:3"]                                             # a second look within minutes asks no mailbox
     words = svc.message_html("gary", f"{G}:o:2")
-    assert words == {"id": f"{G}:o:2", "designed": False, "html": "", "pictures": 0}
+    assert words == {"id": f"{G}:o:2", "designed": False, "html": "", "pictures": 0, "always": False}
     for who, mid in (("bela", f"{G}:o:3"), ("gary", f"{B}:g:inbox:7"), ("gary", f"{G}:o:404"), ("gary", "")):
         with pytest.raises(ms.Refused):                                 # someone else's mailbox, or no such email
             svc.message_html(who, mid)
@@ -593,3 +593,54 @@ def test_a_messages_own_pictures_are_put_in_place_and_a_plain_one_has_no_html():
     m.get_payload()[1].add_related(b"\x89PNG....", maintype="image", subtype="png", cid="<logo1>")
     out = ms.html_of_message(m.as_bytes())
     assert "cid:logo1" not in out and 'src="data:image/png;base64,' in out and "<p>Hello" in out
+
+
+def test_an_emails_files_are_listed_and_handed_over_to_its_own_person_only(svc):
+    """9 Dec: the Email page lists the files sent with an email and hands one over when pressed: read from the
+    mailbox then, never kept, and only for the person whose mailbox it is."""
+    import base64
+    def files_of(rid, want=None):
+        out = [{"n": 0, "name": "menu.pdf", "type": "application/pdf", "size": 4},
+               {"n": 1, "name": "map.png", "type": "image/png", "size": 3}]
+        if want is not None and want < 2:
+            out[want]["data"] = [b"%PDF", b"PNG"][want]
+        return out if rid == "o:3" else []
+    svc.mailboxes[G]["client"].files_of = files_of
+    assert svc.message_files("gary", f"{G}:o:3") == {"id": f"{G}:o:3", "files": [
+        {"n": 0, "name": "menu.pdf", "type": "application/pdf", "size": 4}, {"n": 1, "name": "map.png", "type": "image/png", "size": 3}]}
+    one = svc.message_files("gary", f"{G}:o:3", 1)
+    assert one["name"] == "map.png" and base64.b64decode(one["data"]) == b"PNG" and one["size"] == 3
+    assert svc.message_files("gary", f"{G}:o:2")["files"] == []
+    for who, mid, n in (("bela", f"{G}:o:3", 0), ("gary", f"{G}:o:3", 7), ("gary", f"{G}:o:3", -1), ("gary", f"{G}:o:3", "0"),
+                        ("gary", f"{G}:o:404", 0)):
+        with pytest.raises(ms.Refused):
+            svc.message_files(who, mid, n)
+
+
+def test_a_messages_files_are_its_attachments_not_the_pictures_placed_inside_it():
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["From"], m["Subject"] = "a@example.org", "Hi"
+    m.set_content("Plain words")
+    m.add_alternative('<p>Hello <img src="cid:logo1"></p>', subtype="html")
+    m.get_payload()[1].add_related(b"\x89PNG....", maintype="image", subtype="png", cid="<logo1>")
+    m.add_attachment(b"%PDF-1.4 x", maintype="application", subtype="pdf", filename="menu.pdf")
+    listed = ms.files_of_message(m.as_bytes())
+    assert listed == [{"n": 0, "name": "menu.pdf", "type": "application/pdf", "size": 10}]
+    assert ms.files_of_message(m.as_bytes(), 0)[0]["data"] == b"%PDF-1.4 x"
+
+
+def test_pictures_always_from_a_sender_is_each_persons_own_choice_and_can_be_taken_back(svc):
+    svc.mailboxes[G]["client"].html_of = lambda rid: '<table><tr><td><img src="https://t.example/a.png"></td></tr></table>'
+    mid = f"{G}:o:3"
+    assert svc.message_html("gary", mid)["always"] is False
+    out = svc.pictures_always("gary", mid, True)
+    assert out["always"] is True and out["sender"] == out["sender"].lower() and "@" in out["sender"]
+    assert svc.message_html("gary", mid)["always"] is True and svc.pictures_from("gary") == [out["sender"]]
+    assert svc.pictures_from("bela") == []                                  # the other person's list is their own
+    svc.pictures_always("gary", mid, True)
+    assert svc.pictures_from("gary") == [out["sender"]]                     # once, however often it is pressed
+    assert svc.pictures_always("gary", mid, False)["always"] is False and svc.message_html("gary", mid)["always"] is False
+    for who, m in (("bela", mid), ("gary", f"{G}:o:404")):
+        with pytest.raises(ms.Refused):
+            svc.pictures_always(who, m, True)

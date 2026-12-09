@@ -220,7 +220,9 @@ def plain(text: str) -> str:
 HTML_MAX = 600_000                # characters of one email's HTML sent to the page
 HTML_KEEP_S = 600                 # an opened email's HTML stays in memory this long (a second look, "Show pictures")
 HTML_KEPT = 12
-INLINE_MAX = 2_000_000            # bytes of an email's own pictures (sent inside it) shown with it
+INLINE_MAX = 2_000_000
+FILE_MAX = 20_000_000            # one file opened from the Email page; larger ones are opened in the mailbox
+PICTURE_SENDERS_MAX = 500            # bytes of an email's own pictures (sent inside it) shown with it
 _HTML_BLOCKS = re.compile(r"(?is)<(script|iframe|object|embed|noscript|applet|title)\b.*?</\1\s*>")
 _HTML_TAGS = re.compile(r"(?is)</?(script|iframe|object|embed|applet|form|input|button|select|textarea|link|meta|base|frame|frameset)\b[^>]*>")
 _HTML_ON = re.compile(r"(?is)\s+on[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)")
@@ -256,6 +258,24 @@ def html_of_message(raw: bytes) -> str:
     for cid, data in inline.items():
         found = found.replace("cid:" + cid, data)
     return found
+
+
+def files_of_message(raw: bytes, want: Optional[int] = None) -> list:
+    """The files sent with an RFC 822 message, in its own order: ``{n, name, type, size}``, and ``data`` (bytes) for
+    number ``want`` only. A picture placed inside a designed email (named by ``cid:``, no file name) is not one."""
+    msg, out = email.message_from_bytes(raw or b""), []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        name = part.get_filename()
+        if not (name or (part.get("Content-Disposition") or "").lower().startswith("attachment")):
+            continue
+        data = part.get_payload(decode=True) or b""
+        one = {"n": len(out), "name": _decode(name or "attachment")[:200], "type": part.get_content_type(), "size": len(data)}
+        if want == one["n"]:
+            one["data"] = data
+        out.append(one)
+    return out
 
 
 def as_html(text: str) -> str:
@@ -622,6 +642,35 @@ class Outlook:
         body = json.loads(raw or b"{}").get("body") or {}
         return str(body.get("content") or "") if str(body.get("contentType") or "").lower() == "html" else ""
 
+    def files_of(self, row_id: str, want: Optional[int] = None) -> list:
+        """The files sent with one message, read now: ``{n, name, type, size}``, and ``data`` for number ``want``."""
+        base = f"{GRAPH}/me/messages/{urllib.parse.quote(str(row_id)[2:], safe='')}/attachments"
+        def get(url: str) -> dict:
+            def go() -> Tuple[int, bytes]:
+                return self.http("GET", url, {"Authorization": "Bearer " + self.token()})
+            status, raw = go()
+            if status == 401:
+                self.access = ""
+                status, raw = go()
+            if status == 404:
+                raise Refused("That email is no longer in your mailbox.", "gone")
+            if status != 200:
+                raise Refused(f"Outlook did not answer ({status}).")
+            return json.loads(raw or b"{}")
+        listed = [a for a in get(base + "?$select=id,name,contentType,size,isInline&$top=50").get("value") or []
+                  if not a.get("isInline") and str(a.get("@odata.type") or "").endswith("fileAttachment")]
+        out = []
+        for n, a in enumerate(listed):
+            one = {"n": n, "name": str(a.get("name") or "attachment")[:200],
+                   "type": str(a.get("contentType") or "application/octet-stream"), "size": int(a.get("size") or 0)}
+            if want == n:
+                if one["size"] > FILE_MAX:
+                    raise Refused("That file is too large to open here. Open it in your mailbox.", "too_large")
+                got = get(f"{base}/{urllib.parse.quote(str(a.get('id') or ''), safe='')}")
+                one["data"] = base64.b64decode(got.get("contentBytes") or "")
+            out.append(one)
+        return out
+
     def fetch(self, folder: str, since: datetime, known: Iterable[str] = (),
               until: Optional[datetime] = None) -> List[dict]:
         """The newest messages (at most MAX) from ``since``, and before ``until`` when given."""
@@ -977,6 +1026,17 @@ class Gmail:
             status, parts = imap.uid("FETCH", uid, "(BODY.PEEK[])")
             return next((p[1] for p in parts or [] if isinstance(p, tuple)), b"")
         return html_of_message(self._session(work))
+
+    def files_of(self, row_id: str, want: Optional[int] = None) -> list:
+        """The files sent with one message, read now: ``{n, name, type, size}``, and ``data`` for number ``want``."""
+        _, folder, uid = (str(row_id).split(":", 2) + ["", ""])[:3]
+        if folder not in ("inbox", "sent") or not uid.isdigit():
+            return []
+        def work(imap) -> bytes:
+            imap.select("INBOX" if folder == "inbox" else self._sent_folder(imap), readonly=True)
+            status, parts = imap.uid("FETCH", uid, "(BODY.PEEK[])")
+            return next((p[1] for p in parts or [] if isinstance(p, tuple)), b"")
+        return files_of_message(self._session(work), want)
 
     def fetch(self, folder: str, since: datetime, known: Iterable[str] = (),
               until: Optional[datetime] = None) -> List[dict]:
@@ -1984,7 +2044,7 @@ class Service:
         off); ``pictures`` counts the ones that would load from outside. Read from the mailbox now; never kept."""
         boxes = self.boxes_of(person)
         bid, _, rest = str(message_id or "").strip().partition(":")
-        rows = self.store.query("SELECT id, subject FROM messages WHERE box = ? AND id = ?", (bid, rest)) if bid in boxes and rest else []
+        rows = self.store.query("SELECT id, from_addr FROM messages WHERE box = ? AND id = ?", (bid, rest)) if bid in boxes and rest else []
         if not rows:
             raise Refused("That email is no longer in Logos's copy of your mailbox.", "gone")
         kept = self.__dict__.setdefault("_html_kept", {})
@@ -1996,8 +2056,55 @@ class Service:
                 kept.pop(k, None)
             kept[(bid, rest)] = (time.time(), raw)
         designed = bool(raw) and bool(_HTML_DESIGNED.search(raw))
+        sender = str(rows[0].get("from_addr") or "").strip().lower()
         return {"id": f"{bid}:{rest}", "designed": designed, "html": raw if designed else "",
-                "pictures": len(_HTML_REMOTE.findall(raw)) if designed else 0}
+                "pictures": len(_HTML_REMOTE.findall(raw)) if designed else 0,
+                "always": bool(designed and sender and sender in self.pictures_from(person))}
+
+    def pictures_from(self, person: str) -> list:
+        """The senders whose pictures this person chose always to show (addresses, lower case)."""
+        try:
+            got = json.loads(self.store.meta(person, "pictures_from") or "[]")
+        except ValueError:
+            got = []
+        return [a for a in got if isinstance(a, str)]
+
+    def pictures_always(self, person: str, message_id: Any, on: Any) -> dict:
+        """Always show (or stop showing) the pictures of emails from the sender of this one of the person's emails.
+        Kept in Logos only, per person, by the sender's address as the email states it."""
+        boxes = self.boxes_of(person)
+        bid, _, rest = str(message_id or "").strip().partition(":")
+        rows = self.store.query("SELECT from_addr FROM messages WHERE box = ? AND id = ?", (bid, rest)) if bid in boxes and rest else []
+        sender = str(rows[0]["from_addr"] or "").strip().lower() if rows else ""
+        if not sender:
+            raise Refused("That email is no longer in Logos's copy of your mailbox.", "gone")
+        senders = [a for a in self.pictures_from(person) if a != sender]
+        if on is True:
+            senders = (senders + [sender])[-PICTURE_SENDERS_MAX:]
+        self.store.meta(person, "pictures_from", json.dumps(senders))
+        return {"always": on is True, "sender": sender}
+
+    def message_files(self, person: str, message_id: Any, n: Any = None) -> dict:
+        """The files sent with one of the person's own emails: ``{files: [{n, name, type, size}]}``; with ``n``, that
+        one file as ``{name, type, size, data}`` (base64). Read from the mailbox now; never kept."""
+        boxes = self.boxes_of(person)
+        bid, _, rest = str(message_id or "").strip().partition(":")
+        rows = self.store.query("SELECT id FROM messages WHERE box = ? AND id = ?", (bid, rest)) if bid in boxes and rest else []
+        if not rows:
+            raise Refused("That email is no longer in Logos's copy of your mailbox.", "gone")
+        read = getattr(self.mailboxes[bid]["client"], "files_of", None)
+        if n is None:
+            return {"id": f"{bid}:{rest}", "files": [{k: f[k] for k in ("n", "name", "type", "size")}
+                                                      for f in (read(rest) if read else [])]}
+        if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+            raise Refused("No such file.", "gone")
+        one = next((f for f in (read(rest, n) if read else []) if f["n"] == n and "data" in f), None)
+        if one is None:
+            raise Refused("That file is no longer with the email.", "gone")
+        if len(one["data"]) > FILE_MAX:
+            raise Refused("That file is too large to open here. Open it in your mailbox.", "too_large")
+        return {"name": one["name"], "type": one["type"], "size": len(one["data"]),
+                "data": base64.b64encode(one["data"]).decode()}
 
     def conversation(self, person: str, message_id: Any) -> dict:
         """One conversation, for the person's own Email page: every email of it oldest first, each as itself (the
@@ -2468,6 +2575,8 @@ def make_handler(svc: Service):
                      "inbox": lambda: svc.inbox_view(person),
                      "read": lambda: svc.conversation(person, req.get("id")),
                      "html": lambda: svc.message_html(person, req.get("id")),
+                     "files": lambda: svc.message_files(person, req.get("id"), req.get("n")),
+                     "pictures_always": lambda: svc.pictures_always(person, req.get("id"), req.get("on")),
                      "view": lambda: svc.draft_view(person, key),
                      "edit": lambda: svc.draft_edit(person, key, req.get("version"), req.get("subject"), req.get("text"),
                                                     req.get("to"), req.get("cc")),
