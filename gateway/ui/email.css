@@ -1,0 +1,9 @@
+/* Email (9 Dec, email.js): what waits for you. The rows are Settings' own (setting.css). */
+.email-page .email-acts { display: inline-flex; align-items: center; gap: 12px; }
+.email-page .email-pick, .email-page .email-all { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.email-page .email-row.done { color: var(--muted); }
+.email-page .email-row.bad .st-short { color: var(--bad-text, var(--bad)); }
+.email-page .email-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.email-page .email-said { margin: 0; min-width: 0; }
+.email-page .email-send { flex: none; margin-left: auto; }
+@media (pointer: coarse) { .email-page .email-pick, .email-page .email-all { width: 26px; height: 26px; } }

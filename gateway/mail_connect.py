@@ -545,7 +545,7 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
     """Always as the signed-in person themselves: there is no way to name anyone else."""
     person = _user(request)["username"]
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
-    if op != "view":                       # a list is fresh news too; a change makes the Notifications' copy stale
+    if op not in ("view", "inbox"):        # a list is fresh news too; a change makes the Notifications' copy stale
         request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
     if op in ("send", "send_now", "discard", "undo", "edit"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
@@ -555,6 +555,12 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
 async def handle_outbox(request: web.Request) -> web.Response:
     """GET /api/v2/mail/outbox: the drafts your agent saved that wait for you (who to, subject, when)."""
     return await _drafts_call(request, "list")
+
+
+async def handle_inbox(request: web.Request) -> web.Response:
+    """GET /api/v2/mail/inbox: your emails that may need an answer (who from, subject, day; never a text), each with
+    the draft that answers it when one waits. The Email page (9 Dec)."""
+    return await _drafts_call(request, "inbox")
 
 
 async def handle_outbox_one(request: web.Request) -> web.Response:
@@ -621,6 +627,7 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/mail/exclude", require_csrf(handle_exclude))
     app.router.add_put("/api/v2/mail/drafts", require_csrf(handle_drafts))
     app.router.add_get("/api/v2/mail/outbox", handle_outbox)
+    app.router.add_get("/api/v2/mail/inbox", handle_inbox)
     app.router.add_get("/api/v2/mail/outbox/{key}", handle_outbox_one)
     app.router.add_put("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_edit))
     app.router.add_delete("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_discard))

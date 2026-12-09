@@ -80,6 +80,7 @@ export const TAB_SCREENS = {
   noticeboard: { name: 'Notifications', icon: 'bell' }, settings: { name: 'Settings', icon: 'gear' },
   people: { name: 'People', icon: 'people', admin: true }, models: { name: 'Models', icon: 'chip', admin: true },
   advisor: { name: 'Claude Advisor', icon: 'shield' }, skills: { name: 'Skills', icon: 'store', agents: true },
+  email: { name: 'Email', icon: 'mail' },
 };
 const TABS_COPY = 'logos-phone-tabs';           // this browser's copy, so the bar is right before sign-in has answered
 // Whether this person has agents (app.js asks after sign-in), kept in this browser too, so Skills is in the menus at once.

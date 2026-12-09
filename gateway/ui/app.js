@@ -27,6 +27,7 @@ const later = (load) => () => Promise.all([load(), laterStyles()]).then(([view])
 const LATER = {
   chat: later(() => import('./chat.js').then((m) => m.chatView)),
   lists: later(() => import('./lists.js').then((m) => m.listsView)),
+  email: later(() => import('./email.js').then((m) => m.emailView)),     // 9 Dec: what waits for you: drafts to send, emails to answer
   brain: later(() => import('./brain.js').then((m) => m.brainView)),
   agents: later(() => import('./agents.js').then((m) => m.agentsView)),
   settings: later(() => import('./settings.js').then((m) => m.settingsView)),
@@ -40,7 +41,7 @@ const LATER = {
 // Households, People's admin actions) come with the first of them, each in the place it had in the page (before
 // the sheet named beside it), so what overrides what is as before. Under the build's name, as the page's own are.
 const LATER_STYLES = [['activity.css', 'whats-new.css'], ['households.css', 'whats-new.css'], ['files.css', 'whats-new.css'],
-  ['brain.css', 'whats-new.css'], ['models.css', 'whats-new.css'], ['routines.css', 'whats-new.css'], ['advisor.css', 'whats-new.css'], ['permissions.css', 'tab-bar-pick.css'], ['people-audit.css', 'tab-bar-pick.css']];
+  ['brain.css', 'whats-new.css'], ['email.css', 'whats-new.css'], ['models.css', 'whats-new.css'], ['routines.css', 'whats-new.css'], ['advisor.css', 'whats-new.css'], ['permissions.css', 'tab-bar-pick.css'], ['people-audit.css', 'tab-bar-pick.css']];
 let stylesIn = null;
 function laterStyles() {
   stylesIn = stylesIn || Promise.all(LATER_STYLES.map(([file, before]) => new Promise((done) => {
@@ -56,7 +57,7 @@ let slideNext = null;               // 'left' or 'right': the next screen slides
 let cleanup = null;
 
 const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calendar', lists: 'Lists', noticeboard: 'Notifications', agents: 'Routines', models: 'Models',
-  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault', skills: 'Skills' };
+  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault', skills: 'Skills', email: 'Email' };
 // Your initial, last in the phone's tab bar (29 Nov), lights up on the screens in the account panel that no tab
 // lights (route, below): Settings and what only whoever manages Logos uses; Routines only when there is no Agents
 // tab (which it lights, as it always has); since F51 (30 Nov) also a screen taken off the bar.

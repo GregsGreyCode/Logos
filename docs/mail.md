@@ -250,6 +250,19 @@ it, not the agent's instructions.
   the draft; what the agent is told), with made-up Graph, IMAP and SMTP: no test talks to a mail
   provider. Screen check: `tests/ui/checks/mail_send.mjs`.
 
+## The Email page (9 Dec 2026)
+
+`#/email`, in the side menu and the phone's screens: what waits for the person, whichever agent drafted it.
+
+- **To send**: the drafts, each with Open (the same sheet as everywhere) and a tick; one Send for the ticked ones.
+  Each is sent exactly as it reads then and still waits its "Wait before sending" with Undo. One that needs a
+  second look (a new address, changed meanwhile, no permission to send) is not sent: it stays, to open.
+- **May need a reply**: `GET /api/v2/mail/inbox` (the mail service's `waiting_for`, worked out as
+  `mail_needs_reply` is): who from, subject and day, never a text, with the draft that answers it when one waits,
+  else "Draft a reply", which asks the person's agent in its chat.
+
+Other kinds of messages can join this list later. The inboxes and their switches stay in Settings › Email.
+
 ## Connecting a mailbox
 
 **In the dashboard (F40, 23 Nov 2026; F43, 27 Nov):** Settings › Email. Each person connects only

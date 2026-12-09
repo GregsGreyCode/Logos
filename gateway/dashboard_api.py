@@ -139,6 +139,8 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "widgets_v2": (True, False),
          # Ask became a widget (2 Dec): an older choice gets it once, at its end
          "widgets_ask": (True, False),
+         # Skills (5 Dec) and Email (9 Dec) joined the side menu: a menu chosen before gets each once (side-nav.js)
+         "side_nav_skills": (True, False), "side_nav_email": (True, False),
          # Animations of the screens (slides, swipes, fades, loading), apart from the agents' movement (motion)
          "animations": ("on", "off"),
          # What a phone alert shows (23 Nov): who wrote it, or nothing but "Logos · New message"
@@ -182,10 +184,11 @@ MAX_LISTS_ORDER = 200
 TIP_SCREENS = ("home", "agents", "chat", "notifications", "routines")      # the first ones; now any short name (_TIP_KEY)
 # F51: the screens a phone's bottom bar can hold (gateway/ui/app.js TAB_ICON): Home always first, 2 to 5 of them
 # before your initial (30 Nov)
-PHONE_TAB_SCREENS = ("home", "chat", "calendar", "lists", "brain", "agents", "noticeboard", "settings", "people", "models", "advisor")
+PHONE_TAB_SCREENS = ("home", "chat", "calendar", "lists", "brain", "agents", "noticeboard", "settings", "people", "models", "advisor",
+                     "skills", "email")
 # The desktop's side menu (3 Dec; gateway/ui/side-nav.js): the screens shown between Home and Settings, in order;
 # the others are under More. Home, Settings and what is under Manage stay where they are.
-SIDE_NAV_SCREENS = ("chat", "noticeboard", "calendar", "lists", "brain", "agents")
+SIDE_NAV_SCREENS = ("chat", "noticeboard", "calendar", "lists", "brain", "agents", "skills", "email")
 
 
 def _place_ok(value: Any) -> bool:

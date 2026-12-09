@@ -1789,6 +1789,39 @@ class Service:
                            for r in rows if r["box"] in self.mailboxes and self.mailboxes[r["box"]]["person"] == person],
                 "undo_s": UNDO_S}
 
+    def waiting_for(self, person: str, days: int = 14) -> dict:
+        """For the person's own Email page (9 Dec): the newest email of each conversation that may need an answer
+        (as mail_needs_reply works it out), each with who it is from, its subject and day, and the draft that already
+        answers it, if one waits. Never a text; only to the person themselves."""
+        boxes = self.boxes_of(person)
+        if not boxes:
+            return {"emails": [], "mailboxes": 0}
+        where, args = self._in(boxes)
+        rows = self.store.query(f"SELECT * FROM messages WHERE {where} AND folder = 'inbox' AND date >= ? "
+                                "ORDER BY date DESC", args + (iso(now() - timedelta(days=days)),))
+        sent, own = self._sent(person), set(self.own(person))
+        open_ = self.store.query("SELECT key, box, reply_to, thread FROM drafts WHERE person = ? AND state IN "
+                                 "('saved','waiting','sending','failed')", (person,))
+        by_id = {(d["box"], d["reply_to"]): d["key"] for d in open_ if d["reply_to"]}
+        by_thread = {(d["box"], d["thread"]): d["key"] for d in open_ if d["thread"]}
+        seen, out = set(), []
+        for r in rows:
+            if r["from_addr"] in own:
+                continue
+            key = (r["box"], r["thread"] or norm_subject(r["subject"]) + "|" + r["from_addr"])
+            if key in seen:
+                continue
+            seen.add(key)
+            f = reply_facts(r, own, sent)
+            if f["suggestion"] == "no":
+                continue
+            out.append({"id": f"{r['box']}:{r['id']}", "from": one_line(r["from_name"] or r["from_addr"] or "", 80),
+                        "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
+                        "suggestion": f["suggestion"],
+                        "draft": by_id.get((r["box"], r["id"])) or (by_thread.get((r["box"], r["thread"])) if r["thread"] else "") or ""})
+        out.sort(key=lambda e: e["suggestion"] != "reply")
+        return {"emails": out[:25], "mailboxes": len(boxes)}
+
     def draft_view(self, person: str, key: Any) -> dict:
         row = self._draft_row(person, key)
         if row["state"] not in self.DRAFT_OPEN:
@@ -2128,6 +2161,7 @@ def make_handler(svc: Service):
                 return self._send(400, {"error": "bad request"})
             key = req.get("key")
             calls = {"list": lambda: svc.drafts_list(person),
+                     "inbox": lambda: svc.waiting_for(person),
                      "view": lambda: svc.draft_view(person, key),
                      "edit": lambda: svc.draft_edit(person, key, req.get("version"), req.get("subject"), req.get("text")),
                      "discard": lambda: svc.draft_discard(person, key),

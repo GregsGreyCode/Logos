@@ -320,3 +320,20 @@ def test_build_reads_the_switch_and_the_scope(tmp_path):
     assert (s.mailboxes[G2]["drafts"], s.mailboxes[G2]["write"]) == (False, True)
     assert (s.mailboxes[B]["drafts"], s.mailboxes[B]["write"]) == (True, True)
     assert [s.drafts_state("alex", b) for b in (G, G2, B)] == ["reconnect", "off", "on"]
+
+
+def test_what_waits_for_the_person_is_names_and_subjects_with_the_draft_that_answers(svc):
+    """The Email page (9 Dec): the emails that may need an answer, never a text, each with its waiting draft."""
+    svc.store.put([{**row("o:20", thread="keys", frm="sam@example.org", subject="Keys for the weekend?",
+                          body="Could you leave the keys with me on Friday?", to="alex@hotmail.example", hours=1),
+                    "person": "alex", "box": G}])
+    out = svc.waiting_for("alex")
+    mine = [e for e in out["emails"] if e["id"] == f"{G}:o:20"]
+    assert out["mailboxes"] == 1 and len(mine) == 1 and mine[0]["draft"] == "" and mine[0]["inbox"] == "alex@hotmail.example"
+    assert all(set(e) == {"id", "from", "subject", "date", "inbox", "suggestion", "draft"} for e in out["emails"])
+    assert "keys with me" not in json.dumps(out)
+    svc.mail_save_draft("alex", f"{G}:o:20", "Yes, Friday is fine.\nAlex")
+    key = svc.drafts_list("alex")["drafts"][0]["key"]
+    assert [e["draft"] for e in svc.waiting_for("alex")["emails"] if e["id"] == f"{G}:o:20"] == [key]
+    assert not any(e["inbox"] == "alex@hotmail.example" for e in svc.waiting_for("robin")["emails"])
+    assert svc.waiting_for("nobody") == {"emails": [], "mailboxes": 0}

@@ -4,12 +4,12 @@
 // Manage. Chosen in Settings › Layout › Sidebar or from Home's Edit (tab-bar-pick.js); kept with your login ("side_nav":
 // the screens shown, in order) and in this browser, so the menu is right before sign-in has answered.
 // Skills (5 Dec) joined the menu for whoever has agents: a menu chosen before then gets it once, at its end (the
-// "side_nav_skills" pref says it was done, so taking it out later keeps it out).
+// "side_nav_skills" pref says it was done, so taking it out later keeps it out). Email (9 Dec) likewise ("side_nav_email").
 import { h, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { hasAgents } from './phone-layout.js';
 
-export const SIDE_SCREENS = ['chat', 'noticeboard', 'calendar', 'lists', 'brain', 'agents', 'skills'];
+export const SIDE_SCREENS = ['chat', 'noticeboard', 'email', 'calendar', 'lists', 'brain', 'agents', 'skills'];
 // The ones this person can open: Skills only with agents.
 export const sideScreens = () => SIDE_SCREENS.filter((s) => s !== 'skills' || hasAgents());
 const SIDE_COPY = 'logos-side-nav';
@@ -21,6 +21,8 @@ export function sideNav() {
   const can = sideScreens();
   if (!Array.isArray(list)) return can;
   if (!list.includes('skills') && !getPref('side_nav_skills', false)) list = [...list, 'skills'];
+  // Email (9 Dec) the same way: once, after Notifications (or at the end).
+  if (!list.includes('email') && !getPref('side_nav_email', false)) { const at = list.indexOf('noticeboard'); list = at < 0 ? [...list, 'email'] : [...list.slice(0, at + 1), 'email', ...list.slice(at + 1)]; }
   return list.filter((t, i) => can.includes(t) && list.indexOf(t) === i);
 }
 
@@ -30,6 +32,7 @@ export function setSideNav(list) {
   try { localStorage.setItem(SIDE_COPY, JSON.stringify(shown)); } catch (e) { /* private window */ }
   const saved = setPref('side_nav', shown);
   setPref('side_nav_skills', true);
+  setPref('side_nav_email', true);
   window.dispatchEvent(new CustomEvent('logos:side-nav'));
   return saved;
 }
