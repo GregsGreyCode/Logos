@@ -257,7 +257,9 @@ dashboard settings (docs/agent-settings.md) and restarts the agent, about a minu
 marks them done (`mail_calendar_done`) and almost always stays silent: drafts are not messaged (each waits in
 Notifications and on the Calendar screen). Only what was added straight away, or an event already in the calendar that
 was changed (only with "Update events when a later email changes them" on), is told in the chat, one short line each, written to the person. The job's last message is delivered as
-written, so its instruction (`infra/agent-jobs/mail_calendar.md`) forbids working notes in it. Only mail that arrives
+written, so its instruction (`infra/agent-jobs/mail_calendar.md`) forbids working notes in it. Since 9 Dec this
+is also enforced (`infra/agent-plugins/logos-job-limits`): a run in which `propose_event` added, changed or drafted
+nothing ends silent whatever the model wrote. Only mail that arrives
 after it is switched on is ever read for this. A failed run is retried every half hour until the mail is marked done.
 Whoever manages Logos can turn it off for an agent in Settings › Permissions (Calendar, "Calendar events from email",
 4 Dec) without a restart: the job still checks, the mail service tells it nothing waits, and email that comes

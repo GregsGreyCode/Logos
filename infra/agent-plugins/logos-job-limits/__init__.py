@@ -80,6 +80,16 @@ _questions: dict = {}                      # session -> {question id: asking age
 _stops: dict = {}                          # session -> (why its task was stopped: "loop" | "cap", when)
 _fetched: dict = {}                        # noticeboard check -> {"ids": [...], "expired": [...]} its prompt carried
 
+# The calendar-events-from-email job (infra/agent-jobs/mail_calendar.md) writes to its person only about an event it
+# added, changed or is unsure of. 9 Dec: with nothing to add it still wrote "Nothing with a date, just a job alert
+# digest. Marking as processed." into the chat, though told to answer [SILENT]. So this is enforced here: unless
+# propose_event answered one of these in this run, the job's answer is replaced by [SILENT].
+MAIL_JOB = "Mail check for the calendar."
+PROPOSE_TOOLS = ("propose_event",)
+WORTH_SAYING = ("ADDED to the calendar", "NOT added", "it was changed to match", "could not be changed")
+SILENT = "[SILENT]"
+_mail: dict = {}                           # mail check session -> whether propose_event gave something worth saying
+
 FETCHED_MARK = "[Logos fetched the noticeboard for this check:]"   # infra/agent-jobs/noticeboard_peek.py MARK
 
 
@@ -116,6 +126,8 @@ def _remember(session_id="", platform="", user_message="", **_):
         got = fetched(user_message)
         with _lock:
             _jobs[session_id] = time.time()
+            if MAIL_JOB in str(user_message):
+                _mail[session_id] = False
             if ANSWERS_MARK in str(user_message or ""):
                 found = ANSWERS_FROM.search(str(user_message))
                 _answers[session_id] = {n.strip() for n in (found.group(1) if found else "").split(",") if n.strip()}
@@ -123,7 +135,7 @@ def _remember(session_id="", platform="", user_message="", **_):
                 _fetched[session_id] = {"ids": _ids(got.get("messages")), "expired": _ids(got.get("expired_requests"))}
             if len(_jobs) > KEEP:
                 for sid, _t in sorted(_jobs.items(), key=lambda kv: kv[1])[: len(_jobs) - KEEP]:
-                    for d in (_jobs, _answers, _questions, _fetched, _stops):
+                    for d in (_jobs, _answers, _questions, _fetched, _stops, _mail):
                         d.pop(sid, None)
         if got:
             _note_questions(session_id, got)
@@ -165,6 +177,13 @@ def _payload(result):
 def _seen(tool_name="", args=None, result=None, session_id="", **_):
     """post_tool_call: in the household's check, remember the open questions from its own people's agents that
     read_messages returned. Only these may be answered in that job."""
+    if session_id and _named(tool_name, PROPOSE_TOOLS):
+        text = result if isinstance(result, str) else json.dumps(result, default=str)
+        if any(w in text for w in WORTH_SAYING):
+            with _lock:
+                if session_id in _mail:
+                    _mail[session_id] = True
+        return None
     if not session_id or not _named(tool_name, READ_TOOLS):
         return None
     _note_questions(session_id, _payload(result))
@@ -381,6 +400,11 @@ def _finish(response_text="", session_id="", platform="", **_):
         why = "loop"
         stop(session_id, why, by="hermes")
     if not why:
+        with _lock:
+            quiet = _mail.get(session_id) is False
+        if quiet and text.strip() != SILENT:
+            _log("mail_job_silenced", session=str(session_id)[:16], chars=len(text))
+            return SILENT
         return None
     _log("job_failed", why=why, session=str(session_id)[:16])
     return f"{FAILURE_MARKER}\n{EVIDENCE[why]}"

@@ -302,3 +302,27 @@ def test_a_failed_mark_leaves_them_for_the_next_check(tmp_path, monkeypatch):
     jl._fetched["c"] = {"ids": [1], "expired": []}
     jl._after(session_id="c", platform="cron", assistant_response="Done.")    # refused connection: logged, not raised
     assert "mark_read_failed" in (tmp_path / "logs" / "job-limits.log").read_text()
+
+
+def test_a_mail_check_with_nothing_to_add_says_nothing(tmp_path, monkeypatch):
+    """9 Dec: "Nothing with a date, just a job alert digest. Marking as processed." reached the chat. The job writes
+    only when propose_event added, changed or drafted something; anything else it says becomes [SILENT]."""
+    jl = load(tmp_path, monkeypatch)
+    mail = jl.MARK + " its reply goes to your person only; it sends nothing to anyone else.]\n\n" + jl.MAIL_JOB + " New emails..."
+    jl._remember(session_id="mail-1", platform="cron", user_message=mail)
+    assert jl._finish(response_text="Nothing with a date. Marking as processed.", session_id="mail-1", platform="cron") == "[SILENT]"
+    assert jl._finish(response_text="[SILENT]", session_id="mail-1", platform="cron") is None
+    # Already in the calendar: still nothing to say.
+    jl._seen(tool_name="mcp_calendar_propose_event", session_id="mail-1",
+             result={"result": json.dumps({"already": {}, "note": "This is already in the calendar; nothing new was made."})})
+    assert jl._finish(response_text="It was there already.", session_id="mail-1", platform="cron") == "[SILENT]"
+    # Something added, or a draft to confirm: the job's line goes through as written.
+    for n, note in enumerate(("ADDED to the calendar. Tell your person in one line.", "NOT added: saved as a draft for your person to confirm.")):
+        sid = f"mail-add-{n}"
+        jl._remember(session_id=sid, platform="cron", user_message=mail)
+        jl._seen(tool_name="mcp_calendar_propose_event", session_id=sid, result={"result": json.dumps({"note": note})})
+        assert jl._finish(response_text="Added from Sam's email: Dentist, Friday.", session_id=sid, platform="cron") is None
+    # Another job, and a chat, are left alone.
+    jl._remember(session_id="digest-9", platform="cron", user_message=jl.MARK + " ...]\n\nWeekly digest.")
+    assert jl._finish(response_text="Your week: ...", session_id="digest-9", platform="cron") is None
+    assert jl._finish(response_text="Nothing with a date.", session_id="a-chat", platform="matrix") is None
