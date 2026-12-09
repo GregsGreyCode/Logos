@@ -6,5 +6,8 @@ description: >
   Each scheduled job the agent lists, creates or changes comes back with a plain line saying where its
   message will arrive (the main chat, this conversation, another conversation, nowhere). A job changed
   to deliver "origin" from a conversation is given that conversation as its origin, so it speaks there.
+  job_conversation makes a conversation of its own for a job; Logos's own jobs cannot be sent to a file.
 author: Logos
-provides_hooks: [transform_tool_result]
+provides_tools:
+  - job_conversation
+provides_hooks: [transform_tool_result, pre_tool_call]

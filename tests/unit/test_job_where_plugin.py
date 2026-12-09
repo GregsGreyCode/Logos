@@ -170,3 +170,56 @@ def test_a_list_says_that_nothing_was_changed_and_an_update_does_not(world):
     assert listed["changed"].startswith("nothing") and list(listed)[0] == "changed"
     updated = run({"action": "update", "job_id": "j1", "deliver": "origin"}, {"success": True, "job": shown("j1")})
     assert "changed" not in updated
+
+
+# ── a conversation of its own, and Logos's jobs keep speaking (9 Dec) ───────────────────────────────────────────
+
+def test_the_plugin_knows_the_jobs_logos_makes():
+    from gateway import agent_runtime
+    assert set(jw.LOGOS_JOBS) == set(agent_runtime.MANAGED_JOBS)
+    assert agent_runtime.LOGOS_JOB_MARK.startswith(jw.LOGOS_JOB_MARK)
+
+
+def test_a_logos_job_that_speaks_cannot_be_sent_to_a_file(world):
+    """The case: asked for "a different chat thread", the agent set mail-calendar's deliver to local."""
+    world["jobs"]["m"] = {"id": "m", "name": "mail-calendar", "deliver": "matrix", "prompt": "[Logos job: …] Mail check."}
+    no = jw.guard("cronjob_manage", {"action": "update", "job_id": "m", "deliver": "local"})
+    assert no["action"] == "block" and "job_conversation" in no["message"]
+    assert jw.guard("cronjob_manage", {"action": "update", "job_id": "m", "deliver": "telegram:123"})["action"] == "block"
+    for fine in ({"action": "update", "job_id": "m", "deliver": "origin"}, {"action": "update", "job_id": "m", "deliver": "matrix"},
+                 {"action": "update", "job_id": "m", "schedule": "0 8 * * *"}, {"action": "list"}):
+        assert jw.guard("cronjob_manage", fine) is None
+    # A job the agent made for its person is theirs to move, and a Logos job that says nothing stays as it is.
+    world["jobs"]["d"] = {"id": "d", "name": "daily-question", "deliver": "origin", "prompt": "Daily question."}
+    world["jobs"]["p"] = {"id": "p", "name": "plan-kinds", "deliver": "local", "prompt": ""}
+    assert jw.guard("cronjob_manage", {"action": "update", "job_id": "d", "deliver": "local"}) is None
+    assert jw.guard("cronjob_manage", {"action": "update", "job_id": "p", "deliver": "local"}) is None
+    assert jw.guard("read_file", {"action": "update", "job_id": "m", "deliver": "local"}) is None
+
+
+def test_job_conversation_makes_a_conversation_and_the_job_speaks_there(world, monkeypatch):
+    world["jobs"]["m"] = {"id": "m", "name": "mail-calendar", "deliver": "matrix", "prompt": "[Logos job: …]", "origin": None}
+    began, placed = [], []
+    monkeypatch.setattr(jw, "begin_conversation", lambda room, title, first: began.append((room, title, first)) or "$new")
+    monkeypatch.setattr(jw, "save_place", lambda job_id, origin: placed.append((job_id, origin)))
+    out = json.loads(jw.make_conversation({"job_id": "m", "title": "  Email   notifications "}))
+    assert out["done"] is True and '"Email notifications"' in out["tell"]
+    assert began == [(ROOM, "Email notifications", 'Messages from the job "mail-calendar" arrive here from now on.')]
+    assert placed == [("m", {"platform": "matrix", "chat_id": ROOM, "chat_name": ROOM, "thread_id": "$new", "user_id": PERSON,
+                             "scope_id": None, "chat_type": "dm"})]
+
+
+def test_job_conversation_changes_nothing_when_it_cannot(world, monkeypatch):
+    world["jobs"]["m"] = {"id": "m", "name": "mail-calendar", "deliver": "matrix", "prompt": "", "origin": None}
+    world["jobs"]["p"] = {"id": "p", "name": "plan-kinds", "deliver": "local", "prompt": ""}
+    placed = []
+    monkeypatch.setattr(jw, "save_place", lambda job_id, origin: placed.append(job_id))
+    monkeypatch.setattr(jw, "begin_conversation", lambda *a: (_ for _ in ()).throw(RuntimeError("the chat is not connected")))
+    for args in ({"job_id": "nope", "title": "Email"}, {"job_id": "m", "title": " "}, {"job_id": "p", "title": "Plans"},
+                 {"job_id": "m", "title": "Email"}):
+        out = json.loads(jw.make_conversation(args))
+        assert out["done"] is False and out["tell"]
+    world["at"] = ("", "", None, "")                                  # a job's own run, or a terminal: not a chat
+    monkeypatch.setattr(jw, "begin_conversation", lambda *a: "$new")
+    assert json.loads(jw.make_conversation({"job_id": "m", "title": "Email"}))["done"] is False
+    assert placed == []

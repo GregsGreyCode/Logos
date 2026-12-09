@@ -76,3 +76,26 @@ On that page these are the **At a time** group. Since 6 Dec it has a second grou
 that start with a phrase ("it's tea time": a timer, then a line said on the speaker), whose steps Logos does
 itself, at once. They are not scheduled jobs: see [routines.md](routines.md), which also says how the two fit
 together.
+
+## Where a job speaks (9 Dec 2026)
+
+A job that says something to its person speaks in the main chat, unless its person has it speak in a conversation
+of its own:
+
+- **A new conversation.** The person asks their agent ("keep the email notifications in a conversation of their
+  own"). The agent calls `job_conversation` (the `logos-job-where` plugin) with the job and a short title: it posts
+  the title in the person's chat, a first line under it (so the conversation shows in Chats at once), and the job
+  speaks there from its next message.
+- **A conversation that exists.** The person asks from inside it; the agent sets the job's `deliver` to `origin`
+  there (5 Dec).
+- **Back to the main chat.** The same, asked in the main chat.
+
+It holds over a restart: `up` makes Logos's own jobs again, so `carry_monitor_state.py save` keeps each job's
+conversation by name (`cron/.job_places.json` in the agent's home) and `origin` puts it back.
+
+**Logos's own jobs keep speaking.** An agent cannot change the `deliver` of a Logos job that speaks to its person
+(the digest, the briefings, calendar events from email, the noticeboard checks) to `local` or anything but the
+chat: the call is refused with words that name `job_conversation`. (An agent once answered "a different chat
+thread" by sending the job's questions to a file.) A job the agent made for its person is theirs to move.
+
+Not built: choosing the conversation on the Routines page. Today it is asked of the agent.

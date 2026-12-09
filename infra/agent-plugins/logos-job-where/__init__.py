@@ -21,12 +21,26 @@ success, and the question kept arriving in the main chat. Two things were wrong:
   conversation keeps it. The message is posted there and its copy goes to that conversation's own
   record. A job with no conversation (every job Logos makes) is untouched: flat, as before.
 
+**A conversation of its own, and Logos's jobs keep speaking (9 Dec).** A person asked, in the main chat, for
+"these kind of notifications in a different chat thread". There was no other conversation to point the job at, so
+the agent set the calendar-from-email job's ``deliver`` to ``local``: its questions ("Add it?") went to a file its
+person never sees, and it said so as if that were the answer. Two things:
+
+- ``job_conversation`` (a tool): makes a new conversation in the person's chat, with the title given, and makes
+  the job speak there. The conversation is a message the agent posts (the title) and a first line under it, so it
+  shows in Logos's Chats at once.
+- ``pre_tool_call``: one of Logos's own jobs that speaks to the person (LOGOS_JOBS, or LOGOS_JOB_MARK in its
+  prompt) cannot have its ``deliver`` changed to anything but ``origin`` or ``matrix``. The refusal says what to do.
+
+Where a job was put is kept by name over a restart by carry_monitor_state.py (Logos makes its own jobs again).
+
 Fail-open: on any error the tool's own result goes through unchanged.
 """
 from __future__ import annotations
 
 import json
 import logging
+import asyncio
 import os
 import sqlite3
 
@@ -38,6 +52,20 @@ UNKNOWN = "not known: it has no chat to send to as it is set now; set deliver ag
 MAIN = "the main chat"
 HERE = "this conversation"
 FIRST_WORDS = 60
+#: The jobs Logos makes (gateway/agent_runtime.py MANAGED_JOBS; a test checks they agree) and the mark in their prompts.
+LOGOS_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
+              "mail-calendar", "plan-kinds", "weekly-digest", "morning-briefing", "morning-briefing-weekend",
+              "morning-briefing-check", "morning-briefing-weekend-check", "rerun-after-outage", "model-watch",
+              "changes-daily", "changes-week", "changes-check", "lists-mirror", "thread-summaries",
+              "changes-homelab", "changes-logos", "changes-homelab-week", "changes-logos-week")
+LOGOS_JOB_MARK = "[Logos job:"
+SPEAKS = ("origin", "matrix")
+CONV_TOOL = "job_conversation"
+TITLE_MAX = 60
+KEEPS_SPEAKING = ("Not changed. This is one of Logos's own jobs, and what it says is for your person: it cannot be "
+                  "sent to a file or anywhere they do not see. To keep its messages out of the main chat, call "
+                  "job_conversation with its job_id and a short title: that makes a conversation of its own in your "
+                  "person's chat and the job speaks there. Tell your person plainly what you did, or that nothing changed.")
 
 
 # ------------------------------------------------------------------ what hermes knows (replaced in tests)
@@ -269,6 +297,148 @@ def patch_delivery() -> bool:
     return True
 
 
+# ------------------------------------------------------------------ Logos's own jobs keep speaking
+
+def is_logos_job(job) -> bool:
+    return bool(job) and (job.get("name") in LOGOS_JOBS or LOGOS_JOB_MARK in str(job.get("prompt") or "")[:200])
+
+
+def guard(tool_name=None, args=None, **_):
+    """pre_tool_call: a Logos job that speaks to the person is not sent to a file or elsewhere."""
+    try:
+        args = args if isinstance(args, dict) else {}
+        if not str(tool_name or "").endswith(TOOL) or str(args.get("action") or "").lower() != "update":
+            return None
+        if "deliver" not in args or not args.get("job_id"):
+            return None
+        job = stored_job(str(args["job_id"]))
+        if not is_logos_job(job) or job.get("deliver") not in SPEAKS:
+            return None
+        deliver = args.get("deliver")
+        parts = [str(p).strip().lower() for p in (deliver if isinstance(deliver, (list, tuple)) else str(deliver or "").split(","))]
+        if parts and all(p in SPEAKS for p in parts):
+            return None
+        logger.info("job %s: its deliver was not changed to %s", job.get("name") or job.get("id"), deliver)
+        return {"action": "block", "message": KEEPS_SPEAKING}
+    except Exception as e:
+        logger.debug("job where: guard: %s: %s", type(e).__name__, e)
+        return None
+
+
+# ------------------------------------------------------------------ a conversation of its own
+
+CONV_SCHEMA = {
+    "name": CONV_TOOL,
+    "description": (
+        "Make a new conversation in your person's chat (it shows in their Chats list under the title) and make one "
+        "scheduled job speak there from now on, not in the main chat. Use it when your person asks for a job's "
+        "messages (email notifications, a daily question, reminders) to be kept in a conversation or thread of "
+        "their own. To move a job into a conversation that already exists, your person asks from inside it and you "
+        "call cronjob_manage update with deliver \"origin\" there. Find the job_id with cronjob_manage list first."),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "job_id": {"type": "string", "description": "The job's id, from cronjob_manage list."},
+            "title": {"type": "string", "description": "A short title for the conversation, e.g. Email. At most 60 characters."},
+        },
+        "required": ["job_id", "title"],
+    },
+}
+
+
+def runner():
+    try:
+        import gateway.run as gr
+        return gr._gateway_runner_ref()
+    except Exception:
+        return None
+
+
+def matrix_adapter(r):
+    for adapter in list((getattr(r, "adapters", None) or {}).values()):
+        if type(adapter).__name__ == "MatrixAdapter" or str(getattr(getattr(adapter, "platform", None), "value", "")) == "matrix":
+            return adapter
+    return None
+
+
+async def _post(adapter, room: str, content: dict) -> str:
+    try:
+        sent = await adapter._send_room_message(room, content)
+    except Exception:
+        crypto = getattr(getattr(adapter, "_client", None), "crypto", None)
+        if crypto is None:
+            raise
+        await crypto.share_keys()
+        sent = await adapter._send_room_message(room, content)
+    return str(getattr(sent, "event_id", None) or getattr(sent, "message_id", None) or sent or "")
+
+
+async def _begin(adapter, room: str, title: str, first: str) -> str:
+    root = await _post(adapter, room, {"msgtype": "m.text", "body": title})
+    if not root.startswith("$"):
+        raise RuntimeError("no message id")
+    await _post(adapter, room, {"msgtype": "m.notice", "body": first,
+                                "m.relates_to": {"rel_type": "m.thread", "event_id": root, "is_falling_back": True,
+                                                 "m.in_reply_to": {"event_id": root}}})
+    return root
+
+
+def begin_conversation(room: str, title: str, first: str) -> str:
+    """Post the conversation's title and its first line through the agent's own connection; its id (the title's)."""
+    r = runner()
+    adapter = matrix_adapter(r) if r is not None else None
+    loop = getattr(r, "_gateway_loop", None)
+    if adapter is None or loop is None or not loop.is_running():
+        raise RuntimeError("the chat is not connected")
+    try:
+        if asyncio.get_running_loop() is loop:
+            raise RuntimeError("called on the chat's own loop")
+    except RuntimeError as e:
+        if "own loop" in str(e):
+            raise
+    return asyncio.run_coroutine_threadsafe(_begin(adapter, room, title, first), loop).result(timeout=30)
+
+
+def save_place(job_id, origin):
+    from cron.jobs import update_job
+    update_job(job_id, {"deliver": "origin", "origin": origin})
+
+
+def make_conversation(args, **_kw) -> str:
+    """The job_conversation tool."""
+    say = lambda done, tell, **more: json.dumps({"done": done, "tell": tell, **more}, ensure_ascii=False)
+    try:
+        args = args if isinstance(args, dict) else {}
+        title = " ".join(str(args.get("title") or "").split())[:TITLE_MAX]
+        job = stored_job(str(args.get("job_id") or ""))
+        if not job:
+            return say(False, "No job has that id. Call cronjob_manage with action list and use a job_id from it.")
+        if not title:
+            return say(False, "Give a short title for the conversation, e.g. Email.")
+        if job.get("deliver") in (None, "", "local") and is_logos_job(job):
+            return say(False, "That job says nothing to your person, so it has no messages to keep in a conversation.")
+        here = origin_here()
+        room = home_room()
+        if here is None or not room or here["chat_id"] != room or len(people()) != 1:
+            return say(False, "This works only in your own person's chat with you. Nothing was changed.")
+        name = job.get("name") or job["id"]
+        root = begin_conversation(room, title, f"Messages from the job \"{name}\" arrive here from now on.")
+        save_place(job["id"], {**here, "thread_id": root, "chat_type": "dm", "user_id": here.get("user_id") or people()[0]})
+        logger.info("job %s: speaks in a new conversation of its own", name)
+        return say(True, f"Done. A conversation called \"{title}\" is now in your person's Chats, and the job \"{name}\" "
+                         "speaks there from its next message, not in the main chat. Tell them where to find it.",
+                   delivers_to=f"the conversation \"{title}\" in your person's chat")
+    except Exception as e:
+        logger.warning("job conversation not made: %s: %s", type(e).__name__, e)
+        return say(False, "The conversation could not be made just now, and nothing was changed. Say so plainly; do not "
+                          "change the job's deliver any other way.")
+
+
 def register(ctx):
     patch_delivery()
     ctx.register_hook("transform_tool_result", transform)
+    ctx.register_hook("pre_tool_call", guard)
+    try:
+        ctx.register_tool(name=CONV_TOOL, toolset="logos_jobs", schema=CONV_SCHEMA, handler=make_conversation, emoji="🧵")
+    except Exception as e:
+        logger.error("job where: %s not offered: %s: %s", CONV_TOOL, type(e).__name__, e)

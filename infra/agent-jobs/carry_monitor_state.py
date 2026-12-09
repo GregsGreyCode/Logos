@@ -28,6 +28,12 @@ the agent had no record of having sent it, and a reply to it found an agent that
 it was about. With the chat as the job's origin (the room, the one person in it, and that it is a
 direct chat) hermes writes each delivered message into that chat's own conversation. Only for an
 agent with exactly one person (a household room has several: left as it is). A job the agent made
+**Where a job was put (9 Dec).** A person has a job speak in a conversation of its own (deliver
+"origin" with that conversation as its origin: the logos-job-where plugin). `up` makes Logos's
+jobs again, flat in the main chat, so `save` keeps each such job's conversation by name in
+cron/.job_places.json and `origin` puts it back.
+
+A job the agent made
 itself in that chat has an origin already, but without "direct chat", which sent its copy to an
 old, unused conversation: that is filled in too. So is a job set to "origin" that has none (one
 changed to it after it was made, 5 Dec): hermes sends it to the home room, as it does "matrix".
@@ -41,6 +47,7 @@ CARRY = os.path.join(HOME, "cron", ".monitor_carry.json")
 OUTPUT = os.path.join(HOME, "cron", "output")
 SNAPSHOT = "monitor_last_output.txt"
 LAST_RUNS = os.path.join(HOME, "cron", ".last_runs.json")
+PLACES = os.path.join(HOME, "cron", ".job_places.json")
 
 
 def jobs():
@@ -68,11 +75,42 @@ def remember():
     os.replace(LAST_RUNS + ".tmp", LAST_RUNS)
 
 
+def places() -> dict:
+    try:
+        with open(PLACES, encoding="utf-8") as f:
+            kept = json.load(f)
+        return kept if isinstance(kept, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def keep_places():
+    """Each named job that speaks in a conversation of its own: name -> room and conversation. A job that is
+    there and speaks elsewhere is forgotten; one that is not there just now (paused) keeps what it had."""
+    kept = places()
+    for job in jobs():
+        name, o = job.get("name"), job.get("origin")
+        if not name:
+            continue
+        if (job.get("deliver") == "origin" and isinstance(o, dict) and str(o.get("platform") or "").lower() == "matrix"
+                and o.get("chat_id") and o.get("thread_id")):
+            kept[name] = {"chat_id": str(o["chat_id"]), "thread_id": str(o["thread_id"])}
+        else:
+            kept.pop(name, None)
+    with open(PLACES + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(kept, f)
+    os.replace(PLACES + ".tmp", PLACES)
+
+
 def save():
     try:
         remember()
     except Exception as e:          # the last runs are for the page only: the monitor state still goes on
         print(f"last runs not kept: {type(e).__name__}: {e}")
+    try:
+        keep_places()
+    except Exception as e:
+        print(f"job conversations not kept: {type(e).__name__}: {e}")
     carry = {}
     for job in jobs():
         state = job.get("monitor_state")
@@ -137,8 +175,16 @@ def origin():
     theirs = {"platform": "matrix", "chat_id": room, "chat_name": room, "chat_type": "dm", "thread_id": None,
               "user_id": people[0], "scope_id": None}
     done = []
+    put = places()
     for job in jobs():
         had = job.get("origin")
+        place = put.get(job.get("name") or "")
+        if (isinstance(place, dict) and place.get("chat_id") == room and place.get("thread_id")
+                and job.get("deliver") in ("matrix", "origin") and not (isinstance(had, dict) and had.get("thread_id"))):
+            # Made again by `up`: back into the conversation its person had it speak in.
+            update_job(job["id"], {"deliver": "origin", "origin": {**theirs, "thread_id": place["thread_id"]}})
+            done.append(f"{job.get('name')} (its own conversation)")
+            continue
         if isinstance(had, dict) and had.get("platform") and had.get("chat_id"):
             # Made in a chat: only say that it is a direct chat, when it is this one and does not say
             if (str(had.get("platform")).lower() == "matrix" and str(had.get("chat_id")) == room

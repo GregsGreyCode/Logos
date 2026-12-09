@@ -125,3 +125,32 @@ def test_a_room_with_several_people_or_no_home_room_is_left_alone(tmp_path, monk
     assert origins(tmp_path, monkeypatch, several, job)["changes-daily"] is None
     assert origins(tmp_path, monkeypatch, f"MATRIX_ALLOWED_USERS={PERSON}\n", job)["changes-daily"] is None
     assert "left as they are" in capsys.readouterr().out
+
+
+def test_a_job_put_in_a_conversation_of_its_own_is_put_back_after_up(tmp_path, monkeypatch, capsys):
+    """9 Dec: `up` makes Logos's jobs again, flat in the main chat. A job its person had speak in a conversation
+    of its own is remembered by name at `save` and put back by `origin`; one moved back to the main chat is not."""
+    env = f"MATRIX_HOME_ROOM={ROOM}\nMATRIX_ALLOWED_USERS={PERSON}\n"
+    there = {"platform": "matrix", "chat_id": ROOM, "thread_id": "$email", "user_id": PERSON, "chat_type": "dm"}
+    (tmp_path / "cron").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".env").write_text(env)
+    (tmp_path / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
+        {"id": "a", "name": "mail-calendar", "deliver": "origin", "origin": there},
+        {"id": "b", "name": "weekly-digest", "deliver": "matrix", "origin": {**there, "thread_id": None}}]}))
+    for key in ("MATRIX_HOME_ROOM", "MATRIX_ALLOWED_USERS"):
+        monkeypatch.delenv(key, raising=False)
+    store = {}
+    load(tmp_path, monkeypatch, store).save()
+    assert json.loads((tmp_path / "cron" / ".job_places.json").read_text()) == {"mail-calendar": {"chat_id": ROOM, "thread_id": "$email"}}
+    # `up`: both made again, with new ids, speaking in the main chat. The digest is paused (not made).
+    got = origins(tmp_path, monkeypatch, env, [{"id": "a2", "name": "mail-calendar", "deliver": "matrix", "origin": None},
+                                               {"id": "c", "name": "plan-kinds", "deliver": "local", "origin": None}])
+    assert got["mail-calendar"]["thread_id"] == "$email" and got["mail-calendar"]["chat_type"] == "dm"
+    assert json.loads((tmp_path / "cron" / "jobs.json").read_text())["jobs"][0]["deliver"] == "origin"
+    assert got["plan-kinds"] is None
+    assert "mail-calendar (its own conversation)" in capsys.readouterr().out
+    # Moved back to the main chat by its person: forgotten at the next save.
+    (tmp_path / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
+        {"id": "a2", "name": "mail-calendar", "deliver": "origin", "origin": {**there, "thread_id": None}}]}))
+    load(tmp_path, monkeypatch, store).save()
+    assert json.loads((tmp_path / "cron" / ".job_places.json").read_text()) == {}
