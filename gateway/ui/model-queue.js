@@ -3,6 +3,7 @@
 // the Model queue widget. Whoever manages the models sees each agent's name; other people see the kind of work only.
 import { h, getJSON, api, ask } from './util.js';
 import { tip } from './setting.js';
+import { peek, keep } from './cache.js';
 
 const KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job' };
 const PHASE = { reading: 'reading the conversation', thinking: 'thinking', answering: 'answering' };
@@ -41,7 +42,7 @@ export function queueRows(d, { compact = false, lately = 6, took = null } = {}) 
     h('span', { class: 'w-dot', 'aria-hidden': 'true' }),
     h('span', { class: 'w-name' }, whose(r), h('span', { class: 'when mdq-phase' }, ` · ${PHASE[r.phase] || 'working'}${r.phase === 'reading' && !compact ? size(r) : ''}`)),
     h('span', { class: 'w-meta' }, secs(r.seconds)), stop(r)))
-    : [h('p', { class: 'when mdq-idle' }, d.off ? 'Nothing is running.' : 'Idle: the next request starts at once.')])));
+    : [h('p', { class: 'when mdq-idle' }, d.kept ? 'Checking…' : d.off ? 'Nothing is running.' : 'Idle: the next request starts at once.')])));
   if (waiting.length) {
     out.push(h('p', { class: 'mdq-head' }, `In line (${waiting.length})`),
       h('div', { class: 'mdq-line' }, ...waiting.slice(0, compact ? 3 : 12).map((r, n) => h('div', { class: 'w-row mdq-wait' },
@@ -140,7 +141,7 @@ export function queueCard() {
   const about = tip('the queue', 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last. A long reply holds the others until it ends.');
   const more = h('button', { type: 'button', class: 'linkish small mdq-more', hidden: true });
   const node = h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, h('div', { class: 'card' }, h('h2', {}, 'The model now ', about.btn), about.more, pipe.node, body, more));
-  let alive = true, timer = null, all = false, last = null;
+  let alive = true, timer = null, all = false, last = null, keptAt = 0;
   const show = (d) => {
     last = d; pipe.update(d);
     body.replaceChildren(...queueRows(d, { lately: all ? 12 : 3, took: show }));
@@ -151,10 +152,16 @@ export function queueCard() {
     if (line && summary()) line.textContent = summary();
   };
   more.onclick = () => { all = !all; show(last); };
+  // The last answer is kept on this device (9 Dec: "maybe we cache the model now widget?"): the card opens on what
+  // ran lately straight away, not on "Loading…". What was running then may be over, so only the finished ones are
+  // drawn from the copy, and the line for now says "Checking…" until the first fresh answer, a moment later.
+  const KEY = 'models.queue';
+  const kept = peek(KEY);
+  if (kept && kept.v && kept.v.known && Date.now() - kept.t < 24 * 3600 * 1000) show({ ...kept.v, running: [], waiting: [], parked: [], parked_n: 0, off: false, kept: true });
   // One line, for the block folded: who has the model and how many wait.
   const summary = () => {
     const d = last;
-    if (!d) return 'Reading the queue…';
+    if (!d || d.kept) return 'Reading the queue…';
     if (!d.known) return 'The queue could not be read just now';
     const run = (d.running || [])[0], wait = (d.waiting || []).length;
     const parked = d.parked_n ? ` · ${d.parked_n} waiting for the AI computer` : '';
@@ -167,6 +174,7 @@ export function queueCard() {
       let d = null;
       try { d = await getJSON('/api/v2/models/queue'); } catch (e) { d = null; }
       if (!alive) return;
+      if (d && d.known && Date.now() - keptAt > 20000) { keptAt = Date.now(); keep(KEY, d); }
       if (!document.querySelector('.ask-panel')) show(d);      // not under an open "Stop this request?"
     }
     timer = setTimeout(look, 2500);
