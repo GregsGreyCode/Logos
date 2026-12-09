@@ -297,7 +297,9 @@ def _testing_ground():
                  'summary': 'Keep the current model. example/model-b: filing 68% vs 95%, tool calls not understood: 3; not counted: noticeboard (crashed 2 times)'}}
     skipped = {'id': 'n0', 'night': '2026-11-22', 'started': '2026-11-23T01:00', 'outcome': 'skipped', 'reason': 'the AI computer was busy',
                'current': 'example/model-a', 'candidates': ['example/model-b'], 'results': {}, 'builds': [], 'notes': []}
-    return {'settings': {'on': False, 'candidates': [], 'night': 6, 'start': '01:00', 'end': '06:00', 'rounds': 2}, 'switched': None,
+    return {'settings': {'on': False, 'candidates': [], 'night': 6, 'start': '01:00', 'end': '06:00', 'rounds': 2, 'nights': [6], 'suites': [],
+                         'as_good': 95, 'faster': 1.5, 'better_by': 3, 'not_slower': 0.6, 'tonight': ''}, 'switched': None, 'tonight': False,
+            'suites_all': ['writes', 'brain', 'noticeboard', 'judgement', 'about_me', 'mail', 'speed', 'filing', 'long_chat', 'nightly_tidy', 'group_chat'],
             'current': 'example/model-a', 'offered': ['example/model-a-low', 'example/model-b'],
             'days': ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], 'next': None,
             'window': 'Sunday night, 01:00 to 06:00', 'running': False, 'proposal': None, 'history': [night, skipped]}
@@ -319,6 +321,10 @@ def testing_ground_api(method, p, body):
         v['settings'] = {k: body.get(k, v['settings'][k]) for k in v['settings']}
         v['next'] = '2026-12-14T01:00' if v['settings']['on'] else None
         return 200, v
+    if p.endswith('/tonight'):
+        TG['asked'].append(['tonight', body])
+        if body.get('on') and not v['settings']['candidates']: return 400, {'error': 'Pick a candidate to test first.'}
+        v['tonight'] = bool(body.get('on')); return 200, v
     action = p.rsplit('/', 1)[-1]
     TG['asked'].append([action])
     if not v.get('proposal') or v['proposal'].get('state') != 'open': return 409, {'error': 'There is nothing waiting for an answer.'}
@@ -1611,7 +1617,7 @@ class H(http.server.BaseHTTPRequestHandler):
             st = body.get('set') or {}
             if st.pop('proposal', None): TG['v']['proposal'] = dict(TG_PROPOSAL)
             TG['v'].update(st); return self.send(200, b'{}', 'application/json')
-        if p.startswith('/api/v2/models/testing-ground/proposal/'):
+        if p.startswith('/api/v2/models/testing-ground/proposal/') or p == '/api/v2/models/testing-ground/tonight':
             code, out = testing_ground_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__passkeys':
             if body.get('reset'): PASSKEYS.update(list=[], recent=False, signed_out=False, challenges={}, n=0, origins=None)

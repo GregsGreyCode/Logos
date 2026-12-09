@@ -29,6 +29,21 @@ The dashboard looks once a minute. When a night is due it starts `scripts/logos-
 Each night starts at most once. To try one by hand: `scripts/logos-testing-ground run --now --hours 2`;
 `scripts/logos-testing-ground status` prints the settings, a waiting proposal and the last nights.
 
+## What can be set (9 Dec 2026)
+
+On the card, under Candidates and "Checks and the bar" (one sheet):
+
+- **Candidates**: up to three of the models the PC offers.
+- **Nights**: one or more nights of the week, with the start and the time after which no new run starts.
+- **Rounds**: 1 to 4.
+- **Checks**: which of the eval's suites run (`scripts/logos-eval --only`); all of them when none is left out.
+- **The bar**: "as good as" (percent of the current model's checks, default 95) and "faster by" (default 1.5),
+  or "better by" (points, default 3) and "at least this fast" (default 0.6). The verdict uses these, not the
+  review's fixed bar.
+- **Test tonight**: one night on its own, in the next window, whatever the nights set and with the nightly
+  test off (`POST /api/v2/models/testing-ground/tonight`). It waits for the window and for idle agents like any night.
+
+
 - **The AI computer off or busy.** If the model PC's watcher says a game is running, or it has not been
   heard from, or the guard finds the model server off, the night is skipped ("the AI computer was
   busy" / "off"). The same is checked before every run; a run already going is not stopped.

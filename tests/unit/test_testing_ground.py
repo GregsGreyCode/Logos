@@ -4,6 +4,7 @@ no network, no systemd."""
 import asyncio
 import datetime as dt
 import json
+import re
 import time
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def test_sunday_night_is_early_monday_and_runs_once():
 
 
 def test_a_window_across_midnight():
-    s = on(start="23:00", end="05:00", night=4)                                  # Friday night
+    s = on(start="23:00", end="05:00", nights=[4])                                 # Friday night
     start, end = tg.window_for(dt.date(2026, 12, 4), s)
     assert (start, end) == (dt.datetime(2026, 12, 4, 23), dt.datetime(2026, 12, 5, 5))
     assert tg.night_due(s, dt.datetime(2026, 12, 5, 2), [])[0] == "2026-12-04"
@@ -406,3 +407,53 @@ def test_the_api_saves_checked_settings_and_answers_a_proposal_once(tmp_path, mo
             role["v"] = "user"
             assert (await c.get("/api/v2/models/testing-ground")).status == 403
     asyncio.run(flow())
+
+
+# ── 9 Dec: "far more configuration possibilities": several nights, the checks, the bar, one night on its own ──
+
+def test_several_nights_a_week_and_an_old_file_keeps_its_one_night(tmp_path):
+    s = on(nights=[2, 6])                                                        # Wednesday and Sunday nights
+    assert tg.night_words(s) == "Wednesday and Sunday nights, 01:00 to 06:00"
+    assert tg.night_words(on(nights=list(range(7)))) == "Every night, 01:00 to 06:00"
+    assert tg.night_due(s, dt.datetime(2026, 12, 10, 3), [])[0] == "2026-12-09"   # Wednesday night, early Thursday
+    assert tg.night_due(s, dt.datetime(2026, 12, 7, 3), [])[0] == "2026-12-06"
+    assert tg.night_due(s, dt.datetime(2026, 12, 9, 3), []) is None               # Tuesday night
+    assert tg.next_night(s, dt.datetime(2026, 12, 7, 12)) == dt.datetime(2026, 12, 10, 1)
+    got = tg.clean_settings({"on": True, "candidates": [CAND], "nights": [6, 2, 2]}, [CUR, CAND], CUR)
+    assert got["nights"] == [2, 6]
+    with pytest.raises(ValueError, match="at least one night"):
+        tg.clean_settings({"on": True, "candidates": [CAND], "nights": []}, [CUR, CAND], CUR)
+    store = tg.Store(tmp_path)
+    store.settings_path.parent.mkdir(parents=True, exist_ok=True)
+    store.settings_path.write_text('{"on": true, "candidates": ["x/y"], "night": 3, "start": "01:00", "end": "06:00", "rounds": 2}')
+    assert store.settings()["nights"] == [3] and store.settings()["as_good"] == 95
+
+
+def test_the_checks_and_the_bar_are_settings():
+    assert list(tg.SUITES) == eval(re.search(r"^SUITES = (\[.*?\])", (tg.REPO / "scripts" / "logos-eval").read_text(), re.S | re.M).group(1))
+    body = {"on": True, "candidates": [CAND], "suites": ["filing", "writes"], "as_good": 90, "faster": 1.2, "better_by": 5, "not_slower": 0.8}
+    got = tg.clean_settings(body, [CUR, CAND], CUR)
+    assert got["suites"] == ["writes", "filing"] and (got["as_good"], got["faster"], got["better_by"], got["not_slower"]) == (90, 1.2, 5, 0.8)
+    assert tg.clean_settings({**body, "suites": list(tg.SUITES)}, [CUR, CAND], CUR)["suites"] == []      # every one
+    for bad, words in (({"suites": ["nope"]}, "from the list"), ({"as_good": 20}, "As good as"), ({"faster": 9}, "Faster by"),
+                       ({"better_by": 0}, "Better by"), ({"not_slower": 2}, "Not slower")):
+        with pytest.raises(ValueError, match=words):
+            tg.clean_settings({**body, **bad}, [CUR, CAND], CUR)
+    # The same results, two bars: 1.3x as fast is not enough at 1.5, and is at 1.2.
+    cur = [result(CUR, [{"filing": suite(19, 20, secs=30.0), "writes": suite(5, 5, secs=30.0)}] * 2)]
+    quick = [result(CAND, [{"filing": suite(19, 20, secs=23.0), "writes": suite(5, 5, secs=23.0)}] * 2, 80.0)]
+    assert tg.verdict({CUR: cur, CAND: quick}, CUR, [CAND])["outcome"] == "keep"
+    assert tg.verdict({CUR: cur, CAND: quick}, CUR, [CAND], tg.bar_of({"faster": 1.2}))["outcome"] == "switch"
+
+
+def test_one_night_on_its_own_whatever_the_nights_and_with_the_weekly_test_off():
+    wed = dt.datetime(2026, 12, 9, 15)                                           # a Wednesday afternoon
+    s = {**on(), "on": False}
+    assert tg.tonight_evening(s, wed) == "2026-12-09"
+    assert tg.tonight_evening(s, dt.datetime(2026, 12, 10, 2)) == "2026-12-09"   # inside tonight's window already
+    s["tonight"] = "2026-12-09"
+    assert tg.night_due(s, wed, []) is None                                      # not before the window
+    assert tg.night_due(s, dt.datetime(2026, 12, 10, 1, 5), [])[0] == "2026-12-09"
+    assert tg.night_due(s, dt.datetime(2026, 12, 10, 1, 5), ["2026-12-09"]) is None
+    assert tg.next_night(s, wed) == dt.datetime(2026, 12, 10, 1)
+    assert tg.night_due({**s, "candidates": []}, dt.datetime(2026, 12, 10, 1, 5), []) is None

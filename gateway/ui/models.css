@@ -74,6 +74,11 @@
 .models-page .tg-form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
 .models-page .tg-cand, .tg-sheet .tg-cand { display: flex; gap: 8px; align-items: center; }
 .tg-sheet .tg-form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tg-sheet .tg-form .wide { grid-column: 1 / -1; }
+.tg-sheet .tg-picks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.tg-sheet .tg-pick { display: inline-flex; gap: 8px; align-items: center; min-height: 36px; }
+.tg-sheet .tg-form input[type="checkbox"] { min-height: 0; padding: 0; }
+.tg-sheet .tg-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
 
 /* Local vs cloud */
 .models-page .m-card-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }

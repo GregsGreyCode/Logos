@@ -59,6 +59,31 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   t = await text();
   ok((await asked()).at(-1)[1].on === true && /\bOn\b/.test(t) && /Next: Mon 14 Dec, 01:00, against Model A/.test(t), `${n}: turned on, the next night shown`);
 
+  // 9 Dec: "far more configuration possibilities": nights, the checks, the bar, and one night on its own.
+  ok(/Checks and the bar\s*All 11 checks · as good \(95%\) and 1\.5x as fast, or 3 points better/.test(t), `${n}: the checks and the bar are said in a line`);
+  await page.locator(`${SEC} .tg-settings`).click();
+  await sheet.waitFor();
+  ok(await sheet.locator('.tg-nights input:checked').count() === 1 && await sheet.locator('.tg-suites input:checked').count() === 11, `${n}: the sheet opens on what is set: one night, every check`);
+  await sheet.locator('.tg-nights input[value="2"]').check();
+  await sheet.locator('.tg-suites input[value="mail"]').uncheck();
+  await sheet.locator('input[name="faster"]').fill('1.2');
+  await sheet.locator('input[name="better_by"]').fill('5');
+  ok(await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${n}: the sheet fits its width`);
+  await sheet.screenshot({ path: `${OUT}/testing-ground-settings-${n}.png` });
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
+  last = (await asked()).at(-1);
+  ok(last[0] === 'put' && JSON.stringify(last[1].nights) === '[2,6]' && last[1].suites.length === 10 && !last[1].suites.includes('mail')
+    && last[1].faster === 1.2 && last[1].better_by === 5 && last[1].as_good === 95 && last[1].on === true, `${n}: nights, checks and the bar are saved (${JSON.stringify(last[1].nights)}, ${last[1].suites.length} checks)`);
+  ok(/10 of 11 checks · as good \(95%\) and 1\.2x as fast, or 5 points better/.test(await text()), `${n}: and shown`);
+  await page.locator(`${SEC} .tg-tonight`).click(); await page.waitForTimeout(500);
+  ok((await asked()).at(-1)[0] === 'tonight' && (await asked()).at(-1)[1].on === true && /Test tonight\s*Set: starts 01:00/.test(await text()), `${n}: Test tonight sets one night on its own`);
+  ok(await page.locator(`${SEC} .tg-tonight`).innerText() === 'Cancel', `${n}: and can be cancelled`);
+  await page.locator(`${SEC} .tg-tonight`).click(); await page.waitForTimeout(500);
+  ok((await asked()).at(-1)[1].on === false && /Once, from 01:00/.test(await text()), `${n}: cancelled`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: still no sideways scroll`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-on-${n}.png` });
+
   // A proposal: what changes, then Approve.
   await reset({ proposal: true }); await open();
   t = await text();

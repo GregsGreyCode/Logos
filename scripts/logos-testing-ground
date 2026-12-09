@@ -38,9 +38,11 @@ def definitions(rt):
     return out
 
 
-def run_eval(model):
-    """scripts/logos-eval --all --model <id>, its output passed on; the result file it saved, or None."""
-    argv = [sys.executable, str(REPO / "scripts" / "logos-eval"), "--all", "--model", model]
+def run_eval(model, suites=None):
+    """scripts/logos-eval --all --model <id> (or --only the suites picked on the card), its output passed on; the
+    result file it saved, or None."""
+    argv = [sys.executable, str(REPO / "scripts" / "logos-eval"), *(["--only", ",".join(suites)] if suites else ["--all"]),
+            "--model", model]
     found = []
     try:
         # 7 Dec review: the cap is kept by the wait, not by the next output line (a suite can be
@@ -134,7 +136,8 @@ def main():
     say(f"night {night}: {current} against {', '.join(settings.get('candidates') or []) or 'nothing'}, "
         f"{settings.get('rounds')} round(s), no new run after {end:%H:%M}")
     rec = tg.run_night(night=night, settings=settings, current=current, end=end, now=dt.datetime.now,
-                       sleep=time.sleep, read_queue=read_queue, pc_state=pc_state, run_eval=run_eval,
+                       sleep=time.sleep, read_queue=read_queue, pc_state=pc_state,
+                       run_eval=lambda m: run_eval(m, [x for x in settings.get("suites") or [] if x in tg.SUITES]),
                        read_build=read_build, store=store, say=say)
     pc_models = (model_pc.load().get("models") or [])
     proposal = tg.finish(store, rec, tg.load_registry(), pc_models, time.time())

@@ -57,7 +57,14 @@ FILE = "testing-ground.json"           # the settings, beside the other Logos se
 DIR = "testing-ground"                 # history.json, proposal.json, state.json, results/*.json
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-DEFAULTS: Dict[str, Any] = {"on": False, "candidates": [], "night": 6, "start": "01:00", "end": "06:00", "rounds": 2}
+DEFAULTS: Dict[str, Any] = {"on": False, "candidates": [], "night": 6, "start": "01:00", "end": "06:00", "rounds": 2,
+                            # 9 Dec ("far more configuration possibilities"): several nights a week, which checks run,
+                            # the bar itself, and one night on its own ("tonight": the evening it begins, or "").
+                            "nights": [6], "suites": [], "as_good": 95, "faster": 1.5, "better_by": 3, "not_slower": 0.6,
+                            "tonight": ""}
+# The eval's suites (scripts/logos-eval SUITES; tests/unit/test_testing_ground.py keeps the two the same).
+SUITES = ("writes", "brain", "noticeboard", "judgement", "about_me", "mail", "speed", "filing", "long_chat",
+          "nightly_tidy", "group_chat")
 MAX_CANDIDATES = 3
 MAX_ROUNDS = 4
 KEEP_DAYS = 183                        # history and results: about six months
@@ -117,7 +124,10 @@ class Store:
         os.replace(tmp, path)
 
     def settings(self) -> Dict[str, Any]:
-        return {**DEFAULTS, **{k: v for k, v in self._read(self.settings_path, {}).items() if k in DEFAULTS or k == "switched"}}
+        kept = {k: v for k, v in self._read(self.settings_path, {}).items() if k in DEFAULTS or k == "switched"}
+        if "nights" not in kept and "night" in kept:        # saved before 9 Dec: its one night
+            kept["nights"] = [kept["night"]]
+        return {**DEFAULTS, **kept}
 
     def save_settings(self, s: Mapping[str, Any]) -> None:
         self._write(self.settings_path, dict(s))
@@ -177,12 +187,36 @@ def clean_settings(body: Any, offered: Optional[Iterable[str]], current: str) ->
         raise ValueError(f"At most {MAX_CANDIDATES} candidates: a night has room for about four runs.")
     out["candidates"] = cands
     try:
-        night = int(body.get("night", DEFAULTS["night"]))
+        nights = body.get("nights")
+        if nights is None:                                  # the card before 9 Dec sent one night
+            nights = [body.get("night", DEFAULTS["night"])]
+        if not isinstance(nights, list):
+            raise TypeError
+        nights = sorted({int(n) for n in nights})
         rounds = int(body.get("rounds", DEFAULTS["rounds"]))
+        bar = {"as_good": float(body.get("as_good", DEFAULTS["as_good"])), "faster": float(body.get("faster", DEFAULTS["faster"])),
+               "better_by": float(body.get("better_by", DEFAULTS["better_by"])),
+               "not_slower": float(body.get("not_slower", DEFAULTS["not_slower"]))}
     except (TypeError, ValueError):
         raise ValueError("That was not understood.")
-    if not 0 <= night <= 6:
-        raise ValueError("Pick a night of the week.")
+    if not nights or not all(0 <= n <= 6 for n in nights):
+        raise ValueError("Pick at least one night of the week.")
+    night = nights[0]
+    for key, (low, high, words) in BAR_RANGE.items():
+        if not low <= bar[key] <= high:
+            raise ValueError(words)
+    suites = body.get("suites") or []
+    if not isinstance(suites, list) or not all(x in SUITES for x in suites):
+        raise ValueError("Pick the checks from the list.")
+    suites = [x for x in SUITES if x in set(suites)]
+    if len(suites) == len(SUITES):
+        suites = []                                         # every one: the same as none picked, and new ones join
+    tonight = str(body.get("tonight") or "")
+    if tonight:
+        try:
+            dt.date.fromisoformat(tonight)
+        except ValueError:
+            raise ValueError("That was not understood.")
     if not 1 <= rounds <= MAX_ROUNDS:
         raise ValueError(f"Rounds: 1 to {MAX_ROUNDS}.")
     for key in ("start", "end"):
@@ -194,8 +228,38 @@ def clean_settings(body: Any, offered: Optional[Iterable[str]], current: str) ->
         raise ValueError("The window needs an end after its start.")
     if out["on"] and not cands:
         raise ValueError("Pick a candidate to test, or leave it off.")
-    out.update(night=night, rounds=rounds)
+    out.update(night=night, nights=nights, rounds=rounds, suites=suites, tonight=tonight,
+               **{k: (int(v) if float(v).is_integer() else round(v, 2)) for k, v in bar.items()})
     return out
+
+
+# The bar's settings: lowest, highest, and what the card says when outside them.
+BAR_RANGE = {"as_good": (50, 100, "As good as: 50 to 100 percent of the checks the current model passes."),
+             "faster": (1, 5, "Faster by: 1 to 5 times."),
+             "better_by": (1, 30, "Better by: 1 to 30 points."),
+             "not_slower": (0.2, 1, "Not slower than: 0.2 to 1 times the current model's speed.")}
+
+
+def bar_of(s: Optional[Mapping[str, Any]]) -> Dict[str, float]:
+    """The bar as fractions and factors, from the settings (percent and points there)."""
+    s = s or {}
+    get = lambda k: float(s.get(k, DEFAULTS[k]))
+    return {"as_good": get("as_good") / 100, "faster": get("faster"), "better_by": get("better_by") / 100,
+            "not_slower": get("not_slower")}
+
+
+def nights_of(s: Mapping[str, Any]) -> List[int]:
+    got = s.get("nights")
+    return [int(n) for n in got] if got else [int(s.get("night", DEFAULTS["night"]))]
+
+
+def tonight_evening(s: Mapping[str, Any], now: dt.datetime) -> str:
+    """The evening whose window is on now or comes next (for "Test tonight")."""
+    for back in (1, 0):
+        evening = now.date() - dt.timedelta(days=back)
+        if window_for(evening, s)[1] > now:
+            return evening.isoformat()
+    return now.date().isoformat()
 
 
 # ── when ─────────────────────────────────────────────────────────────────────────────────────
@@ -220,11 +284,11 @@ def window_for(evening: dt.date, s: Mapping[str, Any]) -> Tuple[dt.datetime, dt.
 def night_due(s: Mapping[str, Any], now: dt.datetime, done: Iterable[str]) -> Optional[Tuple[str, dt.datetime]]:
     """``(the night's key, its end)`` when a night should start now: on, a candidate set, inside the window of a
     night on the set weekday, and that night not started already. Else None."""
-    if not s.get("on") or not s.get("candidates"):
+    if not s.get("candidates") or not (s.get("on") or s.get("tonight")):
         return None
     for back in (0, 1, 2):
         evening = now.date() - dt.timedelta(days=back)
-        if evening.weekday() != int(s["night"]):
+        if not ((s.get("on") and evening.weekday() in nights_of(s)) or evening.isoformat() == s.get("tonight")):
             continue
         start, end = window_for(evening, s)
         if start <= now < end and evening.isoformat() not in set(done):
@@ -234,11 +298,11 @@ def night_due(s: Mapping[str, Any], now: dt.datetime, done: Iterable[str]) -> Op
 
 def next_night(s: Mapping[str, Any], now: dt.datetime) -> Optional[dt.datetime]:
     """When the next window starts (for the card), or None when it is off."""
-    if not s.get("on") or not s.get("candidates"):
+    if not s.get("candidates") or not (s.get("on") or s.get("tonight")):
         return None
     for ahead in range(-1, 8):
         evening = now.date() + dt.timedelta(days=ahead)
-        if evening.weekday() == int(s["night"]):
+        if (s.get("on") and evening.weekday() in nights_of(s)) or evening.isoformat() == s.get("tonight"):
             start, end = window_for(evening, s)
             if end > now:
                 return start
@@ -247,7 +311,14 @@ def next_night(s: Mapping[str, Any], now: dt.datetime) -> Optional[dt.datetime]:
 
 def night_words(s: Mapping[str, Any]) -> str:
     """"Sunday night, 01:00 to 06:00"."""
-    return f"{DAYS[int(s['night'])]} night, {s['start']} to {s['end']}"
+    nights = nights_of(s)
+    if len(nights) == 7:
+        which = "Every night"
+    elif len(nights) == 1:
+        which = f"{DAYS[nights[0]]} night"
+    else:
+        which = ", ".join(DAYS[n] for n in nights[:-1]) + f" and {DAYS[nights[-1]]} nights"
+    return f"{which}, {s['start']} to {s['end']}"
 
 
 # ── is the model free ────────────────────────────────────────────────────────────────────────
@@ -360,12 +431,14 @@ def _pct(v: Optional[float]) -> str:
     return "-" if v is None else f"{v * 100:.0f}%"
 
 
-def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candidates: List[str]) -> Dict[str, Any]:
+def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candidates: List[str],
+            bar: Optional[Mapping[str, float]] = None) -> Dict[str, Any]:
     """The night's answer from each model's saved results (scripts/logos-eval JSON), pooled over the rounds.
 
     ``outcome``: "switch" (``winner`` meets the bar), "keep", or "incomplete" (the current model or every candidate
     has no result). ``summary`` is the one line the card and the history show."""
     review = _review()
+    bar = {**bar_of(None), **(bar or {})}                  # the household's own bar (9 Dec), else the review's
     tested = [m for m in [current, *candidates] if by_model.get(m)]
     pooled = {m: _pooled(list(by_model[m])) for m in tested}
     out: Dict[str, Any] = {"current": current, "models": {}, "candidates": {}, "not_counted": {}, "winner": None}
@@ -404,9 +477,11 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
                  if row["passed"] < row["runs"]}
         ruled_out = sorted(c for c in fails if c in RULE_OUT or (_LEAK.search(c) and "group_chat" in s["aggregate"]["suites"]
                                                                   and c in s["aggregate"]["suites"]["group_chat"]["checks"]))
-        better = (r["rate"] is not None and base["rate"] is not None and r["rate"] - base["rate"] >= BETTER_BY
-                  and r["speedup"] is not None and r["speedup"] >= NOT_SLOWER)
-        meets = (bool(r["meets_bar"]) or better) and not ruled_out
+        better = (r["rate"] is not None and base["rate"] is not None and r["rate"] - base["rate"] >= bar["better_by"] - 1e-9
+                  and r["speedup"] is not None and r["speedup"] >= bar["not_slower"])
+        faster = (r["share_of_baseline"] is not None and r["speedup"] is not None
+                  and r["share_of_baseline"] >= bar["as_good"] and r["speedup"] >= bar["faster"])
+        meets = (faster or better) and not ruled_out
         gaps = sorted(((base["suites"].get(n) or 0) - (v or 0), n) for n, v in r["suites"].items()
                       if v is not None and base["suites"].get(n) is not None)
         for gap, n in sorted(gaps, reverse=True)[:3]:
@@ -422,7 +497,7 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
         if p["timeouts"]:
             why.append(f"timeouts: {p['timeouts']}")
         why += [f"ruled out: {c} failed" for c in ruled_out]
-        out["candidates"][m] = {"meets": meets, "better": better and not ruled_out, "faster": bool(r["meets_bar"]),
+        out["candidates"][m] = {"meets": meets, "better": better and not ruled_out, "faster": faster,
                                 "share": r["share_of_baseline"], "speedup": r["speedup"], "why": why}
         if meets and (best is None or (r["rate"] or 0) > (rows[best]["rate"] or 0)):
             best = m
@@ -599,7 +674,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
     if not by_model:
         rec.update(outcome="skipped", reason=rec["notes"][-1] if rec["notes"] else "no run finished")
         return rec
-    v = verdict(by_model, current, cands)
+    v = verdict(by_model, current, cands, bar_of(settings))
     rec.update(outcome="ran", verdict=v)
     return rec
 
@@ -672,6 +747,7 @@ def view(store: Store, pc_view: Mapping[str, Any], current: str, now: Optional[d
     p = store.proposal()
     history = list(reversed(store.history()))[:HISTORY_SHOWN]
     return {"settings": {k: s[k] for k in DEFAULTS}, "switched": s.get("switched"), "current": current,
+            "suites_all": list(SUITES), "tonight": bool(s.get("tonight")) and s["tonight"] >= tonight_evening(s, now),
             "offered": [m for m in offered_models(pc_view) if m != current], "days": list(DAYS),
             "next": nxt.isoformat(timespec="minutes") if nxt else None, "window": night_words(s),
             "running": unit_active(), "proposal": p if p and (p.get("state") == "open" or p.get("state") == "approved") else None,
@@ -713,7 +789,8 @@ async def handle_get(request: Any) -> Any:
 
 @rbac.require_admin("models")
 async def handle_put(request: Any) -> Any:
-    """PUT /api/v2/models/testing-ground {on, candidates, night, start, end, rounds}."""
+    """PUT /api/v2/models/testing-ground {on, candidates, nights, start, end, rounds, suites, as_good, faster,
+    better_by, not_slower}. ``tonight`` is kept as it was (its own call, below)."""
     from aiohttp import web
     try:
         body = await request.json()
@@ -730,6 +807,26 @@ async def handle_put(request: Any) -> Any:
     old = store.settings()
     if old.get("switched"):
         s["switched"] = old["switched"]
+    s["tonight"] = old.get("tonight") or ""
+    await asyncio.to_thread(store.save_settings, s)
+    return web.json_response(await _now_view(request.app))
+
+
+@rbac.require_admin("models")
+async def handle_tonight(request: Any) -> Any:
+    """POST /api/v2/models/testing-ground/tonight {"on": bool} — one night on its own (9 Dec): the next window,
+    whatever the nights set and whether the weekly test is on. It starts by itself when the window opens (at once
+    when it is open now), like any night. Off again: not started."""
+    from aiohttp import web
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    store = _store(request.app)
+    s = store.settings()
+    if body.get("on") and not s.get("candidates"):
+        return web.json_response({"error": "Pick a candidate to test first."}, status=400)
+    s["tonight"] = tonight_evening(s, dt.datetime.now()) if body.get("on") else ""
     await asyncio.to_thread(store.save_settings, s)
     return web.json_response(await _now_view(request.app))
 
@@ -822,5 +919,6 @@ def register(app: Any) -> None:
     app.router.add_get("/api/v2/models/testing-ground", handle_get)
     app.router.add_put("/api/v2/models/testing-ground", require_csrf(handle_put))
     app.router.add_post("/api/v2/models/testing-ground/proposal/{action}", require_csrf(handle_decide))
+    app.router.add_post("/api/v2/models/testing-ground/tonight", require_csrf(handle_tonight))
     app.router.add_get("/api/v2/models/testing-ground/results/{name}", handle_result)
     app.on_startup.append(_start)
