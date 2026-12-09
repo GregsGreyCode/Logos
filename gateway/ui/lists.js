@@ -23,6 +23,7 @@ import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, none, rev
 import { getPref, setPref } from './prefs.js';
 import { forget } from './cache.js';
 import { movableAdd } from './add-move.js';
+import { tip } from './setting.js';
 
 // The badge's colour: as Calendar draws that calendar (calendar.js paletteFor): your pick, else the person's or Household's own.
 function ownerColour(key, username) {
@@ -49,13 +50,24 @@ export async function listsView(root, rest, state) {
   const msg = h('p', { class: 'when lists-msg', role: 'status' });
   // On a phone a round + over the bottom corner, as the Calendar's and Routines' (9 Dec: "It's currently not available
   // on the lists"), held and dragged the same way (add-move.js).
-  const newBtn = h('button', { type: 'button', class: 'btn quiet small lists-new', 'aria-label': 'New list' }, icon(ICONS.plus), h('span', { class: 'lists-new-word' }, 'New list'));
+  const newBtn = h('button', { type: 'button', class: 'btn small lists-new', 'aria-label': 'New list' }, icon(ICONS.plus), h('span', { class: 'lists-new-word' }, 'New list'));
   const stillAdd = movableAdd(newBtn, 'lists');      // before the click below, so the release after a hold opens nothing
   newBtn.addEventListener('click', () => newList());
   const body = h('div', { class: 'lists-body' }, loading('cards', 2));
-  root.replaceChildren(h('div', { class: 'page lists-page' },
-    h('header', { class: 'page-band' }, h('h1', {}, 'Lists')),
-    h('div', { class: 'lists-top' }, msg), body));
+  // Who sees a list (the badges): behind an ⓘ beside the title, and New list at the header's end, as the Calendar's Add
+  // (9 Dec: "why is new list on the right of the advice? and why is the advice not in an (i)"). A phone has no header
+  // row: its ⓘ is on a slim row over the lists, and New list is the round +.
+  const whose = h('p', { class: 'lists-whose' });
+  const who = tip('who sees a list', whose);
+  who.more.classList.add('lists-who-more');
+  const band = h('header', { class: 'page-band' }, h('h1', {}, 'Lists'));
+  const phoneMq = matchMedia('(max-width: 599px)');
+  const headRow = h('div', { class: 'lists-sec-head' });
+  const placeHead = () => { (phoneMq.matches ? headRow : band).append(who.btn, newBtn); };
+  phoneMq.addEventListener('change', placeHead);
+  placeHead();
+  root.replaceChildren(h('div', { class: 'page lists-page' }, band,
+    h('div', { class: 'lists-top' }, who.more, msg), body));
 
   async function load() {
     try { data = await getJSON(PATH); } catch (e) { data = { error: 'house_unavailable', lists: [] }; }
@@ -612,11 +624,9 @@ export async function listsView(root, rest, state) {
     if (goTo) for (const l of lists) if (l.name === goTo) peeked.add(keyOf(l));
     // One board, the lists only you see and the household's together, in your order (4 Dec; before: two sections).
     const ordered = inOrder(lists);
+    whose.textContent = data.personal ? 'Your initial: only you see it. The house: everyone does.' : `${cap(usSee())} these.`;
     const all = h('section', { class: 'lists-sec', 'aria-label': 'Your lists' },
-      h('div', { class: 'lists-sec-head' },
-        h('p', { class: 'when lists-whose' }, data.personal
-          ? 'Your initial: only you see it. The house: everyone does.'
-          : `${cap(usSee())} these.`), newBtn),
+      headRow,
       ...(data.note ? [h('p', { class: 'when lists-note' }, data.note)] : []),
       ...(ordered.length ? [h('div', { class: 'lists-board' }, ...ordered.map(card))]
         : [emptyState({ icon: 'list', heading: 'No lists yet', text: data.personal
@@ -645,5 +655,5 @@ export async function listsView(root, rest, state) {
 
   if (state) state.refresh = load;                    // pulling down (app.js)
   await load();
-  return () => { alive = false; stillAdd(); sizes.disconnect(); wide.removeEventListener('change', pack); };
+  return () => { alive = false; phoneMq.removeEventListener('change', placeHead); stillAdd(); sizes.disconnect(); wide.removeEventListener('change', pack); };
 }

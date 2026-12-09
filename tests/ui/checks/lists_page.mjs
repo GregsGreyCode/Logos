@@ -51,12 +51,13 @@ for (const phone of [true, false]) {
     ok(Math.round(nb.width) === 56 && nb.x + nb.width > vp.width - 24 && nb.y > vp.height / 2, `${n}: New list is a round + in the bottom corner`);
     ok(!(await page.locator('.lists-top').isVisible()), `${n}: no row above the lists while there is nothing to say`);
   } else {
-    const head = await page.locator('.lists-sec-head .lists-whose').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
-    const mid = (b) => b.y + b.height / 2;
-    ok(nb && nb.y < head.y + head.height && nb.y + nb.height > head.y && nb.x >= head.x + head.width - 1, `${n}: New list on the first row, to the right of the line about the badges (${Math.round(mid(head))}/${Math.round(mid(nb))})`);
+    // 9 Dec: in the header row, at its end; who sees a list opens from the ⓘ beside the title.
+    const band = await page.locator('.lists-page > .page-band').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
+    ok(nb && nb.y >= band.y && nb.y + nb.height <= band.y + band.height && nb.x > band.x + band.width / 2, `${n}: New list in the header row, at its end`);
     ok(!(await page.locator('.lists-top').isVisible()), `${n}: no row above the lists while there is nothing to say`);
-    const top = await page.locator(phone ? '.topbar' : '.lists-page > .page-band').boundingBox();
-    ok(nb.y - (top.y + top.height) < 48, `${n}: no gap above it (${Math.round(nb.y - (top.y + top.height))} px under the ${phone ? 'top bar' : 'title band'})`);
+    await page.locator('.page-band .st-info').click();
+    ok(await page.locator('.lists-whose').isVisible(), `${n}: the ⓘ opens the line about the badges`);
+    await page.locator('.page-band .st-info').click();
     await page.screenshot({ path: `${OUT}/lists-new-row-${n}.png` });
   }
   if (phone) ok((await page.locator('#screen-name').textContent()) === 'Lists', `${n}: the top bar says Lists`);

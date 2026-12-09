@@ -432,3 +432,13 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
   .lists-page .btn.small.lists-new.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }
   .lists-page .lists-body { padding-bottom: 80px; }
 }
+/* Lists (9 Dec): the title, an ⓘ for who sees a list, and New list at the header's end; a phone's ⓘ on a slim row. */
+.lists-page > header.page-band { justify-content: flex-start; gap: 10px; }
+.lists-page > header.page-band > .lists-new { margin-left: auto; }
+.lists-page .lists-sec-head:empty { display: none; }
+.lists-page .lists-who-more { margin: 0; }
+.lists-page .lists-who-more .lists-whose { margin: 0; }
+@media (max-width: 599px) {
+  .lists-page .lists-sec-head { justify-content: flex-end; min-height: 28px; }
+  html.handles-left .lists-page .lists-sec-head { justify-content: flex-start; flex-direction: row; }
+}

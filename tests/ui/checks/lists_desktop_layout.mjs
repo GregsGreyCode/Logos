@@ -77,11 +77,12 @@ async function setUp() {
   ok(new Set(textOffs).size === 1, `${n}: and every row's words too (${[...new Set(textOffs)]})`);
 
   // 3. New list on the first row, just after the line that says what the badges mean, in the content area.
-  const head = await page.locator('.lists-sec-head .lists-whose').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
+  // 9 Dec: New list is at the end of the header row, as the Calendar's Add; who sees a list is behind the ⓘ by the title.
+  const head = await page.locator('.lists-page > .page-band > h1').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
   const content = await page.locator('.lists-body').boundingBox();
   const mid = (b) => b.y + b.height / 2;
-  ok(nb && Math.abs(mid(nb) - mid(head)) <= 4, `${n}: New list on the first row, with the line about the badges (${Math.round(mid(head))}/${Math.round(mid(nb))})`);
-  ok(nb.x > head.x + head.width && nb.x - (head.x + head.width) <= 48, `${n}: just after that line (${Math.round(nb.x - head.x - head.width)} px)`);
+  ok(nb && Math.abs(mid(nb) - mid(head)) <= 6, `${n}: New list on the header row, with the title (${Math.round(mid(head))}/${Math.round(mid(nb))})`);
+  ok(nb.x + nb.width > content.x + content.width - 60 && !(await page.locator('.lists-whose').isVisible()) && await page.locator('.page-band .st-info').isVisible(), `${n}: at the row's end; the line about the badges is behind an ⓘ`);
   ok(nb.x >= content.x && nb.x + nb.width <= content.x + content.width, `${n}: within the content area`);
 
   // 4. The cards fill the width: three or more to a row.
