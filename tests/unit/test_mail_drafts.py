@@ -344,3 +344,17 @@ def test_the_persons_email_page_lists_conversations_and_opens_one_with_its_draft
     with pytest.raises(ms.Refused, match="no longer in Logos's copy"):
         svc.conversation("robin", f"{G}:o:20")
     assert svc.inbox_view("nobody") == {"conversations": [], "mailboxes": 0}
+
+
+def test_a_draft_says_when_its_person_has_answered_since(svc):
+    """9 Dec: "how does the email function realise if I have replied separately on my phone?" From the Sent folder,
+    at the next sync: the conversation no longer needs a reply, and its waiting draft says so."""
+    svc.store.put([{**row("o:40", thread="t40", frm="sam@example.org", subject="Lunch?", body="Are you free on Tuesday?",
+                          to="alex@hotmail.example", hours=3), "person": "alex", "box": G}])
+    svc.mail_save_draft("alex", f"{G}:o:40", "Yes, Tuesday.\nAlex")
+    assert svc.drafts_list("alex")["drafts"][0]["answered"] is False
+    later = ms.iso(ms.now() + ms.timedelta(minutes=5))
+    svc.store.put([{**row("o:41", folder="sent", thread="t40", frm="alex@hotmail.example", subject="Re: Lunch?",
+                          to="sam@example.org"), "person": "alex", "box": G, "date": later}])
+    assert svc.drafts_list("alex")["drafts"][0]["answered"] is True
+    assert [c["suggestion"] for c in svc.inbox_view("alex")["conversations"] if c["id"] == f"{G}:o:40"] == ["no"]

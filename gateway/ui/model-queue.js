@@ -29,7 +29,7 @@ function stopButton(r, took) {
 
 // The rows for one answer of /api/v2/models/queue. compact (a small widget): now and the line, not what ran lately.
 // took: given, each running or waiting request gets a Stop button when this person may stop it.
-export function queueRows(d, { compact = false, lately = 6, took = null } = {}) {
+export function queueRows(d, { compact = false, lately = 6, took = null, from = 0 } = {}) {
   if (!d || !d.known) return [h('p', { class: 'when mdq-none' }, 'The queue could not be read just now.')];
   const out = [];
   // 8 Dec: what is parked until the AI computer is back (gateway/waiting_work.py), one list for every agent.
@@ -51,7 +51,7 @@ export function queueRows(d, { compact = false, lately = 6, took = null } = {}) 
       compact && waiting.length > 3 ? h('p', { class: 'when' }, `and ${waiting.length - 3} more`) : '');
   }
   if (parkedN) out.push(...parkedRows(d, compact));
-  const recent = (d.recent || []).slice(0, lately);
+  const recent = (d.recent || []).slice(from, from + lately);
   if (!compact && recent.length) {
     out.push(h('p', { class: 'mdq-head' }, 'Lately'),
       h('div', { class: 'mdq-recent' }, ...recent.map((r) => h('div', { class: `w-row mdq-done${r.seconds >= SLOW_S ? ' slow' : ''}` },
@@ -141,17 +141,29 @@ export function queueCard() {
   const about = tip('the queue', 'One reply at a time: the house speaker first, then messages in order, scheduled jobs last. A long reply holds the others until it ends.');
   const more = h('button', { type: 'button', class: 'linkish small mdq-more', hidden: true });
   const node = h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, h('div', { class: 'card' }, h('h2', {}, 'The model now ', about.btn), about.more, pipe.node, body, more));
+  // "Show more" (9 Dec): all that was kept, ten to a page, with older and newer.
+  const PAGE = 10;
+  let page = 0;
+  const pager = h('div', { class: 'mdq-pager', hidden: true });
+  more.after(pager);
   let alive = true, timer = null, all = false, last = null, keptAt = 0;
   const show = (d) => {
     last = d; pipe.update(d);
-    body.replaceChildren(...queueRows(d, { lately: all ? 12 : 3, took: show }));
     const n = ((d && d.recent) || []).length;
+    const pages = Math.max(1, Math.ceil(n / PAGE));
+    page = Math.min(page, pages - 1);
+    body.replaceChildren(...queueRows(d, all ? { lately: PAGE, from: page * PAGE, took: show } : { lately: 3, took: show }));
     more.hidden = n <= 3; more.textContent = all ? 'Show fewer' : `Show ${n - 3} more`;
+    pager.hidden = !all || pages < 2;
+    if (!pager.hidden) {
+      const go = (label, name, to, off) => h('button', { type: 'button', class: 'btn quiet small', 'aria-label': name, ...(off ? { disabled: '' } : {}), onclick: () => { page = to; show(last); } }, label);
+      pager.replaceChildren(go('‹', 'Newer', page - 1, page === 0), h('span', { class: 'when', role: 'status' }, `${page * PAGE + 1}–${Math.min(n, (page + 1) * PAGE)} of ${n}`), go('›', 'Older', page + 1, page >= pages - 1));
+    }
     // Folded to one line on the Models page (board.js): that line follows the queue too, not only the minute's redraw.
     const line = node.parentElement && node.parentElement.querySelector(':scope > .arr-fold-row .arr-fold-sum');
     if (line && summary()) line.textContent = summary();
   };
-  more.onclick = () => { all = !all; show(last); };
+  more.onclick = () => { all = !all; page = 0; show(last); };
   // The last answer is kept on this device (9 Dec: "maybe we cache the model now widget?"): the card opens on what
   // ran lately straight away, not on "Loading…". What was running then may be over, so only the finished ones are
   // drawn from the copy, and the line for now says "Checking…" until the first fresh answer, a moment later.

@@ -1799,6 +1799,12 @@ class Service:
         since = iso(now() - timedelta(days=1))
         rows = self.store.query("SELECT * FROM drafts WHERE person = ? AND (state IN ('saved','waiting','sending','failed') "
                                 "OR (state = 'sent' AND done_at >= ?)) ORDER BY at DESC, rowid DESC LIMIT 50", (person, since))
+        def answered(r) -> bool:       # they replied in that conversation after it was saved (from their mail app, say)
+            if not r["reply_to"] or not r["thread"] or r["state"] not in ("saved", "failed"):
+                return False
+            return bool(self.store.query("SELECT 1 AS x FROM messages WHERE box = ? AND thread = ? AND folder = 'sent' AND date > ? LIMIT 1",
+                                         (r["box"], r["thread"], r["at"])))
+
         def sender(r) -> str:          # the name on the email it answers (for "A reply to Sam is ready"), never an address
             orig = self.store.query("SELECT from_name FROM messages WHERE box = ? AND id = ?", (r["box"], r["reply_to"]))
             return one_line(orig[0]["from_name"] or "", 80) if orig else ""
@@ -1806,7 +1812,8 @@ class Service:
                             "subject": r["subject"] or "", "saved": r["at"], "state": r["state"], "why": r["why"] or "",
                             "undo_s": self._undo_left(r), "sent": r["done_at"] if r["state"] == "sent" else None,
                             "due": (float(r["due"]) if r["state"] == "waiting" and r["due"] else None),
-                            "agent": r["agent"] or "", "reply_from": sender(r), "new_email": not r["reply_to"]}
+                            "agent": r["agent"] or "", "reply_from": sender(r), "new_email": not r["reply_to"],
+                            "answered": answered(r)}
                            for r in rows if r["box"] in self.mailboxes and self.mailboxes[r["box"]]["person"] == person],
                 "undo_s": UNDO_S}
 

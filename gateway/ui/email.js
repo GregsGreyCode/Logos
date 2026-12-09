@@ -67,7 +67,7 @@ export function emailView(root, rest) {
       who: x.new_email || !c ? `To ${x.to || 'nobody yet'}` : c.from, subject: x.subject || (c && c.subject) || '', date: (c && c.date) || x.saved, snippet: c ? c.snippet : '' }; };
     const plain = (c) => ({ id: `c/${c.id}`, draft: null, conv: c, who: c.from, subject: c.subject, date: c.date, snippet: c.snippet });
     const withDraft = new Set(open.map((x) => x.key));
-    const needs = [...open.map(row), ...convs.filter((c) => c.suggestion !== 'no' && !withDraft.has(c.draft)).map(plain)];
+    const needs = [...open.filter((x) => !x.answered).map(row), ...convs.filter((c) => c.suggestion !== 'no' && !withDraft.has(c.draft)).map(plain)];
     const inbox = convs.map((c) => { const x = c.draft && open.find((y) => y.key === c.draft); return x ? row(x) : plain(c); });
     const sent = drafts.filter((x) => x.state === 'sent').map((x) => ({ id: `s/${x.key}`, draft: x, conv: null, who: `To ${x.to || ''}`, subject: x.subject, date: x.sent, snippet: '' }));
     return { needs, inbox, sent };
@@ -107,7 +107,8 @@ export function emailView(root, rest) {
     const plainRow = (c) => ({ id: `c/${c.id}`, draft: null, conv: c, who: c.from, subject: c.subject, date: c.date, snippet: c.snippet });
     const list = query ? (found || []).map(plainRow) : all[tab];
     tabsBox.hidden = !!query;
-    const ready = list.filter((it) => it.draft && READY.has(it.draft.state)).map((it) => it.draft.key);
+    // A draft for a conversation you have answered since (from your mail app) is not ticked with the rest.
+    const ready = list.filter((it) => it.draft && READY.has(it.draft.state) && !it.draft.answered).map((it) => it.draft.key);
     for (const k of [...picked]) if (!ready.includes(k)) picked.delete(k);
     bulk.replaceChildren(...(ready.length || said ? [
       ready.length > 1 ? h('label', { class: 'em-all' }, h('input', { type: 'checkbox', class: 'em-all-box', ...(picked.size === ready.length ? { checked: '' } : {}),
@@ -120,8 +121,8 @@ export function emailView(root, rest) {
       const x = it.draft;
       const chip = !x ? (it.conv.suggestion === 'reply' ? ['Needs a reply', 'need'] : it.conv.suggestion === 'maybe' ? ['May need a reply', 'maybe'] : null)
         : x.state === 'sent' ? [`Sent ${ago(x.sent).toLowerCase()}`, 'done'] : x.state === 'waiting' ? [x.due ? `Sending at ${clock(x.due)}` : 'Sending…', 'wait'] : x.state === 'sending' ? ['Sending…', 'wait']
-          : x.state === 'failed' ? ['Not sent', 'bad'] : [x.new_email ? 'New email ready' : 'Draft ready', 'draft'];
-      const tick = x && READY.has(x.state) ? h('input', { type: 'checkbox', class: 'em-pick', 'aria-label': `Send: ${x.subject || 'no subject'}, to ${x.to || 'nobody yet'}`, ...(picked.has(x.key) ? { checked: '' } : {}),
+          : x.state === 'failed' ? ['Not sent', 'bad'] : x.answered ? ['You replied since', 'done'] : [x.new_email ? 'New email ready' : 'Draft ready', 'draft'];
+      const tick = x && READY.has(x.state) && !x.answered ? h('input', { type: 'checkbox', class: 'em-pick', 'aria-label': `Send: ${x.subject || 'no subject'}, to ${x.to || 'nobody yet'}`, ...(picked.has(x.key) ? { checked: '' } : {}),
         onclick: (e) => e.stopPropagation(), onchange: (e) => { if (e.target.checked) picked.add(x.key); else picked.delete(x.key); drawList(); } }) : null;
       const btn = h('button', { type: 'button', class: 'em-open', 'aria-current': sel === it.id ? 'true' : null, onclick: () => go(it.id) },
         h('span', { class: 'em-top' }, h('span', { class: 'em-who' }, it.conv && it.conv.unread ? h('span', { class: 'em-dot', role: 'img', 'aria-label': 'Unread' }) : null, it.who || 'Someone'), h('span', { class: 'em-when when' }, ago(it.date))),

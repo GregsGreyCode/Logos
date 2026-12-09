@@ -162,3 +162,10 @@
 }
 @media (hover: none) { .arr-quick-fold { opacity: .7; } }
 .mdq-park.mdq-quiet { opacity: .6; }
+/* The fold button of a block (top right, on hover) kept clear of what a card has there (9 Dec: it cut into Local vs
+   cloud's "Since 28 Nov"): the card's head leaves it room. */
+.models-page .arr-block:has(> .arr-quick-fold:not([hidden])) .m-card-head { padding-right: 34px; }
+/* "Lately", shown in full: ten at a time. */
+.mdq-pager { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.mdq-pager .when { min-width: 9em; text-align: center; }
+.mdq-pager .btn.small { min-width: 40px; min-height: 36px; margin: 0; }
