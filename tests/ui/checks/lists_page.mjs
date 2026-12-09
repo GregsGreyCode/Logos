@@ -45,7 +45,12 @@ for (const phone of [true, false]) {
   await page.waitForTimeout(1200);
   ok(page.url().endsWith('#/lists'), `${n}: it opens the Lists screen`);
   // New list on the row of the line that says what the badges mean, at its right, with no row of its own above (30 Nov; 4 Dec).
-  {
+  // On a phone it is a round + over the bottom corner, as the Calendar's (9 Dec; checks/add_each.mjs).
+  if (phone) {
+    const nb = await page.locator('.lists-new').boundingBox(), vp = page.viewportSize();
+    ok(Math.round(nb.width) === 56 && nb.x + nb.width > vp.width - 24 && nb.y > vp.height / 2, `${n}: New list is a round + in the bottom corner`);
+    ok(!(await page.locator('.lists-top').isVisible()), `${n}: no row above the lists while there is nothing to say`);
+  } else {
     const head = await page.locator('.lists-sec-head .lists-whose').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
     const mid = (b) => b.y + b.height / 2;
     ok(nb && nb.y < head.y + head.height && nb.y + nb.height > head.y && nb.x >= head.x + head.width - 1, `${n}: New list on the first row, to the right of the line about the badges (${Math.round(mid(head))}/${Math.round(mid(nb))})`);

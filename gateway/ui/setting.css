@@ -419,3 +419,16 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 /* A draft's To and Cc, changeable (9 Dec): the name beside its field. */
 .mail-draft-who { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); align-items: center; gap: 8px; }
 .mail-draft .mail-draft-who input[type="text"] { min-height: 40px; padding: 6px 12px; }
+/* Lists on a phone (9 Dec): New list is a round + over the bottom corner, as the Calendar's Add and Routines' (the side
+   follows Settings › Layout › Phone hand; held, it goes where it is dragged: add-move.js sets left/top). */
+@media (max-width: 599px) {
+  .lists-page .btn.small.lists-new { position: fixed; z-index: 15; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
+    width: 56px; height: 56px; min-height: 56px; padding: 0; margin: 0; border: 0; border-radius: 50%; justify-content: center; gap: 0; opacity: 1;
+    background: var(--accent); color: var(--accent-ink); box-shadow: 0 6px 18px rgb(0 0 0 / .35);
+    touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .lists-page .btn.small.lists-new .icon { display: block; width: 26px; height: 26px; stroke-width: 2.2; }
+  .lists-page .lists-new-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  html.handles-left .lists-page .btn.small.lists-new { right: auto; left: 16px; }
+  .lists-page .btn.small.lists-new.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }
+  .lists-page .lists-body { padding-bottom: 80px; }
+}

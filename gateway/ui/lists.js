@@ -22,6 +22,7 @@
 import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, none, reveal, focusIfKeyboard, icon, ICONS } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { forget } from './cache.js';
+import { movableAdd } from './add-move.js';
 
 // The badge's colour: as Calendar draws that calendar (calendar.js paletteFor): your pick, else the person's or Household's own.
 function ownerColour(key, username) {
@@ -46,7 +47,11 @@ export async function listsView(root, rest, state) {
   try { goTo = rest && rest[0] ? decodeURIComponent(rest[0]) : null; } catch (e) { /* a mangled address: just the Lists page */ }
   const wide = matchMedia('(min-width: 820px)');                     // the board, from an unfolded foldable up
   const msg = h('p', { class: 'when lists-msg', role: 'status' });
-  const newBtn = h('button', { type: 'button', class: 'btn quiet small lists-new', onclick: () => newList() }, icon(ICONS.plus), 'New list');
+  // On a phone a round + over the bottom corner, as the Calendar's and Routines' (9 Dec: "It's currently not available
+  // on the lists"), held and dragged the same way (add-move.js).
+  const newBtn = h('button', { type: 'button', class: 'btn quiet small lists-new', 'aria-label': 'New list' }, icon(ICONS.plus), h('span', { class: 'lists-new-word' }, 'New list'));
+  const stillAdd = movableAdd(newBtn, 'lists');      // before the click below, so the release after a hold opens nothing
+  newBtn.addEventListener('click', () => newList());
   const body = h('div', { class: 'lists-body' }, loading('cards', 2));
   root.replaceChildren(h('div', { class: 'page lists-page' },
     h('header', { class: 'page-band' }, h('h1', {}, 'Lists')),
@@ -640,5 +645,5 @@ export async function listsView(root, rest, state) {
 
   if (state) state.refresh = load;                    // pulling down (app.js)
   await load();
-  return () => { alive = false; sizes.disconnect(); wide.removeEventListener('change', pack); };
+  return () => { alive = false; stillAdd(); sizes.disconnect(); wide.removeEventListener('change', pack); };
 }

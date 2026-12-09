@@ -6,6 +6,7 @@ import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setHand, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
+import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.js';
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
 import { tabBarRow, sideBarRow } from './tab-bar-pick.js';
 import { reset as resetTips } from './tips.js';
@@ -169,6 +170,34 @@ function appearance() {
           options: [{ value: 'hover', label: 'On hover', short: 'When you point at a mark' }, { value: 'always', label: 'Always', short: 'Name and mood under each mark' }] }) })),
   ];
 }
+// A phone's round + (Calendar, Routines, Lists; add-move.js), in Settings › Layout: Put back (everywhere), then "A place
+// on each page" (9 Dec): with it on, each page's + is moved on its own, and each one moved has its own Put back.
+function plusRows(note) {
+  let rows = [];                                  // straight in the group's list, as every row is
+  const draw = () => {
+    const each = addEach(), pages = getPref(PAGES_PREF, null) || {};
+    const movedPages = Object.keys(ADD_PAGES).filter((p) => pages[p]);
+    const moved = each ? movedPages.length > 0 : !!getPref(ADD_PREF, null);
+    const all = actionRow({ title: 'The + button', short: moved ? (each ? `Moved on ${movedPages.map((p) => ADD_PAGES[p]).join(', ')}.` : 'You moved it.') : 'In its usual corner.',
+      more: 'On a phone, hold the round + for a moment, then drag it where your thumb wants it.', label: each ? 'Put all back' : 'Put back', cls: 'cal-add-back',
+      onClick: () => { say(note, Promise.all([getPref(ADD_PREF, null) ? setPref(ADD_PREF, null) : true, Object.keys(pages).length ? setPref(PAGES_PREF, {}) : true]).then((r) => r.every(Boolean))); draw(); } });
+    all.button.disabled = !moved;
+    const sw = setRow({ title: 'A place on each page', labelFor: 'set-add-each', short: 'Move the + separately on each page.', cls: 'add-each-row',
+      control: toggle({ id: 'set-add-each', label: 'A place on each page', checked: each, onChange: (on) => {
+        // Each page starts from where the one place was; turned off, the one place is as it was left.
+        const one = getPref(ADD_PREF, null);
+        if (on && one && !Object.keys(getPref(PAGES_PREF, null) || {}).length) setPref(PAGES_PREF, Object.fromEntries(Object.keys(ADD_PAGES).map((p) => [p, one])));
+        say(note, setPref(EACH_PREF, on)); draw();
+      } }) });
+    const own = each ? movedPages.map((p) => actionRow({ title: `${ADD_PAGES[p]}: its +`, short: 'You moved it.', label: 'Put back', cls: 'add-page-back', attrs: { 'data-page': p },
+      onClick: () => { const m = { ...(getPref(PAGES_PREF, null) || {}) }; delete m[p]; say(note, setPref(PAGES_PREF, m)); draw(); } })) : [];
+    const next = [all, sw, ...own];
+    if (rows.length && rows[0].isConnected) { rows[0].before(...next); rows.forEach((r) => r.remove()); }
+    rows = next;
+  };
+  draw();
+  return rows;
+}
 // "Full: …", "Calm: …": what each choice of a row does, for its "more".
 const optionWords = (says) => Object.entries(says).map(([k, t]) => h('p', {}, h('strong', {}, `${k.charAt(0).toUpperCase()}${k.slice(1)}: `), t));
 
@@ -197,12 +226,7 @@ function layoutPage(admin) {
         onPick: (v) => { setHand(v); say(note, setPref('hand', v)); },
         options: [{ value: 'right', label: 'Right', short: 'Thumb controls on the right' },
           { value: 'left', label: 'Left', short: 'Thumb controls on the left' }] }) }),
-    // The round + (Calendar, Routines), once dragged somewhere on a phone (6 Dec; add-move.js): back to its usual corner.
-    getPref('calendar_add_at', null) ? (() => {
-      const row = actionRow({ title: 'The + button', short: 'You moved it.', label: 'Put back', cls: 'cal-add-back',
-        onClick: () => { say(note, setPref('calendar_add_at', null)); row.button.disabled = true; } });
-      return row;
-    })() : null,
+    ...plusRows(note),
     // F51: your phone's bottom bar, and (3 Dec) the side menu of a computer or tablet, each shown as it is (tab-bar-pick.js).
     tabBarRow(admin)),
   group('Your computer', onPhone ? null : arrange(), sideBarRow(admin))];

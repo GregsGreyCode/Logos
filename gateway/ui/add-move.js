@@ -4,15 +4,34 @@
 // and height) and is one place for every round +, so it is where your thumb expects it on each page and on your other
 // phones too, in proportion. A tap still adds. Until moved, it sits where the style sheet puts it (Settings › Layout ›
 // Phone hand picks the side); Settings › Layout puts it back. A computer's + is in the header row and never moves.
-// Used by: calendar.js (.cal-add), routines-home.js (.rc-new).
+// Used by: calendar.js (.cal-add), routines-home.js (.rc-new), lists.js (.lists-new).
+// A place on each page (9 Dec: "there will be some users who will eventually say, I want them to be uniquely placed
+// because different pages present different things"): with "add_each" on (Settings › Layout), each page's + keeps
+// its own place ("add_at_pages": {calendar, routines, lists}); they all start from where the one place was.
 import { getPref, setPref } from './prefs.js';
 
 export const ADD_PREF = 'calendar_add_at';
+const valid = (p) => !!p && typeof p === 'object' && [p.x, p.y].every((n) => typeof n === 'number' && n >= 0 && n <= 1);
+export const EACH_PREF = 'add_each', PAGES_PREF = 'add_at_pages';
+export const ADD_PAGES = { calendar: 'Calendar', routines: 'Routines', lists: 'Lists' };
+export const addEach = () => getPref(EACH_PREF, false) === true;
+const pagesNow = () => { const m = getPref(PAGES_PREF, null); return m && typeof m === 'object' ? m : {}; };
+// Where this page's + was put, or null (its usual corner).
+export function addPlace(page) {
+  const v = addEach() ? pagesNow()[page] : getPref(ADD_PREF, null);
+  return valid(v) ? v : null;
+}
+// Keep a place (null: back to its corner): this page's, or everyone's. Resolves to whether it was kept.
+export function keepAddPlace(page, at) {
+  if (!addEach()) return setPref(ADD_PREF, at);
+  const m = { ...pagesNow() };
+  if (at) m[page] = at; else delete m[page];
+  return setPref(PAGES_PREF, m);
+}
 const HOLD_MS = 450;          // how long a press is held before the button comes loose
 const SLOP = 10;              // a finger that wanders further than this before then was not holding it
 const EDGE = 8;               // the nearest it comes to the screen's sides and to the bars
 const phone = () => window.matchMedia('(max-width: 599px)').matches;
-const valid = (p) => !!p && typeof p === 'object' && [p.x, p.y].every((n) => typeof n === 'number' && n >= 0 && n <= 1);
 
 // Where the button may be: inside the screen, under the top bar and over the bottom bar.
 function bounds(btn) {
@@ -24,8 +43,8 @@ function bounds(btn) {
 }
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-export function movableAdd(btn) {
-  let at = valid(getPref(ADD_PREF, null)) ? getPref(ADD_PREF, null) : null;
+export function movableAdd(btn, page = 'calendar') {
+  let at = addPlace(page);
   let press = null, timer = 0, moved = false;
 
   const put = (left, top) => {
@@ -75,7 +94,7 @@ export function movableAdd(btn) {
     const r = btn.getBoundingClientRect();
     at = { x: Math.round(((r.left + r.width / 2) / window.innerWidth) * 1000) / 1000, y: Math.round(((r.top + r.height / 2) / window.innerHeight) * 1000) / 1000 };
     btn.classList.add('placed');
-    setPref(ADD_PREF, at);
+    keepAddPlace(page, at);
   };
   const cancel = (e) => { if (press && e.pointerId === press.id) { end(); place(); } };
   // The click a release makes after a hold must not open the form.

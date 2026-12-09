@@ -90,11 +90,11 @@ export const SETS = [
   // ---------------------------------------------------------------- Calendar
   { key: 'calendar', screen: 'calendar', steps: [
     { title: 'Tap a day', text: 'Tap a day to see it in full, add to it, or open an event to change or share it.', at: '.cal-day.today' },
-    { title: 'Show, hide, colour', text: 'Tap a name to hide that calendar or bring it back. The gear beside them changes colours and adds calendars of your own, like Travel.', at: '.cal-types', desk: '.cal-legend' },
+    { title: 'Show, hide, colour', text: 'Tap a name to hide that calendar or bring it back. The pencil beside them changes colours and adds calendars of your own, like Travel.', at: '.cal-types', desk: '.cal-legend' },
   ] },
   { key: 'calendar.phone', screen: 'calendar', only: 'phone', steps: [
     { title: 'Change month', text: 'Swipe left or right across the month. To jump further, tap the month’s name at the top and pick one.', at: '.cal-title-btn' },
-    { title: 'Move the + button', text: 'Hold the round + for a moment, then drag it wherever suits your thumb. It stays there. Settings › Layout puts it back.', at: '.cal-add' },
+    { title: 'Move the + button', text: 'Hold the round + for a moment, then drag it wherever suits your thumb. It stays there, on every page that has one. Settings › Layout puts it back, or gives each page its own place.', at: '.cal-add' },
   ] },
   { key: 'calendar.desktop', screen: 'calendar', only: 'desktop', steps: [
     { title: 'Change month', deskText: 'Click the month’s name to pick another. ← and → change month; on a day, they move by day.', text: 'Tap the month’s name at the top to pick another month. The arrow keys move from day to day.', at: '.cal-title-btn' },

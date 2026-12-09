@@ -1179,7 +1179,7 @@ export async function calendarView(root, rest, state) {
   });
   // On a phone, held and dragged, the round Add goes where you leave it (6 Dec; add-move.js): before the click
   // below, so the release after a hold adds nothing.
-  const stillAdd = movableAdd(addBtn);
+  const stillAdd = movableAdd(addBtn, 'calendar');
   addBtn.addEventListener('click', () => editor(null, view === 'month' ? selected : day, addBtn));
   // On a phone, a swipe across the month moves to the next or the last one.
   function swipe(el) {

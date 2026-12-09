@@ -157,6 +157,8 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # Where a week's energy bar is drawn on the Calendar's month (9 Dec): along the bottom of the week's row,
          # along its top, or not at all (the day's card and the warnings still say it)
          "energy_bar": ("below", "above", "off"),
+         # A phone's round + keeps a place of its own on each page (9 Dec; gateway/ui/add-move.js "add_at_pages")
+         "add_each": (True, False),
          # Where the page's own messages appear on a computer (2 Dec): top right, top left, bottom right, bottom left
          "notice_corner": ("tr", "tl", "br", "bl"),
          # "Logos has been updated" while you are on it: a bar that asks, or a reload by itself once nothing is being typed
@@ -345,6 +347,12 @@ def _pref_ok(key: str, value: Any) -> bool:
         # The Calendar screen's switches, kept with your login (F53): the calendar keys you switched off, each once
         return (isinstance(value, list) and len(value) <= 40 and len(set(value)) == len(value)
                 and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) for k in value))
+    if key == "add_at_pages":
+        # Each page's own place for its round + (9 Dec): {page: {x, y}}, as "calendar_add_at" below
+        return (isinstance(value, dict) and set(value) <= {"calendar", "routines", "lists"}
+                and all(isinstance(p, dict) and set(p) == {"x", "y"}
+                        and all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 for v in p.values())
+                        for p in value.values()))
     if key == "calendar_add_at":
         # Where a phone's round + was dragged to (the Calendar's, 6 Dec; every page's, 7 Dec; gateway/ui/add-move.js): its centre
         # as fractions of the screen's width and height; None puts it back where the style sheet has it

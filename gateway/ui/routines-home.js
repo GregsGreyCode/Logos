@@ -156,7 +156,7 @@ export async function routinesHome(root) {
   // reach of the thumb, as the Calendar's Add (calendar.css).
   const newBtn = h('button', { type: 'button', class: 'btn rc-new', 'aria-label': 'New routine', title: 'New routine' },
     icon(ICONS.plus), h('span', { class: 'rc-new-word' }, 'New routine'));
-  const stillAdd = movableAdd(newBtn);               // before the click below, so the release after a hold opens nothing
+  const stillAdd = movableAdd(newBtn, 'routines');               // before the click below, so the release after a hold opens nothing
   newBtn.addEventListener('click', () => chooseKind());
   const filters = h('div', { class: 'rc-filter', role: 'group', 'aria-label': 'Whose routines' });
   let words = '';

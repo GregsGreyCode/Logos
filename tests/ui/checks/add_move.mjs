@@ -89,7 +89,7 @@ for (const [w, hgt, hand] of [[412, 915, null], [360, 780, 'left']]) {
   await page.goto(`${BASE}/#/settings/layout`); await page.waitForTimeout(1200);
   const row = page.locator('.st-row.cal-add-back');
   ok(await row.count() === 1, 'Settings › Layout has a row for the moved Add button');
-  await row.locator('button').tap(); await page.waitForTimeout(400);
+  await row.locator('button', { hasText: 'Put back' }).tap(); await page.waitForTimeout(400);
   ok(sent.length === 1 && sent[0].calendar_add_at === null, 'Put back clears the saved place');
   await cal(page);
   const c = await centre(page);
@@ -100,7 +100,8 @@ for (const [w, hgt, hand] of [[412, 915, null], [360, 780, 'left']]) {
 {
   const { page, ctx } = await open();
   await page.goto(`${BASE}/#/settings/layout`); await page.waitForTimeout(1200);
-  ok(await page.locator('.st-row.cal-add-back').count() === 0, 'no such row while the button was never moved');
+  // 9 Dec: the row is always there (the switch for a place on each page sits under it); never moved, nothing to put back.
+  ok(await page.locator('.st-row.cal-add-back button', { hasText: 'Put back' }).isDisabled() && /usual corner/.test(await page.locator('.st-row.cal-add-back').textContent()), 'never moved: the row says so and Put back is off');
   await ctx.close();
 }
 

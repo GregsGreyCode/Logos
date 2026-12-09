@@ -495,3 +495,11 @@ through Settings for the everyday choices:
   same values as Settings › Calendar, saved the same way.
 - **All energy settings** leads to Settings › Calendar; **Event types and colours** opens the types dialog (the
   chip that opens it from the calendars' row has a pencil now, so there is one gear).
+
+## The round + on a phone (9 Dec 2026)
+
+Calendar, Routines and Lists each have a round + over the bottom corner on a phone. Held for a moment it comes
+loose and is dragged anywhere; by default that is one place for every page. Settings › Layout has **Put back**, and
+under it **A place on each page**: turned on, each page's + is moved on its own (they start from where the one
+place was), each page that was moved gets its own **Put back**, and the first row becomes **Put all back**.
+A computer's Add stays in the header and does not move.
