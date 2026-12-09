@@ -9,13 +9,14 @@
 //   #/calendar/<month|list>/<YYYY-MM-DD>[/<event id>]
 //   #/calendar/day/<YYYY-MM-DD>[/<event id>]    the month with that day's card open (Home links here); an old
 //                                                #/calendar/week/... is the month
-import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, ask, dialog, formSheet } from './util.js';
+import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, ask, dialog, formSheet, sheet } from './util.js';
+import { group, setRow, choice, toggle, openRow } from './setting.js';
 import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
 import { installHint } from './calendar-app.js';
 import { movableAdd } from './add-move.js';
-import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySettings, TAG_WORDS, TAGS } from './energy.js';
+import { energyMonth, energyKept, energyAround, forgetEnergy, formPart, energySettings, saveEnergy, RULE_WORDS, TAG_WORDS, TAGS } from './energy.js';
 
 const MIN = 60000;
 const VIEWS = [['month', 'Month'], ['list', 'List']];
@@ -521,7 +522,10 @@ export async function calendarView(root, rest, state) {
   const body = h('div', { class: 'cal-body' }, loading('rows', 5));
   const note = h('p', { class: 'when cal-note', role: 'status' });
   const nav = h('div', { class: 'cal-nav' }, prev, title, next);
-  const tools = h('div', { class: 'cal-tools' }, todayBtn, tabs, addBtn);
+  // The calendar's own settings (9 Dec: "they really should be able to do it just from the calendar page itself"):
+  // where the week's energy bar sits and the budget's main numbers, here; the rest a tap away.
+  const setBtn = h('button', { type: 'button', class: 'icon-btn cal-set', 'aria-label': 'Calendar settings', title: 'Calendar settings', onclick: () => calSettings() }, icon(ICONS.gear));
+  const tools = h('div', { class: 'cal-tools' }, todayBtn, tabs, setBtn, addBtn);
   const bar = h('div', { class: 'cal-bar' }, nav, tools);
   // One design at every width (3 Dec: "inconsistent looking on fold and mobile"): a header row with
   // ‹ December 2026 ›, the views and Add; under it the calendars, one row that scrolls sideways; then what is said and
@@ -531,8 +535,10 @@ export async function calendarView(root, rest, state) {
   // Event types (the gear) sits after the calendars, outside their sideways row (5 Dec): inside it, four names of
   // ordinary length pushed it past a phone's edge, under the fade, and nothing showed it was there.
   const typesBtn = h('button', { type: 'button', class: 'cal-chip cal-colours cal-types', title: 'Event types: add, edit, delete', 'aria-label': 'Event types: add, edit, delete',
-    onclick: (ev) => colours(palNow, ev.currentTarget) }, icon(ICONS.gear));
-  const keyRow = h('div', { class: 'cal-keyrow' }, legend, typesBtn);
+    onclick: (ev) => colours(palNow, ev.currentTarget) }, icon(ICONS.pencil));   // a pencil (9 Dec): the one gear is the calendar's settings, which lead here too
+  // On a phone the settings gear sits at the end of the calendars' row (Month · List keeps the whole row above).
+  const setBtnPhone = h('button', { type: 'button', class: 'cal-chip cal-set-phone', 'aria-label': 'Calendar settings', title: 'Calendar settings', onclick: () => calSettings() }, icon(ICONS.gear));
+  const keyRow = h('div', { class: 'cal-keyrow' }, legend, typesBtn, setBtnPhone);
   const keySize = new ResizeObserver(fadeKey);
   keySize.observe(legend);
   // Draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email, to add or throw
@@ -889,9 +895,42 @@ export async function calendarView(root, rest, state) {
     const fill = Math.max(0, Math.min(1, Math.min(1, w.outings / Math.max(1, w.budget)) * 7 - col));
     const last = col === 6;
     const label = `This week: ${w.said} of ${w.budget} outings${w.over ? ', over your budget' : w.full ? ', full' : ''}`;
-    return h('span', { class: `en-strip${w.over ? ' over' : w.full ? ' full' : ''}`, ...(last ? { role: 'img', 'aria-label': label, title: label } : { 'aria-hidden': 'true' }) },
+    return h('span', { class: `en-strip${barAt() === 'above' ? ' above' : ''}${w.over ? ' over' : w.full ? ' full' : ''}`, ...(last ? { role: 'img', 'aria-label': label, title: label } : { 'aria-hidden': 'true' }) },
       h('span', { class: 'en-strip-fill', style: `width:${Math.round(fill * 100)}%` }));
   };
+  // Where the week's bar is drawn (9 Dec, each person's own): below the week (as it began), above it, or not at all.
+  const barAt = () => { const v = getPref('energy_bar', 'below'); return v === 'above' || v === 'off' ? v : 'below'; };
+  async function calSettings() {
+    const st = energy ? await energySettings(true) : null;
+    const said = h('p', { class: 'when cal-set-said', role: 'status' });
+    const put = async (payload, words) => {
+      said.textContent = 'Saving…';
+      const r = await saveEnergy(payload);
+      said.textContent = r.ok ? words : r.message;
+      if (r.ok) { forgetEnergy(); loadEnergy(true); }
+    };
+    const rule = (k, opts) => {
+      const r = st.rules[k], w = RULE_WORDS[k], lim = (st.limits || {})[k] || [0, 9];
+      const nums = Array.from({ length: Math.max(0, lim[1] - lim[0] + 1) }, (_, i) => lim[0] + i);
+      return setRow({ title: w.name, short: opts || '', cls: 'cal-set-rule', attrs: { 'data-rule': k },
+        control: choice({ name: `cal-set-${k}`, id: `cal-set-${k}`, label: w.name, value: r.on ? String(r.n) : 'off',
+          onPick: (v) => put({ settings: { rules: { [k]: v === 'off' ? { on: false } : { on: true, n: Number(v) } } } }, `${w.name}: ${v === 'off' ? 'off' : w.unit(Number(v))}.`),
+          options: [{ value: 'off', label: 'Off' }, ...nums.map((n) => ({ value: String(n), label: w.unit(n) }))] }) });
+    };
+    const bar = setRow({ title: 'Energy bar', short: 'Each week’s line on the month.', cls: 'cal-set-bar',
+      control: choice({ name: 'cal-set-bar', id: 'cal-set-bar', label: 'Energy bar', value: barAt(),
+        onPick: (v) => { setPref('energy_bar', v); said.textContent = v === 'off' ? 'No bar on the month.' : `The bar is ${v} each week.`; draw(); },
+        options: [{ value: 'below', label: 'Below the week' }, { value: 'above', label: 'Above the week' }, { value: 'off', label: 'Hidden' }] }) });
+    const close = sheet({ title: 'Calendar settings', body: h('div', { class: 'cal-settings st-form' },
+      st && st.on ? group('Energy budget', { cls: 'cal-set-energy' }, bar, rule('week'), rule('row'), rule('recovery'),
+        setRow({ title: 'Weekly check-in', labelFor: 'cal-set-checkin', short: 'Your agent asks on Mondays how last week felt.',
+          control: toggle({ id: 'cal-set-checkin', label: 'Weekly check-in', checked: !!st.checkin, onChange: (on) => put({ settings: { checkin: on } }, on ? 'Your agent asks on Mondays.' : 'No Monday question.') }) }),
+        openRow({ title: 'All energy settings', short: 'Every rule, and what each kind of plan costs you', onOpen: () => { close(); location.hash = '#/settings/calendar'; } }))
+        : group('Energy budget', { cls: 'cal-set-energy' }, openRow({ title: 'Energy budget', value: 'Off', short: 'The calendar says when plans pile up.', onOpen: () => { close(); location.hash = '#/settings/calendar'; } })),
+      group('Calendars', { cls: 'cal-set-cals' }, openRow({ title: 'Event types and colours', short: 'Add, edit or delete a type; choose each colour', cls: 'cal-set-types',
+        onOpen: (e) => { const from = setBtn; close(); colours(palNow, from); } })),
+      said) });
+  }
   const weekLine = (key) => {
     const w = weekOf(key);
     if (!w || w.budget == null) return null;
@@ -989,7 +1028,7 @@ export async function calendarView(root, rest, state) {
         'aria-current': key === today ? 'date' : null, 'aria-selected': String(key === selected) },
       h('span', { class: 'cal-num' }, String(d.getDate())),
       h('span', { class: 'cal-dots', 'aria-hidden': 'true' }, evs.slice(0, 4).map((e) => h('span', { class: `dot ${(pal[e.calendar] || {}).cls || ''}`, style: `background:${(pal[e.calendar] || {}).colour || 'var(--muted)'}` }))),
-      ...chipsOf(evs, key, weekStart, col), plus, wk ? strip(wk, col) : null);
+      ...chipsOf(evs, key, weekStart, col), plus, wk && barAt() !== 'off' ? strip(wk, col) : null);
       plus.addEventListener('click', (ev) => { ev.stopPropagation(); editor(null, key, plus); });
       plus.addEventListener('keydown', (ev) => ev.stopPropagation());
       // A click (a tap) on a day opens it in a card over the month (2 Dec); on a desktop a click on an event in

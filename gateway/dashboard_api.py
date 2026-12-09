@@ -154,6 +154,9 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "whats_new": ("on", "off"),
          # How far the Calendar's List looks ahead (2 Dec): two weeks, four weeks or three months
          "calendar_list": ("2w", "4w", "3m"),
+         # Where a week's energy bar is drawn on the Calendar's month (9 Dec): along the bottom of the week's row,
+         # along its top, or not at all (the day's card and the warnings still say it)
+         "energy_bar": ("below", "above", "off"),
          # Where the page's own messages appear on a computer (2 Dec): top right, top left, bottom right, bottom left
          "notice_corner": ("tr", "tl", "br", "bl"),
          # "Logos has been updated" while you are on it: a bar that asks, or a reload by itself once nothing is being typed

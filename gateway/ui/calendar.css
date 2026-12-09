@@ -484,3 +484,22 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .cal-app-acts { display: flex; gap: 8px; }
 .cal-app-acts .btn { min-height: 36px; }
 @media (pointer: coarse) { .cal-app-acts .btn { min-height: 44px; } }
+
+/* The calendar's own settings (9 Dec): a gear beside Add; the week's energy bar above the week when chosen. */
+.cal-set { flex: none; width: 36px; height: 36px; display: grid; place-items: center; }
+.cal-set .icon { width: 18px; height: 18px; }
+.en-strip.above { bottom: auto; top: 0; }
+.cal-settings { display: grid; gap: 12px; min-width: min(480px, 100%); }
+.cal-set-said:empty { display: none; }
+.cal-set-phone { display: none; }
+@media (max-width: 599px) { .cal-tools .cal-set { display: none; } .cal-set-phone { display: inline-flex; } }
+/* Beside the rail, narrow (600–859 px): the row stays one line with the gear in it. */
+@media (min-width: 600px) and (max-width: 859px) {
+  .cal-band .cal-title { font-size: 18px; }
+  .cal-band .cal-tools { gap: 4px; }
+  .cal-band .cal-set { width: 32px; height: 32px; }
+  .cal-band .cal-views button { padding: 0 8px; }
+  .cal-band .cal-add { padding: 0 10px 0 6px; }
+}
+.cal-keyrow > .cal-set-phone { flex: none; color: var(--muted); padding-inline: 10px; }
+.cal-chip.cal-set-phone .icon { width: 18px; height: 18px; display: block; }

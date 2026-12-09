@@ -50,6 +50,9 @@ async function save(body) {
   return { ok: true, d };
 }
 
+// A change made away from Settings (the Calendar's own settings, 9 Dec): the same save.
+export const saveEnergy = save;
+
 const range = ([lo, hi]) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 
 // Settings › Calendar: the energy budget (3 Dec: every Settings page one shape). Its one line with More; off, one

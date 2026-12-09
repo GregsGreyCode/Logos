@@ -483,3 +483,15 @@ What that host serves (`gateway/calendar_app.py`):
    - on the phone, open the `.ics` file and choose the DAVx5 calendar
    - upload it with `curl -u <name> -X PUT` per event
 3. Hide the Google calendars in the phone's calendar app once everything has arrived.
+
+## The calendar's own settings (9 Dec 2026)
+
+A gear beside Add (on a phone, at the end of the calendars' row) opens **Calendar settings**, so nobody has to go
+through Settings for the everyday choices:
+
+- **Energy bar**: each week's line on the month, *below the week* (as it began), *above the week*, or *hidden*.
+  Each person's own (`energy_bar` in their preferences); the day's card and the warnings say the load either way.
+- **Outings a week**, **Days out in a row**, **Quiet days after a big event**, and the **weekly check-in**: the
+  same values as Settings › Calendar, saved the same way.
+- **All energy settings** leads to Settings › Calendar; **Event types and colours** opens the types dialog (the
+  chip that opens it from the calendars' row has a pencil now, so there is one gear).
