@@ -429,7 +429,9 @@ COUNT_SAID = (
     "print(n)\n")
 
 #: The conversations from the file become the agent's: unpacked beside the database, checked, the rooms, threads and
-#: people of another chat server taken out, and only then put in its place (with what the old one left beside it gone).
+#: people of another chat server taken out (with the conversation's key and origin, which name them too), and only then
+#: put in its place (with what the old one left beside it gone). A room is another server's when its id names another
+#: server, and, for a room whose id names none (newer rooms: "!" and letters), when the person in it is not of this one.
 PUT_CONVERSATIONS = (
     "import gzip, os, shutil, sqlite3, sys\n"
     "src, home, server = sys.argv[1], sys.argv[2], sys.argv[3]\n"
@@ -447,12 +449,30 @@ PUT_CONVERSATIONS = (
     "    tables = {r[0] for r in db.execute(\"select name from sqlite_master where type = 'table'\")}\n"
     "    if 'messages' not in tables: raise ValueError('no messages')\n"
     "    cols = {r[1]: r[3] for r in db.execute('pragma table_info(sessions)')} if 'sessions' in tables else {}\n"
-    "    tests = [\"(coalesce(%s, '') like '%s%%:%%' and coalesce(%s, '') not like ?)\" % (c, m, c)\n"
-    "             for c, m in (('chat_id', '!'), ('user_id', '@')) if c in cols]\n"
+    "    room, who = \"coalesce(chat_id, '')\", \"coalesce(user_id, '')\"\n"
+    "    tests, args = [], []\n"
+    "    if 'chat_id' in cols and not server:\n"
+    "        tests.append(room + \" like '!%'\")\n"
+    "    elif 'chat_id' in cols:\n"
+    "        tests.append('(' + room + \" like '!%:%' and \" + room + ' not like ?)')\n"
+    "        args.append('%:' + server)\n"
+    "        # A newer room's id names no server ('!' and letters only): it is this server's only when the person\n"
+    "        # who spoke in it is.\n"
+    "        if 'user_id' in cols:\n"
+    "            tests.append('(' + room + \" like '!%' and \" + room + \" not like '!%:%' and \" + who + ' not like ?)')\n"
+    "            args.append('@%:' + server)\n"
+    "        else:\n"
+    "            tests.append('(' + room + \" like '!%' and \" + room + \" not like '!%:%')\")\n"
+    "    if 'user_id' in cols and not server:\n"
+    "        tests.append(who + \" like '@%:%'\")\n"
+    "    elif 'user_id' in cols:\n"
+    "        tests.append('(' + who + \" like '@%:%' and \" + who + ' not like ?)')\n"
+    "        args.append('%:' + server)\n"
     "    if tests:\n"
-    "        sets = ', '.join('%s = %s' % (c, \"''\" if cols[c] else 'null') for c in ('chat_id', 'thread_id', 'user_id') if c in cols)\n"
-    "        dropped = db.execute('update sessions set ' + sets + ' where ' + ' or '.join(tests),\n"
-    "                             ['%:' + server if server else ''] * len(tests)).rowcount\n"
+    "        # session_key and origin_json name the room, thread and person too.\n"
+    "        sets = ', '.join('%s = %s' % (c, \"''\" if cols[c] else 'null')\n"
+    "                         for c in ('chat_id', 'thread_id', 'user_id', 'session_key', 'origin_json') if c in cols)\n"
+    "        dropped = db.execute('update sessions set ' + sets + ' where ' + ' or '.join(tests), args).rowcount\n"
     "        db.commit()\n"
     "    try: db.execute('pragma wal_checkpoint(truncate)')\n"
     "    except sqlite3.Error: pass\n"

@@ -752,3 +752,50 @@ def test_lists_are_added_by_name_and_never_changed():
     assert ai.merge_lists(here_text, ["not lists"], "annie") == (None, 0, 0)
     with pytest.raises(ai.Refused):
         ai.merge_lists("{broken", theirs, "annie")
+
+
+def test_what_names_the_other_chat_server_is_taken_out_of_the_conversations(tmp_path):
+    """Found with a real agent (10 Dec): a conversation's key and origin name its room, thread and person too, and a
+    newer room's id names no server at all ("!" and letters), so only the person in it says whose it is."""
+    import sys
+    src, home = tmp_path / "theirs.db", tmp_path / "home"
+    home.mkdir()
+    db = sqlite3.connect(src)
+    db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL, user_id TEXT, session_key TEXT, chat_id TEXT, "
+               "thread_id TEXT, origin_json TEXT)")
+    db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT)")
+    rows = [("old-there", "matrix", f"@ann:{THERE}", f"!old:{THERE}", "$t1"),      # a room that names the other server
+            ("new-there", "matrix", f"@ann:{THERE}", "!AbCdEfGh0123", "$t2"),      # a newer room, by its person
+            ("new-nobody", "matrix", None, "!ZyXwVu987", None),                    # a newer room and nobody: not ours
+            ("new-here", "matrix", f"@annie:{HERE}", "!HereRoom456", "$t3"),       # a newer room of this server
+            ("old-here", "matrix", f"@annie:{HERE}", f"!home:{HERE}", None),
+            ("web", "api_server", "ann", "web", None)]
+    for sid, source, user, chat, thread in rows:
+        db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (sid, source, user, f"agent:main:{source}:dm:{chat}", chat, thread, json.dumps({"chat_id": chat, "user_id": user})))
+        db.execute("INSERT INTO messages (session_id, role, content) VALUES (?, 'user', ?)", (sid, f"said in {sid}"))
+    db.commit()
+    db.close()
+    with open(src, "rb") as f, gzip.open(tmp_path / "state.db.gz", "wb") as g:
+        g.write(f.read())
+
+    def put_back(server):
+        p = subprocess.run([sys.executable, "-c", ai.PUT_CONVERSATIONS, str(tmp_path / "state.db.gz"), str(home), server],
+                           capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
+        got = sqlite3.connect(home / "state.db")
+        try:
+            return int(p.stdout.strip()), {r[0]: r[1:] for r in got.execute(
+                "SELECT id, user_id, chat_id, thread_id, session_key, origin_json FROM sessions")}, got.execute("SELECT count(*) FROM messages").fetchone()[0]
+        finally:
+            got.close()
+
+    dropped, now, messages = put_back(HERE)
+    assert dropped == 3 and messages == 6                                       # what was said stays
+    for sid in ("old-there", "new-there", "new-nobody"):
+        assert now[sid] == (None, None, None, None, None)
+    assert now["new-here"] == (f"@annie:{HERE}", "!HereRoom456", "$t3", "agent:main:matrix:dm:!HereRoom456", json.dumps({"chat_id": "!HereRoom456", "user_id": f"@annie:{HERE}"}))
+    assert now["old-here"][1] == f"!home:{HERE}" and now["web"][:2] == ("ann", "web") and now["web"][3] == "agent:main:api_server:dm:web"
+    # An agent with no chat here: every room and every person of a chat server goes.
+    dropped, now, _ = put_back("")
+    assert dropped == 5 and {sid for sid, r in now.items() if r[1] is not None} == {"web"}
