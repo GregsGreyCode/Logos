@@ -3061,6 +3061,10 @@ html.dialog-open { overflow: hidden; }
 .mx-speaker .mx-voice-mic { background: var(--line); }
 .mx-speaker-label { display: block; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 .mx-speaker-heard { display: block; font-style: italic; line-height: 1.45; overflow-wrap: anywhere; }
+.mx-confirm { display: flex; flex-direction: column; gap: 8px; }
+.mx-confirm-buttons { display: flex; gap: 8px; }
+.mx-confirm-buttons .btn.small { margin-left: 0; }
+.mx-confirm.done .mx-confirm-what { color: var(--muted); }
 .mx-by-logos { display: block; margin-top: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 /* What speech-to-text heard, word by word (4 Dec): a tap on a word opens Fix a word (chat-fix.js). */
 .mx-echo { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }

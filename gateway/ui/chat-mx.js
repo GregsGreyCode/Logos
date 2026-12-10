@@ -850,6 +850,46 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       draw(false);
     } });
   const heardWords = (text, id) => fixableWords(applyFixes(text, fixedHere.get(id)), fixWord(id));
+  // ── A question the agent's own Logos plugin asks (logos-web-confirm, docs/web-reader.md "After reading the web"):
+  // an action it holds back until you allow it. It is a message from the agent with org.logos.confirm: { ask: { id,
+  // what } } beside its words, which only the plugin can send (a model writes a message's words, never its fields).
+  // Allow and Don't send a message of yours with org.logos.confirm: { id, allow }: the id and nothing else, so what a
+  // press allows is the plugin's own record, never anything written in the chat. Answered (your press, in this chat's
+  // events, or the plugin's "done" after a typed yes or no), or a day old (the plugin forgets it then): no buttons.
+  const CONFIRM_KEY = 'org.logos.confirm', CONFIRM_KEEP = 24 * 3600 * 1000;
+  const confirmAsk = (ev) => {
+    const a = agentIds.has(ev.getSender()) && ev.getType() === 'm.room.message' ? ev.getContent()[CONFIRM_KEY]?.ask : null;
+    return a && typeof a.id === 'string' && a.id && typeof a.what === 'string' && a.what ? a : null;
+  };
+  function confirmState(id) {
+    let state = '';
+    for (const e of eventsNow()) {
+      const f = e.getType() === 'm.room.message' && !e.isRedacted?.() ? e.getContent()[CONFIRM_KEY] : null;
+      if (!f) continue;
+      if (agentIds.has(e.getSender())) { if (f.done?.id === id && typeof f.done.state === 'string') state = f.done.state; }
+      else if (f.id === id && typeof f.allow === 'boolean' && e.status !== 'not_sent') state = f.allow ? 'allowed' : 'declined';
+    }
+    return state;
+  }
+  async function answerConfirm(id, allow, buttons) {
+    buttons.forEach((b) => { b.disabled = true; });
+    const content = { ...(group ? groupMessage(allow ? 'Allowed' : 'Not allowed') : { msgtype: 'm.text', body: allow ? 'Allowed' : 'Not allowed', ...askThis() }),
+      [CONFIRM_KEY]: { id, allow } };
+    try { if (threadId) await c.sendMessage(room.roomId, threadId, content); else await c.sendMessage(room.roomId, content); }
+    catch (e) { buttons.forEach((b) => { b.disabled = false; }); }
+  }
+  function confirmCard(ev, ask) {
+    const state = confirmState(ask.id);
+    const what = `${ask.what.slice(0, 200)}.`;
+    if (state === 'allowed' || state === 'declined') return h('div', { class: 'mx-confirm done' }, h('span', { class: 'mx-confirm-what' }, `${state === 'allowed' ? 'Allowed' : 'Not allowed'}: ${what}`));
+    const words = h('span', { class: 'mx-confirm-what' }, `Needs your yes first: ${what}`);
+    if (Date.now() - ev.getTs() > CONFIRM_KEEP) return h('div', { class: 'mx-confirm done' }, words);
+    const yes = h('button', { type: 'button', class: 'btn small mx-confirm-allow' }, 'Allow');
+    const no = h('button', { type: 'button', class: 'btn quiet small mx-confirm-dont' }, 'Don’t');
+    yes.onclick = () => answerConfirm(ask.id, true, [yes, no]);
+    no.onclick = () => answerConfirm(ask.id, false, [yes, no]);
+    return h('div', { class: 'mx-confirm' }, words, h('div', { class: 'mx-confirm-buttons' }, yes, no));
+  }
   function bubbleFor(ev, edits, reactions, inMain, showTime = true, showName = false) {
     const mine = ev.getSender() === me;
     const fromAgent = agentIds.has(ev.getSender());
@@ -896,6 +936,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           h('q', { class: 'mx-speaker-heard' }, ...heardWords(sp.heard, ev.getId())))),
       ...markdown(cut >= 0 ? all.slice(cut + 2) : all)];
       heardText = sp.heard;
+    } else if (confirmAsk(ev)) {
+      body = [confirmCard(ev, confirmAsk(ev))];
     } else if (echo !== null && (kind === 'm.text' || kind === 'm.notice')) {
       // The agent's echo of a voice note (hermes, "Show what it heard": 🎙️ "…"): what it heard, each word can be fixed.
       heardText = echo;

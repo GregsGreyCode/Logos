@@ -54,8 +54,9 @@ try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0
 window.__mx.addEvent = (roomId, content, sender, ago = 0) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', content, sender || GA, ago); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
 // An edit of an earlier message (Matrix m.replace), as an agent that writes its answer into the chat as it comes sends
 // one every second or two (docs/streaming.md, checks/stream_answer.mjs): the whole text so far, "* " before the fallback.
-window.__mx.editEvent = (roomId, id, body, sender) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: `* ${body}`,
-  'm.new_content': { msgtype: 'm.text', body }, 'm.relates_to': { rel_type: 'm.replace', event_id: id } }, sender || GA); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
+// "extra": fields beside the words, in the edit and in its new content (the web confirmation's "done", checks/web_confirm.mjs).
+window.__mx.editEvent = (roomId, id, body, sender, extra = {}) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: `* ${body}`, ...extra,
+  'm.new_content': { msgtype: 'm.text', body, ...extra }, 'm.relates_to': { rel_type: 'm.replace', event_id: id } }, sender || GA); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
 // The agent says it is working (typing), or stops: what keeps "is thinking" on the page between its messages.
 window.__mx.typing = (roomId, on, sender) => emit('RoomMember.typing', {}, { roomId, userId: sender || GA, typing: !!on });
 // A message of yours in a given send state (the library's local echo): 'sending', or 'sent' (the server has it, no echo yet).
