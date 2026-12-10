@@ -5,6 +5,8 @@
 import { h } from './util.js';
 import { blocks, group, setRow, openRow } from './setting.js';
 
+// Where the Home Assistant integration and the speaker's firmware are kept (public since 10 Dec).
+const REPO = 'https://github.com/GregsGreyCode/logos-voice-pe';
 const BUY = [
   ['Home Assistant', 'Running at home: a Home Assistant Green, a Raspberry Pi or a server of your own.'],
   ['Home Assistant Voice Preview Edition', 'The speaker itself. One for each room you want to talk in.'],
@@ -22,7 +24,9 @@ export function speakerGuidePage(body) {
       h('span', { class: 'speaker-guide-text' }, h('strong', {}, title), h('span', { class: 'when' }, short)))));
   body.replaceChildren(blocks({ cls: 'speaker-guide-page' },
     group('What to buy', { cls: 'speaker-guide-buy' }, ...BUY.map(([title, short]) => setRow({ title, short }))),
-    group('How it goes together', { cls: 'speaker-guide-how', note: 'Steps 2 to 4 are for whoever manages Logos: each is in the voice guide in Logos’s docs.' }, steps),
+    group('How it goes together', { cls: 'speaker-guide-how', note: 'Steps 2 to 4 are for whoever manages Logos: each is in the voice guide in Logos’s docs.' }, steps,
+      setRow({ title: 'The integration and the firmware', short: 'For steps 2 and 4.', cls: 'speaker-guide-repo',
+        control: h('a', { class: 'btn quiet speaker-guide-repo-link', href: REPO, target: '_blank', rel: 'noopener' }, 'Open') })),
     group('Then, for each of you', { cls: 'speaker-guide-you' },
       openRow({ title: 'Your voice', short: 'So the speaker knows who is speaking.', href: '#/settings/voice', cls: 'speaker-guide-voice' }),
       openRow({ title: 'Speaker', short: 'How your agent sounds.', href: '#/settings/speaker', cls: 'speaker-guide-settings' }))));

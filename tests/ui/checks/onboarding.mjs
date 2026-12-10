@@ -138,7 +138,7 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   // The house speaker: its guide first (what to buy, how it goes together), then the two Settings pages for it.
   await page.locator('.setup-speaker-card').click();
   ok(await until(() => /#\/settings\/speaker\/guide$/.test(page.url())) && await until(async () => await page.locator('.speaker-guide-step').count() === 4), `${kind}: House speaker opens its guide, with the steps`);
-  ok(/Voice Preview Edition/.test(await page.locator('.speaker-guide-buy').innerText()) && await page.locator('.speaker-guide-voice').count() === 1 && await page.locator('.speaker-guide-settings').count() === 1, `${kind}: what to buy, and the way on to Your voice and Speaker`);
+  ok(/Voice Preview Edition/.test(await page.locator('.speaker-guide-buy').innerText()) && await page.locator('.speaker-guide-voice').count() === 1 && await page.locator('.speaker-guide-settings').count() === 1 && /logos-voice-pe$/.test(await page.locator('.speaker-guide-repo-link').getAttribute('href')), `${kind}: what to buy, and the way on to Your voice and Speaker`);
   await shot('5-speaker-guide');
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${kind}: the guide is no wider than the screen`);
   await page.locator('.tour-bar .tour-return').click();

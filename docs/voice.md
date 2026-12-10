@@ -259,7 +259,7 @@ were heard. A household word itself is never "heard as" another ("Sam" cannot be
 Say an agent's name to the Voice PE ("Hey Juno", "Hey Home") and that agent answers out loud
 (below: wake words). Home Assistant turns the speech into words (its Whisper add-on, or Logos's own
 speech to text, which also tells who is speaking: below) and hands them to the `logos` conversation
-agent, a small Home Assistant integration kept in the private repo `logos-voice-pe`. It posts them to
+agent, a small Home Assistant integration kept in its own repo, [`logos-voice-pe`](https://github.com/GregsGreyCode/logos-voice-pe) (public since 10 Dec). It posts them to
 `POST /api/v2/voice/converse` (`gateway/voice_converse.py`), which runs the agent that was called
 (Home when no name was heard) and returns the words to speak, read out in that agent's own voice (below).
 
@@ -527,7 +527,7 @@ the TV says next.
 
 **Why it needs the Logos integration in Home Assistant.** Home Assistant's own Wyoming speech to
 text sends all the audio before it reads anything back, so the server has no way to say "that was
-the whole request". The Logos integration (the private `logos-voice-pe` repository, 0.5.0) has its
+the whole request". The Logos integration (the `logos-voice-pe` repository, 0.5.0) has its
 own speech to text entity, which talks to the same `logos-stt` and reads while it sends.
 
 **How a turn goes.**
