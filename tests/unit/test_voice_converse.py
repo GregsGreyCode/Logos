@@ -303,7 +303,8 @@ def test_told_to_go_away_or_followed_up_too_long_the_speaker_waits_for_its_name(
         assert vc.keep_listening(heard, "Understood.") is False, heard
     assert vc.keep_listening("add a reminder", "For when?", followups=0)
     assert vc.keep_listening("tomorrow", "Morning or evening?", followups=1)
-    assert not vc.keep_listening("Do you see me now?", "Could you clarify?", followups=2)
+    assert vc.keep_listening("play more music", "Would you like a scene?", followups=2)       # 10 Dec: 3, was 2
+    assert not vc.keep_listening("Do you see me now?", "Could you clarify?", followups=3)
     assert vc.keep_listening("Talk to me about the bins", "Which bins?")   # "talk" alone is not a dismissal
 
 
@@ -333,13 +334,14 @@ def test_speech_without_the_wake_word_is_answered_only_as_the_follow_up_asked_fo
             out = [await say("turn the lights on", woken=True)]
             out.append(await say("kitchen", after=8))                # the follow-up it asked for
             out.append(await say("and then the hall", after=8))      # a second one
-            out.append(await say("and the lounge", after=8))         # a third: the speaker waits for its name
+            out.append(await say("and the lounge", after=8))         # a third (10 Dec: three, was two)
+            out.append(await say("and the study", after=8))          # a fourth: the speaker waits for its name
             out.append(await say("Hi, I'm on the telly", after=420)) # seven minutes on, no wake word
             out.append(await say("lights on", woken=True, after=5))  # called by name again
             return out
     out = asyncio.run(run())
-    assert [bool(o["speech"]) for o in out] == [True, True, True, False, False, True]
-    assert out[3]["continue"] is False and out[4]["continue"] is False and out[5]["continue"] is True
+    assert [bool(o["speech"]) for o in out] == [True, True, True, True, False, False, True]
+    assert out[4]["continue"] is False and out[5]["continue"] is False and out[6]["continue"] is True
 
 
 def test_nothing_heard_ends_the_turn_and_a_follow_up_not_meant_for_it_is_not_answered(home, monkeypatch):

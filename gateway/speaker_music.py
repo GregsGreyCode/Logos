@@ -371,6 +371,13 @@ def household(runtime: Any, agent: str, definition: Mapping[str, Any]) -> Tuple[
     return hid, [Person(n, voice_id.display_name(n)) for n in names]
 
 
+def still_asking(device: str, now: Optional[float] = None) -> None:
+    """The answer to "Whose Spotify?" was not made out and is listened for once more: the question stays open."""
+    got = _pending.get(device)
+    if got:
+        _pending[device] = (time.monotonic() if now is None else now,) + tuple(got[1:])
+
+
 def answer_whose(device: str, words: Any, now: Optional[float] = None) -> Tuple[Optional[Ask], Optional[Person], bool]:
     """The answer to "Whose Spotify?" on this speaker: (the request, the person, it was an answer). A "never mind"
     is an answer with no person; anything else is not an answer and the question is dropped."""

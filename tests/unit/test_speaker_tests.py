@@ -677,3 +677,45 @@ def test_stop_the_timer_after_the_name_stopped_the_ring_says_it_stopped(env, tmp
         assert t.store.ringing(None) == []
         out, _ = _speak(tmp_path, monkeypatch, t, words)
         assert tts.unmark(out["speech"])[0] == "Timer stopped.", (words, out["speech"])
+
+
+def test_an_answer_to_its_question_with_no_words_is_asked_for_once_more(env, tmp_path, monkeypatch):
+    """10 Dec: "Whose Spotify: Greg's or Béré's?", then "Greg's" came as speech with no words, twice: the question
+    was dropped without a word. Now: sorry, the mic opens once more, and the question is still open."""
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from gateway import request_record as rr, speaker_music, tts, voice_converse as vc, wake_host
+    from gateway.stt import UNCLEAR
+    from tests.unit.test_fast_home import FakeLinks, fast
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("LOGOS_VOICE_AGENT", raising=False)
+    monkeypatch.setattr(wake_host, "agent_for", lambda conversation_id="", env=None, now=None: "household")
+    monkeypatch.setattr(wake_host, "last_detection", lambda since: None)          # a follow-up: no wake word
+    monkeypatch.setattr(wake_host, "woken_since", lambda since: False)
+    vc._chains.clear(); vc._asked_last.clear(); vc._sorry_for.clear()
+    f, _ = fast(tmp_path)
+
+    def make():
+        a = web.Application()
+        a["agent_links"] = FakeLinks(down=True)
+        a["fast_home"] = f
+        vc.register(a)
+        a[rr.KEY] = rr.Records(None)
+        return a
+
+    async def run():
+        async with TestClient(TestServer(make())) as c:
+            r = await c.post(vc.PATH, json={"text": UNCLEAR, "device_id": "pe1"}, headers={"Authorization": f"Bearer {vc.token()}"})
+            return await r.json()
+    assert asyncio.run(run()) == {"speech": "", "conversation_id": "", "agent": "", "continue": False}   # nothing was asked
+    asked = time.monotonic()
+    vc._asked_last["pe1"] = asked
+    speaker_music._pending["pe1"] = (asked - 25, "the request", [])
+    out = asyncio.run(run())
+    assert tts.unmark(out["speech"])[0] == "Sorry, I didn't catch that." and out["continue"] is True
+    assert speaker_music._pending["pe1"][0] > asked - 1 and speaker_music._pending["pe1"][1] == "the request"
+    out = asyncio.run(run())                                                     # once per question
+    assert out["speech"] == "" and out["continue"] is False
+    vc._asked_last["pe1"] = time.monotonic() - 60                                # asked long ago: not an answer
+    assert asyncio.run(run())["continue"] is False
+    speaker_music._pending.clear()

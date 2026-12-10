@@ -405,7 +405,13 @@ DISMISSALS = re.compile(r"\b(shut up|be quiet|keep quiet|quiet now|stop (talking
                         r"(i was|we were)n'?t talking to you|(i|we) (wasn'?t|weren'?t|was not|were not) talking to you|"
                         r"(i|we) didn'?t (ask|call|talk to) you|not (talking|speaking) to you|tais[- ]toi|taisez[- ]vous|chut)\b", re.I)
 #: Follow-ups heard in a row without the wake word: after this many the speaker waits for its name again.
-MAX_FOLLOWUPS = 2
+#: 10 Dec: 3, was 2 ("play", "play more music", then the agent's question was asked with the mic closed).
+MAX_FOLLOWUPS = 3
+#: 10 Dec: the speaker asked something ("Whose Spotify: Greg's or Béré's?") and the answer came as speech with no
+#: words made of it ("Greg's", twice): it says it did not catch that and listens once more, the question still
+#: open. Once per question, and only this soon after it. speaker -> the question (when asked) already said sorry for.
+UNCLEAR_ANSWER_S = 20.0
+_sorry_for: dict = {}
 #: A follow-up without the wake word is answered only this soon after the last answer (its speaking, Home
 #: Assistant listening again and the person answering fit well inside it).
 FOLLOW_WINDOW_S = 30.0
@@ -1050,10 +1056,25 @@ async def handle_converse(request: "Any") -> "Any":
     asked_at = time.time()
     links = request.app.get("agent_links")
     if text in (NOTHING_HEARD, UNCLEAR_HEARD):    # gateway/stt.py: no words; end the turn, close the mic
-        _chains.pop(device, None)
+        chain = _chains.pop(device, None)
         woke = wake_host.agent_for(str(body.get("conversation_id") or ""))
         # "Stop" while a timer rings is a wake word of its own (gateway/timers_api.py): woken by it, the ringing stops.
         det = wake_host.last_detection(asked_at) if woke else None
+        asked = _asked_last.get(device)
+        if (text == UNCLEAR_HEARD and not det and asked is not None and _sorry_for.get(device) != asked
+                and time.monotonic() - asked <= UNCLEAR_ANSWER_S):
+            from gateway import speaker_music
+            _sorry_for[device] = asked
+            _chains[device] = (chain[0] if chain else 0, time.monotonic())
+            speaker_music.still_asking(device)
+            who_asked = woke or os.environ.get("LOGOS_VOICE_AGENT") or DEFAULT_AGENT
+            lang = speaker_voice.answer_language(who_asked, "en")
+            line = FRENCH.get(DID_NOT_CATCH, DID_NOT_CATCH) if lang == "fr" else DID_NOT_CATCH
+            logger.info("voice: %s via %s: the answer to its question was speech with no words: said it did not "
+                        "catch that, listening once more", who_asked, device[:12])
+            return web.json_response({"speech": speaker_voice.said(request.app, who_asked, line),
+                                      "conversation_id": str(body.get("conversation_id") or ""), "agent": who_asked,
+                                      "continue": True})
         verdict = None
         if det and det.get("how") == wake_host.UNCONFIRMED:
             verdict = await wake_host.wait_verdict(det.get("wake", ""))

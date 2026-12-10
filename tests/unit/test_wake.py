@@ -307,8 +307,10 @@ def test_voice_converse_answers_with_the_agent_called(heard, monkeypatch, tmp_pa
     assert out["agent"] == "household"                                   # nobody named: Home
     assert links.asked == ["gary", "gary", "household"]
     status, out = _post(app, auth, {"text": "and the hall", "device_id": "pe1", "conversation_id": "c2"})
-    assert out["speech"] == "" and out["continue"] is False   # a third in a row without a name: not answered (1 Dec)
-    assert links.asked == ["gary", "gary", "household"]
+    assert links.asked == ["gary", "gary", "household", "household"]     # a third in a row (10 Dec: three, was two)
+    status, out = _post(app, auth, {"text": "and the study", "device_id": "pe1", "conversation_id": "c2"})
+    assert out["speech"] == "" and out["continue"] is False   # a fourth in a row without a name: not answered (1 Dec)
+    assert links.asked == ["gary", "gary", "household", "household"]
 
 
 def test_quiet_speech_is_raised_and_silence_is_left_alone():
