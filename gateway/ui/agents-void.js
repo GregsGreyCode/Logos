@@ -384,10 +384,10 @@ export async function voidView(root, agents, others = []) {
       if (!convShown) { convShown = true; reveal(convBox); }
       const FILTERS = [['all', 'All'], ['agents', 'Agents'], ['groups', 'Groups'], ['unread', 'Unread']];
       const counts = { all: list.length, agents: list.filter((r) => r.kind === 'agent').length,
-        groups: list.filter((r) => r.kind === 'group').length, unread: list.filter((r) => r.unread).length };
+        groups: list.filter((r) => r.kind === 'group').length, unread: list.filter((r) => r.fresh).length };
       const q = convView.query.trim().toLowerCase();
       const matching = list.filter((r) => (convView.filter === 'all' || (convView.filter === 'agents' && r.kind === 'agent')
-        || (convView.filter === 'groups' && r.kind === 'group') || (convView.filter === 'unread' && r.unread))
+        || (convView.filter === 'groups' && r.kind === 'group') || (convView.filter === 'unread' && r.fresh))
         && (!q || `${r.name} ${r.text || ''}`.toLowerCase().includes(q)));
       const SHOWN = 8;
       const visible = convView.all || q ? matching : matching.slice(0, SHOWN);
@@ -410,14 +410,15 @@ export async function voidView(root, agents, others = []) {
           h('span', { class: 'row void-invite-actions' },
             h('button', { type: 'button', class: 'btn small', onclick: async (e) => { e.target.disabled = true; try { await c.joinRoom(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(showConvs, 800); } }, 'Join'),
             h('button', { type: 'button', class: 'btn quiet small', onclick: async (e) => { e.target.disabled = true; try { await c.leave(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(showConvs, 800); } }, 'Decline')))),
-        ...visible.map((r) => { const row = h('a', { href: r.link, class: `void-group with-pic${r.unread ? ' unread' : ''}`, 'data-kind': r.kind, 'data-room': r.roomId || '' },
-          h('span', { class: 'void-pic' }, picture(r), r.unread ? h('span', { class: 'void-dot', 'aria-hidden': 'true' }) : null),
+        ...visible.map((r) => { const row = h('a', { href: r.link, class: `void-group with-pic${r.fresh ? ' unread' : ''}`, 'data-kind': r.kind, 'data-room': r.roomId || '' },
+          h('span', { class: 'void-pic' }, picture(r), r.fresh ? h('span', { class: 'void-dot', role: r.unread ? null : 'img', 'aria-label': r.unread ? null : 'New messages', 'aria-hidden': r.unread ? 'true' : null }) : null),
           h('span', { class: 'void-group-body' },
             // A muted chat: the bell with a line through it after its name; hold it (right click) to mute or unmute.
             h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name), mutedMark(r.roomId),
               h('span', { class: 'when' }, r.ts ? short(r.ts) : ''),
               r.unread ? h('span', { class: 'void-unread', 'aria-label': `${r.unread} unread` }, String(r.unread)) : null),
-            h('span', { class: 'void-group-last' }, r.text ? `${r.kind === 'group' && r.who ? `${r.who}: ` : r.who === 'You' ? 'You: ' : ''}${r.text}` : 'Nothing said yet')));
+            h('span', { class: 'void-group-last' }, r.conv ? h('span', { class: 'void-conv' }, `${r.conv} · `) : null,
+              r.text ? `${r.kind === 'group' && r.who ? `${r.who}: ` : r.who === 'You' ? 'You: ' : ''}${r.text}` : 'Nothing said yet')));
           muteOnHold(row, r.roomId); return row; }),
         ...(!matching.length && list.length ? [h('p', { class: 'none' }, q ? 'No chat matches.' : 'Nothing here.')] : []),
         ...(visible.length < matching.length ? [h('button', { type: 'button', class: 'linkish void-more', onclick: () => { convView.all = true; showConvs(); } },

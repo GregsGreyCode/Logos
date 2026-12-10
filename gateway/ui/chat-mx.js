@@ -234,7 +234,7 @@ export function revealedTo(text, n) {
 export function conversationsOf(c, agents) {
   const me = c.getUserId();
   const rows = [];
-  const summary = (room) => {
+  const summary = (room, threads = false) => {
     // Unread: the others' messages after your read marker and after your own last message. The marker
     // is found in the whole timeline, where it usually sits on a reaction (the agent's ✅), not a
     // message; looked for among the messages only, it was never found and the count never cleared.
@@ -252,16 +252,48 @@ export function conversationsOf(c, agents) {
     const unread = msgs.filter(([e, i]) => i > seenUpTo && e.getSender() !== me).length;
     const who = last ? (last.getSender() === me ? 'You' : room.getMember(last.getSender())?.name || '') : '';
     const text = last ? (last.isDecryptionFailure?.() ? 'Locked message' : String(now ?? last.getContent().body ?? '').replace(/\s+/g, ' ').replace(/[*_`#>]/g, '')) : '';
-    return { ts: last ? last.getTs() : 0, text, who, unread };
+    return { ts: last ? last.getTs() : 0, text, who, unread, ...(threads ? inConversations(room, all, msgs.map(([e]) => e), last) : {}) };
+  };
+  // An agent's chat is several conversations (10 Dec: "the most recent message being shown on the agent page... should
+  // it default to showing the most recent message of main only?"). The row keeps the newest message of them all, and
+  // says which conversation it is in when that is not the main one (`conv`); `fresh`: some conversation holds something
+  // you have not seen, by the same marks the chat's own dots go by ("logos.seen"); `open`: the newest such
+  // conversation, where a tap on the row goes (none: the main one).
+  const inConversations = (room, all, msgs, last) => {
+    const keyOf = (e) => {
+      const r = e.threadRootId;
+      if (!r || r === e.getId()) return 'main';
+      // A scheduled message nobody answered is shown in the main conversation, not as one of its own.
+      if (cronJob(room.findEventById(r)) && msgs.filter((x) => x.threadRootId === r && x.getId() !== r).length <= 1) return 'main';
+      return r;
+    };
+    const kept = peek(`chat.titles.${room.roomId}`)?.v || {};
+    const title = (id) => { const ev = room.findEventById(id);
+      return ev && !(ev.getType() === 'm.room.encrypted' && !ev.isDecryptionFailure?.()) ? titleOf(ev) : kept[id] || 'Conversation'; };
+    const seen = room.getAccountData?.('logos.seen')?.getContent?.() || {};
+    const lasts = new Map();
+    for (const e of msgs) {
+      const k = keyOf(e), l = lasts.get(k) || { other: 0, mine: 0 };
+      if (e.getSender() === me) l.mine = Math.max(l.mine, e.getTs()); else l.other = Math.max(l.other, e.getTs());
+      lasts.set(k, l);
+    }
+    const fresh = !seen.floor ? [] : [...lasts].filter(([k, l]) => l.other > Math.max(Number(seen.floor) || 0, Number(seen.at?.[k]) || 0, l.mine))
+      .sort((x, y) => y[1].other - x[1].other).map(([k]) => k);
+    const at = last ? keyOf(last) : 'main';
+    return { conv: at === 'main' ? '' : title(at), fresh: fresh.length > 0, open: fresh.length && fresh[0] !== 'main' ? fresh[0] : null };
   };
   for (const a of agents.filter((x) => x.matrix_id)) {
     const room = pickRoom(c, a.matrix_id);
-    if (room && room.getJoinedMemberCount() <= 2) rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}`, roomId: room.roomId, ...summary(room) });
+    if (room && room.getJoinedMemberCount() <= 2) {
+      const sum = summary(room, true);
+      rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}${sum.open ? `/thread/${encodeURIComponent(sum.open)}` : ''}`, roomId: room.roomId, ...sum });
+    }
   }
   for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, roomId: g.room.roomId, ...summary(g.room) });
   // A chat with a reply you have not seen comes first, the newest reply on top; then the rest by their last message
   // (23 Nov: "most recently responded to and not checked").
-  return rows.sort((x, y) => (!!y.unread - !!x.unread) || y.ts - x.ts);
+  for (const r of rows) r.fresh = !!(r.unread || r.fresh);
+  return rows.sort((x, y) => (y.fresh - x.fresh) || y.ts - x.ts);
 }
 export const groupLink = (agent, roomId) => `#/chat/${agent.name}/group/${encodeURIComponent(roomId)}`;
 const escapeHtml = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));

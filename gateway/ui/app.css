@@ -1972,6 +1972,8 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
   font-size: var(--t-xs); font-weight: 700; text-align: center; line-height: 20px; }
 .void-group-last { color: var(--muted); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .void-group.unread .void-group-last { color: var(--ink); }
+/* Which of the agent's conversations the row's last message is in (10 Dec). */
+.void-conv { font-weight: 600; }
 .void-groups { gap: 6px; }
 .void-group { padding: 10px 14px; }
 @media (min-width: 600px) { .void-groups { max-height: 40%; overflow-y: auto; } }
