@@ -7,39 +7,32 @@ and a walkthrough of the Settings pages with a bar; they are one thing now, with
 Code: `gateway/ui/setup-tour.js` (the steps, where someone is, the bar), `gateway/ui/onboarding.js` and
 `onboarding.css` (the set-up's own full-screen pages), `gateway/ui/app.js` (when it opens),
 `gateway/dashboard_api.py` (`start_onboarding`, the prefs `onboarded` and `onboard_step`).
-Tests: `tests/ui/checks/onboarding.mjs` (the whole run), `tests/ui/checks/setup_tour.mjs` (the bar),
+Tests: `tests/ui/checks/onboarding.mjs` (the whole run), `tests/ui/checks/setup_tour.mjs` (the list and the bar),
 `tests/unit/test_home.py`, `tests/unit/test_people.py`.
 
 ## The steps
 
-One count for all of them ("Step 4 of 13"). A step this person has no use for is left out and the count follows.
+One count for all of them ("Step 3 of 5"). A step this person has no use for is left out and the count follows.
 
-| Step | Kind | What it holds | Left out when |
-|---|---|---|---|
-| Welcome | own page | Your name; your agent's name and colour, its mark following both | never |
-| Chats on this device | own page | The chat password, then the recovery key: the form of Settings › Chats & devices | no chat account, or this device is already connected |
-| Your agent as a file | own page | First run: bringing an agent in (not built yet, see below). Run again: Export, the control of Settings › Your account | first run: always, until import exists. Run again: no agent to export |
-| Appearance, Layout, Notifications, Sign-in, Email, Spotify, Calendar, Your voice, Speaker | Settings page | The real page, with the bar | the person cannot open that page |
-| You're set | own page | Where Settings is, the chat with your agent, Open Home | never |
+| Step | What it holds | Left out when |
+|---|---|---|
+| Welcome | Your name; your agent's name and colour, its mark following both | never |
+| Chats on this device | The chat password, then the recovery key: the form of Settings › Chats & devices | no chat account, or this device is already connected |
+| Your agent as a file | First run: bringing an agent in. Run again: Export, the control of Settings › Your account | first run: this Logos does not allow it. Run again: no agent to export |
+| Make it yours | A short list of Settings pages to look at or leave: Appearance, Layout, Notifications, Sign-in, Email, Spotify, Calendar, House speaker | the person can open none of them |
+| You're set | Where Settings is, the chat with your agent, Open Home | never |
 
-- **Own page** (`#/setup/<id>`): the whole screen, no top bar, menu or bottom bar (`html.in-setup`). Back and Next at
-  the foot; "Skip for now" at the top. Its rows are the Settings pages' own (the same functions, the same endpoints).
-- **Settings page** (`#/settings/<id>`): the page as it always is, with a bar that says the step and has Back, Next and
-  "Skip for now". Nothing is asked twice and nothing is a copy; each choice is saved by its row, as always. Leaving
-  Settings does not end the walk: the bar stays, with "Back to this step".
-- After the last Settings page, Next opens "You're set".
-
-### While the agent is being made
-
-A new person's agent takes a minute or two after the invitation. Until it exists, Welcome shows the Logos tree, faint,
-filling in from the ground up, with "Getting your agent ready"; their own name can be set meanwhile. Logos is asked
-every four seconds; when the agent is there the tree gives way to its mark in its colour and its Name and Colour rows
-appear, with no reload. With reduced motion (the device's, or Animations off) nothing moves: the faint tree and the line.
-
-### Bringing an agent in
-
-Import (docs/agent-export.md) is the row of Settings › Your account, shown on a first run where this Logos allows it (`can`).
-Until something calls it, a first run has no "Your agent as a file" step. Run again, the step shows Export only.
+- Every step is a page of its own (`#/setup/<id>`): the whole screen, no top bar, menu or bottom bar
+  (`html.in-setup`). Back and Next at the foot; "Skip for now" at the top. Its rows are the Settings pages' own.
+- **Make it yours** (10 Dec). Until then the walk stopped at each of nine Settings pages in turn, some thirty settings
+  on a first visit. Now they are one list (`CHOICES` in `setup-tour.js`), and Next goes on whether or not any was
+  opened. A row opens the real Settings page, with a bar that says where the set-up is and has "Back to set-up" and
+  "Skip for now". The bar stays if another screen is opened. A page the person cannot open has no row.
+- **House speaker** is one row, in place of Your voice and Speaker. It opens the guide at Settings › Speaker › Guide
+  (`gateway/ui/speaker-guide.js`): what to buy, the steps to put it together, then the way on to Your voice and
+  Speaker. Settings › Speaker links to the same guide while the speaker voices are off. The steps in full are in
+  [voice.md](voice.md).
+- Someone who had left off at one of the old Settings stops resumes at the list.
 
 ## When it shows
 
@@ -60,7 +53,7 @@ longer read or written.
 ## Set up again
 
 Settings › Tips › **Set up again** (`#/setup/welcome`), for everyone: the whole thing from Welcome, showing what is
-chosen now. "Skip for now" reads "Close" on its own pages and "Leave" on the bar.
+chosen now. "Skip for now" reads "Close" on its pages and "Leave" on the bar.
 
 **It changes nothing by itself.** Going through with Next alone sends no PUT, POST or DELETE at all: no pref, no step,
 nothing to the agent or the account. Only a row the person changes is saved, by that row. Nothing in the set-up makes,
@@ -74,9 +67,9 @@ chooses. No tip shows while the bar is up or on the set-up's own pages, and "Wha
 
 ## How it is built
 
-- `setup-tour.js` holds `STEPS` (own pages marked `page: true`), the run for this tab (`begin`, `mark`, `go`, `end`,
+- `setup-tour.js` holds `STEPS`, the list of "Make it yours" (`CHOICES`), the run for this tab (`begin`, `mark`, `go`, `end`,
   `where`) and the bar (`draw`). `settings.js` tells it which Settings pages this person can open (`use`).
-- `onboarding.js` draws the own pages and works out which of them this person has; it starts the run.
+- `onboarding.js` draws the pages and works out which of them this person has; it starts the run.
 - Each step is an address, so the phone's Back goes one step back.
 - The own pages use the look's colours, radii and fonts. The step's heading takes the focus and is read out; the
   indicator is a `progressbar`. The fade between steps is off with reduced motion or Animations off.

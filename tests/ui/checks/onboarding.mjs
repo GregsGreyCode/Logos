@@ -1,7 +1,8 @@
 // The set-up (9-10 Dec; gateway/ui/onboarding.js and setup-tour.js, docs/onboarding.md): a new person (prefs onboarded
 // "todo") lands on it instead of Home. First its own pages, the whole screen: Welcome (their name, their agent's name
 // and colour; while the agent is still being made the Logos tree fills in and the rows come when it is there), then
-// connecting this device to the chats. Then the walk through the real Settings pages with its bar, then Done. Skip for
+// connecting this device to the chats. Then "Make it yours", a short list of Settings pages to look at or leave (each
+// opens the real page, with a bar that brings them back; the house speaker's row opens its guide), then Done. Skip for
 // now, leaving midway (it resumes at the step, on another tab too) and "Set-up is not finished · Continue" work; someone
 // who already uses Logos never gets it; Settings › Tips › Set up again runs it for anyone and, going through with Next
 // alone, sends nothing to the server at all: it cannot wipe, remake or reset an agent or a person.
@@ -67,7 +68,7 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   ok(await at(page, 'welcome') && /#\/setup\/welcome$/.test(page.url()), `${kind}: a new person lands on the set-up, not Home`);
   ok(await page.evaluate(() => ['.topbar', '.nav', '.tabbar'].every((s) => { const e = document.querySelector(s); return !e || getComputedStyle(e).display === 'none'; })) && await page.locator('.tour-bar').count() === 0, `${kind}: its own pages are the whole screen: no top bar, menu, tab bar or walk bar`);
   const n = await count(page);
-  ok(n >= 8 && await page.locator('.setup-progress span').count() === n && await page.locator('.setup-progress').getAttribute('aria-valuenow') === '1', `${kind}: one count for its pages and the Settings pages: step 1 of ${n}`);
+  ok(n >= 4 && n <= 5 && await page.locator('.setup-progress span').count() === n && await page.locator('.setup-progress').getAttribute('aria-valuenow') === '1', `${kind}: a few steps, not one for each Settings page: step 1 of ${n}`);
   ok(/Welcome, Gary/.test(await page.locator('.setup-title').textContent()) && await page.evaluate(() => document.activeElement === document.querySelector('.setup-title')), `${kind}: Welcome names them, and the heading has the focus`);
   ok(await page.locator('.setup-back').count() === 0 && /Skip for now/.test(await page.locator('.setup-skip').textContent()), `${kind}: the first step has no Back; Skip for now is there`);
   ok(await page.locator('.setup-hero .agent-mark[data-agent="gary"]').count() === 1 && await page.locator('.setup-tree').count() === 0, `${kind}: their agent's mark`);
@@ -99,38 +100,43 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   ok(await until(() => page.locator('#mx-key').count()), `${kind}: the chat password, then the recovery key`);
   await page.locator('#mx-key').fill('EsTc 7Q2b Wd9P');
   await page.locator('.setup-chats button[type="submit"]').click();
-  ok(await onStop(page, 'appearance') && /Step 3 of/.test(await page.locator('.tour-bar').innerText()), `${kind}: connected, it goes on by itself to the first Settings page, Appearance, with the bar (step 3)`);
-  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.main')).display !== 'none' && !document.documentElement.classList.contains('in-setup')) && await until(() => page.locator('#set-chat-mine, [data-choice="chat-mine"]').count()), `${kind}: it is the real Appearance page (Your messages is there)`);
-  ok(await page.locator('.tip-card').count() === 0, `${kind}: no first-visit tip over the walk`);
-  await shot('3-appearance');
-  ok((await fits(page)).ok, `${kind}: the bar fits the screen ${(await fits(page)).what}`);
-  await page.locator('.tour-bar .tour-back').click();
-  ok(await at(page, 'chats') && await page.locator('.setup-chats-on').count() === 1 && /^Next$/.test(await page.locator('.setup-next').textContent()), `${kind}: Back from the first Settings page is the chats step, now saying Connected`);
+  ok(await at(page, 'yours') && /Step 3 of/.test(await page.locator('.setup-count').textContent()), `${kind}: connected, it goes on by itself to "Make it yours" (step 3)`);
+  const names = await page.locator('.setup-choice .st-title').allTextContents();
+  ok(names.length >= 6 && names.length <= 8 && names[0] === 'Appearance' && names.at(-1) === 'House speaker' && !names.includes('Your voice'), `${kind}: a short list of Settings pages to look at, the house speaker as one row (${names.join(', ')})`);
+  ok(await page.locator('.tip-card').count() === 0, `${kind}: no first-visit tip over the set-up`);
+  await shot('3-yours');
+  ok((await fits(page)).ok, `${kind}: the list fits the screen ${(await fits(page)).what}`);
+  await page.locator('.setup-back').click();
+  ok(await at(page, 'chats') && await page.locator('.setup-chats-on').count() === 1 && /^Next$/.test(await page.locator('.setup-next').textContent()), `${kind}: Back from the list is the chats step, now saying Connected`);
   await next(page);
-  await onStop(page, 'appearance');
-  await barNext(page);
-  ok(await onStop(page, 'layout') && put.onboard_step === 'layout', `${kind}: Next on the bar goes to Layout, remembered`);
+  ok(await at(page, 'yours') && put.onboard_step === 'yours', `${kind}: Next returns to the list, remembered`);
 
-  // Away from Settings the bar offers the way back; another tab (nothing kept in it) resumes from their login.
-  await page.evaluate(() => { location.hash = '#/lists'; });
-  ok(await until(() => page.locator('.tour-bar .tour-return').count()) && await page.locator('.tour-bar .tour-next').count() === 0, `${kind}: elsewhere, the bar offers the way back to the step`);
+  // A row opens the real Settings page, with the bar and its way back; nothing walks them on to the next page.
+  await page.locator('.setup-choice-appearance').click();
+  ok(await onStop(page, 'appearance') && /Step 3 of/.test(await page.locator('.tour-bar').innerText()) && /Make it yours/.test(await page.locator('.tour-bar').innerText()), `${kind}: Appearance opens, with the bar saying where the set-up is`);
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.main')).display !== 'none' && !document.documentElement.classList.contains('in-setup')) && await until(() => page.locator('#set-chat-mine, [data-choice="chat-mine"]').count()), `${kind}: it is the real Appearance page (Your messages is there)`);
+  ok(await page.locator('.tour-bar .tour-return').count() === 1 && await page.locator('.tour-bar .tour-next, .tour-bar .tour-back').count() === 0, `${kind}: the bar has Back to set-up, and no Next through the pages`);
+  await shot('4-appearance');
+  ok((await fits(page)).ok, `${kind}: the bar fits the screen ${(await fits(page)).what}`);
+  // Another tab (nothing kept in it) resumes from their login; a link to another screen there keeps the bar.
   const tab = await ctx.newPage(); watch(tab);
   await tab.goto(`${BASE}/`);
-  ok(await onStop(tab, 'layout'), `${kind}: opened in another tab, it resumes at the step it was left on`);
+  ok(await at(tab, 'yours'), `${kind}: opened in another tab, it resumes at the step it was left on`);
   await tab.goto(`${BASE}/#/calendar`);
   ok(await until(() => tab.locator('.tour-bar .tour-return').count()), `${kind}: and a link to another screen there opens that screen, with the bar`);
   await tab.close();
   await page.locator('.tour-bar .tour-return').click();
-  await onStop(page, 'layout');
-  const seen = ['appearance', 'layout'];
-  for (let k = 0; k < 12 && await page.locator('.tour-bar .tour-next').count(); k += 1) {
-    const before = page.url();
-    await barNext(page);
-    await until(() => page.url() !== before);
-    if (/#\/settings\//.test(page.url())) seen.push(page.url().split('/settings/')[1]);
-  }
-  ok(new Set(seen).size === seen.length && ['notifications', 'email', 'spotify', 'calendar'].every((s) => seen.includes(s)), `${kind}: every Settings page of the walk once (${seen.join(', ')})`);
-  ok(await at(page, 'done') && await until(() => put.onboarded === 'done') && await page.locator('.tour-bar').count() === 0, `${kind}: after the last one, Done, the whole screen again; the set-up is marked done`);
+  ok(await at(page, 'yours') && await page.locator('.tour-bar').count() === 0, `${kind}: Back to set-up returns to the list`);
+  // The house speaker: its guide first (what to buy, how it goes together), then the two Settings pages for it.
+  await page.locator('.setup-choice-speaker').click();
+  ok(await until(() => /#\/settings\/speaker\/guide$/.test(page.url())) && await until(async () => await page.locator('.speaker-guide-step').count() === 4), `${kind}: House speaker opens its guide, with the steps`);
+  ok(/Voice Preview Edition/.test(await page.locator('.speaker-guide-buy').innerText()) && await page.locator('.speaker-guide-voice').count() === 1 && await page.locator('.speaker-guide-settings').count() === 1, `${kind}: what to buy, and the way on to Your voice and Speaker`);
+  await shot('5-speaker-guide');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${kind}: the guide is no wider than the screen`);
+  await page.locator('.tour-bar .tour-return').click();
+  await at(page, 'yours');
+  await next(page);
+  ok(await at(page, 'done') && await until(() => put.onboarded === 'done') && await page.locator('.tour-bar').count() === 0, `${kind}: after the list, Done; the set-up is marked done`);
   ok(/Settings/.test(await page.locator('.setup-to-settings').textContent()) && /Open Home/.test(await page.locator('.setup-next').textContent()) && new RegExp(`Step ${n} of ${n}`).test(await page.locator('.setup-count').textContent()), `${kind}: it says where Settings is, and opens Home (step ${n} of ${n})`);
   await shot('9-done');
   ok((await fits(page)).ok, `${kind}: done fits the screen ${(await fits(page)).what}`);
@@ -178,7 +184,7 @@ for (const [kind, size, more] of [['phone', PHONE, {}], ['desktop', DESK, {}], [
   await page.screenshot({ path: `${OUT}/onboarding-phone-not-finished.png` });
   await page.locator('.tour-bar .tour-continue').tap();
   ok(await at(page, 'welcome') && await page.locator('.setup-progress span').count() === await count(page), 'Continue opens the set-up');
-  ok(await page.locator('.setup-progress span').count() >= 7 && !(await page.locator('.setup').innerText()).includes('Chats on this device'), 'this device is connected already: no chats step');
+  ok(await page.locator('.setup-progress span').count() >= 3 && !(await page.locator('.setup').innerText()).includes('Chats on this device'), 'this device is connected already: no chats step');
   await page.locator('.setup-skip').tap();
   ok(await until(() => put.onboarded === 'skipped') && await until(() => /#\/home$/.test(page.url())) && await until(() => page.locator('.home').count()), 'Skip for now: remembered, and Home opens');
   ok(await page.evaluate(() => getComputedStyle(document.querySelector('.tabbar')).display !== 'none') && await page.locator('.tour-bar').count() === 0, 'Skip for now: the menus are back, and no bar');
@@ -189,10 +195,12 @@ for (const [kind, size, more] of [['phone', PHONE, {}], ['desktop', DESK, {}], [
   ok(!errs.length, `skip: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
-{ // Skip for now on the bar, at a Settings page
+{ // Skip for now on the bar, at a Settings page. (Left off at a stop of the walk as it was until 10 Dec: the list.)
   const { page, put, ctx } = await open(PHONE, { onboarded: 'todo', onboard_step: 'layout' });
   await page.goto(`${BASE}/`);
-  ok(await onStop(page, 'layout') && /Skip for now/.test(await page.locator('.tour-bar .tour-leave').textContent()), 'a new person resumes at a Settings page; the bar has Skip for now');
+  ok(await at(page, 'yours'), 'a new person who left off at a Settings page of the old walk resumes at the list');
+  await page.locator('.setup-choice-layout').tap();
+  ok(await onStop(page, 'layout') && /Skip for now/.test(await page.locator('.tour-bar .tour-leave').textContent()), 'at a Settings page from the list, the bar has Skip for now');
   await page.locator('.tour-bar .tour-leave').tap();
   ok(await until(() => put.onboarded === 'skipped') && await until(async () => await page.locator('.tour-bar').count() === 0), 'Skip for now on the bar ends it, remembered');
   await ctx.close();
@@ -202,7 +210,7 @@ for (const [kind, size, more] of [['phone', PHONE, {}], ['desktop', DESK, {}], [
   await page.goto(`${BASE}/`);
   await at(page, 'welcome');
   await next(page);
-  ok(await onStop(page, 'appearance') && /Step 2 of/.test(await page.locator('.tour-bar').innerText()), 'no chat account: Welcome, then straight to the Settings pages');
+  ok(await at(page, 'yours') && /Step 2 of/.test(await page.locator('.setup-count').textContent()), 'no chat account: Welcome, then straight to the list');
   await ctx.close();
 }
 
@@ -236,7 +244,7 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
     await page.waitForTimeout(700);                // the page has asked for what it shows
     walked.push(page.url().split('/').pop());
   }
-  ok(await at(page, 'done') && walked.includes('file') && walked.includes('appearance') && walked.includes('speaker') && !walked.includes('chats'), `${kind}: all of it with Next alone (${walked.join(', ')})`);
+  ok(await at(page, 'done') && walked.includes('file') && walked.includes('yours') && !walked.includes('chats'), `${kind}: all of it with Next alone (${walked.join(', ')})`);
   await next(page);
   ok(await until(() => /#\/home$/.test(page.url())) && await until(() => page.locator('.home').count()), `${kind}: Open Home`);
   await page.waitForTimeout(800);

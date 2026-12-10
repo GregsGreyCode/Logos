@@ -6,9 +6,10 @@
 //            fills in slowly, and the rows come when it is there);
 //   chats    connecting this device to the chats (Settings › Chats & devices' own form);
 //   file     your agent as a file: bringing one in on a first run (see IMPORT, below), taking it out when run again;
+//   yours    "Make it yours": the Settings pages worth a look (setup-tour.js CHOICES), as a short list; each opens the
+//            real page, and the bar brings them back. The house speaker's row opens its guide (speaker-guide.js).
 //   done     where Settings is, the chat with the agent, Open Home.
-// Between `file` and `done` the walk stops at the real Settings pages (Appearance, Layout, Notifications, …) with its
-// bar; nothing of those pages is drawn here. See docs/onboarding.md.
+// See docs/onboarding.md.
 //
 // Every row here is the Settings page's own (settings.js, agent-settings.js), so a choice is kept the moment it is
 // made, the same way as there. Nothing is written by going through: only a row the person changes saves, and for a new
@@ -58,10 +59,10 @@ function stepsFor(d, me) {
     welcome: true,
     chats: !!me.matrix_id && !d.connected,                    // no chat account, or this device already connected: nothing to do
     file: tour.firstRun() ? d.canImport : d.canExport,        // a first run brings one in; run again, it can be taken out
+    yours: tour.choices().length > 0,
     done: true,
   };
-  const stops = tour.stops();
-  return tour.STEPS.filter((s) => (s.page ? has[s.id] : stops.includes(s.id))).map((s) => s.id);
+  return tour.STEPS.filter((s) => has[s.id]).map((s) => s.id);
 }
 
 // The agent's mark as a picture of it: its colour and name, lit, whatever it is doing now (that belongs to Agents).
@@ -164,7 +165,12 @@ function done({ d }) {
       openRow({ title: 'Settings', short: phone ? 'Under your initial, bottom right.' : 'At the foot of the menu on the left.', href: '#/settings', cls: 'setup-to-settings' }),
       ...(d.agent ? [openRow({ title: `Say hello to ${d.agent.display_name}`, short: 'Its chat, under Agents.', href: `#/chat/${d.agent.name}`, cls: 'setup-to-chat' })] : []))];
 }
-const DRAW = { welcome, chats, file, done };
+// Make it yours: the Settings pages worth a look, to open or leave. Each opens the real page; the bar brings them back.
+function yours() {
+  return [group('', { label: 'Settings to look at' }, ...tour.choices().map((c) => openRow({ title: c.name, short: c.say,
+    href: c.href || `#/settings/${c.id}`, cls: `setup-choice setup-choice-${c.id}` })))];
+}
+const DRAW = { welcome, chats, file, yours, done };
 const titleOf = (step, me) => (step.id === 'welcome' && first(me.display_name) ? `Welcome, ${first(me.display_name)}` : step.name);
 
 // ── the screen ──────────────────────────────────────────────────────────────────────────────────
@@ -179,7 +185,9 @@ export async function setupView(root, [wanted], state) {
   // A run starts here: "Set up again" (#/setup/welcome) always from the first step; a new person where they left off.
   if (!tour.running() || (wanted === 'welcome' && !firstRun)) {
     const ids = stepsFor(d, me);
-    tour.begin(ids, wanted === 'welcome' ? 'welcome' : firstRun ? getPref('onboard_step', '') : ids[0]);
+    // (someone who left off at one of the Settings stops the walk used to make resumes at the list of them)
+    const left = getPref('onboard_step', '');
+    tour.begin(ids, wanted === 'welcome' ? 'welcome' : firstRun ? (ids.includes(left) || !left ? left : 'yours') : ids[0]);
   }
   let w = tour.where();
   const named = w.steps.findIndex((s) => s.id === wanted && s.page);

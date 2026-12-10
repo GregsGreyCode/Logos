@@ -1,8 +1,8 @@
-// The set-up's walk through the Settings pages (9 Dec; gateway/ui/setup-tour.js; 10 Dec one thing with the first-run
-// pages of onboarding.js, see checks/onboarding.mjs for the whole run). Here: the bar itself. Nobody is offered it on
-// Home; Settings › Tips › Set up again starts it; after its own first pages the bar is over the real Settings pages,
-// says where they are in one count, goes on and back, stays with a way back when Settings is left, keeps its place over
-// a reload, ends at the Done page or with Leave, and tips do not show over it. Run this way it writes nothing.
+// The set-up's bar (gateway/ui/setup-tour.js; see checks/onboarding.mjs for a whole run). Since 10 Dec the set-up does
+// not stop at each Settings page: "Make it yours" is one short list, and a page opened from it has the bar with the
+// way back. Here: nobody is offered it on Home; Settings › Tips › Set up again starts it; the bar says where the
+// set-up is, has no Next or Back through pages, stays when another screen is opened, keeps its place over a reload,
+// goes with Leave, and tips do not show over it. Run this way it writes nothing.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -20,64 +20,56 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await page.route('**/api/v2/me/prefs', async (route) => { if (route.request().method() !== 'PUT') return route.continue(); const b = JSON.parse(route.request().postData()); st.puts.push(b); Object.assign(st.prefs, b); await route.fulfill({ json: { ok: true } }); });
   const press = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
   const bar = page.locator('.tour-bar');
+  const step = () => page.locator('.setup').getAttribute('data-step').catch(() => null);
+  const at = (id) => until(async () => (await step()) === id);
   const onPage = (id) => until(async () => new RegExp(`#/settings/${id}$`).test(page.url()) && await bar.locator('.tour-count').count() === 1);
-  // Through the set-up's own first pages, with Next, until the bar is there.
-  const ownPages = async () => {
-    for (let k = 0; k < 4 && !(await bar.count()); k += 1) {
-      const was = await page.locator('.setup').getAttribute('data-step');
+  // Through the set-up's first pages, with Next, to the list.
+  const toList = async () => {
+    for (let k = 0; k < 4 && (await step()) !== 'yours'; k += 1) {
+      const was = await step();
       await press(page.locator(`.setup[data-step="${was}"] .setup-next`));
-      await until(async () => await bar.count() === 1 || (await page.locator('.setup').getAttribute('data-step').catch(() => was)) !== was);
+      await until(async () => (await step()) !== was);
     }
   };
   await page.goto(`${BASE}/#/home`); await page.waitForSelector('.home-widgets [data-widget]'); await page.waitForTimeout(1500);
   ok(await bar.count() === 0, `${label}: nobody is offered it on Home (a new person gets the set-up by itself; see onboarding.mjs)`);
-  // From Settings › Tips: its own first pages, then the bar over the Settings pages.
   await page.evaluate(() => { location.hash = '#/settings/tips'; });
   await page.waitForSelector('.setup-again a');
   st.prefs.tips_seen = ['home', 'settings', 'settings/tips']; st.puts.length = 0;
   await press(page.locator('.setup-again a'));
   await until(() => page.locator('.setup[data-step="welcome"]').count());
   ok(await bar.count() === 0, `${label}: Set up again starts at Welcome, the whole screen, with no bar`);
-  await ownPages();
-  ok(await onPage('appearance') && /Step \d+ of \d+/.test(await bar.innerText()) && /Appearance/.test(await bar.innerText()), `${label}: then the first Settings page, Appearance, with the bar (${(await bar.innerText()).replace(/\s+/g, ' ').slice(0, 60)})`);
-  const [, first, total] = (await bar.innerText()).match(/Step (\d+) of (\d+)/).map(Number);
-  ok(first > 1 && total > first, `${label}: one count for its own pages and the Settings pages (step ${first} of ${total})`);
+  await toList();
+  const [, first, total] = (await page.locator('.setup-count').textContent()).match(/Step (\d+) of (\d+)/).map(Number);
+  ok(await at('yours') && await bar.count() === 0 && total <= 5 && first === total - 1, `${label}: then "Make it yours", the last step before Done (step ${first} of ${total})`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
+  await page.screenshot({ path: `${OUT}/setup_tour_${label}.png` });
+  st.prefs.tips_seen = [];
+  await press(page.locator('.setup-choice-layout'));
+  ok(await onPage('layout') && new RegExp(`Step ${first} of ${total}`).test(await bar.innerText()) && /Make it yours/.test(await bar.innerText()), `${label}: a row opens its Settings page, with the bar (${(await bar.innerText()).replace(/\s+/g, ' ').slice(0, 60)})`);
+  ok(await bar.locator('.tour-return').count() === 1 && await bar.locator('.tour-next, .tour-back').count() === 0, `${label}: the bar has Back to set-up, no Next or Back through pages`);
   const box = await bar.boundingBox(), vp = page.viewportSize();
   ok(box && box.x >= 0 && box.x + box.width <= vp.width + 1 && box.y + box.height <= vp.height, `${label}: the bar is inside the screen`);
   if (label === 'phone') { const tb = await page.locator('.tabbar, nav.tabs, .tab-bar').first().boundingBox().catch(() => null); if (tb) ok(box.y + box.height <= tb.y + 1, `${label}: above the bottom bar`); }
-  st.prefs.tips_seen = [];
-  await press(bar.locator('.tour-next'));
-  ok(await onPage('layout') && new RegExp(`Step ${first + 1} of`).test(await bar.innerText()), `${label}: Next goes to the next page, Layout`);
   await page.waitForTimeout(1200);
-  ok(await page.locator('.tip-card').count() === 0, `${label}: no first-visit tip over the walk`);
+  ok(await page.locator('.tip-card').count() === 0, `${label}: no first-visit tip over the set-up`);
   st.prefs.tips_seen = ['home', 'settings', 'lists'];
-  await press(bar.locator('.tour-back'));
-  ok(await onPage('appearance'), `${label}: Back goes back`);
-  await press(bar.locator('.tour-back'));
-  ok(await until(() => page.locator('.setup').count()) && await bar.count() === 0, `${label}: Back from the first Settings page is the set-up's own page before it`);
-  await press(page.locator('.setup-next')); await onPage('appearance');
-  await press(bar.locator('.tour-next')); await onPage('layout');
-  // Away from Settings: the bar stays, with the way back.
+  // Another screen: the bar stays; a reload keeps it; Back to set-up returns to the list.
   await page.evaluate(() => { location.hash = '#/lists'; });
-  ok(await until(() => bar.locator('.tour-return').count()) && await bar.locator('.tour-next').count() === 0, `${label}: elsewhere, the bar offers the way back to the step`);
-  await press(bar.locator('.tour-return'));
-  ok(await onPage('layout'), `${label}: and it returns`);
+  ok(await until(() => /#\/lists/.test(page.url())) && await until(() => bar.locator('.tour-return').count()), `${label}: elsewhere, the bar is still there`);
   await page.reload();
-  ok(await onPage('layout') && new RegExp(`Step ${first + 1} of ${total}`).test(await bar.innerText()), `${label}: a reload keeps the place`);
-  const seen = ['appearance', 'layout'];
-  for (let i = 0; i < 14 && await bar.locator('.tour-next').count(); i += 1) {
-    const u = page.url(); await press(bar.locator('.tour-next')); await until(() => page.url() !== u);
-    if (/#\/settings\//.test(page.url())) seen.push(page.url().split('/settings/')[1]);
-    if (seen.length === 3) { ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`); await page.screenshot({ path: `${OUT}/setup_tour_${label}.png` }); }
-  }
-  ok(new Set(seen).size === seen.length && seen.length === total - first, `${label}: every page once (${seen.join(', ')})`);
-  ok(await until(() => page.locator('.setup[data-step="done"]').count()) && await bar.count() === 0 && new RegExp(`Step ${total} of ${total}`).test(await page.locator('.setup-count').textContent()), `${label}: then the Done page, the whole screen, the last of the count`);
+  ok(await until(() => bar.locator('.tour-return').count()) && new RegExp(`Step ${first} of ${total}`).test(await bar.innerText()), `${label}: a reload keeps the place`);
+  await press(bar.locator('.tour-return'));
+  ok(await at('yours') && await bar.count() === 0, `${label}: Back to set-up returns to the list`);
+  await press(page.locator('.setup-next'));
+  ok(await at('done') && new RegExp(`Step ${total} of ${total}`).test(await page.locator('.setup-count').textContent()), `${label}: Next from the list is Done, the last of the count`);
   await press(page.locator('.setup-next'));
   ok(await until(() => /#\/home$/.test(page.url())) && await bar.count() === 0, `${label}: Open Home, with no bar`);
   // Again, and Leave on the bar.
   await page.evaluate(() => { location.hash = '#/setup/welcome'; });
   await until(() => page.locator('.setup[data-step="welcome"]').count());
-  await ownPages();
+  await toList();
+  await press(page.locator('.setup-choice-appearance'));
   await onPage('appearance');
   ok(/^Leave$/.test(await bar.locator('.tour-leave').textContent()), `${label}: run again, the bar has Leave`);
   await press(bar.locator('.tour-leave'));

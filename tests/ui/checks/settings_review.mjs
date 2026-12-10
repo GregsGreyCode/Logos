@@ -110,7 +110,7 @@ for (const role of ['admin', 'user']) {
   await page.goto(`${BASE}/#/settings/speaker`); await page.waitForTimeout(1800);
   const sp = page.locator('.speaker-off .empty-state');
   ok(/speaker voices are off/.test(await sp.textContent()), `${role}: Speaker off: said once, at the top`);
-  ok(role === 'admin' ? await sp.getByRole('button', { name: 'How to turn them on' }).count() === 1 : /Ask Gary to switch them on/.test(await sp.textContent()), `${role}: with the action that suits`);
+  ok(await sp.getByRole('link', { name: 'How to set it up' }).getAttribute('href') === '#/settings/speaker/guide', `${role}: with the way to the guide`);
   ok(await page.locator('.speaker-agent').count() === 2, `${role}: and the voices can still be chosen`);
   await ctx.close();
 }

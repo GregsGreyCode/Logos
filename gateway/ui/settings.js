@@ -23,6 +23,7 @@ import { healthPage, healthSummary } from './health.js';
 import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
+import { speakerGuidePage } from './speaker-guide.js';
 import { speakerPrivateGroup } from './speaker-private.js';
 import { skillsSummary } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
@@ -1568,9 +1569,7 @@ function speaker(body) {
     if (d.on) return group('House speaker', setRow({ title: 'Speaker voices', short: 'On', cls: 'speaker-service' }));
     return block('speaker-off', emptyState({ icon: 'speaker', heading: d.problem ? 'The speaker voices are not working' : 'The speaker voices are off',
       text: d.problem || 'Home Assistant’s own voice answers until then. Your choices are kept.',
-      action: { label: 'How to turn them on', admin: true, ask: 'to switch them on', onclick: (e) => {
-        e.target.replaceWith(h('p', { class: 'when' }, 'The steps are in the voice guide in Logos’s docs.'));
-      } } }));
+      action: { label: 'How to set it up', href: '#/settings/speaker/guide' } }));
   }
   getJSON('/api/v2/speaker').then((d) => {
     if (!alive) return;
@@ -1912,13 +1911,14 @@ export async function settingsView(root, [section, sub], state) {
     page.append(subpage(afterUpdate ? { title: sec.name, back: afterUpdate, backLabel: 'where you were' }
       : deep ? { title: quickTitle(sub), back: quickListHref(), backLabel: 'Routines' }
         : tests ? { title: 'Speaker tests', back: '#/settings/speaker', backLabel: 'Speaker' }
+        : id === 'speaker' && sub === 'guide' ? { title: 'House speaker', back: '#/settings/speaker', backLabel: 'Speaker' }
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));
   } else {
     // A desktop: Settings › the page, over the list and the page beside it.
     page.append(h('header', { class: 'set-crumbs' }, h('h1', {}, h('span', { class: 'set-crumb-root' }, 'Settings'),
-      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub) : id === 'speaker' && sub === 'tests' ? 'Speaker › Tests' : sec.name))),
+      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub) : id === 'speaker' && sub === 'tests' ? 'Speaker › Tests' : id === 'speaker' && sub === 'guide' ? 'Speaker › Guide' : sec.name))),
     h('div', { class: 'settings-layout' }, index(state, id, listParts()), body));
     // The longer words of the row pointed at or focused, beside the page (setting.js).
     // Not on Who can see what (4 Dec): its table takes the width, and opens its sentences in place.
@@ -1950,6 +1950,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'email') done = email(body, sub || '');
   else if (id === 'spotify') done = spotifyPage(body);
   else if (id === 'speaker' && sub === 'tests') done = speakerTestsPage(body);
+  else if (id === 'speaker' && sub === 'guide') done = speakerGuidePage(body);
   else if (id === 'speaker') done = speaker(body);
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);

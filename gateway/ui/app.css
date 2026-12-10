@@ -4419,3 +4419,8 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 @media (min-width: 1400px) {
   body:has(.chat-pane:not(.beside) > .side.pin-wide:not(.tucked)) .col-grip.for-chats { display: block; left: calc(var(--nav-w) + var(--chats-w)); }
 }
+
+/* Settings › Speaker › Guide (10 Dec): the steps to a house speaker, numbered. */
+.speaker-guide-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 0; }
+.speaker-guide-n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--chip); font-weight: 600; font-size: var(--t-sm); }
+.speaker-guide-text { display: grid; gap: 2px; min-width: 0; }
