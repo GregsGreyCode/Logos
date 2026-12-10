@@ -50,6 +50,7 @@ MODEL_KEYS = ("default", "context_length", "vision")
 #: Of the agent's ``mail:`` block, only whether dates in new email become calendar suggestions (C6, Settings › Email).
 MAIL_KEYS = ("calendar",)
 CONTEXT_CHOICES = (16_384, 32_768, 65_536, 96_512, 131_072)
+AUTO = "auto"                     # the context window follows the model (10 Dec)
 MIN_CONTEXT = 16_384
 SHORT_CONTEXT = 32_768             # below this, long chats lose their start (the rules alone are ~7k tokens)
 _NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
@@ -347,18 +348,22 @@ def check_model(choice: Any, choices: List[dict], current: Mapping[str, Any],
     found = next((c for c in choices if c["id"] == model_id), None)
     if found is None:
         raise Invalid("That model is not on the model server. Pick one from the list.")
+    # "auto" (10 Dec): no size is kept, so the agent's context follows the window the model is loaded with
+    # (agent_runtime.context_for). The size checks below are about a picked size only.
+    auto = choice.get("context_length") == AUTO
     try:
-        window = int(choice.get("context_length") or current.get("context_length") or 0)
+        window = 0 if auto else int(choice.get("context_length") or current.get("context_length") or 0)
     except (TypeError, ValueError):
         raise Invalid("The context window must be a number of tokens.")
-    if window not in CONTEXT_CHOICES and window != int(current.get("context_length") or 0):
-        raise Invalid("Pick one of the context window sizes listed.")
-    if window < MIN_CONTEXT:
-        raise Invalid(f"The context window must be at least {MIN_CONTEXT:,} tokens.")
-    if found["max_context"] and window > found["max_context"]:
-        raise Invalid(f"{model_id} takes at most {found['max_context']:,} tokens of context.")
+    if not auto:
+        if window not in CONTEXT_CHOICES and window != int(current.get("context_length") or 0):
+            raise Invalid("Pick one of the context window sizes listed.")
+        if window < MIN_CONTEXT:
+            raise Invalid(f"The context window must be at least {MIN_CONTEXT:,} tokens.")
+        if found["max_context"] and window > found["max_context"]:
+            raise Invalid(f"{model_id} takes at most {found['max_context']:,} tokens of context.")
     warnings: List[dict] = []
-    same = model_id == str(current.get("default") or "") and window == int(current.get("context_length") or 0)
+    same = model_id == str(current.get("default") or "") and (auto or window == int(current.get("context_length") or 0))
     if not same:
         shared = sorted(n for n, m in others.items() if str(m.get("default") or "") == model_id)
         if not found["loaded"]:
@@ -367,16 +372,16 @@ def check_model(choice: Any, choices: List[dict], current: Mapping[str, Any],
                 "and takes graphics memory beside any model the other agents use, which can slow them all.")})
         biggest = max([found["loaded_context"] or 0] + [int(m.get("load_context_length") or m.get("context_length") or 0)
                                                         for n, m in others.items() if str(m.get("default") or "") == model_id])
-        if found["loaded"] and window > biggest:
+        if found["loaded"] and not auto and window > biggest:
             warnings.append({"confirm": True, "text": (
                 f"{window:,} tokens is more than {model_id} is loaded with ({biggest:,}). It is loaded again with the "
                 "larger window" + (f", which pauses {', '.join(shared)} for a minute" if shared else "") + ".")})
-        if window < SHORT_CONTEXT:
+        if not auto and window < SHORT_CONTEXT:
             warnings.append({"confirm": False, "text": (
                 f"{window:,} tokens is small: the agent's rules and memory take about 8,000, so long chats lose their start.")})
         if current.get("vision") and not found["vision"]:
             warnings.append({"confirm": False, "text": f"{model_id} cannot see photos; photos sent in a chat will not be understood."})
-    block = {"default": model_id, "context_length": window, "vision": bool(found["vision"])}
+    block = {"default": model_id, "vision": bool(found["vision"]), **({} if auto else {"context_length": window})}
     return block, warnings
 
 

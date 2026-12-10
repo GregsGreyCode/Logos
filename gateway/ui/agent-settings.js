@@ -5,7 +5,7 @@
 // recreates the agent's sandbox from them, the same as scripts/logos-agent up. See docs/agent-settings.md.
 import { h, api, getJSON, loading, when, ask, modelName, sheet, formSheet } from './util.js';
 import { agentBar } from './agents-void.js';
-import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks } from './setting.js';
+import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks, OVERRULED } from './setting.js';
 import { reveal } from './settings-search.js';
 
 const n = (x) => Number(x || 0).toLocaleString();
@@ -249,37 +249,42 @@ export async function agentSettingsView(root, name) {
   const tagsOf = (c) => [c.loaded ? 'loaded' : c.loaded === false ? 'not loaded' : '', c.vision ? 'sees photos' : '',
     c.max_context ? `up to ${n(c.max_context)} tokens` : ''].filter(Boolean).join(' · ');
   const canModel = m.local && m.server_up && !m.locked;
-  let modelV = m.default, windowV = m.context_length;
+  // The window (10 Dec): 'auto' follows the window the model is loaded with; a number is a size someone picked.
+  let modelV = m.default, windowV = m.auto ? 'auto' : m.context_length;
   const why = m.locked ? m.locked
     : !m.local ? 'It does not use the AI computer, so its model is not set here.'
       : !m.server_up ? 'The AI computer is not answering, so the models cannot be listed or changed now.' : '';
   // The window offered for a model: the sizes it takes, the one set kept when it can.
   const sizesFor = (id) => {
     const c = choices.find((x) => x.id === id) || {};
-    return [...new Set([...m.context_choices, m.context_length])].sort((a, b) => a - b).filter((s) => !c.max_context || s <= c.max_context);
+    return [...new Set([...m.context_choices, ...(m.auto ? [] : [m.context_length])])].sort((a, b) => a - b).filter((s) => !c.max_context || s <= c.max_context);
   };
+  const sent = (w) => (w === 'auto' ? 'auto' : Number(w));
   const modelPick = choice({ name: 'model', id: 'model-pick', label: 'Model', value: modelV, disabled: !canModel,
     options: choices.map((c) => ({ value: c.id, label: `${modelName(c.id)}${c.id === m.definition.default ? ' (default)' : ''}`, short: tagsOf(c) })),
     onPick: async (id) => {
       const was = [modelV, windowV];
       const sizes = sizesFor(id);
-      const win = sizes.includes(windowV) ? windowV : sizes[sizes.length - 1];
-      if (await put({ model: { default: id, context_length: Number(win) } }, modelRow)) { modelV = id; windowV = win; }
+      const win = windowV === 'auto' || sizes.includes(windowV) ? windowV : sizes[sizes.length - 1];
+      if (await put({ model: { default: id, context_length: sent(win) } }, modelRow)) { modelV = id; windowV = win; }
       else [modelV, windowV] = was;
       modelPick.setValue(modelV); paintModel(); fillWindows();
     } });
   const modelRow = setRow({ title: 'Model', short: 'Writes its answers', cls: 'model-row', control: modelPick, keep: why ? [why] : [],
     more: 'The model on the AI computer that writes its answers. Loaded models answer at once; another one is loaded first, which takes a little while.' });
   const paintModel = () => { const s = modelRow.querySelector('.st-short'); if (s) s.textContent = tagsOf(choices.find((x) => x.id === modelV) || {}) || 'Writes its answers'; };
-  const windowRow = setRow({ title: 'Context window', short: 'How much of a conversation it holds at once.', cls: 'window-row',
+  const windowRow = setRow({ title: 'Context window', short: m.running ? `Running with ${n(m.running)} tokens` : 'How much of a conversation it holds at once.', cls: 'window-row',
     more: 'Bigger remembers more of a long chat, but is slower and needs more of the AI computer’s memory. Its rules and memory take about 8,000 tokens.' });
   let windowPick = null;
   function fillWindows() {
     const sizes = sizesFor(modelV);
     windowPick = choice({ name: 'window', id: 'model-window', label: 'Context window', value: String(windowV), disabled: !canModel || running,
-      options: sizes.map((s) => ({ value: String(s), label: `${n(s)} tokens${s === m.definition.context_length ? ' (default)' : ''}` })),
+      options: [...(m.auto_offered && modelV === m.default ? [{ value: 'auto', label: m.auto_now ? `Automatic (${n(m.auto_now)} tokens)` : 'Automatic',
+        short: m.loaded ? `Follows the model: ${n(m.loaded)} loaded` : 'Follows the model' }]
+        : m.auto_offered ? [{ value: 'auto', label: 'Automatic', short: 'Follows the model' }] : []),
+      ...sizes.map((s) => ({ value: String(s), label: `${n(s)} tokens` }))],
       onPick: async (s) => {
-        if (await put({ model: { default: modelV, context_length: Number(s) } }, windowRow)) windowV = Number(s);
+        if (await put({ model: { default: modelV, context_length: sent(s) } }, windowRow)) windowV = sent(s);
         windowPick.setValue(String(windowV));
       } });
     if (!canModel) windowPick.dataset.off = '1';
@@ -323,7 +328,7 @@ export async function agentSettingsView(root, name) {
   }
   if (c.speaker_name) {
     spkR = nameRow({ id: 'chat-speaker', key: 'speaker_name', title: 'Name at the house speaker', label: 'Name at the house speaker', max: 20,
-      short: 'The word that wakes the speaker for it.', locked: c.speaker_name.locked,
+      short: 'The word that wakes the speaker for it.', locked: c.speaker_name.locked || (c.speaker_name.off ? OVERRULED : ''),
       hint: () => `The speaker wakes to "${(c.speaker_name.wake || [])[0] || `Hey ${c.speaker_name.value}`}". One or two words; "Hey" is added.` });
     chatRows.push(spkR);
   }
@@ -333,7 +338,7 @@ export async function agentSettingsView(root, name) {
   if (c.speaker_think) {
     let thinkV = c.speaker_think.value, thinkRow = null;
     thinkPick = choice({ name: 'speaker-think', id: 'speaker-think', label: 'Think before answering at the speaker', value: thinkV,
-      disabled: !!c.speaker_think.locked,
+      disabled: !!c.speaker_think.locked || !!(c.speaker_name && c.speaker_name.off),
       options: [{ value: 'asked', label: 'Only when asked', short: 'Fast; "think about it" makes it think' },
         { value: 'always', label: 'Always', short: 'Slower, every time' }],
       onPick: async (val) => {
@@ -349,6 +354,11 @@ export async function agentSettingsView(root, name) {
   }
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
   const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
+  // What it is made from (10 Dec): its definition with this machine's files and Settings laid over it, to read.
+  // Sent to whoever manages Logos only.
+  const made = v.definition ? group('Definition', { label: 'Definition', cls: 'agent-made' },
+    setRow({ title: 'What it is made from', short: v.definition.files.join(' · '), cls: 'agent-made-row',
+      after: [h('details', { class: 'routines-fold' }, h('summary', {}, 'Show'), h('pre', { class: 'apply-lines agent-made-text', tabindex: '0' }, v.definition.text))] })) : null;
 
   // ── The banner: saved, used once it restarts · Restart now ────────────────────────────────
   // At the top of the page, and on a phone it stays in view as the page scrolls. Restart now does what "Save and
@@ -434,7 +444,7 @@ export async function agentSettingsView(root, name) {
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
       v.shared ? intro({ title: v.display_name, short: 'Shared: everyone it belongs to can change these.' }) : null,
-      personality, model, chat, history, power)))));
+      personality, model, chat, history, power, made)))));
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));

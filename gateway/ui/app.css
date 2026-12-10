@@ -4388,3 +4388,6 @@ button.run-row { cursor: pointer; }
 body.touring .page { padding-bottom: 96px; }
 @media (min-width: 761px) { .tour-bar { left: auto; right: 24px; bottom: 24px; width: min(560px, calc(100vw - 48px)); } }
 .tour-later { padding: 6px 8px; }
+
+/* Agent settings › Definition (10 Dec): the definition to read; longer than a job's lines, so taller. */
+.agent-made-text { max-height: 480px; color: var(--ink); }

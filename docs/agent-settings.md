@@ -202,3 +202,24 @@ Juno". It names the kind of change, never the new instructions. Whoever made the
 Code: `gateway/agent_settings.py` (the folder, checks, history), `gateway/agent_settings_api.py`
 (the endpoints and the restart), `gateway/ui/agent-settings.js` (the page). Tests:
 `tests/unit/test_agent_settings.py`, `tests/ui/checks/agent_settings.mjs`.
+
+## The context window follows the model (10 Dec 2026)
+
+The Context window row offers **Automatic** first: no size is kept, and the agent's context is worked out from the
+window the model server has loaded its model with each time the agent starts (`agent_runtime.context_for`). The row
+says what the agent runs with now. A size picked from the list is kept as picked, also when it equals the number in
+the agent's definition: `model.context_length` in `agents/<name>.yaml` is only the fallback for a model server that
+was never seen. A definition with `model.context_auto: false` fixes its own number and is not offered Automatic.
+The page sends `"context_length": "auto"` for Automatic.
+
+## Definition, to read
+
+Whoever manages Logos sees a **Definition** group at the foot of the page: the files the agent is made from
+(`<name>.yaml`, this machine's `all.local.yaml` and `<name>.local.yaml`, and Settings when something was chosen
+there) and the result of laying them over each other, as text. It is not edited there. Anything named like a secret
+is hidden; the definition holds none by design.
+
+## The speaker name while the speaker is off for the agent
+
+When "Answers at the speaker" is off for the agent in Settings › Permissions, its name wakes nothing. The name row
+and "Think before answering at the speaker" cannot be changed then, and the row says why.

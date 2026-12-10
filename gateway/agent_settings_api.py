@@ -59,6 +59,67 @@ def _soul_most(runtime, name, agent) -> int:
     except Exception:
         return ar.SOUL_MAX_CHARS
 
+def _speaker_off(env, name) -> bool:
+    try:
+        from gateway import permission_table
+        return bool(permission_table.speaker_off(env, name, "answers"))
+    except Exception:
+        return False
+
+
+def _window_view(runtime, name, m, pm, over) -> dict:
+    """The context window as the agent has it (10 Dec): ``auto`` when no size was picked (it follows the window the
+    model is loaded with, agent_runtime.context_for), ``auto_now`` what that gives with the window last seen,
+    ``loaded`` that window, ``running`` what the agent was last started with. Read from what `up` remembered
+    (model-windows.json): nothing is asked of the model server."""
+    from gateway import local_models as lm
+    fixed = pm.get("context_auto") is False
+    out = {"auto": not fixed and not (over.get("model") or {}).get("context_length"), "auto_offered": not fixed,
+           "auto_now": 0, "loaded": 0, "running": 0}
+    try:
+        seen = json.loads(runtime.model_windows_file().read_text())
+        key = f"{lm.server(m)} {m.get('default')}"
+        out["loaded"] = int(seen.get(key) or 0)
+        out["auto_now"] = int(lm.auto_context(out["loaded"], int(seen.get(f"{key} slots") or 0)) or 0)
+        out["running"] = int(seen.get(f"agent {name}") or 0)
+    except Exception:
+        pass
+    return out
+
+
+_SECRET = ("token", "secret", "password", "passwd", "api_key", "apikey", "credential")
+
+
+def _masked(value: Any, key: str = "") -> Any:
+    if isinstance(value, dict):
+        return {k: _masked(v, str(k)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_masked(v, key) for v in value]
+    if value and any(s in key.lower() for s in _SECRET):
+        return "(hidden)"
+    return value
+
+
+def definition_view(runtime, name, agent) -> dict:
+    """What the agent is made from, for whoever manages Logos to read (10 Dec): the definition as it stands with this
+    machine's own files and the choices made in Settings laid over it, and where each layer comes from. Anything
+    named like a secret is hidden; the definition holds none by design."""
+    from gateway import agent_runtime as ar
+    path = runtime.definition_path(name)
+    files = [p.name for p in (path, path.with_name(ar.ALL_LOCAL), path.with_suffix(".local.yaml")) if p.exists()]
+    if S.overlay(runtime.env, name):
+        files.append("Settings")
+    text = yaml.safe_dump(_masked(json.loads(json.dumps(agent, default=str))), sort_keys=False, allow_unicode=True, width=100)
+    # The definition's context_length is a fallback while the window follows the model: say so beside it.
+    m = agent.get("model") or {}
+    w = _window_view(runtime, name, m, runtime.load(name, settings=False).get("model") or {}, S.overlay(runtime.env, name))
+    line = f"  context_length: {m.get('context_length')}\n"
+    if w["auto"] and text.count(line) == 1:
+        text = text.replace(line, line[:-1] + "   # a fallback: the window follows the model"
+                            + (f", {w['running']:,} now" if w["running"] else "") + "\n")
+    return {"files": files, "text": text}
+
+
 def _err(status: int, error: str, message: str = "", **extra) -> web.Response:
     return web.json_response({"error": error, "message": message, **extra}, status=status)
 
@@ -330,6 +391,8 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
     if _speaks(plain):
         chat["speaker_name"] = {"value": str(agent.get("speaker_name") or ""), "default": str(plain.get("speaker_name") or ""),
                                 "locked": lock.get("speaker_name"),
+                                # "Answers at the speaker" turned off in Settings › Permissions: the name wakes nothing.
+                                "off": _speaker_off(env, name),
                                 "wake": [p["phrase"] for p in wake_host.phrases_of(name, agent)]}
         # Think before answering at the speaker (3 Dec): read by Logos each turn, so no restart.
         from gateway import voice_converse
@@ -345,12 +408,14 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         "model": {"default": str(m.get("default") or ""), "context_length": int(m.get("context_length") or 0),
                   "vision": bool(m.get("vision")), "local": m.get("provider") == "lmstudio",
                   "definition": {"default": str(pm.get("default") or ""), "context_length": int(pm.get("context_length") or 0)},
+                  **_window_view(runtime, name, m, pm, over),
                   "custom": "model" in over, "locked": lock.get("model"),
                   "server_up": models is not None, "choices": S.model_choices(models) if models is not None else [],
                   "context_choices": list(S.CONTEXT_CHOICES)},
         "chat": chat,
         **({"subagents": {"value": agent.get("subagents") is True, "default": plain.get("subagents") is True,
                           "locked": lock.get("subagents")}} if manager else {}),
+        **({"definition": definition_view(runtime, name, agent)} if manager else {}),
         "mail_calendar": mail_calendar_view(runtime, name),
         "pending": S.pending(env, name),
     }
@@ -455,7 +520,11 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
         pm = plain.get("model") or {}
         if block["default"] == str(pm.get("default") or ""):
             block.pop("vision")                  # the definition's own model: it says whether it sees
-            if block["context_length"] == int(pm.get("context_length") or 0):
+            # Nothing kept when the window follows the model (10 Dec), or, for a definition that fixes its own
+            # (context_auto: false), when the size is the definition's. A size picked otherwise is kept even when
+            # it equals the definition's number: that number is only a fallback, not what the agent runs with.
+            if "context_length" not in block or (pm.get("context_auto") is False
+                                                 and block["context_length"] == int(pm.get("context_length") or 0)):
                 block = {}
         if block:
             new["model"] = block

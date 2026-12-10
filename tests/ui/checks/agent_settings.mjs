@@ -131,7 +131,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   };
   const models = await optionsOf('model-pick');
   ok(models.length === 2 && models[0].includes('(default)'), `${label}: the models on offer (${models})`);
-  ok((await optionsOf('model-window')).some((t) => t.startsWith('65,536 tokens (default)')), `${label}: the context window, default marked`);
+  ok((await optionsOf('model-window')).some((t) => t.startsWith('65,536 tokens')), `${label}: the context window's sizes`);
   if (label === 'desktop') await page.selectOption('#model-window', '32768');
   else { await page.locator('#model-window-pick').tap(); await page.waitForTimeout(300); await page.locator('.ask-panel .st-option', { hasText: '32,768' }).tap(); }
   await page.waitForTimeout(500);

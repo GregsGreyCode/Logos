@@ -303,8 +303,59 @@ def test_model_change_asks_first_when_it_would_load_another_model(client, env):
                             {"model": {"default": "small/model", "context_length": 32768}, "confirm": True}))
     assert s == 200 and S.overlay(env, "alpha") == {"model": {"default": "small/model", "context_length": 32768, "vision": False}}
     assert r.load("alpha")["model"]["provider"] == "lmstudio"
+    # A size picked is kept even when it is the definition's number (10 Dec): that number is only a fallback.
     (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"model": {"default": "some/model", "context_length": 65536}}))
-    assert s == 200 and S.overlay(env, "alpha") == {}       # the definition's own again
+    assert s == 200 and S.overlay(env, "alpha") == {"model": {"default": "some/model", "context_length": 65536}}
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"model": {"default": "some/model", "context_length": "auto"}}))
+    assert s == 200 and S.overlay(env, "alpha") == {}       # the definition's own again, following the model
+
+
+def test_the_window_follows_the_model_unless_a_size_was_picked(client, env):
+    """10 Dec: the page said the definition's fallback number while the agent ran with the model's window."""
+    make, r, *_ = client
+    from gateway import local_models as lm
+    m = r.load("alpha")["model"]
+    r.model_windows_file().parent.mkdir(parents=True, exist_ok=True)
+    key = f"{lm.server(m)} {m['default']}"
+    r.model_windows_file().write_text(json.dumps({key: 135168, f"{key} slots": 1, "agent alpha": 118784}))
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    w = view["model"]
+    assert w["auto"] is True and w["auto_offered"] is True
+    assert (w["loaded"], w["auto_now"], w["running"]) == (135168, lm.auto_context(135168, 1), 118784)
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"model": {"default": "some/model", "context_length": 32768}}))
+    assert s == 200
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert view["model"]["auto"] is False and view["model"]["context_length"] == 32768
+    # another model, its window still following: no size is kept
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings",
+                            {"model": {"default": "small/model", "context_length": "auto"}, "confirm": True}))
+    assert s == 200 and S.overlay(env, "alpha") == {"model": {"default": "small/model", "vision": False}}
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert view["model"]["auto"] is True
+
+
+def test_the_definition_is_shown_to_whoever_manages_logos_only(client, env):
+    make, r, who, *_ = client
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert "definition" not in view
+    who["role"] = "admin"
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    d = view["definition"]
+    assert d["files"][0] == "alpha.yaml" and "name: alpha" in d["text"] and "context_length" in d["text"]
+    assert "# a fallback: the window follows the model" in d["text"]
+    assert api._masked({"matrix": {"access_token": "abc", "user": "x"}, "keys": [{"api_key": "k"}]}) == {
+        "matrix": {"access_token": "(hidden)", "user": "x"}, "keys": [{"api_key": "(hidden)"}]}
+
+
+def test_the_speaker_name_says_when_the_speaker_is_turned_off_for_it(client, env, monkeypatch):
+    make, r, *_ = client
+    monkeypatch.setattr(api, "_speaks", lambda definition: True)
+    from gateway import permission_table
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert view["chat"]["speaker_name"]["off"] is False
+    monkeypatch.setattr(permission_table, "speaker_off", lambda env, agent, what: agent == "alpha" and what == "answers")
+    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
+    assert view["chat"]["speaker_name"]["off"] is True
 
 
 def test_model_cannot_change_while_the_model_server_is_off(client, env):
