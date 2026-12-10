@@ -8,6 +8,7 @@ import { homeView } from './home.js';
 import { calendarView, warmCalendar } from './calendar.js';
 import { adoptPrefs, getPref } from './prefs.js';
 import * as notices from './notices.js';
+import { watch as watchAnswers } from './answers.js';
 import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS, hasAgents, setHasAgents, AGENTS_COPY } from './phone-layout.js';
 import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
@@ -714,4 +715,5 @@ const pull = (() => {
   document.addEventListener('touchcancel', () => { if (s) { s = null; show(0, false, true); } }, { passive: true });
   return { show };
 })();
+watchAnswers();                        // what Logos answers on a page: a coloured card, on every screen (answers.js)
 route();

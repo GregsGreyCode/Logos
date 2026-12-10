@@ -80,7 +80,9 @@
 .st-block, .st-blocks > section.st-block { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
 .st-blocks > p.when:empty, .st-blocks > [role="status"]:empty { display: none; }
 /* An answer from Logos on the page (setting.js answer(), 10 Dec): a card in the colour of its kind, not small print. */
-.st-answer { --tone: var(--accent-text, var(--accent)); display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border-radius: var(--r-ctl);
+/* Twice the class: it wins over the small print's own rules (.when and each page's note class) wherever a line becomes
+   a card by itself (answers.js). Its margins stay the line's own. */
+.st-answer.st-answer { --tone: var(--accent-text, var(--accent)); display: flex; align-items: flex-start; gap: 10px; min-height: 0; padding: 12px 14px; text-align: left; border-radius: var(--r-ctl);
   border-left: 4px solid var(--tone); background: color-mix(in srgb, var(--tone) 13%, transparent); color: var(--ink); font-size: 15px; font-weight: 500; line-height: 1.4; }
 .st-answer:empty { display: none; }
 .st-answer::before { content: "i"; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--tone); color: var(--ground, #000); font-size: 14px; font-weight: 800; line-height: 22px; text-align: center; }
@@ -88,7 +90,9 @@
 .st-answer[data-tone="good"]::before { content: "✓"; }
 .st-answer[data-tone="bad"] { --tone: var(--bad); }
 .st-answer[data-tone="bad"]::before { content: "!"; }
-.st-answer[data-tone="wait"] { padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 400; }
+.st-answer.st-answer[data-tone="wait"] { padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 400; }
+span.st-answer.st-answer { display: inline-flex; }
+.st-blocks > .st-answer.st-answer { margin: 0; }
 .st-answer[data-tone="wait"]::before { content: none; }
 .st-answer.arrive { animation: st-answer-in 0.9s ease-out; }
 @keyframes st-answer-in { 0% { opacity: 0; transform: translateY(-6px); box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone) 55%, transparent); }
