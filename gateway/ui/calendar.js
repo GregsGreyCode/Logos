@@ -331,6 +331,9 @@ function placeOf(loc, plain = false) {
   if (plain) return h('span', {}, rest || word);
   return h('span', {}, rest ? `${rest} · ` : '', h('a', { href: url[0], target: '_blank', rel: 'noopener' }, word));
 }
+// Directions and Share on an event (10 Dec): the icon before the word on a desktop, the icon alone on a phone
+// (calendar.css hides the word from the eye only: it stays the button's name).
+const act = (name, word) => [icon(ICONS[name]), h('span', { class: 'cal-act-word' }, word)];
 // Where Directions take you: the place's words, without a web address in them (a map link has its own "Map").
 // None when the location is only a web address.
 export function directionsTo(loc) {
@@ -1322,9 +1325,9 @@ export async function calendarView(root, rest, state) {
     // Before a timed event, Maps opens on "Arrive by" its start (3 Dec).
     const route = e.busy ? null : directionsLink(e);
     if (route) {
-      btns.push(h('a', { class: 'btn quiet cal-directions', href: route, target: '_blank', rel: 'noopener' }, 'Directions'));
+      btns.push(h('a', { class: 'btn quiet cal-act cal-directions', href: route, target: '_blank', rel: 'noopener', title: 'Directions' }, act('directions', 'Directions')));
     }
-    if (!e.busy) btns.push(h('button', { type: 'button', class: 'btn quiet', onclick: (ev) => shareEvent(e, msg, ev.currentTarget.parentNode) }, 'Share'));
+    if (!e.busy) btns.push(h('button', { type: 'button', class: 'btn quiet cal-act cal-share', title: 'Share', onclick: (ev) => shareEvent(e, msg, ev.currentTarget.parentNode) }, act('share', 'Share')));
     if (!canChange(e) && !e.busy && data.agent && !(data.can_change || []).length) {
       btns.push(h('a', { class: 'btn quiet', href: `#/chat/${data.agent}`, onclick: () => draftFor(data.agent, `About “${e.title}” on ${dayWords(parse(e.start))}: `) }, 'Ask your agent'));
     }

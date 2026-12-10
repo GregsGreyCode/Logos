@@ -113,6 +113,13 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
       ok(!!got && got.href === want && got.target === '_blank' && got.rel.includes('noopener') && got.text === 'Directions',
         `${name}: "${text}" has Directions to "${dest}"${at ? `, arriving by ${at.join(':').replace(/:0$/, ':00')}` : ' (all day: no time)'}, in a new tab (${got && got.href})`);
       if (mobile) ok(got && got.h >= 43.5, `${name}: Directions is a 44 px target (${got && got.h})`);
+      // 10 Dec: Directions and Share are an icon alone on a phone, the icon before the word on a desktop.
+      if (text === 'Dentist') {
+        const acts = await page.locator('.cal-panel .cal-act').evaluateAll((els) => els.map((el) => { const w = el.querySelector('.cal-act-word').getBoundingClientRect(), i = el.querySelector('svg.icon').getBoundingClientRect(), b = el.getBoundingClientRect();
+          return { word: el.textContent.trim(), wordW: w.width, icon: i.width, iconLeft: i.left < w.left || w.width <= 1, w: b.width, h: b.height }; }));
+        ok(acts.length === 2 && acts[0].word === 'Directions' && acts[1].word === 'Share' && acts.every((a) => a.icon >= 16), `${name}: Directions and Share each carry an icon, and keep their name`);
+        ok(mobile ? acts.every((a) => a.wordW <= 1 && a.w >= 43.5 && a.h >= 43.5) : acts.every((a) => a.wordW > 20 && a.iconLeft), mobile ? `${name}: on a phone they are the icon alone, 44 px targets` : `${name}: on a desktop the icon comes before the word`);
+      }
       if (text === 'Dentist') await page.screenshot({ path: `${OUT}/${mobile ? '' : 'desk/'}calendar-directions-${name.replace(' ', '-')}.png` });
     }
     await page.keyboard.press('Escape'); await page.waitForTimeout(250);

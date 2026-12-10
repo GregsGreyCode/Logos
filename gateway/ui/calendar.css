@@ -514,3 +514,12 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
 .cal-off-dates input[type="date"] { min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--ground); color: var(--ink); font: inherit; min-width: 0; }
 .cal-settings > .st-group + .st-group { margin-top: 18px; }
 .cal-settings .st-h { margin-bottom: 4px; }
+
+/* An event's Directions and Share (10 Dec): icon and word on a desktop; on a phone the icon alone, a 44 px target. */
+.btn.cal-act { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btn.cal-act .icon { display: block; width: 18px; height: 18px; }
+@media (max-width: 599px) {
+  .btn.cal-act { min-width: 44px; padding-left: 0; padding-right: 0; }
+  .btn.cal-act .icon { width: 22px; height: 22px; }
+  .btn.cal-act .cal-act-word { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
