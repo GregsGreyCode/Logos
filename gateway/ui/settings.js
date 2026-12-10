@@ -31,7 +31,7 @@ import { outboxGroup } from './mail-outbox.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, showSwitch as whatsNewSwitch, returnRoute as whatsNewBack, sinceOf } from './whats-new.js';
 import * as notices from './notices.js';
-import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot, overrule } from './setting.js';
+import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot, overrule, answer } from './setting.js';
 import { entries as searchEntries, search as searchRows, open as openFound, reveal } from './settings-search.js';
 
 // F45 (23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
@@ -939,10 +939,10 @@ const SPOTIFY_BACK = { connected: 'Spotify connected.', cancelled: 'Spotify was 
 function spotifyPage(body) {
   let alive = true, changing = false;
   const box = slot(loading('rows', 2));
-  const msg = h('p', { class: 'when sp-msg', role: 'status' });
+  const msg = answer('sp-msg');
   // Back from Spotify's own page (#/settings/spotify?spotify=connected): said once, and the address put back.
   const came = new URLSearchParams(location.hash.split('?')[1] || '').get('spotify');
-  if (came) { msg.textContent = SPOTIFY_BACK[came] || ''; history.replaceState(history.state, '', '#/settings/spotify'); }
+  if (came) { msg.say(SPOTIFY_BACK[came] || '', came === 'connected' ? 'good' : came === 'cancelled' ? '' : 'bad'); history.replaceState(history.state, '', '#/settings/spotify'); }
   body.replaceChildren(blocks({ cls: 'sp-page' },
     intro({ title: 'Spotify', short: 'Ask the house speaker for music, from your own Spotify.',
       keep: 'Logos only starts, pauses and skips music. It never sees your password.',
@@ -962,17 +962,17 @@ function spotifyPage(body) {
   }
 
   async function connect(btn) {
-    btn.disabled = true; msg.textContent = 'Opening Spotify…';
+    btn.disabled = true; msg.say('Opening Spotify…', 'wait');
     const r = await api('/api/v2/spotify/connect', { method: 'POST' }).catch(() => null);
     btn.disabled = false;
-    if (!r || !r.ok) { msg.textContent = r ? await errOf(r) : 'Logos did not answer.'; return; }
+    if (!r || !r.ok) { msg.say(r ? await errOf(r) : 'Logos did not answer.', 'bad'); return; }
     const out = await r.json().catch(() => ({}));
     if (out.url) location.href = out.url;
   }
   const connectButton = (label) => { const b = h('button', { type: 'button', class: 'btn sp-connect', onclick: () => connect(b) }, label); return b; };
   // Whoever manages Logos can put in a different app (a wrong ID pasted).
   const changeApp = (d) => (d.can_configure ? group('For whoever manages Logos', { cls: 'sp-app' }, actionRow({ title: 'The Logos app at Spotify', short: 'Put in a different Client ID.',
-    label: 'Change', btnCls: 'sp-change-app', onClick: () => { changing = true; msg.textContent = ''; setUp(d); } })) : '');
+    label: 'Change', btnCls: 'sp-change-app', onClick: () => { changing = true; msg.say(''); setUp(d); } })) : '');
 
   // Once per Logos: the app at Spotify that every person here signs in through.
   function setUp(d) {
@@ -990,18 +990,18 @@ function spotifyPage(body) {
         step(1, h('strong', {}, 'Make an app at Spotify'), h('p', { class: 'when' }, 'At ', h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'developer.spotify.com › Dashboard'),
           ', sign in with a Premium account, then Create app. Any name will do, such as “Logos”.')),
         step(2, h('strong', {}, 'Add this Redirect URI, exactly'), h('div', { class: 'row' }, uri,
-          navigator.clipboard ? h('button', { type: 'button', class: 'btn quiet small sp-copy', onclick: async () => { try { await navigator.clipboard.writeText(address); msg.textContent = 'Address copied.'; } catch (e) { /* select it */ } } }, 'Copy') : ''),
+          navigator.clipboard ? h('button', { type: 'button', class: 'btn quiet small sp-copy', onclick: async () => { try { await navigator.clipboard.writeText(address); msg.say('Address copied.', 'good'); } catch (e) { /* select it */ } } }, 'Copy') : ''),
           h('p', { class: 'when' }, 'It is the address you open Logos on, and must start with https.')),
         step(3, h('strong', {}, 'Tick “Web API”'), h('p', { class: 'when' }, 'Under “Which API/SDKs are you planning to use?”, then Save. For each other person who will connect, add their Spotify email under User Management.')),
         step(4, h('strong', {}, 'Paste the Client ID'), h('p', { class: 'when' }, 'From the app’s Settings page at Spotify. There is no secret to copy.'),
           h('form', { class: 'form', onsubmit: async (e) => {
-            e.preventDefault(); save.disabled = true; msg.textContent = 'Saving…';
+            e.preventDefault(); save.disabled = true; msg.say('Saving…', 'wait');
             const r = await api('/api/v2/spotify/app', { method: 'PUT', body: { client_id: id.value.trim() } }).catch(() => null);
             save.disabled = false;
-            if (!r || !r.ok) { msg.textContent = r ? await errOf(r) : 'Not saved: Logos did not answer.'; return; }
-            changing = false; msg.textContent = 'Saved. One more step: connect your own Spotify below.'; load();
+            if (!r || !r.ok) { msg.say(r ? await errOf(r) : 'Not saved: Logos did not answer.', 'bad'); return; }
+            changing = false; msg.say('Saved. One more step: connect your own Spotify below.', 'good'); load();
           } }, h('label', { for: 'sp-app', class: 'field-label' }, 'Client ID'), id,
-          h('div', { class: 'row' }, save, d.configured ? h('button', { type: 'button', class: 'btn quiet', onclick: () => { changing = false; msg.textContent = ''; load(); } }, 'Back') : ''))))));
+          h('div', { class: 'row' }, save, d.configured ? h('button', { type: 'button', class: 'btn quiet', onclick: () => { changing = false; msg.say(''); load(); } }, 'Back') : ''))))));
   }
 
   function notConnected(d) {
@@ -1042,7 +1042,7 @@ function spotifyPage(body) {
       btnAttrs: { 'aria-label': 'Disconnect your Spotify' }, onClick: async () => {
         if (!await ask({ title: 'Disconnect your Spotify?', text: 'Logos forgets the login. Music can no longer be asked for from your Spotify until you connect it again.', yes: 'Disconnect', danger: true })) return;
         const r = await api('/api/v2/spotify', { method: 'DELETE' }).catch(() => null);
-        msg.textContent = r && r.ok ? 'Disconnected.' : r ? await errOf(r) : 'Logos did not answer.';
+        msg.say(r && r.ok ? 'Disconnected.' : r ? await errOf(r) : 'Logos did not answer.', r && r.ok ? 'good' : 'bad');
         load();
       } });
     // What Spotify says this account plays now (8 Dec): music started from another account is not seen here.
@@ -1061,12 +1061,12 @@ function spotifyPage(body) {
     const chosen = d.player && d.player.name ? d.player : null;
     const devices = d.devices || [];
     const pick = async (name, id) => {
-      msg.textContent = 'Saving…';
+      msg.say('Saving…', 'wait');
       const r = await api('/api/v2/spotify/player', { method: 'PUT', body: { name, id } }).catch(() => null);
-      msg.textContent = r && r.ok ? (name ? `Music plays on ${name}.` : 'No speaker chosen.') : r ? await errOf(r) : 'Not saved: Logos did not answer.';
+      msg.say(r && r.ok ? (name ? `Music plays on ${name}.` : 'No speaker chosen.') : r ? await errOf(r) : 'Not saved: Logos did not answer.', r && r.ok ? 'good' : 'bad');
       load();
     };
-    const look = (o) => actionRow({ label: 'Look again', btnCls: 'sp-look', onClick: () => { msg.textContent = ''; load(); }, ...o });
+    const look = (o) => actionRow({ label: 'Look again', btnCls: 'sp-look', onClick: () => { msg.say(''); load(); }, ...o });
     const rows = [setRow({ title: 'Music plays on', short: chosen ? chosen.name : 'Not chosen yet', cls: 'sp-player',
       keep: [d.household ? `For everyone in ${d.household}.` : 'For everyone here.'] })];
     if (again) rows.push(setRow({ title: 'No speakers to show', short: 'Connect your Spotify again to see its speakers.', cls: 'sp-none' }));

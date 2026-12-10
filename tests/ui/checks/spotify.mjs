@@ -107,6 +107,15 @@ for (const [q, words] of [['cancelled', 'Spotify was not connected.'], ['expired
   ok((await page.locator('.sp-msg').textContent()) === words && page.url().endsWith('#/settings/spotify'), `back from Spotify (${q}): “${words}”`);
 }
 
+// 10 Dec: the answer is a card in the colour of its kind, not grey small print; in view, and full-size words.
+for (const [q, tone] of [['connected', 'good'], ['not-added', 'bad']]) {
+  await open(page, `?spotify=${q}`);
+  const a = await page.locator('.sp-msg').evaluate((el) => { const c = getComputedStyle(el), r = el.getBoundingClientRect(), muted = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+    return { tone: el.dataset.tone, bar: parseFloat(c.borderLeftWidth), bg: c.backgroundColor, size: parseFloat(c.fontSize), seen: r.top >= 0 && r.bottom <= innerHeight && r.height > 30, mark: getComputedStyle(el, '::before').content, barColour: c.borderLeftColor }; });
+  ok(a.tone === tone && a.bar >= 3 && a.bg !== 'rgba(0, 0, 0, 0)' && a.size >= 15 && a.seen && a.mark === (tone === 'good' ? '"✓"' : '"!"'), `back from Spotify (${q}): the answer is a ${tone} card with its mark, on screen (${JSON.stringify(a)})`);
+  await page.waitForTimeout(1000); await page.screenshot({ path: `${OUT}/spotify-answer-${tone}.png` });
+}
+
 // Not set up: someone who cannot set it up, then whoever manages Logos.
 await put(page, { reset: true }); await put(page, { set: { configured: false, can_configure: false, account: null, devices: null } }); await open(page);
 ok(/not set up on this Logos yet/.test(await page.locator('.sp-page').textContent()) && await page.locator('#sp-app').count() === 0, 'not set up, as a member: said so, with nothing to fill in');

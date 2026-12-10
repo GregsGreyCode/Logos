@@ -311,6 +311,21 @@ export function overrule(sw, on, { value = false, disabled = false, text = OVERR
   return false;
 }
 
+// What Logos answers on a page after you did something (10 Dec: grey small print "hinting nothing ... that this is
+// important information"). A card in a colour that says what kind of answer it is, drawn in with a short pulse each
+// time it speaks, and brought into view if it is off the screen. el.say(text, tone): 'good' (it worked), 'bad' (it
+// did not, or needs something of you), 'wait' (in progress: stays small print), '' (plain news).
+export function answer(cls = '') {
+  const el = h('p', { class: `st-answer ${cls}`.trim(), role: 'status' });
+  el.say = (text, tone = '') => {
+    el.textContent = text || ''; el.dataset.tone = tone;
+    if (!text || tone === 'wait') return;
+    el.classList.remove('arrive'); void el.offsetWidth; el.classList.add('arrive');
+    requestAnimationFrame(() => { const r = el.getBoundingClientRect(); if (r.height && (r.top < 0 || r.bottom > innerHeight)) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+  };
+  return el;
+}
+
 // A choice of two or more: options [{ value, label, short }]. A desktop: a <select>. A phone: a button with the value,
 // opening a sheet of radios. Either way .setValue(v) changes what it shows, without onPick.
 export function choice({ name, label, options, value, onPick, id = null, disabled = false }) {
