@@ -38,7 +38,6 @@
 .em-chip.bad { border-color: var(--bad); color: var(--bad); }
 .em-chip.done, .em-chip.maybe { color: var(--muted); }
 .em-none { padding: 24px 12px; }
-.em-settings { display: block; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 13px; }
 
 .em-read { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 16px; }
 .em-pick-one { margin: auto; }
@@ -133,3 +132,53 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-file { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; font-size: 13px; }
 .em-file:hover { background: var(--hover, rgba(127,127,127,.12)); }
 .em-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 10 Dec, the review of the phone's email ("looks pretty horrendous"). */
+/* The subject: the row to itself, two lines at most. */
+.em-head-text { flex: 1 1 0; }
+.em-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+.em-tools { display: flex; gap: 8px; }
+/* The list: Dismiss at the end of an email that may need a reply; New email and the cog beside the search. */
+.em-dismiss { flex: none; align-self: center; width: 40px; height: 40px; margin: 0 4px; color: var(--muted); }
+.em-dismiss:hover { color: var(--ink); background: var(--raised); }
+.em-settings { flex: none; width: 40px; height: 40px; color: var(--muted); }
+.em-new .icon { width: 20px; height: 20px; }
+@media (max-width: 899px) {
+  .em-new { width: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 22px; }
+  .em-new .icon { display: inline-flex; }
+  .em-new-word { display: none; }
+  .em-settings, .em-dismiss { width: 44px; height: 44px; }
+  .em-search-in { min-height: 44px; }
+  /* Back: the plain chevron the chat has. */
+  .em-back { flex: none; width: 40px; margin-left: -6px; border: 0; }
+  .em-title { font-size: 18px; padding-top: 10px; }
+  .em-read { gap: 10px; }
+  .em-read.conv { padding-bottom: 0; }
+  /* Each email the width of the screen, a line between them; folded, its first words have a line of their own. */
+  .em-msgs { gap: 0; }
+  .em-msg, .em-msg.mine { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+  .em-msgs > .em-msg:last-child { border-bottom: 1px solid var(--line); }
+  .em-msg-head { flex-wrap: wrap; gap: 2px 10px; padding: 12px 8px; }
+  .em-msg-who { max-width: 70%; }
+  .em-msg-when { margin-left: auto; }
+  .em-msg-peek { flex: 1 1 100%; }
+  .em-msg p.em-msg-to { margin: -4px 8px 0; }
+  .em-text { padding: 6px 8px 14px; }
+  .em-msg p.em-att, .em-msg .em-whole, .em-files { margin-left: 8px; margin-right: 8px; }
+  .em-frame { width: 100%; box-sizing: border-box; margin: 4px 0 12px; border-radius: 8px; }
+  .em-msg p.em-frame-bar { margin: 6px 8px 2px; }
+  /* The ways to answer: one bar at the foot of the screen (until you write it yourself: then it is the page's end). */
+  .em-read.conv > .em-ask.docked { margin: 0 -16px; max-width: none; padding: 10px 16px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--surface); }
+  .em-read.conv > .em-ask.docked:not(.writing) { position: sticky; bottom: 0; z-index: 5; }
+  .em-ask.docked .em-reply-h { display: none; }
+  .em-ask.docked .em-ask-row { flex-wrap: nowrap; }
+  .em-ask.docked .em-how { flex: 1 1 0; }
+  .em-ask-more { display: flex; flex-wrap: wrap; gap: 8px; }
+  .em-ask-more > .btn { flex: 1 1 0; min-height: 44px; justify-content: center; }
+  .em-ask-more > .em-own { flex: 1 1 100%; }
+  /* Writing it yourself: only the box to write in and Save draft. */
+  .em-ask.docked.writing .em-ask-row, .em-ask.docked.writing .em-needs { display: none; }
+}
+@media (max-width: 599px) {
+  .em-read.conv > .em-ask.docked:not(.writing) { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+}

@@ -26,7 +26,9 @@ const frameDoc = (html, pictures) => `<!doctype html><html><head><meta charset="
 async function designed(m, card, body, more, still) {
   const d = await getJSON(`/api/v2/mail/inbox/${enc(m.id)}/html`).catch(() => null);
   if (!d || !d.designed || !d.html || !still() || !card.isConnected) return;
-  let pictures = !!d.always, plain = false, always = !!d.always;
+  // A reply that carries the emails before it (m.whole: its text with them) opens as its own words, "Show quoted text"
+  // under them (10 Dec: one line from the sender stood over a whole quoted order confirmation); "As designed" is a press.
+  let pictures = !!d.always, plain = !!m.whole, always = !!d.always;
   const frame = h('iframe', { class: 'em-frame', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', title: `Email from ${m.from || m.address}`, referrerpolicy: 'no-referrer' });
   const fit = () => { try {
     const doc = frame.contentDocument; if (!doc || !doc.body) return;
@@ -100,8 +102,12 @@ export function emailView(root, rest) {
       found = (out && out.conversations) || []; drawList();
     }, 300);
   });
-  const newBtn = h('button', { type: 'button', class: 'btn small em-new', onclick: () => go('n/new') }, 'New email');
-  const top = h('div', { class: 'em-search' }, searchIn, newBtn);
+  // 10 Dec: on a phone New email is a pencil, so the search has the row; the inboxes and settings are the cog beside
+  // it (the link stood under the list like one more email).
+  const newBtn = h('button', { type: 'button', class: 'btn small em-new', 'aria-label': 'New email', title: 'New email', onclick: () => go('n/new') },
+    icon(ICONS.pencil), h('span', { class: 'em-new-word' }, 'New email'));
+  const top = h('div', { class: 'em-search' }, searchIn, newBtn,
+    h('a', { class: 'icon-btn em-settings', href: '#/settings/email', 'aria-label': 'Inboxes and settings', title: 'Inboxes and settings' }, icon(ICONS.gear)));
   const page = h('div', { class: 'page email-page' }, title(), loading('rows', 5));
   root.replaceChildren(page);
   const again = (ms) => { clearTimeout(timer); timer = setTimeout(load, ms); };
@@ -178,7 +184,14 @@ export function emailView(root, rest) {
         it.snippet ? h('span', { class: 'em-snip when' }, it.snippet) : null,
         h('span', { class: 'em-foot' }, chip ? h('span', { class: `em-chip ${chip[1]}` }, chip[0]) : null,
           d.boxes.length > 1 && (it.conv || x) ? h('span', { class: 'em-box when' }, (it.conv || x).inbox) : null));
-      return h('div', { class: `em-item${sel === it.id ? ' on' : ''}${it.conv && it.conv.unread ? ' unread' : ''}`, role: 'listitem', 'data-item': it.id, ...(x ? { 'data-draft': x.key, 'data-state': x.state } : {}) }, tick, btn);
+      // Dismiss (10 Dec): "no reply needed" without opening it; it leaves Needs you, and the Inbox says so.
+      const dismiss = !x && (it.conv.suggestion === 'reply' || it.conv.suggestion === 'maybe') ? h('button', { type: 'button', class: 'icon-btn em-dismiss',
+        'aria-label': `Dismiss, no reply needed: ${it.subject || 'no subject'}`, title: 'Dismiss: no reply needed',
+        onclick: async (e) => { const b = e.currentTarget; b.disabled = true;
+          const rr = await api(`/api/v2/mail/inbox/${enc(it.conv.id)}/needs`, { method: 'POST', body: { needs: false } }).catch(() => null);
+          if (!rr || !rr.ok) { b.disabled = false; return; }
+          shown = null; load(); } }, icon(ICONS.check)) : null;
+      return h('div', { class: `em-item${sel === it.id ? ' on' : ''}${it.conv && it.conv.unread ? ' unread' : ''}`, role: 'listitem', 'data-item': it.id, ...(x ? { 'data-draft': x.key, 'data-state': x.state } : {}) }, tick, btn, dismiss);
     }) : [h('p', { class: 'when em-none', role: 'status' }, query ? (found ? 'Nothing found.' : 'Searching…') : tab === 'needs' ? 'Nothing needs you.' : 'Nothing here.')]));
   }
 
@@ -215,9 +228,13 @@ export function emailView(root, rest) {
     shown = sel;
     if (pane) { pane.stop(); pane = null; }
     readBox.classList.remove('conv');
+    // The subject has the row to itself, two lines at most, without its "RE:"s (10 Dec: beside its button it ran to six
+    // lines on a phone and broke a number in two); the button is in the head only beside the list.
+    const bare = (t) => String(t || '').replace(/^(\s*(re|fw|fwd)\s*:\s*)+/i, '');
     const head = (subject, sub, tool = null) => h('header', { class: 'em-head' },
       wide() ? null : h('button', { type: 'button', class: 'icon-btn em-back', 'aria-label': 'Back to the list', onclick: back }, icon(ICONS.chevron)),
-      h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title' }, subject || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null), tool);
+      h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title', title: subject || null }, bare(subject) || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null),
+      wide() ? tool : null);
     if (!sel) { readBox.replaceChildren(h('p', { class: 'when em-pick-one' }, query || items(d)[tabOf(items(d))].length ? 'Pick an email to read it.' : '')); return; }
     if (sel === 'n/new') { readBox.replaceChildren(head('New email'), compose(d)); return; }
     const [kind, id] = [sel.slice(0, 1), sel.slice(2)];
@@ -231,6 +248,7 @@ export function emailView(root, rest) {
       return;
     }
     const mine = sel;
+    const who = d.agentName || 'your agent';
     readBox.replaceChildren(head((d.convs.find((c) => c.id === id) || {}).subject || '…'), loading('rows', 3));
     const r = await api(`/api/v2/mail/inbox/${enc(id)}`).catch(() => null);
     if (!alive || sel !== mine) return;
@@ -268,7 +286,6 @@ export function emailView(root, rest) {
       if (last) { design(); files(); } else card.addEventListener('toggle', () => { if (card.open) { design(); files(); } });
       return card;
     });
-    const who = d.agentName || 'your agent';
     const last = [...msgs].reverse().find((m) => !m.mine);
     let reply;
     const own = () => {
@@ -277,20 +294,8 @@ export function emailView(root, rest) {
       const save = h('button', { type: 'submit', class: 'btn em-save' }, 'Save draft');
       return h('form', { class: 'em-own', onsubmit: (e) => { e.preventDefault(); write({ id: c.id, text: text.value }, msg, save); } }, text, h('div', { class: 'em-compose-foot' }, msg, save));
     };
-    const ownBtn = c.can_write && last ? h('button', { type: 'button', class: 'btn quiet em-own-go', onclick: (e) => { const f = own(); e.currentTarget.replaceWith(f); f.querySelector('textarea').focus(); } }, 'Write it yourself') : null;
-    if (c.draft) reply = editor(c.draft);
-    else if (!(d.agent && last)) reply = ownBtn ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), ownBtn) : null;
-    else {
-      const how = h('input', { type: 'text', class: 'em-how', id: 'em-how', placeholder: 'What to say (optional)', maxlength: '300', autocomplete: 'off' });
-      const askIt = (e) => { e.preventDefault();
-        handOver(d.agent, `Draft a reply to the email from ${last.from || last.address}: "${c.subject || 'no subject'}".${how.value.trim() ? ` Say: ${how.value.trim()}` : ''}`);
-        location.hash = `#/chat/${d.agent}`; };
-      reply = h('div', { class: 'em-reply em-ask' }, h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`),
-        h('form', { class: 'em-ask-row', onsubmit: askIt }, how, h('button', { type: 'submit', class: 'btn em-ask-go' }, 'Draft a reply')), ownBtn);
-    }
-    const scroller = h('div', { class: 'em-msgs' }, ...cards);
-    if (reply) reply.classList.add('docked');
-    readBox.classList.add('conv');
+    const ownBtn = c.can_write && last ? h('button', { type: 'button', class: 'btn quiet em-own-go', onclick: (e) => { const f = own(); e.currentTarget.closest('.em-reply')?.classList.add('writing');
+      e.currentTarget.replaceWith(f); f.querySelector('textarea').focus(); } }, 'Write it yourself') : null;
     // Logos thinks it needs a reply and you say it does not, or the other way back (9 Dec: "you can't unmark
     // emails"). Kept in Logos only; a later email in the conversation is weighed afresh.
     const row = d.convs.find((x) => x.id === id) || {};
@@ -300,9 +305,31 @@ export function emailView(root, rest) {
       if (!rr || !rr.ok) { btn.disabled = false; btn.textContent = 'Not saved: try again'; return; }
       shown = null; load();
     };
+    // "Dismiss" (10 Dec): "No reply needed" read as what the email was, not as something to press.
     const tool = row.set_aside ? h('button', { type: 'button', class: 'btn quiet small em-needs em-needs-back', onclick: (e) => flag(true, e.currentTarget) }, 'Mark as needing a reply')
-      : (row.suggestion === 'reply' || row.suggestion === 'maybe') && !c.draft ? h('button', { type: 'button', class: 'btn quiet small em-needs em-needs-no', onclick: (e) => flag(false, e.currentTarget) }, 'No reply needed') : null;
-    readBox.replaceChildren(...[head(c.subject, `${msgs.length} ${msgs.length === 1 ? 'email' : 'emails'} · ${c.inbox}`, tool), scroller, reply].filter(Boolean));
+      : (row.suggestion === 'reply' || row.suggestion === 'maybe') && !c.draft ? h('button', { type: 'button', class: 'btn quiet small em-needs em-needs-no', title: 'No reply needed', onclick: (e) => flag(false, e.currentTarget) }, 'Dismiss') : null;
+    // On a phone (10 Dec: the reply was a long scroll under the email) the ways to answer are one bar that stays at the
+    // foot of the screen: what to say and Draft a reply, then Write it yourself and Dismiss.
+    const phone = !wide();
+    const more = phone ? (ownBtn || tool ? h('div', { class: 'em-ask-more' }, ownBtn, tool) : null) : ownBtn;
+    if (c.draft) reply = editor(c.draft);
+    else if (!(d.agent && last)) reply = more ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), more) : null;
+    else {
+      const how = h('input', { type: 'text', class: 'em-how', id: 'em-how', placeholder: phone ? `Tell ${who} what to say` : 'What to say (optional)', maxlength: '300', autocomplete: 'off' });
+      const askIt = (e) => { e.preventDefault();
+        handOver(d.agent, `Draft a reply to the email from ${last.from || last.address}: "${c.subject || 'no subject'}".${how.value.trim() ? ` Say: ${how.value.trim()}` : ''}`);
+        location.hash = `#/chat/${d.agent}`; };
+      reply = h('div', { class: 'em-reply em-ask' }, h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`),
+        h('form', { class: 'em-ask-row', onsubmit: askIt }, how, h('button', { type: 'submit', class: 'btn em-ask-go' }, 'Draft a reply')), more);
+    }
+    // With a draft open the bar is the draft; what is left to press (Mark as needing a reply) has a row under the head.
+    const loose = phone && tool && !(reply && reply.contains(tool)) ? h('div', { class: 'em-tools' }, tool) : null;
+    const scroller = h('div', { class: 'em-msgs' }, ...cards);
+    if (reply) reply.classList.add('docked');
+    readBox.classList.add('conv');
+    // Under the subject: how many emails when there are several, and which inbox when there is more than one.
+    const sub = [msgs.length > 1 ? `${msgs.length} emails` : '', d.boxes.length > 1 ? c.inbox : ''].filter(Boolean).join(' · ');
+    readBox.replaceChildren(...[head(c.subject, sub, tool), loose, scroller, reply].filter(Boolean));
     if (wide() && cards.length) { const lastCard = cards[cards.length - 1]; scroller.scrollTop = Math.max(0, lastCard.offsetTop - scroller.offsetTop - 8); }
   }
 
@@ -316,8 +343,7 @@ export function emailView(root, rest) {
     const tab = tabOf(items(d));
     if (w && auto && !query && !items(d)[tab].some((it) => it.id === sel)) { sel = ''; shown = null; }   // the one opened by itself left the list
     if (w && !sel && !query) { const first = items(d)[tab][0]; if (first) { sel = first.id; auto = true; } }
-    const side = h('div', { class: 'em-side' }, top, tabsBox, bulk, listBox,
-      h('a', { class: 'when em-settings', href: '#/settings/email' }, 'Inboxes and settings'));
+    const side = h('div', { class: 'em-side' }, top, tabsBox, bulk, listBox);
     const want = w ? 'both' : sel ? 'read' : 'list';
     if (page.dataset.shape !== want || !listBox.isConnected && want !== 'read') {
       page.dataset.shape = want;

@@ -1,5 +1,5 @@
 // Email (9 Dec: "you can't unmark emails that can't be right?"): an email Logos thinks needs a reply has
-// "No reply needed"; it then leaves Needs you, says so in the Inbox, and "Mark as needing a reply" takes it back.
+// "Dismiss" (10 Dec; it was "No reply needed"); it then leaves Needs you, says so in the Inbox, and "Mark as needing a reply" takes it back.
 // Kept in Logos only (POST /api/v2/mail/inbox/{id}/needs): nothing in the mailbox changes.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -29,7 +29,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-item'); await page.waitForTimeout(500);
   ok(/May need a reply/.test(await page.locator('.email-page, .em-page, .page').first().textContent()), `${label}: the email may need a reply`);
   await open();
-  ok(/No reply needed/.test(await page.locator('.em-needs').textContent()), `${label}: opened, it offers "No reply needed"`);
+  ok((await page.locator('.em-needs').textContent()).trim() === 'Dismiss', `${label}: opened, it offers "Dismiss" (10 Dec)`);
   await press(page.locator('.em-needs'));
   await page.waitForFunction(() => !document.querySelector('.em-needs-no')); await page.waitForTimeout(500);
   ok(posts.length === 1 && posts[0].needs === false, `${label}: that is kept (${JSON.stringify(posts)})`);

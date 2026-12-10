@@ -1,0 +1,78 @@
+// Email on a phone (10 Dec, the review: "looks pretty horrendous"). A long thread whose newest email is one line over
+// a whole quoted order confirmation: the subject keeps to two lines without its "RE:", the email opens as its own words,
+// the ways to answer stay at the foot of the screen, a folded email shows its first words on a line of their own, and
+// in the list an email that may need a reply can be dismissed without opening it. A made-up mail service.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const W = 390;
+const ctx = await browser.newContext({ viewport: { width: W, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+const SUBJECT = 'RE: Copy of invoice A25819780799. Please find your invoice attached.';
+const QUOTE = Array.from({ length: 30 }, (_, i) => `<p>Order line ${i + 1}: forward planning, disclaimer and contact details of the shop.</p>`).join('');
+const HTML = `<p>Alex</p><p>This reimbursement will be actioned for payment next week.</p><blockquote>${QUOTE}</blockquote>`;
+const OWN = 'Alex\n\nThis reimbursement will be actioned for payment next week.';
+let aside = false; const posts = [];
+const conv = () => ({ id: 'aaaa0001:t1', from: 'Robin Shaw', subject: SUBJECT, date: '2026-12-10T12:58:00Z', inbox: 'alex@gmail.example', snippet: 'Alex This reimbursement will be actioned for payment next week', suggestion: aside ? 'no' : 'maybe', set_aside: aside, count: 5 });
+const msg = (i, mine, text, extra = {}) => ({ id: `aaaa0001:m${i}`, date: `2026-12-09T1${i}:07:00Z`, mine, from: mine ? 'Alex' : 'Robin Shaw', address: mine ? 'alex@gmail.example' : 'robin@shop.example', to: mine ? 'robin@shop.example' : 'alex@gmail.example', cc: '', text, attachments: '', ...extra });
+const MSGS = [msg(1, true, 'Afternoon Robin, I am looking for a copy of the invoice for the order placed last week.'), msg(2, false, 'Hi Alex. Thanks for getting in touch, could you send your bank details?'),
+  msg(3, true, 'Hi Robin! My bank details are in the attached form.'), msg(4, false, 'Thank you! I have passed these on.'),
+  msg(5, false, OWN, { whole: `${OWN}\n\n> ${'Order line: forward planning, disclaimer and contact details of the shop.\n> '.repeat(30)}` })];
+await page.route('**/api/v2/mail**', async (route) => {
+  const u = new URL(route.request().url());
+  if (u.pathname.endsWith('/needs')) { const b = route.request().postDataJSON(); posts.push(b); aside = !b.needs; return route.fulfill({ json: { ok: true, needs: b.needs } }); }
+  if (u.pathname.endsWith('/mail/inbox')) return route.fulfill({ json: { mailboxes: 1, conversations: [conv()] } });
+  if (/\/html$/.test(u.pathname)) return route.fulfill({ json: /m5\/html$/.test(decodeURIComponent(u.pathname)) ? { designed: true, html: HTML, pictures: 0, always: false } : { designed: false, html: '', pictures: 0, always: false } });
+  if (/\/files$/.test(u.pathname)) return route.fulfill({ json: { files: [] } });
+  if (/\/mail\/inbox\/.+/.test(u.pathname)) return route.fulfill({ json: { id: 'aaaa0001:t1', subject: SUBJECT, inbox: 'alex@gmail.example', draft: '', can_write: true, messages: MSGS } });
+  if (u.pathname.endsWith('/mail/outbox')) return route.fulfill({ json: { drafts: [] } });
+  return route.fulfill({ json: { agent: 'gary', agent_name: 'Quill', mailboxes: [{ id: 'aaaa0001', kind: 'gmail', address: 'alex@gmail.example', drafts: true, can_draft: true, drafts_state: 'on', can_send: true }] } });
+});
+const box = (sel) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; });
+
+// ── the list ──
+await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-item'); await page.waitForTimeout(500);
+const s = await box('.em-search-in'), n = await box('.em-new'), g = await box('.em-search .em-settings');
+ok(n.w <= 46 && g.w <= 46 && s.w >= W - 150 && await page.locator('.em-new-word').isHidden(), `the list: the search has the row; New email and the settings are two icons (${Math.round(s.w)} px of ${W})`);
+ok(await page.locator('.em-new').getAttribute('aria-label') === 'New email' && await page.locator('.em-search .em-settings').getAttribute('href') === '#/settings/email'
+  && !/Inboxes and settings/.test(await page.locator('.em-side').innerText()), 'both are named for a screen reader, and no link stands under the list');
+ok(await page.locator('.em-item .em-dismiss').count() === 1 && (await box('.em-item .em-dismiss')).w >= 44, 'an email that may need a reply has Dismiss at its end, big enough for a thumb');
+await page.screenshot({ path: `${process.argv[2]}/email-phone-list.png` });
+
+// ── the conversation ──
+await page.locator('.em-item .em-open').tap(); await page.waitForSelector('.em-msg[open]'); await page.waitForTimeout(1200);
+const t = await box('.em-title'), hd = await box('.em-head');
+ok(!/^RE:/i.test(await page.locator('.em-title').innerText()) && t.h <= 60 && t.w >= W - 80 && hd.h <= 100, `the subject: no "RE:", two lines at most across the screen (${Math.round(t.w)} × ${Math.round(t.h)} px; the head ${Math.round(hd.h)} px)`);
+ok((await page.locator('.em-sub').innerText()).trim() === '5 emails' && await page.locator('.em-head .em-needs').count() === 0, 'under it only how many emails (one inbox: not its address), and no button beside it');
+const bar = await box('.em-reply.docked'), nav = await box('.tabbar');
+ok(bar.l <= 0.5 && bar.r >= W - 0.5 && bar.b <= nav.t + 1 && bar.b >= nav.t - 2 && bar.t > 844 / 2 && await page.locator('.em-ask-go').isVisible(), `the ways to answer are a bar at the foot of the screen, on the tab bar (${Math.round(bar.t)} to ${Math.round(bar.b)}, tab bar at ${Math.round(nav.t)})`);
+ok((await page.locator('.em-ask-more').innerText()).replace(/\s+/g, ' ').trim() === 'Write it yourself Dismiss' && /Quill/.test(await page.locator('.em-how').getAttribute('placeholder')), 'in it: what to say to Quill, Draft a reply, Write it yourself and Dismiss');
+const lastCard = page.locator('.em-msg').last();
+ok(await lastCard.locator('.em-text').isVisible() && !(await lastCard.locator('.em-frame').isVisible()) && /actioned for payment/.test(await lastCard.locator('.em-text').innerText())
+  && !/Order line/.test(await lastCard.locator('.em-text').innerText()), 'the newest email opens as its own words, not the quoted emails under them');
+ok(await lastCard.locator('.em-whole').isVisible() && /As designed/.test(await lastCard.locator('.em-frame-bar').innerText()), '"Show quoted text" and "As designed" are a press away');
+const card = await box('.em-msg'), peek = await box('.em-msg .em-msg-peek'), whoB = await box('.em-msg .em-msg-who');
+ok(card.w >= W - 34 && peek.t >= whoB.b - 1 && peek.w >= W - 60, `a folded email is the width of the screen, its first words on their own line (${Math.round(peek.w)} px)`);
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing runs off the side');
+await page.screenshot({ path: `${process.argv[2]}/email-phone-read.png` });
+await lastCard.locator('.em-frame-bar button', { hasText: 'As designed' }).tap(); await page.waitForTimeout(900);
+const fr = await box('.em-msg .em-frame');
+ok(await lastCard.locator('.em-frame').isVisible() && fr.w >= W - 34, `As designed: the frame is the width of the screen (${Math.round(fr.w)} px)`);
+await page.evaluate(() => scrollTo(0, 600)); await page.waitForTimeout(300);
+const bar2 = await box('.em-reply.docked');
+ok(Math.abs(bar2.b - nav.t) <= 2, 'scrolled down the long email, the bar is still at the foot');
+await page.screenshot({ path: `${process.argv[2]}/email-phone-read-designed.png` });
+await page.locator('.em-own-go').tap(); await page.waitForSelector('.em-own-text'); await page.waitForTimeout(300);
+ok(await page.locator('.em-reply.docked').evaluate((e) => getComputedStyle(e).position) === 'static', 'Write it yourself: the bar lets go of the foot, the box to write in is the end of the page');
+ok(await page.locator('.em-ask-go').isHidden() && await page.locator('.em-reply .em-needs').isHidden() && await page.locator('.em-save').isVisible(), 'and it holds only the box and Save draft');
+await page.screenshot({ path: `${process.argv[2]}/email-phone-read-write.png` });
+
+// ── Dismiss, from the list ──
+await page.locator('.em-back').tap(); await page.waitForSelector('.em-item');
+await page.locator('.em-item .em-dismiss').tap(); await page.waitForFunction(() => !document.querySelector('.em-dismiss')); await page.waitForTimeout(400);
+ok(posts.length === 1 && posts[0].needs === false && /No reply needed/.test(await page.locator('.em-list').innerText()), `Dismiss in the list is kept without opening the email; the Inbox says no reply needed (${JSON.stringify(posts)})`);
+ok(!errs.length, `no page errors ${errs.join(' | ')}`);
+await browser.close();
