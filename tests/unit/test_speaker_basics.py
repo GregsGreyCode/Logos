@@ -88,6 +88,8 @@ def test_a_stop_is_understood(text):
     ("Mets en pause", "music_pause"), ("mets la musique en pause", "music_pause"),
     ("resume", "music_resume"), ("resume the music", "music_resume"), ("continue the music", "music_resume"),
     ("unpause", "music_resume"), ("Reprends la musique", "music_resume"),
+    ("play", "music_more"), ("Play.", "music_more"), ("play more music", "music_more"), ("more music", "music_more"),
+    ("continue playing", "music_more"), ("put the music back on", "music_more"),
     ("next", "music_next"), ("skip", "music_next"), ("next song", "music_next"), ("skip this song", "music_next"),
     ("play the next track", "music_next"), ("Suivant", "music_next"), ("chanson suivante", "music_next"),
     ("passe à la suivante", "music_next"), ("passe à la chanson suivante", "music_next"),
@@ -105,7 +107,7 @@ def test_what_the_speaker_plays_is_understood(text, want):
     "what is the time difference with New York", "what day is the bin collection", "what's the date of the party",
     "what day is christmas", "what's the weather tomorrow", "set the volume of the tv to 40", "turn the tv volume up",
     "mute the tv", "turn it up", "volume", "set the volume to 140", "set the volume to loud",
-    "stop the music in the kitchen", "play some jazz", "play", "next week", "skip the meeting", "pause the tv",
+    "stop the music in the kitchen", "play some jazz", "carry on", "next week", "skip the meeting", "pause the tv",
     "what's next", "continue", "go back", "previous message", "resume my book", "pause for five minutes",
     "turn the music off in the bedroom", "arrête la musique dans la cuisine", "la semaine suivante", "cancel my appointment", "cancel the timer", "never mind the lights, set a timer",
     "quelle heure est le rendez-vous", "on est quel jour pour le dentiste", "à quelle heure ferme la boulangerie",
@@ -372,3 +374,14 @@ def test_more_than_the_time_still_goes_to_the_agent(home, monkeypatch):
         out, app = _say(text, client)
         assert len(client.started) == 1 and app["voice_stats"].basics == {}
         assert tts.unmark(out["speech"])[0] == "At 3 o'clock."
+
+
+def test_play_or_more_music_goes_on_with_what_is_paused_and_is_else_left_for_spotify(ha):
+    """10 Dec: "play" after a pause went to the agent, which offered a scene."""
+    player = {"entity_id": "media_player.voice_bbbbbb_media_player"}
+    ha.st = "paused"
+    assert sb.answer(sb.Ask("music_more"), {}, "dev-kitchen") == (True, "", "basic_music_resume")
+    assert _posts(ha) == [("media_play", player)]
+    ha.st = "idle"                                       # nothing paused on the speaker that heard it
+    assert sb.answer(sb.Ask("music_more"), {}, "dev-kitchen") == (False, "", sb.MORE_ELSEWHERE)
+    assert _posts(ha) == [("media_play", player)]

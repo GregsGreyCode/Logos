@@ -1018,6 +1018,15 @@ async def _basics(app: Any, agent: str, definition: Mapping[str, Any], text: str
                                                        "music_stop" if ask.kind == "stop" else ask.kind, lang)
             if got.handled:
                 return timers_api.Result(True, got.reply, "basic_" + got.intent)
+        # 10 Dec: "play", "more music", "carry on": Spotify music that is paused goes on; with none, it is a request
+        # for music, matched further on (speaker_music.match), never the agent's guess.
+        if intent == speaker_basics.MORE_ELSEWHERE:
+            from gateway import speaker_music
+            links = app.get("agent_links")
+            got = await speaker_music.instead_of_basic(app, getattr(links, "runtime", None), agent, definition,
+                                                       "music_resume", lang)
+            if got.handled:
+                return timers_api.Result(True, got.reply, "basic_" + got.intent)
     except Exception as e:
         logger.warning("voice: speaker basics failed (%s)", type(e).__name__)
         return None

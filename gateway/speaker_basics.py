@@ -126,6 +126,11 @@ _STOP_WORDS = {"stop", "cancel", "nevermind", "never mind", "forget it", "forget
                "laisse tomber", "annule", "annuler", "arrete", "arrete toi", "oublie", "oublie ca", "rien",
                "c est rien", "non rien", "ce n est rien", "stop stop", "never mind then", "no never mind"}
 
+MORE_ELSEWHERE = "basic_music_more_elsewhere"
+MORE_MUSIC = (r"^(?:play|play it|play again|play on|play more|play some more|play (?:some )?more music|"
+              r"play (?:the )?music again|(?:some )?more music|music again|continue playing|"
+              r"(?:put|turn|switch) the music back on|(?:put|turn|switch) the music on again|start the music again|"
+              r"joue|rejoue|encore de la musique|remets de la musique)$")      # not "continue", "carry on": may be the agent's
 # What the speaker plays. "the music" and its like are optional; a room, a title or anything else is the agent's.
 _WHAT = r"(?:the |this |that |my )?(?:music|song|track|tune|radio|playlist|podcast|album|playback|one)"
 _QUOI = r"(?:la |le |cette |ce |ma )?(?:musique|chanson|morceau|titre|piste|radio|playlist|lecture)"
@@ -138,6 +143,9 @@ _MUSIC = [
         r"continue (?:" + _WHAT + r")|carry on playing|keep playing|play it again|"
         r"reprends|reprend|reprends (?:" + _QUOI + r")|reprend (?:" + _QUOI + r")|remets (?:" + _QUOI + r")|"
         r"relance (?:" + _QUOI + r")|continue (?:" + _QUOI + r")|enleve la pause)$")),
+    # 10 Dec: "play", "more music", "carry on" after a pause went to the agent, which offered a scene. What is paused
+    # goes on; with nothing paused it is a request for music (gateway/speaker_music.py), not the agent's.
+    ("music_more", re.compile(MORE_MUSIC)),
     ("music_next", re.compile(
         r"^(?:next|skip|skip it|next one|(?:play |skip to )?(?:the )?next (?:song|track|tune|one)|"
         r"skip (?:" + _WHAT + r")|suivant|suivante|(?:la |le |au |a la )?(?:chanson|piste|morceau|titre) suivant(?:e)?|"
@@ -418,6 +426,16 @@ def answer(ask: Ask, definition: Mapping[str, Any], device: str, lang: str = "en
             return False, "", ""                          # the agent answers, as before
         return (True, "", intent) if not said else (False, "", "")
     entity = player_for(device, env)
+    if ask.kind == "music_more":
+        try:
+            waiting = bool(entity) and state(entity, env)["state"] in _GOING + ("paused",)
+            said, intent = music(entity, "music_resume", env, lang) if waiting else ("", "")
+        except Exception as e:
+            logger.warning("speaker basics: what plays did not go on (%s)", type(e).__name__)
+            waiting = False
+        if not waiting or said:
+            return False, "", MORE_ELSEWHERE              # nothing paused there: Spotify's, else a request for music
+        return True, "", intent
     if ask.kind.startswith("music_"):
         if not entity:
             return True, NO_PLAYER[lang], "basic_music_unknown"

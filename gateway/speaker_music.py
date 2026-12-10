@@ -80,8 +80,14 @@ _WHOSE = [
 ]
 _PLACE = re.compile(r"^(?P<x>.+?) (?:on spotify|from spotify|sur spotify|on the echo(?: studio)?|sur l echo(?: studio)?|"
                     r"on the (?:big |main )?speaker|sur l enceinte|sur la grosse enceinte)$")
+def _more() -> str:
+    from gateway import speaker_basics
+    return speaker_basics.MORE_MUSIC
+
+
+_MORE = re.compile(_more())
 _SPOTIFY_ONLY = re.compile(r"^(?:spotify|some spotify|my spotify|mon spotify)$")
-_ANY = re.compile(r"^(?:music|some music|a bit of music|something|anything|a song|some songs|songs|some tunes|tunes|"
+_ANY = re.compile(r"^(?:music|some music|more music|some more music|more|some more|a bit of music|something|anything|a song|some songs|songs|some tunes|tunes|"
                   r"the music|de la musique|la musique|un peu de musique|quelque chose|une chanson|des chansons)$")
 _LIKED = re.compile(r"^(?:my liked songs|my likes|liked songs|my favourites|my favorites|my favourite songs|"
                     r"my favorite songs|my music|my songs|mes titres likes|mes titres aimes|mes favoris|ma musique|"
@@ -127,6 +133,8 @@ def match(text: Any) -> Optional[Ask]:
     m = _VOL_SET.match(s)
     if m and int(m["n"]) <= 100:
         return Ask("volume_set", level=int(m["n"]))
+    if _MORE.match(s):                                   # 10 Dec: "play", "more music" with nothing paused
+        return Ask("play", form="any")
     m = _VERB.match(s)
     if not m:
         return None

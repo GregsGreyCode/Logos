@@ -49,7 +49,7 @@ def test_music_with_nothing_named(text, form):
 @pytest.mark.parametrize("text", [
     "play a game", "play the news", "play BBC Radio 4", "play jazz in the kitchen", "play that video on the TV",
     "put on the kitchen light", "put on the heating", "mets le chauffage à 20", "mets la table", "lance le minuteur",
-    "what time is it", "pause", "play", "turn the lights on", "passe l'aspirateur",
+    "what time is it", "pause", "continue", "carry on", "turn the lights on", "passe l'aspirateur",
 ])
 def test_what_is_not_music_goes_on_to_the_agent(text):
     assert sm.match(text) is None
@@ -345,3 +345,11 @@ def test_a_stop_with_nothing_on_the_speaker_itself_pauses_the_spotify_music(hous
     f.player = {"is_playing": True, "device": {"id": "d1", "name": "Echo Studio"}, "item": {"name": "So What"}}
     got = run(sm.instead_of_basic(None, Rt(house), "household", {}, "music_stop", "en", f))
     assert got.handled and got.reply == "" and f.did("PUT", "/me/player/pause")
+
+
+@pytest.mark.parametrize("text", ["play", "Play.", "play more music", "more music", "play some more",
+                                  "play more", "continue playing", "put the music back on"])
+def test_play_alone_or_more_music_is_a_request_for_music_not_the_agents(text):
+    """10 Dec: these went to the agent, which offered to turn on a scene."""
+    ask = sm.match(text)
+    assert ask is not None and ask.kind == "play" and ask.form == "any"

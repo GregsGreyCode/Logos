@@ -94,6 +94,7 @@ Tests: `tests/unit/test_agent_setup.py`, `tests/ui/checks/settings_link_from_age
 | "play some music", "play Spotify" | goes on with what you had, else your liked songs |
 | "… on Béré's Spotify", "… sur le Spotify de Greg" | from that person's account |
 | "pause", "stop", "resume", "next", "previous" | the music (when the speaker that heard it plays nothing itself) |
+| "play", "play more music", "more music", "put the music back on" | what is paused goes on; with nothing paused, music is started (10 Dec: these went to the agent) |
 | "turn the music up", "music volume 40", "baisse la musique" | the music's volume ("volume up" alone is still the speaker that heard you) |
 | "what's playing", "c'est quoi cette chanson" | "That's So What by Miles Davis." |
 
