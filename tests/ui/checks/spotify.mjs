@@ -102,7 +102,7 @@ ok(/Spotify connected\./.test(await page.locator('.sp-msg').textContent()) && /G
 
 // The other answers on coming back.
 for (const [q, words] of [['cancelled', 'Spotify was not connected.'], ['expired', 'That took too long. Try again.'], ['failed', 'Spotify did not finish the sign-in. Try again.'],
-  ['not-added', 'Spotify refused this account: whoever manages Logos must first add your Spotify email to the Logos app at Spotify, under User Management.']]) {
+  ['not-added', 'Spotify refused this account: whoever made the Logos app at Spotify must first add your Spotify email to it, under User Management.']]) {
   await open(page, `?spotify=${q}`);
   ok((await page.locator('.sp-msg').textContent()) === words && page.url().endsWith('#/settings/spotify'), `back from Spotify (${q}): “${words}”`);
 }
@@ -116,12 +116,10 @@ for (const [q, tone] of [['connected', 'good'], ['not-added', 'bad']]) {
   await page.waitForTimeout(1000); await page.screenshot({ path: `${OUT}/spotify-answer-${tone}.png` });
 }
 
-// Not set up: someone who cannot set it up, then whoever manages Logos.
-await put(page, { reset: true }); await put(page, { set: { configured: false, can_configure: false, account: null, devices: null } }); await open(page);
-ok(/not set up on this Logos yet/.test(await page.locator('.sp-page').textContent()) && await page.locator('#sp-app').count() === 0, 'not set up, as a member: said so, with nothing to fill in');
-await put(page, { set: { can_configure: true } }); await open(page);
+// Not set up (10 Dec): anyone here sets it up, not only whoever manages Logos.
+await put(page, { reset: true }); await put(page, { set: { configured: false, can_configure: true, account: null, devices: null } }); await open(page);
 const setup = page.locator('.sp-setup');
-ok(await setup.locator('.mail-step').count() === 4, 'not set up, as whoever manages Logos: four steps');
+ok(await setup.locator('.mail-step').count() === 4 && await page.locator('#sp-app').count() === 1, 'not set up: four steps and the Client ID to fill in, for anyone');
 ok(await page.locator('#sp-redirect').inputValue() === `${BASE}/api/v2/spotify/callback`, 'the Redirect URI is this Logos’s own address, to copy');
 ok(/developer\.spotify\.com\/dashboard/.test(await setup.locator('a').first().getAttribute('href')) && /Web API/.test(await setup.textContent()), 'with the link to Spotify’s page and what to tick');
 await page.locator('#sp-app').fill('not-an-id'); await setup.getByRole('button', { name: 'Save' }).tap(); await page.waitForTimeout(700);

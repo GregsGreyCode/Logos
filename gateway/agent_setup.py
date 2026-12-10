@@ -30,8 +30,8 @@ The safety rules, all enforced here (the agent's arguments are never trusted):
 * **Changes are non-secret choices only**, each in the audit log, and only when the person asks in the chat (the
   tools' descriptions and souls/_shared/setup.md say so; that part is only told). There are two: which Spotify
   Connect speaker the household's music plays on (the rule of PUT /api/v2/spotify/player: connected, in a household,
-  Spotify lists it now), and the Logos app's Client ID at Spotify, only for whoever manages Logos
-  (``rbac.is_admin(user, "people")``, as PUT /api/v2/spotify/app) and only while none is set: changing one that is
+  Spotify lists it now), and the Logos app's Client ID at Spotify, for anyone (10 Dec, as
+  PUT /api/v2/spotify/app) but only while none is set: changing one that is
   there would end everyone's connection, so that stays in Settings.
 * **Nothing that removes access or deletes**: no disconnecting, no unlinking, no removing a mailbox, no turning the
   music off. Those stay in Settings.
@@ -92,11 +92,10 @@ def _plural(n: int, one: str, many: str) -> str:
 def _spotify_facts(runtime: Any, env: Mapping[str, str], user: Mapping[str, Any]) -> dict:
     """What Settings › Spotify knows without asking Spotify (GET /api/v2/spotify?brief=1), names and states only."""
     from gateway import spotify, spotify_api
-    from gateway.auth import rbac
     username = str(user["username"])
     hid, home, _others = spotify_api.home_of(runtime, env, username)
     acc = spotify.account(env, username)
-    return {"configured": bool(spotify.app_id(env)), "manages": rbac.is_admin(user, "people"),
+    return {"configured": bool(spotify.app_id(env)),
             "account": str(acc.get("name") or "") if acc else None, "premium": bool(acc and acc.get("premium")),
             "stale": spotify.stale(env, username), "hid": hid, "household": home,
             "speaker": str((spotify.player(env, hid) if hid != "" else {}).get("name") or "")}
@@ -106,9 +105,8 @@ def _spotify_item(f: Mapping[str, Any]) -> dict:
     """One line of what is set up, and the next step, from :func:`_spotify_facts`."""
     out = {"id": "spotify", "name": "Spotify", "link": link("spotify")}
     if not f["configured"]:
-        nxt = ("You manage Logos: Settings › Spotify shows the steps to make the Logos app at Spotify (free, once). "
-               "Then put its Client ID on that page, or tell me the Client ID and I add it (never the Client Secret)."
-               if f["manages"] else "Whoever manages Logos adds Spotify once, in Settings › Spotify. Then you connect.")
+        nxt = ("Settings › Spotify shows the steps to make the Logos app at Spotify (free, once for everyone here). "
+               "Then put its Client ID on that page, or tell me the Client ID and I add it (never the Client Secret).")
         return {**out, "state": "not added to this Logos yet", "next": nxt}
     if f["account"] is None:
         return {**out, "state": "not connected", "next": CONNECT}
@@ -232,13 +230,9 @@ def spotify_choose_speaker(runtime: Any, env: Mapping[str, str], user: Mapping[s
 
 
 def spotify_set_app(env: Mapping[str, str], user: Mapping[str, Any], client_id: Any) -> dict:
-    """The Logos app's Client ID at Spotify (not a secret: it is in every sign-in address). Only whoever manages
-    Logos, only while none is set, and only 32 letters and digits: anything else is refused unread."""
+    """The Logos app's Client ID at Spotify (not a secret: it is in every sign-in address). For anyone, but
+    only while none is set, and only 32 letters and digits: anything else is refused unread."""
     from gateway import spotify
-    from gateway.auth import rbac
-    if not rbac.is_admin(user, "people"):
-        return _refused("Only whoever manages Logos can add Spotify to it. They do it once, in " + link("spotify") + ".",
-                        "not_admin")
     if spotify.app_id(env):
         return _refused("Spotify is already added to this Logos. Changing its app would end everyone's connection, "
                         "so that is done only in " + link("spotify") + ".")

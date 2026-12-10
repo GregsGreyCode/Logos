@@ -661,7 +661,7 @@ def spotify_api(method, p, body):
             return 400, {'error': 'refused', 'message': "That is not a Spotify Client ID: it is 32 letters and digits, on your app's page at developer.spotify.com."}
         st['configured'] = True; return 200, {'configured': True}
     if method == 'POST' and p == '/api/v2/spotify/connect':
-        if not st['configured']: return 400, {'error': 'refused', 'message': 'Spotify is not set up here yet: whoever manages Logos does that once, on this page.'}
+        if not st['configured']: return 400, {'error': 'refused', 'message': 'Spotify is not set up here yet: that is done once, on this page.'}
         st.update(account={'name': 'Gary', 'premium': True, 'since': _NOW}, stale=False, devices=_spotify_start()['devices']); st.pop('devices_error', None)
         return 200, {'url': '/#/settings/spotify?spotify=connected'}
     if method == 'PUT' and p == '/api/v2/spotify/player':

@@ -109,8 +109,9 @@ person may do for themselves and whoever manages Logos (`people`) for anyone: `/
 `tests/gateway/test_agent_export_api.py` and `tests/gateway/test_agent_import_api.py` (a household admin is refused).
 
 Spotify (8 Dec, [music.md](music.md)): everyone connects and disconnects only their own account, and anyone of a
-household who has connected chooses its music speaker (`/api/v2/spotify…`). Only whoever manages Logos (`people`)
-sets the app's Client ID (`PUT /api/v2/spotify/app`); the check is in `gateway/spotify_api.py`, tested in
+household who has connected chooses its music speaker (`/api/v2/spotify…`). Anyone signed in sets the app's Client ID
+while none is set (10 Dec); only whoever manages Logos (`people`) puts in a different one, as that ends everyone's
+connection (`PUT /api/v2/spotify/app`); the check is in `gateway/spotify_api.py`, tested in
 `tests/gateway/test_spotify_api.py`.
 
 ## The capabilities

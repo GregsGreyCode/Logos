@@ -1692,8 +1692,8 @@ def _setup_chat(g: Agent, f: Facts) -> dict:
                     note="turned off here",
                     parts=[part("Logos refuses every change it asks for.", "checked", SETUP_WHERE)] + never)
     return cell("tell", "Says what is set up for its person (Spotify, email, calendar, phone alerts, voice, sign-in) "
-                "with a link to each Settings page, and when asked chooses the speaker Spotify plays on. For whoever "
-                f"manages Logos it can also add Spotify's Client ID. At most {su.CHANGES_PER_DAY} changes a day.",
+                "with a link to each Settings page, and when asked chooses the speaker Spotify plays on. While "
+                f"Spotify is not added yet it can also add its Client ID. At most {su.CHANGES_PER_DAY} changes a day.",
                 SETUP_WHERE, src, note="its own person's only",
                 parts=[part("Only for its own person, with the rules Settings applies to them.", "checked", SETUP_WHERE)]
                 + never

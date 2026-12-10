@@ -2,7 +2,8 @@
 
 - ``GET    /api/v2/spotify``           what is set up, your account, your household's speaker, the speakers Spotify
                                        offers now, and who else here is connected (first names only)
-- ``PUT    /api/v2/spotify/app``       {client_id}: the Logos app at Spotify, once, by whoever manages Logos
+- ``PUT    /api/v2/spotify/app``       {client_id}: the Logos app at Spotify, once, by anyone signed in; a
+                                       different one later only by whoever manages Logos
 - ``POST   /api/v2/spotify/connect``   -> {url}: where to send the browser to sign in at Spotify
 - ``GET    /api/v2/spotify/callback``  Spotify sends the browser back here; the login is kept, then Settings opens
 - ``PUT    /api/v2/spotify/player``    {name, id}: the Spotify Connect speaker this household's music plays on
@@ -97,7 +98,7 @@ async def handle_get(request: web.Request) -> web.Response:
     me, env = _me(request), _env(request)
     username = me["username"]
     hid, home, others = await asyncio.to_thread(_home, request, username)
-    out: dict = {"configured": bool(spotify.app_id(env)), "can_configure": rbac.is_admin(me, "people"),
+    out: dict = {"configured": bool(spotify.app_id(env)), "can_configure": not spotify.app_id(env) or rbac.is_admin(me, "people"),
                  "callback": CALLBACK, "account": spotify.account(env, username),
                  "stale": spotify.stale(env, username), "household": home, "in_household": hid != "",
                  "player": spotify.player(env, hid) if hid != "" else {},
@@ -119,11 +120,14 @@ async def handle_get(request: web.Request) -> web.Response:
 
 
 async def handle_app(request: web.Request) -> web.Response:
-    me = _me(request)
-    if not rbac.is_admin(me, "people"):
-        return _refused("Only whoever manages Logos can set this.", 403, "forbidden")
+    me, env = _me(request), _env(request)
+    # 10 Dec: the one-time set-up is for anyone here. A different app later ends everyone's connection, so that
+    # stays with whoever manages Logos.
+    if spotify.app_id(env) and not rbac.is_admin(me, "people"):
+        return _refused("Spotify is already set up here. Only whoever manages Logos can put in a different app.",
+                        403, "forbidden")
     try:
-        await asyncio.to_thread(spotify.set_app_id, _env(request), (await _body(request)).get("client_id"))
+        await asyncio.to_thread(spotify.set_app_id, env, (await _body(request)).get("client_id"))
     except spotify.Refused as e:
         return _refused(str(e))
     logger.info("spotify: the app's Client ID was set by %s", me["username"])
@@ -134,7 +138,7 @@ async def handle_connect(request: web.Request) -> web.Response:
     me, env = _me(request), _env(request)
     cid = spotify.app_id(env)
     if not cid:
-        return _refused("Spotify is not set up here yet: whoever manages Logos does that once, on this page.")
+        return _refused("Spotify is not set up here yet: that is done once, on this page.")
     origin = str(request.headers.get("Origin") or "").rstrip("/")
     if not _ORIGIN.fullmatch(origin):
         return _refused("Spotify only sends people back to an https address: open Logos on its https address and "

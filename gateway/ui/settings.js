@@ -932,10 +932,10 @@ function pauseSection(settingsP) {
 }
 // Spotify (8 Dec; gateway/spotify_api.py, docs/music.md): each person connects their own account, and the household
 // chooses the Spotify Connect speaker music plays on. Music is then asked for at the house speaker ("play some jazz").
-// Whoever manages Logos gives it the Client ID of an app at developer.spotify.com once.
+// Anyone here gives it the Client ID of an app at developer.spotify.com once (10 Dec: not only whoever manages Logos).
 const SPOTIFY_BACK = { connected: 'Spotify connected.', cancelled: 'Spotify was not connected.', expired: 'That took too long. Try again.',
   failed: 'Spotify did not finish the sign-in. Try again.',
-  'not-added': 'Spotify refused this account: whoever manages Logos must first add your Spotify email to the Logos app at Spotify, under User Management.' };
+  'not-added': 'Spotify refused this account: whoever made the Logos app at Spotify must first add your Spotify email to it, under User Management.' };
 function spotifyPage(body) {
   let alive = true, changing = false;
   const box = slot(loading('rows', 2));
@@ -976,11 +976,6 @@ function spotifyPage(body) {
 
   // Once per Logos: the app at Spotify that every person here signs in through.
   function setUp(d) {
-    if (!d.can_configure) {
-      box.fill(block('st-form', emptyState({ icon: 'play', heading: 'Spotify is not set up on this Logos yet', text: 'It is added once for everyone, then you can connect here.',
-        action: { admin: true, ask: 'to add it' } })));
-      return;
-    }
     const address = location.origin + (d.callback || '/api/v2/spotify/callback');
     const uri = h('input', { id: 'sp-redirect', type: 'text', readonly: '', value: address, 'aria-label': 'Redirect URI', onfocus: (e) => e.target.select() });
     const id = h('input', { id: 'sp-app', type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: '32 letters and digits' });

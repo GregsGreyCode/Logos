@@ -1,5 +1,5 @@
 """Settings › Spotify's routes (gateway/spotify_api.py, 8 Dec): always the signed-in person's own account, the app's
-Client ID only by whoever manages Logos, the speaker only one Spotify lists, and nothing of a login in an answer."""
+Client ID once by anyone and changed only by whoever manages Logos, the speaker only one Spotify lists, and nothing of a login in an answer."""
 import asyncio
 import json
 import urllib.parse
@@ -67,18 +67,27 @@ def connect(env, username, **more):
                                                         "expires": 9e12, "name": username.capitalize(), "premium": True, **more})
 
 
-def test_set_up_is_for_whoever_manages_logos_and_changes_need_the_csrf_token(world):
+def test_set_up_is_for_anyone_once_a_different_app_only_for_whoever_manages_logos(world):
+    other = "f" * 32
+
     async def steps(call):
         r, d = await call(ANN, "GET", "/api/v2/spotify")
-        assert r.status == 200 and d["configured"] is False and d["can_configure"] is False and d["account"] is None
-        r, d = await call(ANN, "PUT", "/api/v2/spotify/app", {"client_id": CID})
-        assert r.status == 403 and not spotify.app_id(world)
-        r, d = await call(GARY, "PUT", "/api/v2/spotify/app", {"client_id": "nope"})
+        assert r.status == 200 and d["configured"] is False and d["can_configure"] is True and d["account"] is None
+        r, d = await call(ANN, "PUT", "/api/v2/spotify/app", {"client_id": "nope"})
         assert r.status == 400 and "Client ID" in d["message"]
-        r, _ = await call(GARY, "PUT", "/api/v2/spotify/app", {"client_id": CID}, csrf=False)
+        r, _ = await call(ANN, "PUT", "/api/v2/spotify/app", {"client_id": CID}, csrf=False)
         assert r.status == 403 and not spotify.app_id(world)
-        r, d = await call(GARY, "PUT", "/api/v2/spotify/app", {"client_id": CID})
+        r, d = await call(ANN, "PUT", "/api/v2/spotify/app", {"client_id": CID})
         assert r.status == 200 and spotify.app_id(world) == CID
+        # once it is there, a different one ends everyone's connection: only whoever manages Logos
+        r, d = await call(ANN, "GET", "/api/v2/spotify")
+        assert d["configured"] is True and d["can_configure"] is False
+        r, d = await call(ANN, "PUT", "/api/v2/spotify/app", {"client_id": other})
+        assert r.status == 403 and d["error"] == "forbidden" and spotify.app_id(world) == CID
+        r, d = await call(GARY, "GET", "/api/v2/spotify")
+        assert d["can_configure"] is True
+        r, d = await call(GARY, "PUT", "/api/v2/spotify/app", {"client_id": other})
+        assert r.status == 200 and spotify.app_id(world) == other
         for method, path in (("POST", "/api/v2/spotify/connect"), ("PUT", "/api/v2/spotify/player"), ("DELETE", "/api/v2/spotify")):
             r, _ = await call(ANN, method, path, {}, csrf=False)
             assert r.status == 403, path

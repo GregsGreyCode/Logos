@@ -11,7 +11,7 @@ and Settings › Spotify (connecting), the hook in `gateway/voice_converse.py`. 
 
 ## Set up
 
-1. **Once, whoever manages Logos.** Spotify wants every caller registered. At
+1. **Once, anyone here.** (A different app later: only whoever manages Logos, as it ends everyone's connection.) Spotify wants every caller registered. At
    [developer.spotify.com](https://developer.spotify.com/dashboard) create an app, tick **Web API**, and add the
    Redirect URI Settings › Spotify shows (`https://<your Logos>/api/v2/spotify/callback`; Spotify accepts only
    https). Paste the app's **Client ID** into Settings › Spotify. There is no secret to keep: sign-in uses PKCE.
@@ -44,7 +44,7 @@ sandbox rule as `my_morning`; the third path, `POST /api/v2/agent-prefs/setup`; 
   - `choose_speaker`: the household's speaker, by a name Spotify lists now (exact, else the only one that matches
     without regard to capitals). The same rule as the page: connected, in a household, listed now. It never clears
     the choice ("Turn music off" stays on the page).
-  - `set_app`: the app's Client ID (step 1 above), only for whoever manages Logos, only 32 letters and digits, and
+  - `set_app`: the app's Client ID (step 1 above), for anyone, only 32 letters and digits, and
     only while none is set (changing it would end everyone's connection: on the page only). Text that is longer or
     names a secret or a token is refused unread, and the agent is told not to use or repeat it. A Client Secret is
     also 32 letters and digits, so Logos cannot tell one pasted alone from a Client ID: the tool and the agent's

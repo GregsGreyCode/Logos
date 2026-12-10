@@ -135,9 +135,8 @@ def test_an_item_that_cannot_be_read_is_left_out(world, monkeypatch):
 
 def test_spotify_status_step_by_step(world, monkeypatch):
     _, out = world.ask("sam", "spotify_status")
-    assert out["state"] == "not added to this Logos yet" and "Whoever manages Logos" in out["next"] and out["playing"] is None
-    _, out = world.ask("alex", "spotify_status")
-    assert "You manage Logos" in out["next"] and "never the Client Secret" in out["next"]
+    assert out["state"] == "not added to this Logos yet" and out["playing"] is None
+    assert "tell me the Client ID" in out["next"] and "never the Client Secret" in out["next"]   # 10 Dec: anyone
     spotify.set_app_id(world.env, CID)
     _, out = world.ask("alex", "spotify_status")
     assert out["state"] == "not connected" and out["account"] is None and out["next"] == su.CONNECT
@@ -196,9 +195,11 @@ def test_two_speakers_of_one_name_and_no_household(world, monkeypatch):
     assert world.ask("alex", "spotify_choose_speaker", speaker="Kitchen")[1]["error"] == "not_reached"
 
 
-def test_the_client_id_only_by_whoever_manages_logos_and_never_a_secret(world):
-    status, out = world.ask("sam", "spotify_set_app", client_id=CID)
-    assert status == 200 and out["error"] == "not_admin" and not spotify.app_id(world.env)
+def test_the_client_id_by_anyone_while_none_is_set_and_never_a_secret(world):
+    status, out = world.ask("sam", "spotify_set_app", client_id=CID)             # 10 Dec: not only whoever manages
+    assert status == 200 and out["added"] is True and spotify.app_id(world.env) == CID
+    assert world.ask("sam", "spotify_set_app", client_id="f" * 32)[1]["error"] == "refused"
+    (spotify.folder(world.env) / spotify.APP_FILE).unlink(); world.db.audit.clear()
     for bad in ("client secret: " + CID, CID + "ff", "id " + CID + " secret " + CID, "my token is abc", "x" * 40):
         out = world.ask("alex", "spotify_set_app", client_id=bad)[1]
         assert out["error"] == "secret" and "do not use or repeat it" in out["tell"], bad

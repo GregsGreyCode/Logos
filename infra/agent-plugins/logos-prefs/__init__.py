@@ -14,7 +14,7 @@ the Calendar screen.
 And set-up from the chat (8 Dec): ``setup_status()`` says what is set up for the person (Spotify, email, calendar,
 phone alerts, voice, passkeys) and the next step of each, with a link to its Settings page; ``spotify_setup(action,
 speaker?, client_id?)`` reads Spotify's set-up and makes its two choices that carry no secret (the speaker; the app's
-Client ID, for whoever manages Logos). On the third path (``.../setup``), with the same token. No sign-in ever passes
+Client ID, while none is set). On the third path (``.../setup``), with the same token. No sign-in ever passes
 through here: that is the person's own tap in Settings (gateway/agent_setup.py holds the rules).
 """
 from __future__ import annotations
@@ -198,8 +198,8 @@ SPOTIFY_SCHEMA = {
         "Your person's Spotify in Logos. action 'status': whether Spotify is added here, whether their account is "
         "connected (by its name), the speaker music plays on, what plays now, and the next step with its link. "
         "'speakers': the speakers Spotify lists now. 'choose_speaker' (with speaker, a name from 'speakers'): the "
-        "speaker their household's music plays on. 'set_app' (with client_id): adds Spotify to this Logos, only if "
-        "your person manages Logos and only the Client ID, 32 letters and digits, never the Client Secret. "
+        "speaker their household's music plays on. 'set_app' (with client_id): adds Spotify to this Logos, only "
+        "while it has none and only the Client ID, 32 letters and digits, never the Client Secret. "
         "Change something (choose_speaker, set_app) only when your person, in this chat, asks you to. " + NEVER +
         "Connecting an account is never done here: give your person the link, they press Connect Spotify and "
         "approve it at Spotify. You never ask for or take a password, secret, code or token; if one is pasted, do "
