@@ -96,7 +96,7 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   await page.locator('#mx-key').fill('EsTc 7Q2b Wd9P');
   await page.locator('.setup-chats button[type="submit"]').click();
   ok(await onStop(page, 'appearance') && /Step 3 of/.test(await page.locator('.tour-bar').innerText()), `${kind}: connected, it goes on by itself to the first Settings page, Appearance, with the bar (step 3)`);
-  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.main')).display !== 'none' && !document.documentElement.classList.contains('in-setup')) && await page.locator('#set-chat-mine, [data-choice="chat-mine"]').count() >= 1, `${kind}: it is the real Appearance page (Your messages is there)`);
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.main')).display !== 'none' && !document.documentElement.classList.contains('in-setup')) && await until(() => page.locator('#set-chat-mine, [data-choice="chat-mine"]').count()), `${kind}: it is the real Appearance page (Your messages is there)`);
   ok(await page.locator('.tip-card').count() === 0, `${kind}: no first-visit tip over the walk`);
   await shot('3-appearance');
   ok((await fits(page)).ok, `${kind}: the bar fits the screen ${(await fits(page)).what}`);
