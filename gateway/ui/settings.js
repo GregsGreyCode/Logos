@@ -138,6 +138,8 @@ export function yourMessages(note) {
   const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': getPref('chat_mine', 'heading') },
     h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a' }), h('span', { class: 'mp-a short' }));
   const pick = (v) => { setChatMine(v); mineShow.dataset.mine = v; say(note, setPref('chat_mine', v)); };
+  // In the phone's list each option shows how it looks, so nothing has to be chosen to be seen (10 Dec).
+  const sample = (v) => () => h('span', { class: 'mine-preview mine-sample', 'data-mine': v }, h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a short' }));
   return [setRow({ title: 'Your messages', short: 'In a chat with an agent.', cls: 'chat-mine-row',
     control: choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pick,
       options: [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
@@ -146,7 +148,7 @@ export function yourMessages(note) {
         { value: 'bar', label: 'Bar', short: 'A line down the right' }, { value: 'note', label: 'Note', short: 'Grey italics, no box' },
         { value: 'rule', label: 'Rule', short: 'A line under it, full width' }, { value: 'band', label: 'Band', short: 'A band across the page' },
         { value: 'quote', label: 'Quote', short: 'Grey italics, a line beside it' }, { value: 'label', label: 'Label', short: 'Bold, under "You"' },
-        { value: 'bubble', label: 'Bubble', short: 'A box on the right' }] }) }),
+        { value: 'bubble', label: 'Bubble', short: 'A box on the right' }].map((o) => ({ ...o, sample: sample(o.value) })) }) }),
   mineShow];
 }
 

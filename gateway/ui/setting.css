@@ -44,6 +44,7 @@
 .st-options .st-option input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .st-option-text { flex: 1 1 auto; min-width: 0; }
 .st-option-text strong { font-weight: 600; }
+.st-sample { display: block; margin-top: 8px; }
 .st-tick { visibility: hidden; color: var(--accent-text, var(--accent)); font-weight: 700; font-size: 1.2em; }
 .st-option:has(input:checked) .st-tick { visibility: visible; }
 .st-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }

@@ -347,7 +347,10 @@ export function choice({ name, label, options, value, onPick, id = null, disable
         h('input', { type: 'radio', name: `${name}-sheet`, value: o.value, checked: o.value === now ? '' : null,
           onchange: () => { now = o.value; paint(); onPick(o.value); if (close) close(); } }),
         o.pic ? h('span', { class: 'st-pic', 'aria-hidden': 'true' }, o.pic()) : '',
-        h('span', { class: 'st-option-text' }, h('strong', {}, o.label), o.short ? h('span', { class: 'when block' }, o.short) : ''),
+        // An option may show itself (o.sample(): a node), as each way your own messages can look (10 Dec: "see the
+        // appearance per option" without closing the list): then the picture says it, in place of the short words.
+        h('span', { class: 'st-option-text' }, h('strong', {}, o.label),
+          o.sample ? h('span', { class: 'st-sample', 'aria-hidden': 'true' }, o.sample()) : o.short ? h('span', { class: 'when block' }, o.short) : ''),
         h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
     close = sheet({ title: label, body: list });
     const on = list.querySelector('input:checked');

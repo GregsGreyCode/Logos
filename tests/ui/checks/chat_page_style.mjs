@@ -99,4 +99,21 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(await prev.getAttribute('data-mine') === 'quiet', 'settings: picking Quiet changes it at once, and the picture');
   await page.screenshot({ path: `${OUT}/chat-mine-settings.png` });
 }
+// A phone (10 Dec): the list shows every way as it looks, so none has to be chosen to be seen.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await page.goto(BASE + '#/settings/appearance'); await page.waitForSelector('.chat-mine-row');
+  await page.locator('#set-chat-mine-pick').tap(); await page.waitForSelector('.st-options .mine-sample');
+  const seen = await page.locator('.st-options .st-option').evaluateAll((rows) => rows.map((r) => [r.querySelector('input').value, r.querySelector('.mine-sample')?.dataset.mine, !!r.querySelector('.when')]));
+  ok(seen.length === 13 && seen.every(([v, shown, words]) => v === shown && !words), 'phone: each option in the list shows its own look, in place of words about it');
+  const looks = await page.locator('.st-options .mine-sample .mp-q').evaluateAll((qs) => qs.map((q) => { const c = getComputedStyle(q); return [c.backgroundColor, c.borderTopWidth, c.borderRightWidth, c.borderBottomWidth, c.fontSize, c.fontStyle, c.fontWeight, c.borderRadius, c.textAlign, c.alignSelf, c.color].join('|'); }));
+  ok(new Set(looks).size >= 11, `phone: the samples really differ (${new Set(looks).size} of 13 distinct)`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'phone: the list is no wider than the screen');
+  await page.waitForTimeout(500); await page.screenshot({ path: `${OUT}/chat-mine-list-phone.png` });
+  await page.locator('.st-option', { has: page.locator('input[value="band"]') }).tap();
+  await page.waitForFunction(() => document.documentElement.dataset.mine === 'band');
+  ok(await page.locator('.chat-style-group > .mine-preview, .chat-style-group .mine-preview:not(.mine-sample)').first().getAttribute('data-mine') === 'band', 'phone: tapping one chooses it and closes the list');
+  await ctx.close();
+}
 await browser.close();

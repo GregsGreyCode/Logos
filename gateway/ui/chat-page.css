@@ -50,6 +50,8 @@
 .mine-preview .mp-q { align-self: flex-end; padding: 6px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); color: var(--ink); font-size: 13px; }
 .mine-preview .mp-a { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .mine-preview .mp-a.short { width: 60%; }
+/* The same picture inside each option of the phone's list (10 Dec): every way seen at once, before choosing. */
+.mine-preview.mine-sample { margin: 0; padding: 10px 12px; max-width: none; }
 [data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { max-width: min(640px, 90%); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font-family: var(--font-display); font-size: 20px; font-weight: 600; line-height: 1.3; text-align: right; }
 .mine-preview[data-mine="heading"] .mp-q {  padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font-family: var(--font-display); font-size: 16px; font-weight: 600; line-height: 1.3; text-align: right; }
 [data-chat="page"][data-mine="quiet"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { border: 0; box-shadow: none; color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
