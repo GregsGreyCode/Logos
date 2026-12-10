@@ -1,21 +1,20 @@
-// Settings › Households (F50, admin only; docs/households.md): the households on this Logos, who is in each,
-// and their household agent. An admin makes a new (empty) household, renames one, moves a person to another
-// household or out of all of them, and deletes an empty one. People outside a household see none of its
-// calendars: a move changes that at once (gateway/households_api.py).
-// The same rows as every Settings page (3 Dec): a group per household (its name, its agent, its people with the
-// household they are in as a choice, its add-ons as switches, Delete last in red); forms in a sheet.
-// Under each person in a household, a "Household admin" switch (docs/roles.md): their household's admin manages its
-// agents, permissions and speaker; whoever manages Logos is one of every household's already. It saves at once, as the
-// add-ons' switches do.
-import { h, api, getJSON, loading, emptyState, ask, formSheet } from './util.js';
-import { setRow, intro, group, actionRow, button, choice, toggle, valueButton, blocks, slot } from './setting.js';
+// The households of this Logos (F50; docs/households.md), as the Household page shows them (10 Dec: Settings ›
+// Households and Manage › People were two pages about the same thing; this is their one page, drawn by people.js).
+// For whoever manages Logos: each household's people (a row each, opening the person's page: people.js gives the rows),
+// then the household itself: its name, its agent, its add-ons as switches, Delete last in red. Which household a person
+// is in, and whether they are its admin, are on the person's own page. Forms open in a sheet.
+import { h, api, getJSON, loading, ask, formSheet } from './util.js';
+import { setRow, group, actionRow, button, toggle, valueButton, slot } from './setting.js';
 
 const PATH = '/api/v2/households';
 const AGENT_STATE = { running: 'Running', stopped: 'Not running', none: '' };
 
-export function householdsPage(body) {
+// peopleRows(members): the rows of these people (people.js). onData(data | null): each time the households are read
+// (null: this person may not read them, or they could not be read), so the page can draw what is not a household's.
+// Returns { nodes, add, msg, stop }: the households' groups, the "New household" row, the status line.
+export function householdsPart({ peopleRows, onData = () => {} }) {
   let alive = true, data = null, close = null;
-  const msg = h('p', { class: 'when', role: 'status' });
+  const msg = h('p', { class: 'when hh-msg', role: 'status' });
   const list = slot(loading('rows', 3));
   const shut = () => { if (close) { const c = close; close = null; c(); } };
 
@@ -32,14 +31,9 @@ export function householdsPage(body) {
         return (await onSave(n)) || msg.textContent;
       } }).close;
   }
-  const addRow = actionRow({ title: 'New household', short: 'Its own agent, shared calendars and lists.', label: 'Add', btnCls: 'hh-add',
+  const add = actionRow({ title: 'New household', short: 'Its own agent, shared calendars and lists.', label: 'Add', btnCls: 'hh-add', cls: 'hh-new-row',
     onClick: () => nameSheet({ title: 'New household', id: 'hh-new-name', submit: 'Add household',
-      onSave: (n) => send(PATH, 'POST', { name: n }, `${n} added. Move people into it below.`) }) });
-  const addGroup = group('', { label: 'New household' }, addRow);
-  body.replaceChildren(blocks({ cls: 'hh-page', attrs: { 'aria-label': 'Households' } },
-    intro({ title: 'Households', short: 'People outside a household see none of its calendars.',
-      more: 'Each household has its own agent, shared calendars and lists. A household admin manages its agents, permissions and speaker; only whoever manages Logos adds or removes people and households.' }),
-    ...list.nodes, addGroup, msg));
+      onSave: (n) => send(PATH, 'POST', { name: n }, `${n} added.`) }) });
 
   async function send(path, method, payload, done) {
     msg.textContent = 'Saving…';
@@ -51,33 +45,6 @@ export function householdsPage(body) {
     msg.textContent = [done || 'Saved.', ...(out.notes || [])].join(' ');
     draw();
     return true;
-  }
-
-  function person(p, current) {
-    const pick = choice({ name: `hh-move-${p.username}`, label: `Household of ${p.display_name}`, value: current,
-      options: [...data.households.map((x) => ({ value: x.id, label: x.name })), { value: '', label: 'No household', short: 'Sees only their own calendar' }],
-      onPick: async (to) => {
-        const where = to ? data.households.find((x) => x.id === to).name : 'no household';
-        if (!await send(`${PATH}/people/${encodeURIComponent(p.username)}`, 'PUT', { household: to },
-          `${p.display_name} moved to ${where}. Their calendars follow in a minute.`)) pick.setValue(current);
-      } });
-    pick.classList.add('hh-move');
-    return setRow({ title: p.display_name, short: `@${p.username}${p.household_admin ? ' · household admin' : ''}`, control: pick,
-      cls: 'hh-person', attrs: { 'data-user': p.username } });
-  }
-
-  // Whether this person is their household's admin: a switch, saved at once.
-  function adminRow(p, x) {
-    const id = `hh-${x.id}-admin-${p.username}`;
-    const sw = toggle({ id, label: `${p.display_name}: household admin of ${x.name}`, checked: !!p.household_admin,
-      onChange: async (on, e) => {
-        e.target.disabled = true;
-        const ok = await send(`${PATH}/${encodeURIComponent(x.id)}/admins/${encodeURIComponent(p.username)}`, 'PUT', { on },
-          on ? `${p.display_name} now manages the agents and permissions of ${x.name}.` : `${p.display_name} is no longer household admin of ${x.name}.`);
-        if (!ok) { e.target.checked = !on; e.target.disabled = false; }
-      } });
-    return setRow({ title: 'Household admin', short: p.household_admin ? `${p.display_name} manages this household’s agents and permissions` : `Let ${p.display_name} manage this household’s agents and permissions`, labelFor: id,
-      control: sw, cls: 'hh-admin', attrs: { 'data-user': p.username } });
   }
 
   async function setUp(x, btn) {
@@ -127,18 +94,20 @@ export function householdsPage(body) {
     const rename = valueButton({ value: x.name, label: `Rename ${x.name}`, cls: 'hh-rename-btn',
       onOpen: () => nameSheet({ title: `Rename ${x.name}`, id: `hh-name-${x.id}`, value: x.name, submit: 'Save',
         onSave: (n) => send(`${PATH}/${encodeURIComponent(x.id)}`, 'PATCH', { name: n }, 'Renamed.') }) });
-    const people = x.members.length ? x.members.flatMap((p) => [person(p, x.id), adminRow(p, x)]) : [setRow({ title: 'People', short: 'No one yet.', cls: 'hh-empty' })];
+    const many = data.households.length > 1;
     const canDelete = !x.first && !x.agent && !x.members.length;
-    return group(x.name, { cls: 'hh-card', label: x.name, attrs: { 'data-household': x.id } },
+    return [group(many ? x.name : 'People', { cls: 'hh-people', label: many ? `People of ${x.name}` : 'People', attrs: { 'data-household': x.id } },
+      ...(x.members.length ? peopleRows(x.members) : [setRow({ title: 'No one yet', cls: 'hh-empty' })])),
+    group(many ? `${x.name}: the household` : 'Household', { cls: 'hh-card', label: many ? `${x.name}: the household` : 'Household', attrs: { 'data-household': x.id } },
       setRow({ title: 'Name', control: rename, cls: 'hh-name' }),
-      agentRow(x), ...people, ...addonRows(x),
+      agentRow(x), ...addonRows(x),
       canDelete ? actionRow({ title: 'Delete this household', short: 'It has no one in it and no agent.', label: 'Delete', danger: true,
         btnAttrs: { 'aria-label': `Delete ${x.name}` },
         onClick: async () => {
           if (await ask({ title: `Delete ${x.name}?`, text: 'It has no one in it and no agent.', yes: 'Delete', danger: true })) {
             send(`${PATH}/${encodeURIComponent(x.id)}`, 'DELETE', undefined, `${x.name} deleted.`);
           }
-        } }) : null);
+        } }) : null)];
   }
 
   let timer = null;
@@ -152,24 +121,21 @@ export function householdsPage(body) {
   }
 
   function draw() {
-    if (!data || !alive) return;
+    if (!alive) return;
+    onData(data);
+    if (!data) { list.fill(); return; }
     // The households file is there and cannot be read (7 Dec): the page says why nothing is listed, in the server's
     // words (which name the file and the copy kept beside it), and offers no change, as the server would refuse it.
-    addGroup.hidden = !!data.broken;
+    add.hidden = !!data.broken;
     if (data.broken) { list.fill(h('p', { class: 'notice hh-broken', role: 'alert' }, data.broken)); return; }
-    if (!data.households.length) {
-      list.fill(emptyState({ icon: 'people', heading: 'One household: everyone',
-        text: 'There is no household agent here, so everyone sees everyone’s calendars. Add a household to start.' }));
-      return;
-    }
-    const outside = data.outside.length ? group('Not in a household', { cls: 'hh-card hh-outside', label: 'Not in a household', note: 'They see only their own calendar.' },
-      ...data.outside.map((p) => person(p, ''))) : '';
-    list.fill(...data.households.map(card), outside);
+    const outside = data.households.length && data.outside.length ? group('Not in a household', { cls: 'hh-people hh-outside', label: 'Not in a household' },
+      ...peopleRows(data.outside)) : '';
+    list.fill(...data.households.flatMap(card), outside);
   }
 
   getJSON(PATH).then((d) => { data = d; draw(); if (d.households.some((x) => x.agent_state === 'setting_up')) refresh(); })
-    .catch(() => list.fill(h('p', { class: 'none' }, 'The households could not be loaded just now.')));
-  return () => { alive = false; clearTimeout(timer); shut(); };
+    .catch(() => { data = null; draw(); });
+  return { nodes: list.nodes, add, msg, stop: () => { alive = false; clearTimeout(timer); shut(); }, redraw: draw };
 }
 
 // "2 households": the row's value in Settings.

@@ -83,7 +83,7 @@ const live = (cell) => cell && cell.source === 'settings';
 const liveMark = (cell) => (live(cell)
   ? h('span', { class: 'wsw-live', title: `Worked out ${LIVE_SAY}` }, h('span', { 'aria-hidden': 'true' }, '●'), h('span', { class: 'visually-hidden' }, ` (${LIVE_SAY})`))
   : null);
-const PLACES = [['#/settings/permissions', 'Settings › Permissions'], ['#/settings/households', 'Settings › Households'],
+const PLACES = [['#/settings/permissions', 'Settings › Permissions'], ['#/people', 'Household'],
   ['#/settings/calendar', 'Settings › Calendar'], ['#/settings/email', 'Settings › Email'], ['#/calendar', 'the Calendar’s event types'],
   ['#/agents', 'your agent’s settings']];
 const placeOf = (link) => (PLACES.find(([p]) => link === p || link.startsWith(`${p}?`) || link.startsWith(`${p}/`)) || [null, 'where it is set'])[1];

@@ -1,10 +1,12 @@
-// People screen (4 Dec): whoever manages Logos (everyone), or a household admin (their own households' people and agents,
-// as the server gives them: people_view); a plain member is refused here and by the server. Who can sign in and who can use which agent (your own account is in
-// Settings › Your account). An admin also adds
-// people by invitation (F38), opens each person's page (what was set up, who can see what), removes
-// and restores them, and sees the list of admin actions. The server checks every one of these again.
-import { h, api, getJSON, loading, icon, ICONS, subpage, can, emptyState } from './util.js';
-import { sitesSummary } from './settings.js';
+// The Household page (10 Dec; it was People, and Settings › Households beside it): who is in the household, the
+// household itself (its name, agent and add-ons: households.js), who was invited or removed, and adding a person.
+// Whoever manages Logos sees every household; a household admin their own household's people (as the server gives
+// them: people_view); a plain member is refused here and by the server. Each person opens their own page (what was
+// set up, who can see what, their role and household, removing and restoring). The list of admin actions is one row
+// away (History). The server checks every one of these again.
+import { h, api, getJSON, loading, subpage, can, emptyState, formSheet } from './util.js';
+import { group, openRow, actionRow, blocks, choice } from './setting.js';
+import { householdsPart } from './households.js';
 import { auditCard } from './people-audit.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -34,13 +36,12 @@ const ACTIONS = {
   app_lock_pin_set: 'set a PIN code for the app lock', app_lock_pin_removed: 'had the app lock PIN code removed', app_lock_pin_locked_out: 'typed a wrong app lock PIN code five times',
 };
 
-// Everyone in one row style (28 Nov): icon, name, a status line under it, and a chevron when it opens a page.
-function personRow(href, name, value, attention = false, glyph = 'user') {
-  return h(href ? 'a' : 'div', { href, class: `set-row person-link two-line${href ? '' : ' no-link'}` },
-    h('span', { class: 'set-icon' }, icon(ICONS[glyph])),
-    h('span', { class: 'set-text' }, h('span', { class: 'set-name' }, name),
-      h('span', { class: `set-value${attention ? ' attention' : ''}` }, value || '')),
-    href ? h('span', { class: 'set-chevron' }, icon(ICONS.chevron)) : null);
+// One person, one row (the rows of every Settings page: setting.js): their initial, name, and one line under it.
+function personRow(p, line, attention = false) {
+  const row = openRow({ title: p.display_name, short: line, href: `#/people/${encodeURIComponent(p.username)}`, cls: `person-link${attention ? ' attention' : ''}`,
+    attrs: { 'data-user': p.username } });
+  row.querySelector('.st-open').prepend(h('span', { class: 'avatar people-face', 'aria-hidden': 'true' }, (p.display_name || p.username || '?').trim().slice(0, 1).toUpperCase()));
+  return row;
 }
 
 // The link to hand over, shown once (the server keeps only its hash).
@@ -51,8 +52,7 @@ function linkBox(token, expires, page = 'invite') {
     'aria-label': page === 'reset' ? 'Password reset link' : 'Invitation link', onfocus: (e) => e.target.select() });
   const note = h('span', { class: 'when' });
   return h('div', { class: 'invite-box', role: 'status' },
-    h('p', {}, h('strong', {}, 'Send them this link privately'), ' (a message to them alone). It works once, until ', day(expires),
-      '. It is shown only now: if it is lost, make a new one from their page.'),
+    h('p', {}, h('strong', {}, 'Send them this link privately.'), ' It works once, until ', day(expires), ', and is shown only now.'),
     input,
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: async () => {
       try { await navigator.clipboard.writeText(url); note.textContent = 'Copied.'; } catch (e) { input.select(); note.textContent = 'Select it and copy.'; }
@@ -62,68 +62,60 @@ function linkBox(token, expires, page = 'invite') {
 export async function peopleView(root, [who], state) {
   // Members never open it (the household admin, 4 Dec): the names other screens need come from /api/v2/me/people.
   if (!can('people_view')) {
-    if (!matchMedia('(min-width: 820px)').matches) subpage({ title: 'People', back: '#/settings', backLabel: 'Settings' });
-    root.replaceChildren(h('div', { class: 'page people-page' }, emptyState({ icon: 'lock', heading: 'Only your household’s admin sees People',
+    if (!matchMedia('(min-width: 820px)').matches) subpage({ title: 'Household', back: '#/settings', backLabel: 'Settings' });
+    root.replaceChildren(h('div', { class: 'page people-page' }, emptyState({ icon: 'lock', heading: 'Only your household’s admin sees this page',
       text: 'Who can see what is yours is in Settings › Who can see what.', action: { admin: true } })));
     return null;
   }
+  if (who === HISTORY) return historyView(root);
   if (who) return personView(root, who, state);
-  let alive = true;
-  // On a phone People is reached from Settings: its back arrow goes there (28 Nov).
-  if (!matchMedia('(min-width: 820px)').matches) subpage({ title: 'People', back: '#/settings', backLabel: 'Settings' });
-  const everyone = h('section', { class: 'set-group people-list', 'aria-label': 'People' }, loading('rows', 2));
-  const pending = h('div', { class: 'stack' });
-  const sites = h('div', { class: 'people-sites' });
-  const log = h('div', { class: 'stack' });
-  const addBox = h('div', { class: 'people-add' });
+  let alive = true, d = null, homes = null, closeForm = null;
+  // On a phone the page is reached from Settings: its back arrow goes there (28 Nov).
+  if (!matchMedia('(min-width: 820px)').matches) subpage({ title: 'Household', back: '#/settings', backLabel: 'Settings' });
+  const title = h('h1', {}, 'Household', h('span', { class: 'beta-tag' }, 'Beta'));
+  const everyone = group('People', { cls: 'people-list', label: 'People' }, loading('rows', 2));
+  const invitedBox = group('Invited', { cls: 'people-invited', label: 'Invited' });
+  const removedBox = group('Removed', { cls: 'people-removed', label: 'Removed' });
+  const made = h('div', { class: 'people-made' });
+  const addRow = actionRow({ title: 'Add a person', short: 'By an invitation link', label: 'Add', btnCls: 'people-add-btn', cls: 'people-add-row', onClick: () => addPerson() });
+  const historyRow = openRow({ title: 'History', short: 'What admins changed', href: `#/people/${HISTORY}`, cls: 'people-history-row' });
+  const manage = group('Manage', { cls: 'people-manage', label: 'Manage' }, addRow, historyRow);
+  invitedBox.hidden = true; removedBox.hidden = true; manage.hidden = true;
+
+  // What each person is to this Logos, and what needs you (9 Dec): a state that wants attention first, then their role
+  // and their agent by name. Not the username (it is on the person's own page) and not "you".
+  const role = (p) => (p.is_admin ? 'Admin' : (p.household_admin || []).length ? 'Household admin' : '');
+  const line = (p) => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name);
+    return [STATE[p.state] || (p.is_you || p.signed_in_before ? '' : 'Has not signed in yet'), role(p), uses.length ? uses.join(', ') : 'No agent'].filter(Boolean).join(' · '); };
+  const rowOf = (p) => personRow(p, line(p), !!STATE[p.state] || !(p.is_you || p.signed_in_before));
+  // The rows of a household's members (households.js asks): each as this page knows them.
+  const rowsOf = (members) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
+    return members.map((m) => (by.has(m.username) ? rowOf(by.get(m.username)) : personRow(m, ''))); };
+  const part = can('households') ? householdsPart({ peopleRows: rowsOf, onData: (x) => { homes = x; draw(); } }) : null;
+  if (part) manage.list.append(part.add);
+
+  function draw() {
+    if (!alive || !d) return;
+    const many = homes && !homes.broken && (homes.households || []).length;
+    // With households read, each household lists its own people (households.js); without, everyone in one list.
+    everyone.hidden = !!many;
+    title.firstChild.textContent = many > 1 ? 'Households' : 'Household';
+    everyone.list.replaceChildren(...(many ? [] : d.people.map(rowOf)));     // never the same person in two lists, shown or not
+  }
 
   async function load() {
-    let d;
     try { d = await getJSON('/api/v2/people'); } catch (e) {
-      everyone.replaceChildren(h('div', { class: 'notice' }, 'Could not load people.'));
+      everyone.list.replaceChildren(h('div', { class: 'notice' }, 'Could not load people.'));
       return;
     }
     if (!alive) return;
-    const page = (p) => `#/people/${encodeURIComponent(p.username)}`;     // the server lists only the people you may open
-    // 9 Dec, redone with one intention: who is here, what each is to this Logos, and what needs you. A row is the
-    // person's initial and name, then their role and their agent by name; a state that wants attention stands first.
-    // Not the username (it is on the person's own page) and not "you": nobody needs telling which one they are.
-    const role = (p) => (p.is_admin ? 'Admin' : (p.household_admin || []).length ? 'Household admin' : '');
-    const line = (p) => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name);
-      return [STATE[p.state] || (p.is_you || p.signed_in_before ? '' : 'Has not signed in yet'), role(p), uses.length ? uses.join(', ') : 'No agent'].filter(Boolean).join(' · '); };
-    const face = (p) => h('span', { class: 'avatar people-face', 'aria-hidden': 'true' }, (p.display_name || p.username || '?').trim().slice(0, 1).toUpperCase());
-    everyone.replaceChildren(...d.people.map((p) => { const r = personRow(page(p), p.display_name, line(p), !!STATE[p.state] || !(p.is_you || p.signed_in_before));
-      r.querySelector('.set-icon').replaceWith(face(p)); return r; }));
+    if (part) part.redraw(); else draw();
     if (!d.is_admin) return;
     const invited = d.invited || [], removed = d.removed || [];
-    pending.replaceChildren(...[
-      invited.length ? h('section', { class: 'set-group', 'aria-label': 'Invited' }, h('h2', { class: 'set-group-title' }, 'Invited'),
-        ...invited.map((p) => personRow(`#/people/${encodeURIComponent(p.username)}`, p.display_name,
-          p.state === 'invited' ? `Until ${day(p.invite_expires)}` : 'Link expired', p.state !== 'invited'))) : null,
-      removed.length ? h('section', { class: 'set-group', 'aria-label': 'Removed' }, h('h2', { class: 'set-group-title' }, 'Removed'),
-        ...removed.map((p) => personRow(`#/people/${encodeURIComponent(p.username)}`, p.display_name,
-          p.state === 'removing' ? 'Removing…' : (p.delete_after ? `Restorable until ${day(p.delete_after)}` : 'Removed')))) : null,
-    ].filter(Boolean));
-    if (!addBox.children.length) {
-      const form = addPerson(d.offers);
-      form.hidden = true;
-      const open = h('button', { type: 'button', class: 'btn people-add-btn', 'aria-expanded': 'false', onclick: () => {
-        form.hidden = !form.hidden; open.setAttribute('aria-expanded', String(!form.hidden));
-        open.textContent = form.hidden ? 'Add a person' : 'Close the form';
-        if (!form.hidden) form.querySelector('#np-name').focus();
-      } }, 'Add a person');
-      addBox.replaceChildren(open, form);
-    }
-    if (!log.children.length) log.replaceChildren(auditCard());
+    invitedBox.list.replaceChildren(...invited.map((p) => personRow(p, p.state === 'invited' ? `Until ${day(p.invite_expires)}` : 'Link expired', p.state !== 'invited')));
+    removedBox.list.replaceChildren(...removed.map((p) => personRow(p, p.state === 'removing' ? 'Removing…' : (p.delete_after ? `Restorable until ${day(p.delete_after)}` : 'Removed'))));
+    invitedBox.hidden = !invited.length; removedBox.hidden = !removed.length; manage.hidden = false;
   }
-
-  // E6: what the agents may reach beyond Logos, as one row (28 Nov): its own page in Settings has the list. Its own
-  // small section with a heading, under People and Invited (2 Dec: it sat alone in a third column with no heading).
-  sitesSummary().then((v) => {
-    if (!alive || !v) return;
-    sites.replaceChildren(h('section', { class: 'set-group', 'aria-label': 'Sites' }, h('h2', { class: 'set-group-title' }, 'Sites'),
-      personRow('#/settings/sites', 'What the agents may reach beyond Logos', v, false, 'globe')));
-  }).catch(() => {});
 
   function field(id, label, type, extra = {}) {
     const input = h('input', { id, type, ...extra });
@@ -135,8 +127,10 @@ export async function peopleView(root, [who], state) {
     return [h('label', { class: 'tick', for: id }, box, h('span', {}, label, hint ? h('span', { class: 'when block' }, hint) : null)), box];
   }
 
-  function addPerson(offers) {
-    const o = offers || {};
+  // Add a person: a form in a sheet (10 Dec: it was a card that pushed the page down). The link to hand over is shown
+  // on the page once the sheet has closed.
+  function addPerson() {
+    const o = d.offers || {};
     const [nl, name] = field('np-name', 'Their name', 'text', { autocomplete: 'off', maxlength: '60' });
     const [ul, user] = field('np-user', 'Username (also their agent’s name)', 'text', { autocomplete: 'off', maxlength: '31',
       autocapitalize: 'none', spellcheck: 'false', pattern: '[a-z][a-z0-9-]{1,30}' });
@@ -146,48 +140,52 @@ export async function peopleView(root, [who], state) {
     user.addEventListener('input', () => { typed = true; });
     const picks = [];
     const add = (id, label, on, hint) => { const [row, box] = tick(id, label, on, hint); picks.push([id, box]); return row; };
-    const days = h('select', { id: 'np-days', 'aria-label': 'The link works for' },
+    const days = h('select', { id: 'np-days' },
       [1, 3, 7, 14].map((n) => h('option', { value: String(n), selected: n === 7 ? true : null }, `${n} day${n > 1 ? 's' : ''}`)));
+    // F50: more than one household: which one they join (its agent answers them; they see its calendars and lists).
     const homePick = (o.households || []).length > 1 ? h('select', { id: 'np-household_id' },
       ...o.households.map((x, i) => h('option', { value: x.id, selected: i === 0 ? true : null }, x.name)),
       h('option', { value: '' }, 'No household')) : null;
-    const note = h('div', { class: 'result when', role: 'status' });
-    const out = h('div');
-    return h('form', { class: 'card form', 'aria-label': 'Add a person', onsubmit: async (e) => {
-      e.preventDefault();
-      out.replaceChildren();
-      if (!name.value.trim() || !user.value) { note.textContent = 'Give their name and a username.'; return; }
-      const body = { display_name: name.value.trim(), username: user.value.trim(), email: email.value.trim(), days: Number(days.value) };
-      for (const [id, box] of picks) body[id.replace('np-', '')] = box.checked;
-      if (homePick) { body.household_id = homePick.value; body.household = !!homePick.value; }
-      note.textContent = 'Adding…';
-      const r = await api('/api/v2/people', { method: 'POST', body });
-      const res = await r.json().catch(() => ({}));
-      if (!r.ok) { note.textContent = res.message || 'Could not add them.'; return; }
-      note.textContent = `${body.display_name} is invited. Their agent is set up when they open the link and choose a password.`;
-      out.replaceChildren(linkBox(res.token, res.expires_at));
-      name.value = ''; user.value = ''; email.value = ''; typed = false;
-      load();
-    } }, h('h2', {}, 'Add a person'),
-    h('p', { class: 'when' }, 'They get a link to choose a password. Only they can see their own agent.'),
-    nl, name, ul, user, el, email,
-    h('div', { class: 'ticks', role: 'group', 'aria-label': 'Also set up' }, h('span', { class: 'field-label' }, 'Also set up'),
-      o.chat ? add('np-chat', 'Chat in Logos', true, `@${user.value || 'name'}:${o.matrix_server || ''}, with the same password`) : null,
-      o.calendar ? add('np-calendar', 'Their own calendar', true, 'Also Household; the others see it read only') : null,
-      o.household && !homePick ? add('np-household', 'Join the household agent', true, 'It answers them and sees their busy times') : null,
-      add('np-email_read', 'Their agent may read their email', true, 'Once they connect it in Settings › Email; read only')),
-    // F50: more than one household: which one they join (its agent answers them; they see its calendars and lists).
-    homePick ? h('label', { for: 'np-household_id', class: 'field-label' }, 'Household') : '', homePick || '',
-    h('label', { for: 'np-days', class: 'field-label' }, 'The link works for'), days,
-    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn' }, 'Invite')), note, out);
+    closeForm = formSheet({ title: 'Add a person', save: 'Invite', cls: 'people-add', focus: name,
+      ready: () => !!(name.value.trim() && user.value.trim()),
+      body: h('div', { class: 'settings-form form people-form' }, nl, name, ul, user, el, email,
+        h('div', { class: 'ticks', role: 'group', 'aria-label': 'Also set up' }, h('span', { class: 'field-label' }, 'Also set up'),
+          o.chat ? add('np-chat', 'Chat in Logos', true) : null,
+          o.calendar ? add('np-calendar', 'Their own calendar', true) : null,
+          o.household && !homePick ? add('np-household', 'Join the household agent', true) : null,
+          add('np-email_read', 'Their agent may read their email', true, 'Once they connect it in Settings › Email')),
+        homePick ? h('label', { for: 'np-household_id', class: 'field-label' }, 'Household') : null, homePick,
+        h('label', { for: 'np-days', class: 'field-label' }, 'The link works for'), days),
+      onClose: () => { closeForm = null; },
+      onSave: async () => {
+        const body = { display_name: name.value.trim(), username: user.value.trim(), email: email.value.trim(), days: Number(days.value) };
+        for (const [id, box] of picks) body[id.replace('np-', '')] = box.checked;
+        if (homePick) { body.household_id = homePick.value; body.household = !!homePick.value; }
+        const r = await api('/api/v2/people', { method: 'POST', body });
+        const res = await r.json().catch(() => ({}));
+        if (!r.ok) return res.message || 'Could not add them.';
+        made.replaceChildren(h('p', { class: 'when people-made-note', role: 'status' }, `${body.display_name} is invited.`), linkBox(res.token, res.expires_at));
+        load();
+        return true;
+      } }).close;
   }
 
-  root.replaceChildren(h('div', { class: 'page people-page' },
-    h('header', {}, h('h1', {}, 'People', h('span', { class: 'beta-tag' }, 'Beta'))),
-    addBox, h('div', { class: 'people-groups' }, everyone, pending), sites,
-    log));
+  root.replaceChildren(h('div', { class: 'page people-page' }, h('header', {}, title),
+    blocks({ cls: 'people-blocks', attrs: { 'aria-label': 'Household' } },
+      made, everyone, ...(part ? part.nodes : []), invitedBox, removedBox, manage, ...(part ? [part.msg] : []))));
   await load();
-  return () => { alive = false; };
+  return () => { alive = false; if (part) part.stop(); if (closeForm) closeForm(); };
+}
+
+// ── History: what admins changed ──────────────────────────────────────────────────────────────
+// Its own page (10 Dec: the table took most of the People page). "_history" is no one's username (a username starts
+// with a letter).
+const HISTORY = '_history';
+function historyView(root) {
+  const head = subpage({ title: 'History', back: '#/people', backLabel: 'Household' });
+  root.replaceChildren(h('div', { class: 'page people-page people-history' }, head, can('people') ? auditCard()
+    : emptyState({ icon: 'lock', heading: 'Only whoever manages Logos sees the history' })));
+  return null;
 }
 
 // ── one person's page ─────────────────────────────────────────────────────────────────────────
@@ -230,7 +228,7 @@ async function personView(root, username, state) {
   };
   const enc = encodeURIComponent(username);
   // A link just made (a new invitation, or a password reset): shown once, kept across the page's reloads until it is left.
-  let made = null;
+  let made = null, said = '';
   const madeBox = (kind) => (made && made.kind === kind ? linkBox(made.token, made.expires_at, kind) : '');
 
   function roleChips(p) {
@@ -322,6 +320,18 @@ async function personView(root, username, state) {
         + 'There is always at least one.'), h('div', { class: 'pp-act' }, pick,
         p.last_admin ? h('span', { class: 'when' }, `${p.is_you ? 'You are' : 'They are'} the last Logos admin: make someone else one first.`) : null)]);
     }
+    if (c.household) {
+      const now = p.household ? p.household.id : '';
+      const pick = choice({ name: 'pp-household', id: 'pp-household', label: `Household of ${p.display_name}`, value: now,
+        options: [...p.households.map((x) => ({ value: x.id, label: x.name })), { value: '', label: 'No household', short: 'Sees only their own calendar' }],
+        onPick: async (to) => {
+          // What the server could not do by itself (a chat id written by hand) comes back as notes: said once the page is drawn again.
+          const where = to ? p.households.find((x) => x.id === to).name : 'no household';
+          if (!await act(`/api/v2/households/people/${enc}`, { method: 'PUT', body: { household: to } }, note,
+            (out) => { said = [`Moved to ${where}.`, ...(out.notes || [])].join(' '); })) pick.setValue(now);
+        } });
+      rows.push([more('Household', 'Its agent answers them, and they see its calendars and lists. The calendars follow a move in a minute.'), h('div', { class: 'pp-act' }, pick)]);
+    }
     if (c.household_admin && p.household) {
       const on = (p.household.admins || []).includes(p.username);
       rows.push([more(`Household admin of ${p.household.name}`, 'Manages the household: its agents, what they may do, its speaker; '
@@ -342,7 +352,9 @@ async function personView(root, username, state) {
       h('div', { class: 'pp-act' }, btn, p.password_reset ? h('span', { class: 'when' }, `A link works until ${when(p.password_reset.expires_at)}`) : null)]);
     }
     const parts = [];
-    if (rows.length) parts.push(section('Role and sign-in', ppTable('Role and sign-in', ['Setting', 'Now'], rows, 'pp-actions'), note, out, madeBox('reset')));
+    const told = said ? h('p', { class: 'when pp-said', role: 'status' }, said) : null;
+    said = '';
+    if (rows.length) parts.push(section('Role and sign-in', ppTable('Role and sign-in', ['Setting', 'Now'], rows, 'pp-actions'), told, note, out, madeBox('reset')));
     if (isAdmin && p.exportable && !p.removed) parts.push(exportAgent(p));
     if (isAdmin && 'removable' in p && p.state !== 'removing' && !p.removed) parts.push(remove(p));
     return parts;
@@ -412,7 +424,7 @@ async function personView(root, username, state) {
     if (['setting_up', 'removing'].includes(p.state) || p.busy) timer = setTimeout(() => { if (alive) load(); }, 3000);
   }
 
-  const head = subpage({ title: '', back: '#/people', backLabel: 'People' });
+  const head = subpage({ title: '', back: '#/people', backLabel: 'Household' });
   head.replaceChild(title, head.querySelector('h1'));
   root.replaceChildren(h('div', { class: 'page person-page' }, head, body));
   await load();

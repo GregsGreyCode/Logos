@@ -24,7 +24,6 @@ import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js'
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
 import { speakerPrivateGroup } from './speaker-private.js';
-import { householdsPage, householdsSummary } from './households.js';
 import { skillsSummary } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
 import { whoSeesWhatPage, whoSeesWhatLink } from './who-sees-what.js';
@@ -68,7 +67,6 @@ const SECTIONS = [
   { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
   { id: 'tips', name: 'Tips', icon: 'bulb', group: 'Logos' },
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
-  { id: 'households', name: 'Households', icon: 'people', group: 'Logos', admin: 'households' },   // F50: who is in which household
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: 'metrics' },
   { id: 'health', name: 'Health', icon: 'pulse', group: 'Logos', admin: 'health' },     // logos doctor's checks, in plain words (4 Dec)
   { id: 'account', name: 'Your account', icon: 'user', group: null },
@@ -81,7 +79,7 @@ const SECTIONS = [
 ];
 // Screens of their own, listed here too so a phone reaches them from Settings (admin only).
 const ELSEWHERE = [
-  { href: '#/people', name: 'People', icon: 'people' },
+  { href: '#/people', name: 'Household', icon: 'people' },
   { href: '#/models', name: 'Models', icon: 'chip' },
   { href: '#/advisor', name: 'Claude Advisor', icon: 'advisor' },
 ];
@@ -494,7 +492,7 @@ export const chatDevice = (state, done) => matrix(state, null, { done });
 function matrix(state, redraw, { done = null } = {}) {
   const box = slot(loading());
   const me = state.me.matrix_id;
-  if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', action: { admin: true, ask: 'to set it up', label: 'See People', href: '#/people' } })];
+  if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', action: { admin: true, ask: 'to set it up', label: 'See Household', href: '#/people' } })];
   const steps = (n) => h('div', { class: 'mx-steps', role: 'list' }, ['Connect', 'Unlock', 'Done'].map((t, i) =>
     h('span', { role: 'listitem', class: `mx-step${i === n ? ' now' : ''}${i < n ? ' done' : ''}` }, `${i < n ? '✓ ' : ''}${t}`)));
   const field = (id, label, input) => [h('label', { for: id, class: 'field-label' }, label), input];
@@ -1563,7 +1561,7 @@ function speaker(body) {
     data = { installed: [{ code: 'en', name: 'English' }, { code: 'fr', name: 'French' }], more: [], ...d };
     const agents = d.agents || [];
     top.fill(serviceLine(data));
-    if (!agents.length) { box.fill(emptyState({ icon: 'agents', heading: 'You have no agents yet', action: { admin: true, ask: 'for one', label: 'People', href: '#/people' } })); return; }
+    if (!agents.length) { box.fill(emptyState({ icon: 'agents', heading: 'You have no agents yet', action: { admin: true, ask: 'for one', label: 'Household', href: '#/people' } })); return; }
     box.fill(...agents.map((a) => agentCard({ languages: ['en', 'fr'], ...a })));
   }).catch(() => box.fill(h('p', { class: 'none' }, 'The voices could not be loaded just now.')));
   return () => { alive = false; stop(); Object.values(urls).forEach((u) => URL.revokeObjectURL(u)); };
@@ -1692,7 +1690,6 @@ function statusOf(id, state) {
   if (id === 'quick') return v('In Routines');
   if (id === 'switches') return switchesSummary().then((t) => v(t));
   if (id === 'calendar') return energySummary().then((t) => v(t ? `Energy budget ${t}` : ''));
-  if (id === 'households') return householdsSummary().then((t) => v(t));
   if (id === 'updates') return getJSON('/api/v2/updates?check=1').then((d) => {
     const n = ((d.plan || {}).commits || []).length;
     return n ? v(`${n} waiting`, `${n} update${n === 1 ? '' : 's'} waiting`) : v('Up to date');
@@ -1947,7 +1944,6 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'health') done = healthPage(body);
   else if (id === 'connectors') done = homeConnectorsPage(body);
   else if (id === 'calendar') done = energyPage(body);
-  else if (id === 'households') done = householdsPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);
   else if (id === 'permissions') done = permissionsPage(body);
   else if (id === 'privacy') done = whoSeesWhatPage(body);

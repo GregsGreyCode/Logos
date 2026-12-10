@@ -3595,25 +3595,17 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .set-row.two-line .set-value { max-width: none; white-space: normal; }
 .set-row.no-link { cursor: default; }
 .set-row.no-link:hover { background: none; }
-.people-page .set-group, .people-page .people-add { max-width: 760px; }
-.people-groups { display: flex; flex-direction: column; gap: inherit; }     /* spaced as when they were the page's own */
-.people-groups > :empty { display: none; }
-/* A wide screen (29 Nov: "every page should take advantage of it"): People, Invited and Removed, and Sites side by
-   side instead of one narrow column, as many as fit. */
-@media (min-width: 1280px) {
-  .people-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px 32px; align-items: start; }
-  .people-groups .set-group { max-width: none; }
-  /* Sites under them, as wide as the People column (2 Dec) */
-  .people-page > .people-sites { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-  .people-page > .people-sites .set-group { max-width: none; }
-}
-/* One left edge (2 Dec: the headings started 12 px right of "Add a person" and the intro): the headings sit on the
-   page's edge, and the rows are pulled out by their own padding so their icons do too (the hover fill uses the gutter). */
-.people-page .set-group-title { padding-left: 0; }
-.people-page .set-group > .set-row { margin-left: -12px; width: calc(100% + 12px); }
+/* The Household page (10 Dec): the blocks and rows of a Settings page (setting.js), a person a row with their initial. */
+.people-page { --st-row-pad: 12px; --st-row-min: 60px; container: st-page / inline-size; }
+.people-blocks { max-width: 760px; }
 .people-face { flex: none; width: 36px; height: 36px; display: grid; place-items: center; font-weight: 600; }
-.people-add { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
-.people-add form { align-self: stretch; }
+.people-page .person-link .st-open { align-items: center; gap: 12px; }
+.people-page .person-link.attention .st-short { color: var(--accent-text); }
+/* Add a person, in its sheet: ticks are not text fields (.settings-form input sizes every input as one). */
+.people-form input[type="checkbox"] { min-height: 0; padding: 0; margin: 3px 0 0; flex: none; }
+.people-form select { width: 100%; }
+.people-made:empty { display: none; }
+.people-made-note { margin: 0 0 8px; }
 
 /* Speaker: each agent a group of rows (setting.js), one a language. */
 .lang-more { display: flex; justify-content: space-between; gap: 10px; }

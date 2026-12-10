@@ -213,7 +213,7 @@ def own_calendar(s: Setup) -> Dict[str, Cell]:
           "read": "they see your own calendar, never change it.", "suggest": "they see your own calendar and can change it.",
           "busy": "they see only when you are busy.",
           "none": "they see nothing of your own calendar, not even busy times: they are not in your household."}
-    link = "#/settings/households"
+    link = "#/people"
     for col, people in (("household", s.others), ("hh_admin", s.hh_admins), ("logos", s.logos_admins)):
         c = _people_summary(s, people, {p: access(s.person_cals(p), s.me) for p in people}, pw, ps, link, ED_CODE)
         if c:
@@ -312,7 +312,7 @@ def shared_calendars(s: Setup) -> Dict[str, Cell]:
           "none": "they see nothing of them: they are not in your household."}
     for col, people in (("household", s.others), ("hh_admin", s.hh_admins), ("logos", s.logos_admins)):
         c = _people_summary(s, people, {p: access(s.person_cals(p), "household") for p in people}, pw, ps,
-                            "#/settings/households", ED_CODE)
+                            "#/people", ED_CODE)
         if c:
             out[col] = c
     aw = {"full": "change with OK", "suggest": "suggest only", "read": "read only", "busy": "busy times", "none": "nothing"}
@@ -432,7 +432,7 @@ def speaker(s: Setup) -> Dict[str, Cell]:
             False: "they do not use {home}, so they do not read its chat; what you ask your own agent there goes in your "
                    "own chat with it."}
     out = {}
-    link = "#/settings/speaker" if s.speaker_private is not None else "#/settings/households"
+    link = "#/settings/speaker" if s.speaker_private is not None else "#/people"
     for col, people in (("household", s.others), ("hh_admin", s.hh_admins), ("logos", s.logos_admins)):
         c = _people_summary(s, people, {p: may_use(owners, p) for p in people}, words, sent, link, code)
         if c:

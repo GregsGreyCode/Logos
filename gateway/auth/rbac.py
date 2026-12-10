@@ -160,11 +160,11 @@ _CAPS = (
     Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent of the household was allowed."),
     Capability("advisor_budgets", HOUSEHOLD, "See a household member's Claude Advisor spending (figures only, never "
                "questions or answers) and raise or reset their budget."),
-    Capability("people_view", HOUSEHOLD, "Open the People screen for the household: its people, the agents they use, "
+    Capability("people_view", HOUSEHOLD, "Open the Household page for the household: its people, the agents they use, "
                "and each one's page.",
                ("GET /api/v2/people", "GET /api/v2/people/{username}")),
     Capability("household_admins", HOUSEHOLD, "Make a person of the household its household admin, or no longer, from "
-               "their page in People.",
+               "their page in Household.",
                ("PUT /api/v2/people/{username}/household-admin",)),
 
 )

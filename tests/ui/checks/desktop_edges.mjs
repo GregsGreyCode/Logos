@@ -38,19 +38,13 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
   await page.screenshot({ path: `${OUT}/edges-routines-${n}.png` });
 
   await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2000);
-  const add = await box(page, '.people-add-btn');
-  // Each heading with its rows' icons under it; the first column's (People, Sites) on Add a person's edge.
-  const heads = await page.locator('.people-page .set-group').evaluateAll((gs) => gs.map((g) => {
-    const t = g.querySelector('.set-group-title'), i = g.querySelector('.set-icon');
-    return [t ? t.textContent : '', t ? t.getBoundingClientRect().left : NaN, i ? i.getBoundingClientRect().left : NaN];
+  // The Household page (10 Dec): each heading starts where its rows do, and a row's button ends where the row does.
+  const heads = await page.locator('.people-blocks .st-group:not([hidden])').evaluateAll((gs) => gs.map((g) => {
+    const t = g.querySelector('.st-h'), r = g.querySelector('.st-row'), b = g.querySelector('.st-row .st-btn');
+    return [t ? t.textContent : '', t ? t.getBoundingClientRect().left : NaN, r ? r.getBoundingClientRect().left : NaN, r ? r.getBoundingClientRect().right : NaN, b ? b.getBoundingClientRect().right : null];
   }));
-  const firstCol = heads.filter(([, l]) => l < add.l + 100);
-  ok(heads.length >= 3 && firstCol.length >= 2 && firstCol.every(([, l]) => Math.abs(l - add.l) <= 2), `${n}: headings start where Add a person does (${heads.map(([t, l]) => `${t} ${Math.round(l)}`).join(', ')}; ${Math.round(add.l)})`);
-  ok(heads.every(([, l, i]) => Math.abs(l - i) <= 2), `${n}: each heading's rows' icons on the same edge (${heads.map(([t, , i]) => `${t} ${Math.round(i)}`).join(', ')})`);
-  const sites = page.locator('section[aria-label="Sites"]');
-  ok((await sites.locator('.set-group-title').textContent()) === 'Sites', `${n}: Sites has its own heading`);
-  const s = await box(page, 'section[aria-label="Sites"]'), ppl = await box(page, '.people-groups');
-  ok(s.t >= ppl.b, `${n}: Sites sits under People and Invited`);
+  ok(heads.length >= 4 && heads.every(([, l, r]) => Math.abs(l - r) <= 2), `${n}: headings start where their rows do (${heads.map(([t, l]) => `${t} ${Math.round(l)}`).join(', ')})`);
+  ok(heads.every(([, , , r, b]) => b === null || Math.abs(r - b) <= 2), `${n}: a row's button ends on the row's right edge`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: nothing spills sideways`);
   await page.screenshot({ path: `${OUT}/edges-people-${n}.png`, fullPage: true });
 

@@ -175,6 +175,6 @@ export function auditCard() {
 
   getJSON('/api/v2/people/audit').then((d) => { all = d.actions || []; draw(); })
     .catch(() => body.replaceChildren(h('p', { class: 'none' }, 'Could not load them.')));
-  return h('section', { class: 'card audit-card', 'aria-label': 'Admin actions' }, h('h2', {}, 'Admin actions'),
-    h('p', { class: 'when' }, 'Every change an admin made to people, newest first.'), chips, body, more);
+  // On its own page (Household › History, 10 Dec) the page's title says what this is: no heading nor sentence of its own.
+  return h('section', { class: 'card audit-card', 'aria-label': 'What admins changed' }, chips, body, more);
 }

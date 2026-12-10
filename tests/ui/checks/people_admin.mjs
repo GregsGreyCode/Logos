@@ -14,12 +14,16 @@ const fits = (page) => page.evaluate(() => document.scrollingElement.scrollWidth
 let page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2500);
-ok(await page.locator('section[aria-label="Invited"] .set-row', { hasText: 'Cléo' }).count() === 1, 'someone invited is listed under Invited');
-ok(/^Until /.test(await page.locator('section[aria-label="Invited"] .set-value').first().textContent()), 'with how long their link works');
-ok(/Restorable until/.test(await page.locator('section[aria-label="Removed"] .set-row', { hasText: 'Dan' }).textContent()), 'someone removed: restorable until a date');
+ok(await page.locator('section[aria-label="Invited"] .st-row', { hasText: 'Cléo' }).count() === 1, 'someone invited is listed under Invited');
+ok(/^Until /.test(await page.locator('section[aria-label="Invited"] .st-short').first().textContent()), 'with how long their link works');
+ok(/Restorable until/.test(await page.locator('section[aria-label="Removed"] .st-row', { hasText: 'Dan' }).textContent()), 'someone removed: restorable until a date');
+// 10 Dec: what admins changed is its own page, a row away (the table took most of this one).
+ok(await page.locator('.audit-card').count() === 0, 'the list of admin actions is not on the page itself');
+await page.locator('.people-history-row a').tap(); await page.waitForTimeout(1500);
+ok(page.url().endsWith('#/people/_history') && /History/.test(await page.locator('.topbar').textContent()), 'History opens it, on a page of its own');
 // Admin actions on a phone (4 Dec): one line each ("Gary removed Dan"), under its day; no table; a line opens its detail.
-const audit = page.locator('section[aria-label="Admin actions"]');
-ok(/Every change an admin made to people, newest first/.test(await audit.textContent()), 'admin actions: says plainly what it is');
+const audit = page.locator('section.audit-card');
+ok(await audit.locator('h2').count() === 0 && !/Every change an admin made/.test(await audit.textContent()), 'no second heading nor a sentence under the page\'s title');
 ok(await audit.locator('.audit-phone .audit-li').count() === 7 && !(await audit.locator('.audit-grid').isVisible()), 'phone: one line each, not a table');
 ok(await audit.locator('.audit-day-title').evaluateAll((e) => e.map((x) => x.textContent).slice(0, 2).join('|')) === 'Today|Yesterday', 'grouped by day: Today, Yesterday');
 ok(/Gary removed Dan/.test(await audit.locator('.audit-li[data-action="person_removed"]').textContent()), 'a line reads as a sentence');
@@ -34,17 +38,23 @@ await audit.locator('.audit-filter', { hasText: 'All' }).tap(); await page.waitF
 ok(await page.locator('text=Remove all accounts and start again').count() === 0 && await page.getByRole('button', { name: 'Start again' }).count() === 0,
   'no "Remove all accounts and start again" button');
 await audit.screenshot({ path: `${OUT}/people-audit-phone.png` });
-const form = page.locator('form[aria-label="Add a person"]');
-ok(!(await form.isVisible()), 'the form waits behind a button');
-await page.getByRole('button', { name: 'Add a person' }).tap(); await page.waitForTimeout(300);
+await page.locator('.topbar .topbar-back').tap(); await page.waitForTimeout(1500);
+ok(page.url().endsWith('#/people'), 'and its back arrow returns to Household');
+// Add a person: a form in a sheet (10 Dec), from its row; the link to hand over is on the page once it has closed.
+const form = page.locator('.pick-panel.people-add, .people-add').first();
+ok(await page.locator('.people-form').count() === 0, 'the form waits behind its row');
+await page.locator('.people-add-btn').tap(); await page.waitForTimeout(400);
 ok(await form.locator('.tick').count() === 4, 'chat, calendar, household and email can each be ticked');
 await form.locator('#np-name').fill('Ella Martin');
 ok(await form.locator('#np-user').inputValue() === 'ella', 'the username follows the name');
 ok(await form.locator('input[type="password"]').count() === 0, 'no password is typed by the admin');
-await form.getByRole('button', { name: 'Invite' }).tap(); await page.waitForTimeout(800);
-const link = await form.locator('.invite-link').inputValue().catch(() => '');
+ok(await form.locator('p.when:not(.fs-msg):not(:empty)').count() === 0, 'the form has no paragraph of explanation');
+await form.getByRole('button', { name: 'Invite' }).tap(); await page.waitForTimeout(900);
+ok(await page.locator('.people-form').count() === 0, 'the sheet closes once they are invited');
+const made = page.locator('.people-made');
+const link = await made.locator('.invite-link').inputValue().catch(() => '');
 ok(link === `${BASE}/invite#TESTTOKEN-not-a-secret`, `the link to send them, secret after # (${link})`);
-ok(/shown only now/.test(await form.locator('.invite-box').textContent()), 'and that it is shown only once');
+ok(/Ella Martin is invited/.test(await made.textContent()) && /shown only now/.test(await made.locator('.invite-box').textContent()), 'with who it is for, and that it is shown only once');
 ok(await fits(page), 'nothing is wider than the phone');
 await page.screenshot({ path: `${OUT}/people-phone.png`, fullPage: true });
 
@@ -96,7 +106,7 @@ ok(/Type “ann” first/.test(await rm.locator('.result').textContent()), 'and 
 ok(await fits(page), 'their page fits the phone');
 await page.screenshot({ path: `${OUT}/people-person-phone.png`, fullPage: true });
 await page.locator('.topbar .topbar-back').tap(); await page.waitForTimeout(1000);
-ok(page.url().endsWith('#/people'), '← People goes back');
+ok(page.url().endsWith('#/people'), '← Household goes back');
 
 await page.goto(`${BASE}/#/people/cleo`); await page.waitForTimeout(1500);
 ok(await page.getByRole('button', { name: 'Make a new link' }).count() === 1 && await page.getByRole('button', { name: 'Cancel the invitation' }).count() === 1,
@@ -109,10 +119,12 @@ await page.close();
 page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2500);
-await page.getByRole('button', { name: 'Add a person' }).click(); await page.waitForTimeout(300);
-ok(await page.locator('.people-add form[aria-label="Add a person"]').isVisible(), 'desktop: the form opens from its button');
+await page.locator('.people-add-btn').click(); await page.waitForTimeout(400);
+ok(await page.locator('.people-form #np-name').isVisible(), 'desktop: the form opens from its row');
 await page.screenshot({ path: `${OUT}/people-desktop.png`, fullPage: true });
-const grid = page.locator('section[aria-label="Admin actions"] .audit-grid');
+await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+await page.goto(`${BASE}/#/people/_history`); await page.waitForTimeout(1500);
+const grid = page.locator('section.audit-card .audit-grid');
 ok(await grid.isVisible() && (await grid.locator('thead th').allTextContents()).join('|') === 'When|Who|Action|About', 'desktop: admin actions are a table: When, Who, Action, About');
 ok(await grid.locator('.audit-day').count() >= 3, 'desktop: rows grouped by day');
 const removed = grid.locator('tr.audit-row[data-action="person_removed"]');
@@ -122,7 +134,21 @@ ok(/\d/.test(await grid.locator('tr.audit-row').first().locator('.audit-when').g
 await grid.locator('tr.audit-row[data-action="update_user"]').click(); await page.waitForTimeout(200);
 ok(/changed role/.test(await grid.locator('tr.audit-row[data-action="update_user"]').textContent())
   && /Role now\s*member/.test(await grid.locator('tr.audit-detail-row:not([hidden])').textContent()), 'desktop: a row opens what it changed');
-await page.locator('section[aria-label="Admin actions"]').screenshot({ path: `${OUT}/people-audit-desktop.png` });
+await page.locator('section.audit-card').screenshot({ path: `${OUT}/people-audit-desktop.png` });
+// Which household someone is in is chosen on their own page (10 Dec: it was on Settings › Households), and what the
+// server could not do by itself is said there.
+{ const moved = [];
+  await page.route('**/api/v2/people/ann', async (r) => { if (r.request().method() !== 'GET') return r.continue(); const res = await r.fetch(); const d = await res.json();
+    d.household = moved.length ? { id: 'rivers', name: 'The Rivers', admins: [] } : { id: 'household', name: 'Household', admins: [] };
+    d.households = [{ id: 'household', name: 'Household' }, { id: 'rivers', name: 'The Rivers' }]; d.can = { ...d.can, household: true };
+    await r.fulfill({ response: res, json: d }); });
+  await page.route('**/api/v2/households/people/ann', (r) => { moved.push(r.request().postDataJSON()); return r.fulfill({ json: { households: [], outside: [], notes: ['Take their chat id out of agents/household.local.yaml by hand.'] } }); });
+  await page.goto(`${BASE}/#/people/ann`); await page.waitForSelector('#pp-household'); await page.waitForTimeout(400);
+  ok(await page.locator('#pp-household').inputValue() === 'household' && (await page.locator('#pp-household option').allTextContents()).join('|') === 'Household|The Rivers|No household', 'their page: the household they are in, as a choice');
+  await page.locator('#pp-household').selectOption('rivers'); await page.waitForTimeout(900);
+  ok(moved.length === 1 && moved[0].household === 'rivers', `picking another moves them (${JSON.stringify(moved)})`);
+  ok(await page.locator('#pp-household').inputValue() === 'rivers' && /Moved to The Rivers\..*by hand/.test(await page.locator('.pp-said').textContent()), 'and the page says so, with what is left to do by hand');
+  await page.unroute('**/api/v2/people/ann'); }
 await page.goto(`${BASE}/#/people/ann`); await page.waitForTimeout(1500);
 ok(await page.locator('.pp-steps thead th').count() === 3 && await page.locator('.pp-steps thead').isVisible(), 'desktop: the tables have their heads');
 ok(await fits(page), 'desktop: their page fits');
@@ -160,7 +186,7 @@ await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', dis
 for (const hash of ['#/people', '#/people/gary', '#/people/ann']) {
   await page.goto('about:blank'); await page.goto(`${BASE}/${hash}`); await page.waitForTimeout(1500);
   const text = await page.locator('main, body').first().textContent();
-  ok(/Only your household’s admin sees People/.test(text) && /Ask Gary/.test(text), `member on ${hash}: only the household's admin`);
+  ok(/Only your household’s admin sees this page/.test(text) && /Ask Gary/.test(text), `member on ${hash}: only the household's admin`);
   ok(await page.locator('.people-list, .person-page .card, .people-add').count() === 0, `member on ${hash}: no list, no page`);
 }
 ok(asked.length === 0, `a member's screen never asks for /api/v2/people ${asked.join(' ')}`);
@@ -178,9 +204,10 @@ await page.route('**/api/v2/people', (r) => r.fulfill({ json: { is_admin: false,
   people: [{ username: 'ann', display_name: 'Ann', is_you: true, is_admin: false, household_admin: ['Household'], agents: { ann: true } },
            { username: 'bob', display_name: 'Bob', is_you: false, is_admin: false, household_admin: [], agents: { ann: false } }] } }));
 await page.goto(`${BASE}/#/people`); await page.waitForTimeout(1500);
-ok(await page.locator('section[aria-label="People"] .set-row').count() === 2, 'household admin: their household\'s people');
-ok(await page.locator('section[aria-label="People"] a.set-row[href="#/people/bob"]').count() === 1, 'household admin: each opens its page');
-ok(await page.locator('.people-add-btn').count() === 0 && await page.locator('section[aria-label="Invited"]').count() === 0, 'household admin: no inviting');
+ok(await page.locator('section[aria-label="People"] .st-row.person-link').count() === 2, 'household admin: their household\'s people');
+ok(await page.locator('section[aria-label="People"] .st-row a[href="#/people/bob"]').count() === 1, 'household admin: each opens its page');
+ok(await page.locator('.people-add-btn').isHidden() && await page.locator('section[aria-label="Invited"]').isHidden() && await page.locator('.people-history-row').isHidden(), 'household admin: no inviting, no history');
+ok(await page.locator('.hh-card').count() === 0 && await page.locator('.hh-new-row').count() === 0, 'household admin: nothing of the household itself to change');
 ok(await page.locator('nav a[href="#/people"]:visible, .side-nav a[href="#/people"]:visible').count() >= 1, 'household admin: People is in the menu');
 await page.close();
 

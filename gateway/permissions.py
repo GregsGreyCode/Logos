@@ -225,7 +225,7 @@ class Agent:
             elif _has(self.layers.get("settings"), p):
                 where = "the agent's Settings page"
             elif self.layers.get("definition") is not None and _get(self.layers["definition"], p) != v:
-                where = "the household's add-ons (Settings › Households)"
+                where = "the household's add-ons (Household)"
             out.append(f"`{p}: {_show(v)}` in {where}")
         return "; ".join(out)
 
@@ -549,7 +549,7 @@ def _shared(key: str, label: str, write: bool):
                 return _cal_off(f"the {label} calendar")
             why = "" if c is None else (c.get("error") or "It is in no household.")
             return _cal_none(g, f"the {label} calendar", why)
-        src = g.src("calendar.enabled") + "; the household it is in (Settings › Households)"
+        src = g.src("calendar.enabled") + "; the household it is in (Household)"
         walls = part(f"Only its own household's {label} calendar.", "checked", CAL_CHECKED)
         if not write:
             return cell("read", f"Sees everything in the {label} calendar.", CAL_SERVICE, src, parts=[walls])

@@ -299,9 +299,9 @@ ROWS: List[Dict[str, Any]] = [
                                     "without event names.",
                      "calendar_service.py _seen_people 1857-1862, energy 2003-2051, titles only to your own agent 2052-2056"),
         "hh_admin": _ENERGY_ADDER, "logos": _ENERGY_ADDER}},
-    {"id": "people_page", "title": "Your name and People page", "cells": {
+    {"id": "people_page", "title": "Your name and Household page", "cells": {
         "household": cell("your name", "Your household sees your name and sign-in name, to add you to a group chat. Which "
-                                       "agents you use is on the People screen, which only your household’s admin and "
+                                       "agents you use is on the Household page, which only your household’s admin and "
                                        "whoever manages Logos open.",
                           "people_api.py:226 handle_names (your household's people only, everyone when there are no "
                           "households; username and name, nothing else); auth/rbac.py ADMIN people_view"),

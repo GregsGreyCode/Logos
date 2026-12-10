@@ -97,11 +97,8 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1280, 860, fals
       once: [{ host: 'example.org', port: 8443, by: 'gary', at: now, until: now + 3000 }], deny: [] },
     { name: 'household', display_name: 'Household agent', yours: false, people: ['gary', 'bela'], always: [], once: [], deny: [] }] } }));
   await page.route('**/api/v2/network-sites/*/remove', (r) => { removed.push(r.request().postData()); r.fulfill({ json: { ok: true } }); });
-  await page.goto(`${base}/#/people`); await page.waitForTimeout(2000);
-  // One row on People (28 Nov), opening its own page.
-  const row = page.locator('section[aria-label="Sites"] .set-row');
-  ok(/2 allowed/.test(await row.textContent()), 'people: the admin sees the sites the agents may reach, summed up');
-  await row.tap(); await page.waitForTimeout(1500);
+  // The sites are in Settings alone (10 Dec: the Household page had a row that only pointed there).
+  await page.goto(`${base}/#/settings/sites`); await page.waitForTimeout(2000);
   const sites = page.locator('.sites-page');
   const text = await sites.textContent();
   ok(text.includes('pypi.org') && text.includes('example.org:8443') && text.includes('Only Logos itself'), 'people: per agent, with the port when not 443');

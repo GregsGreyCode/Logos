@@ -329,7 +329,7 @@ def test_another_household_gets_its_own_agent(api):
     assert [s["state"] for s in steps] == ["ok"] * 4, steps
     path = folder / "household-rivers.yaml"
     assert path.exists() and oct(path.stat().st_mode & 0o777) == "0o600"
-    assert path.read_text().startswith("# Written by Logos (Settings › Households)")
+    assert path.read_text().startswith("# Written by Logos (Household)")
     agent = rt.load("household-rivers")
     assert agent["role"] == "household" and agent["household_id"] == "rivers" and agent["owners"] == ["kim"]
     assert agent["display_name"] == "The Rivers household agent" and agent["soul"] == "souls/household/soul.md"

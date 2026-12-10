@@ -221,3 +221,21 @@ meanwhile.
 No migration step: the file appears on the first admin change. A move applies to the calendars at once (the calendar
 server's links and the calendar service's walls are rewritten in the background), then the two household agents
 involved are restarted where they run.
+
+## One page: Household (10 Dec 2026)
+
+Settings › Households and Manage › People were two pages about the same thing. They are one page now, **Household**
+under Manage (`#/people`; an old `#/settings/households` link opens it), drawn by `gateway/ui/people.js` with the
+households' part from `gateway/ui/households.js`:
+
+- each household's **people**, a row each, opening the person's page;
+- the **household** itself: its name, its agent, its add-ons, and Delete for an empty one;
+- **Invited** and **Removed**;
+- **Manage**: Add a person (a form in a sheet; the link to hand over is shown on the page once), History (what admins
+  changed, on a page of its own: `#/people/_history`), and New household.
+
+With one household the page is called Household and the groups People and Household; with several, Households, and
+each group carries its household's name. Which household a person is in, and whether they are its admin, are chosen
+on the **person's own page** (Role and sign-in), no longer from a list. The sites the agents may reach are in
+Settings › Sites alone. A household admin sees their household's people and nothing to change about the household;
+a plain member is refused the page.

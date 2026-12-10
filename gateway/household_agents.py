@@ -19,7 +19,7 @@ from gateway import households as hh
 
 logger = logging.getLogger(__name__)
 
-HEADER = ("# Written by Logos (Settings › Households) for the household {name}. It names people, so it lives\n"
+HEADER = ("# Written by Logos (Household) for the household {name}. It names people, so it lives\n"
           "# here, outside the repo. Change it here; `scripts/logos-agent up {agent}` applies it.\n")
 
 STEPS = ("definition", "room", "agent", "calendar")

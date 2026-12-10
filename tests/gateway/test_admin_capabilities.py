@@ -873,9 +873,9 @@ def test_household_admin_from_the_persons_page_their_household_only(two, monkeyp
         "Bob made you no longer the household admin of Household"]
     # What the page offers each viewer.
     can = lambda user, who: hit(routes, user, "GET", f"/api/v2/people/{who}", items=items)[1]["can"]  # noqa: E731
-    assert can(SAM, "tom") == {"role": False, "household_admin": True, "password_reset": False}
-    assert can(GARY, "tom") == {"role": True, "household_admin": True, "password_reset": True}
-    assert can(GARY, "gary") == {"role": True, "household_admin": False, "password_reset": False}
+    assert can(SAM, "tom") == {"role": False, "household_admin": True, "password_reset": False, "household": False}
+    assert can(GARY, "tom") == {"role": True, "household_admin": True, "password_reset": True, "household": True}
+    assert can(GARY, "gary") == {"role": True, "household_admin": False, "password_reset": False, "household": True}
     # As registered: each route behind its capability.
     app = web.Application()
     pa.register(app)

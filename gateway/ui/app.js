@@ -61,7 +61,7 @@ let slideNext = null;               // 'left' or 'right': the next screen slides
 let cleanup = null;
 
 const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calendar', lists: 'Lists', noticeboard: 'Notifications', agents: 'Routines', models: 'Models',
-  people: 'People', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault', skills: 'Skills', email: 'Email', setup: 'Set up Logos' };
+  people: 'Household', updates: 'Updates', advisor: 'Claude Advisor', settings: 'Settings', vault: 'Vault', skills: 'Skills', email: 'Email', setup: 'Set up Logos' };
 // Your initial, last in the phone's tab bar (29 Nov), lights up on the screens in the account panel that no tab
 // lights (route, below): Settings and what only whoever manages Logos uses; Routines only when there is no Agents
 // tab (which it lights, as it always has); since F51 (30 Nov) also a screen taken off the bar.
@@ -255,6 +255,8 @@ async function route() {
   shownHash = location.hash;
   // Updates now lives in Settings (ST1); old links still work.
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
+  // Settings › Households is part of the Household page (10 Dec); old links still work.
+  if (/^#\/settings\/households(\/|$)/.test(location.hash)) history.replaceState(history.state, '', '#/people');
   // Skills left Settings for a screen of its own (5 Dec); old links still work.
   if (/^#\/settings\/skills(\/|$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/settings/skills', '#/skills'));
   // Settings › Home is called Layout (5 Dec); old links still work.

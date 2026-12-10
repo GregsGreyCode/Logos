@@ -455,7 +455,12 @@ async def handle_person(request: web.Request) -> web.Response:
         "role": active and rbac.is_admin(me, "roles"),
         "household_admin": bool(active and household and rbac.is_admin(me, "household_admins", household=hid)),
         "password_reset": active and user["id"] != me["id"] and rbac.is_admin(me, "password_reset"),
+        # Which household they are in (10 Dec: it was a choice on Settings › Households, now on the person's page).
+        "household": bool(active and rbac.is_admin(me, "households")),
     }
+    if out["can"]["household"]:
+        out["households"] = await asyncio.to_thread(_household_names, runtime, agents)
+        out["can"]["household"] = bool(out["households"])
     if out["can"]["role"] and out["is_admin"]:
         out["last_admin"] = not [u for u in _active_admins() if u["id"] != user["id"]]
     if out["can"]["password_reset"]:
@@ -499,6 +504,15 @@ def _household_info(runtime: Any, hid: str) -> Dict[str, Any]:
     name = next((str(h.get("name") or hid) for h in (data or {}).get("households") or []
                  if isinstance(h, dict) and h.get("id") == hid), hid)
     return {"id": hid, "name": name, "admins": hh.admins_of(data, hid)}
+
+
+def _household_names(runtime: Any, agents: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """Blocking: ``[{id, name}]`` of the households there are, in the file's order (none: no household was made)."""
+    from gateway import households as hh
+    env = runtime.env if runtime is not None else os.environ
+    data = hh.current(env, agents) or {}
+    return [{"id": str(h.get("id")), "name": str(h.get("name") or h.get("id"))}
+            for h in data.get("households") or [] if isinstance(h, dict) and h.get("id")]
 
 
 def _active_admins() -> List[dict]:
@@ -644,7 +658,7 @@ async def handle_household_admin(request: web.Request) -> web.Response:
         return _refuse("Only someone who can sign in can be a household admin.", 409)
     hid = await _person_household(request)
     if not hid:
-        return _refuse("They are in no household. Whoever manages Logos puts them in one in Settings › Households.", 409)
+        return _refuse("They are in no household. Whoever manages Logos puts them in one on their page.", 409)
 
     def fn(d, a, people):
         if username not in people:

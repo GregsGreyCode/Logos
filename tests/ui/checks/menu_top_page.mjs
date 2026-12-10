@@ -13,7 +13,7 @@ const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 // 4 Dec: a menu item always opens the top of its section, never the last sub-page you had open there
 // (People took the admin back to the last person he had opened).
 const fromTo = [
-  ['#/people/ann', 'People', '#/people'], ['#/settings/look', 'Settings', '#/settings'], ['#/chat/gary', 'Agents', '#/chat'],
+  ['#/people/ann', 'Household', '#/people'], ['#/settings/look', 'Settings', '#/settings'], ['#/chat/gary', 'Agents', '#/chat'],
   ['#/brain/gary', 'Brain', '#/brain'], ['#/agents/gary/routines/new', 'Routines', '#/agents'], ['#/lists/To%20do', 'Lists', '#/lists'],
 ];
 for (const [sub, label, top] of fromTo) {
@@ -26,7 +26,7 @@ for (const [sub, label, top] of fromTo) {
 }
 // Back still steps through where you were.
 await page.goto(`${BASE}/#/people/ann`); await page.waitForTimeout(1500);
-await nav('People');
+await nav('Household');
 await page.goBack(); await page.waitForTimeout(900);
 ok((await hash()) === '#/people/ann', `desktop: Back after People returns to the person (${await hash()})`);
 // the agent's three views, from the brain and from routines
