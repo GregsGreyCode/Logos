@@ -173,7 +173,7 @@ export function emailView(root, rest) {
     bulk.hidden = !bulk.children.length;
     listBox.replaceChildren(...(list.length ? list.map((it) => {
       const x = it.draft;
-      const chip = !x ? (it.conv.suggestion === 'reply' ? ['Needs a reply', 'need'] : it.conv.suggestion === 'maybe' ? ['May need a reply', 'maybe'] : it.conv.set_aside ? ['No reply needed', 'done'] : null)
+      const chip = !x ? (it.conv.suggestion === 'failed' ? ['Not delivered', 'bad'] : it.conv.suggestion === 'reply' ? ['Needs a reply', 'need'] : it.conv.suggestion === 'maybe' ? ['May need a reply', 'maybe'] : it.conv.set_aside ? ['No reply needed', 'done'] : null)
         : x.state === 'sent' ? [`Sent ${ago(x.sent).toLowerCase()}`, 'done'] : x.state === 'waiting' ? [x.due ? `Sending at ${clock(x.due)}` : 'Sending…', 'wait'] : x.state === 'sending' ? ['Sending…', 'wait']
           : x.state === 'failed' ? ['Not sent', 'bad'] : x.answered ? ['You replied since', 'done'] : [x.new_email ? 'New email ready' : 'Draft ready', 'draft'];
       const tick = x && READY.has(x.state) && !x.answered ? h('input', { type: 'checkbox', class: 'em-pick', 'aria-label': `Send: ${x.subject || 'no subject'}, to ${x.to || 'nobody yet'}`, ...(picked.has(x.key) ? { checked: '' } : {}),
@@ -185,7 +185,7 @@ export function emailView(root, rest) {
         h('span', { class: 'em-foot' }, chip ? h('span', { class: `em-chip ${chip[1]}` }, chip[0]) : null,
           d.boxes.length > 1 && (it.conv || x) ? h('span', { class: 'em-box when' }, (it.conv || x).inbox) : null));
       // Dismiss (10 Dec): "no reply needed" without opening it; it leaves Needs you, and the Inbox says so.
-      const dismiss = !x && (it.conv.suggestion === 'reply' || it.conv.suggestion === 'maybe') ? h('button', { type: 'button', class: 'icon-btn em-dismiss',
+      const dismiss = !x && ['reply', 'maybe', 'failed'].includes(it.conv.suggestion) ? h('button', { type: 'button', class: 'icon-btn em-dismiss',
         'aria-label': `Dismiss, no reply needed: ${it.subject || 'no subject'}`, title: 'Dismiss: no reply needed',
         onclick: async (e) => { const b = e.currentTarget; b.disabled = true;
           const rr = await api(`/api/v2/mail/inbox/${enc(it.conv.id)}/needs`, { method: 'POST', body: { needs: false } }).catch(() => null);
@@ -263,9 +263,9 @@ export function emailView(root, rest) {
         e.currentTarget.setAttribute('aria-expanded', String(open)); e.currentTarget.textContent = open ? 'Hide quoted text' : 'Show quoted text';
         body.replaceChildren(...linked(open ? m.whole : m.text));
       } }, 'Show quoted text') : null;
-      const card = h('details', { class: `em-msg${m.mine ? ' mine' : ''}`, ...(last ? { open: '' } : {}) },
+      const card = h('details', { class: `em-msg${m.mine ? ' mine' : ''}${m.bounce ? ' bounce' : ''}`, ...(last ? { open: '' } : {}) },
         h('summary', { class: 'em-msg-head' }, h('span', { class: 'em-msg-who', onclick: (e) => { const k = e.currentTarget.closest('.em-msg');
-          if (!wide() && k.open && k.querySelector('.em-addr')) { e.preventDefault(); k.classList.toggle('show-addr'); } } }, m.mine ? 'You' : m.from || m.address), h('span', { class: 'when em-msg-when' }, ago(m.date)),
+          if (!wide() && k.open && k.querySelector('.em-addr')) { e.preventDefault(); k.classList.toggle('show-addr'); } } }, m.mine ? 'You' : m.bounce ? 'Not delivered' : m.from || m.address), h('span', { class: 'when em-msg-when' }, ago(m.date)),
           h('span', { class: 'when em-msg-peek' }, (m.text || '').replace(/\s+/g, ' ').slice(0, 120))),
         // 9 Dec: "to <your own address>" on every email sent to you alone said nothing; only who else got it is named.
         (() => { const me = String(c.inbox || '').toLowerCase(), toMe = !m.mine && !m.cc && String(m.to || '').trim().toLowerCase() === me;
@@ -288,7 +288,7 @@ export function emailView(root, rest) {
       if (last) { design(); files(); } else card.addEventListener('toggle', () => { if (card.open) { design(); files(); } });
       return card;
     });
-    const last = [...msgs].reverse().find((m) => !m.mine);
+    const last = [...msgs].reverse().find((m) => !m.mine && !m.bounce);          // never the mail system's "not delivered" note
     let reply;
     // Others on the email (10 Dec): the reply goes to all of them unless the switch is turned off; an email to you
     // alone has no switch.
@@ -324,11 +324,18 @@ export function emailView(root, rest) {
     const needs = (back, words, label) => h('button', { type: 'button', class: `${phone ? 'icon-btn' : 'btn quiet small'} em-needs ${back ? 'em-needs-back' : 'em-needs-no'}`,
       ...(phone ? { 'aria-label': words } : {}), title: label, onclick: (e) => flag(back, e.currentTarget) }, phone ? icon(back ? ICONS.mail : ICONS.check) : words);
     const tool = row.set_aside ? needs(true, 'Mark as needing a reply', 'Mark as needing a reply')
-      : (row.suggestion === 'reply' || row.suggestion === 'maybe') && !c.draft ? needs(false, 'Dismiss', 'No reply needed') : null;
+      : ['reply', 'maybe', 'failed'].includes(row.suggestion) && !c.draft ? needs(false, 'Dismiss', 'No reply needed') : null;
     // On a phone (10 Dec: the reply was a long scroll under the email) the ways to answer are one row that stays at the
     // foot of the screen: what to say, the pencil to write it yourself, Draft.
     const more = inRow ? null : ownBtn;
     if (c.draft) reply = editor(c.draft);
+    // Not delivered (10 Dec): what was sent came back. Send again makes the same email a draft, to look over and send.
+    else if (c.failed && c.can_write) {
+      const f = c.failed, msg = h('p', { class: 'when em-msg-line', role: 'status' });
+      const again = h('button', { type: 'button', class: 'btn em-again', onclick: () => write(f.reply_to
+        ? { id: f.reply_to, text: f.text, ...(f.cc ? { reply_all: true } : {}) } : { to: f.to, cc: f.cc, subject: f.subject, text: f.text, inbox: c.inbox }, msg, again) }, 'Send again');
+      reply = h('div', { class: 'em-reply em-ask em-failed' }, h('p', { class: 'em-failed-what' }, `Not delivered to ${f.to || 'them'}`), again, msg);
+    }
     else if (!(d.agent && last)) reply = more ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), allBtn, more) : null;
     else {
       const how = h('input', { type: 'text', class: 'em-how', id: 'em-how', placeholder: phone ? `Tell ${who} what to say` : 'What to say (optional)', maxlength: '300', autocomplete: 'off' });

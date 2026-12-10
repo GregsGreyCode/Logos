@@ -1296,6 +1296,20 @@ DRAFTS_HERE = {
 }
 
 
+_BOUNCE_FROM = re.compile(r"^(postmaster|mailer-daemon)@", re.I)
+_BOUNCE_SUBJECT = re.compile(r"^\s*(undeliverable|undelivered|delivery (status notification|has failed|failure)|"
+                             r"mail delivery (failed|failure|subsystem)|returned mail|failure notice|message not delivered|"
+                             r"address not found|message blocked|recipient inbox full)", re.I)
+
+
+def is_bounce(row: Mapping[str, Any]) -> bool:
+    """A mail system's own note that an email was not delivered (10 Dec: a reply came back and Logos showed the note as
+    one more email to answer): from its postmaster or mailer-daemon, under one of the subjects they use (Outlook: "Undeliverable: …";
+    Gmail: "Delivery Status Notification (Failure)", "Address not found", "Message blocked")."""
+    return bool(_BOUNCE_FROM.match(str(row.get("from_addr") or "").strip())
+                and _BOUNCE_SUBJECT.match(str(row.get("subject") or "")))
+
+
 def view(row: dict, inbox: str = "", body: bool = False) -> dict:
     out = {"id": f"{row['box']}:{row['id']}" if row.get("box") else row["id"], "date": row["date"],
            "from": f"{row['from_name']} <{row['from_addr']}>".strip(), "subject": row["subject"]}
@@ -2028,6 +2042,10 @@ class Service:
                 at[key]["draft"] = at[key]["draft"] or by_id.get((r["box"], r["id"])) or ""
                 continue
             f = reply_facts(r, own, sent)
+            # Not delivered: the newest of it is the mail system's note, and nothing was sent in it since.
+            if is_bounce(r) and not any(x["box"] == r["box"] and r["thread"] and x["thread"] == r["thread"]
+                                        and str(x["date"]) > str(r["date"]) for x in sent):
+                f = {**f, "suggestion": "failed"}
             at[key] = {"id": f"{r['box']}:{r['id']}", "from": one_line(r["from_name"] or r["from_addr"] or "", 80),
                        "subject": one_line(r["subject"] or "", 200), "date": r["date"], "inbox": self.address(r["box"]),
                        "snippet": one_line(re.sub(r"\s+", " ", tidy(new_text(r["body"]) or r["body"] or "")), 160),
@@ -2119,18 +2137,33 @@ class Service:
         ids = {x["id"] for x in msgs}
         draft = next((d["key"] for d in self._open_drafts(person) if d["box"] == r["box"]
                       and (d["reply_to"] in ids or (r["thread"] and d["thread"] == r["thread"]))), "")
+        # Not delivered: what was sent last came back and nothing was sent since. What it said, who it went to and
+        # the email it answered (none: it was a new email), for the page to make the same draft again.
+        def is_mine(x: dict) -> bool:
+            return x["folder"] == "sent" or x["from_addr"] in own
+        failed: Dict[str, Any] = {}
+        back = max((i for i, x in enumerate(msgs) if is_bounce(x)), default=-1)
+        if back >= 0 and not draft and not any(is_mine(x) for x in msgs[back + 1:]):
+            was = next((i for i in range(back - 1, -1, -1) if is_mine(msgs[i])), -1)
+            if was >= 0:
+                x = msgs[was]
+                got = [y for y in msgs[:was] if not is_mine(y) and not is_bounce(y)]
+                failed = {"text": (tidy(new_text(x["body"]) or "") or tidy(x["body"] or ""))[:DRAFT_MAX], "to": x["to_addrs"] or "",
+                          "cc": x.get("cc_addrs") or "", "subject": one_line(x["subject"] or "", 300),
+                          "reply_to": f"{got[-1]['box']}:{got[-1]['id']}" if got else ""}
+
         def one(x: dict) -> dict:
-            mine = x["folder"] == "sent" or x["from_addr"] in own
+            mine = is_mine(x)
             whole = tidy(x["body"] or "")              # an email kept before 9 Dec still has its pictures' leftovers
             text = tidy(new_text(x["body"]) or "") or whole
             return {"id": f"{x['box']}:{x['id']}", "date": x["date"], "mine": mine,
                     "from": one_line(x["from_name"] or x["from_addr"] or "", 80), "address": x["from_addr"] or "",
-                    "to": x["to_addrs"] or "", "cc": x.get("cc_addrs") or "",
+                    "to": x["to_addrs"] or "", "cc": x.get("cc_addrs") or "", **({"bounce": True} if is_bounce(x) else {}),
                     "text": text[:PAGE_TEXT], "cut": len(text) > PAGE_TEXT, "attachments": x["attachments"] or "",
                     # the whole email, when the quoted copies and signature were cut off above ("Show quoted text")
                     "whole": whole[:PAGE_TEXT] if whole != text else ""}
         return {"id": f"{r['box']}:{r['id']}", "subject": one_line(r["subject"] or "", 200), "inbox": self.address(r["box"]),
-                "messages": [one(x) for x in msgs], "draft": draft,
+                "messages": [one(x) for x in msgs], "draft": draft, **({"failed": failed} if failed else {}),
                 "can_write": bool(self.mailboxes[r["box"]].get("write"))}
 
     def search(self, person: str, query: Any) -> dict:
@@ -2190,8 +2223,9 @@ class Service:
             if not rows:
                 raise Refused("That email is no longer in Logos's copy of your mailbox.", "gone")
             r = rows[0]
-            if r["folder"] == "sent" or (r["from_addr"] or "").lower() in own:      # answer the newest one received
-                got = [x for x in self._thread_rows(r) if x["folder"] == "inbox" and (x["from_addr"] or "").lower() not in own]
+            if r["folder"] == "sent" or (r["from_addr"] or "").lower() in own or is_bounce(r):   # answer the newest one received
+                got = [x for x in self._thread_rows(r) if x["folder"] == "inbox" and (x["from_addr"] or "").lower() not in own
+                       and not is_bounce(x)]
                 if not got:
                     raise Refused("There is nothing received in this conversation to answer. Write a new email.")
                 r = got[-1]

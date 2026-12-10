@@ -196,3 +196,9 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-all[aria-checked="true"] .em-all-knob::after { transform: translateX(14px); }
 @media (max-width: 899px) { .em-ask.docked .em-all { margin-bottom: 8px; } }
 @media (max-width: 599px) { .em-read.conv:has(> .em-ask.docked:not(.writing) .em-all) { padding-bottom: 116px; } }
+
+/* Not delivered (10 Dec): the mail system's note is marked, and the bar offers to send the same email again. */
+.em-msg.bounce .em-msg-who, .em-failed-what { color: var(--bad); }
+.em-failed-what { margin: 0; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.em-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.em-failed .em-msg-line:empty { display: none; }

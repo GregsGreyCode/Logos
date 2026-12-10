@@ -377,3 +377,31 @@ def test_a_person_says_an_email_needs_no_reply_and_takes_it_back(svc):
     for who, mid, needs in (("robin", f"{G}:o:40", False), ("alex", f"{G}:nothing", False), ("alex", f"{G}:o:40", "no")):
         with pytest.raises(ms.Refused):
             svc.needs_set(who, mid, needs)
+
+
+def test_an_email_that_came_back_is_not_delivered_until_it_is_sent_again(svc):
+    """10 Dec: a reply bounced and the page showed the mail system's note as one more email to answer."""
+    svc.store.put([{**row("o:30", thread="keys", frm="pat@example.org", subject="Keys", body="Could you leave the keys?", hours=6),
+                    "person": "alex", "box": G},
+                   {**row("o:31", folder="sent", thread="keys", frm="alex@hotmail.example", subject="RE: Keys", to="pat@example.org",
+                          body="Yes, under the mat.", hours=5), "person": "alex", "box": G},
+                   {**row("o:32", thread="keys", frm="postmaster@outlook.example", subject="Undeliverable: RE: Keys",
+                          body="Delivery has failed to these recipients.", hours=4, automated=True), "person": "alex", "box": G}])
+    entry = next(e for e in svc.inbox_view("alex")["conversations"] if e["id"] == f"{G}:o:32")
+    assert entry["suggestion"] == "failed"
+    conv = svc.conversation("alex", f"{G}:o:32")
+    assert [bool(m.get("bounce")) for m in conv["messages"]] == [False, False, True]
+    assert conv["failed"] == {"text": "Yes, under the mat.", "to": "pat@example.org", "cc": "", "subject": "RE: Keys", "reply_to": f"{G}:o:30"}
+    # Send again answers the email first answered, never the mail system
+    key = svc.draft_write("alex", f"{G}:o:32", "Yes, under the mat.")["key"]
+    assert svc.store.query("SELECT reply_to FROM drafts WHERE key = ?", (key,))[0]["reply_to"] == "o:30"
+    assert "failed" not in svc.conversation("alex", f"{G}:o:32")              # the draft is what the page shows now
+    # sent again since: no longer marked
+    svc.store.execute("DELETE FROM drafts WHERE key = ?", (key,))
+    svc.store.put([{**row("o:33", folder="sent", thread="keys", frm="alex@hotmail.example", subject="RE: Keys", to="pat@example.org",
+                          body="Yes, under the mat.", hours=1), "person": "alex", "box": G}])
+    assert next(e for e in svc.inbox_view("alex")["conversations"] if e["id"] == f"{G}:o:32")["suggestion"] != "failed"
+    assert "failed" not in svc.conversation("alex", f"{G}:o:32")
+    assert ms.is_bounce({"from_addr": "mailer-daemon@googlemail.example", "subject": "Delivery Status Notification (Failure)"})
+    assert ms.is_bounce({"from_addr": "mailer-daemon@googlemail.example", "subject": "Address not found"})
+    assert not ms.is_bounce({"from_addr": "pat@example.org", "subject": "Undeliverable parcel"})
