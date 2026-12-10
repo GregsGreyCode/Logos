@@ -86,6 +86,8 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   ok(await until(() => sent.some((s) => s.to === 'colour' && /^#[0-9a-f]{6}$/.test(s.body.colour))), `${kind}: the agent's colour is saved`);
   await page.waitForTimeout(300);
 
+  await page.locator('.setup #set-thinking').click({ force: true });
+  ok(await until(() => sent.some((x) => x.to === 'prefs' && x.body.thinking === true)), `${kind}: Show thinking is offered with the agent, and saved when switched`);
   // Chats on this device: the form of Settings › Chats & devices; once connected and unlocked it goes on by itself.
   await next(page);
   ok(await at(page, 'chats') && put.onboard_step === 'chats' && await until(() => page.locator('#mx-pass').count()), `${kind}: next, connecting this device to the chats, with the Settings form; the step is remembered`);

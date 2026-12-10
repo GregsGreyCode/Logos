@@ -18,7 +18,7 @@ import { getPref } from './prefs.js';
 import { mark } from './agents-void.js';
 import { group, setRow, openRow } from './setting.js';
 import { importRow } from './agent-import.js';
-import { nameRow, agentColourRow, chatDevice, exportRow, exportAllowed } from './settings.js';
+import { nameRow, agentColourRow, chatDevice, exportRow, exportAllowed, thinkingRow } from './settings.js';
 import { agentNameRow } from './agent-settings.js';
 import * as mx from './mx.js';
 import * as tour from './setup-tour.js';
@@ -118,6 +118,7 @@ function welcome({ d, state, retitle, alive }) {
         locked: c.display_name.locked, hint: () => `Default: ${c.display_name.default}.`, chat: c, put, fresh: () => (d.settings && d.settings.chat) || {} }));
     }
     rows.push(agentColourRow(a, aSaid, 'Colour'));
+    rows.push(thinkingRow(aSaid));          // 10 Dec: offered here, with the agent, now that the walk does not stop at Your account
     hero.replaceChildren(portrait(a));
     agentBox.replaceChildren(group('Your agent', { after: aSaid }, ...rows));
   }
