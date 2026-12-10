@@ -680,7 +680,7 @@ def test_stop_the_timer_after_the_name_stopped_the_ring_says_it_stopped(env, tmp
 
 
 def test_an_answer_to_its_question_with_no_words_is_asked_for_once_more(env, tmp_path, monkeypatch):
-    """10 Dec: "Whose Spotify: Greg's or Béré's?", then "Greg's" came as speech with no words, twice: the question
+    """10 Dec: "Whose Spotify: Alex's or Robin's?", then "Alex's" came as speech with no words, twice: the question
     was dropped without a word. Now: sorry, the mic opens once more, and the question is still open."""
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer

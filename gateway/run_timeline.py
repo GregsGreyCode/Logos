@@ -98,6 +98,7 @@ DOING_TOOLS = {
     "mcp_noticeboard_send_message": "writing on the noticeboard",
     "write_file": "writing a file", "patch": "writing a file", "read_file": "reading a file",
     "search_files": "searching its files", "session_search": "searching past chats",
+    "music": "seeing to the music",
     "set_timer": "setting a timer", "list_timers": "checking the timers", "cancel_timer": "cancelling a timer",
     **{t: "looking at routines" for t in ("list_routines", "routine_options", "create_routine", "change_routine", "delete_routine")},
     "homelab_actions": "checking the homelab", "homelab_run": "working on the homelab",

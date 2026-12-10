@@ -407,8 +407,8 @@ DISMISSALS = re.compile(r"\b(shut up|be quiet|keep quiet|quiet now|stop (talking
 #: Follow-ups heard in a row without the wake word: after this many the speaker waits for its name again.
 #: 10 Dec: 3, was 2 ("play", "play more music", then the agent's question was asked with the mic closed).
 MAX_FOLLOWUPS = 3
-#: 10 Dec: the speaker asked something ("Whose Spotify: Greg's or Béré's?") and the answer came as speech with no
-#: words made of it ("Greg's", twice): it says it did not catch that and listens once more, the question still
+#: 10 Dec: the speaker asked something ("Whose Spotify: Alex's or Robin's?") and the answer came as speech with no
+#: words made of it ("Alex's", twice): it says it did not catch that and listens once more, the question still
 #: open. Once per question, and only this soon after it. speaker -> the question (when asked) already said sorry for.
 UNCLEAR_ANSWER_S = 20.0
 _sorry_for: dict = {}
@@ -671,6 +671,7 @@ def short_tools(definition: Mapping[str, Any]) -> list:
     out.append("timers")
     out.append("routines")                     # 6 Dec, gateway/routines.py: its tools say what they are
     out.append("what happened to the last requests")    # 6 Dec, recent_requests (gateway/request_record.py)
+    out.append("music from Spotify")                    # 10 Dec, the music tool (gateway/agent_music.py)
     cal = (definition or {}).get("calendar") or {}
     if isinstance(cal, Mapping) and cal.get("enabled"):
         out.append("reading the calendar")

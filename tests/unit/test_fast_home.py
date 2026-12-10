@@ -1054,7 +1054,15 @@ def test_the_plugin_tool_and_its_wiring(monkeypatch, tmp_path):
     assert set(hooks) == {"post_gateway_admission", "pre_llm_call", "post_tool_call", "transform_llm_output",
                           "post_llm_call"}
     assert set(tools) == {"undo_quick_command", "set_timer", "list_timers", "cancel_timer", "list_routines",
-                          "routine_options", "create_routine", "change_routine", "delete_routine", "recent_requests"}
+                          "routine_options", "create_routine", "change_routine", "delete_routine", "recent_requests",
+                          "music"}
+    # 10 Dec, the music tool: only its own arguments go out, each short; no answer is never "playing"
+    sent = []
+    monkeypatch.setattr(p, "_post", lambda body, timeout=4.0, conf=None: sent.append((body, timeout)) or {"done": True, "said": "Playing."})
+    assert json.loads(p.music({"action": "play", "what": "x" * 500, "level": 30, "token": "nope", "by": None}))["done"]
+    assert sent == [({"op": "music", "action": "play", "what": "x" * 200, "level": 30}, p.MUSIC_TIMEOUT)]
+    monkeypatch.setattr(p, "_post", lambda body, timeout=4.0, conf=None: {})
+    assert json.loads(p.music({"action": "play"}))["done"] is False
     off = _plugin(monkeypatch, tmp_path, conf=False)
     assert asyncio.run(off.admitted(text="hall off", source={})) is None
 

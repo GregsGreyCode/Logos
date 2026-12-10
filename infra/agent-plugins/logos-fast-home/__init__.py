@@ -75,6 +75,7 @@ HOME = os.environ.get("HERMES_HOME", "/opt/data")
 TOKEN_ENV, URL_ENV, AGENT_ENV = "LOGOS_FAST_HOME_TOKEN", "LOGOS_FAST_HOME_URL", "LOGOS_AGENT_NAME"
 MAX_TEXT = 300
 TRY_TIMEOUT = 4.0
+MUSIC_TIMEOUT = 20.0          # Spotify is asked more than once (look it up, wake the speaker, start it)
 KEEP_S = 600.0
 WAIT_TIMEOUT = 35.0
 
@@ -237,6 +238,30 @@ RECENT_REQUESTS = {
         "additionalProperties": False},
 }
 PERIODS = ("yesterday", "today", "week")
+
+MUSIC = {
+    "name": "music",
+    "description": (
+        "The household's music, from the Spotify accounts people here have connected, on the household's music "
+        "speaker. Use it for any request about music: never offer a scene or the lights for one. action 'play': "
+        "start music. `what` is what to look for as they said it ('kind of blue', 'jazz'); `kind` narrows it "
+        "(song, album, artist, playlist, my_playlist for one of their own, liked for their liked songs, any for "
+        "just some music); `by` is the artist of a song or album; `whose` is the first name of the person whose "
+        "Spotify to use, when they said or you know who is asking. 'pause', 'resume', 'next', 'previous': for what "
+        "plays now. 'volume' with `level` 0 to 100: the music's volume. 'now': what plays or is paused, on which "
+        "speaker, from whose Spotify. 'speakers': the speakers Spotify offers now and which one the household's "
+        "music plays on; use it when music will not start. The answer's `tell` says what to say. When it says "
+        "nothing was done, say so: never say music is playing unless the answer has done true."),
+    "parameters": {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["now", "play", "pause", "resume", "next", "previous", "volume", "speakers"]},
+        "what": {"type": "string", "description": "For play: the song, album, artist or playlist, as they said it."},
+        "kind": {"type": "string", "enum": ["song", "album", "artist", "playlist", "my_playlist", "liked", "any"]},
+        "by": {"type": "string", "description": "For play: the artist of the song or album, when they named one."},
+        "whose": {"type": "string", "description": "For play: the first name of the person whose Spotify to use."},
+        "level": {"type": "integer", "minimum": 0, "maximum": 100, "description": "For volume."}},
+        "required": ["action"], "additionalProperties": False},
+}
+MUSIC_ARGS = ("action", "what", "kind", "by", "whose", "level")
 
 
 def settings() -> dict:
@@ -570,6 +595,17 @@ def recent_requests(args, **_kw) -> str:
     return json.dumps(out)
 
 
+def music(args, **_kw) -> str:
+    # Only the tool's own arguments go out, each short: nothing else of what the model wrote reaches Logos.
+    sent = {k: (v if isinstance(v, int) and not isinstance(v, bool) else str(v)[:200])
+            for k, v in (args or {}).items() if k in MUSIC_ARGS and v is not None}
+    out = _post({"op": "music", **sent}, timeout=MUSIC_TIMEOUT)
+    if not out:
+        return json.dumps({"done": False, "tell": "Logos did not answer, so nothing about the music was done. Say "
+                                                  "so; do not say music is playing."})
+    return json.dumps(out)
+
+
 # ── "Done by Logos" on a chat reply Logos gave ───────────────────────────────────────────────
 
 def _plain(text) -> str:
@@ -710,6 +746,7 @@ def register(ctx):
                           check_fn=available, emoji="🔁")
     ctx.register_tool(name="recent_requests", toolset="logos_timers", schema=RECENT_REQUESTS, handler=recent_requests,
                       check_fn=available, emoji="🧾")
+    ctx.register_tool(name="music", toolset="logos_timers", schema=MUSIC, handler=music, check_fn=available, emoji="🎵")
     cls = _find_adapter_class()
     if cls is not None:
         patch(cls)

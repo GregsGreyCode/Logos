@@ -103,6 +103,27 @@ Only the whole request, as with the other quick commands. "Play the news", "play
 "put on", "mets", "lance", "passe" the words must say it is music ("some …", "du …", "the album …", "… on
 Spotify"): "put on the lamp" stays a quick command for the lights, which are tried first.
 
+## From an agent (10 Dec)
+
+The words above are done by Logos without the agent. Anything they miss at the speaker, and any chat, reaches an
+agent, which before had no way to play anything ("play" after a pause was answered with the offer of a scene). Every
+agent now has one tool, `music` (plugin `logos-fast-home`, `op: music` on its one path; `gateway/agent_music.py`):
+
+| action | what it does |
+| --- | --- |
+| `play` (`what`, `kind`, `by`, `whose`) | starts music on the household's speaker, as "play …" at the speaker does |
+| `pause`, `resume`, `next`, `previous` | for what plays now |
+| `volume` (`level` 0 to 100) | the music's volume |
+| `now` | what plays or is paused, on which speaker, from whose Spotify |
+| `speakers` | the speakers Spotify offers now, and whether the household's one is asleep |
+
+It uses the same functions, people and speaker as the speaker's own words: the accounts connected in the agent's
+household. Whose Spotify plays: the person named, else the agent's own person, else the only account connected, else
+the one that plays or is paused now; otherwise nothing plays and the agent is told to ask whose. Nothing of a login
+is in an answer, and the speaker is not chosen here (Settings › Spotify, or a person's own agent's `spotify_setup`).
+A short speaker turn keeps the tool (`gateway/model_guard.py` `SPEAKER_TOOLS`). Tested in
+`tests/unit/test_agent_music.py`.
+
 ## On Home: the Music widget
 
 Home › **Edit** › **Add** › **Music** (8 Dec; `gateway/spotify_api.py` `music_now`, kind `music` in

@@ -79,7 +79,7 @@ def test_a_turn_that_thinks_or_the_switch_off_keeps_the_whole_prompt():
 def test_the_short_prompt_starts_with_the_mark_and_says_what_it_can_do():
     head = vc.short_head(HOME, "household", now=datetime(2026, 12, 5, 19, 30))
     assert head.startswith(vc.SHORT_MARK)
-    assert "the lights, scenes, switches and plugs, the robot vacuum, the shared lists, timers, routines, what happened to the last requests and " \
+    assert "the lights, scenes, switches and plugs, the robot vacuum, the shared lists, timers, routines, what happened to the last requests, music from Spotify and " \
            "reading the calendar" in head
     assert "You are Home" in head and "Saturday 5 December 2026, 19:30" in head
     assert f"reply with exactly {vc.NEED_MORE} and nothing else" in head
@@ -89,13 +89,13 @@ def test_the_short_prompt_starts_with_the_mark_and_says_what_it_can_do():
 def test_the_short_prompt_names_only_what_this_agent_has():
     head = vc.short_head({"name": "juno", "role": "person", "web": {"enabled": True}}, "juno",
                          now=datetime(2026, 12, 5, 9, 0))
-    assert ": timers, routines, what happened to the last requests and the weather." in head and "lights" not in head.split(".")[0] and "You are juno" in head
+    assert ": timers, routines, what happened to the last requests, music from Spotify and the weather." in head and "lights" not in head.split(".")[0] and "You are juno" in head
     head = vc.short_head({"name": "household", "role": "household", "web": {"enabled": True}}, "household")
     assert "weather" not in head.split(".")[0]                  # a household agent that does not reach the reader
     head = vc.short_head({"name": "household", "role": "household", "changes": {"enabled": True}}, "household")
     assert "the weather" in head.split(".")[0]                  # 9 Dec: with the reader (for the changes) it has the weather
     lights = vc.short_head({"house": {"enabled": True}}, "x").split(".")[0]
-    assert lights.endswith(": the lights, scenes, timers, routines and what happened to the last requests")   # the house's default domains
+    assert lights.endswith(": the lights, scenes, timers, routines, what happened to the last requests and music from Spotify")   # the house's default domains
 
 
 def test_the_guard_and_the_speaker_agree_on_the_mark():

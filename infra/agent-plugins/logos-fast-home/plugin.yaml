@@ -1,7 +1,7 @@
 name: logos-fast-home
 label: Logos quick commands for the lights, and timers
 kind: standalone
-version: 1.5.0
+version: 1.6.0
 description: >
   "Kitchen lights off" is done at once, without the model: each short chat message goes to Logos first,
   which switches the lights with this agent's own house permissions and answers in a few words. Home
@@ -13,7 +13,8 @@ description: >
   a timer, a line said, a scene, lights, a list item, a request for the agent): tools list_routines,
   routine_options, create_routine, change_routine, delete_routine. Tool recent_requests: what handled the last
   requests and why one was not answered, or with a period a count of what went wrong (fixed words, never what was
-  said). A chat reply Logos gave itself is
+  said). Tool music: play, pause, resume, next, previous, the volume, what plays and the speakers, from the
+  Spotify accounts connected in the household. A chat reply Logos gave itself is
   marked for the Logos chat's "Done by Logos".
 author: Logos
 provides_hooks: [post_gateway_admission, pre_llm_call, post_tool_call, transform_llm_output, post_llm_call]
@@ -28,3 +29,4 @@ provides_tools:
   - change_routine
   - delete_routine
   - recent_requests
+  - music
