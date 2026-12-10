@@ -22,6 +22,7 @@ and a reaction on anything not in it is left alone. A reaction taken away again 
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -293,6 +294,11 @@ def patch(cls) -> None:
         await _record(chat_id, event_id, (msg_content or {}).get("body"))
         return event_id
 
+    # 10 Dec: an answer written as it comes, inside a conversation, came as its first words and then the rest as more
+    # messages. hermes looks at what edit_message takes before each edit and, seeing one that takes anything (**kwargs),
+    # passed it the conversation's details (metadata=), which hermes's own edit_message does not take: every edit failed
+    # and hermes sent the rest as new messages. wraps() makes this one look like the one it stands in for.
+    @functools.wraps(edit_message)
     async def _edit_message(self, chat_id, message_id, content, *args, **kwargs):
         result = await edit_message(self, chat_id, message_id, content, *args, **kwargs)
         if getattr(result, "success", False):

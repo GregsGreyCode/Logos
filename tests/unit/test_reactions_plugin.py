@@ -103,6 +103,32 @@ def test_what_the_agent_sends_and_edits_is_remembered(rx):
     assert rx.sent.lookup(ROOM, eid) == "the finished answer"
 
 
+def test_an_edit_inside_a_conversation_is_not_handed_what_hermes_does_not_take(rx):
+    """10 Dec: an answer written as it comes, in a conversation: every edit failed ("unexpected keyword argument
+    'metadata'") and the answer came as its first words, then the rest as new messages."""
+    import inspect
+    cls = adapter_class()
+    a, eid = sent_reply(rx, cls, "first words")
+    # As hermes's stream consumer does it: the conversation's details go along only if edit_message takes them.
+    kwargs = dict(chat_id=ROOM, message_id=eid, content="the finished answer", finalize=False)
+    params = inspect.signature(a.edit_message).parameters
+    if "metadata" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        kwargs["metadata"] = {"thread_id": "$root"}
+    assert run(a.edit_message(**kwargs)).success
+    assert rx.sent.lookup(ROOM, eid) == "the finished answer"
+
+    cls2 = adapter_class()                      # a hermes whose edit_message does take them: they still arrive
+
+    async def edit_message(self, chat_id, message_id, content, *, finalize=False, metadata=None):
+        self.got = metadata
+        return types.SimpleNamespace(success=True)
+    cls2.edit_message = edit_message
+    b, eid = sent_reply(rx, cls2, "first words")
+    assert "metadata" in inspect.signature(b.edit_message).parameters
+    run(b.edit_message(ROOM, eid, "more", metadata={"thread_id": "$root"}))
+    assert b.got == {"thread_id": "$root"}
+
+
 def test_a_thumbs_up_is_told_at_the_next_turn_and_not_answered(rx):
     cls = adapter_class()
     a, eid = sent_reply(rx, cls)
