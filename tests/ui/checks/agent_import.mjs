@@ -38,7 +38,8 @@ async function standIn(page, { fresh }) {
             { name: 'vault', what: 'The photos and documents sent to it', result: '212 added, 3 here already' }] } };
       }
       return json(200, { username: 'gary', can: !(job && job.state === 'running'), why_not: null, fresh, has: { conversations: fresh ? 0 : 12, brain_commits: fresh ? 0 : 40 },
-        keep_days: 30, max_bytes: 1e11, upload: got.uploads.length ? { id: 'a'.repeat(16), bytes: 28 } : null, job, copies: [] });
+        keep_days: 30, max_bytes: 1e11, upload: got.uploads.length ? { id: 'a'.repeat(16), bytes: 28 } : null, job,
+        copies: job && job.state === 'done' ? [{ id: 'c'.repeat(16), made: NOW, delete_after: NOW + 30 * 86400, bytes: 52000000, why: 'import' }] : [] });
     }
     if (path.endsWith('/imports')) { got.uploads.push({ bytes: (req.postDataBuffer() || Buffer.alloc(0)).length, type: req.headers()['content-type'] }); return json(201, { ok: true, upload: { id: 'a'.repeat(16), bytes: 28, sent: NOW } }); }
     const body = req.postDataJSON();
@@ -67,6 +68,7 @@ let got = await standIn(page, { fresh: false });
 await page.goto(`${BASE}/#/settings/account`); await page.waitForTimeout(2500);
 const row = page.locator('.acc-import');
 ok(await row.isVisible() && /Agent from another Logos/.test(await row.textContent()), 'Settings › Your account: a row to bring in an agent file');
+ok(!await page.locator('.acc-copies').isVisible(), 'no copy is kept yet: no row for the copies');
 ok(await page.evaluate(() => {
   const a = document.querySelector('.acc-export'), b = document.querySelector('.acc-import');
   return !!a && !!b && a.nextElementSibling === b;
@@ -124,6 +126,7 @@ ok(/A copy of the agent as it was is kept until/.test(await dlg.locator('.ai-cop
 await page.screenshot({ path: `${OUT}/desk/agent-import-done.png` });
 await dlg.getByRole('button', { name: 'Close' }).click(); await page.waitForTimeout(300);
 ok(await page.getByRole('dialog', { name: 'Bring in an agent file' }).count() === 0, 'the sheet closes');
+ok(await page.locator('.acc-copies').isVisible() && (await page.locator('.acc-copies .st-pick-value').textContent()).trim() === '1', 'and the copy that was kept has its row now (agent_copies.mjs)');
 await page.close();
 
 // A phone, and a new agent: no extra question.

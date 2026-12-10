@@ -318,6 +318,114 @@ def test_putting_the_agent_back_as_it_was(world):
     assert [a[1] for a in world.audit] == ["agent_import_put_back_started", "agent_import_put_back_done"]
 
 
+def a_copy(world, username="ann", copy=COPY, made=1_800_000_000):
+    d = ai.copies_folder(world.env) / username / copy
+    d.mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps({"id": copy, "made": made, "delete_after": 4_000_000_000, "bytes": 10, "why": "import", "complete": True}))
+    (d / "home.tar").write_bytes(b"the agent as it was")
+    return d
+
+
+def test_a_copy_is_deleted_by_its_person_or_whoever_manages_logos(world):
+    other = "d" * 16
+    d, d2 = a_copy(world), a_copy(world, copy=other, made=1_800_000_100)
+
+    async def steps(call, settle):
+        r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{COPY}", csrf=False)
+        assert r.status == 403                                              # a change needs the CSRF token
+        for who, target in ((BOB, "ann"), (TOM, "ann"), (ANN, "bob"), (BOB, "nobody")):
+            r, out = await call(who, "DELETE", f"/api/v2/people/{target}/imports/copies/{COPY}")
+            assert r.status == 403, (who["username"], target)               # not a household admin either
+        r, out = await call(GARY, "DELETE", f"/api/v2/people/gary/imports/copies/{COPY}")
+        assert r.status == 404                                              # a copy is its person's, by its id alone never
+        for bad in ("..%2F..%2Fx", "0123456789abcdef", ".", f"..%2Fann%2F{COPY}"):
+            r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{bad}")
+            assert r.status == 404, bad
+        assert d.is_dir() and d2.is_dir() and world.audit == []
+        r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{COPY}")
+        assert r.status == 200 and out == {"ok": True} and not d.exists() and d2.is_dir()
+        r, out = await call(ANN, "GET", "/api/v2/people/ann/imports")
+        assert [c["id"] for c in out["copies"]] == [other]
+        r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{COPY}")
+        assert r.status == 404                                              # once
+        r, out = await call(ANN, "POST", f"/api/v2/people/ann/imports/copies/{COPY}/restore")
+        assert r.status == 404                                              # and it cannot be put back any more
+        r, out = await call(GARY, "DELETE", f"/api/v2/people/ann/imports/copies/{other}")
+        assert r.status == 200 and not d2.parent.exists()                   # the last one takes their folder of copies along
+    run(world, steps)
+    assert [(a[0], a[1], a[2]["metadata"]) for a in world.audit] == [
+        ("u-ann", "agent_import_copy_deleted", {"username": "ann", "copy": COPY}),
+        ("u-gary", "agent_import_copy_deleted", {"username": "ann", "copy": other})]
+    assert world.im.asked == []
+
+
+def test_no_copy_is_deleted_while_something_is_done_for_them(world):
+    d = a_copy(world)
+
+    class Held(FakeImporter):
+        def put_back(self, username, copy_id, by="", progress=None):
+            self.hold.wait(5)
+            return super().put_back(username, copy_id, by, progress)
+    world.im = Held(world.env)
+    world.im.hold = threading.Event()
+
+    async def steps(call, settle):
+        r, out = await call(ANN, "POST", f"/api/v2/people/ann/imports/copies/{COPY}/restore")
+        assert r.status == 202
+        r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{COPY}")
+        assert r.status == 409 and out["error"] == "busy" and d.is_dir()    # not from under the put back
+        world.im.hold.set()
+        await settle("ann")
+        r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{COPY}")
+        assert r.status == 200 and not d.exists()
+    run(world, steps)
+    assert [a[1] for a in world.audit] == ["agent_import_put_back_started", "agent_import_put_back_done", "agent_import_copy_deleted"]
+
+
+def test_while_bringing_in_is_off_copies_are_neither_listed_put_back_nor_deleted(world):
+    d = a_copy(world)
+    world.im = None                                                         # as without LOGOS_AGENT_IMPORT=1
+
+    async def steps(call, settle):
+        seen = []
+        for method, path in (("GET", "/api/v2/people/ann/imports"), ("POST", f"/api/v2/people/ann/imports/copies/{COPY}/restore"),
+                             ("DELETE", f"/api/v2/people/ann/imports/copies/{COPY}")):
+            r, out = await call(ANN, method, path)
+            seen.append(r.status)
+            assert "copies" not in (out if isinstance(out, dict) else {})
+        return seen
+    assert run(world, steps) == [503, 404, 404]
+    assert d.is_dir() and world.audit == []
+
+
+def test_the_switch_is_the_environment(monkeypatch):
+    app = {"sandbox_backend": None}
+    monkeypatch.delenv("LOGOS_AGENT_IMPORT", raising=False)
+    assert api._importer(app) is None
+    monkeypatch.setenv("LOGOS_AGENT_IMPORT", "0")
+    assert api._importer(app) is None
+
+
+def test_what_exporting_and_bringing_in_write_shows_in_admin_actions():
+    """People › Admin actions lists only the actions named in AUDIT_ACTIONS, and the page has words for each."""
+    import re
+    from pathlib import Path
+    from gateway import people as pp
+    root = Path(api.__file__).parent
+    written = set()
+    for name in ("agent_export_api.py", "agent_import_api.py"):
+        src = (root / name).read_text()
+        written |= set(re.findall(r'"(agent_(?:export|import)_[a-z_]+)"', src))
+    kinds = set(re.findall(r'_start\(request, user, "([a-z_]+)"', (root / "agent_import_api.py").read_text()))
+    written |= {f"agent_{k}_{end}" for k in kinds for end in ("started", "done", "failed")}
+    assert {"agent_export_started", "agent_export_downloaded", "agent_export_deleted", "agent_import_started", "agent_import_done",
+            "agent_import_failed", "agent_import_put_back_started", "agent_import_put_back_done", "agent_import_put_back_failed",
+            "agent_import_copy_deleted"} <= written
+    assert written <= set(pp.AUDIT_ACTIONS), sorted(written - set(pp.AUDIT_ACTIONS))
+    page = (root / "ui" / "people.js").read_text()
+    assert not [a for a in sorted(written) if not re.search(rf"\b{a}: '", page)]
+
+
 def test_sending_opening_and_starting_are_rate_limited(world):
     async def steps(call, settle):
         sent = []

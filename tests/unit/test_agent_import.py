@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import tarfile
@@ -575,6 +576,82 @@ def test_when_putting_back_fails_too_the_copy_is_kept_and_named(here, sent):
         here.im.apply("annie", sent.id, PASS, ["brain", "vault"])
     copy = ai.copies(here.env, "annie")[0]
     assert e.value.code == "rolled_back_partly" and copy["id"] in str(e.value) and "the agent" in str(e.value)
+
+
+def test_lists_that_cannot_be_written_leave_nothing_to_put_back(here, sent):
+    """A folder where the lists file is written first: the write fails before anything of theirs changed, so the
+    way back has nothing to do (it used to run into the same folder, and say the agent was only partly put back)."""
+    lists = here.vols["logos-lists"]
+    (lists / ".annie.import").mkdir()
+    before = tree(here.root)
+    with pytest.raises(ai.Refused) as e:
+        here.im.apply("annie", sent.id, PASS, ["skills", "calendar", "lists"])
+    assert e.value.code == "rolled_back" and "Their lists could not be put back. Nothing was brought in: the agent is as it was." in str(e.value)
+    skip = ("people/imports/", "cal/collections/.git/")
+    same = lambda t: {k: v for k, v in t.items() if not k.startswith(skip)}       # noqa: E731
+    assert same(tree(here.root)) == same(before)                                # the skills and the events went back too
+    assert (lists / ".annie.import").is_dir() and not list((lists / ".annie.import").iterdir())
+    undone = [c for c in here.rt.runner.calls if "-c" in c and "lists-old.json" in c[c.index("-c") + 1]]
+    assert undone == [] and ai.copies(here.env, "annie") == []                  # no second run into the same folder
+    (lists / ".annie.import").rmdir()
+    assert here.im.apply("annie", sent.id, PASS, ["lists"])["parts"][0]["result"] == "1 added, 1 here already"
+
+
+def test_lists_are_put_back_when_it_is_not_known_how_the_write_ended(here, sent):
+    """The run itself breaking (not the script saying no) may have been after the file was moved: then the file as
+    it was is written again, which is right either way."""
+    lists = here.vols["logos-lists"] / "annie.json"
+    was = lists.read_text()
+    run = here.rt.runner.run
+
+    def breaks_after(argv, **k):
+        out = run(argv, **k)
+        if "-c" in argv and "lists-new.json" in argv[argv.index("-c") + 1]:
+            assert "Books" in lists.read_text()
+            raise OSError("the run broke")
+        return out
+    here.rt.runner.run = breaks_after
+    with pytest.raises(ai.Refused) as e:
+        here.im.apply("annie", sent.id, PASS, ["lists"])
+    assert e.value.code == "rolled_back" and lists.read_text() == was
+
+
+@pytest.mark.parametrize("in_the_way", [".annie.import", "annie.json"])
+def test_the_lists_helper_says_no_when_a_folder_is_where_a_file_goes(here, tmp_path, in_the_way):
+    """``cp`` and ``mv`` put a file INSIDE a folder of the name they were given and call that done."""
+    lists, work = here.vols["logos-lists"], tmp_path / "in"
+    put(work, {"lists-new.json": '{"lists": ["new"]}'})
+    (lists / "annie.json").unlink()
+    (lists / in_the_way).mkdir()
+    put(lists / in_the_way, {"theirs": "as it was"})
+    mounts = ["-v", "logos-lists:/x-lists", "-v", f"{work}:/x-in:ro"]
+    for file in ("lists-new.json", None):                                       # writing, and taking the file away
+        p = here.rt.runner.run(here.im._helper(mounts, ai._lists_script("annie", file)))
+        assert p.returncode != 0 and "a folder is in the way" in p.stderr
+        assert sorted(x.name for x in lists.iterdir()) == sorted([in_the_way, "bob.json"])
+        assert [x.name for x in (lists / in_the_way).iterdir()] == ["theirs"]
+    shutil.rmtree(lists / in_the_way)
+    assert here.rt.runner.run(here.im._helper(mounts, ai._lists_script("annie", "lists-new.json"))).returncode == 0
+    assert (lists / "annie.json").read_text() == '{"lists": ["new"]}' and oct((lists / "annie.json").stat().st_mode & 0o777) == "0o600"
+    assert sorted(x.name for x in lists.iterdir()) == ["annie.json", "bob.json"]    # nothing left beside it
+    assert here.rt.runner.run(here.im._helper(mounts, ai._lists_script("annie", None))).returncode == 0 and not (lists / "annie.json").exists()
+
+
+def test_a_copy_can_be_deleted_before_its_thirty_days(here, sent):
+    first = here.im.apply("annie", sent.id, PASS, ["skills"])["copy"]["id"]
+    here.clock["now"] += 60
+    second = here.im.put_back("annie", first)["copy"]["id"]
+    d = ai.copies_folder(here.env) / "annie"
+    for bad in ("0123456789abcdef", "../annie", "", ".", f"../annie/{first}"):
+        assert ai.delete_copy(here.env, "annie", bad) is False
+    assert ai.delete_copy(here.env, "bob", first) is False                      # a copy is its person's
+    assert [c["id"] for c in ai.copies(here.env, "annie")] == [second, first]
+    assert ai.delete_copy(here.env, "annie", first) is True and [c["id"] for c in ai.copies(here.env, "annie")] == [second]
+    assert [p.name for p in d.iterdir()] == [second] and ai.delete_copy(here.env, "annie", first) is False
+    with pytest.raises(ai.Refused) as e:
+        here.im.put_back("annie", first)                                        # and cannot be put back any more
+    assert e.value.code == "no_copy"
+    assert ai.delete_copy(here.env, "annie", second) is True and not d.exists()
 
 
 def test_the_copy_can_be_put_back_later(here, sent):

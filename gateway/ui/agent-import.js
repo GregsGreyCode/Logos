@@ -1,9 +1,11 @@
 // Bring in an agent file (10 Dec; gateway/agent_import_api.py, docs/agent-export.md): the file made with Export on
 // another Logos, put into a person's own agent here.
 //
-// ONE thing is exported, for Settings › Your account and for the set-up walkthrough alike:
+// TWO things are exported, each a settings row (setting.js setRow), for Settings › Your account and for the set-up
+// walkthrough alike:
 //
-//     importRow(state, { fresh = false, username, name, onDone } = {})  ->  a settings row (setting.js setRow)
+//     importRow(state, { fresh = false, username, name, onDone } = {})
+//     copiesRow(state, { username, name } = {})       the copies kept of the agent as it was (at the end of this file)
 //
 //   state      the app's state: state.me.username is whose agent, unless `username` says otherwise
 //   fresh      the caller's own words for the row: true in set-up ("Bring your agent"), false in Settings. It only
@@ -23,6 +25,7 @@ import { setRow, valueButton, toggle } from './setting.js';
 
 const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
 const day = (t) => new Date(t * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+const COPIES_CHANGED = 'logos:agent-copies';
 
 function importSheet({ username, title, onDone }) {
   const base = `/api/v2/people/${encodeURIComponent(username)}/imports`;
@@ -127,6 +130,7 @@ function importSheet({ username, title, onDone }) {
       h('ul', { class: 'plain-list ai-results' }, (res.parts || []).map((p) => h('li', {}, h('strong', {}, p.what || p.name), h('span', { class: 'when' }, ` ${p.result}`)))),
       (res.notes || []).map((n) => h('p', { class: 'notice' }, n)),
       copy.delete_after ? h('p', { class: 'when ai-copy' }, `A copy of the agent as it was is kept until ${day(copy.delete_after)}.`) : null));
+    if (job.kind === 'import') window.dispatchEvent(new CustomEvent(COPIES_CHANGED, { detail: username }));     // a copy was kept: its row counts again
     if (onDone && job.kind === 'import') onDone(res);
   }
 
@@ -160,5 +164,107 @@ export function importRow(state, { fresh = false, username = null, name = '', on
   row.hidden = true;
   getJSON(`/api/v2/people/${encodeURIComponent(who)}/imports`)
     .then((d) => { row.hidden = !(d.can || d.job || d.upload); }).catch(() => {});
+  return row;
+}
+
+// The copies kept (10 Dec): before an import replaces anything, and before a copy is put back, the agent as it is
+// then is copied and kept for 30 days. One row, hidden while there is none (and while bringing in is switched off:
+// the server answers no then), whose button opens one sheet: each copy with when it was made, its size and when it
+// goes, Put back (asked once: the agent stops, and what it has now is copied first) and Delete (pressed twice).
+const moment = (t) => new Date(t * 1000).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const WHY = { import: 'Before an import', 'put back': 'Before a copy was put back' };
+
+function copiesSheet({ username, title, onClose }) {
+  const base = `/api/v2/people/${encodeURIComponent(username)}/imports`;
+  const body = h('div', { class: 'ai-body ai-copies stack' }, h('p', { class: 'when' }, 'Loading…'));
+  const note = h('p', { class: 'when ai-note', role: 'status' });
+  let alive = true, timer = null;
+  let KEEP = 30;              // days, as the server says
+  let asked = null;           // the copy this sheet asked to put back: its job's end is shown here, an older one's is not
+
+  function list(copies) {
+    if (!copies.length) return h('p', { class: 'when ai-none' }, 'No copies are kept.');
+    return h('ul', { class: 'plain-list ax-list ai-copy-list', 'aria-label': 'Kept copies' }, copies.map((c) => h('li', { class: 'ax-file ai-kept' },
+      h('div', { class: 'ax-file-what' }, h('strong', {}, `${moment(c.made)} · ${size(c.bytes || 0)}`),
+        h('span', { class: 'when' }, `${WHY[c.why] ? `${WHY[c.why]}. ` : ''}Deleted on ${day(c.delete_after)}.`)),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'btn ai-back', onclick: async (ev) => {
+          const yes = await ask({ title: 'Put this copy back?', cls: 'ai-back-sure', danger: true, yes: 'Put back',
+            text: `The agent stops while this runs: a reply in progress is lost. What it has now is copied first and kept for ${KEEP} days.` });
+          if (!yes) return;
+          ev.target.disabled = true; note.textContent = '';
+          const r = await api(`${base}/copies/${c.id}/restore`, { method: 'POST' }).catch(() => null);
+          const out = r ? await r.json().catch(() => ({})) : {};
+          if (!r || !r.ok) { note.textContent = out.message || 'That did not work.'; ev.target.disabled = false; if (r && r.status === 404) load(); return; }
+          asked = c;
+          load();
+        } }, 'Put back'),
+        h('button', { type: 'button', class: 'btn quiet ai-forget', onclick: async (ev) => {
+          if (ev.target.dataset.armed !== '1') { ev.target.dataset.armed = '1'; ev.target.textContent = 'Press again to delete'; return; }
+          const r = await api(`${base}/copies/${c.id}`, { method: 'DELETE' }).catch(() => null);
+          const out = r && !r.ok ? await r.json().catch(() => ({})) : {};
+          note.textContent = r && r.ok ? 'Deleted.' : (out.message || 'Could not delete it.');
+          load();
+        } }, 'Delete')))));
+  }
+
+  function draw(d) {
+    const job = d.job || {};
+    KEEP = d.keep_days || KEEP;
+    const parts = [];
+    if (job.state === 'running') {
+      parts.push(h('section', { class: 'ai-running', 'aria-label': 'Working', 'aria-live': 'polite' },
+        h('h3', {}, job.kind === 'import_put_back' ? 'Putting the agent back…' : 'Bringing a file in…'), h('p', {}, job.label || 'Working')));
+    } else {
+      if (asked && job.kind === 'import_put_back' && job.state === 'failed') {
+        parts.push(h('p', { class: 'notice ai-failed', role: 'alert' }, job.error || 'The copy could not be put back.'));
+      }
+      if (asked && job.kind === 'import_put_back' && job.state === 'done') {
+        const kept = (job.result || {}).copy || {};
+        parts.push(h('section', { class: 'ai-done', 'aria-label': 'Done', role: 'status' }, h('h3', {}, 'Done'),
+          h('p', {}, `The agent is as it was on ${moment(asked.made)}.`),
+          ((job.result || {}).notes || []).map((n) => h('p', { class: 'notice' }, n)),
+          kept.delete_after ? h('p', { class: 'when ai-copy' }, `What it had just before is kept until ${day(kept.delete_after)}.`) : null));
+      }
+      parts.push(list(d.copies || []));
+    }
+    parts.push(note);
+    body.replaceChildren(...parts.flat().filter(Boolean));
+  }
+
+  async function load() {
+    clearTimeout(timer);
+    let d;
+    try { d = await getJSON(base); } catch (e) {
+      body.replaceChildren(h('p', { class: 'notice' }, e.status === 403 ? 'Only they, or whoever manages Logos, can see the copies of their agent.' : 'Could not load this.'));
+      return;
+    }
+    if (!alive) return;
+    draw(d);
+    if ((d.job || {}).state === 'running') timer = setTimeout(() => { if (alive) load(); }, 2000);
+  }
+
+  const close = sheet({ title, body, onClose: () => { alive = false; clearTimeout(timer); if (onClose) onClose(); } });
+  load();
+  return close;
+}
+
+export function copiesRow(state, { username = null, name = '' } = {}) {
+  const who = username || state.me.username;
+  const mine = who === state.me.username;
+  const btn = valueButton({ value: '', label: 'Kept copies', cls: 'acc-copies-pick',
+    onOpen: () => copiesSheet({ username: who, title: mine ? 'Kept copies of your agent' : `Kept copies of ${name || who}’s agent`, onClose: look }) });
+  const row = setRow({ title: 'Kept copies', short: 'The agent as it was before an import.', cls: 'acc-copies', control: btn });
+  row.hidden = true;
+  function look() {
+    getJSON(`/api/v2/people/${encodeURIComponent(who)}/imports`).then((d) => {
+      const n = (d.copies || []).length;
+      btn.setValue(String(n));
+      row.hidden = !n && !((d.job || {}).kind === 'import_put_back' && d.job.state === 'running');
+    }).catch(() => { row.hidden = true; });
+  }
+  look();
+  const changed = (ev) => { if (!row.isConnected) window.removeEventListener(COPIES_CHANGED, changed); else if (ev.detail === who) look(); };
+  window.addEventListener(COPIES_CHANGED, changed);
   return row;
 }

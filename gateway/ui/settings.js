@@ -10,7 +10,7 @@ import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
 import { tabBarRow, sideBarRow } from './tab-bar-pick.js';
 import { reset as resetTips } from './tips.js';
-import { importRow } from './agent-import.js';
+import { importRow, copiesRow } from './agent-import.js';
 import * as tour from './setup-tour.js';
 import { updatesView } from './updates.js';
 import * as push from './push.js';
@@ -461,6 +461,7 @@ function account(state) {
     setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }),
     exportRow(state),
     importRow(state),         // 10 Dec: and a file made that way on another Logos, into your agent here
+    copiesRow(state),         // and the copies kept of your agent as it was before one (hidden while there is none)
     whoSeesWhatLink())];
 }
 

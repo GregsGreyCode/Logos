@@ -8,6 +8,7 @@
     POST   /api/v2/people/{username}/imports/{id}/apply  {passphrase, parts, replace}  put the chosen parts back (a job)
     DELETE /api/v2/people/{username}/imports/{id}                  forget the file
     POST   /api/v2/people/{username}/imports/copies/{copy}/restore the agent as it was before an import (a job)
+    DELETE /api/v2/people/{username}/imports/copies/{copy}         delete one copy now, before its 30 days are over
 
 **Who may**: as for exporting (:func:`agent_export_api._allowed`): the person themselves, for their own agent, and
 whoever manages Logos, for anyone's. Not a household admin.
@@ -287,6 +288,28 @@ async def handle_restore(request: web.Request) -> web.Response:
     return _start(request, user, "import_put_back", lambda progress: im.put_back(username, copy_id, by, progress), {"copy": copy_id})
 
 
+async def handle_delete_copy(request: web.Request) -> web.Response:
+    """One copy deleted now. Not while anything is being done for them: a copy being put back, or the one an import
+    would fall back on, is not taken from under it."""
+    from gateway import people_api
+    user = _allowed(request)
+    username = user["username"]
+    im = _importer(request.app)
+    copy_id = str(request.match_info["copy"])
+    if im is None or not any(c["id"] == copy_id for c in await asyncio.to_thread(ai.copies, im.env, username)):
+        raise web.HTTPNotFound(text='{"error":"not_found"}', content_type="application/json")
+    if _running(request.app, username):
+        return people_api._refuse("Something is being done for them just now; wait for it to finish.", 409, "busy")
+    # Set aside here, with no await since the look above: a put back that starts after this no longer finds it.
+    aside = ai.set_copy_aside(im.env, username, copy_id)
+    if aside is None:
+        raise web.HTTPNotFound(text='{"error":"not_found"}', content_type="application/json")
+    await asyncio.to_thread(ai.delete_aside, aside)
+    logger.info("agent import: a copy of %s's agent was deleted", username)
+    people_api._audit(request, "agent_import_copy_deleted", user, username=username, copy=copy_id)
+    return web.json_response({"ok": True})
+
+
 async def _startup(app: web.Application) -> None:
     """Each hour, delete the copies of more than 30 days ago and the files sent and never brought in."""
     async def loop() -> None:
@@ -314,4 +337,5 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/people/{username}/imports/{id}/apply", require_csrf(handle_apply))
     app.router.add_delete("/api/v2/people/{username}/imports/{id}", require_csrf(handle_forget))
     app.router.add_post("/api/v2/people/{username}/imports/copies/{copy}/restore", require_csrf(handle_restore))
+    app.router.add_delete("/api/v2/people/{username}/imports/copies/{copy}", require_csrf(handle_delete_copy))
     app.on_startup.append(_startup)

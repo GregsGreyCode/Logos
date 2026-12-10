@@ -27,6 +27,7 @@ const ACTIONS = {
   agent_import_started: 'started bringing an agent file into the agent of', agent_import_done: 'brought an agent file into the agent of',
   agent_import_failed: 'could not bring an agent file into the agent of', agent_import_put_back_started: 'started putting back, as before an import, the agent of',
   agent_import_put_back_done: 'put back, as before an import, the agent of', agent_import_put_back_failed: 'could not put back, as before an import, the agent of',
+  agent_import_copy_deleted: 'deleted a kept copy of the agent of',
   password_reset_link: 'made a password reset link for', password_reset_done: 'chose a new password',
   passkey_added: 'added fingerprint sign-in on a device', passkey_removed: 'removed fingerprint sign-in from a device',
   app_lock_on: 'turned the app lock on for a device', app_lock_off: 'turned the app lock off for a device',

@@ -3376,6 +3376,10 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 .ai-results { padding-left: 0; list-style: none; gap: 6px; }
 .ai-list { margin-top: 8px; }
 .ai-list .st-row { padding: 9px 0; border-top: 1px solid var(--line); }
+/* The copies kept (agent-import.js copiesRow): one under the other, each with its two buttons under its line. */
+.ai-copies .ai-copy-list { padding-left: 0; list-style: none; gap: 0; }
+.ai-copies .ai-kept { flex-direction: column; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.ai-copies .ai-kept:first-child { border-top: 0; padding-top: 0; }
 @media (max-width: 640px) {
   .pp-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .pp-table, .pp-table tbody { display: block; }

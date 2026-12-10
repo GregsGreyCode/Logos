@@ -191,6 +191,38 @@ def copies(env: Mapping[str, str], username: str) -> List[dict]:
     return sorted(out, key=lambda m: -float(m.get("made") or 0))
 
 
+def set_copy_aside(env: Mapping[str, str], username: str, copy_id: str) -> Optional[Path]:
+    """One rename, so that a copy is no longer one from this moment (:func:`copies` lists only folders named as an
+    id): where it is now, or None when there is no such copy. :func:`delete_aside` deletes it."""
+    d = _dir(copies_folder(env), username)
+    if not ax.ID_RE.match(copy_id or "") or not any(c["id"] == copy_id for c in copies(env, username)):
+        return None
+    aside = d / f".gone-{copy_id}"
+    try:
+        os.rename(d / copy_id, aside)
+    except OSError:
+        return None
+    return aside
+
+
+def delete_aside(aside: Path) -> None:
+    """What :func:`set_copy_aside` set aside, deleted, with their folder of copies when it was the last."""
+    shutil.rmtree(aside, ignore_errors=True)
+    try:
+        aside.parent.rmdir()
+    except OSError:
+        pass
+
+
+def delete_copy(env: Mapping[str, str], username: str, copy_id: str) -> bool:
+    """Delete one copy now, before its 30 days are over. False when there is no such copy."""
+    aside = set_copy_aside(env, username, copy_id)
+    if aside is None:
+        return False
+    delete_aside(aside)
+    return True
+
+
 def sweep(env: Mapping[str, str], now: Optional[float] = None) -> int:
     """Delete the copies of more than :data:`KEEP_DAYS` ago, and the files sent more than a day ago that were never
     brought in (with what a run that died left behind). How many copies went. Never raises."""
@@ -602,13 +634,15 @@ def _calendar_undo_script(person: str) -> str:
 
 def _lists_script(person: str, file: Optional[str]) -> str:
     """Their lists file, written whole beside the one that is there and moved over it (``file`` None: there was
-    none before, so there is none again)."""
+    none before, so there is none again). It fails, and changes nothing, when a folder is where the file or the
+    one written beside it should be: ``cp`` and ``mv`` would put the file inside that folder and say it went well."""
+    t, d = f"/x-lists/.{person}.import", f"/x-lists/{person}.json"
+    clear = f'if [ -d {t} ] || [ -d {d} ]; then echo "a folder is in the way of their lists" >&2; exit 4; fi'
     if file is None:
-        return f"rm -f /x-lists/{person}.json"
+        return "\n".join(["set -e", clear, f"rm -f {d}"])
     return "\n".join([
-        "set -e", "o=$(stat -c %u:%g /x-lists)",
-        f"cp /x-in/{file} /x-lists/.{person}.import", f"chmod 600 /x-lists/.{person}.import",
-        f"chown \"$o\" /x-lists/.{person}.import", f"mv /x-lists/.{person}.import /x-lists/{person}.json",
+        "set -e", clear, "o=$(stat -c %u:%g /x-lists)", f"trap 'rm -f {t}' EXIT",
+        f"cp -T /x-in/{file} {t}", f"chmod 600 {t}", f"chown \"$o\" {t}", f"mv -T {t} {d}",
     ])
 
 
@@ -1079,8 +1113,20 @@ class Importer:
             if had:
                 shutil.copyfile(now / "lists.json", work / "lists-old.json")
             mounts = ["-v", "logos-lists:/x-lists", "-v", f"{work}:/x-in:ro"]
-            undo.append(("their lists", lambda: self._run(self._helper(mounts, _lists_script(ctx["person"], "lists-old.json" if had else None)), "Their lists")))
-            self._run(self._helper(mounts, _lists_script(ctx["person"], "lists-new.json")), "Their lists")
+            # The file is moved over theirs as the script's last step: a script that failed wrote nothing, so there
+            # is nothing to take out again (and the way back would only meet what stopped the way in). Only when it
+            # is not known how the script ended (the run itself broke) is the file as it was put back to be sure.
+            wrote = {"it": True}
+
+            def back() -> None:
+                if wrote["it"]:
+                    self._run(self._helper(mounts, _lists_script(ctx["person"], "lists-old.json" if had else None)), "Their lists")
+            undo.append(("their lists", back))
+            try:
+                self._run(self._helper(mounts, _lists_script(ctx["person"], "lists-new.json")), "Their lists")
+            except ax.ExportError:
+                wrote["it"] = False
+                raise
         return f"{added} added, {kept} here already"
 
     def _put_voice(self, ctx, got, work, now, undo) -> str:

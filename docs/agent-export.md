@@ -11,7 +11,8 @@ Three steps. **Made: the export (7 Dec) and bringing a file in (10 Dec, [below](
 Code: `gateway/agent_export.py` (the file, the copy, the reader), `gateway/agent_export_api.py` (the endpoints),
 `gateway/ui/agent-export.js` (the sheet); `gateway/agent_import.py`, `gateway/agent_import_api.py`,
 `gateway/ui/agent-import.js` for bringing one in. Tests: `tests/unit/test_agent_export.py`,
-`tests/gateway/test_agent_export_api.py`, `tests/ui/checks/agent_export.mjs`, and the same three names with `import`.
+`tests/gateway/test_agent_export_api.py`, `tests/ui/checks/agent_export.mjs`, and the same three names with `import`;
+`tests/ui/checks/agent_copies.mjs` for the copies kept.
 
 ## Who may
 
@@ -167,7 +168,8 @@ household and had an agent elsewhere: they are added as anyone is ([people.md](p
 and then the file is brought into it. It never makes an account or an agent, and never touches another agent.
 
 Where: Settings › Your account › Agent from another Logos. The set-up walkthrough can show the same row
-(`importRow(state, { fresh: true })` from `gateway/ui/agent-import.js`, the one thing that file exports).
+(`importRow(state, { fresh: true })` from `gateway/ui/agent-import.js`, which exports that and `copiesRow(state)`
+for [the copies kept](#the-copies-kept)).
 
 Who may: as for exporting. The person themselves, for their own agent; whoever manages Logos, for anyone's; not a
 household admin.
@@ -201,7 +203,9 @@ A file that was sent and not brought in is deleted after a day; one that was bro
 - **If a part fails, everything goes back.** The volumes are emptied and unpacked from the copy, what was added to
   their calendars, lists, mailboxes, voice profile and the agent's name is taken out again, the agent is started,
   and the answer says that nothing was brought in. Only if that putting back fails too is the copy kept, and named
-  in the answer.
+  in the answer (`rolled_back_partly`). Their lists file is written beside theirs and moved over it as the last
+  step, so a write that failed changed nothing and is not undone (the way back would only meet what stopped the
+  way in); the helper refuses, changing nothing, when a folder is where either file goes.
 - The agent is started again afterwards if it was running. One that was stopped on purpose stays stopped.
 
 ### What each part does here
@@ -220,6 +224,22 @@ A file that was sent and not brought in is deleted after a day; one that was bro
 | `mail` | adds, **only when chosen** | Each mailbox that is not here already (the same kind and address), under a new id. Off on the page until switched on; never part of anything by default |
 
 The copy is made before any of this, whichever parts are chosen.
+
+### The copies kept
+
+Settings › Your account › Kept copies, under the Import row (`copiesRow`), shown only while there is a copy and
+bringing in is switched on. Its sheet lists each copy: when it was made, its size, what it was made before (an
+import, or a copy being put back), and the day it will be deleted.
+
+- **Put back** asks once ("The agent stops while this runs: a reply in progress is lost. What it has now is copied
+  first and kept for 30 days."), then starts the job of the restore endpoint and shows how far it is and how it
+  ended. So a put back can itself be put back: the list then has one more copy.
+- **Delete** (pressed twice) deletes that copy now. Not while anything is being done for them (409 `busy`): a copy
+  being put back is not taken from under it.
+
+Who may, for both: the person themselves and whoever manages Logos. While bringing in is switched off the copies
+made earlier stay on the disk until their 30 days are over (the hourly clean-up only runs while it is on, so they
+go the first hour it is on again), and are neither listed, put back nor deleted from the page.
 
 ### Ids of the other Logos
 
@@ -254,11 +274,13 @@ agent's storage that is a link is not written into.
 | `POST …/imports/{id}/open` `{passphrase}` | `from` (`username`, `display_name`, `agent_display_name`, `logos`, `agent_image`, `created`, `exported_by`), `bytes`, `parts` (`name`, `what`, `bytes`, `how` replace or add, `does`, `can`, `why_not`, `credential`), `fresh`, `has`, `needs_replace`, `keep_days`. 400 `wrong_passphrase`, `damaged`, `unknown_format`; 409 `newer`; 404 `no_file` |
 | `POST …/imports/{id}/apply` `{passphrase, parts: [...], replace}` | Starts it: 202. 409 `needs_replace` (an agent with things of its own, without `replace: true`), `part` (a part that cannot come in here), `no_parts`, `busy`. The job's `result`: `parts` (`name`, `what`, `how`, `result` in words), `copy` (`id`, `made`, `delete_after`, `bytes`), `notes` |
 | `DELETE …/imports/{id}` | Forgets the file that was sent |
-| `POST …/imports/copies/{copy}/restore` | Puts the agent's two volumes back as a copy has them (a job). What is there now is copied first |
+| `POST …/imports/copies/{copy}/restore` | Puts the agent's two volumes back as a copy has them (a job). What is there now is copied first. 404 no such copy of theirs, 409 `busy` |
+| `DELETE …/imports/copies/{copy}` | Deletes that copy now. 404 no such copy of theirs, 409 `busy` |
 
 Sending is limited to 6 an hour, opening to 30 (each is a guess at a passphrase), starting to 6. Started, done, failed
 and put back are written to the audit log (`agent_import_started` with the parts and whether it may replace,
-`agent_import_done`, `agent_import_failed`, `agent_import_put_back_*`), and show in People › Admin actions.
+`agent_import_done`, `agent_import_failed`, `agent_import_put_back_*`; a copy deleted by hand:
+`agent_import_copy_deleted`), and show in People › Admin actions.
 
 ### Putting the agent back by hand
 
@@ -313,6 +335,7 @@ job whose time passed while the file travelled (hermes may run it at the start);
 
 - Export-and-remove.
 - Bringing in for someone else from their page in People (the endpoints allow it; only Settings has the row).
-- A list of the copies kept, with Put back, on the page.
+- The copies kept, for someone else, from their page in People (`copiesRow(state, { username, name })` is ready
+  for it; only Settings has the row).
 - argon2id in place of scrypt (a new `kdf` value; the format has room).
 - Choosing parts when exporting (today: when importing).
