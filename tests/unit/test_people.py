@@ -354,6 +354,20 @@ def test_remove_keeps_a_backup_then_restore_brings_everything_back(world):
     assert world["cal"].restored == ["ann:$2b$12$hash"] and not grave.exists()
 
 
+def test_removing_someone_deletes_every_mailbox_login_of_theirs(world):
+    """Found removing a real person (10 Dec): the removal asked for one mailbox without saying which, which failed,
+    so the sign-ins to their mail stayed on the disk and the removal only noted an error."""
+    from gateway import mail_host
+    add_ann(world)
+    for address in ("ann@example.org", "ann@example.net"):
+        mail_host.save_box(world["env"], "ann", {"kind": "imap", "address": address, "host": "mail.example.org", "password": "x"})
+    mail_host.save_box(world["env"], "gary", {"kind": "imap", "address": "gary@example.org", "host": "mail.example.org", "password": "x"})
+    assert len(mail_host.boxes_of(world["env"], "ann")) == 2
+    meta = world["mgr"].remove("ann", "usr_admin")
+    assert mail_host.boxes_of(world["env"], "ann") == [] and len(mail_host.boxes_of(world["env"], "gary")) == 1
+    assert meta["notes"] == ["their mailbox login was deleted; they connect it again after a restore"]
+
+
 def test_remove_and_restore_restart_every_household_agent_of_theirs(world):
     """Two households (F50): someone in the second household's agent, removed and restored, restarts that agent (not
     only the first household's)."""

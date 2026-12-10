@@ -663,8 +663,11 @@ class People:
             except Exception as e:
                 meta["notes"].append(f"calendar: {_plain(e)}")
         try:
-            from gateway import mail_connect
-            if mail_connect.remove_box(self.rt.env, username):
+            # Every mailbox of theirs (10 Dec: since someone can have several, this asked for "the" one with no id,
+            # failed, and left their sign-ins to their mail on the disk).
+            from gateway import mail_host
+            gone = [b["id"] for b in mail_host.boxes_of(self.rt.env, username) if mail_host.remove_box(self.rt.env, username, b["id"])]
+            if gone:
                 meta["notes"].append("their mailbox login was deleted; they connect it again after a restore")
         except Exception as e:
             meta["notes"].append(f"mail: {_plain(e)}")
