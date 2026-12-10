@@ -17,7 +17,8 @@ for (const [w, hgt, mobile, tag] of [[1024, 768, false, 'desk'], [412, 915, true
   const item = page.locator('.chat-head .agent-tab-chats');
   const listShown = () => page.evaluate((m) => { const s = document.getElementById('chat-side');
     return m ? s.classList.contains('open') : !s.classList.contains('tucked') && getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().width > 0; }, mobile);
-  ok(await page.locator('.chat-head .side-reopen:visible, .chat-head .conv-btn:visible, .mx-chips .mx-chip.panel').count() === 0, `${tag}: no separate Chats button`);
+  ok(await page.locator('.chat-head .side-reopen:visible, .chat-head .conv-btn:visible').count() === 0, `${tag}: no separate Chats button in the head`);
+  ok(await page.locator('.mx-chips .mx-chip.panel:visible').count() === (mobile ? 1 : 0), `${tag}: ${mobile ? 'the ☰ at the start of the chats row (10 Dec)' : 'no chats row'}`);
   ok(!/\bnull\b/.test(await page.locator('.mx-chips').first().textContent().catch(() => '')), `${tag}: the chats row never says "null"`);
   const start = await listShown();
   await tap(pill); await page.waitForTimeout(250);

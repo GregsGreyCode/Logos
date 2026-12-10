@@ -83,10 +83,11 @@ for (const [tag, opts] of [
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   }
   if (tag === 'phone') {
-    // The phone chat's + says what it is; the Chats list is Chat in the view pill (30 Nov), not a ☰ Chats chip.
+    // The phone chat's row starts with ☰ and +, two small buttons with their names for a screen reader (10 Dec), then Main.
     await page.evaluate(() => { location.hash = '#/chat/gary'; }); await page.waitForTimeout(2000);
     const chips = await page.locator('.mx-chips').innerText();
-    ok(/New/.test(chips) && /Main/.test(chips) && !/Chats/.test(chips), `phone chat: + New and Main have words, no ☰ Chats chip (${chips.replace(/\s+/g, ' ')})`);
+    const names = await page.locator('.mx-chips > .mx-chip').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+    ok(/Main/.test(chips) && names.join('|') === 'All conversations|New chat', `phone chat: ☰ and + named, then Main (${names.join('|')}: ${chips.replace(/\s+/g, ' ')})`);
   }
   ok(errs.length === 0, `${tag}: no page errors ${errs.slice(0, 2).join('|')}`);
   await ctx.close();

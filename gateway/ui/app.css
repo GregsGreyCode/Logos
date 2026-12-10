@@ -1214,7 +1214,7 @@ a.btn.mx-new { justify-content: center; }
   .mx-chips.phone-only { display: flex !important; align-items: center; gap: 6px; padding: 8px 16px; white-space: nowrap;
     border-bottom: 1px solid var(--line); }
   .mx-topics { position: relative; display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
-  .mx-topics > .mx-chip { max-width: min(200px, 100%); }   /* a long title fits the strip on a narrow phone, cut with … */
+  .mx-topics > .mx-chip { max-width: min(160px, 100%); }   /* a long title fits the strip on a narrow phone, cut with … */
   .mx-topics::-webkit-scrollbar { display: none; }
   .mx-topics.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .mx-topics.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
@@ -1633,7 +1633,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 }
 @media (max-width: 599px) {
   .in-agent .chat-head .conv-btn { display: none; }
-  .mx-chips .mx-chip.panel { margin-left: auto; flex: none; background: var(--surface); }
+  .mx-chips .mx-chip.panel { flex: none; width: 44px; padding: 0; justify-content: center; background: var(--surface); font-size: 18px; }
 }
 
 @media (min-width: 600px) and (max-width: 1099px) {
@@ -3710,11 +3710,6 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
   .one-bar .agent-bar-pop { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 56px); width: auto; z-index: 60; }
   .chat-head.group-head.with-bar .one-bar { min-height: 60px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
   .agents-page > .one-bar { flex: none; }
-}
-@media (max-width: 599px) {
-  /* The phone chat's + and ☰ chips with their words (UI review, 28 Nov). */
-  .mx-chips .mx-chip.add { width: auto; padding: 0 14px; font-size: 14px; font-weight: 600; }
-  .mx-chips .mx-chip.panel { gap: 6px; padding: 0 14px; font-size: 14px; font-weight: 600; }
 }
 /* Settings › Household words (28 Nov): a row per word, its buttons at the end; the form in its place. */
 .hw-row { flex-direction: row; align-items: center; gap: 10px; }

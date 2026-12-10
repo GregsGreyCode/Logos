@@ -1299,12 +1299,12 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     convList.replaceChildren(link(main, 'Main conversation', 0, !threadId && !isNew, 'main'),
       ...list.map((t) => link(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.last, t.id === threadId, t.id)));
     const chip = (href, label, on, extra, title = label, key = null) => { const d = key ? dot(key, on) : null; return h('a', { href, class: `mx-chip${on ? ' on' : ''}${extra || ''}${d ? ' unread' : ''}`, role: 'tab', 'aria-selected': String(!!on), title }, h('span', { class: 'chip-text' }, label), d); };
-    // On a phone the conversations panel (☰) opens from the end of this row; the header has the agent bar. + and ☰ say what
-    // they are (UI review, 28 Nov: "+, Main and ≡ without labels: a lot to decode").
-    const panel = sideBits.convBtn && !pillChats ? h('button', { type: 'button', class: 'mx-chip panel', 'aria-label': 'All conversations', title: 'All conversations',
-      onclick: () => sideBits.convBtn.click() }, h('span', { 'aria-hidden': 'true' }, '☰'), ' Chats') : null;
-    // + New, then the conversations in a strip of their own that scrolls sideways between it and Chats (29 Nov: the
-    // topics ran under Chats), fading at whichever edge has more; the one you are in is scrolled into view.
+    // On a phone (10 Dec: "how difficult it is for a mobile user to access other chats with the constrained width"): the
+    // list of every conversation (☰) and a new one (+) are two small buttons that stay at the start of the row, in the
+    // main conversation as in any other; the conversations take the rest, in a strip that scrolls sideways on its own,
+    // fading at whichever edge has more; the one you are in is scrolled into view.
+    const panel = sideBits.convBtn ? h('button', { type: 'button', class: 'mx-chip panel', 'aria-label': 'All conversations', title: 'All conversations',
+      onclick: () => sideBits.convBtn.click() }, h('span', { 'aria-hidden': 'true' }, '☰')) : null;
     const topics = h('div', { class: 'mx-topics' }, chip(main, 'Main', !threadId, '', 'Main conversation', 'main'),
       ...list.map((t) => chip(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.id === threadId, '', t.title, t.id)));
     const edges = () => {
@@ -1313,7 +1313,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       topics.classList.toggle('more-right', more - topics.scrollLeft > 2);
     };
     topics.addEventListener('scroll', edges, { passive: true });
-    chipsRow.replaceChildren(...[chip(`${main}/thread/new`, '+ New chat', isNew, ' add', 'New chat'), topics, panel].filter(Boolean));   // no Chats chip since Chat in the pill does it: never the word "null" (30 Nov)
+    const add = chip(`${main}/thread/new`, '+', isNew, ' add', 'New chat');
+    add.setAttribute('aria-label', 'New chat');
+    chipsRow.replaceChildren(...[panel, add, topics].filter(Boolean));   // never the word "null" (30 Nov)
     requestAnimationFrame(() => {
       const on = topics.querySelector('.mx-chip.on');
       if (on && (on.offsetLeft < topics.scrollLeft || on.offsetLeft + on.offsetWidth > topics.scrollLeft + topics.clientWidth)) {

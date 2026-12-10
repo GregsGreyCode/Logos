@@ -1,6 +1,7 @@
-// The phone chat's row (29 Nov: "the topics to the right of New cross into the Chats button"): + New, then the
-// conversations in a strip of their own that scrolls sideways, then Chats; nothing runs under Chats, and the one you are in
-// is scrolled into view.
+// The phone chat's row (10 Dec: "how difficult it is for a mobile user to access other chats with the constrained
+// width"): ☰ (every conversation) and + (a new one) are two small buttons that stay at the start, in the main
+// conversation too; the conversations follow in a strip of their own that scrolls sideways, and the one you are in is
+// scrolled into view.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -21,12 +22,19 @@ for (const w of [320, 390]) {
       scrolls: t.scrollWidth > t.clientWidth, onIn: on.left >= tr.left - 1 && on.right <= tr.right + 1, cls: t.className, wide: document.documentElement.scrollWidth > innerWidth + 1 };
   });
   let g = await geo();
-  // The main chat: no Chats chip (30 Nov: Chat in the view pill opens the list), the strip runs to the edge.
-  ok(g.n === 5 && g.strip.left >= g.add.right && !g.panel && g.strip.right <= w, `${w}: + New, then the topics to the edge, no Chats chip`);
+  const first = (x) => x.n === 5 && x.panel && x.panel.left >= 0 && x.panel.width <= 46 && x.add.width <= 46 && x.add.left >= x.panel.right
+    && x.strip.left >= x.add.right && x.strip.right <= w;
+  ok(first(g), `${w}: ☰ and +, both small, then the conversations to the edge (${JSON.stringify({ p: g.panel, a: g.add, s: g.strip })})`);
+  ok(g.strip.width >= w - 140, `${w}: the conversations have the row but for the two buttons (${Math.round(g.strip.width)} px)`);
+  await page.locator('.mx-chips .mx-chip.panel').tap(); await page.waitForTimeout(500);
+  ok(await page.evaluate(() => document.getElementById('chat-side').classList.contains('open')), `${w}: ☰ opens the list of every conversation, from the main one too`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   ok(g.scrolls && /more-right/.test(g.cls) && !/more-left/.test(g.cls) && !g.wide, `${w}: the topics scroll on their own, faded at the right (${g.cls})`);
   await page.locator('.mx-topics .mx-chip').last().click(); await page.waitForTimeout(1500);
   g = await geo();
-  ok(g.onIn && /more-left/.test(g.cls) && g.strip.right <= (g.panel ? g.panel.left : w), `${w}: the conversation you are in is in view, the strip faded at the left (${JSON.stringify({ on: g.onIn, cls: g.cls, s: g.strip })})`);
+  ok(g.onIn && /more-left/.test(g.cls) && first(g), `${w}: the conversation you are in is in view, the strip faded at the left, ☰ and + where they were (${JSON.stringify({ on: g.onIn, cls: g.cls, s: g.strip })})`);
+  await page.screenshot({ path: `${process.argv[2]}/chat-topics-in-${w}.png`, clip: { x: 0, y: 0, width: w, height: 160 } });
+  await page.goBack(); await page.waitForTimeout(1200);
   ok(errs.length === 0, `${w}: no page errors ${errs.join('|')}`);
   await page.screenshot({ path: `${process.argv[2]}/chat-topics-${w}.png`, clip: { x: 0, y: 0, width: w, height: 160 } });
   await page.close();
