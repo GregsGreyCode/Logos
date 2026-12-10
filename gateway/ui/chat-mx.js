@@ -198,6 +198,37 @@ export function settled(text) {
   return out.trim() ? out : text;
 }
 
+// An answer shown a little at a time between two of the agent's edits (the smooth reveal, docs/streaming.md): the first
+// `n` characters of what it has written, cut back to where it reads well. Back to the end of a word; a table row comes
+// whole or not at all (half of one is a row with fewer cells); a list or heading mark waits for its first word; and
+// on the last line a **bold**, `code`, ~~struck~~ or *slanted* run or a [link](…) still open waits until it has
+// closed, so its marks never show as text and then turn into the look. Inside a code block only the word rule holds.
+export function revealedTo(text, n) {
+  text = String(text);
+  if (n >= text.length) return text;
+  let i = Math.max(0, Math.floor(n));
+  while (i > 0 && !/\s/.test(text[i])) i -= 1;
+  let out = text.slice(0, i);
+  if ((out.match(/```/g) || []).length % 2) return out;
+  const start = out.lastIndexOf('\n') + 1;
+  let line = out.slice(start);
+  if (/^\s*\|/.test(line) && text[i] !== '\n') line = '';
+  else if (/^\s*([-*+]|\d+[.)]|#{1,6}|>)?\s*$/.test(line)) line = '';
+  else {
+    let cut = line.length;
+    const open = (mark) => { const at = []; for (let k = line.indexOf(mark); k >= 0; k = line.indexOf(mark, k + mark.length)) at.push(k); if (at.length % 2) cut = Math.min(cut, at[at.length - 1]); };
+    open('`'); open('**'); open('~~');
+    // One * before a word (not of a **, not the mark of a list item): slanted words still open.
+    const lone = [...line.matchAll(/(?<!\*)\*(?![*\s])/g)].map((m) => m.index).filter((k) => line.slice(0, k).trim());
+    if (lone.length % 2) cut = Math.min(cut, lone[lone.length - 1]);
+    const link = line.match(/!?\[[^\]]*(\]\([^)]*)?$/);
+    if (link) cut = Math.min(cut, link.index);
+    line = line.slice(0, cut);
+  }
+  out = (out.slice(0, start) + line).replace(/\s+$/, '');
+  return out;
+}
+
 // The Agents screen's list (22 Nov): each agent's own chat and each group, newest first, with its
 // last message and how many of the others' messages you have not read.
 export function conversationsOf(c, agents) {
@@ -327,6 +358,78 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // When the writing stops: drawn once more, so the line is right and the answer is shown whole (settled()).
     if (isWriting() && (on || unsettled)) writingTimer = setTimeout(() => { unsettled = false; if (alive) draw(false); }, WRITING_MS - (Date.now() - writingAt) + 30);
   }
+  // ── the smooth reveal (10 Dec, docs/streaming.md) ───────────────────────────────────────────
+  // The agent's edits come about every 1.5 s and the model writes fast, so each one added a block of a hundred words or
+  // more at once. Here the new words of an edit are shown a few at a time instead, at a pace that has them all on the
+  // page by the time the next edit is expected: the time between the last edits, measured (FLOW_GAP before there is
+  // one). Whatever is still to show when an edit arrives is paced with the new words, so the page is never more than
+  // one edit behind; when the agent stops (it is no longer typing) what is left comes within FLOW_END. Only the message
+  // being written is drawn again, at most once per FLOW_TICK and only when a whole word more can be shown. Not with
+  // Settings › Animations off or the device's reduced motion, not in a tab that is not on screen, and never for an
+  // answer that arrives whole or is read back from the room's past. While a finger or the mouse is down on the
+  // message, words in it are selected or its row of reactions is open, the steps wait (the next edit still draws it,
+  // as before), so a tap, a selection and Reply / Copy act on what is shown.
+  const FLOW_TICK = 80, FLOW_GAP = 1500, FLOW_END = 300, FLOW_SLOWEST = 0.03;      // ms; characters per ms
+  let flow = null;       // { id, target, shown, cut, at, gap, until, last, timer }: `shown` characters of `target` are due on the page, `cut` are
+  let flowHand = false, flowHandTimer = null;
+  const flowStill = () => document.documentElement.dataset.anim === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.visibilityState !== 'visible';
+  const flowEnd = () => { if (flow) { clearTimeout(flow.timer); flow = null; } };
+  off.push(flowEnd);
+  // What bubbleFor() draws for a message: its content, or while its new words are being shown, that much of it.
+  function revealed(id, content) {
+    if (!flow || flow.id !== id) return content;
+    if (content.body !== flow.target || !isWriting()) { if (flow.shown < flow.target.length) flowEnd(); return content; }
+    if (flow.shown >= flow.target.length) { flow.cut = flow.target.length; return content; }
+    const body = revealedTo(flow.target, flow.shown);
+    flow.cut = body.length;
+    return { ...content, body };
+  }
+  const flowHeld = () => {
+    if (flowHand || pickerFor === flow.id) return true;
+    const sel = window.getSelection?.();
+    return !!sel && !sel.isCollapsed && !!sel.anchorNode && !!log.querySelector(`.msg[data-ev="${CSS.escape(flow.id)}"]`)?.contains(sel.anchorNode);
+  };
+  function flowStep() {
+    if (!flow) return;
+    flow.timer = null;
+    if (!alive || !isWriting()) { flowEnd(); return; }
+    const t = performance.now(), full = flow.target.length;
+    if (flowStill()) flow.shown = full;
+    else if (flow.shown < full) flow.shown = Math.min(full, flow.shown + Math.max((full - flow.shown) / Math.max(flow.until - t, FLOW_TICK), FLOW_SLOWEST) * (t - flow.last));
+    flow.last = t;
+    const next = flow.shown >= full ? full : revealedTo(flow.target, flow.shown).length;
+    const held = next > flow.cut && flowHeld();
+    if (next > flow.cut && !held && !due) drawAnswer(flow.id);
+    if (flow && (flow.shown < full || held)) flow.timer = setTimeout(flowStep, held && flow.shown >= full ? 250 : FLOW_TICK);
+  }
+  // An edit of the answer being written has arrived (growAnswer): from here its new words are paced.
+  function flowTo(id, body) {
+    if (writingId !== id || Date.now() - writingAt > 200 || flowStill()) { if (flow && flow.id === id) flowEnd(); return; }
+    const t = performance.now();
+    if (!flow || flow.id !== id) {
+      flowEnd();
+      // What the page shows of it now: the message as it was sent, whole.
+      const was = String((drawn?.edits.get(id) || room.findEventById(id)?.getContent() || {}).body || '');
+      flow = { id, target: was, shown: was.length, cut: was.length, at: 0, gap: FLOW_GAP, until: 0, last: t, timer: null };
+    }
+    if (body === flow.target) return;
+    let same = 0;
+    const most = Math.min(body.length, flow.target.length);
+    while (same < most && body[same] === flow.target[same]) same += 1;
+    // Words already on the page were changed (not only a code block hermes had closed for the time being): shown at once.
+    if (same < Math.min(flow.shown, flow.target.length) - 8) { flowEnd(); return; }
+    if (flow.at && t - flow.at < WRITING_MS) flow.gap = Math.min(2500, Math.max(250, (flow.gap + (t - flow.at)) / 2));
+    flow.shown = Math.min(flow.shown, same); flow.cut = Math.min(flow.cut, same);
+    flow.at = t; flow.target = body; flow.until = t + (typing ? flow.gap : FLOW_END);
+    if (!flow.timer) { flow.last = t; flow.timer = setTimeout(flowStep, FLOW_TICK); }
+  }
+  // The agent has stopped: what is left to show comes quickly.
+  const flowFinish = () => { if (flow && flow.shown < flow.target.length) flow.until = Math.min(flow.until, performance.now() + FLOW_END); };
+  const flowBack = () => { if (flow && flow.timer && flowStill()) { clearTimeout(flow.timer); flowStep(); } };
+  document.addEventListener('visibilitychange', flowBack); off.push(() => document.removeEventListener('visibilitychange', flowBack));
+  log.addEventListener('pointerdown', (e) => { if (flow && e.target.closest?.(`.msg[data-ev="${CSS.escape(flow.id)}"]`)) { clearTimeout(flowHandTimer); flowHand = true; } }, { passive: true, capture: true });
+  const flowHandUp = () => { if (flowHand) { clearTimeout(flowHandTimer); flowHandTimer = setTimeout(() => { flowHand = false; }, 120); } };
+  for (const k of ['pointerup', 'pointercancel']) { document.addEventListener(k, flowHandUp, { passive: true }); off.push(() => document.removeEventListener(k, flowHandUp)); }
   const idLine = h('div', { class: 'model-line down mx-identity-line', role: 'alert', hidden: true });
   const modelLine = h('div', { class: 'model-line down', role: 'status', hidden: agent.model_up !== false },
     'AI computer off · your message will queue');
@@ -893,7 +996,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   function bubbleFor(ev, edits, reactions, inMain, showTime = true, showName = false) {
     const mine = ev.getSender() === me;
     const fromAgent = agentIds.has(ev.getSender());
-    const content = edits.get(ev.getId()) || ev.getContent();
+    const content = revealed(ev.getId(), edits.get(ev.getId()) || ev.getContent());
     const kind = content.msgtype;
     const thread = inMain ? replyMap.get(ev.getId()) : null;
     const job = cronJob(ev);
@@ -1574,13 +1677,24 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // not rebuilt for it (a picture loading, words being selected, the place scrolled to), and no read receipt goes out
   // per edit (the next full draw sends one). False when it is anything else, or the page is about to be drawn anyway.
   function growAnswer(ev) {
-    if (due || !drawn || !alive || !room || !ev || ev.getType?.() !== 'm.room.message' || !agentIds.has(ev.getSender?.())) return false;
+    if (!alive || !room || !ev || ev.getType?.() !== 'm.room.message' || !agentIds.has(ev.getSender?.())) return false;
     const now = ev.getContent()['m.new_content'], rel = ev.getContent()['m.relates_to'];
     if (rel?.rel_type !== 'm.replace' || !now || now.msgtype !== 'm.text') return false;
+    flowTo(rel.event_id, String(now.body || ''));
+    if (due || !drawn) return false;
     const row = drawn.rows.get(rel.event_id);
-    const was = log.querySelector(`.mx-turn > .msg[data-ev="${CSS.escape(rel.event_id)}"]`)?.parentElement;
-    if (!row || !was || row.ev.getSender() !== ev.getSender() || cronJob(row.ev)) return false;
+    if (!row || row.ev.getSender() !== ev.getSender()) return false;
+    const before = drawn.edits.get(rel.event_id);
     drawn.edits.set(rel.event_id, now);
+    if (drawAnswer(rel.event_id)) return true;
+    if (before) drawn.edits.set(rel.event_id, before); else drawn.edits.delete(rel.event_id);
+    return false;
+  }
+  // The one message drawn again in its place, as much of it as is due (revealed()).
+  function drawAnswer(id) {
+    const row = drawn?.rows.get(id);
+    const was = log.querySelector(`.mx-turn > .msg[data-ev="${CSS.escape(id)}"]`)?.parentElement;
+    if (!row || !was || cronJob(row.ev)) return false;
     prevShownId = row.prev;
     was.replaceWith(bubbleFor(row.ev, drawn.edits, drawn.reactions, drawn.inMain, row.showTime, row.showName));
     syncWriting();
@@ -1598,7 +1712,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // Agents repeat "typing" every few seconds while they work: redraw only when it changes, or the chat
     // was rebuilt under the mouse the whole time (the ☺ flickered and could not be clicked).
     if (typing === member.typing) return;
-    typing = member.typing; thinkingRow.hidden = !typing && thinkingRow.hidden; syncWorking(); redraw();
+    typing = member.typing; thinkingRow.hidden = !typing && thinkingRow.hidden; if (!typing) flowFinish(); syncWorking(); redraw();
   };
   const onEcho = (ev) => { keepSent(ev); redraw(); };
   c.on(m.RoomEvent.Timeline, onTimeline); off.push(() => c.off(m.RoomEvent.Timeline, onTimeline));

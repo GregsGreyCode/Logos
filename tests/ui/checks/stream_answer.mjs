@@ -58,6 +58,8 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   for (const [i, body] of STEPS.entries()) {
     await page.evaluate(([d, ev, b]) => window.__mx.editEvent(d, ev, b), [D, id, body]);
     await page.waitForTimeout(350);
+    // The edit's words come a few at a time (the smooth reveal, checks/stream_smooth.mjs): looked at once they are all there.
+    for (let was = -1, n = (await answer.innerText()).length, k = 0; n !== was && k < 12; k++) { await page.waitForTimeout(250); was = n; n = (await answer.innerText()).length; }
     const now = (await answer.innerText()).length;
     grew = grew && now >= last && (i === 0 || i === 3 || now > last);      // (step 3 adds only a table's first row, held back)
     last = now;

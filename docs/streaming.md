@@ -85,6 +85,51 @@ In Logos's own chat (`gateway/ui/chat-mx.js`):
 
 The look is unchanged: an answer is laid out as a page as before (`gateway/ui/chat-page.css`).
 
+## The words between two edits
+
+An edit comes about every 1.5 s. A model that writes 60 to 130 tokens a second puts 100 to 200 words into each one,
+so the answer used to arrive in blocks. The page now shows an edit's new words a few at a time (10 Dec). Nothing the
+agent sends is changed, and the edit interval stays where it is (see [Costs and limits](#costs-and-limits)).
+
+- **The pace** is set so that the new words are all on the page when the next edit is expected: the time between
+  the last edits as measured (the average of the last measure and the one before it, between 0.25 s and 2.5 s), and
+  1.5 s before there is a measure. Never slower than 30 characters a second, so a few words do not crawl.
+- **Never more than one edit behind.** Words still to show when the next edit arrives are paced together with the
+  new ones, to be done by the edit after: more to show means faster, not a longer wait.
+- **When the agent stops** (it is no longer typing), what is left comes within 0.3 s. An edit that arrives after it
+  stopped gets the same 0.3 s.
+- **About 12 steps a second** (one every 80 ms), and a step is drawn only if at least one more whole word can be
+  shown. Only the message being written is drawn again, as for an edit. Measured in the screen check: an answer of
+  14,000 characters takes under 1 ms to turn from markdown into the page, and the longest wait between two frames
+  while it was written was 27 ms.
+- **Nothing shows half made.** A step ends at the end of a word. A table row comes whole or not at all; a list or
+  heading mark waits for its first word; bold, slanted or struck words, `code` and a link wait until they have
+  closed, so their marks never show as text first. Inside a code block the words simply come. After that the same
+  holding back as for an edit applies (a table needs its header rule).
+- **The chat follows at the end** a line at a time; scrolled up, nothing moves.
+- **Finished, it is the same** as the answer arriving whole: the last step draws the edit exactly as it was drawn
+  before this, so nothing shifts when the words are all there.
+
+Each edit shows at once, as before, when:
+
+- Settings › Animations is off, or the device asks for reduced motion;
+- the tab or the app is not on screen (what was on its way is whole when you come back);
+- the message is not being written now: an answer that arrives whole, the room's past, an edit more than two
+  minutes old;
+- the edit changes words already on the page (a plugin putting a reply right), other than hermes closing a code
+  block for the time being.
+
+While a finger or the mouse is down on the message, words in it are selected, or its row of reactions is open, the
+steps wait, so a tap is not lost and Reply and Copy act on what is shown. The next edit still draws the message, as
+it always did. The rest comes when the hand is off it.
+
+Not smooth: a table grows by a row at a time, and a long link or bold run appears in one piece. No fade on the
+newest words and no cursor: the message is drawn again whole at each step, so a fade would need the words followed
+from one drawing to the next.
+
+Where: `revealedTo()` (where a step may end) and the `flow…` functions in `gateway/ui/chat-mx.js`; the screen check
+is `tests/ui/checks/stream_smooth.mjs`.
+
 ## Costs and limits
 
 - **Every edit is a whole new encrypted event** that carries the entire answer so far (twice: once for apps that do
@@ -142,7 +187,7 @@ On the development machine, where the dev agent runs:
    - the same in a group with the dev agent, naming it.
 
 5. Look at:
-   - the words appear a line at a time, about every 1.5 s, in one message, with no flicker elsewhere on the page;
+   - the words come steadily, a few at a time, in one message, with no flicker elsewhere on the page;
    - "is thinking" shows while the model thinks and goes with the first words;
    - no "edited" under the answer; the table and the code block read well while they are written;
    - the phone: **one** alert per answer, not one per edit, and what it says (expected: the first word only);
