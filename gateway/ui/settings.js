@@ -932,7 +932,8 @@ function pauseSection(settingsP) {
 // chooses the Spotify Connect speaker music plays on. Music is then asked for at the house speaker ("play some jazz").
 // Whoever manages Logos gives it the Client ID of an app at developer.spotify.com once.
 const SPOTIFY_BACK = { connected: 'Spotify connected.', cancelled: 'Spotify was not connected.', expired: 'That took too long. Try again.',
-  failed: 'Spotify did not finish the sign-in. Try again.' };
+  failed: 'Spotify did not finish the sign-in. Try again.',
+  'not-added': 'Spotify refused this account: whoever manages Logos must first add your Spotify email to the Logos app at Spotify, under User Management.' };
 function spotifyPage(body) {
   let alive = true, changing = false;
   const box = slot(loading('rows', 2));

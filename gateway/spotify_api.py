@@ -160,7 +160,8 @@ async def handle_callback(request: web.Request) -> web.Response:
         return back("expired")
     except spotify.SpotifyError as e:
         logger.warning("spotify: sign-in not finished (answer %s)", e.status)
-        return back("failed")
+        # 403 once Spotify has given the login: the app at Spotify does not list this person (User Management).
+        return back("not-added" if e.status == 403 else "failed")
     logger.info("spotify: %s connected an account (%s)", me["username"], "Premium" if got.get("premium") else "not Premium")
     return back()
 

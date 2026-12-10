@@ -115,6 +115,23 @@ def test_connecting_goes_to_spotify_and_comes_back_only_for_whoever_started(worl
     run(steps)
 
 
+def test_an_account_the_app_at_spotify_does_not_list_is_told_so(world, monkeypatch):
+    spotify.set_app_id(world, CID)
+    answer = {"status": 403}
+
+    def finish(env, client_id, state, code, username, **k):
+        raise spotify.SpotifyError(answer["status"], "")
+    monkeypatch.setattr(spotify, "finish", finish)
+
+    async def steps(call):
+        r, _ = await call(ANN, "GET", "/api/v2/spotify/callback?code=c&state=s")
+        assert r.status == 302 and r.headers["Location"].endswith("spotify=not-added")
+        answer["status"] = 500
+        r, _ = await call(ANN, "GET", "/api/v2/spotify/callback?code=c&state=s")
+        assert r.headers["Location"].endswith("spotify=failed") and not spotify.connected(world, "ann")
+    run(steps)
+
+
 def test_what_is_shown_and_the_households_speaker(world):
     spotify.set_app_id(world, CID)
     connect(world, "ann")

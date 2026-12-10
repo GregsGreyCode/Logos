@@ -101,7 +101,8 @@ await page.getByRole('button', { name: 'Connect Spotify' }).tap(); await page.wa
 ok(/Spotify connected\./.test(await page.locator('.sp-msg').textContent()) && /Gary/.test(await page.locator('.sp-mine').textContent()), 'Connect Spotify goes to Spotify and comes back connected');
 
 // The other answers on coming back.
-for (const [q, words] of [['cancelled', 'Spotify was not connected.'], ['expired', 'That took too long. Try again.'], ['failed', 'Spotify did not finish the sign-in. Try again.']]) {
+for (const [q, words] of [['cancelled', 'Spotify was not connected.'], ['expired', 'That took too long. Try again.'], ['failed', 'Spotify did not finish the sign-in. Try again.'],
+  ['not-added', 'Spotify refused this account: whoever manages Logos must first add your Spotify email to the Logos app at Spotify, under User Management.']]) {
   await open(page, `?spotify=${q}`);
   ok((await page.locator('.sp-msg').textContent()) === words && page.url().endsWith('#/settings/spotify'), `back from Spotify (${q}): “${words}”`);
 }
