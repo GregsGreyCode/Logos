@@ -1853,7 +1853,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
 
   // Panel: the main conversation (threads arrive with M3), then old web chats for 30 days.
+  // Last in the panel, folded, and only there when there are any (10 Dec: "can archive chats be either collapsed by
+  // default or more usefully placed"): the heading stood open under the conversations, mostly over "None".
   const archive = h('div', { class: 'convs' });
+  const archiveSum = h('summary', { class: 'label' }, 'Old web chats');
+  const archiveFold = h('details', { class: 'conv-archive', hidden: true }, archiveSum, archive);
   if (group) {
     // The group's panel (≡): who is in it, invite someone (a person of the household or an agent), leave the group.
     const memberBox = h('div', { class: 'convs' });
@@ -1935,15 +1939,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     h('div', { class: 'col-head' }, h('h2', { class: 'label' }, 'Chats'),
       h('a', { href: `${main}/thread/new`, class: 'linkish mx-new', 'aria-label': 'New chat', title: 'New chat' }, '+ New chat')),
     convList,
-    h('h2', { class: 'label' }, 'Archive (old web chats)'), archive,
-    ...(sideBits.toggles || []));
+    ...(sideBits.toggles || []), archiveFold);
   if (!group) getJSON(`/api/v2/agents/${agent.name}/conversations`).then(({ conversations }) => {
     const since = Date.now() / 1000 - ARCHIVE_DAYS * 86400;
     const old = conversations.filter((x) => x.where === 'web' && (x.last_active || 0) >= since);
-    archive.replaceChildren(...(old.length ? old.map((x) => h('a', { href: `#/chat/${agent.name}/${x.chat_id}`, class: 'conv-link' },
-      h('span', { class: 'conv-title' }, x.title), h('span', { class: 'when' }, when(x.last_active))))
-      : [none(`None in the last ${ARCHIVE_DAYS} days.`)]));
-  }).catch(() => archive.replaceChildren(none('Could not list them just now.')));
+    archive.replaceChildren(...old.map((x) => h('a', { href: `#/chat/${agent.name}/${x.chat_id}`, class: 'conv-link' },
+      h('span', { class: 'conv-title' }, x.title), h('span', { class: 'when' }, when(x.last_active)))));
+    archiveSum.textContent = `Old web chats (${old.length})`;
+    archiveFold.hidden = !old.length;
+  }).catch(() => {});
 
   askThreads(); askReplies();                // the list and an opened conversation's messages: from the server, drawn when they come
   // Enough history for 30 days of conversations (a few pages back at most).

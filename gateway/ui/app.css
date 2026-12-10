@@ -687,6 +687,13 @@ details.card summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .composer textarea:focus-visible { outline: 0; border-color: var(--accent-text); }
 .convs button { padding: 10px 0; }
 .side .label { margin-top: 8px; }
+/* The old web chats: last in the panel, folded (10 Dec). */
+.conv-archive { margin-top: 16px; }
+.conv-archive[hidden] { display: none; }
+.conv-archive > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; list-style: none; }
+.conv-archive > summary::-webkit-details-marker { display: none; }
+.conv-archive > summary::after { content: '▸'; margin-left: auto; color: var(--muted); }
+.conv-archive[open] > summary::after { content: '▾'; }
 
 /* Brain: one background behind the page; the ask box is a ruled section, not a box in a box */
 .tree, .side { background: transparent; }
