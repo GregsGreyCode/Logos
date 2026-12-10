@@ -604,7 +604,7 @@ async def handle_settings(request: web.Request) -> web.Response:
         models = await asyncio.to_thread(listing, runtime, definition)
         cache[base] = (time.monotonic(), models)
     if request.method == "GET":
-        view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_admin(user, "agents_all"))
+        view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_logos_admin(user))
         return web.json_response({**view, "apply": apply_view(jobs.get(name))})
     if (jobs.get(name) or {}).get("state") in RUNNING:
         return _err(409, "restarting", "The agent is restarting. Change it again once it is back.")
@@ -620,7 +620,7 @@ async def handle_settings(request: web.Request) -> web.Response:
     try:
         done = await asyncio.to_thread(change, runtime, name, body, user["username"], models, people,
                                        rbac.is_admin(user, "agents_all", household=request.get("agent_household")),
-                                       rbac.is_admin(user, "agents_all"))
+                                       rbac.is_logos_admin(user))
     except S.Invalid as e:
         return _err(400, "invalid", str(e))
     if "confirm" in done:
@@ -637,7 +637,7 @@ async def handle_settings(request: web.Request) -> web.Response:
         only_names = set(done["changed"]) <= set(agent_rename.NAME_KEYS)
         await agent_rename.apply_live(request.app, runtime, name, before, by=user["username"],
                                       mark_applied=only_names and not was_pending)
-    view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_admin(user, "agents_all"))
+    view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_logos_admin(user))
     return web.json_response({**view, "apply": apply_view(jobs.get(name)), "changed": done["changed"], "warnings": done["warnings"]})
 
 

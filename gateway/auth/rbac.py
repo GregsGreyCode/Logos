@@ -118,7 +118,8 @@ _CAPS = (
                ("POST /api/v2/models/local/{action}", "POST /api/v2/models/queue/stop", "GET /api/v2/models/local-cost", "PUT /api/v2/models/local-cost",
                 "GET /api/v2/models/pc", "PUT /api/v2/models/pc", "POST /api/v2/models/pc/{action}",
                 "GET /api/v2/models/testing-ground", "PUT /api/v2/models/testing-ground",
-                "POST /api/v2/models/testing-ground/proposal/{action}", "GET /api/v2/models/testing-ground/results/{name}")),
+                "POST /api/v2/models/testing-ground/proposal/{action}", "POST /api/v2/models/testing-ground/tonight",
+                "GET /api/v2/models/testing-ground/results/{name}")),
     Capability("outlook_app", LOGOS, "Register the Outlook app that everyone's Outlook mailbox connects through.",
                ("PUT /api/v2/mail/outlook-app",)),
     Capability("widgets_admin", LOGOS, "Set up Home widgets, and see the servers, Proxmox, backups, network and "
