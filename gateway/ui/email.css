@@ -202,3 +202,4 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-failed-what { margin: 0; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .em-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .em-failed .em-msg-line:empty { display: none; }
+.em-read > .em-reply { scroll-margin-top: 76px; }

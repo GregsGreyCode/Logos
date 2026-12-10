@@ -81,7 +81,7 @@ function linked(text) {
 const title = () => h('h1', {}, 'Email', h('span', { class: 'beta-tag' }, 'Beta'));
 
 export function emailView(root, rest) {
-  let alive = true, timer = null, said = '', busy = false, pane = null, shown = null;
+  let alive = true, timer = null, said = '', busy = false, pane = null, shown = null, toDraft = false;
   const picked = new Set();
   let sel = '', query = '', found = null, seeking = null, auto = false;
   try { sel = rest && rest[0] && rest[1] ? `${rest[0]}/${decodeURIComponent(rest[1])}` : ''; } catch (e) { sel = ''; }
@@ -203,6 +203,7 @@ export function emailView(root, rest) {
     if (!alive) return;
     if (!r || !r.ok || !out.key) { btn.disabled = false; msg.textContent = out.message || 'That did not work.'; return; }
     shown = null; if (!body.id) sel = `d/${out.key}`;
+    toDraft = true;                           // the draft just made is at the foot of a long conversation: go to it
     await load();
   }
   function compose(d) {
@@ -359,6 +360,7 @@ export function emailView(root, rest) {
     // Under the subject: how many emails when there are several, and which inbox when there is more than one.
     const sub = [msgs.length > 1 && !phone ? `${msgs.length} emails` : '', d.boxes.length > 1 ? c.inbox : ''].filter(Boolean).join(' · ');
     readBox.replaceChildren(...[head(c.subject, sub, tool), scroller, reply].filter(Boolean));
+    if (toDraft) { toDraft = false; if (c.draft && reply) requestAnimationFrame(() => reply.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
     if (wide() && cards.length) { const lastCard = cards[cards.length - 1]; scroller.scrollTop = Math.max(0, lastCard.offsetTop - scroller.offsetTop - 8); }
   }
 
