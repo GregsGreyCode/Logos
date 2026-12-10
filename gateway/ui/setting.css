@@ -95,8 +95,9 @@ span.st-answer.st-answer { display: inline-flex; }
 .st-blocks > .st-answer.st-answer { margin: 0; }
 .st-answer[data-tone="wait"]::before { content: none; }
 .st-answer.arrive { animation: st-answer-in 0.9s ease-out; }
-@keyframes st-answer-in { 0% { opacity: 0; transform: translateY(-6px); box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone) 55%, transparent); }
-  35% { opacity: 1; transform: none; } 100% { box-shadow: 0 0 0 10px transparent; } }
+/* No movement in it: a line may be placed by its own transform (a quick command's message, centred at the bottom). */
+@keyframes st-answer-in { 0% { opacity: 0; box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone) 55%, transparent); }
+  35% { opacity: 1; } 100% { box-shadow: 0 0 0 10px transparent; } }
 [data-anim="off"] .st-answer.arrive { animation: none; }
 @media (prefers-reduced-motion: reduce) { .st-answer.arrive { animation: none; } }
 .mx-connect { gap: 16px; }
