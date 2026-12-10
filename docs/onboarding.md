@@ -19,16 +19,19 @@ One count for all of them ("Step 3 of 5"). A step this person has no use for is 
 | Welcome | Your name; your agent's name and colour, its mark following both | never |
 | Chats on this device | The chat password, then the recovery key: the form of Settings › Chats & devices | no chat account, or this device is already connected |
 | Your agent as a file | First run: bringing an agent in. Run again: Export, the control of Settings › Your account | first run: this Logos does not allow it. Run again: no agent to export |
-| Make it yours | A short list of Settings pages to look at or leave: Appearance, Layout, Notifications, Sign-in, Email, Spotify, Calendar, House speaker | the person can open none of them |
+| Make it yours | The look and this phone's notifications, chosen in place; the house speaker as a card; the other Settings pages behind "More to set up" | the person can open none of them |
 | You're set | Where Settings is, the chat with your agent, Open Home | never |
 
 - Every step is a page of its own (`#/setup/<id>`): the whole screen, no top bar, menu or bottom bar
   (`html.in-setup`). Back and Next at the foot; "Skip for now" at the top. Its rows are the Settings pages' own.
 - **Make it yours** (10 Dec). Until then the walk stopped at each of nine Settings pages in turn, some thirty settings
-  on a first visit. Now they are one list (`CHOICES` in `setup-tour.js`), and Next goes on whether or not any was
-  opened. A row opens the real Settings page, with a bar that says where the set-up is and has "Back to set-up" and
-  "Skip for now". The bar stays if another screen is opened. A page the person cannot open has no row.
-- **House speaker** is one row, in place of Your voice and Speaker. It opens the guide at Settings › Speaker › Guide
+  on a first visit. Now it is one step with three things: two choices made in place with one tap each (the look, and
+  this phone's notifications: the controls of Settings › Appearance and › Notifications themselves), the house speaker
+  as a card, and "More to set up", folded, with the other pages (`CHOICES` in `setup-tour.js`: Appearance, Layout,
+  Notifications, Sign-in, Email, Spotify, Calendar). Next goes on whether or not anything was touched. A row opens the
+  real Settings page, with a bar that says where the set-up is and has "Back to set-up" and "Skip for now". The bar
+  stays if another screen is opened. A page the person cannot open has no row.
+- **House speaker** is one card ("Talk to your agent out loud"), in place of Your voice and Speaker. It opens the guide at Settings › Speaker › Guide
   (`gateway/ui/speaker-guide.js`): what to buy, the steps to put it together, then the way on to Your voice and
   Speaker. Settings › Speaker links to the same guide while the speaker voices are off. The steps in full are in
   [voice.md](voice.md).

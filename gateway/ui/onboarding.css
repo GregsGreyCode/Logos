@@ -79,3 +79,15 @@ html.in-setup .main { display: block; padding-bottom: 0; }
   .setup-body .st-group > .mine-preview { background: var(--ground); }
   .setup-foot { position: static; flex: none; margin: 0; padding: 16px 32px; background: none; }
 }
+
+/* Make it yours (10 Dec): the look and this phone's notifications in place, the speaker as a card, the rest folded. */
+.setup-yours .notify-this-phone .st-list > :not(.notify-phone) { display: none; }
+.setup-speaker-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 14px;
+  border: 1px solid var(--accent-text); border-radius: var(--r-card); background: var(--accent-soft); color: var(--ink); text-decoration: none; }
+.setup-speaker-card:hover { text-decoration: none; }
+.setup-speaker-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; background: var(--card-bg); color: var(--accent-text); }
+.setup-speaker-text { display: grid; gap: 2px; min-width: 0; }
+.setup-speaker-go { color: var(--muted); }
+.setup-more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--accent-text); font-weight: 600; }
+.setup-more[open] > summary { margin-bottom: 6px; }
+.setup-look .look-mode { margin-top: 10px; }

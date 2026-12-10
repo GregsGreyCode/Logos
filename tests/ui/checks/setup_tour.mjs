@@ -45,6 +45,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
   await page.screenshot({ path: `${OUT}/setup_tour_${label}.png` });
   st.prefs.tips_seen = [];
+  await press(page.locator('.setup-more > summary'));
   await press(page.locator('.setup-choice-layout'));
   ok(await onPage('layout') && new RegExp(`Step ${first} of ${total}`).test(await bar.innerText()) && /Make it yours/.test(await bar.innerText()), `${label}: a row opens its Settings page, with the bar (${(await bar.innerText()).replace(/\s+/g, ' ').slice(0, 60)})`);
   ok(await bar.locator('.tour-return').count() === 1 && await bar.locator('.tour-next, .tour-back').count() === 0, `${label}: the bar has Back to set-up, no Next or Back through pages`);
@@ -69,6 +70,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await page.evaluate(() => { location.hash = '#/setup/welcome'; });
   await until(() => page.locator('.setup[data-step="welcome"]').count());
   await toList();
+  await press(page.locator('.setup-more > summary'));
   await press(page.locator('.setup-choice-appearance'));
   await onPage('appearance');
   ok(/^Leave$/.test(await bar.locator('.tour-leave').textContent()), `${label}: run again, the bar has Leave`);

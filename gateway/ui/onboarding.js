@@ -6,20 +6,21 @@
 //            fills in slowly, and the rows come when it is there);
 //   chats    connecting this device to the chats (Settings › Chats & devices' own form);
 //   file     your agent as a file: bringing one in on a first run (see IMPORT, below), taking it out when run again;
-//   yours    "Make it yours": the Settings pages worth a look (setup-tour.js CHOICES), as a short list; each opens the
-//            real page, and the bar brings them back. The house speaker's row opens its guide (speaker-guide.js).
+//   yours    "Make it yours": the look and this phone's notifications, chosen in place; the house speaker as a card to
+//            its guide (speaker-guide.js); the other Settings pages (setup-tour.js CHOICES) behind "More to set up".
 //   done     where Settings is, the chat with the agent, Open Home.
 // See docs/onboarding.md.
 //
 // Every row here is the Settings page's own (settings.js, agent-settings.js), so a choice is kept the moment it is
 // made, the same way as there. Nothing is written by going through: only a row the person changes saves, and for a new
 // person where they are (setup-tour.js). Nothing here makes, resets or removes an agent or an account.
-import { h, api, getJSON, loading } from './util.js';
+import { h, api, getJSON, loading, icon, ICONS } from './util.js';
+import { lookControls } from './appearance.js';
 import { getPref } from './prefs.js';
 import { mark } from './agents-void.js';
 import { group, setRow, openRow } from './setting.js';
 import { importRow } from './agent-import.js';
-import { nameRow, agentColourRow, chatDevice, exportRow, exportAllowed, thinkingRow } from './settings.js';
+import { nameRow, agentColourRow, chatDevice, exportRow, exportAllowed, thinkingRow, thisPhoneGroup } from './settings.js';
 import { agentNameRow } from './agent-settings.js';
 import * as mx from './mx.js';
 import * as tour from './setup-tour.js';
@@ -165,10 +166,27 @@ function done({ d }) {
       openRow({ title: 'Settings', short: phone ? 'Under your initial, bottom right.' : 'At the foot of the menu on the left.', href: '#/settings', cls: 'setup-to-settings' }),
       ...(d.agent ? [openRow({ title: `Say hello to ${d.agent.display_name}`, short: 'Its chat, under Agents.', href: `#/chat/${d.agent.name}`, cls: 'setup-to-chat' })] : []))];
 }
-// Make it yours: the Settings pages worth a look, to open or leave. Each opens the real page; the bar brings them back.
-function yours() {
-  return [group('', { label: 'Settings to look at' }, ...tour.choices().map((c) => openRow({ title: c.name, short: c.say,
-    href: c.href || `#/settings/${c.id}`, cls: `setup-choice setup-choice-${c.id}` })))];
+// Make it yours (10 Dec: "the right level of customisation, intrigue and simplicity"). Two choices made here, one tap
+// each: the look, and this phone's notifications (the controls of Settings › Appearance and › Notifications). Then the
+// house speaker, as a card to its guide. The other Settings pages are behind "More to set up", to open or leave; each
+// is the real page, and the bar brings them back.
+function yours({ state }) {
+  const all = tour.choices(), speaker = all.find((c) => c.id === 'speaker'), rest = all.filter((c) => c.id !== 'speaker');
+  const { looksBox, modeBox, note: lookNote } = lookControls();
+  looksBox.classList.add('st-picker');
+  const parts = [group('Look', { cls: 'setup-look', after: lookNote }, looksBox, modeBox)];
+  if (all.some((c) => c.id === 'notifications')) parts.push(thisPhoneGroup(state));
+  if (speaker) {
+    parts.push(h('a', { class: 'setup-speaker-card', href: speaker.href },
+      h('span', { class: 'setup-speaker-icon', 'aria-hidden': 'true' }, icon(ICONS.speaker)),
+      h('span', { class: 'setup-speaker-text' }, h('strong', {}, 'Talk to your agent out loud'), h('span', { class: 'when' }, 'A speaker for the house: what to buy and how to set it up.')),
+      h('span', { class: 'setup-speaker-go', 'aria-hidden': 'true' }, icon(ICONS.chevron))));
+  }
+  if (rest.length) {
+    parts.push(h('details', { class: 'setup-more' }, h('summary', {}, 'More to set up'),
+      group('', { label: 'More to set up' }, ...rest.map((c) => openRow({ title: c.name, short: c.say, href: c.href || `#/settings/${c.id}`, cls: `setup-choice setup-choice-${c.id}` })))));
+  }
+  return parts;
 }
 const DRAW = { welcome, chats, file, yours, done };
 const titleOf = (step, me) => (step.id === 'welcome' && first(me.display_name) ? `Welcome, ${first(me.display_name)}` : step.name);

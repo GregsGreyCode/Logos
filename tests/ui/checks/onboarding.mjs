@@ -101,8 +101,15 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   await page.locator('#mx-key').fill('EsTc 7Q2b Wd9P');
   await page.locator('.setup-chats button[type="submit"]').click();
   ok(await at(page, 'yours') && /Step 3 of/.test(await page.locator('.setup-count').textContent()), `${kind}: connected, it goes on by itself to "Make it yours" (step 3)`);
+  ok(await page.locator('.setup-yours .appearance-looks input[name="look"]').count() >= 3 && await until(() => page.locator('.setup-yours .notify-phone').count()), `${kind}: two choices in place: the look, and this phone's notifications`);
+  ok(await page.locator('.setup-yours .notify-this-phone .st-list > *').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').length) === 1, `${kind}: of the notifications, only the switch`);
+  ok(/out loud/.test(await page.locator('.setup-speaker-card').innerText()) && await page.locator('.setup-speaker-card').getAttribute('href') === '#/settings/speaker/guide', `${kind}: the house speaker as a card, to its guide`);
+  ok(await page.locator('.setup-more').count() === 1 && !(await page.locator('.setup-choice').first().isVisible()), `${kind}: the other Settings pages are folded behind "More to set up"`);
+  await page.locator('.setup-yours .look-option.look-paper, .setup-yours .look-option').last().click();
+  ok(await until(() => put.look !== undefined || sent.some((x) => /appearance|prefs/.test(x.to))), `${kind}: a look picked here is saved at once`);
+  await page.locator('.setup-more > summary').click();
   const names = await page.locator('.setup-choice .st-title').allTextContents();
-  ok(names.length >= 6 && names.length <= 8 && names[0] === 'Appearance' && names.at(-1) === 'House speaker' && !names.includes('Your voice'), `${kind}: a short list of Settings pages to look at, the house speaker as one row (${names.join(', ')})`);
+  ok(names.length >= 4 && names.length <= 7 && names[0] === 'Appearance' && !names.includes('House speaker') && !names.includes('Your voice'), `${kind}: opened, a short list (${names.join(', ')})`);
   ok(await page.locator('.tip-card').count() === 0, `${kind}: no first-visit tip over the set-up`);
   await shot('3-yours');
   ok((await fits(page)).ok, `${kind}: the list fits the screen ${(await fits(page)).what}`);
@@ -112,6 +119,7 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   ok(await at(page, 'yours') && put.onboard_step === 'yours', `${kind}: Next returns to the list, remembered`);
 
   // A row opens the real Settings page, with the bar and its way back; nothing walks them on to the next page.
+  await page.locator('.setup-more > summary').click();
   await page.locator('.setup-choice-appearance').click();
   ok(await onStop(page, 'appearance') && /Step 3 of/.test(await page.locator('.tour-bar').innerText()) && /Make it yours/.test(await page.locator('.tour-bar').innerText()), `${kind}: Appearance opens, with the bar saying where the set-up is`);
   ok(await page.evaluate(() => getComputedStyle(document.querySelector('.main')).display !== 'none' && !document.documentElement.classList.contains('in-setup')) && await until(() => page.locator('#set-chat-mine, [data-choice="chat-mine"]').count()), `${kind}: it is the real Appearance page (Your messages is there)`);
@@ -128,7 +136,7 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   await page.locator('.tour-bar .tour-return').click();
   ok(await at(page, 'yours') && await page.locator('.tour-bar').count() === 0, `${kind}: Back to set-up returns to the list`);
   // The house speaker: its guide first (what to buy, how it goes together), then the two Settings pages for it.
-  await page.locator('.setup-choice-speaker').click();
+  await page.locator('.setup-speaker-card').click();
   ok(await until(() => /#\/settings\/speaker\/guide$/.test(page.url())) && await until(async () => await page.locator('.speaker-guide-step').count() === 4), `${kind}: House speaker opens its guide, with the steps`);
   ok(/Voice Preview Edition/.test(await page.locator('.speaker-guide-buy').innerText()) && await page.locator('.speaker-guide-voice').count() === 1 && await page.locator('.speaker-guide-settings').count() === 1, `${kind}: what to buy, and the way on to Your voice and Speaker`);
   await shot('5-speaker-guide');
@@ -199,6 +207,7 @@ for (const [kind, size, more] of [['phone', PHONE, {}], ['desktop', DESK, {}], [
   const { page, put, ctx } = await open(PHONE, { onboarded: 'todo', onboard_step: 'layout' });
   await page.goto(`${BASE}/`);
   ok(await at(page, 'yours'), 'a new person who left off at a Settings page of the old walk resumes at the list');
+  await page.locator('.setup-more > summary').tap();
   await page.locator('.setup-choice-layout').tap();
   ok(await onStop(page, 'layout') && /Skip for now/.test(await page.locator('.tour-bar .tour-leave').textContent()), 'at a Settings page from the list, the bar has Skip for now');
   await page.locator('.tour-bar .tour-leave').tap();

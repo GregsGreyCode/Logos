@@ -24,9 +24,9 @@ export const STEPS = [
   { id: 'yours', page: true, name: 'Make it yours' },
   { id: 'done', page: true, name: 'You’re set' },
 ];
-// "Make it yours" (10 Dec: "it's a lot to be presented with 30 settings"): the Settings pages worth a look, as one
-// short list to pick from, not a stop at each. The house speaker is one row, to its guide (speaker-guide.js): what to
-// buy and how it goes together come before its settings.
+// "Make it yours" (10 Dec: "it's a lot to be presented with 30 settings"): the Settings pages worth a look, to pick
+// from, not a stop at each. onboarding.js draws the step: the look and the phone's notifications in place, the house
+// speaker as a card to its guide (speaker-guide.js), and the rest of these behind "More to set up".
 export const CHOICES = [
   { id: 'appearance', name: 'Appearance', say: 'How Logos looks' },
   { id: 'layout', name: 'Layout', say: 'Your menu and Home' },
