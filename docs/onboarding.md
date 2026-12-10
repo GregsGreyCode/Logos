@@ -1,116 +1,83 @@
-# The first-run setup
+# Set-up
 
-A new person's first screen in Logos (9 Dec 2026): a few short steps, one topic each, that set up what Settings holds
-for them personally. Before it, a new person landed on Home with everything at its default and never found most of it.
+One walk through what a person chooses for themselves in Logos (9-10 Dec 2026). A new person gets it as their first
+screen; anyone can go through it again from Settings. It began as two things made the same day, a full-screen first run
+and a walkthrough of the Settings pages with a bar; they are one thing now, with one list of steps.
 
-Code: `gateway/ui/onboarding.js` (the steps), `gateway/ui/onboarding.css`, `gateway/ui/app.js` (when it opens, the
-card that leads back), `gateway/dashboard_api.py` (`start_onboarding`, the prefs `onboarded` and `onboard_step`).
-Tests: `tests/ui/checks/onboarding.mjs`, `tests/unit/test_home.py`, `tests/unit/test_people.py`.
-
-## When it shows
-
-- **By itself, once, for a new person.** When an invitation is accepted (`POST /auth/invite/accept`, [people.md](people.md)),
-  and for the accounts made by the first setup of a new Logos, the server writes `onboarded: "todo"` into their prefs
-  (`dashboard_api.start_onboarding`). The page then opens `#/setup` instead of Home.
-- **Never for someone who already uses Logos.** An account from before has no `onboarded` pref at all, and the page
-  only acts on `"todo"`. Nothing is guessed from how few prefs someone has saved.
-- **Only Home is replaced.** A link to another screen (a notification, the way back from Spotify) opens that screen,
-  with a small card: "Setup is not finished · Continue". The card is on every screen until the setup is finished or
-  skipped; ✕ puts it away until Logos is opened again.
-- **It resumes.** The step someone is on is kept with their login (`onboard_step`), so closing Logos midway, on any
-  device, opens the same step next time. Every choice is saved the moment it is made, so nothing is lost.
-- **It ends** at the last step (`onboarded: "done"`) or with **Skip for now** (`"skipped"`), which is on every step
-  but the last. Neither can be undone by the page; opening it again is always possible (below).
-
-## Opening it again
-
-Settings › Tips › **Set up again** (`#/setup/welcome`), for everyone. It starts at the first step and shows what is
-chosen now. Opened this way "Skip for now" reads "Close", and no step is remembered.
+Code: `gateway/ui/setup-tour.js` (the steps, where someone is, the bar), `gateway/ui/onboarding.js` and
+`onboarding.css` (the set-up's own full-screen pages), `gateway/ui/app.js` (when it opens),
+`gateway/dashboard_api.py` (`start_onboarding`, the prefs `onboarded` and `onboard_step`).
+Tests: `tests/ui/checks/onboarding.mjs` (the whole run), `tests/ui/checks/setup_tour.mjs` (the bar),
+`tests/unit/test_home.py`, `tests/unit/test_people.py`.
 
 ## The steps
 
-Each step is the Settings page's own rows: the same functions draw them in both places and save through the same
-endpoints, so there is one implementation of each setting. A step whose feature the person does not have is left out,
-and the step counter follows ("Step 2 of 5").
+One count for all of them ("Step 4 of 13"). A step this person has no use for is left out and the count follows.
 
-| # | Step | What it holds | Saved through | Left out when |
-|---|---|---|---|---|
-| 1 | Welcome | Your name; your agent's name and colour, with its mark following both | `PATCH /users/me`, `PUT /api/v2/agents/<name>/settings`, `PUT /api/v2/agents/<name>/colour` | never (the agent rows wait until the agent exists) |
-| 2 | Look | The look, light or dark, your two colours | `PUT /api/v2/me/look`, prefs `primary`, `attention` | never |
-| 3 | Chat | Your messages (with its preview), Show thinking | prefs `chat_mine`, `thinking` | no agent |
-| 4 | Notifications | Alerts on this device (switch, test), what an alert shows | the push sign-up, pref `alerts` | no chat account |
-| 5 | Layout | A phone: which hand, the bottom bar. A computer: the sidebar | prefs `hand`, `phone_tabs`, `side_nav` | never |
-| 6 | Calendar | Energy budget: the bar, what it counts, the weekly check-in; off: Turn on, with its two questions | prefs `energy_bar`, `energy_bar_shows`, `PUT /api/v2/me/energy` | no calendar |
-| 7 | Connect | Email, Spotify: each row says whether it is connected and opens its page in Settings; the main button reads "Later" until something is connected | the pages' own flows | nothing to connect |
-| 8 | Done | Where Settings is, the chat with your agent, Open Home | | never |
-
-The agent's name is used at once (no restart), so it is offered in step 1 beside the colour.
-
-Connecting email or Spotify is a walk-through of its own (an app password, a sign-in code, Spotify's own page), so the
-step opens the page in Settings and the card "Setup is not finished · Continue" leads back to the same step.
-
-## What is in a step and what stays in Settings
-
-Everything a person sets for themselves, page by page. "Settings" means: not in the setup, found in Settings as before.
-
-| Settings page | Setting | Where | Why |
+| Step | Kind | What it holds | Left out when |
 |---|---|---|---|
-| Your account | Name | Step 1 | |
-| | Username | Settings | never changes |
-| | Password | Settings | just chosen with the invitation; needs a secret |
-| | Export your agent | Settings | nothing to export yet |
-| | Who can see what | Settings | to read, not to set |
-| Appearance | Look, Light or dark | Step 2 | |
-| | Primary and glow, Attention | Step 2 | |
-| | Your agent's colour | Step 1 | |
-| | A shared agent's colour (the household's) | Settings | everyone's, not a first-day choice |
-| | Your messages | Step 3 | |
-| | Show thinking | Step 3 | |
-| | Agent movement, Animations, Agent names on their marks | Settings | the device's reduced motion is already honoured |
-| | Chats panel (desktop) | Settings | only makes sense once in a chat |
-| Layout | Phone hand | Step 5 (phone) | |
-| | Bottom bar | Step 5 (phone) | |
-| | Sidebar | Step 5 (computer) | |
-| | Phone layout, Arrange Home | Settings | Home's own Edit; nothing to arrange yet |
-| | The + button, A place on each page | Settings | set by dragging it on its page |
-| Notifications | Phone notifications, Send a test | Step 4 | |
-| | What an alert shows | Step 4 | |
-| | Pause phone alerts, Your morning starts at | Settings | defaults are right on day one |
-| | Where messages appear, When Logos has been updated | Settings | |
-| | Each kind: Alert, Quiet or Off (about 25 rows) | Settings | too many for a step; the defaults are sound |
-| | Show what's new after updates | Settings | |
-| Sign-in | Fingerprint or face, App lock and PIN | Settings | a secret; fingerprint is offered by itself after a password sign-in |
-| Email | Connect a mailbox | Step 7 (a link) | |
-| | Private senders, Reply drafts, Wait before sending, Calendar events from email | Settings | only once a mailbox is connected |
-| Spotify | Connect | Step 7 (a link) | |
-| | Speaker for music | Settings | the household's, not one person's |
-| Calendar | Energy budget on or off (two questions) | Step 6 | |
-| | Weekly check-in | Step 6 | |
-| | The rules (outings a week and the rest), what each plan costs | Settings | the two questions set the main ones |
-| Calendar's own settings | Energy bar, The bar counts | Step 6 | |
-| | Fewer outings during, Days not counted, Event types and colours | Settings (the Calendar's gear) | |
-| Chats & devices | Connect this device, recovery key | Settings | needs the chat password and recovery key; step 4 links there when this device is not connected |
-| | When I sign out of Logos | Settings | |
-| Your voice | Voice print | Settings | a recording at the house speaker |
-| Speaker | Voices, the button, private requests | Settings | the household's speaker |
-| Household words, Commands and wordings | | Settings | grow with use |
-| Tips | First-visit tips, Set up again | Settings | |
-| Your agent's page | Name | Step 1 | |
-| | Personality, Model, Sub-agents, Name at the speaker, voice note text | Settings | take effect at a restart, or need the speaker |
-| Permissions, Sites, Switches, Households, Updates, Metrics, Health, Home connectors | | Settings | admin, or about the agents' safety |
+| Welcome | own page | Your name; your agent's name and colour, its mark following both | never |
+| Chats on this device | own page | The chat password, then the recovery key: the form of Settings › Chats & devices | no chat account, or this device is already connected |
+| Your agent as a file | own page | First run: bringing an agent in (not built yet, see below). Run again: Export, the control of Settings › Your account | first run: always, until import exists. Run again: no agent to export |
+| Appearance, Layout, Notifications, Your account, Sign-in, Email, Spotify, Calendar, Your voice, Speaker | Settings page | The real page, with the bar | the person cannot open that page |
+| You're set | own page | Where Settings is, the chat with your agent, Open Home | never |
+
+- **Own page** (`#/setup/<id>`): the whole screen, no top bar, menu or bottom bar (`html.in-setup`). Back and Next at
+  the foot; "Skip for now" at the top. Its rows are the Settings pages' own (the same functions, the same endpoints).
+- **Settings page** (`#/settings/<id>`): the page as it always is, with a bar that says the step and has Back, Next and
+  "Skip for now". Nothing is asked twice and nothing is a copy; each choice is saved by its row, as always. Leaving
+  Settings does not end the walk: the bar stays, with "Back to this step".
+- After the last Settings page, Next opens "You're set".
+
+### While the agent is being made
+
+A new person's agent takes a minute or two after the invitation. Until it exists, Welcome shows the Logos tree, faint,
+filling in from the ground up, with "Getting your agent ready"; their own name can be set meanwhile. Logos is asked
+every four seconds; when the agent is there the tree gives way to its mark in its colour and its Name and Colour rows
+appear, with no reload. With reduced motion (the device's, or Animations off) nothing moves: the faint tree and the line.
+
+### Bringing an agent in
+
+Import is being built apart from this. Its row has one place: `setImportRow((state) => node)` in `onboarding.js`.
+Until something calls it, a first run has no "Your agent as a file" step. Run again, the step shows Export only.
+
+## When it shows
+
+- **By itself, once, for a new person.** When an invitation is accepted (`POST /auth/invite/accept`,
+  [people.md](people.md)), and for the accounts made by the first set-up of a new Logos, the server writes
+  `onboarded: "todo"` into their prefs (`dashboard_api.start_onboarding`). The page then opens `#/setup` instead of
+  Home. This is the only trigger: nobody is offered it on Home, and nothing is guessed from tips seen or prefs saved.
+- **Never by itself for someone who already uses Logos.** They have no `onboarded` pref, or not `"todo"`.
+- **Only Home is replaced.** A link to another screen opens that screen, with the bar: "Set-up is not finished ·
+  Continue" (✕ puts it away for this visit).
+- **It resumes.** For a new person the step is kept with their login (`onboard_step`), so another device, or the next
+  day, opens the same step. In one tab the place is also kept in `sessionStorage`, so a reload stays put.
+- **It ends** at "You're set" (`onboarded: "done"`) or with Skip for now (`"skipped"`).
+
+One pref says where someone is: `onboarded` with `onboard_step`. The walkthrough's earlier `setup_tour` pref is no
+longer read or written.
+
+## Set up again
+
+Settings › Tips › **Set up again** (`#/setup/welcome`), for everyone: the whole thing from Welcome, showing what is
+chosen now. "Skip for now" reads "Close" on its own pages and "Leave" on the bar.
+
+**It changes nothing by itself.** Going through with Next alone sends no PUT, POST or DELETE at all: no pref, no step,
+nothing to the agent or the account. Only a row the person changes is saved, by that row. Nothing in the set-up makes,
+resets or removes an agent or a person; the new-person mark (`start_onboarding`) is written by the server once, when an
+account is first used, and never from the page. `tests/ui/checks/onboarding.mjs` walks it end to end and checks this.
 
 ## With the first-visit tips
 
-The tips (`gateway/ui/tips.js`) are about what can be done on a screen, shown the first time that screen opens. The
-setup is about what a person chooses. They do not overlap and neither marks the other: after the setup, Home's own tips
-show as they always did. No tip is shown on the setup itself, and "What's new" waits until it is left.
+The tips (`gateway/ui/tips.js`) say what a screen does, the first time it opens. The set-up is about what a person
+chooses. No tip shows while the bar is up or on the set-up's own pages, and "What's new" waits until it is left.
 
 ## How it is built
 
-- One screen, `#/setup/<step>`; each step is its own address, so the phone's Back goes one step back.
-- Full screen: `html.in-setup` hides the top bar, the menu and the bottom bar. On a phone Back and Next stay at the
-  foot of the screen; on a computer the steps are a card in the middle whose size does not change.
-- It uses the look's own colours, radii and fonts, so it changes with the look chosen in step 2. The step's heading
-  takes the focus on each step and is read out; the indicator is a `progressbar` with "Step 2 of 8: Look". The step's
-  fade is off with reduced motion or Animations off.
-- Words follow [ui-text.md](ui-text.md): labels and one short line, the longer words behind each row's ⓘ.
+- `setup-tour.js` holds `STEPS` (own pages marked `page: true`), the run for this tab (`begin`, `mark`, `go`, `end`,
+  `where`) and the bar (`draw`). `settings.js` tells it which Settings pages this person can open (`use`).
+- `onboarding.js` draws the own pages and works out which of them this person has; it starts the run.
+- Each step is an address, so the phone's Back goes one step back.
+- The own pages use the look's colours, radii and fonts. The step's heading takes the focus and is read out; the
+  indicator is a `progressbar`. The fade between steps is off with reduced motion or Animations off.
+- Words follow [ui-text.md](ui-text.md).

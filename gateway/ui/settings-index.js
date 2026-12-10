@@ -138,7 +138,7 @@ export const ROWS = [
   {"p":"whatsnew","s":"The last 30 days.","i":1},
   {"p":"whatsnew","t":"Show what's new after updates","g":"After updates","s":"Once a day, the first time you open Logos after an update."},
   {"p":"tips","t":"First-visit tips","g":"Tips"},
-  {"p":"tips","t":"Set-up walkthrough","g":"Tips"},
+  {"p":"tips","t":"Set up again","g":"Tips","s":"Your first steps, once more"},
   {"p":"updates","t":"Up to date"},
   {"p":"updates","t":"Finished","g":"Last update"},
   {"p":"updates","t":"Changed","g":"Last update"},

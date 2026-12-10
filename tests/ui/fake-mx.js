@@ -203,10 +203,12 @@ window.__mx.goElsewhere = () => { window.__mx.elsewhere = true; window.dispatchE
 export const ready = async () => (window.__mx.elsewhere ? null : client);
 export const elsewhereWords = () => ({ app: 'Chat is open in the Logos app', tab: 'Chat is open in another browser tab' }[window.__mx.holder] || 'Chat is open in another window');
 window.__mx.holderIs = (k) => { window.__mx.holder = k; window.dispatchEvent(new CustomEvent('logos:chat-holder')); };
-export const saved = () => true;
+// A device not connected to the chats yet (checks/onboarding.mjs): localStorage fake.mxNew = '1' before the page loads.
+const fresh = { saved: localStorage.getItem('fake.mxNew') !== '1', verified: localStorage.getItem('fake.mxNew') !== '1' };
+export const saved = () => fresh.saved;
 export const get = async () => client;
-export const bind = () => {}; export const isVerified = async () => true;
-export const connect = async () => {}; export const unlock = async () => {}; const DAY = 86400000;
+export const bind = () => {}; export const isVerified = async () => fresh.verified;
+export const connect = async () => { fresh.saved = true; }; export const unlock = async () => { fresh.verified = true; return { verified: true }; }; const DAY = 86400000;
 export const devices = async () => [
   { id: 'A', name: 'Logos (Chrome on Android)', here: true, verified: true, lastSeen: Date.now() },
   { id: 'B', name: 'Element X', verified: true, lastSeen: Date.now() - 1.5 * 3600000 },

@@ -17,7 +17,7 @@ async function open(start, phone = true) {
   const ctx = await browser.newContext(phone ? { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const st = { seen: [...start], puts: [] };
-  await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.setup_tour = 'later'; d.prefs.tips_seen = st.seen; await route.fulfill({ json: d }); });
+  await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.tips_seen = st.seen; await route.fulfill({ json: d }); });
   await page.route('**/api/v2/me/prefs', async (route) => { const b = JSON.parse(route.request().postData()); st.puts.push(b); if (b.tips_seen) st.seen = b.tips_seen; await route.fulfill({ json: { ok: true } }); });
   const card = page.locator('.tip-card');
   const go = async (hash, wait = 1700) => { await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForTimeout(wait); };

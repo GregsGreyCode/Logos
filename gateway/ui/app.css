@@ -4380,3 +4380,4 @@ button.run-row { cursor: pointer; }
 .tour-acts { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 body.touring .page { padding-bottom: 96px; }
 @media (min-width: 761px) { .tour-bar { left: auto; right: 24px; bottom: 24px; width: min(560px, calc(100vw - 48px)); } }
+.tour-later { padding: 6px 8px; }

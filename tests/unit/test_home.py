@@ -905,7 +905,7 @@ def test_onboarding_prefs_and_the_mark_for_a_new_person(monkeypatch):
     from gateway import dashboard_api as d
     assert all(d._pref_ok("onboarded", v) for v in ("todo", "done", "skipped"))
     assert not any(d._pref_ok("onboarded", v) for v in ("", "new", True, None, 1, ["todo"]))
-    assert all(d._pref_ok("onboard_step", v) for v in ("welcome", "look", "alerts", "done"))
+    assert all(d._pref_ok("onboard_step", v) for v in ("welcome", "chats", "appearance", "notifications"))
     assert not any(d._pref_ok("onboard_step", v) for v in ("", "Look", "step-2", "a" * 21, 3, None, ["look"], "look/../x"))
 
     rows = {"new": {"ui_prefs": None}, "old": {"ui_prefs": json.dumps({"hand": "left", "seen_until": 5})},

@@ -88,8 +88,8 @@ const WIDE = '(min-width: 820px)';
 // Which sections this person sees: an admin one only with its capability, and one with `when` only while that holds.
 const visible = (s) => (!s.admin || can(s.admin)) && (!s.when || s.when());
 
-// The walkthrough's pages are this person's own: the ones they can open, by their names here.
-tour.use(() => tour.STEPS.map((t) => ({ ...t, sec: SECTIONS.find((s) => s.id === t.id) })).filter((t) => t.sec && visible(t.sec)).map((t) => ({ id: t.id, say: t.say, name: t.sec.name })));
+// The set-up's stops are this person's own Settings pages: the ones they can open.
+tour.use((id) => { const sec = SECTIONS.find((s) => s.id === id); return !!sec && visible(sec); });
 
 const heading = (text) => h('h2', { class: 'label' }, text);
 
@@ -423,6 +423,20 @@ export function nameRow(state, note, { title = 'Name', short = 'Your name in cha
   } });
   return setRow({ title, short, control: nameBtn, cls: 'acc-name-row' });
 }
+// 7 Dec: your agent as a file to take with you (agent-export.js). Only for someone with an agent of their own: the
+// row is hidden until the server says so. Also in the set-up's "Your agent as a file" (onboarding.js).
+export const exportAllowed = (d) => !!(d && (d.can || d.job || (d.exports || []).length));
+export function exportRow(state) {
+  const btn = valueButton({ value: 'Export', label: 'Your agent', cls: 'acc-export-pick', onOpen: async () => {
+    const { exportSheet } = await import('./agent-export.js');
+    exportSheet({ username: state.me.username, name: state.me.display_name || state.me.username, self: true });
+  } });
+  const row = setRow({ title: 'Your agent', short: 'Take it with you: one file, locked with a passphrase.', cls: 'acc-export', control: btn });
+  row.hidden = true;
+  getJSON(`/api/v2/people/${encodeURIComponent(state.me.username)}/exports`)
+    .then((d) => { row.hidden = !exportAllowed(d); }).catch(() => {});
+  return row;
+}
 function account(state) {
   const note = h('p', { class: 'result when', role: 'status' });
   const send = (body) => sendAccount(body, note);
@@ -440,20 +454,11 @@ function account(state) {
         return true;
       } });
   } });
-  // 7 Dec: your agent as a file to take with you (agent-export.js). Only for someone with an agent of their own.
-  const exportBtn = valueButton({ value: 'Export', label: 'Your agent', cls: 'acc-export-pick', onOpen: async () => {
-    const { exportSheet } = await import('./agent-export.js');
-    exportSheet({ username: state.me.username, name: state.me.display_name || state.me.username, self: true });
-  } });
-  const exportRow = setRow({ title: 'Your agent', short: 'Take it with you: one file, locked with a passphrase.', cls: 'acc-export', control: exportBtn });
-  exportRow.hidden = true;
-  getJSON(`/api/v2/people/${encodeURIComponent(state.me.username)}/exports`)
-    .then((d) => { exportRow.hidden = !(d.can || d.job || (d.exports || []).length); }).catch(() => {});
   return [group('Your account', { after: note },
     setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
     nameRow(state, note),
     setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }),
-    exportRow,
+    exportRow(state),
     whoSeesWhatLink())];
 }
 
@@ -475,7 +480,10 @@ export function thinkingRow(note) {
 }
 // M1: connect this browser as one of your Matrix devices, unlock it with the recovery key, and see
 // or sign out your devices. Two steps (21 Nov): password, then recovery key.
-function matrix(state, redraw) {
+// Also a step of the set-up (onboarding.js): there `done` is called once this device is connected and verified, in place
+// of the list of devices.
+export const chatDevice = (state, done) => matrix(state, null, { done });
+function matrix(state, redraw, { done = null } = {}) {
   const box = slot(loading());
   const me = state.me.matrix_id;
   if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', action: { admin: true, ask: 'to set it up', label: 'See People', href: '#/people' } })];
@@ -666,7 +674,7 @@ function matrix(state, redraw) {
   async function show() {
     if (!mx.saved()) return stepConnect();
     box.fill(loading());
-    try { (await mx.isVerified()) ? stepDone() : stepUnlock(); }
+    try { (await mx.isVerified()) ? (done ? done() : stepDone()) : stepUnlock(); }
     catch (e) { box.fill(block('', h('div', { class: 'notice' }, `This device could not connect to your chats: ${e.message}`),
       h('button', { type: 'button', class: 'btn quiet', onclick: async () => { await mx.disconnect(); show(); } }, 'Start again'))); }
   }

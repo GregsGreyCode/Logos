@@ -37,8 +37,8 @@ const LATER = {
   models: later(() => import('./models.js').then((m) => m.modelsView)),
   updates: later(() => import('./updates.js').then((m) => m.updatesView)),
   advisor: later(() => import('./advisor.js').then((m) => m.advisorView)),
-  // The first-run setup (9 Dec; onboarding.js, docs/onboarding.md): full screen, no menus; opened by itself for a new
-  // person (below, once their choices are known) and from Settings › Tips › Set up again.
+  // The set-up's own pages (9 Dec; onboarding.js, setup-tour.js, docs/onboarding.md): full screen, no menus; opened by
+  // itself for a new person (below, once their choices are known) and from Settings › Tips › Set up again.
   setup: later(() => import('./onboarding.js').then((m) => m.setupView)),
 };
 // The style sheets only those screens use (an agent's Activity and Vault, the Brain, Settings › Permissions and
@@ -284,10 +284,9 @@ async function route() {
   // (A routine's builder is not: it has the top bar, with its title and Save, like any page under another.)
   const agentPage = name === 'agents' && !!rest[0] && rest[1] !== 'routines';
   document.documentElement.classList.toggle('in-agent', (name === 'chat' && !!rest[0]) || name === 'brain' || agentPage);
-  // The first-run setup takes the whole screen: no top bar, menu or tab bar (onboarding.css). Left before it was
-  // finished or skipped, a small card offers the way back (setupBar, below).
+  // The set-up's own pages take the whole screen: no top bar, menu or tab bar (onboarding.css). Its stops at the
+  // Settings pages, and the way back when it was left, are the bar of setup-tour.js (drawn below).
   document.documentElement.classList.toggle('in-setup', name === 'setup');
-  setupBar(name);
   // The top bar's middle (21-23 Nov): Home's date, and on the other two tabs their name, centred,
   // between the logo and your initial. Inside an agent its own bar takes over.
   // Every other screen too (23 Nov: "Settings" sat further in, behind a divider, than the others).
@@ -376,19 +375,6 @@ function warmScreens() {
     LATER[name]().then((v) => { views[name] = views[name] || v; }).catch(() => {}).finally(() => idle(next));
   };
   idle(next);
-}
-
-// The first-run setup, left midway (to connect email, or by a link): "Setup is not finished · Continue", in the page's
-// message stack (on a phone the low one, above the bottom bar, so it covers nothing), on every screen but the setup
-// itself; ✕ puts it away until Logos is opened again. Gone once the setup is finished or skipped (prefs `onboarded`;
-// onboarding.js). Not in the Calendar app, which is only the calendar.
-let setupBarOff = false;
-function setupBar(name) {
-  const due = !setupBarOff && name !== 'setup' && !calendarApp() && getPref('onboarded', '') === 'todo';
-  if (!due) { notices.hide('setup'); return; }
-  if (notices.has('setup')) return;
-  notices.show('setup', { tone: 'calm', cls: 'update-bar setup-bar', low: true, rank: 2, text: [h('strong', {}, 'Setup is not finished.')],
-    actions: [{ label: 'Continue', onClick: () => { location.hash = '#/setup'; } }], dismiss: () => { setupBarOff = true; }, dismissLabel: 'Later' });
 }
 
 const state = { me: null };
@@ -574,8 +560,8 @@ window.addEventListener('online', activity);
 window.addEventListener('pageshow', (e) => { if (e.persisted) activity(); });
 window.addEventListener('hashchange', route);
 // A new person (prefs `onboarded` "todo": written when their invitation was accepted, dashboard_api.start_onboarding)
-// lands on the first-run setup instead of Home, until it is finished or skipped. Only Home is replaced: a link to
-// somewhere else (a notification, the way back from connecting something) opens what it names, with the card above.
+// lands on the set-up instead of Home, until it is finished or skipped. Only Home is replaced: a link to
+// somewhere else (a notification, the way back from connecting something) opens what it names, with the set-up's bar.
 if (getPref('onboarded', '') === 'todo' && !calendarApp() && /^(#\/?(home\/?)?)?$/.test(location.hash.split('?')[0])) {
   try { history.replaceState(history.state, '', '#/setup'); } catch (e) { /* Home, with the card */ }
 }

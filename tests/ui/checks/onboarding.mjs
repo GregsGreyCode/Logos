@@ -1,77 +1,76 @@
-// The first-run setup (9 Dec; gateway/ui/onboarding.js, docs/onboarding.md): a new person (prefs onboarded "todo")
-// lands on it instead of Home, full screen; each step keeps its choice through the endpoint the Settings page uses;
-// Skip for now and leaving midway (it resumes at the step) work; someone who already uses Logos never gets it; Settings ›
-// Tips › Set up again opens it. On a phone (390 px, touch) and a computer; nothing wider than the screen; no page errors.
+// The set-up (9-10 Dec; gateway/ui/onboarding.js and setup-tour.js, docs/onboarding.md): a new person (prefs onboarded
+// "todo") lands on it instead of Home. First its own pages, the whole screen: Welcome (their name, their agent's name
+// and colour; while the agent is still being made the Logos tree fills in and the rows come when it is there), then
+// connecting this device to the chats. Then the walk through the real Settings pages with its bar, then Done. Skip for
+// now, leaving midway (it resumes at the step, on another tab too) and "Set-up is not finished · Continue" work; someone
+// who already uses Logos never gets it; Settings › Tips › Set up again runs it for anyone and, going through with Next
+// alone, sends nothing to the server at all: it cannot wipe, remake or reset an agent or a person.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
-const OUT = process.argv[2] || '/tmp';
+const OUT = process.argv[2] || 'out';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 const DESK = { viewport: { width: 1280, height: 800 } };
-const MAIL = { agent: 'sam', mailboxes: [], signin: null };
 
-// A page as this person: `prefs` are all they have saved (null: the stand-in's own, someone who uses Logos already).
-async function open(size, prefs, { mail = MAIL, energy = null } = {}) {
-  const ctx = await browser.newContext(size);
-  const page = await ctx.newPage();
-  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  const put = prefs ? { ...prefs } : null, sent = [];
+// A context as this person: `prefs` are all they have saved (null: the stand-in's own, someone who uses Logos already).
+// mxNew: this device is not connected to the chats yet. noAgent: their agent does not exist until arrive() is called.
+async function open(size, prefs, { mxNew = false, noAgent = false, noChat = false, ...more } = {}) {
+  const ctx = await browser.newContext({ ...size, ...more });
+  if (mxNew) await ctx.addInitScript(() => { try { localStorage.setItem('fake.mxNew', '1'); } catch (e) { /* about:blank */ } });
+  const errs = [], sent = [], wrote = [];
+  const put = prefs ? { ...prefs } : null;
+  let asked = 0, there = !noAgent;
   const keep = (name) => (r) => { sent.push({ to: name, method: r.request().method(), body: r.request().postDataJSON() }); return r.fulfill({ json: { ok: true } }); };
-  await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json(); if (put) me.prefs = { ...put }; await r.fulfill({ json: me }); });
-  await page.route('**/api/v2/me/prefs', (r) => { if (r.request().method() !== 'PUT') return r.continue(); const b = r.request().postDataJSON(); sent.push({ to: 'prefs', body: b }); if (put) Object.assign(put, b); return r.fulfill({ json: put || b }); });
-  await page.route('**/api/v2/me/look', (r) => { const b = r.request().postDataJSON(); sent.push({ to: 'look', body: b }); return r.fulfill({ json: b }); });
-  await page.route('**/users/me', keep('account'));
-  await page.route('**/api/v2/agents/gary/colour', keep('colour'));
-  await page.route('**/api/v2/agents/gary/settings', async (r) => {
+  await ctx.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json(); if (put) me.prefs = { ...put }; if (noChat) me.matrix_id = null; await r.fulfill({ json: me }); });
+  await ctx.route('**/api/v2/me/prefs', (r) => { if (r.request().method() !== 'PUT') return r.continue(); const b = r.request().postDataJSON(); sent.push({ to: 'prefs', body: b }); if (put) Object.assign(put, b); return r.fulfill({ json: put || b }); });
+  await ctx.route('**/users/me', keep('account'));
+  await ctx.route('**/api/v2/agents/gary/colour', keep('colour'));
+  await ctx.route('**/api/v2/agents/gary/settings', async (r) => {
     if (r.request().method() !== 'PUT') return r.continue();
     const b = r.request().postDataJSON(); sent.push({ to: 'agent', body: b });
     return r.fulfill({ json: { display_name: b.display_name, chat: { display_name: { value: b.display_name, default: 'Gary', locked: '' } } } });
   });
-  await page.route('**/api/v2/mail', (r) => (mail ? r.fulfill({ json: mail }) : r.fulfill({ status: 404, json: {} })));
-  if (energy) await page.route('**/api/v2/me/energy', async (r) => {
-    if (r.request().method() === 'PUT') { const b = r.request().postDataJSON(); sent.push({ to: 'energy', body: b }); Object.assign(energy, b.settings || {}); }
-    const res = await r.fetch({ method: 'GET' }); return r.fulfill({ json: { ...(await res.json()), ...energy } });
+  if (noAgent) await ctx.route('**/api/v2/agents', async (r) => {
+    const res = await r.fetch(); const d = await res.json(); asked += 1;
+    if (!there) d.agents = d.agents.filter((a) => a.name !== 'gary');
+    return r.fulfill({ json: d });
   });
+  const page = await ctx.newPage();
+  const watch = (p) => { p.on('pageerror', (e) => errs.push(e.message)); p.on('request', (q) => { if (q.method() !== 'GET' && !/\/_matrix\//.test(q.url())) wrote.push(`${q.method()} ${new URL(q.url()).pathname}`); }); };
+  watch(page);
   const prefsSent = () => Object.assign({}, ...sent.filter((s) => s.to === 'prefs').map((s) => s.body));
-  return { page, errs, put, sent, ctx, prefsSent };
+  return { page, errs, put, sent, wrote, ctx, prefsSent, watch, asked: () => asked, arrive: () => { there = true; } };
 }
 const step = (page) => page.locator('.setup').getAttribute('data-step');
 const at = (page, id) => until(async () => (await step(page)) === id);
+const onStop = (page, id) => until(async () => new RegExp(`#/settings/${id}$`).test(page.url()) && await page.locator('.tour-bar .tour-count').count() === 1);
 const fits = (page) => page.evaluate(() => {
   const w = document.documentElement.clientWidth;
-  const wide = [...document.querySelectorAll('.setup *')].filter((e) => e.getBoundingClientRect().width > 0 && (e.getBoundingClientRect().right > w + 1 || e.getBoundingClientRect().left < -1));
+  const wide = [...document.querySelectorAll('.setup *, .tour-bar, .tour-bar *')].filter((e) => e.getBoundingClientRect().width > 0 && (e.getBoundingClientRect().right > w + 1 || e.getBoundingClientRect().left < -1));
   return { ok: document.documentElement.scrollWidth <= w + 1 && !wide.length, what: wide.slice(0, 3).map((e) => `${e.tagName}.${e.className}`).join(', ') };
 });
-const next = async (page) => { await page.locator('.setup-next').click(); };
-// A choice (setting.js): a dropdown on a computer; on a phone a button opening a sheet of radios.
-async function choose(page, name, value) {
-  const sel = page.locator(`select[data-choice="${name}"]`);
-  if (await sel.count()) { await sel.selectOption(value); return; }
-  await page.locator(`button[data-choice="${name}"]`).click();
-  await page.locator(`input[name="${name}-sheet"][value="${value}"]`).evaluate((e) => e.click());
-  await page.waitForTimeout(250);
-}
+const next = (page) => page.locator('.setup-next').click();
+const barNext = (page) => page.locator('.tour-bar .tour-next').click();
+const count = async (page) => Number(((await page.locator('.setup-count, .tour-bar .tour-count').first().textContent()).match(/of (\d+)/) || [])[1]);
 
+// 1. A new person, all the way through, on a phone and a computer.
 for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
-  const phone = kind === 'phone';
-  const { page, errs, put, sent, ctx, prefsSent } = await open(size, { onboarded: 'todo' }, { energy: { on: true, checkin: false } });
-  const shot = async (name) => { await page.waitForTimeout(350); await page.screenshot({ path: `${OUT}/onboarding-${kind}-${name}.png`, fullPage: true }); };
+  const { page, errs, put, sent, ctx, watch } = await open(size, { onboarded: 'todo' }, { mxNew: true });
+  const shot = async (name, p = page) => { await p.waitForTimeout(350); await p.screenshot({ path: `${OUT}/onboarding-${kind}-${name}.png` }); };
   await page.goto(`${BASE}/`);
-  ok(await at(page, 'welcome') && /#\/setup\/welcome$/.test(page.url()), `${kind}: a new person lands on the setup, not Home`);
-  ok(await page.evaluate(() => ['.topbar', '.nav', '.tabbar'].every((s) => { const e = document.querySelector(s); return !e || getComputedStyle(e).display === 'none'; })), `${kind}: full screen: no top bar, menu or tab bar`);
-  const steps = await page.locator('.setup-progress span').count();
-  ok(steps === 8 && /Step 1 of 8/.test(await page.locator('.setup-count').textContent()) && await page.locator('.setup-progress').getAttribute('aria-valuenow') === '1', `${kind}: a step indicator: 1 of ${steps}`);
+  ok(await at(page, 'welcome') && /#\/setup\/welcome$/.test(page.url()), `${kind}: a new person lands on the set-up, not Home`);
+  ok(await page.evaluate(() => ['.topbar', '.nav', '.tabbar'].every((s) => { const e = document.querySelector(s); return !e || getComputedStyle(e).display === 'none'; })) && await page.locator('.tour-bar').count() === 0, `${kind}: its own pages are the whole screen: no top bar, menu, tab bar or walk bar`);
+  const n = await count(page);
+  ok(n >= 8 && await page.locator('.setup-progress span').count() === n && await page.locator('.setup-progress').getAttribute('aria-valuenow') === '1', `${kind}: one count for its pages and the Settings pages: step 1 of ${n}`);
   ok(/Welcome, Gary/.test(await page.locator('.setup-title').textContent()) && await page.evaluate(() => document.activeElement === document.querySelector('.setup-title')), `${kind}: Welcome names them, and the heading has the focus`);
   ok(await page.locator('.setup-back').count() === 0 && /Skip for now/.test(await page.locator('.setup-skip').textContent()), `${kind}: the first step has no Back; Skip for now is there`);
-  ok(await page.locator('.setup-hero .agent-mark[data-agent="gary"]').count() === 1, `${kind}: their agent's mark`);
+  ok(await page.locator('.setup-hero .agent-mark[data-agent="gary"]').count() === 1 && await page.locator('.setup-tree').count() === 0, `${kind}: their agent's mark`);
   await shot('1-welcome');
   ok((await fits(page)).ok, `${kind}: welcome fits the screen ${(await fits(page)).what}`);
-
-  // 1. Welcome: their name, their agent's name and colour.
   await page.locator('.acc-name-pick').click();
   await page.locator('#acc-name').fill('Sam');
   await page.locator('.acc-name-sheet button', { hasText: 'Save' }).click();
@@ -85,167 +84,166 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   ok(await until(() => sent.some((s) => s.to === 'colour' && /^#[0-9a-f]{6}$/.test(s.body.colour))), `${kind}: the agent's colour is saved`);
   await page.waitForTimeout(300);
 
-  // 2. Look.
+  // Chats on this device: the form of Settings › Chats & devices; once connected and unlocked it goes on by itself.
   await next(page);
-  ok(await at(page, 'look') && put.onboard_step === 'look', `${kind}: Next goes to Look, and the step is remembered`);
-  await shot('2-look');
-  await page.locator('.look-option input[value="paper"]').evaluate((e) => e.click());
-  ok(await until(() => sent.some((s) => s.to === 'look' && s.body.look === 'paper')) && await page.evaluate(() => document.documentElement.dataset.look === 'paper'), `${kind}: the look is saved and used at once`);
-  await choose(page, 'mode', 'dark');
-  ok(await until(() => sent.some((s) => s.to === 'look' && s.body.mode === 'dark')), `${kind}: light or dark is saved`);
-  await shot('2-look-paper-dark');
-  await page.locator('.colours-group .st-colour-pick').first().click();
-  await page.locator('.swatch-btn').nth(1).click();
-  ok(await until(() => /^#[0-9a-f]{6}$/.test(prefsSent().primary || '')), `${kind}: their own colour is saved`);
-  ok((await fits(page)).ok, `${kind}: look fits the screen ${(await fits(page)).what}`);
-  await page.waitForTimeout(300);
+  ok(await at(page, 'chats') && put.onboard_step === 'chats' && await until(() => page.locator('#mx-pass').count()), `${kind}: next, connecting this device to the chats, with the Settings form; the step is remembered`);
+  ok(/^Later$/.test(await page.locator('.setup-next').textContent()) && await page.locator('.setup-back').count() === 1, `${kind}: it can wait: Later, and Back`);
+  await shot('2-chats');
+  ok((await fits(page)).ok, `${kind}: chats fits the screen ${(await fits(page)).what}`);
+  await page.locator('#mx-pass').fill('a chat password');
+  await page.locator('.setup-chats button[type="submit"]').click();
+  ok(await until(() => page.locator('#mx-key').count()), `${kind}: the chat password, then the recovery key`);
+  await page.locator('#mx-key').fill('EsTc 7Q2b Wd9P');
+  await page.locator('.setup-chats button[type="submit"]').click();
+  ok(await onStop(page, 'appearance') && /Step 3 of/.test(await page.locator('.tour-bar').innerText()), `${kind}: connected, it goes on by itself to the first Settings page, Appearance, with the bar (step 3)`);
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.main')).display !== 'none' && !document.documentElement.classList.contains('in-setup')) && await page.locator('#set-chat-mine, [data-choice="chat-mine"]').count() >= 1, `${kind}: it is the real Appearance page (Your messages is there)`);
+  ok(await page.locator('.tip-card').count() === 0, `${kind}: no first-visit tip over the walk`);
+  await shot('3-appearance');
+  ok((await fits(page)).ok, `${kind}: the bar fits the screen ${(await fits(page)).what}`);
+  await page.locator('.tour-bar .tour-back').click();
+  ok(await at(page, 'chats') && await page.locator('.setup-chats-on').count() === 1 && /^Next$/.test(await page.locator('.setup-next').textContent()), `${kind}: Back from the first Settings page is the chats step, now saying Connected`);
+  await next(page);
+  await onStop(page, 'appearance');
+  await barNext(page);
+  ok(await onStop(page, 'layout') && put.onboard_step === 'layout', `${kind}: Next on the bar goes to Layout, remembered`);
 
-  // 3. Chat.
-  await next(page);
-  ok(await at(page, 'chat') && await page.locator('.setup-back').count() === 1, `${kind}: Chat, with Back`);
-  await choose(page, 'chat-mine', 'tint');
-  ok(await until(() => prefsSent().chat_mine === 'tint') && await page.locator('.mine-preview').getAttribute('data-mine') === 'tint', `${kind}: Your messages is saved, and its preview follows`);
-  await page.locator('#set-thinking').evaluate((e) => (e.closest('label') || e).click());
-  ok(await until(() => prefsSent().thinking === true), `${kind}: Show thinking is saved`);
-  await shot('3-chat');
-  ok((await fits(page)).ok, `${kind}: chat fits the screen ${(await fits(page)).what}`);
-
-  // 4. Notifications.
-  await next(page);
-  ok(await at(page, 'alerts') && await until(() => page.locator('.notify-phone').count()), `${kind}: Notifications has this device's alerts`);
-  await choose(page, 'alerts', 'private');
-  ok(await until(() => prefsSent().alerts === 'private'), `${kind}: What an alert shows is saved`);
-  await shot('4-alerts');
-  ok((await fits(page)).ok, `${kind}: notifications fits the screen ${(await fits(page)).what}`);
-
-  // 5. Layout.
-  await next(page);
-  ok(await at(page, 'layout'), `${kind}: Layout`);
-  if (phone) {
-    await choose(page, 'hand', 'left');
-    ok(await until(() => prefsSent().hand === 'left') && await page.evaluate(() => document.documentElement.classList.contains('handles-left')), 'phone: Phone hand is saved and used at once');
-    ok(await page.locator('.tab-bar-row .bar-prev').count() === 1 && await page.locator('.side-nav-row').count() === 0, 'phone: the bottom bar is offered, not the sidebar');
-  } else {
-    ok(await page.locator('.side-nav-row .side-prev').count() === 1 && await page.locator('select[data-choice="hand"], .tab-bar-row').count() === 0, 'desktop: the sidebar is offered, not the phone’s choices');
+  // Away from Settings the bar offers the way back; another tab (nothing kept in it) resumes from their login.
+  await page.evaluate(() => { location.hash = '#/lists'; });
+  ok(await until(() => page.locator('.tour-bar .tour-return').count()) && await page.locator('.tour-bar .tour-next').count() === 0, `${kind}: elsewhere, the bar offers the way back to the step`);
+  const tab = await ctx.newPage(); watch(tab);
+  await tab.goto(`${BASE}/`);
+  ok(await onStop(tab, 'layout'), `${kind}: opened in another tab, it resumes at the step it was left on`);
+  await tab.goto(`${BASE}/#/calendar`);
+  ok(await until(() => tab.locator('.tour-bar .tour-return').count()), `${kind}: and a link to another screen there opens that screen, with the bar`);
+  await tab.close();
+  await page.locator('.tour-bar .tour-return').click();
+  await onStop(page, 'layout');
+  const seen = ['appearance', 'layout'];
+  for (let k = 0; k < 12 && await page.locator('.tour-bar .tour-next').count(); k += 1) {
+    const before = page.url();
+    await barNext(page);
+    await until(() => page.url() !== before);
+    if (/#\/settings\//.test(page.url())) seen.push(page.url().split('/settings/')[1]);
   }
-  await shot('5-layout');
-  ok((await fits(page)).ok, `${kind}: layout fits the screen ${(await fits(page)).what}`);
-
-  // Leaving midway: the next opening resumes at this step.
-  await page.goto('about:blank');
-  await page.goto(`${BASE}/`);
-  ok(await at(page, 'layout'), `${kind}: opened again, it resumes at the step it was left on`);
-
-  // 6. Calendar.
-  await next(page);
-  ok(await at(page, 'calendar'), `${kind}: Calendar`);
-  await choose(page, 'cal-set-shows', 'evenings');
-  ok(await until(() => prefsSent().energy_bar_shows === 'evenings'), `${kind}: what the energy bar counts is saved`);
-  await page.locator('#setup-checkin').evaluate((e) => (e.closest('label') || e).click());
-  ok(await until(() => sent.some((s) => s.to === 'energy' && s.body.settings && s.body.settings.checkin === true)), `${kind}: the weekly check-in is saved with the energy settings`);
-  await shot('6-calendar');
-  ok((await fits(page)).ok, `${kind}: calendar fits the screen ${(await fits(page)).what}`);
-
-  // 7. Connect: optional, Later until something is connected; a row opens its page, with the way back.
-  await next(page);
-  ok(await at(page, 'connect') && await until(() => page.locator('.setup-mail').count()), `${kind}: Connect offers Email`);
-  ok(/Not connected/.test(await page.locator('.setup-mail').textContent()) && /Connected/.test(await page.locator('.setup-spotify').textContent()), `${kind}: each row says whether it is connected`);
-  await shot('7-connect');
-  ok((await fits(page)).ok, `${kind}: connect fits the screen ${(await fits(page)).what}`);
-  await page.locator('.setup-mail a').click();
-  ok(await until(() => /#\/settings\/email/.test(page.url())) && await until(() => page.locator('[data-notice="setup"]').count()), `${kind}: Email opens its page in Settings, with "Setup is not finished"`);
-  await shot('7-connect-away');
-  await page.locator('[data-notice="setup"] button', { hasText: 'Continue' }).click();
-  ok(await at(page, 'connect') && await page.locator('[data-notice="setup"]').count() === 0, `${kind}: Continue comes back to the same step`);
-
-  // 8. Done.
-  await next(page);
-  ok(await at(page, 'done') && await until(() => put.onboarded === 'done'), `${kind}: the last step marks the setup done`);
-  ok(/Settings/.test(await page.locator('.setup-to-settings').textContent()) && /Open Home/.test(await page.locator('.setup-next').textContent()), `${kind}: it says where Settings is, and opens Home`);
-  await shot('8-done');
+  ok(new Set(seen).size === seen.length && ['notifications', 'email', 'spotify', 'calendar'].every((s) => seen.includes(s)), `${kind}: every Settings page of the walk once (${seen.join(', ')})`);
+  ok(await at(page, 'done') && await until(() => put.onboarded === 'done') && await page.locator('.tour-bar').count() === 0, `${kind}: after the last one, Done, the whole screen again; the set-up is marked done`);
+  ok(/Settings/.test(await page.locator('.setup-to-settings').textContent()) && /Open Home/.test(await page.locator('.setup-next').textContent()) && new RegExp(`Step ${n} of ${n}`).test(await page.locator('.setup-count').textContent()), `${kind}: it says where Settings is, and opens Home (step ${n} of ${n})`);
+  await shot('9-done');
   ok((await fits(page)).ok, `${kind}: done fits the screen ${(await fits(page)).what}`);
   await next(page);
-  ok(await until(() => /#\/home$/.test(page.url())) && await until(() => page.locator('.home').count()) && await page.locator('[data-notice="setup"]').count() === 0, `${kind}: Open Home opens Home, with no card left`);
+  ok(await until(() => /#\/home$/.test(page.url())) && await until(() => page.locator('.home').count()) && await page.locator('.tour-bar').count() === 0, `${kind}: Open Home opens Home, with no bar left`);
   await page.goto('about:blank');
   await page.goto(`${BASE}/`);
   await page.waitForSelector('.home');
-  ok(!/setup/.test(page.url()), `${kind}: once done, it does not open by itself again`);
+  ok(!/setup/.test(page.url()) && await page.locator('.tour-bar').count() === 0, `${kind}: once done, it does not open by itself again`);
+  ok(!sent.some((s) => s.to === 'prefs' && 'setup_tour' in s.body), `${kind}: one pref says where someone is (no setup_tour)`);
   ok(!errs.length, `${kind}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
 
-// Connect's main button: Later with nothing connected.
-{
-  const { page, ctx } = await open(PHONE, { onboarded: 'todo', onboard_step: 'connect' });
-  await page.route('**/api/v2/spotify', (r) => r.fulfill({ json: { configured: true, account: null } }));
+// 2. The agent is not made yet: the tree fills in; the rows come when it is there, with no reload.
+for (const [kind, size, more] of [['phone', PHONE, {}], ['desktop', DESK, {}], ['still', PHONE, { reducedMotion: 'reduce' }]]) {
+  const { page, errs, ctx, asked, arrive } = await open(size, { onboarded: 'todo' }, { noAgent: true, ...more });
   await page.goto(`${BASE}/`);
-  ok(await at(page, 'connect') && await until(async () => /^Later$/.test(await page.locator('.setup-next').textContent())), 'Connect: with nothing connected the main button says Later');
+  await at(page, 'welcome');
+  ok(await page.locator('.setup-tree').count() === 1 && await page.locator('.chat-name-open').count() === 0 && /Getting your agent ready/.test(await page.locator('.setup-tree').textContent()), `${kind}: no agent yet: the Logos tree, and what is happening, in place of its rows`);
+  ok(await page.locator('.acc-name-pick').count() === 1 && await page.locator('.setup-next').isEnabled(), `${kind}: their own name can be set meanwhile, and Next works`);
+  if (kind === 'still') {
+    ok(await page.evaluate(() => getComputedStyle(document.querySelector('.setup-tree-fill')).display === 'none' && !document.querySelector('.setup-tree').style.getPropertyValue('--fill')), 'still: with reduced motion nothing moves: the faint tree and its line');
+    await page.screenshot({ path: `${OUT}/onboarding-phone-1-welcome-tree-still.png` });
+  } else {
+    ok(await until(async () => parseFloat(await page.locator('.setup-tree').evaluate((e) => e.style.getPropertyValue('--fill'))) > 0), `${kind}: the tree is filling in`);
+    // Half way, as it looks a little later (the page sets --fill as time passes).
+    await page.evaluate(() => { const fill = document.querySelector('.setup-tree-fill'); fill.style.transition = 'none'; fill.style.clipPath = 'inset(50% 0 0 0)'; });
+    await page.screenshot({ path: `${OUT}/onboarding-${kind}-1-welcome-tree-half.png` });
+    const before = await page.evaluate(() => performance.timeOrigin);
+    arrive();
+    ok(await until(() => page.locator('.setup-hero .agent-mark[data-agent="gary"]').count(), 20000) && await page.locator('.chat-name-open').count() === 1 && await page.locator('.setup-tree').count() === 0, `${kind}: once the agent is there (asked ${asked()} times), its mark and its rows appear`);
+    ok(await page.evaluate(() => performance.timeOrigin) === before && await page.locator('.setup-welcome .st-colour-pick').count() === 1, `${kind}: without a reload`);
+    await page.screenshot({ path: `${OUT}/onboarding-${kind}-1-welcome-tree-whole.png` });
+  }
+  ok(!errs.length, `${kind}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
 
-// Skip for now: Home, remembered, and not opened by itself again; a link elsewhere is never replaced.
+// 3. Skip for now: Home, remembered, and not opened by itself again; a link elsewhere is never replaced.
 {
   const { page, put, errs, ctx } = await open(PHONE, { onboarded: 'todo' });
   await page.goto(`${BASE}/#/calendar`);
-  await page.waitForSelector('.cal-add, .calendar');
-  ok(/#\/calendar/.test(page.url()) && await until(() => page.locator('[data-notice="setup"]').count()), 'a link to another screen opens that screen, with the card');
-  await page.goto('about:blank');
-  await page.goto(`${BASE}/`);
-  await at(page, 'welcome');
+  ok(await until(() => page.locator('.tour-bar .tour-continue').count()) && /#\/calendar/.test(page.url()) && /Set-up is not finished/.test(await page.locator('.tour-bar').innerText()), 'a link to another screen opens that screen, with "Set-up is not finished"');
+  await page.screenshot({ path: `${OUT}/onboarding-phone-not-finished.png` });
+  await page.locator('.tour-bar .tour-continue').tap();
+  ok(await at(page, 'welcome') && await page.locator('.setup-progress span').count() === await count(page), 'Continue opens the set-up');
+  ok(await page.locator('.setup-progress span').count() >= 7 && !(await page.locator('.setup').innerText()).includes('Chats on this device'), 'this device is connected already: no chats step');
   await page.locator('.setup-skip').tap();
   ok(await until(() => put.onboarded === 'skipped') && await until(() => /#\/home$/.test(page.url())) && await until(() => page.locator('.home').count()), 'Skip for now: remembered, and Home opens');
-  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.tabbar')).display !== 'none') && await page.locator('[data-notice="setup"]').count() === 0, 'Skip for now: the menus are back, and no card');
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.tabbar')).display !== 'none') && await page.locator('.tour-bar').count() === 0, 'Skip for now: the menus are back, and no bar');
   await page.goto('about:blank');
   await page.goto(`${BASE}/`);
   await page.waitForSelector('.home');
-  ok(!/setup/.test(page.url()), 'skipped: it does not open by itself again');
+  ok(!/setup/.test(page.url()) && await page.locator('.tour-bar').count() === 0, 'skipped: it does not open by itself again');
   ok(!errs.length, `skip: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
-
-// Someone who already uses Logos: never sent there; Settings › Tips › Set up again opens it, from its first step.
-for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
-  const { page, sent, errs, ctx } = await open(size, null);
+{ // Skip for now on the bar, at a Settings page
+  const { page, put, ctx } = await open(PHONE, { onboarded: 'todo', onboard_step: 'layout' });
   await page.goto(`${BASE}/`);
-  await page.waitForSelector('.home');
-  await page.waitForTimeout(500);
-  ok(!/setup/.test(page.url()) && await page.locator('.setup').count() === 0 && await page.locator('[data-notice="setup"]').count() === 0, `${kind}: someone who already uses Logos gets Home, and no card`);
-  await page.goto(`${BASE}/#/settings/tips`);
-  await page.locator('.setup-again a').click();
-  ok(await at(page, 'welcome'), `${kind}: Settings › Tips › Set up again opens the setup at its first step`);
-  ok(/^Close$/.test(await page.locator('.setup-skip').textContent()), `${kind}: opened again, Skip for now reads Close`);
-  await next(page);
-  await at(page, 'look');
-  ok(!sent.some((s) => s.to === 'prefs' && 'onboard_step' in s.body), `${kind}: opened again, no step is remembered`);
-  await page.locator('.setup-skip').click();
-  ok(await until(() => /#\/home$/.test(page.url())) && !sent.some((s) => s.to === 'prefs' && 'onboarded' in s.body), `${kind}: Close goes Home and changes nothing`);
-  ok(!errs.length, `${kind}: no page errors ${errs.join(' | ')}`);
+  ok(await onStop(page, 'layout') && /Skip for now/.test(await page.locator('.tour-bar .tour-leave').textContent()), 'a new person resumes at a Settings page; the bar has Skip for now');
+  await page.locator('.tour-bar .tour-leave').tap();
+  ok(await until(() => put.onboarded === 'skipped') && await until(async () => await page.locator('.tour-bar').count() === 0), 'Skip for now on the bar ends it, remembered');
   await ctx.close();
 }
-
-// No chat account, no calendar, nothing to connect: those steps are left out. The energy budget off: Turn on, two questions.
-{
-  const { page, ctx, errs } = await open(PHONE, { onboarded: 'todo' }, { mail: null });
-  await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json(); me.prefs = { onboarded: 'todo' }; me.matrix_id = null; await r.fulfill({ json: me }); });
-  await page.route('**/api/v2/me/energy', (r) => r.fulfill({ status: 404, json: { error: 'no_calendar' } }));
-  await page.route('**/api/v2/spotify', (r) => r.fulfill({ json: { configured: false } }));
+{ // no chat account: no chats step
+  const { page, ctx } = await open(PHONE, { onboarded: 'todo' }, { mxNew: true, noChat: true });
   await page.goto(`${BASE}/`);
   await at(page, 'welcome');
-  ok(await page.locator('.setup-progress span').count() === 5, `what they do not have is left out: ${await page.locator('.setup-progress span').count()} steps (Welcome, Look, Chat, Layout, Done)`);
-  ok(!errs.length, `left out: no page errors ${errs.join(' | ')}`);
+  await next(page);
+  ok(await onStop(page, 'appearance') && /Step 2 of/.test(await page.locator('.tour-bar').innerText()), 'no chat account: Welcome, then straight to the Settings pages');
   await ctx.close();
 }
-{
-  const energy = { on: false };
-  const { page, ctx, sent, errs } = await open(PHONE, { onboarded: 'todo', onboard_step: 'calendar' }, { energy });
+
+// 4. Someone who already uses Logos: never sent there, no bar. Settings › Tips › Set up again runs all of it; going
+// through with Next alone, nothing but reading leaves the page: no agent or person can be wiped, remade or reset by it.
+for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
+  const { page, sent, wrote, errs, ctx } = await open(size, null);
   await page.goto(`${BASE}/`);
-  ok(await at(page, 'calendar') && await page.locator('.en-on').count() === 1 && await page.locator('#setup-checkin').count() === 0, 'energy budget off: one row, Turn on');
-  await page.locator('.en-on').tap();
-  ok(await page.locator('.en-questions .en-q').count() === 2, 'Turn on asks its two questions, as in Settings');
-  await page.screenshot({ path: `${OUT}/onboarding-phone-6-calendar-questions.png`, fullPage: true });
-  await page.locator('.en-start').tap();
-  ok(await until(() => sent.some((s) => s.to === 'energy' && s.body.settings.on === true)) && await until(() => page.locator('#setup-checkin').count()), 'Start turns it on, and its choices show');
-  ok(!errs.length, `energy: no page errors ${errs.join(' | ')}`);
+  await page.waitForSelector('.home');
+  await page.waitForTimeout(800);
+  ok(!/setup/.test(page.url()) && await page.locator('.setup').count() === 0 && await page.locator('.tour-bar').count() === 0, `${kind}: someone who already uses Logos gets Home, and no bar`);
+  await page.goto(`${BASE}/#/settings/tips`);
+  ok(await until(() => page.locator('.setup-again a').count()) && await page.locator('.st-row', { hasText: /walkthrough/i }).count() === 0, `${kind}: Settings › Tips has one row for it: Set up again`);
+  await page.waitForTimeout(1500);                 // what the pages before it sent has gone by
+  wrote.length = 0; sent.length = 0;
+  await page.locator('.setup-again a').click();
+  ok(await at(page, 'welcome') && /^Close$/.test(await page.locator('.setup-skip').textContent()), `${kind}: Set up again opens the set-up at its first step; Skip for now reads Close`);
+  ok(/Gary's agent/.test(await page.locator('.setup-hero').textContent()) && await page.locator('.chat-name-open').count() === 1, `${kind}: their agent as it is, with its name and colour to change if they wish`);
+  const walked = ['welcome'];
+  for (let k = 0; k < 16; k += 1) {
+    const before = page.url();
+    if (await page.locator('.setup').count()) {
+      if (await step(page) === 'file') {
+        ok(await until(async () => await page.locator('.setup-file .acc-export-pick').count() === 1 && await page.locator('.setup-file .acc-export').isVisible()), `${kind}: "Your agent as a file" has the Export of Settings › Your account, and nothing to bring one in`);
+        await page.screenshot({ path: `${OUT}/onboarding-${kind}-file.png` });
+      }
+      if (await step(page) === 'done') break;
+      await next(page);
+    } else await barNext(page);
+    await until(() => page.url() !== before);
+    await page.waitForTimeout(700);                // the page has asked for what it shows
+    walked.push(page.url().split('/').pop());
+  }
+  ok(await at(page, 'done') && walked.includes('file') && walked.includes('appearance') && walked.includes('speaker') && !walked.includes('chats'), `${kind}: all of it with Next alone (${walked.join(', ')})`);
+  await next(page);
+  ok(await until(() => /#\/home$/.test(page.url())) && await until(() => page.locator('.home').count()), `${kind}: Open Home`);
+  await page.waitForTimeout(800);
+  ok(wrote.length === 0 && sent.length === 0, `${kind}: going through it again changed nothing: no PUT, POST or DELETE left the page (${wrote.join(', ') || 'none'})`);
+  ok(await page.locator('.tour-bar').count() === 0, `${kind}: and no bar after it`);
+  // Close on its own page, Leave on the bar: neither writes anything.
+  await page.goto(`${BASE}/#/setup/welcome`);
+  await at(page, 'welcome');
+  await page.locator('.setup-skip').click();
+  ok(await until(() => /#\/home$/.test(page.url())) && wrote.length === 0, `${kind}: Close goes Home and changes nothing`);
+  ok(!errs.length, `${kind}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
 await browser.close();

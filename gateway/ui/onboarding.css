@@ -42,6 +42,21 @@ html.in-setup .main { display: block; padding-bottom: 0; }
 .setup-hero .agent-mark .mark-label > span { display: none; }      /* its name only: how it is doing belongs to Agents */
 .setup-tick { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 34px; }
 
+/* A new person's agent still being made: the Logos tree, faint, filling in from the ground up (--fill, set by the page
+   as time passes). With reduced motion, or Animations off, nothing moves: the faint tree and its line. */
+.setup-tree { display: flex; flex-direction: column; align-items: center; gap: 12px; --glyph: 72px; --fill: 0%; }
+.setup-tree-mark { position: relative; display: block; }
+.setup-tree-ground { --mark: var(--muted); opacity: 0.28; }
+.setup-tree-fill { position: absolute; inset: 0; --mark: var(--accent-text); clip-path: inset(calc(100% - var(--fill)) 0 0 0); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-anim="off"]) .setup-tree-fill { transition: clip-path 1s linear; }
+}
+@media (prefers-reduced-motion: reduce) { .setup-tree-fill { display: none; } }
+:root[data-anim="off"] .setup-tree-fill { display: none; }
+.setup-tree-say { font-size: var(--t-md); }
+/* Connecting this device: the form of Settings › Chats & devices, in the column. */
+.setup-chats { display: flex; flex-direction: column; gap: 16px; columns: auto; max-width: none; }
+
 /* Back and Next: at the foot of the screen, under the thumb, whatever the step's length. */
 .setup-foot { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 12px;
   margin: 0 -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--ground); border-top: 1px solid var(--line); }
