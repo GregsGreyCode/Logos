@@ -47,11 +47,11 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   await page.evaluate(() => { document.documentElement.dataset.mine = 'bubble'; });
   const bub = await mineLook();
   ok(bub.border !== '0px' && bub.right <= 2, `${label}: bubble: the box on the right as before`);
-  // Every look: drawn, inside the answer's column, nothing wider than the screen; quote and label sit on the left.
+  // Every look: drawn, inside the answer's column, nothing wider than the screen; all of them on the right (10 Dec: yours on the right, the agent's on the left).
   for (const k of ['accent', 'tint', 'outline', 'pill', 'bar', 'note', 'rule', 'band', 'quote', 'label']) {
     await page.evaluate((v) => { document.documentElement.dataset.mine = v; }, k);
     const m = await mineLook();
-    const leftOnes = ['quote', 'label', 'rule', 'band'].includes(k);
+    const leftOnes = ['rule', 'band'].includes(k);        // as wide as the column, their words at its right
     ok(m.left >= -2 && m.right >= -2 && (leftOnes ? m.left <= 2 : m.left > 40) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: ${k} is drawn in the column (${JSON.stringify(m)})`);
     if (label === 'desktop') await page.locator('.mx-turn.me', { hasText: 'Which boiler quote?' }).screenshot({ path: `${OUT}/mine-${k}.png` });
   }

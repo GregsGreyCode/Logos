@@ -147,7 +147,7 @@ export function yourMessages(note) {
         { value: 'outline', label: 'Outline', short: 'A line in your colour' }, { value: 'pill', label: 'Pill', short: 'Small and round' },
         { value: 'bar', label: 'Bar', short: 'A line down the right' }, { value: 'note', label: 'Note', short: 'Grey italics, no box' },
         { value: 'rule', label: 'Rule', short: 'A line under it, full width' }, { value: 'band', label: 'Band', short: 'A band across the page' },
-        { value: 'quote', label: 'Quote', short: 'On the left, a line beside it' }, { value: 'label', label: 'Label', short: 'On the left, under "You"' },
+        { value: 'quote', label: 'Quote', short: 'Grey italics, a line beside it' }, { value: 'label', label: 'Label', short: 'Bold, under "You"' },
         { value: 'bubble', label: 'Bubble', short: 'A box on the right' }] }) }),
   mineShow];
 }

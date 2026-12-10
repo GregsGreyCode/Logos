@@ -154,3 +154,22 @@ def test_a_job_put_in_a_conversation_of_its_own_is_put_back_after_up(tmp_path, m
         {"id": "a2", "name": "mail-calendar", "deliver": "origin", "origin": {**there, "thread_id": None}}]}))
     load(tmp_path, monkeypatch, store).save()
     assert json.loads((tmp_path / "cron" / ".job_places.json").read_text()) == {}
+
+
+def test_a_new_agents_monitors_start_as_if_nothing_waited_so_the_first_look_asks_no_model(tmp_path, monkeypatch, capsys):
+    import hashlib
+    (tmp_path / "cron").mkdir(parents=True)
+    store = {"jobs": [{"id": "n1", "name": "plan-kinds", "monitor_script": "plan_kinds_state.py", "monitor_state": None},
+                      {"id": "n2", "name": "mail-calendar", "monitor_script": "/opt/data/scripts/mail_calendar_state.py", "monitor_state": None},
+                      {"id": "n3", "name": "noticeboard-check", "monitor_script": "noticeboard_state.py", "monitor_state": None},
+                      {"id": "n4", "name": "weekly-digest", "monitor_state": None}]}
+    (tmp_path / "cron" / "jobs.json").write_text(json.dumps(store))
+    mod = load(tmp_path, monkeypatch, store)
+    mod.restore()                                   # nothing was carried: a new agent
+    quiet = hashlib.sha256(b"nothing waiting").hexdigest()        # what hermes hashes: the script's line, stripped
+    assert [j["monitor_state"]["last_output_hash"] if j["monitor_state"] else None for j in store["jobs"]] == [quiet, quiet, None, None]
+    assert (tmp_path / "cron" / "output" / "n1" / "monitor_last_output.txt").read_text() == "nothing waiting"
+    assert "starting quiet: mail-calendar, plan-kinds" in capsys.readouterr().out
+    before = json.dumps(store)
+    mod.restore()                                   # and again: what a job has seen is never overwritten
+    assert json.dumps(store) == before

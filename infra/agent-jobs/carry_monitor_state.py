@@ -127,26 +127,44 @@ def save():
     print(f"carried monitor state: {', '.join(sorted(carry)) or 'none'}")
 
 
+# What these monitors print when nothing waits. A job with nothing carried (a new agent's, 10 Dec) starts as if it had
+# already seen that: hermes treats a first run as a change, so every new person's agent asked the model once for
+# nothing, and again after each restart that cut the run short. Something really waiting prints otherwise, and is
+# noticed at the first look. The noticeboard's monitor has no fixed quiet line, so it is left to its first run.
+QUIET = {"plan_kinds_state.py": "nothing waiting", "mail_calendar_state.py": "nothing waiting"}
+
+
 def restore():
-    if not os.path.exists(CARRY):
-        return
-    with open(CARRY, encoding="utf-8") as f:
-        carry = json.load(f)
+    carry = {}
+    if os.path.exists(CARRY):
+        with open(CARRY, encoding="utf-8") as f:
+            carry = json.load(f)
     sys.path.insert(0, "/opt/hermes")
     from cron.jobs import update_job
-    done = []
+    done, quiet = [], []
     for job in jobs():
-        old = carry.get(job.get("name") or "")
-        if not old or job.get("monitor_state"):
+        if job.get("monitor_state"):
             continue
+        old = carry.get(job.get("name") or "")
+        if not old:
+            line = QUIET.get(os.path.basename(str(job.get("monitor_script") or "")))
+            if line is None:
+                continue
+            import hashlib
+            from datetime import datetime, timezone
+            old = {"snapshot": line, "state": {"last_output_hash": hashlib.sha256(line.encode("utf-8")).hexdigest(),
+                                               "last_changed_at": datetime.now(timezone.utc).isoformat()}}
+            quiet.append(job["name"])
+        else:
+            done.append(job["name"])
         folder = os.path.join(OUTPUT, job["id"])
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, SNAPSHOT), "w", encoding="utf-8") as f:
             f.write(old["snapshot"])
         update_job(job["id"], {"monitor_state": old["state"]})
-        done.append(job["name"])
-    os.remove(CARRY)
-    print(f"restored monitor state: {', '.join(sorted(done)) or 'none'}")
+    if os.path.exists(CARRY):
+        os.remove(CARRY)
+    print(f"restored monitor state: {', '.join(sorted(done)) or 'none'}" + (f"; starting quiet: {', '.join(sorted(quiet))}" if quiet else ""))
 
 
 def settings():

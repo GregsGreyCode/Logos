@@ -25,7 +25,6 @@ export const STEPS = [
   { id: 'appearance', name: 'Appearance', say: 'How Logos looks' },
   { id: 'layout', name: 'Layout', say: 'Your menu and Home' },
   { id: 'notifications', name: 'Notifications', say: 'What alerts your phone' },
-  { id: 'account', name: 'Your account', say: 'What your agent shows while it thinks' },
   { id: 'signin', name: 'Sign-in', say: 'Fingerprint, face and the app lock' },
   { id: 'email', name: 'Email', say: 'Your mailbox, if you want your agent to read it' },
   { id: 'spotify', name: 'Spotify', say: 'Music at the speaker, from your account' },

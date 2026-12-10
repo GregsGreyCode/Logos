@@ -19,7 +19,7 @@ One count for all of them ("Step 4 of 13"). A step this person has no use for is
 | Welcome | own page | Your name; your agent's name and colour, its mark following both | never |
 | Chats on this device | own page | The chat password, then the recovery key: the form of Settings › Chats & devices | no chat account, or this device is already connected |
 | Your agent as a file | own page | First run: bringing an agent in (not built yet, see below). Run again: Export, the control of Settings › Your account | first run: always, until import exists. Run again: no agent to export |
-| Appearance, Layout, Notifications, Your account, Sign-in, Email, Spotify, Calendar, Your voice, Speaker | Settings page | The real page, with the bar | the person cannot open that page |
+| Appearance, Layout, Notifications, Sign-in, Email, Spotify, Calendar, Your voice, Speaker | Settings page | The real page, with the bar | the person cannot open that page |
 | You're set | own page | Where Settings is, the chat with your agent, Open Home | never |
 
 - **Own page** (`#/setup/<id>`): the whole screen, no top bar, menu or bottom bar (`html.in-setup`). Back and Next at
