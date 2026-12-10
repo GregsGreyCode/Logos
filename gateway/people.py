@@ -62,6 +62,9 @@ AUDIT_ACTIONS = ("person_invited", "invite_renewed", "invite_cancelled", "invite
                  "admin_set_password", "person_role_set", "household_admin_set", "household_admin_unset",
                  "household_member_moved", "password_reset_link", "password_reset_done", "setup_wipe",
                  "passkey_added", "passkey_removed",        # fingerprint sign-in, by the person themselves (5 Dec)
+                 # an agent file brought into their agent, and the agent put back as it was (10 Dec, agent_import_api.py)
+                 "agent_import_started", "agent_import_done", "agent_import_failed", "agent_import_put_back_started",
+                 "agent_import_put_back_done", "agent_import_put_back_failed",
                  "app_lock_on", "app_lock_off",
                  "app_lock_pin_set", "app_lock_pin_removed", "app_lock_pin_locked_out")             # and their app lock on a device (gateway/auth/app_lock.py)
 

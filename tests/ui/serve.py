@@ -1456,6 +1456,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if p in ('/__spotify', '/api/v2/spotify', '/api/v2/widgets/music'):
             code, out = spotify_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__exports': return self.send(200, json.dumps({'posted': EXPORTS['posted'], 'deleted': EXPORTS['deleted']}).encode(), 'application/json')
+        if re.fullmatch(r'/api/v2/people/[a-z-]+/imports', p):      # 10 Dec (agent_import_api.py): whoever has an agent to export can bring a file in
+            who = p.split('/')[4]; can = who in EXPORTS and who not in ('posted', 'deleted')
+            return self.send(200, json.dumps({'username': who, 'can': can, 'why_not': None if can else 'They have no agent of their own here.', 'keep_days': 30, 'max_bytes': 10 ** 11, 'upload': None, 'job': None, 'copies': []}).encode(), 'application/json')
         if re.fullmatch(r'/api/v2/people/[a-z-]+/exports(/.*)?', p):
             code, out = exports_api('GET', p, {}) or (404, {'error': 'not_found'})
             if isinstance(out, bytes):

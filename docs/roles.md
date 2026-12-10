@@ -102,10 +102,11 @@ member of a household can be made its admin; moving them out of the household (o
 
 ## Yourself, or whoever manages Logos (7 Dec)
 
-Exporting an agent ([agent-export.md](agent-export.md)) is the one thing a person may do for themselves and whoever
-manages Logos (`people`) for anyone: `/api/v2/people/{username}/exports…`. Those routes are not behind `require_admin`,
-so they are not in the table below (it lists routes that always refuse a member); the check is `_allowed` in
-`gateway/agent_export_api.py`, tested in `tests/gateway/test_agent_export_api.py` (a household admin is refused).
+Exporting an agent, and bringing an exported one into it (10 Dec) ([agent-export.md](agent-export.md)), are what a
+person may do for themselves and whoever manages Logos (`people`) for anyone: `/api/v2/people/{username}/exports…` and
+`/api/v2/people/{username}/imports…`. Those routes are not behind `require_admin`, so they are not in the table below
+(it lists routes that always refuse a member); the check is `_allowed` in `gateway/agent_export_api.py`, tested in
+`tests/gateway/test_agent_export_api.py` and `tests/gateway/test_agent_import_api.py` (a household admin is refused).
 
 Spotify (8 Dec, [music.md](music.md)): everyone connects and disconnects only their own account, and anyone of a
 household who has connected chooses its music speaker (`/api/v2/spotify…`). Only whoever manages Logos (`people`)

@@ -3365,6 +3365,13 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 .ax-file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .ax-file-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ax-form { display: flex; flex-direction: column; gap: 8px; }
+/* Bring in an agent file (10 Dec; agent-import.js): the file and its passphrase, then a switch for each part. */
+.ai-body h3 { margin: 0 0 2px; font-size: 1rem; }
+.ai-form { display: flex; flex-direction: column; gap: 8px; }
+.ai-form input[type="file"] { max-width: 100%; }
+.ai-results { padding-left: 0; list-style: none; gap: 6px; }
+.ai-list { margin-top: 8px; }
+.ai-list .st-row { padding: 9px 0; border-top: 1px solid var(--line); }
 @media (max-width: 640px) {
   .pp-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .pp-table, .pp-table tbody { display: block; }

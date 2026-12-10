@@ -1,16 +1,17 @@
-# Exporting an agent
+# Exporting an agent, and bringing one in
 
 Someone's agent as one file they can take to another Logos (7 Dec): what it knows, what was sent to it, and what is
 the person's own. For someone who moves out, or who is in two households and wants their agent in the other. Removing
 someone ([people.md](people.md)) is different: it keeps a copy only this Logos can put back, for 30 days, with the
 agent's secrets in it.
 
-This is the first of three steps. **Made so far: the export, and the reader an import will be written on.** Not yet:
-importing a file, and "export and remove" in one step.
+Three steps. **Made: the export (7 Dec) and bringing a file in (10 Dec, [below](#bringing-one-in)).** Not yet:
+"export and remove" in one step.
 
 Code: `gateway/agent_export.py` (the file, the copy, the reader), `gateway/agent_export_api.py` (the endpoints),
-`gateway/ui/agent-export.js` (the sheet). Tests: `tests/unit/test_agent_export.py`,
-`tests/gateway/test_agent_export_api.py`, `tests/ui/checks/agent_export.mjs`.
+`gateway/ui/agent-export.js` (the sheet); `gateway/agent_import.py`, `gateway/agent_import_api.py`,
+`gateway/ui/agent-import.js` for bringing one in. Tests: `tests/unit/test_agent_export.py`,
+`tests/gateway/test_agent_export_api.py`, `tests/ui/checks/agent_export.mjs`, and the same three names with `import`.
 
 ## Who may
 
@@ -152,18 +153,134 @@ r.extract("brain", dest)          # one part to a file (0600); nothing is left a
 ```
 
 `ax.check_member(part, tarinfo)` is the rule for each member of a tar part: a plain file or folder, a relative path
-with no `..`, under what the part may hold, none of the names that never travel. An import must unpack through it
-(a file may come from anyone), and should refuse a manifest whose `logos` or `agent_image` is newer than its own.
+with no `..`, under what the part may hold, none of the names that never travel. The import unpacks through it
+(a file may come from anyone), and refuses a manifest whose `logos` or `agent_image` is newer than its own.
 
-Putting the parts back: `git clone`/`fetch` from the bundle into the brain volume; `gunzip` the database to
-`state.db`; untar `agent.tar.gz`, `skills.tar.gz` and `vault.tar` at the top of the home volume (then run the vault's
-index job); untar `calendar.tar.gz` into the person's folder on the calendar server and commit; write `lists.json` as
-`<person>.json` in the lists volume; `auth_db.set_voice_print`; and, only if asked, the files of `mail.tar` into
-their mail folder. The ids inside (`cron/jobs.json` delivery rooms, conversation ids) are this Logos's and need
-looking at when the import is written.
+## Bringing one in
+
+A file made with Export on another Logos, put into **a person's own agent here** (10 Dec). For someone who joins a
+household and had an agent elsewhere: they are added as anyone is ([people.md](people.md)), their new agent starts,
+and then the file is brought into it. It never makes an account or an agent, and never touches another agent.
+
+Where: Settings › Your account › Agent from another Logos. The set-up walkthrough can show the same row
+(`importRow(state, { fresh: true })` from `gateway/ui/agent-import.js`, the one thing that file exports).
+
+Who may: as for exporting. The person themselves, for their own agent; whoever manages Logos, for anyone's; not a
+household admin.
+
+### Two steps
+
+1. **The file is sent** and kept as it is, still encrypted: `<people dir>/imports/<username>/upload.logos-agent`
+   (0600 in 0700 folders). One file for a person at a time: a new one takes the place of the one before. It is
+   written to the disk as it arrives and never held in memory. A file that does not begin as an exported agent does is
+   refused at its first bytes; one larger than half the free room on the disk (or 200 GB) is refused.
+   **It is opened** with its passphrase and read whole (`Reader.verify()`): where it is from, when it was made, and
+   each part with its size, what it would do here, and whether it can come in here. Refused, in plain words: a wrong
+   passphrase, a damaged file, a file that is not an exported agent, one from a newer Logos or a newer (or another)
+   agent image, one holding anything that never travels.
+2. **The chosen parts are put back** (a job; the page shows how far it is). The passphrase is given again with this
+   step: it is kept nowhere in between, and in no log.
+
+A file that was sent and not brought in is deleted after a day; one that was brought in, at once.
+
+### Nobody loses an agent
+
+- **An agent that already has things of its own needs to be told twice.** "Things of its own": something a person
+  said to it (not what a scheduled job was told, nor what a job sent into a chat), or a brain that was written in
+  after it was started. Without `replace: true` the server refuses (`needs_replace`), whatever the parts. The page
+  asks "Replace what this agent has?" and names the copy.
+- **A copy of the agent as it was, first.** The agent is stopped, and both its volumes are copied whole to
+  `<people dir>/import-copies/<username>/<id>/` (`brain.tar.gz`, `home.tar`, with their lists file and the choices of
+  the agent's settings page; `meta.json` says when, by whom, and what file), then read back. 0600 in 0700 folders,
+  like a removed person's copy, and with this install's secrets in it like that one, so only this Logos can use it.
+  **Kept 30 days**, then deleted (checked each hour). If the copy cannot be made, nothing is brought in.
+- **If a part fails, everything goes back.** The volumes are emptied and unpacked from the copy, what was added to
+  their calendars, lists, mailboxes, voice profile and the agent's name is taken out again, the agent is started,
+  and the answer says that nothing was brought in. Only if that putting back fails too is the copy kept, and named
+  in the answer.
+- The agent is started again afterwards if it was running. One that was stopped on purpose stays stopped.
+
+### What each part does here
+
+| Part | Replace or add | What happens, and why |
+|---|---|---|
+| `definition` | adds | Only the agent's name, if no agent or person here has it (the same check as its settings page). Schedules, web, noticeboard and voice choices are left as this Logos set them: in a new household they are that household's to give. The file never held the soul's text, only which of the repo's souls it was |
+| `brain` | **replaces** | The file's history is fetched from the bundle and becomes the working tree and the current branch. Two brains written by two lives cannot be merged by a machine, so nothing is merged. What was here is committed first (what was not committed yet too) and stays in the same repository as the branch `before-import-<date>-<time>`, for a new agent as well. A brain with a link or another repository in it is refused |
+| `memories` | **replaces** the memories, adds the jobs | `memories/` becomes the file's (memory files are whole texts the agent rewrites; two cannot be joined). Of `cron/jobs.json` only the agent's own jobs are added to the jobs here, see below |
+| `conversations` | **replaces**, only into an agent with none | `state.db` becomes the file's, checked first (`integrity_check`), and what the old database left beside it (`-wal`, `-shm`) goes. Into an agent that has conversations it is refused: two records cannot be joined, and the agent's open conversations point into the one it has |
+| `skills` | adds | Each skill (a folder with a `SKILL.md`) that has no folder of that name here is copied in whole. One that is here is left exactly as it is: the skills that came with this agent image are the right ones for it |
+| `vault` | adds | The files and their details that are not here. One of the same name here is never written over. The index and the thumbnails are made again by the vault's own job, as after any new file |
+| `calendar` | adds | Events (`<calendar>/<name>.ics`) that are not here, into their folder on the calendar server; a calendar that is not here comes with what it is called. An event here is never written over. A folder that is a link here (the household's calendars) is never written into. Committed in the calendar's history. A calendar this Logos does not list yet is still served to their phone; adding it to the Calendar screen is done there |
+| `lists` | adds | Lists of a name that is not here. A list here is never changed |
+| `voice` | adds, only when they have none here | The samples; it starts learning again, since the level at which a voice counts as theirs was tuned for another house |
+| `mail` | adds, **only when chosen** | Each mailbox that is not here already (the same kind and address), under a new id. Off on the page until switched on; never part of anything by default |
+
+The copy is made before any of this, whichever parts are chosen.
+
+### Ids of the other Logos
+
+- **Scheduled jobs.** Left out: the jobs Logos makes itself (it makes its own at the next start), a job that runs a
+  script (scripts never travel), one that is here already (same id or name). A job that spoke in a chat is set to
+  speak in this agent's own chat (`deliver: matrix`, its home room; at the next start it gets that chat as its origin
+  like any job made here), or nowhere (`local`) when the agent has no chat here. The room, thread and person it spoke
+  to (`origin`) are dropped.
+- **Conversations.** In `sessions`, a room (`!…:server`) or a person (`@…:server`) of a chat server that is not this
+  agent's has its room, thread and person taken out. What was said stays.
+- Nothing else in the file names the other Logos: the definition's names, ids and rooms were never exported.
+
+### What is never written
+
+`.env`, `config.yaml`, the Matrix identity, `plugins/`, `scripts/`: the export never holds them, the reader refuses a
+file that does, and the import refuses it again as it unpacks. What a helper container unpacks is never the file's own
+tar but one written here from the members that passed `check_member`, as plain files and folders. A folder of the
+agent's storage that is a link is not written into.
+
+### The endpoints
+
+| | |
+|---|---|
+| `GET /api/v2/people/{username}/imports` | `can`, `why_not`, `keep_days`, `max_bytes`, `upload` (the file sent: `id`, `bytes`, `sent`), `job` (`kind`, `state`, `label`, `error`, `code`, `result`), `copies`; with `?look=1` also `fresh` and `has` (`conversations`, `brain_commits`), for which the agent is read |
+| `POST /api/v2/people/{username}/imports` | The file as the body (`application/octet-stream`): 201 `{upload: {id, bytes, sent}}`. 400 not an exported agent, 409 no agent or busy, 413 too large, 429 too many |
+| `POST …/imports/{id}/open` `{passphrase}` | `from` (`username`, `display_name`, `agent_display_name`, `logos`, `agent_image`, `created`, `exported_by`), `bytes`, `parts` (`name`, `what`, `bytes`, `how` replace or add, `does`, `can`, `why_not`, `credential`), `fresh`, `has`, `needs_replace`, `keep_days`. 400 `wrong_passphrase`, `damaged`, `unknown_format`; 409 `newer`; 404 `no_file` |
+| `POST …/imports/{id}/apply` `{passphrase, parts: [...], replace}` | Starts it: 202. 409 `needs_replace` (an agent with things of its own, without `replace: true`), `part` (a part that cannot come in here), `no_parts`, `busy`. The job's `result`: `parts` (`name`, `what`, `how`, `result` in words), `copy` (`id`, `made`, `delete_after`, `bytes`), `notes` |
+| `DELETE …/imports/{id}` | Forgets the file that was sent |
+| `POST …/imports/copies/{copy}/restore` | Puts the agent's two volumes back as a copy has them (a job). What is there now is copied first |
+
+Sending is limited to 6 an hour, opening to 30 (each is a guess at a passphrase), starting to 6. Started, done, failed
+and put back are written to the audit log (`agent_import_started` with the parts and whether it may replace,
+`agent_import_done`, `agent_import_failed`, `agent_import_put_back_*`), and show in People › Admin actions.
+
+### Putting the agent back by hand
+
+The endpoint above does it. By hand, as whoever runs Logos, with the agent down:
+
+```sh
+scripts/logos-agent down <agent>
+cd ~/.logos/people/import-copies/<username>/<id>        # meta.json says when it was made, and why
+docker run --rm -v logos-brain-<agent>:/v -v "$PWD":/c:ro alpine:3 sh -c \
+  'find /v -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -C /v -xzf /c/brain.tar.gz'
+docker run --rm -v logos-home-<agent>:/v -v "$PWD":/c:ro alpine:3 sh -c \
+  'find /v -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -C /v -xf /c/home.tar'
+scripts/logos-agent up <agent>
+```
+
+Only the brain, without the copy: it is still in its own history. In the brain's folder,
+`git reset --hard before-import-<date>-<time>`.
+
+What was added to their calendars, lists and mailboxes is not taken out by either: nothing there was written over,
+and each is removed where it is shown (the Calendar, Lists and Email screens).
+
+### Not checked against a running agent
+
+All of it is tested with the helper containers' scripts run for real on folders that stand in for the volumes
+(`tests/unit/test_agent_import.py`), never yet against a real agent, calendar server or mail service. To look at on
+the first real one: that the agent reads the `state.db` and `cron/jobs.json` it finds at its start, that an imported
+calendar shows on a phone, and that the copy unpacks with the owners it had.
 
 ## Possible later
 
-- Importing, and export-and-remove.
+- Export-and-remove.
+- Bringing in for someone else from their page in People (the endpoints allow it; only Settings has the row).
+- A list of the copies kept, with Put back, on the page.
 - argon2id in place of scrypt (a new `kdf` value; the format has room).
 - Choosing parts when exporting (today: when importing).

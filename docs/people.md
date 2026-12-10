@@ -103,6 +103,10 @@ Every change is in the admin actions (`person_role_set`, `household_admin_set` /
 Someone's agent as one encrypted file for another Logos, made from their page (Export agent) or by themselves in
 Settings › Your account: [agent-export.md](agent-export.md). Nothing changes here when it is made.
 
+Someone who had an agent on another Logos brings that file into their agent here themselves, once they are added and
+their agent has started: Settings › Your account › Agent from another Logos (the same doc, "Bringing one in"). A copy of
+the agent as it was is kept for 30 days.
+
 ## Removing someone
 
 Their page › Remove (type their username to confirm). Not possible for yourself, for a Logos admin (make them an ordinary

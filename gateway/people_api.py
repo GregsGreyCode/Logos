@@ -898,6 +898,8 @@ def register(app: web.Application) -> None:
     app.on_startup.append(_startup)
     from gateway import agent_export_api          # 7 Dec: a person's agent as a file (docs/agent-export.md)
     agent_export_api.register(app)
+    from gateway import agent_import_api          # 10 Dec: and brought into their agent on another Logos
+    agent_import_api.register(app)
 
 
 def _pin_goes(user_id: str, request: web.Request) -> None:

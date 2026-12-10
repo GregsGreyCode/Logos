@@ -9,6 +9,7 @@ export const ROWS = [
   {"p":"account","t":"Name","g":"Your account","s":"Your name in chats stays as it was."},
   {"p":"account","t":"Password","g":"Your account","s":"For Logos; your chat password is separate."},
   {"p":"account","t":"Your agent","g":"Your account","s":"Take it with you: one file, locked with a passphrase."},
+  {"p":"account","t":"Agent from another Logos","g":"Your account","s":"The file made with Export there."},
   {"p":"account","t":"Who can see what","g":"Your account","s":"What others can see about you"},
   {"p":"appearance","t":"Light or dark","g":"Look","s":"Auto follows this device’s own setting."},
   {"p":"appearance","t":"Primary and glow","g":"Colours","s":"Buttons, links, the glow"},
