@@ -7,6 +7,7 @@ import { h, api, getJSON, loading, when, ask, modelName, sheet, formSheet } from
 import { agentBar } from './agents-void.js';
 import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks, OVERRULED } from './setting.js';
 import { reveal } from './settings-search.js';
+import { yourMessages } from './settings.js';
 
 const n = (x) => Number(x || 0).toLocaleString();
 
@@ -366,8 +367,13 @@ export async function agentSettingsView(root, name) {
         'Notes, your own calendar and adding to lists are not asked about.'] });
     chatRows.push(webRow);
   }
+  // How the chat looks, here too (10 Dec: looked for in the chat's own settings before the main ones, "and she was
+  // surprised it wasn't available from there"). The same choice as Settings › Appearance, for every agent's chat.
+  const lookNote = h('p', { class: 'when appearance-note', role: 'status' });
+  chatRows.push(...yourMessages(lookNote, 'In every agent’s chat.'));
+  chatRows.push(openRow({ title: 'Look and colours', short: 'In Settings › Appearance', href: '#/settings/appearance', cls: 'appearance-link' }));
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
-  const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
+  const chat = group('Chat', { label: 'Chat', cls: 'agent-chat', after: lookNote }, ...chatRows);
   // What it is made from (10 Dec): its definition with this machine's files and Settings laid over it, to read.
   // Sent to whoever manages Logos only.
   const made = v.definition ? group('Definition', { label: 'Definition', cls: 'agent-made' },

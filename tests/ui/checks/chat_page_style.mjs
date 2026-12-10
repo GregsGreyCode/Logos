@@ -116,4 +116,22 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(await page.locator('.chat-style-group > .mine-preview, .chat-style-group .mine-preview:not(.mine-sample)').first().getAttribute('data-mine') === 'band', 'phone: tapping one chooses it and closes the list');
   await ctx.close();
 }
+// The same choice in the agent's own settings (10 Dec: looked for there first), for every agent's chat, with the way to the rest.
+for (const [tag, opts] of [['desktop', { viewport: { width: 1280, height: 900 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]]) {
+  const ctx = await browser.newContext(opts); const page = await ctx.newPage();
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.goto(BASE + '#/agents/gary/settings'); await page.waitForSelector('.agent-chat .chat-mine-row');
+  const prev = page.locator('.agent-chat .mine-preview:not(.mine-sample)');
+  ok(await prev.count() === 1 && await page.locator('.agent-chat a[href="#/settings/appearance"]').count() === 1, `${tag}: the agent's settings have Your messages with its picture, and a row to Settings › Appearance`);
+  if (tag === 'desktop') await page.locator('.agent-chat .chat-mine-row select').selectOption('pill');
+  else { await page.locator('.agent-chat #set-chat-mine-pick').tap(); await page.locator('.st-option', { has: page.locator('input[value="pill"]') }).tap(); }
+  await page.waitForFunction(() => document.documentElement.dataset.mine === 'pill');
+  ok(await prev.getAttribute('data-mine') === 'pill', `${tag}: choosing there changes the chat's look at once, and the picture`);
+  await page.locator('.agent-chat .chat-mine-row').scrollIntoViewIfNeeded(); await page.waitForTimeout(900);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1) && errs.length === 0, `${tag}: nothing wider than the screen, no page errors ${errs.join(' | ')}`);
+  await page.screenshot({ path: `${OUT}/agent-settings-chat-look-${tag}.png` });
+  await page.goto(BASE + '#/settings/appearance'); await page.waitForSelector('.chat-mine-row');
+  ok(await page.locator('.chat-style-group .mine-preview:not(.mine-sample)').getAttribute('data-mine') === 'pill', `${tag}: Settings › Appearance shows the same choice`);
+  await ctx.close();
+}
 await browser.close();

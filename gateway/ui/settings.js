@@ -134,13 +134,13 @@ export function agentColourRow(a, note, title = a.display_name) {
     false, `var(--agent-${a.name}, var(--${a.name}, var(--accent)))`);
 }
 // Your own messages beside a page-style answer (9 Dec): the choice, and a small picture of the one chosen.
-export function yourMessages(note) {
+export function yourMessages(note, short = 'In a chat with an agent.') {
   const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': getPref('chat_mine', 'heading') },
     h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a' }), h('span', { class: 'mp-a short' }));
   const pick = (v) => { setChatMine(v); mineShow.dataset.mine = v; say(note, setPref('chat_mine', v)); };
   // In the phone's list each option shows how it looks, so nothing has to be chosen to be seen (10 Dec).
   const sample = (v) => () => h('span', { class: 'mine-preview mine-sample', 'data-mine': v }, h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a short' }));
-  return [setRow({ title: 'Your messages', short: 'In a chat with an agent.', cls: 'chat-mine-row',
+  return [setRow({ title: 'Your messages', short, cls: 'chat-mine-row',
     control: choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pick,
       options: [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
         { value: 'accent', label: 'Colour', short: 'Your colour, solid' }, { value: 'tint', label: 'Tint', short: 'Your colour, faint' },
