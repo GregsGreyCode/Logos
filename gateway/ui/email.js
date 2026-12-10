@@ -290,11 +290,19 @@ export function emailView(root, rest) {
     });
     const last = [...msgs].reverse().find((m) => !m.mine);
     let reply;
+    // Others on the email (10 Dec): the reply goes to all of them unless the switch is turned off; an email to you
+    // alone has no switch.
+    const addrs = (t) => String(t || '').split(/[,;]/).map((x) => x.trim().toLowerCase()).filter((x) => x.includes('@'));
+    const others = last ? [...new Set([...addrs(last.to), ...addrs(last.cc)])].filter((a) => a !== String(c.inbox || '').toLowerCase() && a !== String(last.address || '').toLowerCase()) : [];
+    let toAll = others.length > 0;
+    const allBtn = others.length ? h('button', { type: 'button', class: 'em-all', role: 'switch', 'aria-checked': 'true', title: others.join(', '),
+      onclick: (e) => { toAll = !toAll; e.currentTarget.setAttribute('aria-checked', String(toAll)); } },
+      h('span', { class: 'em-all-knob', 'aria-hidden': 'true' }), `Reply all (${others.length + 1})`) : null;
     const own = () => {
       const text = h('textarea', { class: 'em-field em-own-text', rows: '6', spellcheck: 'true', 'aria-label': 'Your reply' });
       const msg = h('p', { class: 'when em-msg-line', role: 'status' });
       const save = h('button', { type: 'submit', class: 'btn em-save' }, 'Save draft');
-      return h('form', { class: 'em-own', onsubmit: (e) => { e.preventDefault(); write({ id: c.id, text: text.value }, msg, save); } }, text, h('div', { class: 'em-compose-foot' }, msg, save));
+      return h('form', { class: 'em-own', onsubmit: (e) => { e.preventDefault(); write({ id: c.id, text: text.value, ...(others.length ? { reply_all: toAll } : {}) }, msg, save); } }, text, h('div', { class: 'em-compose-foot' }, msg, save));
     };
     // Write it yourself: a button of words, or on a phone with an agent to ask, a pencil in the one row of the bar.
     const phone = !wide(), inRow = phone && d.agent && !c.draft;
@@ -321,13 +329,13 @@ export function emailView(root, rest) {
     // foot of the screen: what to say, the pencil to write it yourself, Draft.
     const more = inRow ? null : ownBtn;
     if (c.draft) reply = editor(c.draft);
-    else if (!(d.agent && last)) reply = more ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), more) : null;
+    else if (!(d.agent && last)) reply = more ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), allBtn, more) : null;
     else {
       const how = h('input', { type: 'text', class: 'em-how', id: 'em-how', placeholder: phone ? `Tell ${who} what to say` : 'What to say (optional)', maxlength: '300', autocomplete: 'off' });
       const askIt = (e) => { e.preventDefault();
-        handOver(d.agent, `Draft a reply to the email from ${last.from || last.address}: "${c.subject || 'no subject'}".${how.value.trim() ? ` Say: ${how.value.trim()}` : ''}`);
+        handOver(d.agent, `Draft a reply to the email from ${last.from || last.address}: "${c.subject || 'no subject'}".${others.length ? (toAll ? ' Reply to everyone on it (reply all).' : ' Reply to the sender only, not the others on it.') : ''}${how.value.trim() ? ` Say: ${how.value.trim()}` : ''}`);
         location.hash = `#/chat/${d.agent}`; };
-      reply = h('div', { class: 'em-reply em-ask' }, h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`),
+      reply = h('div', { class: 'em-reply em-ask' }, h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`), allBtn,
         h('form', { class: 'em-ask-row', onsubmit: askIt }, how, inRow ? ownBtn : null, h('button', { type: 'submit', class: 'btn em-ask-go', ...(phone ? { 'aria-label': 'Draft a reply' } : {}) }, phone ? 'Draft' : 'Draft a reply')), more);
     }
     // On a phone (10 Dec: four folded emails filled the screen and the one opened was cut off) the earlier emails are

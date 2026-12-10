@@ -186,3 +186,13 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
   .em-read.conv > .em-ask.docked:not(.writing) { position: fixed; left: 0; right: 0; margin: 0; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
   .em-read.conv:has(> .em-ask.docked:not(.writing)) { padding-bottom: 76px; }
 }
+
+/* Reply all (10 Dec): a switch in the bar when others were on the email, on until turned off. */
+.em-all { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.em-all[aria-checked="true"] { color: var(--ink); }
+.em-all-knob { position: relative; flex: none; width: 34px; height: 20px; border-radius: 10px; background: var(--line); transition: background .15s; }
+.em-all-knob::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.em-all[aria-checked="true"] .em-all-knob { background: var(--accent); }
+.em-all[aria-checked="true"] .em-all-knob::after { transform: translateX(14px); }
+@media (max-width: 899px) { .em-ask.docked .em-all { margin-bottom: 8px; } }
+@media (max-width: 599px) { .em-read.conv:has(> .em-ask.docked:not(.writing) .em-all) { padding-bottom: 116px; } }
