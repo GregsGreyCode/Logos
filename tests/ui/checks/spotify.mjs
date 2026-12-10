@@ -79,6 +79,11 @@ ok(/Connected\./.test(await page.locator('.sp-mine').textContent()), 'the accoun
 await put(page, { set: { account: { name: 'Gary', premium: false } } }); await open(page);
 ok(/Not Premium: Spotify will refuse to play/.test(await page.locator('.sp-mine').textContent()), 'an account that is not Premium is told so');
 
+// 10 Dec: Spotify no longer says the plan, so an account whose plan is not known is not called "not Premium".
+await put(page, { set: { account: { name: 'Gary', premium: null } } }); await open(page);
+ok(/Connected\./.test(await page.locator('.sp-mine').textContent()) && !/Premium/.test(await page.locator('.sp-mine').textContent()) && !(await page.locator('.sp-mine.bad').count()), 'an account whose plan Spotify did not say is just Connected');
+await put(page, { set: { account: { name: 'Gary', premium: true } } });
+
 // Disconnect asks first.
 await put(page, { reset: true }); await open(page);
 await page.getByRole('button', { name: 'Disconnect your Spotify' }).tap(); await page.waitForTimeout(400);
@@ -101,20 +106,42 @@ await page.getByRole('button', { name: 'Connect Spotify' }).tap(); await page.wa
 ok(/Spotify connected\./.test(await page.locator('.sp-msg').textContent()) && /Gary/.test(await page.locator('.sp-mine').textContent()), 'Connect Spotify goes to Spotify and comes back connected');
 
 // The other answers on coming back.
-for (const [q, words] of [['cancelled', 'Spotify was not connected.'], ['expired', 'That took too long. Try again.'], ['failed', 'Spotify did not finish the sign-in. Try again.'],
-  ['not-added', 'Spotify refused this account: whoever made the Logos app at Spotify must first add your Spotify email to it, under User Management.']]) {
+for (const [q, words] of [['cancelled', 'Spotify was not connected.'], ['expired', 'That took too long. Try again.'], ['failed', 'Spotify did not finish the sign-in. Try again.']]) {
   await open(page, `?spotify=${q}`);
   ok((await page.locator('.sp-msg').textContent()) === words && page.url().endsWith('#/settings/spotify'), `back from Spotify (${q}): “${words}”`);
 }
 
 // 10 Dec: the answer is a card in the colour of its kind, not grey small print; in view, and full-size words.
-for (const [q, tone] of [['connected', 'good'], ['not-added', 'bad']]) {
+for (const [q, tone] of [['connected', 'good'], ['failed', 'bad']]) {
   await open(page, `?spotify=${q}`);
   const a = await page.locator('.sp-msg').evaluate((el) => { const c = getComputedStyle(el), r = el.getBoundingClientRect(), muted = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
     return { tone: el.dataset.tone, bar: parseFloat(c.borderLeftWidth), bg: c.backgroundColor, size: parseFloat(c.fontSize), seen: r.top >= 0 && r.bottom <= innerHeight && r.height > 30, mark: getComputedStyle(el, '::before').content, barColour: c.borderLeftColor }; });
   ok(a.tone === tone && a.bar >= 3 && a.bg !== 'rgba(0, 0, 0, 0)' && a.size >= 15 && a.seen && a.mark === (tone === 'good' ? '"✓"' : '"!"'), `back from Spotify (${q}): the answer is a ${tone} card with its mark, on screen (${JSON.stringify(a)})`);
   await page.waitForTimeout(1000); await page.screenshot({ path: `${OUT}/spotify-answer-${tone}.png` });
 }
+
+// 10 Dec: Spotify refused this account (the app there does not list it). The page keeps saying it, with who to ask
+// and Try again; whoever made the app is told to add the email themselves, and has a standing row naming who waits.
+await put(page, { reset: true }); await put(page, { set: { account: null, devices: null, can_configure: false, is_owner: false, refused: true, owner: 'Gary' } });
+for (const q of ['?spotify=not-added', '']) {
+  await open(page, q);
+  const card = page.locator('.sp-refused');
+  ok(/Spotify refused your account/.test(await card.textContent()) && /Ask Gary to add your Spotify email/.test(await card.textContent()), `refused${q ? ', just back from Spotify' : ', on a later visit'}: the page says so and names who to ask`);
+  ok(await card.getByRole('button', { name: 'Try again' }).isVisible() && await page.locator('.sp-add').count() === 0 && await fits(page), 'with Try again, and no row for adding people');
+}
+await page.screenshot({ path: `${OUT}/spotify-refused.png` });
+await page.locator('.sp-refused').getByRole('button', { name: 'Try again' }).tap(); await page.waitForTimeout(2200);
+ok((await sent(page)).some((s) => s.path === '/api/v2/spotify/connect'), 'Try again starts the sign-in at Spotify again');
+await put(page, { reset: true }); await put(page, { set: { account: null, devices: null, is_owner: true, refused: true } }); await open(page);
+ok(/Add this account’s Spotify email/.test(await page.locator('.sp-refused').textContent()) && /developer\.spotify\.com\/dashboard/.test(await page.locator('.sp-refused a').getAttribute('href')), 'refused, as whoever made the app: told to add the email, with the link');
+await put(page, { reset: true }); await put(page, { set: { is_owner: true, waiting: ['Béla'] } }); await open(page);
+const add = page.locator('.sp-add');
+ok(/Waiting to be added: Béla/.test(await add.textContent()) && /developer\.spotify\.com\/dashboard/.test(await add.locator('a.sp-add-go').getAttribute('href')), 'whoever made the app sees who waits, with the link to Spotify');
+await add.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${OUT}/spotify-waiting.png` });
+await put(page, { set: { waiting: [] } }); await open(page);
+ok(/Add someone else/.test(await page.locator('.sp-add').textContent()), 'and with nobody waiting, a standing “Add someone else”');
+await put(page, { set: { is_owner: false } }); await open(page);
+ok(await page.locator('.sp-add').count() === 0, 'nobody else has that row');
 
 // Not set up (10 Dec): anyone here sets it up, not only whoever manages Logos.
 await put(page, { reset: true }); await put(page, { set: { configured: false, can_configure: true, account: null, devices: null } }); await open(page);

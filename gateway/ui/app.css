@@ -4330,6 +4330,7 @@ button.run-row { cursor: pointer; }
 .sp-todo h3 { margin: 0 0 6px; font-size: var(--t-md, 1.05rem); }
 .sp-todo p { margin: 0 0 8px; }
 .sp-todo .row { margin-top: 10px; }
+.sp-todo.sp-refused { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 
 /* The model's pipeline (8 Dec; model-queue.js pipeline): chips in their kind's colour move from the line into the model
    and out to done, where the colour drains and older ones fade. */

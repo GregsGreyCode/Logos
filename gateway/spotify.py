@@ -104,12 +104,43 @@ def app_id(env: Mapping[str, str]) -> str:
     return cid if CLIENT_ID.fullmatch(cid) else ""
 
 
-def set_app_id(env: Mapping[str, str], client_id: Any) -> None:
+def set_app_id(env: Mapping[str, str], client_id: Any, by: str = "") -> None:
+    """``by``: who put it in (10 Dec). The app at Spotify is theirs, so they are who adds the other people to it."""
     cid = str(client_id or "").strip().lower()
     if not CLIENT_ID.fullmatch(cid):
         raise Refused("That is not a Spotify Client ID: it is 32 letters and digits, on your app's page at "
                       "developer.spotify.com.")
-    _write(folder(env) / APP_FILE, {"client_id": cid})
+    _write(folder(env) / APP_FILE, {"client_id": cid, "by": str(by or "").strip().lower()})
+
+
+def app_by(env: Mapping[str, str]) -> str:
+    """The username of whoever put the app in; "" when that was not kept (an app added before 10 Dec)."""
+    return str(_read(folder(env) / APP_FILE).get("by") or "")
+
+
+# Spotify let the person sign in, then refused them: the app there does not list their account (User Management).
+# Kept in their own file, with no login in it, until they connect; so their page keeps saying it, and whoever made
+# the app sees who waits.
+TELL_AGAIN_S = 86400
+
+
+def set_refused(env: Mapping[str, str], username: str, now: Optional[float] = None) -> bool:
+    """Keeps that Spotify refused this person. True when whoever made the app should be told: the first time, or a
+    day after the last."""
+    now = time.time() if now is None else now
+    path = _login_file(env, username)
+    got = _read(path)
+    if got.get("refresh_token"):
+        return False                                    # connected already: a second account refused changes nothing
+    last = float(got.get("told") or 0)
+    tell = now - last > TELL_AGAIN_S
+    _write(path, {"refused": now, "told": now if tell else last})
+    return tell
+
+
+def refused(env: Mapping[str, str], username: str) -> bool:
+    got = login(env, username)
+    return bool(got.get("refused")) and not got.get("refresh_token")
 
 
 def _login_file(env: Mapping[str, str], username: str) -> Path:
@@ -135,7 +166,12 @@ def account(env: Mapping[str, str], username: str) -> Optional[dict]:
     got = login(env, username)
     if not got.get("refresh_token"):
         return None
-    return {"name": str(got.get("name") or ""), "premium": bool(got.get("premium")), "since": got.get("since")}
+    # 10 Dec: Spotify stopped saying which plan an account is on (the answer came without it and every account
+    # read as "not Premium"). So: True, False only when Spotify named another plan, else None (not known; playing
+    # itself says so if Spotify refuses).
+    plan = str(got.get("product") or "")
+    premium = True if got.get("premium") or plan == "premium" else False if plan else None
+    return {"name": str(got.get("name") or ""), "premium": premium, "since": got.get("since")}
 
 
 def disconnect(env: Mapping[str, str], username: str) -> bool:
@@ -208,7 +244,8 @@ def finish(env: Mapping[str, str], client_id: str, state: str, code: str, userna
     _write(_login_file(env, username), {
         "refresh_token": got["refresh_token"], "access_token": got["access_token"],
         "expires": now + int(got.get("expires_in") or 3600) - 60, "name": str(me.get("display_name") or me.get("id") or ""),
-        "user_id": str(me.get("id") or ""), "premium": me.get("product") == "premium", "since": int(now)})
+        "user_id": str(me.get("id") or ""), "premium": me.get("product") == "premium", "product": str(me.get("product") or ""),
+        "since": int(now)})
     return account(env, username) or {}
 
 

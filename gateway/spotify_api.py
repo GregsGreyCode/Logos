@@ -71,7 +71,7 @@ def home_of(rt: Any, env: Mapping[str, str], username: str) -> tuple:
     if homes is None:
         import gateway.auth.db as auth_db
         try:
-            others = sorted(str(u.get("username") or "") for u in auth_db.list_users() if u.get("username"))
+            others = sorted(str(u.get("username") or "") for u in auth_db.list_users(limit=1000)[0] if u.get("username"))
         except Exception:
             others = []
         return None, "", [(n, voice_id.display_name(n)) for n in others if n != username]
@@ -80,6 +80,25 @@ def home_of(rt: Any, env: Mapping[str, str], username: str) -> tuple:
         return "", "", []                               # in no household: nothing to choose a speaker for
     return hid, hh.household_name(data, hid), [(n, voice_id.display_name(n)) for n in hh.members(homes, hid)
                                                if n != username]
+
+
+def _owners(env: Mapping[str, str]) -> list:
+    """Blocking: the usernames of whoever adds people to the app at Spotify: who put its Client ID in, when that was
+    kept and they are still here; else whoever manages Logos."""
+    import gateway.auth.db as auth_db
+    try:
+        users = [u for u in auth_db.list_users(limit=1000)[0] if u.get("username")]
+    except Exception:
+        users = []
+    by = spotify.app_by(env)
+    if by and any(str(u["username"]).lower() == by for u in users):
+        return [by]
+    return [str(u["username"]).lower() for u in users if rbac.is_admin(u, "people")]
+
+
+def _is_owner(env: Mapping[str, str], me: Mapping[str, Any]) -> bool:
+    by = spotify.app_by(env)
+    return by == str(me.get("username") or "").lower() if by else rbac.is_admin(me, "people")
 
 
 def _refused(message: str, status: int = 400, error: str = "refused") -> web.Response:
@@ -103,6 +122,17 @@ async def handle_get(request: web.Request) -> web.Response:
                  "stale": spotify.stale(env, username), "household": home, "in_household": hid != "",
                  "player": spotify.player(env, hid) if hid != "" else {},
                  "others": [name for n, name in others if spotify.connected(env, n)], "devices": None}
+    # 10 Dec: Spotify lets in only the accounts listed at the app. Someone it refused keeps seeing that, with who
+    # to ask; whoever made the app sees who waits.
+    if out["configured"]:
+        from gateway import voice_id
+        owners = await asyncio.to_thread(_owners, env)
+        out["is_owner"] = username.lower() in owners or _is_owner(env, me)
+        out["refused"] = spotify.refused(env, username)
+        if out["refused"] and not out["is_owner"] and owners:
+            out["owner"] = await asyncio.to_thread(voice_id.display_name, owners[0])
+        if out["is_owner"]:
+            out["waiting"] = [name for n, name in others if spotify.refused(env, n)]
     # ?brief=1 (the Settings list's one word): Spotify is not asked, so opening Settings never waits on it.
     if out["account"] and out["configured"] and not out["stale"] and not request.query.get("brief"):
         try:
@@ -127,7 +157,7 @@ async def handle_app(request: web.Request) -> web.Response:
         return _refused("Spotify is already set up here. Only whoever manages Logos can put in a different app.",
                         403, "forbidden")
     try:
-        await asyncio.to_thread(spotify.set_app_id, env, (await _body(request)).get("client_id"))
+        await asyncio.to_thread(spotify.set_app_id, env, (await _body(request)).get("client_id"), me["username"])
     except spotify.Refused as e:
         return _refused(str(e))
     logger.info("spotify: the app's Client ID was set by %s", me["username"])
@@ -165,9 +195,29 @@ async def handle_callback(request: web.Request) -> web.Response:
     except spotify.SpotifyError as e:
         logger.warning("spotify: sign-in not finished (answer %s)", e.status)
         # 403 once Spotify has given the login: the app at Spotify does not list this person (User Management).
-        return back("not-added" if e.status == 403 else "failed")
-    logger.info("spotify: %s connected an account (%s)", me["username"], "Premium" if got.get("premium") else "not Premium")
+        if e.status != 403:
+            return back("failed")
+        await _not_added(request, env, me)
+        return back("not-added")
+    logger.info("spotify: %s connected an account (%s)", me["username"], "Premium" if got.get("premium") else "plan not said" if got.get("premium") is None else "not Premium")
     return back()
+
+
+async def _not_added(request: web.Request, env: Mapping[str, str], me: Mapping[str, Any]) -> None:
+    """Spotify refused this person: kept for their page, and whoever made the app is told (a notification, and
+    their phone). Never raises."""
+    from gateway import account_notices
+    try:
+        tell = await asyncio.to_thread(spotify.set_refused, env, me["username"])
+        if not tell:
+            return
+        name = str(me.get("display_name") or me["username"])
+        for owner in await asyncio.to_thread(_owners, env):
+            if owner != str(me["username"]).lower():
+                await account_notices.say(request.app, owner, f"{name} needs adding to the Logos app at Spotify",
+                                          "#/settings/spotify", env)
+    except Exception as e:
+        logger.warning("spotify: could not keep or tell a refusal: %s", type(e).__name__)
 
 
 async def handle_player(request: web.Request) -> web.Response:

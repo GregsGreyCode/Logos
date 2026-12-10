@@ -245,7 +245,7 @@ def spotify_set_app(env: Mapping[str, str], user: Mapping[str, Any], client_id: 
         return _refused("That is not a Spotify Client ID: it is 32 letters and digits, on the app's page at "
                         "developer.spotify.com. Never the Client Secret.")
     try:
-        spotify.set_app_id(env, text)
+        spotify.set_app_id(env, text, str(user.get("username") or ""))
     except spotify.Refused as e:
         return _refused(str(e))
     return {"added": True, "tell": "Spotify is added to this Logos. Next, each person connects their own account: "

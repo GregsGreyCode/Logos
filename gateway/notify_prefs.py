@@ -84,7 +84,8 @@ GROUPS: List[Dict[str, Any]] = [
     {"id": "account", "name": "Changes to your account",
      "short": "Your password was reset, or your role changed.",
      "text": "Someone else reset your password, made you a Logos admin or an ordinary member, or made you your "
-             "household's admin or no longer. It says who, and nothing else.",
+             "household's admin or no longer. It says who, and nothing else. Also: someone needs adding to the Logos "
+             "app at Spotify that you made.",
      "levels": (ALERT, QUIET), "locked": "It is about your own sign-in: you should always know."},
     {"id": "voice", "name": "Your voice print",
      "text": "The speaker starts recognising your voice, or goes back to learning it.", "levels": PUSHED},

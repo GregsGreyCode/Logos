@@ -94,6 +94,49 @@ def test_set_up_is_for_anyone_once_a_different_app_only_for_whoever_manages_logo
     run(steps)
 
 
+def test_someone_spotify_refuses_keeps_seeing_it_and_whoever_made_the_app_is_told(world, monkeypatch):
+    from gateway import account_notices
+    import gateway.auth.db as auth_db
+    monkeypatch.setattr(auth_db, "list_users", lambda **k: (list(USERS.values()), len(USERS)))
+    said = []
+
+    async def say(app, person, title, link="", env=None):
+        said.append((person, title, link))
+    monkeypatch.setattr(account_notices, "say", say)
+
+    def refuse(*a, **k):
+        raise spotify.SpotifyError(403, "not_listed")
+    monkeypatch.setattr(spotify, "finish", refuse)
+
+    async def steps(call):
+        r, _ = await call(ANN, "PUT", "/api/v2/spotify/app", {"client_id": CID})
+        assert r.status == 200 and spotify.app_by(world) == "ann"
+        r, d = await call(ANN, "GET", "/api/v2/spotify")
+        assert d["is_owner"] is True and d["refused"] is False and d["waiting"] == []
+        r, d = await call(GARY, "GET", "/api/v2/spotify")          # manages Logos, but the app is Ann's
+        assert d["is_owner"] is False and "waiting" not in d
+        for _ in range(2):                                         # told once, not at every try
+            r, _ = await call(GARY, "GET", "/api/v2/spotify/callback?code=c&state=s")
+            assert r.status == 302 and r.headers["Location"].endswith("?spotify=not-added")
+        assert said == [("ann", "Gary needs adding to the Logos app at Spotify", "#/settings/spotify")]
+        r, d = await call(GARY, "GET", "/api/v2/spotify")
+        assert d["refused"] is True and d["owner"] == "Ann" and d["account"] is None
+        r, d = await call(ANN, "GET", "/api/v2/spotify")
+        assert d["waiting"] == ["Gary"]
+        connect(world, "gary")                                     # added at Spotify, connected: nothing waits
+        r, d = await call(GARY, "GET", "/api/v2/spotify")
+        assert d["refused"] is False and d["account"]["name"] == "Gary"
+        r, d = await call(ANN, "GET", "/api/v2/spotify")
+        assert d["waiting"] == []
+        # an app whose maker was not kept (added before 10 Dec): whoever manages Logos is who adds people
+        spotify.set_app_id(world, CID)
+        r, d = await call(GARY, "GET", "/api/v2/spotify")
+        assert d["is_owner"] is True
+        r, d = await call(ANN, "GET", "/api/v2/spotify")
+        assert d["is_owner"] is False
+    run(steps)
+
+
 def test_connecting_goes_to_spotify_and_comes_back_only_for_whoever_started(world, monkeypatch):
     spotify.set_app_id(world, CID)
 
@@ -324,3 +367,16 @@ def test_back_from_spotify_signed_in_goes_straight_through_and_signed_out_is_ask
             r = await c.get("/api/v2/spotify", headers=PAGE, allow_redirects=False)
             assert r.status == 302 and r.headers["Location"] == "/login"
     asyncio.run(go())
+
+
+def test_an_account_whose_plan_spotify_does_not_say_is_not_called_not_premium(world):
+    """10 Dec: Spotify's answer came without the plan, and every account read as "not Premium"."""
+    path = spotify._login_file(world, "ann")
+    spotify._write(path, {"refresh_token": "r", "name": "Ann", "premium": False})                  # kept before 10 Dec
+    assert spotify.account(world, "ann")["premium"] is None
+    spotify._write(path, {"refresh_token": "r", "name": "Ann", "premium": False, "product": ""})   # plan not said
+    assert spotify.account(world, "ann")["premium"] is None
+    spotify._write(path, {"refresh_token": "r", "name": "Ann", "premium": False, "product": "free"})
+    assert spotify.account(world, "ann")["premium"] is False
+    spotify._write(path, {"refresh_token": "r", "name": "Ann", "premium": True, "product": "premium"})
+    assert spotify.account(world, "ann")["premium"] is True

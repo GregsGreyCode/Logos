@@ -935,7 +935,7 @@ function pauseSection(settingsP) {
 // Anyone here gives it the Client ID of an app at developer.spotify.com once (10 Dec: not only whoever manages Logos).
 const SPOTIFY_BACK = { connected: 'Spotify connected.', cancelled: 'Spotify was not connected.', expired: 'That took too long. Try again.',
   failed: 'Spotify did not finish the sign-in. Try again.',
-  'not-added': 'Spotify refused this account: whoever made the Logos app at Spotify must first add your Spotify email to it, under User Management.' };
+  'not-added': '' };       // 10 Dec: said by the page itself, and kept there until connected (notConnected)
 function spotifyPage(body) {
   let alive = true, changing = false;
   const box = slot(loading('rows', 2));
@@ -987,7 +987,7 @@ function spotifyPage(body) {
         step(2, h('strong', {}, 'Add this Redirect URI, exactly'), h('div', { class: 'row' }, uri,
           navigator.clipboard ? h('button', { type: 'button', class: 'btn quiet small sp-copy', onclick: async () => { try { await navigator.clipboard.writeText(address); msg.say('Address copied.', 'good'); } catch (e) { /* select it */ } } }, 'Copy') : ''),
           h('p', { class: 'when' }, 'It is the address you open Logos on, and must start with https.')),
-        step(3, h('strong', {}, 'Tick “Web API”'), h('p', { class: 'when' }, 'Under “Which API/SDKs are you planning to use?”, then Save. For each other person who will connect, add their Spotify email under User Management.')),
+        step(3, h('strong', {}, 'Tick “Web API”'), h('p', { class: 'when' }, 'Under “Which API/SDKs are you planning to use?”, then Save. For each other person who will connect, add their name and Spotify email under User Management.')),
         step(4, h('strong', {}, 'Paste the Client ID'), h('p', { class: 'when' }, 'From the app’s Settings page at Spotify. There is no secret to copy.'),
           h('form', { class: 'form', onsubmit: async (e) => {
             e.preventDefault(); save.disabled = true; msg.say('Saving…', 'wait');
@@ -1002,6 +1002,17 @@ function spotifyPage(body) {
   function notConnected(d) {
     // 8 Dec: said large. Saving the Client ID connects nobody, and a quiet row here read as "done" (the speaker then
     // answered "Nothing is playing").
+    // 10 Dec: Spotify refused this account (the app there does not list it). Kept until connected, with who to ask.
+    if (d.refused) {
+      box.fill(steps(d), h('div', { class: 'sp-todo sp-mine sp-refused st-content', role: 'status' },
+        h('h3', {}, 'Spotify refused your account'),
+        d.is_owner ? h('p', {}, 'Add this account’s Spotify email to the Logos app at Spotify, under User Management, then try again. ', dashboard())
+          : h('p', {}, `Ask ${d.owner || 'whoever set up Spotify here'} to add your Spotify email to the Logos app at Spotify, then try again.`),
+        d.is_owner ? '' : h('p', { class: 'when' }, 'It must be the email your Spotify account uses.'),
+        h('div', { class: 'row' }, connectButton('Try again'))),
+      others(d), changeApp(d));
+      return;
+    }
     box.fill(steps(d), h('div', { class: 'sp-todo sp-mine st-content', role: 'status' },
       h('h3', {}, 'Your Spotify is not connected yet'),
       h('p', {}, 'Spotify is set up on this Logos, but that connects nobody. Until you connect your own account, the speaker cannot play, pause or skip your music.'),
@@ -1020,11 +1031,18 @@ function spotifyPage(body) {
     return h('ol', { class: 'plain sp-steps', 'aria-label': 'Steps to music at the speaker' }, li(1, 'Spotify added to this Logos'), li(2, 'Connect your own Spotify'), li(3, 'Choose the speaker music plays on'));
   }
 
+  const dashboard = () => h('a', { href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'Open Spotify’s dashboard');
   function others(d) {
-    const names = d.others || [];
-    if (!names.length) return '';
-    return group('Other people', { cls: 'sp-others' }, setRow({ title: `Also connected here: ${names.join(', ')}.`, short: 'The speaker tells by your voice whose Spotify to use.',
-      more: [`Or say whose: “play some jazz on ${names[0]}’s Spotify”. When it cannot tell, it asks whose.`] }));
+    const names = d.others || [], waiting = d.waiting || [];
+    // 10 Dec: Spotify lets in only the accounts listed at the app, so whoever made it has a standing row for that,
+    // which names who waits.
+    const add = d.is_owner ? setRow({ title: waiting.length ? `Waiting to be added: ${waiting.join(', ')}` : 'Add someone else', cls: `sp-add${waiting.length ? ' bad' : ''}`,
+      short: 'At Spotify: the Logos app › User Management. Their name and the email their Spotify account uses.',
+      more: ['Spotify allows five people besides you. They then press Connect Spotify here.'],
+      control: h('a', { class: 'btn quiet small sp-add-go', href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'Open Spotify') }) : '';
+    if (!names.length && !add) return '';
+    return group('Other people', { cls: 'sp-others' }, names.length ? setRow({ title: `Also connected here: ${names.join(', ')}.`, short: 'The speaker tells by your voice whose Spotify to use.',
+      more: [`Or say whose: “play some jazz on ${names[0]}’s Spotify”. When it cannot tell, it asks whose.`] }) : '', add);
   }
 
   function connected(d) {
@@ -1032,7 +1050,7 @@ function spotifyPage(body) {
     const again = d.stale || d.devices_error === 'sign_in_again';
     const mine = again
       ? setRow({ title: a.name || 'Your Spotify', short: 'Needs connecting again.', keep: ['Spotify no longer accepts the login Logos kept.'], cls: 'sp-mine bad', control: connectButton('Connect again') })
-      : setRow({ title: a.name || 'Your Spotify', short: a.premium ? 'Connected.' : 'Not Premium: Spotify will refuse to play.', cls: `sp-mine${a.premium ? '' : ' bad'}` });
+      : setRow({ title: a.name || 'Your Spotify', short: a.premium === false ? 'Not Premium: Spotify will refuse to play.' : 'Connected.', cls: `sp-mine${a.premium === false ? ' bad' : ''}` });      // null: Spotify did not say the plan (10 Dec)
     const disconnect = actionRow({ title: 'Disconnect', short: 'Logos forgets your Spotify login.', label: 'Disconnect', danger: true, cls: 'sp-disconnect',
       btnAttrs: { 'aria-label': 'Disconnect your Spotify' }, onClick: async () => {
         if (!await ask({ title: 'Disconnect your Spotify?', text: 'Logos forgets the login. Music can no longer be asked for from your Spotify until you connect it again.', yes: 'Disconnect', danger: true })) return;

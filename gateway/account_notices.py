@@ -51,11 +51,14 @@ def _load(path: Path) -> List[dict]:
         return []
 
 
-def record(person: str, title: str, now: Optional[float] = None, env: Optional[Mapping[str, str]] = None) -> dict:
+def record(person: str, title: str, now: Optional[float] = None, env: Optional[Mapping[str, str]] = None,
+           link: str = "") -> dict:
     now = time.time() if now is None else now
     path = _path(env)
     items = [a for a in _load(path) if now - float(a.get("ts") or 0) < KEEP_S]
     item = {"id": f"account:{int(now * 1000)}", "user": str(person).strip().lower(), "ts": now, "title": str(title)}
+    if link:
+        item["link"] = str(link)
     items = (items + [item])[-KEEP:]
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -71,7 +74,7 @@ def notifications_for(username: str, now: Optional[float] = None, env: Optional[
     now = time.time() if now is None else now
     me = str(username or "").strip().lower()
     return [{"id": a["id"], "kind": "account", "type": "update", "ts": a["ts"], "title": a.get("title") or "",
-             "text": "", "link": PAGE}
+             "text": "", "link": a.get("link") or PAGE}
             for a in _load(_path(env)) if a.get("user") == me and now - float(a.get("ts") or 0) < KEEP_S]
 
 
@@ -83,15 +86,21 @@ async def tell(app: Any, person: str, by: Mapping[str, Any], what: str, househol
     if not person or person == str(by.get("username") or "").strip().lower():
         return False
     title = words(what, str(by.get("display_name") or by.get("username") or ""), household)
+    return await say(app, person, title, PAGE, env)
+
+
+async def say(app: Any, person: str, title: str, link: str = PAGE, env: Optional[Mapping[str, str]] = None) -> bool:
+    """Keep a notification with these words and alert the person's phones; ``link`` is the page it opens. Also for
+    something of theirs that waits on them (10 Dec: someone to add to the Logos app at Spotify). Never raises."""
     try:
-        await asyncio.to_thread(record, person, title, None, env)
+        await asyncio.to_thread(record, person, title, None, env, link if link != PAGE else "")
     except OSError as e:
         logger.warning("account: could not keep the notification: %s", e)
         return False
     try:
         from gateway import push
         if hasattr(app, "get"):
-            await push.send_to(app, person, GROUP, {"title": title, "body": "", "link": PAGE, "room": "account"})
+            await push.send_to(app, person, GROUP, {"title": title, "body": "", "link": link, "room": "account"})
     except Exception as e:
         logger.warning("account: phone alert failed: %s", type(e).__name__)
     return True
