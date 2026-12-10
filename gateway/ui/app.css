@@ -2433,7 +2433,7 @@ html.dialog-open { overflow: hidden; }
    screen shifted); a "Manage" heading over what only whoever manages Logos uses; and one title band
    on every screen: Home's date, Agents and Notifications included. */
 @media (min-width: 1100px) {
-  .nav { flex: 0 0 216px !important; width: 216px; min-width: 216px; max-width: 216px; box-sizing: border-box; }
+  .nav { flex: 0 0 var(--nav-w) !important; width: var(--nav-w); min-width: var(--nav-w); max-width: var(--nav-w); box-sizing: border-box; }
   .nav-links a .nav-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 }
 .nav-group { display: none; }
@@ -2589,13 +2589,13 @@ html.dialog-open { overflow: hidden; }
    same edge and width as the one pinned in a chat from 1400 px (.side.pin-wide), so going into a chat it does not move;
    the agents float to its right, under the title. Narrower (the slim menu, 600-1099 px) they stay stacked: agents, then chats. */
 @media (min-width: 1100px) {
-  .chat.void { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 0; }
+  .chat.void { display: grid; grid-template-columns: var(--chats-w) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 0; }
   .chat.void > .void-band { grid-column: 2; grid-row: 1; }
   .chat.void > .void-field { grid-column: 2; grid-row: 2; height: clamp(320px, 62vh, 640px); max-width: none; margin: 24px 40px 0; }
-  .chat.void > .void-groups { grid-column: 1; grid-row: 1 / -1; position: sticky; top: 0; align-self: start; width: 300px; max-width: none;
+  .chat.void > .void-groups { grid-column: 1; grid-row: 1 / -1; position: sticky; top: 0; align-self: start; width: var(--chats-w); max-width: none;
     height: 100vh; height: 100dvh; max-height: none; overflow-y: auto; box-sizing: border-box; margin: 0; padding: 20px;
     background: var(--raised); border-right: 1px solid var(--line); }
-  .chat.void > .void-ask, .chat.void > .void-how { left: 300px; }
+  .chat.void > .void-ask, .chat.void > .void-how { left: var(--chats-w); }
 }
 @media (min-width: 1600px) {
   .chat .log, .chat .composer { padding-left: max(24px, calc((100% - 920px) / 2)); padding-right: max(24px, calc((100% - 920px) / 2)); }
@@ -3888,7 +3888,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 @media (min-width: 1400px) {
   .chat { --col: 1000px; }
   /* The chats list stays open as a column on the left (chat.js pinWide); ≡ hides it, remembered on this device. */
-  .side.pin-wide { order: -1; flex: 0 0 300px; box-sizing: border-box; height: 100vh; overflow-y: auto; border-left: 0; border-right: 1px solid var(--line); }
+  .side.pin-wide { order: -1; flex: 0 0 var(--chats-w); box-sizing: border-box; height: 100vh; overflow-y: auto; border-left: 0; border-right: 1px solid var(--line); }
 }
 /* Two chats side by side from 1800 px (chat.js twoPanes): each pane is a whole chat; narrower, the second one hides. */
 .chat-pane { display: contents; }
@@ -4401,3 +4401,21 @@ body.touring .page { padding-bottom: 96px; }
 
 /* Agent settings › Definition (10 Dec): the definition to read; longer than a job's lines, so taller. */
 .agent-made-text { max-height: 480px; color: var(--ink); }
+
+/* The menu and the chats column can be made wider or narrower (10 Dec): a grip on the right edge of each, dragged or
+   moved with the arrow keys; a double click puts the width back. Kept in this browser (column-width.js). The grips are
+   in the body, not in the columns: a look that blurs a column's background would otherwise clip them. */
+:root { --nav-w: 216px; --chats-w: 300px; }
+.col-grip { display: none; position: fixed; top: 0; bottom: 0; z-index: 6; width: 9px; margin-left: -4px; cursor: col-resize; touch-action: none; }
+.col-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; background: var(--accent); opacity: 0; transition: opacity .15s; }
+.col-grip:hover::after, .col-grip:focus-visible::after, .col-grip.dragging::after { opacity: 1; }
+.col-grip:focus { outline: none; }
+html.in-setup .col-grip { display: none !important; }
+body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+@media (min-width: 1100px) {
+  .col-grip.for-nav { display: block; left: var(--nav-w); }
+  body:has(.chat.void > .void-groups) .col-grip.for-chats { display: block; left: calc(var(--nav-w) + var(--chats-w)); }
+}
+@media (min-width: 1400px) {
+  body:has(.chat-pane:not(.beside) > .side.pin-wide:not(.tucked)) .col-grip.for-chats { display: block; left: calc(var(--nav-w) + var(--chats-w)); }
+}

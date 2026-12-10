@@ -22,6 +22,9 @@ import * as mx from './mx.js';
 import * as push from './push.js';
 import * as reach from './reach.js';
 import * as appLock from './app-lock.js';     // before the first request: a locked session is met by the lock screen
+import { start as startColumnWidths } from './column-width.js';
+startColumnWidths();                              // the menu's and the chats list's chosen widths, before anything is drawn
+
 
 const views = { home: homeView, calendar: calendarView, noticeboard: noticeboardView, vault: vaultView };
 // The screens loaded when first opened: each its script, and the name it draws with (kept in `views` once in).
