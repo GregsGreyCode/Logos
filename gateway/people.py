@@ -853,6 +853,16 @@ class People:
                         self.matrix().deactivate(local)
                     except Exception as e:
                         notes.append(f"chat @{local}: {_plain(e)}")
+            if meta.get("agent"):
+                # Its secrets on this machine (its chat password, its keys to the shared services) and what OpenShell
+                # held of them. 10 Dec: nothing deleted them, so they stayed on the disk for good. Kept until now
+                # because a restore starts the agent with them.
+                try:
+                    from gateway import agent_secrets
+                    agent_secrets.remove(self.rt.env, name)
+                    self.rt.drop_providers(name)
+                except Exception as e:
+                    notes.append(f"secrets: {_plain(e)}")
             user = self.db.get_user_by_username(name)
             if user and user.get("status") != "active":
                 self.db.delete_user(user["id"])

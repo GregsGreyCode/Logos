@@ -403,15 +403,22 @@ def test_a_removal_from_before_restores_into_the_first_household_agent(world):
     assert rt.ups == ["ann", "household"]
 
 
-def test_after_30_days_everything_is_deleted(world):
+def test_after_30_days_everything_is_deleted(world, monkeypatch):
+    from gateway import agent_secrets
     rt, mgr, clock = world["rt"], world["mgr"], world["clock"]
     add_ann(world)
+    secrets_file = agent_secrets.store_path(world["env"], "ann")
+    assert secrets_file.is_file()                               # its chat password, kept on this machine
+    dropped = []
+    monkeypatch.setattr(rt, "drop_providers", lambda name, keep=(): dropped.append(name) or [])
     mgr.remove("ann", "usr_admin")
     clock["now"] += 29 * 86400
     assert mgr.purge_due() == [] and mgr.graveyard.get("ann")
+    assert secrets_file.is_file() and dropped == []             # a restore starts the agent with them
     clock["now"] += 2 * 86400
     done = mgr.purge_due()
-    assert [d["username"] for d in done] == ["ann"]
+    assert [d["username"] for d in done] == ["ann"] and done[0]["notes"] == []
+    assert not secrets_file.exists() and dropped == ["ann"]     # 10 Dec: they stayed on the disk for good
     assert not (mgr.graveyard.root / "ann").exists()
     assert auth_db.get_user_by_username("ann") is None
     assert world["cal"].purged == ["ann"] and world["mx"].closed == ["ann", "ann-agent"]

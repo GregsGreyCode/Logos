@@ -124,7 +124,9 @@ member first, above), or for people whose agent is defined in the repo (set up b
 
 For **30 days** their page has **Restore**: volumes, definition, calendar login and account (with the password they had)
 come back, the agent is started and each household agent they were one of (and that of the household they are in now) told. After 30 days Logos deletes everything for good, checking
-every hour: the archives, their calendar, their dashboard account, and it closes their chat account and their agent's.
+every hour: the archives, their calendar, their dashboard account, their agent's secrets kept on this machine
+(`~/.config/logos/agent-secrets/<name>.env`, and what OpenShell held of them), and it closes their chat account and
+their agent's.
 
 Until then their chat account stays open: they can still read rooms they are in (the household room) but no agent answers
 them. Logos does not take them out of group chats by itself; if that matters, someone with the power in that room
