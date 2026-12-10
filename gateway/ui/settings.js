@@ -474,7 +474,12 @@ function chat() {
       control: choice({ name: 'panel', label: 'Chats panel', value: getPref('panel', 'slide'), onPick: (v) => saved(setPref('panel', v)),
         options: [{ value: 'slide', label: 'Slides away', short: 'Tucks away after a moment' }, { value: 'open', label: 'Stays open', short: 'Always beside the conversation' }] }) }),
     // "Show scheduled jobs" is gone (21 Nov): scheduled messages arrive in the chat itself now.
-    thinkingRow(note))];
+    thinkingRow(note), debugRow(note))];
+}
+// 10 Dec: what Logos counts of the agent's requests to the model, in its chat (docs/debug-details.md).
+function debugRow(note) {
+  return setRow({ title: 'Debug details', short: 'Timings, tokens and tools, while the agent works and under its reply.', labelFor: 'set-debug',
+    control: toggle({ id: 'set-debug', label: 'Debug details', checked: !!getPref('debug', false), onChange: (on) => say(note, setPref('debug', on)) }) });
 }
 export function thinkingRow(note) {
   return setRow({ title: 'Show thinking', short: 'The agent’s reasoning and tools, under its reply.', labelFor: 'set-thinking',

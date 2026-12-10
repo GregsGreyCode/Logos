@@ -20,6 +20,7 @@ export const ROWS = [
   {"p":"appearance","t":"Agent names on their marks","g":"Movement","m":"On hover: Shown when you point at a mark (always shown on a phone). Always: Each mark has its name and mood under it.","v":"d"},
   {"p":"appearance","t":"Chats panel (desktop)","g":"Chat","s":"The list of chats beside a conversation.","m":"Slides away: Shows for a moment when a chat opens, then tucks away; the Chats button brings it back. Stays open: Always beside the conversation; hide it with its own button.","v":"d"},
   {"p":"appearance","t":"Show thinking","g":"Chat","s":"The agent’s reasoning and tools, under its reply."},
+  {"p":"appearance","t":"Debug details","g":"Chat","s":"Timings, tokens and tools, while the agent works and under its reply."},
   {"p":"layout","t":"Phone layout","g":"Your phone","s":"Home on your phone.","m":"Same as computer: The phone shows the computer's widgets, at the same sizes, in the same order (down, then across). Separate: The phone has its own widgets, order and sizes. Arrange them with Edit on Home, on the phone. The computer's Home stays as it is."},
   {"p":"layout","t":"Phone hand","g":"Your phone","s":"The side for thumb controls.","m":"Right: A list’s handle, New list, the Calendar’s round Add and Home’s edit buttons are on the right. Left: They are on the left, under your left thumb. Only on a phone: a computer keeps them where they are."},
   {"p":"layout","t":"The + button","g":"Your phone","s":"In its usual corner.","m":"On a phone, hold the round + for a moment, then drag it where your thumb wants it."},

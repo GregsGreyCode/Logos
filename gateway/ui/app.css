@@ -2667,6 +2667,10 @@ html.dialog-open { overflow: hidden; }
 .mx-thinking-mark { margin-top: 2px; }
 .mx-thinking-text { flex: 1; min-width: 0; line-height: 1.4; }
 .mx-thinking-text > * { display: inline; }
+/* Settings > Debug details (10 Dec): the model request in progress, under the thinking line; a turn's sums under its answer. */
+.mx-thinking-text > .mx-debug { display: block; }
+.mx-thinking-text > .mx-debug:empty { display: none; }
+.mx-debug, .mx-debug-sum { font-size: var(--t-xs); color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* Several photos waiting to be sent: a strip of thumbnails above the box, each with ✕, and + for more. */
 .mx-pending { flex-wrap: wrap; gap: 8px; }
 .mx-pending-item { position: relative; display: inline-flex; }

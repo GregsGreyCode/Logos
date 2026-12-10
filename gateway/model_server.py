@@ -234,12 +234,14 @@ _KINDS = ("speaker", "person", "scheduled", "sub")      # sub: a sub-agent's req
 
 
 def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False, stop: bool = False,
-              tools: bool = False) -> Optional[dict]:
+              tools: bool = False, debug: bool = False) -> Optional[dict]:
     """What has the model now, who waits for it and what held it lately (8 Dec, from the guard's ``/guard/health``),
     or None when the guard cannot be read. ``names``: with each agent's name (for whoever manages Logos; other
     people see the kind of work only). ``stop``: with each request's id, for :func:`queue_stop` (whoever manages
     the models). ``tools``: with ``{agent: tool name}``, the tool each agent's turn in progress last called (for
-    one agent's own view only: gateway/dashboard_api.py ``queue_of_agent``). Numbers and names, never what was said."""
+    one agent's own view only: gateway/dashboard_api.py ``queue_of_agent``). ``debug``: with what :func:`debug_of`
+    cuts down to one agent (the chat's "Debug details", also that agent's own view only). Numbers and names, never
+    what was said."""
     try:
         h = json.loads(http(guard_url, timeout=3)) or {}
     except Exception:
@@ -268,7 +270,81 @@ def queue_now(http: Callable[..., bytes], guard_url: str, names: bool = False, s
                        for r in reversed(rows(h.get("recent")))][:QUEUE_RECENT],
             "names": bool(names), "can_stop": bool(stop),
             **({"tools": {str(a)[:60]: str(t)[:80] for a, t in h["tools"].items() if isinstance(t, str)}}
-               if tools and isinstance(h.get("tools"), dict) else {})}
+               if tools and isinstance(h.get("tools"), dict) else {}),
+            **({"debug": {"window": int(q.get("window") or 0), "rows": rows(h.get("recent")),
+                          "tools": h.get("tools") if isinstance(h.get("tools"), dict) else {},
+                          "turns": h.get("turns") if isinstance(h.get("turns"), dict) else {}}} if debug else {})}
+
+
+# ── the chat's "Debug details" (10 Dec) ─────────────────────────────────────────────────────
+# What the guard already knows of one agent's requests, for the person looking at that agent's chat: no setting of
+# the agent changes and the model is asked nothing more. Counts, sizes, times and tool names: never what was said.
+DEBUG_TURNS = 20
+_NUM = (int, float)
+
+
+def turn_summaries(rows: list) -> list:
+    """One agent's finished requests (the guard's ``recent`` rows, oldest first) as its finished turns, newest
+    first: ``{"started", "ended", "seconds", "requests", "prompt_tokens", "completion_tokens", "tok_s", "tools"}``.
+    Only a turn the guard holds whole: its requests numbered 1 to the last with none missing (the guard keeps a
+    day and 40 requests among all agents), and its last reply asking for no further tool. Anything else is left
+    out rather than guessed. ``seconds``: from the turn's first request reaching the guard to its last one ending
+    (waiting, tools and all). The token counts are sums over its requests, present only when the model server
+    reported them for every one. ``tok_s``: tokens written per second of writing (after each prompt was read)."""
+    by_turn: dict = {}
+    for r in rows:
+        if isinstance(r, dict) and isinstance(r.get("turn"), _NUM) and isinstance(r.get("ended"), _NUM):
+            by_turn.setdefault(r["turn"], []).append(r)
+    out = []
+    for started, got in by_turn.items():
+        steps = sorted((r for r in got if isinstance(r.get("step"), int)), key=lambda r: r["step"])
+        if [r["step"] for r in steps] != list(range(1, len(steps) + 1)) or not steps or steps[-1].get("calls"):
+            continue
+        ended = max(r["ended"] for r in got)
+        t = {"started": started, "ended": ended, "seconds": round(max(0.0, ended - started), 1), "requests": len(got)}
+        for key in ("prompt_tokens", "completion_tokens"):
+            if all(isinstance(r.get(key), int) for r in got):
+                t[key] = sum(r[key] for r in got)
+        wrote = [(r["completion_tokens"], r["seconds"] - r["first_s"]) for r in got
+                 if isinstance(r.get("completion_tokens"), int) and isinstance(r.get("seconds"), _NUM) and isinstance(r.get("first_s"), _NUM)]
+        took = sum(s for _n, s in wrote)
+        if took >= 1 and sum(n for n, _s in wrote):
+            t["tok_s"] = round(sum(n for n, _s in wrote) / took, 1)
+        tools: dict = {}
+        for r in steps:
+            for name in r.get("tools_back") or []:
+                if isinstance(name, str):
+                    tools[name[:80]] = tools.get(name[:80], 0) + 1
+        t["tools"] = [{"name": n, "n": c} for n, c in tools.items()]
+        if any(r.get("status") not in (200, None) for r in got):
+            t["status"] = str(next(r["status"] for r in reversed(got) if r.get("status") not in (200, None)))[:40]
+        out.append(t)
+    return sorted(out, key=lambda t: -t["started"])[:DEBUG_TURNS]
+
+
+def debug_of(debug: Mapping[str, Any], names: set, running: list, waiting: list, ahead: int = 0) -> dict:
+    """The guard's record cut down to the agent called one of ``names`` (``running`` and ``waiting``: its own rows
+    of :func:`queue_now`). ``now``: its turn in progress — the request's kind, what it is at, how long, its
+    estimated size against the model's window, its number in the turn, the tool last called (its name) and how
+    many are ahead of it in the line; None when it has no turn in progress. ``turns``: :func:`turn_summaries`."""
+    mine = [r for r in debug.get("rows") or [] if r.get("agent") in names]
+    turn = next((t for a, t in sorted((debug.get("turns") or {}).items()) if a in names and isinstance(t, dict)), None)
+    tool = next((str(t)[:80] for a, t in sorted((debug.get("tools") or {}).items()) if a in names and isinstance(t, str)), "")
+    req = (running or waiting or [None])[0]
+    now = None
+    if req or tool:
+        now = {"window": int(debug.get("window") or 0), "tool": tool,
+               "requests": int(turn.get("requests") or 0) if turn else 0}
+        if req:
+            now.update({"who": req.get("who"), "seconds": req.get("seconds"), "est_tokens": req.get("est_tokens"),
+                        "state": req.get("phase") or "running" if running else "waiting"})
+            if running and req.get("waited_s") is not None:
+                now["waited_s"] = req["waited_s"]
+            if not running:
+                now["ahead"] = int(ahead)
+        else:
+            now["state"] = "tool"
+    return {"now": now, "turns": turn_summaries(mine)}
 
 
 def queue_stop(http: Callable[..., bytes], guard_url: str, request_id: Any) -> bool:

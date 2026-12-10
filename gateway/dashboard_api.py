@@ -133,6 +133,8 @@ def look_of(user_id: str) -> Optional[Dict[str, str]]:
 
 # ST1: the dashboard's options each person sets in Settings, kept with their login (user_settings.ui_prefs).
 PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, False),
+         # 10 Dec: "Debug details" in a chat (counts and times of the agent's model requests); off unless chosen
+         "debug": (True, False),
          # ST3: how much the agents move, and when their names show on their marks
          "motion": ("full", "calm", "still"), "names": ("hover", "always"),
          # Home's widgets were rearranged once the calendar became one (22 Nov): an older choice gets it added
@@ -2461,27 +2463,35 @@ async def handle_model_queue(request: web.Request) -> web.Response:
         if runtime is None or one not in viewable:
             return web.json_response({"error": "not_found"}, status=404)
         d = await asyncio.to_thread(runtime.load, one)
-        return web.json_response(queue_of_agent(await model_queue(request, True, tools=True), {one, str(d.get("display_name") or one)}))
+        # debug=1: with the guard's counts for that agent's turns (10 Dec, the chat's "Debug details")
+        debug = request.query.get("debug") == "1"
+        return web.json_response(queue_of_agent(await model_queue(request, True, tools=True, debug=debug),
+                                                {one, str(d.get("display_name") or one)}, debug))
     return web.json_response(await model_queue(request, admin, admin))
 
 
-def queue_of_agent(q: Mapping[str, Any], names: set) -> dict:
+def queue_of_agent(q: Mapping[str, Any], names: set, debug: bool = False) -> dict:
     """The model's queue cut down to one agent's requests: its own running, waiting and recent rows, and how many
     others are ahead of it in the line (a number only). Never another agent's name or work. ``tool``: what its turn
     in progress is doing, in words ("checking the calendar", gateway/run_timeline.py ``doing_words``); absent when
-    that is not known. The kind of thing only: never a tool's name, what it was asked or what it found."""
+    that is not known. The kind of thing only: never a tool's name, what it was asked or what it found.
+    ``debug``: with ``debug`` (gateway/model_server.py ``debug_of``): this agent's turn in progress and its finished
+    turns in numbers, and there the tools by name; still nothing of what was asked or found."""
     if not q.get("known", True) or "running" not in q:
         return {"known": False}
-    from gateway import run_timeline
+    from gateway import model_server, run_timeline
     called = q.get("tools") if isinstance(q.get("tools"), Mapping) else {}
     tool = next((w for w in (run_timeline.doing_words(called.get(n)) for n in sorted(names)) if w), "")
     mine = lambda rows: [r for r in rows or [] if r.get("agent") in names]
     line = q.get("waiting") or []
     first = next((i for i, r in enumerate(line) if r.get("agent") in names), None)
     busy_other = any(r.get("agent") not in names for r in q.get("running") or [])
+    ahead = (first + (1 if busy_other else 0)) if first is not None else 0
     return {"known": True, "off": bool(q.get("off")), "running": mine(q.get("running")), "waiting": mine(line),
             "recent": mine(q.get("recent")), "names": True, "can_stop": False,
-            "ahead": (first + (1 if busy_other else 0)) if first is not None else 0, **({"tool": tool} if tool else {})}
+            "ahead": ahead, **({"tool": tool} if tool else {}),
+            **({"debug": model_server.debug_of(q["debug"], names, mine(q.get("running")), mine(line), ahead)}
+               if debug and isinstance(q.get("debug"), Mapping) else {})}
 
 
 @rbac.require_admin("models", who=lambda r: _user(r))
@@ -2503,14 +2513,15 @@ async def handle_model_queue_stop(request: web.Request) -> web.Response:
     return web.json_response({"stopped": done, **(await model_queue(request, True, True))})
 
 
-async def model_queue(request: web.Request, names: bool, stop: bool = False, tools: bool = False) -> dict:
+async def model_queue(request: web.Request, names: bool, stop: bool = False, tools: bool = False, debug: bool = False) -> dict:
     """The model's queue now (gateway/model_server.py ``queue_now``); ``{"known": False}`` when it cannot be read."""
     from gateway import model_gateway, model_server
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     if runtime is None:
         return {"known": False}
     url = f"http://{model_gateway.ModelGateway(runtime).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
-    got = await asyncio.to_thread(model_server.queue_now, runtime.runner.http, url, names, stop, **({"tools": True} if tools else {}))
+    got = await asyncio.to_thread(model_server.queue_now, runtime.runner.http, url, names, stop, **({"tools": True} if tools else {}),
+                                  **({"debug": True} if debug else {}))
     if got is None:
         return {"known": False}
     # What is parked until the AI computer is back: the agents tell Logos themselves (gateway/parked_work.py), so this is

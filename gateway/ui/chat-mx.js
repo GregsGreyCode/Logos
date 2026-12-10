@@ -306,11 +306,14 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // E3 step 2 (4 Dec): a reply this agent saved in your Drafts, waiting for you: "Open draft" (mail-outbox.js).
   const draftsLine = group ? null : chatDrafts(agent.name);
   const thinkingMore = h('span', { class: 'mx-thinking-more' });
+  // Settings > Debug details (10 Dec): a second line here while the agent works, and one under each finished answer.
+  const debugLine = h('span', { class: 'mx-debug' });
+  const debugOn = () => !group && !!getPref('debug', false);
   const thinkingRow = h('div', { class: 'mx-thinking', hidden: true },
     // One sentence that wraps as text (23 Nov: as three flex items it split into columns on a phone).
     // The agent's own mark, pulsing in step with its mark in the header (28 Nov).
     h('span', { class: 'mx-thinking-mark', 'aria-hidden': 'true' }, mark(agent, { size: 'tiny' })),
-    h('span', { class: 'mx-thinking-text' }, `${agent.display_name} is thinking`, h('span', { class: 'dots', 'aria-hidden': 'true' }, '…'), ' ', thinkingMore));
+    h('span', { class: 'mx-thinking-text' }, `${agent.display_name} is thinking`, h('span', { class: 'dots', 'aria-hidden': 'true' }, '…'), ' ', thinkingMore, debugLine));
   // The line goes as soon as the answer's first words are on the page (an answer written as it comes, docs/streaming.md:
   // "is thinking" under words appearing was wrong), and comes back if nothing more is written for WRITING_MS while the
   // agent still works (it went to look something up). Only the line: the agent still counts as working (Stop, the pulse).
@@ -930,6 +933,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const meta = metaFor(ev, mine, edits.has(ev.getId()) && !fromAgent, showTime, seen);
     // "Thinking ›" under a reply only with Settings > Show thinking on (21 Nov: off by default).
     const think = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body && getPref('thinking', false) ? thinking(String(content.body)) : null;
+    const sum = debugSums.has(ev.getId()) ? h('span', { class: 'mx-debug-sum' }, debugSums.get(ev.getId())) : null;
     const canReact = ev.getId() && !ev.getId().startsWith('~') && !(ev.isDecryptionFailure && ev.isDecryptionFailure());
     const bubble = h('div', { class: `msg ${mine ? 'user' : 'assistant'}${mine || fromAgent ? '' : ' person'}`, 'data-ev': ev.getId() || '' }, ...body);
     if (fromAgent && chatAsPage()) {            // code to copy, a wide table free to scroll on its own
@@ -975,7 +979,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         type: 'button', class: `chip mx-react${r.mine ? ' mine' : ''}`, 'aria-pressed': String(!!r.mine),
         title: r.mine ? 'Take your reaction back' : 'React with this too', onclick: () => react(ev, k, r.mine),
       }, `${k}${r.n > 1 ? ` ${r.n}` : ''}`))) : null,
-      meta || think ? h('div', { class: 'mx-foot' }, meta, think) : null,
+      meta || think || sum ? h('div', { class: 'mx-foot' }, meta, think, sum) : null,
       thread ? h('a', { class: 'mx-thread-link', href: `${main}/thread/${encodeURIComponent(ev.getId())}` },
         `↳ ${thread.count} repl${thread.count === 1 ? 'y' : 'ies'} · open this conversation`) : null);
     if (mine && ev.status === 'not_sent') {
@@ -1311,6 +1315,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       e.target.textContent = 'Loading…'; await c.scrollback(room, 30); draw(false);
     } }, 'Earlier messages');
     latestShown = shown[shown.length - 1] || null;
+    debugSums = sumsFor(shown);
     drawn = { edits, reactions, inMain, rows: new Map() };
     const voicingTurn = voicing ? h('div', { class: 'mx-turn me voicing' },
       h('div', { class: 'msg user' }, voiceBar(voicing), h('div', { class: 'mx-voice-words wait' }, 'Turning it into words…'))) : null;
@@ -1347,6 +1352,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     syncWriting();
     syncWorking();
     syncSend();
+    if (wasWorking && thinkingRow.hidden || !debugAsked) askDebug();
     if (wasWorking !== !thinkingRow.hidden && shown.some((e) => e.getSender() === me && e.status === 'sent')) setTimeout(() => redraw(), 0);
     askedAt = waitingOnAgent ? last.getTs() : (typing ? askedAt || Date.now() : 0);
     progress();
@@ -1408,23 +1414,82 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // ("about 900 words of thinking so far", "writing the answer"). The guard also cuts thinking that
   // goes round in circles, and hermes then asks again by itself.
   let askedAt = 0, progressTimer = null, lastProgress = 0;
+  // ── debug details (10 Dec) ─────────────────────────────────────────────────────────────────
+  // What Logos already counts of this agent's requests to the model (docs/debug-details.md): nothing is asked of the
+  // agent or the model for it. Numbers and tool names for this agent only; never in a group.
+  let debugTurns = [], debugSums = new Map(), debugAsked = false, debugTimers = [];
+  const count = (n) => Number(n).toLocaleString('en-GB');
+  const took = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`);
+  const KINDS = { person: 'message', speaker: 'speaker', scheduled: 'scheduled', sub: 'sub-agent' };
+  function debugNow(d) {
+    if (!d) return '';
+    const size = d.est_tokens ? `~${count(d.est_tokens)}${d.window ? ` of ${count(d.window)}` : ''} tokens` : '';
+    return [d.who ? KINDS[d.who] || 'message' : '', d.requests ? `request ${d.requests}` : '',
+      d.state === 'waiting' ? `in line ${took(d.seconds || 0)}, ${d.ahead || 0} ahead` : d.state === 'tool' ? 'between requests' : `${d.state} ${took(d.seconds || 0)}`,
+      size, d.waited_s >= 1 ? `waited ${took(d.waited_s)}` : '', d.tool ? `tool ${d.tool}` : ''].filter(Boolean).join(' · ');
+  }
+  function debugSum(t) {
+    const tools = (t.tools || []).map((x) => (x.n > 1 ? `${x.name} ×${x.n}` : x.name)).join(', ');
+    return [took(t.seconds), `${t.requests} request${t.requests === 1 ? '' : 's'}`, t.prompt_tokens != null ? `in ${count(t.prompt_tokens)}` : '',
+      t.completion_tokens != null ? `out ${count(t.completion_tokens)}` : '', t.tok_s ? `${t.tok_s} tok/s` : '', tools ? `tools: ${tools}` : '',
+      t.status || ''].filter(Boolean).join(' · ');
+  }
+  // Which answer a finished turn is shown under: this agent's last message from the turn's start to a minute and a
+  // half after its end (an answer is posted once the model has finished; one written as it comes starts earlier),
+  // and before the next turn began. A turn that fits no message on the page shows nowhere.
+  function sumsFor(shown) {
+    const out = new Map();
+    if (!debugOn()) return out;
+    let before = Infinity;
+    for (const t of debugTurns) {                       // newest first
+      let pick = null;
+      for (const ev of shown) {
+        const at = ev.getTs() / 1000;
+        if (ev.getSender() === agent.matrix_id && !cronJob(ev) && at >= t.started - 5 && at <= Math.min(t.ended + 90, before)) pick = ev;
+      }
+      if (pick && !out.has(pick.getId())) out.set(pick.getId(), debugSum(t));
+      before = t.started;
+    }
+    return out;
+  }
+  function keepDebug(q) {
+    const turns = (q && q.debug && q.debug.turns) || [];
+    if (JSON.stringify(turns) === JSON.stringify(debugTurns)) return;
+    debugTurns = turns;
+    if (alive) redraw();
+  }
+  // Asked when the chat opens and when a turn ends (twice: the guard may close its record a moment after the answer).
+  function askDebug() {
+    debugAsked = true;
+    if (!debugOn()) return;
+    debugTimers.forEach(clearTimeout);
+    debugTimers = [300, 6000].map((ms) => setTimeout(() => {
+      getJSON(`/api/v2/models/queue?agent=${encodeURIComponent(agent.name)}&debug=1`).then(keepDebug).catch(() => {});
+    }, ms));
+  }
+  off.push(() => debugTimers.forEach(clearTimeout));
   function progress() {
     clearTimeout(progressTimer);
-    if (thinkingRow.hidden || !askedAt) { thinkingMore.textContent = ''; return; }
+    if (thinkingRow.hidden || !askedAt) { thinkingMore.textContent = ''; debugLine.textContent = ''; return; }
+    const debug = debugOn();
     const secs = (Date.now() - askedAt) / 1000;
     // From 10 s the model guard is asked what is happening: the model writes one reply at a time (4 Dec),
     // so a reply may be waiting its turn; the minutes are added from 1 min.
-    if (secs < 10) { progressTimer = setTimeout(progress, (10 - secs) * 1000 + 50); return; }
+    // (with Debug details on, from the first second: the debug line only, until 10 s)
+    const from = debug ? 1 : 10;
+    if (secs < from) { progressTimer = setTimeout(progress, (from - secs) * 1000 + 50); return; }
     // How long so far, from 10 s (9 Dec: this line stands in for hermes's own "working" message, now off).
     const mins = Math.floor(secs / 60);
-    const base = mins ? ` · ${mins} min` : ` · ${Math.floor(secs / 10) * 10} s`;
-    if (!thinkingMore.textContent.startsWith(base)) thinkingMore.textContent = base + thinkingMore.textContent.replace(/^ · \d+ (s|min)/, '');
+    const base = secs < 10 ? '' : mins ? ` · ${mins} min` : ` · ${Math.floor(secs / 10) * 10} s`;
+    if (base && !thinkingMore.textContent.startsWith(base)) thinkingMore.textContent = base + thinkingMore.textContent.replace(/^ · \d+ (s|min)/, '');
     if (Date.now() - lastProgress > 4000) {
       lastProgress = Date.now();
       // This agent's own place in the model's line (9 Dec; the progress alone cannot tell whose reply waits).
-      const own = group ? Promise.resolve(null) : getJSON(`/api/v2/models/queue?agent=${encodeURIComponent(agent.name)}`).catch(() => null);
+      const own = group ? Promise.resolve(null) : getJSON(`/api/v2/models/queue?agent=${encodeURIComponent(agent.name)}${debug ? '&debug=1' : ''}`).catch(() => null);
       Promise.all([getJSON('/api/v2/models/progress'), own]).then(([p, q]) => {
         if (thinkingRow.hidden) return;
+        if (debug && q && q.known) { debugLine.textContent = debugNow(q.debug && q.debug.now); keepDebug(q); }
+        if (!base) return;
         const mineWaits = !!(q && q.known && !(q.running || []).length && (q.waiting || []).length);
         const people = (p.live || []).filter((r) => r.who === 'person');
         const line = (p.waiting || []).filter((r) => r.who === 'person');

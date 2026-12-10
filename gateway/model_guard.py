@@ -426,6 +426,56 @@ def tools_view(tools: dict, now: float) -> dict:
     return {a: t["tool"] for a, t in list(tools.items()) if now - t["at"] <= TOOL_MEMORY}
 
 
+# ── an agent's turn, counted (10 Dec, the chat's "Debug details") ──────────────────────────────────────
+# A turn is a person's message and every model request the agent makes to answer it: the first brings the message,
+# each later one a tool's result. The guard numbers them as they come, so the chat can say "request 3" while the agent
+# works and "3 requests, 41 s" under the answer. Kept of the message: a hash, in memory only, so the same request sent
+# again (hermes asks again after a cut or dropped reply) counts as one more of the same turn, not as a new turn.
+def turn_mark(body: bytes) -> str:
+    """What tells one new message from another: how many messages the request has and a hash of its last one.
+    "" when it ends with tool results (a step of the turn in progress) or cannot be read."""
+    try:
+        msgs = json.loads(body).get("messages")
+    except (ValueError, TypeError, AttributeError):
+        return ""
+    if not isinstance(msgs, list) or not msgs or not isinstance(msgs[-1], dict) or msgs[-1].get("role") == "tool":
+        return ""
+    last = json.dumps(msgs[-1], sort_keys=True, default=str).encode()
+    return f"{len(msgs)}:{hashlib.sha256(last).hexdigest()[:16]}"
+
+
+def turn_step(turns: dict, agent: str, mark: str, wall: float, now: float):
+    """Count one request of ``agent``'s turn: ``(when the turn started, this request's number in it)``. A request
+    with a ``mark`` other than the turn's starts a new turn at 1. None when it is a step of a turn the guard did
+    not see start (it was restarted half-way): nothing is counted rather than counted wrong."""
+    t = turns.get(agent)
+    if mark and (t is None or t["mark"] != mark):
+        t = turns[agent] = {"started": round(wall, 3), "n": 0, "mark": mark, "at": now}
+    if t is None:
+        return None
+    t["n"] += 1
+    t["at"] = now
+    return t["started"], t["n"]
+
+
+def recent_turn(turn, line: dict) -> dict:
+    """What a finished request's row keeps for its turn's one-line summary: the turn, its number in it, the tools it
+    brought the results of (names only) and whether its reply asked for another (``calls``: not the turn's last)."""
+    if not turn:
+        return {}
+    out = {"turn": turn[0], **({"step": turn[1]} if turn[1] else {})}
+    if line.get("tools_back"):
+        out["tools_back"] = list(line["tools_back"])[:TOOLS_BACK_MAX]
+    if line.get("calls"):
+        out["calls"] = True
+    return out
+
+
+def turns_view(turns: dict, now: float) -> dict:
+    """``{agent: {"started", "requests"}}`` for ``/guard/health``: each agent's turn in progress or last seen."""
+    return {a: {"started": t["started"], "requests": t["n"]} for a, t in list(turns.items()) if now - t["at"] <= TOOL_MEMORY}
+
+
 STOP_SAID = "Stopped."        # the whole reply of a request someone stopped (8 Dec): said, shown, and the turn ends
 STOP_MEMORY = 120.0          # seconds the same request, sent again, gets that answer at once (hermes asks again)
 
@@ -972,6 +1022,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     # the last RECENT finished ones. Whose (the agent's name), what kind, how long and how big: never text.
     doing: dict = {}
     tools: dict = {}     # agent -> {"tool", "at"}: the tool its turn in progress last called (see tool_of)
+    turns: dict = {}     # agent -> {"started", "n", "mark", "at"}: its turn's requests, counted (see turn_step)
     recent: list = load_recent(state_dir)
     stopped: dict = {}                      # body key -> when someone stopped it (STOP_MEMORY)
     options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0}
@@ -1136,7 +1187,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                        for r in list(live.values())]
             out = json.dumps({"ok": True, "model_server_off": state["off"],
                               "off_since": state["off_since"], "queue": gate.view(), "live": running,
-                              "doing": [doing_view(d, now) for d in list(doing.values())], "tools": tools_view(tools, now), "recent": list(recent),
+                              "doing": [doing_view(d, now) for d in list(doing.values())], "tools": tools_view(tools, now),
+                              "turns": turns_view(turns, now), "recent": list(recent),
                               "warm": warmer.view()}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1212,6 +1264,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     tools[self._tools_of] = {"tool": at_tool, "at": time.monotonic()}
                 else:
                     tools.pop(self._tools_of, None)
+            # Which turn this request belongs to, and its number in it (see turn_step). A sub-agent's request goes
+            # with its parent's turn, uncounted.
+            turn = turn_step(turns, whose, turn_mark(full), time.time(), time.monotonic()) if self._tools_of else None
+            if turn is None and parent is not None and whose in turns:
+                turn = (turns[whose]["started"], None)
             # The whole prompt stays the one kept warm (a turn handed over from short needs it); a short request
             # does not wait for its warm-up: it does not read it.
             spoken = warmer.saw(full, self.headers.get("Authorization"), self.path)
@@ -1266,7 +1323,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 if was.get("first"):             # how long the model read the prompt before its first word
                     line["first_s"] = round(was["first"] - began, 1)
                 recent.append({"id": ticket, "ended": time.time(), **{k: line.get(k) for k in (
-                    "who", "agent", "waited_s", "seconds", "first_s", "prompt_tokens", "completion_tokens", "status")}})
+                    "who", "agent", "waited_s", "seconds", "first_s", "prompt_tokens", "completion_tokens", "status")},
+                    **recent_turn(turn, line)})
                 del recent[:-RECENT]
                 keep_recent(state_dir, recent)
                 log(json.dumps(line), flush=True)
