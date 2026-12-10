@@ -32,6 +32,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   ok(/Not delivered to pat@example\.org/.test(await page.locator('.em-reply').textContent()) && await page.locator('.em-again').isVisible() && await page.locator('.em-ask-go').count() === 0, `${label}: the bar says who it did not reach and offers "Send again", not a reply to the mail system`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
   await page.screenshot({ path: `${process.argv[2]}/email-not-delivered-${label}.png` });
+  ok(await page.locator('.em-failed .em-own-go').isVisible(), `${label}: and a different reply can still be written`);
   await press(page.locator('.em-again')); await page.waitForTimeout(600);
   ok(wrote.length === 1 && wrote[0].id === 'aaaa0001:m1' && wrote[0].text === 'Yes, under the mat.', `${label}: Send again makes the same words a draft answering the first email (${JSON.stringify(wrote[0])})`);
   ok(!errs.length, `${label}: no page errors ${errs.join(' | ')}`);

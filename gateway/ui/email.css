@@ -203,3 +203,6 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .em-failed .em-msg-line:empty { display: none; }
 .em-read > .em-reply { scroll-margin-top: 76px; }
+.em-failed > .em-own-go.icon-btn { flex: none; width: 44px; height: 44px; color: var(--muted); }
+.em-failed.writing > .em-failed-what, .em-failed.writing > .em-again, .em-failed.writing > .em-own-go { display: none; }
+.em-failed > .em-own { flex: 1 1 100%; }

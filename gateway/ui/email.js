@@ -335,7 +335,8 @@ export function emailView(root, rest) {
       const f = c.failed, msg = h('p', { class: 'when em-msg-line', role: 'status' });
       const again = h('button', { type: 'button', class: 'btn em-again', onclick: () => write(f.reply_to
         ? { id: f.reply_to, text: f.text, ...(f.cc ? { reply_all: true } : {}) } : { to: f.to, cc: f.cc, subject: f.subject, text: f.text, inbox: c.inbox }, msg, again) }, 'Send again');
-      reply = h('div', { class: 'em-reply em-ask em-failed' }, h('p', { class: 'em-failed-what' }, `Not delivered to ${f.to || 'them'}`), again, msg);
+      reply = h('div', { class: 'em-reply em-ask em-failed' }, h('p', { class: 'em-failed-what' }, `Not delivered to ${f.to || 'them'}`), again, ownBtn, msg);      // or write something else
+
     }
     else if (!(d.agent && last)) reply = more ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), allBtn, more) : null;
     else {
