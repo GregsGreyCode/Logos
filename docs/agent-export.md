@@ -158,6 +158,9 @@ with no `..`, under what the part may hold, none of the names that never travel.
 
 ## Bringing one in
 
+**Off unless switched on** (10 Dec, a trial): the gateway's environment needs `LOGOS_AGENT_IMPORT=1`. Without it the
+routes answer 503 and the row is not shown. So far this has been tried only with stand-ins.
+
 A file made with Export on another Logos, put into **a person's own agent here** (10 Dec). For someone who joins a
 household and had an agent elsewhere: they are added as anyone is ([people.md](people.md)), their new agent starts,
 and then the file is brought into it. It never makes an account or an agent, and never touches another agent.

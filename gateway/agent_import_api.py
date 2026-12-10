@@ -43,6 +43,10 @@ SWEEP_EVERY_S = 3600
 def _importer(app: web.Application) -> Optional[ai.Importer]:
     if app.get("import_factory"):                    # tests
         return app["import_factory"]()
+    # A trial switch (10 Dec): bringing an agent in replaces things, and has only been tried with stand-ins. Off
+    # unless this Logos's environment says LOGOS_AGENT_IMPORT=1; the row in Settings stays hidden while it is off.
+    if os.environ.get("LOGOS_AGENT_IMPORT") != "1":
+        return None
     from gateway import people_api
     rt = people_api._runtime(app)
     return ai.Importer(rt, auth_db) if rt is not None else None
