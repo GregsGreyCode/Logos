@@ -14,6 +14,9 @@ Routines · Settings) or the **Settings** button on its Routines page. The addre
 Under Model, whoever manages Logos (and no one else) also has **Sub-agents** (`subagents`, off by default; see
 [subagents.md](subagents.md)).
 
+Under Chat, an agent that reads the web has **Ask after reading the web** (`web_confirm`, on by default; anyone the
+agent belongs to may switch it; see [web-reader.md](web-reader.md), "After reading the web").
+
 One more lives on another page: **Calendar events from email** (C6, `mail: {calendar: true}`), in
 Settings › Email, for an agent that reads its person's mail and has their calendar. Only that person, whoever
 manages Logos, or an admin of the agent's household may change it (not another owner of a shared agent). Flipping the

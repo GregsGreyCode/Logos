@@ -1,0 +1,11 @@
+name: logos-web-confirm
+label: After reading the web, an action with outside effect waits for the person's yes
+kind: standalone
+version: 1.0.0
+description: >
+  Once a web search or a page's answer has entered a turn, a call that reaches other people, the house,
+  shared calendars or scheduled jobs, or that deletes or writes over files, is refused with words telling
+  the agent to ask its person. Their next message starts a turn without the mark, where it runs. A
+  scheduled run cannot ask: the action is refused and the run's answer says so. Off with web_confirm: false.
+author: Logos
+provides_hooks: [pre_llm_call, post_tool_call, transform_tool_result, pre_tool_call, transform_llm_output]

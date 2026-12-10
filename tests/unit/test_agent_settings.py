@@ -641,3 +641,38 @@ def test_sub_agents_are_switched_on_by_whoever_manages_logos_only(client, env):
     # A hand-edited settings file cannot set anything but true or false.
     S.save_overlay(env, "alpha", {"subagents": "true"})
     assert "subagents" not in S.overlay(env, "alpha")
+
+
+def test_asking_after_reading_the_web_is_on_and_the_agents_own_person_may_switch_it_off(client, repo, env):
+    """10 Dec (docs/web-reader.md "After reading the web"): on for an agent with the web tools; anyone the agent
+    belongs to may switch it off, and the choice reaches its config at the next restart (the plugin is left out)."""
+    import yaml as _yaml
+    from gateway import agent_runtime as ar
+    make, r, who, *_ = client
+    (s, seen), (s2, out) = call(make, ("GET", "/api/v2/agents/alpha/settings", None),
+                                ("PUT", "/api/v2/agents/alpha/settings", {"web_confirm": False}))
+    assert s == 200 and "web_confirm" not in seen                       # no web tools: no row, nothing to set
+    assert s2 == 400 and "does not read the web" in out["message"] and S.overlay(env, "alpha") == {}
+    path = repo / "agents" / "alpha.yaml"
+    path.write_text(path.read_text() + "\nweb:\n  enabled: true\n")
+    (repo / "souls" / "_shared" / "web.md").write_text("## Searching the web\n")
+    (s, seen), (s2, bad), (s3, out) = call(make, ("GET", "/api/v2/agents/alpha/settings", None),
+                                           ("PUT", "/api/v2/agents/alpha/settings", {"web_confirm": "no"}),
+                                           ("PUT", "/api/v2/agents/alpha/settings", {"web_confirm": False}))
+    assert seen["web_confirm"] == {"value": True, "default": True, "locked": None}       # its own person sees it, on
+    assert s2 == 400 and s3 == 200 and out["changed"] == ["web_confirm"] and out["pending"] is True
+    assert out["web_confirm"]["value"] is False and S.overlay(env, "alpha") == {"web_confirm": False}
+
+    def plugins():
+        return _yaml.safe_load(r.config_text("alpha", r.load("alpha"), web_token="tw"))["plugins"]["enabled"]
+    assert ar.WEB_CONFIRM_PLUGIN not in plugins()
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"web_confirm": True}))
+    assert s == 200 and S.overlay(env, "alpha") == {} and ar.WEB_CONFIRM_PLUGIN in plugins()
+    assert ar.WEB_CONFIRM_PLUGIN not in _yaml.safe_load(r.config_text("alpha", r.load("alpha")))["plugins"]["enabled"]  # no token: no web
+    # A hand-edited settings file cannot set anything but true or false; the machine's own file wins and locks it.
+    S.save_overlay(env, "alpha", {"web_confirm": "false"})
+    assert "web_confirm" not in S.overlay(env, "alpha")
+    (repo / "agents" / "alpha.local.yaml").write_text("web_confirm: true\n")
+    (s, seen), (s2, out) = call(make, ("GET", "/api/v2/agents/alpha/settings", None),
+                                ("PUT", "/api/v2/agents/alpha/settings", {"web_confirm": False}))
+    assert seen["web_confirm"]["locked"] and s2 == 400 and "alpha.local.yaml" in out["message"]

@@ -82,6 +82,15 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await page.locator('label.switch:has(#agent-subagents)').click(); await page.waitForTimeout(500);
   ok(puts().at(-1).includes('"subagents":false'), `${label}: and off again`);
 
+  // Ask after reading the web (10 Dec): a switch in the Chat group, on, for an agent that reads the web.
+  const webOk = page.locator('.agent-chat .st-row.agent-web-confirm-row');
+  ok(await webOk.count() === 1 && await page.locator('#agent-web-confirm').isChecked(), `${label}: Ask after reading the web is a row under Chat, on`);
+  ok((await webOk.locator('.st-short').innerText()).length <= 70, `${label}: with one short line under it`);
+  await page.locator('label.switch:has(#agent-web-confirm)').click(); await page.waitForTimeout(500);
+  ok(puts().at(-1).includes('"web_confirm":false') && !(await page.locator('#agent-web-confirm').isChecked()), `${label}: turning it off saves it`);
+  await page.locator('label.switch:has(#agent-web-confirm)').click(); await page.waitForTimeout(500);
+  ok(puts().at(-1).includes('"web_confirm":true'), `${label}: and on again`);
+
   // A switch: saved at once; it waits for the restart, so the banner comes.
   const before = puts().length;
   await page.locator('label.switch:has(#chat-echo)').click(); await page.waitForTimeout(500);

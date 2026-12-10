@@ -162,7 +162,7 @@ def locked(runtime: Any, name: str) -> Dict[str, str]:
         if not isinstance(data, dict):
             continue
         why = f"Set on this machine in agents/{local.name}, which comes first."
-        for key in (*CHAT_KEYS, "subagents"):
+        for key in (*CHAT_KEYS, "subagents", "web_confirm"):
             if key in data:
                 out[key] = why
         if "speaker_wake" in data:
@@ -174,6 +174,11 @@ def locked(runtime: Any, name: str) -> Dict[str, str]:
         if isinstance(mail, dict) and "calendar" in mail:
             out["mail_calendar"] = why
     return out
+
+
+def _reads_web(definition: Mapping[str, Any]) -> bool:
+    from gateway import web_host
+    return web_host.uses_web(definition)
 
 
 def mail_calendar_person(definition: Mapping[str, Any]) -> str:
@@ -416,6 +421,9 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         **({"subagents": {"value": agent.get("subagents") is True, "default": plain.get("subagents") is True,
                           "locked": lock.get("subagents")}} if manager else {}),
         **({"definition": definition_view(runtime, name, agent)} if manager else {}),
+        # After reading the web (10 Dec; docs/web-reader.md): only for an agent that has the web tools at all.
+        **({"web_confirm": {"value": ar.web_confirm(agent), "default": ar.web_confirm(plain),
+                            "locked": lock.get("web_confirm")}} if _reads_web(plain) else {}),
         "mail_calendar": mail_calendar_view(runtime, name),
         "pending": S.pending(env, name),
     }
@@ -493,6 +501,18 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
             new.pop("subagents", None)
         else:
             new["subagents"] = body["subagents"]
+    if "web_confirm" in body:
+        # Anyone the agent belongs to (whoever may change its other settings): the yes it asks for is theirs, and it
+        # guards their own things. Whoever manages Logos can fix it in agents/<name>.local.yaml (then locked here).
+        refuse_locked("web_confirm")
+        if not _reads_web(plain):
+            raise S.Invalid("This agent does not read the web.")
+        if not isinstance(body["web_confirm"], bool):
+            raise S.Invalid("Ask after reading the web is on or off.")
+        if body["web_confirm"] == ar.web_confirm(plain):
+            new.pop("web_confirm", None)
+        else:
+            new["web_confirm"] = body["web_confirm"]
     if "mail_calendar" in body:
         # C6, from Settings › Email: the person whose mail it is, whoever manages Logos or an admin of the agent's
         # household (``admin``; not another owner of a shared agent: it is about that person's mail).

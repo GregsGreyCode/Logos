@@ -196,7 +196,8 @@ export async function agentSettingsView(root, name) {
   // The kind of change only, never the new text (gateway/agent_settings.py changes). Its other people are told too
   // (permission_notices.agent_change).
   const WHAT = { soul: 'Instructions', model: 'Model', display_name: 'Name', speaker_name: 'Name at the speaker',
-    voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Calendar events from email', subagents: 'Sub-agents' };
+    voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Calendar events from email', subagents: 'Sub-agents',
+    web_confirm: 'Ask after reading the web' };
   const changeText = (r) => (r.action === 'stop' ? 'Stopped' : r.action === 'start' ? 'Started'
     : [...new Set((r.what || []).map((k) => WHAT[k] || 'Settings'))].join(', ') || 'Settings');
   const changeMeta = (r) => [when(r.ts), r.by_name || r.by ? `by ${r.by_name || r.by}` : ''].filter(Boolean).join(' · ');
@@ -351,6 +352,19 @@ export async function agentSettingsView(root, name) {
       more: ['Only when asked: it answers at once, in a sentence or two, unless you say "think about it" or "take your time" (in French "réfléchis bien" or "prends ton temps"); then it thinks first.',
         'Always: it thinks before every answer at the speaker. Slower, by a few seconds or more. Its answers in chats always think first, whatever is chosen here.'] });
     chatRows.push(thinkRow);
+  }
+  // Ask after reading the web (10 Dec; docs/web-reader.md "After reading the web"): only for an agent that reads the
+  // web. On unless switched off; in use after the restart.
+  if (v.web_confirm) {
+    let webRow = null;
+    const webSw = toggle({ id: 'agent-web-confirm', label: 'Ask after reading the web', checked: !!v.web_confirm.value, disabled: !!v.web_confirm.locked,
+      onChange: async (on) => { if (!await put({ web_confirm: on }, webRow)) webSw.input.checked = !on; } });
+    if (v.web_confirm.locked) webSw.input.dataset.off = '1';
+    webRow = setRow({ title: 'Ask after reading the web', labelFor: 'agent-web-confirm', short: 'Before it sends or changes things.', cls: 'agent-web-confirm-row',
+      keep: v.web_confirm.locked ? [v.web_confirm.locked] : [], control: webSw,
+      more: ['A web page can be written to steer an AI. After a search or a page, it asks you before messaging anyone, changing shared calendars, the house, scheduled jobs or files.',
+        'Notes, your own calendar and adding to lists are not asked about.'] });
+    chatRows.push(webRow);
   }
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
   const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);

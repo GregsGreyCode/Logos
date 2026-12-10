@@ -80,7 +80,11 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
-                 "logos-reply-mention", "logos-job-where", "logos-thread-memory")
+                 "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm")
+# After reading the web, an action with outside effect waits for the person's yes (10 Dec; docs/web-reader.md "After
+# reading the web"). One of LOGOS_PLUGINS, so its files are always in the agent's home; it is enabled only for an agent
+# with the web tools whose definition or Settings page does not say ``web_confirm: false`` (:func:`web_confirm`).
+WEB_CONFIRM_PLUGIN = "logos-web-confirm"
 PARKED_HELPER = "logos_parked.py"   # infra/agent-plugins/logos_parked.py: an agent tells Logos what it parked
 NOTE_HELPER = "logos_note.py"       # infra/agent-plugins/logos_note.py, imported by the plugins above
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
@@ -533,6 +537,12 @@ def busy_input_mode(agent: Mapping[str, Any]) -> str:
     return mode
 
 
+def web_confirm(agent: Mapping[str, Any]) -> bool:
+    """Whether this agent's actions with outside effect wait for a yes once a turn has read the web
+    (infra/agent-plugins/logos-web-confirm): every agent with the web tools, unless ``web_confirm: false``."""
+    return bool(_sibling("web_host").uses_web(agent)) and agent.get("web_confirm") is not False
+
+
 def volumes(name: str) -> tuple[str, str]:
     """(home volume, brain volume) for agent ``name``."""
     return f"logos-home-{name}", f"logos-brain-{name}"
@@ -969,7 +979,9 @@ class AgentRuntime:
         if agent.get("brain_index", True):
             cfg["memory"] = {"memory_char_limit": MEMORY_CHAR_LIMIT}
         cfg.setdefault("plugins", {"enabled": []})["enabled"].extend(
-            p for p in LOGOS_PLUGINS if p not in (shape.get("plugins") or ()))
+            p for p in LOGOS_PLUGINS if p not in (shape.get("plugins") or ())
+            # only with the web tools, and not when switched off (web_confirm)
+            and (p != WEB_CONFIRM_PLUGIN or (web_confirm(agent) and bool(web_token))))
         reset = agent.get("session_reset")
         if reset and str(reset.get("mode", "none")) != "none":
             # hermes no longer resets conversations on a timer; the catalog plugin RESET_PLUGIN (baked into the
