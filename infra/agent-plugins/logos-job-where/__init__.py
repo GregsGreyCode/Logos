@@ -34,6 +34,14 @@ person never sees, and it said so as if that were the answer. Two things:
 
 Where a job was put is kept by name over a restart by carry_monitor_state.py (Logos makes its own jobs again).
 
+**Asked for from the Routines page (10 Dec).** "Posts in" on a job there can make a new conversation too, with no
+model in between. Only this process can post in the chat (it is end-to-end encrypted, the keys are here), so the
+page's script (infra/agent-jobs/job_place.py, run inside the agent by the dashboard) leaves a request in
+cron/.conversation_asks/ and a thread here answers it: the title and the first line are posted as for
+``job_conversation``, and the answer is the new conversation's id. The script then moves the job. Only for the
+agent's own chat with its one person; nothing but a title is taken from the request. Each conversation's title is
+kept in cron/.conversation_titles.json, so the page can name it.
+
 Fail-open: on any error the tool's own result goes through unchanged.
 """
 from __future__ import annotations
@@ -43,6 +51,8 @@ import logging
 import asyncio
 import os
 import sqlite3
+import threading
+import time
 
 logger = logging.getLogger("logos.job_where")
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
@@ -62,6 +72,10 @@ LOGOS_JOB_MARK = "[Logos job:"
 SPEAKS = ("origin", "matrix")
 CONV_TOOL = "job_conversation"
 TITLE_MAX = 60
+ASKS = os.path.join(HOME, "cron", ".conversation_asks")
+TITLES = os.path.join(HOME, "cron", ".conversation_titles.json")
+ASK_OLD_S = 60          # a request nobody is waiting for any more
+ASK_EVERY_S = 1.0
 KEEPS_SPEAKING = ("Not changed. This is one of Logos's own jobs, and what it says is for your person: it cannot be "
                   "sent to a file or anywhere they do not see. To keep its messages out of the main chat, call "
                   "job_conversation with its job_id and a short title: that makes a conversation of its own in your "
@@ -399,6 +413,29 @@ def begin_conversation(room: str, title: str, first: str) -> str:
     return asyncio.run_coroutine_threadsafe(_begin(adapter, room, title, first), loop).result(timeout=30)
 
 
+def first_line(job_name: str) -> str:
+    return f"Messages from the job \"{job_name}\" arrive here from now on."
+
+
+def note_title(room: str, thread: str, title: str) -> None:
+    """A conversation's title, kept for the Routines page (job_place.py reads it). Never fails the caller."""
+    try:
+        try:
+            with open(TITLES, encoding="utf-8") as f:
+                kept = json.load(f)
+            if not isinstance(kept, dict):
+                kept = {}
+        except (OSError, ValueError):
+            kept = {}
+        kept[thread] = {"chat_id": room, "title": title, "at": time.time()}
+        os.makedirs(os.path.dirname(TITLES), exist_ok=True)
+        with open(TITLES + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(kept, f)
+        os.replace(TITLES + ".tmp", TITLES)
+    except Exception as e:
+        logger.debug("job where: title not kept: %s: %s", type(e).__name__, e)
+
+
 def save_place(job_id, origin):
     from cron.jobs import update_job
     update_job(job_id, {"deliver": "origin", "origin": origin})
@@ -422,7 +459,8 @@ def make_conversation(args, **_kw) -> str:
         if here is None or not room or here["chat_id"] != room or len(people()) != 1:
             return say(False, "This works only in your own person's chat with you. Nothing was changed.")
         name = job.get("name") or job["id"]
-        root = begin_conversation(room, title, f"Messages from the job \"{name}\" arrive here from now on.")
+        root = begin_conversation(room, title, first_line(name))
+        note_title(room, root, title)
         save_place(job["id"], {**here, "thread_id": root, "chat_type": "dm", "user_id": here.get("user_id") or people()[0]})
         logger.info("job %s: speaks in a new conversation of its own", name)
         return say(True, f"Done. A conversation called \"{title}\" is now in your person's Chats, and the job \"{name}\" "
@@ -434,6 +472,82 @@ def make_conversation(args, **_kw) -> str:
                           "change the job's deliver any other way.")
 
 
+# ------------------------------------------------------------------ a conversation asked for from the Routines page
+
+def connected() -> bool:
+    """Whether this process is the running agent with its chat connected (a `hermes cron` command is not)."""
+    r = runner()
+    loop = getattr(r, "_gateway_loop", None)
+    return r is not None and matrix_adapter(r) is not None and loop is not None and loop.is_running()
+
+
+def answer_asks(now=None) -> int:
+    """One look at cron/.conversation_asks/: each request there gets its conversation made and its answer written.
+    Returns how many were answered. A request is {room, title, job}; the answer {thread} or {error}."""
+    try:
+        names = [n for n in os.listdir(ASKS) if n.endswith(".ask")]
+    except OSError:
+        return 0
+    now = time.time() if now is None else now
+    done = 0
+    for n in sorted(names):
+        path = os.path.join(ASKS, n)
+        try:
+            if now - os.path.getmtime(path) > ASK_OLD_S:
+                os.remove(path)                      # whoever asked has stopped waiting: post nothing
+                continue
+            if not connected():
+                continue                             # left for the running agent
+            taken = path + ".taken"
+            os.replace(path, taken)                  # one answer a request, whoever else is looking
+        except OSError:
+            continue
+        try:
+            with open(taken, encoding="utf-8") as f:
+                ask = json.load(f)
+            if not isinstance(ask, dict):
+                raise ValueError("not a request")
+        except (OSError, ValueError):
+            try:
+                os.remove(taken)
+            except OSError:
+                pass
+            continue
+        answer = {"error": "refused"}
+        try:
+            title = " ".join(str(ask.get("title") or "").split())[:TITLE_MAX]
+            room = home_room()
+            if title and room and str(ask.get("room") or "") == room and len(people()) == 1:
+                root = begin_conversation(room, title, first_line(" ".join(str(ask.get("job") or "").split())[:TITLE_MAX]))
+                answer = {"thread": root}
+                logger.info("a conversation was made for the Routines page")
+        except Exception as e:
+            logger.warning("job where: conversation asked for not made: %s: %s", type(e).__name__, e)
+            answer = {"error": "not_made"}
+        try:
+            out = os.path.join(ASKS, n[:-len(".ask")] + ".answer")
+            with open(out + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(answer, f)
+            os.replace(out + ".tmp", out)
+            os.remove(taken)
+            done += 1
+        except OSError:
+            pass
+    return done
+
+
+def _answer_forever() -> None:
+    while True:
+        try:
+            answer_asks()
+        except Exception as e:
+            logger.debug("job where: asks: %s: %s", type(e).__name__, e)
+        time.sleep(ASK_EVERY_S)
+
+
+_answering = {"started": False}
+
+
 def register(ctx):
     patch_delivery()
     ctx.register_hook("transform_tool_result", transform)
@@ -442,3 +556,6 @@ def register(ctx):
         ctx.register_tool(name=CONV_TOOL, toolset="logos_jobs", schema=CONV_SCHEMA, handler=make_conversation, emoji="🧵")
     except Exception as e:
         logger.error("job where: %s not offered: %s: %s", CONV_TOOL, type(e).__name__, e)
+    if not _answering["started"]:
+        _answering["started"] = True
+        threading.Thread(target=_answer_forever, daemon=True, name="logos-job-where-asks").start()

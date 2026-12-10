@@ -248,3 +248,11 @@
 .rc-more-line:hover, .rc-more-line:focus-visible { color: var(--ink); }
 .rc-more-line .rc-caret { color: var(--muted); }
 @media (max-width: 599px) { .rc-more-lines { padding-left: 4px; } }
+/* "Posts in" on a job (10 Dec): a setting row in the routine's sheet, and the sheet it opens. */
+.rc-sheet .rp-row, .pick-body > .rp-row { padding: 4px 0; border-top: 1px solid var(--line); }
+.rp-row .st-pick-open { max-width: min(16em, 55vw); }
+.rp-places .rp-new { width: 100%; background: none; border: 0; border-radius: 0; color: inherit; font: inherit; text-align: left; }
+.rp-places .rp-new .st-pick-caret { color: var(--muted); font-size: 1.4em; line-height: 1; }
+.rp-places .st-option:has(input:disabled), .rp-places .rp-new:disabled { opacity: 0.6; cursor: default; }
+.rp-sheet input[type=text] { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--ground); color: var(--ink); font: inherit; }

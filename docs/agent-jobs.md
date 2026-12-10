@@ -98,4 +98,45 @@ conversation by name (`cron/.job_places.json` in the agent's home) and `origin` 
 chat: the call is refused with words that name `job_conversation`. (An agent once answered "a different chat
 thread" by sending the job's questions to a file.) A job the agent made for its person is theirs to move.
 
-Not built: choosing the conversation on the Routines page. Today it is asked of the agent.
+### "Posts in" on the Routines page (10 Dec 2026)
+
+The same choice without asking the agent. Each job that says something in its person's chat has a **Posts in** row
+in the sheet a tap on it opens (a routine you asked for, a built-in one, an upkeep job that speaks): its value is
+where it speaks now, and it opens a sheet with **Main chat**, each conversation of that chat by its title, and
+**New conversation** (a title). It is changed at once. There is no choice that silences a job.
+
+    GET  /api/v2/agents/{name}/job-places          {can, editable, jobs: {id: {place, thread, title}}, conversations: [{thread, title}]}
+    POST /api/v2/agents/{name}/jobs/{job}/place    {where: "main"} | {where: "conversation", thread} | {where: "new", title}
+
+`place` is `main`, `conversation`, `silent` (`deliver: local`: no row) or `elsewhere` (another room or platform: no
+row). Both routes are for the agent's own people; the change needs what the Routines page's other changes need
+(`dashboard_api.may_change_routines`: the household agent's, only a household admin) and the CSRF token. Unlike
+edit, pause and remove, the change is also for Logos's own jobs.
+
+How it is done, with no model:
+
+- The dashboard runs `infra/agent-jobs/job_place.py` inside the agent with hermes' own Python: the script on
+  standard input, the request as one argument. It reads the jobs and sets a job's `deliver` to `origin` with the
+  person's chat, and the conversation if any, as its origin (hermes' `update_job`, as the plugin does).
+- **Which conversations.** Only the chat of an agent with exactly one person (`can`; a household agent's group chat
+  has no row). A conversation can be named if the agent has a record of it in that chat (`state.db`; its title is
+  then how it began), if it was made for a job (its title is kept in `cron/.conversation_titles.json`, also by
+  `job_conversation`), or if a job already speaks in it. The script checks the id against that list; the gateway
+  never passes on a room, so no other room or thread can be reached.
+- **A new conversation** is a message the agent posts, and only the running agent can post it: the chat is
+  end-to-end encrypted and the keys are in that process. The script leaves a request in `cron/.conversation_asks/`
+  and waits up to 20 seconds; a thread of the `logos-job-where` plugin inside the agent posts the title and the
+  first line (the same code as `job_conversation`) and answers with the title message's id. Then the script moves
+  the job. No answer (the chat is not connected, or the agent's image is from before this): "could not be made just
+  now", the request is taken away and nothing changes. A request older than a minute is dropped unanswered.
+- **Kept over `up`.** The script writes the job's conversation to `cron/.job_places.json` at once (and takes it out
+  for the main chat), the file `carry_monitor_state.py` reads.
+
+A built-in routine with several jobs (the briefing's weekday, weekend and fallback jobs) moves them together: a new
+conversation is made for the first and the others join it.
+
+Not built: the choice for a household agent's group chat (the plugin's tool and `carry_monitor_state.py origin` are
+for one person's chat too), and renaming a conversation.
+
+Tests: `tests/unit/test_job_place.py` (the routes run the real script on a folder; a new conversation goes through
+the real plugin with only the post into the chat stood in), `tests/ui/checks/routines_posts_in.mjs`.

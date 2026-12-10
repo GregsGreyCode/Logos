@@ -1726,6 +1726,108 @@ async def handle_job_cancel(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+# ── where a job speaks ("Posts in" on the Routines page, 10 Dec) ─────────────────────────────
+# Asked of the agent's own job store, inside the agent, with no model: infra/agent-jobs/job_place.py on standard input
+# to hermes' Python, what to do as one argument. docs/agent-jobs.md "Where a job speaks".
+
+_THREAD = re.compile(r"\$[A-Za-z0-9_\-+/=.:]{1,254}")
+CONVERSATION_TITLE_MAX = 60
+_PLACE_REFUSALS = {
+    "not_found": (404, "That routine is not there any more."),
+    "silent": (400, "That one says nothing in the chat."),
+    "elsewhere": (400, "That one speaks somewhere else. Ask the agent to move it."),
+    "no_chat": (400, "This works for an agent with one person's chat."),
+    "unknown_conversation": (400, "That conversation is not in this chat."),
+    "no_title": (400, "Give the conversation a title."),
+    "not_made": (503, "The conversation could not be made just now. Nothing was changed."),
+}
+
+
+def _job_place_script(runtime: Any) -> str:
+    folder = getattr(runtime, "jobs_dir", None) or Path(__file__).resolve().parent.parent / "infra" / "agent-jobs"
+    return (Path(folder) / "job_place.py").read_text(encoding="utf-8")
+
+
+def job_places(runtime: Any, name: str, ask: Mapping[str, Any]) -> dict:
+    """job_place.py's answer for agent ``name``. Blocking; raises when the agent gave none."""
+    import base64
+    arg = base64.b64encode(json.dumps(dict(ask)).encode("utf-8")).decode("ascii")
+    out = _last_json(runtime.sbx(name, f"{HERMES_PYTHON} {arg}", _job_place_script(runtime)))
+    if not isinstance(out, dict):
+        raise ValueError("no answer")
+    return out
+
+
+def _place_shown(p: Mapping[str, Any]) -> dict:
+    return {"place": p.get("place"), "thread": p.get("thread") or None, "title": p.get("title") or ""}
+
+
+async def handle_job_places(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/job-places — where each of the agent's jobs speaks (``main``, a ``conversation`` with
+    its title, ``silent`` or ``elsewhere``), by job id, and the conversations of its person's chat a job may be put
+    in. For the agent's own people only (titles are theirs). ``can``: the agent has one person's chat; ``editable``:
+    this person may change it."""
+    name, info, user = await _agent_or_404(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    try:
+        out = await asyncio.to_thread(job_places, runtime, name, {"do": "read"})
+        if not out.get("ok"):
+            raise ValueError(str(out.get("error")))
+    except Exception as e:
+        logger.info("job places: %s: %s", name, type(e).__name__)
+        return web.json_response({"error": "agent_unreachable", "message": "Could not reach the agent."}, status=503)
+    return web.json_response({
+        "can": bool(out.get("can")), "editable": await may_change_routines(request, name, info, user),
+        "jobs": {str(j["id"]): _place_shown(j) for j in out.get("jobs") or [] if j.get("id")},
+        "conversations": [{"thread": c["thread"], "title": c["title"]} for c in out.get("conversations") or []]})
+
+
+async def handle_job_place(request: web.Request) -> web.Response:
+    """POST /api/v2/agents/{name}/jobs/{job}/place — where a job speaks from now on: ``{where: "main"}``,
+    ``{where: "conversation", thread}`` (one of this chat's: the agent checks it against its own record, so no other
+    room or thread can be named) or ``{where: "new", title}`` (the agent posts the title in the chat; the job speaks
+    under it). Logos's own speaking jobs too. There is no way to silence a job here."""
+    name, info, user = await _agent_or_404(request)
+    job_id = request.match_info["job"]
+    if not re.fullmatch(JOB_ID, job_id):
+        return web.json_response({"error": "invalid_request"}, status=400)
+    if not await may_change_routines(request, name, info, user):
+        return _routines_refused()
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    where = body.get("where") if isinstance(body, dict) else None
+    ask: Dict[str, Any] = {"do": "set", "id": job_id, "where": where}
+    if where == "conversation":
+        thread = body.get("thread")
+        if not isinstance(thread, str) or not _THREAD.fullmatch(thread):
+            return web.json_response({"error": "unknown_conversation", "message": _PLACE_REFUSALS["unknown_conversation"][1]}, status=400)
+        ask["thread"] = thread
+    elif where == "new":
+        title = " ".join(str(body.get("title") or "").split()) if isinstance(body.get("title"), str) else ""
+        if not title or len(title) > CONVERSATION_TITLE_MAX or not title.isprintable():
+            return web.json_response({"error": "no_title", "message": f"Give the conversation a title of up to {CONVERSATION_TITLE_MAX} characters."}, status=400)
+        ask["title"] = title
+    elif where != "main":
+        return web.json_response({"error": "invalid_request"}, status=400)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    try:
+        out = await asyncio.to_thread(job_places, runtime, name, ask)
+    except Exception as e:
+        logger.warning("job place: %s: %s", name, type(e).__name__)
+        return web.json_response({"error": "agent_unreachable", "message": "Could not reach the agent."}, status=503)
+    if not out.get("ok"):
+        code = str(out.get("error") or "")
+        status, words = _PLACE_REFUSALS.get(code, (503, "That did not work just now."))
+        if code not in _PLACE_REFUSALS:
+            logger.warning("job place: %s: %s", name, code)
+        return web.json_response({"error": code if code in _PLACE_REFUSALS else "failed", "message": words}, status=status)
+    auth_db.write_audit_log(user["id"], "agent_job_place", target_type="agent_job",
+                            target_id=f"{name}:{out.get('name') or job_id}", ip_address=request.remote)
+    return web.json_response({"ok": True, **_place_shown(out)})
+
+
 # ── people: gateway/people_api.py (F38) ──────────────────────────────────────────
 
 
@@ -3627,6 +3729,8 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/cancel", require_csrf(handle_job_cancel))
     app.router.add_get("/api/v2/agents/{name}/jobs/{job}", handle_job_detail)
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/edit", require_csrf(handle_job_edit))
+    app.router.add_get("/api/v2/agents/{name}/job-places", handle_job_places)
+    app.router.add_post("/api/v2/agents/{name}/jobs/{job}/place", require_csrf(handle_job_place))
     app.router.add_post("/api/v2/agents/{name}/jobs/{job}/{action}", require_csrf(handle_job_action))
     app.router.add_get("/api/v2/agents/{name}/routines", handle_routines)
     app.router.add_get("/api/v2/agents/{name}/timeline", handle_timeline)

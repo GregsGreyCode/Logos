@@ -25,8 +25,11 @@
 // 7 Dec ("listing it out on desktop looks awful with all these pills"): on a wide screen each section is one list of
 // rows in columns (switch, name, when, what it does, whose agent, last run), no pills; on a phone the cards stay, with
 // whose and the last run as one muted line. Logos's upkeep jobs fold away at the end of At a time.
+// 10 Dec: "Posts in" on each job that says something in its person's chat (in the sheet a tap opens): the main chat, a
+// conversation of that chat by its title, or a new one with a title. It was asked of the agent before. Changed at
+// once (POST …/jobs/<id>/place), for an agent with one person's chat; docs/agent-jobs.md "Where a job speaks".
 import { h, api, getJSON, loading, emptyState, ask, dialog, formSheet, sheet, icon, ICONS, focusIfKeyboard } from './util.js';
-import { tip, toggle } from './setting.js';
+import { tip, toggle, setRow, valueButton } from './setting.js';
 import { builderHref, stepShort, takeSaved } from './routines.js';
 import { movableAdd } from './add-move.js';
 import { builtInItems, quickItems, understoodUrl } from './built-in.js';
@@ -37,6 +40,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 // The jobs behind each built-in routine (gateway/routines_api.py BUILT_IN_JOBS), and every job that is part of one:
 // those are shown as the built-in card, not again on their own.
 const BUILT_IN_JOBS = { briefing: ['morning-briefing', 'morning-briefing-weekend'], digest: ['weekly-digest'], changes: ['changes-daily', 'changes-week'] };
+// Every job of a built-in routine that says something (the briefing's, and the plain one sent when it failed): "Posts
+// in" moves them together.
+const BUILT_IN_SPEAKS = { briefing: ['morning-briefing', 'morning-briefing-weekend', 'morning-briefing-check', 'morning-briefing-weekend-check'],
+  digest: ['weekly-digest'], changes: ['changes-daily', 'changes-week', 'changes-check'] };
 const PART_OF_BUILT_IN = new Set(['morning-briefing', 'morning-briefing-check', 'morning-briefing-weekend',
   'morning-briefing-weekend-check', 'weekly-digest', 'changes-daily', 'changes-week', 'changes-check']);
 
@@ -303,14 +310,81 @@ export async function routinesHome(root) {
     for (const j of jobs.filter((x) => x.managed && !PART_OF_BUILT_IN.has(x.name))) {
       out.push({ key: `keep:${a.name}:${j.id}`, agent: a, name: j.label, when: schedule(j.schedule), does: '', who: n,
         last: jobLast([j]), on: null, cls: 'rc-keep',
-        open: () => info(j.label, [`${schedule(j.schedule)}. Part of how ${n} keeps itself going: it is set up for you, and there is nothing to change.`, lastWords(jobLast([j])) + '.']) });
+        open: async () => {
+          const row = a.editable ? postsIn(a, [j], await placesOf(a)) : null;
+          info(j.label, [`${schedule(j.schedule)}. Part of how ${n} keeps itself going: it is set up for you${row ? '' : ', and there is nothing to change'}.`, lastWords(jobLast([j])) + '.'], row);
+        } });
     }
     return out;
   }
 
   // ── what a tap opens ──
-  function info(title, lines) {
-    sheet({ title, body: lines.map((l) => h('p', {}, l)) });
+  function info(title, lines, ...more) {
+    sheet({ title, body: [...lines.map((l) => h('p', {}, l)), ...more.filter(Boolean)] });
+  }
+  // ── Posts in: where a job speaks ──
+  // What the agent says of its jobs' places and its chat's conversations; null when it did not answer (no row then).
+  const placesOf = (a) => getJSON(`${agentPath(a)}/job-places`).catch(() => null);
+  // The row for one routine's jobs (a built-in one may have several: they move together), or null when there is no
+  // choice to make: the agent's chat has several people, the job says nothing there, or this person may not change it.
+  function postsIn(a, jobs, places) {
+    if (!places || !places.can || !places.editable) return null;
+    const ids = jobs.map((j) => j.id).filter((id) => places.jobs[id] && ['main', 'conversation'].includes(places.jobs[id].place));
+    if (!ids.length) return null;
+    const at = () => { const all = new Set(ids.map((id) => places.jobs[id].thread || 'main')); return all.size === 1 ? [...all][0] : ''; };
+    const words = () => { const p = places.jobs[ids[0]]; return !at() ? 'Several' : p.place === 'main' ? 'Main chat' : p.title || 'Conversation'; };
+    // A new conversation is made for the first job; the others join it.
+    const put = async (body) => {
+      let made = null;
+      for (const id of ids) {
+        const { ok, out } = await send('POST', `${agentPath(a)}/jobs/${id}/place`, made ? { where: 'conversation', thread: made.thread } : body);
+        if (!ok) { btn.setValue(words()); return out.message || 'That did not work just now.'; }
+        places.jobs[id] = { place: out.place, thread: out.thread, title: out.title };
+        if (body.where === 'new' && !made) { made = { thread: out.thread, title: out.title }; places.conversations.unshift(made); }
+      }
+      btn.setValue(words());
+      return '';
+    };
+    const pick = () => {
+      const now = at();
+      const msg = h('p', { class: 'when rp-msg', role: 'status' });
+      let close = null;
+      const choose = async (input, body) => {
+        list.querySelectorAll('input, button').forEach((el) => { el.disabled = true; });
+        msg.textContent = 'Saving…';
+        const m = await put(body);
+        if (!m) { close(); return; }
+        msg.textContent = m;
+        list.querySelectorAll('input, button').forEach((el) => { el.disabled = false; });
+        input.checked = false;
+        const was = [...list.querySelectorAll('input')].find((el) => el.value === now);
+        if (was) was.checked = true;
+      };
+      const option = (value, label, body) => h('label', { class: 'st-option', onclick: () => { if (value === now && close) setTimeout(close, 0); } },
+        h('input', { type: 'radio', name: 'rp-place', value, checked: value === now ? '' : null, onchange: (e) => choose(e.target, body) }),
+        h('span', { class: 'st-option-text' }, h('strong', {}, label)), h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'));
+      const list = h('div', { class: 'settings-choices st-options rp-places', role: 'radiogroup', 'aria-label': 'Posts in' },
+        option('main', 'Main chat', { where: 'main' }),
+        ...places.conversations.map((c) => option(c.thread, c.title, { where: 'conversation', thread: c.thread })),
+        h('button', { type: 'button', class: 'st-option rp-new', 'aria-haspopup': 'dialog', onclick: () => newConversation(put, () => close()) },
+          h('span', { class: 'st-option-text' }, h('strong', {}, 'New conversation')), h('span', { class: 'st-pick-caret', 'aria-hidden': 'true' }, '›')));
+      close = sheet({ title: 'Posts in', body: [list, msg] });
+    };
+    const btn = valueButton({ value: words(), label: 'Posts in', onOpen: pick, cls: 'rp-open' });
+    return setRow({ title: 'Posts in', control: btn, cls: 'rp-row', attrs: { 'data-fs-ignore': '' } });
+  }
+  function newConversation(put, done) {
+    const title = h('input', { type: 'text', id: 'rp-title', maxlength: '60', required: '', autocomplete: 'off', 'aria-label': 'Title' });
+    const form = formSheet({ title: 'New conversation', cls: 'rc-sheet rp-sheet', save: 'Create', ready: () => !!title.value.trim(), focus: title,
+      body: [h('label', { for: 'rp-title', class: 'field-label' }, 'Title'), title],
+      onSave: async ({ msg }) => {
+        msg.textContent = 'Making it…';
+        const m = await put({ where: 'new', title: title.value.trim() });
+        if (m) return m;
+        done();
+        return true;
+      } });
+    title.addEventListener('input', () => { form.msg.textContent = ''; });
   }
   // One of the household agent's, to someone who is not its household admin: what it is, and who may change it.
   function readOnly(a, title, lines) {
@@ -330,7 +404,7 @@ export async function routinesHome(root) {
   const timeField = (label, value) => h('label', { class: 'routine-field' }, h('span', { class: 'when' }, label),
     h('input', { type: 'time', value, step: '60', 'aria-label': label }));
   // A built-in routine's times (the timed editor of before, in a sheet with Save: same fields, same route).
-  function editBuiltIn(a, key, name) {
+  async function editBuiltIn(a, key, name) {
     const cfg = a.timed.built_in[key];
     const f = {};
     let fields;
@@ -343,8 +417,10 @@ export async function routinesHome(root) {
     if (key === 'changes') { f.time = timeField('Time', cfg.time); fields = [f.time]; }
     const val = (el) => el.querySelector('input, select').value;
     const job = jobLast((a.timed.jobs || []).filter((j) => BUILT_IN_JOBS[key].includes(j.name)));
+    const speaks = (a.timed.jobs || []).filter((j) => BUILT_IN_SPEAKS[key].includes(j.name));
+    const where = speaks.length ? postsIn(a, speaks, await placesOf(a)) : null;
     formSheet({ title: name, cls: 'rc-sheet', body: [h('div', { class: 'routine-fields' }, ...fields),
-      h('p', { class: 'when' }, `${a.display_name} does it at these times. Last run: ${lower(lastWords(job))}.`)],
+      h('p', { class: 'when' }, `${a.display_name} does it at these times. Last run: ${lower(lastWords(job))}.`), where],
     onSave: async ({ msg }) => {
       msg.textContent = 'Saving…';
       const value = key === 'briefing' ? { enabled: cfg.enabled, weekdays: val(f.weekdays), weekends: val(f.weekends) }
@@ -364,7 +440,7 @@ export async function routinesHome(root) {
   async function editJob(a, j) {
     const n = a.display_name;
     say('Opening…');
-    const d = await getJSON(`${agentPath(a)}/jobs/${j.id}`).catch(() => null);
+    const [d, places] = await Promise.all([getJSON(`${agentPath(a)}/jobs/${j.id}`).catch(() => null), placesOf(a)]);
     say('');
     if (!d) { info(named(j), [`${schedule(j.schedule)}${j.active ? '' : ' · paused'}. Last run: ${lower(lastWords(jobLast([j])))}.`, `${n} could not be reached just now, so it cannot be changed.`]); return; }
     if (!d.editable) {
@@ -410,6 +486,7 @@ export async function routinesHome(root) {
       h('label', { for: 'rj-name', class: 'field-label' }, 'Name'), nameIn,
       h('div', { class: 'routine-fields rj-when' }, h('label', { class: 'routine-field' }, h('span', { class: 'when' }, 'Repeats'), repeat), timeBox, dateBox),
       h('label', { for: 'rj-what', class: 'field-label' }, `What ${n} does`), what,
+      postsIn(a, [j], places),
       h('p', { class: 'when' }, `Last run: ${lower(lastWords(jobLast([j])))}.${j.active ? '' : ' Paused.'}`),
       h('div', { class: 'row rj-acts' }, runBtn, pauseBtn, del)],
     onSave: async ({ msg }) => {

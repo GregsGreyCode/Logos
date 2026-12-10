@@ -24,6 +24,7 @@ own instruction), with Run now, Pause and Delete:
     GET  /api/v2/agents/{name}/jobs/{job}              its name, schedule, instruction, and whether you may change it
     POST /api/v2/agents/{name}/jobs/{job}/edit         any of {name, schedule (a cron line or "YYYY-MM-DDTHH:MM"), prompt}
     POST /api/v2/agents/{name}/jobs/{job}/run          once, at the scheduler's next tick (also pause, resume, remove)
+    POST /api/v2/agents/{name}/jobs/{job}/place        where it speaks ("Posts in": agent-jobs.md, "Where a job speaks")
 
 **Who may change them**: a person's own agent's routines, its people. **The household agent's, only a household
 admin of its household or whoever manages Logos** (`household_routines`, [roles.md](roles.md)); its other people see

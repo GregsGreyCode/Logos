@@ -1093,6 +1093,38 @@ def job_detail(jid):
     return 200, {'id': jid, 'name': job['name'], 'active': job['active'], 'last_run': job.get('last_run'), 'last_ok': job.get('last_ok'),
                  'prompt': JOB_PROMPTS.get(jid, ''), 'schedule': JOB_SCHED.get(jid) or {'kind': '', 'expr': '', 'run_at': '', 'display': job['schedule']},
                  'editable': True}
+# "Posts in" on a job (10 Dec): where each of Gary's agent's jobs speaks and his chat's conversations, as GET
+# /api/v2/agents/gary/job-places answers; POST …/jobs/<id>/place changes it as the gateway would (a conversation must be
+# one of the chat's; a new one gets an id; the title "Fails" is not made). Kept until POST /__job_edits. The household
+# agent's chat is a group: no choice there. checks/routines_posts_in.mjs.
+def _job_places():
+    return {'can': True, 'editable': True,
+            'jobs': {'aaaaaaaaaaaa': {'place': 'main', 'thread': None, 'title': ''}, 'bbbbbbbbbbbb': {'place': 'silent', 'thread': None, 'title': ''},
+                     'cccccccccccc': {'place': 'silent', 'thread': None, 'title': ''},
+                     '5b621202444f': {'place': 'conversation', 'thread': '$study', 'title': 'Unit 4 revision'},
+                     'ea3114aa4471': {'place': 'main', 'thread': None, 'title': ''}},
+            'conversations': [{'thread': '$trip', 'title': 'The trip in May'}, {'thread': '$study', 'title': 'Unit 4 revision'}]}
+JOB_PLACES = _job_places()
+def job_place(jid, body):
+    now = JOB_PLACES['jobs'].get(jid)
+    if now is None: return 404, {'error': 'not_found', 'message': 'That routine is not there any more.'}
+    if now['place'] == 'silent': return 400, {'error': 'silent', 'message': 'That one says nothing in the chat.'}
+    where = body.get('where')
+    if where == 'main': put = {'place': 'main', 'thread': None, 'title': ''}
+    elif where == 'conversation':
+        c = next((c for c in JOB_PLACES['conversations'] if c['thread'] == body.get('thread')), None)
+        if c is None: return 400, {'error': 'unknown_conversation', 'message': 'That conversation is not in this chat.'}
+        put = {'place': 'conversation', **c}
+    elif where == 'new':
+        title = ' '.join(str(body.get('title') or '').split())
+        if not title or len(title) > 60: return 400, {'error': 'no_title', 'message': 'Give the conversation a title of up to 60 characters.'}
+        if title == 'Fails': return 503, {'error': 'not_made', 'message': 'The conversation could not be made just now. Nothing was changed.'}
+        c = {'thread': f"$new{len(JOB_PLACES['conversations'])}", 'title': title}
+        JOB_PLACES['conversations'].insert(0, c)
+        put = {'place': 'conversation', **c}
+    else: return 400, {'error': 'invalid_request'}
+    JOB_PLACES['jobs'][jid] = put
+    return 200, {'ok': True, **put}
 # The Lists screen (28 Nov): your personal lists and the shared ones, made up. It keeps changes until
 # GET /api/v2/lists?reset=1 (each check starts with that). A list called "Fails" refuses every change.
 def _lists_start():
@@ -1569,6 +1601,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if re.match(r'^/api/v2/agents/gary/jobs/[0-9a-f]+$', p):
             code, out = job_detail(p.rsplit('/', 1)[1]); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__job_edits': return self.send(200, json.dumps(JOB_EDITS).encode(), 'application/json')
+        if p == '/api/v2/agents/gary/job-places': return self.send(200, json.dumps(JOB_PLACES).encode(), 'application/json')
+        if p == '/api/v2/agents/household/job-places':
+            return self.send(200, json.dumps({'can': False, 'editable': True, 'jobs': {'h1': {'place': 'main', 'thread': None, 'title': ''}}, 'conversations': []}).encode(), 'application/json')
         if p in FAKE: return self.send(200, json.dumps(FAKE[p]).encode(), 'application/json')
         if p.startswith('/api/'): return self.send(200, b'{}', 'application/json')
         base, rest = (UI, p[4:]) if p.startswith('/ui/') else (ASSETS, p[8:]) if p.startswith('/static/') else (None, None)
@@ -1585,7 +1620,7 @@ class H(http.server.BaseHTTPRequestHandler):
             ROOM_LEVELS.update(asked=0, applied=[]); return self.send(200, b'{}', 'application/json')
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
-        if p == '/__job_edits': JOB_EDITS.clear(); return self.send(200, b'{}', 'application/json')
+        if p == '/__job_edits': JOB_EDITS.clear(); JOB_PLACES.clear(); JOB_PLACES.update(_job_places()); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/models/queue/stop':                   # 8 Dec: Stop on a running or waiting request
             q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))
             for k in ('running', 'waiting'): q[k] = [r for r in q[k] if r.get('id') != body.get('id')]
@@ -1609,6 +1644,10 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/__understood/many': UNDERSTOOD['many'] = True; return self.send(200, b'{}', 'application/json')
         if p.startswith('/api/v2/understood/'):
             code, out = understood_api('POST', p, body, self._und_hid()); return self.send(code, json.dumps(out).encode(), 'application/json')
+        m = re.match(r'^/api/v2/agents/gary/jobs/([0-9a-f]+)/place$', p)
+        if m:
+            JOB_EDITS.append({'job': m.group(1), 'action': 'place', **body})
+            code, out = job_place(m.group(1), body); return self.send(code, json.dumps(out).encode(), 'application/json')
         m = re.match(r'^/api/v2/agents/gary/jobs/([0-9a-f]+)/(edit|run|pause|resume|remove)$', p)
         if m:
             JOB_EDITS.append({'job': m.group(1), 'action': m.group(2), **body})
