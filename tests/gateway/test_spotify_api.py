@@ -230,3 +230,88 @@ def test_the_music_widget_asks_spotify_once_for_everyone_looking_and_shows_nothi
         r, d = await call(GARY, "POST", "/api/v2/spotify/control", {"action": "pause"})
         assert r.status == 409
     run(steps)
+
+
+# ── Coming back from Spotify with the real sign-in check (10 Dec) ────────────────────────────────────────────────
+# The session cookies are SameSite=Strict: a browser leaves them out of the request Spotify's page starts (the
+# person pressed "Agree" there), so that request looks signed out. It must not end on the sign-in page.
+
+def _real_sign_in(world, tmp_path, monkeypatch):
+    """An app with the real auth middleware and Gary signed in: (the app, his cookies)."""
+    from gateway.auth import db as auth_db, tokens
+    from gateway.auth.middleware import _rate_store, auth_middleware
+    from gateway.auth.password import hash_password
+    from gateway import dashboard_api
+    monkeypatch.setattr(auth_db, "_DB_PATH", None)
+    monkeypatch.setenv("LOGOS_JWT_SECRET", "test-secret-spotify")
+    monkeypatch.delenv("LOGOS_INTERNAL_TOKEN", raising=False)
+    _rate_store.clear()
+    auth_db.init_db(tmp_path)
+    uid = auth_db.create_user(email="gary@example.org", username="gary", password_hash=hash_password("a long password"),
+                              role="admin", display_name="Gary")
+    uid = uid["id"] if isinstance(uid, dict) else uid
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: dict(GARY))
+    spotify.set_app_id(world, CID)
+
+    def finish(env, client_id, state, code, username, **k):
+        began = spotify._starts.pop(state, None)
+        if not began or began["username"] != username:
+            raise spotify.Refused("not yours")
+        connect(env, username)
+        return {"name": "Gary", "premium": True}
+    monkeypatch.setattr(spotify, "finish", finish)
+    app = web.Application(middlewares=[auth_middleware])
+    api.register(app)
+    cookies = {"access_token": tokens.issue_access_token(uid, "gary@example.org", "admin"), "csrf_token": "t"}
+    return app, cookies
+
+
+PAGE = {"Accept": "text/html,application/xhtml+xml"}
+
+
+def test_back_from_spotify_without_the_cookies_is_asked_again_not_sent_to_sign_in(world, tmp_path, monkeypatch):
+    app, cookies = _real_sign_in(world, tmp_path, monkeypatch)
+
+    async def go():
+        async with TestClient(TestServer(app)) as c:
+            r = await c.post("/api/v2/spotify/connect", cookies=cookies,
+                             headers={"Origin": "https://logos.example", "X-CSRF-Token": "t"})
+            state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit((await r.json())["url"]).query))["state"]
+            back = f"/api/v2/spotify/callback?code=c%22%3E%3Cb%3E&state={state}"
+            # As the browser sends it after a press on Spotify's page: no cookies at all.
+            r = await c.get(back, headers=PAGE, allow_redirects=False)
+            page = await r.text()
+            assert r.status == 200 and "Location" not in r.headers and "Set-Cookie" not in r.headers
+            assert r.headers["Cache-Control"] == "no-store"
+            again = back.replace("&", "&amp;") + "&amp;again=1"
+            assert f'href="{again}"' in page and "<b>" not in page
+            assert state in spotify._starts and not spotify.connected(world, "gary")     # nothing used up yet
+            # The page asks for the same address again; Logos' own page started this one, so the cookies come along.
+            r = await c.get(back + "&again=1", headers=PAGE, cookies=cookies, allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"] == "/#/settings/spotify?spotify=connected"
+            assert spotify.connected(world, "gary") and state not in spotify._starts
+    asyncio.run(go())
+
+
+def test_back_from_spotify_signed_in_goes_straight_through_and_signed_out_is_asked_once_only(world, tmp_path, monkeypatch):
+    app, cookies = _real_sign_in(world, tmp_path, monkeypatch)
+
+    async def go():
+        async with TestClient(TestServer(app)) as c:
+            # Spotify sent the browser straight back (already agreed): the cookies are there, no page in between.
+            r = await c.get("/api/v2/spotify/callback?error=access_denied&state=s", headers=PAGE, cookies=cookies,
+                            allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"].endswith("spotify=cancelled")
+            # Really signed out: asked again once, then the sign-in page, which opens Settings › Spotify afterwards.
+            r = await c.get("/api/v2/spotify/callback?code=c&state=s&again=1", headers=PAGE, allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"] == "/login#/settings/spotify"
+            # Nobody else's state does anything: made up, with a session, it is refused and nothing is kept.
+            r = await c.get("/api/v2/spotify/callback?code=c&state=made-up", headers=PAGE, cookies=cookies,
+                            allow_redirects=False)
+            assert r.headers["Location"].endswith("spotify=expired") and not spotify.connected(world, "gary")
+            # Only a page being opened gets the small page: anything else without a session is refused as before.
+            r = await c.get("/api/v2/spotify/callback?code=c&state=s", allow_redirects=False)
+            assert r.status == 401
+            r = await c.get("/api/v2/spotify", headers=PAGE, allow_redirects=False)
+            assert r.status == 302 and r.headers["Location"] == "/login"
+    asyncio.run(go())

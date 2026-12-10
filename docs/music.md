@@ -19,6 +19,13 @@ and Settings › Spotify (connecting), the hook in `gateway/voice_converse.py`. 
    Management**, or their sign-in is refused.
 2. **Each person, once.** Settings › Spotify › Connect Spotify, sign in at Spotify, allow Logos. Premium is needed:
    Spotify refuses to start playback for a free account.
+   Coming back from Spotify (10 Dec): the session cookies are `SameSite=Strict`, so the browser leaves them out of
+   the request Spotify's page starts when the person presses Agree there, and that request looks signed out. It is
+   answered with a small page of Logos' own that asks for the same address once more (`again=1`); that request is
+   started by Logos, carries the cookies, and ends on Settings › Spotify with the result. The cookies stay Strict
+   and the sign-in is still finished only with a session, for the person who started it
+   (`gateway/auth/middleware.py`, `_RETURN_PATHS`). Someone really signed out signs in and lands on Settings ›
+   Spotify to start again.
 3. **The speaker, once per household.** Start any song on the Echo from the Spotify app (Spotify lists a speaker
    only while it is awake), then choose it under **Music plays on**. An Echo appears in Spotify once Spotify is
    linked in the Alexa app (Settings › Music & Podcasts).

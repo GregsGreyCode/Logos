@@ -1,6 +1,7 @@
 """aiohttp middleware and decorators for auth and RBAC."""
 
 import hmac
+import html
 import logging
 import os
 import time
@@ -124,12 +125,6 @@ def get_user_from_request(request: web.Request) -> Optional[dict]:
     return result
 
 
-def _login_for(path: str) -> str:
-    """Where a page that needs signing in is sent: the Calendar app (/calendar) to its own sign-in address, which
-    is inside that app's scope, so it stays in the app; everything else to /login as always."""
-    return "/calendar/login" if path == "/calendar" else "/login"
-
-
 _APP_PAGES = ("/", "/calendar")
 
 
@@ -141,6 +136,56 @@ def _opens_app(request: web.Request) -> bool:
     sign-in page first, which refreshed and came back: a whole extra page on every opening after 15 minutes."""
     return (request.method == "GET" and request.path in _APP_PAGES and bool(request.cookies.get("csrf_token"))
             and "text/html" in request.headers.get("Accept", ""))
+
+
+# 10 Dec: the addresses another site sends the browser back to, each with the page to open after signing in if the
+# person really is signed out. The session cookies are SameSite=Strict, so the browser leaves them out of a request
+# that another site's page started: someone who pressed "Agree" on Spotify's page came back looking signed out and
+# landed on the sign-in page, their Spotify sign-in thrown away. (When Spotify sent them straight back without a
+# press the browser counted the trip as started by Logos and sent the cookies, so only the first time failed.)
+# Such a request is answered with a small page of Logos' own that asks for the same address again: that second
+# request is started by a Logos page, so it carries the cookies, and the usual check below decides. The cookies stay
+# Strict for everything; the handler is still reached only with a session, and still checks its own one-time value.
+_RETURN_PATHS = {"/api/v2/spotify/callback": "/login#/settings/spotify"}
+_RETURN_MARK = "again"            # in the second request's address: asked once more only, never in a circle
+
+_RETURN_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logos</title>
+<style>body{font:16px system-ui,sans-serif;margin:3rem 1.5rem;text-align:center;color:#555;background:#fafafa}
+@media (prefers-color-scheme:dark){body{color:#aaa;background:#111}a{color:#9cf}}</style></head>
+<body><p>Coming back to Logos…</p><p><a id="on" href="%s">Go on</a></p>
+<script>
+(function () {
+  var to = document.getElementById('on').href;
+  function go() { location.replace(to); }
+  // The 15 minutes may have run out while the person was away: renew the session first, as the app does.
+  fetch('/auth/me', { credentials: 'same-origin' })
+    .then(function (r) { return r.ok || fetch('/auth/refresh', { method: 'POST', credentials: 'same-origin' }); })
+    .then(go, go);
+})();
+</script></body></html>
+"""
+
+
+def _comes_back(request: web.Request) -> bool:
+    """A browser sent back by another site, not yet asked a second time."""
+    return (request.method == "GET" and request.path in _RETURN_PATHS and _RETURN_MARK not in request.query
+            and "text/html" in request.headers.get("Accept", ""))
+
+
+def _return_page(request: web.Request) -> web.Response:
+    """The small page that asks for the same address once more, marked. Code only: it shows nothing of anyone's."""
+    again = request.path_qs + ("&" if request.query_string else "?") + _RETURN_MARK + "=1"
+    return web.Response(text=_RETURN_PAGE % html.escape(again, quote=True), content_type="text/html",
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "same-origin"})
+
+
+def _login_for(path: str) -> str:
+    """Where a page that needs signing in is sent: the Calendar app (/calendar) to its own sign-in address, which
+    is inside that app's scope, so it stays in the app; an address another site sends people back to
+    (_RETURN_PATHS) to the sign-in page that then opens the page they were on; everything else to /login."""
+    return "/calendar/login" if path == "/calendar" else _RETURN_PATHS.get(path, "/login")
 
 
 @web.middleware
@@ -165,6 +210,8 @@ async def auth_middleware(request: web.Request, handler):
     user = get_user_from_request(request)
     if user in (TOKEN_EXPIRED, None) and _opens_app(request):
         return await handler(request)
+    if user in (TOKEN_EXPIRED, None) and _comes_back(request):
+        return _return_page(request)
     if user is TOKEN_EXPIRED:
         # Token present but expired — client should refresh, not re-authenticate
         accept = request.headers.get("Accept", "")
