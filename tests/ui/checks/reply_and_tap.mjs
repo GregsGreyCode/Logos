@@ -96,6 +96,13 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   await page.evaluate(([l, t, m]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = m; }, lookNow);
   await fromServer.locator('.mx-quote').click(); await page.waitForTimeout(200);
   ok(await page.locator('.log .msg.user').first().evaluate((el) => el.classList.contains('flash')), `${tag}: a tap on your own quote shows the message it answers`);
+  // A reply to a message further back than the page holds (10 Dec): its words are fetched, not "an earlier message".
+  const farId = await page.evaluate(() => { const had = new Set(Object.keys(window.__mx.far)); window.__mx.addFarThread('!dm:test', 'What was your first job?', '@gary:test', 0, 0);
+    const id = Object.keys(window.__mx.far).find((k) => !had.has(k));
+    window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'That sounds like hard work.', 'm.relates_to': { 'm.in_reply_to': { event_id: id } } }); return id; });
+  const farQuote = page.locator('.log .msg.assistant', { hasText: 'That sounds like hard work.' }).locator('.mx-quote-text');
+  await farQuote.filter({ hasText: 'What was your first job?' }).waitFor({ timeout: 4000 }).catch(() => {});
+  ok(!!farId && (await farQuote.textContent()) === 'What was your first job?', `${tag}: a reply to a message further back shows that message's words (${await farQuote.textContent().catch(() => 'no quote')})`);
   // A voice message of your own is all words, each a button (a tap fixes it): on a phone a hold on a word still
   // brings the row, so it can be replied to (6 Dec); the Fix sheet does not open with it.
   if (tag === 'phone') {

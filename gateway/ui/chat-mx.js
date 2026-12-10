@@ -1062,7 +1062,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // quote: they chose Reply (2 Dec: a reply to the message just above looked like a new message).
     const justAbove = prevShownId === inReplyTo && fromAgent;
     if (inReplyTo && !justAbove) {
-      const orig = room.findEventById(inReplyTo);
+      // The message answered may be further back than the page holds (10 Dec: in a long conversation the quote read
+      // "an earlier message"): then it is among the conversation's own messages from the server, or asked for by itself.
+      const orig = room.findEventById(inReplyTo) || farReplies.find((e) => e.getId() === inReplyTo) || rootOf(inReplyTo);
       const what = orig ? snippet((edits.get(inReplyTo) || orig.getContent()).body) : 'an earlier message';
       body.unshift(h('button', { type: 'button', class: 'mx-quote', title: 'Show that message', onclick: (e) => {
         e.stopPropagation();
