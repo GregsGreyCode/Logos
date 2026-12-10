@@ -9,6 +9,9 @@ with a due date), call propose_event once per date:
 - calendar: "personal", or "household" for something the household does together;
 - title: short and plain ("Dentist check-up", "Parcel delivery", "Flight to Lyon");
 - start and end as the email gives them (a date for all-day, a date and time otherwise);
+  when it gives a window ("between 9:03am - 11:18am", "arriving 2pm to 6pm", a delivery or fitting
+  slot), start is the first time and end is the last time, exactly as written; never shorten a
+  window to an hour, and give no end only when the email gives none;
 - location if it gives one;
 - source: "email from <who>" in a few words; sender: the email's `sender` address;
 - unsure: leave it out when the email clearly shows a booking, appointment, ticket or order in your
