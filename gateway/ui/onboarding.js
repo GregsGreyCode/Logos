@@ -17,6 +17,7 @@ import { h, api, getJSON, loading } from './util.js';
 import { getPref } from './prefs.js';
 import { mark } from './agents-void.js';
 import { group, setRow, openRow } from './setting.js';
+import { importRow } from './agent-import.js';
 import { nameRow, agentColourRow, chatDevice, exportRow, exportAllowed } from './settings.js';
 import { agentNameRow } from './agent-settings.js';
 import * as mx from './mx.js';
@@ -27,11 +28,8 @@ const first = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 const note = () => h('p', { class: 'when appearance-note', role: 'status' });
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
 
-// IMPORT. Bringing an agent in from another Logos is being built apart from this file. Its row goes here: call
-// setImportRow((state) => node) once, from the module that makes it. Until then there is nothing to bring in, and a
-// new person's run has no "Your agent as a file" step at all.
-let importRow = null;
-export const setImportRow = (fn) => { importRow = fn; };
+// IMPORT. Bringing an agent in from another Logos (agent-import.js, docs/agent-export.md): the row of Settings › Your
+// account. A new person's run has the "Your agent as a file" step only where this Logos allows it (the server's `can`).
 
 // Their own agent has their username (docs/people.md); failing that, the first that is not shared.
 const ownAgent = (agents, me) => agents.find((a) => a.name === me.username) || agents.find((a) => !a.shared && !a.household) || null;
@@ -42,12 +40,13 @@ const settingsOf = (agent) => getJSON(`/api/v2/agents/${agent.name}/settings`).c
 let got = null;
 async function gather(me) {
   if (got && got.user === me.username && Date.now() - got.at < 600000) return got;      // a later Set up again asks afresh
-  const [agents, exportsD, verified] = await Promise.all([
+  const [agents, exportsD, importsD, verified] = await Promise.all([
     agentsNow(),
     getJSON(`/api/v2/people/${encodeURIComponent(me.username)}/exports`).catch(() => null),
+    getJSON(`/api/v2/people/${encodeURIComponent(me.username)}/imports`).catch(() => null),
     me.matrix_id && mx.saved() ? mx.isVerified().catch(() => false) : false]);
   const agent = ownAgent(agents, me);
-  got = { user: me.username, at: Date.now(), agent, settings: agent ? await settingsOf(agent) : null, connected: !!verified, canExport: exportAllowed(exportsD) };
+  got = { user: me.username, at: Date.now(), agent, settings: agent ? await settingsOf(agent) : null, connected: !!verified, canExport: exportAllowed(exportsD), canImport: !!(importsD && importsD.can) };
   return got;
 }
 // For checks: ask again.
@@ -58,7 +57,7 @@ function stepsFor(d, me) {
   const has = {
     welcome: true,
     chats: !!me.matrix_id && !d.connected,                    // no chat account, or this device already connected: nothing to do
-    file: tour.firstRun() ? !!importRow : d.canExport,        // a first run brings one in; run again, it can be taken out
+    file: tour.firstRun() ? d.canImport : d.canExport,        // a first run brings one in; run again, it can be taken out
     done: true,
   };
   const stops = tour.stops();
@@ -152,7 +151,7 @@ function chats({ d, state, onward }) {
 
 // Your agent as a file. A first run: bringing one in (IMPORT, above). Run again: the Export of Settings › Your account.
 function file({ state }) {
-  const rows = tour.firstRun() ? [importRow ? importRow(state) : null] : [exportRow(state)];
+  const rows = tour.firstRun() ? [importRow(state, { fresh: true })] : [exportRow(state)];
   return [group('', { label: 'Your agent as a file' }, ...rows.filter(Boolean))];
 }
 

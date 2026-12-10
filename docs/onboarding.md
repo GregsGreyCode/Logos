@@ -38,7 +38,7 @@ appear, with no reload. With reduced motion (the device's, or Animations off) no
 
 ### Bringing an agent in
 
-Import is being built apart from this. Its row has one place: `setImportRow((state) => node)` in `onboarding.js`.
+Import (docs/agent-export.md) is the row of Settings › Your account, shown on a first run where this Logos allows it (`can`).
 Until something calls it, a first run has no "Your agent as a file" step. Run again, the step shows Export only.
 
 ## When it shows

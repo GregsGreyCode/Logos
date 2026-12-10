@@ -18,7 +18,7 @@ const DESK = { viewport: { width: 1280, height: 800 } };
 
 // A context as this person: `prefs` are all they have saved (null: the stand-in's own, someone who uses Logos already).
 // mxNew: this device is not connected to the chats yet. noAgent: their agent does not exist until arrive() is called.
-async function open(size, prefs, { mxNew = false, noAgent = false, noChat = false, ...more } = {}) {
+async function open(size, prefs, { mxNew = false, noAgent = false, noChat = false, canImport = false, ...more } = {}) {
   const ctx = await browser.newContext({ ...size, ...more });
   if (mxNew) await ctx.addInitScript(() => { try { localStorage.setItem('fake.mxNew', '1'); } catch (e) { /* about:blank */ } });
   const errs = [], sent = [], wrote = [];
@@ -27,6 +27,8 @@ async function open(size, prefs, { mxNew = false, noAgent = false, noChat = fals
   const keep = (name) => (r) => { sent.push({ to: name, method: r.request().method(), body: r.request().postDataJSON() }); return r.fulfill({ json: { ok: true } }); };
   await ctx.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json(); if (put) me.prefs = { ...put }; if (noChat) me.matrix_id = null; await r.fulfill({ json: me }); });
   await ctx.route('**/api/v2/me/prefs', (r) => { if (r.request().method() !== 'PUT') return r.continue(); const b = r.request().postDataJSON(); sent.push({ to: 'prefs', body: b }); if (put) Object.assign(put, b); return r.fulfill({ json: put || b }); });
+  // Bringing an agent in is off on a Logos unless switched on (docs/agent-export.md): off here unless asked for.
+  if (!canImport) await ctx.route('**/api/v2/people/*/imports', (r) => r.fulfill({ status: 503, json: { error: 'unavailable' } }));
   await ctx.route('**/users/me', keep('account'));
   await ctx.route('**/api/v2/agents/gary/colour', keep('colour'));
   await ctx.route('**/api/v2/agents/gary/settings', async (r) => {
@@ -245,5 +247,16 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   ok(await until(() => /#\/home$/.test(page.url())) && wrote.length === 0, `${kind}: Close goes Home and changes nothing`);
   ok(!errs.length, `${kind}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
+}
+// Where this Logos lets an agent be brought in: a new person's run has the step, with the row of Settings › Your account.
+{
+  const { page, errs, wrote } = await open(PHONE, { onboarded: 'todo' }, { noChat: true, canImport: true });
+  await page.goto(BASE + '#/home'); await at(page, 'welcome');
+  await next(page);
+  ok(await at(page, 'file') && await until(() => page.locator('.setup .acc-import:not([hidden]) .acc-import-pick').count()), 'import allowed: after Welcome, "Your agent as a file" with Bring your agent');
+  ok(!wrote.some((w) => /imports/.test(w)), `import allowed: nothing is sent by showing it ${wrote.filter((w) => /imports/.test(w)).join(' ')}`);
+  await page.screenshot({ path: `${OUT}/onboarding-phone-file-import.png` });
+  ok(!errs.length, `import allowed: no page errors ${errs.join(' | ')}`);
+  await page.context().close();
 }
 await browser.close();
