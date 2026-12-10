@@ -137,7 +137,6 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 /* The subject: the row to itself, two lines at most. */
 .em-head-text { flex: 1 1 0; }
 .em-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
-.em-tools { display: flex; gap: 8px; }
 /* The list: Dismiss at the end of an email that may need a reply; New email and the cog beside the search. */
 .em-dismiss { flex: none; align-self: center; width: 40px; height: 40px; margin: 0 4px; color: var(--muted); }
 .em-dismiss:hover { color: var(--ink); background: var(--raised); }
@@ -173,12 +172,17 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
   .em-ask.docked .em-reply-h { display: none; }
   .em-ask.docked .em-ask-row { flex-wrap: nowrap; }
   .em-ask.docked .em-how { flex: 1 1 0; }
-  .em-ask-more { display: flex; flex-wrap: wrap; gap: 8px; }
-  .em-ask-more > .btn { flex: 1 1 0; min-height: 44px; justify-content: center; }
-  .em-ask-more > .em-own { flex: 1 1 100%; }
+  .em-ask.docked .em-ask-row > .em-own-go { flex: none; width: 44px; height: 44px; color: var(--muted); }
+  .em-ask.docked .em-own { margin-top: 0; }
+  /* The earlier emails: one row until pressed. The sender's address: behind a press on the name. */
+  .em-earlier { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 8px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  .em-msg:not(.show-addr) .em-addr, .em-msg:not(.show-addr) .em-msg-to.only-addr { display: none; }
+  .em-head > .em-needs { width: 44px; height: 44px; margin-top: 4px; align-self: flex-start; color: var(--muted); }
   /* Writing it yourself: only the box to write in and Save draft. */
-  .em-ask.docked.writing .em-ask-row, .em-ask.docked.writing .em-needs { display: none; }
+  .em-ask.docked.writing .em-ask-row { display: none; }
 }
 @media (max-width: 599px) {
-  .em-read.conv > .em-ask.docked:not(.writing) { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  /* Held to the foot of the screen, so under a short email it does not float up the page. */
+  .em-read.conv > .em-ask.docked:not(.writing) { position: fixed; left: 0; right: 0; margin: 0; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .em-read.conv:has(> .em-ask.docked:not(.writing)) { padding-bottom: 76px; }
 }

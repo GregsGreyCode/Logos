@@ -69,7 +69,7 @@ for (const [label, opts] of sizes) {
   ok(await page.locator('.em-item.unread').count() === 1 && await page.locator('[data-item="c/aaaa0001:m2"] .em-dot').count() === 1, `${label}: an unread one is marked`);
   // Open the conversation: the emails as they read, the draft under them.
   if (phone) { ok(await page.locator('.em-read').count() === 0, 'phone: the list alone first'); await press(first.locator('.em-open')); }
-  await page.waitForSelector('.em-read .em-msg');
+  await page.waitForSelector('.em-read .em-msg[open]');
   ok(await page.locator('.em-read .em-msg').count() === 2 && await page.locator('.em-read .em-msg[open] .em-text').innerText().then((t) => /new place by the river/.test(t)), `${label}: the conversation opens: its emails, the newest one open to read`);
   ok(await page.locator('.em-msg[open] .em-text a[href="https://example.org/menu"][target="_blank"][rel~="noopener"]').count() === 1, `${label}: a link in an email can be pressed (the full stop after it left out)`);
   await press(page.locator('.em-msg[open] .em-whole'));

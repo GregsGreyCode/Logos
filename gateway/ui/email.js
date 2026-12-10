@@ -229,12 +229,12 @@ export function emailView(root, rest) {
     if (pane) { pane.stop(); pane = null; }
     readBox.classList.remove('conv');
     // The subject has the row to itself, two lines at most, without its "RE:"s (10 Dec: beside its button it ran to six
-    // lines on a phone and broke a number in two); the button is in the head only beside the list.
+    // lines on a phone and broke a number in two); on a phone the button beside it is an icon.
     const bare = (t) => String(t || '').replace(/^(\s*(re|fw|fwd)\s*:\s*)+/i, '');
     const head = (subject, sub, tool = null) => h('header', { class: 'em-head' },
       wide() ? null : h('button', { type: 'button', class: 'icon-btn em-back', 'aria-label': 'Back to the list', onclick: back }, icon(ICONS.chevron)),
       h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title', title: subject || null }, bare(subject) || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null),
-      wide() ? tool : null);
+      tool);
     if (!sel) { readBox.replaceChildren(h('p', { class: 'when em-pick-one' }, query || items(d)[tabOf(items(d))].length ? 'Pick an email to read it.' : '')); return; }
     if (sel === 'n/new') { readBox.replaceChildren(head('New email'), compose(d)); return; }
     const [kind, id] = [sel.slice(0, 1), sel.slice(2)];
@@ -264,12 +264,14 @@ export function emailView(root, rest) {
         body.replaceChildren(...linked(open ? m.whole : m.text));
       } }, 'Show quoted text') : null;
       const card = h('details', { class: `em-msg${m.mine ? ' mine' : ''}`, ...(last ? { open: '' } : {}) },
-        h('summary', { class: 'em-msg-head' }, h('span', { class: 'em-msg-who' }, m.mine ? 'You' : m.from || m.address), h('span', { class: 'when em-msg-when' }, ago(m.date)),
+        h('summary', { class: 'em-msg-head' }, h('span', { class: 'em-msg-who', onclick: (e) => { const k = e.currentTarget.closest('.em-msg');
+          if (!wide() && k.open && k.querySelector('.em-addr')) { e.preventDefault(); k.classList.toggle('show-addr'); } } }, m.mine ? 'You' : m.from || m.address), h('span', { class: 'when em-msg-when' }, ago(m.date)),
           h('span', { class: 'when em-msg-peek' }, (m.text || '').replace(/\s+/g, ' ').slice(0, 120))),
         // 9 Dec: "to <your own address>" on every email sent to you alone said nothing; only who else got it is named.
         (() => { const me = String(c.inbox || '').toLowerCase(), toMe = !m.mine && !m.cc && String(m.to || '').trim().toLowerCase() === me;
-          const line = [m.mine || m.address === m.from ? '' : m.address, m.to && !toMe ? `to ${m.to}` : '', m.cc ? `cc ${m.cc}` : ''].filter(Boolean).join(' · ');
-          return line ? h('p', { class: 'when em-msg-to' }, line) : null; })(),
+          // On a phone (10 Dec) the sender's address waits behind a press on the name; who else got it still shows.
+          const addr = m.mine || m.address === m.from ? '' : m.address, rest = [m.to && !toMe ? `to ${m.to}` : '', m.cc ? `cc ${m.cc}` : ''].filter(Boolean).join(' · ');
+          return addr || rest ? h('p', { class: `when em-msg-to${rest ? '' : ' only-addr'}` }, addr ? h('span', { class: 'em-addr' }, rest ? `${addr} · ` : addr) : null, rest) : null; })(),
         body, more, m.attachments ? h('p', { class: 'when em-att' }, m.attachments === 'yes' ? 'Attached files' : `Attached: ${m.attachments}`) : null);
       // The files sent with it (9 Dec): listed when the email is first open, each read from the mailbox when pressed.
       const files = async () => {
@@ -294,24 +296,30 @@ export function emailView(root, rest) {
       const save = h('button', { type: 'submit', class: 'btn em-save' }, 'Save draft');
       return h('form', { class: 'em-own', onsubmit: (e) => { e.preventDefault(); write({ id: c.id, text: text.value }, msg, save); } }, text, h('div', { class: 'em-compose-foot' }, msg, save));
     };
-    const ownBtn = c.can_write && last ? h('button', { type: 'button', class: 'btn quiet em-own-go', onclick: (e) => { const f = own(); e.currentTarget.closest('.em-reply')?.classList.add('writing');
-      e.currentTarget.replaceWith(f); f.querySelector('textarea').focus(); } }, 'Write it yourself') : null;
+    // Write it yourself: a button of words, or on a phone with an agent to ask, a pencil in the one row of the bar.
+    const phone = !wide(), inRow = phone && d.agent && !c.draft;
+    const ownBtn = c.can_write && last ? h('button', { type: 'button', class: inRow ? 'icon-btn em-own-go' : 'btn quiet em-own-go', ...(inRow ? { 'aria-label': 'Write it yourself', title: 'Write it yourself' } : {}),
+      onclick: (e) => { const f = own(), bar = e.currentTarget.closest('.em-reply'); bar?.classList.add('writing');
+        if (inRow && bar) bar.append(f); else e.currentTarget.replaceWith(f);
+        f.querySelector('textarea').focus(); } }, inRow ? icon(ICONS.pencil) : 'Write it yourself') : null;
     // Logos thinks it needs a reply and you say it does not, or the other way back (9 Dec: "you can't unmark
     // emails"). Kept in Logos only; a later email in the conversation is weighed afresh.
     const row = d.convs.find((x) => x.id === id) || {};
     const flag = async (needs, btn) => {
       btn.disabled = true;
       const rr = await api(`/api/v2/mail/inbox/${enc(id)}/needs`, { method: 'POST', body: { needs } }).catch(() => null);
-      if (!rr || !rr.ok) { btn.disabled = false; btn.textContent = 'Not saved: try again'; return; }
+      if (!rr || !rr.ok) { btn.disabled = false; if (btn.classList.contains('icon-btn')) btn.title = 'Not saved: try again'; else btn.textContent = 'Not saved: try again'; return; }
       shown = null; load();
     };
     // "Dismiss" (10 Dec): "No reply needed" read as what the email was, not as something to press.
-    const tool = row.set_aside ? h('button', { type: 'button', class: 'btn quiet small em-needs em-needs-back', onclick: (e) => flag(true, e.currentTarget) }, 'Mark as needing a reply')
-      : (row.suggestion === 'reply' || row.suggestion === 'maybe') && !c.draft ? h('button', { type: 'button', class: 'btn quiet small em-needs em-needs-no', title: 'No reply needed', onclick: (e) => flag(false, e.currentTarget) }, 'Dismiss') : null;
-    // On a phone (10 Dec: the reply was a long scroll under the email) the ways to answer are one bar that stays at the
-    // foot of the screen: what to say and Draft a reply, then Write it yourself and Dismiss.
-    const phone = !wide();
-    const more = phone ? (ownBtn || tool ? h('div', { class: 'em-ask-more' }, ownBtn, tool) : null) : ownBtn;
+    // On a phone it is an icon beside the subject (10 Dec: in the bar it was half of what stood between you and the email).
+    const needs = (back, words, label) => h('button', { type: 'button', class: `${phone ? 'icon-btn' : 'btn quiet small'} em-needs ${back ? 'em-needs-back' : 'em-needs-no'}`,
+      ...(phone ? { 'aria-label': words } : {}), title: label, onclick: (e) => flag(back, e.currentTarget) }, phone ? icon(back ? ICONS.mail : ICONS.check) : words);
+    const tool = row.set_aside ? needs(true, 'Mark as needing a reply', 'Mark as needing a reply')
+      : (row.suggestion === 'reply' || row.suggestion === 'maybe') && !c.draft ? needs(false, 'Dismiss', 'No reply needed') : null;
+    // On a phone (10 Dec: the reply was a long scroll under the email) the ways to answer are one row that stays at the
+    // foot of the screen: what to say, the pencil to write it yourself, Draft.
+    const more = inRow ? null : ownBtn;
     if (c.draft) reply = editor(c.draft);
     else if (!(d.agent && last)) reply = more ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), more) : null;
     else {
@@ -320,16 +328,22 @@ export function emailView(root, rest) {
         handOver(d.agent, `Draft a reply to the email from ${last.from || last.address}: "${c.subject || 'no subject'}".${how.value.trim() ? ` Say: ${how.value.trim()}` : ''}`);
         location.hash = `#/chat/${d.agent}`; };
       reply = h('div', { class: 'em-reply em-ask' }, h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`),
-        h('form', { class: 'em-ask-row', onsubmit: askIt }, how, h('button', { type: 'submit', class: 'btn em-ask-go' }, 'Draft a reply')), more);
+        h('form', { class: 'em-ask-row', onsubmit: askIt }, how, inRow ? ownBtn : null, h('button', { type: 'submit', class: 'btn em-ask-go', ...(phone ? { 'aria-label': 'Draft a reply' } : {}) }, phone ? 'Draft' : 'Draft a reply')), more);
     }
-    // With a draft open the bar is the draft; what is left to press (Mark as needing a reply) has a row under the head.
-    const loose = phone && tool && !(reply && reply.contains(tool)) ? h('div', { class: 'em-tools' }, tool) : null;
-    const scroller = h('div', { class: 'em-msgs' }, ...cards);
+    // On a phone (10 Dec: four folded emails filled the screen and the one opened was cut off) the earlier emails are
+    // one row until pressed, so the newest starts under the subject.
+    const earlier = phone && cards.length > 1 ? h('button', { type: 'button', class: 'em-earlier', 'aria-expanded': 'false', onclick: (e) => {
+      const b = e.currentTarget, at = cards[cards.length - 1].getBoundingClientRect().top;
+      b.setAttribute('aria-expanded', 'true'); b.hidden = true; cards.slice(0, -1).forEach((k) => { k.hidden = false; });
+      scrollBy(0, cards[cards.length - 1].getBoundingClientRect().top - at);       // the email being read stays where it was
+    } }, `${cards.length - 1} earlier email${cards.length > 2 ? 's' : ''}`) : null;
+    if (earlier) cards.slice(0, -1).forEach((k) => { k.hidden = true; });
+    const scroller = h('div', { class: 'em-msgs' }, earlier, ...cards);
     if (reply) reply.classList.add('docked');
     readBox.classList.add('conv');
     // Under the subject: how many emails when there are several, and which inbox when there is more than one.
-    const sub = [msgs.length > 1 ? `${msgs.length} emails` : '', d.boxes.length > 1 ? c.inbox : ''].filter(Boolean).join(' · ');
-    readBox.replaceChildren(...[head(c.subject, sub, tool), loose, scroller, reply].filter(Boolean));
+    const sub = [msgs.length > 1 && !phone ? `${msgs.length} emails` : '', d.boxes.length > 1 ? c.inbox : ''].filter(Boolean).join(' · ');
+    readBox.replaceChildren(...[head(c.subject, sub, tool), scroller, reply].filter(Boolean));
     if (wide() && cards.length) { const lastCard = cards[cards.length - 1]; scroller.scrollTop = Math.max(0, lastCard.offsetTop - scroller.offsetTop - 8); }
   }
 

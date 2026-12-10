@@ -45,19 +45,33 @@ await page.screenshot({ path: `${process.argv[2]}/email-phone-list.png` });
 // ── the conversation ──
 await page.locator('.em-item .em-open').tap(); await page.waitForSelector('.em-msg[open]'); await page.waitForTimeout(1200);
 const t = await box('.em-title'), hd = await box('.em-head');
-ok(!/^RE:/i.test(await page.locator('.em-title').innerText()) && t.h <= 60 && t.w >= W - 80 && hd.h <= 100, `the subject: no "RE:", two lines at most across the screen (${Math.round(t.w)} × ${Math.round(t.h)} px; the head ${Math.round(hd.h)} px)`);
-ok((await page.locator('.em-sub').innerText()).trim() === '5 emails' && await page.locator('.em-head .em-needs').count() === 0, 'under it only how many emails (one inbox: not its address), and no button beside it');
+ok(!/^RE:/i.test(await page.locator('.em-title').innerText()) && t.h <= 60 && t.w >= W - 135 && hd.h <= 100, `the subject: no "RE:", two lines at most across the screen (${Math.round(t.w)} × ${Math.round(t.h)} px; the head ${Math.round(hd.h)} px)`);
+const nd = await box('.em-head .em-needs');
+ok(await page.locator('.em-sub').count() === 0 && await page.locator('.em-head .em-needs').getAttribute('aria-label') === 'Dismiss' && nd.w >= 44 && nd.w <= 46, 'nothing under it (one inbox: not its address); Dismiss is an icon beside it');
+const early = await box('.em-earlier'), newest = await box('.em-msg[open]');
+ok((await page.locator('.em-earlier').innerText()).trim() === '4 earlier emails' && await page.locator('.em-msg:visible').count() === 1 && early.t >= hd.b - 1 && newest.t <= early.b + 2 && newest.t < 260,
+  `the earlier emails are one row and the newest starts under it (at ${Math.round(newest.t)} px)`);
+ok(await page.locator('.em-msg[open] .em-msg-to').isHidden(), "the sender's address is not shown");
+await page.locator('.em-msg[open] .em-msg-who').tap();
+ok(/robin@shop\.example/.test(await page.locator('.em-msg[open] .em-msg-to').innerText()) && await page.locator('.em-msg[open] .em-text').isVisible(), 'a press on the name shows it, the email still open');
+await page.locator('.em-msg[open] .em-msg-who').tap();
 const bar = await box('.em-reply.docked'), nav = await box('.tabbar');
 ok(bar.l <= 0.5 && bar.r >= W - 0.5 && bar.b <= nav.t + 1 && bar.b >= nav.t - 2 && bar.t > 844 / 2 && await page.locator('.em-ask-go').isVisible(), `the ways to answer are a bar at the foot of the screen, on the tab bar (${Math.round(bar.t)} to ${Math.round(bar.b)}, tab bar at ${Math.round(nav.t)})`);
-ok((await page.locator('.em-ask-more').innerText()).replace(/\s+/g, ' ').trim() === 'Write it yourself Dismiss' && /Quill/.test(await page.locator('.em-how').getAttribute('placeholder')), 'in it: what to say to Quill, Draft a reply, Write it yourself and Dismiss');
+ok(bar.h <= 70 && await page.locator('.em-ask-row .em-own-go').getAttribute('aria-label') === 'Write it yourself' && (await page.locator('.em-ask-go').innerText()).trim() === 'Draft' && /Quill/.test(await page.locator('.em-how').getAttribute('placeholder'))
+  && await page.locator('.em-reply .em-needs').count() === 0, `it is one row: what to say to Quill, a pencil to write it yourself, Draft (${Math.round(bar.h)} px)`);
 const lastCard = page.locator('.em-msg').last();
 ok(await lastCard.locator('.em-text').isVisible() && !(await lastCard.locator('.em-frame').isVisible()) && /actioned for payment/.test(await lastCard.locator('.em-text').innerText())
   && !/Order line/.test(await lastCard.locator('.em-text').innerText()), 'the newest email opens as its own words, not the quoted emails under them');
 ok(await lastCard.locator('.em-whole').isVisible() && /As designed/.test(await lastCard.locator('.em-frame-bar').innerText()), '"Show quoted text" and "As designed" are a press away');
+await page.screenshot({ path: `${process.argv[2]}/email-phone-read.png` });
+await page.locator('.em-earlier').tap(); await page.waitForTimeout(300);
+const newest2 = await box('.em-msg[open]');
+ok(await page.locator('.em-msg:visible').count() === 5 && await page.locator('.em-earlier').isHidden() && (Math.abs(newest2.t - newest.t) <= 2 || await page.evaluate(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 2)),
+  `pressed, the four are above it in order and the email being read has not moved, as far as the page can scroll (${Math.round(newest.t)} to ${Math.round(newest2.t)})`);
 const card = await box('.em-msg'), peek = await box('.em-msg .em-msg-peek'), whoB = await box('.em-msg .em-msg-who');
 ok(card.w >= W - 34 && peek.t >= whoB.b - 1 && peek.w >= W - 60, `a folded email is the width of the screen, its first words on their own line (${Math.round(peek.w)} px)`);
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing runs off the side');
-await page.screenshot({ path: `${process.argv[2]}/email-phone-read.png` });
+await page.screenshot({ path: `${process.argv[2]}/email-phone-read-earlier.png` });
 await lastCard.locator('.em-frame-bar button', { hasText: 'As designed' }).tap(); await page.waitForTimeout(900);
 const fr = await box('.em-msg .em-frame');
 ok(await lastCard.locator('.em-frame').isVisible() && fr.w >= W - 34, `As designed: the frame is the width of the screen (${Math.round(fr.w)} px)`);
@@ -67,7 +81,7 @@ ok(Math.abs(bar2.b - nav.t) <= 2, 'scrolled down the long email, the bar is stil
 await page.screenshot({ path: `${process.argv[2]}/email-phone-read-designed.png` });
 await page.locator('.em-own-go').tap(); await page.waitForSelector('.em-own-text'); await page.waitForTimeout(300);
 ok(await page.locator('.em-reply.docked').evaluate((e) => getComputedStyle(e).position) === 'static', 'Write it yourself: the bar lets go of the foot, the box to write in is the end of the page');
-ok(await page.locator('.em-ask-go').isHidden() && await page.locator('.em-reply .em-needs').isHidden() && await page.locator('.em-save').isVisible(), 'and it holds only the box and Save draft');
+ok(await page.locator('.em-ask-go').isHidden() && await page.locator('.em-save').isVisible(), 'and it holds only the box and Save draft');
 await page.screenshot({ path: `${process.argv[2]}/email-phone-read-write.png` });
 
 // ── Dismiss, from the list ──
