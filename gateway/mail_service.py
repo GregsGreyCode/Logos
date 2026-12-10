@@ -1310,6 +1310,12 @@ def is_bounce(row: Mapping[str, Any]) -> bool:
                 and _BOUNCE_SUBJECT.match(str(row.get("subject") or "")))
 
 
+# The mail system's own "no" for policy (spam) reasons, as its note quotes it: not a wrong address (5.1.x).
+_BOUNCE_POLICY = re.compile(r"\b5\.7\.\d+\b")
+SEND_IN_APP = ("The mail provider refused the last email sent from Logos for this mailbox. This one is in your Drafts: "
+               "send it from your mail app.")
+
+
 def view(row: dict, inbox: str = "", body: bool = False) -> dict:
     out = {"id": f"{row['box']}:{row['id']}" if row.get("box") else row["id"], "date": row["date"],
            "from": f"{row['from_name']} <{row['from_addr']}>".strip(), "subject": row["subject"]}
@@ -2258,6 +2264,22 @@ class Service:
         self.log(f"{person} wrote a draft in {box}")
         return {"key": key}
 
+    def send_refused(self, box: str) -> bool:
+        """The last email Logos sent from this mailbox came straight back, refused for policy reasons (10 Dec:
+        Microsoft's outgoing filter refused every email Logos sent from a Hotmail inbox on a shared home address, while
+        the same email from the mail app went). Until one sent from Logos goes, its drafts are sent from the mail app."""
+        last = self.store.query("SELECT done_at FROM drafts WHERE box = ? AND state = 'sent' AND done_at IS NOT NULL "
+                                "ORDER BY done_at DESC LIMIT 1", (box,))
+        if not last or not last[0]["done_at"]:
+            return False
+        try:
+            at = datetime.fromisoformat(str(last[0]["done_at"]).replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        rows = self.store.query("SELECT from_addr, subject, body FROM messages WHERE box = ? AND folder = 'inbox' AND "
+                                "date >= ? AND date <= ?", (box, iso(at - timedelta(minutes=1)), iso(at + timedelta(minutes=5))))
+        return any(is_bounce(r) and _BOUNCE_POLICY.search(r["body"] or "") for r in rows)
+
     def draft_view(self, person: str, key: Any) -> dict:
         row = self._draft_row(person, key)
         if row["state"] not in self.DRAFT_OPEN:
@@ -2272,6 +2294,7 @@ class Service:
                 "undo_s": self._undo_left(row), "outside": self._outside(row, live),
                 "due": (float(row["due"]) if row["state"] == "waiting" and row["due"] else None),
                 "can_send": bool(box.get("send")), "new_email": not row["reply_to"],
+                **({"send_in_app": True} if box.get("send") and self.send_refused(row["box"]) else {}),
                 "replying_to": ({"from": orig[0]["from_name"] or orig[0]["from_addr"], "address": orig[0]["from_addr"],
                                  "subject": orig[0]["subject"], "date": orig[0]["date"]} if orig else None)}
 
@@ -2321,7 +2344,8 @@ class Service:
         self.log(f"{person} discarded a draft in {row['box']}")
         return {"state": "discarded"}
 
-    def draft_send(self, person: str, key: Any, version: Any, confirm_outside: Any = False, wait: Any = None) -> dict:
+    def draft_send(self, person: str, key: Any, version: Any, confirm_outside: Any = False, wait: Any = None,
+                   anyway: Any = False) -> dict:
         """The person pressed Send on the draft they were shown (``version``). Checked against the mailbox again; a
         second yes is needed when it goes to anyone outside the conversation; then it waits (``wait`` seconds: that
         person's own choice, bounded here again; UNDO_S when none is given) before it is sent: Undo, or Send now."""
@@ -2334,6 +2358,8 @@ class Service:
                 raise Refused(DRAFT_GONE, "gone")
             if not self.mailboxes[row["box"]].get("send"):
                 raise Refused(NO_SEND_YET, "reconnect")
+            if anyway is not True and self.send_refused(row["box"]):       # "Send from Logos anyway" is the way past
+                raise Refused(SEND_IN_APP, "in_app")
             live = self._live(row)
             if not version or live["version"] != str(version):
                 raise Refused(DRAFT_CHANGED, "changed")
@@ -2620,7 +2646,7 @@ def make_handler(svc: Service):
                                                       req.get("to"), req.get("cc"), req.get("inbox"), req.get("reply_all")),
                      "discard": lambda: svc.draft_discard(person, key),
                      "send": lambda: svc.draft_send(person, key, req.get("version"), req.get("confirm_outside"),
-                                                    req.get("wait")),
+                                                    req.get("wait"), req.get("anyway")),
                      "send_now": lambda: svc.draft_send_now(person, key),
                      "undo": lambda: svc.draft_undo(person, key)}
             op = calls.get(str(req.get("op") or ""))

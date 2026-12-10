@@ -128,6 +128,13 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
       m && reconnect ? h('button', { type: 'button', class: 'btn quiet mail-send-reconnect', onclick: () => { close(); reconnect(m); } }, 'Reconnect to allow sending')
         : h('a', { class: 'btn quiet mail-send-reconnect-link', href: '#/settings/email', onclick: () => close() }, 'Open Settings › Email')) : null;
     if (cannot) send.hidden = true;
+    // The mail provider refused the last email Logos sent from this mailbox (10 Dec): this one goes from the mail app,
+    // unless you say to try from here again.
+    let anyway = false;
+    const inApp = !cannot && v.send_in_app ? h('div', { class: 'mail-draft-cannot mail-draft-in-app' },
+      h('p', { class: 'when' }, `The last email sent from Logos for ${v.inbox || 'this mailbox'} was refused by the mail provider. This draft is in your Drafts: send it from your mail app.`),
+      h('button', { type: 'button', class: 'btn quiet mail-send-anyway', onclick: (e) => { anyway = true; send.hidden = false; e.currentTarget.closest('.mail-draft-in-app').hidden = true; } }, 'Send from Logos anyway')) : null;
+    if (inApp) send.hidden = true;
 
     // The draft changed since it was shown (in your mail app, or by your agent saving again): show it as it is now.
     const refused = async (r) => {
@@ -166,7 +173,7 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
         if (!now) return;
         v = now;
       }
-      let r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version });
+      let r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version, ...(anyway ? { anyway: true } : {}) });
       if (closed) return;
       if (r && r.status === 409) {
         const e = await errOf(r);
@@ -176,7 +183,7 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
           if (!await ask({ title: fresh ? 'Send to a new address?' : 'Send outside this conversation?', text: fresh ? `This inbox has never written to or heard from ${names}. Check the address, then send.` : `${names} ${(e.more.outside || []).length > 1 ? 'are' : 'is'} not in the conversation this answers. Send it to them too?`, yes: 'Send', cls: 'mail-outside-ask' })) {
             busy(false); msg.textContent = 'Not sent.'; return;
           }
-          r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version, confirm_outside: true });
+          r = await call(`/${encodeURIComponent(key)}/send`, 'POST', { version: now.version, confirm_outside: true, ...(anyway ? { anyway: true } : {}) });
           if (closed) return;
         } else {
           if (e.code === 'changed') return show('This draft changed since you opened it, so nothing was sent. Here it is now: read it again.');
@@ -243,7 +250,7 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
       outside,
       h('label', { class: 'mail-draft-label', for: 'mail-draft-subject' }, 'Subject'), subject,
       h('label', { class: 'mail-draft-label', for: 'mail-draft-text' }, v.new_email ? 'Your email' : 'Your reply'), text,
-      reconnectNote, msg, actions].filter(Boolean));
+      reconnectNote, inApp, msg, actions].filter(Boolean));
     if (v.state === 'waiting') waiting(Number(v.undo_s) || 0);
     else if (v.state === 'sending') { busy(true); msg.textContent = 'Sending…'; settle(); }
   }

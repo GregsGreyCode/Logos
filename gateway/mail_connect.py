@@ -656,7 +656,8 @@ async def handle_outbox_send(request: web.Request) -> web.Response:
     except Exception:
         wait = int(SEND_WAIT_DEFAULT)
     return await _drafts_call(request, "send", key=request.match_info["key"], version=b.get("version"),
-                              confirm_outside=b.get("confirm_outside") is True, wait=wait)
+                              confirm_outside=b.get("confirm_outside") is True, wait=wait,
+                              anyway=b.get("anyway") is True)
 
 
 async def handle_outbox_now(request: web.Request) -> web.Response:

@@ -616,3 +616,26 @@ def test_version_is_what_it_says_and_to_whom():
     for change in ({"to": ["b@x.example"]}, {"cc": ["c@x.example"]}, {"bcc": ["c@x.example"]}, {"subject": "Ho"},
                    {"text": "One\nTwo!"}):
         assert ms.draft_version({**a, **change}) != ms.draft_version(a)
+
+
+def test_after_the_provider_refuses_a_send_the_next_drafts_go_from_the_mail_app(svc):
+    """10 Dec: Microsoft's outgoing filter refused every email Logos sent from a Hotmail inbox; the mail app's went."""
+    key = saved(svc)
+    svc.draft_send("alex", key, svc.draft_view("alex", key)["version"])
+    run_wait(svc)
+    assert not svc.send_refused(G)                                    # sent, and nothing came back
+    svc.store.put([{**row("o:77", thread="registry", frm="postmaster@outlook.example", subject="Undeliverable: RE: Giving notice",
+                          body="Delivery has failed.\nRemote server returned '554 5.7.0 '", hours=0, automated=True),
+                    "person": "alex", "box": G}])
+    assert svc.send_refused(G)
+    saved(svc, body="Second try.")                                    # a new draft for the same email
+    key2 = svc.store.query("SELECT key FROM drafts WHERE state = 'saved'", ())[0]["key"]
+    view = svc.draft_view("alex", key2)
+    assert view["can_send"] and view["send_in_app"] is True
+    with pytest.raises(ms.Refused, match="mail app") as e:
+        svc.draft_send("alex", key2, view["version"])
+    assert e.value.code == "in_app"
+    assert svc.draft_send("alex", key2, view["version"], anyway=True)["state"] == "waiting"      # the person's own say
+    # a wrong address coming back is not the provider refusing Logos
+    svc.store.execute("UPDATE messages SET body = ? WHERE id = 'o:77'", ("The address was not found. 550 5.1.1",))
+    assert not svc.send_refused(G)
