@@ -385,6 +385,20 @@ def test_the_brightness_step_and_toggle_use_the_lights_state(tmp_path):
     assert f.attempt("household", "are the kitchen lights on", "c").handled and len(ha.calls) == n   # a question only reads
 
 
+def test_on_said_of_lights_already_on_and_dimmed_makes_them_full(tmp_path):
+    """10 Dec: "turn the living room on" with its lights on, dimmed, did nothing."""
+    f, svc = fast(tmp_path)
+    ha = svc.ha.http
+    assert f.attempt("household", "turn the lounge on", "c").reply == "Done: lounge lights on."     # one was off: on
+    assert "brightness_pct" not in ha.calls[-1][1]
+    assert f.attempt("household", "make the lounge dimmer", "c").handled
+    out = f.attempt("household", "turn the lounge on", "c")
+    assert out.reply == "Done: lounge lights at 100%." and ha.calls[-1][1].get("brightness_pct") == 100
+    n = len(ha.calls)
+    assert f.attempt("household", "turn the lounge on", "c").reply == "Done: lounge lights on."     # full already: on
+    assert "brightness_pct" not in ha.calls[-1][1] and len(ha.calls) > n
+
+
 def test_households_their_ha_switch_and_the_permissions_cell(tmp_path):
     from gateway import households as hh
     f, svc = fast(tmp_path)

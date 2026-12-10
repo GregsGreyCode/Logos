@@ -318,6 +318,9 @@ HOW_OF_SOURCE = {fh.RETRY: "learned_retry", "meaning": "meaning", "sounds_like":
 DONE_KEEP_S = 15.0
 
 
+FULL_FROM = 95        # "on" said of lights already on and under this (percent): they go to full
+
+
 @dataclass
 class Done:
     """What a quick command just did where it was said: for learning the words that failed before it."""
@@ -548,6 +551,13 @@ class FastHome:
         if m.action == "toggle":
             lit = any((cat.lights.get(l) or {}).get("state") == "on" for t in m.targets for l in t.lights)
             m.action = "off" if lit else "on"
+        if m.action == "on" and not m.extra:
+            # 10 Dec: "turn the living room on" with its lights already on, dimmed, did nothing (on is on). Said of
+            # lights that are all on already it means "properly on": full brightness. Undo puts the level back.
+            now = [cat.lights.get(l) or {} for t in m.targets for l in t.lights]
+            dim = [int(l["brightness"]) for l in now if l.get("state") == "on" and l.get("brightness") is not None]
+            if now and all(l.get("state") == "on" for l in now) and dim and min(dim) < FULL_FROM:
+                m.action, m.brightness, m.step = "brightness", 100, 0
         if m.action == "brightness" and m.step:
             level = fh.step_to(m, cat)
         elif m.action == "brightness":
