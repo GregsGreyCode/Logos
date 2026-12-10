@@ -1640,7 +1640,8 @@ form.recording > :not(.rec-bar) { display: none !important; }
 }
 @media (max-width: 599px) {
   .in-agent .chat-head .conv-btn { display: none; }
-  .mx-chips .mx-chip.panel { flex: none; width: 44px; padding: 0; justify-content: center; background: var(--surface); font-size: 18px; }
+  .mx-chips .mx-chip.panel .conv-new { position: absolute; top: 7px; right: 7px; margin: 0; }
+  .mx-chips .mx-chip.panel { position: relative; flex: none; width: 44px; padding: 0; justify-content: center; background: var(--surface); font-size: 18px; }
 }
 
 @media (min-width: 600px) and (max-width: 1099px) {

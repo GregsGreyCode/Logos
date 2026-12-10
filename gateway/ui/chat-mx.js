@@ -1305,6 +1305,13 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // fading at whichever edge has more; the one you are in is scrolled into view.
     const panel = sideBits.convBtn ? h('button', { type: 'button', class: 'mx-chip panel', 'aria-label': 'All conversations', title: 'All conversations',
       onclick: () => sideBits.convBtn.click() }, h('span', { 'aria-hidden': 'true' }, '☰')) : null;
+    // A dot on ☰ while another conversation holds something new: its own chip may be scrolled out of the row (10 Dec:
+    // "how will users know that a notification is waiting in a specific thread").
+    const cur = here();
+    if (panel && ['main', ...list.map((t) => t.id)].some((k) => k !== cur && isUnread(k))) {
+      panel.classList.add('unread'); panel.setAttribute('aria-label', 'All conversations, new messages');
+      panel.append(h('span', { class: 'conv-new', 'aria-hidden': 'true' }));
+    }
     const topics = h('div', { class: 'mx-topics' }, chip(main, 'Main', !threadId, '', 'Main conversation', 'main'),
       ...list.map((t) => chip(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.id === threadId, '', t.title, t.id)));
     const edges = () => {

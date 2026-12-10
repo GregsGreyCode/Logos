@@ -74,10 +74,13 @@ const D = '!dm:test', ME = '@gary:test';
   let c = await chips();
   ok(c.find((x) => x.t === 'Daily question')?.dot && !c.find((x) => x.t === 'Main').dot, `phone: the chip of a conversation with a reply has a dot, Main has none (${JSON.stringify(c.map((x) => [x.t, x.dot]))})`);
   ok(c.every((x) => x.inside), 'phone: the dot is inside its chip');
+  const listDot = () => page.locator('.mx-chips .mx-chip.panel .conv-new').count();
+  ok(await listDot() === 1 && /new messages/.test(await page.locator('.mx-chips .mx-chip.panel').getAttribute('aria-label')), 'phone: ☰ has a dot too, for a chip scrolled out of the row (10 Dec)');
   await page.screenshot({ path: `${OUT}/conv_unread_phone.png` });
   await page.goto(`${BASE}#/chat/gary/thread/${encodeURIComponent(id)}`); await page.waitForTimeout(1200);
   c = await chips();
   ok(!c.some((x) => x.dot), 'phone: opened, the dot is gone');
+  ok(await listDot() === 0, 'phone: and the one on ☰');
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);
   await page.close();
 }
