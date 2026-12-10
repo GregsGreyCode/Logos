@@ -547,7 +547,7 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
     if op not in ("view", "inbox", "read", "search", "html", "files", "pictures_always"):        # a list is fresh news too; a change makes the Notifications' copy stale
         request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
-    if op in ("send", "send_now", "discard", "undo", "edit", "write"):
+    if op in ("send", "send_now", "discard", "undo", "edit", "write", "send_retry"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
     return web.json_response(out, status=status if status in (200, 400, 409, 503) else 502)
 
@@ -656,8 +656,14 @@ async def handle_outbox_send(request: web.Request) -> web.Response:
     except Exception:
         wait = int(SEND_WAIT_DEFAULT)
     return await _drafts_call(request, "send", key=request.match_info["key"], version=b.get("version"),
-                              confirm_outside=b.get("confirm_outside") is True, wait=wait,
-                              anyway=b.get("anyway") is True)
+                              confirm_outside=b.get("confirm_outside") is True, wait=wait)
+
+
+async def handle_send_again(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/send-again {inbox}: after the mail provider refused an email sent from Logos, your own say
+    that sending from Logos is tried again for that mailbox of yours."""
+    b = await _body(request)
+    return await _drafts_call(request, "send_retry", inbox=str((b or {}).get("inbox") or ""))
 
 
 async def handle_outbox_now(request: web.Request) -> web.Response:
@@ -708,5 +714,6 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/mail/outbox/{key}/send", require_csrf(handle_outbox_send))
     app.router.add_post("/api/v2/mail/outbox/{key}/undo", require_csrf(handle_outbox_undo))
     app.router.add_post("/api/v2/mail/outbox/{key}/now", require_csrf(handle_outbox_now))
+    app.router.add_post("/api/v2/mail/send-again", require_csrf(handle_send_again))
     app.router.add_put("/api/v2/mail/outlook-app", require_csrf(handle_outlook_app))
     app.router.add_delete("/api/v2/mail", require_csrf(handle_disconnect))

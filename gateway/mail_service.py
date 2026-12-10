@@ -1999,6 +1999,9 @@ class Service:
                             "agent": r["agent"] or "", "reply_from": sender(r), "new_email": not r["reply_to"],
                             "answered": answered(r)}
                            for r in rows if r["box"] in self.mailboxes and self.mailboxes[r["box"]]["person"] == person],
+                # mailboxes whose last email sent from Logos the provider refused: sent from the mail app until "Try again"
+                "send_off": [self.address(b) for b in self.boxes_of(person)
+                             if self.mailboxes[b].get("send") and self.send_refused(b)],
                 "undo_s": UNDO_S}
 
     def _open_drafts(self, person: str) -> List[dict]:
@@ -2267,7 +2270,8 @@ class Service:
     def send_refused(self, box: str) -> bool:
         """The last email Logos sent from this mailbox came straight back, refused for policy reasons (10 Dec:
         Microsoft's outgoing filter refused every email Logos sent from a Hotmail inbox on a shared home address, while
-        the same email from the mail app went). Until one sent from Logos goes, its drafts are sent from the mail app."""
+        the same email from the mail app went). Until one sent from Logos goes, its drafts are sent from the mail app.
+        The person's own "Try again" (send_retry) sets that refusal aside: the next send from Logos is the new test."""
         last = self.store.query("SELECT done_at FROM drafts WHERE box = ? AND state = 'sent' AND done_at IS NOT NULL "
                                 "ORDER BY done_at DESC LIMIT 1", (box,))
         if not last or not last[0]["done_at"]:
@@ -2276,9 +2280,20 @@ class Service:
             at = datetime.fromisoformat(str(last[0]["done_at"]).replace("Z", "+00:00"))
         except ValueError:
             return False
+        if (self.meta(box, "send_retry") or "") >= iso(at):
+            return False
         rows = self.store.query("SELECT from_addr, subject, body FROM messages WHERE box = ? AND folder = 'inbox' AND "
                                 "date >= ? AND date <= ?", (box, iso(at - timedelta(minutes=1)), iso(at + timedelta(minutes=5))))
         return any(is_bounce(r) and _BOUNCE_POLICY.search(r["body"] or "") for r in rows)
+
+    def send_retry(self, person: str, inbox: Any) -> dict:
+        """Their own say, in Settings: sending from Logos is tried again for this mailbox of theirs."""
+        mine = [b for b in self.boxes_of(person) if self.address(b) == str(inbox or "")]
+        if not mine:
+            raise Refused("That is not a mailbox of yours.")
+        self.meta(mine[0], "send_retry", iso(now()))
+        self.log(f"{person} asked to try sending from Logos again for {mine[0]}")
+        return {"ok": True}
 
     def draft_view(self, person: str, key: Any) -> dict:
         row = self._draft_row(person, key)
@@ -2344,8 +2359,7 @@ class Service:
         self.log(f"{person} discarded a draft in {row['box']}")
         return {"state": "discarded"}
 
-    def draft_send(self, person: str, key: Any, version: Any, confirm_outside: Any = False, wait: Any = None,
-                   anyway: Any = False) -> dict:
+    def draft_send(self, person: str, key: Any, version: Any, confirm_outside: Any = False, wait: Any = None) -> dict:
         """The person pressed Send on the draft they were shown (``version``). Checked against the mailbox again; a
         second yes is needed when it goes to anyone outside the conversation; then it waits (``wait`` seconds: that
         person's own choice, bounded here again; UNDO_S when none is given) before it is sent: Undo, or Send now."""
@@ -2358,7 +2372,7 @@ class Service:
                 raise Refused(DRAFT_GONE, "gone")
             if not self.mailboxes[row["box"]].get("send"):
                 raise Refused(NO_SEND_YET, "reconnect")
-            if anyway is not True and self.send_refused(row["box"]):       # "Send from Logos anyway" is the way past
+            if self.send_refused(row["box"]):       # "Try again" in Settings (send_retry) is the way past
                 raise Refused(SEND_IN_APP, "in_app")
             live = self._live(row)
             if not version or live["version"] != str(version):
@@ -2646,7 +2660,8 @@ def make_handler(svc: Service):
                                                       req.get("to"), req.get("cc"), req.get("inbox"), req.get("reply_all")),
                      "discard": lambda: svc.draft_discard(person, key),
                      "send": lambda: svc.draft_send(person, key, req.get("version"), req.get("confirm_outside"),
-                                                    req.get("wait"), req.get("anyway")),
+                                                    req.get("wait")),
+                     "send_retry": lambda: svc.send_retry(person, req.get("inbox")),
                      "send_now": lambda: svc.draft_send_now(person, key),
                      "undo": lambda: svc.draft_undo(person, key)}
             op = calls.get(str(req.get("op") or ""))

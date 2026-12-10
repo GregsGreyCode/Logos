@@ -635,7 +635,15 @@ def test_after_the_provider_refuses_a_send_the_next_drafts_go_from_the_mail_app(
     with pytest.raises(ms.Refused, match="mail app") as e:
         svc.draft_send("alex", key2, view["version"])
     assert e.value.code == "in_app"
-    assert svc.draft_send("alex", key2, view["version"], anyway=True)["state"] == "waiting"      # the person's own say
+    assert svc.drafts_list("alex")["send_off"] == [svc.address(G)]    # Settings says so, with Try again
+    with pytest.raises(ms.Refused):
+        svc.send_retry("alex", "someone-else@example.org")           # only a mailbox of their own
+    svc.send_retry("alex", svc.address(G))                            # the person's own say: tried from Logos again
+    assert not svc.send_refused(G) and svc.drafts_list("alex")["send_off"] == []
+    assert "send_in_app" not in svc.draft_view("alex", key2)
+    assert svc.draft_send("alex", key2, view["version"])["state"] == "waiting"
+    svc.meta(G, "send_retry", "2000-01-01T00:00:00Z")                 # (as before the retry, for the check below)
+    assert svc.send_refused(G)
     # a wrong address coming back is not the provider refusing Logos
     svc.store.execute("UPDATE messages SET body = ? WHERE id = 'o:77'", ("The address was not found. 550 5.1.1",))
     assert not svc.send_refused(G)

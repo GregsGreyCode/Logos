@@ -1,6 +1,6 @@
 // Send it from the mail app (10 Dec: the mail provider refused every email Logos sent from one inbox, while the same
-// email from the mail app went). A draft for such an inbox has no Send: it says where the draft is, and "Send from
-// Logos anyway" brings Send back and tells the service so. A made-up mail service.
+// email from the mail app went). A draft for such an inbox has no Send and no explanation: one button, Open Outlook,
+// to the drafts in the mail app. Settings › Email says so and has "Try again". A made-up mail service.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -11,7 +11,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const press = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
-  const sends = [];
+  const sends = [], again = [];
   const D = { to: 'pat@example.org', subject: 'Re: Keys', state: 'saved', saved: '2026-12-10T09:00:00Z', text: 'Yes, under the mat.' };
   await page.route('**/api/v2/mail**', async (route) => {
     const r = route.request(), u = new URL(r.url()), path = decodeURIComponent(u.pathname);
@@ -22,19 +22,34 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
       messages: [{ id: 'aaaa0001:m1', date: '2026-12-10T08:00:00Z', mine: false, from: 'Pat', address: 'pat@example.org', to: 'alex@hotmail.example', cc: '', text: 'Could you leave the keys?', attachments: '' }] } });
     if (/\/mail\/outbox\/k1\/send$/.test(path)) { sends.push(r.postDataJSON()); return route.fulfill({ json: { state: 'waiting', undo_s: 10, due: Date.now() / 1000 + 10 } }); }
     if (/\/mail\/outbox\/k1$/.test(path)) return route.fulfill({ json: { key: 'k1', ...D, to: [D.to], cc: [], bcc: [], version: 'v1', inbox: 'alex@hotmail.example', kind: 'outlook', can_send: true, send_in_app: true, outside: [], undo_s: 0 } });
-    if (path.endsWith('/mail/outbox')) return route.fulfill({ json: { drafts: [{ key: 'k1', inbox: 'alex@hotmail.example', ...D }] } });
+    if (path.endsWith('/mail/send-again')) { again.push(r.postDataJSON()); return route.fulfill({ json: { ok: true } }); }
+    if (path.endsWith('/mail/outbox')) return route.fulfill({ json: { drafts: [{ key: 'k1', inbox: 'alex@hotmail.example', ...D }], send_off: again.length ? [] : ['alex@hotmail.example'] } });
     return route.fulfill({ json: { agent: 'gary', agent_name: 'Quill', mailboxes: [{ id: 'aaaa0001', kind: 'outlook', address: 'alex@hotmail.example', drafts: true, can_draft: true, drafts_state: 'on', can_send: true }] } });
   });
   await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-item'); await press(page.locator('.em-item .em-open').first());
-  await page.waitForSelector('.mail-draft-in-app'); await page.waitForTimeout(400);
-  ok(await page.locator('.mail-draft-send').isHidden() && /send it from your mail app/.test(await page.locator('.mail-draft-in-app').innerText()), `${label}: the draft has no Send; it says to send it from the mail app`);
+  await page.waitForSelector('.mail-draft-open-app'); await page.waitForTimeout(400);
+  const open = page.locator('.mail-draft-actions .mail-draft-open-app');
+  ok(await page.locator('.mail-draft-send').isHidden() && (await open.innerText()) === 'Open Outlook', `${label}: the draft has no Send; in its place, Open Outlook`);
+  const href = await open.getAttribute('href');
+  ok(/outlook\.live\.com\/mail\/0\/drafts/.test(decodeURIComponent(href)), `${label}: it goes to the drafts in Outlook (${href.slice(0, 60)})`);
+  ok(await page.locator('.mail-send-anyway').count() === 0 && !/refused/.test(await page.locator('.mail-draft').first().innerText()), `${label}: no "send anyway", no explanation`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
-  await page.locator('.mail-draft-in-app').scrollIntoViewIfNeeded();
+  await open.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${process.argv[2]}/email-send-in-app-${label}.png` });
-  await press(page.locator('.mail-send-anyway')); await page.waitForTimeout(200);
-  ok(await page.locator('.mail-draft-send').isVisible() && await page.locator('.mail-draft-in-app').isHidden(), `${label}: "Send from Logos anyway" brings Send back`);
-  await press(page.locator('.mail-draft-send')); await page.waitForTimeout(600);
-  ok(sends.length === 1 && sends[0].anyway === true && sends[0].version === 'v1', `${label}: and the send says so (${JSON.stringify(sends[0])})`);
+  // Settings › Email: the mailbox is named, with Try again, which asks the service and the row goes.
+  await page.unroute('**/api/v2/mail**');
+  await page.route('**/api/v2/mail**', (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname);
+    if (path.endsWith('/mail/send-again')) { again.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); }
+    if (path.endsWith('/mail/outbox')) return route.fulfill({ json: { drafts: [], send_off: again.length ? [] : ['alex@hotmail.example'] } });
+    return route.fulfill({ json: { agent: 'gary', agent_name: 'Quill', outlook_ready: true, is_admin: true, signin: null, mailboxes: [
+      { id: 'aaaa0001', kind: 'outlook', address: 'alex@hotmail.example', exclude: [], health: { synced: '2026-12-10T09:00:00Z', error: null }, drafts: true, can_draft: true, drafts_state: 'on', can_send: true }] } });
+  });
+  await page.goto(`${BASE}/#/settings/email`); await page.waitForSelector('.mail-send-again');
+  ok(/alex@hotmail\.example/.test(await page.locator('.mail-send-again-row').innerText()), `${label}: Settings names the mailbox`);
+  await press(page.locator('.mail-send-again')); await page.waitForTimeout(700);
+  ok(again.length === 1 && again[0].inbox === 'alex@hotmail.example' && await page.locator('.mail-send-again').count() === 0, `${label}: Try again tells the service, and the row is gone (${JSON.stringify(again[0])})`);
+  await page.screenshot({ path: `${process.argv[2]}/email-send-again-${label}.png` });
   ok(!errs.length, `${label}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
