@@ -1269,7 +1269,13 @@ a.btn.mx-new { justify-content: center; }
 .chat.void { position: relative; overflow: hidden; }
 .void-ask { position: absolute; left: 0; right: 0; top: 40px; margin: 0; text-align: center; color: var(--muted); }
 .void-field { position: absolute; inset: 80px 0 0; }
-.void-field .agent-mark { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); }
+/* 11 Dec (a phone, Paper & ink: an agent's "Awake" hung under the stage, the rule over Chats running through the word): a mark is
+   placed by its centre, and its whole box (figure, name and state: --mark-h by --mark-w, measured in agents-void.js) plus the
+   drift (15px up and the microphone 6px over the figure, 13px down, 26px to a side) stays inside the stage, wherever it was put and however short the stage is. */
+.void-field .agent-mark { position: absolute; transform: translate(-50%, -50%);
+  --mark-half-h: calc(var(--mark-h, calc(var(--glyph) * 450 / 394 + 60px)) / 2); --mark-half-w: calc(var(--mark-w, 110px) / 2 + 26px);
+  left: clamp(var(--mark-half-w), var(--x), calc(100% - var(--mark-half-w)));
+  top: min(max(var(--y), calc(var(--mark-half-h) + 22px)), calc(100% - var(--mark-half-h) - 14px)); }
 /* Each wanders on its own uneven path: across and up-down at different speeds, with a slight tilt */
 .void-field .mark-fx { animation: void-fx 23s ease-in-out infinite; }
 .void-field .mark-fy { animation: void-fy 13s ease-in-out infinite; }
@@ -1741,8 +1747,10 @@ form.recording > :not(.rec-bar) { display: none !important; }
   .chat.void { height: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - env(safe-area-inset-bottom) - 8px); min-height: 0;
     overflow-x: hidden; overflow-y: auto; }
   /* The agents keep room however many conversations there are; the screen scrolls for the rest (22 Nov). */
-  .void-field { position: relative; display: block; flex: 1 0 240px; min-height: 240px; padding: 0; margin: 0 0 12px; }
-  .void-field .agent-mark { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); --glyph: 56px; }
+  /* inset: auto (11 Dec): the stage kept the wide screen's "80px from the top", which here drew every agent 80px lower than its
+     place, the lowest ones over the Chats heading. Two rows of agents (--rows, agents-void.js) get the room of two. */
+  .void-field { position: relative; inset: auto; display: block; flex: 1 0 auto; min-height: max(240px, calc(var(--rows, 1) * 160px)); padding: 0; margin: 0 0 12px; }
+  .void-field .agent-mark { position: absolute; transform: translate(-50%, -50%); --glyph: 56px; }
 }
 
 /* Notifications feed (21 Nov): one row per thing that happened, a dot on the new ones. */

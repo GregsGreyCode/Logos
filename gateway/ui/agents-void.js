@@ -8,6 +8,7 @@ import { createRecorder } from './voice.js';
 import { handOver } from './home.js';
 import { handFiles, filesOf } from './file-drop.js';
 import { h, getJSON, icon, ICONS, when, loading, reveal, focusIfKeyboard } from './util.js';
+import { pager, pageOf, clampPage } from './pager.js';
 import * as mx from './mx.js';
 import { mutedMark, muteOnHold, onMuteChange, muteOf, muteWords, openMuteMenu, BELL_OFF } from './chat-mute.js';
 
@@ -129,7 +130,7 @@ export async function voidView(root, agents, others = []) {
   const spot = (i, n) => {
     if (layout() === 'phone') {                               // two columns, rows down the screen
       const rows = Math.ceil(n / 2), row = Math.floor(i / 2), last = i === n - 1 && n % 2 === 1;
-      return [last ? 50 : (i % 2 ? 72 : 28), rows === 1 ? 40 : 16 + (58 * row) / Math.max(rows - 1, 1)];
+      return [last ? 50 : (i % 2 ? 72 : 28), rows === 1 ? 50 : 16 + (58 * row) / Math.max(rows - 1, 1)];
     }
     const x = n === 1 ? 50 : 18 + (64 * i) / (n - 1);
     const y = [44, 34, 54, 40, 50, 36][i % 6];
@@ -156,12 +157,27 @@ export async function voidView(root, agents, others = []) {
     if (el.style.getPropertyValue('--x') !== `${x}%`) el.style.setProperty('--x', `${x}%`);
     if (el.style.getPropertyValue('--y') !== `${y}%`) el.style.setProperty('--y', `${y}%`);
   };
+  // How much room a mark takes with its name and state under it (11 Dec: a label hung out under the stage, over the rule
+  // above Chats). The stage's CSS keeps that whole box inside it (app.css, .void-field .agent-mark); a phone's stage is
+  // as tall as its rows of agents need.
+  const sized = () => {
+    const rows = Math.ceil(all.length / 2);
+    if (field.style.getPropertyValue('--rows') !== String(rows)) field.style.setProperty('--rows', String(rows));
+    for (const el of field.querySelectorAll(':scope > .agent-mark')) {
+      const hgt = `${el.offsetHeight}px`, wid = `${el.offsetWidth}px`;
+      if (hgt === '0px') continue;                           // not on the page yet
+      if (el.style.getPropertyValue('--mark-h') !== hgt) el.style.setProperty('--mark-h', hgt);
+      if (el.style.getPropertyValue('--mark-w') !== wid) el.style.setProperty('--mark-w', wid);
+    }
+  };
+  const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => sized()) : null;
   const draw = (m) => {
     lastMoods = m;
     if (busy) { redrawWanted = true; return; }               // never redraw under a finger
     const have = [...field.querySelectorAll(':scope > .agent-mark')];
     if (have.length === all.length && have.every((el, i) => el.dataset.agent === all[i].a.name)) {
       all.forEach(({ a, mine }, i) => fill(have[i], a, mine, i, m));
+      sized();
       return;
     }
     field.replaceChildren(...all.map(({ a, mine }, i) => {
@@ -184,6 +200,8 @@ export async function voidView(root, agents, others = []) {
       el.draggable = false;
       return el;
     }));
+    sized();
+    for (const el of field.children) watch?.observe(el);     // and again whenever one changes size: on the page at last, a font arriving, another look
   };
 
   // Smooth moves: each mark glides from where it was to where it now is (FLIP, on `translate`, which
@@ -318,8 +336,8 @@ export async function voidView(root, agents, others = []) {
   const convBox = h('nav', { class: 'void-groups', 'aria-label': 'Chats' }, loading('cards', 2));
   let convShown = false;
   // The chats list for more rooms and agents (23 Nov): each with its picture, filters, a search once
-  // there are many, and the first eight with "Show more". Kept across the 15-second refresh.
-  const convView = { filter: 'all', query: '', all: false };
+  // there are many, and eight to a page (pager.js, 11 Dec: it was "Show more"). Kept across the 15-second refresh.
+  const convView = { filter: 'all', query: '', page: 0 };
   root.replaceChildren(h('section', { class: 'chat void', 'aria-label': 'Your agents' },
     h('header', { class: 'page-band void-band' }, h('h1', {}, 'Agents')), ask, field, convBox, dock));
   const short = (ms) => when(ms / 1000);
@@ -390,15 +408,16 @@ export async function voidView(root, agents, others = []) {
         || (convView.filter === 'groups' && r.kind === 'group') || (convView.filter === 'unread' && r.fresh))
         && (!q || `${r.name} ${r.text || ''}`.toLowerCase().includes(q)));
       const SHOWN = 8;
-      const visible = convView.all || q ? matching : matching.slice(0, SHOWN);
+      convView.page = clampPage(convView.page, matching.length, SHOWN);
+      const visible = pageOf(matching, convView.page, SHOWN);
       const chips = list.length > 3 ? h('div', { class: 'void-filters', role: 'tablist', 'aria-label': 'Show' },
         FILTERS.filter(([k]) => k === 'all' || counts[k]).map(([k, label]) => h('button', { type: 'button', role: 'tab', class: `chip${convView.filter === k ? ' on' : ''}`,
-          'aria-selected': String(convView.filter === k), onclick: () => { convView.filter = k; convView.all = false; showConvs(); } },
+          'aria-selected': String(convView.filter === k), onclick: () => { convView.filter = k; convView.page = 0; showConvs(); } },
         label, k !== 'all' ? h('span', { class: 'void-filter-n' }, String(counts[k])) : null))) : null;
       let search = null;
       if (list.length > 6) {
         search = h('input', { type: 'search', class: 'void-search', placeholder: 'Find a chat…', 'aria-label': 'Find a chat', autocomplete: 'off', value: convView.query });
-        search.addEventListener('input', () => { convView.query = search.value; const at = search.selectionStart; showConvs().then(() => { const s2 = convBox.querySelector('.void-search'); if (s2) { s2.focus(); s2.setSelectionRange(at, at); } }); });
+        search.addEventListener('input', () => { convView.query = search.value; convView.page = 0; const at = search.selectionStart; showConvs().then(() => { const s2 = convBox.querySelector('.void-search'); if (s2) { s2.focus(); s2.setSelectionRange(at, at); } }); });
       }
       const picture = (r) => (r.kind === 'agent' ? mark(r.agent, { size: 'tiny' })
         : groupAvatar(r.agent));
@@ -421,8 +440,7 @@ export async function voidView(root, agents, others = []) {
               r.text ? `${r.kind === 'group' && r.who ? `${r.who}: ` : r.who === 'You' ? 'You: ' : ''}${r.text}` : 'Nothing said yet')));
           muteOnHold(row, r.roomId); return row; }),
         ...(!matching.length && list.length ? [h('p', { class: 'none' }, q ? 'No chat matches.' : 'Nothing here.')] : []),
-        ...(visible.length < matching.length ? [h('button', { type: 'button', class: 'linkish void-more', onclick: () => { convView.all = true; showConvs(); } },
-          `Show ${matching.length - visible.length} more`)] : []));
+        pager({ total: matching.length, size: SHOWN, page: convView.page, label: 'Chats', top: () => convBox, onPage: (to) => { convView.page = to; return showConvs(); } }));
       convBox.hidden = false;
     } catch (e) { convBox.hidden = true; /* no Matrix in this browser: no list to show */ }
   };
