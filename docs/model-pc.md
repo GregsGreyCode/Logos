@@ -622,3 +622,16 @@ Code: `gateway/model_pc.py` (also `status`, `set_notify`), `gateway/model_fit.py
 `tests/unit/test_model_fit.py`, `tests/unit/test_model_browse.py` (the PowerShell side is not run in
 the tests; the Linux watcher and set-up script are: `tests/unit/test_linux_watcher.py`,
 `tests/unit/test_linux_setup.py`).
+
+## What brings the watcher back (watcher 10, linux.4)
+
+- **Windows:** the task "Logos GPU watch" runs at log-on and every 5 minutes, with no time limit, one copy at a time
+  (`-MultipleInstances IgnoreNew`) and restarts 3 times a minute apart. A copy that finds the watcher alive stops
+  without a log line. A task made by `schtasks /Create` (before watcher 10) stopped after 72 hours and ran only at
+  log-on; the watcher repairs it at start ("task repaired: runs every 5 minutes, no time limit"), or the set-up line
+  does when run again.
+- An error in one pass of the loop is logged ("pass failed: message (line n)", the same message at most once a
+  minute) and the loop goes on; an error that still ends the script logs "watcher stopping: ...". A process killed
+  from outside cannot log anything: then the 5-minute task starts it again.
+- **Linux:** the service has `Restart=always`, and one failed pass is logged and skipped.
+- The log is `C:\llama\gpu-watch.log` (Linux: the watcher's own log in its directory).

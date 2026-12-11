@@ -330,7 +330,7 @@ def test_the_served_watchers_version_is_read_from_its_version_line(tmp_path):
     assert model_pc.watcher_version("    if ($x) { $Version = '9' }\n") == ""        # only the line that sets it
     assert model_pc.watcher_version("$Version = 'x; calc'\n") == "" and model_pc.watcher_version("") == ""
     served = model_pc.served_watcher()
-    assert served == {"version": "9", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
+    assert served == {"version": "10", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
     f = tmp_path / "w.ps1"
     f.write_bytes(b"# w\r\n$Version = '7'\r\n")
     assert model_pc.served_watcher(f) == {"version": "7", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
@@ -416,7 +416,7 @@ def test_the_watcher_updates_itself_only_from_the_hashed_file_and_never_in_a_loo
     assert "$want.watcher" in ps and "Invoke-Expression" not in ps and "iex " not in ps and "-EncodedCommand" not in ps
     assert "[scriptblock]" not in ps.lower() and "-Command" not in ps
     # One watcher at a time, and the restart goes through the scheduled task.
-    assert ps.count("Global\\LogosGpuWatch") == 2 and "another watcher is running: this one stops" in ps
+    assert ps.count("Global\\LogosGpuWatch") == 2 and "another watcher is running" not in ps   # a second copy stops quietly (the task starts one every 5 minutes)
     assert "schtasks /Run /TN $Task" in ps and "-WatcherPid $PID" in ps
     setup = (WATCH.parent / "logos-pc-setup.ps1").read_text()
     assert "logos-gpu-restart.ps1" in setup                                          # the setup stops a restart in progress too
@@ -599,7 +599,7 @@ def test_the_api_keeps_the_games_and_asks_the_pc_to_look(tmp_path, monkeypatch):
 def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos():
     """The PowerShell side is not run here (no PowerShell on the server): these hold version 5 to its promises."""
     ps = WATCH.read_text()
-    assert re.search(r"^\$Version\s*=\s*'9'", ps, re.M)
+    assert re.search(r"^\$Version\s*=\s*'10'", ps, re.M)
     find = ps.split("function Find-Games {")[1].split("\n}\n")[0]
     assert "function Find-Game { Find-Games | Select-Object -First 1 }" in ps                  # one rule for both
     assert "$script:Games" in find and "$script:NeverGames" in find and "$GameDirs" in find and "$Extra" in find   # added to, not instead of
@@ -630,9 +630,9 @@ def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos()
     assert not re.search(r"C:\\Users\\(?!<you>)[A-Za-z]", ps)                               # public repo: no real profile
 
 
-def test_the_served_watcher_is_version_9_with_its_own_sha():
+def test_the_served_watcher_is_version_10_with_its_own_sha():
     served = model_pc.served_watcher()
-    assert served["version"] == "9" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
+    assert served["version"] == "10" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
 
 
 def test_riot_games_count_as_games_and_its_launchers_never_do():
@@ -914,7 +914,7 @@ def test_both_watchers_read_the_hardware_and_say_it_rarely():
     for leak in ("SerialNumber", "USERNAME", "MACAddress", "IPAddress", "Win32_BIOS", "ComputerName"):
         assert leak not in hw
     py = (REPO / "infra/gpu-pc/logos-gpu-watch.py").read_text()
-    assert model_pc.watcher_version(py) == "linux.3"
+    assert model_pc.watcher_version(py) == "linux.4"
     assert "mem_info_vram_total" in py and "/proc" in py and "os.statvfs" in py and "HARDWARE_EVERY = 3600" in py
 
 
@@ -1442,3 +1442,36 @@ def test_the_first_download_is_one_whose_window_is_big_enough(tmp_path):
     assert out["state"] == "ready" and "small" not in out
     model_pc.sync({"watcher": "8", "hardware": hw, "files": []}, p, big)
     assert model_pc.load(p)["downloads"] == [out["id"]]
+
+
+def _task_definition(name):
+    text = (WATCH.parent / name).read_text()
+    block = text.split("# BEGIN task definition\n")[1].split("# END task definition")[0]
+    return [line.strip() for line in block.splitlines() if line.strip()]
+
+
+def test_the_task_is_defined_the_same_in_setup_and_watcher():
+    """Version 10: both files hold the same lines, so the watcher can repair a task that the old setup made."""
+    setup, watch = _task_definition("logos-pc-setup.ps1"), _task_definition("logos-gpu-watch.ps1")
+    assert setup == watch
+    text = "\n".join(setup)
+    for need in ("-AtLogOn", "-Once", "-RepetitionInterval (New-TimeSpan -Minutes 5)", "-ExecutionTimeLimit ([TimeSpan]::Zero)",
+                 "-MultipleInstances IgnoreNew", "-AllowStartIfOnBatteries", "-DontStopIfGoingOnBatteries", "-RestartCount 3",
+                 "-RestartInterval (New-TimeSpan -Minutes 1)", "-WindowStyle Hidden", "-RunLevel Limited", "Register-ScheduledTask", "-Force"):
+        assert need in text, need
+    assert "/SC ONLOGON" not in (WATCH.parent / "logos-pc-setup.ps1").read_text()      # no 72-hour task any more
+
+
+def test_the_watcher_survives_a_failed_pass_and_logs_its_end():
+    ps = WATCH.read_text()
+    loop = ps.split("while ($true) {")[-1]
+    assert loop.lstrip().startswith("try {") and 'Say "pass failed: $msg"' in loop and "ScriptLineNumber" in loop
+    assert "-ge 60" in loop and "Start-Sleep -Seconds 10" in loop.split("} catch {")[-1]   # the sleep is outside the try
+    assert "trap {" in ps and "watcher stopping:" in ps and "PowerShell.Exiting" in ps
+    assert 'try { Repair-Task } catch { Say "task not repaired:' in ps and "task repaired: runs every 5 minutes, no time limit" in ps
+
+
+def test_the_linux_watcher_loop_survives_a_failed_pass_and_systemd_restarts_it():
+    py = (WATCH.parent / "logos-gpu-watch.py").read_text()
+    assert "say('pass failed: %s' % msg)" in py
+    assert "Restart=always" in (WATCH.parent / "logos-linux-setup.sh").read_text()

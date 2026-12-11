@@ -124,9 +124,18 @@ Move-Item $new $watch -Force
 
 Set-Content (Join-Path $Dir 'logos-link.json') (@{ url = $Url; token = $Token } | ConvertTo-Json -Compress)
 
-& schtasks /Create /F /TN $Task /SC ONLOGON /RL LIMITED /TR "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $watch" | Out-Null
+# The task runs at log-on and every 5 minutes (Windows brings the watcher back when it ended; a second copy
+# stops quietly), with no time limit (schtasks /Create sets 72 hours). The lines between BEGIN and END are the
+# same in logos-gpu-watch.ps1 (Repair-Task, which fixes an older task by itself; a unit test holds them equal).
+# BEGIN task definition
+$act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watch`""
+$trg = @((New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)))
+$pri = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+$set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
+Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Principal $pri -Settings $set -Force | Out-Null
+# END task definition
 & schtasks /Run /TN $Task | Out-Null
-Say 'The watcher is running, and starts when you sign in.'
+Say 'The watcher is running, starts when you sign in and is started again every 5 minutes if it is not running.'
 
 $Firewall = ''
 if (Get-NetFirewallRule -DisplayName $Rule -ErrorAction SilentlyContinue) {

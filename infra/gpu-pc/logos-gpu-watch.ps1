@@ -24,6 +24,11 @@
 # (a Windows notification from "Logos"; a tray balloon if that fails). Only when the model was running, only
 # when it came back after such a stop, and not when Logos' switch (Models > Pause the model) is off. A notice
 # that could not be shown is told to Logos (notice_error) and appears on its page. Nothing waits for a notice.
+# Staying alive (version 10): every pass of the main loop is wrapped, so an error in one pass is logged ("pass failed:
+# message, line", the same message at most once a minute) and the watcher goes on. The scheduled task also runs every
+# 5 minutes with no time limit, so Windows brings the watcher back if it ever ends; a second copy that finds the first
+# one alive stops without a word in the log (it would be 288 lines a day). The watcher repairs its own task at start
+# when it lacks that (a line "task repaired" in the log). Ended from outside (killed, power cut) nothing can be logged.
 # Logos handles a gap by itself: messages wait and are answered when the model is back
 # (docs/model-downtime.md).
 #
@@ -33,8 +38,8 @@
 # least one model, config.yaml is left as it is (the first one written keeps a copy, config.yaml.before-logos).
 #
 # Install (once, as yourself, no admin needed):
-#   schtasks /Create /TN "Logos GPU watch" /SC ONLOGON /RL LIMITED /TR "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\llama\logos-gpu-watch.ps1"
-#   schtasks /Run /TN "Logos GPU watch"
+#   run logos-pc-setup.ps1 (Logos gives the line), which makes the task "Logos GPU watch" (at log-on and every 5 minutes),
+#   or by hand, see the task definition in Repair-Task below, then  schtasks /Run /TN "Logos GPU watch"
 # Link this PC to Logos (once): in Logos, Models > Model PC > Link (or scripts/logos-models pc link) gives
 # one line to paste into PowerShell here. It writes C:\llama\logos-link.json (Logos's address and this
 # PC's token); the running watcher picks it up within 10 seconds. Delete the file to unlink.
@@ -53,7 +58,7 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '9'                            # told to Logos, so the Models page can say the script is old
+$Version  = '10'                           # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -401,6 +406,34 @@ function Sync-Downloads($wanted, $pausedFor) {
     $script:Downloads = $report
 }
 
+# ── the scheduled task ───────────────────────────────────────────────────────
+
+$Task = 'Logos GPU watch'
+$script:TaskNote = ''
+
+# At start the watcher looks at its own task and makes it right when it is not: it must also run every 5 minutes (so
+# Windows brings the watcher back when it ended) and have no time limit (the default of schtasks /Create is 72 hours,
+# after which Windows ends the task). The task is this user's, at limited run level, so no administrator is needed.
+# The lines between BEGIN and END are the same in logos-pc-setup.ps1 (a unit test holds them equal): change both.
+function Repair-Task {
+    $watch = $PSCommandPath
+    $t = Get-ScheduledTask -TaskName $Task -ErrorAction Stop
+    $every = @($t.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval -eq 'PT5M' }).Count -gt 0
+    $limit = [string]$t.Settings.ExecutionTimeLimit
+    if ($every -and ($limit -eq 'PT0S' -or $limit -eq '')) { return }
+    # BEGIN task definition
+    $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watch`""
+    $trg = @((New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)))
+    $pri = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+    $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
+    Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Principal $pri -Settings $set -Force | Out-Null
+    # END task definition
+    Say 'task repaired: runs every 5 minutes, no time limit'
+}
+
+# Anything that ends the script (a terminating error outside the loop's own try) is logged first.
+trap { try { Say "watcher stopping: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" } catch { }; break }
+
 # ── keeping this file current ───────────────────────────────────────────────
 
 $Self        = $PSCommandPath
@@ -633,47 +666,59 @@ try {
     $mine = $false
     try { $mine = $script:Only.WaitOne(15000) }
     catch { if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { $mine = $true } else { throw } }
-    if (-not $mine) { Say 'another watcher is running: this one stops'; exit }
+    if (-not $mine) { exit }                  # quiet: the task starts a copy every 5 minutes, and a line each time would fill the log
 } catch {
     # Held by another account on this PC: its watcher is the one running.
-    if ($_.Exception.GetBaseException() -is [UnauthorizedAccessException]) { Say 'another account''s watcher is running: this one stops'; exit }
+    if ($_.Exception.GetBaseException() -is [UnauthorizedAccessException]) { exit }      # held by another account's watcher: quiet too
     Say "could not check for another watcher: $($_.Exception.Message)"
 }
 Say "watch started (version $Version)"
+try { Repair-Task } catch { Say "task not repaired: $($_.Exception.Message)" }       # never in the watcher's way
+# A normal PowerShell exit is logged. A kill from outside (Stop-Process, End task, power cut) cannot be.
+try { [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -MessageData $Log -Action { Add-Content $Event.MessageData ("{0:yyyy-MM-dd HH:mm:ss}  watcher stopping: PowerShell exited" -f (Get-Date)) }) } catch { }
+$script:FailMsg = ''; $script:FailAt = [datetime]::MinValue
 while ($true) {
-    $game = Find-Game
-    if ($game) { $lastGame = Get-Date; $lastGameName = [string]$game.Name }
-    # Downloads wait for the game, and for the same quiet time as the model after it; stopped before Logos is asked,
-    # so they stay stopped when Logos cannot be reached too.
-    if (((Get-Date) - $lastGame).TotalSeconds -lt $QuietFor) {
-        if (-not $script:PausedFor) { Say "downloads wait while $lastGameName runs" }
-        $script:PausedFor = $lastGameName
-        try { Stop-Downloads "$lastGameName is running" } catch { Say "downloads: $($_.Exception.Message)" }
-    } elseif ($script:PausedFor) {
-        Say 'downloads go on (no game for a while)'
-        $script:PausedFor = ''
+  try {
+      $game = Find-Game
+      if ($game) { $lastGame = Get-Date; $lastGameName = [string]$game.Name }
+      # Downloads wait for the game, and for the same quiet time as the model after it; stopped before Logos is asked,
+      # so they stay stopped when Logos cannot be reached too.
+      if (((Get-Date) - $lastGame).TotalSeconds -lt $QuietFor) {
+          if (-not $script:PausedFor) { Say "downloads wait while $lastGameName runs" }
+          $script:PausedFor = $lastGameName
+          try { Stop-Downloads "$lastGameName is running" } catch { Say "downloads: $($_.Exception.Message)" }
+      } elseif ($script:PausedFor) {
+          Say 'downloads go on (no game for a while)'
+          $script:PausedFor = ''
+      }
+      $restart = $false
+      try { $restart = Sync-Logos $(if ($game) { $game.Name } else { '' }) } catch { Say "sync failed: $($_.Exception.Message)" }
+      if ($game) {
+          if (-not $off) {
+              $was = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
+              Stop-Model "$($game.Name) is running"; $off = $true
+              if ($was) {
+                  try { Show-Notice 'The model is paused' "$($game.Name) is running, so the model stopped to free the graphics card. It comes back $([int]($QuietFor / 60)) minutes after it closes." } catch { }
+                  $script:Told = $true
+              }
+          }
+      } elseif (((Get-Date) - $lastGame).TotalSeconds -ge $QuietFor) {
+          if ($restart) { Stop-Model 'restarting with the settings from Logos'; Start-Sleep -Seconds 1 }
+          $started = Start-Model                    # after a game, at logon, after a restart, or if it was closed
+          if ($off -and $script:Told -and $started) {
+              try { Show-Notice 'The model is back' "Nothing has needed the graphics card for $([int]($QuietFor / 60)) minutes." } catch { }
+          }
+          if ($off) { $script:Told = $false }
+          $off = $false
+      }
+      if ($script:Balloon -and ((Get-Date) - $script:BalloonAt).TotalSeconds -ge 30) { try { $script:Balloon.Dispose() } catch { }; $script:Balloon = $null }
+      try { Update-Watcher } catch { Say "update: $($_.Exception.Message)" }     # ends this process when it updated
+  } catch {
+    $msg = "$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+    if ($msg -ne $script:FailMsg -or ((Get-Date) - $script:FailAt).TotalSeconds -ge 60) {   # one fault, one line a minute
+      try { Say "pass failed: $msg" } catch { }
+      $script:FailMsg = $msg; $script:FailAt = Get-Date
     }
-    $restart = $false
-    try { $restart = Sync-Logos $(if ($game) { $game.Name } else { '' }) } catch { Say "sync failed: $($_.Exception.Message)" }
-    if ($game) {
-        if (-not $off) {
-            $was = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
-            Stop-Model "$($game.Name) is running"; $off = $true
-            if ($was) {
-                try { Show-Notice 'The model is paused' "$($game.Name) is running, so the model stopped to free the graphics card. It comes back $([int]($QuietFor / 60)) minutes after it closes." } catch { }
-                $script:Told = $true
-            }
-        }
-    } elseif (((Get-Date) - $lastGame).TotalSeconds -ge $QuietFor) {
-        if ($restart) { Stop-Model 'restarting with the settings from Logos'; Start-Sleep -Seconds 1 }
-        $started = Start-Model                    # after a game, at logon, after a restart, or if it was closed
-        if ($off -and $script:Told -and $started) {
-            try { Show-Notice 'The model is back' "Nothing has needed the graphics card for $([int]($QuietFor / 60)) minutes." } catch { }
-        }
-        if ($off) { $script:Told = $false }
-        $off = $false
-    }
-    if ($script:Balloon -and ((Get-Date) - $script:BalloonAt).TotalSeconds -ge 30) { try { $script:Balloon.Dispose() } catch { }; $script:Balloon = $null }
-    try { Update-Watcher } catch { Say "update: $($_.Exception.Message)" }     # ends this process when it updated
+  }
     Start-Sleep -Seconds 10
 }

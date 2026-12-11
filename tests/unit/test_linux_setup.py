@@ -147,7 +147,7 @@ def test_one_go_installs_the_build_for_the_card_the_watcher_the_link_and_the_ser
     link = box.dir / "logos-link.json"
     assert json.loads(link.read_text()) == {"url": URL, "token": TOKEN} and stat.S_IMODE(link.stat().st_mode) == 0o600
     unit = (box.home / ".config/systemd/user/logos-gpu-watch.service").read_text()
-    assert f'ExecStart="{shutil.which("python3")}" "{box.dir}/logos-gpu-watch.py"' in unit and "WantedBy=default.target" in unit and "Restart=on-failure" in unit
+    assert f'ExecStart="{shutil.which("python3")}" "{box.dir}/logos-gpu-watch.py"' in unit and "WantedBy=default.target" in unit and "Restart=always" in unit
     fetched = [x.split(" ", 1)[1].rsplit("/", 1)[-1] for x in r.asked if x.startswith("curl ") and not x.endswith(STATUS)]
     assert fetched == ["releases?per_page=10", f"llama-b13146-bin-ubuntu-cuda-13.5-{a}.tar.gz", f"cudart-llama-b13146-bin-ubuntu-cuda-13.5-{a}.tar.gz",
                        "releases?per_page=10", f"llama-swap_280_linux_{ARCH[1]}.tar.gz", "watch.py"]

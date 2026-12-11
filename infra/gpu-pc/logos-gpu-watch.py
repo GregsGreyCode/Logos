@@ -69,11 +69,12 @@ import signal
 import subprocess
 import sys
 import threading
+import traceback
 import time
 import urllib.error
 import urllib.request
 
-VERSION = 'linux.3'                    # told to Logos, so the Models page can say the script is old
+VERSION = 'linux.4'                    # told to Logos, so the Models page can say the script is old
 LISTEN = '0.0.0.0:8080'
 QUIET_FOR = 120                        # seconds with nothing to pause for before the model comes back
 EVERY = 10                             # seconds between two looks
@@ -909,52 +910,59 @@ def main():
             time.sleep(1)
     say('watch started (version %s)' % VERSION)
     last_game, last_name, off = 0.0, '', False
+    last_err = ('', 0.0)
     while True:
-        collect()
-        procs = processes()
-        found = find_games(procs)
-        game = found[0] if found else ''
-        if game:
-            last_game, last_name = time.time(), game
-        # Downloads wait for the program, and for the same quiet time as the model after it; stopped before
-        # Logos is asked, so they stay stopped when Logos cannot be reached too.
-        if time.time() - last_game < QUIET_FOR:
-            if not paused_for:
-                say('downloads wait while %s runs' % last_name)
-            paused_for = last_name
-            stop_downloads('%s is running' % last_name)
-        elif paused_for:
-            say('downloads go on (nothing to pause for, for a while)')
-            paused_for = ''
-        restart = False
         try:
-            restart = sync_logos(game, procs)
-        except Exception as e:                          # one bad round never ends the watcher
-            say('sync failed: %s' % e)
-        if game:
-            if not off:
-                was = bool(model_pids(procs, (SWAP,)))
-                stop_model('%s is running' % game)
-                off = True
-                if was:
-                    notice('The model is paused', '%s is running, so the model stopped to free the graphics card. '
-                           'It comes back %d minutes after it closes.' % (game, int(QUIET_FOR / 60)))
-                    told = True
-        elif time.time() - last_game >= QUIET_FOR:
-            if restart:
-                stop_model('restarting with the settings from Logos')
-                time.sleep(1)
-                procs = processes()
-            started = start_model(procs)                # after a pause, at start, after a restart, or if it was closed
-            if off and told and started:
-                notice('The model is back', 'Nothing has needed the graphics card for %d minutes.' % int(QUIET_FOR / 60))
-            if off:
-                told = False
-            off = False
-        try:
-            update_watcher()                            # becomes the new watcher when it updated
-        except Exception as e:
-            say('update: %s' % e)
+            collect()
+            procs = processes()
+            found = find_games(procs)
+            game = found[0] if found else ''
+            if game:
+                last_game, last_name = time.time(), game
+            # Downloads wait for the program, and for the same quiet time as the model after it; stopped before
+            # Logos is asked, so they stay stopped when Logos cannot be reached too.
+            if time.time() - last_game < QUIET_FOR:
+                if not paused_for:
+                    say('downloads wait while %s runs' % last_name)
+                paused_for = last_name
+                stop_downloads('%s is running' % last_name)
+            elif paused_for:
+                say('downloads go on (nothing to pause for, for a while)')
+                paused_for = ''
+            restart = False
+            try:
+                restart = sync_logos(game, procs)
+            except Exception as e:                          # one bad round never ends the watcher
+                say('sync failed: %s' % e)
+            if game:
+                if not off:
+                    was = bool(model_pids(procs, (SWAP,)))
+                    stop_model('%s is running' % game)
+                    off = True
+                    if was:
+                        notice('The model is paused', '%s is running, so the model stopped to free the graphics card. '
+                               'It comes back %d minutes after it closes.' % (game, int(QUIET_FOR / 60)))
+                        told = True
+            elif time.time() - last_game >= QUIET_FOR:
+                if restart:
+                    stop_model('restarting with the settings from Logos')
+                    time.sleep(1)
+                    procs = processes()
+                started = start_model(procs)                # after a pause, at start, after a restart, or if it was closed
+                if off and told and started:
+                    notice('The model is back', 'Nothing has needed the graphics card for %d minutes.' % int(QUIET_FOR / 60))
+                if off:
+                    told = False
+                off = False
+            try:
+                update_watcher()                            # becomes the new watcher when it updated
+            except Exception as e:
+                say('update: %s' % e)
+        except Exception as e:                          # one bad round never ends the watcher (a loop that ends is not restarted by systemd on exit 0)
+            msg = "%s (line %s)" % (e, traceback.extract_tb(e.__traceback__)[-1].lineno if e.__traceback__ else "?")
+            if msg != last_err[0] or time.time() - last_err[1] >= 60:        # the same fault at most once a minute
+                say('pass failed: %s' % msg)
+                last_err = (msg, time.time())
         time.sleep(EVERY)
 
 

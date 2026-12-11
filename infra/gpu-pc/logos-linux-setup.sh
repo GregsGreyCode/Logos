@@ -238,7 +238,7 @@ After=network-online.target
 
 [Service]
 ExecStart="$PYTHON" "$WATCH"
-Restart=on-failure
+Restart=always
 RestartSec=10
 
 [Install]
