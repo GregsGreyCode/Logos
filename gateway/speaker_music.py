@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from gateway import spotify
+from gateway import echo_wake, spotify
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +239,10 @@ SAID = {
                            "then ask again.",
                      "fr": "Spotify ne voit pas {device} pour l'instant. Lance une chanson dessus depuis l'appli Spotify, "
                            "puis redemande."},
+    "speaker_away_tried": {"en": "Spotify can't see the {device}, and waking it through Home Assistant did not work "
+                                 "either. Start any song on it from the Spotify app once, then ask again.",
+                           "fr": "Spotify ne voit pas {device}, et le réveiller via Home Assistant n'a pas marché non "
+                                 "plus. Lance une chanson dessus depuis l'appli Spotify, puis redemande."},
     "not_found": {"en": "I couldn't find that on Spotify.", "fr": "Je n'ai pas trouvé ça sur Spotify."},
     "no_likes": {"en": "There are no liked songs on that Spotify yet.",
                  "fr": "Il n'y a pas encore de titres likés sur ce Spotify."},
@@ -291,14 +295,30 @@ def _refusal(e: Exception, whose: Optional[Person], lang: str) -> Tuple[str, str
 
 
 def play(env: Mapping[str, str], ask: Ask, person: Person, chosen: Mapping[str, Any], say_whose: bool, lang: str,
-         http: Any = None) -> Result:
-    """Blocking: find it on that person's Spotify and start it on the household's speaker."""
+         http: Any = None, waker: Any = None) -> Result:
+    """Blocking: find it on that person's Spotify and start it on the household's speaker. A speaker Spotify does
+    not list is woken through Home Assistant first (gateway/echo_wake.py), once per request. ``waker``: a stand-in
+    for ``echo_wake.wake`` in tests."""
     acc = spotify.Account(env, person.username, http or spotify._http)
     shown = person if say_whose else None
+    tried = False
+    away = lambda: Result(True, _say("speaker_away_tried" if tried else "speaker_away", lang,       # noqa: E731
+                                     device=chosen.get("name") or "speaker"), "music_no_device")
+
+    def wake_it() -> str:
+        nonlocal tried
+        got = (waker or echo_wake.wake)(env, acc, chosen)
+        tried = tried or got.tried
+        return got.device_id
+
     try:
         device, seen = spotify.device_for(acc, chosen)
+        if not seen:
+            woke = wake_it()
+            if woke:
+                device, seen = woke, True
         if not device:
-            return Result(True, _say("speaker_away", lang, device=chosen.get("name") or "speaker"), "music_no_device")
+            return away()
         if ask.form == "any":
             found: Optional[dict] = {"kind": "resume"}
             now = acc.now()
@@ -313,10 +333,18 @@ def play(env: Mapping[str, str], ask: Ask, person: Person, chosen: Mapping[str, 
             if found is None:
                 return Result(True, _say("no_likes" if ask.form == "liked" else "not_found", lang), "music_not_found")
         try:
-            acc.play(device, str(found.get("context") or ""), found.get("uris"))
+            try:
+                acc.play(device, str(found.get("context") or ""), found.get("uris"))
+            except spotify.SpotifyError as e:
+                if e.status != 404 or tried:
+                    raise
+                woke = wake_it()                         # listed, yet not found: wake it, then one more go
+                if not woke:
+                    raise
+                acc.play(woke, str(found.get("context") or ""), found.get("uris"))
         except spotify.SpotifyError as e:
             if e.status == 404 or not seen:              # the speaker Spotify no longer lists did not wake
-                return Result(True, _say("speaker_away", lang, device=chosen.get("name") or "speaker"), "music_no_device")
+                return away()
             raise
     except Exception as e:
         said, intent = _refusal(e, person, lang)

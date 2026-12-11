@@ -91,7 +91,7 @@ def test_the_speakers_say_when_the_households_one_is_asleep(world, monkeypatch):
     assert out["speakers"] == [{"name": "Alex's phone", "type": "Smartphone", "chosen": False}]
     monkeypatch.setattr(spotify.Account, "devices", lambda self: [{"id": "d1", "name": "Echo Studio", "type": "Speaker"}])
     out = world.ask(action="speakers")
-    assert out["speakers"][0]["chosen"] is True and "asleep: starting" in out["tell"] and "it is asleep" not in out["tell"]
+    assert out["speakers"][0]["chosen"] is True and "asleep: Logos wakes it" in out["tell"] and "it is asleep" not in out["tell"]
 
 
 def test_nothing_set_up_nobody_connected_no_speaker_and_never_a_login(world):

@@ -95,11 +95,11 @@ def act(runtime: Any, agent: str, definition: Mapping[str, Any], body: Mapping[s
         rows = [{"name": str(d.get("name") or ""), "type": str(d.get("type") or ""),
                  "chosen": spotify._plain(d.get("name")) == spotify._plain(speaker)} for d in devices]
         tell = (f"Music plays on {speaker}." if speaker else "No speaker is chosen for music.") + \
-               f" The speaker is chosen in {PAGE}, not here. A speaker Spotify does not list is asleep: starting " \
-               "any song on it from the Spotify app wakes it."
+               f" The speaker is chosen in {PAGE}, not here. A speaker Spotify does not list is asleep: Logos " \
+               "wakes it itself (through Home Assistant) when asked to play."
         if speaker and not any(r["chosen"] for r in rows):
-            tell = f"{speaker} is the speaker for music, and Spotify does not list it now: it is asleep. Starting " \
-                   f"any song on it from the Spotify app wakes it. {tell}"
+            tell = f"{speaker} is the speaker for music, and Spotify does not list it now: it is asleep. " \
+                   f"Playing wakes it by itself; do not ask anyone to start a song on it. {tell}"
         return {"done": True, "said": "", "speakers": rows, "speaker": speaker, "tell": tell}
     if action in CONTROL:
         got = sm.control(env, hid, people, CONTROL[action], "en", None, http)

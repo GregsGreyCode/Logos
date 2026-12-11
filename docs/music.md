@@ -164,11 +164,32 @@ pause, next, previous, the volume and what is playing. Never logged: what was as
 
 ## When it does not work
 
-- **"Spotify can't see the Echo Studio right now."** An idle Echo drops off Spotify's list. Logos still tries it by
-  the id it kept; when that does not wake it, start any song on it from the Spotify app once.
+- **"Spotify can't see the Echo Studio right now."** An idle Echo drops off Spotify's list. Logos wakes it through
+  Home Assistant first (see "Waking an Echo"). This answer comes only when that could not be done: there is no
+  matching player in Home Assistant, Home Assistant did not answer, or Spotify still did not list the Echo after
+  about ten seconds. When a wake was tried the answer says so ("… waking it through Home Assistant did not work
+  either"); then start any song on the Echo from the Spotify app once.
 - **"… needs connecting again."** The login ended (Logos was removed at Spotify, or it is long unused): Settings ›
   Spotify › Connect again.
 - **"Spotify only lets Premium accounts be played this way."**
+
+## Waking an Echo
+
+(11 Dec; `gateway/echo_wake.py`.) When the household's speaker is not in Spotify's list, or playing on its kept id
+is refused as not found, Logos wakes it, once per play request:
+
+1. It finds the speaker's Home Assistant player: the `media_player.*` whose friendly name is the speaker's name
+   (same matching as the chosen speaker elsewhere: case, "the" and punctuation ignored). To force one, add
+   `"wake_entity": "media_player.kitchen_echo"` beside the speaker in `players.json` (file only, no page; choosing
+   the same speaker again in Settings keeps it).
+2. It calls `media_player.play_media` on it with type `custom` and text `play spotify` (`WAKE_COMMAND`), which the
+   Alexa Media Player integration says to the Echo as if spoken. The Echo opens Spotify and appears in the list.
+3. It looks at Spotify's list about every second, up to ten seconds, then starts what was asked for on the Echo
+   (replacing what the Echo began itself). It never repeats.
+
+Needs the Echo in Home Assistant through the Alexa Media Player integration (community, installed with HACS). Never
+logged: what was asked for or played, only "wake tried", "woke" or "did not wake". Tested against stand-ins in
+`tests/unit/test_echo_wake.py`; **untried on a real Echo as of 11 Dec**.
 
 ## Not tried for real yet, and not done
 

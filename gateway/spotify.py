@@ -9,7 +9,8 @@ Echo's microphone can stay off. gateway/speaker_music.py is the words; this is S
   with PKCE, so there is no client secret to keep.
 - **A login per person**, ``~/.config/logos/spotify/<username>.json`` (0600): the refresh token, the last access
   token, the account's name. Never sent to a browser, an agent or a log; not part of an agent's export.
-- **Where it plays**, per household (``players.json``): the Connect device chosen in Settings, by name and id.
+- **Where it plays**, per household (``players.json``): the Connect device chosen in Settings, by name and id
+  (and, by hand, an optional ``wake_entity``: the Home Assistant player that wakes it, gateway/echo_wake.py).
 
 Only fixed calls: who the account is, its devices, a search, its playlists and liked songs, play, pause, next,
 previous, the volume, and what is playing. Premium is needed to control playback (Spotify refuses otherwise).
@@ -192,7 +193,10 @@ def set_player(env: Mapping[str, str], hid: Optional[str], name: Any, device_id:
     name, device_id = " ".join(str(name or "").split())[:80], str(device_id or "")[:120]
     all_ = _read(folder(env) / PLAYERS_FILE)
     if name:
+        kept = all_.get(str(hid or "-")) or {}
         all_[str(hid or "-")] = {"name": name, "id": device_id}
+        if kept.get("wake_entity") and _plain(kept.get("name")) == _plain(name):
+            all_[str(hid or "-")]["wake_entity"] = kept["wake_entity"]      # file-only override (docs/music.md)
     else:
         all_.pop(str(hid or "-"), None)
     _write(folder(env) / PLAYERS_FILE, all_)
