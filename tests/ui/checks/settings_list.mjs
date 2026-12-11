@@ -18,7 +18,7 @@ const groupRows = (p, title) => p.$$eval('.set-index .set-group', (gs, t) => {
   const g = gs.find((x) => (x.querySelector('.set-group-title') || {}).textContent === t);
   return g ? [...g.querySelectorAll('a.set-row:not(.set-elsewhere) .set-name')].map((e) => e.textContent) : [];
 }, title);
-const LOGOS = ["What's new", 'Tips', 'Updates', 'Households', 'Metrics', 'Health'];   // Health: logos doctor's checks (4 Dec)
+const LOGOS = ["What's new", 'Tips', 'Updates', 'Metrics', 'Health'];   // Health: logos doctor's checks (4 Dec)
 const logosOrder = await groupRows(page, 'Logos');
 ok(JSON.stringify(logosOrder) === JSON.stringify(LOGOS), `the Logos group in order, for an admin (${logosOrder.join(', ')})`);
 ok(await page.locator('.set-profile', { hasText: 'Gary' }).count() === 1, 'your name and initial at the top');
@@ -36,7 +36,7 @@ ok(JSON.stringify(youOrder) === JSON.stringify(YOU), `the You group in order (${
 ok(await page.locator('.set-row', { hasText: 'Updates' }).locator('.set-value').textContent() === 'Up to date', 'Updates: up to date');
 ok(await page.locator('.set-row.set-danger', { hasText: 'Sign out' }).count() === 1, 'Sign out at the end, in red');
 ok(/^Logos abc1234 · .*\b2026\b/.test(await page.locator('.set-version').textContent()), 'and under it, which Logos this is (its date in the browser\'s own way)');
-ok(await page.locator('.set-row', { hasText: 'People' }).isVisible(), 'People, Models and the Advisor are reachable from here on a phone');
+ok(await page.locator('.set-row', { hasText: 'Household' }).isVisible(), 'Household, Models and the Advisor are reachable from here on a phone');
 const fits = await page.$$eval('.set-row, .set-profile', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
 ok(fits, 'every row fits the screen');
 await page.locator('.set-row', { hasText: 'Notifications' }).tap(); await page.waitForTimeout(1200);
