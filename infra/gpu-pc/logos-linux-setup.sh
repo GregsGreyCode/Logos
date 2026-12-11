@@ -298,6 +298,29 @@ if [ -n "$fw" ]; then
     fi
 fi
 
+# ── what Logos knows by now (a moment's wait; every failure is ignored) ────────
+ST_PC="" ST_WATCHER="" ST_MODEL=""
+( umask 077; printf 'Authorization: Bearer %s\n' "$TOKEN" > "$TMP/auth" )     # the token never goes on a command line
+say "Waiting a moment for Logos to hear from the watcher..."
+for _ in $(seq 1 15); do
+    curl -fsS --max-time 5 -H @"$TMP/auth" -o "$TMP/status.json" "$URL/api/v2/model-pc/status" >/dev/null 2>&1 || true
+    if "$PYTHON" -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("done") else 1)' "$TMP/status.json" 2>/dev/null; then
+        break
+    fi
+    sleep 3
+done
+status_word() {                     # one field of the answer, with control characters taken out; empty when absent
+    "$PYTHON" -c 'import json,re,sys
+try:
+    v = json.load(open(sys.argv[1])).get(sys.argv[2])
+    print(re.sub(r"[\x00-\x1f\x7f]", "", v)[:200] if isinstance(v, str) else "")
+except Exception:
+    print("")' "$TMP/status.json" "$1" 2>/dev/null || true
+}
+ST_PC="$(status_word pc)"; ST_WATCHER="$(status_word watcher)"; ST_MODEL="$(status_word model)"
+: "${ST_WATCHER:=started, but Logos has not heard from it yet.}"
+: "${ST_MODEL:=Logos did not say yet: the Logos page shows it}"
+
 # ── what was done, for the person ───────────────────────────────────────────
 cat <<SUMMARY
 
@@ -311,6 +334,10 @@ What was installed, all in $DIR:
   model files go in          $DIR/models
   the service                $UNIT_DIR/$UNIT
 Nothing was installed outside your home folder.
+
+This computer has:  ${ST_PC:-what it has is shown on the Logos page}
+The watcher:        ${ST_WATCHER}
+The model:          ${ST_MODEL}
 
 It starts by itself: the watcher is a service of your account ($UNIT) and starts the model server.
 SUMMARY
@@ -340,8 +367,8 @@ if [ ${#NOTES[@]} -gt 0 ]; then
 fi
 cat <<SUMMARY
 
-Next, in Logos: Models > Model PC should say it has heard from this computer within 10 seconds. Then
-Download a model there (or put a .gguf file in $DIR/models and Add a model).
+Next: go back to the Logos page (Models > Model PC). It says when the model is ready.
+Or put a .gguf file in $DIR/models and Add a model there.
 SUMMARY
 }
 

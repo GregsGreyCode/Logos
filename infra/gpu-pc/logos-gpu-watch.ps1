@@ -20,6 +20,10 @@
 # (version 8): the graphics cards' names and memory, the system memory, the free space on the models' drive and
 # the number of processor threads. Read from nvidia-smi, else from Windows itself; nothing is measured and no
 # model is loaded for it.
+# Notices (version 9): when the model stops for a game, and when it comes back, this PC shows a short notice
+# (a Windows notification from "Logos"; a tray balloon if that fails). Only when the model was running, only
+# when it came back after such a stop, and not when Logos' switch (Models > Pause the model) is off. A notice
+# that could not be shown is told to Logos (notice_error) and appears on its page. Nothing waits for a notice.
 # Logos handles a gap by itself: messages wait and are answered when the model is back
 # (docs/model-downtime.md).
 #
@@ -49,7 +53,7 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '8'                            # told to Logos, so the Models page can say the script is old
+$Version  = '9'                            # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -183,12 +187,62 @@ function Get-Hardware {
     return $out
 }
 
-function Start-Model {
+# -- notices on this PC (version 9) --
+$NoticeApp   = 'Logos.ModelPC'
+$NoticeWhere = 'Change what pauses it in Logos: Models > Pause the model.'
+$script:Notify = $true; $script:NoticeError = ''; $script:Told = $false
+$script:Balloon = $null; $script:BalloonAt = [datetime]::MinValue
+
+function Register-NoticeApp {        # "Logos" as the sender; listed in Settings > System > Notifications (a local off switch too)
+    $key = "HKCU:\Software\Classes\AppUserModelId\$NoticeApp"
+    if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+    Set-ItemProperty -Path $key -Name DisplayName -Value 'Logos'
+    Set-ItemProperty -Path $key -Name ShowInSettings -Value 1 -Type DWord
+}
+
+function Show-Notice($title, $text) {   # never waits, never throws
+    if (-not $script:Notify) { return }
+    try {
+        if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
+            $script:NoticeError = 'the watcher does not run on the signed-in desktop'; return }
+    } catch { }
+    $why = ''
+    try {
+        $e = { param($s) [Security.SecurityElement]::Escape([string]$s) }
+        $xml = '<toast><visual><binding template="ToastGeneric"><text>' + (& $e $title) + '</text><text>' + (& $e $text) +
+               '</text><text placement="attribution">' + (& $e $NoticeWhere) + '</text></binding></visual></toast>'
+        Register-NoticeApp
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $doc.LoadXml($xml)
+        $toast = New-Object Windows.UI.Notifications.ToastNotification $doc
+        $toast.Tag = 'model'; $toast.Group = 'logos'          # "back" replaces "paused" in the notification centre
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($NoticeApp).Show($toast)
+        $script:NoticeError = ''; return
+    } catch { $why = $_.Exception.Message }
+    try {                                                     # fallback: the tray balloon (Windows makes it a notification)
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        if ($script:Balloon) { $script:Balloon.Dispose() }
+        $b = New-Object System.Windows.Forms.NotifyIcon
+        $b.Icon = [System.Drawing.SystemIcons]::Information; $b.Text = 'Logos'; $b.Visible = $true
+        $b.ShowBalloonTip(10000, $title, "$text $NoticeWhere", [System.Windows.Forms.ToolTipIcon]::Info)
+        $script:Balloon = $b; $script:BalloonAt = Get-Date   # taken away on a later round: never slept on here
+        $script:NoticeError = ''
+    } catch {
+        $msg = "no notice could be shown: $why"
+        $script:NoticeError = $msg.Substring(0, [Math]::Min(150, $msg.Length)); Say "notice: $($script:NoticeError)"
+    }
+}
+
+function Start-Model {                 # true when it started llama-swap, false when it was already running (or could not start)
     if (-not (Get-Process llama-swap -ErrorAction SilentlyContinue)) {
         Start-Process (Join-Path $Dir 'llama-swap.exe') -WorkingDirectory $Dir -WindowStyle Hidden `
             -ArgumentList '--config', 'config.yaml', '--listen', $Listen, '-watch-config'
         Say 'model on (llama-swap started)'
+        return $true
     }
+    return $false
 }
 
 function Stop-Model($why) {
@@ -503,7 +557,8 @@ function Sync-Logos($gameName) {
     $fields = @{ watcher = $Version; applied = $applied; restart = [Math]::Max($restart, 0); game = [string]$gameName
                running = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
                files = @(Find-Files); downloads = @($script:Downloads); error = [string]$script:SyncError
-               update_error = [string]$script:UpdateError; paused_for = [string]$script:PausedFor }
+               update_error = [string]$script:UpdateError; paused_for = [string]$script:PausedFor
+               notice_error = [string]$script:NoticeError }
     # What runs now (names only), every 5 minutes or on the call after Logos asked (Look now).
     if ($script:LookNext -or ((Get-Date) - $script:LookedAt).TotalSeconds -ge 300) {
         $fields.running_now = @(Get-RunningNow); $fields.running_games = @(Get-RunningGames)
@@ -524,6 +579,7 @@ function Sync-Logos($gameName) {
         return $false
     }
     if ($script:Unreached) { Say 'Logos reached again'; $script:Unreached = $false }
+    $script:Notify = ($want.notify -ne $false)                             # a missing field means on; kept while Logos cannot be reached
     $script:Served = $want.watcher; $script:LogosUrl = $link.url.TrimEnd('/')
     if ($tellHardware) { $script:HardwareSent = Get-Date }                 # Logos took it: not again for an hour...
     elseif ($want.need_hardware -eq $true) { $script:HardwareSent = [datetime]::MinValue }   # ...unless it does not know
@@ -600,12 +656,24 @@ while ($true) {
     $restart = $false
     try { $restart = Sync-Logos $(if ($game) { $game.Name } else { '' }) } catch { Say "sync failed: $($_.Exception.Message)" }
     if ($game) {
-        if (-not $off) { Stop-Model "$($game.Name) is running"; $off = $true }
+        if (-not $off) {
+            $was = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
+            Stop-Model "$($game.Name) is running"; $off = $true
+            if ($was) {
+                try { Show-Notice 'The model is paused' "$($game.Name) is running, so the model stopped to free the graphics card. It comes back $([int]($QuietFor / 60)) minutes after it closes." } catch { }
+                $script:Told = $true
+            }
+        }
     } elseif (((Get-Date) - $lastGame).TotalSeconds -ge $QuietFor) {
         if ($restart) { Stop-Model 'restarting with the settings from Logos'; Start-Sleep -Seconds 1 }
-        Start-Model                               # after a game, at logon, after a restart, or if it was closed
+        $started = Start-Model                    # after a game, at logon, after a restart, or if it was closed
+        if ($off -and $script:Told -and $started) {
+            try { Show-Notice 'The model is back' "Nothing has needed the graphics card for $([int]($QuietFor / 60)) minutes." } catch { }
+        }
+        if ($off) { $script:Told = $false }
         $off = $false
     }
+    if ($script:Balloon -and ((Get-Date) - $script:BalloonAt).TotalSeconds -ge 30) { try { $script:Balloon.Dispose() } catch { }; $script:Balloon = $null }
     try { Update-Watcher } catch { Say "update: $($_.Exception.Message)" }     # ends this process when it updated
     Start-Sleep -Seconds 10
 }

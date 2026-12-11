@@ -3,7 +3,9 @@ import asyncio
 import hashlib
 import json
 import re
+import shutil
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -15,7 +17,7 @@ from gateway.auth import middleware
 
 REPO = Path(__file__).resolve().parents[2]
 GGUF = r"C:\models\qwen\Model-Q4_K_M.gguf"
-ANSWER = {"models", "revision", "restart", "downloads", "watcher", "games", "not_games", "look", "need_hardware"}
+ANSWER = {"models", "revision", "restart", "downloads", "watcher", "games", "not_games", "look", "need_hardware", "notify"}
 
 
 def test_a_model_gets_the_defaults_and_keeps_what_was_set():
@@ -328,7 +330,7 @@ def test_the_served_watchers_version_is_read_from_its_version_line(tmp_path):
     assert model_pc.watcher_version("    if ($x) { $Version = '9' }\n") == ""        # only the line that sets it
     assert model_pc.watcher_version("$Version = 'x; calc'\n") == "" and model_pc.watcher_version("") == ""
     served = model_pc.served_watcher()
-    assert served == {"version": "8", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
+    assert served == {"version": "9", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
     f = tmp_path / "w.ps1"
     f.write_bytes(b"# w\r\n$Version = '7'\r\n")
     assert model_pc.served_watcher(f) == {"version": "7", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
@@ -597,7 +599,7 @@ def test_the_api_keeps_the_games_and_asks_the_pc_to_look(tmp_path, monkeypatch):
 def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos():
     """The PowerShell side is not run here (no PowerShell on the server): these hold version 5 to its promises."""
     ps = WATCH.read_text()
-    assert re.search(r"^\$Version\s*=\s*'8'", ps, re.M)
+    assert re.search(r"^\$Version\s*=\s*'9'", ps, re.M)
     find = ps.split("function Find-Games {")[1].split("\n}\n")[0]
     assert "function Find-Game { Find-Games | Select-Object -First 1 }" in ps                  # one rule for both
     assert "$script:Games" in find and "$script:NeverGames" in find and "$GameDirs" in find and "$Extra" in find   # added to, not instead of
@@ -628,9 +630,9 @@ def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos()
     assert not re.search(r"C:\\Users\\(?!<you>)[A-Za-z]", ps)                               # public repo: no real profile
 
 
-def test_the_served_watcher_is_version_8_with_its_own_sha():
+def test_the_served_watcher_is_version_9_with_its_own_sha():
     served = model_pc.served_watcher()
-    assert served["version"] == "8" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
+    assert served["version"] == "9" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
 
 
 def test_riot_games_count_as_games_and_its_launchers_never_do():
@@ -912,7 +914,7 @@ def test_both_watchers_read_the_hardware_and_say_it_rarely():
     for leak in ("SerialNumber", "USERNAME", "MACAddress", "IPAddress", "Win32_BIOS", "ComputerName"):
         assert leak not in hw
     py = (REPO / "infra/gpu-pc/logos-gpu-watch.py").read_text()
-    assert model_pc.watcher_version(py) == "linux.2"
+    assert model_pc.watcher_version(py) == "linux.3"
     assert "mem_info_vram_total" in py and "/proc" in py and "os.statvfs" in py and "HARDWARE_EVERY = 3600" in py
 
 
@@ -985,7 +987,7 @@ def test_until_the_pc_has_said_what_it_has_the_shelf_keeps_its_order_and_compare
     v = model_pc.view(p)
     fits = {c["id"]: c["fit"]["code"] for c in v["catalogue"]}
     assert fits["qwen/qwen3.5-9b"] == "like" and fits["qwen/qwen4-35b-a3b"] == "larger" and [c["id"] for c in v["catalogue"]] == list(model_pc.CATALOGUE)
-    assert v["facts"]["a"] == {"size": 21 * G, "fit": {"code": "unknown", "words": "Not known yet", "needed": v["facts"]["a"]["fit"]["needed"]}}
+    assert v["facts"]["a"] == {"size": 21 * G, "fit": {"code": "unknown", "words": "Not known yet", "needed": v["facts"]["a"]["fit"]["needed"]}, "window_mark": ""}
     # With the hardware: the model on the PC is rated with its own window, and the shelf sorts.
     model_pc.sync({"watcher": "8", "files": [{"path": GGUF, "size": 20 * G}], "hardware": CARD16}, p)
     v = model_pc.view(p)
@@ -1000,7 +1002,7 @@ def test_until_the_pc_has_said_what_it_has_the_shelf_keeps_its_order_and_compare
     fit = model_pc.view(p)["facts"]["a"]["fit"]
     assert fit["code"] == "split" and fit["well"] is True and fit["words"] == "Fits the card, with experts in memory"
     model_pc.sync({"watcher": "8", "files": []}, p)
-    assert model_pc.view(p)["facts"]["a"] == {"size": None, "fit": {"code": "unknown", "words": "Not known yet"}}
+    assert model_pc.view(p)["facts"]["a"] == {"size": None, "fit": {"code": "unknown", "words": "Not known yet"}, "window_mark": ""}
 
 
 def test_a_picture_part_is_asked_for_and_added_under_a_name_of_its_own(tmp_path):
@@ -1214,3 +1216,229 @@ def test_neither_set_up_script_fetches_a_model():
         text = (REPO / "infra/gpu-pc" / name).read_text()
         assert "huggingface" not in text.lower() and "Model files (.gguf) are not downloaded here" in text, name
         assert not re.search(r"\.gguf['\"]?\s*(-OutFile|-o )|resolve/main", text), name
+
+
+# ── the status call, the notice switch and the notices (12 Dec, watcher 9 / linux.3) ──────────────
+
+def test_the_status_call_is_read_only_and_needs_the_token(tmp_path, monkeypatch):
+    role = {"v": "admin"}
+
+    async def flow():
+        app = _app(tmp_path, monkeypatch, role)
+        async with TestClient(TestServer(app)) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            token = (await (await c.post("/api/v2/models/pc/link", headers={"X-CSRF-Token": "t"})).json())["token"]
+            seen = tmp_path / "model-pc-seen.json"
+            assert not seen.exists()
+            before = model_pc.view(tmp_path / "model-pc.json")["heard"]
+            assert (await c.get(model_pc.STATUS_PATH)).status == 404
+            assert (await c.get(model_pc.STATUS_PATH, headers={"Authorization": "Bearer wrong"})).status == 404
+            r = await c.get(model_pc.STATUS_PATH, headers={"Authorization": f"Bearer {token}"})
+            assert r.status == 200
+            got = await r.json()
+            assert got["heard"] is False and got["done"] is False and got["watcher"].startswith("started, but")
+            assert set(got) == {"heard", "done", "pc", "watcher", "model"}
+            assert not seen.exists()                                  # asking never writes what the PC reported
+            assert model_pc.view(tmp_path / "model-pc.json")["heard"] == before
+    asyncio.run(flow())
+
+
+def test_the_status_path_is_open_without_a_session_like_the_sync():
+    assert model_pc.STATUS_PATH in middleware._PUBLIC_PATHS
+
+
+def test_hardware_words():
+    from gateway import model_fit
+    assert model_pc.hardware_words(None) == ""
+    assert model_pc.hardware_words(model_fit.hardware(CARD16)) == "Example Graphics 16 with 16 GB, 64 GB of memory, 400 GB free for models"
+    assert model_pc.hardware_words(model_fit.hardware({"gpus": [{"name": "Example Graphics"}], "memory": 32 * G})) == \
+        "Example Graphics (its memory is not known), 32 GB of memory"
+    assert model_pc.hardware_words(model_fit.hardware(card(0, 8))).startswith("no graphics card, 8 GB of memory")
+
+
+def _words(p):
+    return model_pc.status(p)["model"]
+
+
+def test_the_status_words(tmp_path):
+    from gateway import model_fit
+    mid = "qwen/qwen3.5-9b"
+    name = model_pc.CATALOGUE[mid]["name"]
+    # waiting: linked, nothing said
+    p = tmp_path / "a.json"
+    model_pc.new_token(p, "windows", False)
+    assert _words(p) == "Logos is waiting for the watcher to say what this PC has."
+    assert model_pc.status(p)["done"] is False
+    # the PC has said: a suggestion, and the status is done
+    model_pc.sync({"watcher": "9", "hardware": CARD16}, p)
+    st = model_pc.status(p)
+    assert st["done"] is True and st["heard"] is True and st["watcher"] == "running: Logos has heard from it."
+    assert st["pc"] == "Example Graphics 16 with 16 GB, 64 GB of memory, 400 GB free for models"
+    assert re.fullmatch(r"Logos suggests .+ \(\d+\.\d GB\) for this PC: press Download on the Logos page\.", st["model"]), st["model"]
+    # asked: downloading, paused, no room, done, wrong
+    q = tmp_path / "b.json"
+    model_pc.new_token(q)
+    model_pc.ask_download(mid, q)
+    c = model_pc.CATALOGUE[mid]
+    parts = [c["model"]] + ([c["mmproj"]] if c.get("mmproj") else [])
+    def report(state, got=3 * G // 2, game=""):
+        files = [model_pc._saved(f) for f in parts]
+        model_pc.sync({"watcher": "9", "hardware": CARD16, "paused_for": game,
+                       "downloads": [{"file": f, "got": got, "state": state} for f in files]}, q)
+        return _words(q)
+    size = f"{sum(f['size'] for f in parts) / G:.1f} GB"
+    assert re.fullmatch(rf"Logos chose {name} \({size}\) for this PC\. It is downloading now: \d\.\d of {size}\.", report("downloading"))
+    assert report("paused", game="examplegame") == f"Logos chose {name} ({size}) for this PC. It waits while examplegame runs."
+    assert report("no room") == f"Logos chose {name} ({size}), but the disk has no room for it."
+    assert report("wrong size") == f"Logos chose {name}, but its download went wrong: see the Logos page."
+    # a model already there
+    r = tmp_path / "c.json"
+    model_pc.new_token(r)
+    model_pc.put_model({"id": "example/model", "model": GGUF}, r)
+    assert _words(r) == "Logos already has a model for this PC: example/model."
+    # nothing fits, and a card whose memory is not known
+    n = tmp_path / "d.json"
+    model_pc.new_token(n)
+    model_pc.sync({"watcher": "9", "hardware": card(0, 4)}, n)
+    assert _words(n) == "None of the models Logos offers fits this PC: find one on the Logos page."
+    f = tmp_path / "e.json"
+    model_pc.new_token(f)
+    model_pc.sync({"watcher": "9", "hardware": {"gpus": [{"name": "Example Graphics"}], "memory": 32 * G}}, f)
+    assert _words(f).startswith("Logos could not tell what this PC has, so it suggests the smallest: ")
+    # control characters in a name never reach the answer
+    assert "\n" not in model_pc._words("a\nb\x07c") and len(model_pc._words("x" * 500)) == 200
+
+
+def test_the_notice_switch_reaches_the_watcher_and_restarts_nothing(tmp_path, monkeypatch):
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p)
+    model_pc.put_model({"id": "a", "model": GGUF}, p)
+    assert model_pc.sync({"watcher": "9"}, p)["notify"] is True and model_pc.view(p)["notify"] is True
+    rev = model_pc.sync({"watcher": "9"}, p)["revision"]
+    model_pc.set_notify(False, p)
+    got = model_pc.sync({"watcher": "9"}, p)
+    assert got["notify"] is False and got["revision"] == rev and got["restart"] == 0     # nothing is rewritten or restarted
+    assert model_pc.view(p)["notify"] is False and model_pc.view(p)["models"][0]["id"] == "a"
+    model_pc.set_notify(True, p)
+    assert model_pc.sync({"watcher": "9"}, p)["notify"] is True
+    # Why a notice failed: kept without control characters, cut to 160.
+    model_pc.sync({"watcher": "9", "notice_error": "no\nway\x07" + "x" * 300}, p)
+    err = model_pc.view(p)["notice_error"]
+    assert err.startswith("noway") and len(err) == 160 and "\n" not in err
+    role = {"v": "admin"}
+
+    async def flow():
+        async with TestClient(TestServer(_app(tmp_path / "x", monkeypatch, role))) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            h = {"X-CSRF-Token": "t"}
+            await c.post("/api/v2/models/pc/link", headers=h)
+            r = await c.post("/api/v2/models/pc/notify", json={"on": "no"}, headers=h)
+            assert r.status == 400 and (await r.json())["error"] == "On or off."
+            assert (await c.post("/api/v2/models/pc/notify", headers=h)).status == 400
+            r = await c.post("/api/v2/models/pc/notify", json={"on": False}, headers=h)
+            assert r.status == 200 and (await r.json())["notify"] is False
+            assert (await (await c.post("/api/v2/models/pc/notify", json={"on": True}, headers=h)).json())["notify"] is True
+            role["v"] = "user"
+            assert (await c.post("/api/v2/models/pc/notify", json={"on": False}, headers=h)).status == 403
+    (tmp_path / "x").mkdir()
+    asyncio.run(flow())
+
+
+def test_the_watcher_shows_notices_only_on_changes_and_never_waits():
+    ps = WATCH.read_text()
+    shown = ps.split("function Show-Notice")[1].split("\n}\n")[0]
+    for need in ("ContentType = WindowsRuntime", "SessionId -eq 0", "SecurityElement]::Escape", "ShowBalloonTip"):
+        assert need in shown, need
+    assert "Start-Sleep" not in shown
+    loop = ps.split("while ($true) {")[1]
+    assert loop.index("Show-Notice 'The model is paused'") > loop.index('Stop-Model "$($game.Name) is running"')
+    assert "$off -and $script:Told -and $started" in loop and "$started = Start-Model" in loop
+    sync = ps.split("function Sync-Logos")[1].split("\n}\n")[0]
+    assert "$want.notify -ne $false" in sync and "notice_error = [string]$script:NoticeError" in sync
+
+
+@pytest.mark.parametrize("name", ["logos-gpu-watch.ps1", "logos-pc-setup.ps1"])
+def test_the_powershell_files_are_ascii_outside_comments(name):
+    """Windows PowerShell 5.1 reads a file without a byte order mark as ANSI: a stray character in a string arrives garbled."""
+    for n, line in enumerate((WATCH.parent / name).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip().startswith("#"):
+            assert line.isascii(), f"{name}:{n}: {line!r}"
+
+
+def test_the_setup_summary():
+    setup = (WATCH.parent / "logos-pc-setup.ps1").read_text()
+    for need in ("/api/v2/model-pc/status", "What was installed", "This PC has:", "The watcher:", "The model:",
+                 "Next: go back to the Logos page"):
+        assert need in setup, need
+    poll = setup.split("function Get-Status {")[1].split("\n}\n")[0]
+    assert "/api/v2/model-pc/status" in poll and "catch { return $null }" in poll
+    assert "config.yaml" not in setup.split("param(")[1]
+
+
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="no PowerShell here")
+@pytest.mark.parametrize("name", ["logos-gpu-watch.ps1", "logos-pc-setup.ps1"])
+def test_both_ps1_files_parse(name):
+    code = ("$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$null,[ref]$e); "
+            "if ($e.Count) { $e[0].Message; exit 1 }")
+    r = subprocess.run(["pwsh", "-NoProfile", "-Command", code, str(WATCH.parent / name)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+# ── the window the household's agents need (11 Dec) ─────────────────────────
+
+def _need(fixed=50_000):
+    from gateway import model_fit
+    return {**model_fit.window_need(fixed), "agent": "gary"}
+
+
+def test_a_shelf_with_a_need_marks_the_small_windows_and_puts_them_after_the_rest():
+    need = _need()
+    rows = model_pc.shelf({}, {"hardware": {"gpus": [{"name": "x", "memory": 24 * G}], "memory": 64 * G, "disk_free": 900 * G, "threads": 8}}, need)
+    assert {r["id"]: r["window_mark"] for r in rows} == {r["id"]: ("small" if r["window"] < need["window_min"] else "ok" if r["window"] >= need["window_comfortable"] else "tight") for r in rows}
+    marks = [r["window_mark"] == "small" for r in rows]
+    assert marks == sorted(marks)                                       # none too small comes after one that is
+    assert any(marks) is False or marks[-1] is True
+    assert all(r["window_mark"] == "" for r in model_pc.shelf({}, {}))      # no figure: no mark, the order kept
+
+
+def test_the_pcs_own_models_are_marked_and_a_view_without_a_need_is_as_before(tmp_path):
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p)
+    model_pc.set_models([{"id": "a", "model": GGUF, "window": 65536}, {"id": "b", "model": GGUF.replace("Model", "Other"), "window": 135168}], p)
+    plain = model_pc.view(p)
+    assert plain["need"] is None and {f["window_mark"] for f in plain["facts"].values()} == {""}
+    v = model_pc.view(p, None, _need())
+    assert v["need"]["window_min"] == _need()["window_min"] and v["need"]["agent"] == "gary"
+    assert (v["facts"]["a"]["window_mark"], v["facts"]["b"]["window_mark"]) == ("small", "ok")
+    assert {c["id"] for c in v["catalogue"]} == {c["id"] for c in plain["catalogue"]}
+
+
+def test_a_found_file_is_rated_and_added_with_the_window_the_agents_need(tmp_path):
+    from gateway import model_browse
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p)
+    found = {"repo": "someone/model-GGUF", "models": [{"file": "m-Q4_K_M.gguf", "size": 4 * G, "quant": "Q4_K_M"}]}
+    need = _need(54_000)
+    plain = model_pc.rated_files(json.loads(json.dumps(found)), model_pc.load(p), model_pc.load(model_pc.seen_path(p)))
+    raised = model_pc.rated_files(json.loads(json.dumps(found)), model_pc.load(p), model_pc.load(model_pc.seen_path(p)), {**need, "window_min": 200_000})
+    assert "raised" not in plain and raised["raised"] is True and raised["window"] == 200_000
+    mid = model_pc.add_found(found, "m-Q4_K_M.gguf", False, p, {**need, "window_min": 200_000})
+    assert model_pc.load(p)["found"][mid]["settings"]["window"] == 200_000
+    other = model_pc.add_found({**found, "repo": "someone/other-GGUF"}, "m-Q4_K_M.gguf", False, p)
+    assert model_pc.load(p)["found"][other]["settings"]["window"] == 135168
+
+
+def test_the_first_download_is_one_whose_window_is_big_enough(tmp_path):
+    from gateway import model_fit
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p, "windows", True)
+    hw = {"gpus": [{"name": "x", "memory": 24 * G}], "memory": 64 * G, "disk_free": 900 * G, "threads": 8}
+    ids = [r["id"] for r in model_pc.shelf({}, {"hardware": hw})]
+    big = model_fit.window_need(50_000)
+    none_fit = {**big, "window_min": 10 ** 7, "window_comfortable": 10 ** 7}
+    out = model_pc.first_offer(model_pc.load(p), {"hardware": hw, "first_at": 100, "at": 100}, 100, none_fit)
+    assert out["state"] == "ready" and out["small"] is True and out["id"] in ids
+    out = model_pc.first_offer(model_pc.load(p), {"hardware": hw, "first_at": 100, "at": 100}, 100, big)
+    assert out["state"] == "ready" and "small" not in out
+    model_pc.sync({"watcher": "8", "hardware": hw, "files": []}, p, big)
+    assert model_pc.load(p)["downloads"] == [out["id"]]

@@ -20,6 +20,10 @@
 # machine has (version linux.2): the graphics cards' names and memory, the system memory, the free space where
 # models are kept and the number of processor threads. Read from nvidia-smi or /sys and /proc; nothing is
 # measured and no model is loaded for it.
+# Notices (version linux.3): when the model stops for a program, and when it comes back, this computer shows a
+# short notice through notify-send (on the desktop session's bus), where there is one. Only when the model was
+# running, only when it came back after such a stop, and not when Logos' switch (Models > Pause the model) is
+# off. A notice that could not be shown is told to Logos (notice_error) and appears on its page.
 #
 # What Logos can and cannot do here. Logos sends settings (a model file, a window, a thinking level...),
 # never a command. This script builds llama-server's command line itself, only from those fields, only for
@@ -69,7 +73,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = 'linux.2'                    # told to Logos, so the Models page can say the script is old
+VERSION = 'linux.3'                    # told to Logos, so the Models page can say the script is old
 LISTEN = '0.0.0.0:8080'
 QUIET_FOR = 120                        # seconds with nothing to pause for before the model comes back
 EVERY = 10                             # seconds between two looks
@@ -89,6 +93,10 @@ if isinstance(_test, dict) and _test:
     QUIET_FOR = float(_test.get('quiet') or QUIET_FOR)
     RESERVE = int(_test.get('reserve') or RESERVE)
     RETRY_AFTER = float(_test.get('retry') or RETRY_AFTER)
+# The program that shows a notice. In test mode there is none unless a test names a stand-in, so the suite never
+# shows a real notice on a desktop.
+NOTIFY_SEND = (str(_test.get('notify') or '') if isinstance(_test, dict) and _test else (shutil.which('notify-send') or ''))
+NOTICE_WHERE = 'Change what pauses it in Logos: Models > Pause the model.'
 
 HOME = os.path.expanduser('~')
 DIR = os.path.realpath(os.environ.get('LOGOS_LLAMA_DIR') or os.path.join(HOME, 'llama'))
@@ -135,6 +143,8 @@ looked, look_next, looked_at = -1, False, 0.0
 update_tried = 0.0
 files_found, files_at = [], 0.0
 build_seen = ('', None)                # the build string, and the llama-server file it was read from
+notify, notice_error, told = True, '', False   # notices on this computer (Logos' switch; why one failed; one was shown for a stop)
+notice_missing = False                 # notify-send was found missing (said once in the log)
 hardware_sent = 0.0                    # when Logos last took what this computer has (told at start and hourly)
 HARDWARE_EVERY = 3600
 
@@ -296,9 +306,50 @@ def collect():                         # programs this script started that have 
         pass
 
 
+def notice(title, text):
+    """A short notice on this computer's desktop. Never raises, never waits more than a few seconds."""
+    global notice_error, notice_missing
+    try:
+        if not notify:
+            return
+        if not NOTIFY_SEND and _test:
+            return                                      # tests: no stand-in named, nothing is shown
+        program = NOTIFY_SEND if (NOTIFY_SEND and os.path.isfile(NOTIFY_SEND)) else ''
+        if not program:
+            notice_error = 'notify-send is not installed'
+            if not notice_missing:
+                notice_missing = True
+                say('notice: notify-send is not installed')
+            return
+        notice_missing = False
+        env = dict(os.environ)
+        bus = '/run/user/%d/bus' % os.getuid()
+        if not env.get('DBUS_SESSION_BUS_ADDRESS') and os.path.exists(bus):
+            env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=' + bus
+        if not env.get('DBUS_SESSION_BUS_ADDRESS'):
+            notice_error = 'no desktop session to show notices on'
+            return
+        said = '%s %s' % (text, NOTICE_WHERE)
+        ok = False
+        for cmd in ([program, '--app-name=Logos', title, said], [program, title, said]):
+            done = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=5, env=env)
+            if done.returncode == 0:
+                ok = True
+                break
+        if ok:
+            notice_error = ''
+        else:
+            notice_error = 'notify-send did not show the notice'
+            say('notice: %s' % notice_error)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        notice_error = ('notify-send: %s' % e)[:150]
+
+
 def start_model(procs):
+    """True when it started llama-swap."""
     if model_pids(procs, (SWAP,)) or not os.path.isfile(CONFIG) or not os.path.isfile(SWAP):
-        return
+        return False
     env = dict(os.environ)
     env['LD_LIBRARY_PATH'] = LLAMA + (':' + env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
     try:
@@ -306,8 +357,10 @@ def start_model(procs):
             subprocess.Popen([SWAP, '--config', CONFIG, '--listen', LISTEN, '-watch-config'], cwd=DIR, env=env,
                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         say('model on (llama-swap started)')
+        return True
     except OSError as e:
         say('llama-swap could not be started: %s' % e)
+        return False
 
 
 def stop_model(why):
@@ -730,7 +783,7 @@ def update_watcher():
 
 def sync_logos(game, procs):
     """Asks Logos; writes config.yaml when its settings changed. Returns True when llama-swap must restart."""
-    global served, logos_url, games, never_games, looked, look_next, looked_at, sync_error, unreached, hardware_sent
+    global served, logos_url, games, never_games, looked, look_next, looked_at, sync_error, unreached, hardware_sent, notify
     served = None                                       # only an answer from Logos, this round, can ask for an update
     link = read_json(LINK_FILE)
     if not link or not link.get('url') or not link.get('token'):
@@ -745,7 +798,7 @@ def sync_logos(game, procs):
             pass
     fields = {'watcher': VERSION, 'applied': applied, 'restart': max(restart, 0), 'game': game,
               'running': bool(model_pids(procs, (SWAP,))), 'files': find_files(), 'downloads': downloads,
-              'error': sync_error, 'update_error': update_error, 'paused_for': paused_for,
+              'error': sync_error, 'update_error': update_error, 'paused_for': paused_for, 'notice_error': notice_error,
               # Only a Linux watcher says these: the folder downloads go to (Logos cannot know this account's
               # home), and the llama.cpp build.
               'models_dir': MODELS_DIR, 'build': build()}
@@ -779,6 +832,7 @@ def sync_logos(game, procs):
         say('Logos reached again')
         unreached = False
     served, logos_url = want.get('watcher'), url
+    notify = want.get('notify') is not False            # a missing field means on; kept while Logos cannot be reached
     if tell_hardware:
         hardware_sent = time.time()                     # Logos took it: not again for an hour...
     elif want.get('need_hardware') is True:
@@ -834,7 +888,7 @@ def sync_logos(game, procs):
 
 
 def main():
-    global paused_for
+    global paused_for, told
     os.makedirs(DIR, exist_ok=True)
     try:
         if os.path.getsize(LOG) > 5 * 2 ** 20:
@@ -879,14 +933,23 @@ def main():
             say('sync failed: %s' % e)
         if game:
             if not off:
+                was = bool(model_pids(procs, (SWAP,)))
                 stop_model('%s is running' % game)
                 off = True
+                if was:
+                    notice('The model is paused', '%s is running, so the model stopped to free the graphics card. '
+                           'It comes back %d minutes after it closes.' % (game, int(QUIET_FOR / 60)))
+                    told = True
         elif time.time() - last_game >= QUIET_FOR:
             if restart:
                 stop_model('restarting with the settings from Logos')
                 time.sleep(1)
                 procs = processes()
-            start_model(procs)                          # after a pause, at start, after a restart, or if it was closed
+            started = start_model(procs)                # after a pause, at start, after a restart, or if it was closed
+            if off and told and started:
+                notice('The model is back', 'Nothing has needed the graphics card for %d minutes.' % int(QUIET_FOR / 60))
+            if off:
+                told = False
             off = False
         try:
             update_watcher()                            # becomes the new watcher when it updated

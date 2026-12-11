@@ -36,6 +36,12 @@ changed or restarted from Logos (Models page, or ``scripts/logos-models pc``) an
   asked for, until its watcher has said what it has; then the one of the shelf that fits it best (``first_offer``).
   When the link was made with "also download", that one is asked for in the call that brought the report
   (``_first_download``). A PC that has not said after ``model_fit.FIRST_WAIT`` seconds is offered the smallest.
+- **Notices on the PC, and the closing summary** (11/12 Dec, watcher 9 / linux.3). When the model stops for a game
+  and when it comes back, the watcher shows a short notice on the PC, unless the switch kept here (``notify``, on
+  unless set off: ``set_notify``) says not; a notice it could not show is reported (``notice_error``) and shown on
+  the page. The switch is not part of ``revision``: changing it never rewrites ``config.yaml`` or restarts
+  llama-swap. The set-up scripts end by asking ``STATUS_PATH`` (token checked, read only: it never writes the seen
+  file) for a summary of what Logos knows about the PC and which model it chose (``status``).
 """
 from __future__ import annotations
 
@@ -55,6 +61,8 @@ from gateway.auth import rbac
 
 CONFIG_FILE = "model-pc.json"
 SYNC_PATH = "/api/v2/model-pc/sync"
+STATUS_PATH = "/api/v2/model-pc/status"
+_CTRL = re.compile(r"[\x00-\x1f\x7f]")
 QUIET_AFTER = 45                       # seconds without a call from the watcher before the PC counts as quiet
 MAX_MODELS, MAX_FILES = 24, 400
 
@@ -394,10 +402,12 @@ def catalogue(conf: Optional[Mapping[str, Any]] = None) -> Dict[str, Dict[str, A
     return {**(found if isinstance(found, dict) else {}), **CATALOGUE}
 
 
-def add_found(found: Mapping[str, Any], file: str, picture: bool = True, path: Optional[Path] = None) -> str:
+def add_found(found: Mapping[str, Any], file: str, picture: bool = True, path: Optional[Path] = None,
+              need: Optional[Mapping[str, Any]] = None) -> str:
     """Ask the PC for a model found on huggingface.co (gateway/model_browse.py ``files``): one of the project's model
     files, with its picture part when it has one and ``picture`` is true. Its sizes are the ones Logos read from
-    huggingface.co itself; its settings start as those of the first model on the PC. Returns its id."""
+    huggingface.co itself; its settings start as those of the first model on the PC, with the window raised to what the
+    household's agents need (``need``: model_fit.window_need) when that is more. Returns its id."""
     from gateway import model_browse
     conf = load(path)
     if not conf.get("hash"):
@@ -411,6 +421,8 @@ def add_found(found: Mapping[str, Any], file: str, picture: bool = True, path: O
     pic = model_browse.picture_for(found) if picture else None
     base = next(iter(conf.get("models") or []), None) or CATALOGUE["qwen/qwen4-35b-a3b"]["settings"]
     settings = {k: base.get(k) for k in ("window", "parallel", "gpu_layers", "n_cpu_moe", "kv_cache", "thinking") if k in base}
+    if need and int(need.get("window_min") or 0) > int(settings.get("window") or 0):
+        settings["window"] = int(need["window_min"])
     kept_as = model_browse.picture_name(str(found["repo"]), pic["file"]) if pic else ""
     entry = {"name": file[:-5], "note": f"{m.get('quant') or 'GGUF'}, from {found['repo']}.", "repo": str(found["repo"]),
              "model": {"file": file, "size": int(m["size"])}, "settings": settings,
@@ -605,6 +617,14 @@ def remove_model(model_id: str, path: Optional[Path] = None) -> Dict[str, Any]:
     return set_models([m for m in conf.get("models") or [] if m.get("id") != model_id], path)
 
 
+def set_notify(on: bool, path: Optional[Path] = None) -> Dict[str, Any]:
+    """Whether the watcher shows notices on the PC. Not part of ``revision``: nothing restarts."""
+    conf = load(path)
+    conf["notify"] = bool(on)
+    save(conf, path)
+    return conf
+
+
 def ask_restart(path: Optional[Path] = None) -> int:
     conf = load(path)
     conf["restart"] = int(conf.get("restart") or 0) + 1
@@ -688,6 +708,8 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
             "paused_for": str(body.get("paused_for") or "")[:80],
             "error": str(body.get("error") or "")[:300], "watcher": str(body.get("watcher") or "")[:20],
             "update_error": str(body.get("update_error") or "")[:300],
+            # Why the PC could not show a notice (watcher 9 / linux.3), shown on the page.
+            "notice_error": _CTRL.sub("", str(body.get("notice_error") or ""))[:160],
             # A Linux watcher: the folder its downloads go to (checked; '' from a Windows one, whose folder is fixed).
             "models_dir": _linux_dir(body.get("models_dir")),
             # The llama.cpp build the PC runs, when its watcher says (the testing ground keeps it with each night).
@@ -697,8 +719,9 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
             "hardware": model_fit.hardware(body.get("hardware")) if "hardware" in body else None}
 
 
-def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
-    """The watcher's call: keep what it reported, answer what the PC should run."""
+def sync(body: Mapping[str, Any], path: Optional[Path] = None, need: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """The watcher's call: keep what it reported, answer what the PC should run. ``need``: the window the household's
+    agents need (model_fit.window_need), for the first download."""
     conf = load(path)
     report = _report(body if isinstance(body, Mapping) else {})
     served = served_for(pc_os(conf, report))            # the Python watcher's version and hash for a Linux PC
@@ -735,7 +758,7 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
     save(report, seen_path(path))   # its own file: a call never writes over a change
     conf = _finish_downloads(conf, report, path)
     if conf.get("first"):
-        conf = _first_download(conf, report, path)
+        conf = _first_download(conf, report, path, need)
     # "watcher" is a version and a hash, never script text: the file itself is only ever the repo's, fetched
     # by the watcher from SCRIPT_PATHS and checked against this hash.
     return {"models": conf.get("models") or [], "revision": revision(conf), "restart": int(conf.get("restart") or 0),
@@ -746,7 +769,9 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
             "look": int(conf.get("look") or 0),
             # Watcher 8 / linux.2: Logos does not know what the machine has (a new link, or a watcher that was
             # older when it started): say it on the next call instead of within the hour.
-            "need_hardware": report["hardware"] is None}
+            "need_hardware": report["hardware"] is None,
+            # Watcher 9 / linux.3: show a notice on the PC when the model stops for a game and comes back (on unless set off).
+            "notify": conf.get("notify") is not False}
 
 
 def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path]) -> Dict[str, Any]:
@@ -773,24 +798,27 @@ def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Opt
     return conf
 
 
-def first_offer(conf: Mapping[str, Any], seen: Mapping[str, Any], now: float) -> Optional[Dict[str, Any]]:
+def first_offer(conf: Mapping[str, Any], seen: Mapping[str, Any], now: float,
+                need: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The first model of a newly linked PC: None once it has a model or one is asked for (or it is not linked), else
     {state, id, wanted} (``model_fit.first_offer``): 'waiting' until the PC has said what it has, then 'ready' with
     the shelf's best fit for it; 'fallback' with the smallest when it has not said FIRST_WAIT seconds after its first
-    call since it was linked. ``wanted``: the link asked for that model to be downloaded too."""
+    call since it was linked. ``wanted``: the link asked for that model to be downloaded too. ``need``: the window the
+    agents need: an entry whose window is big enough comes first, and ``small`` says when none is."""
     if not conf.get("hash") or conf.get("models") or conf.get("downloads"):
         return None
     first_at, since = seen.get("first_at"), conf.get("since") if isinstance(conf.get("since"), int) else 0
     waited = now - first_at if isinstance(first_at, int) and first_at >= since else None
-    out = model_fit.first_offer(shelf(conf, seen), model_fit.hardware(seen.get("hardware")) is not None, waited)
+    out = model_fit.first_offer(shelf(conf, seen, need), model_fit.hardware(seen.get("hardware")) is not None, waited)
     return {**out, "wanted": bool(conf.get("first"))}
 
 
-def _first_download(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path]) -> Dict[str, Any]:
+def _first_download(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path],
+                    need: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The link asked for the first model to be downloaded too: once the PC has said what it has, the one that fits
     it best is asked for (in the answer to this same call). Never before, and never a guess: a PC that does not
     say is offered the smallest on the page, and the person chooses. Asked once: choosing a model ends it."""
-    offer = first_offer(conf, report, report["at"])
+    offer = first_offer(conf, report, report["at"], need)
     if offer and offer["state"] in ("waiting", "fallback"):
         return conf
     conf = load(path)
@@ -807,7 +835,7 @@ def _here(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> List[int]:
     return sorted(int(f.get("size") or 0) for f in seen.get("files") or [] if str(f.get("path") or "").lower() in named)
 
 
-def model_facts(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
+def model_facts(conf: Mapping[str, Any], seen: Mapping[str, Any], need: Optional[Mapping[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
     """For each model on the PC's list: the size of its files as the PC reported them (None when it did not list
     them) and how it fits the machine with the window it has (gateway/model_fit.py)."""
     sizes = {str(f.get("path") or "").lower(): int(f.get("size") or 0) for f in seen.get("files") or [] if isinstance(f, Mapping)}
@@ -820,7 +848,8 @@ def model_facts(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> Dict[str, D
                                  kv=(cat.get(str(m.get("id"))) or {}).get("kv"), experts=m.get("n_cpu_moe") is not None)
         else:
             fit = {"code": "unknown", "words": model_fit.WORDS["unknown"]}
-        out[str(m.get("id"))] = {"size": size + (picture or 0) if size else None, "fit": fit}
+        out[str(m.get("id"))] = {"size": size + (picture or 0) if size else None, "fit": fit,
+                                 "window_mark": model_fit.window_mark(int(m.get("window") or 0), need)}
     return out
 
 
@@ -846,7 +875,8 @@ def settings_for(c: Mapping[str, Any], hw: Optional[Mapping[str, Any]]) -> Dict[
     return s
 
 
-def shelf_entry(mid: str, c: Mapping[str, Any], conf: Mapping[str, Any], seen: Mapping[str, Any]) -> Dict[str, Any]:
+def shelf_entry(mid: str, c: Mapping[str, Any], conf: Mapping[str, Any], seen: Mapping[str, Any],
+                need: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One model on offer, with the facts its card shows and how it fits this PC with the window it is added with."""
     size = int(c["model"]["size"])
     picture = int(c["mmproj"]["size"]) if c.get("mmproj") else 0
@@ -857,26 +887,33 @@ def shelf_entry(mid: str, c: Mapping[str, Any], conf: Mapping[str, Any], seen: M
     return {"id": mid, "name": c["name"], "note": c["note"], "size": size + picture,
             "have": any(m.get("id") == mid for m in conf.get("models") or []),
             "repo": c["repo"], "quant": c.get("quant") or "", "window": int(s.get("window") or 0), "sees_photos": bool(picture),
-            "tier": c.get("tier"), "for": [*c.get("for", ()), *(["photos"] if picture else [])], "fit": fit}
+            "tier": c.get("tier"), "for": [*c.get("for", ()), *(["photos"] if picture else [])], "fit": fit,
+            "window_mark": model_fit.window_mark(int(s.get("window") or 0), need)}
 
 
-def shelf(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> List[Dict[str, Any]]:
+def shelf(conf: Mapping[str, Any], seen: Mapping[str, Any], need: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     """Logos's own models on offer. Once the PC has said what it has: what fits its graphics card, and the mixtures
     of experts it runs with their experts in memory, first (the largest first), then what runs partly on the
-    processor, and what is too large last. Until then, in the order kept here."""
-    rows = [shelf_entry(k, c, conf, seen) for k, c in CATALOGUE.items()]
+    processor, and what is too large last. Until then, in the order kept here. With ``need`` (the window the household's
+    agents need), an entry whose window is too small for them goes after the rest."""
+    rows = [shelf_entry(k, c, conf, seen, need) for k, c in CATALOGUE.items()]
     if model_fit.hardware(seen.get("hardware")) is None:
         return rows
     order = {r["id"]: i for i, r in enumerate(rows)}
-    return sorted(rows, key=lambda r: model_fit.sort_key(r["fit"], order[r["id"]]))
+    return sorted(rows, key=lambda r: (r.get("window_mark") == "small", model_fit.sort_key(r["fit"], order[r["id"]])))
 
 
-def rated_files(found: Dict[str, Any], conf: Mapping[str, Any], seen: Mapping[str, Any]) -> Dict[str, Any]:
+def rated_files(found: Dict[str, Any], conf: Mapping[str, Any], seen: Mapping[str, Any],
+                need: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """A project's files (gateway/model_browse.py ``files``) with how each fits this PC, and which two or three to
-    offer first. The window is the one the model would be added with: that of the first model on the PC."""
+    offer first. The window is the one the model would be added with: that of the first model on the PC, or what the
+    household's agents need (``need``) when that is more (``raised``)."""
     from gateway import model_browse
     base = next(iter(conf.get("models") or []), None) or CATALOGUE["qwen/qwen4-35b-a3b"]["settings"]
     window, kv_cache = int(base.get("window") or 135168), str(base.get("kv_cache") or "q8_0")
+    raised = bool(need) and int(need.get("window_min") or 0) > window
+    if raised:
+        window = int(need["window_min"])
     pic = model_browse.picture_for(found)
     picture = int(pic["size"]) if pic else 0
     hw, here = model_fit.hardware(seen.get("hardware")), _here(conf, seen)
@@ -885,11 +922,12 @@ def rated_files(found: Dict[str, Any], conf: Mapping[str, Any], seen: Mapping[st
     first = model_fit.recommend(found.get("models") or [], lambda m: m["fit"])
     for m in found.get("models") or []:
         m["recommended"] = m["file"] in first
-    return {**found, "window": window, "picture_size": picture, "here": here}
+    return {**found, "window": window, "picture_size": picture, "here": here, **({"raised": True} if raised else {})}
 
 
-def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, Any]:
-    """For the Models page and the command line: never the token or its hash."""
+def view(path: Optional[Path] = None, now: Optional[float] = None, need: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """For the Models page and the command line: never the token or its hash. ``need``: the window the household's
+    agents need (model_fit.window_need, with whose it is), which marks what is too small for them."""
     conf = load(path)
     seen = load(seen_path(path))
     now = time.time() if now is None else now
@@ -906,6 +944,7 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
             "files": seen.get("files") or [], "watcher": seen.get("watcher") or "",
             "watcher_served": served, "watcher_state": _watcher_state(seen, served, heard, now),
             "watcher_error": seen.get("update_error") or "",
+            "notify": conf.get("notify") is not False, "notice_error": seen.get("notice_error") or "",
             "downloads": [_download_view(d, {x["file"]: x for x in seen.get("downloads") or []}, str(seen.get("paused_for") or ""),
                                          catalogue(conf))
                           for d in conf.get("downloads") or [] if d in catalogue(conf)],
@@ -914,14 +953,96 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
             "running_games": seen.get("running_games") or [], "seen_games": seen.get("seen_games") or [],
             "look": int(conf.get("look") or 0),
             "hardware": model_fit.hardware(seen.get("hardware")), "hardware_at": seen.get("hardware_at"),
-            "facts": model_facts(conf, seen),
-            "catalogue": shelf(conf, seen),
+            "facts": model_facts(conf, seen, need),
+            "catalogue": shelf(conf, seen, need),
+            "need": dict(need) if need else None,
             # The first model of a newly linked PC (11 Dec): waits for what the PC has, then the best fit.
-            "first": first_offer(conf, seen, now),
+            "first": first_offer(conf, seen, now, need),
             "choices": {"thinking": list(THINKING), "kv_cache": list(KV_CACHE)}}
 
 
+# ── the summary the set-up scripts print ─────────────────────────────────────────────────────
+
+def _words(v: Any) -> str:
+    return " ".join(_CTRL.sub("", str(v)).split())[:200]
+
+
+def _gb(n: Any) -> str:
+    return f"{int(n or 0) / 2 ** 30:.1f} GB"
+
+
+def hardware_words(hw: Optional[Mapping[str, Any]]) -> str:
+    """What the PC has, in one line (the page's ``hardwareWords``); '' until it has said."""
+    if not hw:
+        return ""
+    gpus = hw.get("gpus") or []
+    cards = [f"{g['name']} with {round(g['memory'] / 2 ** 30)} GB" if g.get("memory") else f"{g['name']} (its memory is not known)"
+             for g in gpus]
+    parts = cards or ["no graphics card"]
+    if hw.get("memory"):
+        parts.append(f"{round(hw['memory'] / 2 ** 30)} GB of memory")
+    if hw.get("disk_free") is not None:
+        parts.append(f"{round(hw['disk_free'] / 2 ** 30)} GB free for models")
+    return ", ".join(parts)
+
+
+def _model_sentence(v: Mapping[str, Any], conf: Mapping[str, Any]) -> str:
+    cat = catalogue(conf)
+    name = lambda i: str((cat.get(i) or {}).get("name") or i)
+    if v.get("models"):
+        return "Logos already has a model for this PC: " + ", ".join(str(m.get("name") or m.get("id")) for m in v["models"]) + "."
+    rows = {r["id"]: r for r in v.get("catalogue") or []}
+    if v.get("downloads"):
+        d = v["downloads"][0]
+        n, size = name(d["id"]), _gb(d.get("size"))
+        st = d.get("state")
+        if st in ("downloading", "asked"):
+            return f"Logos chose {n} ({size}) for this PC. It is downloading now: {d.get('got', 0) / 2 ** 30:.1f} of {size}."
+        if st == "paused":
+            return f"Logos chose {n} ({size}) for this PC. It waits while {d.get('game') or 'a game'} runs."
+        if st == "no room":
+            return f"Logos chose {n} ({size}), but the disk has no room for it."
+        if st == "done":
+            return f"Logos chose {n}: it is downloaded, and Logos is adding it."
+        return f"Logos chose {n}, but its download went wrong: see the Logos page."
+    first = v.get("first")
+    if first:
+        st = first.get("state")
+        if st == "ready":
+            r = rows.get(first.get("id")) or {}
+            return f"Logos suggests {name(first.get('id'))} ({_gb(r.get('size'))}) for this PC: press Download on the Logos page."
+        if st == "waiting":
+            return "Logos is waiting for the watcher to say what this PC has."
+        if st == "none":
+            return "None of the models Logos offers fits this PC: find one on the Logos page."
+        if st == "fallback":
+            return f"Logos could not tell what this PC has, so it suggests the smallest: {name(first.get('id'))}."
+    return ""
+
+
+def status(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, Any]:
+    """For the set-up scripts' closing summary: whether the watcher has called, what the PC has and which model Logos
+    chose. Words only, cut and free of control characters. Reads, never writes."""
+    v = view(path, now)
+    conf = load(path)
+    heard = bool(v["heard"])
+    first = v.get("first")
+    return {"heard": heard, "done": heard and not (first and first.get("state") == "waiting"),
+            "pc": _words(hardware_words(v.get("hardware"))),
+            "watcher": "running: Logos has heard from it." if heard else "started, but Logos has not heard from it yet.",
+            "model": _words(_model_sentence(v, conf))}
+
+
 # ── the HTTP side ────────────────────────────────────────────────────────────────────────────
+
+async def _need(request: Any) -> Optional[Dict[str, Any]]:
+    """The window the household's agents need (gateway/model_stats.py household_need), None when not known. Never fails."""
+    try:
+        from gateway import model_stats
+        return await model_stats.household_need(request.app)
+    except Exception:
+        return None
+
 
 async def handle_sync(request: Any) -> Any:
     """POST /api/v2/model-pc/sync — the watcher on the model PC. Its own token; anything else: 404."""
@@ -933,14 +1054,26 @@ async def handle_sync(request: Any) -> Any:
         body = await request.json()
     except ValueError:
         body = {}
-    return web.json_response(await asyncio.to_thread(sync, body if isinstance(body, dict) else {}, path))
+    need = await _need(request)
+    return web.json_response(await asyncio.to_thread(sync, body if isinstance(body, dict) else {}, path, need))
+
+
+async def handle_status(request: Any) -> Any:
+    """GET /api/v2/model-pc/status — what the set-up scripts print at the end. The PC's own token; anything else: 404.
+    Read only: it never saves anything."""
+    from aiohttp import web
+    path = request.app["model_pc_path"]
+    if not token_ok(load(path), request.headers.get("Authorization", "")):
+        raise web.HTTPNotFound()
+    return web.json_response(await asyncio.to_thread(status, path))
 
 
 @rbac.require_admin("models", body=None)
 async def handle_get(request: Any) -> Any:
     """GET /api/v2/models/pc — the PC's models and settings, and what the watcher last reported."""
     from aiohttp import web
-    return web.json_response(await asyncio.to_thread(view, request.app["model_pc_path"]))
+    need = await _need(request)
+    return web.json_response(await asyncio.to_thread(view, request.app["model_pc_path"], None, need))
 
 
 @rbac.require_admin("models", body=None)
@@ -955,11 +1088,11 @@ async def handle_put(request: Any) -> Any:
         expect = body.get("revision")
         await asyncio.to_thread(set_models, body.get("models"), path, None if expect is None else str(expect))
     except Stale:
-        return web.json_response({**await asyncio.to_thread(view, path),
+        return web.json_response({**await asyncio.to_thread(view, path, None, await _need(request)),
                                   "error": "The list changed meanwhile: try again."}, status=409)
     except (ValueError, TypeError) as e:
         return web.json_response({"error": str(e) or "bad request"}, status=400)
-    return web.json_response(await asyncio.to_thread(view, path))
+    return web.json_response(await asyncio.to_thread(view, path, None, await _need(request)))
 
 
 @rbac.require_admin("models", body=None)
@@ -1002,6 +1135,14 @@ async def handle_action(request: Any) -> Any:
             return web.json_response({"error": str(e) or "That was not understood."}, status=400)
     elif action == "look":
         await asyncio.to_thread(ask_look, path)
+    elif action == "notify":
+        try:
+            body = await request.json() if request.can_read_body else {}
+        except ValueError:
+            body = {}
+        if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+            return web.json_response({"error": "On or off."}, status=400)
+        await asyncio.to_thread(set_notify, body["on"], path)
     elif action == "restart":
         await asyncio.to_thread(ask_restart, path)
     elif action == "link":
@@ -1010,7 +1151,7 @@ async def handle_action(request: Any) -> Any:
         await asyncio.to_thread(unlink, path)
     else:
         raise web.HTTPNotFound()
-    out = await asyncio.to_thread(view, path)
+    out = await asyncio.to_thread(view, path, None, await _need(request))
     if token:
         out["token"] = token
         if url:
@@ -1037,7 +1178,8 @@ async def handle_find(request: Any) -> Any:
     try:
         if repo:
             found = await asyncio.to_thread(model_browse.files, repo)
-            return web.json_response(await asyncio.to_thread(lambda: rated_files(found, load(path), load(seen_path(path)))))
+            need = await _need(request)
+            return web.json_response(await asyncio.to_thread(lambda: rated_files(found, load(path), load(seen_path(path)), need)))
         if request.query.get("browse"):
             return web.json_response({"results": await asyncio.to_thread(model_browse.browse, request.query["browse"])})
         if request.query.get("shelf"):
@@ -1061,12 +1203,12 @@ async def handle_find_download(request: Any) -> Any:
         body = body if isinstance(body, dict) else {}
         found = await asyncio.to_thread(model_browse.files, body.get("repo"))
         mid = await asyncio.to_thread(add_found, found, str(body.get("file") or ""), body.get("picture") is not False,
-                                      request.app["model_pc_path"])
+                                      request.app["model_pc_path"], await _need(request))
     except ValueError as e:
         return web.json_response({"error": str(e) or "That was not understood."}, status=400)
     except model_browse.Unreachable:
         return web.json_response({"error": "huggingface.co did not answer just now."}, status=502)
-    out = await asyncio.to_thread(view, request.app["model_pc_path"])
+    out = await asyncio.to_thread(view, request.app["model_pc_path"], None, await _need(request))
     out["asked"] = mid
     return web.json_response(out)
 
@@ -1158,6 +1300,7 @@ def register(app: Any, path: Optional[Path] = None) -> None:
     from gateway.auth.middleware import require_csrf
     app["model_pc_path"] = path or config_path()
     app.router.add_post(SYNC_PATH, handle_sync)
+    app.router.add_get(STATUS_PATH, handle_status)
     for script in SCRIPT_PATHS:
         app.router.add_get(script, handle_script)
     app.router.add_get("/api/v2/models/pc", handle_get)

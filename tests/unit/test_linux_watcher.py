@@ -133,17 +133,28 @@ class Pc:
         (self.dir / "llama.cpp" / "logos-build.txt").write_text("vulkan\n")
         self.watch = self.dir / "logos-gpu-watch.py"
         shutil.copy(WATCH, self.watch)                   # a copy: updating itself must never touch the repo's file
+        # A stand-in for notify-send: it writes down what it was asked to show.
+        self.notices = tmp_path / "notices.txt"
+        self.script_at(self.bin / "notify-send", f'#!/bin/sh\necho "$@" >> "{self.notices}"\n')
         self.hand = self.dir / "models" / "Hand-Q4_K_M.gguf"
         self.hand.write_bytes(b"GGUF" + b"\0" * 100)
         (self.dir / "logos-link.json").write_text(json.dumps({"url": logos.url, "token": logos.token}))
         self.env = {**os.environ, "HOME": str(self.home), "LOGOS_LLAMA_DIR": str(self.dir),
-                    "LOGOS_WATCH_TEST": json.dumps({"hf": logos.url, "every": 0.2, "quiet": 1.0, "reserve": 1, "retry": 0.3})}
+                    "LOGOS_WATCH_TEST": json.dumps({"hf": logos.url, "every": 0.2, "quiet": 1.0, "reserve": 1, "retry": 0.3,
+                                                      "notify": str(self.bin / "notify-send")}),
+                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent/bus"}
         self.proc = subprocess.Popen([sys.executable, str(self.watch)], env=self.env, start_new_session=True)
         self.others = []
 
     def script(self, name, text):
         f = self.dir / name
         f.write_text(text); f.chmod(0o755)
+
+    def script_at(self, f, text):
+        f.write_text(text); f.chmod(0o755)
+
+    def shown(self):
+        return self.notices.read_text() if self.notices.exists() else ""
 
     def program(self, name, *args, via=None):
         """A program of that name, running: a script of that name that only waits. The kernel names the process after
@@ -260,6 +271,8 @@ def test_the_watcher_links_applies_downloads_pauses_and_updates_itself(pair, mon
     d = until(lambda: [d for d in logos.view()["downloads"] if d["state"] == "paused"])
     assert d and d[0]["game"] == "examplegame" and 0 < d[0]["got"] < d[0]["size"]
     assert logos.view()["game"] == "examplegame" and part.exists() and not (pc.dir / "models" / FILE).exists()
+    assert until(lambda: "The model is paused" in pc.shown()), pc.log()                 # one notice, naming the program
+    assert "examplegame" in pc.shown() and "Models > Pause the model" in pc.shown() and pc.shown().count("The model is paused") == 1
     # Look now, while it runs: what runs is told by name only, and the games it counts.
     looks = sum("running_now" in c for c in logos.calls)
     logos.change(model_pc.ask_look, logos.conf)
@@ -274,6 +287,7 @@ def test_the_watcher_links_applies_downloads_pauses_and_updates_itself(pair, mon
 
     # It closes: after the quiet time the model is back and the download goes on from where it stopped.
     stop(game)
+    assert until(lambda: "The model is back" in pc.shown()), pc.log()
     assert until(lambda: (pc.dir / "models" / FILE).exists()), pc.log()
     assert hashlib.sha256((pc.dir / "models" / FILE).read_bytes()).digest() == hashlib.sha256(logos.file).digest()
     assert len(logos.ranges) == 2 and logos.ranges[1] == f"bytes={got_while_paused}-" and not part.exists()
@@ -328,6 +342,32 @@ def test_the_watcher_links_applies_downloads_pauses_and_updates_itself(pair, mon
     assert WATCH.read_bytes() != new                       # the repo's own file was never the one replaced
     # The token never left for anywhere but the sync call, and the link file is as it was.
     assert json.loads((pc.dir / "logos-link.json").read_text()) == {"url": logos.url, "token": logos.token}
+
+
+def test_notices_follow_logos_switch_and_a_missing_program_is_reported_not_fatal(pair):
+    logos, pc = pair
+    logos.change(model_pc.set_models, [{"id": "example/hand", "model": str(pc.hand), "window": 8192}], logos.conf)
+    assert until(lambda: logos.view()["applied"] and logos.view()["running"]), pc.log()
+    logos.change(model_pc.add_game, "examplegame", "games", logos.conf)
+    # The switch off: the model still stops and comes back, and nothing is shown.
+    logos.change(model_pc.set_notify, False, logos.conf)
+    assert until(lambda: logos.calls and logos.last().get("running") is True)
+    time.sleep(0.5)
+    game = pc.program("ExampleGame")
+    assert until(lambda: logos.last().get("running") is False and pc.swap_pid() == 0), pc.log()
+    stop(game)
+    assert until(lambda: logos.view()["running"] and pc.swap_pid()), pc.log()
+    assert pc.shown() == ""
+    # On again, with no notify-send: the watcher goes on, and says why on the page.
+    (pc.bin / "notify-send").unlink()
+    logos.change(model_pc.set_notify, True, logos.conf)
+    time.sleep(0.6)
+    game = pc.program("ExampleGame")
+    assert until(lambda: logos.last().get("running") is False and pc.swap_pid() == 0), pc.log()
+    assert until(lambda: logos.last().get("notice_error") == "notify-send is not installed"), pc.log()
+    assert until(lambda: logos.view()["notice_error"] == "notify-send is not installed")
+    stop(game)
+    assert until(lambda: logos.view()["running"] and pc.swap_pid()), pc.log()      # the model came back all the same
 
 
 def test_a_watcher_file_that_does_not_have_the_hash_named_is_refused_and_not_fetched_again(pair, monkeypatch):

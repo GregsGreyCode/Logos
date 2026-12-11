@@ -25,6 +25,10 @@ One line pasted into PowerShell on the PC does all of it (7 Dec):
      point. The watcher itself never runs as administrator. Sign in as the person who uses the PC: the
      watcher starts when the account that ran the line signs in.
    It is safe to run again, and never touches `config.yaml` or the model files.
+   It ends with a summary: what was installed and where, what this PC has, whether Logos has heard from the
+   watcher, which model Logos chose, and the firewall. It waits up to about 45 seconds for the watcher's first
+   call to ask Logos for those words (`GET /api/v2/model-pc/status`, below); if Logos does not answer, the summary
+   still prints, with what Windows itself says.
 3. Put a model file (`.gguf`) on the PC and give Logos the model (below). Until Logos holds at least one, the
    PC's own `config.yaml` is left alone; the first one written from Logos keeps a copy as
    `config.yaml.before-logos`.
@@ -240,6 +244,22 @@ the order, for a household that wants the whole model on the card.
 The shelf has no entry made for a 32 or 48 GB card: those cards get the two large mixtures of experts, which the
 smaller cards run with their experts in memory. A finer file of them (Q6 or Q8), or the 27B with a longer window,
 would suit such cards better and is not on the shelf yet: add one as below, from huggingface.co's own figures.
+
+### The window these agents need (11 Dec)
+
+The household's agents carry a fixed prompt of roughly 25,000 to 55,000 tokens before any conversation
+(`docs/model-metrics.md`, "Fixed prompt size"). Logos works out from the largest of them the window they need
+(`model_stats.household_need`, `model_fit.window_need`) and `GET /api/v2/models/pc` gives it as `need`. With it:
+
+- Each shelf entry and each model on the PC gets `window_mark`: `small` (under the least window), `tight` (under the
+  comfortable one) or `ok`; with no figure yet, none. The card says "66k tokens · too small" or "· tight", a small
+  entry is set back like one that is too large, and its line says "Too small a window for these agents: they need 86k."
+- The shelf lists what is too small after the rest.
+- The first model is one whose window is big enough; when none is, the offer says so ("fits this PC best, but its window
+  is too small for these agents (86k needed)", `first.small`). Shelf entries keep their catalogue window: they are
+  marked, not raised.
+- A file found on huggingface.co is rated and added with the window raised to the least window when that is more
+  (`window`, `raised: true`), so it is added with a window that works.
 
 ### The sheet
 
@@ -539,6 +559,36 @@ stays, so the download goes on from there afterwards (`curl -C -`). It stops the
 also stay stopped while Logos cannot be reached. The PC reports such a download as `paused`, with the game it
 waits for (`paused_for`), and the card says "Paused while <game> runs".
 
+## Notices on the PC (watcher 9, linux.3)
+
+When the model stops for a game and when it comes back, the PC shows a short notice, so nobody wonders why the
+model went quiet.
+
+- **When.** "The model is paused" when a game starts and the model was running (nothing to stop, nothing shown);
+  "The model is back" when it starts again after such a stop, and only then. A restart asked for in Logos is never
+  announced, and a game that restarts within the two minutes gives no second notice. Each notice ends with where
+  to change it: "Logos: Models > Pause the model".
+- **The switch.** "Show a notice on the PC" in the Pause the model block (on by default; `notify` in
+  `model-pc.json`; `POST /api/v2/models/pc/notify {on}`, admins). The watcher reads it from each answer. It is
+  not part of the models' `revision`, so turning it off never rewrites `config.yaml` or restarts llama-swap.
+  On Windows the notices also have their own off switch: Settings > System > Notifications > Logos.
+- **How it is shown.** Windows: a toast through Windows PowerShell's own WinRT classes, sent as "Logos" (the id
+  `Logos.ModelPC`, registered for the signed-in user only under `HKCU`, no administrator needed); if that fails, a
+  tray balloon, which Windows turns into a notification. A watcher that does not run on the signed-in desktop
+  (session 0) shows nothing and says so. Linux: `notify-send`, on the desktop session's bus (found at
+  `/run/user/<uid>/bus` when the service does not have it); nothing when it is not installed.
+- **When it fails.** The watcher tells Logos why in `notice_error` (cut to 160 characters), and the block says
+  "The PC could not show its last notice: ...". A failed notice never delays or stops the model.
+- **The status call.** `GET /api/v2/model-pc/status` (the PC's own token, like the sync call; anything else: 404)
+  returns `{heard, done, pc, watcher, model}`: plain sentences for the set-up scripts' closing summary. It reads
+  only: it never writes the file of what the PC reported. `done` is true once the watcher has called and Logos
+  knows what the PC has, so the scripts stop waiting.
+- **Not tried here.** No Windows machine was available: the toast, the registered sender and the balloon have not
+  been seen working, and the `.ps1` files have never been parsed by PowerShell in the tests (only checked as plain
+  text, and as ASCII outside comments). A watcher file that does not parse is refused by the PC's self-update, so
+  a PC stays on version 8 and the page says "could not update itself". The Linux side runs in the tests with a
+  stand-in `notify-send`.
+
 ## Which model each agent uses
 
 The model an agent uses is still the agent's own setting (`model.default`, or
@@ -558,7 +608,7 @@ PC's own token, of which Logos keeps only the hash (`~/.config/logos/model-pc.js
 without it the path answers 404. The token crosses the home network unencrypted unless the address
 given at linking is an https one. `scripts/logos-models pc link` again makes a new token and ends the old.
 
-Code: `gateway/model_pc.py`, `gateway/model_fit.py`, `gateway/model_browse.py`. Tests: `tests/unit/test_model_pc.py`,
+Code: `gateway/model_pc.py` (also `status`, `set_notify`), `gateway/model_fit.py`, `gateway/model_browse.py`. Tests: `tests/unit/test_model_pc.py`,
 `tests/unit/test_model_fit.py`, `tests/unit/test_model_browse.py` (the PowerShell side is not run in
 the tests; the Linux watcher and set-up script are: `tests/unit/test_linux_watcher.py`,
 `tests/unit/test_linux_setup.py`).

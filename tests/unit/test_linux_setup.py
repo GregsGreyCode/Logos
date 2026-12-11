@@ -23,6 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "infra" / "gpu-pc" / "logos-linux-setup.sh"
 WATCH = REPO / "infra" / "gpu-pc" / "logos-gpu-watch.py"
 ARCH = {"x86_64": ("x64", "amd64"), "aarch64": ("arm64", "arm64")}.get(platform.machine())
+STATUS = "/api/v2/model-pc/status"
 URL, TOKEN = "http://logos.example.org:8091", "t" * 43
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or ARCH is None or os.geteuid() == 0 or not shutil.which("bash"),
@@ -55,7 +56,7 @@ def _tar(members):
 class Box:
     """A computer for the script: a home, stand-in tools first on the PATH, and what "GitHub" and "Logos" hold."""
 
-    def __init__(self, tmp_path, driver="581.42", kinds=("cuda-12.8", "cuda-13.5", "vulkan", ""), linger="yes", break_sha="", firewalld=False):
+    def __init__(self, tmp_path, driver="581.42", kinds=("cuda-12.8", "cuda-13.5", "vulkan", ""), linger="yes", break_sha="", firewalld=False, status=True):
         self.home, self.bin, self.web = tmp_path / "home", tmp_path / "bin", tmp_path / "web"
         for d in (self.home, self.bin, self.web):
             d.mkdir()
@@ -89,6 +90,11 @@ class Box:
             f.write_text(json.dumps(releases))
             self.urls[f"https://api.github.com/repos/{repo}/releases?per_page=10"] = str(f)
         self.urls[f"{URL}/api/v2/model-pc/watch.py"] = str(WATCH)
+        if status:                                       # what Logos says of this computer at the end (the status call)
+            (self.web / "status.json").write_text(json.dumps({
+                "heard": True, "done": True, "pc": "Example Graphics with 16 GB, 32 GB of memory", "watcher": "running: Logos has heard from it.",
+                "model": "Logos chose Example Model (9.8 GB) for this PC. It is downloading now: 1.0 of 9.8 GB."}))
+            self.urls[f"{URL}{STATUS}"] = str(self.web / "status.json")
         (tmp_path / "urls.json").write_text(json.dumps(self.urls))
         note = f'echo "$(basename "$0") $*" >> "{self.asked}"\n'
         tools = {
@@ -142,7 +148,7 @@ def test_one_go_installs_the_build_for_the_card_the_watcher_the_link_and_the_ser
     assert json.loads(link.read_text()) == {"url": URL, "token": TOKEN} and stat.S_IMODE(link.stat().st_mode) == 0o600
     unit = (box.home / ".config/systemd/user/logos-gpu-watch.service").read_text()
     assert f'ExecStart="{shutil.which("python3")}" "{box.dir}/logos-gpu-watch.py"' in unit and "WantedBy=default.target" in unit and "Restart=on-failure" in unit
-    fetched = [x.split(" ", 1)[1].rsplit("/", 1)[-1] for x in r.asked if x.startswith("curl ")]
+    fetched = [x.split(" ", 1)[1].rsplit("/", 1)[-1] for x in r.asked if x.startswith("curl ") and not x.endswith(STATUS)]
     assert fetched == ["releases?per_page=10", f"llama-b13146-bin-ubuntu-cuda-13.5-{a}.tar.gz", f"cudart-llama-b13146-bin-ubuntu-cuda-13.5-{a}.tar.gz",
                        "releases?per_page=10", f"llama-swap_280_linux_{ARCH[1]}.tar.gz", "watch.py"]
     systemd = [x for x in r.asked if x.startswith("systemctl --user")]
@@ -158,8 +164,13 @@ def test_one_go_installs_the_build_for_the_card_the_watcher_the_link_and_the_ser
                   "llama.cpp (cuda-13.5 build)", "Nothing was installed outside your home folder.", "It starts by itself",
                   "It also runs when nobody is signed in", f"The log:   {box.dir}/logos-gpu-watch.log",
                   "Stop it:   systemctl --user stop logos-gpu-watch", "Start it:  systemctl --user start logos-gpu-watch",
-                  'added in Logos under Models > Model PC > "Pauses for"', "Firewall: "):
+                  'added in Logos under Models > Model PC > "Pauses for"', "Firewall: ",
+                  "This computer has:  Example Graphics with 16 GB, 32 GB of memory", "The watcher:        running: Logos has heard from it.",
+                  "The model:          Logos chose Example Model (9.8 GB) for this PC. It is downloading now: 1.0 of 9.8 GB.",
+                  "Next: go back to the Logos page (Models > Model PC). It says when the model is ready."):
         assert words in out, words
+    assert [x for x in r.asked if x.endswith(STATUS)] == [f"curl {URL}{STATUS}"]       # asked once: it said it was done
+    assert "Bearer" not in " ".join(r.asked)                                           # the token never goes on a command line
     sudo = [x for x in r.asked if x.startswith("sudo ")]
     if "none is on" in out:
         assert not sudo                                  # no firewall on: sudo is never used
@@ -171,7 +182,7 @@ def test_one_go_installs_the_build_for_the_card_the_watcher_the_link_and_the_ser
     (box.dir / "models" / "Mine.gguf").write_bytes(b"GGUF mine")
     r = box.run()
     assert r.returncode == 0, r.stdout + r.stderr
-    assert [x for x in r.asked if x.startswith("curl ")] == [f"curl {URL}/api/v2/model-pc/watch.py"] and "already here" in r.stdout
+    assert [x for x in r.asked if x.startswith("curl ") and not x.endswith(STATUS)] == [f"curl {URL}/api/v2/model-pc/watch.py"] and "already here" in r.stdout
     assert (box.dir / "config.yaml").read_text() == "models: {mine: 1}\n" and (box.dir / "models" / "Mine.gguf").read_bytes() == b"GGUF mine"
     # --update fetches the newest again, and still leaves those alone.
     r = box.run("--update")
@@ -196,6 +207,18 @@ def test_the_build_follows_the_card_and_what_the_releases_hold_and_says_when_it_
     assert (said in r.stdout and "To know:" in r.stdout) if said else "To know:" not in r.stdout
     # Lingering could not be switched on without a password: the summary gives the one line, with sudo, to run.
     assert "For now it runs only while you are signed in" in r.stdout and "sudo loginctl enable-linger" in r.stdout
+
+
+def test_a_logos_that_does_not_answer_the_status_call_still_ends_the_set_up_with_its_summary(tmp_path):
+    box = Box(tmp_path, status=False)
+    r = box.run()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Done. This computer now runs the local model for Logos." in r.stdout
+    assert "The model:          Logos did not say yet: the Logos page shows it" in r.stdout
+    assert "The watcher:        started, but Logos has not heard from it yet." in r.stdout
+    assert "what it has is shown on the Logos page" in r.stdout
+    assert len([x for x in r.asked if x.endswith(STATUS)]) == 15                       # it tried for a while, then went on
+    assert TOKEN not in r.stdout + r.stderr
 
 
 def test_a_download_that_is_not_the_file_github_names_is_not_installed(tmp_path):

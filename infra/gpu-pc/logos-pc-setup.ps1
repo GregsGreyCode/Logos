@@ -11,6 +11,8 @@
 #   4. lets the local network reach the model server through Windows Firewall. This is the step that needs
 #      an administrator: in a PowerShell not opened as one, Windows asks at this point, and saying no leaves
 #      the rest working but Logos unable to reach the model. The watcher itself never runs as administrator.
+#   5. says at the end what was installed and where, what this PC has, whether Logos has heard from the
+#      watcher and which model Logos chose (it asks Logos for a moment, and never fails the set-up for it).
 # Safe to run again: an existing config.yaml and the model files are never touched.
 # After it: Logos offers the model that fits this PC once the watcher has said what the PC has, and the watcher
 # downloads what Logos asks for. Model files (.gguf) are not downloaded here.
@@ -90,7 +92,10 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Silen
                    ($_.CommandLine.Contains('logos-gpu-watch.ps1') -or $_.CommandLine.Contains('logos-gpu-restart.ps1')) } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 $have = (Test-Path (Join-Path $Dir 'llama-server.exe')) -and (Test-Path (Join-Path $Dir 'llama-swap.exe'))
+$Installed = 'already here, left as they were'
+$build = 'the build already here'
 if ($Update -or -not $have) {
+    $Installed = 'downloaded now'
     Get-Process llama-swap, llama-server -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     $build = Get-Build
     Say "Graphics: the $build build of llama.cpp"
@@ -123,23 +128,77 @@ Set-Content (Join-Path $Dir 'logos-link.json') (@{ url = $Url; token = $Token } 
 & schtasks /Run /TN $Task | Out-Null
 Say 'The watcher is running, and starts when you sign in.'
 
+$Firewall = ''
 if (Get-NetFirewallRule -DisplayName $Rule -ErrorAction SilentlyContinue) {
     Say 'Windows Firewall already lets the local network reach the model server.'
+    $Firewall = 'the rule "Logos model server" was already there'
 } else {
     try {
         if ($Admin) {
             New-NetFirewallRule -DisplayName $Rule -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -RemoteAddress LocalSubnet | Out-Null
             Say 'Windows Firewall now lets the local network reach the model server (port 8080).'
+            $Firewall = 'the rule "Logos model server" was added (port 8080, local network only)'
         } else {
             Say 'Windows will ask to let the local network reach the model server (port 8080)...'
             $cmd = "New-NetFirewallRule -DisplayName '$Rule' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -RemoteAddress LocalSubnet"
             Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cmd
+            if (Get-NetFirewallRule -DisplayName $Rule -ErrorAction SilentlyContinue) { $Firewall = 'the rule "Logos model server" was added (port 8080, local network only)' }
+            else { $Firewall = 'NOT changed: Logos cannot reach the model until the line is run again in a PowerShell opened as administrator' }
         }
     } catch {
         Say 'The firewall was not changed: Logos cannot reach the model until this line is run again in a PowerShell opened as administrator.'
+        $Firewall = 'NOT changed: Logos cannot reach the model until the line is run again in a PowerShell opened as administrator'
     }
 }
+if (-not $Firewall) { $Firewall = 'not checked' }
 
-Write-Host ''
-Write-Host 'Done. In Logos, Models > Model PC should say it has heard from this PC within 10 seconds.'
-Write-Host 'Next, in Logos: it offers the model that fits this PC, and this PC downloads it. (Or put a .gguf file here and Add a model there.)'
+# The closing summary. Everything in it is words: it never fails the set-up.
+function Get-Status {
+    try { return Invoke-RestMethod -Uri "$Url/api/v2/model-pc/status" -Headers @{ Authorization = "Bearer $Token" } -TimeoutSec 5 -UseBasicParsing }
+    catch { return $null }
+}
+try {
+    $st = $null
+    Say 'Waiting a moment for Logos to hear from the watcher...'
+    for ($i = 0; $i -lt 15; $i++) { $st = Get-Status; if ($st -and $st.done) { break }; Start-Sleep -Seconds 3 }
+    $clean = { param($t) ([string]$t) -replace '[\x00-\x1f\x7f]', '' }
+    $taskState = ''; try { $taskState = [string](Get-ScheduledTask -TaskName $Task -ErrorAction Stop).State } catch { }
+
+    $has = ''
+    if ($st -and $st.pc) { $has = & $clean $st.pc }
+    else {
+        try {
+            $names = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { [string]$_.Name } |
+                Where-Object { $_ -and $_ -notmatch 'Basic Display|Basic Render|Remote Display|Virtual|Mirror|Indirect' })
+            $ram = [long](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory
+            $cardText = if ($names.Count) { $names -join ', ' } else { 'no graphics card' }
+            $has = "$cardText, $([Math]::Round($ram / 1GB)) GB of memory (from Windows; Logos has not said yet)"
+        } catch { $has = 'not known yet: the Logos page shows it' }
+    }
+    $watcherLine = if ($st -and $st.watcher) { & $clean $st.watcher }
+        elseif ($taskState -eq 'Running') { 'started, but Logos has not heard from it yet.' }
+        else { 'not running: sign out and in again, or run  schtasks /Run /TN "Logos GPU watch"' }
+    $modelLine = if ($st -and $st.model) { & $clean $st.model } else { 'Logos did not say yet: the Logos page shows it.' }
+
+    Write-Host ''
+    Write-Host 'Done. This PC now runs the local model for Logos.'
+    Write-Host ''
+    Write-Host "What was installed, all in $Dir`:"
+    Write-Host "  llama.cpp ($build build)   ($Installed)"
+    Write-Host "  llama-swap                 $Dir\llama-swap.exe"
+    Write-Host "  the watcher                $watch  (starts when you sign in; asks Logos every 10 seconds what to run)"
+    Write-Host "  the link to Logos          $Dir\logos-link.json"
+    Write-Host "  model files go in          $Dir\models"
+    Write-Host "Outside $Dir`: the sign-in task `"$Task`" and the firewall rule `"$Rule`"."
+    Write-Host ''
+    Write-Host "This PC has:  $has"
+    Write-Host "The watcher:  $watcherLine"
+    Write-Host "The model:    $modelLine"
+    Write-Host "Firewall:     $Firewall"
+    Write-Host "The log:      $Dir\gpu-watch.log"
+    Write-Host ''
+    Write-Host 'Next: go back to the Logos page (Models > Model PC). It says when the model is ready.'
+    Write-Host 'Model files (.gguf) are not downloaded here: the watcher downloads what Logos asks for.'
+} catch {
+    Write-Host 'Done. Next: go back to the Logos page (Models > Model PC).'
+}

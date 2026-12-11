@@ -306,6 +306,20 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.getByRole('button', { name: 'Set up again' }).click(); await sheet.waitFor();
   ok(/terminal/.test(await sheet.locator('.pc-keep').innerText()), `${n}: setting a Linux PC up again starts from Linux`);
   await sheet.getByRole('button', { name: /Cancel|Done/ }).first().click(); await page.waitForTimeout(300);
+  // 12 Dec (watcher 9): the switch for the notices the PC shows when the model stops for a game and comes back.
+  await reset(); await open();
+  const sw = page.locator(`${PAUSE} .pc-games #pc-notice`);
+  ok(await sw.count() === 1 && await sw.isChecked() && await page.locator(`${PAUSE} .pc-notice`).innerText().then((x) => /Show a notice on the PC/.test(x)), `${n}: the notice switch is in the Pause the model block, and on`);
+  ok(await page.locator('.pc-notice-error').count() === 0, `${n}: no notice error line while the PC has none`);
+  await page.locator(`${PAUSE} .pc-notice .switch`).click(); await page.waitForTimeout(400);
+  ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['notify', false]) && !(await page.locator(`${PAUSE} #pc-notice`).isChecked()), `${n}: turning it off is asked of Logos and the page redraws it off`);
+  const box = await page.locator(`${PAUSE} .pc-notice`).boundingBox();
+  ok(box && box.height >= 44, `${n}: the switch row is a full touch target (${box && Math.round(box.height)} px)`);
+  await reset({ notice_error: 'notify-send is not installed' }); await open();
+  ok(/The PC could not show its last notice: notify-send is not installed\./.test(await page.locator(`${PAUSE}`).innerText()), `${n}: a notice the PC could not show is said on the page`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the notice row`);
+  await page.locator(PAUSE).screenshot({ path: `${OUT}/model-pc-notice-${n}.png` });
+  await reset();
   ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
   await ctx.close();
 }

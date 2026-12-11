@@ -3,7 +3,7 @@
 // config.yaml from this list and restarts llama-swap when it changed, so nothing is typed on the PC. For whoever
 // manages Logos. Logos sends settings, never a command: the page says so where a model is changed.
 import { h, api, getJSON, modelName, ask, formSheet } from './util.js';
-import { tip, choice } from './setting.js';
+import { tip, choice, toggle } from './setting.js';
 
 const PATH = '/api/v2/models/pc';
 const THINKING = { default: 'the model\'s own', off: 'off', low: 'low', high: 'high', xhigh: 'extra high' };
@@ -130,6 +130,7 @@ export function firstOffer(v) {
   if (!v.linked || !f) return null;
   const model = (v.catalogue || []).find((c) => c.id === f.id) || null;
   const named = model ? `${model.name} (${gb(model.size)})` : '';
+  if (f.state === 'ready' && model && f.small && v.need) return { state: 'ready', model, words: `${named} fits this PC best, but its window is too small for these agents (${Math.round(v.need.window_min / 1000)}k needed).` };
   if (f.state === 'ready' && model) return { state: 'ready', model, words: `${named} fits this PC best.` };
   if (f.state === 'fallback' && model) return { state: 'fallback', model, words: `The PC has not said what it has. ${named} is the smallest.` };
   if (f.state === 'none') return { state: 'none', model: null, words: 'No suggested model fits this PC.' };
@@ -238,7 +239,7 @@ export function factCells(f) {
   return {
     fit: h('span', { class: `pc-fit pc-fit-${fit.tone}` }, fit.words),
     size: f.size ? figure((f.size / 2 ** 30).toFixed(1), 'GB') : NONE,
-    window: f.window ? figure(`${Math.round(f.window / 1000)}k`, 'tokens') : NONE,
+    window: f.window ? [...figure(`${Math.round(f.window / 1000)}k`, 'tokens'), f.window_mark === 'small' ? quiet(' · too small') : f.window_mark === 'tight' ? quiet(' · tight') : null] : NONE,
     photos: f.photos == null ? NONE : f.photos ? 'Yes' : 'No',
     speed: here && here.tps != null ? figure(String(Math.round(here.tps)), 'tokens/s') : quiet('Not measured'),
     score: here && here.rate != null ? figure(`${Math.round(here.rate * 100)}%`) : quiet('Not tested'),
@@ -248,7 +249,7 @@ export function factCells(f) {
 
 export function modelCard({ name, title = '', sub = '', facts, mark = '', details = null, actions = [], cls = '' }) {
   const cells = factCells(facts);
-  return h('li', { class: `pc-card${cls ? ` ${cls}` : ''}`, 'data-fit': fitOf(facts.fit).code },
+  return h('li', { class: `pc-card${cls ? ` ${cls}` : ''}`, 'data-fit': fitOf(facts.fit).code, 'data-window': facts.window_mark || null },
     h('div', { class: 'pc-card-head' }, h('strong', { class: 'pc-card-name', title: title || null }, name),
       sub ? h('span', { class: 'when pc-card-sub' }, sub) : null),
     h('dl', { class: 'pc-facts' }, FACTS.map(([key, label]) => h('div', { class: `pc-fact pc-fact-${key}`, 'data-fact': key },
@@ -300,9 +301,9 @@ function downloadSheet(v, repaint, measured = {}) {
     if (r.ok) repaint();
   } }, 'Download');
   const shelfCard = (c) => modelCard({ name: c.name, title: c.id, sub: [c.quant, c.repo].filter(Boolean).join(' · '),
-    cls: (c.fit || {}).code === 'large' ? 'pc-card-off' : '',
-    facts: { fit: c.fit, size: c.size, window: c.window, photos: c.sees_photos, here: measured[c.id], downloads: popularity[c.repo] },
-    mark: c.have ? 'On the PC\'s list: only its files are fetched.' : '',
+    cls: (c.fit || {}).code === 'large' || c.window_mark === 'small' ? 'pc-card-off' : '',
+    facts: { fit: c.fit, size: c.size, window: c.window, window_mark: c.window_mark, photos: c.sees_photos, here: measured[c.id], downloads: popularity[c.repo] },
+    mark: c.window_mark === 'small' && v.need ? `Too small a window for these agents: they need ${Math.round(v.need.window_min / 1000)}k.` : c.have ? 'On the PC\'s list: only its files are fetched.' : '',
     actions: [asking.has(c.id) ? h('button', { type: 'button', class: 'btn', disabled: '' }, 'Asked') : ask(`${PATH}/download`, { id: c.id }, `Download ${c.name}`, (c.fit || {}).code === 'large')] });
   const cards = (list, label) => h('ul', { class: 'pc-cards', 'aria-label': label }, list);
 
@@ -379,6 +380,7 @@ function downloadSheet(v, repaint, measured = {}) {
     'Fit is worked out from sizes, not measured: the files, the window and 1 GB of working room, against the PC\'s graphics memory and memory.',
     'A suggested model is added with a window its graphics card has room for; one you find, with the settings of the first model on the PC. Change them after.',
     'The lists come from huggingface.co. Only the words you search for are sent there.',
+    ...(v.need ? [`These agents need a window of at least ${Math.round(v.need.window_min / 1000)}k tokens: their fixed prompt alone is ${Math.round(v.need.fixed / 1000)}k.`] : []),
     'A download pauses while a game runs, and goes on 2 minutes after it closes.');
   const hw = hardwareWords(v.hardware);
   formSheet({ title: 'Download a model', save: 'Done', cls: 'cost-sheet pc-sheet pc-pick', ready: () => true,
@@ -498,7 +500,15 @@ function gamesPart(v, repaint) {
       : 'A name is the process name Task Manager shows on its Details tab, with or without .exe.',
     linux ? 'Never pauses for: a program Steam starts that is not a game: type its name below and pick Never pause for it.'
       : 'Never pauses for: a program in a games folder that is not a game, such as a launcher: type its name below and pick Never pause for it.',
-    'Running now: the largest programs with a window on the PC, by name only.');
+    'Running now: the largest programs with a window on the PC, by name only.',
+    linux ? 'When the model stops for a program here, and when it comes back, the PC\'s desktop shows a short notice, where it has one.'
+      : 'When the model stops for a program here, and when it comes back, the PC shows a short notice. It can also be turned off on the PC, in its notification settings.');
+  // Notices on the PC (watcher 9 / linux.3): the switch lives in Logos; the PC reads it with its next call.
+  const sw = toggle({ id: 'pc-notice', label: 'Show a notice on the PC', checked: v.notify !== false, onChange: async (on) => {
+    const r = await send('POST', `${PATH}/notify`, { on });
+    if (!r.ok) { sw.input.checked = !on; msg.textContent = r.out.error || 'That did not save just now.'; return; }
+    repaint();
+  } });
   const any = (v.games || []).length || seen.length;
   return h('div', { class: 'pc-games' },
     h('h3', {}, 'Pause the model ', about.btn), about.more,
@@ -507,7 +517,10 @@ function gamesPart(v, repaint) {
       : h('p', { class: 'when' }, linux ? 'Nothing yet: games started by Steam count without being listed.' : 'Nothing yet: games in games folders count without being listed.'),
     (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('h4', {}, 'Never pauses for'),
       h('ul', { class: 'pc-rows', 'aria-label': 'Never pauses for' }, typed('not_games'))) : null,
-    form, msg, running);
+    form, msg,
+    h('div', { class: 'pc-notice' }, h('span', {}, 'Show a notice on the PC'), sw),
+    v.notice_error ? h('p', { class: 'when pc-notice-error' }, `The PC could not show its last notice: ${v.notice_error}.`) : null,
+    running);
 }
 
 export function modelPcCard(v, repaint, measured = {}) {
@@ -521,7 +534,8 @@ export function modelPcCard(v, repaint, measured = {}) {
       ['Experts kept on the CPU (layers)', m.n_cpu_moe == null ? 'None' : String(m.n_cpu_moe)], ['KV cache', String(m.kv_cache).toUpperCase()]]
       .map(([k, val]) => h('div', {}, h('dt', {}, k), h('dd', {}, val)))));
   const rows = v.models.map((m) => modelCard({ name: modelName(m.id), title: m.id, sub: variantWords(m),
-    facts: { fit: (facts[m.id] || {}).fit, size: (facts[m.id] || {}).size, window: m.window, photos: !!m.mmproj, here: measured[m.id], downloads: null },
+    facts: { fit: (facts[m.id] || {}).fit, size: (facts[m.id] || {}).size, window: m.window, window_mark: (facts[m.id] || {}).window_mark, photos: !!m.mmproj, here: measured[m.id], downloads: null },
+    mark: (facts[m.id] || {}).window_mark === 'small' && v.need ? `Too small a window for these agents: they need ${Math.round(v.need.window_min / 1000)}k.` : '',
     details: detail(m),
     actions: [
       h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Change ${m.id}`, onclick: () => edit(v, m, repaint) }, 'Change'),
