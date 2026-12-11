@@ -24,6 +24,10 @@ changed or restarted from Logos (Models page, or ``scripts/logos-models pc``) an
 - **The watcher keeps itself current.** The answer names the version of the watcher this Logos serves and
   the file's sha256; a watcher of another version fetches the file (the one in this repo, served without
   sign-in), checks it against that hash and restarts as it. Never script text in the answer.
+- **Windows or Linux** (11 Dec). A Linux computer has its own watcher, ``infra/gpu-pc/logos-gpu-watch.py``, and
+  set-up script; both speak the same call. Which one a PC is: what its watcher says (a Linux watcher's version
+  starts with ``linux.``), and before its first call the choice made when the line was asked for (``os``). The
+  version and hash in the answer, the paths Logos builds and the line to paste all follow from that (``pc_os``).
 """
 from __future__ import annotations
 
@@ -55,6 +59,31 @@ _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML c
 # sizes (how the PC knows a file is whole) and the settings the model is added with once the files are there.
 # The settings suit a 16 GB graphics card; a smaller card wants more layers' experts on the CPU (n_cpu_moe).
 DOWNLOAD_DIR = "C:\\llama\\models"
+# On Linux the folder is in the home of whoever set the PC up (~/llama/models), which Logos cannot know: the
+# watcher says where it is (``models_dir``), and Logos takes it only as a plain, whole path (``_linux_dir``).
+OS = ("windows", "linux")
+LINUX_VERSION = "linux."               # how a Linux watcher's version starts: "linux.1"
+_LINUX_DIR = re.compile(r"/[^\x00-\x1f\x7f\\]{1,300}")
+
+
+def _linux_dir(v: Any) -> str:
+    """The models folder a Linux PC reported, or '' when it is not a plain, whole path Logos would put in a setting."""
+    s = v if isinstance(v, str) else ""
+    if not _LINUX_DIR.fullmatch(s) or _BAD_PATH.search(s) or s.endswith("/") or "/../" in s + "/" or "//" in s:
+        return ""
+    return s
+
+
+def pc_os(conf: Mapping[str, Any], seen: Optional[Mapping[str, Any]] = None) -> str:
+    """'windows' or 'linux': what the PC's watcher last said it is, else what was chosen when it was linked."""
+    watcher = str((seen or {}).get("watcher") or "")
+    if watcher:
+        return "linux" if watcher.startswith(LINUX_VERSION) else "windows"
+    return "linux" if conf.get("os") == "linux" else "windows"
+
+
+def _download_path(os_name: str, folder: str, file: str) -> str:
+    return f"{folder}/{file}" if os_name == "linux" else DOWNLOAD_DIR + "\\" + file
 CATALOGUE: Dict[str, Dict[str, Any]] = {
     "qwen/qwen4-35b-a3b": {
         "name": "Qwen4 35B A3B", "note": "Q4_K_M, a 36 GB file. For a graphics card with 16 GB and 32 GB of memory spare for it, on top of "
@@ -197,14 +226,16 @@ def _seen_games(prev: Any, now_games: List[str], named: List[str], at: int) -> L
 # not do this: the setup command is run once more on those PCs.
 SCRIPT_DIR = Path(__file__).resolve().parents[1] / "infra" / "gpu-pc"
 WATCHER_FILE = "logos-gpu-watch.ps1"
+WATCHER_FILES = {"windows": WATCHER_FILE, "linux": "logos-gpu-watch.py"}
 SELF_UPDATING_FROM = 4                 # the first watcher version that updates itself
 UPDATING_FOR = 300                     # seconds a watcher that can update itself is given before it counts as old
-_VERSION = re.compile(r"^\$Version\s*=\s*'([0-9A-Za-z.]{1,20})'", re.M)
-_served: Dict[str, Any] = {}
+_VERSION = re.compile(r"^(?:\$Version|VERSION)\s*=\s*'([0-9A-Za-z.]{1,20})'", re.M)
+_served: Dict[str, Dict[str, Any]] = {}
 
 
 def watcher_version(text: str) -> str:
-    """The version a watcher file says it is (its ``$Version = '…'`` line), or '' when it has none."""
+    """The version a watcher file says it is (its ``$Version = '…'`` line; ``VERSION = '…'`` in the Linux one), or
+    '' when it has none."""
     m = _VERSION.search(text or "")
     return m.group(1) if m else ""
 
@@ -215,19 +246,25 @@ def served_watcher(file: Optional[Path] = None) -> Dict[str, str]:
     file = file or SCRIPT_DIR / WATCHER_FILE
     try:
         st = file.stat()
-        key = (str(file), st.st_mtime_ns, st.st_size)
-        if _served.get("key") != key:
+        key = (st.st_mtime_ns, st.st_size)
+        got = _served.get(str(file))
+        if not got or got["key"] != key:
             data = file.read_bytes()
             version = watcher_version(data.decode("utf-8", "replace"))
-            _served.update(key=key, version=version, sha256=hashlib.sha256(data).hexdigest() if version else "")
+            got = _served[str(file)] = {"key": key, "version": version, "sha256": hashlib.sha256(data).hexdigest() if version else ""}
     except OSError:
         return {"version": "", "sha256": ""}
-    return {"version": _served["version"], "sha256": _served["sha256"]}
+    return {"version": got["version"], "sha256": got["sha256"]}
+
+
+def served_for(os_name: str) -> Dict[str, str]:
+    """The watcher this Logos serves to a PC of that kind: the PowerShell one, or the Python one for Linux."""
+    return served_watcher(SCRIPT_DIR / WATCHER_FILES["linux"]) if os_name == "linux" else served_watcher()
 
 
 def _updates_itself(version: Any) -> bool:
     v = str(version or "")
-    return v.isdigit() and int(v) >= SELF_UPDATING_FROM
+    return v.startswith(LINUX_VERSION) or (v.isdigit() and int(v) >= SELF_UPDATING_FROM)       # every Linux watcher does
 
 
 def _behind(report: Mapping[str, Any], prev: Mapping[str, Any], served: str) -> Optional[Dict[str, Any]]:
@@ -391,6 +428,10 @@ def _gguf(v: Any, name: str, needed: bool) -> str:
         return ""
     if len(s) > 400 or _BAD_PATH.search(s) or not s.lower().endswith(".gguf"):
         raise ValueError(f"{name}: a path to a .gguf file, without quotes or special characters")
+    # A Linux path starts with "/": in one, a backslash is not part of a folder's name but an escape to whatever
+    # reads the command line, and ".." or "//" have no place in a whole path.
+    if s.startswith("/") and ("\\" in s or "/../" in s or "//" in s):
+        raise ValueError(f"{name}: a path to a .gguf file, without quotes or special characters")
     return s
 
 
@@ -476,11 +517,22 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def new_token(path: Optional[Path] = None) -> str:
-    """Link the PC (or link it again): a new token, returned once. Only its hash is kept."""
+def new_token(path: Optional[Path] = None, os_name: Optional[str] = None) -> str:
+    """Link the PC (or link it again): a new token, returned once. Only its hash is kept. ``os_name`` ('windows' or
+    'linux') is what the line was asked for: what the PC is taken to be until its watcher has called. With one
+    given, what the PC before reported is forgotten, since it may be another computer."""
+    if os_name is not None and os_name not in OS:
+        raise ValueError("Windows or Linux.")
     conf = load(path)
     token = secrets.token_urlsafe(32)
     conf.update(hash=_hash(token), since=int(time.time()))
+    if os_name:
+        if os_name != pc_os(conf, load(seen_path(path))):
+            try:
+                seen_path(path).unlink()
+            except OSError:
+                pass
+        conf["os"] = os_name
     save(conf, path)
     return token
 
@@ -528,6 +580,8 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
             "paused_for": str(body.get("paused_for") or "")[:80],
             "error": str(body.get("error") or "")[:300], "watcher": str(body.get("watcher") or "")[:20],
             "update_error": str(body.get("update_error") or "")[:300],
+            # A Linux watcher: the folder its downloads go to (checked; '' from a Windows one, whose folder is fixed).
+            "models_dir": _linux_dir(body.get("models_dir")),
             # The llama.cpp build the PC runs, when its watcher says (the testing ground keeps it with each night).
             "build": re.sub(r"[^A-Za-z0-9._ +-]", "", str(body.get("build") or ""))[:60]}
 
@@ -536,7 +590,7 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
     """The watcher's call: keep what it reported, answer what the PC should run."""
     conf = load(path)
     report = _report(body if isinstance(body, Mapping) else {})
-    served = served_watcher()
+    served = served_for(pc_os(conf, report))            # the Python watcher's version and hash for a Linux PC
     prev = load(seen_path(path))
     behind = _behind(report, prev, served["version"])
     if behind:
@@ -572,15 +626,20 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
 def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path]) -> Dict[str, Any]:
     """A download whose files are all on the PC becomes a model, with the catalogue's settings, and is no longer
     asked for. A model with that name already is left as its people set it. The paths are Logos's own (the folder
-    the watcher downloads into and the catalogue's file names), never what the PC reported."""
+    the watcher downloads into and the catalogue's file names), never a file path the PC reported. For a Linux PC
+    that folder is in someone's home, so it is the one its watcher names (``models_dir``, checked by ``_linux_dir``
+    and again by ``clean``); until it has named one, nothing is finished."""
     done = {d["file"] for d in report.get("downloads") or [] if d.get("state") == "done"}
+    os_name, folder = pc_os(conf, report), str(report.get("models_dir") or "")
+    if os_name == "linux" and not folder:
+        return conf
     for mid in list(conf.get("downloads") or []):
         c = catalogue(conf).get(mid)
         if c and not all(c[p]["file"] in done for p in ("model", "mmproj") if c.get(p)):
             continue
         if c and not any(m.get("id") == mid for m in conf.get("models") or []):
-            put_model({"id": mid, "model": DOWNLOAD_DIR + "\\" + c["model"]["file"],
-                       "mmproj": DOWNLOAD_DIR + "\\" + c["mmproj"]["file"] if c.get("mmproj") else "",
+            put_model({"id": mid, "model": _download_path(os_name, folder, c["model"]["file"]),
+                       "mmproj": _download_path(os_name, folder, c["mmproj"]["file"]) if c.get("mmproj") else "",
                        **c["settings"]}, path)
         conf = load(path)
         conf["downloads"] = [d for d in conf.get("downloads") or [] if d != mid]
@@ -596,8 +655,9 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
     rev, restart = revision(conf), int(conf.get("restart") or 0)
     heard = bool(seen.get("at")) and now - int(seen["at"]) <= QUIET_AFTER
     has_models = bool(conf.get("models"))
-    served = served_watcher()["version"]
-    return {"linked": bool(conf.get("hash")), "since": conf.get("since"),
+    os_name = pc_os(conf, seen)
+    served = served_for(os_name)["version"]
+    return {"linked": bool(conf.get("hash")), "since": conf.get("since"), "os": os_name,
             "models": conf.get("models") or [], "revision": rev,
             "heard": heard, "seen_at": seen.get("at"),
             "applied": bool(seen) and (not has_models or seen.get("applied") == rev) and int(seen.get("restart") or 0) >= restart,
@@ -665,16 +725,20 @@ async def handle_action(request: Any) -> Any:
     add or remove a game by process name ({name, list: games|not_games}), or ask what runs now (look)."""
     from aiohttp import web
     path, action = request.app["model_pc_path"], request.match_info["action"]
-    token, url = None, ""
+    token, url, os_name = None, "", None
     if action == "link":                 # the address the PC reaches Logos at, checked before the old token is dropped
         try:
             body = await request.json() if request.can_read_body else {}
         except ValueError:
             body = {}
-        url = str((body or {}).get("url") or "") if isinstance(body, dict) else ""
+        body = body if isinstance(body, dict) else {}
+        url = str(body.get("url") or "")
+        os_name = body.get("os")         # "windows" (also when not said, as before 11 Dec) or "linux"
+        if os_name is not None and os_name not in OS:
+            return web.json_response({"error": "Windows or Linux."}, status=400)
         if url:
             try:
-                setup_line(url, "x" * 20)
+                setup_line(url, "x" * 20, os_name or "windows")
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
     if action in ("download", "cancel-download"):
@@ -697,7 +761,7 @@ async def handle_action(request: Any) -> Any:
     elif action == "restart":
         await asyncio.to_thread(ask_restart, path)
     elif action == "link":
-        token = await asyncio.to_thread(new_token, path)             # shown now, never again
+        token = await asyncio.to_thread(new_token, path, os_name)    # shown now, never again
     elif action == "unlink":
         await asyncio.to_thread(unlink, path)
     else:
@@ -706,7 +770,8 @@ async def handle_action(request: Any) -> Any:
     if token:
         out["token"] = token
         if url:
-            out["line"] = setup_line(url, token)      # sets the PC up and links it (infra/gpu-pc/logos-pc-setup.ps1)
+            # Sets the PC up and links it (infra/gpu-pc/logos-pc-setup.ps1, or logos-linux-setup.sh).
+            out["line"] = setup_line(url, token, os_name or "windows")
     return web.json_response(out)
 
 
@@ -804,21 +869,28 @@ async def handle_try(request: Any) -> Any:
     return web.json_response(try_result(out, time.monotonic() - started))
 
 
-# The two scripts the PC needs, served to it by its own Logos so setting a PC up is one pasted line (7 Dec).
+# The two scripts the PC needs, served to it by its own Logos so setting a PC up is one pasted line (7 Dec), and
+# the two for a Linux computer (11 Dec).
 # They are the files in the public repo, with nothing of this household in them, so they need no token; the
 # token is in the pasted line and never in what is served.
-SCRIPTS = {"setup.ps1": "logos-pc-setup.ps1", "watch.ps1": WATCHER_FILE}
+SCRIPTS = {"setup.ps1": "logos-pc-setup.ps1", "watch.ps1": WATCHER_FILE,
+           "linux-setup.sh": "logos-linux-setup.sh", "watch.py": WATCHER_FILES["linux"]}
 SCRIPT_PATHS = tuple(f"/api/v2/model-pc/{name}" for name in SCRIPTS)
 
 
-def setup_line(url: str, token: str) -> str:
-    """The line to paste into PowerShell on the PC: fetch the setup script from this Logos and run it with
-    Logos's address and the PC's token. The address and the token are checked, since they go inside quotes."""
+def setup_line(url: str, token: str, os_name: str = "windows") -> str:
+    """The line to paste into PowerShell on the PC (into a terminal, for ``os_name`` 'linux'): fetch the setup
+    script from this Logos and run it with Logos's address and the PC's token. The address and the token are
+    checked, since they go inside quotes: single quotes, which neither PowerShell nor a Linux shell reads into."""
     url = str(url or "").strip().rstrip("/")
     if not re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~/\-]*)?", url):
         raise ValueError("An address like http://192.0.2.10:8091 is needed.")
     if not re.fullmatch(r"[A-Za-z0-9_\-]{20,200}", str(token or "")):
         raise ValueError("That is not a token Logos made.")
+    if os_name == "linux":
+        return f"curl -fsSL '{url}/api/v2/model-pc/linux-setup.sh' | bash -s -- --url '{url}' --token '{token}'"
+    if os_name != "windows":
+        raise ValueError("Windows or Linux.")
     return (f"& ([scriptblock]::Create((irm '{url}/api/v2/model-pc/setup.ps1'))) "
             f"-Url '{url}' -Token '{token}'")
 

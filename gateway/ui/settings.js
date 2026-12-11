@@ -30,7 +30,7 @@ import { permissionsPage, permissionsSummary } from './permissions.js';
 import { whoSeesWhatPage, whoSeesWhatLink } from './who-sees-what.js';
 import { outboxGroup } from './mail-outbox.js';
 import { energyPage, energySummary } from './energy.js';
-import { whatsNewPage, showSwitch as whatsNewSwitch, returnRoute as whatsNewBack, sinceOf } from './whats-new.js';
+import { whatsNewPage, returnRoute as whatsNewBack, sinceOf } from './whats-new.js';
 import * as notices from './notices.js';
 import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot, overrule, answer } from './setting.js';
 import { entries as searchEntries, search as searchRows, open as openFound, reveal } from './settings-search.js';
@@ -60,7 +60,8 @@ const SECTIONS = [
   { id: 'words', name: 'Household words', icon: 'chat', group: 'Voice and home' },     // names speech-to-text gets wrong (28 Nov)
   // Quick commands (1 Dec) is no longer a page (7 Dec): its row goes to Routines, where the commands and wordings are;
   // a command's own page (#/settings/quick/<id>, /new) is still drawn here.
-  { id: 'quick', name: 'Commands and wordings', icon: 'bulb', group: 'Voice and home', href: QUICK_LIST_HREF },
+  // Not in the list since 11 Dec (a row that only led to Routines); a command's own page is still #/settings/quick/<id>.
+  { id: 'quick', name: 'Commands and wordings', icon: 'bulb', group: null, href: QUICK_LIST_HREF },
   { id: 'switches', name: 'Switches and plugs', icon: 'plug', group: 'Voice and home', admin: 'house_switches' },   // which ones Logos may switch (4 Dec)
   // Jellyseerr and Docmost spaces through the homelab gate: what is set up, and each agent's spaces (7 Dec).
   { id: 'connectors', name: 'Home connectors', icon: 'external', group: 'Voice and home', admin: 'homelab_approve' },
@@ -307,7 +308,7 @@ function metricsPage() {
     more: ['Which agents are running, how many messages each sent today, whether the AI computer answers, and how often scheduled jobs ran (a routine by a code, never its name). The full list is in the docs.',
       'Prometheus must send the token; without it the address does not exist.'] });
   function showOff() {
-    box.fill(top, group('Metrics', { after: msg },
+    box.fill(top, group('', { label: 'Metrics', after: msg },
       actionRow({ title: 'Metrics', short: 'Off', label: 'Turn on', onClick: async () => {
         msg.textContent = 'Turning it on…';
         const d = await put({ enabled: true });
@@ -323,7 +324,7 @@ function metricsPage() {
         setRow({ title: 'For Prometheus', short: 'prometheus.yml', control: copy(config(token), 'config') })),
       block('st-content', h('p', { class: 'mono w-token' }, token), h('pre', { class: 'w-config' }, config(token))));
     }
-    parts.push(group('Metrics', { after: msg },
+    parts.push(group('', { label: 'Metrics', after: msg },
       setRow({ title: 'Metrics', short: token ? 'On' : 'On. The token was shown when you turned it on.' }),
       actionRow({ title: 'New token', short: 'Lost it? The old one stops working.', label: 'New token', onClick: async () => {
         if (!await ask({ title: 'Make a new token?', text: 'Whatever uses the old token stops getting numbers until you give it the new one.', yes: 'New token' })) return;
@@ -450,7 +451,8 @@ export function exportRow(state) {
     .then((d) => { row.hidden = !exportAllowed(d); }).catch(() => {});
   return row;
 }
-function account(state) {
+// Settings › Sign-in › Password (11 Dec: here only; Your account had it too, and Sign-in a row that sent you there).
+export function passwordRow(state) {
   const note = h('p', { class: 'result when', role: 'status' });
   const send = (body) => sendAccount(body, note);
   const passBtn = valueButton({ value: 'Change', label: 'Password', cls: 'acc-pass-pick', onOpen: () => {
@@ -467,10 +469,15 @@ function account(state) {
         return true;
       } });
   } });
+  return setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', cls: 'pk-password-row', control: passBtn, after: note });
+}
+function account(state) {
+  const note = h('p', { class: 'result when', role: 'status' });
+  const send = (body) => sendAccount(body, note);
   return [group('Your account', { after: note },
     setRow({ title: 'Username', short: 'It never changes.', control: h('span', { class: 'st-value' }, state.me.username) }),
     nameRow(state, note),
-    setRow({ title: 'Password', short: 'For Logos; your chat password is separate.', control: passBtn }),
+    // (11 Dec: the password is changed in Settings › Sign-in, with the other ways of signing in; it stood in both.)
     exportRow(state),
     importRow(state),         // 10 Dec: and a file made that way on another Logos, into your agent here
     copiesRow(state),         // and the copies kept of your agent as it was before one (hidden while there is none)
@@ -779,7 +786,7 @@ function notifications(state, focus = '') {
     intro({ title: 'Notifications', short: 'Alert: also on your phone. Quiet: here only. Off: not shown.',
       more: 'Messages are end-to-end encrypted: an alert never has a person\'s words, only an agent\'s first words (see What an alert shows).' }),
     thisPhoneGroup(state),
-    pauseSection(settingsP), onScreen(), ...kindSections(settingsP, focus), whatsNewSwitch()];
+    pauseSection(settingsP), onScreen(), ...kindSections(settingsP, focus)];      // (11 Dec: the after-updates switch is on What's new only)
 }
 
 // On screen (2 Dec): where the page's own messages appear on a computer (notices.js: can't reach Logos, Logos has
@@ -1967,7 +1974,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);
   else if (id === 'words') done = householdWordsPage(body);
-  else if (id === 'signin') done = signInPage(body);
+  else if (id === 'signin') done = signInPage(body, passwordRow(state));
   else if (id === 'quick') done = quickCommandsPage(body, sub || '', wide);
   else if (id === 'switches') done = switchesPage(body);
   else if (id === 'health') done = healthPage(body);

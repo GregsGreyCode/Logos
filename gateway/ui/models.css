@@ -208,3 +208,6 @@
 .models-page .tg-mark { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); }
 .models-page .tg-say { overflow-wrap: anywhere; }
 .models-page .tg-scale { display: flex; justify-content: space-between; gap: 8px; font-size: var(--t-xs); padding-top: 2px; }
+/* Set up the PC: the Windows / Linux choice sits under the address, as wide as its words. */
+.pc-sheet .pc-system { margin: 10px 0 2px; justify-items: start; }
+.pc-sheet .pc-about:empty { display: none; }

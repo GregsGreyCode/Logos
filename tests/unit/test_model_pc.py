@@ -662,3 +662,183 @@ def test_a_name_taken_off_the_list_does_not_come_back_as_a_games_folder_one_8_de
     monkeypatch.setattr(model_pc.time, "time", lambda: t + 16 * 60)
     model_pc.sync({"watcher": "7", "game": "", "running_now": ["ExampleChat.Root"], "running_games": ["ExampleChat.Root"]}, p)
     assert model_pc.view(p, now=t + 16 * 60)["seen_games"] == [{"name": "ExampleChat.Root", "at": t + 16 * 60, "how": "folder"}]
+
+
+# ── a Linux computer (11 Dec): its own set-up line, watcher and paths ────────
+
+LINUX_WATCH = REPO / "infra" / "gpu-pc" / "logos-gpu-watch.py"
+LINUX_GGUF = "/home/alex/llama/models/Model-Q4_K_M.gguf"
+
+
+def test_the_linux_setup_line_is_for_a_terminal_and_checks_the_same_address_and_token():
+    token = "a" * 43
+    assert model_pc.setup_line("http://192.0.2.10:8091/", token, "linux") == (
+        "curl -fsSL 'http://192.0.2.10:8091/api/v2/model-pc/linux-setup.sh' | bash -s -- "
+        f"--url 'http://192.0.2.10:8091' --token '{token}'")
+    assert model_pc.setup_line("http://192.0.2.10:8091", token, "windows") == model_pc.setup_line("http://192.0.2.10:8091", token)
+    for url in ["", "ftp://192.0.2.10", "http://192.0.2.10'; rm -rf ~; '", "http://192.0.2.10 -x", "http://192.0.2.10/$(id)",
+                "http://192.0.2.10/`id`", "http://a/b;c", "http://a/b|sh", "http://a/b\nid"]:
+        with pytest.raises(ValueError):
+            model_pc.setup_line(url, token, "linux")
+    for bad in ["short", "a" * 30 + "'", "a" * 30 + " b", "a" * 30 + ";", "a" * 30 + "$(id)"]:
+        with pytest.raises(ValueError):
+            model_pc.setup_line("http://192.0.2.10:8091", bad, "linux")
+    with pytest.raises(ValueError):
+        model_pc.setup_line("http://192.0.2.10:8091", token, "macos")
+
+
+def test_the_link_gives_the_line_for_the_system_chosen_and_remembers_it(tmp_path, monkeypatch):
+    role = {"v": "admin"}
+
+    async def flow():
+        async with TestClient(TestServer(_app(tmp_path, monkeypatch, role))) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            h = {"X-CSRF-Token": "t"}
+            url = "http://192.0.2.10:8091"
+            r = await (await c.post("/api/v2/models/pc/link", json={"url": url}, headers=h)).json()
+            assert r["line"].startswith("& ([scriptblock]") and r["os"] == "windows"          # not said: Windows, as before
+            old = r["token"]
+            r = await c.post("/api/v2/models/pc/link", json={"url": url, "os": "macos"}, headers=h)
+            assert r.status == 400 and "Windows or Linux" in (await r.json())["error"]
+            assert (await c.post(model_pc.SYNC_PATH, json={}, headers={"Authorization": f"Bearer {old}"})).status == 200   # refused: the old token stays
+            r = await (await c.post("/api/v2/models/pc/link", json={"url": url, "os": "linux"}, headers=h)).json()
+            assert r["line"] == model_pc.setup_line(url, r["token"], "linux") and r["os"] == "linux"
+            assert (await (await c.get("/api/v2/models/pc")).json())["os"] == "linux"
+            r = await (await c.post("/api/v2/models/pc/link", json={"url": url, "os": "windows"}, headers=h)).json()
+            assert r["line"] == model_pc.setup_line(url, r["token"]) and r["os"] == "windows"
+    asyncio.run(flow())
+
+
+def test_what_the_watcher_says_it_is_counts_over_what_was_chosen(tmp_path):
+    p = tmp_path / "pc.json"
+    model_pc.new_token(p, "windows")
+    assert model_pc.view(p)["os"] == "windows"
+    model_pc.sync({"watcher": "linux.1", "models_dir": "/home/alex/llama/models"}, p)     # a Linux watcher calls with that token
+    assert model_pc.view(p)["os"] == "linux"
+    model_pc.new_token(p)                                    # linked again without saying: still what the watcher said
+    assert model_pc.view(p)["os"] == "linux"
+    model_pc.new_token(p, "windows")                         # linked again as Windows: what the Linux one said is forgotten
+    v = model_pc.view(p)
+    assert v["os"] == "windows" and v["seen_at"] is None and not model_pc.seen_path(p).exists()
+    with pytest.raises(ValueError):
+        model_pc.new_token(p, "macos")
+
+
+def test_a_linux_pc_is_told_the_python_watchers_version_and_hash(tmp_path):
+    text = LINUX_WATCH.read_text()
+    assert text.startswith("# logos-gpu-watch.py:")
+    version = model_pc.watcher_version(text)
+    assert version.startswith(model_pc.LINUX_VERSION) and re.search(r"^VERSION = '%s'" % re.escape(version), text, re.M)
+    linux = {"version": version, "sha256": hashlib.sha256(LINUX_WATCH.read_bytes()).hexdigest()}
+    assert model_pc.served_for("linux") == linux and model_pc.served_for("windows") == model_pc.served_watcher() != linux
+    p = _linked(tmp_path)
+    assert model_pc.sync({"watcher": version}, p)["watcher"] == linux
+    assert model_pc.sync({"watcher": "linux.0"}, p)["watcher"] == linux                  # an older Linux watcher too
+    assert model_pc.sync({"watcher": "7"}, p)["watcher"] == model_pc.served_watcher()     # a Windows one: the PowerShell file
+    # Before its first call: what was chosen at linking.
+    q = tmp_path / "other.json"
+    model_pc.new_token(q, "linux")
+    assert model_pc.sync({}, q)["watcher"] == linux and model_pc.view(q)["watcher_served"] == version
+
+
+def test_a_linux_watcher_that_is_current_says_nothing_and_an_older_one_updates_itself(tmp_path, monkeypatch):
+    p = _linked(tmp_path)
+    version = model_pc.served_for("linux")["version"]
+    t = 1_800_000_000
+    _call(p, monkeypatch, t, watcher=version)
+    v = model_pc.view(p, now=t)
+    assert v["watcher"] == version == v["watcher_served"] and v["watcher_state"] == ""
+    _call(p, monkeypatch, t + 10, watcher="linux.0")
+    assert model_pc.view(p, now=t + 10)["watcher_state"] == "updating"                   # every Linux watcher updates itself
+    _call(p, monkeypatch, t + 20, watcher="linux.0", update_error="the file fetched does not have the sha256 Logos named")
+    assert model_pc.view(p, now=t + 20)["watcher_state"] == "old"
+
+
+def test_the_linux_scripts_are_served_without_a_session_as_the_repos_own_bytes(tmp_path, monkeypatch):
+    for name in ("linux-setup.sh", "watch.py"):
+        assert f"/api/v2/model-pc/{name}" in model_pc.SCRIPT_PATHS and f"/api/v2/model-pc/{name}" in middleware._PUBLIC_PATHS
+
+    async def flow():
+        async with TestClient(TestServer(_app(tmp_path, monkeypatch, {"v": "user"}))) as c:
+            got = await c.get("/api/v2/model-pc/watch.py")
+            assert got.status == 200 and await got.read() == LINUX_WATCH.read_bytes()      # what the hash in the answer names
+            got = await c.get("/api/v2/model-pc/linux-setup.sh")
+            assert got.status == 200 and (await got.text()).startswith("# logos-linux-setup.sh:")
+            assert (await c.get("/api/v2/model-pc/other.sh")).status == 404
+    asyncio.run(flow())
+
+
+def test_a_linux_path_is_accepted_whole_and_plain_only():
+    m = model_pc.clean({"id": "a", "model": LINUX_GGUF, "mmproj": "/home/alex/llama/models/mm proj.gguf"})
+    assert m["model"] == LINUX_GGUF and m["mmproj"].endswith("/mm proj.gguf")
+    for bad in ['/home/alex/a".gguf', "/home/alex/a'.gguf", "/home/alex/$HOME/a.gguf", "/home/alex/`id`.gguf", "/home/alex/a.gguf\n-x.gguf",
+                "/home/alex/a\\ b.gguf", "/home/alex/../root/a.gguf", "/home//alex/a.gguf", "/home/alex/a|b.gguf", "/home/alex/a;b&c.gguf",
+                "/home/alex/*.gguf", "/home/alex/llama/llama-server", "/home/alex/a<b>.gguf"]:
+        with pytest.raises(ValueError):
+            model_pc.clean({"id": "a", "model": bad})
+    assert model_pc.clean({"id": "a", "model": GGUF})["model"] == GGUF                    # a Windows path keeps its backslashes
+
+
+@pytest.mark.parametrize("folder,kept", [
+    ("/home/alex/llama/models", True), ("/srv/ai models/llama/models", True),
+    ("home/alex/llama/models", False), ("~/llama/models", False), ("/home/alex/llama/models/", False),
+    ("/home/alex/../root", False), ("/home/alex/..", False), ("/home//alex", False), ("/home/alex/$X", False),
+    ('/home/alex/"x"', False), ("/home/alex\\models", False), ("/home/alex/a\nb", False), ("C:\\llama\\models", False),
+    ("/" + "a" * 400, False), (None, False), (["/home/alex"], False), ("", False)])
+def test_the_models_folder_a_linux_pc_names_is_kept_only_as_a_plain_whole_path(folder, kept):
+    assert model_pc._report({"models_dir": folder})["models_dir"] == (folder if kept else "")
+
+
+def test_on_a_linux_pc_a_finished_download_is_added_with_paths_in_its_models_folder(tmp_path):
+    p = tmp_path / "pc.json"
+    model_pc.new_token(p, "linux")
+    model_pc.ask_download(QWEN, p)
+    c = model_pc.CATALOGUE[QWEN]
+    done = [{"file": c[k]["file"], "got": 1, "state": "done"} for k in ("model", "mmproj")]
+    # No folder named (or one Logos would not take): nothing is added, and it is still asked for.
+    for folder in (None, "/home/alex/$(id)/models", "C:\\llama\\models"):
+        waiting = model_pc.sync({"watcher": "linux.1", "downloads": done, "models_dir": folder}, p)
+        assert waiting["models"] == [] and waiting["downloads"]
+    after = model_pc.sync({"watcher": "linux.1", "downloads": done, "models_dir": "/home/alex/llama/models"}, p)
+    (m,) = after["models"]
+    assert after["downloads"] == [] and m["id"] == QWEN
+    assert m["model"] == "/home/alex/llama/models/" + c["model"]["file"] and m["mmproj"] == "/home/alex/llama/models/" + c["mmproj"]["file"]
+    assert "\\" not in m["model"] and after["revision"] == model_pc.revision(model_pc.load(p))
+    # The file names are the catalogue's, never the PC's: a made-up "done" file adds nothing.
+    model_pc.ask_download("qwen/qwen3.6-35b-a3b-iq3", p)
+    again = model_pc.sync({"watcher": "linux.1", "models_dir": "/home/alex/llama/models",
+                           "downloads": [{"file": "evil.gguf", "got": 1, "state": "done"}]}, p)
+    assert [x["id"] for x in again["models"]] == [QWEN] and again["downloads"]
+
+
+def test_a_windows_pc_still_gets_its_fixed_folder_whatever_it_names(tmp_path):
+    p = tmp_path / "pc.json"
+    model_pc.new_token(p, "windows")
+    model_pc.ask_download(QWEN, p)
+    c = model_pc.CATALOGUE[QWEN]
+    after = model_pc.sync({"watcher": "7", "models_dir": "/home/alex/llama/models",
+                           "downloads": [{"file": c[k]["file"], "got": 1, "state": "done"} for k in ("model", "mmproj")]}, p)
+    assert after["models"][0]["model"] == "C:\\llama\\models\\" + c["model"]["file"]
+
+
+def test_the_linux_watcher_builds_the_command_itself_and_runs_nothing_it_is_sent():
+    """Held to the same rules as the PowerShell one; tests/unit/test_linux_watcher.py runs it for real."""
+    py = LINUX_WATCH.read_text()
+    code = "\n".join(line for line in py.splitlines() if not line.lstrip().startswith("#"))
+    for never in ("eval(", "exec(", "os.system", "shell=True", "os.popen", "__import__", "pickle", "import pip", "import requests"):
+        assert never not in code, never
+    assert model_pc.SYNC_PATH in py and "/api/v2/model-pc/watch.py" in py
+    for level in model_pc.THINKING:
+        assert f"'{level}'" in py
+    for kv in model_pc.KV_CACHE:
+        assert f"'{kv}'" in py
+    assert "HF = 'https://huggingface.co'" in py and "'%s/%s/resolve/main/%s' % (HF, repo, name)" in py      # one site, never an address from Logos
+    update = py.split("def update_watcher():")[1].split("def sync_logos")[0]
+    assert "Authorization" not in update                                                   # a public path: the token is not sent
+    assert update.index("!= sha") < update.index("os.replace(new, SELF)")                  # checked before it replaces
+    assert update.index("write_update(sha, False") < update.index("urllib.request.urlopen")   # the try is noted before it is made
+    assert update.count("< 3600") == 2 and "shutil.copyfile(SELF, previous)" in update
+    assert not re.search(r"192\.168\.|10\.\d+\.\d+\.\d+|/home/(?!alex)[a-z]", py)             # public repo: no real address or home
+    setup = (LINUX_WATCH.parent / "logos-linux-setup.sh").read_text()
+    assert "/api/v2/model-pc/watch.py" in setup and "logos-link.json" in setup and "chmod 600" in setup
+    assert not re.search(r"192\.168\.|10\.\d+\.\d+\.\d+|/home/(?!alex)[a-z]", setup)

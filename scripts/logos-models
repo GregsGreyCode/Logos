@@ -34,6 +34,7 @@ watcher applies a change within about 10 seconds and restarts llama-swap by itse
   scripts/logos-models pc games never|allow <name> a name that is never a game (a launcher, say), or not any more
   scripts/logos-models pc games look               ask the PC what runs now (it says within about 20 seconds)
   scripts/logos-models pc link <Logos address>     link the PC: prints one line to paste into PowerShell there
+  scripts/logos-models pc link <Logos address> linux    the same for a Linux computer: a line for its terminal
 
 Paid providers are switched on by API keys in ~/.config/logos/models.env, for example:
   ANTHROPIC_API_KEY=sk-ant-...
@@ -153,11 +154,19 @@ def pc(args):
             mp.remove_model(args[1])
         elif args[:1] == ["restart"] and len(args) == 1:
             mp.ask_restart(); print("restart asked for: the PC does it within about 10 seconds")
-        elif args[:1] == ["link"] and len(args) == 2:
+        elif args[:1] == ["link"] and (len(args) == 2 or (len(args) == 3 and args[2] in mp.OS)):
             url = args[1].rstrip("/")
             if not url.startswith(("http://", "https://")) or any(c in url for c in "'\"` $;|&"):
                 sys.exit("give the address the PC reaches Logos at, for example http://192.0.2.10:8091")
-            token = mp.new_token()
+            if args[2:] == ["linux"]:
+                mp.setup_line(url, "x" * 20, "linux")       # the address is checked before the old token is dropped
+                token = mp.new_token(os_name="linux")
+                print("On the Linux computer, open a terminal as the person who uses it (not root) and paste this one\n"
+                      "line (it is shown only now). It installs llama.cpp, llama-swap and the watcher in ~/llama where\n"
+                      "they are missing, and links the computer:\n")
+                print(mp.setup_line(url, token, "linux") + "\n")
+                return 0
+            token = mp.new_token(os_name="windows")
             print("On the model PC, open PowerShell as administrator (right-click Start > Terminal (Admin)) and paste this\n"
                   "one line (it is shown only now). It installs llama.cpp,\n"
                   "llama-swap and the watcher where they are missing, and links the PC:\n")

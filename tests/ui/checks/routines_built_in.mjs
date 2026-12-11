@@ -131,8 +131,7 @@ for (const phone of [true, false]) {
   // Settings: Quick commands is no longer a page (7 Dec); one row, "Commands and wordings · In Routines", comes here.
   await page.goto(`${BASE}/#/settings`); await page.waitForSelector('.set-index', { timeout: 8000 }); await page.waitForTimeout(800);
   const to = page.locator('a.set-row[href="#/agents?section=said"]');
-  ok(await to.count() === 1 && /Commands and wordings/.test(await to.textContent()) && /In Routines/.test(await to.textContent()) && !/Built in/.test(await to.textContent()),
-    `${n}: Settings links to Routines (“Commands and wordings · In Routines”)`);
+  ok(await to.count() === 0, `${n}: Settings has no row that only leads to Routines (11 Dec)`);
   await page.goto(`${BASE}/#/settings/quick`); await page.waitForTimeout(1200);
   ok(page.url().endsWith('#/agents?section=said') && await page.locator('#qc-on, .qc-command').count() === 0, `${n}: #/settings/quick lands in Routines, with no switch`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);

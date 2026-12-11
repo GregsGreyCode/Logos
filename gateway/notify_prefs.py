@@ -104,7 +104,7 @@ GROUPS: List[Dict[str, Any]] = [
     # 4 Dec (E3 step 2): a reply your agent wrote waits in your Drafts for you to read and send (gateway/mail_connect.py
     # drafts_notifications). In Notifications only unless you choose Alert; it goes when the draft is sent or discarded.
     {"id": "mail_drafts", "name": "Drafts to send",
-     "short": "A reply your agent wrote waits for you to send.",
+     "short": "A reply your agent wrote waits in your Drafts.",
      "text": "A reply your agent wrote is in your Drafts, waiting for you to read it and send it yourself. "
              "Shown in Notifications; your phone stays quiet, unless you choose Alert.",
      "levels": PUSHED, "default": QUIET},
@@ -352,6 +352,11 @@ def filter_log(log: Iterable[Mapping[str, Any]], waiting: Iterable[Mapping[str, 
     return [m for m in log if m.get("kind") not in off or m.get("id") in keep]
 
 
+def _sends_from_logos() -> bool:
+    from gateway import mail_service
+    return bool(mail_service.SEND_FROM_LOGOS)
+
+
 def settings_for(prefs: Mapping[str, Any], is_admin: Union[bool, Callable[[str], bool]],
                  now: Optional[float] = None, widgets: Iterable[Any] = ()) -> Dict[str, Any]:
     """What Settings › Notifications shows: each kind with its choices and what is chosen now.
@@ -362,6 +367,8 @@ def settings_for(prefs: Mapping[str, Any], is_admin: Union[bool, Callable[[str],
     groups = []
     for g in GROUPS:
         if g.get("admin") and not allowed(g["admin"]):
+            continue
+        if g["id"] == "mail_not_sent" and not _sends_from_logos():      # 11 Dec: nothing is sent from Logos
             continue
         groups.append({"id": g["id"], "name": g["name"], "text": g["text"], "short": g.get("short", g["text"]), "levels": list(g["levels"]),
                        "level": level(prefs, g["id"]), "locked": g.get("locked") if OFF not in g["levels"] else None})

@@ -60,10 +60,9 @@ for (const phone of [true, false]) {
   // Settings: one row, to Routines; the old page's address goes there too; no switch anywhere.
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
   const row = page.locator('a.set-row[href="#/agents?section=said"]');
-  ok(await row.count() === 1 && /Commands and wordings/.test(await row.textContent()) && /In Routines/.test(await row.locator('.set-value').textContent()),
-    `${n}: Settings keeps one row, “Commands and wordings · In Routines”`);
+  ok(await row.count() === 0, `${n}: Settings has no row that only leads to Routines (11 Dec)`);
   ok(await page.locator('a.set-row[href="#/settings/quick"]').count() === 0, `${n}: and no Quick commands page`);
-  await tap(row); await page.waitForTimeout(1200);
+  await page.goto(`${BASE}/#/agents?section=said`); await page.waitForTimeout(1200);
   ok(page.url().endsWith('#/agents?section=said') && await page.locator('.rc-say .rc-quick').count() === 1, `${n}: the row opens Routines › When you say, with the commands`);
   await page.goto(`${BASE}/#/settings/quick`); await page.waitForTimeout(1500);
   ok(page.url().endsWith('#/agents?section=said') && await page.locator('.rc-group.rc-say').count() === 1, `${n}: an old link to Settings › Quick commands lands there (${page.url().split('#')[1]})`);

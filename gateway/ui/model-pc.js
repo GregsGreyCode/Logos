@@ -3,7 +3,7 @@
 // config.yaml from this list and restarts llama-swap when it changed, so nothing is typed on the PC. For whoever
 // manages Logos. Logos sends settings, never a command: the page says so where a model is changed.
 import { h, api, getJSON, modelName, ask, formSheet } from './util.js';
-import { tip } from './setting.js';
+import { tip, choice } from './setting.js';
 
 const PATH = '/api/v2/models/pc';
 const count = (n) => Number(n || 0).toLocaleString();
@@ -111,21 +111,49 @@ function edit(v, m, repaint, { copy = false } = {}) {
     } });
 }
 
+// Windows or Linux (11 Dec): the command differs, and so does where it is pasted. Each: the line kept in view, the
+// name of the box the command shows in, and what its ⓘ says.
+export const SYSTEMS = [{ value: 'windows', label: 'Windows' }, { value: 'linux', label: 'Linux' }];
+export const PASTE = {
+  windows: { keep: 'Paste the command in PowerShell on the PC, run as administrator. ', short: 'Paste it into PowerShell on the PC, opened as administrator.',
+    box: 'The setup command, to paste into PowerShell on the PC, opened as administrator' },
+  linux: { keep: 'Paste the command in a terminal on that computer, as its usual user. ', short: 'Paste it into a terminal on that computer, as its usual user.',
+    box: 'The setup command, to paste into a terminal on the Linux computer' },
+};
+
 function linkSheet(v, repaint) {
   const first = (v.catalogue || []).find((c) => !c.have);
   const also = first ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
   const where = h('input', { type: 'url', name: 'where', value: location.origin, required: '' });
-  const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The setup command, to paste into PowerShell on the PC, opened as administrator', 'data-fs-ignore': '' });
-  const aboutLink = info('setting up the PC', 'To open PowerShell as administrator: right-click Start, then Terminal (Admin) or Windows PowerShell (Admin).',
-    'The command installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher, lets the local network reach the model through the firewall and links the PC.',
-    'The command is shown once. On a PC that was set up before, paste the new one.');
+  const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'data-fs-ignore': '' });
+  const about = {
+    windows: info('setting up the PC', 'To open PowerShell as administrator: right-click Start, then Terminal (Admin) or Windows PowerShell (Admin).',
+      'The command installs what runs the model (llama.cpp and llama-swap, where they are missing), starts the watcher, lets the local network reach the model through the firewall and links the PC.',
+      'The command is shown once. On a PC that was set up before, paste the new one.'),
+    linux: info('setting up a Linux computer', 'For Ubuntu, Debian, Fedora or Arch. Not as root: the model runs under the account that pastes the command.',
+      'The command installs what runs the model (llama.cpp and llama-swap, where they are missing) in that account\'s home folder, starts the watcher by itself from then on and links the computer.',
+      'Where a firewall is on, it asks for the password once, to let the local network reach the model.',
+      'The command is shown once. On a computer that was set up before, paste the new one.'),
+  };
+  // The line in view, its ⓘ and the box's name follow the system chosen.
+  let system = v.linked && v.os === 'linux' ? 'linux' : 'windows';
+  const keep = h('p', { class: 'when pc-keep' }), more = h('div', { class: 'pc-about' });
+  const paintSystem = () => {
+    keep.replaceChildren(PASTE[system].keep, about[system].btn);
+    more.replaceChildren(about[system].more);
+    line.setAttribute('aria-label', PASTE[system].box);
+  };
+  const pick = choice({ name: 'pc-os', id: 'pc-os', label: 'System', options: SYSTEMS, value: system, onPick: (o) => { system = o; paintSystem(); } });
+  paintSystem();
   const copy = h('button', { type: 'button', class: 'btn', hidden: '', onclick: async () => {
     line.focus(); line.select();
     try { await navigator.clipboard.writeText(line.value); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select it and copy'; }
   } }, 'Copy');
   const sheet = formSheet({ title: v.linked ? 'Set up the model PC again' : 'Set up the model PC', save: 'Get setup command', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
     body: [h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
-      h('p', { class: 'when pc-keep' }, 'Paste the command in PowerShell on the PC, run as administrator. ', aboutLink.btn), aboutLink.more,
+      // (not something typed that closing the sheet would lose: left out of its "discard what you typed?" question)
+      h('div', { class: 'pc-where pc-system', 'data-fs-ignore': '' }, h('span', { class: 'when' }, 'System'), pick),
+      keep, more,
       also ? h('label', { class: 'pc-also', for: 'pc-also' }, also, ` Also download ${first.name} (${gb(first.size)}) and add it. ${first.note}`) : null,
       line, copy],
     onSave: async ({ msg }) => {
@@ -134,12 +162,13 @@ function linkSheet(v, repaint) {
       let url;
       try { url = new URL(where.value); } catch (e) { return 'That is not an address.'; }
       if (!/^https?:$/.test(url.protocol)) return 'An address starting with http:// or https:// is needed.';
-      const r = await send('POST', `${PATH}/link`, { url: url.origin });
+      const r = await send('POST', `${PATH}/link`, { url: url.origin, os: system });
       if (!r.ok || !r.out.line) return r.out.error || 'Could not get the setup command.';
       line.value = r.out.line;
       if (also && also.checked) await send('POST', `${PATH}/download`, { id: first.id });
       if (also) also.disabled = true;
       line.hidden = false; where.readOnly = true; copy.hidden = false;
+      for (const el of sheet.panel.querySelectorAll('[data-choice="pc-os"]')) el.disabled = true;      // the command made is for that system
       // The command is made once: the button that made it goes (greyed out, it looked broken, 7 Dec) and Cancel becomes Done.
       sheet.save.hidden = true;
       const done = sheet.panel.querySelector('.fs-cancel'); if (done) done.textContent = 'Done';
@@ -261,7 +290,7 @@ export function folderGames(v) {
 export function runningMark(v, n) {
   if (has(v.games, n)) return 'Pauses';
   if (has(v.not_games, n)) return 'Never pauses';
-  if (has(v.running_games, n) || (v.game && v.game.toLowerCase() === n.toLowerCase()) || folderGames(v).some((g) => g.name.toLowerCase() === n.toLowerCase())) return 'Pauses · games folder';
+  if (has(v.running_games, n) || (v.game && v.game.toLowerCase() === n.toLowerCase()) || folderGames(v).some((g) => g.name.toLowerCase() === n.toLowerCase())) return v.os === 'linux' ? 'Pauses · Steam' : 'Pauses · games folder';
   return '';
 }
 
@@ -269,6 +298,8 @@ export function runningMark(v, n) {
 // downloads stop while one runs) and never counts the "never a game" ones. 7 Dec (later): one list of what counts,
 // typed or seen; Running now as a plain list with Look now in its own header.
 function gamesPart(v, repaint) {
+  // A Linux PC has no games folders: what it counts by itself is what Steam started there.
+  const linux = v.os === 'linux';
   const msg = h('p', { class: 'when pc-game-msg', role: 'status' });
   const change = async (action, name, list) => {
     const r = await send('POST', `${PATH}/${action}`, { name, list });
@@ -285,7 +316,7 @@ function gamesPart(v, repaint) {
   // Found by the PC (8 Dec, the owner, of "Never pause" beside a game: "it should, no?"): a game it pauses for by
   // itself says so and offers nothing; the rare one that is not a game goes on Never pauses for with the field below.
   const byFolder = seen.map((g) => h('li', {},
-    h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, g.name), h('span', { class: 'when' }, `found by the PC in a games folder · seen ${ago(g.at)}`))));
+    h('div', { class: 'pc-row-main' }, h('span', { class: 'pc-row-name' }, g.name), h('span', { class: 'when' }, `${linux ? 'found by the PC, started by Steam' : 'found by the PC in a games folder'} · seen ${ago(g.at)}`))));
   const input = h('input', { type: 'text', name: 'game', maxlength: 64, placeholder: 'Process name, e.g. javaw', autocapitalize: 'none',
     autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Process name' });
   const which = h('select', { name: 'list', 'aria-label': 'Add as' }, h('option', { value: 'games' }, 'Pause for it'), h('option', { value: 'not_games' }, 'Never pause for it'));
@@ -321,16 +352,19 @@ function gamesPart(v, repaint) {
     })) : h('p', { class: 'when' }, 'The PC has not said yet.'));
   const about = info('games', 'While a game, or any program listed here, runs the model and downloads stop; they come back 2 minutes after it closes.',
     'Add any program that needs the graphics card, such as a photo or video editor.',
-    'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA, Riot) count without being listed: those the PC has counted show with when it last saw them.',
-    'A name is the process name Task Manager shows on its Details tab, with or without .exe.',
-    'Never pauses for: a program in a games folder that is not a game, such as a launcher: type its name below and pick Never pause for it.',
+    linux ? 'Games started by Steam count without being listed: those the PC has counted show with when it last saw them.'
+      : 'Programs run from a games folder (Steam, Epic, Xbox, GOG, EA, Riot) count without being listed: those the PC has counted show with when it last saw them.',
+    linux ? 'A name is the program\'s name as the system monitor shows it. A Windows game keeps its Windows name, without .exe.'
+      : 'A name is the process name Task Manager shows on its Details tab, with or without .exe.',
+    linux ? 'Never pauses for: a program Steam starts that is not a game: type its name below and pick Never pause for it.'
+      : 'Never pauses for: a program in a games folder that is not a game, such as a launcher: type its name below and pick Never pause for it.',
     'Running now: the largest programs with a window on the PC, by name only.');
   const any = (v.games || []).length || seen.length;
   return h('div', { class: 'pc-games' },
     h('h3', {}, 'Pause the model ', about.btn), about.more,
     h('h4', {}, 'Pauses for'),
     any ? h('ul', { class: 'pc-rows', 'aria-label': 'Pauses for' }, typed('games'), byFolder)
-      : h('p', { class: 'when' }, 'Nothing yet: games in games folders count without being listed.'),
+      : h('p', { class: 'when' }, linux ? 'Nothing yet: games started by Steam count without being listed.' : 'Nothing yet: games in games folders count without being listed.'),
     (v.not_games || []).length ? h('div', { class: 'pc-never' }, h('h4', {}, 'Never pauses for'),
       h('ul', { class: 'pc-rows', 'aria-label': 'Never pauses for' }, typed('not_games'))) : null,
     form, msg, running);

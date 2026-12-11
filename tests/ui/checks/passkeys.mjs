@@ -119,11 +119,14 @@ try {
   await page.goto(`${BASE}/#/settings/signin`); await page.waitForSelector('.pk-row', { timeout: 8000 }).catch(() => {});
   const line = await page.locator('.pk-row').first().textContent();
   ok(/Android phone/.test(line) && /This device/.test(line) && /not used yet/.test(line), `phone: the device is listed, marked "This device" ("${line.trim()}")`);
-  const fit = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth > innerWidth + 1, add: !!document.querySelector('.pk-add'), pw: !!document.querySelector('.pk-password-row a[href="#/settings/account"]') }));
+  const fit = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth > innerWidth + 1, add: !!document.querySelector('.pk-add'), pw: !!document.querySelector('.pk-password-row .acc-pass-pick') }));
   ok(!fit.wide && !fit.add && fit.pw, `phone: no Add this device once it is added (5 Dec), the way to the password, nothing sideways (${JSON.stringify(fit)})`);
-  // The › of the Password row sits beside its words, not on a line of its own under them (5 Dec, on a phone).
-  const beside = await page.evaluate(() => { const r = document.querySelector('.pk-password-row'); const t = r.querySelector('.st-text').getBoundingClientRect(), c = r.querySelector('.st-caret').getBoundingClientRect(); return c.top < t.bottom && c.left >= t.right - 1; });
-  ok(beside, 'phone: the Password row has its › beside the words');
+  // 11 Dec: the password is changed here, and nowhere else.
+  await page.locator('.pk-password-row .acc-pass-pick').tap(); await page.waitForTimeout(500);
+  ok(await page.locator('.acc-pass-sheet #acc-cur').count() === 1 && await page.locator('.acc-pass-sheet #acc-new').count() === 1, 'phone: Password › Change asks for the current and the new one');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  if (await page.locator('.acc-pass-sheet').count()) await page.locator('.acc-pass-sheet button', { hasText: /Cancel|Close/ }).first().tap();
+  await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}/passkeys-settings-phone.png` });
   // Rename.
   await page.locator('.pk-row .st-open').click(); await page.waitForSelector('#pk-name');

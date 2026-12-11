@@ -43,6 +43,8 @@ _PUBLIC_PATHS = frozenset({
     "/api/v2/model-pc/sync",  # the model PC's watcher asking what to run; checks its own token (gateway/model_pc.py)
     "/api/v2/model-pc/setup.ps1",  # the two scripts a model PC fetches to set itself up: files from the public repo,
     "/api/v2/model-pc/watch.ps1",  # nothing of this household in them (gateway/model_pc.py)
+    "/api/v2/model-pc/linux-setup.sh",  # the same two for a Linux computer
+    "/api/v2/model-pc/watch.py",
     "/api/v2/voice/converse",  # the house speaker (Home Assistant); checks its own token (gateway/voice_converse.py)
     "/api/v2/voice/button",  # the house speaker's button (Home Assistant); checks the same token (gateway/speaker_button.py)
     "/api/v2/voice/speakers",  # the speakers' timer sync (Home Assistant); checks the same token (gateway/speaker_timers.py)

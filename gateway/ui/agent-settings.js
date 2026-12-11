@@ -371,7 +371,6 @@ export async function agentSettingsView(root, name) {
   // surprised it wasn't available from there"). The same choice as Settings › Appearance, for every agent's chat.
   const lookNote = h('p', { class: 'when appearance-note', role: 'status' });
   chatRows.push(...yourMessages(lookNote, 'In every agent’s chat.'));
-  chatRows.push(openRow({ title: 'Look and colours', short: 'In Settings › Appearance', href: '#/settings/appearance', cls: 'appearance-link' }));
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
   const chat = group('Chat', { label: 'Chat', cls: 'agent-chat', after: lookNote }, ...chatRows);
   // What it is made from (10 Dec): its definition with this machine's files and Settings laid over it, to read.

@@ -80,7 +80,7 @@ export async function addThisDevice({ passwordRecent = false, name = '' } = {}) 
   return true;
 }
 
-export function signInPage(body) {
+export function signInPage(body, passwordRow = null) {
   let alive = true, close = null, data = null, can = false;
   const msg = h('p', { class: 'when pk-msg', role: 'status' });
   const list = slot(group('Devices', { label: 'Devices that sign in with a fingerprint or face' }, loading('rows', 2)));
@@ -92,7 +92,7 @@ export function signInPage(body) {
   body.replaceChildren(blocks(
     ...introSlot.nodes,
     ...list.nodes, ...addSlot.nodes, ...lockSlot.nodes,
-    group('Password', { label: 'Password' }, openRow({ title: 'Password', short: 'Still works. Change it in Your account.', href: '#/settings/account', cls: 'pk-password-row' }))));
+    passwordRow ? group('Password', { label: 'Password' }, passwordRow) : null));
 
   function open(p) {
     const name = h('input', { id: 'pk-name', type: 'text', value: p.name, maxlength: '40', autocomplete: 'off' });

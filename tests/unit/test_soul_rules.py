@@ -14,9 +14,8 @@ read = lambda p: (REPO / p).read_text()
 
 def test_mail_rules_say_drafted_and_the_person_presses_send():
     mail = read("souls/_shared/mail.md")
-    assert "I've drafted it" in mail and "Drafts to send" in mail and "press Send" in mail
+    assert "I've drafted it" in mail and "Drafts to send" in mail and "press Send" not in mail and "send it when you're happy" in mail      # 11 Dec: nothing is sent from Logos
     assert '"I\'ll send"' in mail                               # named as a thing never to write
-    assert "Reconnect to allow sending" in mail
     on = ms.DRAFTS_HERE["on"]
     assert "Drafts to send" in on and "never that you will send it" in on
 

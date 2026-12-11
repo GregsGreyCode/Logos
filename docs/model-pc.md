@@ -11,7 +11,7 @@ or a restart was asked for. Nothing is typed on the PC to add a model, change a 
 One line pasted into PowerShell on the PC does all of it (7 Dec):
 
 1. In Logos: **Models › Model PC › Set up the PC** (then **Get setup command**) (or `scripts/logos-models pc link http://<Logos address>:8091`).
-   It shows the line once.
+   It shows the line once. The sheet asks **System**: Windows (below) or Linux (its own section, "A Linux computer").
 2. On the PC, open PowerShell **as administrator** (right-click Start, then Terminal (Admin) or Windows
    PowerShell (Admin)) and paste it. It fetches `infra/gpu-pc/logos-pc-setup.ps1` from your own Logos and
    runs it with Logos's address and the PC's token. That script:
@@ -49,7 +49,8 @@ page, and the model is added with the settings of the first model on the PC: cha
 over several files is listed and cannot be fetched yet. Only the words typed leave the house: no login, no
 token (`gateway/model_browse.py`, `GET`/`POST /api/v2/models/pc/find`, for whoever manages Logos).
 
-The two scripts are served at `/api/v2/model-pc/setup.ps1` and `/api/v2/model-pc/watch.ps1` without a sign-in:
+The two scripts are served at `/api/v2/model-pc/setup.ps1` and `/api/v2/model-pc/watch.ps1` (for Linux:
+`/api/v2/model-pc/linux-setup.sh` and `/api/v2/model-pc/watch.py`) without a sign-in:
 they are the files in this repo and hold nothing of the household. The token is only in the pasted line. The
 line is fetched over the address you give, so on plain `http://` anyone on the same network could alter it in
 passing: use it on a network you trust, or give an `https://` address.
@@ -81,6 +82,109 @@ the task; while Logos serves another version the watcher updates again an hour a
 
 Not tried on a PC that had nothing installed (7 Dec): the script was written without a Windows machine to run
 it on; the same goes for the watcher updating itself. A PC set up by hand can still be linked with the `Set-Content` line `scripts/logos-models pc link` prints.
+
+## A Linux computer (11 Dec)
+
+The same set-up for a computer that runs Linux: Ubuntu, Debian, Fedora or Arch with systemd, on a 64-bit
+Intel/AMD or ARM processor. Two files do it, the counterparts of the two PowerShell ones:
+`infra/gpu-pc/logos-linux-setup.sh` (the set-up) and `infra/gpu-pc/logos-gpu-watch.py` (the watcher: Python 3
+with its standard library only, nothing to `pip install`).
+
+1. In Logos: **Models › Model PC › Set up the PC**, choose **Linux** under **System**, then **Get setup command**
+   (or `scripts/logos-models pc link http://<Logos address>:8091 linux`). The first-run set-up's "The AI computer"
+   step has the same choice. The line is shown once:
+
+   ```shell
+   curl -fsSL 'http://<Logos address>:8091/api/v2/model-pc/linux-setup.sh' | bash -s -- --url 'http://<Logos address>:8091' --token '<token>'
+   ```
+
+2. On the computer, open a terminal **as the person who uses it, not as root** (the script refuses root), and
+   paste it. The script:
+   - downloads llama.cpp into `~/llama/llama.cpp` and llama-swap into `~/llama`, from their GitHub releases, and
+     checks each download against the sha256 GitHub gives for it. Skipped when they are there already; `--update`
+     at the end of the line fetches the newest;
+   - fetches the watcher from Logos into `~/llama/logos-gpu-watch.py` and makes it a systemd service **of that
+     account** (`~/.config/systemd/user/logos-gpu-watch.service`), enabled and started. It also tries
+     `loginctl enable-linger`, so the service runs from the moment the computer starts, with nobody signed in;
+     where the system wants a password for that, the summary gives the one line to run;
+   - writes `~/llama/logos-link.json` (Logos's address and the computer's token), mode 600;
+   - **only where a firewall is on** (ufw enabled, or firewalld running): lets the local network, and only it,
+     reach the model server on port 8080. This is the one step that uses `sudo`, and the script says so before it
+     does. With no firewall on, nothing is changed and `sudo` is never used.
+   It is safe to run again, never touches `config.yaml` or the model files, installs nothing outside the home
+   folder, and ends with a summary: what was installed and where, that it starts by itself, where the log is, how
+   to stop and start it, and where programs that pause the model are added.
+
+**Which llama.cpp build.** llama.cpp publishes Linux builds for CUDA 12 and 13 (with the CUDA libraries as a
+second download, so no CUDA toolkit is installed), Vulkan, and CPU only. The script takes:
+
+| The computer has | Build |
+| --- | --- |
+| an NVIDIA card whose driver answers (`nvidia-smi`), driver 580 or newer | CUDA 13 |
+| the same with driver 525 to 579 (Intel/AMD processors only) | CUDA 12 |
+| any other card (AMD, Intel), or an NVIDIA card with an older driver, and the Vulkan library (`libvulkan.so.1`) | Vulkan |
+| no card, or no Vulkan library | CPU only |
+
+When the releases hold no build of the kind chosen, or that build does not start on the computer, the next one
+down is taken, and the summary says so under "To know", with what to install to do better. The builds are made
+on Ubuntu and need a system no older than Ubuntu 22.04, Debian 12 or Fedora 36 (glibc 2.34, OpenSSL 3). llama.cpp
+also publishes a ROCm build for AMD cards; the script uses Vulkan for those, which needs nothing installed beyond
+the card's ordinary driver.
+
+**Where things are** (all in `~/llama`; nothing elsewhere but the service file):
+
+| | |
+| --- | --- |
+| `llama.cpp/`, `llama-swap` | the programs (`llama.cpp/logos-build.txt` says which build) |
+| `models/` | the model files Logos asked for |
+| `config.yaml` | llama-swap's settings, written by the watcher from Logos |
+| `logos-link.json` | Logos's address and the token; delete it to unlink |
+| `logos-gpu-watch.py`, `.previous` | the watcher, and the version before its last update |
+| `logos-gpu-watch.log`, `llama-swap.log` | the watcher's log; the model server's own, since it last started |
+
+**The service.** `systemctl --user status logos-gpu-watch` says whether it runs; `systemctl --user stop
+logos-gpu-watch` stops it and the model with it; `start` starts both again; `systemctl --user disable --now
+logos-gpu-watch` and deleting `~/llama` removes everything. The watcher never runs as root.
+
+**How it differs from Windows.**
+
+- **Paths.** Logos cannot know the home folder of whoever set the computer up, so the watcher says where its
+  models folder is (`models_dir` in every call, such as `/home/alex/llama/models`). Logos takes it only as a
+  plain, whole path (it starts with `/`; no quotes, `$`, backslash, `..`, `//` or control characters), and builds
+  a finished download's paths from it and the catalogue's own file names. Until the watcher has named a folder,
+  a finished download is not added. A model's path on a Linux computer must be such a path too: in one that
+  starts with `/`, a backslash is refused.
+- **Which system a PC is.** What its watcher says: a Linux watcher's version starts with `linux.` (`linux.1`).
+  Before the watcher's first call, it is what was chosen when the line was asked for
+  (`POST /api/v2/models/pc/link {url, os: "windows" | "linux"}`; not said: Windows). Asking for the line of the
+  other system forgets what the PC before reported. The view (`GET /api/v2/models/pc`) says `os`.
+- **Updating itself.** The answer to a Linux watcher names the version and sha256 of `logos-gpu-watch.py`, served
+  at `/api/v2/model-pc/watch.py`. The watcher checks the file as the Windows one does (hash, that it is the
+  watcher, the version, that Python reads it, and that it starts: it is run once with `--check`), keeps
+  `logos-gpu-watch.py.previous`, and then becomes the new file in place: the same process, so the model server
+  keeps running and no service is restarted. The same one try an hour.
+- **Programs that pause the model.** By name only: there are no games folders. A name on **Pauses for** is
+  compared, without regard to case, with the name of the program's file, the first word of its command line and
+  the system's short name for it, with `.exe` left off, so a Windows game run by Proton or Wine is found by the
+  name it has on Windows. **Games started by Steam** count without being listed: Steam runs every game under a
+  small program (`reaper SteamLaunch AppId=…`), and while one is there the watcher counts the largest program under
+  it that is not a known helper. The card says "found by the PC, started by Steam" for those. A name under
+  **Never pauses for** is never counted. This rule was written from how Steam for Linux starts games and tried
+  with a stand-in, not on a computer with Steam.
+- **Running now** lists the largest programs of the account that have a window (those started in a desktop
+  session), or on a computer with no desktop session the account's largest programs.
+- **Downloads** are fetched by the watcher itself (Python's `urllib`, with a `Range` header to go on where the
+  `.part` file ends), not by `curl`. They stop with the watcher and go on when it starts again.
+- **The model server** is started only once there is a `config.yaml` (after the first model is added in Logos),
+  and only the `llama-swap` and `llama-server` of `~/llama` are ever stopped: another one on the computer is left
+  alone.
+
+Tests: `tests/unit/test_linux_watcher.py` runs the watcher for real, as its own process with stand-ins for the two
+programs, against the real `gateway.model_pc.sync` over HTTP: linking, a model applied to `config.yaml`, a download
+paused for a named program and resumed with `Range`, a Steam game, Look now, a restart, and the update of itself
+(also one with a wrong hash). `tests/unit/test_linux_setup.py` runs the set-up script in a temporary home with
+stand-ins for `systemctl`, `sudo`, `curl` and the rest. Not tried on a computer with a graphics card: the
+downloads from GitHub, llama.cpp starting, the real service, lingering and the firewall rules.
 
 ## Using it
 
@@ -207,4 +311,5 @@ without it the path answers 404. The token crosses the home network unencrypted 
 given at linking is an https one. `scripts/logos-models pc link` again makes a new token and ends the old.
 
 Code: `gateway/model_pc.py`. Tests: `tests/unit/test_model_pc.py` (the PowerShell side is not run in
-the tests).
+the tests; the Linux watcher and set-up script are: `tests/unit/test_linux_watcher.py`,
+`tests/unit/test_linux_setup.py`).

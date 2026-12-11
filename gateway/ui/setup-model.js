@@ -3,8 +3,8 @@
 // answers: get the one line, paste it on the PC, watch the PC appear and the model arrive, then ask the model one real
 // question and see its answer and its speed. The same link, download and files as Models › Model PC (model-pc.js).
 import { h, api, getJSON, isAdmin } from './util.js';
-import { group, setRow } from './setting.js';
-import { downloadWords } from './model-pc.js';
+import { group, setRow, choice } from './setting.js';
+import { downloadWords, SYSTEMS, PASTE } from './model-pc.js';
 
 const PATH = '/api/v2/models/pc';
 const gb = (n) => `${(Number(n || 0) / 2 ** 30).toFixed(0)} GB`;
@@ -22,9 +22,10 @@ export async function modelPc() {
 export const needsModel = (v) => !!v && !(v.linked && v.heard && v.running && (v.models || []).length);
 
 // Where the PC stands, in one word and one line each: [the PC, the model].
-export function stages(v) {
+export function stages(v, system = 'windows') {
   const dl = (v.downloads || [])[0];
-  const pc = !v.linked ? ['Not linked', 'Get the line below, then paste it into PowerShell on the PC, opened as administrator.']
+  const pc = !v.linked ? ['Not linked', system === 'linux' ? 'Get the line below, then paste it into a terminal on that computer.'
+    : 'Get the line below, then paste it into PowerShell on the PC, opened as administrator.']
     : !v.heard ? ['Waiting for the PC', 'It appears here within seconds of the line being run.']
       : ['Linked', v.game ? `Paused while ${v.game} runs.` : 'It answers Logos.'];
   const model = !v.linked || !v.heard ? ['Not yet', 'After the PC is linked.']
@@ -38,7 +39,9 @@ export function modelStep({ alive, pc }) {
   let v = pc;
   const first = (v.catalogue || []).find((c) => !c.have);
   const also = first ? h('input', { type: 'checkbox', id: 'sm-also', checked: '' }) : null;
-  const line = h('textarea', { class: 'pc-line sm-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The setup command, to paste into PowerShell on the PC, opened as administrator' });
+  // Windows or Linux: the line differs, and where it is pasted.
+  let system = v.linked && v.os === 'linux' ? 'linux' : 'windows';
+  const line = h('textarea', { class: 'pc-line sm-line', readonly: '', rows: 4, hidden: '', 'aria-label': PASTE[system].box });
   const said = h('span', { class: 'when sm-said', role: 'status' });
   const copy = h('button', { type: 'button', class: 'btn sm-copy', hidden: '', onclick: async () => {
     line.focus(); line.select();
@@ -46,14 +49,23 @@ export function modelStep({ alive, pc }) {
   } }, 'Copy');
   const get = h('button', { type: 'button', class: 'btn sm-get', onclick: async () => {
     get.disabled = true;
-    const r = await send(`${PATH}/link`, { url: location.origin });
+    const r = await send(`${PATH}/link`, { url: location.origin, os: system });
     if (!r.ok || !r.out.line) { get.disabled = false; said.textContent = r.out.error || 'Could not get the setup command.'; return; }
     line.value = r.out.line; line.hidden = false; copy.hidden = false; get.hidden = true;
+    systemRow.hidden = true;                    // the line made is for that system
     if (also && also.checked) await send(`${PATH}/download`, { id: first.id });
     if (also) also.disabled = true;
     said.textContent = 'Copy it now: it is not shown again.';
     look();
   } }, 'Get the line');
+  const linkRow = setRow({ title: 'The line for the PC', short: PASTE[system].short, cls: 'sm-link', control: get });
+  const systemRow = setRow({ title: 'System', cls: 'sm-system',
+    control: choice({ name: 'sm-os', id: 'sm-os', label: 'System', options: SYSTEMS, value: system, onPick: (o) => {
+      system = o;
+      linkRow.querySelector('.st-short').textContent = PASTE[system].short;
+      line.setAttribute('aria-label', PASTE[system].box);
+      paint();
+    } }) });
   const pcRow = setRow({ title: 'The PC', short: '', cls: 'sm-pc' });
   const modelRow = setRow({ title: 'The model', short: '', cls: 'sm-model' });
   const answer = h('div', { class: 'sm-answer', role: 'status', hidden: '' });
@@ -74,11 +86,11 @@ export function modelStep({ alive, pc }) {
     s.textContent = `${w}. ${say}`;
   };
   const paint = () => {
-    const st = stages(v);
+    const st = stages(v, system);
     word(pcRow, st.pc); word(modelRow, st.model);
     pcRow.dataset.state = st.pc[0]; modelRow.dataset.state = st.model[0];
     ask.disabled = !st.ready;
-    if (v.linked && v.heard) { get.hidden = true; if (also) also.closest('label').hidden = true; }
+    if (v.linked && v.heard) { get.hidden = true; systemRow.hidden = true; if (also) also.closest('label').hidden = true; }
   };
   async function look() {
     if (!alive()) return;
@@ -90,7 +102,7 @@ export function modelStep({ alive, pc }) {
   paint();
   setTimeout(look, 4000);
   return [group('', { label: 'The AI computer', cls: 'sm-group' },
-    setRow({ title: 'The line for the PC', short: 'Paste it into PowerShell on the PC, opened as administrator.', cls: 'sm-link', control: get }),
+    systemRow, linkRow,
     also ? h('label', { class: 'sm-also when', for: 'sm-also' }, also, ` Also download ${first.name} (${gb(first.size)})`) : null,
     line, h('div', { class: 'sm-copy-row' }, copy, said),
     pcRow, modelRow, askRow, answer)];

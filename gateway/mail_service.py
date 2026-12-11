@@ -1836,8 +1836,8 @@ class Service:
         out = {"saved": True, "sent": False, "new_email": True, "inbox": self.address(box), "to": saved.get("to") or "",
                "subject": saved.get("subject") or "",
                "note": ("Saved in your person's Drafts as a new email, NOT sent. Tell them who it is to and from which "
-                        "inbox, and: \"I've drafted it. It's in Drafts to send in Logos (Settings › Email): press Send "
-                        "when you're happy\". Only they can send it. Never say it was sent or that you will send it."
+                        "inbox, and: \"I've drafted it. It's in Drafts to send in Logos (Settings › Email): open it in your "
+                        "mail app and send it when you're happy\". Only they can send it. Never say it was sent or that you will send it."
                         + (f" Their mailbox has never written to or heard from {', '.join(first)}: say so, and ask "
                            "them to check the address." if first else ""))}
         if saved.get("cc"):
@@ -1904,8 +1904,8 @@ class Service:
         out = {"saved": True, "sent": False, "inbox": self.address(r["box"]), "to": saved.get("to") or "",
                "subject": saved.get("subject") or "",
                "note": ("Saved in your person's Drafts, NOT sent. Tell them: \"I've drafted it. It's in Drafts to "
-                        "send in Logos (Settings › Email): press Send when you're happy\" (also in the Drafts of "
-                        f"{self.address(r['box'])}, for their own mail app). Only they can send it. Never say it "
+                        "send in Logos (Settings › Email): open it in your mail app and send it when you're happy\" (in the Drafts of "
+                        f"{self.address(r['box'])}). Only they can send it. Never say it "
                         "was sent or that you will send it.")}
         if saved.get("cc"):
             out["cc"] = saved["cc"]

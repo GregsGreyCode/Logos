@@ -368,6 +368,11 @@ def model_pc_api(method, p, body):
     if action == 'restart': v['applied'] = False; return 200, v
     if action == 'link':
         v.update(linked=True); tok = 'made-up-token-for-the-check'
+        MODEL_PC['asked'][-1] = ['link', body.get('os')]
+        if body.get('os') == 'linux':        # as gateway/model_pc.py setup_line: a line for a terminal
+            v.update(os='linux')
+            return 200, {**v, 'token': tok, 'line': "curl -fsSL '%s/api/v2/model-pc/linux-setup.sh' | bash -s -- --url '%s' --token '%s'" % (body.get('url'), body.get('url'), tok)}
+        v.update(os='windows')
         return 200, {**v, 'token': tok, 'line': "& ([scriptblock]::Create((irm '%s/api/v2/model-pc/setup.ps1'))) -Url '%s' -Token '%s'" % (body.get('url'), body.get('url'), tok)}
     return 404, {}
 

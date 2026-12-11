@@ -238,6 +238,41 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     && await sheet.getByRole('button', { name: 'Copy', exact: true }).isVisible(), `${n}: once made, the button is gone: Copy and Done instead`);
   ok(/not shown again/.test(await sheet.innerText()), `${n}: it says the command is shown once`);
   await sheet.screenshot({ path: `${OUT}/model-pc-link-${n}.png` });
+
+  // Windows or Linux (11 Dec): the choice is there before the command is asked for, Windows first; with Linux the
+  // line in view and its ⓘ are about a terminal, and the command made is the one for a terminal.
+  ok(await sheet.locator('[data-choice="pc-os"]').isDisabled(), `${n}: once the command is made, the system it is for cannot be changed`);
+  await sheet.getByRole('button', { name: 'Done' }).click(); await sheet.waitFor({ state: 'detached' });
+  await reset({ linked: false, models: [], seen_at: null, heard: false, files: [] }); await open();
+  await page.getByRole('button', { name: 'Set up the PC' }).click(); await sheet.waitFor();
+  const system = sheet.locator('[data-choice="pc-os"]');
+  const isSelect = await system.evaluate((e) => e.tagName === 'SELECT');
+  ok((isSelect ? await system.inputValue() : await system.getAttribute('data-value')) === 'windows' && /System/.test(await sheet.locator('.pc-system').innerText()), `${n}: the sheet asks which system, Windows first`);
+  if (isSelect) await system.selectOption('linux');
+  else { await system.click(); await page.locator('.st-options label', { hasText: 'Linux' }).click(); await page.waitForTimeout(300); }
+  t = await sheet.innerText();
+  ok(/Paste the command in a terminal on that computer, as its usual user\./.test(t) && !/PowerShell|administrator/.test(t), `${n}: with Linux the line in view is about a terminal, not PowerShell`);
+  await sheet.locator('.pc-keep .st-info').click();
+  t = await sheet.innerText();
+  ok(/Ubuntu, Debian, Fedora or Arch/.test(t) && /Not as root/.test(t) && /asks for the password once/.test(t) && !/right-click Start/.test(t), `${n}: its ⓘ says which systems, not as root, and when a password is asked`);
+  ok(await sheet.locator('.st-more:not([hidden])').count() === 1, `${n}: one ⓘ text shows, the one for the system chosen`);
+  await sheet.screenshot({ path: `${OUT}/model-pc-link-linux-choice-${n}.png` });
+  await sheet.getByRole('button', { name: 'Get setup command' }).click(); await page.waitForTimeout(400);
+  const linuxLine = await sheet.locator('.pc-line').inputValue();
+  ok(/^curl -fsSL 'http:\/\/127\.0\.0\.1:\d+\/api\/v2\/model-pc\/linux-setup\.sh' \| bash -s -- --url 'http:\/\/127\.0\.0\.1:\d+' --token 'made-up-token-for-the-check'$/.test(linuxLine), `${n}: the Linux command fetches the Linux set-up and runs it in a terminal (${linuxLine.slice(0, 40)}…)`);
+  ok((await asked()).some((x) => x[0] === 'link' && x[1] === 'linux'), `${n}: Logos was told the computer runs Linux`);
+  ok(/terminal on the Linux computer/.test(await sheet.locator('.pc-line').getAttribute('aria-label')), `${n}: the command's box is named for a terminal`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the Linux command`);
+  await sheet.screenshot({ path: `${OUT}/model-pc-link-linux-${n}.png` });
+  await sheet.getByRole('button', { name: 'Done' }).click(); await sheet.waitFor({ state: 'detached' });
+  // A Linux PC has no games folders: what it counts by itself is said to be started by Steam; setting it up again
+  // starts from Linux.
+  await reset({ os: 'linux' }); await open();
+  t = (await page.locator(`${PAUSE}`).innerText()).replace(/\s+/g, ' ');
+  ok(/ExampleShooter found by the PC, started by Steam · seen 2 min ago/.test(t) && /Pauses · Steam/.test(t) && !/games folder/.test(t), `${n}: on a Linux PC a game it found is one Steam started, not one in a games folder`);
+  await page.getByRole('button', { name: 'Set up again' }).click(); await sheet.waitFor();
+  ok(/terminal/.test(await sheet.locator('.pc-keep').innerText()), `${n}: setting a Linux PC up again starts from Linux`);
+  await sheet.getByRole('button', { name: /Cancel|Done/ }).first().click(); await page.waitForTimeout(300);
   ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
   await ctx.close();
 }
