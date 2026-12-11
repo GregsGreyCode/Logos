@@ -58,7 +58,7 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
     on: () => mq.matches,
     off() {
       if (!board.classList.contains('free')) return;
-      board.classList.remove('free');
+      if (board.classList.contains('free')) board.classList.remove('free');
       for (const el of board.children) { el.style.gridColumn = ''; el.style.gridRow = ''; el.style.height = ''; el.style.overflow = ''; }
     },
     // Place every shown widget; `movingId` keeps the place it was given while the others make room.
@@ -68,7 +68,9 @@ export function freeGrid({ board, elOf, name = (id) => id, sizeOf = () => 'full'
         const sig = widgets().map((el) => `${el.dataset.widget}:${G.rowsFor(el.getBoundingClientRect().height)}`).join() + `@${Math.round(board.getBoundingClientRect().width)}`;
         if (!settled.includes(sig)) { settled.push(sig); if (settled.length > 6) settled.shift(); return api.tidy(false); }
       }
-      board.classList.add('free');
+      // Only when it is not there: adding it again still counts as a change of the class, and whoever watches the
+      // class (Home's pack) would lay the board out again every frame, for ever (11 Dec: 660 times a second, idle).
+      if (!board.classList.contains('free')) board.classList.add('free');
       const els = widgets();
       const width = board.getBoundingClientRect().width || 900;
       const items = els.map((el) => {

@@ -1901,7 +1901,9 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 [data-motion="still"] .chat.agent-working .work-pulse { animation: none; filter: drop-shadow(0 0 8px var(--mark)); }
 @media (prefers-reduced-motion: reduce) { .chat.agent-working .work-pulse { animation: none !important; filter: drop-shadow(0 0 8px var(--mark)); } }
 /* The top of a chat: a line scrolled under the header fades out instead of being cut at the header's edge. */
-.chat .log.fade-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px); mask-image: linear-gradient(to bottom, transparent 0, #000 28px); }
+/* On a phone only (11 Dec): on a large screen the mask made the whole conversation be drawn again for every frame of
+   a scroll, about twenty times the work; there the line is cut at the header's edge. */
+@media (max-width: 899px) { .chat .log.fade-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px); mask-image: linear-gradient(to bottom, transparent 0, #000 28px); } }
 .mx-sender { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 6px 0 2px 4px; }
 .mx-sender.bot { color: var(--accent-text); }
 .msg.assistant.person { background: var(--surface-2, var(--surface)); }
@@ -4345,8 +4347,11 @@ button.run-row { cursor: pointer; }
 .mdp-run[data-tone="spk"] { --c: var(--accent); } .mdp-run[data-tone="job"] { --c: var(--warn-ink); } .mdp-run[data-tone="sub"] { --c: var(--muted); }
 .mdp-run.busy { border-color: color-mix(in srgb, var(--c) 60%, var(--line)); box-shadow: inset 0 0 28px color-mix(in srgb, var(--c) 14%, transparent); }
 .mdp-run.busy::before { content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--c) 22%, transparent) 50%, transparent 70%); background-size: 220% 100%; animation: mdp-sweep 2.4s linear infinite; }
-@keyframes mdp-sweep { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--c) 22%, transparent) 50%, transparent 70%); animation: mdp-sweep 2.4s linear infinite; will-change: transform; }
+/* 11 Dec: these three move and fade only (transform, opacity), which the browser does without painting the page
+   again; the sweep moved its background and the pulse its shadow, repainting 60 times a second while a request ran. */
+.mdp-run.busy { overflow: hidden; }
+@keyframes mdp-sweep { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
 .mdp-chip { --c: var(--ok); position: relative; display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 11px; border-radius: 999px; font-size: var(--t-sm);
   background: color-mix(in srgb, var(--c) 16%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
   transition: filter 2.6s ease, opacity 2.6s ease; }
@@ -4354,9 +4359,10 @@ button.run-row { cursor: pointer; }
 .mdp-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 .mdp-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mdp-t { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--t-xs); }
-.mdp-chip.run { flex-wrap: wrap; justify-content: center; row-gap: 6px; padding: 10px 16px; border-radius: var(--r-ctl); font-weight: 600; animation: mdp-pulse 2s ease-in-out infinite; }
+.mdp-chip.run { flex-wrap: wrap; justify-content: center; row-gap: 6px; padding: 10px 16px; border-radius: var(--r-ctl); font-weight: 600; }
+.mdp-chip.run::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 40%, transparent); animation: mdp-pulse 2s ease-in-out infinite; will-change: transform, opacity; }
 .mdp-chip.run .mdp-t { margin-left: 0; }
-@keyframes mdp-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 45%, transparent); } 50% { box-shadow: 0 0 0 7px transparent; } }
+@keyframes mdp-pulse { 0%, 100% { opacity: .9; transform: scale(.98); } 50% { opacity: 0; transform: scale(1.04, 1.12); } }
 .mdp-pips { flex-basis: 100%; display: flex; justify-content: center; gap: 4px; }
 .mdp-pips span { width: 22px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--c) 22%, transparent); }
 .mdp-pips .on { background: var(--c); }
@@ -4370,7 +4376,7 @@ button.run-row { cursor: pointer; }
   .mdp-arrow { margin: 0; justify-self: center; transform: rotate(90deg); }
   .mdp-lane { min-height: 56px; }
 }
-@media (prefers-reduced-motion: reduce) { .mdp-run.busy::before, .mdp-chip.run, .mdp-pips .now { animation: none; } .mdp-chip { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .mdp-run.busy::before, .mdp-chip.run::after, .mdp-pips .now { animation: none; } .mdp-chip { transition: none; } }
 [data-anim="off"] .mdp-run.busy::before, [data-anim="off"] .mdp-chip.run, [data-anim="off"] .mdp-pips .now { animation: none; }
 
 /* An arrangeable board on another screen than Home (8 Dec; board.js arrangeable: the Models page). The grid, the edit

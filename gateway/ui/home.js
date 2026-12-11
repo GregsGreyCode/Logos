@@ -679,7 +679,11 @@ export async function homeView(root, rest, state) {
     // and a Home nobody arranged lays itself out so for the window it is in.
     tidyOpts: { fill: true }, autoTidy: true, autoSettle: true });
   const ROW = 4, GAP = 22;
+  // Once Home has left the page its watchers stop (11 Dec: each visit to Home left one more running).
+  let shown = false, sizes = null, changes = null;
   const pack = () => {
+    if (board.isConnected) shown = true;
+    else if (shown) { if (sizes) sizes.disconnect(); if (changes) changes.disconnect(); wide.removeEventListener('change', pack); return; }
     if (grid.on()) { grid.apply(); return; }              // a desktop: the free grid places everything
     grid.off();
     for (const el of board.children) {
@@ -687,9 +691,9 @@ export async function homeView(root, rest, state) {
       el.style.gridRowEnd = `span ${Math.max(1, Math.ceil((el.getBoundingClientRect().height + GAP) / ROW))}`;
     }
   };
-  const sizes = new ResizeObserver(() => requestAnimationFrame(pack));
-  new MutationObserver(() => { for (const el of board.children) sizes.observe(el); requestAnimationFrame(pack); })
-    .observe(board, { childList: true, attributes: true, attributeFilter: ['hidden', 'class'], subtree: false });
+  sizes = new ResizeObserver(() => requestAnimationFrame(pack));
+  changes = new MutationObserver(() => { for (const el of board.children) sizes.observe(el); requestAnimationFrame(pack); });
+  changes.observe(board, { childList: true, attributes: true, attributeFilter: ['hidden', 'class'], subtree: false });
   wide.addEventListener('change', pack);
   let editing = false;
   const tray = h('div', { class: 'home-tray', hidden: true });
