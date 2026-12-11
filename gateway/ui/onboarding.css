@@ -97,3 +97,11 @@ html.in-setup .main { display: block; padding-bottom: 0; }
 .setup-wait-logo { width: 96px; height: 96px; animation: boot-breathe 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .setup-wait-logo { animation: none; opacity: .9; } }
 [data-anim="off"] .setup-wait-logo { animation: none; opacity: .9; }
+
+/* Make it yours: the looks as a row of swatches, each with its name (11 Dec: five full cards made the step long). */
+.setup-look .appearance-looks { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.setup-look .look-option { position: relative; flex-direction: column; justify-content: flex-start; gap: 8px; min-height: 0; padding: 12px 2px 10px; text-align: center; }
+.setup-look .look-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.setup-look .look-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.setup-look .look-text .when { display: none; }
+.setup-look .look-text strong { font-size: 11px; font-weight: 600; line-height: 1.25; display: block; overflow-wrap: break-word; letter-spacing: 0; }
