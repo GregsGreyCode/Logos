@@ -8,10 +8,19 @@ const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => e
 await page.addInitScript(() => { try { localStorage.setItem('fake.groups', '10'); } catch (e) {} });
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await page.waitForTimeout(2500);
 const rows = () => page.locator('.void-groups a.void-group');
-ok(await rows().count() === 8 && await page.locator('.void-more').count() === 1, `12 chats: the first 8, then "${await page.locator('.void-more').innerText().catch(() => '')}"`);
-await page.locator('.void-more').tap(); await page.waitForTimeout(300);
-ok(await rows().count() === 12, 'Show more shows all 12');
-// (unread chats come first now, so the agents' chats are past the first 8 until Show more)
+// 11 Dec: eight to a page with the shared pager (pager.js), centred under the list; it was "Show 4 more".
+const pager = page.locator('.void-groups .pager');
+ok(await rows().count() === 8 && await page.locator('.void-more').count() === 0 && /^1–8 of 12$/.test((await pager.locator('.pager-status').innerText()).trim()),
+  `12 chats: the first 8, then "${await pager.locator('.pager-status').innerText().catch(() => '')}"`);
+{ const off = await pager.evaluate((p) => { const a = p.getBoundingClientRect(), b = p.parentElement.getBoundingClientRect(), s = p.querySelector('.pager-status').getBoundingClientRect();
+    return Math.abs((s.left + s.right) / 2 - (b.left + b.right) / 2); });
+  ok(off <= 2, `the pager is centred under the chats (${off.toFixed(1)} px off)`); }
+await pager.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+await page.screenshot({ path: process.argv[2] + '/chatlist-pager-phone.png' });
+await pager.getByRole('button', { name: 'Next page' }).tap(); await page.waitForTimeout(400);
+ok(await rows().count() === 4 && /^9–12 of 12$/.test((await pager.locator('.pager-status').innerText()).trim()) && await pager.getByRole('button', { name: 'Next page' }).isDisabled(),
+  'Next page: the last 4, "9–12 of 12", no further');
+// (unread chats come first now, so the agents' chats are on the second page)
 ok(await page.locator('.void-group.with-pic .agent-mark').count() >= 1 && await page.locator('.void-avatar.group').count() >= 1, 'each chat has its picture (agent mark or group icon)');
 await page.locator('.void-filters .chip', { hasText: 'Agents' }).tap(); await page.waitForTimeout(300);
 ok(await rows().count() === 1 && (await rows().first().innerText()).includes("Gary's agent"), 'Agents: only agent chats');

@@ -17,7 +17,8 @@ await desk.locator('.agent-menu-list a', { hasText: 'Activity' }).click(); await
 ok(desk.url().endsWith('#/agents/gary/activity'), `desktop: it opens #/agents/gary/activity (${desk.url().split('#')[1]})`);
 ok((await desk.locator('.agent-menu > summary').first().innerText()).startsWith('Activity'), 'desktop: the pill names Activity');
 const rows = desk.locator('.run-row');
-ok(await rows.count() === 9, `desktop: nine runs (${await rows.count()})`);
+const two = '.run-day:nth-child(-n+2) .run-row';              // today's and yesterday's (11 Dec: the page goes on to twenty runs, pager.js)
+ok(await desk.locator(two).count() === 9, `desktop: nine runs today and yesterday (${await desk.locator(two).count()})`);
 const pills = await desk.locator('.run-outcome').allInnerTexts();
 ok(pills.every((p) => WORDS.has(p)), `desktop: outcomes in the one set of words (${[...new Set(pills)].join(', ')})`);
 const heads = await desk.locator('.run-day-head').allInnerTexts();
@@ -48,17 +49,49 @@ const chips = await desk.locator('.activity-agents .chip-pill').allInnerTexts();
 ok(chips.includes("Béla's agent"), `admin: every agent's activity can be opened (${chips.join(', ')})`);
 await desk.locator('.activity-agents .chip-pill', { hasText: "Béla's agent" }).click(); await desk.waitForTimeout(1500);
 ok(desk.url().endsWith('#/agents/bela/activity'), 'admin: another person\'s agent opens');
-ok(await desk.locator('button.run-row').count() === 0 && await desk.locator('.run-row').count() === 9, 'admin: its runs are shown, none opens');
+ok(await desk.locator('button.run-row').count() === 0 && await desk.locator(two).count() === 9, 'admin: its runs are shown, none opens');
 ok(await desk.locator('.run-used').count() === 0 && /3 tools/.test(await desk.locator('.run-days').innerText()), 'admin: tool counts, never tool names');
 ok(/never what was said/.test(await desk.locator('.activity-top').textContent()) && await desk.locator('.activity-today .st-info').isVisible(), 'admin: says it never shows what was said');
 ok((await desk.locator('.run-label').allInnerTexts()).includes('A routine someone asked for'), 'admin: someone\'s own routine is not named');
 await desk.screenshot({ path: `${out}/desk/activity-admin.png`, fullPage: true });
-await desk.locator('button', { hasText: 'Load more' }).click(); await desk.waitForTimeout(800);
-ok(await desk.locator('.run-day').count() === 7 && await desk.locator('button', { hasText: 'Load more' }).count() === 0, `Load more shows the rest of the week (${await desk.locator('.run-day').count()} days)`);
+// 11 Dec: the list is in pages of twenty runs (the shared pager, pager.js), not two days and "Load more".
+{ const pg = desk.locator('.activity-page .pager'), total = Number(((await pg.locator('.pager-status').innerText()).match(/of (\d+)/) || [])[1]);
+  ok(await desk.locator('.run-row').count() === 20 && await desk.locator('button', { hasText: 'Load more' }).count() === 0 && /^1–20 of \d+$/.test((await pg.locator('.pager-status').innerText()).trim()),
+    `the week's runs: twenty to a page, no "Load more" (${(await pg.locator('.pager-status').innerText()).trim()})`);
+  let seen = 20, days = new Set(await desk.locator('.run-day').evaluateAll((e) => e.map((x) => x.getAttribute('aria-label'))));
+  while (await pg.getByRole('button', { name: 'Older' }).isEnabled()) {
+    await pg.getByRole('button', { name: 'Older' }).click(); await desk.waitForTimeout(500);
+    seen += await desk.locator('.run-row').count();
+    for (const d of await desk.locator('.run-day').evaluateAll((e) => e.map((x) => x.getAttribute('aria-label')))) days.add(d);
+  }
+  ok(seen === total && days.size === 7, `turning to the end shows every run once and all seven days (${seen} of ${total}, ${days.size} days)`); }
+// Many runs: 47 of them, twenty to a page, each under its day; a phone.
+{ const many = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
+  await many.route('**/api/v2/agents/household/timeline*', async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    const one = d.runs[0], now = Date.now() / 1000;
+    d.runs = Array.from({ length: 47 }, (_, i) => ({ ...one, id: `many-${i}`, start: now - 600 - i * 5400, end: now - 540 - i * 5400, outcome: 'done' }));
+    await route.fulfill({ response: r, json: d });
+  });
+  await many.goto(`${base}/#/agents/household/activity`); await many.waitForTimeout(2000);
+  const pg = many.locator('.activity-page .pager');
+  ok(await many.locator('.run-row').count() === 20 && (await pg.locator('.pager-status').innerText()).trim() === '1–20 of 47' && await pg.getByRole('button', { name: 'Newer' }).isDisabled(),
+    `many runs: twenty, then "1–20 of 47", Newer off (${await many.locator('.run-row').count()})`);
+  const off = await pg.evaluate((p) => { const s = p.querySelector('.pager-status').getBoundingClientRect(), b = p.parentElement.getBoundingClientRect(); return Math.abs((s.left + s.right) / 2 - (b.left + b.right) / 2); });
+  ok(off <= 2, `many runs: the pager is centred under the list (${off.toFixed(1)} px off)`);
+  await pg.scrollIntoViewIfNeeded(); await many.waitForTimeout(200);
+  await many.screenshot({ path: `${out}/activity-pager-phone.png` });
+  await pg.getByRole('button', { name: 'Older' }).tap(); await many.waitForTimeout(600);
+  await pg.getByRole('button', { name: 'Older' }).tap(); await many.waitForTimeout(600);
+  ok(await many.locator('.run-row').count() === 7 && (await pg.locator('.pager-status').innerText()).trim() === '41–47 of 47' && await pg.getByRole('button', { name: 'Older' }).isDisabled(),
+    `Older twice: the last seven, "41–47 of 47", Older off (${await many.locator('.run-row').count()})`);
+  const top = await many.locator('.act-list-head').evaluate((e) => e.getBoundingClientRect().top);
+  ok(top >= 0 && top < 915, `the top of the list is still in view after turning pages (${Math.round(top)} px)`);
+  await many.close(); }
 
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
 await phone.goto(`${base}/#/agents/household/activity`); await phone.waitForTimeout(2000);
-ok(await phone.locator('.run-row').count() === 9, 'phone: the runs are listed');
+ok(await phone.locator(two).count() === 9, 'phone: the runs are listed');
 const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 ok(wide <= 0, `phone: nothing runs off the side (${wide}px)`);
 const inside = await phone.$$eval('.run-outcome', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth - 8));

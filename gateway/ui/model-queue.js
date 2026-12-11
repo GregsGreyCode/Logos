@@ -4,6 +4,7 @@
 import { h, getJSON, api, ask } from './util.js';
 import { tip } from './setting.js';
 import { peek, keep } from './cache.js';
+import { pager, clampPage } from './pager.js';
 
 // sub (9 Dec): a sub-agent's request, a child run an agent's turn started (docs/subagents.md). It waits with scheduled jobs.
 export const KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job', sub: 'a sub-agent' };
@@ -146,20 +147,21 @@ export function queueCard() {
   // "Show more" (9 Dec): all that was kept, ten to a page, with older and newer.
   const PAGE = 10;
   let page = 0;
-  const pager = h('div', { class: 'mdq-pager', hidden: true });
-  more.after(pager);
+  const pages = h('div', { class: 'mdq-pages' });
+  more.after(pages);
   let alive = true, timer = null, all = false, last = null, keptAt = 0;
   const show = (d) => {
     last = d; pipe.update(d);
     const n = ((d && d.recent) || []).length;
-    const pages = Math.max(1, Math.ceil(n / PAGE));
-    page = Math.min(page, pages - 1);
+    page = clampPage(page, n, PAGE);
     body.replaceChildren(...queueRows(d, all ? { lately: PAGE, from: page * PAGE, took: show } : { lately: 3, took: show }));
     more.hidden = n <= 3; more.textContent = all ? 'Show fewer' : `Show ${n - 3} more`;
-    pager.hidden = !all || pages < 2;
-    if (!pager.hidden) {
-      const go = (label, name, to, off) => h('button', { type: 'button', class: 'btn quiet small', 'aria-label': name, ...(off ? { disabled: '' } : {}), onclick: () => { page = to; show(last); } }, label);
-      pager.replaceChildren(go('‹', 'Newer', page - 1, page === 0), h('span', { class: 'when', role: 'status' }, `${page * PAGE + 1}–${Math.min(n, (page + 1) * PAGE)} of ${n}`), go('›', 'Older', page + 1, page >= pages - 1));
+    // Drawn again only when it says something else: the queue is asked every few seconds, and an arrow keeps its focus.
+    const want = all ? `${n}/${page}` : '';
+    if (pages.dataset.at !== want) {
+      pages.dataset.at = want;
+      pages.replaceChildren(...(all ? [pager({ total: n, size: PAGE, page, label: 'Lately', names: ['Newer', 'Older'], top: () => body.querySelector('.mdq-recent') || body,
+        onPage: (to) => { page = to; show(last); } })] : []));
     }
     // Folded to one line on the Models page (board.js): that line follows the queue too, not only the minute's redraw.
     const line = node.parentElement && node.parentElement.querySelector(':scope > .arr-fold-row .arr-fold-sum');

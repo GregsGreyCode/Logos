@@ -34,6 +34,7 @@ import { whatsNewPage, returnRoute as whatsNewBack, sinceOf } from './whats-new.
 import * as notices from './notices.js';
 import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot, overrule, answer } from './setting.js';
 import { entries as searchEntries, search as searchRows, open as openFound, reveal } from './settings-search.js';
+import { pager, pageOf, clampPage } from './pager.js';
 
 // F45 (23 Nov: "more inspired by Element X's settings"): a list, not a row of tabs. Grouped,
 // each row with its icon and what it is set to now; on a phone a row opens its page (with a back
@@ -1603,17 +1604,17 @@ function speaker(body) {
 }
 
 // Sites the agents may reach (E6; its own page since 28 Nov: "weird to see without paging, as that's
-// going to become a lot over time"). By agent, a group each; a search; ten rows each, then "Show more". 3 Dec (
+// going to become a lot over time"). By agent, a group each; a search; ten rows to a page (pager.js, 11 Dec). 3 Dec (
 // lists one line each): a site opens its details, where it can be taken away or a Deny lifted early; "Add a site"
 // adds one by hand (the server checks it as it checks an answer).
 const SITES_PAGE = 10;
 function sitesPage(body) {
   let alive = true, data = null, query = '';
-  const shown = {};                    // agent -> how many rows are unfolded
+  const shown = {};                    // agent -> the page of its rows that shows (pager.js)
   const msg = h('p', { class: 'when', role: 'status' });
   const list = slot(loading('rows', 3));
   const search = h('input', { type: 'search', placeholder: 'Search sites', 'aria-label': 'Search sites', autocomplete: 'off',
-    oninput: (e) => { query = e.target.value.trim().toLowerCase(); draw(); } });
+    oninput: (e) => { query = e.target.value.trim().toLowerCase(); for (const k of Object.keys(shown)) delete shown[k]; draw(); } });
   body.replaceChildren(blocks({ cls: 'sites-page' },
     intro({ title: 'Sites', short: 'What the agents may reach beyond Logos itself.',
       more: 'When a site is refused, an agent asks its people: Allow once, Always allow or Deny.' }),
@@ -1656,13 +1657,13 @@ function sitesPage(body) {
   function agentBlock(a) {
     const rows = [...a.always.map((e) => ['always', e]), ...a.once.map((e) => ['once', e]), ...a.deny.map((e) => ['deny', e])]
       .filter(([, e]) => !query || site(e).toLowerCase().includes(query));
-    const n = shown[a.name] || SITES_PAGE;
+    const at = clampPage(shown[a.name], rows.length, SITES_PAGE);
     const counts = `${a.always.length + a.once.length} allowed${a.deny.length ? `, ${a.deny.length} denied` : ''}`;
     const line = ([kind, e]) => openRow({ title: site(e), short: status(kind, e), cls: `site-row site-${kind}`, onOpen: () => details(a, kind, e) });
     return group(`${a.display_name} · ${counts}`, { cls: 'site-agent', label: a.display_name, attrs: { 'data-agent': a.name } },
-      ...(rows.length ? rows.slice(0, n).map(line) : [setRow({ title: query ? 'No site matches' : 'Only Logos itself', cls: 'site-none' })]),
-      rows.length > n ? actionRow({ title: `${Math.min(rows.length - n, SITES_PAGE * 3)} more`, short: `${n} of ${rows.length} shown`, label: 'Show',
-        btnCls: 'sites-more', onClick: () => { shown[a.name] = n + SITES_PAGE * 3; draw(); } }) : null,
+      ...(rows.length ? pageOf(rows, at, SITES_PAGE).map(line) : [setRow({ title: query ? 'No site matches' : 'Only Logos itself', cls: 'site-none' })]),
+      pager({ total: rows.length, size: SITES_PAGE, page: at, label: `Sites of ${a.display_name}`, key: `sites-${a.name}`,
+        top: () => document.querySelector(`.site-agent[data-agent="${a.name}"]`), onPage: (to) => { shown[a.name] = to; draw(); } }),
       a.yours && !query ? actionRow({ title: 'Add a site', short: `${a.display_name} may always reach it.`, label: 'Add', btnCls: 'site-add-open', onClick: () => addSite(a) }) : null);
   }
   function draw() {

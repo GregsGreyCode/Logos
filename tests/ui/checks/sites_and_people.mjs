@@ -1,5 +1,5 @@
 // People in one row style, and Sites the agents may reach as one row opening its own page (28 Nov): by agent,
-// a search, ten rows then "more"; a site opens its details to remove it or lift a Deny (3 Dec), and one is added in a sheet.
+// a search, ten rows to a page; a site opens its details to remove it or lift a Deny (3 Dec), and one is added in a sheet.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -43,10 +43,16 @@ for (const phone of [true, false]) {
   ok(await gary.count() === 1 && await home.count() === 1, `${n}: grouped by agent`);
   ok(/13 allowed, 1 denied/.test(await gary.locator('.st-h').textContent()), `${n}: each with its count`);
   ok(await gary.locator('.site-row').count() === 10, `${n}: ten rows, then…`);
-  const more = gary.locator('.sites-more');
-  ok(/4 more/.test(await gary.locator('.st-row', { has: page.locator('.sites-more') }).textContent()), `${n}: "4 more"`);
-  await tap(more); await page.waitForTimeout(200);
-  ok(await gary.locator('.site-row').count() === 14, `${n}: then all of them`);
+  // 11 Dec: the rest on the next page, with the shared pager (pager.js) centred in the group; it was "4 more · Show".
+  const pg = gary.locator('.pager');
+  ok(await gary.locator('.sites-more').count() === 0 && (await pg.locator('.pager-status').innerText()).trim() === '1–10 of 14' && await home.locator('.pager').isHidden(),
+    `${n}: "1–10 of 14" under them, and no pager where all fit`);
+  { const off = await pg.evaluate((p) => { const s = p.querySelector('.pager-status').getBoundingClientRect(), b = p.parentElement.getBoundingClientRect(); return Math.abs((s.left + s.right) / 2 - (b.left + b.right) / 2); });
+    ok(off <= 2, `${n}: centred in the group (${off.toFixed(1)} px off)`); }
+  if (phone) await page.screenshot({ path: `${OUT}/sites-pager-${n}.png`, fullPage: true });
+  await tap(pg.getByRole('button', { name: 'Next page' })); await page.waitForTimeout(200);
+  ok(await gary.locator('.site-row').count() === 4 && (await pg.locator('.pager-status').innerText()).trim() === '11–14 of 14' && await pg.getByRole('button', { name: 'Next page' }).isDisabled(),
+    `${n}: then the last four, "11–14 of 14"`);
   ok(/Allowed once · until/.test(await gary.locator('.site-once').textContent()) && /Denied · until/.test(await gary.locator('.site-deny').textContent()), `${n}: allowed once and denied say until when`);
   await page.locator('.sites-tools input').fill('tracker'); await page.waitForTimeout(200);
   ok(await page.locator('.site-row').count() === 1 && /tracker\.example\.net/.test(await page.locator('.site-row').textContent()), `${n}: the search finds a site`);
@@ -57,6 +63,7 @@ for (const phone of [true, false]) {
   await tap(gary.locator('.site-row', { hasText: 'site01.example.org' }).locator('.st-open')); await page.waitForTimeout(300);
   await tap(page.locator('.pick-panel').getByRole('button', { name: /^Remove site01/ })); await page.waitForTimeout(400);
   ok(sent.some((s) => s.startsWith('/api/v2/network-sites/gary/remove') && s.includes('site01.example.org')), `${n}: Remove takes it away`);
+  await tap(gary.locator('.pager').getByRole('button', { name: 'Next page' })); await page.waitForTimeout(200);      // the deny is on the second page
   await tap(gary.locator('.site-deny .st-open')); await page.waitForTimeout(300);
   await tap(page.locator('.pick-panel').getByRole('button', { name: /^Lift/ })); await page.waitForTimeout(400);
   ok(sent.some((s) => s.startsWith('/api/v2/network-sites/gary/undeny') && s.includes('tracker.example.net')), `${n}: Lift ends the deny early`);

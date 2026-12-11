@@ -23,6 +23,9 @@ import { agentBar } from './agents-void.js';
 import { justDone } from './quick-commands.js';
 import { pipeline, secs, KIND } from './model-queue.js';
 import { tip } from './setting.js';
+import { pager, pageOf, clampPage } from './pager.js';
+
+const RUNS_PAGE = 20;                    // runs to a page of the list (pager.js)
 
 // The agent at a glance (7 Dec): disk, vault, brain, routines on and off (gateway/agent_figures.py). Its own line, filled
 // when it answers (the numbers can take a few seconds the first time), and kept across redraws of the page.
@@ -547,7 +550,7 @@ async function allAgents(agents, s) {
 }
 
 export async function activityView(root, name) {
-  let alive = true, timer = null, shownDays = 2;
+  let alive = true, timer = null, runPage = 0;
   const s = readState();
   const got = new Map();                      // range -> its answer, for switching back and forth
   const page = h('div', { class: 'page activity-page' });
@@ -591,7 +594,7 @@ export async function activityView(root, name) {
         ...d.agents.map((a) => h('a', {
           class: `chip-pill${a.name === name && !s.all ? ' on' : ''}`, href: `#/agents/${a.name}/activity`, 'aria-current': a.name === name && !s.all ? 'page' : null }, a.display_name)))
       : null;
-    const change = () => { shownDays = 2; draw(); };
+    const change = () => { runPage = 0; draw(); };
     const allJobs = [...new Set([...(d.runs || []), ...(d.before || []).map((b) => ({ kind: b[2], label: b[5] }))]
       .filter((r) => r.kind === 'job').map((r) => r.label))];
     const dash = dashboard(d, s);
@@ -599,15 +602,24 @@ export async function activityView(root, name) {
     for (const r of dash.runs) { const k = dayKey(r.start); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(r); }
     if (!filtered(s)) for (const [k, n] of Object.entries(d.checks || {})) if (n && dayKey(d.since) <= k && !byDay.has(k)) byDay.set(k, []);
     const keys = [...byDay.keys()].sort().reverse();
-    const sections = keys.slice(0, shownDays).map((k) => {
-      const list = byDay.get(k), checks = filtered(s) ? 0 : (d.checks || {})[k] || 0;
+    // Twenty runs to a page (pager.js, 11 Dec: it was two days, then "Load more"), each under its day; a day cut by
+    // the page's end goes on under the same heading on the next. A day of quick checks only sits with the runs before it.
+    const flat = keys.flatMap((k) => byDay.get(k).map((r) => [k, r]));
+    runPage = clampPage(runPage, flat.length, RUNS_PAGE);
+    const onPage = pageOf(flat, runPage, RUNS_PAGE);
+    const firstOf = (n) => (flat[n * RUNS_PAGE] || [''])[0];
+    const here = new Map();
+    for (const [k, r] of onPage) { if (!here.has(k)) here.set(k, []); here.get(k).push(r); }
+    for (const k of keys) if (!byDay.get(k).length && (runPage === 0 || k < firstOf(runPage)) && k > firstOf(runPage + 1)) here.set(k, []);
+    const sections = keys.filter((k) => here.has(k)).map((k) => {
+      const list = here.get(k), all = byDay.get(k), checks = filtered(s) ? 0 : (d.checks || {})[k] || 0;
       return h('section', { class: 'run-day', 'aria-label': dayName(k) },
-        h('h2', { class: 'run-day-head' }, `${dayName(k)}`, h('span', { class: 'act-day-count' }, list.length ? ` · ${plural(list.length, 'run')}` : '')),
+        h('h2', { class: 'run-day-head' }, `${dayName(k)}`, h('span', { class: 'act-day-count' }, all.length ? ` · ${plural(all.length, 'run')}` : '')),
         list.length ? h('div', { class: 'card run-list', role: 'list' }, ...list.map(runRow)) : null,
         checks ? h('p', { class: 'when run-checks' }, `And ${checks} quick check${checks === 1 ? '' : 's'} that needed no AI.`) : null);
     });
-    const more = keys.length > shownDays ? h('button', { type: 'button', class: 'btn quiet act-more', onclick: () => { shownDays += 5; draw(); } },
-      `Load more (${plural(keys.length - shownDays, 'more day')})`) : null;
+    const more = pager({ total: flat.length, size: RUNS_PAGE, page: runPage, label: 'Runs', names: ['Newer', 'Older'],
+      top: () => page.querySelector('.act-list-head'), onPage: (to) => { runPage = to; return draw(); } });
     const todays = (d.runs || []).filter((r) => dayKey(r.start) === dayKey(Date.now() / 1000));
     const failedToday = todays.filter((r) => r.outcome === 'failed').length;
     const sentN = d.today?.messages || 0;

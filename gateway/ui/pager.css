@@ -1,0 +1,16 @@
+/* Pages of a list (pager.js): two arrows and "11–20 of 47", centred under the list it turns, in every look (the
+   arrows are quiet buttons, so each look's own buttons; the rest is the looks' own colours and corners). */
+.pager { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box;
+  margin: 10px 0 0; padding: 0; align-self: stretch; grid-column: 1 / -1; flex: none; }
+.pager[hidden] { display: none; }
+.pager .pager-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 40px;
+  height: 40px; min-height: 40px; margin: 0; padding: 0; border-radius: var(--r-ctl); font-size: 20px; line-height: 1; }
+.pager .pager-btn[disabled] { opacity: .4; cursor: default; }
+.pager .pager-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.pager-status { min-width: 8.5em; text-align: center; color: var(--muted); font-size: var(--t-sm); font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+
+/* In a list of settings rows (Sites): a row of the list, the line of the rows above it over it. */
+.st-list > .pager { margin: 0; padding: 8px 0; border-top: 1px solid var(--line); }
+/* Under the Agents screen's chats, and under the runs of an agent. */
+.void-groups > .pager, .run-days + .pager { margin-top: 12px; }

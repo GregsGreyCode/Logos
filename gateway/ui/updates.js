@@ -6,6 +6,7 @@
 // Going back a version and the log are for whoever manages Logos only: the server leaves them out for a household
 // admin (no `back`, no `output`, `can_go_back: false`), so those rows are not drawn.
 import { h, api, getJSON, icon, ICONS, dialog, can } from './util.js';
+import { pager, pageOf, clampPage } from './pager.js';
 import { blocks } from './setting.js';
 
 // A time from the server, whatever its shape: epoch seconds, epoch milliseconds or ISO text (the test
@@ -44,7 +45,7 @@ export function relative(v) {
 
 const short = (sha) => String(sha || '').slice(0, 7);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const SHOWN = 10;
+const SHOWN = 10;                        // changes waiting, to a page
 
 const RESULT = {
   done: ['Finished', 'ok'],
@@ -259,14 +260,18 @@ export async function updatesView(root, _args, state, embedded = false) {
       h('p', { class: 'when upd-whatsnew st-content' }, h('a', { href: '#/settings/whatsnew' }, "See what's new")));
   }
 
+  let newPage = 0, lastNew = null;
   function renderNew(d) {
+    lastNew = d;
     const commits = (!d.running && d.plan && d.plan.commits) || [];
     newBox.hidden = !commits.length;
     restartBox.hidden = !commits.length;
     if (!commits.length) { newBox.replaceChildren(); restartBox.replaceChildren(); return; }
-    const rows = commits.slice(0, SHOWN).map((c) => line({ mark: dot('new'), name: c.title || c.subject || '', value: short(c.sha), cls: 'upd-change' }));
-    if (commits.length > SHOWN) rows.push(line({ name: `and ${commits.length - SHOWN} more`, cls: 'upd-more' }));
-    newBox.replaceChildren(...group("What's new", rows));
+    // Ten to a page (pager.js, 11 Dec: it was the first ten and "and 2 more", the rest never shown).
+    newPage = clampPage(newPage, commits.length, SHOWN);
+    const rows = pageOf(commits, newPage, SHOWN).map((c) => line({ mark: dot('new'), name: c.title || c.subject || '', value: short(c.sha), cls: 'upd-change' }));
+    newBox.replaceChildren(...group("What's new", rows, [pager({ total: commits.length, size: SHOWN, page: newPage, label: 'Changes waiting', top: () => newBox,
+      onPage: (to) => { newPage = to; if (lastNew) renderNew(lastNew); } })]));
 
     const p = d.plan.plan || {};
     const r = [];

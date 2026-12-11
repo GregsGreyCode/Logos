@@ -58,7 +58,14 @@ for (const size of SIZES) {
   ok(await page.locator('.upd-status .btn').innerText() === 'Update now' && await page.locator('.upd-status .btn:not(.quiet)').count() === 1, `${tag}: one primary "Update now"`);
   const changes = await page.locator('.upd-change .set-name').allInnerTexts();
   ok(changes.length === 10 && changes[0] === 'A calmer Updates screen', `${tag}: ten changes in plain words, newest first (${changes[0]})`);
-  ok(await page.locator('.upd-more').innerText() === 'and 2 more', `${tag}: and 2 more`);
+  // 11 Dec: the rest on a second page (pager.js), not "and 2 more" that could not be opened.
+  { const pg = page.locator('.upd-new .pager');
+    ok(await page.locator('.upd-more').count() === 0 && (await pg.locator('.pager-status').innerText()).trim() === '1–10 of 12', `${tag}: "1–10 of 12" under them`);
+    if (tag === 'phone') await page.screenshot({ path: `${OUT}/updates-pager-phone.png`, fullPage: true });
+    await pg.getByRole('button', { name: 'Next page' }).click();
+    ok(await until(async () => (await page.locator('.upd-change').count()) === 2) && (await pg.locator('.pager-status').innerText()).trim() === '11–12 of 12', `${tag}: the next page has the last two`);
+    await pg.getByRole('button', { name: 'Previous page' }).click();
+    ok(await until(async () => (await page.locator('.upd-change').count()) === 10), `${tag}: and back`); }
   const restarts = await page.locator('.upd-restart .set-name').allInnerTexts();
   ok(restarts.includes("Gary's agent") && restarts.includes('Household agent') && restarts.includes('The dashboard') && restarts.some((r) => /agent image/.test(r)),
     `${tag}: what will restart, agents by name (${restarts.join(', ')})`);

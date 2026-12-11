@@ -4,6 +4,7 @@
 // When · Who · Action · About, grouped by day; a phone gets one line each ("Alex removed Sam", the time under it).
 // Each opens its detail: the exact time and, when the row kept any, what the action changed. Filters above it.
 import { h, getJSON, loading, icon, ICONS } from './util.js';
+import { pager, pageOf, clampPage } from './pager.js';
 
 // Each action: its short name in the table, the words of the phone's sentence, an icon, a colour and its filter.
 // "setup_wipe" was the old "Start again" button (removed 4 Dec): its rows stay readable.
@@ -94,14 +95,14 @@ function detailLines(a) {
 }
 
 export function auditCard() {
-  let all = [], filter = 'all', showAll = false;
+  let all = [], filter = 'all', page = 0;
   const wide = h('div', { class: 'audit-wide' });
   const phone = h('div', { class: 'audit-phone' });
   const body = h('div', { class: 'audit-body' }, loading('rows', 3));
-  const more = h('button', { type: 'button', class: 'btn ghost', hidden: true, onclick: () => { showAll = true; draw(); } }, 'Show all');
+  const pages = h('div', { class: 'audit-pages' });           // twelve to a page (pager.js, 11 Dec: it was "Show all")
   const chips = h('div', { class: 'audit-filters', role: 'group', 'aria-label': 'Show' }, ...FILTERS.map(([id, label]) =>
     h('button', { type: 'button', class: 'audit-filter', 'data-filter': id, 'aria-pressed': String(id === filter), onclick: () => {
-      filter = id; showAll = false;
+      filter = id; page = 0;
       for (const b of chips.children) b.setAttribute('aria-pressed', String(b.dataset.filter === id));
       draw();
     } }, label)));
@@ -164,8 +165,10 @@ export function auditCard() {
 
   function draw() {
     const rows = all.filter((a) => filter === 'all' || kindOf(a)[4] === filter);
-    const shown = showAll ? rows : rows.slice(0, PAGE);
-    more.hidden = showAll || rows.length <= PAGE;
+    page = clampPage(page, rows.length, PAGE);
+    const shown = pageOf(rows, page, PAGE);
+    pages.replaceChildren(pager({ total: rows.length, size: PAGE, page, label: 'Admin actions', names: ['Newer', 'Older'], top: () => body,
+      onPage: (to) => { page = to; draw(); } }));
     if (!shown.length) { body.replaceChildren(h('p', { class: 'none' }, filter === 'all' ? 'Nothing yet.' : 'None of these yet.')); return; }
     const days = rowsByDay(shown);
     wide.replaceChildren(table(days));
@@ -176,5 +179,5 @@ export function auditCard() {
   getJSON('/api/v2/people/audit').then((d) => { all = d.actions || []; draw(); })
     .catch(() => body.replaceChildren(h('p', { class: 'none' }, 'Could not load them.')));
   // On its own page (Household › History, 10 Dec) the page's title says what this is: no heading nor sentence of its own.
-  return h('section', { class: 'card audit-card', 'aria-label': 'What admins changed' }, chips, body, more);
+  return h('section', { class: 'card audit-card', 'aria-label': 'What admins changed' }, chips, body, pages);
 }

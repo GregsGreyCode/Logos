@@ -226,5 +226,25 @@ await page.goto('about:blank'); await page.goto(`${BASE}/reset#NOTVALID`); await
 ok(await page.locator('#gone').isVisible(), 'reset: a used or wrong link says it cannot be used');
 await page.close();
 
+// History in pages (11 Dec): twelve to a page with the shared pager (pager.js), centred; it was "Show all".
+{ const ctx2 = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  const many = await ctx2.newPage(); many.on('pageerror', (e) => errs.push(e.message));
+  const now = Date.now() / 1000;
+  await many.route('**/api/v2/people/audit', (r) => r.fulfill({ json: { actions: Array.from({ length: 30 }, (_, i) => ({ at: now - 600 - i * 7200,
+    action: i % 3 ? 'person_invited' : 'person_removed', by: 'Gary', by_username: 'gary', about: `Guest ${i + 1}`, about_username: `guest${i + 1}`, detail: {} })) } }));
+  await many.goto(`${BASE}/#/people/_history`); await many.waitForSelector('.audit-phone .audit-li');
+  const card = many.locator('section.audit-card'), pg = card.locator('.pager');
+  ok(await card.locator('.audit-phone .audit-li').count() === 12 && await card.getByText('Show all').count() === 0 && (await pg.locator('.pager-status').innerText()).trim() === '1–12 of 30',
+    'history: twelve lines, then "1–12 of 30", no "Show all"');
+  const off = await pg.evaluate((p) => { const s = p.querySelector('.pager-status').getBoundingClientRect(), b = p.parentElement.getBoundingClientRect(); return Math.abs((s.left + s.right) / 2 - (b.left + b.right) / 2); });
+  ok(off <= 2, `history: the pager is centred (${off.toFixed(1)} px off)`);
+  await many.screenshot({ path: `${OUT}/people-audit-pager-phone.png`, fullPage: true });
+  await pg.getByRole('button', { name: 'Older' }).tap(); await pg.getByRole('button', { name: 'Older' }).tap(); await many.waitForTimeout(200);
+  ok(await card.locator('.audit-phone .audit-li').count() === 6 && (await pg.locator('.pager-status').innerText()).trim() === '25–30 of 30' && await pg.getByRole('button', { name: 'Older' }).isDisabled(),
+    'history: Older twice, the last six, Older off');
+  await card.locator('.audit-filter', { hasText: 'Removals' }).tap(); await many.waitForTimeout(200);
+  ok(await card.locator('.audit-phone .audit-li').count() === 10 && await pg.isHidden(), 'history: a filter starts from its first page; ten fit, no pager');
+  await ctx2.close(); }
+
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

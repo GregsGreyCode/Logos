@@ -63,7 +63,7 @@ try {
   await phone.screenshot({ path: `${out}/request-record-phone.png`, fullPage: true });
   await fetch(`${base}/__timeline/plain`);
   await phone.goto(`${base}/#/agents/gary/activity`); await phone.waitForTimeout(1500);
-  ok(await phone.locator('.run-steps').count() === 0 && await phone.locator('.run-row').count() === 9, 'runs without a record look as they did');
+  ok(await phone.locator('.run-steps').count() === 0 && await phone.locator('.run-day:nth-child(-n+2) .run-row').count() === 9, 'runs without a record look as they did');
 
   // The chat: what Logos did itself is marked, quietly; the agent's own replies are not.
   const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
