@@ -31,7 +31,9 @@ the owner's choice and for a window he sets: ``POST /guard/hold`` gives the test
 the household's requests are refused at once with a 503 ``model_busy`` their agents park and do later
 (:data:`BUSY_CODE`; an agent made before 11 Dec waits in the line instead), the house speaker is told at once, and a
 hold nobody says again for two minutes is released). The same refusal goes to a household request that has waited
-:data:`LINE_BOUND` in the line, so its caller parks it rather than giving up on it.
+:data:`LINE_BOUND` in the line, so its caller parks it rather than giving up on it. The test also says which model
+it is running (with the hold, or ``POST /guard/test-model`` for a candidate when it gives way): a request that names
+no agent and asks for exactly that model is the test's too (:data:`TEST_MODEL_PATH`: its agent's own side calls).
 A request that has waited :data:`AGE_BUMP` seconds moves up one place in that order (scheduled work
 joins people's messages, by arrival), so nothing waits for ever. If the model server still runs
 several slots the guard still sends one reply at a time; only a request that has waited
@@ -271,15 +273,57 @@ def keep_recent(folder: str, recent: list) -> None:
 # often it is set again. It also ends when whoever set it stops saying so: the test sets it again every minute, and a
 # hold not set again for HOLD_WATCHDOG is released, so a test that died can never leave the household without its
 # agents. Kept in GUARD_STATE too, so a restart of the guard (a deploy) does not drop it.
-HOLD_PATH = "/guard/hold"               # POST {"until": epoch, "by": "test", "says": "14:00"}; DELETE (or POST {"release": true})
+HOLD_PATH = "/guard/hold"               # POST {"until": epoch, "by": "test", "says": "14:00", "model": id}; DELETE (or POST {"release": true})
 HOLD_MAX = 12 * 3600.0                  # seconds a hold may last from when it began
 HOLD_WATCHDOG = 120.0                   # seconds without being set again before it is released (GUARD_HOLD_WATCHDOG)
 HOLD_FILE = "hold.json"
 _HOLD_SAYS = re.compile(r"[0-2]?\d:[0-5]\d\Z")   # the end as a clock time, in the household's own time zone
 
+# Whose a request is, the guard reads from the agent's name in its instructions (agent_of). The test's bench agent
+# also sends requests that carry no name: hermes's own side calls (its summarising and command-safety helpers, some
+# 8,600 tokens each). 11 Dec, the first test on its own: the guard took those for the household's, held them, their
+# caller gave up after 5 s and asked again, for as long as the turn lasted: a check of 193 s took 641 s. So the test
+# says which model it is running now (with the hold, and at each change of model), and a chat request that names no
+# agent, is not the house speaker's and asks for exactly that model is the test's. Only the test asks for a candidate.
+# While it runs the household's own model during a hold, the household's unnamed requests (Logos's own small calls)
+# pass too: they need no swap. With no hold (the test gives way), the test names a model only while it is NOT the
+# household's (TEST_MODEL_PATH): for the household's own model the two cannot be told apart, and stay a person's.
+TEST_MODEL_PATH = "/guard/test-model"   # POST {"model": id} ("" or null: none); said again every minute
+TEST_MODEL_KEEP = 120.0                 # seconds it is believed without being said again
+LOCAL_PREFIX = "lm-studio/"             # the model gateway's name for the local provider (model_gateway.LOCAL_PROVIDER)
+
+
+def plain_model(model) -> str:
+    """A model id as the model server names it: the agents give it to the model gateway with its provider first
+    ("lm-studio/example/model-a"), and the gateway passes it on without ("example/model-a")."""
+    model = str(model or "").strip() if isinstance(model, str) else ""
+    return (model[len(LOCAL_PREFIX):] if model.startswith(LOCAL_PREFIX) else model)[:200]
+
+
+class TestModel:
+    """The model a test that gives way says it is running now (see above), forgotten ``keep`` seconds after it was
+    last said: a test that died leaves nothing behind."""
+    __test__ = False                      # (not a pytest class, whatever its name)
+
+    def __init__(self, clock=time.monotonic, keep: float = TEST_MODEL_KEEP):
+        self.clock, self.keep, self.lock = clock, keep, threading.Lock()
+        self.model, self.at = "", 0.0
+
+    def set(self, model) -> str:
+        with self.lock:
+            self.model, self.at = plain_model(model), self.clock()
+            return self.model
+
+    def get(self) -> str:
+        with self.lock:
+            if self.model and self.clock() - self.at > self.keep:
+                self.model = ""
+            return self.model
+
 
 class Hold:
-    """The one hold on the model (see above): ``{"until", "by", "since", "says"}`` or nothing."""
+    """The one hold on the model (see above): ``{"until", "by", "since", "says", "model"}`` or nothing. ``model``:
+    the one the test is running now ("" when it has not said), see :func:`plain_model`."""
 
     def __init__(self, folder: str = "", wall=time.time, clock=time.monotonic, max_s: float = HOLD_MAX,
                  watchdog: float = HOLD_WATCHDOG, log=print, changed=None):
@@ -302,7 +346,7 @@ class Hold:
         if not self.wall() < until <= since + self.max_s:
             return None
         return {"until": until, "since": since, "by": str(h.get("by") or "")[:40], "says": str(h.get("says") or "")[:5],
-                "asserted": self.clock()}
+                "model": plain_model(h.get("model")), "asserted": self.clock()}
 
     def _keep(self) -> None:
         if not self.folder:
@@ -313,7 +357,7 @@ class Hold:
                 os.remove(path)
             else:
                 with open(path + ".tmp", "w", encoding="utf-8") as f:
-                    json.dump({k: self.now[k] for k in ("until", "since", "by", "says")}, f)
+                    json.dump({k: self.now[k] for k in ("until", "since", "by", "says", "model")}, f)
                 os.replace(path + ".tmp", path)
         except OSError:
             pass
@@ -343,9 +387,10 @@ class Hold:
             except Exception:
                 pass
 
-    def set(self, until, by: str = "test", says: str = ""):
+    def set(self, until, by: str = "test", says: str = "", model=None):
         """Begin the hold, or say it again (a new end time is taken; the 12 hours count from when it began).
-        The hold as :meth:`view`, or None when ``until`` is not a time still to come."""
+        ``model``: the one the test is running now ("": none; None: as it was). The hold as :meth:`view`, or None
+        when ``until`` is not a time still to come."""
         try:
             until = float(until)
         except (TypeError, ValueError):
@@ -360,8 +405,9 @@ class Hold:
                 new = h is None
                 self.now = {"until": min(until, since + self.max_s), "since": since, "by": " ".join(str(by or "test").split())[:40],
                             "says": says if isinstance(says, str) and _HOLD_SAYS.match(says) and until <= since + self.max_s else "",
+                            "model": plain_model(model) if model is not None else h["model"] if h else "",
                             "asserted": self.clock()}
-                if new or h["until"] != self.now["until"] or h["says"] != self.now["says"]:
+                if new or any(h[k] != self.now[k] for k in ("until", "says", "model")):
                     self._keep()
                 if new:
                     self.log(json.dumps({"event": "hold", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "by": self.now["by"],
@@ -390,8 +436,18 @@ class Hold:
             self._tell()
         return out
 
+    def model(self) -> str:
+        """The model the test said it is running, while the hold is on; "" otherwise."""
+        with self.lock:
+            h, ended = self._live()
+            out = h["model"] if h else ""
+        if ended:
+            self._tell()
+        return out
+
     def _view(self, h: dict) -> dict:
-        return {"until": h["until"], "since": h["since"], "by": h["by"], "says": h["says"], "left_s": max(0, round(h["until"] - self.wall()))}
+        return {"until": h["until"], "since": h["since"], "by": h["by"], "says": h["says"], "left_s": max(0, round(h["until"] - self.wall())),
+                **({"model": h["model"]} if h.get("model") else {})}
 
     def view(self):
         with self.lock:
@@ -1421,7 +1477,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                  speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP, state_dir: str = "",
                  test_agents=(), test_yield: float = TEST_YIELD, drop_gone: str = "test",
                  hold_watchdog: float = HOLD_WATCHDOG, hold_max: float = HOLD_MAX, wall=time.time,
-                 line_bound: float = LINE_BOUND, line_free: float = LINE_FREE):
+                 line_bound: float = LINE_BOUND, line_free: float = LINE_FREE, test_model_keep: float = TEST_MODEL_KEEP):
     """``test_agents``: the names (as their instructions give them) of the agents the model test uses: their
     requests are :data:`TEST`. ``drop_gone``: whose requests are dropped when their caller hangs up while they wait
     or while the model reads the prompt: "test" (the model test's only), "all", or "off"."""
@@ -1474,6 +1530,12 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump,
                 test_yield=test_yield, on_yield=give_way, held=hold.left, line_bound=line_bound)
     hold.changed = gate.poke
+    told = TestModel(keep=test_model_keep)       # a test that gives way: the candidate it is running now
+
+    def tests_model() -> str:
+        """The model whose unnamed requests are the test's now (see TEST_MODEL_PATH): the hold's while the model is
+        held, else what a test that gives way said. "" for none."""
+        return hold.model() or told.get()
 
     def busy_now():
         """Why the household's parked work should not be sent again yet, for ``/guard/health`` (``busy``): the
@@ -1670,19 +1732,34 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             self._write(out)
 
         def _hold(self) -> None:
-            """POST /guard/hold {"until": epoch, "by": "test", "says": "14:00"} (11 Dec): the model is the test's
-            until then; said again every minute by whoever holds it (see HOLD_WATCHDOG). ``{"release": true}``, or
-            DELETE, ends it. The answer says what holds now: ``{"ok", "hold": {...} or null}``."""
+            """POST /guard/hold {"until": epoch, "by": "test", "says": "14:00", "model": id} (11 Dec): the model is
+            the test's until then; said again every minute by whoever holds it (see HOLD_WATCHDOG). ``model``: the
+            one the test is running now, whose unnamed requests are the test's (see TEST_MODEL_PATH). ``{"release":
+            true}``, or DELETE, ends it. The answer says what holds now: ``{"ok", "hold": {...} or null}``."""
             try:
                 req = json.loads(self._body() or b"{}") or {}
             except (ValueError, AttributeError):
                 req = None
             if self.command == "DELETE" or (isinstance(req, dict) and req.get("release")):
                 return self._json(200, {"ok": True, "released": hold.release(), "hold": None})
-            got = hold.set(req.get("until"), req.get("by") or "test", req.get("says") or "") if isinstance(req, dict) else None
+            model = req.get("model") if isinstance(req, dict) else None      # absent: as it was
+            got = (hold.set(req.get("until"), req.get("by") or "test", req.get("says") or "",
+                            model if isinstance(model, str) else None) if isinstance(req, dict) else None)
             if got is None:
                 return self._json(400, {"ok": False, "error": "until must be a time still to come (epoch seconds)", "hold": hold.view()})
             return self._json(200, {"ok": True, "hold": got})
+
+        def _test_model(self) -> None:
+            """POST /guard/test-model {"model": id}: a test that gives way says which candidate it is running now
+            (``""`` or null: none, or the household's own model). Forgotten two minutes after it was last said."""
+            try:
+                req = json.loads(self._body() or b"{}") or {}
+            except (ValueError, AttributeError):
+                req = None
+            model = req.get("model") if isinstance(req, dict) else 0
+            if not (model is None or isinstance(model, str)):
+                return self._json(400, {"ok": False, "error": "model must be a model id, or empty for none"})
+            return self._json(200, {"ok": True, "model": told.set(model) or None})
 
         def _stopped(self, model: str, stream: bool, said: str = STOP_SAID) -> None:
             """The whole "Stopped." reply (or ``said``), to a caller that has had nothing yet."""
@@ -1715,7 +1792,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                        for r in list(live.values())]
             out = json.dumps({"ok": True, "model_server_off": state["off"],
                               "off_since": state["off_since"], "hold": hold.view(), "busy": busy_now(), "queue": gate.view(), "live": running,
-                              "test_agents": sorted(test_names),
+                              "test_agents": sorted(test_names), "test_model": tests_model() or None,
                               "doing": [doing_view(d, now) for d in list(doing.values())], "tools": tools_view(tools, now),
                               "turns": turns_view(turns, now), "recent": list(recent),
                               "warm": warmer.view()}).encode()
@@ -1760,6 +1837,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 return self._drop()
             if self.command in ("POST", "DELETE") and self.path == HOLD_PATH:
                 return self._hold()
+            if self.command == "POST" and self.path == TEST_MODEL_PATH:
+                return self._test_model()
             if self.command == "GET" and self.path == HEALTH_PATH:
                 try:
                     return self._health()
@@ -1796,6 +1875,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             # A person's turn only (a scheduled job's tools are not the chat's): the tool this request brings the
             # result of; a request that brings none is a new message, and what the turn before did is forgotten.
             test = via_test or (bool(whose) and whose.lower() in test_names)
+            by_model = False
+            if not test and not whose and parent is None and prio != SPEAKER:
+                # no name on it: the test's when it asks for exactly the model the test says it is running now
+                asked, running = plain_model(model_of(body)), tests_model()
+                test = by_model = bool(asked) and asked == running
             if test:                                 # the model test: behind everything of the household's
                 prio, self._who = TEST, WHO[TEST]
             self._tools_of = whose if whose and prio == PERSON and parent is None else ""
@@ -1869,6 +1953,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 record["m"] = model[:80]
             if short:
                 record["short"] = True
+            if by_model:                             # taken for the test's by the model it asked for, not by a name
+                record["by_model"] = True
             try:
                 # Loaded, and at its window, before LM Studio would load it by itself (Loader).
                 fixed = loader.ensure(model_of(body), alone=alongside == 0)

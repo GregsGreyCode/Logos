@@ -292,6 +292,7 @@ class Holder:
 
     def __init__(self, http, guard_root, end, say=say, every=None):
         self.http, self.root, self.end, self.say = http, guard_root, end, say
+        self.model = None                        # the model being run now, said with the hold (see :meth:`running`)
         self.every = HOLD_EVERY_S if every is None else every
         self.over, self.thread, self.lost = threading.Event(), None, 0
 
@@ -299,9 +300,12 @@ class Holder:
         """Say it (again). The hold as the guard has it, or None."""
         try:
             got = json.loads(self.http(f"{self.root}/guard/hold", data=json.dumps(
-                {"until": self.end.timestamp(), "by": "test", "says": f"{self.end:%H:%M}"}).encode(),
+                {"until": self.end.timestamp(), "by": "test", "says": f"{self.end:%H:%M}",
+                 **({"model": self.model} if self.model is not None else {})}).encode(),
                 headers={"Content-Type": "application/json"}, timeout=5))
             return got.get("hold") or None
+        except tg.Stopped:                       # told to stop while it asked (running(), in the main thread)
+            raise
         except Exception:
             return None
 
@@ -324,9 +328,56 @@ class Holder:
         self.thread.start()
         return True
 
+    def running(self, model):
+        """The test turns to ``model`` (a screening, a run): said at once, and with every hold from now. The guard
+        takes requests that name no agent and ask for this model for the test's (the bench agent's own side calls)."""
+        self.model = str(model or "")
+        if not self.over.is_set():
+            self.once()
+
     def release(self):
         self.over.set()
         release_hold(self.http, self.root, self.say, always=True)
+
+
+class Naming:
+    """A test that gives way: the guard is told which candidate it is running now (POST /guard/test-model), again
+    every minute (the guard forgets it after two), so the bench agent's requests that name no agent are the test's
+    there and not a person's. Not for the household's own model: its unnamed requests ask for that one too, and the
+    guard could not tell them apart. Never fails: a guard that does not take it leaves things as they were."""
+
+    def __init__(self, http, guard_root, current, every=None):
+        self.http, self.root, self.current = http, guard_root, current
+        self.every = HOLD_EVERY_S if every is None else every
+        self.model, self.over, self.thread = "", threading.Event(), None
+
+    def once(self):
+        try:
+            self.http(f"{self.root}/guard/test-model", data=json.dumps({"model": self.model}).encode(),
+                      headers={"Content-Type": "application/json"}, timeout=5)
+            return True
+        except tg.Stopped:
+            raise
+        except Exception:
+            return False
+
+    def running(self, model):
+        was, self.model = self.model, "" if not model or model == self.current else str(model)
+        if self.model or was:                    # a candidate, or no longer one
+            self.once()
+        if self.model and self.thread is None:
+            def loop():
+                while not self.over.wait(self.every):
+                    if self.model:
+                        self.once()
+            self.thread = threading.Thread(target=loop, daemon=True)
+            self.thread.start()
+
+    def release(self):
+        self.over.set()
+        if self.model:
+            self.model = ""
+            self.once()
 
 
 def tidy(rt, guard_root, say=say, down=None, release=False):
@@ -485,6 +536,14 @@ def main():
         + (", on its own: the agents wait" if args.alone else ""))
     rec, ended_well, kept = None, False, False
     holder = Holder(http, guard_root, end) if args.alone else None
+    naming = None if args.alone else Naming(http, guard_root, current)
+
+    def turn_to(model):
+        """Before each screening and each run: the guard is told which model the test is at (see Holder.running,
+        Naming). With the model held, every time; giving way, a candidate only."""
+        teller = holder if holder is not None else naming
+        if teller is not None:
+            teller.running(model)
 
     def keep():
         pc_models = (model_pc.load().get("models") or [])
@@ -510,8 +569,8 @@ def main():
                 live({"alone": True, "until": end.timestamp()})     # the card: "Agents wait until 14:00"
         rec = tg.run_night(night=night, settings=settings, current=current, end=end, now=dt.datetime.now,
                            sleep=time.sleep, read_queue=read_queue, pc_state=pc_state,
-                           run_eval=lambda m, plan: run_eval(m, plan, suites, via, guard, live, pc_state=pc_state),
-                           screen=lambda m: screen(m, via, guard), tidy=lambda: tidy(rt, guard_root), live=live,
+                           run_eval=lambda m, plan: (turn_to(m), run_eval(m, plan, suites, via, guard, live, pc_state=pc_state))[1],
+                           screen=lambda m: (turn_to(m), screen(m, via, guard))[1], tidy=lambda: tidy(rt, guard_root), live=live,
                            read_build=read_build, store=store, say=say, alone=holder is not None)
         keep()
         kept = True
@@ -528,6 +587,8 @@ def main():
             stop_proc(PROC["p"], grace=5)
         if holder is not None:                   # first of all: the agents get the model back (never fails)
             holder.release()
+        if naming is not None:
+            naming.release()
         tidy(rt, guard_root)
         store.save_live(None)
         if ended_well:

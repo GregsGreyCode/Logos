@@ -266,14 +266,33 @@ household request has waited 90 s behind it (`GUARD_TEST_YIELD`; the house speak
 (`gone`; `GUARD_DROP_GONE=all` does the same for every kind, `off` for none). `POST /guard/drop {"who":
 "test"}` stops every test request, running and waiting; nothing of the household's can be cleared that way.
 
+**Requests with no name on them (11 Dec 2026).** The test's bench agent also sends requests that carry no agent's
+name: hermes's own side calls (its summarising and command-safety helpers, some 8,600 tokens each). The guard
+took them for a person's. So the test says which model it is running, and a chat request that names no agent, is
+not the house speaker's and asks for **exactly that model** is the test's (logged with `"who": "test"` and
+`"by_model": true`). Model ids are compared as the model server names them: the model gateway passes
+`lm-studio/example/model-a` on as `example/model-a`, and the guard takes the provider's name off both sides
+(`plain_model`); nothing else is loosened. A sub-agent's request and a named agent's are never taken this way.
+
+- With the model held (below), the test says it with the hold: `"model": "<id>"` in `POST /guard/hold`, at each
+  change of model and every minute. It ends with the hold.
+- When the test gives way (a night), it says it for a **candidate only**: `POST /guard/test-model {"model":
+  "<id>"}`, again every minute; `{"model": ""}` takes it back. The guard forgets it 2 minutes after it was last
+  said (`TEST_MODEL_KEEP`). `/guard/health` shows what counts now as `test_model`.
+- While a night runs the household's **own** model, nothing is said: the household's own unnamed requests ask for
+  that model too, and the two cannot be told apart from the request. They stay a person's, as before (see
+  docs/model-testing-ground.md, "Requests with no name on them").
+
 ### The model held for the test ("Test now, on its own", 11 Dec 2026)
 
 The other way round, by the owner's choice and for a window he sets: a model test started with "Agents wait"
 (docs/model-testing-ground.md) has the model to itself, so that nothing swaps the model away under its runs.
 
-- `POST /guard/hold {"until": <epoch seconds>, "by": "test", "says": "14:00"}` begins the hold, and says it again
-  (the test does, every minute). `DELETE /guard/hold`, or `POST /guard/hold {"release": true}`, ends it.
-  `/guard/health` shows it as `hold` (`until`, `since`, `by`, `says`, `left_s`; `null` when there is none) and
+- `POST /guard/hold {"until": <epoch seconds>, "by": "test", "says": "14:00", "model": "<id>"}` begins the hold,
+  and says it again (the test does, every minute, and at once when it turns to another model). `model` is the one
+  the test is running now (left out: as it was; `""`: none). `DELETE /guard/hold`, or `POST /guard/hold
+  {"release": true}`, ends it.
+  `/guard/health` shows it as `hold` (`until`, `since`, `by`, `says`, `left_s`, `model` when said; `null` when there is none) and
   `queue.held`. `says` is the end as a clock time in the household's own time (the guard's container has no time
   zone of its own).
 - **While it holds**, nothing of the household's runs. A request of an agent that can park it is refused at once
@@ -281,7 +300,10 @@ The other way round, by the owner's choice and for a window he sets: a model tes
   is over (docs/model-downtime.md, "Busy, tested, or too slow"). A request that cannot be parked (an agent made
   before 11 Dec, a sub-agent's, one that names no agent) stays in the line (`queue.line`) as before: its caller's
   own time limits still apply, and one whose caller hung up leaves the line. The test's requests go first and are
-  not cut for a household request that waits. A reply that was already being written when the hold began
+  not cut for a household request that waits. A request that names no agent and asks for the model the test is
+  running is the test's (above): the bench agent's own side calls, which were held with the household's in the
+  first such test and made a check of 193 s take 641 s. While the test runs the household's own model, the
+  household's unnamed requests for it (Logos's own small calls) pass too: they need no swap. A reply that was already being written when the hold began
   finishes.
 - **The house speaker** never waits in silence: a speaker request gets a whole, ordinary reply at once, "The model
   is being tested until 14:00." (logged as `chat_held`; nothing reaches the model). Logos itself says the same

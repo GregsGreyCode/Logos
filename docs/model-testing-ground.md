@@ -75,6 +75,9 @@ hand run. `systemctl --user stop logos-testing-ground` ends it.)
   so again every minute, and releases it at every end: done, the end time, stopped, a crash. If the guard does not
   take the hold, the test does not start. The guard lets go by itself at the end time, and 2 minutes after the
   test last said it: a test that died cannot leave the household without its agents.
+- With the hold it **says which model it is running** (`"model"`, before each screening and each run, and every
+  minute), so the bench agent's requests that carry no name are the test's too ("Requests with no name on them",
+  below).
 - It **does not wait for quiet**, and a request of its own that waited is not counted as the surroundings' doing
   (nothing of the household's runs meanwhile). Restarts, the AI computer taken for a game and a model server that
   drops requests still are.
@@ -216,6 +219,24 @@ test request that has the model is cut once a household request has waited 90 s 
 speaker: at once), and its caller asks again; a test request whose caller hung up leaves the line, and the
 model stops reading for it. The night also waits for the household's queue to be quiet before each run, as
 before.
+
+**Requests with no name on them (11 Dec 2026).** The guard reads whose a request is from the agent's name in its
+instructions. The bench agent's own side calls (hermes's summarising and command-safety helpers) carry none, so
+the guard took them for a person's. In the first test on its own they were held with the household's, their
+caller gave up after 5 s and asked again, and a check that took 193 s took 641 s. In a night that gives way they
+went ahead of the test's own requests, and each was counted as "the household used the model meanwhile", so a
+check that ran out of time looked disturbed when it was not. Now the test tells the guard which model it is
+running, before each screening and each run and every minute after (`scripts/logos-testing-ground`: `Holder.running`
+with the hold; `Naming`, `POST /guard/test-model`, when it gives way), and an unnamed request for exactly that
+model is the test's (docs/model-gateway.md).
+
+What is left: in a night that gives way, during the **current model's** run, nothing is said, because the
+household's own unnamed requests ask for the same model and would become the test's (last in line, cut after
+90 s, dropped with the test's). The bench agent's side calls are then still a person's: ahead of the test's own
+requests, and counted as the household's by `Watch.rows` and `Watch.queue`. That cannot be decided from the
+request or from the guard's rows; it needs a mark on the bench agent's side calls at their source. Its effect is
+on the current model's own run only: a check of its that ran out of time is put down to the surroundings rather
+than the model, and a speed figure taken while one of them ran is marked not clean.
 
 ## A verdict in fewer hours (11 Dec 2026)
 
