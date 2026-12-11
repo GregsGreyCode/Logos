@@ -577,7 +577,7 @@ def test_the_sign_is_for_everyone_at_home_and_set_up_by_whoever_manages_logos(ap
 
 def test_the_looks_and_the_desktop_widget_layout_are_validated_by_the_server():
     from gateway import dashboard_api as d
-    assert set(d.LOOKS) == {"glass", "hud", "warm", "paper", "pop"}
+    assert set(d.LOOKS) == {"glass", "hud", "warm", "paper", "pop", "blueprint", "broadsheet", "clay", "contrast", "amber"}
     ok = {"lists": {"x": 6, "y": 0, "w": 6, "h": 0}, "weather": {"x": 0, "y": 8, "w": 4, "h": 30}}
     assert d._pref_ok("widget_grid", ok) and d._pref_ok("widget_grid", {})
     assert d._pref_ok("widget_grid", {"lists": {"x": 0, "y": 20000, "w": 6, "h": 5000}})        # far down, very tall: allowed

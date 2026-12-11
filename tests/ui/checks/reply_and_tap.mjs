@@ -5,6 +5,9 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+// Narrow the new looks with ONLY_LOOKS=blueprint,clay (the old five always run).
+const ONLY = process.env.ONLY_LOOKS ? process.env.ONLY_LOOKS.split(',') : null;
+const keepLook = (l) => !ONLY || ['glass', 'hud', 'warm', 'paper', 'pop'].includes(l) || ONLY.includes(l);
 const out = process.argv[2] || '.';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }],
@@ -89,7 +92,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
     return q.offsetHeight > 20 && parseFloat(s.borderLeftWidth) >= 3 && s.borderLeftColor !== b.backgroundColor
       && s.borderLeftColor === lineWanted && s.backgroundColor !== b.backgroundColor && boxAlpha >= 0.15; }));
   const lookNow = await page.evaluate(() => { const d = document.documentElement.dataset; return [d.look, d.theme, d.mode]; });
-  for (const [look, theme] of [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 'light'], ['warm', 'dark'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark']]) {
+  for (const [look, theme] of [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 'light'], ['warm', 'dark'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark'], ['blueprint', 'dark'], ['broadsheet', 'light'], ['clay', 'light'], ['clay', 'dark'], ['contrast', 'light'], ['contrast', 'dark'], ['amber', 'dark']].filter(([l]) => keepLook(l))) {
     await page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = t; }, [look, theme]); await page.waitForTimeout(150);
     ok(await quoteShows(), `${tag}: ${look} ${theme}: the quote in your own bubble has a line and a box that show on it`);
   }

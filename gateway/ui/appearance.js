@@ -1,8 +1,10 @@
-// Looks (L3): Calm glass, Terminal HUD, Warm & personal, Paper & ink and Sorbet pop, each person's own choice, kept with their
+// Looks (L3): Calm glass, Terminal HUD, Warm & personal, Paper & ink, Sorbet pop, Blueprint, Broadsheet, Soft clay,
+// High contrast and Console amber, each person's own choice, kept with their
 // login (PUT /api/v2/me/look) and remembered on this device so the page opens in it with no flash.
 // A look only restyles the same screens: nothing is reachable in one look and not another.
 import { h, api } from './util.js';
 import { setRow, choice } from './setting.js';
+import { getPref } from './prefs.js';
 
 export const LOOKS = [
   { id: 'glass', name: 'Calm glass', feel: 'Dark, translucent panels with a soft glow', modes: ['dark', 'light', 'auto'],
@@ -15,6 +17,16 @@ export const LOOKS = [
     swatch: ['#fbfaf6', '#16140f', '#d1411e'] },
   { id: 'pop', name: 'Sorbet pop', feel: 'Loud and friendly: thick outlines, hard shadows, bold colour', modes: ['light', 'dark', 'auto'],
     swatch: ['#fff3c4', '#ff4f87', '#1b1630'] },
+  { id: 'blueprint', name: 'Blueprint', feel: 'A navy drawing sheet: cyan lines on a faint grid', modes: ['dark'],
+    swatch: ['#0b2545', '#5fd4ff', '#e6f4ff'] },
+  { id: 'broadsheet', name: 'Broadsheet', feel: 'A dense newspaper page: columns and small capitals', modes: ['light'],
+    swatch: ['#f4f0e6', '#141210', '#7a1712'] },
+  { id: 'clay', name: 'Soft clay', feel: 'Pastel and pillowy: soft shadows, no outlines', modes: ['light', 'dark', 'auto'],
+    swatch: ['#efe9f3', '#b9a4f5', '#f6a6c1'] },
+  { id: 'contrast', name: 'High contrast', feel: 'Black and white with yellow, thick focus rings', modes: ['light', 'dark', 'auto'],
+    swatch: ['#000000', '#ffffff', '#ffd400'] },
+  { id: 'amber', name: 'Console amber', feel: 'A warm amber terminal with square corners', modes: ['dark'],
+    swatch: ['#1a1108', '#ffb000', '#ffcc66'] },
 ];
 const MODE_NAMES = { dark: 'Dark', light: 'Light', auto: 'Auto' };   // Auto: follows the device
 const root = document.documentElement;
@@ -61,7 +73,7 @@ function paintColours() {
   if (!document.body) return;
   for (const p of OWN) root.style.removeProperty(p);           // the look's own first, to measure its ground
   const g = groundRgb(), dark = lum(g) < 0.4;
-  if (mine.primary) {
+  if (mine.primary && root.dataset.look !== 'contrast') {
     const c = hexRgb(mine.primary), [fill, ink] = onIt(c);
     root.style.setProperty('--accent', rgbHex(fill));
     root.style.setProperty('--accent-ink', rgbHex(ink));
@@ -69,7 +81,7 @@ function paintColours() {
     root.style.setProperty('--accent-text', rgbHex(readable(c, g)));
     root.style.setProperty('--glow-1', rgba(c, dark ? 0.34 : 0.18));
   }
-  if (mine.attention) {
+  if (mine.attention && root.dataset.look !== 'contrast') {
     const c = hexRgb(mine.attention), [fill, ink] = onIt(c);
     root.style.setProperty('--warn-ink', rgbHex(readable(c, g)));
     root.style.setProperty('--warn-bg', rgba(c, dark ? 0.14 : 0.18));
@@ -102,6 +114,10 @@ export const chatAsPage = () => root.dataset.chat === 'page';
 export const MINE_STYLES = ['heading', 'quiet', 'accent', 'tint', 'outline', 'pill', 'bar', 'note', 'rule', 'band', 'quote', 'label', 'bubble'];
 export function setChatMine(value) { root.dataset.mine = MINE_STYLES.includes(value) ? value : 'heading'; }
 setChatMine('heading');
+// One agent's own look for your messages (Settings › Agent settings) over the general one: what a chat with that agent
+// shows. A group, or no agent, has the general one.
+export const generalChatMine = () => getPref('chat_mine', 'heading');
+export const chatMineFor = (agent) => { const own = agent && (getPref('chat_mine_for', {}) || {})[agent]; return MINE_STYLES.includes(own) ? own : generalChatMine(); };
 // How large the words of a conversation are (11 Dec, the owner: "a small medium large for both our text and the
 // agents text"): yours and the agents' apart. Medium is the size as designed; chat-page.css does the rest.
 export const TEXT_SIZES = ['small', 'medium', 'large'];

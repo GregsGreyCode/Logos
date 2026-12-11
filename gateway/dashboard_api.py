@@ -115,12 +115,14 @@ async def _agent_or_404(request: web.Request) -> tuple[str, dict, Dict[str, str]
     return name, agents[name], user
 
 
-LOOKS = ("glass", "hud", "warm", "paper", "pop")
+LOOKS = ("glass", "hud", "warm", "paper", "pop", "blueprint", "broadsheet", "clay", "contrast", "amber")
+# Looks with one mode only (the HUD dark only, decided 20 Nov 2026; Blueprint and Console amber dark, Broadsheet light).
+ONE_MODE = {"hud": "dark", "blueprint": "dark", "amber": "dark", "broadsheet": "light"}
 MODES = ("dark", "light", "auto")
 
 
 def look_of(user_id: str) -> Optional[Dict[str, str]]:
-    """The person's chosen look ("glass" | "hud" | "warm" | "paper" | "pop") and light/dark mode, kept with their login
+    """The person's chosen look (one of LOOKS) and light/dark mode, kept with their login
     (user_settings.ui_theme as "look:mode"), so it follows them from one device to another. None until
     they choose."""
     getter = getattr(auth_db, "get_user_settings", None)
@@ -188,6 +190,7 @@ COLOUR_PREFS = ("primary", "attention")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _CAL_KEY = re.compile(r"^[a-z0-9_-]{1,40}$")
 _STEP_KEY = re.compile(r"^[a-z]{1,20}$")
+_AGENT_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _TIP_KEY = re.compile(r"^[a-z][A-Za-z0-9]{0,29}(\.[a-z0-9]{1,20})?$")
 
 
@@ -360,6 +363,12 @@ def _pref_ok(key: str, value: Any) -> bool:
         # The Calendar screen's switches, kept with your login (F53): the calendar keys you switched off, each once
         return (isinstance(value, list) and len(value) <= 40 and len(set(value)) == len(value)
                 and all(isinstance(k, str) and bool(_CAL_KEY.match(k)) for k in value))
+    if key == "chat_mine_for":
+        # One agent's own look for your messages (11 Dec; Settings › Agent settings): {agent name: a "chat_mine" style},
+        # only the agents given one; the others follow "chat_mine". Names are checked against your agents on saving.
+        return (isinstance(value, dict) and len(value) <= 40
+                and all(isinstance(k, str) and bool(_AGENT_NAME.match(k)) and isinstance(v, str) and v in PREFS["chat_mine"]
+                        for k, v in value.items()))
     if key == "add_at_pages":
         # Each page's own place for its round + (9 Dec): {page: {x, y}}, as "calendar_add_at" below
         return (isinstance(value, dict) and set(value) <= {"calendar", "routines", "lists"}
@@ -569,6 +578,10 @@ async def handle_set_prefs(request: web.Request) -> web.Response:
                                                                    "widget_sizes": {"<widget>": list(SIZE_NAMES)},
                                                                    "widget_phone": [{"id": "<widget>", "size": list(SIZE_NAMES)}]}},
                                  status=400)
+    if "chat_mine_for" in body:
+        # only agents this person may use keep a look of their own; a name that is gone (or never was) is dropped
+        mine = await _visible_agents(request, user["username"])
+        body = {**body, "chat_mine_for": {k: v for k, v in body["chat_mine_for"].items() if k in mine}}
     merged = {**await asyncio.to_thread(prefs_of, user["id"]), **body}
     seen = await asyncio.to_thread(_seen_until, user["id"])           # kept alongside, not settings
     read = await asyncio.to_thread(_read_ids, user["id"])
@@ -604,8 +617,8 @@ async def handle_set_look(request: web.Request) -> web.Response:
     look, mode = str((body or {}).get("look") or ""), str((body or {}).get("mode") or "dark")
     if look not in LOOKS or mode not in MODES:
         return web.json_response({"error": "bad_look", "looks": list(LOOKS), "modes": list(MODES)}, status=400)
-    if look == "hud":
-        mode = "dark"                                   # the HUD is dark only (decided 20 Nov 2026)
+    if look in ONE_MODE:
+        mode = ONE_MODE[look]                           # one-mode looks keep their mode
     await asyncio.to_thread(auth_db.update_user_settings, user["id"], ui_theme=f"{look}:{mode}")
     return web.json_response({"look": look, "mode": mode})
 

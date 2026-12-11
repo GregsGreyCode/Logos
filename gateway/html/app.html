@@ -25,6 +25,11 @@
 <link rel="stylesheet" href="/ui/looks/warm.css">
 <link rel="stylesheet" href="/ui/looks/paper.css">
 <link rel="stylesheet" href="/ui/looks/pop.css">
+<link rel="stylesheet" href="/ui/looks/blueprint.css">
+<link rel="stylesheet" href="/ui/looks/broadsheet.css">
+<link rel="stylesheet" href="/ui/looks/clay.css">
+<link rel="stylesheet" href="/ui/looks/contrast.css">
+<link rel="stylesheet" href="/ui/looks/amber.css">
 <style>
 /* While the app's scripts load, before any screen is drawn: the logo, breathing lightly (5 Dec). In the page itself,
    so it needs no script: it shows as soon as the browser draws anything (once the style sheets are in); gone the moment a screen is put in #view. It is drawn
@@ -40,8 +45,9 @@
 try {
   var d = document.documentElement, look = localStorage.getItem('logos-look') || 'glass';
   var mode = localStorage.getItem('logos-mode') || localStorage.getItem('logos-theme') || 'dark';
-  if (['glass', 'hud', 'warm', 'paper', 'pop'].indexOf(look) < 0) look = 'glass';
-  if (look === 'hud') mode = 'dark';
+  if (['glass', 'hud', 'warm', 'paper', 'pop', 'blueprint', 'broadsheet', 'clay', 'contrast', 'amber'].indexOf(look) < 0) look = 'glass';
+  var one = { hud: 'dark', blueprint: 'dark', amber: 'dark', broadsheet: 'light' }[look];
+  if (one) mode = one;
   d.dataset.look = look; d.dataset.mode = mode;
   d.dataset.theme = mode === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : mode;
   // Phone hand (5 Dec): left-handed, the thumb controls are on the left from the first paint

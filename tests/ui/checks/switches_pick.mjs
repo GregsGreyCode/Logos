@@ -6,6 +6,9 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+// Narrow the new looks with ONLY_LOOKS=blueprint,clay (the old five always run).
+const ONLY = process.env.ONLY_LOOKS ? process.env.ONLY_LOOKS.split(',') : null;
+const keepLook = (l) => !ONLY || ['glass', 'hud', 'warm', 'paper', 'pop'].includes(l) || ONLY.includes(l);
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
@@ -106,8 +109,8 @@ for (const phone of [true, false]) {
 }
 // All five looks on a 360 px phone (5 Dec): the key and the "It's on now" lines show, nothing spills sideways.
 await resetTicks(['switch.example_plug']);
-for (const look of ['glass', 'hud', 'warm', 'paper', 'pop']) {
-  for (const theme of look === 'hud' ? ['dark'] : ['light', 'dark']) {
+for (const look of ['glass', 'hud', 'warm', 'paper', 'pop', 'blueprint', 'broadsheet', 'clay', 'contrast', 'amber'].filter(keepLook)) {
+  for (const theme of ({ hud: ['dark'], blueprint: ['dark'], amber: ['dark'], broadsheet: ['light'] })[look] || ['light', 'dark']) {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
     const page = await ctx.newPage();
     const errs = []; page.on('pageerror', (e) => errs.push(e.message));

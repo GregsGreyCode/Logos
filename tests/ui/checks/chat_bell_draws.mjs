@@ -7,7 +7,11 @@ const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const base = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
-const LOOKS = [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 'light'], ['warm', 'dark'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark']];
+
+// Narrow the new looks with ONLY_LOOKS=blueprint,clay (the old five always run).
+const ONLY = process.env.ONLY_LOOKS ? process.env.ONLY_LOOKS.split(',') : null;
+const keepLook = (l) => !ONLY || ['glass', 'hud', 'warm', 'paper', 'pop'].includes(l) || ONLY.includes(l);
+const LOOKS = [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 'light'], ['warm', 'dark'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark'], ['blueprint', 'dark'], ['broadsheet', 'light'], ['clay', 'light'], ['clay', 'dark'], ['contrast', 'light'], ['contrast', 'dark'], ['amber', 'dark']].filter(([l]) => keepLook(l));
 
 const measure = (b) => {
   const svg = b.querySelector('svg'); const r = svg ? svg.getBoundingClientRect() : { width: 0, height: 0 };

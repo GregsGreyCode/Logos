@@ -1,0 +1,101 @@
+/* High contrast: black and white with one yellow, thick focus rings. Light, dark and auto; AAA text.
+   Tokens only for now; the look's own rules go below the marker. */
+:root[data-look="contrast"] {
+  --ground: #ffffff; --surface: #ffffff; --raised: #f0f0f0; --line: #000000;
+  --ink: #000000; --muted: #333333; --accent: #ffd400; --accent-ink: #000000; --accent-soft: #fff1a8;
+  --accent-text: #000000; --ok: #000000; --warn-bg: #fff1a8; --warn-ink: #000000; --bad: #9c0000;
+  --chip: #f0f0f0; --greg: #1733b0; --bere: #733c00; --household: #005522;
+  --other: #5a4500; --birthdays: #8c004f; --anniversaries: #552aa8;
+  --brand-gradient: linear-gradient(135deg, #000000, #000000);
+  --font-display: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --card-bg: #ffffff; --card-border: 2px solid #000000; --card-shadow: none;
+  --r-small: 4px; --r-ctl: 6px; --r-card: 8px; --r-sheet: 12px; --r-pill: 999px; --r-bubble: 8px;
+  --t-xs: 13px; --t-sm: 14px; --t-md: 15px;
+  --focus: #000000; --focus-halo: #ffd400;
+  --series-1: #000000; --series-2: #8a6a00; --attn: #ffd400; --attn-ink: #000000;
+  --bar: #ffffff; color-scheme: light;
+}
+:root[data-look="contrast"][data-theme="dark"] {
+  --ground: #000000; --surface: #000000; --raised: #141414; --line: #ffffff;
+  --ink: #ffffff; --muted: #d6d6d6; --accent: #ffd400; --accent-ink: #000000; --accent-soft: #3a3000;
+  --accent-text: #ffd400; --ok: #ffffff; --warn-bg: #2b2600; --warn-ink: #ffd400; --bad: #ffb0b0;
+  --chip: #1a1a1a; --greg: #8fb0ff; --bere: #ffb366; --household: #7fe0a0;
+  --other: #ffe066; --birthdays: #ff8fcf; --anniversaries: #c9a6ff;
+  --brand-gradient: linear-gradient(135deg, #ffffff, #ffffff);
+  --card-bg: #000000; --card-border: 2px solid #ffffff;
+  --focus: #ffd400; --focus-halo: #000000;
+  --series-1: #ffffff; --series-2: #ffd400;
+  --bar: #000000; color-scheme: dark;
+}
+
+/* ── the look's own rules ── */
+
+[data-look="contrast"] * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; text-shadow: none !important; }
+
+/* focus: thick, two-colour, never removed */
+[data-look="contrast"] :focus-visible { outline: 4px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 8px var(--focus-halo); }
+[data-look="contrast"] .bt-search:focus-within, [data-look="contrast"] .set-search:focus-within,
+[data-look="contrast"] .look-option:has(input:focus-visible) { outline: 4px solid var(--focus); outline-offset: 2px; }
+
+/* faded text at full strength */
+[data-look="contrast"] .mx-quote-text, [data-look="contrast"] .mx-quote-name, [data-look="contrast"] .mx-code .mx-copy { opacity: 1; }
+[data-look="contrast"] button:disabled, [data-look="contrast"] .btn:disabled { opacity: 1; color: var(--muted); border-style: dashed; }
+[data-look="contrast"] ::placeholder { color: var(--muted); opacity: 1; }
+
+/* links never by colour alone */
+[data-look="contrast"] .doc a, [data-look="contrast"] .msg a, [data-look="contrast"] .st-short a,
+[data-look="contrast"] .notice a, [data-look="contrast"] p a, [data-look="contrast"] .linkish {
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+/* buttons and fields */
+[data-look="contrast"] .btn { border: 2px solid var(--ink); font-weight: 700; }
+[data-look="contrast"] .btn.quiet, [data-look="contrast"] .btn.ghost { background: var(--ground); color: var(--ink); border: 2px solid var(--ink); }
+[data-look="contrast"] .btn.danger { background: var(--ground); color: var(--bad); border: 2px solid var(--bad); }
+[data-look="contrast"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+[data-look="contrast"] textarea, [data-look="contrast"] select { border: 2px solid var(--ink); background-color: var(--ground); }
+[data-look="contrast"] .look-option input[type="radio"], [data-look="contrast"] .appearance-mode input[type="radio"],
+[data-look="contrast"] .settings-choices input[type="radio"] { border-color: var(--ink); }
+
+/* current state: fill, weight and a bar, not colour alone */
+[data-look="contrast"] .nav-links a[aria-current="page"], [data-look="contrast"] .set-row[aria-current="page"],
+[data-look="contrast"] .settings-tab[aria-current="page"] { background: var(--accent); color: var(--accent-ink); font-weight: 800; box-shadow: inset 5px 0 0 var(--accent-ink); }
+[data-look="contrast"] .nav-links a[aria-current="page"] *, [data-look="contrast"] .set-row[aria-current="page"] * { color: inherit; }
+[data-look="contrast"] .nav-links a[aria-current="page"] .nb-badge { background: var(--accent-ink); color: var(--accent); }
+[data-look="contrast"] .tabs { background: var(--ground); border: 2px solid var(--ink); }
+[data-look="contrast"] .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 800; box-shadow: inset 0 -4px 0 var(--accent-ink); }
+
+/* labels and small parts */
+[data-look="contrast"] .label, [data-look="contrast"] .sub-label { color: var(--ink); font-weight: 700; }
+[data-look="contrast"] .pill, [data-look="contrast"] .badge, [data-look="contrast"] .chip { border: 1px solid var(--ink); }
+[data-look="contrast"] .avatar { background: var(--accent); color: var(--accent-ink); border: 2px solid var(--ink); }
+[data-look="contrast"] .home-edit-link.done { color: var(--accent-ink); }
+
+/* chat with people */
+[data-look="contrast"] .msg.user, [data-look="contrast"] .mx-turn.me .msg { background: var(--accent); color: var(--accent-ink); border: 2px solid var(--ink); }
+[data-look="contrast"] .msg.assistant, [data-look="contrast"] .mx-turn.agent .msg, [data-look="contrast"] .msg.assistant.person { background: var(--ground); color: var(--ink); border: 2px solid var(--ink); }
+
+/* phone */
+[data-look="contrast"] .tabbar, [data-look="contrast"] .topbar { background: var(--ground); }
+[data-look="contrast"] .tabbar { border-top: 2px solid var(--ink); }
+[data-look="contrast"] .tabbar [aria-current="page"] { border-image: none; border-top-color: transparent; background: var(--accent); color: var(--accent-ink); box-shadow: inset 0 4px 0 var(--accent-ink); }
+[data-look="contrast"] .tab-glow { display: none; }
+
+/* base fades that drop text under 7:1 */
+[data-look="contrast"] .home-line.over { opacity: 1; }
+[data-look="contrast"] .home-line.over .home-title { text-decoration: line-through; text-decoration-thickness: 2px; }
+[data-look="contrast"] .arr-quick-fold { opacity: 1; color: var(--ink); border: 2px solid var(--ink); }
+[data-look="contrast"] .home-widgets.stale, [data-look="contrast"] .home-widget-kind.stale .w-body > :not(.w-stale) { opacity: 1; }
+
+/* the hidden reaction opener has no size until the keyboard reaches it (it is invisible, so nothing to measure) */
+
+/* chat-page.css gives your own messages a raised box under [data-chat="page"]; repeat that selector so they stay yellow with a black edge */
+:root[data-look="contrast"][data-chat="page"] .chat.with-people .mx-turn.me .msg.user { background: var(--accent); color: var(--accent-ink); border: 2px solid var(--ink); }
+
+/* the idle send button is not faded: it is plainly off (outline, dashed) */
+[data-look="contrast"] .send-btn.idle { opacity: 1; background-color: var(--ground); color: var(--muted); border: 2px dashed var(--ink); }
+[data-look="contrast"] button:disabled, [data-look="contrast"] .btn:disabled { background-color: var(--ground); }
+
+/* search pills: the pill carries the border and the focus ring, the bare input inside carries neither */
+[data-look="contrast"] .set-search, [data-look="contrast"] .brain-nav .bt-search { border: 2px solid var(--ink); background: var(--surface); }
+[data-look="contrast"] .set-search input, [data-look="contrast"] .bt-search .bt-search-input { border: 0 !important; border-radius: 0; background: none !important; box-shadow: none; }
+[data-look="contrast"] .set-search input:focus-visible, [data-look="contrast"] .bt-search .bt-search-input:focus-visible { outline: 0; box-shadow: none; }

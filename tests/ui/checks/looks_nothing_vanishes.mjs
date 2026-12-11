@@ -16,14 +16,15 @@ const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const ONLY = process.env.LOOK_ROUTES ? process.env.LOOK_ROUTES.split(',') : null;   // to try a few: LOOK_ROUTES=home,settings/appearance
 
 // appearance.js LOOKS, with the modes each has (Auto is light or dark by the device: the same two).
-const LOOKS = [['glass', 'light'], ['hud', 'dark'], ['warm', 'dark'], ['warm', 'light'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark']];
+const LOOKS = [['glass', 'light'], ['hud', 'dark'], ['warm', 'dark'], ['warm', 'light'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark'], ['blueprint', 'dark'], ['broadsheet', 'light'], ['clay', 'light'], ['clay', 'dark'], ['contrast', 'light'], ['contrast', 'dark'], ['amber', 'dark']]
+  .filter(([l]) => !process.env.ONLY_LOOKS || process.env.ONLY_LOOKS.split(',').includes(l));
 const BASE_LOOK = ['glass', 'dark'];
 // Shown in glass and not in some other look, on purpose (look: only in that one). Keys are tag|words, with the look
 // and mode names as ~ (see norm).
 const ALLOW = [
-  { route: /^settings\/(look|appearance)$/, key: /~ or ~|\|mode$/, look: 'hud', why: 'a look with one mode (Terminal HUD, dark only) has no Light-or-dark row' },
+  { route: /^settings\/(look|appearance)$/, key: /~ or ~|\|mode$/, looks: ['hud', 'blueprint', 'broadsheet', 'amber'], why: 'a look with one mode has no Light-or-dark row' },
 ];
-const allowed = (route, key, look) => ALLOW.some((a) => a.route.test(route) && a.key.test(key) && (!a.look || a.look === look));
+const allowed = (route, key, look) => ALLOW.some((a) => a.route.test(route) && a.key.test(key) && (!a.looks || a.looks.includes(look)));
 
 const MAIN = ['home', 'chat', 'chat/gary', 'calendar/month', 'calendar/list', 'lists', 'brain/gary', 'brain/gary/projects/House/',
   'brain/gary/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents',
@@ -63,7 +64,7 @@ function snapshot() {
   const SEL = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=radio], [role=switch], [role=tab], [role=button], [role=checkbox], [role=menuitem], h1, h2, h3, h4, h5, h6';
   // Numbers change by themselves, and a row may name the look in use (Settings › Appearance: "Glass · Dark"): neither is part of the key.
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().replace(/\d+/g, '#')
-    .replace(/Calm glass|Terminal HUD|Warm & personal|Paper & ink|Sorbet pop|(glass|hud|warm|paper|pop|dark|light|auto)\b/gi, '~').slice(0, 48);
+    .replace(/Calm glass|Terminal HUD|Warm & personal|Paper & ink|Sorbet pop|Blueprint|Broadsheet|Soft clay|High contrast|Console amber|(glass|hud|warm|paper|pop|blueprint|broadsheet|clay|contrast|amber|dark|light|auto)\b/gi, '~').slice(0, 48);
   const vw = document.documentElement.clientWidth, vh = innerHeight;
   const why = (el) => {
     const r = el.getBoundingClientRect();

@@ -7,6 +7,9 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+// Narrow the new looks with ONLY_LOOKS=blueprint,clay (the old five always run).
+const ONLY = process.env.ONLY_LOOKS ? process.env.ONLY_LOOKS.split(',') : null;
+const keepLook = (l) => !ONLY || ['glass', 'hud', 'warm', 'paper', 'pop'].includes(l) || ONLY.includes(l);
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const OUT = process.argv[2] || 'out';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
@@ -220,7 +223,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   // 6. Five looks, light and dark: the over strip stands out from the track, the form's warning reads.
   if (!touch) {
     await page.goto(`${BASE}/#/calendar/month/${iso(new Date())}`); await page.waitForTimeout(1200);
-    for (const look of ['glass', 'hud', 'warm', 'paper', 'pop']) for (const theme of look === 'hud' ? ['dark'] : ['light', 'dark']) {
+    for (const look of ['glass', 'hud', 'warm', 'paper', 'pop', 'blueprint', 'broadsheet', 'clay', 'contrast', 'amber'].filter(keepLook)) for (const theme of ({ hud: ['dark'], blueprint: ['dark'], amber: ['dark'], broadsheet: ['light'] })[look] || ['light', 'dark']) {
       await page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = t; }, [look, theme]);
       await page.waitForTimeout(150);
       const c = await page.evaluate(() => { const f = document.querySelector('.en-strip.over .en-strip-fill'), t = document.querySelector('.en-strip:not(.over) .en-strip-fill');

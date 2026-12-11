@@ -1,0 +1,89 @@
+/* Blueprint: a navy drawing sheet with cyan lines and a two-scale grid. Dark only.
+   Tokens only for now; the look's own rules go below the marker. */
+:root[data-look="blueprint"], :root[data-look="blueprint"][data-theme="light"] {
+  --ground: #0b2545; --surface: #0f2d52; --raised: #143762; --line: rgba(127, 220, 255, 0.30);
+  --ink: #e6f4ff; --muted: #9cc3e0; --accent: #5fd4ff; --accent-ink: #04203a; --accent-soft: rgba(95, 212, 255, 0.14);
+  --accent-text: #7fdcff; --ok: #7cf0c0; --warn-bg: rgba(255, 214, 102, 0.14); --warn-ink: #ffd666; --bad: #ff9e9e;
+  --chip: rgba(127, 220, 255, 0.08); --greg: #9ab8ff; --bere: #ffc078; --household: #7cf0c0;
+  --other: #ffe066; --birthdays: #ff9ecf; --anniversaries: #c7a6ff;
+  --brand-gradient: linear-gradient(135deg, #5fd4ff, #e6f4ff);
+  --font-display: "Space Grotesk", Inter, system-ui, sans-serif; --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --card-bg: rgba(15, 45, 82, 0.78); --card-border: 1px solid var(--line); --card-shadow: none;
+  --r-small: 0px; --r-ctl: 2px; --r-card: 0px; --r-sheet: 0px; --r-pill: 2px; --r-bubble: 2px;
+  --series-1: #5fd4ff; --series-2: #ffd666; --attn: #ffd666; --attn-ink: #1a1400;
+  --bar: #0b2545; color-scheme: dark;
+}
+
+/* ── the look's own rules ── */
+[data-look="blueprint"] body { background-color: var(--ground);
+  background-image: linear-gradient(rgba(127,220,255,.10) 1px, transparent 1px), linear-gradient(90deg, rgba(127,220,255,.10) 1px, transparent 1px),
+    linear-gradient(rgba(127,220,255,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(127,220,255,.04) 1px, transparent 1px);
+  background-size: 96px 96px, 96px 96px, 16px 16px, 16px 16px; background-attachment: fixed; }
+/* Drawing labels: mono capitals with a leader tick drawn in CSS */
+[data-look="blueprint"] .label, [data-look="blueprint"] .sub-label, [data-look="blueprint"] .set-group-title { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .14em; font-size: 11px; font-weight: 500; }
+[data-look="blueprint"] .label { color: var(--accent-text); }
+[data-look="blueprint"] .label::before { content: ""; display: inline-block; width: 10px; height: 1px; margin-right: 6px; vertical-align: middle; background: currentColor; }
+[data-look="blueprint"] .page h1, [data-look="blueprint"] .page-band h1, [data-look="blueprint"] .screen-name, [data-look="blueprint"] .card h2 { text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+[data-look="blueprint"] .when, [data-look="blueprint"] .home-time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+[data-look="blueprint"] .home-time { font-size: 13px; letter-spacing: -0.03em; white-space: nowrap; }
+/* Crop marks at the corners of a box */
+[data-look="blueprint"] .card, [data-look="blueprint"] .w-card, [data-look="blueprint"] .home-list-card, [data-look="blueprint"] .store-card, [data-look="blueprint"] .connect-card { background: linear-gradient(var(--accent), var(--accent)) top left / 12px 1px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) top left / 1px 12px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) top right / 12px 1px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) top right / 1px 12px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom left / 12px 1px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom left / 1px 12px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom right / 12px 1px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom right / 1px 12px no-repeat,
+    var(--card-bg); }
+/* Solid lines are primary, dashed secondary */
+[data-look="blueprint"] .btn { border: 1px solid var(--accent); font-weight: 600; letter-spacing: .04em; }
+[data-look="blueprint"] .btn.quiet, [data-look="blueprint"] .btn.ghost { background: transparent; color: var(--ink); border: 1px dashed var(--accent-text); }
+[data-look="blueprint"] .btn.danger { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
+[data-look="blueprint"] .feed-item, [data-look="blueprint"] .row-item, [data-look="blueprint"] .home-row, [data-look="blueprint"] .done-row, [data-look="blueprint"] .outline-item { border-bottom-style: dashed; }
+[data-look="blueprint"] .st-list > .st-row { border-top-style: dashed; }
+[data-look="blueprint"] .tabs { background: transparent; border: 1px solid var(--line); padding: 0; gap: 0; border-radius: 0; }
+[data-look="blueprint"] .tabs button { border-radius: 0; font-family: var(--font-mono); text-transform: uppercase; font-size: 12px; letter-spacing: .08em; }
+[data-look="blueprint"] .tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+[data-look="blueprint"] .nav-links a { border-radius: 0; }
+[data-look="blueprint"] .nav-links a[aria-current="page"], [data-look="blueprint"] .set-row[aria-current="page"], [data-look="blueprint"] .settings-tab[aria-current="page"] { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); border-radius: 0; }
+[data-look="blueprint"] .pill, [data-look="blueprint"] .badge, [data-look="blueprint"] .chip, [data-look="blueprint"] .beta-tag { border-radius: 2px; font-family: var(--font-mono); }
+[data-look="blueprint"] .avatar { background: var(--accent); color: var(--accent-ink); border-radius: 2px; }
+[data-look="blueprint"] .home-edit-link.done { color: var(--accent-ink); }
+/* background-color, not background: the shorthand wipes a dropdown arrow */
+[data-look="blueprint"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), [data-look="blueprint"] textarea, [data-look="blueprint"] select { background-color: rgba(4, 20, 40, .55); border-color: var(--line); border-radius: var(--r-ctl); }
+/* Chat with people, groups and threads */
+[data-look="blueprint"] .msg.user, [data-look="blueprint"] .mx-turn.me .msg { background: var(--accent-soft); color: var(--ink); border: 1px solid var(--accent); }
+[data-look="blueprint"] .msg.assistant, [data-look="blueprint"] .mx-turn.agent .msg, [data-look="blueprint"] .msg.assistant.person { background: transparent; border: 1px dashed var(--line); }
+[data-look="blueprint"] .msg pre, [data-look="blueprint"] .call-args, [data-look="blueprint"] .call-result { background: rgba(4, 20, 40, .55); }
+[data-look="blueprint"] .sheet, [data-look="blueprint"] dialog.appearance { border-top: 1px solid var(--accent); }
+/* Text that fell short of 4.5:1 on the grid (Home times and meta lines, a models fold button, the chat reaction button) */
+[data-look="blueprint"] .home-time, [data-look="blueprint"] .home-line .home-time, [data-look="blueprint"] .home-day .home-time { color: var(--accent-text); }
+[data-look="blueprint"] .home-meta, [data-look="blueprint"] .home-meta * { color: var(--ink); }
+[data-look="blueprint"] .home-title, [data-look="blueprint"] .home-title > span { color: var(--ink); }
+/* A past event was dimmed with opacity .5, which dropped its time, title and meta to 3:1; a plain colour does the same job */
+[data-look="blueprint"] .home-row.over { opacity: 1; }
+[data-look="blueprint"] .home-row.over .home-title, [data-look="blueprint"] .home-row.over .home-meta, [data-look="blueprint"] .home-row.over .home-time { color: var(--muted); }
+/* Two small buttons were drawn at opacity 0 until hovered: shown as quiet drawn tags, always */
+[data-look="blueprint"] .arr-quick-fold { color: var(--ink); border-radius: 0; border-style: dashed; border-color: var(--accent-text); }
+[data-look="blueprint"] .mx-react-open { color: var(--ink); background: var(--raised); border-radius: 0; border: 1px dashed var(--accent-text); width: 22px; height: 22px; font-size: 13px; }
+/* Rules that must not cross or double */
+@media (min-width: 600px) {
+  [data-look="blueprint"] .chat-head.with-bar { border-bottom: 0; }
+}
+@media (max-width: 599px) {
+  [data-look="blueprint"] .tabbar, [data-look="blueprint"] .topbar { background: var(--ground); }
+  [data-look="blueprint"] .tabbar [aria-current="page"] { border-image: none; border-top-color: var(--accent); }
+  [data-look="blueprint"] .tab-glow { box-shadow: none; }
+  [data-look="blueprint"] .screen-name { font-size: 15px; letter-spacing: .04em; }
+  [data-look="blueprint"] .chat-head:has(+ .mx-chips.phone-only) { border-bottom: 0; }
+  [data-look="blueprint"] .mx-chips.phone-only { padding-top: 4px; padding-bottom: 10px; }
+  [data-look="blueprint"] .chat-head.group-head.with-bar .one-bar { border-bottom: 0; }
+}
+/* Brain: square row bottoms, the ask bar on the page's own ground */
+[data-look="blueprint"] .doc .ask { background: var(--surface); }
+[data-look="blueprint"] .set-search, [data-look="blueprint"] .brain-nav .bt-search { background: rgba(4, 20, 40, .55); border-radius: var(--r-ctl); }
+[data-look="blueprint"] .set-search input, [data-look="blueprint"] .brain-nav .bt-search input { background: none; border: 0; border-radius: 0; box-shadow: none; }
+[data-look="blueprint"] .void-group, [data-look="blueprint"] .gesture-tip, [data-look="blueprint"] .tour-bar, [data-look="blueprint"] .mine-tile { border-radius: var(--r-card); }
+/* An agent's answer runs to the edge of the page, so its reaction tag sat half off the screen: it goes inside the corner */
+[data-look="blueprint"] .mx-turn.agent .mx-react-open { right: 4px; top: -8px; }

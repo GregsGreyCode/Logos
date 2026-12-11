@@ -1,0 +1,110 @@
+/* Console amber: a warm amber terminal with square corners and scanlines. Dark only.
+   Tokens only for now; the look's own rules go below the marker. */
+:root[data-look="amber"], :root[data-look="amber"][data-theme="light"] {
+  --ground: #1a1108; --surface: #22170b; --raised: #2b1d0e; --line: rgba(255, 176, 0, 0.24);
+  --ink: #ffcc66; --muted: #c9954a; --accent: #ffb000; --accent-ink: #1a1108; --accent-soft: rgba(255, 176, 0, 0.12);
+  --accent-text: #ffbf3f; --ok: #d4e07a; --warn-bg: rgba(255, 240, 184, 0.10); --warn-ink: #fff0b8; --bad: #ff8a66;
+  --chip: rgba(255, 176, 0, 0.08); --greg: #9fd0ff; --bere: #ff9a4d; --household: #d4e07a;
+  --other: #fff0b8; --birthdays: #ff9aa8; --anniversaries: #e0b0ff;
+  --brand-gradient: linear-gradient(135deg, #ffb000, #ff7a1a);
+  --font-body: "JetBrains Mono", ui-monospace, Menlo, monospace; --font-display: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --card-bg: rgba(34, 23, 11, 0.92); --card-border: 1px solid var(--line); --card-shadow: none;
+  --r-small: 0px; --r-ctl: 0px; --r-card: 0px; --r-sheet: 0px; --r-pill: 0px; --r-bubble: 0px;
+  --series-1: #ffb000; --series-2: #d4e07a; --attn: #ffb000; --attn-ink: #1a1108;
+  --bar: #1a1108; color-scheme: dark;
+}
+
+/* ── the look's own rules ── */
+:root[data-look="amber"] { background-color: var(--ground); }
+[data-look="amber"] body { background: transparent; }
+[data-look="amber"] body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 1px, transparent 1px 3px),
+              radial-gradient(ellipse at 50% 40%, #2a1b0b 0, var(--ground) 75%); }
+[data-look="amber"] .logo { filter: none; }
+
+/* Glow on headings */
+[data-look="amber"] .page h1, [data-look="amber"] .screen-name, [data-look="amber"] .brand, [data-look="amber"] .label {
+  text-shadow: 0 0 6px rgba(255, 176, 0, .35); }
+
+/* Terminal labels */
+[data-look="amber"] .label, [data-look="amber"] .sub-label { text-transform: uppercase; letter-spacing: .12em; }
+[data-look="amber"] .label::before { content: "[ "; color: var(--muted); }
+[data-look="amber"] .label::after { content: " ]"; color: var(--muted); }
+[data-look="amber"] .none::before { content: "$ "; color: var(--accent); }
+[data-look="amber"] .page h1, [data-look="amber"] .page-band h1, [data-look="amber"] .brand { text-transform: uppercase; letter-spacing: .08em; }
+[data-look="amber"] .page h1 { font-size: 18px; }
+[data-look="amber"] .brand::after { content: "_"; color: var(--accent); animation: amber-blink 1.1s steps(1) infinite; }
+@keyframes amber-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { [data-look="amber"] .brand::after { animation: none; } }
+[data-look="amber"] .set-group-title, [data-look="amber"] .set-hits-title { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
+[data-look="amber"] .settings-tab { text-transform: uppercase; font-size: 12px; letter-spacing: .06em; }
+[data-look="amber"] .home-row { border-bottom-style: dotted; }
+[data-look="amber"] .home-time { color: var(--accent); font-size: 13px; letter-spacing: -0.03em; white-space: nowrap; }
+[data-look="amber"] .done-what::before { content: "> "; color: var(--accent); }
+
+/* Inverse video */
+[data-look="amber"] .btn { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent);
+  text-transform: uppercase; letter-spacing: .06em; font-size: 12px; font-weight: 700; }
+[data-look="amber"] .btn.quiet, [data-look="amber"] .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+[data-look="amber"] .btn.quiet:hover, [data-look="amber"] .btn.ghost:hover { background: var(--accent-soft); }
+[data-look="amber"] .btn.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
+[data-look="amber"] .nav-links a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+[data-look="amber"] .nav-links a[aria-current="page"] .icon { color: inherit; }
+[data-look="amber"] .nav-links a[aria-current="page"] .nb-badge { background: var(--accent-ink); color: var(--accent); }
+[data-look="amber"] .tabs { background: transparent; border: 1px solid var(--line); padding: 0; gap: 0; }
+[data-look="amber"] .tabs button { text-transform: uppercase; font-size: 12px; letter-spacing: .06em; }
+[data-look="amber"] .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+[data-look="amber"] .set-row[aria-current="page"], [data-look="amber"] .settings-tab[aria-current="page"] {
+  background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+[data-look="amber"] ::selection { background: var(--accent); color: var(--accent-ink); }
+[data-look="amber"] input, [data-look="amber"] textarea { caret-color: var(--accent); }
+[data-look="amber"] .notice { border: 1px solid currentColor; }
+
+/* Square corners where a round shape is hard-coded */
+[data-look="amber"] .void-group, [data-look="amber"] .gesture-tip, [data-look="amber"] .tour-bar, [data-look="amber"] .mine-tile { border-radius: var(--r-card); }
+[data-look="amber"] .home-ask textarea, [data-look="amber"] .doc .ask textarea, [data-look="amber"] .ask-row textarea,
+[data-look="amber"] .card .actions select, [data-look="amber"] .advisor-page select, [data-look="amber"] .chip-pill,
+[data-look="amber"] .store-chip, [data-look="amber"] .mx-chip, [data-look="amber"] .home-edit-link { border-radius: var(--r-ctl); }
+[data-look="amber"] .avatar, [data-look="amber"] .store-tile, [data-look="amber"] .beta-tag, [data-look="amber"] .st-info,
+[data-look="amber"] .widget-size, [data-look="amber"] .tab-badge, [data-look="amber"] .nb-badge, [data-look="amber"] .pill,
+[data-look="amber"] .badge, [data-look="amber"] .chip, [data-look="amber"] select { border-radius: 0; }
+[data-look="amber"] .avatar { background: var(--accent); }
+[data-look="amber"] .avatar, [data-look="amber"] .home-edit-link.done { color: var(--accent-ink); }
+
+/* Chat with people */
+[data-look="amber"] .msg.user, [data-look="amber"] .mx-turn.me .msg { background: var(--accent-soft); color: var(--ink); border: 1px solid var(--accent); }
+[data-look="amber"] .msg.assistant, [data-look="amber"] .mx-turn.agent .msg, [data-look="amber"] .msg.assistant.person { background: transparent; border: 1px solid var(--line); }
+[data-look="amber"] .msg pre, [data-look="amber"] .call-args, [data-look="amber"] .call-result { background: rgba(255, 176, 0, .05); }
+[data-look="amber"] .call-name::before { content: "› "; color: var(--accent); }
+[data-look="amber"] .composer textarea { background: transparent; }
+
+/* Brain: the sticky ask bar matches the page; folder names wrap in a wide font */
+[data-look="amber"] .k-folder .bt-count { display: none; }
+[data-look="amber"] .k-folder .bt-under { display: block; }
+[data-look="amber"] .bt-name.long, [data-look="amber"] .bt-folder-title h1 { font-family: Inter, system-ui, sans-serif; }
+
+/* Menu: wide monospace labels were cut by the unread badge */
+@media (min-width: 1100px) {
+  [data-look="amber"] .nav-links a { gap: 10px; padding-left: 12px; padding-right: 10px; }
+  [data-look="amber"] .nav-links a .nav-label { font-size: 13px; letter-spacing: -0.03em; }
+}
+
+/* Phone */
+@media (max-width: 599px) {
+  [data-look="amber"] .tabbar, [data-look="amber"] .topbar { background: var(--ground); }
+  [data-look="amber"] .tabbar [aria-current="page"] { border-image: none; border-top-color: var(--accent); }
+  [data-look="amber"] .tab-glow { box-shadow: none; }
+  [data-look="amber"] .screen-name { font-size: 15px; }
+  [data-look="amber"] .topbar .brand { font-size: 13px; }
+  [data-look="amber"] .chat-head:has(+ .mx-chips.phone-only) { border-bottom: 0; }
+  [data-look="amber"] .chat-head.group-head.with-bar .one-bar { border-bottom: 0; }
+}
+@media (min-width: 600px) { [data-look="amber"] .chat-head.with-bar { border-bottom: 0; } }
+
+/* Past rows on Home: full strength in muted ink, struck through, not faded to half (half fell under 4.5:1) */
+[data-look="amber"] .home-line.over, [data-look="amber"] .home-row.over { opacity: 1; }
+[data-look="amber"] .home-line.over .home-time, [data-look="amber"] .home-line.over .home-title,
+[data-look="amber"] .home-line.over .home-meta { color: var(--muted); }
+[data-look="amber"] .home-line.over .home-title { text-decoration: line-through; }
+[data-look="amber"] .arr-quick-fold { color: var(--ink); opacity: 1; }

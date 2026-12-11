@@ -1,0 +1,112 @@
+/* Soft clay: pastel and pillowy, depth from soft shadows, no outlines. Light, dark and auto.
+   Tokens only for now; the look's own rules go below the marker. */
+:root[data-look="clay"] {
+  --ground: #efe9f3; --surface: #f8f5fb; --raised: #fdfcfe; --line: rgba(90, 70, 120, 0.12);
+  --ink: #2d2640; --muted: #5f5873; --accent: #b9a4f5; --accent-ink: #231a3d; --accent-soft: rgba(185, 164, 245, 0.28);
+  --accent-text: #5a3fb5; --ok: #2c6b4a; --warn-bg: #fbe7c6; --warn-ink: #6b4a10; --bad: #a3304a;
+  --chip: #e6def0; --greg: #3b55c4; --bere: #a85a14; --household: #2c6b4a;
+  --other: #7a6200; --birthdays: #a3306e; --anniversaries: #6a43c0;
+  --brand-gradient: linear-gradient(135deg, #b9a4f5, #f6a6c1);
+  --font-display: Nunito, system-ui, sans-serif; --font-body: Inter, system-ui, -apple-system, sans-serif;
+  --clay-out: 0 10px 28px rgba(92, 72, 140, 0.16), 0 2px 6px rgba(92, 72, 140, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --clay-btn: 0 6px 14px rgba(92, 72, 140, 0.20), inset 0 -3px 0 rgba(92, 72, 140, 0.10), inset 0 2px 0 rgba(255, 255, 255, 0.55);
+  --clay-in: inset 0 2px 6px rgba(92, 72, 140, 0.14), inset 0 -1px 0 rgba(255, 255, 255, 0.7);
+  --clay-press: inset 0 3px 8px rgba(92, 72, 140, 0.22);
+  --card-bg: var(--surface); --card-border: 0; --card-shadow: var(--clay-out);
+  --r-small: 14px; --r-ctl: 18px; --r-card: 28px; --r-sheet: 32px; --r-pill: 999px; --r-bubble: 24px;
+  --series-1: #7c5cd6; --series-2: #d9608a; --attn: #f6a6c1; --attn-ink: #2d2640;
+  --bar: #efe9f3; color-scheme: light;
+}
+:root[data-look="clay"][data-theme="dark"] {
+  --ground: #2a2635; --surface: #332e40; --raised: #3b354a; --line: rgba(240, 230, 255, 0.10);
+  --ink: #f1ecf8; --muted: #cbc3da; --accent: #c3b1ff; --accent-ink: #231a3d; --accent-soft: rgba(195, 177, 255, 0.18);
+  --accent-text: #cdbdff; --ok: #9fe0bd; --warn-bg: #4a3b26; --warn-ink: #ffd9a0; --bad: #ffaabd;
+  --chip: #3e3850; --greg: #9fb3ff; --bere: #ffbe85; --household: #9fe0bd;
+  --other: #ffe08a; --birthdays: #ff9fcf; --anniversaries: #cdb3ff;
+  --clay-out: 0 12px 30px rgba(0, 0, 0, 0.40), 0 2px 6px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --clay-btn: 0 6px 16px rgba(0, 0, 0, 0.40), inset 0 -3px 0 rgba(0, 0, 0, 0.25), inset 0 2px 0 rgba(255, 255, 255, 0.10);
+  --clay-in: inset 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --clay-press: inset 0 3px 8px rgba(0, 0, 0, 0.45);
+  --series-1: #c3b1ff; --series-2: #f6a6c1;
+  --bar: #2a2635; color-scheme: dark;
+}
+
+/* ── the look's own rules ── */
+[data-look="clay"] body { background: radial-gradient(900px 520px at 8% -8%, #f9d9e6 0, transparent 60%), radial-gradient(800px 480px at 105% 4%, #d6efe6 0, transparent 60%), var(--ground); background-attachment: fixed; }
+[data-look="clay"][data-theme="dark"] body { background: radial-gradient(900px 520px at 8% -8%, #3a2f45 0, transparent 60%), radial-gradient(800px 480px at 105% 4%, #2c3a3a 0, transparent 60%), var(--ground); background-attachment: fixed; }
+/* Headings: round, heavy type; labels are plain headings, no capitals */
+[data-look="clay"] h1, [data-look="clay"] h2, [data-look="clay"] .brand, [data-look="clay"] .label { font-family: var(--font-display); font-weight: 800; }
+[data-look="clay"] .label { text-transform: none; letter-spacing: 0; font-size: 16px; color: var(--ink); }
+/* Boxes are pillows: no outline, depth from soft shadow */
+[data-look="clay"] .card, [data-look="clay"] .w-card, [data-look="clay"] .home-list-card, [data-look="clay"] .hud-cell, [data-look="clay"] .done-group,
+[data-look="clay"] .feed, [data-look="clay"] .home-list, [data-look="clay"] .mx-devices .rows, [data-look="clay"] .store-card, [data-look="clay"] .connect-card
+  { border: 0; border-radius: var(--r-card); background: var(--card-bg); box-shadow: var(--card-shadow); }
+[data-look="clay"] .feed, [data-look="clay"] .home-list, [data-look="clay"] .done-group { padding: 4px 18px; }
+[data-look="clay"] .look-option { border: 0; box-shadow: var(--card-shadow); }
+[data-look="clay"] .look-option:has(input:checked) { box-shadow: var(--clay-press); background: var(--accent-soft); }
+/* Buttons: pillows that sink when pressed */
+[data-look="clay"] .btn { border: 0; border-radius: var(--r-pill); padding: 0 22px; font-weight: 700; box-shadow: var(--clay-btn); transition: transform .12s ease, box-shadow .12s ease; }
+[data-look="clay"] .btn:active { transform: translateY(1px); box-shadow: var(--clay-press); }
+[data-look="clay"] .btn.quiet, [data-look="clay"] .btn.ghost { background: var(--surface); color: var(--ink); border: 0; }
+[data-look="clay"] .btn.danger { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); border: 0; }
+@media (prefers-reduced-motion: reduce) { [data-look="clay"] .btn { transition: none; } }
+[data-anim="off"] [data-look="clay"] .btn, [data-look="clay"][data-anim="off"] .btn, [data-anim="off"][data-look="clay"] .btn { transition: none; }
+/* Fields are sunken */
+[data-look="clay"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), [data-look="clay"] textarea, [data-look="clay"] select
+  { border: 0; background-color: var(--raised); box-shadow: var(--clay-in); border-radius: var(--r-ctl); }
+[data-look="clay"] select.st-select, [data-look="clay"] select:not([multiple]):not([size]) { border-radius: var(--r-pill); padding-left: 16px; }
+[data-look="clay"] .set-search, [data-look="clay"] .brain-nav .bt-search { border: 0; background: var(--raised); box-shadow: var(--clay-in); }
+[data-look="clay"] .set-search input, [data-look="clay"] .brain-nav .bt-search input { box-shadow: none; background-color: transparent; }
+/* Tabs: a sunken track, the chosen one a raised pillow */
+[data-look="clay"] .tabs { background: var(--raised); box-shadow: var(--clay-in); border-radius: var(--r-pill); }
+[data-look="clay"] .tabs button { border-radius: var(--r-pill); font-weight: 700; }
+[data-look="clay"] .tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--clay-btn); }
+/* Bars without rules (colour only: heights stay so columns line up) */
+[data-look="clay"] .nav > .brand-row, [data-look="clay"] .col-head, [data-look="clay"] .page > header > h1, [data-look="clay"] .page > h1,
+[data-look="clay"] .page.home > .home-head, [data-look="clay"] .page > header.subpage-head, [data-look="clay"] .page > header.rc-head,
+[data-look="clay"] .chat.void > .void-groups > .col-head, [data-look="clay"] .side.pin-wide > .col-head, [data-look="clay"] .agent-bar.one-bar,
+[data-look="clay"] .topbar, [data-look="clay"] .chat-head, [data-look="clay"] .page > header.page-band, [data-look="clay"] .chat.void > .void-band
+  { border-bottom-color: transparent; }
+[data-look="clay"] .topbar, [data-look="clay"] .chat-head, [data-look="clay"] .page > header.page-band, [data-look="clay"] .chat.void > .void-band { background: var(--ground); }
+[data-look="clay"] .nav { background: transparent; border-right-color: transparent; }
+[data-look="clay"] .composer { background: transparent; border-top-color: transparent; }
+@media (min-width: 600px) { [data-look="clay"] .agent-bar.one-bar { background: var(--ground); } }
+/* Current place */
+[data-look="clay"] .nav-links a { border-radius: var(--r-pill); font-weight: 700; }
+[data-look="clay"] .nav-links a[aria-current="page"], [data-look="clay"] .set-row[aria-current="page"], [data-look="clay"] .settings-tab[aria-current="page"]
+  { background: var(--surface); color: var(--accent-text); box-shadow: var(--clay-btn); border-radius: var(--r-pill); }
+/* Small parts */
+[data-look="clay"] .pill, [data-look="clay"] .badge, [data-look="clay"] .chip, [data-look="clay"] .beta-tag { border: 0; border-radius: 999px; }
+[data-look="clay"] .avatar { background: var(--accent); color: var(--accent-ink); }
+[data-look="clay"] .home-edit-link.done { color: var(--accent-ink); }
+/* Count badges: dark on pink; inverted on a surface-coloured current item it stays readable */
+[data-look="clay"] .nav-links .nb-badge, [data-look="clay"] .skills-tab-n { color: var(--attn-ink); }
+[data-look="clay"] .set-group-title { line-height: 16px; }
+/* Chat with people */
+[data-look="clay"] .msg { border: 0; }
+[data-look="clay"] .msg.user, [data-look="clay"] .mx-turn.me .msg { background: var(--accent); color: var(--accent-ink); box-shadow: var(--clay-btn); }
+[data-look="clay"] .msg.assistant, [data-look="clay"] .mx-turn.agent .msg, [data-look="clay"] .msg.assistant.person { background: var(--surface); box-shadow: var(--card-shadow); }
+[data-look="clay"] .composer textarea, [data-look="clay"] .home-ask textarea, [data-look="clay"] .home-ask input { border: 0; background-color: var(--surface); box-shadow: var(--clay-in); }
+/* Sheets and dialogs: no outline, so a lift shadow gives them an edge */
+[data-look="clay"] .sheet, [data-look="clay"] dialog.appearance { border: 0; box-shadow: 0 -12px 40px rgba(92, 72, 140, .18); }
+[data-look="clay"][data-theme="dark"] .sheet, [data-look="clay"][data-theme="dark"] dialog.appearance { box-shadow: 0 -12px 40px rgba(0, 0, 0, .5); }
+/* Phone */
+[data-look="clay"] .tab-glow { clip-path: inset(0 30px round 0 0 2px 2px); }
+@media (max-width: 599px) {
+  [data-look="clay"] .tabbar { background: var(--surface); border-top: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; box-shadow: 0 -8px 24px rgba(92, 72, 140, .12); }
+  [data-look="clay"][data-theme="dark"] .tabbar { box-shadow: 0 -8px 24px rgba(0, 0, 0, .35); }
+  [data-look="clay"] .tabbar a, [data-look="clay"] .tabbar button { border-top: 0; }
+  [data-look="clay"] .tabbar [aria-current="page"] { border-image: none; color: var(--accent-text); }
+  [data-look="clay"] .topbar { background: var(--ground); }
+}
+/* Brain: rows stay square at the bottom so dividers run straight */
+[data-look="clay"] .bt-hit { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+[data-look="clay"] :focus-visible { outline: 3px solid var(--accent-text); outline-offset: 3px; }
+/* Your own messages in chats with people: chat-page.css gives them a raised, outlined box under [data-chat="page"], so this repeats that selector */
+:root[data-look="clay"][data-chat="page"] .mx-turn.me .msg.user { background: var(--accent); color: var(--accent-ink); border: 0; box-shadow: var(--clay-btn); }
+/* The bare input inside a search pill stays flat: it out-ranks the sunken-field rule above, which would draw a second pill inside the first */
+[data-look="clay"] :is(.set-search, .brain-nav .bt-search) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]) { box-shadow: none; background-color: transparent; border-radius: 0; }
+/* Readability of dimmed parts: a past event is muted ink, not faded ink; the phone's fold button is not faded */
+[data-look="clay"] .home-line.over { opacity: 1; }
+[data-look="clay"] .home-line.over .home-time, [data-look="clay"] .home-line.over .home-title, [data-look="clay"] .home-line.over .home-title > span { color: var(--muted); }
+@media (hover: none) { [data-look="clay"] .arr-quick-fold { opacity: 1; } }

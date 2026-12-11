@@ -1,0 +1,120 @@
+/* Broadsheet: a dense newspaper page, serif and ink only, with rules and small capitals. Light only.
+   Tokens only for now; the look's own rules go below the marker. */
+:root[data-look="broadsheet"], :root[data-look="broadsheet"][data-theme="dark"] {
+  --ground: #f4f0e6; --surface: #f4f0e6; --raised: #ebe5d6; --line: rgba(20, 18, 16, 0.22);
+  --ink: #141210; --muted: #4a463e; --accent: #141210; --accent-ink: #f4f0e6; --accent-soft: rgba(20, 18, 16, 0.07);
+  --accent-text: #7a1712; --ok: #1f5a2a; --warn-bg: #efe0b4; --warn-ink: #5a3a00; --bad: #9a1b14;
+  --chip: #e9e3d3; --greg: #1d3f8f; --bere: #8a4a0e; --household: #1f5a2a;
+  --other: #7a5a00; --birthdays: #8f1f5a; --anniversaries: #4f2a8f;
+  --brand-gradient: linear-gradient(135deg, #141210, #7a1712);
+  --font-display: Georgia, "Times New Roman", "Liberation Serif", "Nimbus Roman", serif;
+  --font-body: Georgia, "Times New Roman", "Liberation Serif", serif;
+  --card-bg: transparent; --card-border: 0; --card-shadow: none;
+  --r-small: 0px; --r-ctl: 0px; --r-card: 0px; --r-sheet: 0px; --r-pill: 0px; --r-bubble: 0px;
+  --t-md: 14px;
+  --series-1: #141210; --series-2: #7a1712; --attn: #7a1712; --attn-ink: #ffffff;
+  --bar: #f4f0e6; color-scheme: light;
+}
+
+/* ── the look's own rules ── */
+
+/* Type */
+[data-look="broadsheet"] body { line-height: 1.38; }
+[data-look="broadsheet"] h1, [data-look="broadsheet"] h2, [data-look="broadsheet"] .brand, [data-look="broadsheet"] .screen-name { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.015em; }
+/* Small capitals */
+[data-look="broadsheet"] .label, [data-look="broadsheet"] .sub-label, [data-look="broadsheet"] .set-group-title, [data-look="broadsheet"] .btn,
+[data-look="broadsheet"] .tabs button, [data-look="broadsheet"] .nav-links a, [data-look="broadsheet"] .pill, [data-look="broadsheet"] .badge,
+[data-look="broadsheet"] .settings-tab, [data-look="broadsheet"] th { text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .06em; }
+[data-look="broadsheet"] .label { font-size: 14px; font-weight: 700; color: var(--ink); }
+[data-look="broadsheet"] .when { font-style: italic; }
+
+/* No cards at all: the page is ruled, not boxed */
+[data-look="broadsheet"] .card, [data-look="broadsheet"] .w-card, [data-look="broadsheet"] .home-list-card, [data-look="broadsheet"] .hud-cell,
+[data-look="broadsheet"] .done-group, [data-look="broadsheet"] .feed, [data-look="broadsheet"] .home-list, [data-look="broadsheet"] .mx-devices .rows,
+[data-look="broadsheet"] .store-card, [data-look="broadsheet"] .connect-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+[data-look="broadsheet"] .card { padding: 10px 0 12px; }
+[data-look="broadsheet"] .look-option { border-radius: 0; }
+
+/* Column rules */
+@media (min-width: 600px) {
+  [data-look="broadsheet"] .home-widgets > .home-widget { padding-left: 14px; border-left: 1px solid var(--line); }
+  [data-look="broadsheet"] .models-page .m-cols > * + * { padding-left: 14px; border-left: 1px solid var(--line); }
+}
+@media (min-width: 1200px) {
+  [data-look="broadsheet"] .brain .doc .fold-body, [data-look="broadsheet"] .brain .doc .doc-intro { columns: 2 300px; column-gap: 32px; column-rule: 1px solid var(--line); }
+  [data-look="broadsheet"] .brain .doc :is(.fold-body, .doc-intro) :is(li, table, .md-table, pre, blockquote, h3, h4) { break-inside: avoid; }
+}
+
+/* Masthead: a double rule under every head, together */
+@media (min-width: 600px) {
+  [data-look="broadsheet"] .nav > .brand-row, [data-look="broadsheet"] .col-head, [data-look="broadsheet"] .page > header > h1, [data-look="broadsheet"] .page > h1,
+  [data-look="broadsheet"] .page.home > .home-head, [data-look="broadsheet"] .page > header.subpage-head, [data-look="broadsheet"] .page > header.rc-head,
+  [data-look="broadsheet"] .chat.void > .void-groups > .col-head, [data-look="broadsheet"] .side.pin-wide > .col-head,
+  [data-look="broadsheet"] .agent-bar.one-bar { border-bottom: 3px double var(--ink); }
+  [data-look="broadsheet"] .chat-head.with-bar { border-bottom: 0; }
+  [data-look="broadsheet"] .topbar, [data-look="broadsheet"] .chat-head, [data-look="broadsheet"] .page > header.page-band,
+  [data-look="broadsheet"] .chat.void > .void-band { background: var(--ground); border-bottom: 3px double var(--ink); }
+  [data-look="broadsheet"] .chat-head.with-bar { border-bottom: 0; }
+  [data-look="broadsheet"] .nav { background: var(--ground); border-right: 1px solid var(--ink); }
+}
+[data-look="broadsheet"] .page.notifications > .subpage-head { width: auto; max-width: none; }
+
+/* Inverted blocks for the current item */
+[data-look="broadsheet"] .tabs { background: transparent; padding: 0; gap: 0; border: 1px solid var(--ink); }
+[data-look="broadsheet"] .tabs button { border-radius: 0; background: transparent; color: var(--ink); }
+[data-look="broadsheet"] .tabs button[aria-selected="true"] { background: var(--ink); color: var(--ground); }
+[data-look="broadsheet"] .nav-links a { border-radius: 0; }
+[data-look="broadsheet"] .nav-links a[aria-current="page"] { background: var(--ink); color: var(--ground); font-weight: 700; }
+[data-look="broadsheet"] .nav-links a[aria-current="page"] .icon { color: inherit; }
+[data-look="broadsheet"] .nav-links a[aria-current="page"] .nb-badge { background: var(--ground); color: var(--ink); }
+[data-look="broadsheet"] .nav-links a[aria-current="page"] .beta-tag { color: var(--ground); border-color: var(--ground); background: transparent; }
+[data-look="broadsheet"] .set-row[aria-current="page"], [data-look="broadsheet"] .settings-tab[aria-current="page"] { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--ink); }
+
+/* Buttons and links */
+[data-look="broadsheet"] .btn { font-weight: 700; font-size: 16px; }
+[data-look="broadsheet"] .btn.quiet, [data-look="broadsheet"] .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
+[data-look="broadsheet"] .btn.danger { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
+[data-look="broadsheet"] .linkish, [data-look="broadsheet"] .doc a, [data-look="broadsheet"] .msg a { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Fields: background-color, so a dropdown keeps its arrow */
+[data-look="broadsheet"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+[data-look="broadsheet"] textarea, [data-look="broadsheet"] select { border-color: var(--ink); background-color: #fbf8f0; }
+
+/* Floating parts need an edge of their own */
+[data-look="broadsheet"] .sheet, [data-look="broadsheet"] dialog.appearance { border: 1px solid var(--ink); }
+@supports (appearance: base-select) { [data-look="broadsheet"] .st-select::picker(select) { border: 1px solid var(--ink); box-shadow: none; } }
+
+/* Avatar */
+[data-look="broadsheet"] .avatar { background: var(--ink); color: var(--ground); }
+[data-look="broadsheet"] .home-edit-link.done { color: var(--accent-ink); }
+
+/* Chat */
+[data-look="broadsheet"] .msg { box-shadow: none; }
+[data-look="broadsheet"] .msg.user, [data-look="broadsheet"] .mx-turn.me .msg { background: transparent; color: var(--ink); border: 0; border-right: 3px solid var(--ink); }
+[data-look="broadsheet"] .msg.assistant, [data-look="broadsheet"] .mx-turn.agent .msg, [data-look="broadsheet"] .msg.assistant.person { background: transparent; border: 0; border-left: 1px solid var(--ink); }
+[data-look="broadsheet"] .composer, [data-look="broadsheet"] .home-ask { background: var(--ground); border-color: var(--ink); }
+
+/* Phone */
+@media (max-width: 599px) {
+  [data-look="broadsheet"] .tabbar { background: var(--ground); border-top: 3px double var(--ink); }
+  [data-look="broadsheet"] .tabbar [aria-current="page"] { border-image: none; border-top-color: transparent; color: var(--ink); }
+  [data-look="broadsheet"] .tab-glow { background: var(--ink); box-shadow: none; }
+  [data-look="broadsheet"] .topbar { background: var(--ground); }
+  [data-look="broadsheet"] .screen-name { font-size: 21px; }
+  [data-look="broadsheet"] .chat-head:has(+ .mx-chips.phone-only) { border-bottom: 0; }
+  [data-look="broadsheet"] .mx-chips.phone-only { padding-top: 4px; padding-bottom: 10px; border-bottom: 3px double var(--ink); }
+  [data-look="broadsheet"] .chat-head.group-head.with-bar .one-bar { border-bottom: 0; }
+}
+
+/* Past items at half strength were under 4.5:1 on newsprint */
+[data-look="broadsheet"] .home-line.over { opacity: .78; }
+@media (hover: none) { [data-look="broadsheet"] .arr-quick-fold { opacity: 1; } }
+/* Small capitals are wide: the menu gets what HUD's got, so "Notifications" is not cut */
+@media (min-width: 1100px) {
+  [data-look="broadsheet"] .nav-links a { gap: 10px; padding-left: 12px; padding-right: 10px; }
+  [data-look="broadsheet"] .nav-links a .nav-label { letter-spacing: .02em; }
+}
+
+/* Search boxes are a pill holding a bare input: the pill has the paper colour, the input none of its own */
+[data-look="broadsheet"] .brain-nav .bt-search, [data-look="broadsheet"] .set-search { background-color: #fbf8f0; border-radius: 0; }
+[data-look="broadsheet"] .brain-nav .bt-search input, [data-look="broadsheet"] .set-search input { background-color: transparent; }

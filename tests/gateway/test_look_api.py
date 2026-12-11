@@ -1,4 +1,4 @@
-"""The look (Calm glass, Terminal HUD, Warm) is each person's own, kept with their login."""
+"""The look (one of ten) is each person's own, kept with their login."""
 import asyncio
 
 import pytest
@@ -62,6 +62,16 @@ def test_hud_is_dark_only_and_nonsense_is_refused(api):
     assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "neon", "mode": "dark"})[0] == 400
     assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "glass", "mode": "sepia"})[0] == 400
     assert db.settings["u-gary"]["ui_theme"] == "hud:dark"
+
+
+def test_one_mode_looks_keep_their_mode_and_the_others_take_any(api):
+    go, db = api
+    uid = "u-gary"
+    assert go(uid, "PUT", "/api/v2/me/look", {"look": "blueprint", "mode": "light"})[1] == {"look": "blueprint", "mode": "dark"}
+    assert go(uid, "PUT", "/api/v2/me/look", {"look": "amber", "mode": "auto"})[1] == {"look": "amber", "mode": "dark"}
+    assert go(uid, "PUT", "/api/v2/me/look", {"look": "broadsheet", "mode": "dark"})[1] == {"look": "broadsheet", "mode": "light"}
+    assert go(uid, "PUT", "/api/v2/me/look", {"look": "clay", "mode": "auto"})[1] == {"look": "clay", "mode": "auto"}
+    assert go(uid, "PUT", "/api/v2/me/look", {"look": "contrast", "mode": "dark"})[1] == {"look": "contrast", "mode": "dark"}
 
 
 def test_chat_options_are_kept_with_the_login_and_only_known_ones(api):

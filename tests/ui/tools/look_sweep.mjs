@@ -25,7 +25,7 @@ const ONLY = process.argv[3] ? process.argv[3].split(',') : null;
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 // For a second look at a few screens: ROUTES=chat,chat/gary (only those; no Settings pages), VIEW=phone or desktop.
 const ROUTES = process.env.ROUTES ? process.env.ROUTES.split(',') : null;
-const LOOKS = [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 'dark'], ['warm', 'light'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark']]
+const LOOKS = [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 'dark'], ['warm', 'light'], ['paper', 'light'], ['paper', 'dark'], ['pop', 'light'], ['pop', 'dark'], ['blueprint', 'dark'], ['broadsheet', 'light'], ['clay', 'light'], ['clay', 'dark'], ['contrast', 'light'], ['contrast', 'dark'], ['amber', 'dark']]
   .filter(([l]) => !ONLY || ONLY.includes(l));
 const MAIN = ['home', 'chat', 'chat/gary', 'chat/gary/thread/new', 'chat/household/group/%21group%3Atest', 'calendar/month', 'calendar/list', 'lists', 'brain/gary', 'brain/gary/projects/House/',
   'brain/gary/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents', 'agents/gary', 'agents/gary/settings',
