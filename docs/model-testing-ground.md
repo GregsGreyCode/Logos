@@ -268,6 +268,15 @@ best run minus worst; never taken as under 4 points, so the margin is 6 points a
 | clearly above | as good with the margin to spare (95 % of the current model's share plus the margin) and replies at least 1.15 × "faster by" (1.725×); or better by "better by" plus the margin (9 points at least) and replies at least 1.15 × "at least this fast" (0.69×) | a switch is proposed on 2 runs of each; the summary says "after 2 runs: clearly above" |
 | close | anything else | "close: a third run is needed"; with 3 runs of each the answer is as before |
 
+**One run is enough when it is clearly too slow.** After one clean run of each, a candidate whose replies *and*
+writing speed are both under `not_slower × (1 − 2 × SPEED_CLEAR)` is dropped: 0.6 × 0.70 = **0.42×** at the
+defaults (it follows the "at least this fast" setting). No bar can be met below `not_slower`; two runs already
+use a 15 % margin (0.51×), and one run's figure is less certain, so the margin is twice as wide. A run slower than
+a third is stopped anyway (`LIMIT_TIMES`), so this acts between 0.33× and 0.42×, where a second run costs 74 to 94
+minutes for an answer already certain. Both figures are needed so a run slowed by the household cannot cut a
+candidate on its own. The verdict says "after 1 run: clearly too slow (why)", the night's outcome stays
+`compared`, and a run between 0.42× and 0.51× still gets its second run.
+
 Why 1.5: a third run that differed from a model's first two by twice the spread seen would move its pooled
 share by two thirds of that spread; both models moving against each other close a gap of four thirds of it. The
 settings keep their meaning (rounds, as good, faster by, better by, at least this fast); 0.85, 1.15, 1.5 and the

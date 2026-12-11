@@ -30,7 +30,7 @@ def suite(passes=10, total=10, secs=60, task=20.0):
     return {"checks": [chk(f"c{i}", i < passes) for i in range(total)], "task_secs": [task] * 3, "secs": secs}
 
 
-def saved(model, names, passes=None, task=20.0, times=1.0, stop_in=None):
+def saved(model, names, passes=None, task=20.0, times=1.0, stop_in=None, write=60.0):
     """A result as scripts/logos-eval saves it: the checks asked for (``suites``), each as it went; stopped in
     ``stop_in``, that one did not end and those after it never began."""
     names = list(names)
@@ -38,7 +38,7 @@ def saved(model, names, passes=None, task=20.0, times=1.0, stop_in=None):
     run = {n: suite((passes or {}).get(n, 10), secs=round(MINUTES[n] * 60 * times), task=task) for n in done if n != "speed"}
     if stop_in:
         run[stop_in] = {"checks": [chk("suite_ran", False, "stopped before it ended")], "task_secs": [], "secs": 5}
-    speed = [[{"prompt": "p", "prompt_tokens": 100, "read_tps": 900.0, "completion_tokens": 300, "write_tps": 60.0,
+    speed = [[{"prompt": "p", "prompt_tokens": 100, "read_tps": 900.0, "completion_tokens": 300, "write_tps": write,
                "secs": 5, "source": "metrics"}]] if "speed" in done else []
     return {"model": model, "runs": 1, "suites": names, **({"stopped": True} if stop_in else {}), "raw": {"runs": [run], "speed": speed}}
 
@@ -55,8 +55,8 @@ class Clock:
 
 
 def night(store, tmp_path, *, cands, behave=None, rounds=2, hours=6.0, alone=False, speed=None, key="2026-12-11-now-1300",
-          start=dt.datetime(2026, 12, 11, 13, 0), suites=()):
-    """A night with made-up models. ``speed``: model -> how many times the current model's time it takes.
+          start=dt.datetime(2026, 12, 11, 13, 0), suites=(), writes=None):
+    """A night with made-up models. ``speed``: model -> how many times the current model's time it takes; ``writes``: model -> how many times slower it writes.
     ``behave(model, asked, n)``: what the model's n-th eval does: ``{"passes": {check: n}}``, ``{"stop_in": check}``
     (stopped there for the household, the rest never begun)."""
     clock = Clock(start)
@@ -70,7 +70,8 @@ def night(store, tmp_path, *, cands, behave=None, rounds=2, hours=6.0, alone=Fal
         seen["plans"].append(dict(plan))
         what = (behave(model, asked, calls[model]) if behave else None) or {}
         times = (speed or {}).get(model, 1.0)
-        res = saved(model, asked, what.get("passes"), task=20.0 * times, times=times, stop_in=what.get("stop_in"))
+        res = saved(model, asked, what.get("passes"), task=20.0 * times, times=times, stop_in=what.get("stop_in"),
+                    write=60.0 / (writes or {}).get(model, 1.0))
         ran = [n for n in asked if not what.get("stop_in") or asked.index(n) <= asked.index(what["stop_in"])]
         clock.t += dt.timedelta(minutes=sum(MINUTES[n] for n in ran) * times)
         f = tmp_path / f"{key}_{len(seen['ran'])}_{model.replace('/', '-')}.json"
@@ -302,6 +303,37 @@ def test_after_two_runs_the_verdict_says_which():
     # one run of either: nothing is said yet
     v = two([17, 17], [20])
     assert "early" not in v["candidates"][A] and v["candidates"][A]["few_runs"] and not v["candidates"][A]["decided"]
+
+
+def test_one_run_is_enough_when_it_is_clearly_too_slow():
+    assert tg.ONE_RUN_SPEED_CLEAR == pytest.approx(0.30)
+    assert tg.too_slow(0.41, 0.41, BAR)
+    assert tg.too_slow(0.43, 0.30, BAR) == ""                           # replies not clear
+    assert tg.too_slow(0.30, 0.43, BAR) == ""                           # writing not clear
+    assert tg.too_slow(None, 0.3, BAR) == "" and tg.too_slow(0.3, None, BAR) == ""
+    assert tg.too_slow(0.36, 0.3, {**BAR, "not_slower": 0.5}) == ""     # the cut follows the household's setting: 0.35
+    assert tg.too_slow(0.34, 0.3, {**BAR, "not_slower": 0.5}) != ""
+
+
+def test_after_one_run_the_verdict_drops_a_candidate_too_slow_and_only_that():
+    def one(task, write):
+        return tg.verdict({CUR: [saved(CUR, ["filing", "speed"], task=20.0)],
+                           A: [saved(A, ["filing", "speed"], task=task, write=write)]}, CUR, [A])["candidates"][A]
+    c = one(56.0, 21.4)
+    assert c["early"] == "too_slow" and c["decided"] and not c["few_runs"] and not c["meets"]
+    assert c["why"][0] == "after 1 run: clearly too slow (replies 0.36x as fast and writes 0.36x as fast, and the bar asks 0.6x)"
+    c = one(56.0, 60.0)                                                 # slow replies, but it writes as fast: no cut
+    assert "early" not in c and c["few_runs"]
+    c = one(46.0, 21.4)                                                 # 0.43x: above the cut
+    assert "early" not in c
+
+
+def test_a_candidate_too_slow_after_one_run_gets_no_second_run(store, tmp_path):
+    rec, seen = night(store, tmp_path, cands=[A, B], rounds=3, hours=8, alone=True, speed={A: 2.8, B: 0.8}, writes={A: 2.8})
+    assert [m for m, _ in seen["ran"]] == [CUR, A, B, CUR, B, CUR, B]
+    assert any(n.startswith(f"{A}: no more runs tonight: after 1 run: clearly too slow (") for n in rec["notes"])
+    assert rec["models"][A]["outcome"] == "compared"
+    assert rec["verdict"]["candidates"][A]["early"] == "too_slow"
 
 
 # ── 2c. the night: a verdict as early as possible ────────────────────────────────────────────

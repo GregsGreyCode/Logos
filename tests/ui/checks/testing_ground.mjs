@@ -216,6 +216,17 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(/^Model B Below the bar/.test(early[1]) && /21 points fewer of the checks, replies 2\.3x slower, clear after 2 runs$/.test(early[1]), `${n}: clearly below after two runs is said (${early[1]})`);
   ok(/^Model A Low Too early to say/.test(early[2]) && /Close after 2 runs: a third run is needed, 2 points fewer of the checks, replies 1\.4x as fast$/.test(early[2]), `${n}: close after two runs asks for a third (${early[2]})`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-two-runs-${n}.png` });
+  // 11 Dec: after ONE run a candidate clearly too slow is cut without a second run
+  const slow = JSON.parse(JSON.stringify(base.history[0]));
+  for (const m of Object.values(slow.verdict.models)) { m.runs = 1; m.run_rates = m.run_rates.slice(0, 1); m.plumbing = { raw_tool_calls: 0, timeouts: 0 }; }
+  slow.verdict.models['example/model-b'].rate = 0.88;
+  slow.verdict.candidates['example/model-b'] = { meets: false, speedup: 0.36, noise: 0, within_noise: false, few_runs: false, early: 'too_slow', decided: true, why: ['after 1 run: clearly too slow (replies 0.36x as fast and writes 0.36x as fast, and the bar asks 0.6x)'] };
+  await reset({ settings: { ...base.settings, candidates: ['example/model-b'] }, history: [slow] });
+  await open();
+  const cut = await page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
+  ok(cut.length > 1 && /^Model B Too slow/.test(cut[1]) && /replies 2\.8x slower, clear after 1 run$/.test(cut[1]), `${n}: clearly too slow after one run is said (${cut[1]})`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll after one run`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-one-run-${n}.png` });
   await reset({ settings: { ...base.settings, candidates: ['example/model-a-low', 'example/model-b', 'example/model-c'] }, history: [failed], offered: ['example/model-a-low', 'example/model-b', 'example/model-c'] });
   await open();
   // the order: those picked first, as set; "Earlier" moves one up; saved in that order

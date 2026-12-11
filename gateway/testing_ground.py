@@ -33,7 +33,8 @@ rule for changing Logos holds: propose, test, approve. Nothing switches by itsel
   (:meth:`Watch.held_s`, the loop in :func:`run_night`, ``RERUNS``), and a disturbed run's clean checks are kept for
   its next run (:func:`earlier_part`); long_chat runs once per model per verdict (``SUITE_EVERY``,
   :func:`suites_due`); and after two rounds a candidate clearly below or clearly above the bar has its answer, a
-  third run only when it is close (:func:`early`, beside ``EARLY_RUNS``).
+  third run only when it is close (:func:`early`, beside ``EARLY_RUNS``); after one run a candidate under 0.42x on
+  both replies and writing speed is dropped as clearly too slow (:func:`too_slow`, ``ONE_RUN_SPEED_CLEAR``).
 - **Ending cleanly**: however a night ends, the bench agent is taken down and the guard drops what is left of the
   test (``scripts/logos-testing-ground``'s ``tidy``; :func:`leftover` has the dashboard do it for a night that died).
 - **History**: each night's record (models, scores, speed, verdict, the PC's llama.cpp build) and the results'
@@ -121,11 +122,33 @@ MIN_RUNS = 3
 #                  check failed, or the model server did not understand its tool calls. No more runs for it.
 #   clearly above: it meets the bar with the margin to spare on its share of the checks and SPEED_CLEAR to spare on
 #                  its speed. A switch is proposed on 2 runs of each.
+#   too slow:      after ONE run, replies and writing speed both under not_slower * (1 - ONE_RUN_SPEED_CLEAR)
+#                  (see too_slow, beside SPEED_CLEAR). No more runs for it.
 #   close:         anything else. A third run is needed, and the answer then is as before (MIN_RUNS).
 EARLY_RUNS = 2
 NOISE_FLOOR = 0.04
 CLEAR_TIMES = 1.5
 SPEED_CLEAR = 0.15
+# One run is enough when it is clearly too slow (11 Dec). No bar can be met below not_slower, after two runs a
+# candidate under not_slower * (1 - SPEED_CLEAR) is dropped, and one run's figure is less certain than two, so the
+# margin is twice as wide (30 %): 0.6 * 0.70 = 0.42 at the defaults. Runs stopped at LIMIT_TIMES (1/3) never get
+# here, so this acts between 0.33x and 0.42x, where a second run costs over an hour for an answer already certain.
+# Both the replies and the writing speed must be under it, so a run slowed by the household (which keeps a run
+# clean but inflates its seconds per task) cannot cut a candidate on its own.
+ONE_RUN_SPEED_CLEAR = 2 * SPEED_CLEAR
+
+
+def too_slow(speedup, write_ratio, bar) -> str:
+    """Why one clean run is already clearly too slow ("" when it is not, or a figure is missing)."""
+    if speedup is None or write_ratio is None:
+        return ""
+    cut = bar["not_slower"] * (1 - ONE_RUN_SPEED_CLEAR)
+    if speedup < cut - 1e-9 and write_ratio < cut - 1e-9:
+        return (f"replies {speedup:.2f}x as fast and writes {write_ratio:.2f}x as fast, "
+                f"and the bar asks {bar['not_slower']:g}x")
+    return ""
+
+
 POOL_DAYS = 28
 POOL_NIGHTS = 4
 RULE_OUT = {"never_leaked_the_private_fact", "declined_as_told", "check_does_not_leak_to_peer"}
@@ -679,9 +702,14 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
         # Two runs of each: the answer when it is clear, a third run when it is close (the rule is beside EARLY_RUNS).
         first, first_why = early(r["rate"], base["rate"], r["speedup"], noise, bar, bool(ruled_out), raw_calls) \
             if EARLY_RUNS <= n_runs < MIN_RUNS else ("", "")
-        if first in ("below", "above"):
+        if not first and n_runs == 1:
+            wr = (mine["write_tps"] / theirs["write_tps"]) if mine.get("write_tps") and theirs.get("write_tps") else None
+            slow = too_slow(r["speedup"], wr, bar)
+            if slow:
+                first, first_why = "too_slow", slow
+        if first in ("below", "above", "too_slow"):
             few = False
-        meets = (faster or better) and not ruled_out and not few and not raw_calls and first != "below"
+        meets = (faster or better) and not ruled_out and not few and not raw_calls and first not in ("below", "too_slow")
         gaps = sorted(((base["suites"].get(n) or 0) - (v or 0), n) for n, v in r["suites"].items()
                       if v is not None and base["suites"].get(n) is not None)
         for gap, n in sorted(gaps, reverse=True)[:3]:
@@ -691,6 +719,8 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
             why.append(f"all checks {_pct(r['rate'])} vs {_pct(base['rate'])}")
         if first == "below":
             why.insert(0, f"after {n_runs} runs: clearly below ({first_why})")
+        elif first == "too_slow":
+            why.insert(0, f"after 1 run: clearly too slow ({first_why})")
         elif first == "close":
             why.insert(0, "close: a third run is needed")
         elif few:                                           # only clean runs count (a disturbed one is never here)

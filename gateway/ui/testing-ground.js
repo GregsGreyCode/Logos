@@ -55,7 +55,7 @@ const outcomeLine = (id, o) => { const st = outcomeOf(o); return st ? `${modelNa
 // model: a word for the answer, its share of the checks with the range its runs covered, and its speed.
 const MIN_RUNS = 3;                                     // gateway/testing_ground.py MIN_RUNS
 // After two runs of each (gateway/testing_ground.py EARLY_RUNS) the answer is given when it is clear: the verdict's
-// "early" is "below", "above" or "close" (a third run is needed).
+// "early" is "below", "above" or "close" (a third run is needed); after ONE run it can be "too_slow" (clear on speed).
 const points = (v) => Math.round(Math.abs(v) * 100);
 export function standingOf(id, v) {
   const m = (v.models || {})[id], c = (v.candidates || {})[id], base = (v.models || {})[v.current];
@@ -68,6 +68,7 @@ export function standingOf(id, v) {
   const runs = Math.min(m.runs || 0, (base && base.runs) || 0);
   if (ruled.length) return { word: 'Ruled out', tone: 'bad', say: ruled.join('; ') };
   if (c && c.meets) return { word: c.better ? 'Better' : 'Faster, as good', tone: 'good', say: [diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'} of the checks` : '', fast, c.early === 'above' ? `clear after ${runs} runs` : ''].filter(Boolean).join(', ') };
+  if (c && c.early === 'too_slow') return { word: 'Too slow', tone: 'bad', say: [fast, `clear after ${runs} run${runs === 1 ? '' : 's'}`].filter(Boolean).join(', ') };
   if ((m.plumbing || {}).raw_tool_calls) return { word: 'Cannot be judged yet', tone: 'warn',
     say: `The model server did not understand ${m.plumbing.raw_tool_calls} of its tool calls${m.rate_understood != null ? ` (without them ${pct(m.rate_understood)})` : ''}: that is the server's fault, to fix first.` };
   if (c && c.early === 'below') return { word: 'Below the bar', tone: 'bad', say: [diff < 0 ? `${points(diff)} points fewer of the checks` : '', fast, `clear after ${runs} runs`].filter(Boolean).join(', ') };
