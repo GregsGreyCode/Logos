@@ -74,6 +74,9 @@
 .models-page .tg-form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
 .models-page .tg-cand, .tg-sheet .tg-cand { display: flex; gap: 8px; align-items: center; }
 .tg-sheet .tg-form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tg-sheet .tg-cand-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 40px; }
+.tg-sheet .tg-cand-row .tg-cand { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tg-sheet .tg-cand-row:not(.tg-cand-row ~ .tg-cand-row) .tg-earlier-btn { visibility: hidden; }
 .tg-sheet .tg-form .wide { grid-column: 1 / -1; }
 .tg-sheet .tg-picks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .tg-sheet .tg-pick { display: inline-flex; gap: 8px; align-items: center; min-height: 36px; }

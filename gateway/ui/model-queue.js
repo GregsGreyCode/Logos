@@ -7,7 +7,7 @@ import { peek, keep } from './cache.js';
 import { pager, clampPage } from './pager.js';
 
 // sub (9 Dec): a sub-agent's request, a child run an agent's turn started (docs/subagents.md). It waits with scheduled jobs.
-export const KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job', sub: 'a sub-agent' };
+export const KIND = { speaker: 'the house speaker', person: 'a message', scheduled: 'a scheduled job', sub: 'a sub-agent', test: 'the model test' };
 const PHASE = { reading: 'reading the conversation', thinking: 'thinking', answering: 'answering' };
 export const secs = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
 const subOf = (r) => (r.agent ? `${r.agent} › sub-agent` : 'Sub-agent');
@@ -87,8 +87,8 @@ function parkedRows(d, compact) {
 // The pipeline (8 Dec): the same queue as a picture. Each request is a chip in its kind's colour (the house speaker,
 // a message, a scheduled job) that moves from the line into the model and out to done, where its colour drains away
 // and older ones fade. A picture only (aria-hidden): the rows under it say the same in words.
-const TONE = { speaker: 'spk', person: 'msg', scheduled: 'job', sub: 'sub' };
-const SHORT = { speaker: 'Speaker', person: 'Message', scheduled: 'Scheduled job', sub: 'Sub-agent' };
+const TONE = { speaker: 'spk', person: 'msg', scheduled: 'job', sub: 'sub', test: 'job' };
+const SHORT = { speaker: 'Speaker', person: 'Message', scheduled: 'Scheduled job', sub: 'Sub-agent', test: 'Model test' };
 const PHASES = ['reading', 'thinking', 'answering'];
 export function pipeline() {
   const lane = (cls) => h('div', { class: `mdp-lane ${cls}` });

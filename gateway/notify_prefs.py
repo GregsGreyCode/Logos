@@ -146,6 +146,7 @@ FEED_KIND = {
     "rename": "requests", "rename_done": "requests", "advisor": "requests", "budget": "requests",
     "homelab": "requests", "homelab_done": "requests",          # F27: a homelab change waiting for an admin
     "model_switch": "requests",                                 # the testing ground's "Switch the agents to …?"
+    "model_test": "requests",                                   # ...and its night that compared nothing (a model failed)
     "network": "network", "network_done": "network",
     "speaker_claim": "speaker",
     "voiceprint": "voice",

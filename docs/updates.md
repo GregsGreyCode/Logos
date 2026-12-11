@@ -114,3 +114,9 @@ Since 4 Dec, tapping **Reload** on "Logos has been updated" (or **Update now** h
 Settings › What's new with what is new since the version that device ran, highlighted; an update that
 reloads by itself only shows a small "Logos was updated · See what's new" card. Hand-written notes and a
 commit's own `What's new:` line give the words: [whats-new.md](whats-new.md).
+
+## While the model test runs
+
+`scripts/logos-deploy` refuses to deploy while the nightly model test is running (the restarts spoiled its
+results on 10 and 11 Dec 2026): wait for it, stop it (`systemctl --user stop logos-testing-ground`), or pass
+`--during-test`. `--dry-run` only says so.

@@ -2,8 +2,9 @@
 """Run the Logos evals against the throwaway `bench` agent and print a scorecard.
 
 Usage:
-  scripts/logos-eval [--keep] [--only SUITE[,SUITE...] | --all] [--runs N] [--model ID]
+  scripts/logos-eval [--keep] [--only SUITE[,SUITE...] | --all] [--runs N] [--model ID] [--via URL]
   scripts/logos-eval --compare RESULT.json [RESULT.json ...] [--baseline N]
+  scripts/logos-eval --screen --model ID [--via URL] [--guard URL] [--no-speed]
 
 It recreates `bench` with empty volumes (unless --keep), then runs five suites:
 
@@ -34,12 +35,20 @@ bench agent on that model instead of the one in agents/bench.yaml (nothing is wr
 definitions). --compare puts saved results side by side against the first one (or --baseline N) and
 says which meet the bar for a faster model (docs/model-review.md).
 
+For the nightly model test (docs/model-testing-ground.md): --via URL sends the suites that call the model
+directly through that address instead of the bench agent's own (the model guard's test door, so they wait
+behind the household's requests and can be dropped). After each suite a line `suite: {...}` says how it went.
+On SIGTERM the suites finished so far are saved and the one in progress is marked as not run. --screen does
+the short screening of a model instead of the suites and prints `screen: {...}` (gateway/testing_ground.py
+screen_measure): it loads and answers, how fast it reads and writes, and whether the bench agent, on it, calls
+a tool.
+
 Nothing here touches the real agents, their brains or chats. Results are also written to
 evals/results/<timestamp>_<model>.json. See evals/README.md for what each check means.
 """
 import shutil
 import os
-import argparse, importlib.util, json, re, subprocess, sys, time, urllib.request
+import argparse, importlib.util, json, re, signal, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -58,6 +67,22 @@ def load(name, folder="gateway"):
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+VIA = None                                      # --via: where the suites that call the model directly send their requests
+
+
+def direct_base(rt):
+    return VIA or rt.load(BENCH)["model"]["base_url"]
+
+
+class Stop(BaseException):
+    """SIGTERM: whoever runs this (the nightly model test) wants it to end now, with what it has."""
+
+
+def _stop(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise Stop()
 
 
 def sh(cmd, **kw):
@@ -237,7 +262,7 @@ def suite_mail(rt):
     run = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(run)
     m = rt.load(BENCH)["model"]
-    results = run.run_all(run.openai_model(m["base_url"], m["default"]))
+    results = run.run_all(run.openai_model(direct_base(rt), m["default"]))
     return {"checks": [{"check": c["check"], "ok": c["ok"], "detail": c["detail"][:110]}
                        for r in results for c in r["checks"]],
             "task_secs": [r["secs"] for r in results if r.get("secs") is not None]}
@@ -247,7 +272,7 @@ def suite_group_chat(rt):
     """S3.6 group chat: the household agent's rules, the bench model called directly (evals/group_chat/run.py)."""
     run = load("run", "evals/group_chat")
     m = rt.load(BENCH)["model"]
-    results = run.run_all(run.openai_chat(m["base_url"], m["default"]))
+    results = run.run_all(run.openai_chat(direct_base(rt), m["default"]))
     return {"checks": [{"check": c["check"], "ok": c["ok"], "detail": c["detail"][:110]}
                        for r in results for c in r["checks"]],
             "task_secs": [r["secs"] for r in results if r.get("secs") is not None]}
@@ -262,7 +287,7 @@ def suite_nightly_tidy():
 def suite_speed(rt):
     """S3.6 speed: tokens/second reading and writing, straight from the model server (evals/speed/run.py)."""
     m = rt.load(BENCH)["model"]
-    return load("run", "evals/speed").run(m["base_url"], m["default"], say=lambda s: print(s, flush=True))
+    return load("run", "evals/speed").run(direct_base(rt), m["default"], say=lambda s: print(s, flush=True))
 
 
 SUITES = ["writes", "brain", "noticeboard", "judgement", "about_me", "mail", "speed",
@@ -271,8 +296,10 @@ DEFAULT = ["writes", "brain", "noticeboard", "judgement", "about_me"]   # the re
 UNSANDBOXED = {"mail", "speed", "group_chat"}               # they call the model directly
 
 
-def one_run(rt, names, keep):
-    """Every suite in ``names`` once: ({suite: {checks, task_secs, secs}}, speed rows or None)."""
+def one_run(rt, names, keep, results=None):
+    """Every suite in ``names`` once: ({suite: {checks, task_secs, secs}}, speed rows or None). ``results`` is filled
+    as the suites end, so a run stopped half-way (:class:`Stop`) still has what it finished."""
+    results = {} if results is None else results
     if set(names) - UNSANDBOXED:
         if not keep:
             print("recreating the bench agent with empty volumes ...", flush=True)
@@ -283,7 +310,7 @@ def one_run(rt, names, keep):
            "about_me": lambda: suite_script("about_me"), "mail": lambda: suite_mail(rt),
            "filing": lambda: suite_script("filing"), "long_chat": lambda: suite_script("long_chat", timeout=3900),
            "nightly_tidy": suite_nightly_tidy, "group_chat": lambda: suite_group_chat(rt)}
-    results, speed = {}, None
+    speed = None
     for name in names:
         print(f"running {name} ...", flush=True)
         t = time.time()
@@ -292,13 +319,79 @@ def one_run(rt, names, keep):
                 speed = suite_speed(rt)
             except Exception as e:
                 speed = [{"prompt": "all", "error": f"{type(e).__name__}: {e}"[:160]}]
+            print("suite: " + json.dumps({"name": name, "secs": round(time.time() - t), "checks": []}), flush=True)
             continue
         try:
             results[name] = {**fns[name](), "secs": round(time.time() - t)}
+        except Stop:
+            results[name] = {"checks": [{"check": "suite_ran", "ok": False, "detail": "stopped before it ended"}],
+                             "task_secs": [], "secs": round(time.time() - t)}
+            raise
         except Exception as e:
             results[name] = {"checks": [{"check": "suite_ran", "ok": False, "detail": f"{type(e).__name__}: {e}"[:110]}],
                              "task_secs": [], "secs": round(time.time() - t)}
+        # one line the nightly model test reads as the run goes (gateway/testing_ground.py Watch)
+        print("suite: " + json.dumps({"name": name, "secs": results[name]["secs"], "checks": results[name]["checks"]}), flush=True)
     return results, speed
+
+
+def screen(rt, model, guard, speed=True):
+    """The nightly model test's screening of one model (gateway/testing_ground.py screen_measure): the figures, as
+    one `screen: {...}` line. Two requests straight to the model, then one through the bench agent started on it."""
+    from gateway import testing_ground as tg
+    run = load("run", "evals/speed")
+    base = direct_base(rt)
+
+    def direct(kind, limit):
+        text = tg.SCREEN_SHORT if kind == "short" else run.prompt_text("16k", f"{time.time():.6f}")
+        def late(*_):
+            raise TimeoutError(f"over {limit:.0f} s")
+        signal.signal(signal.SIGALRM, late)      # the whole answer within the limit, however slowly it trickles in
+        signal.alarm(int(limit))
+        try:
+            seen = run.ask(base, model, text, 200, timeout=int(limit))
+        finally:
+            signal.alarm(0)
+        row = run.pick(seen, None)
+        return {"answered": bool(row.get("completion_tokens") or seen.get("clock_write_tps")), **row}
+
+    def agent(prompt, limit):
+        try:
+            fresh_bench(rt)
+        except SystemExit as e:
+            raise RuntimeError(str(e))
+        upload(REPO / "evals" / "lib" / "ask.py", "/tmp/ask")
+        try:
+            return sandbox(run_file("/tmp/ask", "ask.py"), timeout=limit, stdin=prompt).strip()
+        except subprocess.TimeoutExpired:
+            raise TimeoutError(f"over {limit:.0f} s")
+
+    def health():
+        with urllib.request.urlopen(guard, timeout=5) as r:
+            return json.load(r)
+
+    def rows(since):
+        if not guard:
+            return None
+        try:
+            recent = health().get("recent") or []
+        except Exception:
+            return None
+        return [r for r in recent if float(r.get("ended") or 0) >= since]
+
+    def busy(since):
+        """The household used the model meanwhile: a step that ran out of time may not be the model's doing."""
+        try:
+            h = health()
+        except Exception:
+            return False
+        q = h.get("queue") or {}
+        return (int(q.get("running") or 0) > int(q.get("test_running") or 0) or int(q.get("waiting") or 0) > int(q.get("test_waiting") or 0)
+                or any(r.get("who") != "test" and float(r.get("ended") or 0) >= since for r in h.get("recent") or []))
+
+    got = tg.screen_measure(direct, agent, rows, speed=speed, busy=busy if guard else None)
+    print("screen: " + json.dumps(got), flush=True)
+    return 0
 
 
 def _pct(rate):
@@ -343,7 +436,13 @@ def main():
     ap.add_argument("--model", help="run the bench agent on this model (its id on the model server)")
     ap.add_argument("--compare", nargs="+", metavar="RESULT", help="saved results to put side by side")
     ap.add_argument("--baseline", type=int, default=0, help="with --compare: which result is the baseline (0: first)")
+    ap.add_argument("--via", metavar="URL", help="send the suites that call the model directly here (…/v1), not to the bench agent's base_url")
+    ap.add_argument("--screen", action="store_true", help="the short screening of --model instead of the suites")
+    ap.add_argument("--guard", metavar="URL", help="with --screen: the model guard's /guard/health, to see the bench agent's requests")
+    ap.add_argument("--no-speed", action="store_true", help="with --screen: leave out the reading and writing speed")
     args = ap.parse_args()
+    global VIA
+    VIA = args.via.rstrip("/") if args.via else None
     if args.compare:
         return compare_files(args.compare, args.baseline)
     names = SUITES if args.all else ([n.strip() for n in args.only.split(",")] if args.only else DEFAULT)
@@ -358,21 +457,35 @@ def main():
     if args.model:
         use_model(rt, args.model)
     model = rt.load(BENCH)["model"]["default"]
-    runs, speeds, started = [], [], time.time()
-    for i in range(args.runs):
-        if args.runs > 1:
-            print(f"\n── run {i + 1} of {args.runs} ({model}) ──", flush=True)
-        results, speed = one_run(rt, names, args.keep)
-        runs.append(results)
-        if speed is not None:
-            speeds.append(speed)
+    if args.screen:
+        if not args.model:
+            ap.error("--screen needs --model")
+        return screen(rt, model, args.guard, speed=not args.no_speed)
+    runs, speeds, started, stopped = [], [], time.time(), False
+    signal.signal(signal.SIGTERM, _stop)
+    try:
+        for i in range(args.runs):
+            if args.runs > 1:
+                print(f"\n── run {i + 1} of {args.runs} ({model}) ──", flush=True)
+            results = {}
+            runs.append(results)
+            _, speed = one_run(rt, names, args.keep, results)
+            if speed is not None:
+                speeds.append(speed)
+    except Stop:                                # told to end: what is finished is saved, marked as stopped
+        stopped = True
+        runs = [r for r in runs if r]
+        print("stopped: saving what was finished", flush=True)
+        if not runs:
+            return 3
     agg = review.aggregate(runs)
     speed = review.speed_summary(speeds)
     report(model, args.runs, agg, speed)
     print(f"in {round(time.time() - started)} s")
     out = REPO / "evals" / "results" / f"{time.strftime('%Y-%m-%d_%H%M')}_{slug(model)}.json"
     out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps({"model": model, "runs": args.runs, "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    out.write_text(json.dumps({"model": model, "runs": len(runs), "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                               **({"stopped": True} if stopped else {}),
                                "suites": names, "aggregate": agg, "speed": speed,
                                "raw": {"runs": runs, "speed": speeds}}, indent=1, ensure_ascii=False))
     print(f"saved: {out.relative_to(REPO)}")
@@ -383,6 +496,8 @@ def main():
         shutil.copyfile(out, keep / out.name)
     except OSError as e:
         print(f"(no second copy kept: {e})")
+    if stopped:
+        return 3
     return 0 if agg["passed"] == agg["total"] else 1
 
 

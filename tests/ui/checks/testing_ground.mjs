@@ -112,6 +112,59 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await reset({ proposal: true }); await open();
   await page.locator(SEC).getByRole('button', { name: 'Decline' }).click(); await page.waitForTimeout(500);
   ok(JSON.stringify((await asked()).at(-1)) === '["decline"]' && !/Switch the agents to/.test(await text()), `${n}: declined`);
+
+  // 11 Dec: telling that a model is failing. While a night runs the card says which model, which check, for how long
+  // and the signs so far; each model of a night has a plain outcome; the candidates are tested in the order set.
+  await reset();
+  const base = await (await fetch(`${BASE}/api/v2/models/testing-ground`)).json();
+  const failed = { id: 'n2', night: '2026-12-10', started: '2026-12-11T01:00', ended: '2026-12-11T05:00', outcome: 'ran', current: 'example/model-a',
+    candidates: ['example/model-a-low', 'example/model-b', 'example/model-c'], rounds: 1, builds: [], notes: ["during example/model-c's run: the model gateway restarted"], results: { 'example/model-a': ['2026-12-11_0100_example-model-a.json'] },
+    models: { 'example/model-a': { outcome: 'ran', after_s: 3300 },
+      'example/model-a-low': { outcome: 'skipped', why: 'too slow: writes 3 tokens a second against 24', after_s: 140 },
+      'example/model-b': { outcome: 'stopped', why: '3 requests in a row timed out or were dropped', after_s: 380, signs: { timeouts: 3 } },
+      'example/model-c': { outcome: 'disturbed', why: 'the model gateway restarted', after_s: 900, suites: ['writes'] } },
+    verdict: { outcome: 'incomplete', models: { 'example/model-a': { runs: 1, plumbing: { raw_tool_calls: 0, timeouts: 0 } } }, candidates: {},
+      said: 'No comparison tonight.', summary: 'No comparison tonight. example/model-a ran, with nothing to compare it with. example/model-a-low was skipped at screening: too slow: writes 3 tokens a second against 24. example/model-b was dropped after 6 minutes: 3 requests in a row timed out or were dropped.' } };
+  await reset({ running: true, settings: { ...base.settings, on: true, candidates: ['example/model-b', 'example/model-a-low'] },
+    live: { model: 'example/model-b', phase: 'running', suite: 'filing', seconds: 720, run_seconds: 1500, run: 3, runs: 8, signs: { timeouts: 2 } },
+    history: [failed, ...base.history] });
+  await open();
+  t = await text();
+  ok(/Testing now\s*Model B · Filing · 12 min · run 3 of 8 · timeouts 2/.test(t), `${n}: while it runs: the model, the check, how long, the signs so far`);
+  ok(await page.locator(`${SEC} .card-title .status`).innerText() === 'Testing now' && await page.locator(`${SEC} .tg-tonight`).count() === 0, `${n}: the card says it is testing`);
+  // the nights that compared still say where each model stands; last night's failures are in the night's own row
+  await page.locator('.tg-earlier summary').click(); await page.waitForTimeout(200);
+  const night1 = (await page.locator(`${SEC} .tg-night`).first().innerText()).replace(/\s+/g, ' ');
+  ok(/No comparison tonight\. Model A: nothing to compare it with Model A Low: skipped at screening: too slow: writes 3 tokens a second against 24 Model B: dropped after 6 min: 3 requests in a row timed out or were dropped Model C: disturbed: needs a clean run: the model gateway restarted/.test(night1), `${n}: each model's outcome in the night's row (${night1})`);
+  ok(!/Not enough results/.test(night1) && !(await page.locator(`${SEC} .tg-night`).first().locator('.tg-outcome, .tg-verdict').allInnerTexts()).some((x) => /example\/model/.test(x)), `${n}: in plain words, by the models' names`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll while testing`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-live-${n}.png` });
+  // a household that has never had a comparison: "So far" says what became of each candidate
+  await reset({ settings: { ...base.settings, candidates: ['example/model-a-low', 'example/model-b', 'example/model-c'] }, history: [failed], offered: ['example/model-a-low', 'example/model-b', 'example/model-c'] });
+  await open();
+  const told = await page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
+  ok(told.length === 3 && /^Model C Disturbed: needs a clean run the model gateway restarted/.test(told[2]), `${n}: a disturbed run is shown as disturbed, never as a score (${told[2]})`);
+  ok(/^Model A Low Skipped at screening too slow: writes 3 tokens a second against 24/.test(told[0]) && /^Model B Dropped after 6 min 3 requests in a row/.test(told[1]), `${n}: with no comparison yet, what became of each candidate (${told.join(' | ')})`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-failed-${n}.png` });
+  // the order: those picked first, as set; "Earlier" moves one up; saved in that order
+  await page.locator(`${SEC} .tg-settings`).click();
+  await sheet.waitFor();
+  const rows = () => sheet.locator('.tg-cand-row .tg-cand').allInnerTexts().then((a) => a.map((x) => x.trim()).join('|'));
+  ok(await rows() === 'Model A Low|Model B|Model C', `${n}: the candidates stand in the order they are tested (${await rows()})`);
+  ok(await sheet.locator('.tg-cand-row').first().locator('.tg-earlier-btn').isVisible() === false, `${n}: the first has nothing to move before`);
+  await sheet.getByRole('button', { name: 'Test Model C earlier' }).click();
+  await sheet.getByRole('button', { name: 'Test Model C earlier' }).click();
+  ok(await rows() === 'Model C|Model A Low|Model B', `${n}: Earlier moves a candidate up (${await rows()})`);
+  ok(!/tested in this order/.test(await sheet.innerText()), `${n}: the sheet has no paragraph about the order`);
+  await sheet.locator('.tg-cands .st-info').click();
+  ok(/tested in this order, the first one first/.test(await sheet.innerText()), `${n}: it is behind the ⓘ`);
+  ok(await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${n}: the sheet still fits its width`);
+  await sheet.screenshot({ path: `${OUT}/testing-ground-order-${n}.png` });
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
+  last = (await asked()).at(-1);
+  ok(last[0] === 'put' && JSON.stringify(last[1].candidates) === '["example/model-c","example/model-a-low","example/model-b"]', `${n}: the order is saved (${JSON.stringify(last[1].candidates)})`);
+  ok(/Candidates\s*Model C, Model A Low, Model B/.test(await text()), `${n}: and shown`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? ': ' + errs.join('; ') : ''}`);
   await ctx.close();
 }

@@ -144,7 +144,7 @@ def test_keep_the_current_model_with_its_reasons_and_crashes_not_counted():
     assert "noticeboard" not in v["models"][CUR]["suites"]                  # though the current model had one
     assert v["models"][CAND]["plumbing"] == {"raw_tool_calls": 1, "timeouts": 2}
     why = v["candidates"][CAND]["why"]
-    assert why[0].startswith("2 runs of each so far: 3 are needed") and why[1].startswith("filing 64% vs 95%") and "timeouts: 2" in why
+    assert why[0].startswith("2 of 3 clean runs (") and why[1].startswith("filing 64% vs 95%") and "timeouts: 2" in why
     assert any(w.startswith("tool calls not understood by the model server: 1 (without them") for w in why)
     assert v["summary"].startswith("Keep the current model.") and "not counted: noticeboard (crashed 3 times)" in v["summary"]
 
@@ -189,7 +189,7 @@ def test_a_difference_inside_the_run_to_run_spread_is_not_a_difference():
     # Fewer than three runs of each: no switch yet, however good it looks.
     two = tg.verdict({CUR: [result(CUR, [f(17)] * 2)], CAND: [result(CAND, [f(20)] * 2)]}, CUR, [CAND])
     assert two["outcome"] == "keep" and two["candidates"][CAND]["few_runs"]
-    assert two["candidates"][CAND]["why"][0] == "2 runs of each so far: 3 are needed before a switch"
+    assert two["candidates"][CAND]["why"][0] == f"2 of 3 clean runs ({CUR}: 2 of 3): 3 of each are needed before a switch"
 
 
 def test_a_tool_call_the_server_did_not_understand_is_the_servers_not_the_models():
@@ -234,7 +234,7 @@ def night_parts(store, tmp_path, minutes_per_run=60, pc=None, results=None):
     clock = Clock(dt.datetime(2026, 12, 7, 1, 0))
     ran = []
 
-    def run_eval(model):
+    def run_eval(model, plan=None):
         ran.append(model)
         clock.t += dt.timedelta(minutes=minutes_per_run)
         f = tmp_path / f"2026-12-07_{len(ran)}_{model.replace('/', '-')}.json"
@@ -250,10 +250,12 @@ def night_parts(store, tmp_path, minutes_per_run=60, pc=None, results=None):
 def test_a_night_alternates_the_models_and_stops_starting_runs_at_the_end(store, tmp_path):
     clock, ran, kw = night_parts(store, tmp_path, minutes_per_run=100)
     rec = tg.run_night(night="2026-12-06", settings=on(rounds=2), current=CUR, end=dt.datetime(2026, 12, 7, 6), **kw)
-    # 01:03 current, 02:46 candidate, 04:29 current, 06:12: past 06:00, the fourth run never starts.
-    assert ran == [CUR, CAND, CUR]
-    assert any("end of the window: 1 of 4 runs not started" in n for n in rec["notes"])
-    assert rec["outcome"] == "ran" and rec["builds"] == ["b7100-abc1234"] and len(rec["results"][CUR]) == 2
+    # 01:02 current, 02:44 candidate, 04:24: 96 minutes are left and a run took 100: the second round does not start
+    # (11 Dec: everything is over by the end time; before, a run begun at 04:29 went on past 06:00).
+    assert ran == [CUR, CAND]
+    assert sum("not started, 1 hour 36 minutes left" in n for n in rec["notes"]) == 2
+    assert rec["outcome"] == "ran" and rec["builds"] == ["b7100-abc1234"] and len(rec["results"][CUR]) == 1
+    assert {m: o["outcome"] for m, o in rec["models"].items()} == {CUR: "compared", CAND: "compared"}
     assert all((store.results / f).exists() for files in rec["results"].values() for f in files)
 
 

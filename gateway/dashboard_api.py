@@ -3150,9 +3150,14 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
             waiting = await asyncio.to_thread(testing_ground.notification, request.app.get("testing_ground_store") or testing_ground.Store())
         except Exception:
             waiting = None
-        if waiting:
-            items.append(waiting)
-            items.sort(key=lambda i: i.get("ts") or 0, reverse=True)
+        try:                                # a night that compared nothing because a model failed (11 Dec)
+            failed = await asyncio.to_thread(testing_ground.night_notice, request.app.get("testing_ground_store") or testing_ground.Store())
+        except Exception:
+            failed = None
+        for item in (waiting, failed):
+            if item:
+                items.append(item)
+                items.sort(key=lambda i: i.get("ts") or 0, reverse=True)
     # Whoever manages Logos is reminded when an update is ready (23 Nov); the others cannot install it.
     if rbac.is_admin(user, "updates"):
         from gateway import updates

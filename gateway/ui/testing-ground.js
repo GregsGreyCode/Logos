@@ -34,6 +34,22 @@ export function modelLine(id, m) {
   return `${modelName(id)}: ${bits.join(' · ')}`;
 }
 
+// What became of a model that was not compared (11 Dec, gateway/testing_ground.py sentence): skipped at screening,
+// dropped early, out of time, or not reached, with why. null for one that was compared.
+const mins = (s) => { const n = Math.max(1, Math.round(s / 60)); return n < 90 ? `${n} min` : `${Math.floor(n / 60)} h ${n % 60} min`; };
+export function outcomeOf(o) {
+  if (!o) return null;
+  const after = o.after_s ? ` after ${mins(o.after_s)}` : '';
+  if (o.outcome === 'skipped') return { word: 'Skipped at screening', tone: 'bad', say: o.why || '' };
+  if (o.outcome === 'stopped') return { word: `Dropped${after}`, tone: 'bad', say: o.why || '' };
+  if (o.outcome === 'disturbed') return { word: 'Disturbed: needs a clean run', tone: 'warn', say: o.why || '' };
+  if (o.outcome === 'out_of_time') return { word: `Ran out of time${after}`, tone: 'quiet', say: '' };
+  if (o.outcome === 'not_reached') return { word: 'Not reached', tone: 'quiet', say: '' };
+  if (o.outcome === 'ran') return { word: 'Nothing to compare it with', tone: 'quiet', say: '' };
+  return null;
+}
+const outcomeLine = (id, o) => { const st = outcomeOf(o); return st ? `${modelName(id)}: ${st.word.replace(/^./, (c) => c.toLowerCase())}${st.say ? `: ${st.say}` : ''}` : ''; };
+
 // Where each model stands (11 Dec, the owner: "a lot of improvement in terms of clarity and informing the user of
 // choice"): from the last night that ran, whose verdict counts every earlier run of the same models too. One line per
 // model: a word for the answer, its share of the checks with the range its runs covered, and its speed.
@@ -52,7 +68,7 @@ export function standingOf(id, v) {
   if (c && c.meets) return { word: c.better ? 'Better' : 'Faster, as good', tone: 'good', say: [diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'} of the checks` : '', fast].filter(Boolean).join(', ') };
   if ((m.plumbing || {}).raw_tool_calls) return { word: 'Cannot be judged yet', tone: 'warn',
     say: `The model server did not understand ${m.plumbing.raw_tool_calls} of its tool calls${m.rate_understood != null ? ` (without them ${pct(m.rate_understood)})` : ''}: that is the server's fault, to fix first.` };
-  if ((c && c.few_runs) || runs < MIN_RUNS) return { word: 'Too early to say', tone: 'quiet', say: `${runs} run${runs === 1 ? '' : 's'} of each so far, ${MIN_RUNS} are needed. ${MIN_RUNS - runs} more night${MIN_RUNS - runs === 1 ? '' : 's'} at one round.` };
+  if ((c && c.few_runs) || runs < MIN_RUNS) return { word: 'Too early to say', tone: 'quiet', say: `${m.runs || 0} of ${MIN_RUNS} clean runs (${modelName(v.current)}: ${(base && base.runs) || 0} of ${MIN_RUNS}). ${MIN_RUNS - runs} more night${MIN_RUNS - runs === 1 ? '' : 's'} at one round.` };
   if ((c && c.within_noise) || !diff) return { word: 'No real difference', tone: 'quiet', say: [diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'}, less than its own runs differ (${points(c.noise)} points)` : 'The same share of the checks', fast].filter(Boolean).join(', ') };
   if (diff < 0) return { word: 'Worse', tone: 'bad', say: [`${points(diff)} points fewer of the checks`, fast].filter(Boolean).join(', ') };
   return { word: 'Better, not by enough', tone: 'quiet', say: [`${points(diff)} points more of the checks`, fast].filter(Boolean).join(', ') };
@@ -70,12 +86,19 @@ function rangeStrip(m, lo) {
 }
 
 function standing(v) {
-  const r = (v.history || []).find((x) => x.outcome === 'ran' && x.verdict && x.verdict.models);
-  if (!r) return null;
-  const vd = { ...r.verdict, current: r.current };
-  const ids = [r.current, ...(r.candidates || [])].filter((id) => vd.models[id]);
+  const r = (v.history || []).find((x) => x.outcome === 'ran' && x.verdict && x.verdict.models && Object.values(x.verdict.models).some((m) => m.rate != null));
+  // A candidate with no result yet: what the last night made of it (skipped at screening, dropped, not reached).
+  const last = ((v.history || [])[0] || {}).models || {};
+  const plain = (id) => { const st = outcomeOf(last[id]) || { word: 'Not tested yet', tone: 'quiet', say: '' };
+    return h('li', { class: `tg-stand tg-${st.tone}` }, h('div', { class: 'tg-stand-head' }, h('strong', {}, modelName(id)), h('span', { class: 'tg-word' }, st.word)),
+      st.say ? h('div', { class: 'tg-say' }, st.say) : null); };
+  const vd = r ? { ...r.verdict, current: r.current } : { models: {} };
+  const ids = r ? [r.current, ...(r.candidates || [])].filter((id) => vd.models[id]) : [];
   const rates = ids.flatMap((id) => [vd.models[id].rate, ...(vd.models[id].run_rates || [])]).filter((x) => x != null);
-  if (!rates.length) return null;
+  if (!rates.length) {
+    const told = (v.settings.candidates || []).filter((id) => outcomeOf(last[id]));
+    return told.length ? h('div', { class: 'tg-standing' }, h('h3', {}, 'So far'), h('ul', { class: 'tg-stands' }, told.map(plain))) : null;
+  }
   const lo = Math.min(50, Math.floor(Math.min(...rates) * 10) * 10);
   const untested = (v.settings.candidates || []).filter((id) => !vd.models[id]);
   const row = (id) => {
@@ -93,20 +116,27 @@ function standing(v) {
   return h('div', { class: 'tg-standing' },
     h('h3', {}, 'So far'),
     h('ul', { class: 'tg-stands' }, ids.map(row),
-      untested.map((id) => h('li', { class: 'tg-stand tg-quiet' }, h('div', { class: 'tg-stand-head' }, h('strong', {}, modelName(id)), h('span', { class: 'tg-word' }, 'Not tested yet'))))),
+      untested.map(plain)),
     h('div', { class: 'tg-scale when', 'aria-hidden': 'true' }, h('span', {}, `${lo}%`), h('span', {}, 'share of the checks passed, each run'), h('span', {}, '100%')));
 }
 
 function nightRow(r) {
   const v = r.verdict || {};
   const files = Object.entries(r.results || {}).flatMap(([m, fs]) => fs.map((f, i) => [m, f, i]));
+  const order = [r.current, ...(r.candidates || [])];
+  // each model that was not compared, and why, in the order they were to run
+  const told = order.map((m) => outcomeLine(m, (r.models || {})[m])).filter(Boolean);
+  // the night's own words name models by their ids: said here by their names (the longest id first)
+  const ids = order.filter(Boolean).sort((a, b) => b.length - a.length);
+  const plain = (text) => ids.reduce((t, id) => t.split(id).join(modelName(id)), String(text || ''));
   return h('li', { class: 'pc-model tg-night' },
     h('div', {},
       h('strong', {}, when(r.started) || r.night),
-      r.outcome === 'skipped' ? h('div', { class: 'when' }, `Skipped: ${r.reason || 'no run finished'}`) : null,
-      ...[r.current, ...(r.candidates || [])].filter((m) => v.models && v.models[m]).map((m) => h('div', { class: 'when tg-score' }, modelLine(m, v.models[m]))),
-      v.summary ? h('div', { class: 'tg-verdict' }, v.summary) : null,
-      (r.notes || []).map((n) => h('div', { class: 'when' }, n)),
+      r.outcome === 'skipped' ? h('div', { class: 'when' }, told.length ? 'No comparison' : `Skipped: ${r.reason || 'no run finished'}`) : null,
+      ...order.filter((m) => v.models && v.models[m] && v.models[m].rate != null).map((m) => h('div', { class: 'when tg-score' }, modelLine(m, v.models[m]))),
+      v.said || v.summary ? h('div', { class: 'tg-verdict' }, plain(v.said || v.summary)) : null,
+      told.map((line) => h('div', { class: 'when tg-outcome' }, line)),
+      (r.notes || []).map((n) => h('div', { class: 'when' }, plain(n))),
       (r.builds || []).length ? h('div', { class: 'when' }, `llama.cpp ${r.builds.join(', ')}${r.build_changed ? ' (new this week)' : ''}`) : null,
       files.length ? h('div', { class: 'when tg-files' }, 'Results: ', files.map(([m, f, i], n) => [n ? ', ' : '',
         h('a', { href: `${PATH}/results/${encodeURIComponent(f)}`, target: '_blank', rel: 'noopener' }, `${modelName(m)} ${i + 1}`)]).flat()) : null));
@@ -174,16 +204,29 @@ function settingsSheet(v, repaint, { turnOn = false } = {}) {
   const picked = s.suites && s.suites.length ? s.suites : (v.suites_all || []);
   const box = (name, value, label, on, cls = 'tg-cand') => h('label', { class: cls },
     h('input', { type: 'checkbox', name, value, ...(on ? { checked: '' } : {}) }), ` ${label}`);
-  const boxes = v.offered.map((id) => box('cand', id, modelName(id), s.candidates.includes(id)));
+  // The candidates are tested in the order they stand here: those picked first, in their order, each with "Earlier".
+  const inOrder = [...s.candidates.filter((id) => v.offered.includes(id)), ...v.offered.filter((id) => !s.candidates.includes(id))];
+  const boxes = inOrder.map((id) => {
+    const row = h('div', { class: 'tg-cand-row' }, box('cand', id, modelName(id), s.candidates.includes(id)),
+      h('button', { type: 'button', class: 'btn quiet small tg-earlier-btn', 'aria-label': `Test ${modelName(id)} earlier`, onclick: () => {
+        const prev = row.previousElementSibling;
+        if (!prev || !prev.classList.contains('tg-cand-row')) return;
+        row.parentElement.insertBefore(row, prev);
+        row.querySelector('button').focus();
+        row.dispatchEvent(new Event('input', { bubbles: true }));          // the sheet looks again: Save is on
+      } }, 'Earlier'));
+    return row;
+  });
+  const order = tip('the order', 'The candidates are tested in this order, the first one first. One that fails its first short test is skipped, and the night goes on to the next.');
   const field = (label, el) => h('label', {}, h('span', { class: 'when' }, label), el);
   const number = (name, value, min, max, step) => h('input', { type: 'number', name, value, min, max, step, inputmode: 'decimal', required: '' });
   const form = h('div', { class: 'cost-form tg-form' },
-    h('fieldset', { class: 'wide' }, h('legend', { class: 'when' }, 'Candidates'),
+    h('fieldset', { class: 'wide tg-cands' }, h('legend', { class: 'when' }, 'Candidates, in order ', order.btn), order.more,
       boxes.length ? boxes : h('p', { class: 'when' }, 'The PC offers no other model yet: add one under Model PC.')),
     h('fieldset', { class: 'wide tg-nights' }, h('legend', { class: 'when' }, 'Nights'),
       h('div', { class: 'tg-picks' }, v.days.map((d, i) => box('night', i, d.slice(0, 3), nights.includes(i), 'tg-pick')))),
     field('Start', h('input', { type: 'time', name: 'start', value: s.start, required: '' })),
-    field('No new run after', h('input', { type: 'time', name: 'end', value: s.end, required: '' })),
+    field('End', h('input', { type: 'time', name: 'end', value: s.end, required: '' })),
     field('Rounds', h('input', { type: 'number', name: 'rounds', value: s.rounds, min: 1, max: 4, inputmode: 'numeric' })),
     h('fieldset', { class: 'wide tg-suites' }, h('legend', { class: 'when' }, 'Checks'),
       h('div', { class: 'tg-picks' }, (v.suites_all || []).map((id) => box('suite', id, SUITE[id] || id, picked.includes(id), 'tg-pick')))),
@@ -195,7 +238,9 @@ function settingsSheet(v, repaint, { turnOn = false } = {}) {
         field('and at least this fast (times)', number('not_slower', s.not_slower, 0.2, 1, 0.1)))));
   const val = (n) => form.querySelector(`[name="${n}"]`).value;
   const all = (n) => [...form.querySelectorAll(`[name="${n}"]:checked`)].map((b) => b.value);
-  formSheet({ title: 'Testing ground', cls: 'cost-sheet tg-sheet', ready: turnOn ? () => true : null, body: [form],
+  const stand = () => [...form.querySelectorAll('[name="cand"]')].map((b) => b.value).join('|');
+  const stood = stand();
+  formSheet({ title: 'Testing ground', cls: 'cost-sheet tg-sheet', ready: turnOn ? () => true : null, body: [form], changed: () => stand() !== stood,
     onSave: async () => {
       const body = { on: turnOn || s.on, candidates: all('cand'), nights: all('night').map(Number), start: val('start'), end: val('end'),
         rounds: Number(val('rounds')), suites: all('suite'), as_good: Number(val('as_good')), faster: Number(val('faster')),
@@ -205,6 +250,16 @@ function settingsSheet(v, repaint, { turnOn = false } = {}) {
       repaint();
       return true;
     } });
+}
+
+// What the running night is at (11 Dec): which model, which check, for how long, and the signs so far.
+const SIGN = { timeouts: 'timeouts', dropped: 'dropped', raw_tool_calls: 'tool calls not understood', cut: 'replies cut short', gave_way: 'gave way to the household' };
+export function liveWords(l) {
+  if (!l) return '';
+  const signs = Object.entries(l.signs || {}).filter(([k, n]) => n && SIGN[k]).map(([k, n]) => `${SIGN[k]} ${n}`);
+  const what = l.phase === 'waiting' ? 'waiting for the agents to finish' : l.phase === 'screening' ? `first short test · ${mins(l.seconds || 0)}`
+    : `${l.suite ? SUITE[l.suite] || l.suite : 'starting'} · ${mins(l.seconds || 0)}`;
+  return [modelName(l.model), what, l.run && l.runs ? `run ${l.run} of ${l.runs}` : '', ...signs].filter(Boolean).join(' · ');
 }
 
 export function testingGroundCard(v, repaint) {
@@ -217,7 +272,8 @@ export function testingGroundCard(v, repaint) {
     repaint();
   } });
   const about = tip('the testing ground', 'On the nights set, the agents\' model and each candidate answer the same checks in turn, on a test agent: the real agents are not touched.',
-    'It waits until no agent is answering, skips the night when the AI computer is off or a game is running, and starts no new run after the end time.',
+    'It waits until no agent is answering, skips the night when the AI computer is off or a game is running, and is over by the end time. An agent that needs the model during the test goes first.',
+    'Each candidate has a first short test: it must load, answer, call a tool, and not be far slower than the model in use. One that fails is skipped. A run is also stopped early when it is clearly failing or far too slow, so one model cannot take the night.',
     `A candidate meets the bar when it passes at least ${num(s.as_good)}% as many checks and replies ${num(s.faster)} times as fast, or passes ${num(s.better_by)} points more of the checks and replies at least ${num(s.not_slower)} times as fast. A leak of something private rules it out.`,
     'When one does, an admin is asked to approve the switch. Nothing switches by itself.',
     `A difference smaller than a model's own runs differ among themselves counts as none, and no switch is proposed on fewer than ${MIN_RUNS} runs of each. Runs of earlier nights count too, while the AI computer's software is the same.`);
@@ -239,6 +295,7 @@ export function testingGroundCard(v, repaint) {
       standing(v),
       afterSwitch && !(p && p.state === 'approved') ? h('p', { class: 'when' }, `The agents now use ${modelName(v.switched.to)}.`) : null,
       h('div', { class: 'st-list' },
+        v.running && v.live ? setRow({ title: 'Testing now', short: liveWords(v.live), cls: 'tg-live' }) : null,
         setRow({ title: 'Test at night', short: `${v.window} · ${s.rounds} round${s.rounds === 1 ? '' : 's'}`, control: sw }),
         setRow({ title: 'Candidates', short: s.candidates.length ? s.candidates.map(modelName).join(', ') : (afterSwitch ? 'Pick the next one, or leave it off' : 'None picked'),
           control: h('button', { type: 'button', class: 'btn ghost', onclick: () => settingsSheet(v, repaint) }, afterSwitch ? 'Pick the next' : 'Change') }),

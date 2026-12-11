@@ -11,6 +11,9 @@ Usage:
                                     rollback (or a step forward). <ref> is a commit, a
                                     deploy-* tag, or "previous" (where the last deploy started)
   scripts/logos-deploy --history    list the recent deploys and their tags
+  scripts/logos-deploy --during-test
+                                    deploy although the nightly model test is running (refused otherwise:
+                                    the restarts spoil its results)
   scripts/logos-deploy --to <ref> --past-major
                                     go back even past a bigger change (a migration, a new data
                                     format, a new major version; see gateway/rollback_guard.py and
@@ -459,9 +462,37 @@ def deploy(info, progress=None):
     return health(info["running"], dashboard_port()) and not failed
 
 
+TEST_RUNNING = ("The model test is running: a deploy restarts services under it and spoils its results.\n"
+                "Wait for it to end (Models > Testing ground), or stop it: systemctl --user stop logos-testing-ground\n"
+                "(--during-test deploys anyway; the test marks the runs it disturbs and does not count them.)")
+
+
+def model_test_running(active=None, live=None):
+    """Whether the nightly model test (scripts/logos-testing-ground) is at work now: its unit is active, or its own
+    status file names a process that is alive (a night started by hand)."""
+    if active is None:
+        try:
+            active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", "logos-testing-ground"], timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            active = False
+    if active:
+        return True
+    if live is None:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+        try:
+            live = json.loads(Path(base, "logos", "testing-ground", "live.json").read_text())
+        except (OSError, ValueError):
+            live = {}
+    try:
+        os.kill(int(live.get("pid") or 0) or -1, 0) if live.get("pid") else None
+        return bool(live.get("pid"))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    for flag in ("--dry-run", "--yes", "--check", "--plan-json", "--history", "--past-major"):
+    for flag in ("--dry-run", "--yes", "--check", "--plan-json", "--history", "--past-major", "--during-test"):
         ap.add_argument(flag, action="store_true")
     ap.add_argument("--to", metavar="REF", help='a commit of the branch, a deploy-* tag, or "previous"')
     args = ap.parse_args(argv)
@@ -516,7 +547,14 @@ def main(argv=None):
             write_status(state="failed", finished=now(), error=f"Not going back to {info['after'][:7]}: {info['guard'][0]}")
         sys.exit("\n" + msg)
     if args.dry_run:
+        if model_test_running():
+            print("\n" + TEST_RUNNING)
         return 0
+    # 10-11 Dec: restarts during the nightly model test spoiled its results. A deploy waits for it, unless told.
+    if model_test_running() and not args.during_test:
+        if args.yes:
+            write_status(state="failed", finished=now(), error=TEST_RUNNING.splitlines()[0])
+        sys.exit("\n" + TEST_RUNNING)
     if not args.yes and input("\nDeploy? [y/N] ").strip().lower() not in ("y", "yes"):
         print("Nothing changed."); return 1
 

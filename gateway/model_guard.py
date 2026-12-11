@@ -23,6 +23,10 @@ slots and both slow down on one GPU, so since 4 Dec the model runs one reply at 
 from the house speaker first, then people's messages in the order they came, then scheduled work
 (consolidation, digests, noticeboard checks) and sub-agents' requests (:func:`sub_of`) together, in the order
 they came. Nothing is cut short for the speaker: it goes next.
+The nightly model test's requests (:data:`TEST`: the test agents named in GUARD_TEST_AGENTS, and anything sent under
+:data:`TEST_PATH`) go last and never move up: every request of the household is ahead of them, a test request that
+has the model is cut once a household request has waited :data:`TEST_YIELD` seconds behind it, one whose caller hung
+up is taken out of the line, and ``POST /guard/drop`` clears them all when the test ends.
 A request that has waited :data:`AGE_BUMP` seconds moves up one place in that order (scheduled work
 joins people's messages, by arrival), so nothing waits for ever. If the model server still runs
 several slots the guard still sends one reply at a time; only a request that has waited
@@ -64,6 +68,7 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
        "transfer-encoding", "upgrade", "host", "content-length"}
 HEALTH_PATH = "/guard/health"
 CANCEL_PATH = "/guard/cancel"           # POST {"id"}: stop a running or waiting request (the dashboard; no sandbox may)
+DROP_PATH = "/guard/drop"               # POST {"who": "test"}: stop every running and waiting request of the model test
 # What the person reads when a reply cannot be written (story D2: the agent answers later by itself).
 OFF_MESSAGE = ("I can't answer right now: the AI computer is off. "
                "I'll reply here as soon as it's back on.")
@@ -207,10 +212,19 @@ REPLY_RESERVE = 8192         # tokens kept for the reply (thinking included) whe
 BYTES_PER_TOKEN = 3.5        # a deliberately high estimate: JSON and tool schemas are dense
 CRON_MARK = b"You are running as a scheduled cron job"
 SPEAKER, PERSON, SCHEDULED = -1, 0, 1     # lower goes first
+# The nightly model test (docs/model-testing-ground.md). 11 Dec: a slow candidate's requests stood in the line as
+# people's messages, their callers long gone (given up at 900 s and asked again), and each still took the model for
+# minutes when its turn came: the household's scheduled work waited 75 to 150 minutes behind them, and the backlog
+# went on swapping the candidate in after the test was stopped. So a test request is its own kind, behind everything
+# of the household's, and never moved up by waiting.
+TEST = 2
+TEST_PATH = "/test"          # a request sent under this path is the test's (scripts/logos-eval --via); passed on unchanged
+TEST_YIELD = 90.0            # seconds a household request waits behind a running test request before that one is cut
+                             # (GUARD_TEST_YIELD): most test replies end by themselves well inside it; the speaker: at once
 SPEAKER_MAX_WAIT = 5.0       # a house-speaker question waits at most this long, then runs alongside if a slot is free (GUARD_SPEAKER_MAX_WAIT)
 RECENT = 40                  # finished requests kept for the Models page's "what held the model"
 AGE_BUMP = 300.0             # seconds waited per step up the order (GUARD_AGE_BUMP); never above people's messages
-WHO = {-1: "speaker", 0: "person", 1: "scheduled"}
+WHO = {-1: "speaker", 0: "person", 1: "scheduled", 2: "test"}
 RECENT_KEEP_S = 24 * 3600    # finished requests are forgotten after a day
 RECENT_FILE = "recent.json"  # in GUARD_STATE: the same RECENT rows, so a restart (every deploy) does not empty "Done"
 
@@ -416,6 +430,20 @@ def tools_back(body: bytes) -> tuple:
     return names, failed
 
 
+def offered_tools(body: bytes) -> set:
+    """The names of the tools a chat request offers the model."""
+    try:
+        tools = json.loads(body).get("tools")
+    except (ValueError, TypeError, AttributeError):
+        return set()
+    out = set()
+    for t in tools if isinstance(tools, list) else ():
+        f = t.get("function") if isinstance(t, dict) and isinstance(t.get("function"), dict) else t
+        if isinstance(f, dict) and isinstance(f.get("name"), str):
+            out.add(f["name"])
+    return out
+
+
 def called_in(data: bytes) -> str:
     """The last tool a piece of a reply calls, by name; "" when it calls none."""
     found = _CALLS.findall(data or b"")
@@ -485,6 +513,22 @@ class Cancelled(Exception):
     """A waiting request someone stopped (``Gate.cancel``)."""
 
 
+class Gone(Exception):
+    """A waiting request whose caller hung up (``Gate.enter``'s ``alive``)."""
+
+
+def hung_up(sock) -> bool:
+    """Whether the caller of a request closed its connection. Its whole request has been read, so the socket has
+    nothing more to say until it closes: readable with nothing to read is the end."""
+    import select
+    try:
+        if not select.select([sock], [], [], 0)[0]:
+            return False
+        return sock.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
+
+
 def stopped_body(model: str, stream: bool) -> bytes:
     """A whole, well-formed reply that says only "Stopped.": the caller's turn ends instead of asking again."""
     now = int(time.time())
@@ -517,10 +561,14 @@ class Gate:
     server it keeps its place, as the server would only queue it (and lose the order)."""
 
     def __init__(self, slots: int, window, max_wait: float = MAX_QUEUE_WAIT, clock=time.monotonic,
-                 age_bump: float = AGE_BUMP):
+                 age_bump: float = AGE_BUMP, test_yield: float = TEST_YIELD, on_yield=None):
         self.slots, self.window, self.max_wait, self.clock = max(1, int(slots)), window, max_wait, clock
         self.room = self.slots            # the model server's own slots, when known (make_handler sets it)
         self.age_bump = age_bump
+        # The model test gives way (see TEST): ``on_yield(tickets)`` cuts the running test requests named.
+        self.test_yield, self.on_yield = test_yield, on_yield
+        self.kinds = {}                   # ticket -> priority, of the running requests
+        self.yielded = set()              # running test tickets already told to give way
         self.cond = threading.Condition()
         self.running = {}                 # ticket -> tokens
         self.waiting = []                 # (priority, seq, tokens, since, whose, kind)
@@ -538,20 +586,39 @@ class Gate:
         """Where a waiting request stands: its priority, raised one step per ``age_bump`` waited (never
         above a person's message), then its arrival."""
         prio = w[0]
-        if prio > PERSON and self.age_bump > 0:
+        if PERSON < prio < TEST and self.age_bump > 0:     # the model test never moves up (see TEST)
             prio = max(PERSON, prio - int((now - w[3]) // self.age_bump))
         return prio, w[1]
+
+    def _give_way(self, prio: int, waited: float) -> float:
+        """A household request waits behind test requests that have the model: once it has waited ``test_yield``
+        (the house speaker: at once) they are cut. Returns the seconds until that is due, or None."""
+        if prio >= TEST or self.on_yield is None or not self.running:
+            return None
+        mine = [t for t, p in self.kinds.items() if p >= TEST and t in self.running and t not in self.yielded]
+        if not mine:
+            return None
+        left = (0.0 if prio == SPEAKER else self.test_yield) - waited
+        if left > 0:
+            return left
+        try:
+            self.yielded.update(self.on_yield(mine) or ())    # those it could cut; the others are asked again
+        except Exception:                     # never the waiting request's trouble
+            pass
+        return None
 
     def _line(self) -> list:
         """The waiting requests in the order they will go."""
         now = self.clock()
         return sorted(self.waiting, key=lambda w: self._rank(w, now))
 
-    def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None, whose: str = "", kind: str = "") -> tuple:
+    def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None, whose: str = "", kind: str = "",
+              alive=None) -> tuple:
         """Block until this request may run. Returns (ticket, seconds waited, forced).
         ``max_wait`` overrides the gate's own (a speaker question's is a few seconds). ``whose``: the agent's
         name, for the line the Models page shows. ``kind``: what the line calls it when that is not its
-        priority's own word (a sub-agent's request, which waits as scheduled work does)."""
+        priority's own word (a sub-agent's request, which waits as scheduled work does). ``alive``: asked every
+        few seconds while it waits; False (its caller hung up) takes it out of the line (:class:`Gone`)."""
         limit = self.max_wait if max_wait is None else max_wait
         with self.cond:
             me = (prio, next(self.seq), tokens, self.clock(), whose, kind)
@@ -567,15 +634,23 @@ class Gate:
                 forced = waited >= limit
                 if self._line()[0] is me and (
                         self._fits(tokens) or (forced and len(self.running) < self.slots)
-                        or (forced and prio != SPEAKER and len(self.running) < max(self.slots, self.room))):
+                        or (forced and prio not in (SPEAKER, TEST) and len(self.running) < max(self.slots, self.room))):
                     break
+                if queued and alive is not None and not alive():
+                    self.waiting.remove(me)
+                    self.cond.notify_all()
+                    raise Gone()
                 queued = True
                 wake = 5.0 if forced else limit - waited
-                if prio > PERSON and self.age_bump > 0:
+                if PERSON < prio < TEST and self.age_bump > 0:
                     wake = min(wake, self.age_bump - waited % self.age_bump)
+                due = self._give_way(prio, waited)
+                if due is not None:
+                    wake = min(wake, due)
                 self.cond.wait(timeout=max(0.05, min(5.0, wake)))
             self.waiting.remove(me)
             self.running[me[1]] = tokens
+            self.kinds[me[1]] = prio
             self.stats["served"] += 1
             if queued:
                 self.stats["queued"] += 1
@@ -595,9 +670,19 @@ class Gate:
             self.cond.notify_all()
             return True
 
+    def cancel_kind(self, prio: int) -> int:
+        """Take every waiting request of one kind out of the line (as :meth:`cancel`). How many."""
+        with self.cond:
+            seqs = [w[1] for w in self.waiting if w[0] == prio and w[1] not in self.cancelled]
+            self.cancelled.update(seqs)
+            self.cond.notify_all()
+            return len(seqs)
+
     def leave(self, ticket) -> None:
         with self.cond:
             self.running.pop(ticket, None)
+            self.kinds.pop(ticket, None)
+            self.yielded.discard(ticket)
             self.cond.notify_all()
 
     def idle(self) -> bool:
@@ -615,6 +700,9 @@ class Gate:
                     "line": [{"id": w[1], "who": w[5] or WHO.get(w[0], "person"), "seconds": round(now - w[3]), "agent": w[4],
                               "est_tokens": w[2]} for w in self._line()],
                     "tokens_running": sum(self.running.values()), "window": int(self.window() or 0),
+                    # the model test's own share of the two counts above (the test waits for the household's to be 0)
+                    "test_running": sum(1 for t in self.running if self.kinds.get(t, 0) >= TEST),
+                    "test_waiting": sum(1 for w in self.waiting if w[0] >= TEST),
                     "served": s["served"], "queued": s["queued"], "forced": s["forced"],
                     "wait_avg_s": round(served / s["served"], 1) if s["served"] else 0.0,
                     "wait_max_s": round(s["waited_max"], 1)}
@@ -1029,7 +1117,13 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                  known_off: float = KNOWN_OFF, slots: int = SLOTS, max_queue_wait: float = MAX_QUEUE_WAIT,
                  log=print, loop_ratio: float = LOOP_RATIO, loop_window: int = LOOP_WINDOW, loop_every: int = LOOP_EVERY,
                  windows: dict = None, warm_every: float = WARM_EVERY, warm_idle: float = WARM_IDLE,
-                 speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP, state_dir: str = ""):
+                 speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP, state_dir: str = "",
+                 test_agents=(), test_yield: float = TEST_YIELD, drop_gone: str = "test"):
+    """``test_agents``: the names (as their instructions give them) of the agents the model test uses: their
+    requests are :data:`TEST`. ``drop_gone``: whose requests are dropped when their caller hangs up while they wait
+    or while the model reads the prompt: "test" (the model test's only), "all", or "off"."""
+    import select
+    test_names = {" ".join(str(n).split()).lower() for n in test_agents or () if str(n).strip()}
     target = urllib.parse.urlsplit(upstream)
     host, port = target.hostname, target.port or 80
     loader = Loader(host, port, windows or {}, log=log)
@@ -1052,7 +1146,31 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     recent: list = load_recent(state_dir)
     stopped: dict = {}                      # body key -> when someone stopped it (STOP_MEMORY)
     options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0}
-    gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump)
+
+    def give_way(tickets) -> None:
+        """Cut the running test requests named (Gate._give_way): the model server stops when its connection closes,
+        and the test's caller sees a dropped reply and asks again, behind the household's request."""
+        cut = []
+        for t in tickets:
+            d = doing.get(t)
+            if d is None:                    # it has the model but has not started yet: asked again in a moment
+                continue
+            cut.append(t)
+            d["yield"] = True
+            try:
+                if d.get("sock") is not None:
+                    d["sock"].shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        if cut:
+            print(f"model test: {len(cut)} request(s) cut for a household request", flush=True)
+        return cut
+
+    gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump,
+                test_yield=test_yield, on_yield=give_way)
+
+    class CallerGone(OSError):
+        """The caller hung up while the model was still reading its prompt."""
     warmer = Warmer(warm_every, warm_idle)
 
     def swap_options() -> None:
@@ -1182,6 +1300,37 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             self.end_headers()
             self._write(out)
 
+        def _drop(self) -> None:
+            """POST /guard/drop {"who": "test"} (11 Dec): every request of the model test, running or waiting, is
+            stopped, as /guard/cancel stops one. For the end of a test night: nothing of it is left in the line.
+            Only the test's: the household's requests cannot be cleared this way."""
+            try:
+                who = (json.loads(self._body() or b"{}") or {}).get("who")
+            except (ValueError, AttributeError):
+                who = None
+            waiting = running = 0
+            if who == "test":
+                waiting = gate.cancel_kind(TEST)
+                for d in list(doing.values()):
+                    if d.get("who") != "test" or d.get("stop"):
+                        continue
+                    d["stop"] = True
+                    running += 1
+                    try:
+                        if d.get("sock") is not None:
+                            d["sock"].shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                if waiting or running:
+                    print(f"model test dropped: {running} running, {waiting} waiting", flush=True)
+            out = json.dumps({"ok": who == "test", "stopped": running, "dropped": waiting}).encode()
+            self.send_response(200 if who == "test" else 400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self._write(out)
+
         def _stopped(self, model: str, stream: bool) -> None:
             """The whole "Stopped." reply, to a caller that has had nothing yet."""
             out = stopped_body(model, stream)
@@ -1213,6 +1362,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                        for r in list(live.values())]
             out = json.dumps({"ok": True, "model_server_off": state["off"],
                               "off_since": state["off_since"], "queue": gate.view(), "live": running,
+                              "test_agents": sorted(test_names),
                               "doing": [doing_view(d, now) for d in list(doing.values())], "tools": tools_view(tools, now),
                               "turns": turns_view(turns, now), "recent": list(recent),
                               "warm": warmer.view()}).encode()
@@ -1250,6 +1400,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
 
         def _pass(self) -> None:
             self.close_connection = True
+            via_test = self.path.startswith(TEST_PATH + "/")     # the model test's own door (see TEST)
+            if via_test:
+                self.path = self.path[len(TEST_PATH):]
+            if self.command == "POST" and self.path == DROP_PATH:
+                return self._drop()
             if self.command == "GET" and self.path == HEALTH_PATH:
                 try:
                     return self._health()
@@ -1259,7 +1414,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 return self._cancel()
             body = self._body()
             full, short = body, False
-            if self.command == "POST":
+            if self.command == "POST" and via_test:
+                self._key = body_key(body)           # passed on as sent: the test measures the model, not the guard
+            elif self.command == "POST":
                 full = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for))
                 body = short_for_speaker(self.path, full)   # a short speaker turn: its own prompt, its tools
                 short = body is not full
@@ -1283,6 +1440,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 prio, self._who, whose = SCHEDULED, SUB, whose or parent
             # A person's turn only (a scheduled job's tools are not the chat's): the tool this request brings the
             # result of; a request that brings none is a new message, and what the turn before did is forgotten.
+            test = via_test or (bool(whose) and whose.lower() in test_names)
+            if test:                                 # the model test: behind everything of the household's
+                prio, self._who = TEST, WHO[TEST]
             self._tools_of = whose if whose and prio == PERSON and parent is None else ""
             if self._tools_of:
                 at_tool = tool_of(full)
@@ -1306,9 +1466,17 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             if self._key in stopped:                 # the request someone stopped, sent again: the same answer
                 warmer.ended()
                 return self._stopped(model, streamed)
+            watched = drop_gone == "all" or (drop_gone == "test" and test)
             try:
                 ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None, whose,
-                                                        SUB if parent is not None else "")
+                                                        SUB if parent is not None and not test else "",
+                                                        alive=(lambda: not hung_up(self.connection)) if watched else None)
+            except Gone:                             # its caller gave up while it waited: nothing to answer, nobody to hear
+                warmer.ended()
+                log(json.dumps({"event": "chat", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "who": self._who,
+                                **({"agent": whose} if whose else {}), "est_tokens": tokens, "status": "gone",
+                                "seconds": 0.0}), flush=True)
+                return None
             except Cancelled:                        # stopped while it waited its turn
                 stopped[self._key] = time.monotonic()
                 warmer.ended()
@@ -1320,7 +1488,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             self._doing = doing[ticket] = {"id": ticket, "since": began, "who": self._who, "agent": whose,
                                            "est_tokens": tokens, "waited_s": round(waited, 1), "first": None,
                                            "watch": None, "sock": None, "stop": False, "sent": False,
-                                           "model": model, "stream": streamed}
+                                           "model": model, "stream": streamed, "yield": False, "watched": watched}
             record = {"speaker": True, **({"held_s": round(held, 1)} if held >= 0.1 else {})} if spoken else {}
             back, back_failed = tools_back(full)       # the tools this request brings the results of (names only)
             if back:
@@ -1348,8 +1516,13 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                         "seconds": round(time.monotonic() - began, 1), **record}
                 if was.get("first"):             # how long the model read the prompt before its first word
                     line["first_s"] = round(was["first"] - began, 1)
+                if test and line.get("tool"):    # the test's "did it call a tool it was offered" (names only)
+                    line["tool_ok"] = line["tool"] in offered_tools(body)
                 recent.append({"id": ticket, "ended": time.time(), **{k: line.get(k) for k in (
                     "who", "agent", "waited_s", "seconds", "first_s", "prompt_tokens", "completion_tokens", "status")},
+                    **({"cut": True} if line.get("cut") else {}),
+                    # what the model test reads to tell a failing model (gateway/testing_ground.py Watch)
+                    **({k: line[k] for k in ("m", "calls", "tool", "tool_ok") if k in line} if test else {}),
                     **recent_turn(turn, line)})
                 del recent[:-RECENT]
                 keep_recent(state_dir, recent)
@@ -1374,11 +1547,27 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 if mine is not None:
                     mine["sock"] = sock              # POST /guard/cancel closes it: the model server stops writing
                 try:
+                    if mine is not None and (mine["yield"] or mine["stop"]):
+                        raise OSError("stopped before it was sent")
                     sock.settimeout(read_timeout)
                     headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
                     headers["Host"] = f"{host}:{port}"
                     headers["Connection"] = "close"
                     conn.request(self.command, self.path, body=body or None, headers=headers)
+                    if mine is not None and mine.get("watched"):
+                        # The model reads the prompt in silence, for minutes on a slow one: a caller that hangs up
+                        # meanwhile is noticed here, and the model server stops when its connection closes.
+                        until, caller = time.monotonic() + read_timeout, self.connection
+                        while not (mine["stop"] or mine["yield"]):
+                            ready = select.select([sock] + ([caller] if caller is not None else []), [], [], 2.0)[0]
+                            if sock in ready:
+                                break
+                            if caller in ready:
+                                if hung_up(caller):
+                                    raise CallerGone()
+                                caller = None            # it sent something more: not a sign of anything
+                            if time.monotonic() > until:
+                                raise socket.timeout()
                     resp = conn.getresponse()
                     length = resp.getheader("Content-Length")
                     # The first bytes decide: LM Studio's "context full" refusal is sent again later.
@@ -1411,9 +1600,13 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                         return self._stream(resp, first, length, watch, tail)
                     finally:
                         live.pop(live_id, None)
-                except (OSError, http.client.HTTPException):
+                except (OSError, http.client.HTTPException) as e:
                     if mine is not None and mine["stop"]:
                         return self._end_stopped(mine)
+                    if mine is not None and mine["yield"]:
+                        return {"status": "yielded"}   # cut for a household request (see TEST); its caller asks again
+                    if isinstance(e, CallerGone):
+                        return {"status": "gone"}
                     return {"status": "dropped"}   # either side went away; closing both is all there is to do
                 finally:
                     conn.close()
@@ -1437,7 +1630,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
         def _stream(self, resp, chunk, length, watch, tail):
             """Copy the reply to the caller as it comes; cut it if its thinking loops (F33)."""
             whose, carry, called = getattr(self, "_tools_of", "") if resp.status == 200 else "", b"", False
-            calls_a_tool = False                       # for anyone's request, not only a person's turn (9 Dec)
+            calls_a_tool, first_call = False, ""       # for anyone's request, not only a person's turn (9 Dec)
             while chunk:
                 self.wfile.write(chunk if length is not None else b"%x\r\n%s\r\n" % (len(chunk), chunk))
                 self.wfile.flush()         # streamed replies must not sit in a buffer
@@ -1446,7 +1639,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     name = called_in(carry + chunk)
                     carry = chunk[-_CALL_CARRY:]
                     if name:
-                        calls_a_tool = True
+                        calls_a_tool, first_call = True, first_call or name
                         if whose:
                             tools[whose], called = {"tool": name, "at": time.monotonic()}, True
                 if length is not None:
@@ -1462,6 +1655,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             mine = getattr(self, "_doing", None)
             if mine is not None and mine.get("stop"):          # its connection was closed by /guard/cancel
                 return self._end_stopped(mine)
+            if mine is not None and mine.get("yield"):         # cut for a household request: no closing chunk, so
+                self.close_connection = True                   # its caller sees a dropped reply and asks again
+                return {"status": "yielded"}
             if whose and not called:   # a whole reply that calls no tool: the turn's answer
                 tools.pop(whose, None)
             if length is None:
@@ -1469,6 +1665,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             extra = {"loop_ratio": round(watch.worst, 1)} if watch is not None and watch.worst else {}
             if calls_a_tool:
                 extra["calls"] = True                  # this reply asks for a tool: a step of a turn, not its answer
+                if getattr(self, "_who", "") == WHO[TEST]:
+                    extra["tool"] = first_call
             if b'"finish_reason":"length"' in tail.replace(b" ", b""):
                 extra["cut"] = True                    # the reply ran out of room before it finished
             return {"status": resp.status, **usage(tail), **extra}
@@ -1548,7 +1746,10 @@ def main() -> int:
         windows=json.loads(os.environ.get("GUARD_LOAD") or "{}"), warm_every=warm_every,
         speaker_wait=float(os.environ.get("GUARD_SPEAKER_MAX_WAIT", str(SPEAKER_MAX_WAIT))),
         age_bump=float(os.environ.get("GUARD_AGE_BUMP", str(AGE_BUMP))),
-        state_dir=os.environ.get("GUARD_STATE", "")))
+        state_dir=os.environ.get("GUARD_STATE", ""),
+        test_agents=[n for n in (os.environ.get("GUARD_TEST_AGENTS") or "").split("|") if n.strip()],
+        test_yield=float(os.environ.get("GUARD_TEST_YIELD", str(TEST_YIELD))),
+        drop_gone=os.environ.get("GUARD_DROP_GONE", "test")))
     server.daemon_threads = True
     if warm_every > 0:
         threading.Thread(target=warm_loop, args=(server.RequestHandlerClass, warm_every), daemon=True).start()

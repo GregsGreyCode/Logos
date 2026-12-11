@@ -57,16 +57,21 @@ def _fake_eval(tmp_path, body):
 def test_testing_ground_keeps_the_saved_result(tmp_path, monkeypatch):
     tg_script = _script("logos-testing-ground")
     monkeypatch.setattr(tg_script, "REPO", tmp_path)
+    monkeypatch.setattr(tg_script, "services", lambda: {})
     (tmp_path / "results").mkdir()
     (tmp_path / "results" / "run.json").write_text("{}")
     _fake_eval(tmp_path, "print('running brain ...')\nprint('saved: results/run.json')\n")
-    assert tg_script.run_eval("cand") == tmp_path / "results" / "run.json"
+    got = tg_script.run_eval("cand")
+    assert got["path"] == tmp_path / "results" / "run.json" and got["stopped"] is None
 
 
 def test_testing_ground_cap_stops_a_silent_suite_and_its_children(tmp_path, monkeypatch):
     tg_script = _script("logos-testing-ground")
     monkeypatch.setattr(tg_script, "REPO", tmp_path)
+    monkeypatch.setattr(tg_script, "services", lambda: {})
     monkeypatch.setattr(tg_script.tg, "RUN_TIMEOUT_S", 1)
+    monkeypatch.setattr(tg_script, "POLL_S", 0.2)
+    monkeypatch.setattr(tg_script, "STOP_GRACE_S", 2)
     pid_file = tmp_path / "child.pid"
     # a suite that prints nothing for a long time, with a child of its own (the sandbox exec)
     _fake_eval(tmp_path, "import subprocess, sys, time\n"
@@ -75,7 +80,8 @@ def test_testing_ground_cap_stops_a_silent_suite_and_its_children(tmp_path, monk
                          f"open({str(pid_file)!r}, 'w').write(str(p.pid))\n"
                          "time.sleep(60)\n")
     started = time.time()
-    assert tg_script.run_eval("cand") is None
+    got = tg_script.run_eval("cand")
+    assert got["path"] is None and got["stopped"]["outcome"] == "out_of_time"
     assert time.time() - started < 15
     pid = int(pid_file.read_text())
 

@@ -31,7 +31,7 @@ import os
 import socket
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 REQUEST_TIMEOUT = 900                   # seconds: a whole reply, and the longest silence within one
 IMAGE = "maximhq/bifrost@sha256:5ec9873acaf1687556b6e4dd854b92b539d9debf87a5a683b66338648b84d3c8"
@@ -324,6 +324,12 @@ def load_windows(agents: Mapping[str, Mapping[str, Any]]) -> Dict[str, int]:
     return out
 
 
+def test_names(agents: Mapping[str, Mapping[str, Any]]) -> List[str]:
+    """What the test agents (``role: test``, the evals' bench) are called in their own instructions
+    (agent_rename.name_section): how the guard knows a request is the model test's and not the household's."""
+    return sorted({str(a.get("display_name") or a.get("name") or n) for n, a in agents.items() if a.get("role") == "test"})
+
+
 def local_server(agents: Mapping[str, Mapping[str, Any]]) -> str:
     """The one local model server the agents behind the gateway share (its ``/v1`` URL)."""
     bases = sorted({local_base_url(a) for a in agents.values()})
@@ -471,6 +477,7 @@ class ModelGateway:
         """Write the config and (re)start the container if anything changed.
         Returns True when the container was started or restarted."""
         agents = self.agents()
+        tests = test_names(agents)
         keys = {n: self.key_for(n) for n in agents}
         # An agent that has never been started has no key yet; it joins on its first `up`.
         agents = {n: a for n, a in agents.items() if keys[n]}
@@ -478,7 +485,7 @@ class ModelGateway:
             raise ValueError("no agent behind the gateway has a key yet (run scripts/logos-agent up <name> once)")
         keys_text = self._keys_text()
         image = next((str(a["image"]) for a in agents.values() if a.get("image")), "")
-        guard_url = self.guard_up(local_server(agents), image, load_windows(agents)) if image else None
+        guard_url = self.guard_up(local_server(agents), image, load_windows(agents), tests) if image else None
         built = build_config(agents, keys, paid_providers(keys_text), guard_url)
         config = json.dumps(built, indent=1, sort_keys=True)
         if self.rt.runner.run(["docker", "volume", "inspect", VOLUME]).returncode != 0:
@@ -520,7 +527,7 @@ class ModelGateway:
         self.wait()
         return True
 
-    def guard_up(self, upstream: str, image: str, windows: Mapping[str, int] = None) -> str:
+    def guard_up(self, upstream: str, image: str, windows: Mapping[str, int] = None, tests: Iterable[str] = ()) -> str:
         """Run the model guard in front of ``upstream`` and return the URL the gateway should use.
 
         The guard (:mod:`gateway.model_guard`) passes calls through, and answers at once
@@ -530,7 +537,9 @@ class ModelGateway:
         load = json.dumps(dict(windows or {}), sort_keys=True)
         # Seconds between warm-ups of the house speaker's prompt (model_guard.Warmer); "0" turns them off.
         warm = os.environ.get(WARM_ENV, "").strip()
-        stamp = hashlib.sha256((upstream + GUARD_FILE.read_text() + image + load + warm).encode()).hexdigest()[:16]
+        # The test agents' names (role: test): the guard serves their requests after the household's (model_guard.TEST).
+        tests = "|".join(sorted({" ".join(str(t).split()) for t in tests or () if str(t).strip()}))
+        stamp = hashlib.sha256((upstream + GUARD_FILE.read_text() + image + load + warm + tests).encode()).hexdigest()[:16]
         names = self.rt.run(["docker", "ps", "--filter", f"name=^{GUARD_CONTAINER}$", "--format", "{{.Names}}"],
                             check=False).split()
         label = self.rt.run(["docker", "inspect", GUARD_CONTAINER, "-f",
@@ -550,6 +559,7 @@ class ModelGateway:
                      "-e", f"GUARD_UPSTREAM={upstream.rsplit('/v1', 1)[0]}", "-e", f"GUARD_PORT={GUARD_PORT}",
                      "-e", f"GUARD_LOAD={load}",                # each model's window (model_guard.Loader)
                      *(["-e", f"GUARD_WARM_EVERY={warm}"] if warm else []),
+                     *(["-e", f"GUARD_TEST_AGENTS={tests}"] if tests else []),
                      "--entrypoint", "python3", image, "/app/model_guard.py"])
         return url
 

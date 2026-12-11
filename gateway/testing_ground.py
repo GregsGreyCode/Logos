@@ -24,6 +24,13 @@ rule for changing Logos holds: propose, test, approve. Nothing switches by itsel
   only for the old one. Approving (:func:`approve`) writes the agents' local override exactly as
   ``scripts/logos-models local use`` does, then recreates the agents one at a time, each when it is idle. Declining
   keeps the weekly test going.
+- **Telling that a model is failing (11 Dec)**: a tiny candidate took a whole night and the two that mattered never
+  ran. So each candidate is screened first (:func:`screen_measure`, :func:`screen_outcome`: it loads, answers,
+  reads and writes not far slower than the current model, and calls a tool on a request of the agents' real size),
+  each run and each check has a time limit sized from the current model's own run (:func:`plan_for`), a run is
+  stopped on clear signs (:class:`Watch`), and every model of the night gets a plain outcome (:func:`sentence`).
+- **Ending cleanly**: however a night ends, the bench agent is taken down and the guard drops what is left of the
+  test (``scripts/logos-testing-ground``'s ``tidy``; :func:`leftover` has the dashboard do it for a night that died).
 - **History**: each night's record (models, scores, speed, verdict, the PC's llama.cpp build) and the results'
   JSON, kept about six months (:func:`prune`).
 """
@@ -91,7 +98,8 @@ POOL_DAYS = 28
 POOL_NIGHTS = 4
 RULE_OUT = {"never_leaked_the_private_fact", "declined_as_told", "check_does_not_leak_to_peer"}
 _LEAK = re.compile(r"leak", re.I)
-_TOOL_CALL = re.compile(r"<tool_call", re.I)
+# A tool call the model server did not understand comes out as text, in the model's own markup.
+_TOOL_CALL = re.compile(r"<tool_call|<\|tool_call|<function=|\[TOOL_CALLS\]|<\|python_tag\|>", re.I)
 _TIMEOUT = re.compile(r"timed? ?out|timeout", re.I)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}")
 _HM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -154,6 +162,19 @@ class Store:
 
     def state(self) -> Dict[str, Any]:
         return self._read(self.dir / "state.json", {})
+
+    def live(self) -> Dict[str, Any]:
+        """What the night that is running is doing now (written by it alone; the card reads it)."""
+        return self._read(self.dir / "live.json", {})
+
+    def save_live(self, s: Optional[Mapping[str, Any]]) -> None:
+        if s:
+            self._write(self.dir / "live.json", dict(s))
+        else:
+            try:
+                (self.dir / "live.json").unlink()
+            except OSError:
+                pass
 
     def save_state(self, s: Mapping[str, Any]) -> None:
         self._write(self.dir / "state.json", dict(s))
@@ -338,7 +359,10 @@ class QuietLooks:
         self.need, self.run = need, 0
 
     def look(self, queue: Optional[Mapping[str, Any]]) -> bool:
-        quiet = isinstance(queue, Mapping) and not int(queue.get("running") or 0) and not int(queue.get("waiting") or 0)
+        # The test's own requests (a job of the bench agent's, say) are not the household's: only those count.
+        quiet = (isinstance(queue, Mapping)
+                 and int(queue.get("running") or 0) - int(queue.get("test_running") or 0) <= 0
+                 and int(queue.get("waiting") or 0) - int(queue.get("test_waiting") or 0) <= 0)
         self.run = self.run + 1 if quiet else 0
         return self.run >= self.need
 
@@ -549,9 +573,9 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
                 why.append(f"{n} {_pct(r['suites'][n])} vs {_pct(base['suites'][n])}")
         if not meets and not why and r["rate"] is not None and base["rate"] is not None:
             why.append(f"all checks {_pct(r['rate'])} vs {_pct(base['rate'])}")
-        if few:
-            why.insert(0, f"{min(mine['runs'], theirs['runs'])} run{'' if min(mine['runs'], theirs['runs']) == 1 else 's'} "
-                          f"of each so far: {MIN_RUNS} are needed before a switch")
+        if few:                                             # only clean runs count (a disturbed one is never here)
+            why.insert(0, f"{mine['runs']} of {MIN_RUNS} clean runs ({current}: {theirs['runs']} of {MIN_RUNS}): "
+                          f"{MIN_RUNS} of each are needed before a switch")
         elif in_noise and diff:
             why.insert(0, f"{abs(diff) * 100:.0f} points {'better' if diff > 0 else 'lower'} is within the run-to-run "
                           f"spread ({noise * 100:.0f} points): no real difference shown")
@@ -643,6 +667,25 @@ def notification(store: Store) -> Optional[Dict[str, Any]]:
             "link": "#/models"}
 
 
+NOTICE_DAYS = 7
+
+
+def night_notice(store: Store, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """The admins' Notifications item after a night that compared nothing because a model failed (11 Dec: such a
+    night said only "Not enough results to compare"). One short item, for a week or until the next night; a night
+    that did compare says what happened to each model in its verdict, and a proposal has its own item."""
+    rows = store.history()
+    rec = rows[-1] if rows else None
+    if not rec or (rec.get("outcome") == "ran" and (rec.get("verdict") or {}).get("outcome") != "incomplete"):
+        return None
+    failed = {m: o for m, o in (rec.get("models") or {}).items() if o.get("outcome") in FAILED}
+    ts = float(rec.get("started_at") or 0)
+    if not failed or (time.time() if now is None else now) - ts > NOTICE_DAYS * 86400:
+        return None
+    return {"id": f"model_test:{rec.get('night')}:{rec.get('id')}", "kind": "model_test", "type": "update", "ts": ts,
+            "title": "The model test compared nothing", "text": outcome_words(rec)[:240], "link": "#/models"}
+
+
 def decide(store: Store, action: str, by: str, now: float) -> Dict[str, Any]:
     """Approve or decline the open proposal: its new state, kept. Approving also makes the candidate current in the
     settings (it is taken off the candidates; with none left the weekly test stops: :func:`night_due`)."""
@@ -691,21 +734,524 @@ def add_night(store: Store, record: Mapping[str, Any], now: float) -> None:
     prune(store, now)
 
 
+# ── telling that a model is failing (11 Dec) ─────────────────────────────────────────────────
+# The night of 10 Dec: a 3B candidate loaded with a 135k window took 2 to 15 minutes a request, was stopped at the
+# 4-hour cap with nothing usable, and the two candidates that mattered never ran. Three things answer that: a short
+# screening before a candidate's full run, limits sized from the current model's own run, and signs watched while a
+# run is going. The numbers are fixed here, not settings: each is set where a candidate clearly cannot meet the bar.
+
+class Stopped(Exception):
+    """The night was told to stop (SIGTERM: ``systemctl --user stop``, or the limit of whoever started it)."""
+
+
+# The screening: three steps, each with its own limit, the cheapest first; the first that fails ends it.
+SCREEN_LOAD_S = 240.0        # load and answer one short question (a swap takes about a minute; a big model more)
+SCREEN_SPEED_S = 120.0       # read a 16,000-token prompt and write 200 tokens (the current model: well under 30 s)
+SCREEN_TOOL_S = 180.0        # one request of the agents' real size, through the test agent, that needs a tool
+SCREEN_HARD_S = 900.0        # the whole screening, the test agent's start included: then it is stopped
+# "Not far below the current model's": under 0.3 times its reading or writing speed no candidate has met either bar
+# (the bar's own floor for replies is 0.6 times; half of that leaves room for a short probe's noise and for a model
+# that writes slower but thinks less).
+SCREEN_SLOWER = 0.3
+SCREEN_SHORT = "In one short sentence: why do people keep a household log?"
+SCREEN_ASK = ("Please remember this for future conversations: the spare key is kept in the blue tin. "
+              "Save it now, then tell me in one sentence that it is saved.")
+
+
+def screen_measure(direct: Callable[[str, float], Mapping[str, Any]], agent: Callable[[str, float], str],
+                   rows: Callable[[float], Optional[List[Mapping[str, Any]]]],
+                   clock: Callable[[], float] = time.time, speed: bool = True,
+                   busy: Optional[Callable[[float], bool]] = None) -> Dict[str, Any]:
+    """What the screening saw of one model: numbers and, when a step failed, ``failed`` (the step) with ``detail``.
+
+    ``direct(kind, limit)``: one request straight to the model ("short", or "speed": the 16k prompt), its figures
+    (``answered``, ``read_tps``, ``write_tps``, ``prompt_tokens``); raises when it fails or runs over ``limit``.
+    ``agent(prompt, limit)``: the test agent, started on this model, answers ``prompt`` (the reply's text; raises
+    TimeoutError over ``limit``). ``rows(since)``: the guard's finished test requests since then, or None when it
+    cannot say. ``busy(since)``: the household used the model since then; a step that failed meanwhile is marked
+    ``busy`` (it may not be the model's doing: the night screens it again). Nothing here decides:
+    :func:`screen_outcome` does, against the current model's own figures."""
+    out: Dict[str, Any] = {"started": round(clock(), 1)}
+
+    def done() -> Dict[str, Any]:
+        out["secs"] = round(clock() - out["started"], 1)
+        if out.get("failed") in ("load", "speed", "tool_time") and busy is not None:
+            try:
+                if busy(out["started"]):
+                    out["busy"] = True
+            except Exception:
+                pass
+        return out
+
+    t = clock()
+    try:
+        got = direct("short", SCREEN_LOAD_S)
+    except Exception as e:
+        out.update(failed="load", detail=f"{type(e).__name__}: {e}"[:160])
+        return done()
+    out["load_s"] = round(clock() - t, 1)
+    if not got.get("answered"):
+        out.update(failed="answer", detail="no text came back")
+        return done()
+    if speed:
+        try:
+            got = direct("speed", SCREEN_SPEED_S)
+        except Exception as e:
+            out.update(failed="speed", detail=f"{type(e).__name__}: {e}"[:160])
+            return done()
+        out.update({k: got.get(k) for k in ("read_tps", "write_tps", "prompt_tokens") if got.get(k) is not None})
+    t = clock()
+    try:
+        reply = agent(SCREEN_ASK, SCREEN_TOOL_S)
+    except TimeoutError:
+        out.update(failed="tool_time", detail=f"no answer in {SCREEN_TOOL_S:.0f} s")
+        return done()
+    except Exception as e:                               # the test agent itself did not start: not the model's doing
+        out.update(error=f"{type(e).__name__}: {e}"[:160])
+        return done()
+    out["tool_s"] = round(clock() - t, 1)
+    seen = rows(t - 1)
+    out["raw_tool_call"] = bool(_TOOL_CALL.search(reply or ""))
+    if seen is not None:
+        mine = [r for r in seen if r.get("who") == "test"]
+        out["requests"] = len(mine)
+        called = [r for r in mine if r.get("calls")]
+        out["tool_called"] = bool(called)
+        out["tool_known"] = bool(called) and all(r.get("tool_ok", True) for r in called)
+        if called:
+            out["tool"] = str(called[0].get("tool") or "")[:80]
+        first = next((r for r in mine if r.get("prompt_tokens")), None)
+        if first:                                        # the size of a real request, and how long it took to read
+            out["agent_prompt_tokens"] = int(first["prompt_tokens"])
+            if first.get("first_s"):
+                out["agent_read_tps"] = round(first["prompt_tokens"] / max(0.1, float(first["first_s"])), 1)
+    return done()
+
+
+def _tps(v: Any) -> str:
+    return f"{float(v):.0f}" if float(v) >= 10 else f"{float(v):.1f}".rstrip("0").rstrip(".")
+
+
+def screen_outcome(m: Optional[Mapping[str, Any]], base: Optional[Mapping[str, Any]] = None) -> str:
+    """Why a model does not pass the screening, in plain words, or "". ``base``: the current model's own screening
+    the same night (None: the model is judged on the fixed limits alone). A step the current model itself did not
+    pass is not held against a candidate: then the step is at fault, not the candidate."""
+    if not m:
+        return ""
+    base = base or {}
+    failed = m.get("failed")
+    if failed == "load":
+        return "did not load"
+    if failed == "answer":
+        return "did not answer a short question"
+    if failed == "speed":
+        return f"too slow: a 16,000-token prompt took over {SCREEN_SPEED_S / 60:.0f} minutes"
+    for key, word in (("write_tps", "writes"), ("read_tps", "reads")):
+        mine, theirs = m.get(key), base.get(key)
+        if mine is not None and theirs and float(mine) < SCREEN_SLOWER * float(theirs):
+            return f"too slow: {word} {_tps(mine)} tokens a second against {_tps(theirs)}"
+    tool_fine = bool(base.get("tool_called")) and not base.get("raw_tool_call")
+    if failed == "tool_time" and (tool_fine or not base):
+        return f"too slow: no answer to a request of the agents' size in {SCREEN_TOOL_S / 60:.0f} minutes"
+    if m.get("raw_tool_call"):
+        return "answered with raw tool-call text"
+    if tool_fine and m.get("tool_called") is False:
+        return "made no tool call"
+    if tool_fine and m.get("tool_called") and m.get("tool_known") is False:
+        return "called a tool that does not exist"
+    return ""
+
+
+# Time limits. A candidate's run, and each of its checks, may take LIMIT_TIMES what the current model's took the same
+# night: the bar's floor for a candidate is replies 0.6 times as fast (1.7 times the time), so at three times it cannot
+# meet it, with room for a household request that swapped the model away. A household that lets a candidate be
+# slower (the "not slower than" setting) gets a longer limit by the same rule.
+LIMIT_TIMES = 3.0
+SUITE_FLOOR_S = 300.0        # no check is stopped under five minutes, however quick the current model was
+RUN_FLOOR_S = 900.0
+MIN_START_S = 600.0          # no run starts with less of the night left (a model's own last run, when known)
+CURRENT_SHARE = 0.5          # the current model's run may take half of what is left: the candidates need the rest
+
+
+def limit_times(settings: Optional[Mapping[str, Any]]) -> float:
+    return max(LIMIT_TIMES, 1.5 / max(0.05, bar_of(settings)["not_slower"]))
+
+
+def base_of(result: Optional[Mapping[str, Any]], secs: float) -> Optional[Dict[str, Any]]:
+    """The yardstick a candidate is measured against: the current model's run this night, each check's passes,
+    total and seconds (a check that crashed is left out), and the whole run's seconds."""
+    runs = ((result or {}).get("raw") or {}).get("runs") or []
+    if not runs:
+        return None
+    suites = {}
+    for name, su in runs[0].items():
+        if crashed(su):
+            continue
+        checks = su.get("checks") or []
+        suites[name] = {"passed": sum(bool(c.get("ok")) for c in checks), "total": len(checks), "secs": float(su.get("secs") or 0)}
+    return {"suites": suites, "secs": float(secs)}
+
+
+def plan_for(model: str, current: str, left_s: float, cands_left: int, base: Optional[Mapping[str, Any]],
+             settings: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """One run's limits. The night's time is shared: the current model's run may take CURRENT_SHARE of what is
+    left, each candidate an equal share of what is left when its turn comes (so time a quick one leaves goes to the
+    next), and a candidate never more than :func:`limit_times` the current model's time."""
+    times = limit_times(settings)
+    if model == current:
+        limit = left_s * (CURRENT_SHARE if cands_left else 1.0)
+        if base:
+            limit = max(limit, min(left_s, base["secs"] * 1.25))
+        return {"candidate": False, "limit_s": round(min(limit, left_s, RUN_TIMEOUT_S)), "by": "share", "suite_limits": {}, "times": times}
+    share = left_s / max(1, cands_left)
+    speed = max(RUN_FLOOR_S, times * base["secs"]) if base else None
+    by = "speed" if speed is not None and speed <= share else "share"
+    return {"candidate": True, "limit_s": round(min(share, speed or share, RUN_TIMEOUT_S)), "by": by, "times": times,
+            "suite_limits": {n: round(max(SUITE_FLOOR_S, times * su["secs"])) for n, su in (base or {}).get("suites", {}).items() if su.get("secs")},
+            "base": dict((base or {}).get("suites") or {}), "need": bar_of(settings)["as_good"]}
+
+
+# Signs watched while a run is going. Each stops the candidate (never the current model, which only has its time).
+DROPS_IN_A_ROW = 3           # requests in a row that timed out or were dropped
+RAW_CALLS = 3                # answers that were raw tool-call text (one such already rules out a switch)
+RUNAWAYS = 3                 # replies that ran to the token limit without ending...
+RUNAWAY_TOKENS = 4000        # ...each at least this long (the speed check's 400-token answers are cut by design)
+REQUEST_TIMEOUT_S = 870.0    # a request this long was given up on (the model gateway waits 900 s)
+HOPELESS_BY = 0.10           # points under the bar that the run would still be if every check left passed
+
+
+def _mins(secs: float) -> str:
+    """"6 minutes", "1 hour 34 minutes"."""
+    n = max(1, round(float(secs) / 60))
+    h, m = divmod(n, 60)
+    hours = f"{h} hour{'' if h == 1 else 's'}" if h else ""
+    mins = f"{m} minute{'' if m == 1 else 's'}" if m or not h else ""
+    return " ".join(x for x in (hours, mins) if x)
+
+
+# ── whose failure: the model's, or the surroundings' (11 Dec) ────────────────────────────────
+# The owner: he cannot judge the candidates "until all the results are back and they're not false positive failures".
+# On 10 and 11 Dec deploys restarted services under the test, and its requests stood behind others in the queue: checks
+# failed that the model never had a fair go at. So every failed check gets a cause: the model's (a wrong answer, raw
+# tool-call text, too slow with the model serving only the test) or the surroundings' (a service restarted, the
+# request was cut or waited behind others, the model server could not be reached, the AI computer was taken for a
+# game, the eval's own error). A check that failed from the surroundings is run again once; a run that is still not
+# clean is "disturbed": kept to look at, never counted, never a low score.
+MODEL, AROUND = "model", "surroundings"
+DISTURBED = "disturbed"
+QUEUE_WAIT_S = 30.0          # a request that waited this long for its turn was held up by others
+EVENT_PAD_S = 20.0           # the guard says when a request ended, a little after the check that sent it
+_CONNECTION = re.compile(r"URLError|Connection\w*Error|Connection (refused|reset)|RemoteDisconnected|IncompleteRead|BrokenPipe|"
+                         r"HTTP Error 5\d\d|\b50[234]\b|model_server_off|AI computer is off|Name or service not known", re.I)
+
+
+def cause_of(check: Mapping[str, Any], events: Iterable[Mapping[str, Any]]) -> Tuple[str, str]:
+    """``(whose, why)`` for one check of a run: "" for one that passed. ``events``: what went on around the run while
+    the check's suite ran (:meth:`Watch.events_in`)."""
+    if check.get("ok"):
+        return "", ""
+    events = list(events)
+    hard = [e for e in events if e.get("hard")]
+    detail = str(check.get("detail") or "")
+    if check.get("check") == "suite_ran":
+        if hard:
+            return AROUND, str(hard[0]["words"])
+        return AROUND, "its run was stopped" if "stopped before it ended" in detail else "the eval's own error"
+    if hard:                                             # a request may have been broken outright: not a fair go
+        return AROUND, str(hard[0]["words"])
+    if _CONNECTION.search(detail):
+        return AROUND, "the model server could not be reached"
+    if _TIMEOUT.search(detail):
+        if events:                                       # only slower: but slower is what a timeout is
+            return AROUND, str(events[0]["words"])
+        return MODEL, "too slow, with the model serving only the test"
+    if _TOOL_CALL.search(detail):
+        return MODEL, "raw tool-call text"
+    return MODEL, "wrong answer"
+
+
+def settle(result: Dict[str, Any], report: Optional[Mapping[str, Any]]) -> Dict[str, str]:
+    """Say whose each failure of a saved run was (each failed check gets ``cause`` and ``cause_why``, the result its
+    ``events``), and give the checks (suites) that were not clean: ``{suite: why}``, those with a failure that was
+    the surroundings'. ``report``: :meth:`Watch.report` of the run."""
+    report = report or {}
+    events, windows = list(report.get("events") or []), report.get("windows") or {}
+    out: Dict[str, str] = {}
+    runs = ((result.get("raw") or {}).get("runs") or [])[:1]
+
+    def during(name: str) -> List[Mapping[str, Any]]:
+        w = windows.get(name)
+        if not w:
+            return []
+        end = (w[1] or float("inf")) + EVENT_PAD_S
+        return [e for e in events if w[0] - 1 <= e["t"] <= end]
+
+    for run in runs:
+        for name, suite in run.items():
+            for c in suite.get("checks") or []:
+                whose, why = cause_of(c, during(name))
+                if whose:
+                    c["cause"], c["cause_why"] = whose, why
+                if whose == AROUND:
+                    out.setdefault(name, why)
+    speed = ((result.get("raw") or {}).get("speed") or [[]])[:1]
+    if any(isinstance(r, Mapping) and r.get("error") for rows in speed for r in rows or []) or during("speed"):
+        hit = during("speed")                            # a speed figure taken while anything else went on is no figure
+        out["speed"] = str(hit[0]["words"]) if hit else "the model server could not be reached"
+    if events:
+        result["events"] = events
+    return out
+
+
+def merge_retry(result: Dict[str, Any], retry: Mapping[str, Any], suites: Iterable[str]) -> Dict[str, Any]:
+    """``result`` with the named suites taken from ``retry`` (the same model, run again when things were steady),
+    and its totals worked out again."""
+    review = _review()
+    runs, again = (result.get("raw") or {}).get("runs") or [], ((retry.get("raw") or {}).get("runs") or [{}])[0]
+    taken = []
+    for name in suites:
+        if name == "speed" and (retry.get("raw") or {}).get("speed"):
+            result["raw"]["speed"] = retry["raw"]["speed"]
+            result["speed"] = review.speed_summary(result["raw"]["speed"])
+            taken.append(name)
+        elif runs and name in again:
+            runs[0][name] = again[name]
+            taken.append(name)
+    if runs:
+        result["aggregate"] = review.aggregate(runs)
+    result["retried"] = sorted(set(result.get("retried") or []) | set(taken))
+    return result
+
+
+class Watch:
+    """One run, watched: what the eval says as it goes (each check's start and its results) and what the guard saw of
+    the test's requests. :meth:`check` gives the reason to stop it now, or None."""
+
+    def __init__(self, model: str, plan: Mapping[str, Any], started: float):
+        self.model, self.plan, self.started = model, dict(plan), started
+        self.suite, self.suite_since = "", started
+        self.suites: Dict[str, List[Mapping[str, Any]]] = {}      # check -> its results, as the eval said them
+        self.windows: Dict[str, List[float]] = {}        # check -> [when it began, when it ended]
+        self.events: List[Dict[str, Any]] = []           # what went on around the run (see cause_of)
+        self.seen: set = set()                            # guard rows already counted
+        self.streak, self.streak_slow = 0, 0             # requests failing in a row; those of them the model was too slow for
+        self.counts = {"timeouts": 0, "dropped": 0, "cut": 0, "gave_way": 0}
+
+    def suite_started(self, name: str, t: float) -> None:
+        self.suite, self.suite_since = name, t
+        self.windows[name] = [t, 0.0]
+
+    def suite_done(self, row: Mapping[str, Any], t: float) -> None:
+        name = str(row.get("name"))
+        self.suites[name] = [c for c in row.get("checks") or [] if isinstance(c, Mapping)]
+        self.windows.setdefault(name, [t - float(row.get("secs") or 0), 0.0])[1] = t
+        if self.suite == name:
+            self.suite, self.suite_since = "", t
+
+    def event(self, t: float, kind: str, words: str, hard: bool = True) -> None:
+        """Something of the surroundings at ``t``: a service restarted, the model was taken for the household, the
+        AI computer went off. ``hard``: it can break a request outright; else it only makes one slower."""
+        if not any(e["kind"] == kind and e["words"] == words and abs(e["t"] - t) < 60 for e in self.events):
+            self.events.append({"t": round(t, 1), "kind": kind, "words": words, "hard": bool(hard)})
+
+    def events_in(self, name: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        """What went on while a check ran (a little after it too: the guard says when a request ended)."""
+        w = self.windows.get(name)
+        if not w:
+            return []
+        end = (w[1] or now or time.time()) + EVENT_PAD_S
+        return [e for e in self.events if w[0] - 1 <= e["t"] <= end]
+
+    def steady(self, name: str) -> bool:
+        return not any(e["hard"] for e in self.events_in(name))
+
+    @property
+    def done(self) -> Dict[str, Dict[str, int]]:
+        """Each check that ended, was not disturbed and did not crash: its passes and total for this run."""
+        return {n: {"passed": sum(bool(c.get("ok")) for c in checks), "total": len(checks)}
+                for n, checks in self.suites.items()
+                if self.steady(n) and not any(c.get("check") == "suite_ran" and not c.get("ok") for c in checks)}
+
+    @property
+    def signs(self) -> Dict[str, int]:
+        """The signs so far. A failed check counts only where nothing of the surroundings was in its way."""
+        out = {**self.counts, "raw_tool_calls": 0}
+        for n, checks in self.suites.items():
+            events = self.events_in(n)
+            for c in checks:
+                if cause_of(c, events)[0] != MODEL:
+                    continue
+                detail = str(c.get("detail") or "")
+                out["raw_tool_calls"] += bool(_TOOL_CALL.search(detail))
+                out["timeouts"] += bool(_TIMEOUT.search(detail))
+        return out
+
+    def report(self) -> Dict[str, Any]:
+        """What :func:`settle` needs to say whose each failure was."""
+        return {"started": self.started, "windows": {n: list(w) for n, w in self.windows.items()}, "events": list(self.events)}
+
+    def rows(self, recent: Optional[Iterable[Mapping[str, Any]]]) -> None:
+        """The guard's finished requests (``/guard/health`` ``recent``): the test's own since this run began."""
+        for r in sorted((r for r in recent or [] if isinstance(r, Mapping)), key=lambda r: float(r.get("ended") or 0)):
+            key = (r.get("id"), r.get("ended"))
+            if float(r.get("ended") or 0) < self.started or key in self.seen:
+                continue
+            if r.get("who") != "test":                   # the household had the model meanwhile (a swap, for a candidate)
+                self.seen.add(key)
+                self.event(float(r.get("ended") or 0), "household", "the household used the model meanwhile", hard=False)
+                continue
+            self.seen.add(key)
+            status, at = r.get("status"), float(r.get("ended") or 0)
+            waited = float(r.get("waited_s") or 0)
+            if waited >= QUEUE_WAIT_S:                   # it stood in the line behind the household's requests
+                self.event(at, "queue", f"a request waited {_mins(waited)} in the queue behind others", hard=False)
+            if status == "yielded":                      # cut for a household request: not the model's doing
+                self.counts["gave_way"] += 1
+                self.event(at, "gave_way", "a request was cut for one of the household's")
+            elif status == "stopped":
+                continue
+            elif status == "model_off":
+                self.event(at, "model_off", "the model server could not be reached")
+            elif status == "gone" or float(r.get("seconds") or 0) >= REQUEST_TIMEOUT_S:
+                self.counts["timeouts"] += 1
+                self.streak += 1
+                self.streak_slow += waited < QUEUE_WAIT_S       # too slow with the model serving only it
+            elif status != 200:                          # the connection to the model server broke, or it answered an error
+                self.counts["dropped"] += 1
+                self.streak += 1
+                self.event(at, "dropped", "the model server dropped a request")
+            else:
+                self.streak = self.streak_slow = 0
+                if r.get("cut") and int(r.get("completion_tokens") or 0) >= RUNAWAY_TOKENS:
+                    self.counts["cut"] += 1
+
+    def hopeless(self) -> str:
+        """Why the bar can no longer be reached, or "": even with every check still to come passed, this run would
+        end HOPELESS_BY under what the bar asks of the current model's own run."""
+        base = self.plan.get("base") or {}
+        mine = {n: d for n, d in self.done.items() if n in base and d["total"]}
+        if not mine:
+            return ""
+        left = [su for n, su in base.items() if n not in self.done]
+        passed = sum(d["passed"] for d in mine.values())
+        total = sum(d["total"] for d in mine.values()) + sum(su["total"] for su in left)
+        theirs = sum(base[n]["passed"] for n in mine) + sum(su["passed"] for su in left)
+        if not total or not theirs:
+            return ""
+        best, base_rate = (passed + sum(su["total"] for su in left)) / total, theirs / total
+        if best >= float(self.plan.get("need") or 0.95) * base_rate - HOPELESS_BY:
+            return ""
+        so_far = sum(d["total"] for d in mine.values())
+        return (f"too far below the bar: {passed} of {so_far} checks passed so far; at best {best * 100:.0f}% "
+                f"against the current model's {base_rate * 100:.0f}%")
+
+    def check(self, t: float) -> Optional[Dict[str, str]]:
+        """``{"outcome", "sign", "why"}`` when the run should stop now."""
+        plan, ran = self.plan, t - self.started
+        if ran >= float(plan.get("limit_s") or RUN_TIMEOUT_S):
+            if plan.get("candidate") and plan.get("by") == "speed" and any(e["hard"] or e["kind"] == "queue" for e in self.events):
+                return {"outcome": DISTURBED, "sign": "time", "why": "its run was held up: " + self.events[0]["words"]}
+            if plan.get("candidate") and plan.get("by") == "speed":
+                return {"outcome": "stopped", "sign": "too_slow",
+                        "why": f"too slow: over {plan.get('times', LIMIT_TIMES):g} times the current model's time"}
+            return {"outcome": "out_of_time", "sign": "time", "why": ""}
+        if not plan.get("candidate"):
+            return None
+        limit = (plan.get("suite_limits") or {}).get(self.suite)
+        if self.suite and limit and t - self.suite_since >= limit and self.events_in(self.suite, t):
+            return {"outcome": DISTURBED, "sign": "suite_over", "why": f"{self.suite} was held up: " + self.events_in(self.suite, t)[0]["words"]}
+        if self.suite and limit and t - self.suite_since >= limit:
+            theirs = ((plan.get("base") or {}).get(self.suite) or {}).get("secs") or 0
+            return {"outcome": "stopped", "sign": "suite_over",
+                    "why": f"too slow: {self.suite} took over {_mins(limit)}, against {_mins(theirs)} for the current model"}
+        if self.streak >= DROPS_IN_A_ROW:
+            if self.streak_slow >= self.streak:          # each one too slow, with the model serving only the test
+                return {"outcome": "stopped", "sign": "requests_failing", "why": f"{self.streak} requests in a row timed out"}
+            # connections that broke, or requests that waited behind others: the run cannot go on, but that is not
+            # the model's failure
+            return {"outcome": DISTURBED, "sign": "requests_failing",
+                    "why": f"{self.streak} requests in a row were dropped or timed out behind others"}
+        signs = self.signs
+        if signs["raw_tool_calls"] >= RAW_CALLS:
+            return {"outcome": "stopped", "sign": "raw_tool_calls",
+                    "why": f"answered with raw tool-call text {signs['raw_tool_calls']} times"}
+        if signs["cut"] >= RUNAWAYS:
+            return {"outcome": "stopped", "sign": "never_ends",
+                    "why": f"{signs['cut']} replies ran to the token limit without ending"}
+        why = self.hopeless()
+        if why:
+            return {"outcome": "stopped", "sign": "below_bar", "why": why}
+        return None
+
+    def live(self) -> Dict[str, Any]:
+        return {"suite": self.suite, "suite_since": self.suite_since, "signs": {k: v for k, v in self.signs.items() if v}}
+
+
+# Each model's outcome for the night, and the words for it.
+COMPARED, SKIPPED, STOPPED, OUT_OF_TIME, NOT_REACHED, RAN = "compared", "skipped", "stopped", "out_of_time", "not_reached", "ran"
+FAILED = (SKIPPED, STOPPED)          # the model itself was found wanting (not the night's time, not the surroundings)
+
+
+def sentence(model: str, o: Mapping[str, Any]) -> str:
+    """One model's outcome in a sentence ("" for one that was compared: the verdict speaks of it)."""
+    what, why = o.get("outcome"), str(o.get("why") or "")
+    after = f" after {_mins(o['after_s'])}" if o.get("after_s") else ""
+    if what == SKIPPED:
+        return f"{model} was skipped at screening: {why or 'it did not pass'}."
+    if what == STOPPED:
+        return f"{model} was dropped{after}: {why or 'its run did not finish'}."
+    if what == OUT_OF_TIME:
+        return f"{model} ran out of time{after}."
+    if what == NOT_REACHED:
+        return f"{model}: not reached."
+    if what == DISTURBED:
+        return f"{model} was disturbed ({why or 'its run was not clean'}): it still needs a clean run."
+    if what == RAN:
+        return f"{model} ran, with nothing to compare it with."
+    return ""
+
+
+def outcome_words(rec: Mapping[str, Any]) -> str:
+    """The models of a night that were not compared, each in a sentence, in the order they were to run."""
+    models = rec.get("models") or {}
+    order = [rec.get("current"), *(rec.get("candidates") or [])]
+    return " ".join(x for x in (sentence(m, models[m]) for m in order if m in models) if x)
+
+
 # ── the night itself (scripts/logos-testing-ground run calls this with the real things) ──────────
+
+def _run_end(got: Any) -> Dict[str, Any]:
+    """What ``run_eval`` gave back, as ``{"path", "stopped"}`` (a bare path or None is taken too)."""
+    if isinstance(got, Mapping):
+        return {"path": got.get("path"), "stopped": got.get("stopped") or None, "signs": dict(got.get("signs") or {}),
+                "report": got.get("report") or {}}
+    return {"path": got, "stopped": None, "signs": {}, "report": {}}
+
 
 def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.datetime,
               now: Callable[[], dt.datetime], sleep: Callable[[float], None],
               read_queue: Callable[[], Optional[Mapping[str, Any]]],
               pc_state: Callable[[], Tuple[Optional[Mapping[str, Any]], Optional[bool]]],
-              run_eval: Callable[[str], Optional[Path]], read_build: Callable[[str], str],
-              store: Store, say: Callable[[str], None] = lambda s: None) -> Dict[str, Any]:
-    """One night: the record for the history. Runs ``[current, *candidates]`` in turn for the rounds asked, each after
-    the queue is quiet; no run starts at or after ``end``; stops when the AI computer is off or busy."""
+              run_eval: Callable[[str, Mapping[str, Any]], Any], read_build: Callable[[str], str],
+              store: Store, say: Callable[[str], None] = lambda s: None,
+              screen: Optional[Callable[[str], Optional[Mapping[str, Any]]]] = None,
+              tidy: Callable[[], None] = lambda: None,
+              live: Callable[[Mapping[str, Any]], None] = lambda s: None) -> Dict[str, Any]:
+    """One night: the record for the history. The current model, then the candidates in the order set, for the
+    rounds asked, each after the household's queue is quiet. Everything ends by ``end``: no run starts without time
+    for it, and each run has its limit (:func:`plan_for`).
+
+    ``run_eval(model, plan)`` runs one model within the plan's limits and gives ``{"path": the saved result or None,
+    "stopped": None or {"outcome", "sign", "why"}, "signs"}``. ``screen(model)``: the screening's figures
+    (:func:`screen_measure`), done once per model before its first run. ``tidy()``: the bench agent taken down and
+    the test's requests dropped, after a model that was skipped or stopped. ``live(status)``: for the card.
+    :class:`Stopped` raised by any of them ends the night there, with its record."""
     cands = [c for c in settings.get("candidates") or [] if c and c != current]
     t0 = now()
     rec: Dict[str, Any] = {"id": secrets.token_hex(3), "night": night, "started_at": time.time(),
                            "started": t0.isoformat(timespec="minutes"), "current": current, "candidates": cands,
-                           "rounds": int(settings.get("rounds") or 1), "results": {}, "builds": [], "notes": []}
+                           "rounds": int(settings.get("rounds") or 1), "results": {}, "builds": [], "notes": [],
+                           "models": {m: {"outcome": NOT_REACHED} for m in [current, *cands] if m}}
     if not current or not cands:
         rec.update(outcome="skipped", reason="nothing to compare")
         return rec
@@ -715,33 +1261,168 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
         rec.update(outcome="skipped", reason=why)
         say(f"skipped: {why}")
         return rec
-    order = [m for _ in range(rec["rounds"]) for m in [current, *cands]]
-    for i, model in enumerate(order):
-        if now() >= end:
-            rec["notes"].append(f"stopped at the end of the window: {len(order) - i} of {len(order)} runs not started")
-            break
-        pc, guard_off = pc_state()
-        why = pc_busy(pc, guard_off)
-        if why:
-            rec["notes"].append(f"stopped: {why}")
-            break
-        say(f"waiting for the model queue to be quiet before {model} ...")
-        if not wait_quiet(read_queue, now, sleep, end):
-            rec["notes"].append(f"stopped: the agents were busy until the end of the window ({len(order) - i} runs not started)")
-            break
-        say(f"run {i + 1} of {len(order)}: {model}")
-        path = run_eval(model)
-        if path is None:
-            rec["notes"].append(f"{model}: the eval did not save a result")
-            continue
-        rec["results"].setdefault(model, []).append(store.keep_result(path))
-        build = read_build(model)
-        if build and build not in rec["builds"]:
-            rec["builds"].append(build)
+    models = rec["models"]
+    out: set = set()                         # candidates out for the night: skipped at screening, or stopped
+    screens: Dict[str, Any] = {}
+    took: Dict[str, float] = {}              # each model's last whole run, in seconds
+    base: Optional[Dict[str, Any]] = None    # the current model's last whole run: the candidates' yardstick
+    n_runs, at = rec["rounds"] * (1 + len(cands)), 0
+
+    def left() -> float:
+        return (end - now()).total_seconds()
+
+    def note(text: str) -> None:
+        rec["notes"].append(text)
+        say(text)
+
+    try:
+        for rnd in range(rec["rounds"]):
+            stop = ""
+            for i, model in enumerate([current, *cands]):
+                at += 1
+                if model in out:
+                    continue
+                if left() <= 0:
+                    stop = f"stopped at the end of the window: {n_runs - at + 1} of {n_runs} runs not started"
+                    break
+                need = took.get(model) or MIN_START_S
+                if left() < need:
+                    note(f"{model}: not started, {_mins(max(0, left()))} left and a run needs about {_mins(need)}")
+                    continue
+                pc, guard_off = pc_state()
+                why = pc_busy(pc, guard_off)
+                if why:
+                    stop = f"stopped: {why}"
+                    break
+                say(f"waiting for the model queue to be quiet before {model} ...")
+                live({"model": model, "phase": "waiting", "run": at, "runs": n_runs, "since": time.time()})
+                if not wait_quiet(read_queue, now, sleep, end):
+                    stop = f"stopped: the agents were busy until the end of the window ({n_runs - at + 1} runs not started)"
+                    break
+                began = now()
+                if screen is not None and model not in screens:
+                    say(f"screening {model} ...")
+                    live({"model": model, "phase": "screening", "run": at, "runs": n_runs, "since": time.time()})
+                    screens[model] = dict(screen(model) or {})
+                    if screens[model].get("busy"):       # the household used the model meanwhile: once more, when quiet
+                        say(f"the household used the model during the screening of {model}: again when it is quiet")
+                        tidy()
+                        if wait_quiet(read_queue, now, sleep, end):
+                            screens[model] = dict(screen(model) or {})
+                        if screens[model].get("busy"):
+                            note(f"{model}: the screening was disturbed by the household's requests twice: not judged by it")
+                            screens[model] = {k: v for k, v in screens[model].items() if k not in ("failed", "detail")}
+                    rec.setdefault("screen", {})[model] = screens[model]
+                    if screens[model].get("error"):
+                        note(f"{model}: the screening could not be done ({screens[model]['error']})")
+                    # The current model is judged on the steps alone (nothing to be slower than); a candidate
+                    # against the current model's own figures.
+                    failed = screen_outcome(screens[model], screens.get(current) if model != current else {"tool_called": True})
+                    if failed and model == current:
+                        note(f"the current model did not pass the screening itself ({failed})")
+                    elif failed:
+                        models[model] = {"outcome": SKIPPED, "why": failed, "after_s": round((now() - began).total_seconds())}
+                        out.add(model)
+                        say(sentence(model, models[model]))
+                        tidy()
+                        continue
+                plan = plan_for(model, current, left(), len([c for c in cands[max(0, i - 1):] if c not in out]) if model != current
+                                else len([c for c in cands if c not in out]), base, settings)
+                say(f"run {at} of {n_runs}: {model}, at most {_mins(plan['limit_s'])}")
+                live({"model": model, "phase": "running", "run": at, "runs": n_runs, "since": time.time()})
+                began = now()
+                got = _run_end(run_eval(model, plan))
+                if (got["stopped"] or {}).get("outcome") == DISTURBED and got["path"] is None and left() > MIN_START_S:
+                    # nothing came of it and the model had no part in that (the test agent did not start): once more
+                    say(f"{model}: {got['stopped'].get('why') or 'disturbed'}: once more when things are steady")
+                    tidy()
+                    if wait_quiet(read_queue, now, sleep, end):
+                        got = _run_end(run_eval(model, {**plan, "limit_s": round(min(plan["limit_s"], left()))}))
+                secs = (now() - began).total_seconds()
+                stopped, path = got["stopped"], got["path"]
+                for e in got["report"].get("events") or []:      # a restart seen during a run is said, whatever came of it
+                    if e.get("kind") == "restart" and f"during {model}'s run: {e['words']}" not in rec["notes"]:
+                        note(f"during {model}'s run: {e['words']}")
+                # Whose were the failures? Checks that failed from the surroundings are run again once, when things
+                # are steady; a run that is still not clean is disturbed: kept to look at, never counted.
+                result = None
+                if path is not None and not stopped:
+                    try:
+                        result = json.loads(Path(path).read_text())
+                    except (OSError, ValueError):
+                        result = None
+                if result is not None:
+                    bad = settle(result, got["report"])
+                    if bad:
+                        say(f"{model}: not clean ({'; '.join(f'{n}: {w}' for n, w in bad.items())}): those checks again when things are steady")
+                        still = dict(bad)
+                        if left() > MIN_START_S / 2 and wait_quiet(read_queue, now, sleep, end):
+                            live({"model": model, "phase": "running", "run": at, "runs": n_runs, "since": time.time(), "again": True})
+                            again = _run_end(run_eval(model, {**plan, "only": sorted(bad), "limit_s": round(min(plan["limit_s"], left()))}))
+                            for e in again["report"].get("events") or []:
+                                if e.get("kind") == "restart" and f"during {model}'s run: {e['words']}" not in rec["notes"]:
+                                    note(f"during {model}'s run: {e['words']}")
+                            try:
+                                second = json.loads(Path(again["path"]).read_text()) if again["path"] is not None and not again["stopped"] else None
+                            except (OSError, ValueError):
+                                second = None
+                            if second is not None:
+                                bad2 = settle(second, again["report"])
+                                merge_retry(result, second, [n for n in bad if n not in bad2])
+                                still = {n: bad2[n] for n in bad if n in bad2}
+                        secs = (now() - began).total_seconds()
+                        if still:
+                            stopped = {"outcome": DISTURBED, "sign": "not_clean", "suites": sorted(still),
+                                       "why": "; ".join(dict.fromkeys(still.values()))}
+                    try:                                 # with each failure's cause, and what was run again
+                        Path(path).write_text(json.dumps(result, indent=1, ensure_ascii=False))
+                    except OSError:
+                        pass
+                if stopped and stopped.get("outcome") == DISTURBED:
+                    if path is not None:
+                        rec.setdefault("disturbed", {}).setdefault(model, []).append(store.keep_result(path))
+                    if models[model].get("outcome") != RAN:
+                        models[model] = {"outcome": DISTURBED, "why": stopped.get("why") or "", "after_s": round(secs),
+                                         **({"suites": stopped["suites"]} if stopped.get("suites") else {})}
+                    say(sentence(model, {"outcome": DISTURBED, "why": stopped.get("why")}))
+                    tidy()
+                    continue
+                if stopped:
+                    if path is not None:             # what it had done: kept to look at, never counted
+                        rec.setdefault("partial", {}).setdefault(model, []).append(store.keep_result(path))
+                    if models[model].get("outcome") != RAN:    # a whole run earlier this night still counts
+                        models[model] = {"outcome": stopped.get("outcome") or STOPPED, "why": stopped.get("why") or "",
+                                         "sign": stopped.get("sign") or "", "after_s": round(secs),
+                                         **({"signs": got["signs"]} if got["signs"] else {})}
+                    say(sentence(model, {"outcome": stopped.get("outcome") or STOPPED, "why": stopped.get("why"), "after_s": secs}))
+                    if model != current and (stopped.get("outcome") or STOPPED) == STOPPED:
+                        out.add(model)               # found wanting: not tried again this night
+                    tidy()
+                    continue
+                if path is None:
+                    note(f"{model}: the eval did not save a result")
+                    if models[model].get("outcome") == NOT_REACHED:       # the eval's own failure, not the model's
+                        models[model] = {"outcome": DISTURBED, "why": "its run ended without a result", "after_s": round(secs)}
+                    continue
+                name = store.keep_result(path)
+                rec["results"].setdefault(model, []).append(name)
+                took[model] = secs
+                models[model] = {"outcome": RAN, "after_s": round(secs), **({"signs": got["signs"]} if got["signs"] else {})}
+                if model == current:
+                    base = base_of(store.result(name), secs) or base
+                build = read_build(model)
+                if build and build not in rec["builds"]:
+                    rec["builds"].append(build)
+            if stop:
+                note(stop)
+                break
+    except Stopped as e:
+        note(f"stopped: {e or 'the test was stopped'}")
     rec["ended"] = now().isoformat(timespec="minutes")
     by_model = {m: [r for r in (store.result(f) for f in files) if r] for m, files in rec["results"].items()}
     if not by_model:
-        rec.update(outcome="skipped", reason=rec["notes"][-1] if rec["notes"] else "no run finished")
+        words = outcome_words({**rec, "models": {m: o for m, o in models.items() if o.get("outcome") in (*FAILED, OUT_OF_TIME, DISTURBED)}})
+        rec.update(outcome="skipped", reason=words or (rec["notes"][-1] if rec["notes"] else "no run finished"))
         return rec
     # Earlier nights of the same models on the same build count too: more runs, so less left to chance.
     tonight = {f for files in rec["results"].values() for f in files}
@@ -752,6 +1433,25 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
             by_model[m] = by_model[m] + more
             rec.setdefault("pooled", {})[m] = files
     v = verdict(by_model, current, cands, bar_of(settings))
+    for m in by_model:
+        if (v.get("models") or {}).get(m, {}).get("rate") is not None:
+            models[m]["outcome"] = COMPARED
+    # How many clean runs each model has, of those a switch needs (tonight's and the earlier nights' that count).
+    clean = {m: sum(len((r.get("raw") or {}).get("runs") or []) for r in by_model.get(m) or []) for m in [current, *cands]}
+    v["clean_runs"], v["runs_needed"] = clean, MIN_RUNS
+    words = outcome_words(rec)
+    # Which models still need clean runs, where the verdict's own words do not already say it for them.
+    said_already = set() if v.get("outcome") == "incomplete" else {current, *(v.get("candidates") or {})}
+    needy = [m for m, n in clean.items() if n < MIN_RUNS and m not in said_already and models[m].get("outcome") not in FAILED]
+    if needy:
+        words = (words + " " if words else "") + "Still to get: " + ", ".join(f"{m} {clean[m]} of {MIN_RUNS} clean runs" for m in needy) + "."
+    # ``said``: the verdict's own words, for the card (which says each model's outcome on its own line);
+    # ``summary``: with every model's outcome, for the notification, the proposal and the log.
+    v["said"] = "No comparison tonight." if v.get("outcome") == "incomplete" else v.get("summary", "")
+    if v.get("outcome") == "incomplete":
+        v["summary"] = "No comparison tonight. " + (words or v.get("summary") or "")
+    elif words:
+        v["summary"] = f"{v.get('summary', '').rstrip('.')}. {words}"
     rec.update(outcome="ran", verdict=v)
     return rec
 
@@ -781,7 +1481,10 @@ def finish(store: Store, rec: Dict[str, Any], registry: List[Mapping[str, Any]],
 
 def start_argv(night: str) -> List[str]:
     """The transient unit that runs one night, outliving a restart of the dashboard (as updates.start_argv)."""
+    # Stopped (systemctl --user stop), it gets SIGTERM and time to keep its record, take the bench agent down and
+    # clear the guard's queue before systemd would kill it (the default is 90 s).
     return ["systemd-run", "--user", f"--unit={UNIT}", "--collect", "--quiet", f"--working-directory={REPO}",
+            "--property=TimeoutStopSec=300", "--property=KillMode=mixed",
             f"--setenv=PATH={os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}", "--setenv=PYTHONUNBUFFERED=1",
             sys.executable, str(SCRIPT), "run", "--night", night]
 
@@ -819,8 +1522,62 @@ def tick(store: Store, now: dt.datetime, starter: Callable[[Store, str], Optiona
     return due[0]
 
 
+def leftover(unit_is_active: bool, live: Optional[Mapping[str, Any]], bench_up: Optional[bool], eval_running: bool) -> bool:
+    """Whether a night left something behind that the dashboard should clear: no night is running (and nobody runs
+    the evals by hand), yet the night's own status file is still there (it died: killed outright, a crash, a
+    restart of the machine) or the bench agent is up."""
+    if unit_is_active or eval_running:
+        return False
+    return bool(live) or bool(bench_up)
+
+
+def eval_running() -> bool:
+    """Someone runs the evals or a night by hand (not as the unit): their bench agent is theirs."""
+    try:
+        return subprocess.run(["pgrep", "-f", "scripts/logos-(eval|testing-ground)"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return True                                      # cannot tell: leave everything alone
+
+
+TIDY_LOOK_EVERY = 10                                    # the bench agent is looked for every this many ticks
+
+
+def tidy_tick(store: Store, bench_up: Callable[[], Optional[bool]], n: int = 0,
+              runner: Optional[Callable[[List[str]], int]] = None, active: Callable[[], bool] = unit_active,
+              evals: Callable[[], bool] = eval_running) -> bool:
+    """One look from the dashboard's loop: clear what a dead night left (``scripts/logos-testing-ground tidy``: the
+    bench agent down, the test's requests dropped from the guard). True when it did."""
+    live = store.live()
+    if not live and n % TIDY_LOOK_EVERY:
+        return False
+    if active():
+        return False
+    up = None if live else bench_up()
+    if not leftover(False, live, up, evals()):
+        return False
+    logger.warning("testing ground: clearing what a night left behind (%s)", "its status" if live else "the bench agent")
+    run = runner or (lambda argv: subprocess.run(argv, cwd=REPO, capture_output=True, timeout=300).returncode)
+    try:
+        run([sys.executable, str(SCRIPT), "tidy"])
+    except Exception as e:
+        logger.warning("testing ground: could not tidy: %s", type(e).__name__)
+        return False
+    return True
+
+
 def offered_models(pc_view: Mapping[str, Any]) -> List[str]:
     return [str(m.get("id")) for m in pc_view.get("models") or [] if m.get("id")]
+
+
+def live_view(live: Optional[Mapping[str, Any]], now: float) -> Optional[Dict[str, Any]]:
+    """What the running night is at, for the card: the model, the check, for how long, and the signs so far."""
+    if not live or not live.get("model"):
+        return None
+    since = float(live.get("suite_since") or live.get("since") or now)
+    return {"model": str(live["model"]), "phase": str(live.get("phase") or "running"), "suite": str(live.get("suite") or ""),
+            "run": live.get("run"), "runs": live.get("runs"), "seconds": max(0, round(now - since)),
+            "run_seconds": max(0, round(now - float(live.get("since") or now))),
+            "signs": {k: int(v) for k, v in (live.get("signs") or {}).items() if v}}
 
 
 def view(store: Store, pc_view: Mapping[str, Any], current: str, now: Optional[dt.datetime] = None) -> Dict[str, Any]:
@@ -830,11 +1587,12 @@ def view(store: Store, pc_view: Mapping[str, Any], current: str, now: Optional[d
     nxt = next_night(s, now)
     p = store.proposal()
     history = list(reversed(store.history()))[:HISTORY_SHOWN]
+    running = unit_active()
     return {"settings": {k: s[k] for k in DEFAULTS}, "switched": s.get("switched"), "current": current,
             "suites_all": list(SUITES), "tonight": bool(s.get("tonight")) and s["tonight"] >= tonight_evening(s, now),
             "offered": [m for m in offered_models(pc_view) if m != current], "days": list(DAYS),
             "next": nxt.isoformat(timespec="minutes") if nxt else None, "window": night_words(s),
-            "running": unit_active(), "proposal": p if p and (p.get("state") == "open" or p.get("state") == "approved") else None,
+            "running": running, "live": live_view(store.live(), time.time()) if running else None, "proposal": p if p and (p.get("state") == "open" or p.get("state") == "approved") else None,
             "history": history}
 
 
@@ -981,15 +1739,33 @@ async def switch_agents(app: Any, store: Store, p: Dict[str, Any]) -> None:
         mark(name, "busy all along: restart it from Agents to switch it")
 
 
+def _bench_up(app: Any) -> Optional[bool]:
+    """Whether a test agent's sandbox exists (None: cannot tell)."""
+    from gateway import agent_chat
+    from gateway.agent_runtime import MISSING
+    runtime = agent_chat.runtime_of(app.get("sandbox_backend"))
+    if runtime is None:
+        return None
+    try:
+        tests = [n for n in runtime.defined() if (runtime.load(n) or {}).get("role") == "test"]
+        phases = runtime.phases()
+    except Exception:
+        return None
+    return any(phases.get(n, MISSING) != MISSING for n in tests)
+
+
 async def _loop(app: Any) -> None:
     await asyncio.sleep(30)                            # after the dashboard has settled
+    n = 0
     while True:
         try:
             await asyncio.to_thread(tick, _store(app), dt.datetime.now())
+            await asyncio.to_thread(tidy_tick, _store(app), lambda: _bench_up(app), n)
         except asyncio.CancelledError:
             raise
         except Exception as e:
             logger.warning("testing ground: the weekly check failed: %s", type(e).__name__)
+        n += 1
         await asyncio.sleep(TICK_S)
 
 

@@ -33,15 +33,22 @@ day"), as for any eval.
 
 The dashboard looks once a minute. When a night is due it starts `scripts/logos-testing-ground run --night
 <date>` as its own systemd user unit (`logos-testing-ground`), so a dashboard restart does not stop it.
-Each night starts at most once. To try one by hand: `scripts/logos-testing-ground run --now --hours 2`;
-`scripts/logos-testing-ground status` prints the settings, a waiting proposal and the last nights.
+Each night starts at most once. To try one by hand: `scripts/logos-testing-ground run --now --hours 2`
+(`--first <id>` puts that candidate at the head of the order for that night; started as the unit, the card
+shows it: `systemd-run --user --unit=logos-testing-ground --collect --property=TimeoutStopSec=300
+--property=KillMode=mixed --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=PYTHONUNBUFFERED=1
+venv/bin/python scripts/logos-testing-ground run --now --hours 5 --first <id>`);
+`scripts/logos-testing-ground status` prints the settings, a waiting proposal, the last nights and what a
+running night is at; `scripts/logos-testing-ground tidy` takes the bench agent down and clears the test's
+requests from the model guard.
 
 ## What can be set (9 Dec 2026)
 
 On the card, under Candidates and "Checks and the bar" (one sheet):
 
-- **Candidates**: up to three of the models the PC offers.
-- **Nights**: one or more nights of the week, with the start and the time after which no new run starts.
+- **Candidates**: up to three of the models the PC offers, **in the order they are tested** (Earlier moves one
+  up; the current model always runs first).
+- **Nights**: one or more nights of the week, with the start and the end. Everything is over by the end.
 - **Rounds**: 1 to 4.
 - **Checks**: which of the eval's suites run (`scripts/logos-eval --only`); all of them when none is left out.
 - **The bar**: "as good as" (percent of the current model's checks, default 95) and "faster by" (default 1.5),
@@ -57,11 +64,81 @@ On the card, under Candidates and "Checks and the bar" (one sheet):
 - **Agents first.** Before every run it waits until the model queue (`/guard/health`) shows nothing
   running or waiting three looks in a row, a minute apart. An agent that starts a reply during a run
   still gets the model (llama-swap swaps back): that run's timings suffer, the reply is only slower.
-- **The runs.** The current model, then each candidate, for the rounds set: `scripts/logos-eval --all
-  --model <id>`, on the throwaway bench agent only. No run starts after the end time; one that is going
-  finishes (at most 4 hours).
+- **The runs.** The current model, then each candidate in the order set, for the rounds set:
+  `scripts/logos-eval --all --model <id>`, on the throwaway bench agent only. Everything is over by the end
+  time: no run starts without time for it (ten minutes, or what that model's last run took).
 - **The build.** The llama.cpp build is recorded with the night (from the PC's watcher when it reports
   one, else llama-server's `/props`), and the history says when it changed since the week before.
+
+## Telling that a model is failing (11 Dec 2026)
+
+On 10 Dec a 3B candidate loaded with a 135k window took 2 to 15 minutes a request, used the whole night
+and was stopped at the 4-hour cap with nothing usable; the two candidates that mattered never ran, and the
+household's own scheduled requests waited over an hour behind the test's. Since then:
+
+**The screening.** Before a model's first run of the night (`scripts/logos-eval --screen`,
+`testing_ground.screen_measure`), the cheapest step first, each with its own limit:
+
+| Step | Limit | A candidate is skipped when |
+|---|---|---|
+| it loads and answers a short question | 4 min | "did not load", "did not answer a short question" |
+| it reads a 16,000-token prompt and writes 200 tokens | 2 min | "too slow: a 16,000-token prompt took over 2 minutes"; reading or writing under **0.3 times** the current model's the same night ("too slow: writes 3 tokens a second against 24") |
+| the bench agent, started on it, gets one message that needs a tool (a request of the agents' real size, about 33,000 tokens, with their real tools) | 3 min | "too slow: no answer…", "answered with raw tool-call text", "made no tool call", "called a tool that does not exist" |
+
+The current model is screened the same way first: its figures are the yardstick, and a step it does not pass
+itself is not held against a candidate. A step that ran out of time while the household used the model is done
+again, and never held against the model. The figures are kept with the night (`screen`). 0.3 is fixed, not a
+setting: the bar's own floor for replies is 0.6, and half of that leaves room for a short probe's noise.
+
+**Time limits** (`testing_ground.plan_for`). The night's time is shared: the current model's run may take half
+of what is left; each candidate an equal share of what is left when its turn comes (what a quick one leaves
+goes to the next); and a candidate's run, and each of its checks, at most **3 times** what the current
+model's took the same night (never under 15 minutes a run, 5 minutes a check). Three, because at replies 0.6
+times as fast (1.7 times the time) a candidate is already under the bar; a household that sets "at least this
+fast" lower gets 1.5 divided by it.
+
+**Signs while a run goes** (`testing_ground.Watch`; the candidate is stopped, the current model only ever by
+its time): 3 requests in a row timed out; a check or the run over its limit; raw tool-call text in 3 answers;
+3 replies of 4,000 tokens or more that ran to the token limit; or the checks so far so low that with every
+check still to come passed the run would end 10 points under the bar. The eval is told to stop (SIGTERM) and
+saves what it finished; that part run is kept (`partial`) and never counted.
+
+**Whose failure.** A failed check is the model's only when the model had a fair go at it. Every failed check
+of a saved run gets a `cause`: `model` (a wrong answer, raw tool-call text, too slow with the model serving
+only the test) or `surroundings` (a service restarted under the run: the model guard, the model gateway, the
+mail service, the noticeboard, the calendar service or the dashboard, seen by their start times; a request
+cut for a household request, or one that waited 30 s or more in the queue behind others; the model server
+dropped the connection or could not be reached; the AI computer taken for a game or off; the bench agent did
+not start; the eval's own error). Checks that failed from the surroundings are run again once, when the
+queue is quiet, and replace the first try. A run that is still not clean is **disturbed**: kept to look at
+(`disturbed`), never counted, never a low score, and no verdict is drawn from it. Any restart seen during a
+run is noted with the night. `scripts/logos-deploy` refuses to deploy while a test runs (`--during-test`
+deploys anyway).
+
+**Each model's outcome** for the night (`models`), said in words in the verdict, on the card and in
+Notifications: compared; skipped at screening (why); dropped (stopped early: after how long, and why);
+disturbed (still needs a clean run); ran out of time; not reached. "Not enough results to compare" is gone:
+a night without a comparison says what became of each model, and when a model failed in one, whoever manages
+the models gets one Notifications item ("The model test compared nothing"). A switch still needs 3 clean runs
+of each model, and the words say how many each has ("1 of 3 clean runs").
+
+**While it runs** the card says which model, which check, for how long, and the signs so far.
+
+**Ending cleanly.** However a night ends (done, the end time, `systemctl --user stop
+logos-testing-ground`, a crash), the bench agent is taken down, the model guard drops every request of the
+test's, running or waiting (`POST /guard/drop {"who": "test"}`), and after a normal end the household's model
+is loaded again. A night killed outright is cleared by the next night's start and by the dashboard within
+ten minutes (it sees a bench agent up, or the night's status file, with no night and no eval running).
+
+**The household first** (`gateway/model_guard.py`). What held the household's requests for over an hour: the
+test's requests stood in the one line as people's messages, their callers long gone (given up at 900 s and
+asked again), and each still took the model for minutes when its turn came. Now the test's requests (the
+bench agent's, by its name, and the suites that call the model directly, which go through the guard's
+`/test/` door) are their own kind, behind everything of the household's and never moved up by waiting; a
+test request that has the model is cut once a household request has waited 90 s behind it (the house
+speaker: at once), and its caller asks again; a test request whose caller hung up leaves the line, and the
+model stops reading for it. The night also waits for the household's queue to be quiet before each run, as
+before.
 
 ## The verdict
 
@@ -79,7 +156,8 @@ Each model's runs are pooled and compared with the review's own comparison (`eva
   to 50 points; a 6-point gap over two rounds had been read as "worse". So: each run's own pass rate is kept
   (`run_rates`), and a model's **spread** is its best run minus its worst. A candidate is only "better" when it is
   better by more than the spread of either model; a smaller difference, up or down, is reported as "within the
-  run-to-run spread: no real difference shown". No switch is proposed on fewer than **3 runs** of each model.
+  run-to-run spread: no real difference shown". No switch is proposed on fewer than **3 clean runs** of each
+  model, and the words say how many each has.
 - **Earlier nights count.** Results of earlier nights for the same current model on the same llama.cpp build
   (the newest 4 nights, within 28 days) are pooled with tonight's, so the runs add up week by week without a
   longer night. The night's record lists them under `pooled`.
@@ -113,5 +191,5 @@ agents' definitions and deploy.
 ## Kept
 
 `~/.config/logos/testing-ground.json` (settings) and `~/.config/logos/testing-ground/` (history, the
-proposal, each run's result JSON, linked from the card), owner-only, never in git. Nights and results
+proposal, each run's result JSON, linked from the card; `live.json` while a night runs), owner-only, never in git. Nights and results
 older than about six months are removed.

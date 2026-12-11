@@ -4,13 +4,22 @@
 Usage:
   scripts/logos-testing-ground run --night YYYY-MM-DD   the night that began that evening, until its end time
                                                        (the dashboard starts this itself, as a systemd user unit)
-  scripts/logos-testing-ground run --now [--hours H]   one now, starting no new run after H hours (default 5)
+  scripts/logos-testing-ground run --now [--hours H] [--first ID]
+                                                       one now, over by H hours from now (default 5); --first puts
+                                                       that candidate at the head of the order for this night
   scripts/logos-testing-ground status                  the settings, a waiting proposal and the last nights
+  scripts/logos-testing-ground tidy                    take the bench agent down and drop the test's requests from
+                                                       the model guard (what a night does when it ends; refused
+                                                       while a night is running)
 
-It refuses to start when the AI computer is off or busy with a game, waits for the model queue to be quiet three
-looks running before each run, and runs `scripts/logos-eval --all --model <id>` (the throwaway bench agent only;
-the real agents keep their model) for the current model and each candidate in turn, for the rounds set on the
-Models page. No new run starts after the end time. The verdict, and a proposal for an admin when a candidate
+It refuses to start when the AI computer is off or busy with a game, waits for the household's requests to be
+done three looks running before each run, screens each candidate first (it loads, answers, is not far slower than
+the current model, calls a tool), and runs `scripts/logos-eval --all --model <id>` (the throwaway bench agent
+only; the real agents keep their model) for the current model and each candidate in the order set on the Models
+page, for the rounds set there. Each run and each check has a time limit sized from the current model's own run,
+a candidate is stopped early on clear signs that it is failing, and everything is over by the end time. However
+it ends (done, the end time, `systemctl --user stop logos-testing-ground`, a crash) the bench agent is taken down
+and nothing of the test is left in the model's queue. The verdict, and a proposal for an admin when a candidate
 meets the bar, are kept in ~/.config/logos/testing-ground/. Nothing switches without an admin's approval.
 """
 import argparse, datetime as dt, json, os, re, signal, subprocess, sys, threading, time, urllib.request
@@ -23,6 +32,11 @@ if str(REPO) not in sys.path:
 from gateway import testing_ground as tg  # noqa: E402
 
 SAVED = re.compile(r"^saved: (.+\.json)\s*$")
+RUNNING = re.compile(r"^running ([a-z_]+) \.\.\.\s*$")
+POLL_S = 5.0                 # how often a run is looked at (its time, its signs)
+ROWS_EVERY_S = 15.0          # how often the guard is asked what the test's requests did
+STOP_GRACE_S = 25.0          # after SIGTERM the eval saves what it finished; then it and its children are killed
+PROC = {"p": None}           # the eval running now, so that an end from outside can stop it
 
 
 def say(s):
@@ -38,60 +52,270 @@ def definitions(rt):
     return out
 
 
-def run_eval(model, suites=None):
-    """scripts/logos-eval --all --model <id> (or --only the suites picked on the card), its output passed on; the
-    result file it saved, or None."""
+def stop_proc(proc, grace=None):
+    """End an eval: SIGTERM first (it saves what it finished), then it and everything it started is killed."""
+    grace = STOP_GRACE_S if grace is None else grace
+    if proc.poll() is None:
+        try:
+            os.kill(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)          # its children too (the sandbox exec), whatever it did itself
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        proc.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def guard_rows(guard):
+    """The guard's finished requests (its /guard/health), or None."""
+    if not guard:
+        return None
+    try:
+        with urllib.request.urlopen(guard, timeout=5) as r:
+            return json.load(r).get("recent") or []
+    except Exception:
+        return None
+
+
+# What a run stands on: when one of these restarts under it (a deploy), its results are not the model's.
+SERVICES = {"logos-model-guard": "the model guard", "logos-models": "the model gateway", "logos-mail": "the mail service",
+            "logos-noticeboard": "the noticeboard", "logos-calendar": "the calendar service"}
+DASHBOARD = "logos-gateway"
+NO_BENCH = re.compile(r"could not start the bench agent|the bench agent's API did not come up")
+
+
+def services():
+    """When each service a run stands on was started: ``{its plain name: a start time}``. A change between two looks
+    is a restart. Never fails: what cannot be asked is left out."""
+    out = {}
+    try:
+        got = subprocess.run(["docker", "inspect", "-f", "{{.Name}} {{.State.StartedAt}}", *SERVICES], capture_output=True,
+                             text=True, timeout=10).stdout
+        for line in got.splitlines():
+            name, _, at = line.strip().lstrip("/").partition(" ")
+            if name in SERVICES and at:
+                out[SERVICES[name]] = at
+        at = subprocess.run(["systemctl", "--user", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", DASHBOARD],
+                            capture_output=True, text=True, timeout=10).stdout.strip()
+        if at and at != "0":
+            out["the dashboard"] = at
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return out
+
+
+def restarts(before, after):
+    """The services whose start time changed between two looks (one that is gone, or new, is not counted)."""
+    return [name for name, at in (after or {}).items() if name in (before or {}) and before[name] != at]
+
+
+def run_eval(model, plan=None, suites=None, via=None, guard=None, live=lambda s: None, look=None, pc_state=None):
+    """One model's run within ``plan`` (gateway/testing_ground.py plan_for): scripts/logos-eval --all --model <id>
+    (or --only the suites picked on the card, or the plan's own ``only``: checks run again), its output passed on
+    and watched (tg.Watch). ``look()``: when each service was started, to see a restart; ``pc_state()``: the AI
+    computer. Gives ``{"path": the result it saved or None, "stopped": None or why it was stopped, "signs", "report"}``."""
+    plan = plan or {"candidate": False, "limit_s": tg.RUN_TIMEOUT_S, "by": "share"}
+    look = services if look is None else look
+    suites = [x for x in (plan.get("only") or suites or [])]
     argv = [sys.executable, str(REPO / "scripts" / "logos-eval"), *(["--only", ",".join(suites)] if suites else ["--all"]),
-            "--model", model]
-    found = []
+            "--model", model, *(["--via", via] if via else [])]
+    found, lock = [], threading.Lock()
+    watch = tg.Watch(model, plan, time.time())
+    stopped, no_bench = None, []
+    started_at = look() if look else {}
     try:
         # 7 Dec review: the cap is kept by the wait, not by the next output line (a suite can be
         # silent for an hour), and it stops the whole group: the eval's sandbox exec too.
-        proc = subprocess.Popen(argv, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                start_new_session=True)
+        proc = PROC["p"] = subprocess.Popen(argv, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                            start_new_session=True)
 
         def read():
             for line in proc.stdout:
-                print(line.rstrip(), flush=True)
+                line = line.rstrip()
+                if line.startswith("suite: "):
+                    try:
+                        row = json.loads(line[7:])
+                    except ValueError:
+                        continue
+                    with lock:
+                        watch.suite_done(row, time.time())
+                    passed = sum(bool(c.get("ok")) for c in row.get("checks") or [])
+                    print(f"  {row.get('name')}: {passed}/{len(row.get('checks') or [])} in {row.get('secs')} s", flush=True)
+                    continue
+                print(line, flush=True)
+                if NO_BENCH.search(line):
+                    no_bench.append(line.strip()[-160:])
+                m = RUNNING.match(line.strip())
+                if m:
+                    with lock:
+                        watch.suite_started(m.group(1), time.time())
                 m = SAVED.match(line.strip())
                 if m:
                     found.append(REPO / m.group(1))
 
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
+        asked = 0.0
         try:
-            proc.wait(timeout=tg.RUN_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.wait(timeout=60)
-            say(f"{model}: stopped after {tg.RUN_TIMEOUT_S // 3600} hours")
+            while True:
+                try:
+                    proc.wait(timeout=POLL_S)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                now = time.time()
+                due = now - asked >= ROWS_EVERY_S
+                rows = guard_rows(guard) if guard and due else None
+                events = []
+                if due:                              # the surroundings: a restart under the run, the AI computer taken
+                    asked = now
+                    if guard and rows is None:
+                        events.append(("restart", "the model guard did not answer"))
+                    seen = look() if look else {}
+                    events += [("restart", f"{name} restarted") for name in restarts(started_at, seen)]
+                    started_at = {**started_at, **seen}
+                    if pc_state is not None:
+                        why = tg.pc_busy(*pc_state())
+                        if why:
+                            events.append(("pc", why))
+                with lock:
+                    for kind, words in events:
+                        watch.event(now, kind, words)
+                    if rows is not None:
+                        watch.rows(rows)
+                    stopped = watch.check(now)
+                    live(watch.live())
+                if stopped:
+                    say(f"{model}: stopping its run ({stopped.get('why') or 'out of time'})")
+                    break
+        finally:                                     # ended, stopped, or the night itself was told to stop
+            stop_proc(proc)
+            PROC["p"] = None
         reader.join(timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
         say(f"{model}: the eval did not run: {type(e).__name__}: {e}")
     saved = found[-1] if found else None
-    return saved if saved and saved.exists() else None
+    saved = saved if saved and saved.exists() else None
+    if look:                                         # a restart in the last seconds of the run counts too
+        for name in restarts(started_at, look()):
+            watch.event(time.time(), "restart", f"{name} restarted")
+    if saved is None and not stopped and no_bench:   # nothing ran: the test agent did not start, the model had no part in it
+        stopped = {"outcome": tg.DISTURBED, "sign": "no_bench", "why": "the test agent did not start"}
+    return {"path": saved, "stopped": stopped, "signs": {k: v for k, v in watch.signs.items() if v}, "report": watch.report()}
+
+
+def screen(model, via=None, guard=None):
+    """The screening of one model (scripts/logos-eval --screen): its figures, or why it could not be done."""
+    argv = [sys.executable, str(REPO / "scripts" / "logos-eval"), "--screen", "--model", model,
+            *(["--via", via] if via else []), *(["--guard", guard] if guard else [])]
+    got = None
+    try:
+        proc = PROC["p"] = subprocess.Popen(argv, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                            start_new_session=True)
+        try:
+            out, _ = proc.communicate(timeout=tg.SCREEN_HARD_S)
+        except subprocess.TimeoutExpired:
+            out = ""
+            got = {"error": f"it did not end in {tg.SCREEN_HARD_S / 60:.0f} minutes"}
+        finally:
+            stop_proc(proc, grace=5)
+            PROC["p"] = None
+        for line in (out or "").splitlines():
+            if line.startswith("screen: "):
+                try:
+                    got = json.loads(line[8:])
+                except ValueError:
+                    pass
+            else:
+                print(line, flush=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        got = {"error": f"{type(e).__name__}: {e}"[:160]}
+    return got or {"error": "it gave no figures"}
+
+
+def tidy(rt, guard_root, say=say, down=None):
+    """Nothing of the test left behind: its requests dropped from the model guard (running and waiting), every test
+    agent that is up taken down, and the guard asked once more (for what an agent sent as it went). Never fails."""
+    def drop():
+        if not guard_root:
+            return
+        try:
+            got = json.loads(rt.runner.http(f"{guard_root}/guard/drop", data=json.dumps({"who": "test"}).encode(),
+                                            headers={"Content-Type": "application/json"}, timeout=5))
+            if got.get("stopped") or got.get("dropped"):
+                say(f"the model guard dropped the test's requests: {got.get('stopped')} running, {got.get('dropped')} waiting")
+        except Exception as e:
+            say(f"the model guard did not take the drop ({type(e).__name__}): its queue may still hold the test's requests")
+
+    drop()
+    try:
+        from gateway.agent_runtime import MISSING
+        phases = rt.phases()
+        up = [n for n in rt.defined() if (rt.load(n) or {}).get("role") == "test" and phases.get(n, MISSING) != MISSING]
+    except Exception:
+        up = ["bench"]
+    for name in up:
+        try:
+            rc = (down or (lambda n: subprocess.run([sys.executable, str(REPO / "scripts" / "logos-agent"), "down", n],
+                                                    cwd=REPO, capture_output=True, timeout=180).returncode))(name)
+            say(f"{name}: taken down" if not rc else f"{name}: could not be taken down (scripts/logos-agent down {name})")
+        except Exception as e:
+            say(f"{name}: could not be taken down ({type(e).__name__}): scripts/logos-agent down {name}")
+    if up:
+        drop()
+
+
+def put_back(rt, via, model, say=say):
+    """The household's model loaded again, so its first request after the test does not wait for the swap."""
+    if not via or not model:
+        return
+    try:
+        rt.runner.http(f"{via}/chat/completions", data=json.dumps({"model": model, "max_tokens": 1, "messages": [
+            {"role": "user", "content": "."}]}).encode(), headers={"Content-Type": "application/json"}, timeout=300)
+        say(f"{model} is loaded again")
+    except Exception as e:
+        say(f"{model} loads with the next request ({type(e).__name__})")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["run", "status"])
+    ap.add_argument("what", choices=["run", "status", "tidy"])
     ap.add_argument("--night", help="the evening the night began (YYYY-MM-DD)")
     ap.add_argument("--now", action="store_true", help="start now, whatever the night and window")
-    ap.add_argument("--hours", type=float, default=5.0, help="with --now: no new run after this many hours")
+    ap.add_argument("--hours", type=float, default=5.0, help="with --now: over by this many hours from now")
+    ap.add_argument("--first", metavar="ID", help="this candidate first (and added to the candidates, for this night only)")
+    ap.add_argument("--force", action="store_true", help="with tidy: even while a night is running")
     args = ap.parse_args()
     store = tg.Store()
     settings = store.settings()
     if args.what == "status":
-        print(json.dumps({"settings": settings, "proposal": store.proposal(), "history": store.history()[-5:]},
-                         indent=1, ensure_ascii=False))
+        print(json.dumps({"settings": settings, "proposal": store.proposal(), "history": store.history()[-5:],
+                          "now": tg.live_view(store.live(), time.time())}, indent=1, ensure_ascii=False))
         return 0
     from gateway import agent_runtime, model_gateway, model_pc, model_server
     rt = agent_runtime.AgentRuntime(REPO)
     http = rt.runner.http
+    guard_root = f"http://{model_gateway.ModelGateway(rt).bind_address()}:{model_gateway.GUARD_PORT}"
+    guard = f"{guard_root}/guard/health"
+    via = f"{guard_root}/test/v1"             # the guard's test door: behind the household's requests, and droppable
+    if args.what == "tidy":
+        if tg.unit_active() and not args.force:
+            say("a night is running: nothing tidied (stop it first: systemctl --user stop logos-testing-ground)")
+            return 1
+        tidy(rt, guard_root)
+        store.save_live(None)
+        return 0
     current = tg.current_model(definitions(rt))
+    if args.first:
+        settings["candidates"] = [args.first, *[c for c in settings.get("candidates") or [] if c != args.first]]
     if args.now:
         night = dt.date.today().isoformat() + "-now"
         end = dt.datetime.now() + dt.timedelta(hours=args.hours)
@@ -100,7 +324,6 @@ def main():
         night, end = args.night, tg.window_for(evening, settings)[1]
     else:
         ap.error("give --night YYYY-MM-DD or --now")
-    guard = f"http://{model_gateway.ModelGateway(rt).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
     base = str((rt.load("bench").get("model") or {}).get("base_url") or "").rstrip("/")
 
     def read_queue():
@@ -133,17 +356,65 @@ def main():
                 continue
         return ""
 
+    status = {"night": night, "pid": os.getpid()}
+
+    def live(s):
+        """What the night is at, for the card (kept in live.json; gone when the night is over)."""
+        if s.get("phase"):                       # a new step: the run's own details start again
+            for k in ("suite", "suite_since", "signs"):
+                status.pop(k, None)
+        status.update(s, updated=time.time())
+        try:
+            store.save_live(status)
+        except OSError:
+            pass
+
+    # An end from outside (systemctl stop, Ctrl-C, the terminal closed): the night stops where it is, keeps its
+    # record, and tidies up like any other end. Once: a second signal does not cut the tidying short.
+    def told_to_stop(signum, _frame):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        raise tg.Stopped("the test was stopped")
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, told_to_stop)
+
+    suites = [x for x in settings.get("suites") or [] if x in tg.SUITES]
     say(f"night {night}: {current} against {', '.join(settings.get('candidates') or []) or 'nothing'}, "
-        f"{settings.get('rounds')} round(s), no new run after {end:%H:%M}")
-    rec = tg.run_night(night=night, settings=settings, current=current, end=end, now=dt.datetime.now,
-                       sleep=time.sleep, read_queue=read_queue, pc_state=pc_state,
-                       run_eval=lambda m: run_eval(m, [x for x in settings.get("suites") or [] if x in tg.SUITES]),
-                       read_build=read_build, store=store, say=say)
-    pc_models = (model_pc.load().get("models") or [])
-    proposal = tg.finish(store, rec, tg.load_registry(), pc_models, time.time())
-    say(f"{rec.get('outcome')}: " + ((rec.get("verdict") or {}).get("summary") or rec.get("reason") or ""))
-    if proposal:
-        say(f"proposed for an admin's approval: {proposal['title']}")
+        f"{settings.get('rounds')} round(s), over by {end:%H:%M}")
+    rec, ended_well, kept = None, False, False
+
+    def keep():
+        pc_models = (model_pc.load().get("models") or [])
+        proposal = tg.finish(store, rec, tg.load_registry(), pc_models, time.time())
+        say(f"{rec.get('outcome')}: " + ((rec.get("verdict") or {}).get("summary") or rec.get("reason") or ""))
+        if proposal:
+            say(f"proposed for an admin's approval: {proposal['title']}")
+
+    try:
+        tidy(rt, guard_root)                     # what an earlier night may have left (one that was killed outright)
+        rec = tg.run_night(night=night, settings=settings, current=current, end=end, now=dt.datetime.now,
+                           sleep=time.sleep, read_queue=read_queue, pc_state=pc_state,
+                           run_eval=lambda m, plan: run_eval(m, plan, suites, via, guard, live, pc_state=pc_state),
+                           screen=lambda m: screen(m, via, guard), tidy=lambda: tidy(rt, guard_root), live=live,
+                           read_build=read_build, store=store, say=say)
+        keep()
+        kept = True
+        ended_well = not any(str(n).startswith("stopped: the test was stopped") for n in rec.get("notes") or [])
+    except tg.Stopped:
+        if rec is not None and not kept:         # told to stop just as it was keeping its record: kept all the same
+            keep()
+        elif rec is None:
+            say("stopped before the night began")
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        if PROC["p"] is not None:
+            stop_proc(PROC["p"], grace=5)
+        tidy(rt, guard_root)
+        store.save_live(None)
+        if ended_well:
+            put_back(rt, via, current)
     return 0
 
 

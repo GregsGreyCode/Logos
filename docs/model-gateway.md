@@ -253,3 +253,15 @@ their local model, and the gateway does the rest.
 
 Under the hood this is one Bifrost routing rule per agent (`governance.routing_rules`, scoped
 to the agent's virtual key) and a `budgets` entry on each paid provider config.
+
+### The model test's requests
+
+The nightly model test (docs/model-testing-ground.md) must never hold the household up. The guard knows its
+requests two ways: by the test agents' names (`GUARD_TEST_AGENTS`, from every agent with `role: test`) and by
+the path they come in on (`/test/v1/...`, which `scripts/logos-eval --via` uses for the suites that call the
+model directly; such a request is passed on exactly as sent). They are the kind `test`: last in the line,
+never moved up by waiting, never sent in beside another reply. A test request that has the model is cut once a
+household request has waited 90 s behind it (`GUARD_TEST_YIELD`; the house speaker: at once), logged as
+`yielded`. A test request whose caller hung up, while it waits or while the model reads its prompt, is dropped
+(`gone`; `GUARD_DROP_GONE=all` does the same for every kind, `off` for none). `POST /guard/drop {"who":
+"test"}` stops every test request, running and waiting; nothing of the household's can be cleared that way.
