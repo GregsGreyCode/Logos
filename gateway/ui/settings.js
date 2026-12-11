@@ -1235,12 +1235,7 @@ function email(body, sub = '') {
           onClick: () => reconnect(d, m) }));
       }
     }
-    // How long a reply you Send from Logos waits before it leaves (4 Dec): yours alone; Undo or Send now meanwhile.
-    const waitNote = h('p', { class: 'when mail-wait-note', role: 'status' });
-    rows.push(setRow({ title: 'Wait before sending', short: 'After you press Send.', more: 'The reply waits this long after you press Send: Undo or Send now meanwhile.', cls: 'mail-wait',
-      control: choice({ name: 'mail_send_wait', label: 'Wait before sending', value: String(getPref('mail_send_wait', '300')), onPick: (v) => say(waitNote, setPref('mail_send_wait', v)),
-        options: [{ value: '0', label: 'Send at once' }, { value: '10', label: '10 seconds' }, { value: '30', label: '30 seconds' }, { value: '60', label: '1 minute' },
-          { value: '300', label: '5 minutes' }, { value: '600', label: '10 minutes' }, { value: '1800', label: '30 minutes' }] }), after: waitNote }));
+    // (11 Dec: "Wait before sending" is gone: nothing is sent from Logos; the pref mail_send_wait is kept, unused, for the day it is.)
     return group('Reply drafts', { cls: 'mail-drafts-group', note: `Let ${who} save drafts here, for you to check and send. It never sends.` }, ...rows);
   }
   async function setDrafts(d, m, on, sw) {

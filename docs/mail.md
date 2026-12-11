@@ -184,7 +184,7 @@ it, not the agent's instructions.
   agent, which email), not from the agent's words; it is a line of the chat screen, not part of any
   message. Both open the one sheet (`openDraft`): the same checks, the same Send. There is no other
   way to send.
-- **Wait before sending** (4 Dec). Settings › Email › Reply drafts: each person's own (the pref
+- **Wait before sending** (4 Dec; its row was taken out of Settings on 11 Dec, when sending from Logos went: the pref is still read if `SEND_FROM_LOGOS` is switched back). Settings › Email › Reply drafts: each person's own (the pref
   `mail_send_wait`: at once, 10 or 30 seconds, 1, 5, 10 or 30 minutes; **5 minutes** unless chosen).
   The dashboard reads it from the login of whoever pressed Send, never from the page, and the
   service bounds it again (0 to 60 minutes, `wait_seconds`). During the wait the sheet may be

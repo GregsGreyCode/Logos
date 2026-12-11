@@ -122,25 +122,9 @@ for (const [label, opts] of sizes) {
   await press(page.locator('.mail-outbox-row[data-draft="k1"] .mail-outbox-now')); await page.waitForTimeout(900);
   ok(D.k1.state === 'sent' && asked.some((a) => a[1] === 'k1/now') && await page.locator('.mail-outbox-row[data-draft="k1"][data-state="sent"]').count() === 1, `${label}: Send now sends it, and the row says Sent`);
 
-  // The setting.
-  const wait = page.locator('.mail-wait');
-  ok(await wait.count() === 1 && /Wait before sending/.test(await wait.textContent()), `${label}: Settings › Email has "Wait before sending"`);
-  const pick = wait.locator('[data-choice="mail_send_wait"]');
-  if (opts.isMobile) {
-    ok(/5 minutes/.test(await pick.textContent()), `${label}: five minutes unless you choose ("${(await pick.textContent()).trim()}")`);
-    await pick.tap(); await page.waitForTimeout(500);
-    const names = await page.locator('.st-option').allTextContents();
-    ok(names.length === 7 && /Send at once/.test(names[0]) && /30 minutes/.test(names[6]), `${label}: seven choices, from at once to 30 minutes (${names.length})`);
-    await shot('wait');
-    await page.locator('.st-option', { hasText: '10 minutes' }).tap(); await page.waitForTimeout(700);
-  } else {
-    ok(await pick.inputValue() === '300', `${label}: five minutes unless you choose (${await pick.inputValue()})`);
-    ok(await pick.locator('option').count() === 7, `${label}: seven choices`);
-    await pick.selectOption('600'); await page.waitForTimeout(700);
-    await shot('wait');
-  }
-  ok(prefs.some((p) => p.mail_send_wait === '600'), `${label}: choosing saves it with your login (${JSON.stringify(prefs.at(-1))})`);
-  ok(/Saved/.test(await page.locator('.mail-wait-note').textContent()), `${label}: and says so`);
+  // 11 Dec: the setting is gone with sending itself (nothing is sent from Logos).
+  await page.goto(`${BASE}/#/settings/email`); await page.waitForTimeout(1200);
+  ok(await page.locator('.mail-wait').count() === 0 && !/Wait before sending/.test(await page.locator('.main').innerText()), `${label}: Settings › Email has no "Wait before sending"`);
   ok(!errs.length, `${label}: no page errors (${errs.join('; ')})`);
   await ctx.close();
 }
