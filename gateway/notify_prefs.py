@@ -124,6 +124,13 @@ GROUPS: List[Dict[str, Any]] = [
      "short": "An agent is not running, or the AI computer is off.",
      "text": "An agent is not running, or the AI computer is off.",
      "levels": PUSHED, "default": QUIET},
+    # 11 Dec: the model PC's watcher stopped reporting, or reports again (gateway/model_pc_watch.py). Only for whoever
+    # manages the models; Alert unless made Quiet.
+    {"id": "model_pc", "name": "Model PC watcher",
+     "short": "The model PC's watcher stops reporting, or reports again.",
+     "text": "The watcher on the model PC stops reporting while the model server still answers, so a game would not "
+             "pause the model; and when it reports again.",
+     "levels": (ALERT, QUIET), "admin": "models"},
     {"id": "homelab", "name": "Homelab alerts",
      "text": "A Home widget needs a look: a service down, a disk full.", "levels": PUSHED, "default": QUIET},
     {"id": "brain", "name": "Brain changes",

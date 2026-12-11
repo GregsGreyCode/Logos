@@ -559,6 +559,16 @@ stays, so the download goes on from there afterwards (`curl -C -`). It stops the
 also stay stopped while Logos cannot be reached. The PC reports such a download as `paused`, with the game it
 waits for (`paused_for`), and the card says "Paused while <game> runs".
 
+## When the watcher goes quiet (11 Dec)
+
+The watcher is what pauses the model for a game, so Logos watches it (`gateway/model_pc_watch.py`, every minute).
+Silent for more than 5 minutes after it had reported, while the model server still answers: a phone alert to whoever
+manages the models, once per silence ("The model PC's watcher has stopped reporting. Games will not pause the model
+until it runs again."), and one when it reports again ("The model PC's watcher is reporting again."). A PC that never
+reported, or a switched-off one (the model guard says the model server is off too), says nothing. Settings ›
+Notifications › "Model PC watcher" can make it Quiet. The card shows "Not heard from since …" meanwhile, and
+`logos-models pc` says QUIET.
+
 ## Notices on the PC (watcher 9, linux.3)
 
 When the model stops for a game and when it comes back, the PC shows a short notice, so nobody wonders why the

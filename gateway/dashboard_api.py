@@ -3783,6 +3783,8 @@ def register(app: web.Application) -> None:
     app.on_startup.append(notify_watch.start)
     from gateway import calendar_alerts       # event alerts and reminders, at their time (2 Dec)
     app.on_startup.append(calendar_alerts.start)
+    from gateway import model_pc_watch        # the model PC's watcher went quiet (11 Dec)
+    app.on_startup.append(model_pc_watch.start)
     app.router.add_post("/api/v2/agents/{name}/voice", require_csrf(handle_voice))
     app.router.add_get("/api/v2/agents/{name}/voice/{job}", handle_voice_job)
     app.router.add_get("/api/v2/agents/{name}/status", handle_agent_status)
