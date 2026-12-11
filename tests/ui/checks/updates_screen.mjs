@@ -6,6 +6,9 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+// Narrow the new looks with ONLY_LOOKS=blueprint,clay (the old five always run).
+const ONLY = process.env.ONLY_LOOKS ? process.env.ONLY_LOOKS.split(',') : null;
+const keepLook = (l) => !ONLY || ['glass', 'hud', 'warm', 'paper', 'pop'].includes(l) || ONLY.includes(l);
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
@@ -122,8 +125,8 @@ for (const size of SIZES) {
 }
 
 // All five looks, light and dark, on a phone: nothing spills sideways, the primary button stays readable.
-for (const look of ['glass', 'hud', 'warm', 'paper', 'pop']) {
-  for (const theme of look === 'hud' ? ['dark'] : ['light', 'dark']) {
+for (const look of ['glass', 'hud', 'warm', 'paper', 'pop', 'blueprint', 'broadsheet', 'clay', 'contrast', 'amber'].filter(keepLook)) {
+  for (const theme of ({ hud: ['dark'], blueprint: ['dark'], amber: ['dark'], broadsheet: ['light'] })[look] || ['light', 'dark']) {
     const page = await open('waiting', SIZES[0], look, theme);
     await page.locator('.upd-log-toggle').click(); await page.locator('.upd-log-text').waitFor();
     const b = await page.locator('.upd-status .btn').boundingBox();
@@ -132,6 +135,42 @@ for (const look of ['glass', 'hud', 'warm', 'paper', 'pop']) {
     await page.screenshot({ path: `${OUT}/updates-look-${look}-${theme}.png`, fullPage: true });
     await page.close();
   }
+}
+
+// Changes waiting in whole days (pager.js dayPages, 11 Dec): a page never cuts a day; a day bigger than a page is one page.
+for (const [tag, viewport, mobile] of SIZES) {
+  const noon = (back) => Math.floor(new Date(new Date().setHours(12, 0, 0, 0) - back * 86400000).getTime() / 1000);
+  const days = async (counts) => {
+    await setState('waiting');
+    const page = await browser.newPage({ viewport, isMobile: mobile, hasTouch: mobile });
+    page.errs = []; page.on('pageerror', (e) => page.errs.push(e.message));
+    await page.route('**/api/v2/updates*', async (route) => {
+      if (route.request().method() !== 'GET' || /\/back/.test(route.request().url())) return route.continue();
+      const r = await route.fetch(), d = await r.json();
+      let n = 0;
+      d.plan.commits = counts.flatMap((c, day) => Array.from({ length: c }, () => ({ sha: `${(0xc0de00 + n).toString(16)}`, subject: `Change ${n + 1}`, title: `Change ${(n += 1)}`, at: noon(day) - n * 60 })));
+      await route.fulfill({ response: r, json: d });
+    });
+    await page.goto(`${BASE}/#/settings/updates`);
+    await until(async () => (await page.locator('.upd-change').count()) > 0, 15000);
+    return page;
+  };
+  const words = (page) => page.locator('.upd-new .pager .pager-status').innerText().then((t) => t.trim());
+  const titles = (page) => page.locator('.upd-change .set-name').allInnerTexts();
+  // 4, 7 and 1 changes on three days: the old page of ten would cut the second.
+  let page = await days([4, 7, 1]);
+  ok(await words(page) === '1–4 of 12' && (await titles(page)).length === 4, `${tag}: a day that would be cut goes to the next page whole ("1–4 of 12")`);
+  await page.locator('.upd-new .pager').getByRole('button', { name: 'Next page' }).click();
+  ok(await until(async () => (await titles(page)).length === 8) && await words(page) === '5–12 of 12', `${tag}: the next page: two whole days ("5–12 of 12")`);
+  await page.close();
+  // 2, 13 and 2: the 13 is a page of its own.
+  page = await days([2, 13, 2]);
+  ok(await words(page) === '1–2 of 17', `${tag}: first a small day (${await words(page)})`);
+  await page.locator('.upd-new .pager').getByRole('button', { name: 'Next page' }).click();
+  ok(await until(async () => (await titles(page)).length === 13) && await words(page) === '3–15 of 17', `${tag}: a day of thirteen is one page, not split ("3–15 of 17")`);
+  await page.locator('.upd-new .pager').getByRole('button', { name: 'Next page' }).click();
+  ok(await until(async () => (await titles(page)).length === 2) && await words(page) === '16–17 of 17', `${tag}: and the last day after it`);
+  await page.close();
 }
 await setState('current');
 await browser.close();

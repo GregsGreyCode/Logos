@@ -120,5 +120,25 @@ for (const [tag, viewport, mobile] of [['phone', { width: 412, height: 915 }, tr
   }
   await page.close();
 }
+
+// Pages that break where the rows say (dayPages, whole days): the same pager, "size" a list of each page's first row.
+{ const page = await browser.newPage();
+  await page.goto(`${BASE}/#/settings/sites`); await page.waitForSelector('.site-row');
+  const r = await page.evaluate(async () => {
+    const app = [...document.querySelectorAll('script[type="module"]')].map((s) => s.src).find((s) => /\/app\.js/.test(s));
+    const { dayPages, pageOf, pageCount, clampPage, pageWords } = await import(new URL('./pager.js', app).href);
+    const rows = (counts) => counts.flatMap((n, d) => Array.from({ length: n }, (_, i) => ({ d, i })));
+    const day = (x) => x.d;
+    const r12 = rows([4, 7, 1]), r17 = rows([2, 13, 2]);
+    const b = dayPages(r12, day, 10), big = dayPages(r17, day, 10);
+    return { b, big, one: dayPages([], day, 10), none: dayPages(rows([1, 1, 1]), () => null, 2), fit: dayPages(rows([3, 3, 4]), day, 10),
+      p2: pageOf(r12, 1, b).length, count: pageCount(12, b), clamp: clampPage(9, 12, b), w0: pageWords(12, 0, b), w1: pageWords(12, 1, b),
+      bigWords: [0, 1, 2].map((p) => pageWords(17, p, big)), numeric: [pageWords(47, 1, 10), pageCount(47, 10)] };
+  });
+  ok(JSON.stringify(r.b) === '[0,4]' && JSON.stringify(r.big) === '[0,2,15]', `dayPages: a day that would be cut starts the next page; a day over a page is one page (${r.b} | ${r.big})`);
+  ok(JSON.stringify(r.one) === '[0]' && JSON.stringify(r.fit) === '[0]' && JSON.stringify(r.none) === '[0,2]', `dayPages: nothing is one page; all that fits is one; rows without a day pack to the size (${r.one} | ${r.fit} | ${r.none})`);
+  ok(r.p2 === 8 && r.count === 2 && r.clamp === 1 && r.w0 === '1–4 of 12' && r.w1 === '5–12 of 12', `a list of page starts: pages, rows and words (${r.w0} | ${r.w1})`);
+  ok(r.bigWords.join(' | ') === '1–2 of 17 | 3–15 of 17 | 16–17 of 17' && r.numeric[0] === '11–20 of 47' && r.numeric[1] === 5, `the words of a page of thirteen; a plain size works as before (${r.bigWords.join(' | ')})`);
+  await page.close(); }
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);
 await browser.close();

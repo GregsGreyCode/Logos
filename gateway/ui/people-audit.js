@@ -4,7 +4,7 @@
 // When · Who · Action · About, grouped by day; a phone gets one line each ("Alex removed Sam", the time under it).
 // Each opens its detail: the exact time and, when the row kept any, what the action changed. Filters above it.
 import { h, getJSON, loading, icon, ICONS } from './util.js';
-import { pager, pageOf, clampPage } from './pager.js';
+import { pager, clampPage } from './pager.js';
 
 // Each action: its short name in the table, the words of the phone's sentence, an icon, a colour and its filter.
 // "setup_wipe" was the old "Start again" button (removed 4 Dec): its rows stay readable.
@@ -95,16 +95,16 @@ function detailLines(a) {
 }
 
 export function auditCard() {
-  let all = [], filter = 'all', page = 0;
+  let all = [], total = 0, filter = 'all', page = 0;
   const wide = h('div', { class: 'audit-wide' });
   const phone = h('div', { class: 'audit-phone' });
   const body = h('div', { class: 'audit-body' }, loading('rows', 3));
   const pages = h('div', { class: 'audit-pages' });           // twelve to a page (pager.js, 11 Dec: it was "Show all")
   const chips = h('div', { class: 'audit-filters', role: 'group', 'aria-label': 'Show' }, ...FILTERS.map(([id, label]) =>
     h('button', { type: 'button', class: 'audit-filter', 'data-filter': id, 'aria-pressed': String(id === filter), onclick: () => {
-      filter = id; page = 0;
+      filter = id;
       for (const b of chips.children) b.setAttribute('aria-pressed', String(b.dataset.filter === id));
-      draw();
+      turn(0);
     } }, label)));
 
   function rowsByDay(rows) {
@@ -163,12 +163,30 @@ export function auditCard() {
     return out;
   }
 
+  // The server gives a hundred at a time (?offset=): the newest first; older ones are asked for as Older reaches them.
+  // A filter (people, roles, removals) is told from what is here, so it reads the rest at once.
+  async function more(upto) {
+    while (all.length < total && all.length < upto) {
+      const d = await getJSON(`/api/v2/people/audit?offset=${all.length}`);
+      if (!(d.actions || []).length) { total = all.length; break; }
+      all = all.concat(d.actions);
+      total = Math.max(total, d.total || 0);
+    }
+  }
+
+  async function turn(to) {
+    page = to;
+    try { await more(filter === 'all' ? (to + 1) * PAGE : Infinity); } catch { /* the pages already here stay */ }
+    draw();
+  }
+
   function draw() {
-    const rows = all.filter((a) => filter === 'all' || kindOf(a)[4] === filter);
-    page = clampPage(page, rows.length, PAGE);
-    const shown = pageOf(rows, page, PAGE);
-    pages.replaceChildren(pager({ total: rows.length, size: PAGE, page, label: 'Admin actions', names: ['Newer', 'Older'], top: () => body,
-      onPage: (to) => { page = to; draw(); } }));
+    const rows = filter === 'all' ? all : all.filter((a) => kindOf(a)[4] === filter);
+    const count = filter === 'all' ? Math.max(total, rows.length) : rows.length;
+    page = clampPage(page, count, PAGE);
+    const shown = rows.slice(page * PAGE, (page + 1) * PAGE);
+    pages.replaceChildren(pager({ total: count, size: PAGE, page, label: 'Admin actions', names: ['Newer', 'Older'], top: () => body,
+      onPage: turn }));
     if (!shown.length) { body.replaceChildren(h('p', { class: 'none' }, filter === 'all' ? 'Nothing yet.' : 'None of these yet.')); return; }
     const days = rowsByDay(shown);
     wide.replaceChildren(table(days));
@@ -176,7 +194,7 @@ export function auditCard() {
     body.replaceChildren(wide, phone);
   }
 
-  getJSON('/api/v2/people/audit').then((d) => { all = d.actions || []; draw(); })
+  getJSON('/api/v2/people/audit').then((d) => { all = d.actions || []; total = Math.max(d.total || 0, all.length); draw(); })
     .catch(() => body.replaceChildren(h('p', { class: 'none' }, 'Could not load them.')));
   // On its own page (Household › History, 10 Dec) the page's title says what this is: no heading nor sentence of its own.
   return h('section', { class: 'card audit-card', 'aria-label': 'What admins changed' }, chips, body, pages);

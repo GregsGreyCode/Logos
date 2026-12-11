@@ -844,3 +844,19 @@ def test_admin_actions_say_who_what_and_to_whom(api):
     assert by["setup_wipe"]["about"] == "" and by["setup_wipe"]["by"] == ""
     assert by["person_role_set"]["detail"] == {"role": "member"} and by["person_role_set"]["about"] == "Ann"
     assert "ann@example.org" not in str(rows)
+
+
+def test_admin_history_is_read_a_page_at_a_time(api):
+    """Admin actions: at most 100 to a request, ``total`` says how many there are, ``offset`` reaches the older ones."""
+    gary = auth_db.get_user_by_username("gary")
+    for i in range(130):
+        auth_db.write_audit_log(gary["id"], "person_removed", metadata={"username": f"guest{i}"})
+    status, body = api["call"]("GET", "/api/v2/people/audit")[:2]
+    assert status == 200 and len(body["actions"]) == 100 and body["total"] >= 130 and body["offset"] == 0
+    first = [a["about_username"] for a in body["actions"]]
+    status, more = api["call"]("GET", "/api/v2/people/audit?offset=100&limit=500")[:2]
+    assert status == 200 and 30 <= len(more["actions"]) <= 100 and more["offset"] == 100 and more["total"] == body["total"]
+    assert not set(first) & {a["about_username"] for a in more["actions"]}
+    status, small = api["call"]("GET", "/api/v2/people/audit?offset=3&limit=2")[:2]
+    assert [a["about_username"] for a in small["actions"]] == first[3:5]
+    assert api["call"]("GET", "/api/v2/people/audit?offset=x&limit=-4")[0] == 200

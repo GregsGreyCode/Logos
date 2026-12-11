@@ -246,5 +246,27 @@ await page.close();
   ok(await card.locator('.audit-phone .audit-li').count() === 10 && await pg.isHidden(), 'history: a filter starts from its first page; ten fit, no pager');
   await ctx2.close(); }
 
+// History past a hundred (11 Dec): the server gives a hundred a time; Older asks for the next hundred when it gets there.
+{ const ctx3 = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  const deep = await ctx3.newPage(); deep.on('pageerror', (e) => errs.push(e.message));
+  const now = Date.now() / 1000, asked = [];
+  await deep.route('**/api/v2/people/audit*', (r) => {
+    const off = Number(new URL(r.request().url()).searchParams.get('offset') || 0); asked.push(off);
+    r.fulfill({ json: { total: 130, offset: off, actions: Array.from({ length: Math.min(100, 130 - off) }, (_, i) => ({ at: now - 600 - (off + i) * 60,
+      action: 'person_invited', by: 'Gary', by_username: 'gary', about: `Guest ${off + i + 1}`, about_username: `guest${off + i + 1}`, detail: {} })) } });
+  });
+  await deep.goto(`${BASE}/#/people/_history`); await deep.waitForSelector('.audit-phone .audit-li');
+  const card = deep.locator('section.audit-card'), pg = card.locator('.pager');
+  ok((await pg.locator('.pager-status').innerText()).trim() === '1–12 of 130' && asked.length === 1, `deep history: "1–12 of 130" from one request (${asked})`);
+  for (let i = 0; i < 8; i += 1) await pg.getByRole('button', { name: 'Older' }).tap();
+  await deep.waitForTimeout(300);
+  ok((await pg.locator('.pager-status').innerText()).trim() === '97–108 of 130' && asked.length === 2 && asked[1] === 100,
+    `deep history: past the first hundred a second request asks from 100 (${asked}; ${(await pg.locator('.pager-status').innerText()).trim()})`);
+  ok((await card.locator('.audit-phone .audit-li').first().innerText()).includes('Guest 97') && await pg.getByRole('button', { name: 'Older' }).isEnabled(), 'deep history: entry 101 and later are reachable');
+  await pg.getByRole('button', { name: 'Older' }).tap(); await pg.getByRole('button', { name: 'Older' }).tap(); await deep.waitForTimeout(300);
+  ok((await pg.locator('.pager-status').innerText()).trim() === '121–130 of 130' && await pg.getByRole('button', { name: 'Older' }).isDisabled() && asked.length === 2,
+    'deep history: the last ten, Older off, no more requests');
+  await ctx3.close(); }
+
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

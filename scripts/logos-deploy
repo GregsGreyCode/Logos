@@ -250,9 +250,11 @@ def prepare(rt, to=None):
     if before != after:
         # Going back lists the commits being taken off; going forward, the ones being added.
         span = f"{after}..{before}" if backwards else f"{before}..{after}"
-        for line in git("log", "--no-decorate", "--format=%h%x09%s", span).splitlines():
-            sha, _, subject = line.partition("\t")
-            commits.append({"sha": sha, "subject": ("Undo: " if backwards else "") + subject})
+        for line in git("log", "--no-decorate", "--format=%h%x09%ct%x09%s", span).splitlines():
+            sha, _, rest = line.partition("\t")
+            when, _, subject = rest.partition("\t")
+            commits.append({"sha": sha, "at": int(when) if when.isdigit() else 0,
+                            "subject": ("Undo: " if backwards else "") + subject})
         changed = git("diff", "--name-only", before, after).splitlines()
     keep, clear = kept_definitions(before, after)
     changed = [c for c in changed if c not in keep]

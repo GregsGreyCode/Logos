@@ -56,38 +56,61 @@ ok((await desk.locator('.run-label').allInnerTexts()).includes('A routine someon
 await desk.screenshot({ path: `${out}/desk/activity-admin.png`, fullPage: true });
 // 11 Dec: the list is in pages of twenty runs (the shared pager, pager.js), not two days and "Load more".
 { const pg = desk.locator('.activity-page .pager'), total = Number(((await pg.locator('.pager-status').innerText()).match(/of (\d+)/) || [])[1]);
-  ok(await desk.locator('.run-row').count() === 20 && await desk.locator('button', { hasText: 'Load more' }).count() === 0 && /^1–20 of \d+$/.test((await pg.locator('.pager-status').innerText()).trim()),
-    `the week's runs: twenty to a page, no "Load more" (${(await pg.locator('.pager-status').innerText()).trim()})`);
-  let seen = 20, days = new Set(await desk.locator('.run-day').evaluateAll((e) => e.map((x) => x.getAttribute('aria-label'))));
+  const first = await desk.locator('.run-row').count();
+  ok(first <= 20 && first > 0 && await desk.locator('button', { hasText: 'Load more' }).count() === 0 && new RegExp(`^1–${first} of \\d+$`).test((await pg.locator('.pager-status').innerText()).trim()),
+    `the week's runs: whole days, twenty at most to a page, no "Load more" (${(await pg.locator('.pager-status').innerText()).trim()})`);
+  let seen = first, days = new Set(await desk.locator('.run-day').evaluateAll((e) => e.map((x) => x.getAttribute('aria-label'))));
   while (await pg.getByRole('button', { name: 'Older' }).isEnabled()) {
     await pg.getByRole('button', { name: 'Older' }).click(); await desk.waitForTimeout(500);
     seen += await desk.locator('.run-row').count();
     for (const d of await desk.locator('.run-day').evaluateAll((e) => e.map((x) => x.getAttribute('aria-label')))) days.add(d);
   }
   ok(seen === total && days.size === 7, `turning to the end shows every run once and all seven days (${seen} of ${total}, ${days.size} days)`); }
-// Many runs: 47 of them, twenty to a page, each under its day; a phone.
-{ const many = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
+// Many runs, whole days to a page (pager.js dayPages): twenty to a page, a page never starts mid-day and a day heading is
+// never repeated; a day of more than twenty runs is a page of its own. A phone. Runs 12, 15, 9 and 11 on four days
+// (the old boundary at twenty cut the second day), then 25 on one day and 3 on the one before.
+const noon = (back) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - back); return d.getTime() / 1000; };
+async function manyRuns(perDay) {
+  const many = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
   await many.route('**/api/v2/agents/household/timeline*', async (route) => {
     const r = await route.fetch(), d = await r.json();
-    const one = d.runs[0], now = Date.now() / 1000;
-    d.runs = Array.from({ length: 47 }, (_, i) => ({ ...one, id: `many-${i}`, start: now - 600 - i * 5400, end: now - 540 - i * 5400, outcome: 'done' }));
+    const one = d.runs[0];
+    d.runs = perDay.flatMap((n, day) => Array.from({ length: n }, (_, i) => ({ ...one, id: `many-${day}-${i}`, start: noon(day + 1) - i * 600, end: noon(day + 1) - i * 600 + 60, outcome: 'done' })));
+    d.checks = {}; d.before = [];
     await route.fulfill({ response: r, json: d });
   });
   await many.goto(`${base}/#/agents/household/activity`); await many.waitForTimeout(2000);
+  return many;
+}
+const dayLabels = (p) => p.locator('.run-day').evaluateAll((e) => e.map((x) => x.getAttribute('aria-label')));
+{ const many = await manyRuns([12, 15, 9, 11]);
   const pg = many.locator('.activity-page .pager');
-  ok(await many.locator('.run-row').count() === 20 && (await pg.locator('.pager-status').innerText()).trim() === '1–20 of 47' && await pg.getByRole('button', { name: 'Newer' }).isDisabled(),
-    `many runs: twenty, then "1–20 of 47", Newer off (${await many.locator('.run-row').count()})`);
+  ok(await many.locator('.run-row').count() === 12 && (await pg.locator('.pager-status').innerText()).trim() === '1–12 of 47' && await pg.getByRole('button', { name: 'Newer' }).isDisabled(),
+    `many runs: the first day only, "1–12 of 47", Newer off (${await many.locator('.run-row').count()})`);
   const off = await pg.evaluate((p) => { const s = p.querySelector('.pager-status').getBoundingClientRect(), b = p.parentElement.getBoundingClientRect(); return Math.abs((s.left + s.right) / 2 - (b.left + b.right) / 2); });
   ok(off <= 2, `many runs: the pager is centred under the list (${off.toFixed(1)} px off)`);
   await pg.scrollIntoViewIfNeeded(); await many.waitForTimeout(200);
   await many.screenshot({ path: `${out}/activity-pager-phone.png` });
+  const seenDays = [...await dayLabels(many)];
   await pg.getByRole('button', { name: 'Older' }).tap(); await many.waitForTimeout(600);
+  ok(await many.locator('.run-row').count() === 15 && await many.locator('.run-day').count() === 1 && (await pg.locator('.pager-status').innerText()).trim() === '13–27 of 47',
+    `the second page starts with its day, whole (15 runs, one heading: ${(await pg.locator('.pager-status').innerText()).trim()})`);
+  seenDays.push(...await dayLabels(many));
   await pg.getByRole('button', { name: 'Older' }).tap(); await many.waitForTimeout(600);
-  ok(await many.locator('.run-row').count() === 7 && (await pg.locator('.pager-status').innerText()).trim() === '41–47 of 47' && await pg.getByRole('button', { name: 'Older' }).isDisabled(),
-    `Older twice: the last seven, "41–47 of 47", Older off (${await many.locator('.run-row').count()})`);
+  ok(await many.locator('.run-row').count() === 20 && await many.locator('.run-day').count() === 2 && (await pg.locator('.pager-status').innerText()).trim() === '28–47 of 47' && await pg.getByRole('button', { name: 'Older' }).isDisabled(),
+    `the last page takes two whole days (20 runs, "28–47 of 47", Older off)`);
+  seenDays.push(...await dayLabels(many));
+  ok(seenDays.length === 4 && new Set(seenDays).size === 4, `no day heading on two pages (${seenDays.join(' | ')})`);
   const top = await many.locator('.act-list-head').evaluate((e) => e.getBoundingClientRect().top);
   ok(top >= 0 && top < 915, `the top of the list is still in view after turning pages (${Math.round(top)} px)`);
   await many.close(); }
+{ const big = await manyRuns([25, 3]);
+  const pg = big.locator('.activity-page .pager');
+  ok(await big.locator('.run-row').count() === 25 && await big.locator('.run-day').count() === 1 && (await pg.locator('.pager-status').innerText()).trim() === '1–25 of 28',
+    `a day of more than twenty runs is a page on its own ("1–25 of 28", ${await big.locator('.run-row').count()} runs)`);
+  await pg.getByRole('button', { name: 'Older' }).tap(); await big.waitForTimeout(600);
+  ok(await big.locator('.run-row').count() === 3 && (await pg.locator('.pager-status').innerText()).trim() === '26–28 of 28', 'and the day before it is the next page');
+  await big.close(); }
 
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
 await phone.goto(`${base}/#/agents/household/activity`); await phone.waitForTimeout(2000);

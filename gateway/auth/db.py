@@ -2259,8 +2259,18 @@ def noticeboard_runs(message_ids) -> dict:
     return {r["message_id"]: dict(r) for r in rows}
 
 
-def list_audit(actions: Optional[list] = None, limit: int = 100) -> list:
-    """The newest audit rows (optionally only these actions), with who did it."""
+def count_audit(actions: Optional[list] = None) -> int:
+    """How many audit rows there are (optionally only these actions)."""
+    where, params = "", []
+    if actions:
+        where = "WHERE action IN (%s)" % ",".join("?" * len(actions))
+        params = list(actions)
+    with _conn() as conn:
+        return int(conn.execute(f"SELECT COUNT(*) FROM audit_logs {where}", params).fetchone()[0])
+
+
+def list_audit(actions: Optional[list] = None, limit: int = 100, offset: int = 0) -> list:
+    """The newest audit rows (optionally only these actions), with who did it; ``offset`` rows further back."""
     where, params = "", []
     if actions:
         where = "WHERE a.action IN (%s)" % ",".join("?" * len(actions))
@@ -2268,7 +2278,8 @@ def list_audit(actions: Optional[list] = None, limit: int = 100) -> list:
     with _conn() as conn:
         rows = conn.execute(f"""SELECT a.*, u.username AS by_username, u.display_name AS by_display_name
                                 FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id {where}
-                                ORDER BY a.created_at DESC LIMIT ?""", [*params, int(limit)]).fetchall()
+                                ORDER BY a.created_at DESC, a.rowid DESC LIMIT ? OFFSET ?""",
+                            [*params, int(limit), max(0, int(offset))]).fetchall()
     out = []
     for r in rows:
         d = dict(r)

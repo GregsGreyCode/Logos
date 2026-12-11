@@ -824,9 +824,21 @@ def _audit_rows(rows: List[dict], house_names: Mapping[str, str]) -> List[dict]:
     return out
 
 
+AUDIT_PAGE = 100                       # the most history rows one request gives (the screen asks again for the next)
+
+
 async def handle_audit(request: web.Request) -> web.Response:
-    """GET /api/v2/people/audit — the newest admin actions about people (never a secret: none is logged)."""
-    rows = auth_db.list_audit(list(pp.AUDIT_ACTIONS), limit=100)
+    """GET /api/v2/people/audit[?offset=&limit=] — the newest admin actions about people (never a secret: none is
+    logged), at most AUDIT_PAGE to a request; ``total`` is how many there are, for the pages further back."""
+    def number(name: str, default: int) -> int:
+        try:
+            return int(request.query.get(name, default))
+        except ValueError:
+            return default
+    offset = max(0, number("offset", 0))
+    limit = min(AUDIT_PAGE, max(1, number("limit", AUDIT_PAGE)))
+    rows = await asyncio.to_thread(auth_db.list_audit, list(pp.AUDIT_ACTIONS), limit, offset)
+    total = await asyncio.to_thread(auth_db.count_audit, list(pp.AUDIT_ACTIONS))
     runtime = _runtime(request)
 
     def house_names() -> Dict[str, str]:
@@ -839,7 +851,8 @@ async def handle_audit(request: web.Request) -> web.Response:
                 if isinstance(x, dict) and x.get("id")}
 
     names = await asyncio.to_thread(house_names)
-    return web.json_response({"actions": await asyncio.to_thread(_audit_rows, rows, names)})
+    return web.json_response({"actions": await asyncio.to_thread(_audit_rows, rows, names), "total": total,
+                              "offset": offset})
 
 
 # ── housekeeping ───────────────────────────────────────────────────────────────────────────────

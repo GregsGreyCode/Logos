@@ -11,14 +11,33 @@
 // screen. The arrow keeps the keyboard's focus although the list (and this pager) is drawn again.
 import { h } from './util.js';
 
+// `size` is a number (rows to a page) or, for pages that must break where the rows say (whole days), the list of
+// each page's first row, from 0: dayPages() makes it. A list of starts shorter than the rows ends on its last page.
+const starts = (size, total) => (Array.isArray(size) ? size.filter((n, i) => i === 0 ? true : n > size[i - 1] && n < total) : null);
+const bounds = (total, size, at) => { const s = starts(size, total); return s ? [s[at] || 0, s[at + 1] === undefined ? total : s[at + 1]] : [at * size, Math.min(total, (at + 1) * size)]; };
 // The page number that exists: 0 … last.
-export const pageCount = (total, size = 10) => Math.max(1, Math.ceil((Number(total) || 0) / size));
+export const pageCount = (total, size = 10) => { const s = starts(size, total); return s ? Math.max(1, s.length) : Math.max(1, Math.ceil((Number(total) || 0) / size)); };
 export const clampPage = (page, total, size = 10) => Math.min(Math.max(0, Number(page) || 0), pageCount(total, size) - 1);
 // The rows of one page.
-export const pageOf = (rows, page, size = 10) => { const at = clampPage(page, rows.length, size); return rows.slice(at * size, (at + 1) * size); };
+export const pageOf = (rows, page, size = 10) => { const at = clampPage(page, rows.length, size), [from, to] = bounds(rows.length, size, at); return rows.slice(from, to); };
 // "11–20 of 47"
-export const pageWords = (total, page, size = 10) => { const at = clampPage(page, total, size);
-  return `${(at * size + 1).toLocaleString()}–${Math.min(total, (at + 1) * size).toLocaleString()} of ${Number(total).toLocaleString()}`; };
+export const pageWords = (total, page, size = 10) => { const at = clampPage(page, total, size), [from, to] = bounds(total, size, at);
+  return `${(from + 1).toLocaleString()}–${to.toLocaleString()} of ${Number(total).toLocaleString()}`; };
+// Pages that never cut a day: rows in order, `dayOf(row)` the day of each. A page takes whole days while the next one
+// still fits in `size`; a day bigger than a page is a page of its own. Returns each page's first row (for `size`).
+export function dayPages(rows, dayOf, size = 10) {
+  const out = [];
+  let count = 0;
+  for (let i = 0; i < rows.length;) {
+    let j = i + 1;
+    const day = dayOf(rows[i]);
+    while (j < rows.length && day != null && dayOf(rows[j]) === day) j += 1;
+    if (!out.length || (count > 0 && count + (j - i) > size)) { out.push(i); count = 0; }
+    count += j - i;
+    i = j;
+  }
+  return out.length ? out : [0];
+}
 
 let made = 0;
 const scrollerOf = (el) => {
@@ -30,7 +49,7 @@ const scrollerOf = (el) => {
 };
 const barHeight = () => { const b = document.querySelector('.topbar'); return b && b.getClientRects().length && getComputedStyle(b).position === 'sticky' ? b.getBoundingClientRect().height : 0; };
 
-// `total` rows, `size` to a page, `page` from 0. `onPage(n)`: keep n and draw the list again (it may be async).
+// `total` rows, `size` to a page (or the list of each page's first row, above), `page` from 0. `onPage(n)`: keep n and draw the list again (it may be async).
 // `label` names the list for a screen reader ("Sites"); `names` the two arrows ("Newer", "Older" for a log, newest
 // first). `key` tells this list's pager from another's on the same screen (the label when it is not given). `top`:
 // the element whose top stays in view (or a function giving it); the pager's parent when not given.
