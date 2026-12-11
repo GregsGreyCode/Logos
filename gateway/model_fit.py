@@ -1,0 +1,180 @@
+"""Does a model fit this PC (11 Dec, the owner: "how would others with different setups choose correct models").
+
+The PC's watcher says what the machine has (graphics cards and their memory, system memory, free disk, processor
+threads: ``hardware`` below checks it); ``rate`` then says, for one model file, whether it fits. Nothing is measured
+on the PC and no model is loaded to find out: it is sizes, and so an estimate (docs/model-pc.md, "Does it fit").
+
+    needed = model file + picture file + window + 1 GiB
+
+    window = tokens of the window x what one token keeps (``kv``, numbers per token) x bits per number / 8
+             bits: 16 for an f16 cache, 8.5 for q8_0, 4.5 for q4_0
+             ``kv`` is layers x key/value heads x (key length + value length), read from the file's own header for
+             the models on the shelf (gateway/model_pc.py CATALOGUE), and 65,536 for a file Logos has not read.
+    1 GiB  = llama.cpp's working buffers, and what the screen itself keeps of the card.
+
+    needed <= the largest card's memory                      "Fits the graphics card"
+    needed <= that + the system memory that can be spared    "Fits, partly on the processor: slower"
+    no card, needed <= the memory that can be spared         "Fits on the processor: slow"
+    more                                                     "Too large"
+    the PC has not said what it has                          "Not known yet" (or, when it runs models already,
+                                                             how the file compares with the largest of them)
+
+    memory that can be spared = system memory - the larger of 4 GiB and a quarter of it
+
+Pure functions, no I/O: tests/unit/test_model_fit.py.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
+
+GIB = 2 ** 30
+KV_BITS = {"f16": 16.0, "q8_0": 8.5, "q4_0": 4.5}
+KV_PER_TOKEN = 65_536                  # numbers kept per token when the file's own figures are not known
+OVERHEAD = GIB                         # working buffers, and the screen's share of the card
+DISK_RESERVE = 2 * GIB                 # what the watcher leaves free after a download
+MAX_GPUS = 4
+
+WORDS = {
+    "gpu": "Fits the graphics card",
+    "split": "Fits, partly on the processor: slower",
+    "cpu": "Fits on the processor: slow",
+    "large": "Too large",
+    "unknown": "Not known yet",
+    "like": "No larger than a model this PC runs now",
+}
+# How good a rating is, best first: what the shelf is sorted by.
+ORDER = ("gpu", "split", "cpu", "like", "unknown", "larger", "large")
+
+_NAME = re.compile(r"[^A-Za-z0-9 ._()+/@-]")
+
+
+def _num(v: Any, low: int, high: int) -> Optional[int]:
+    """A whole number within bounds, or None: what the PC says is shown, never trusted."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v:
+        return None
+    try:
+        n = int(v)
+    except (OverflowError, ValueError):
+        return None
+    return n if low <= n <= high else None
+
+
+def hardware(raw: Any) -> Optional[Dict[str, Any]]:
+    """What a watcher said the PC has, cut to bounded numbers (bytes) and short plain names. None when it said
+    nothing of the kind. ``gpus``: at most 4, each {name, memory, free}; ``memory``: system memory; ``disk_free``:
+    where the models are kept; ``threads``: of the processor. A figure out of bounds is None (not known)."""
+    if not isinstance(raw, Mapping):
+        return None
+    gpus: List[Dict[str, Any]] = []
+    for g in raw.get("gpus") if isinstance(raw.get("gpus"), list) else []:
+        if not isinstance(g, Mapping):
+            continue
+        name = g.get("name") if isinstance(g.get("name"), str) else ""
+        name = " ".join(_NAME.sub("", re.sub(r"\s", " ", name)).split())[:60]
+        memory = _num(g.get("memory"), 64 * 2 ** 20, 2 ** 40)
+        free = _num(g.get("free"), 0, 2 ** 40)
+        if not name and memory is None:
+            continue
+        gpus.append({"name": name or "Graphics card", "memory": memory,
+                     "free": free if memory is not None and free is not None and free <= memory else None})
+        if len(gpus) >= MAX_GPUS:
+            break
+    return {"gpus": gpus, "memory": _num(raw.get("memory"), 256 * 2 ** 20, 2 ** 44),
+            "disk_free": _num(raw.get("disk_free"), 0, 2 ** 50), "threads": _num(raw.get("threads"), 1, 4096)}
+
+
+def card_memory(hw: Optional[Mapping[str, Any]]) -> Optional[int]:
+    """The memory of the largest graphics card, 0 when the PC has none, None when that is not known."""
+    if not hw:
+        return None
+    gpus = hw.get("gpus") or []
+    known = [g["memory"] for g in gpus if isinstance(g.get("memory"), int)]
+    if known:
+        return max(known)
+    return None if gpus else 0
+
+
+def spare_memory(ram: Optional[int]) -> Optional[int]:
+    """The system memory a model can have: all but the larger of 4 GiB and a quarter, for the system and programs."""
+    if not ram:
+        return None
+    return max(0, ram - max(4 * GIB, ram // 4))
+
+
+def window_bytes(window: int, kv_cache: str = "q8_0", kv: Optional[int] = None) -> int:
+    return int(max(0, int(window or 0)) * int(kv or KV_PER_TOKEN) * KV_BITS.get(kv_cache, KV_BITS["q8_0"]) / 8)
+
+
+def needed(size: int, picture: int = 0, window: int = 0, kv_cache: str = "q8_0", kv: Optional[int] = None) -> int:
+    """The memory a model file takes once loaded with that window, estimated (the module's own words above)."""
+    return int(size or 0) + int(picture or 0) + window_bytes(window, kv_cache, kv) + OVERHEAD
+
+
+def rate(size: int, picture: int = 0, window: int = 0, hw: Optional[Mapping[str, Any]] = None, *, kv_cache: str = "q8_0",
+         kv: Optional[int] = None, here: Iterable[int] = (), download: int = 0) -> Dict[str, Any]:
+    """How a model file fits this PC: {code, words, needed} and ``no_room`` when ``download`` bytes do not fit on its
+    disk. ``here``: the sizes of the model files the PC runs now, compared with when the PC has not said what it
+    has (as before the PC reported its hardware)."""
+    need = needed(size, picture, window, kv_cache, kv)
+    card, spare = card_memory(hw), spare_memory((hw or {}).get("memory"))
+    code = "unknown"
+    if card is not None and card > 0 and need <= card:
+        code = "gpu"
+    elif card is not None and spare is not None:
+        code = ("split" if card else "cpu") if need <= card + spare else "large"
+    out: Dict[str, Any] = {"code": code, "words": WORDS.get(code, ""), "needed": need}
+    if code == "unknown":
+        top = max([0, *[int(x or 0) for x in here]])
+        if top and size <= top * 1.05:
+            out.update(code="like", words=WORDS["like"])
+        elif top:
+            out.update(code="larger", words=f"{size / top:.1f}x the largest model this PC runs now: it may not fit")
+    disk = (hw or {}).get("disk_free")
+    if download and isinstance(disk, int) and disk < download + DISK_RESERVE:
+        out["no_room"] = True
+    return out
+
+
+def rank(fit: Mapping[str, Any]) -> int:
+    code = fit.get("code")
+    return ORDER.index(code) if code in ORDER else len(ORDER)
+
+
+def sort_key(fit: Mapping[str, Any], declared: int = 0) -> tuple:
+    """What fits best first: on the card (the largest, so the most able, first), then partly on the processor (the
+    least of it there first), then the rest in the order they were declared, and what is too large last."""
+    code, need = fit.get("code"), int(fit.get("needed") or 0)
+    return (rank(fit), -need if code == "gpu" else need if code in ("split", "cpu", "large") else 0, declared)
+
+
+_BITS = re.compile(r"Q(\d)", re.I)
+
+
+def _bits(quant: str) -> int:
+    m = _BITS.search(quant or "")
+    return int(m.group(1)) if m else 0
+
+
+def recommend(models: Iterable[Mapping[str, Any]], fit_of: Callable[[Mapping[str, Any]], Mapping[str, Any]]) -> List[str]:
+    """The two or three files of a project worth offering first for this PC, largest first. Of the files in one
+    piece compressed to between 3 and 8 bits: the largest that fits the card, the usual middle one (Q4_K_M) when it
+    fits, and the next one down; when none fits the card, Q4_K_M and the smallest that run partly on the processor;
+    when the PC has not said what it has, Q4_K_M alone."""
+    usable = [m for m in models if not m.get("in_parts") and 3 <= _bits(str(m.get("quant") or "")) <= 8]
+    usable.sort(key=lambda m: -int(m.get("size") or 0))
+    fits = {m["file"]: fit_of(m).get("code") for m in usable}
+    middle = next((m for m in usable if str(m.get("quant") or "").upper().endswith("Q4_K_M")), None)
+    on_card = [m for m in usable if fits[m["file"]] in ("gpu", "like")]
+    partly = [m for m in usable if fits[m["file"]] in ("split", "cpu")]
+    if on_card:
+        picks = [on_card[0]] + ([middle] if middle in on_card else []) + on_card[1:2]
+    elif partly:
+        picks = ([middle] if middle in partly else []) + partly[-2:]
+    else:
+        picks = [middle] if middle and fits[middle["file"]] != "large" else []
+    seen: List[str] = []
+    for m in sorted(picks, key=lambda m: -int(m.get("size") or 0)):
+        if m["file"] not in seen:
+            seen.append(m["file"])
+    return seen[:3]

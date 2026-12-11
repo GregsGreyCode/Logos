@@ -15,7 +15,7 @@ from gateway.auth import middleware
 
 REPO = Path(__file__).resolve().parents[2]
 GGUF = r"C:\models\qwen\Model-Q4_K_M.gguf"
-ANSWER = {"models", "revision", "restart", "downloads", "watcher", "games", "not_games", "look"}
+ANSWER = {"models", "revision", "restart", "downloads", "watcher", "games", "not_games", "look", "need_hardware"}
 
 
 def test_a_model_gets_the_defaults_and_keeps_what_was_set():
@@ -312,7 +312,9 @@ def test_the_watcher_checks_what_it_is_asked_to_download():
     from pathlib import Path
     text = (Path(model_pc.__file__).resolve().parents[1] / "infra/gpu-pc/logos-gpu-watch.ps1").read_text()
     assert "https://huggingface.co/$repo/resolve/main/$file" in text       # one site, never an address from Logos
-    assert "$repo -notmatch" in text and "$file -notmatch" in text and "Join-Path $ModelsDir $file" in text
+    assert "$repo -notmatch" in text and "$file -notmatch" in text
+    # Kept under its own name, or the one Logos gives for it ("as", watcher 8), checked as a file name too.
+    assert "Join-Path $ModelsDir $kept" in text and "$kept -notmatch '^[A-Za-z0-9][A-Za-z0-9._\\-]{0,150}\\.gguf$'" in text
 
 
 # ── the watcher keeps itself current (7 Dec) ────────────────────────────────
@@ -326,7 +328,7 @@ def test_the_served_watchers_version_is_read_from_its_version_line(tmp_path):
     assert model_pc.watcher_version("    if ($x) { $Version = '9' }\n") == ""        # only the line that sets it
     assert model_pc.watcher_version("$Version = 'x; calc'\n") == "" and model_pc.watcher_version("") == ""
     served = model_pc.served_watcher()
-    assert served == {"version": "7", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
+    assert served == {"version": "8", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
     f = tmp_path / "w.ps1"
     f.write_bytes(b"# w\r\n$Version = '7'\r\n")
     assert model_pc.served_watcher(f) == {"version": "7", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
@@ -595,7 +597,7 @@ def test_the_api_keeps_the_games_and_asks_the_pc_to_look(tmp_path, monkeypatch):
 def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos():
     """The PowerShell side is not run here (no PowerShell on the server): these hold version 5 to its promises."""
     ps = WATCH.read_text()
-    assert re.search(r"^\$Version\s*=\s*'7'", ps, re.M)
+    assert re.search(r"^\$Version\s*=\s*'8'", ps, re.M)
     find = ps.split("function Find-Games {")[1].split("\n}\n")[0]
     assert "function Find-Game { Find-Games | Select-Object -First 1 }" in ps                  # one rule for both
     assert "$script:Games" in find and "$script:NeverGames" in find and "$GameDirs" in find and "$Extra" in find   # added to, not instead of
@@ -626,9 +628,9 @@ def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos()
     assert not re.search(r"C:\\Users\\(?!<you>)[A-Za-z]", ps)                               # public repo: no real profile
 
 
-def test_the_served_watcher_is_version_7_with_its_own_sha():
+def test_the_served_watcher_is_version_8_with_its_own_sha():
     served = model_pc.served_watcher()
-    assert served["version"] == "7" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
+    assert served["version"] == "8" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
 
 
 def test_riot_games_count_as_games_and_its_launchers_never_do():
@@ -842,3 +844,160 @@ def test_the_linux_watcher_builds_the_command_itself_and_runs_nothing_it_is_sent
     setup = (LINUX_WATCH.parent / "logos-linux-setup.sh").read_text()
     assert "/api/v2/model-pc/watch.py" in setup and "logos-link.json" in setup and "chmod 600" in setup
     assert not re.search(r"192\.168\.|10\.\d+\.\d+\.\d+|/home/(?!alex)[a-z]", setup)
+
+
+# ── the PC says what it has, and the shelf follows (11 Dec) ─────────────────
+
+G = 2 ** 30
+CARD16 = {"gpus": [{"name": "Example Graphics 16", "memory": 16 * G - 2 ** 24, "free": 2 * G}], "memory": 64 * G, "disk_free": 400 * G, "threads": 24}
+
+
+def card(gb, memory_gb=64):
+    return {"gpus": [{"name": "Example card", "memory": int(gb * G * 0.999)}] if gb else [], "memory": memory_gb * G, "disk_free": 900 * G, "threads": 8}
+
+
+def test_what_the_pc_says_it_has_is_kept_checked_and_shown(tmp_path):
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p)
+    assert model_pc.sync({"watcher": "8"}, p)["need_hardware"] is True                 # Logos does not know yet: say it now
+    assert model_pc.view(p)["hardware"] is None
+    want = model_pc.sync({"watcher": "8", "hardware": {**CARD16, "gpus": [{"name": "Example <b>Graphics</b> 16\n`rm`", "memory": 16 * G - 2 ** 24, "free": 2 * G, "serial": "x"}],
+                                                       "user": "alex", "disk_free": -5}}, p)
+    assert want["need_hardware"] is False
+    v = model_pc.view(p)
+    assert v["hardware"] == {"gpus": [{"name": "Example bGraphics/b 16 rm", "memory": 16 * G - 2 ** 24, "free": 2 * G}],   # plain names, nothing else kept
+                             "memory": 64 * G, "disk_free": None, "threads": 24}
+    assert isinstance(v["hardware_at"], int)
+    # It is said rarely: a call without it keeps what was said, and its time.
+    at = v["hardware_at"]
+    model_pc.sync({"watcher": "8"}, p)
+    assert model_pc.view(p)["hardware"] == v["hardware"] and model_pc.view(p)["hardware_at"] == at
+    # Nonsense never raises: what is not a report at all leaves what was said, and in one, no figure is made of it.
+    for bad in ("x", 7, None, []):
+        model_pc.sync({"watcher": "8", "hardware": bad}, p)
+        assert model_pc.view(p)["hardware"] == v["hardware"], bad
+    for bad in ({"gpus": "x", "memory": "lots", "threads": True}, {"gpus": [{"name": 5, "memory": 10 ** 30}, "x"], "memory": float("nan")},
+                {"gpus": [{"name": "", "memory": 1}], "memory": -1, "threads": 10 ** 9, "disk_free": 2 ** 60}):
+        model_pc.sync({"watcher": "8", "hardware": bad}, p)
+        assert model_pc.view(p)["hardware"] == {"gpus": [], "memory": None, "disk_free": None, "threads": None}, bad
+    many = {"gpus": [{"name": "Card %d" % i + "x" * 100, "memory": 8 * G} for i in range(9)]}
+    model_pc.sync({"watcher": "8", "hardware": many}, p)
+    got = model_pc.view(p)["hardware"]["gpus"]
+    assert len(got) == 4 and all(len(g["name"]) <= 60 for g in got)                     # at most four cards, short names
+    # A PC linked again as another system is another computer: what the first one had is forgotten.
+    model_pc.sync({"watcher": "8", "hardware": CARD16}, p)
+    model_pc.new_token(p, "linux")
+    assert model_pc.view(p)["hardware"] is None and model_pc.sync({"watcher": "linux.2"}, p)["need_hardware"] is True
+
+
+def test_both_watchers_read_the_hardware_and_say_it_rarely():
+    """The PowerShell side is not run here: these hold version 8 to what the docs say of it."""
+    ps = WATCH.read_text()
+    hw = ps.split("function Get-GraphicsCards {")[1].split("function Start-Model {")[0]
+    assert "nvidia-smi.exe" in hw and "--query-gpu=name,memory.total,memory.free" in hw
+    assert "HardwareInformation.qwMemorySize" in hw and "AdapterRAM" not in hw.replace("Win32_VideoController's AdapterRAM stops", "")   # never the figure capped at 4 GB
+    assert "Win32_ComputerSystem" in hw and "PSDrive.Free" in hw and "ProcessorCount" in hw
+    assert "Get-Command" not in ps and "Invoke-Expression" not in ps
+    sync = ps.split("function Sync-Logos($gameName) {")[1]
+    assert "TotalSeconds -ge 3600" in sync and "$fields.hardware = Get-Hardware" in sync and "$want.need_hardware -eq $true" in sync
+    # Names and sizes only: nothing of the account, the network or the disks' contents.
+    for leak in ("SerialNumber", "USERNAME", "MACAddress", "IPAddress", "Win32_BIOS", "ComputerName"):
+        assert leak not in hw
+    py = (REPO / "infra/gpu-pc/logos-gpu-watch.py").read_text()
+    assert model_pc.watcher_version(py) == "linux.2"
+    assert "mem_info_vram_total" in py and "/proc" in py and "os.statvfs" in py and "HARDWARE_EVERY = 3600" in py
+
+
+def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
+    from gateway import model_fit
+    assert len(model_pc.CATALOGUE) <= 10                                              # a shelf, not a catalogue: few
+    for mid, c in model_pc.CATALOGUE.items():
+        assert c["tier"] in model_pc.TIERS and set(c["for"]) <= set(model_pc.PURPOSES) and c["quant"] and c["kv"] > 0, mid
+        assert c["quant"] in c["model"]["file"] and len(c["note"]) <= 140, mid
+        s = c["settings"]
+        size, picture = c["model"]["size"], c.get("mmproj", {}).get("size", 0)
+        if c["tier"] == 0:                                                            # no graphics card: 16 GB of memory holds it
+            assert model_fit.rate(size, picture, s["window"], card(0, 16), kv=c["kv"])["code"] == "cpu", mid
+        else:
+            fit = model_fit.rate(size, picture, s["window"], card(c["tier"]), kv=c["kv"])
+            assert fit["code"] == ("split" if c.get("partly") else "gpu"), (mid, fit)
+        assert (s["n_cpu_moe"] is None) == bool(c.get("layers")), mid                 # dense: layers known; experts: their own split
+        for part in ("model", "mmproj"):
+            if c.get(part):
+                assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.gguf", model_pc._saved(c[part])), mid
+    # Two projects' picture parts are never one file on the PC: the same name only for the same file.
+    kept = {}
+    for c in model_pc.CATALOGUE.values():
+        if c.get("mmproj"):
+            assert kept.setdefault(model_pc._saved(c["mmproj"]), (c["repo"], c["mmproj"]["size"])) == (c["repo"], c["mmproj"]["size"])
+    for tier in model_pc.TIERS:                                                       # something for every size of PC
+        assert any(c["tier"] == tier for c in model_pc.CATALOGUE.values()), tier
+
+
+@pytest.mark.parametrize("hw, first, last_fit", [
+    (card(8, 16), ["qwen/qwen3.5-4b-q6", "qwen/qwen3.5-4b"], "large"),
+    (card(12, 32), ["qwen/qwen3.5-9b", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-4b"], "large"),
+    (card(16, 64), ["qwen/qwen3.5-9b-q6", "qwen/qwen3.5-9b"], "split"),
+    (card(24, 64), ["qwen/qwen3.8-27b", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6"], "split"),
+    (card(0, 16), ["qwen/qwen3.5-4b", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-9b"], "large"),
+])
+def test_the_shelf_puts_what_fits_this_pc_first_and_what_does_not_last(hw, first, last_fit):
+    from gateway import model_fit
+    rows = model_pc.shelf({}, {"hardware": hw})
+    assert [r["id"] for r in rows[:len(first)]] == first
+    ranks = [model_fit.rank(r["fit"]) for r in rows]
+    assert ranks == sorted(ranks) and rows[-1]["fit"]["code"] == last_fit           # best first, worst last
+    on_card = [r for r in rows if r["fit"]["code"] == "gpu"]
+    assert [r["fit"]["needed"] for r in on_card] == sorted((r["fit"]["needed"] for r in on_card), reverse=True)   # the largest that fits first
+    assert {r["id"] for r in rows} == set(model_pc.CATALOGUE) and all(r["size"] > 0 and r["window"] for r in rows)
+    assert all(r["sees_photos"] == ("photos" in r["for"]) for r in rows)
+
+
+def test_until_the_pc_has_said_what_it_has_the_shelf_keeps_its_order_and_compares_with_what_runs(tmp_path):
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p)
+    v = model_pc.view(p)
+    assert [c["id"] for c in v["catalogue"]] == list(model_pc.CATALOGUE) and {c["fit"]["code"] for c in v["catalogue"]} == {"unknown"}
+    model_pc.set_models([{"id": "a", "model": GGUF, "mmproj": r"C:\models\qwen\mmproj.gguf"}], p)
+    model_pc.sync({"watcher": "7", "files": [{"path": GGUF, "size": 20 * G}, {"path": r"C:\models\qwen\mmproj.gguf", "size": G}]}, p)
+    v = model_pc.view(p)
+    fits = {c["id"]: c["fit"]["code"] for c in v["catalogue"]}
+    assert fits["qwen/qwen3.5-9b"] == "like" and fits["qwen/qwen4-35b-a3b"] == "larger" and [c["id"] for c in v["catalogue"]] == list(model_pc.CATALOGUE)
+    assert v["facts"]["a"] == {"size": 21 * G, "fit": {"code": "unknown", "words": "Not known yet", "needed": v["facts"]["a"]["fit"]["needed"]}}
+    # With the hardware: the model on the PC is rated with its own window, and the shelf sorts.
+    model_pc.sync({"watcher": "8", "files": [{"path": GGUF, "size": 20 * G}], "hardware": CARD16}, p)
+    v = model_pc.view(p)
+    assert v["facts"]["a"]["fit"]["code"] == "split" and v["facts"]["a"]["size"] == 20 * G      # the picture file is no longer listed
+    assert v["catalogue"][0]["id"] == "qwen/qwen3.5-9b-q6" and v["catalogue"][0]["fit"]["words"] == "Fits the graphics card"
+    model_pc.sync({"watcher": "8", "files": []}, p)
+    assert model_pc.view(p)["facts"]["a"] == {"size": None, "fit": {"code": "unknown", "words": "Not known yet"}}
+
+
+def test_a_picture_part_is_asked_for_and_added_under_a_name_of_its_own(tmp_path):
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p)
+    mid = "qwen/qwen3.5-9b"
+    c = model_pc.CATALOGUE[mid]
+    model_pc.ask_download(mid, p)
+    want = model_pc.sync({"watcher": "8", "hardware": card(12, 32)}, p)["downloads"]
+    assert want == [{"repo": c["repo"], "file": c["model"]["file"], "size": c["model"]["size"]},
+                    {"repo": c["repo"], "file": "mmproj-BF16.gguf", "size": c["mmproj"]["size"], "as": "mmproj-Qwen3.5-9B-BF16.gguf"}]
+    # A watcher that kept it under the project's own name (one before 8) has not finished it.
+    model_pc.sync({"watcher": "7", "downloads": [{"file": c["model"]["file"], "got": c["model"]["size"], "state": "done"},
+                                                 {"file": "mmproj-BF16.gguf", "got": c["mmproj"]["size"], "state": "done"}]}, p)
+    assert model_pc.view(p)["models"] == [] and model_pc.view(p)["downloads"][0]["state"] == "downloading"
+    model_pc.sync({"watcher": "8", "downloads": [{"file": c["model"]["file"], "got": c["model"]["size"], "state": "done"},
+                                                 {"file": "mmproj-Qwen3.5-9B-BF16.gguf", "got": c["mmproj"]["size"], "state": "done"}]}, p)
+    m = model_pc.view(p)["models"][0]
+    assert m["id"] == mid and m["mmproj"] == model_pc.DOWNLOAD_DIR + "\\mmproj-Qwen3.5-9B-BF16.gguf" and m["window"] == 65536 and m["gpu_layers"] == 99
+
+
+def test_a_dense_model_that_fits_in_part_gets_that_share_of_its_layers_on_the_card():
+    c = model_pc.CATALOGUE["qwen/qwen3.8-27b"]
+    assert model_pc.settings_for(c, card(24)) == c["settings"] and model_pc.settings_for(c, None) == c["settings"]
+    part = model_pc.settings_for(c, card(16))
+    assert 0 < part["gpu_layers"] < c["layers"] and {k: v for k, v in part.items() if k != "gpu_layers"} == {k: v for k, v in c["settings"].items() if k != "gpu_layers"}
+    assert model_pc.settings_for(c, card(12))["gpu_layers"] < part["gpu_layers"]         # a smaller card: fewer layers on it
+    moe = model_pc.CATALOGUE["qwen/qwen3.6-35b-a3b-q4"]
+    assert model_pc.settings_for(moe, card(16)) == moe["settings"]                       # experts keep the split they were given
+    assert c["settings"]["gpu_layers"] == 99                                             # and the shelf itself is not changed

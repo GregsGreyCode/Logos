@@ -30,24 +30,194 @@ One line pasted into PowerShell on the PC does all of it (7 Dec):
    `config.yaml.before-logos`.
 
 **Downloading a model** (7 Dec). Linking offers to download a model too, and **Download a model** on the card (or
-`scripts/logos-models pc download <id>`) asks at any time. Logos holds a short catalogue (`CATALOGUE` in
-`gateway/model_pc.py`: a project and file names on huggingface.co, each file's exact size, and the settings the
-model is added with). The watcher fetches the files with `curl.exe` into `C:\\llama\\models`, hidden, and goes on
+`scripts/logos-models pc download <id>`) asks at any time. Logos holds a short shelf of models ("The shelf" below:
+a project and file names on huggingface.co, each file's exact size, and the settings the model is added with).
+The watcher fetches the files with `curl.exe` into `C:\\llama\\models`, hidden, and goes on
 where it stopped after a restart or a lost connection; a file gets its name only when it has its full size. The
 card shows how far it is, and why not when the disk has no room. When every file is there, Logos adds the model
-with the catalogue's settings (they suit a 16 GB graphics card; change them after) and the PC serves it. A model
+with the shelf's settings (change them after) and the PC serves it. A model
 already on the list keeps its settings. Logos never sends an address: the watcher only fetches from
 huggingface.co, a project and file name it checks itself. A download pauses while a game runs (watcher 5, below):
 the card says "Paused while <game> runs", and it goes on from where it stopped two minutes after the game closes.
 
-**Finding another model** (11 Dec). The same sheet has **Find another**: a search of huggingface.co for projects
-with GGUF files, the most downloaded first. Opening a project lists its model files, smallest first, each with its
-compression level (Q4_K_M, IQ3_XXS…), its size, and how that compares with the largest model this PC runs now
-(more than that may not fit, or run slowly). Download asks the PC for that file and, when the project has one,
-its picture part (so the model sees photos). Logos reads the sizes from huggingface.co itself, never from the
-page, and the model is added with the settings of the first model on the PC: change them after. A model split
-over several files is listed and cannot be fetched yet. Only the words typed leave the house: no login, no
-token (`gateway/model_browse.py`, `GET`/`POST /api/v2/models/pc/find`, for whoever manages Logos).
+## Choosing a model (11 Dec)
+
+The owner, of the first download sheet: "A search is not good enough", "the text under the model name is so rough
+to read. It would be better as top trumps cards", and "how would others with different setups choose correct
+models. Do we have to test what the pc has in the script?" The answer to the last is that the watcher reads what
+the machine has and Logos works out from sizes what fits: nothing is measured on the PC and no model is loaded to
+find out.
+
+### What the PC reports
+
+Watcher 8 (Windows) and linux.2 send, in the call they already make, a `hardware` field: when they start, once an
+hour after that, after a download finished (the free space changed), and on the next call when Logos answers
+`need_hardware: true` (it has nothing on file: a new link, or a watcher that was older when it started).
+
+| Field | What | Windows reads it from | Linux reads it from |
+| --- | --- | --- | --- |
+| `gpus[].name` | the graphics card's name | `nvidia-smi`, else `Win32_VideoController` | `nvidia-smi`, else the maker by `/sys/class/drm/card*/device/vendor` ("AMD graphics card") |
+| `gpus[].memory` | its memory, bytes | `nvidia-smi`, else the registry's `HardwareInformation.qwMemorySize` for that driver | `nvidia-smi`, else `/sys/class/drm/card*/device/mem_info_vram_total` |
+| `gpus[].free` | free now, bytes (kept, not shown) | `nvidia-smi` only | `nvidia-smi`, else total less `mem_info_vram_used` |
+| `memory` | system memory, bytes | `Win32_ComputerSystem.TotalPhysicalMemory` | `MemTotal` in `/proc/meminfo` |
+| `disk_free` | free space where models are kept, bytes | the drive of `C:\llama` | `os.statvfs` of `~/llama/models` |
+| `threads` | processor threads | `[Environment]::ProcessorCount` | `os.cpu_count()` |
+
+On Windows a card that is not NVIDIA's is listed by name even when its memory is not in the registry: the card
+then says "graphics memory not known" (`Win32_VideoController`'s own `AdapterRAM` stops at 4 GB, so it is never
+used). `nvidia-smi.exe` is looked for only where NVIDIA's driver puts it, and run with fixed arguments. On Linux a
+card whose driver does not say its memory (Intel's built-in graphics) is not listed. Names and sizes only: no
+serial numbers, no account, nothing of the network.
+
+Logos checks it as everything else the watcher says (`gateway/model_fit.py` `hardware`, called from `_report`):
+at most four cards, names cut to 60 plain characters, each figure a whole number within bounds or "not known",
+any other field dropped. It is kept in `model-pc-seen.json` with when it was said (`hardware_at`), forgotten with
+the link, shown in the view (`GET /api/v2/models/pc` → `hardware`) and on the Model PC card as one line: "NVIDIA
+GeForce RTX 4060 Ti · 16 GB graphics memory · 64 GB memory · 412 GB free · 24 threads".
+
+### Does it fit
+
+`gateway/model_fit.py` `rate` (pure, `tests/unit/test_model_fit.py`). An estimate from sizes:
+
+```
+needed = model file + picture file + window + 1 GiB
+
+window = tokens of the window x numbers kept per token x bits per number / 8
+         bits per number: 16 (f16 cache), 8.5 (q8_0), 4.5 (q4_0)
+1 GiB  = llama.cpp's working buffers and what the screen itself keeps of the card
+```
+
+"Numbers kept per token" is layers × key/value heads × (key length + value length) of the model. For the models
+on the shelf it is read from the file's own header (`kv` in the shelf entry; 40,960 for Qwen3.6 35B A3B, so a
+135,168-token window at q8_0 costs 5.5 GiB); for a file found by searching Logos has not read the header and
+takes 65,536, which is right for the 4B to 9B models on the shelf, high for the mixtures of experts and low for a
+large dense model. The window is the one Logos would give the model: the shelf entry's own, the model's own for
+one already on the PC, and for a found file that of the first model on the PC (135,168 when there is none).
+
+| Rating | When |
+| --- | --- |
+| Fits the graphics card | needed ≤ the memory of the largest card |
+| Fits, partly on the processor: slower | needed ≤ that + the system memory that can be spared |
+| Fits on the processor: slow | the PC has no graphics card, and needed ≤ the memory that can be spared |
+| Too large | more than that |
+| Not known yet | the PC has not said what it has, or not the figure the answer hangs on |
+
+The memory that can be spared is the system memory less the larger of 4 GiB and a quarter of it. The card's total
+memory counts, not what is free now (the model loaded now is what fills it). Two cards are not added up. When the
+free disk space is known and the download plus 2 GiB does not go on it, the rating also says "no room on the
+PC's disk". Until the PC has said what it has, a file is compared with the largest model file the PC runs now,
+as before 11 Dec: "No larger than a model this PC runs now", or "3.0x the largest model this PC runs now: it may
+not fit".
+
+What it is not: a measurement. It does not know how full the card is with other programs, and for a file found
+by searching it does not know the model's real figures. It was checked against one real set-up: a 21 GB
+mixture of experts with a 135,168-token window on a 16 GB card comes out as "partly on the processor", needing
+about 28 GiB, which is how that PC runs it (the experts of 25 of its 40 layers on the processor).
+
+### The shelf
+
+`CATALOGUE` in `gateway/model_pc.py`: a few models for each size of graphics card, so that a household finds one
+for the PC it has without knowing a name. Each was read from huggingface.co on 11 Dec 2026
+(`https://huggingface.co/api/models/<project>?blobs=true` for the file names and exact sizes; the first megabytes
+of the model file for `kv` and `layers`).
+
+| Meant for | Model | File | Window |
+| --- | --- | --- | --- |
+| no graphics card | Qwen3.5 4B | `unsloth/Qwen3.5-4B-GGUF` Q4_K_M, 2.7 GB | 32,768 |
+| 8 GB | Qwen3.5 4B, finer | the same project, Q6_K, 3.5 GB | 32,768 |
+| 12 GB | Qwen3.5 9B | `unsloth/Qwen3.5-9B-GGUF` Q4_K_M, 5.7 GB | 65,536 |
+| 16 GB | Qwen3.5 9B, finer | the same project, Q6_K, 7.5 GB | 65,536 |
+| 16 GB, partly on the processor | Qwen3.6 35B A3B, smaller | `unsloth/Qwen3.6-35B-A3B-GGUF` UD-IQ3_XXS, 13 GB | 135,168 |
+| 24 GB | Qwen3.8 27B | `unsloth/Qwen3.8-27B-GGUF` UD-Q4_K_M, 17 GB | 32,768 |
+| 24 GB, partly on the processor | Qwen3.6 35B A3B | `unsloth/Qwen3.6-35B-A3B-GGUF` UD-Q4_K_M, 22 GB | 135,168 |
+| 24 GB, partly on the processor | Qwen4 35B A3B | `lmstudio-community/Qwen4-35B-A3B-GGUF` Q4_K_M, 36 GB | 135,168 |
+
+All of one family, because that is the family this project has run and has workarounds for
+(`infra/model-workarounds.yaml`); only Qwen3.6 35B A3B and Qwen4 35B A3B have been run by a household with
+Logos. All see photos (each has a picture part).
+
+**How it is chosen.** With its own window each entry fits a card of its size whole, with the formula above,
+unless it says `partly` (a mixture of experts meant to keep some experts on the processor); the entry for no
+graphics card fits 16 GB of system memory. `tests/unit/test_model_pc.py` checks every entry that way, so one that
+no longer fits its tier fails the tests. The windows are smaller on the smaller cards because the window is what
+a small card has no room for.
+
+**How it is shown.** `shelf()` rates every entry for this PC and sorts: what fits the graphics card first, the
+largest (so the most able) first; then what runs partly on the processor, the least of it there first; what is
+too large last, marked. Until the PC has said what it has, the order is the one in the file.
+
+**A dense model on a smaller card.** When a downloaded shelf model is rated "partly on the processor" and is not a
+mixture of experts, it is added with as many of its layers on the card as have room there
+(`settings_for`: `gpu_layers` = layers × the card's room after the window, the picture part and the 1 GiB, over
+the file's size), so it is loaded that way and does not overflow the card. A mixture of experts keeps the
+entry's own `n_cpu_moe`, and a found file the settings of the first model on the PC: change those by hand.
+
+**To add one:**
+
+1. Find the project on huggingface.co and read `https://huggingface.co/api/models/<project>?blobs=true`: take the
+   file name and `size` of the model file (one file, not one "-00001-of-0000N"), and of its picture part
+   (`mmproj-…`) when it has one. Never type a size from the page: the watcher checks the download against it.
+2. Read the file's header for `block_count`, `attention.head_count_kv`, `attention.key_length` and
+   `attention.value_length` (the first megabytes of the file; llama.cpp's `gguf_dump.py` prints them):
+   `kv` = layers × heads × (key + value), `layers` = `block_count` for a dense model.
+3. Add the entry to `CATALOGUE`: `name`, a one-line `note`, `repo`, `model`, `mmproj`, `settings` (a `window` its
+   card has room for; `n_cpu_moe` only for a mixture of experts), `tier` (0, 8, 12, 16 or 24), `for`
+   (`everyday`, `small`), `quant`, `kv`, `layers`. When the picture part is called just `mmproj-BF16.gguf`, as
+   most are, give it `"as": "mmproj-<model>-BF16.gguf"`: two projects' picture parts must not be one file on the
+   PC (watchers 8 and linux.2 keep the file under that name; `tests` check no two entries share one).
+4. Run `tests/unit/test_model_pc.py`: it says when the entry does not fit the tier it claims. Keep the shelf to
+   about ten entries: it is what a household reads first.
+
+### The sheet
+
+**Download a model** opens on **Suggested**: the shelf for this PC, sorted as above, with the PC's own line of
+facts over it. The other ways in need no name either:
+
+- **Everyday**, **Sees photos**, **Small and fast**: the shelf's entries for that, then "More on huggingface.co",
+  its most downloaded projects of that kind (small: up to 9 billion parameters, by the size in the project's
+  name);
+- **Largest that fits**: the three largest entries that fit the graphics card whole (or, when none does, partly);
+- **Popular now**: huggingface.co's own order of what is rising;
+- **Search**, last: the words typed, searched for among projects with GGUF files.
+
+huggingface.co's lists are mostly copies of copies (one model re-tuned and re-uploaded under many names), so for
+the three lists Logos asks for the projects of four accounts that publish models as their makers released them
+(`SOURCES` in `gateway/model_browse.py`: unsloth, lmstudio-community, bartowski, ggml-org), keeps those that chat
+(text, or text and pictures) and shows one entry a model. The search is not narrowed. Each list is asked for with
+a 6-second wait and kept for an hour; the same fixed questions go from every Logos, so they say nothing of the
+household. Only the words typed into the search leave the house: no login, no token.
+
+Opening a project lists its files as cards: under **Recommended for this PC** the two or three worth having
+(`model_fit.recommend`: of the files in one piece compressed to between 3 and 8 bits, the largest that fits the
+card, Q4_K_M when it fits, and the next one down; when none fits the card, Q4_K_M and the smallest that run
+partly on the processor; when the PC has not said what it has, Q4_K_M alone), and the rest folded under "All the
+other files". Download asks the PC for that file and, when the project has one, its picture part. Logos reads the
+sizes from huggingface.co itself, never from the page, and the model is added with the settings of the first
+model on the PC: change them after. A model split over several files is listed and cannot be fetched yet.
+
+All of it is `GET /api/v2/models/pc/find` (`?q=`, `?repo=`, `?browse=everyday|photos|small|popular`, `?shelf=1`
+for the shelf's download counts) and `POST /api/v2/models/pc/find`, for whoever manages Logos.
+
+### Model cards
+
+A model on the PC and a model on offer are the same card (`modelCard` in `gateway/ui/model-pc.js`, styles in
+`gateway/ui/models.css`), so any two compare at a glance: the name, then always these facts in this order and
+place, each a labelled figure.
+
+| Fact | Shows | When not known |
+| --- | --- | --- |
+| Fit | the rating above | "Not known yet" |
+| Size | the model file and its picture part, GB | — |
+| Window | tokens, as "135k" | — |
+| Sees photos | Yes or No | — |
+| Speed here | tokens a second, as the testing ground measured it on this PC | "Not measured" |
+| Tests here | the share of this household's checks it passed, from the testing ground | "Not tested" |
+| Downloads | of its project on huggingface.co | — (always, for a model on the PC) |
+
+A fact that is missing keeps its place. A model's llama settings (file names, replies at once, thinking, layers
+on the GPU, experts on the CPU, KV cache) are behind **Details** on the card and in **Change**. Two models made
+from one file say what sets them apart under the name ("Thinking low"). On a phone a card takes the row and the
+facts sit three across; on a computer the cards sit side by side. Screen check: `tests/ui/checks/model_cards.mjs`.
 
 The two scripts are served at `/api/v2/model-pc/setup.ps1` and `/api/v2/model-pc/watch.ps1` (for Linux:
 `/api/v2/model-pc/linux-setup.sh` and `/api/v2/model-pc/watch.py`) without a sign-in:
@@ -69,7 +239,9 @@ for an hour, and the reason shows on the card. The card says "The PC's watcher i
 watcher before version 4 (those cannot update themselves: run the line once more on a PC set up before 7 Dec).
 Version 5 (7 Dec) adds games by process name and pauses downloads during a game ("Games" below); a PC on
 version 4 updates itself to it. Version 6 counts Riot's folder as a games folder; version 7 also reports which
-running programs it counts as games (`running_games`, "Games" below).
+running programs it counts as games (`running_games`, "Games" below). Version 8 (11 Dec) reports what the
+machine has ("What the PC reports" below) and keeps a downloaded file under the name Logos gives for it (`as`);
+the Linux watcher does the same from `linux.2`. A PC on 7 or `linux.1` updates itself to them.
 
 Why this gives Logos nothing new on the PC: Logos already decides what the watcher is, by serving the file the
 setup command installs. The answer still carries settings and never script text; the only file that can arrive
@@ -195,8 +367,9 @@ buttons at the right of its own header row (on a phone they wrap under it):
   the PC, so the model is off", "Not heard from since …"), with **Restart the model server** and **Set up again**
   (**Set up the PC** before it is linked; the command to paste is shown once).
 - **Models on the PC**: **Add a model** (its file pickers offer the `.gguf` files the PC reported) and **Download a
-  model** in the header; Change, Copy and Remove on each model. Saving a change restarts the model server on the PC
-  within about 10 seconds.
+  model** in the header ("Choosing a model" above); each model is a card of facts ("Model cards" above) with Change,
+  Copy and Remove, and its llama settings behind Details. Saving a change restarts the model server on the PC
+  within about 10 seconds. Under the PC's state, one line says what the machine has.
 - **Games** (below).
 
 Every button on the card is one height (44 px): the app-wide `.btn.ghost` has a `margin-top` for ghost buttons under
@@ -310,6 +483,7 @@ PC's own token, of which Logos keeps only the hash (`~/.config/logos/model-pc.js
 without it the path answers 404. The token crosses the home network unencrypted unless the address
 given at linking is an https one. `scripts/logos-models pc link` again makes a new token and ends the old.
 
-Code: `gateway/model_pc.py`. Tests: `tests/unit/test_model_pc.py` (the PowerShell side is not run in
+Code: `gateway/model_pc.py`, `gateway/model_fit.py`, `gateway/model_browse.py`. Tests: `tests/unit/test_model_pc.py`,
+`tests/unit/test_model_fit.py`, `tests/unit/test_model_browse.py` (the PowerShell side is not run in
 the tests; the Linux watcher and set-up script are: `tests/unit/test_linux_watcher.py`,
 `tests/unit/test_linux_setup.py`).

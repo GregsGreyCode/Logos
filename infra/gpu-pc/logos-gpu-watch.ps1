@@ -16,6 +16,10 @@
 # To help fill the games list it tells Logos, every 5 minutes or when asked (Look now), the process names of the
 # 8 largest programs with a window, and (since version 7) of those it counts as games: names only, never paths,
 # window titles or user names.
+# So Logos can say which models fit this PC it also tells, when it starts and once an hour, what the machine has
+# (version 8): the graphics cards' names and memory, the system memory, the free space on the models' drive and
+# the number of processor threads. Read from nvidia-smi, else from Windows itself; nothing is measured and no
+# model is loaded for it.
 # Logos handles a gap by itself: messages wait and are answered when the model is back
 # (docs/model-downtime.md).
 #
@@ -45,7 +49,7 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '7'                            # told to Logos, so the Models page can say the script is old
+$Version  = '8'                            # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -113,6 +117,70 @@ function Get-RunningGames {
         if ($names.Count -ge 8) { break }
     }
     return $names
+}
+
+# ── what this PC has (version 8) ─────────────────────────────────────────────────────────────
+$script:HardwareSent = [datetime]::MinValue         # when Logos last took it (told at start and hourly)
+
+# The graphics cards and their memory in bytes, at most 4. nvidia-smi when it is there (it also says how much
+# is free). Otherwise Windows' own list of display adapters: their memory is read from the registry
+# (HardwareInformation.qwMemorySize, a 64-bit figure; Win32_VideoController's AdapterRAM stops at 4 GB), and a
+# card whose memory is not found there is listed by name only, so Logos says "not known".
+function Get-GraphicsCards {
+    $cards = @()
+    # nvidia-smi.exe where NVIDIA's driver puts it (Windows' own folder; an older driver's own): a fixed program,
+    # with fixed arguments.
+    $smi = @((Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'), (Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ($smi) {
+        try {
+            $lines = & $smi '--query-gpu=name,memory.total,memory.free' '--format=csv,noheader,nounits' 2>$null
+            foreach ($line in @($lines)) {
+                $parts = @(([string]$line).Split(',') | ForEach-Object { $_.Trim() })
+                $total = [long]0; $free = [long]0
+                if ($parts.Count -ge 2 -and [long]::TryParse($parts[1], [ref]$total) -and $total -gt 0) {
+                    $card = @{ name = [string]$parts[0]; memory = $total * 1MB }
+                    if ($parts.Count -ge 3 -and [long]::TryParse($parts[2], [ref]$free)) { $card.free = $free * 1MB }
+                    $cards += $card
+                }
+            }
+        } catch { }
+    }
+    if ($cards.Count -eq 0) {
+        $byName = @{}
+        try {
+            $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+            Get-ChildItem $class -ErrorAction SilentlyContinue | ForEach-Object {
+                $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+                if ($p -and $p.DriverDesc -and $null -ne $p.'HardwareInformation.qwMemorySize') {
+                    $size = [long]0
+                    $raw = $p.'HardwareInformation.qwMemorySize'       # a number, or with some drivers its 8 bytes
+                    try { if ($raw -is [byte[]]) { if ($raw.Length -ge 8) { $size = [BitConverter]::ToInt64($raw, 0) } } else { $size = [long]$raw } } catch { }
+                    if ($size -gt 0) { $byName[[string]$p.DriverDesc] = $size }
+                }
+            }
+        } catch { }
+        try {
+            Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object {
+                $name = [string]$_.Name
+                # Not a card: Windows' stand-in driver, remote desktop and virtual screens.
+                if ($name -and $name -notmatch 'Basic Display|Basic Render|Remote Display|Virtual|Mirror|Indirect') {
+                    $card = @{ name = $name }
+                    if ($byName.ContainsKey($name)) { $card.memory = $byName[$name] }
+                    $cards += $card
+                }
+            }
+        } catch { }
+    }
+    return @($cards | Select-Object -First 4)
+}
+
+function Get-Hardware {
+    $out = @{ gpus = @(Get-GraphicsCards) }
+    try { $out.memory = [long](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { }
+    try { $out.disk_free = [long](Get-Item $Dir).PSDrive.Free } catch { }
+    try { $out.threads = [int][Environment]::ProcessorCount } catch { }
+    return $out
 }
 
 function Start-Model {
@@ -232,8 +300,13 @@ function Sync-Downloads($wanted, $pausedFor) {
             if ($file -match '^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') { $report += @{ file = $file; got = 0; state = 'refused' } }
             continue
         }
-        $dest = Join-Path $ModelsDir $file; $part = "$dest.part"; $keep += $part
-        if (Test-Path $dest) { $report += @{ file = $file; got = (Get-Item $dest).Length; state = 'done' }; continue }
+        # Kept under another name when Logos gives one ("as", version 8): many projects call their picture part
+        # just "mmproj-BF16.gguf". The address is still made from the project's own file name.
+        $kept = $file
+        if ($w.as) { $kept = [string]$w.as }
+        if ($kept -notmatch '^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') { $report += @{ file = $file; got = 0; state = 'refused' }; continue }
+        $dest = Join-Path $ModelsDir $kept; $part = "$dest.part"; $keep += $part
+        if (Test-Path $dest) { $report += @{ file = $kept; got = (Get-Item $dest).Length; state = 'done' }; continue }
         New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null
         $got = 0
         if (Test-Path $part) { $got = (Get-Item $part).Length }
@@ -245,7 +318,8 @@ function Sync-Downloads($wanted, $pausedFor) {
             if ($got -eq $size) {
                 Move-Item $part $dest -Force
                 $script:FilesAt = [datetime]::MinValue           # the files are looked up again at once
-                Say "downloaded $file"
+                $script:HardwareSent = [datetime]::MinValue      # and the free space is told again
+                Say "downloaded $kept"
                 $state = 'done'
             } elseif ($got -gt $size) {
                 $state = 'wrong size'                            # not the file Logos expected: left for a person to look at
@@ -259,7 +333,7 @@ function Sync-Downloads($wanted, $pausedFor) {
                 Say "downloading $file ($([Math]::Round($got / 1GB, 1)) of $([Math]::Round($size / 1GB, 1)) GB here)"
             }
         }
-        $report += @{ file = $file; got = $got; state = $state }
+        $report += @{ file = $kept; got = $got; state = $state }
     }
     # A download Logos no longer asks for is stopped; what it fetched stays, so asking again goes on from there.
     # (A paused one is still asked for: its .part is in $keep, so it is not counted here; Stop-Downloads stopped it.)
@@ -435,7 +509,12 @@ function Sync-Logos($gameName) {
         $fields.running_now = @(Get-RunningNow); $fields.running_games = @(Get-RunningGames)
         $script:LookedAt = Get-Date; $script:LookNext = $false
     }
-    $body = $fields | ConvertTo-Json -Depth 4 -Compress
+    # What this PC has: at start, hourly, and when Logos says it does not know (below).
+    $tellHardware = ((Get-Date) - $script:HardwareSent).TotalSeconds -ge 3600
+    if ($tellHardware) {
+        try { $fields.hardware = Get-Hardware } catch { Say "hardware: $($_.Exception.Message)"; $tellHardware = $false }   # never in the model's way
+    }
+    $body = $fields | ConvertTo-Json -Depth 5 -Compress
     try {
         $want = Invoke-RestMethod -Method Post -Uri ($link.url.TrimEnd('/') + '/api/v2/model-pc/sync') -TimeoutSec 5 `
             -Headers @{ Authorization = "Bearer $($link.token)" } -ContentType 'application/json' `
@@ -446,6 +525,8 @@ function Sync-Logos($gameName) {
     }
     if ($script:Unreached) { Say 'Logos reached again'; $script:Unreached = $false }
     $script:Served = $want.watcher; $script:LogosUrl = $link.url.TrimEnd('/')
+    if ($tellHardware) { $script:HardwareSent = Get-Date }                 # Logos took it: not again for an hour...
+    elseif ($want.need_hardware -eq $true) { $script:HardwareSent = [datetime]::MinValue }   # ...unless it does not know
     # Games by name from Logos (an answer without them, from an older Logos, leaves the lists empty).
     $script:Games = Get-Names $want.games; $script:NeverGames = Get-Names $want.not_games
     $look = 0; try { $look = [int]$want.look } catch { }

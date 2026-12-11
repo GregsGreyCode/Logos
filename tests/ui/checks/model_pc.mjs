@@ -26,8 +26,11 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await reset(); await open();
   let t = await text();
   ok(/Running with these settings \(heard \d+ s ago\)/.test(t), `${n}: the PC is there and has applied the list (${t.split('\n')[2]})`);
-  ok(/135,168-token window · one reply at a time · thinking: the model's own · experts of 25 layers on the CPU · KV cache Q8_0 · sees photos/.test(t), `${n}: a model's settings in words`);
-  ok(/thinking: low/.test(t) && /Model-A-Q4_K_M\.gguf/.test(t), `${n}: the second model, and the file by its name only`);
+  // 11 Dec: a model is a card of facts (checks/model_cards.mjs); its llama settings are behind Details.
+  ok(/Window\s*135k tokens/.test(t) && /Sees photos\s*Yes/.test(t) && !/KV cache/.test(t), `${n}: a model's facts as labelled figures, its llama settings off the card's face`);
+  await page.locator(`${SEC} .pc-card`).nth(1).locator('details > summary').click();
+  t = await text();
+  ok(/Thinking low/.test(t) && /Model-A-Q4_K_M\.gguf/.test(t) && /KV cache\s*Q8_0/.test(t), `${n}: the second model, and under Details its settings and the file by its name only`);
   ok(!/C:\\models/.test(t), `${n}: no folder paths on the card`);
   ok(!/Logos sends settings, never a command/.test(t), `${n}: the card's explanation is folded away`);
   await page.locator(`${SEC} .card-title .st-info`).click();
@@ -71,7 +74,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await sheet.getByRole('button', { name: 'Save' }).click();
   await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
   t = await text();
-  ok(/thinking: off/.test(t) && /Applying the settings/.test(t), `${n}: the change shows, and the PC is applying it`);
+  ok(/Thinking off/.test(t) && /Applying the settings/.test(t), `${n}: the change shows, and the PC is applying it`);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['put', ['example/model-a', 'example/model-a-low']]), `${n}: the whole list was sent`);
 
   // A copy needs a new name; a taken one is refused in the form.
@@ -85,13 +88,13 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await sheet.locator('[name="window"]').fill('262144');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
-  ok(/262,144-token window/.test(await text()), `${n}: the copy is on the list`);
+  ok(/Model A Wide/.test(await text()) && /Window\s*262k tokens/.test(await text()), `${n}: the copy is on the list`);
 
   // Remove asks first.
   await page.getByRole('button', { name: 'Remove example/model-a-wide' }).click();
   ok(/Its files stay on the PC/.test(await page.locator('.ask-panel').last().innerText()), `${n}: removing says the files stay`);
   await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(500);
-  ok(!/262,144/.test(await text()), `${n}: removed`);
+  ok(!/Model A Wide/.test(await text()), `${n}: removed`);
 
   // Restart asks first, then says the PC does it.
   await page.getByRole('button', { name: 'Restart the model server' }).click();
@@ -102,8 +105,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // Download a model: asked of the PC, shown with how far it is, and stopped.
   await page.getByRole('button', { name: 'Download a model' }).click();
   await sheet.waitFor();
-  ok(/Model C/.test(await sheet.innerText()) && /37\.0 GB · For a graphics card with 16 GB/.test(await sheet.innerText()), `${n}: the models that can be downloaded, with size and what they need`);
-  await sheet.locator('.st-info').click();
+  ok(/Model C/.test(await sheet.innerText()) && /Size\s*37\.0 GB/.test(await sheet.locator('.pc-card', { hasText: 'Model C' }).innerText()), `${n}: the models that can be downloaded, with their size`);
+  await sheet.locator('.pc-keep .st-info').click();
   ok(/huggingface\.co/.test(await sheet.innerText()), `${n}: the ⓘ says where the files come from`);
   await sheet.getByRole('button', { name: 'Download Model C' }).click(); await page.waitForTimeout(400);
   await sheet.getByRole('button', { name: 'Done' }).click();

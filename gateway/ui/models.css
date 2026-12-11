@@ -222,3 +222,59 @@
   .mdq-recent .mdq-done .w-name { flex: 1 1 55%; min-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mdq-recent .mdq-done .w-meta { margin-left: auto; text-align: right; }
 }
+
+/* Model cards (11 Dec, model-pc.js modelCard): a model on the PC and one on offer are the same card, the same facts in
+   the same order and place, so any two compare at a glance. A phone: one card a row, the facts three across; a
+   computer: cards side by side. Only the page's own tokens, so every look draws them. */
+.pc-hw { margin: 2px 0 6px; font-size: var(--t-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.pc-cards { list-style: none; margin: 12px 0 4px; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
+.pc-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--surface); }
+.pc-card-head { display: grid; gap: 2px; min-width: 0; align-content: start; }
+.pc-card-name { font-size: var(--t-lg); line-height: 1.25; overflow-wrap: anywhere; }
+.pc-card-sub { font-size: var(--t-xs); overflow-wrap: anywhere; }
+.pc-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0; border: 1px solid var(--line); border-radius: min(var(--r-ctl), 14px); background: var(--line); overflow: hidden; }
+.pc-fact { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 54px; padding: 8px; background: var(--raised); }
+.pc-fact-fit { grid-column: 1 / -1; min-height: 0; padding: 8px 10px 10px; }
+.pc-fact dt { font-size: var(--t-xs); line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-fact dd { margin: 0; min-width: 0; font-size: var(--t-md); font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pc-num { font-size: 15px; }
+.pc-unit { font-size: var(--t-xs); font-weight: 400; color: var(--muted); }
+.pc-quiet { font-size: var(--t-xs); font-weight: 400; color: var(--muted); }
+.pc-fit { display: inline-flex; align-items: baseline; gap: 8px; }
+.pc-fit::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+.pc-fit-good::before { background: var(--ok); }
+.pc-fit-mid::before { background: var(--series-2, var(--warn-ink)); }
+.pc-fit-bad::before { background: var(--bad); }
+.pc-fit-bad { color: var(--bad); }
+.pc-fit-none { font-weight: 400; color: var(--muted); }
+.pc-card-off { background: transparent; border-style: dashed; }
+.pc-card-off .pc-card-name, .pc-card-off .pc-fact:not(.pc-fact-fit) dd { color: var(--muted); }
+.pc-card-mark { margin: 0; font-size: var(--t-sm); }
+.pc-card-more > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--t-sm); list-style: none; }
+.pc-card-more > summary::-webkit-details-marker { display: none; }
+.pc-card-more > summary::before { content: "›"; display: inline-block; transition: transform .15s; }
+.pc-card-more[open] > summary::before { transform: rotate(90deg); }
+.pc-detail { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 0; margin: 2px 0 0; font-size: var(--t-sm); }
+.pc-detail > div { display: contents; }
+.pc-detail dt, .pc-detail dd { margin: 0; padding: 6px 0; border-top: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.pc-detail dt { color: var(--muted); padding-right: 14px; }
+.pc-detail dd { text-align: right; }
+.pc-card-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: auto 0 0; padding-top: 2px; }
+.pc-card-acts .btn { margin: 0; flex: 1 1 auto; }
+.pc-card .pc-get { flex: 1 1 100%; }
+
+/* Download a model: ways to choose across the top, then cards. On a computer the sheet is wide enough for three. */
+.pc-pick .pc-ways { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.pc-way { min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: inherit; font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.pc-way:hover { border-color: var(--accent); }
+.pc-way[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.pc-pick-head { margin: 16px 0 0; font-size: var(--t-sm); font-weight: 600; color: var(--muted); }
+.pc-pick-out { min-height: 240px; }
+.pc-pick .pc-find { margin-top: 10px; padding-top: 0; border-top: 0; }
+.pc-pick .pc-find-rest { margin-top: 14px; }
+.pc-pick .pc-find-rest > summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; color: var(--muted); font-size: var(--t-sm); }
+.pc-pick .pc-find-back { cursor: pointer; font: inherit; font-size: var(--t-sm); }
+@media (min-width: 871px) and (min-height: 501px) {
+  .ask-panel.form-sheet.pc-pick { width: min(1120px, calc(100vw - 64px)); max-width: none; }
+}
+@media (max-width: 380px) { .pc-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

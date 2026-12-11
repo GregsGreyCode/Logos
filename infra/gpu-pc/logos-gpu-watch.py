@@ -16,6 +16,10 @@
 # To help fill the list it tells Logos, every 5 minutes or when asked (Look now), the process names of the
 # 8 largest programs of this account that have a window, and of those it counts as games: names only, never
 # paths, command lines or user names.
+# So Logos can say which models fit this computer it also tells, when it starts and once an hour, what the
+# machine has (version linux.2): the graphics cards' names and memory, the system memory, the free space where
+# models are kept and the number of processor threads. Read from nvidia-smi or /sys and /proc; nothing is
+# measured and no model is loaded for it.
 #
 # What Logos can and cannot do here. Logos sends settings (a model file, a window, a thinking level...),
 # never a command. This script builds llama-server's command line itself, only from those fields, only for
@@ -65,7 +69,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = 'linux.1'                    # told to Logos, so the Models page can say the script is old
+VERSION = 'linux.2'                    # told to Logos, so the Models page can say the script is old
 LISTEN = '0.0.0.0:8080'
 QUIET_FOR = 120                        # seconds with nothing to pause for before the model comes back
 EVERY = 10                             # seconds between two looks
@@ -131,6 +135,8 @@ looked, look_next, looked_at = -1, False, 0.0
 update_tried = 0.0
 files_found, files_at = [], 0.0
 build_seen = ('', None)                # the build string, and the llama-server file it was read from
+hardware_sent = 0.0                    # when Logos last took what this computer has (told at start and hourly)
+HARDWARE_EVERY = 3600
 
 
 def say(text):
@@ -349,6 +355,81 @@ def build():
     return build_seen[0]
 
 
+# ── what this computer has ──────────────────────────────────────────────────
+
+def _smi():
+    """nvidia-smi's own list: one line a card, "name, memory in MiB, free MiB". '' when there is no such program
+    or it does not answer."""
+    try:
+        r = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+        return r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else ''
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def _read(path):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            return f.read(4096).strip()
+    except OSError:
+        return ''
+
+
+CARD_MAKERS = {'0x10de': 'NVIDIA', '0x1002': 'AMD', '0x8086': 'Intel'}
+
+
+def graphics_cards(smi=_smi, sys_root='/sys'):
+    """The graphics cards and their memory in bytes: from nvidia-smi when it answers, else the cards whose driver
+    says how much memory they have (/sys/class/drm/card*/device/mem_info_vram_total: AMD, and Intel's own cards).
+    A card whose memory cannot be read is not listed. At most 4."""
+    cards = []
+    for line in smi().splitlines():
+        parts = [x.strip() for x in line.split(',')]
+        if len(parts) >= 2 and parts[1].isdigit():
+            card = {'name': parts[0][:60], 'memory': int(parts[1]) * 2 ** 20}
+            if len(parts) >= 3 and parts[2].isdigit():
+                card['free'] = int(parts[2]) * 2 ** 20
+            cards.append(card)
+    if not cards:
+        drm = os.path.join(sys_root, 'class', 'drm')
+        try:
+            names = sorted(n for n in os.listdir(drm) if re.match(r'^card\d+$', n))
+        except OSError:
+            names = []
+        for n in names:
+            dev = os.path.join(drm, n, 'device')
+            total, used = _read(os.path.join(dev, 'mem_info_vram_total')), _read(os.path.join(dev, 'mem_info_vram_used'))
+            if not total.isdigit() or int(total) <= 0:
+                continue
+            maker = CARD_MAKERS.get(_read(os.path.join(dev, 'vendor')).lower(), '')
+            card = {'name': (maker + ' graphics card').strip(), 'memory': int(total)}
+            if used.isdigit() and int(used) <= int(total):
+                card['free'] = int(total) - int(used)
+            cards.append(card)
+    return cards[:4]
+
+
+def hardware(smi=_smi, sys_root='/sys', proc_root='/proc', models_dir=None):
+    """What this computer has, for Logos to say which models fit: graphics cards, system memory (bytes), free
+    space where the models are kept, and processor threads. What cannot be read is left out."""
+    out = {'gpus': graphics_cards(smi, sys_root)}
+    m = re.search(r'^MemTotal:\s+(\d+)\s*kB', _read(os.path.join(proc_root, 'meminfo')), re.M)
+    if m:
+        out['memory'] = int(m.group(1)) * 1024
+    folder = models_dir or MODELS_DIR
+    while folder and not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+        folder = os.path.dirname(folder)                # the models folder is made by the first download
+    try:
+        st = os.statvfs(folder)
+        out['disk_free'] = st.f_bavail * st.f_frsize
+    except (OSError, AttributeError):
+        pass
+    if os.cpu_count():
+        out['threads'] = os.cpu_count()
+    return out
+
+
 # ── Logos's settings ────────────────────────────────────────────────────────
 
 def find_files():                      # the .gguf files on this computer, looked up every 5 minutes
@@ -469,7 +550,7 @@ def sync_downloads(wanted, paused):
     """Logos names files on huggingface.co: a project, a file name and the file's exact size, each checked
     here. Each is fetched into MODELS_DIR as <file>.part, going on where it stopped, and gets its name when it
     has its full size. While `paused` names a program, none is started and each not yet whole is 'paused'."""
-    global downloads, files_at
+    global downloads, files_at, hardware_sent
     report, keep = [], set()
     file_rule = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$')
     for w in wanted if isinstance(wanted, list) else []:
@@ -485,11 +566,17 @@ def sync_downloads(wanted, paused):
             if file_rule.match(name):
                 report.append({'file': name, 'got': 0, 'state': 'refused'})
             continue
-        dest = os.path.join(MODELS_DIR, name)
+        # Kept under another name when Logos gives one ("as", version linux.2): many projects call their
+        # picture part just "mmproj-BF16.gguf". The address is still made from the project's own file name.
+        kept = str(w.get('as') or name)
+        if not file_rule.match(kept):
+            report.append({'file': name, 'got': 0, 'state': 'refused'})
+            continue
+        dest = os.path.join(MODELS_DIR, kept)
         part = dest + '.part'
         keep.add(part)
         if os.path.exists(dest):
-            report.append({'file': name, 'got': os.path.getsize(dest), 'state': 'done'})
+            report.append({'file': kept, 'got': os.path.getsize(dest), 'state': 'done'})
             continue
         os.makedirs(MODELS_DIR, exist_ok=True)
         got = os.path.getsize(part) if os.path.exists(part) else 0
@@ -504,7 +591,8 @@ def sync_downloads(wanted, paused):
             if got == size:
                 os.replace(part, dest)
                 files_at = 0.0                           # the files are looked up again at once
-                say('downloaded %s' % name)
+                hardware_sent = 0.0                      # and the free space is told again
+                say('downloaded %s' % kept)
                 state = 'done'
             elif got > size:
                 state = 'wrong size'                     # not the file Logos expected: left for a person to look at
@@ -516,7 +604,7 @@ def sync_downloads(wanted, paused):
                 fetches[part] = Fetch('%s/%s/resolve/main/%s' % (HF, repo, name), part, size)
                 fetches[part].start()
                 say('downloading %s (%.1f of %.1f GB here)' % (name, got / 2 ** 30, size / 2 ** 30))
-        report.append({'file': name, 'got': got, 'state': state})
+        report.append({'file': kept, 'got': got, 'state': state})
     # A download Logos no longer asks for is stopped; what it fetched stays, so asking again goes on from there.
     for part, fetch in list(fetches.items()):
         if part not in keep:
@@ -642,7 +730,7 @@ def update_watcher():
 
 def sync_logos(game, procs):
     """Asks Logos; writes config.yaml when its settings changed. Returns True when llama-swap must restart."""
-    global served, logos_url, games, never_games, looked, look_next, looked_at, sync_error, unreached
+    global served, logos_url, games, never_games, looked, look_next, looked_at, sync_error, unreached, hardware_sent
     served = None                                       # only an answer from Logos, this round, can ask for an update
     link = read_json(LINK_FILE)
     if not link or not link.get('url') or not link.get('token'):
@@ -666,6 +754,14 @@ def sync_logos(game, procs):
         fields['running_now'] = running_now(procs)
         fields['running_games'] = [n for n in find_games(procs) if NAME_RULE.match(n)][:8]
         looked_at, look_next = time.time(), False
+    # What this computer has: at start, hourly, and when Logos says it does not know (below).
+    tell_hardware = time.time() - hardware_sent >= HARDWARE_EVERY
+    if tell_hardware:
+        try:
+            fields['hardware'] = hardware()
+        except Exception as e:                          # never in the model's way
+            say('hardware: %s' % e)
+            tell_hardware = False
     try:
         req = urllib.request.Request(url + '/api/v2/model-pc/sync', data=json.dumps(fields).encode('utf-8'), method='POST',
                                      headers={'Authorization': 'Bearer %s' % link['token'], 'Content-Type': 'application/json',
@@ -683,6 +779,10 @@ def sync_logos(game, procs):
         say('Logos reached again')
         unreached = False
     served, logos_url = want.get('watcher'), url
+    if tell_hardware:
+        hardware_sent = time.time()                     # Logos took it: not again for an hour...
+    elif want.get('need_hardware') is True:
+        hardware_sent = 0.0                             # ...unless Logos says it does not know (a new link)
     # Names from Logos (an answer without them, from an older Logos, leaves the lists empty).
     games, never_games = get_names(want.get('games')), get_names(want.get('not_games'))
     try:

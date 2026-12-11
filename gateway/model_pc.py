@@ -24,6 +24,10 @@ changed or restarted from Logos (Models page, or ``scripts/logos-models pc``) an
 - **The watcher keeps itself current.** The answer names the version of the watcher this Logos serves and
   the file's sha256; a watcher of another version fetches the file (the one in this repo, served without
   sign-in), checks it against that hash and restarts as it. Never script text in the answer.
+- **What the machine has** (11 Dec, watcher 8 / linux.2). At start and hourly the watcher says which graphics cards
+  the PC has and their memory, its system memory, free disk space and processor threads: names and sizes only,
+  each checked here (``gateway/model_fit.py``). From them Logos says which models fit, and puts those first on
+  its shelf of models to download (``CATALOGUE``, ``shelf``): nothing is measured and no model loaded for it.
 - **Windows or Linux** (11 Dec). A Linux computer has its own watcher, ``infra/gpu-pc/logos-gpu-watch.py``, and
   set-up script; both speak the same call. Which one a PC is: what its watcher says (a Linux watcher's version
   starts with ``linux.``), and before its first call the choice made when the line was asked for (``os``). The
@@ -42,6 +46,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
+from gateway import model_fit
 from gateway.auth import rbac
 
 CONFIG_FILE = "model-pc.json"
@@ -57,7 +62,24 @@ _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML c
 
 # Models the PC can be asked to download (7 Dec): a project and file names on huggingface.co, their exact
 # sizes (how the PC knows a file is whole) and the settings the model is added with once the files are there.
-# The settings suit a 16 GB graphics card; a smaller card wants more layers' experts on the CPU (n_cpu_moe).
+#
+# 11 Dec, the shelf (the owner: "how would others with different setups choose correct models"): a few models for
+# each size of graphics card, so a household finds one for the PC it has. Each entry also says:
+#   tier     the graphics memory, in GB, it is meant for (TIERS; 0 = a PC without a graphics card). With its window it
+#            fits a card of that size whole, unless ``partly`` (a mixture of experts meant to run with some of its
+#            experts on the processor). tests/unit/test_model_pc.py checks this with gateway/model_fit.py.
+#   for      what it is for: "everyday", "small" (small and fast). Seeing photos follows from ``mmproj``.
+#   quant    its compression level, as the file name has it.
+#   kv       numbers kept per token of the window (layers x key/value heads x (key + value length)), read from the
+#            file's own header: what the window costs in memory (gateway/model_fit.py).
+#   layers   (a dense model) how many layers it has, from the same header: when the PC's card has room for part of it
+#            only, that share of the layers goes on the card and the rest on the processor (``settings_for``).
+#   as       (in ``mmproj``) the name the picture part is kept under on the PC, when the project's own name for it
+#            ("mmproj-BF16.gguf") is one every project uses. Watchers from 8 / linux.2 keep it under that name.
+# Every project, file name and size here was read from huggingface.co (api/models/<project>?blobs=true) on 11 Dec
+# 2026; docs/model-pc.md, "The shelf", says how to add one.
+TIERS = (0, 8, 12, 16, 24)
+PURPOSES = ("everyday", "photos", "small")
 DOWNLOAD_DIR = "C:\\llama\\models"
 # On Linux the folder is in the home of whoever set the PC up (~/llama/models), which Logos cannot know: the
 # watcher says where it is (``models_dir``), and Logos takes it only as a plain, whole path (``_linux_dir``).
@@ -93,6 +115,7 @@ CATALOGUE: Dict[str, Dict[str, Any]] = {
         "mmproj": {"file": "mmproj-Qwen4-35B-A3B-BF16.gguf", "size": 902_821_984},
         "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 25, "kv_cache": "q8_0",
                      "thinking": "default"},
+        "tier": 24, "partly": True, "for": ("everyday",), "quant": "Q4_K_M", "kv": 41_984,
     },
     # A smaller copy of the agents' own model (7 Dec, the owner: "add the smaller 3.6 as a candidate"): 3-bit, so with
     # its picture part it is about 14 GB and nearly all of it fits on a 16 GB card, where the 21 GB Q4_K_M runs the
@@ -105,8 +128,70 @@ CATALOGUE: Dict[str, Dict[str, Any]] = {
         "mmproj": {"file": "mmproj-BF16.gguf", "size": 902_822_624},     # a plain name: the PC keeps it beside the model
         "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 4, "kv_cache": "q8_0",
                      "thinking": "default"},
+        "tier": 16, "partly": True, "for": ("everyday",), "quant": "UD-IQ3_XXS", "kv": 40_960,
+    },
+    # The shelf (11 Dec). Dense models (no experts to keep on the processor) with a window their card has room for.
+    "qwen/qwen3.5-4b": {
+        "name": "Qwen3.5 4B", "note": "Q4_K_M, a 2.7 GB file. For a PC without a graphics card, or a small one.",
+        "repo": "unsloth/Qwen3.5-4B-GGUF",
+        "model": {"file": "Qwen3.5-4B-Q4_K_M.gguf", "size": 2_740_937_888},
+        "mmproj": {"file": "mmproj-BF16.gguf", "size": 675_569_344, "as": "mmproj-Qwen3.5-4B-BF16.gguf"},
+        "settings": {"window": 32768, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": None, "kv_cache": "q8_0",
+                     "thinking": "default"},
+        "tier": 0, "for": ("small",), "quant": "Q4_K_M", "kv": 65_536, "layers": 32,
+    },
+    "qwen/qwen3.5-4b-q6": {
+        "name": "Qwen3.5 4B, finer", "note": "Q6_K, a 3.5 GB file. For a graphics card with 8 GB.",
+        "repo": "unsloth/Qwen3.5-4B-GGUF",
+        "model": {"file": "Qwen3.5-4B-Q6_K.gguf", "size": 3_525_956_768},
+        "mmproj": {"file": "mmproj-BF16.gguf", "size": 675_569_344, "as": "mmproj-Qwen3.5-4B-BF16.gguf"},
+        "settings": {"window": 32768, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": None, "kv_cache": "q8_0",
+                     "thinking": "default"},
+        "tier": 8, "for": ("small",), "quant": "Q6_K", "kv": 65_536, "layers": 32,
+    },
+    "qwen/qwen3.5-9b": {
+        "name": "Qwen3.5 9B", "note": "Q4_K_M, a 5.7 GB file. For a graphics card with 12 GB.",
+        "repo": "unsloth/Qwen3.5-9B-GGUF",
+        "model": {"file": "Qwen3.5-9B-Q4_K_M.gguf", "size": 5_680_522_464},
+        "mmproj": {"file": "mmproj-BF16.gguf", "size": 921_705_024, "as": "mmproj-Qwen3.5-9B-BF16.gguf"},
+        "settings": {"window": 65536, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": None, "kv_cache": "q8_0",
+                     "thinking": "default"},
+        "tier": 12, "for": ("everyday", "small"), "quant": "Q4_K_M", "kv": 65_536, "layers": 32,
+    },
+    "qwen/qwen3.5-9b-q6": {
+        "name": "Qwen3.5 9B, finer", "note": "Q6_K, a 7.5 GB file. For a graphics card with 16 GB: all of it on the card.",
+        "repo": "unsloth/Qwen3.5-9B-GGUF",
+        "model": {"file": "Qwen3.5-9B-Q6_K.gguf", "size": 7_458_301_152},
+        "mmproj": {"file": "mmproj-BF16.gguf", "size": 921_705_024, "as": "mmproj-Qwen3.5-9B-BF16.gguf"},
+        "settings": {"window": 65536, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": None, "kv_cache": "q8_0",
+                     "thinking": "default"},
+        "tier": 16, "for": ("everyday",), "quant": "Q6_K", "kv": 65_536, "layers": 32,
+    },
+    "qwen/qwen3.8-27b": {
+        "name": "Qwen3.8 27B", "note": "Q4_K_M, a 17 GB file. For a graphics card with 24 GB: all of it on the card.",
+        "repo": "unsloth/Qwen3.8-27B-GGUF",
+        "model": {"file": "Qwen3.8-27B-UD-Q4_K_M.gguf", "size": 16_564_259_744},
+        "mmproj": {"file": "mmproj-BF16.gguf", "size": 931_146_432, "as": "mmproj-Qwen3.8-27B-BF16.gguf"},
+        "settings": {"window": 32768, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": None, "kv_cache": "q8_0",
+                     "thinking": "default"},
+        "tier": 24, "for": ("everyday",), "quant": "UD-Q4_K_M", "kv": 133_120, "layers": 65,
+    },
+    # The same file name for its picture part as the smaller copy above (the same project, the same file).
+    "qwen/qwen3.6-35b-a3b-q4": {
+        "name": "Qwen3.6 35B A3B", "note": "Q4_K_M, a 22 GB file. For a graphics card with 16 or 24 GB and 32 GB of memory.",
+        "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+        "model": {"file": "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", "size": 22_134_528_992},
+        "mmproj": {"file": "mmproj-BF16.gguf", "size": 902_822_624},
+        "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 25, "kv_cache": "q8_0",
+                     "thinking": "default"},
+        "tier": 24, "partly": True, "for": ("everyday",), "quant": "UD-Q4_K_M", "kv": 40_960,
     },
 }
+
+
+def _saved(part: Mapping[str, Any]) -> str:
+    """The name a catalogue file has on the PC: its own, or the one it is kept as (``as``)."""
+    return str(part.get("as") or part["file"])
 DOWNLOAD_STATES = ("downloading", "paused", "done", "no room", "wrong size", "refused")
 
 # Games by process name (7 Dec, the owner: "we should be able to update what games for it to recognise by name").
@@ -317,9 +402,11 @@ def add_found(found: Mapping[str, Any], file: str, picture: bool = True, path: O
     pic = model_browse.picture_for(found) if picture else None
     base = next(iter(conf.get("models") or []), None) or CATALOGUE["qwen/qwen4-35b-a3b"]["settings"]
     settings = {k: base.get(k) for k in ("window", "parallel", "gpu_layers", "n_cpu_moe", "kv_cache", "thinking") if k in base}
+    kept_as = model_browse.picture_name(str(found["repo"]), pic["file"]) if pic else ""
     entry = {"name": file[:-5], "note": f"{m.get('quant') or 'GGUF'}, from {found['repo']}.", "repo": str(found["repo"]),
              "model": {"file": file, "size": int(m["size"])}, "settings": settings,
-             **({"mmproj": {"file": pic["file"], "size": int(pic["size"])}} if pic else {})}
+             **({"mmproj": {"file": pic["file"], "size": int(pic["size"]),
+                            **({"as": kept_as} if pic and kept_as != pic["file"] else {})}} if pic else {})}
     clean({"id": mid, "model": DOWNLOAD_DIR + "\\" + file, **settings})          # the id and the path are ones Logos takes
     kept = dict(conf.get("found") or {})
     kept.pop(mid, None)
@@ -338,7 +425,10 @@ def _wanted_files(ids: Any, cat: Optional[Mapping[str, Any]] = None) -> List[Dic
         c = cat.get(mid)
         for part in ("model", "mmproj"):
             if c and c.get(part):
-                out.append({"repo": c["repo"], "file": c[part]["file"], "size": c[part]["size"]})
+                # ``as``: the name to keep it under, for a watcher that knows of it (8, linux.2); an older one
+                # keeps the file under its own name and updates itself within minutes.
+                out.append({"repo": c["repo"], "file": c[part]["file"], "size": c[part]["size"],
+                            **({"as": c[part]["as"]} if c[part].get("as") else {})})
     return out
 
 
@@ -366,8 +456,8 @@ def _download_view(model_id: str, reported: Mapping[str, Any], paused_for: str =
                    cat: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     c = (CATALOGUE if cat is None else cat)[model_id]
     parts = [c[p] for p in ("model", "mmproj") if c.get(p)]
-    got = sum(min(int((reported.get(f["file"]) or {}).get("got") or 0), f["size"]) for f in parts)
-    states = [str((reported.get(f["file"]) or {}).get("state") or "") for f in parts]
+    got = sum(min(int((reported.get(_saved(f)) or {}).get("got") or 0), f["size"]) for f in parts)
+    states = [str((reported.get(_saved(f)) or {}).get("state") or "") for f in parts]
     problem = next((st for st in states if st in ("no room", "wrong size", "refused")), "")
     state = problem or ("done" if states and all(st == "done" for st in states) else
                         "paused" if "paused" in states else "downloading" if any(states) else "asked")
@@ -583,7 +673,10 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
             # A Linux watcher: the folder its downloads go to (checked; '' from a Windows one, whose folder is fixed).
             "models_dir": _linux_dir(body.get("models_dir")),
             # The llama.cpp build the PC runs, when its watcher says (the testing ground keeps it with each night).
-            "build": re.sub(r"[^A-Za-z0-9._ +-]", "", str(body.get("build") or ""))[:60]}
+            "build": re.sub(r"[^A-Za-z0-9._ +-]", "", str(body.get("build") or ""))[:60],
+            # What the machine has (watcher 8, linux.2; sent at start and hourly): bounded numbers and short plain
+            # names (gateway/model_fit.py hardware). None when this call said nothing of it.
+            "hardware": model_fit.hardware(body.get("hardware")) if "hardware" in body else None}
 
 
 def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
@@ -595,6 +688,13 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
     behind = _behind(report, prev, served["version"])
     if behind:
         report["behind"] = behind
+    # What the machine has is said rarely: kept from the call that said it (checked again as it is read back).
+    if report["hardware"] is not None:
+        report["hardware_at"] = report["at"]
+    else:
+        report["hardware"] = model_fit.hardware(prev.get("hardware"))
+        if report["hardware"] is not None and isinstance(prev.get("hardware_at"), int):
+            report["hardware_at"] = prev["hardware_at"]
     # What runs on the PC now, when the watcher looked this time (watcher 5); otherwise what it saw last.
     # Watcher 7 adds which programs it counts as games at that moment (running_games, same rules as the game it pauses for).
     looked = isinstance(body, Mapping) and "running_now" in body
@@ -620,7 +720,10 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
             # Watcher 5: process names that are games, or never one, besides its own rules, and "look now" (a count,
             # as restart). A watcher before 5 does not read these fields.
             "games": list(conf.get("games") or []), "not_games": list(conf.get("not_games") or []),
-            "look": int(conf.get("look") or 0)}
+            "look": int(conf.get("look") or 0),
+            # Watcher 8 / linux.2: Logos does not know what the machine has (a new link, or a watcher that was
+            # older when it started): say it on the next call instead of within the hour.
+            "need_hardware": report["hardware"] is None}
 
 
 def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path]) -> Dict[str, Any]:
@@ -635,16 +738,96 @@ def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Opt
         return conf
     for mid in list(conf.get("downloads") or []):
         c = catalogue(conf).get(mid)
-        if c and not all(c[p]["file"] in done for p in ("model", "mmproj") if c.get(p)):
+        if c and not all(_saved(c[p]) in done for p in ("model", "mmproj") if c.get(p)):
             continue
         if c and not any(m.get("id") == mid for m in conf.get("models") or []):
-            put_model({"id": mid, "model": _download_path(os_name, folder, c["model"]["file"]),
-                       "mmproj": _download_path(os_name, folder, c["mmproj"]["file"]) if c.get("mmproj") else "",
-                       **c["settings"]}, path)
+            put_model({"id": mid, "model": _download_path(os_name, folder, _saved(c["model"])),
+                       "mmproj": _download_path(os_name, folder, _saved(c["mmproj"])) if c.get("mmproj") else "",
+                       **settings_for(c, model_fit.hardware(report.get("hardware")))}, path)
         conf = load(path)
         conf["downloads"] = [d for d in conf.get("downloads") or [] if d != mid]
         save(conf, path)
     return conf
+
+
+def _here(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> List[int]:
+    """The sizes of the model files the PC's own list names, as the PC reported them: what is known to run there."""
+    named = {str(m.get("model") or "").lower() for m in conf.get("models") or []}
+    return sorted(int(f.get("size") or 0) for f in seen.get("files") or [] if str(f.get("path") or "").lower() in named)
+
+
+def model_facts(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """For each model on the PC's list: the size of its files as the PC reported them (None when it did not list
+    them) and how it fits the machine with the window it has (gateway/model_fit.py)."""
+    sizes = {str(f.get("path") or "").lower(): int(f.get("size") or 0) for f in seen.get("files") or [] if isinstance(f, Mapping)}
+    hw, cat, out = model_fit.hardware(seen.get("hardware")), catalogue(conf), {}
+    for m in conf.get("models") or []:
+        size = sizes.get(str(m.get("model") or "").lower())
+        picture = sizes.get(str(m.get("mmproj") or "").lower()) if m.get("mmproj") else 0
+        if size:
+            fit = model_fit.rate(size, picture or 0, int(m.get("window") or 0), hw, kv_cache=str(m.get("kv_cache") or "q8_0"),
+                                 kv=(cat.get(str(m.get("id"))) or {}).get("kv"))
+        else:
+            fit = {"code": "unknown", "words": model_fit.WORDS["unknown"]}
+        out[str(m.get("id"))] = {"size": size + (picture or 0) if size else None, "fit": fit}
+    return out
+
+
+def settings_for(c: Mapping[str, Any], hw: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The settings a downloaded model is added with on this PC: the catalogue's, except for a dense model (one
+    with ``layers``) that fits the card only in part. That one gets as many of its layers on the card as the card
+    has room for beside the window and the picture part, so "partly on the processor" is how it is loaded and not
+    an overflow. A mixture of experts keeps the catalogue's own split (``n_cpu_moe``)."""
+    s = dict(c.get("settings") or {})
+    layers, size = c.get("layers"), int(c["model"]["size"])
+    if not layers or s.get("n_cpu_moe") is not None:
+        return s
+    picture = int(c["mmproj"]["size"]) if c.get("mmproj") else 0
+    fit = model_fit.rate(size, picture, int(s.get("window") or 0), hw, kv_cache=str(s.get("kv_cache") or "q8_0"), kv=c.get("kv"))
+    if fit["code"] == "split":
+        room = model_fit.card_memory(hw) - (fit["needed"] - size)
+        s["gpu_layers"] = max(0, min(int(layers), int(layers * room / size)))
+    return s
+
+
+def shelf_entry(mid: str, c: Mapping[str, Any], conf: Mapping[str, Any], seen: Mapping[str, Any]) -> Dict[str, Any]:
+    """One model on offer, with the facts its card shows and how it fits this PC with the window it is added with."""
+    size = int(c["model"]["size"])
+    picture = int(c["mmproj"]["size"]) if c.get("mmproj") else 0
+    s = c.get("settings") or {}
+    fit = model_fit.rate(size, picture, int(s.get("window") or 0), model_fit.hardware(seen.get("hardware")),
+                         kv_cache=str(s.get("kv_cache") or "q8_0"), kv=c.get("kv"), here=_here(conf, seen), download=size + picture)
+    return {"id": mid, "name": c["name"], "note": c["note"], "size": size + picture,
+            "have": any(m.get("id") == mid for m in conf.get("models") or []),
+            "repo": c["repo"], "quant": c.get("quant") or "", "window": int(s.get("window") or 0), "sees_photos": bool(picture),
+            "tier": c.get("tier"), "for": [*c.get("for", ()), *(["photos"] if picture else [])], "fit": fit}
+
+
+def shelf(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """Logos's own models on offer. Once the PC has said what it has: what fits its graphics card first (the largest
+    first), then what runs partly on the processor, and what is too large last. Until then, in the order kept here."""
+    rows = [shelf_entry(k, c, conf, seen) for k, c in CATALOGUE.items()]
+    if model_fit.hardware(seen.get("hardware")) is None:
+        return rows
+    order = {r["id"]: i for i, r in enumerate(rows)}
+    return sorted(rows, key=lambda r: model_fit.sort_key(r["fit"], order[r["id"]]))
+
+
+def rated_files(found: Dict[str, Any], conf: Mapping[str, Any], seen: Mapping[str, Any]) -> Dict[str, Any]:
+    """A project's files (gateway/model_browse.py ``files``) with how each fits this PC, and which two or three to
+    offer first. The window is the one the model would be added with: that of the first model on the PC."""
+    from gateway import model_browse
+    base = next(iter(conf.get("models") or []), None) or CATALOGUE["qwen/qwen4-35b-a3b"]["settings"]
+    window, kv_cache = int(base.get("window") or 135168), str(base.get("kv_cache") or "q8_0")
+    pic = model_browse.picture_for(found)
+    picture = int(pic["size"]) if pic else 0
+    hw, here = model_fit.hardware(seen.get("hardware")), _here(conf, seen)
+    for m in found.get("models") or []:
+        m["fit"] = model_fit.rate(int(m["size"]), picture, window, hw, kv_cache=kv_cache, here=here, download=int(m["size"]) + picture)
+    first = model_fit.recommend(found.get("models") or [], lambda m: m["fit"])
+    for m in found.get("models") or []:
+        m["recommended"] = m["file"] in first
+    return {**found, "window": window, "picture_size": picture, "here": here}
 
 
 def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, Any]:
@@ -672,9 +855,9 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
             "running_now": seen.get("running_now") or [], "running_now_at": seen.get("running_now_at"),
             "running_games": seen.get("running_games") or [], "seen_games": seen.get("seen_games") or [],
             "look": int(conf.get("look") or 0),
-            "catalogue": [{"id": k, "name": c["name"], "note": c["note"],
-                           "size": sum(c[p]["size"] for p in ("model", "mmproj") if c.get(p)),
-                           "have": any(m.get("id") == k for m in conf.get("models") or [])} for k, c in CATALOGUE.items()],
+            "hardware": model_fit.hardware(seen.get("hardware")), "hardware_at": seen.get("hardware_at"),
+            "facts": model_facts(conf, seen),
+            "catalogue": shelf(conf, seen),
             "choices": {"thinking": list(THINKING), "kv_cache": list(KV_CACHE)}}
 
 
@@ -776,25 +959,29 @@ async def handle_action(request: Any) -> Any:
 
 
 def _models_here(path: Optional[Path]) -> List[int]:
-    """The sizes of the model files the PC's own list names, as the PC reported them: what is known to run there."""
-    conf, seen = load(path), load(seen_path(path))
-    named = {str(m.get("model") or "").lower() for m in conf.get("models") or []}
-    return sorted(int(f.get("size") or 0) for f in seen.get("files") or [] if str(f.get("path") or "").lower() in named)
+    return _here(load(path), load(seen_path(path)))
 
 
 @rbac.require_admin("models", body=None)
 async def handle_find(request: Any) -> Any:
     """GET /api/v2/models/pc/find?q=words — projects with GGUF files on huggingface.co, the most downloaded first;
-    ?repo=owner/name — that project's model files and picture parts, with ``here``: the sizes of the model files this
-    PC already runs (to judge what fits). Only the words typed go to huggingface.co."""
+    ?browse=everyday|photos|small|popular — projects to choose from without a name (model_browse.browse);
+    ?shelf=1 — how often the projects of Logos's own shelf were downloaded ({downloads: {project: n}});
+    ?repo=owner/name — that project's model files and picture parts, each with how it fits this PC (``fit``) and
+    whether it is one to offer first (``recommended``). Only the words typed go to huggingface.co."""
     from aiohttp import web
     from gateway import model_browse
     repo, q = request.query.get("repo") or "", request.query.get("q") or ""
+    path = request.app["model_pc_path"]
     try:
         if repo:
-            out = await asyncio.to_thread(model_browse.files, repo)
-            out["here"] = await asyncio.to_thread(_models_here, request.app["model_pc_path"])
-            return web.json_response(out)
+            found = await asyncio.to_thread(model_browse.files, repo)
+            return web.json_response(await asyncio.to_thread(lambda: rated_files(found, load(path), load(seen_path(path)))))
+        if request.query.get("browse"):
+            return web.json_response({"results": await asyncio.to_thread(model_browse.browse, request.query["browse"])})
+        if request.query.get("shelf"):
+            repos = sorted({c["repo"] for c in CATALOGUE.values()})
+            return web.json_response({"downloads": await asyncio.to_thread(model_browse.downloads_of, repos)})
         return web.json_response({"results": await asyncio.to_thread(model_browse.search, q)})
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)

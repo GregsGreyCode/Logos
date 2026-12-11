@@ -6,7 +6,6 @@ import { h, api, getJSON, modelName, ask, formSheet } from './util.js';
 import { tip, choice } from './setting.js';
 
 const PATH = '/api/v2/models/pc';
-const count = (n) => Number(n || 0).toLocaleString();
 const THINKING = { default: 'the model\'s own', off: 'off', low: 'low', high: 'high', xhigh: 'extra high' };
 const base = (p) => String(p || '').split(/[\\/]/).pop();
 const gb = (n) => `${(Number(n || 0) / 2 ** 30).toFixed(1)} GB`;
@@ -51,11 +50,11 @@ export function watcherWords(v) {
   return `The PC's watcher is old: run the setup command again (Set up again gives a new one). ${has}${v.watcher_error ? ` The PC said: ${v.watcher_error}` : ''}`;
 }
 
-export function modelWords(m) {
-  return [`${count(m.window)}-token window`, m.parallel === 1 ? 'one reply at a time' : `${m.parallel} slots`,
-    `thinking: ${THINKING[m.thinking] || m.thinking}`,
-    m.n_cpu_moe == null ? null : `experts of ${m.n_cpu_moe} layers on the CPU`, `KV cache ${String(m.kv_cache).toUpperCase()}`,
-    m.mmproj ? 'sees photos' : 'no photos'].filter(Boolean).join(' · ');
+// What tells apart two models made from one file, under the name: the thinking level when it is not the model's own,
+// and more than one reply at a time. '' for most.
+export function variantWords(m) {
+  return [m.thinking && m.thinking !== 'default' ? `Thinking ${THINKING[m.thinking] || m.thinking}` : null,
+    m.parallel > 1 ? `${m.parallel} replies at once` : null].filter(Boolean).join(' · ');
 }
 
 function modelForm(v, m, taken) {
@@ -121,8 +120,12 @@ export const PASTE = {
     box: 'The setup command, to paste into a terminal on the Linux computer' },
 };
 
+// The model offered with the set-up: the first on the shelf the PC does not have (what fits it best is first, once
+// the PC has said what it has), never one too large for it.
+export const firstOffer = (v) => (v.catalogue || []).find((c) => !c.have && (c.fit || {}).code !== 'large');
+
 function linkSheet(v, repaint) {
-  const first = (v.catalogue || []).find((c) => !c.have);
+  const first = firstOffer(v);
   const also = first ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
   const where = h('input', { type: 'url', name: 'where', value: location.origin, required: '' });
   const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'data-fs-ignore': '' });
@@ -188,73 +191,197 @@ export function downloadWords(d) {
   return `Downloading: ${(Number(d.got || 0) / 2 ** 30).toFixed(1)} of ${gb(d.size)} (${Math.floor(100 * d.got / Math.max(1, d.size))}%)`;
 }
 
-// Find a model on huggingface.co (11 Dec, gateway/model_browse.py): search, open a project, pick one of its files.
-// Each file says its compression level and size, and how that compares with the models this PC runs now.
+// ── Model cards (11 Dec, the owner: "the text under the model name is so rough to read. It would be better as top
+// trumps cards"). One card for a model on the PC and for one on offer: the name, then the same facts in the same
+// order and place, each a labelled figure, so any two compare at a glance. A fact that is not known keeps its place.
 const tally = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
-export function fitWords(size, here) {
-  const top = Math.max(0, ...(here || []));
-  if (!top) return '';
-  if (size <= top * 1.05) return 'No larger than a model this PC runs now';
-  return `${(size / top).toFixed(1)}x the largest model this PC runs now: it may not fit, or run slowly`;
+export const FACTS = [['fit', 'Fit'], ['size', 'Size'], ['window', 'Window'], ['photos', 'Sees photos'], ['speed', 'Speed here'],
+  ['score', 'Tests here'], ['downloads', 'Downloads']];
+const NONE = '—';
+const figure = (n, unit) => [h('span', { class: 'pc-num' }, n), unit ? h('span', { class: 'pc-unit' }, ` ${unit}`) : null];
+const quiet = (t) => h('span', { class: 'pc-quiet' }, t);
+
+// How a model fits this PC, as Logos worked it out (gateway/model_fit.py): the words, and a tone for the mark.
+const FIT_TONE = { gpu: 'good', like: 'good', split: 'mid', cpu: 'mid', larger: 'mid', large: 'bad', unknown: 'none' };
+export function fitOf(fit) {
+  const f = fit || { code: 'unknown', words: 'Not known yet' };
+  return { code: f.code, words: f.no_room ? `${f.words} · no room on the PC's disk` : f.words, tone: f.no_room ? 'bad' : (FIT_TONE[f.code] || 'none') };
 }
-function findBlock(repaint) {
-  const box = h('input', { type: 'search', id: 'pc-find-q', placeholder: 'Search huggingface.co', autocomplete: 'off', 'aria-label': 'Search for a model' });
-  const go = h('button', { type: 'submit', class: 'btn ghost pc-find-go' }, 'Search');
-  const out = h('div', { class: 'pc-find-out', 'aria-live': 'polite' });
-  const say = (t) => out.replaceChildren(h('p', { class: 'when', role: 'status' }, t));
-  async function open(repo) {
-    say('Reading its files…');
-    const d = await getJSON(`${PATH}/find?repo=${encodeURIComponent(repo)}`).catch(() => null);
-    if (!d || d.error) return say((d && d.error) || 'huggingface.co did not answer just now.');
-    const back = h('button', { type: 'button', class: 'linkish pc-find-back', onclick: () => search() }, '‹ Results');
-    const pic = (d.pictures || []).length;
-    const rows = (d.models || []).map((m) => h('li', { class: 'pc-model pc-find-file' },
-      h('div', {}, h('strong', {}, m.quant || m.file), h('div', { class: 'when' }, [gb(m.size), m.quant ? m.file : '', m.in_parts ? 'In several files: cannot be fetched yet' : fitWords(m.size, d.here)].filter(Boolean).join(' · '))),
-      h('div', { class: 'actions' }, m.in_parts ? null : h('button', { type: 'button', class: 'btn pc-find-get', 'aria-label': `Download ${m.file}`, onclick: async (ev) => {
-        ev.target.disabled = true;
-        const r = await send('POST', `${PATH}/find`, { repo, file: m.file });
-        ev.target.textContent = r.ok ? 'Asked' : (r.out.error || 'Could not ask');
-        if (r.ok) repaint();
-      } }, 'Download'))));
-    out.replaceChildren(back, h('h3', { class: 'pc-find-repo' }, repo),
-      h('p', { class: 'when' }, pic ? 'Sees photos: its picture part is fetched with it.' : 'Text only: this project has no picture part.'),
-      rows.length ? h('ul', { class: 'pc-models' }, rows) : h('p', { class: 'when' }, 'No model files here.'));
+
+// What this household measured of each model (the testing ground's nights, the newest that tested it): the share of
+// its checks passed and how fast it wrote.
+export function measuredOf(tg) {
+  const out = {};
+  for (const r of (tg && tg.history) || []) {
+    for (const [id, m] of Object.entries((r.verdict && r.verdict.models) || {})) {
+      if (!out[id] && m && m.rate != null) out[id] = { rate: m.rate, tps: m.write_tps == null ? null : m.write_tps };
+    }
   }
-  let last = [];
+  return out;
+}
+
+// The seven facts of a model, each as what its cell shows. { fit, size, window, photos, here: {rate, tps}, downloads }
+export function factCells(f) {
+  const fit = fitOf(f.fit), here = f.here || null;
+  return {
+    fit: h('span', { class: `pc-fit pc-fit-${fit.tone}` }, fit.words),
+    size: f.size ? figure((f.size / 2 ** 30).toFixed(1), 'GB') : NONE,
+    window: f.window ? figure(`${Math.round(f.window / 1000)}k`, 'tokens') : NONE,
+    photos: f.photos == null ? NONE : f.photos ? 'Yes' : 'No',
+    speed: here && here.tps != null ? figure(String(Math.round(here.tps)), 'tokens/s') : quiet('Not measured'),
+    score: here && here.rate != null ? figure(`${Math.round(here.rate * 100)}%`) : quiet('Not tested'),
+    downloads: f.downloads == null ? NONE : figure(tally(f.downloads)),
+  };
+}
+
+export function modelCard({ name, title = '', sub = '', facts, mark = '', details = null, actions = [], cls = '' }) {
+  const cells = factCells(facts);
+  return h('li', { class: `pc-card${cls ? ` ${cls}` : ''}`, 'data-fit': fitOf(facts.fit).code },
+    h('div', { class: 'pc-card-head' }, h('strong', { class: 'pc-card-name', title: title || null }, name),
+      sub ? h('span', { class: 'when pc-card-sub' }, sub) : null),
+    h('dl', { class: 'pc-facts' }, FACTS.map(([key, label]) => h('div', { class: `pc-fact pc-fact-${key}`, 'data-fact': key },
+      h('dt', {}, label), h('dd', {}, cells[key])))),
+    mark ? h('p', { class: 'when pc-card-mark' }, mark) : null,
+    details,
+    actions.filter(Boolean).length ? h('div', { class: 'actions pc-card-acts' }, actions) : null);
+}
+
+// What the PC has, as its watcher read it: one line. '' until it has said.
+const round = (bytes) => Math.round(bytes / 2 ** 30);
+export function hardwareWords(hw) {
+  if (!hw) return '';
+  const cards = (hw.gpus || []).map((g) => (g.memory ? `${g.name} · ${round(g.memory)} GB graphics memory` : `${g.name} · graphics memory not known`));
+  return [...(cards.length ? cards : ['No graphics card']), hw.memory ? `${round(hw.memory)} GB memory` : null,
+    hw.disk_free != null ? `${round(hw.disk_free)} GB free` : null, hw.threads ? `${hw.threads} threads` : null].filter(Boolean).join(' · ');
+}
+
+// The name a found file gets as a model (gateway/model_browse.py model_id), to find what was measured of it.
+const foundId = (file) => `hf/${file.slice(0, -5).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 70)}`;
+
+// Download a model (11 Dec, the owner: "A search is not good enough"). The sheet opens on what Logos suggests for
+// this PC, what fits best first; then ways to look without knowing a name: by what a model is for, the largest that
+// fits, what is popular on huggingface.co now; and the search, last.
+export const WAYS = [['suggested', 'Suggested'], ['everyday', 'Everyday'], ['photos', 'Sees photos'], ['small', 'Small and fast'],
+  ['largest', 'Largest that fits'], ['popular', 'Popular now'], ['search', 'Search']];
+const fits = (c) => ['gpu', 'split', 'cpu', 'like'].includes((c.fit || {}).code);
+export function shelfFor(way, shelf) {
+  if (way === 'suggested') return shelf;
+  if (way === 'largest') {
+    const whole = shelf.filter((c) => (c.fit || {}).code === 'gpu'), part = shelf.filter((c) => ['split', 'cpu'].includes((c.fit || {}).code));
+    return [...(whole.length ? whole : part)].sort((a, b) => b.size - a.size).slice(0, 3);
+  }
+  return shelf.filter((c) => (c.for || []).includes(way));
+}
+
+function downloadSheet(v, repaint, measured = {}) {
+  const shelf = v.catalogue || [];
+  const asking = new Set((v.downloads || []).map((d) => d.id));
+  const popularity = {};                                   // project -> downloads, once huggingface.co has said
+  const out = h('div', { class: 'pc-pick-out', 'aria-live': 'polite' });
+  const say = (t) => h('p', { class: 'when', role: 'status' }, t);
+  const put = (host, ...nodes) => host.replaceChildren(...nodes.filter((n) => n != null && n !== ''));
+  const ask = (path, body, label, off = false) => h('button', { type: 'button', class: `btn${off ? ' ghost' : ''} pc-get`, 'aria-label': label, onclick: async (ev) => {
+    ev.target.disabled = true;
+    const r = await send('POST', path, body);
+    ev.target.textContent = r.ok ? 'Asked' : (r.out.error || 'Could not ask');
+    if (r.ok) repaint();
+  } }, 'Download');
+  const shelfCard = (c) => modelCard({ name: c.name, title: c.id, sub: [c.quant, c.repo].filter(Boolean).join(' · '),
+    cls: (c.fit || {}).code === 'large' ? 'pc-card-off' : '',
+    facts: { fit: c.fit, size: c.size, window: c.window, photos: c.sees_photos, here: measured[c.id], downloads: popularity[c.repo] },
+    mark: c.have ? 'On the PC\'s list: only its files are fetched.' : '',
+    actions: [asking.has(c.id) ? h('button', { type: 'button', class: 'btn', disabled: '' }, 'Asked') : ask(`${PATH}/download`, { id: c.id }, `Download ${c.name}`, (c.fit || {}).code === 'large')] });
+  const cards = (list, label) => h('ul', { class: 'pc-cards', 'aria-label': label }, list);
+
+  let way = 'suggested', token = 0, results = [], back = null;
+  const rows = (list) => h('ul', { class: 'pc-models pc-find-results' }, list.map((r) => h('li', { class: 'pc-model' },
+    h('button', { type: 'button', class: 'pc-find-open', onclick: () => open(r) },
+      h('strong', {}, r.repo.split('/')[1]), h('span', { class: 'when' }, [r.repo.split('/')[0], `${tally(r.downloads)} downloads`, r.sees_photos ? 'sees photos' : ''].filter(Boolean).join(' · '))))));
+  // One project: the two or three files worth having on this PC first, the rest folded.
+  async function open(r) {
+    const mine = ++token;
+    out.replaceChildren(say('Reading its files…'));
+    const d = await getJSON(`${PATH}/find?repo=${encodeURIComponent(r.repo)}`).catch(() => null);
+    if (mine !== token) return;
+    if (!d || d.error) return out.replaceChildren(say((d && d.error) || 'huggingface.co did not answer just now.'));
+    const photos = (d.pictures || []).length > 0;
+    const card = (m) => modelCard({ name: m.quant || m.file, sub: m.file, cls: `pc-card-file${(m.fit || {}).code === 'large' ? ' pc-card-off' : ''}`,
+      facts: { fit: m.in_parts ? { code: 'unknown', words: 'In several files: cannot be fetched yet' } : m.fit, size: m.size + (d.picture_size || 0),
+        window: d.window, photos, here: measured[foundId(m.file)], downloads: r.downloads },
+      actions: [m.in_parts ? null : ask(`${PATH}/find`, { repo: r.repo, file: m.file }, `Download ${m.file}`, (m.fit || {}).code === 'large')] });
+    const all = d.models || [], first = all.filter((m) => m.recommended).sort((x, y) => y.size - x.size), rest = all.filter((m) => !m.recommended);
+    put(out,
+      h('button', { type: 'button', class: 'linkish pc-find-back', onclick: () => (back ? back() : show(way)) }, '‹ Back'),
+      h('h3', { class: 'pc-find-repo' }, r.repo),
+      !all.length ? say('No model files here.') : null,
+      first.length ? h('h4', { class: 'pc-pick-head' }, 'Recommended for this PC') : null,
+      first.length ? cards(first.map(card), 'Recommended for this PC') : null,
+      rest.length && first.length ? h('details', { class: 'pc-find-rest' }, h('summary', {}, `All the other files (${rest.length})`), cards(rest.map(card), 'Other files')) : null,
+      rest.length && !first.length ? cards(rest.map(card), 'Files') : null);
+  }
+  // huggingface.co's own lists, under Logos's own picks.
+  async function more(kind, host) {
+    const mine = token;
+    host.replaceChildren(say('Asking huggingface.co…'));
+    const d = await getJSON(`${PATH}/find?browse=${kind}`).catch(() => null);
+    if (mine !== token) return;
+    if (!d || d.error) return host.replaceChildren(say((d && d.error) || 'huggingface.co did not answer just now.'));
+    host.replaceChildren((d.results || []).length ? rows(d.results) : say('Nothing to show.'));
+  }
+  const box = h('input', { type: 'search', id: 'pc-find-q', placeholder: 'Search huggingface.co', autocomplete: 'off', 'aria-label': 'Search for a model' });
+  const found = h('div', { class: 'pc-find-out' });
   async function search(fresh) {
     if (fresh) {
       const q = box.value.trim();
       if (!q) return;
-      say('Searching…');
+      const mine = ++token;
+      found.replaceChildren(say('Searching…'));
       const d = await getJSON(`${PATH}/find?q=${encodeURIComponent(q)}`).catch(() => null);
-      if (!d || d.error) return say((d && d.error) || 'huggingface.co did not answer just now.');
-      last = d.results || [];
+      if (mine !== token) return;
+      if (!d || d.error) return found.replaceChildren(say((d && d.error) || 'huggingface.co did not answer just now.'));
+      results = d.results || [];
     }
-    if (!last.length) return say('Nothing found.');
-    out.replaceChildren(h('ul', { class: 'pc-models pc-find-results' }, last.map((r) => h('li', { class: 'pc-model' },
-      h('button', { type: 'button', class: 'pc-find-open', onclick: () => open(r.repo) },
-        h('strong', {}, r.repo.split('/')[1]), h('span', { class: 'when' }, [r.repo.split('/')[0], `${tally(r.downloads)} downloads`, r.sees_photos ? 'sees photos' : ''].filter(Boolean).join(' · ')))))));
+    put(found, results.length ? rows(results) : (box.value.trim() ? say('Nothing found.') : null));
   }
-  return h('form', { class: 'pc-find', onsubmit: (e) => { e.preventDefault(); search(true); } },
-    h('h3', {}, 'Find another'), h('div', { class: 'pc-find-bar' }, box, go), out);
-}
+  // (not a form of its own inside the sheet's: Enter searches, and never closes the sheet)
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(true); } });
+  const finder = h('div', { class: 'pc-find', 'data-fs-ignore': '' },
+    h('div', { class: 'pc-find-bar' }, box, h('button', { type: 'button', class: 'btn ghost pc-find-go', onclick: () => search(true) }, 'Search')), found);
 
-function downloadSheet(v, repaint) {
-  const list = (v.catalogue || []).map((c) => h('li', { class: 'pc-model' },
-    h('div', {}, h('strong', {}, c.name), h('div', { class: 'when' }, `${gb(c.size)} · ${c.note}`),
-      c.have ? h('div', { class: 'when' }, 'Already on the list: its settings are kept, only the files are fetched.') : null),
-    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', 'aria-label': `Download ${c.name}`, onclick: async (ev) => {
-      ev.target.disabled = true;
-      const r = await send('POST', `${PATH}/download`, { id: c.id });
-      ev.target.textContent = r.ok ? 'Asked' : (r.out.error || 'Could not ask');
-      if (r.ok) repaint();
-    } }, 'Download'))));
+  const tabs = h('div', { class: 'pc-ways', role: 'tablist', 'aria-label': 'Ways to choose' }, WAYS.map(([key, label]) =>
+    h('button', { type: 'button', role: 'tab', class: 'pc-way', 'data-way': key, 'aria-selected': 'false', onclick: () => show(key) }, label)));
+  function show(key) {
+    way = key; token++; back = null;
+    for (const t of tabs.children) t.setAttribute('aria-selected', String(t.dataset.way === key));
+    if (key === 'search') { back = () => { out.replaceChildren(finder); search(false); }; out.replaceChildren(finder); search(false); box.focus(); return; }
+    const mine = shelfFor(key, shelf);
+    const none = key === 'largest' ? (v.hardware ? 'None of these fits this PC.' : 'Not known yet: the PC has not said what it has.') : '';
+    const host = ['everyday', 'photos', 'small', 'popular'].includes(key) ? h('div', { class: 'pc-pick-more' }) : null;
+    put(out,
+      mine.length ? cards(mine.map(shelfCard), WAYS.find((w) => w[0] === key)[1]) : (none ? say(none) : null),
+      host && mine.length ? h('h4', { class: 'pc-pick-head' }, 'More on huggingface.co') : null, host);
+    if (host) more(key, host);
+  }
   const aboutDl = info('downloading a model', 'The PC fetches the files from huggingface.co, and goes on where it stopped after a restart.',
-    'One of the two listed is added with settings for a 16 GB graphics card; one you find, with the settings of the first model on the PC. Change them after.', 'A download pauses while a game runs, and goes on 2 minutes after it closes.');
-  formSheet({ title: 'Download a model', save: 'Done', cls: 'cost-sheet pc-sheet', ready: () => true,
+    'Fit is worked out from sizes, not measured: the files, the window and 1 GB of working room, against the PC\'s graphics memory and memory.',
+    'A suggested model is added with a window its graphics card has room for; one you find, with the settings of the first model on the PC. Change them after.',
+    'The lists come from huggingface.co. Only the words you search for are sent there.',
+    'A download pauses while a game runs, and goes on 2 minutes after it closes.');
+  const hw = hardwareWords(v.hardware);
+  formSheet({ title: 'Download a model', save: 'Done', cls: 'cost-sheet pc-sheet pc-pick', ready: () => true,
     body: [h('p', { class: 'when pc-keep' }, 'Logos adds the model once the PC has it. ', aboutDl.btn), aboutDl.more,
-      h('ul', { class: 'pc-models' }, list), findBlock(repaint)],
+      hw ? h('p', { class: 'when pc-hw', 'aria-label': 'What the PC has' }, hw) : null,
+      tabs, out],
     onSave: async () => true });
+  show('suggested');
+  // How often each suggested project is downloaded: asked once, and the cards in view drawn again with it.
+  getJSON(`${PATH}/find?shelf=1`).then((d) => {
+    Object.assign(popularity, (d && d.downloads) || {});
+    if (out.isConnected && way !== 'search' && !out.querySelector('.pc-find-repo') && Object.keys(popularity).length) {
+      const list = out.querySelector('.pc-cards');
+      if (list) list.replaceChildren(...shelfFor(way, shelf).map(shelfCard));
+    }
+  }).catch(() => {});
 }
 
 // A game's process name as the PC compares it (gateway/model_pc.py game_name): ".exe" off, letters, digits, space,
@@ -370,13 +497,20 @@ function gamesPart(v, repaint) {
     form, msg, running);
 }
 
-export function modelPcCard(v, repaint) {
+export function modelPcCard(v, repaint, measured = {}) {
   const st = pcStatus(v);
   const status = h('p', { class: 'when pc-msg', role: 'status' });
-  const rows = v.models.map((m) => h('li', { class: 'pc-model' },
-    h('div', {}, h('strong', { title: m.id }, modelName(m.id)), h('div', { class: 'when' }, modelWords(m)),
-      h('div', { class: 'when pc-file', title: m.model }, base(m.model))),
-    h('div', { class: 'actions' },
+  // Each model as a card of the same facts (above); its llama settings are behind Details, and in Change.
+  const facts = v.facts || {};
+  const detail = (m) => h('details', { class: 'pc-card-more' }, h('summary', {}, 'Details'),
+    h('dl', { class: 'pc-detail' }, [['Name on the model server', m.id], ['Model file', base(m.model)], ['Photo file', m.mmproj ? base(m.mmproj) : 'None'],
+      ['Replies at once', String(m.parallel)], ['Thinking', THINKING[m.thinking] || m.thinking], ['Layers on the GPU', String(m.gpu_layers)],
+      ['Experts kept on the CPU (layers)', m.n_cpu_moe == null ? 'None' : String(m.n_cpu_moe)], ['KV cache', String(m.kv_cache).toUpperCase()]]
+      .map(([k, val]) => h('div', {}, h('dt', {}, k), h('dd', {}, val)))));
+  const rows = v.models.map((m) => modelCard({ name: modelName(m.id), title: m.id, sub: variantWords(m),
+    facts: { fit: (facts[m.id] || {}).fit, size: (facts[m.id] || {}).size, window: m.window, photos: !!m.mmproj, here: measured[m.id], downloads: null },
+    details: detail(m),
+    actions: [
       h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Change ${m.id}`, onclick: () => edit(v, m, repaint) }, 'Change'),
       h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Copy ${m.id}`, onclick: () => edit(v, m, repaint, { copy: true }) }, 'Copy'),
       h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Remove ${m.id}`, onclick: async () => {
@@ -387,7 +521,7 @@ export function modelPcCard(v, repaint) {
         if (r.status === 409) r = await putModels(v, without(), repaint);     // on the list as it is now
         if (!r.ok) { status.textContent = r.out.error || 'Could not remove it.'; return; }
         repaint();
-      } }, 'Remove'))));
+      } }, 'Remove')] }));
   const aboutCard = info('the model PC', 'The PC checks here every 10 seconds and applies what changed.',
     v.linked ? (v.models.length ? '' : 'Until a model is added here, the PC keeps using its own config.yaml.') : 'Until the PC is linked it uses its own config.yaml.',
     'Logos sends settings, never a command. Which model each agent uses is the agent\'s own setting.');
@@ -408,16 +542,17 @@ export function modelPcCard(v, repaint) {
       h('div', { class: 'pc-head pc-state' }, h('span', { class: `status ${st.level}` }, st.text),
         h('div', { class: 'pc-acts' }, v.linked ? restart : null, setup)),
       status,
+      hardwareWords(v.hardware) ? h('p', { class: 'when pc-hw', 'aria-label': 'What the PC has' }, hardwareWords(v.hardware)) : null,
       v.error ? h('div', { class: 'notice' }, `The PC left out: ${v.error}`) : null,
       v.watcher_state === 'old' ? h('div', { class: 'notice pc-watcher' }, watcherWords(v)) : null,
       v.watcher_state === 'updating' ? h('p', { class: 'when pc-watcher' }, watcherWords(v)) : null,
       h('div', { class: 'card-title pc-head pc-models-head' }, h('h2', {}, 'Models on the PC ', aboutCard.btn),
         v.linked ? h('div', { class: 'pc-acts' },
           h('button', { type: 'button', class: 'btn', onclick: () => edit(v, {}, repaint) }, 'Add a model'),
-          (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint) }, 'Download a model') : null) : null),
+          (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint, measured) }, 'Download a model') : null) : null),
       aboutCard.more,
       v.linked && !v.models.length ? h('p', { class: 'when' }, 'No models here yet.') : null,
-      rows.length ? h('ul', { class: 'pc-models' }, rows) : null,
+      rows.length ? h('ul', { class: 'pc-cards', 'aria-label': 'Models on the PC' }, rows) : null,
       (v.downloads || []).length ? h('ul', { class: 'pc-models pc-downloads' }, v.downloads.map((d) => h('li', { class: 'pc-model' },
         h('div', {}, h('strong', {}, d.name), h('div', { class: 'when' }, downloadWords(d)),
           d.state === 'downloading' || d.state === 'paused' ? h('progress', { max: d.size, value: d.got, 'aria-label': `${d.name}: downloaded so far` }) : null),
@@ -430,10 +565,13 @@ export function modelPcCard(v, repaint) {
 // The card, or nothing: only whoever manages Logos may read it.
 export async function modelPc(repaint) {
   let v;
+  // (with what the testing ground measured of each model, for the cards: read here, as the card is)
+  const tested = getJSON('/api/v2/models/testing-ground').catch(() => null);
   try { v = await getJSON(PATH); } catch (e) { return { linked: false, node: null }; }
+  const measured = measuredOf(await tested);
   // 8 Dec: "Pause the model" is a block of its own on the Models page (moved, folded or hidden by itself).
   const st = pcStatus(v);
-  return { linked: !!(v.linked && v.models.length), node: modelPcCard(v, repaint),
+  return { linked: !!(v.linked && v.models.length), node: modelPcCard(v, repaint, measured),
     pause: v.linked ? h('section', { 'aria-label': 'Pause the model' }, h('div', { class: 'card m-pc m-pause' }, gamesPart(v, repaint))) : null,
     summary: `${st.text}${v.models.length ? ` · ${v.models.length} model${v.models.length === 1 ? '' : 's'}` : ''}` };
 }

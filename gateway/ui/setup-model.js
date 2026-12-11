@@ -4,7 +4,7 @@
 // question and see its answer and its speed. The same link, download and files as Models › Model PC (model-pc.js).
 import { h, api, getJSON, isAdmin } from './util.js';
 import { group, setRow, choice } from './setting.js';
-import { downloadWords, SYSTEMS, PASTE } from './model-pc.js';
+import { downloadWords, SYSTEMS, PASTE, firstOffer } from './model-pc.js';
 
 const PATH = '/api/v2/models/pc';
 const gb = (n) => `${(Number(n || 0) / 2 ** 30).toFixed(0)} GB`;
@@ -37,7 +37,7 @@ export function stages(v, system = 'windows') {
 
 export function modelStep({ alive, pc }) {
   let v = pc;
-  const first = (v.catalogue || []).find((c) => !c.have);
+  const first = firstOffer(v);
   const also = first ? h('input', { type: 'checkbox', id: 'sm-also', checked: '' }) : null;
   // Windows or Linux: the line differs, and where it is pasted.
   let system = v.linked && v.os === 'linux' ? 'linux' : 'windows';

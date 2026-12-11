@@ -212,6 +212,11 @@ def test_the_watcher_links_applies_downloads_pauses_and_updates_itself(pair, mon
     assert isinstance(first["running_now"], list) and first["running_games"] == [] and first["game"] == ""
     v = logos.view()
     assert v["os"] == "linux" and v["heard"] and v["watcher_state"] == "" and v["watcher"] == v["watcher_served"] == VERSION
+    # ...and what the machine has (linux.2): in the first call, kept by Logos, and not said again on every call.
+    hw = first["hardware"]
+    assert set(hw) <= {"gpus", "memory", "disk_free", "threads"} and isinstance(hw["gpus"], list) and hw["memory"] > 2 ** 26 and hw["threads"] >= 1
+    assert v["hardware"]["memory"] == hw["memory"] and v["hardware"]["threads"] == hw["threads"] and v["hardware"]["disk_free"] is not None
+    assert until(lambda: len(logos.calls) >= 3) and all("hardware" not in c for c in logos.calls[1:3])
     assert not (pc.dir / "config.yaml").exists() and pc.swap_pid() == 0              # no model in Logos: nothing written, nothing started
 
     # A model's settings: config.yaml is written from them, by the watcher, and llama-swap is started with it.
@@ -350,3 +355,58 @@ def test_a_wrong_token_gets_nothing_and_the_watcher_goes_on_with_what_it_has(tmp
             pc.close()
     finally:
         logos.close()
+
+
+# ── what the computer has, and a file kept under another name (linux.2) ─────
+
+def _module(monkeypatch, tmp_path):
+    """The watcher file as a module (nothing runs on import), with its folder in tmp_path."""
+    import importlib.util
+    monkeypatch.setenv("LOGOS_LLAMA_DIR", str(tmp_path / "llama"))
+    spec = importlib.util.spec_from_file_location("logos_gpu_watch_under_test", WATCH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_hardware_is_read_from_nvidia_smi_or_the_drivers_own_files(tmp_path, monkeypatch):
+    w = _module(monkeypatch, tmp_path)
+    proc = tmp_path / "proc"; proc.mkdir()
+    (proc / "meminfo").write_text("MemTotal:       65741236 kB\nMemFree:         1000000 kB\n")
+    sys_root = tmp_path / "sys"
+    # An NVIDIA card: nvidia-smi's own line, in MiB.
+    got = w.hardware(smi=lambda: "NVIDIA GeForce RTX 4060 Ti, 16303, 15000\nNVIDIA Example, [N/A], 5\n", sys_root=str(sys_root), proc_root=str(proc),
+                     models_dir=str(tmp_path / "llama" / "models"))
+    assert got["gpus"] == [{"name": "NVIDIA GeForce RTX 4060 Ti", "memory": 16303 * 2 ** 20, "free": 15000 * 2 ** 20}]
+    assert got["memory"] == 65741236 * 1024 and got["threads"] == os.cpu_count()
+    assert abs(got["disk_free"] - shutil.disk_usage(tmp_path).free) < 2 ** 30          # the folder is not made yet: its nearest parent's disk
+    # No nvidia-smi: the cards whose driver says their memory (AMD), by maker; one that does not is not listed.
+    for name, vendor, total, used in (("card0", "0x1002", "17163091968", "1163091968"), ("card1", "0x8086", None, None), ("card1-DP-1", "0x1002", "1", "0")):
+        dev = sys_root / "class" / "drm" / name / "device"
+        dev.mkdir(parents=True)
+        (dev / "vendor").write_text(vendor + "\n")
+        if total:
+            (dev / "mem_info_vram_total").write_text(total + "\n"); (dev / "mem_info_vram_used").write_text(used + "\n")
+    got = w.hardware(smi=lambda: "", sys_root=str(sys_root), proc_root=str(proc))
+    assert got["gpus"] == [{"name": "AMD graphics card", "memory": 17163091968, "free": 16000000000}]
+    # Nothing to read: no card, and what cannot be read is left out, never guessed.
+    bare = w.hardware(smi=lambda: "", sys_root=str(tmp_path / "none"), proc_root=str(tmp_path / "none"))
+    assert bare["gpus"] == [] and "memory" not in bare
+    # What Logos keeps of it is the same figures.
+    from gateway import model_fit
+    kept = model_fit.hardware(got)
+    assert kept["gpus"][0]["memory"] == 17163091968 and kept["memory"] == got["memory"]
+    assert w._smi() == "" or isinstance(w._smi(), str)                                  # no such program here: nothing, no error
+
+
+def test_a_file_is_kept_under_the_name_logos_gives_and_never_under_a_path(tmp_path, monkeypatch):
+    w = _module(monkeypatch, tmp_path)
+    models = tmp_path / "llama" / "models"; models.mkdir(parents=True)
+    (models / "mmproj-Example-9B-BF16.gguf.part").write_bytes(b"x" * 1000)             # fetched whole, not yet named
+    w.sync_downloads([{"repo": "example/Example-9B-GGUF", "file": "mmproj-BF16.gguf", "size": 1000, "as": "mmproj-Example-9B-BF16.gguf"},
+                      {"repo": "example/Example-9B-GGUF", "file": "mmproj-F16.gguf", "size": 1000, "as": "../outside.gguf"},
+                      {"repo": "example/Example-9B-GGUF", "file": "mmproj-F32.gguf", "size": 1000, "as": "notes.txt"}], "ExampleGame")
+    assert w.downloads == [{"file": "mmproj-Example-9B-BF16.gguf", "got": 1000, "state": "done"},
+                           {"file": "mmproj-F16.gguf", "got": 0, "state": "refused"}, {"file": "mmproj-F32.gguf", "got": 0, "state": "refused"}]
+    assert sorted(p.name for p in models.iterdir()) == ["mmproj-Example-9B-BF16.gguf"] and not (tmp_path / "llama" / "outside.gguf").exists()
+    assert w.hardware_sent == 0.0                                                       # the free space is told again

@@ -280,8 +280,62 @@ def _model_pc():
             # 7 Dec: what the PC counted as games (watcher 7 names the running ones; Logos remembers the last 20 seen).
             'running_games': ['ExampleShooter'], 'seen_games': [{'name': 'ExampleShooter', 'at': _time.time() - 120, 'how': 'folder'},
               {'name': 'ExampleCraft', 'at': _time.time() - 3600, 'how': 'name'}, {'name': 'ExampleQuest-Win64-Shipping', 'at': _time.time() - 7200, 'how': 'folder'}],
-            'downloads': [], 'catalogue': [{'id': 'example/model-c', 'name': 'Model C', 'note': 'For a graphics card with 16 GB.', 'size': 37 * 2**30, 'have': False}],
+            'downloads': [],
+            # 11 Dec: what the PC's watcher read of the machine (gateway/model_fit.py hardware); _pc_derive works out
+            # from it how each model fits, and the order of the shelf, with the real functions.
+            'hardware': {'gpus': [{'name': 'Example Graphics 16', 'memory': 16 * 2**30 - 2**24, 'free': 2 * 2**30}], 'memory': 64 * 2**30 - 2**27,
+                         'disk_free': 412 * 2**30, 'threads': 24},
             'choices': {'thinking': ['default', 'off', 'low', 'high', 'xhigh'], 'kv_cache': ['f16', 'q8_0', 'q4_0']}}
+# The models on offer (made up), in the order Logos keeps them: (id, name, file GB, picture GB, window, what for).
+_SHELF = [('example/model-c', 'Model C', 36, 1, 135168, ['everyday']), ('example/model-s', 'Model S', 4, 1, 65536, ['small']),
+          ('example/model-m', 'Model M', 8, 1, 65536, ['everyday', 'small']), ('example/model-xl', 'Model XL', 90, 0, 135168, ['everyday'])]
+import importlib.util as _ilu
+_fs = _ilu.spec_from_file_location('model_fit', os.path.join(REPO, 'gateway/model_fit.py')); FIT = _ilu.module_from_spec(_fs); _fs.loader.exec_module(FIT)
+def _pc_derive(v):
+    """The parts of the view Logos works out (gateway/model_pc.py shelf, model_facts), from the fields a check set."""
+    if not v.get('linked'): v['hardware'] = None            # a PC that never called has said nothing
+    hw = v.get('hardware')
+    sizes = {f['path'].lower(): f['size'] for f in v.get('files') or []}
+    here = sorted(sizes.get(m['model'].lower(), 0) for m in v.get('models') or [] if m.get('model'))
+    rows = []
+    for mid, name, gb, pic, window, what in _SHELF:
+        size, picture = gb * 2**30, pic * 2**30
+        rows.append({'id': mid, 'name': name, 'note': 'For a graphics card with 16 GB.', 'size': size + picture, 'have': any(m.get('id') == mid for m in v.get('models') or []),
+                     'repo': 'example/' + name.replace(' ', '-') + '-GGUF', 'quant': 'Q4_K_M', 'window': window, 'sees_photos': bool(pic), 'tier': 16,
+                     'for': what + (['photos'] if pic else []), 'fit': FIT.rate(size, picture, window, hw, here=here, download=size + picture)})
+    if hw is not None:
+        order = {r['id']: i for i, r in enumerate(rows)}
+        rows.sort(key=lambda r: FIT.sort_key(r['fit'], order[r['id']]))
+    v['catalogue'] = rows
+    v['facts'] = {}
+    for m in v.get('models') or []:
+        size, pic = sizes.get(str(m.get('model') or '').lower()), sizes.get(str(m.get('mmproj') or '').lower(), 0)
+        v['facts'][m['id']] = {'size': size + pic if size else None,
+                               'fit': FIT.rate(size, pic, m.get('window') or 0, hw, kv_cache=m.get('kv_cache') or 'q8_0') if size else {'code': 'unknown', 'words': FIT.WORDS['unknown']}}
+    return v
+# Download a model › the lists and the search (gateway/model_browse.py), made up; checks/model_find.mjs.
+_FOUND = [{'repo': 'example/Tiny-4B-GGUF', 'downloads': 1234567, 'likes': 10, 'sees_photos': True},
+          {'repo': 'other/Small-1B-GGUF', 'downloads': 4200, 'likes': 1, 'sees_photos': False}]
+def model_find_api(query, v):
+    q = {k: vals[0] for k, vals in urllib.parse.parse_qs(query).items()}
+    if q.get('shelf'): return 200, {'downloads': {'example/Model-M-GGUF': 2100000, 'example/Model-C-GGUF': 52000}}
+    if q.get('browse'):
+        if q['browse'] not in ('everyday', 'photos', 'small', 'popular'): return 400, {'error': 'That list is not one Logos reads.'}
+        rows = {'photos': _FOUND[:1], 'small': _FOUND[1:], 'popular': [{'repo': 'example/Rising-12B-GGUF', 'downloads': 88000, 'likes': 4, 'sees_photos': False}] + _FOUND}
+        return 200, {'results': rows.get(q['browse'], _FOUND)}
+    if q.get('repo'):
+        G = 2**30; hw = v.get('hardware'); sizes = {f['path'].lower(): f['size'] for f in v.get('files') or []}
+        here = sorted(sizes.get(m['model'].lower(), 0) for m in v.get('models') or [] if m.get('model'))
+        models = [{'file': 'Tiny-4B-Q3_K_M.gguf', 'size': 2 * G, 'quant': 'Q3_K_M', 'in_parts': False}, {'file': 'Tiny-4B-Q4_K_M.gguf', 'size': int(2.5 * G), 'quant': 'Q4_K_M', 'in_parts': False},
+                  {'file': 'Tiny-4B-Q6_K.gguf', 'size': int(3.5 * G), 'quant': 'Q6_K', 'in_parts': False}, {'file': 'Tiny-4B-Q8_0.gguf', 'size': 4 * G, 'quant': 'Q8_0', 'in_parts': False},
+                  {'file': 'Tiny-4B-Q8_0-00001-of-00002.gguf', 'size': 4 * G, 'quant': 'Q8_0', 'in_parts': True}, {'file': 'Tiny-4B-BF16.gguf', 'size': 90 * G, 'quant': 'BF16', 'in_parts': False}]
+        window = ((v.get('models') or [{}])[0]).get('window') or 135168
+        for m in models: m['fit'] = FIT.rate(m['size'], G, window, hw, here=here, download=m['size'] + G)
+        first = FIT.recommend(models, lambda m: m['fit'])
+        for m in models: m['recommended'] = m['file'] in first
+        return 200, {'repo': q['repo'], 'models': models, 'pictures': [{'file': 'mmproj-Tiny-4B-BF16.gguf', 'size': G}], 'window': window, 'picture_size': G, 'here': here}
+    if q.get('q') == 'nothing': return 200, {'results': []}
+    return 200, {'results': _FOUND}
 MODEL_PC = {'v': None, 'asked': []}
 # Models › Testing ground (7 Dec, gateway/testing_ground.py view): off, no candidate, one night in the history.
 # checks/testing_ground.mjs changes it: /__testing_ground {set} puts it back with fields set (a proposal, say).
@@ -340,7 +394,7 @@ def testing_ground_api(method, p, body):
     return 200, v
 def model_pc_api(method, p, body):
     if MODEL_PC['v'] is None: MODEL_PC['v'] = _model_pc()
-    v = MODEL_PC['v']
+    v = _pc_derive(MODEL_PC['v'])
     if method == 'GET':
         if v.get('seen_at'): v['seen_at'] = _time.time() - 6
         return 200, v
@@ -352,8 +406,11 @@ def model_pc_api(method, p, body):
         return 200, v
     action = p.rsplit('/', 1)[-1]
     MODEL_PC['asked'].append([action] + ([body.get('id')] if body.get('id') else []))
+    if action == 'find':
+        MODEL_PC['asked'][-1] = ['find', body.get('repo'), body.get('file')]; return 200, {**v, 'asked': 'hf/tiny-4b-q4_k_m'}
     if action == 'download':
-        v['downloads'] = [{'id': body.get('id'), 'name': 'Model C', 'got': 12 * 2**30, 'size': 37 * 2**30, 'state': 'downloading'}]; return 200, v
+        name = next((c['name'] for c in v['catalogue'] if c['id'] == body.get('id')), 'Model C')
+        v['downloads'] = [{'id': body.get('id'), 'name': name, 'got': 12 * 2**30, 'size': 37 * 2**30, 'state': 'downloading'}]; return 200, v
     if action == 'cancel-download': v['downloads'] = []; return 200, v
     if action in ('add-game', 'remove-game'):
         MODEL_PC['asked'][-1] = [action, body.get('list'), body.get('name')]
@@ -1451,6 +1508,9 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]
         if p == '/api/v2/models/pc':
             code, out = model_pc_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/api/v2/models/pc/find':
+            if MODEL_PC['v'] is None: MODEL_PC['v'] = _model_pc()
+            code, out = model_find_api(self.path.partition('?')[2], _pc_derive(MODEL_PC['v'])); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__model_pc':
             return self.send(200, json.dumps(MODEL_PC['asked']).encode(), 'application/json')
         if p == '/api/v2/models/testing-ground':
