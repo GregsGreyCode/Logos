@@ -323,7 +323,7 @@ network_policies:
           - allow:
               method: tools/call
               tool:
-                any: [mail_new, mail_needs_reply, mail_search, mail_read, mail_thread, mail_for_calendar, mail_calendar_done, mail_save_draft]
+                any: [mail_new, mail_needs_reply, mail_no_reply, mail_search, mail_read, mail_thread, mail_for_calendar, mail_calendar_done, mail_save_draft]
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 

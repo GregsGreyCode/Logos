@@ -90,14 +90,14 @@ def call(s, agent, name, **args):
 
 def test_reading_turned_off_refuses_every_tool_and_names_settings(svc):  # noqa: F811
     svc.agents["alex"]["read"] = "none"
-    for name, args in (("mail_new", {}), ("mail_needs_reply", {}), ("mail_search", {"query": "notice"}),
+    for name, args in (("mail_new", {}), ("mail_needs_reply", {}), ("mail_no_reply", {"id": f"{G}:o:2"}), ("mail_search", {"query": "notice"}),
                        ("mail_read", {"id": f"{G}:o:2"}), ("mail_thread", {"id": f"{G}:o:2"}),
                        ("mail_for_calendar", {"peek": True}), ("mail_for_calendar", {}), ("mail_calendar_done", {"ids": []}),
                        ("mail_save_draft", {"id": f"{G}:o:2", "body": "Yes."})):
         err, text = call(svc, "alex", name, **args)
         assert err and "Settings › Permissions" in text and "Giving notice" not in text, name
     assert svc.http.calls == []                                             # nothing reached the mailbox
-    assert sorted(ms.TOOL_NAMES) == sorted(["mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread",
+    assert sorted(ms.TOOL_NAMES) == sorted(["mail_new", "mail_needs_reply", "mail_no_reply", "mail_search", "mail_read", "mail_thread",
                                             "mail_for_calendar", "mail_calendar_done", "mail_save_draft"])   # all covered
     err, text = call(svc, "robin", "mail_new")                              # the other agent: as ever
     assert not err

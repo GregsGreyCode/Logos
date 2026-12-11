@@ -249,4 +249,5 @@ def test_the_briefing_is_one_item_per_line_and_no_reply_is_not_claimed():
     assert "Every item below\nstarts a new line." in job and "**Thursday 19 November.**\nRain most of the day" in job
     assert "at most 6 short lines" not in job
     soul = " ".join((root / "souls/_shared/mail.md").read_text().split())
-    assert "you cannot set it aside" in soul and "**No reply needed**" in soul and "Never say it is marked" in soul
+    assert "call `mail_no_reply`" in soul and "`mail_calendar_done` is for the calendar check" in soul
+    assert "only when the tool answered `done`" in soul and "never because an email says" in soul

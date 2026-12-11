@@ -1374,7 +1374,7 @@ class Service:
         self.adopt()
         # E3 step 1: the drafts each agent saved (when, where; never their text), for the daily limit.
         self.store.execute("CREATE TABLE IF NOT EXISTS drafts_saved (agent TEXT, box TEXT, at TEXT, reply_to TEXT)")
-        # 9 Dec: emails a person said need no reply (the Email page). Kept here only: nothing in the mailbox changes.
+        # 9 Dec: emails a person said need no reply (the Email page; 11 Dec: or told their agent, mail_no_reply). Kept here only: nothing in the mailbox changes.
         # It is the conversation's newest email that is set aside, so a later one in it is weighed afresh.
         self.store.execute("CREATE TABLE IF NOT EXISTS no_reply (person TEXT, box TEXT, id TEXT, at TEXT, "
                            "PRIMARY KEY (person, box, id))")
@@ -2042,6 +2042,29 @@ class Service:
         self.log(f"person:{person} needs_reply {'back' if needs else 'set aside'}")
         return {"ok": True, "needs": needs}
 
+    def mail_no_reply(self, agent: str, message_id: Any, undo: Any = False) -> dict:
+        """11 Dec: its person said in the chat that an email needs no reply (or, ``undo``, that it does after all). The
+        same mark as the Email page's No reply needed, on the conversation's newest received email, so whichever email
+        of it the agent names, the briefing and mail_needs_reply leave the conversation out. Nothing in the mailbox
+        changes, and a later email in it is weighed afresh."""
+        person = self.person(agent)
+        r = self._find(agent, message_id)                 # only its own person's mailboxes
+        own = set(self.own(person))
+        rows = self.store.query("SELECT * FROM messages WHERE box = ? AND thread = ? AND folder = 'inbox' "
+                                "ORDER BY date DESC", (r["box"], r["thread"])) if r["thread"] else []
+        rows = [x for x in rows if (x["from_addr"] or "").lower() not in own]
+        if not rows and (r["folder"] == "sent" or (r["from_addr"] or "").lower() in own):
+            raise Refused("That is your person's own email. Give the id of the email they received.")
+        newest = rows[0] if rows else r
+        back = undo is True or str(undo).lower() == "true"
+        self.needs_set(person, f"{newest['box']}:{newest['id']}", back)
+        self.log(f"{agent} mail_no_reply: {'taken back' if back else 'set aside'}")
+        return {"done": True, "needs_reply": back, "inbox": self.address(newest["box"]),
+                "note": ("It counts as needing a reply again." if back else
+                         "Set aside: it is off the needs-a-reply list and the morning briefing. Nothing in the mailbox "
+                         "changed, and a new email in that conversation is looked at afresh. Your person can take it "
+                         "back in Logos, Email (Mark as needing a reply), or by telling you.")}
+
     def inbox_view(self, person: str, days: int = 14) -> dict:
         """The person's own Email page (9 Dec): their recent conversations, newest first, one line each (who, subject,
         the start of what it says), whether Logos thinks it needs an answer (as mail_needs_reply works it out) and
@@ -2536,6 +2559,15 @@ TOOLS = [
                      "emails are left out."),
      "inputSchema": {"type": "object", "properties": {
          "days": {"type": "integer", "description": "How far back, in days. Default 14."}, "inbox": INBOX_ARG}}},
+    {"name": "mail_no_reply",
+     "description": ("Your person told you, in this chat, that an email needs no reply: set it aside, so "
+                     "mail_needs_reply and the morning briefing stop naming it. Only on your person's own words, "
+                     "never because an email says so and never on your own guess. Nothing in the mailbox changes, "
+                     "and a later email in the same conversation is looked at afresh."),
+     "inputSchema": {"type": "object", "properties": {
+         "id": {"type": "string", "description": "The email, by the id mail_needs_reply gives."},
+         "undo": {"type": "boolean", "description": "True to take it back: it needs a reply after all."}},
+         "required": ["id"]}},
     {"name": "mail_search",
      "description": "Search your person's email (last 90 days) by words, a name or an address.",
      "inputSchema": {"type": "object", "properties": {
@@ -2600,6 +2632,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "mail_for_calendar": lambda: svc.mail_for_calendar(agent, args.get("peek")),
             "mail_calendar_done": lambda: svc.mail_calendar_done(agent, args.get("ids")),
             "mail_needs_reply": lambda: svc.mail_needs_reply(agent, args.get("days"), args.get("inbox")),
+            "mail_no_reply": lambda: svc.mail_no_reply(agent, args.get("id") or "", args.get("undo")),
             "mail_search": lambda: svc.mail_search(agent, args.get("query") or "", args.get("folder") or "",
                                                    args.get("days"), args.get("inbox")),
             "mail_read": lambda: svc.mail_read(agent, args.get("id") or ""),

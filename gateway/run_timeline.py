@@ -96,7 +96,7 @@ DOING_TOOLS = {
         "add_event", "update_event", "cancel_event", "propose_event", "accept_draft", "discard_draft", "undo_draft",
         "add_birthday", "change_birthday", "remove_birthday", "add_anniversary", "change_anniversary",
         "remove_anniversary", "set_kind", "protect_rest")},
-    "mcp_mail_mail_search": "searching email", "mcp_mail_mail_save_draft": "writing an email draft",
+    "mcp_mail_mail_search": "searching email", "mcp_mail_mail_no_reply": "setting an email aside", "mcp_mail_mail_save_draft": "writing an email draft",
     "mcp_noticeboard_send_message": "writing on the noticeboard",
     "write_file": "writing a file", "patch": "writing a file", "read_file": "reading a file",
     "search_files": "searching its files", "session_search": "searching past chats",

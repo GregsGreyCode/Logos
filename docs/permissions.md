@@ -182,7 +182,7 @@ All but one were fixed the same day:
   to one another person added until that person OKs it through the noticeboard. Unstamped events
   (added before 3 Dec, or on a phone) are changed directly. "Says what it did afterwards" is still Told.
 - **Mail tools** (fixed). `docs/mail.md` now says the `mail` rule lets through seven read tools,
-  including `mail_for_calendar` and `mail_calendar_done` (eight since E3 step 1: `mail_save_draft`).
+  including `mail_for_calendar` and `mail_calendar_done` (eight since E3 step 1: `mail_save_draft`; nine since 11 Dec: `mail_no_reply`, which goes with Read).
 - **Calendar tools** (fixed). The `calendar` rule's comment (policy.yaml and boundary.yaml) said "six
   tools"; it lists 23.
 - **The `changes` rule** (fixed). The rendered rule allowed only `GET /changes/**`, so the changes

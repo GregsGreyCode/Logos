@@ -64,7 +64,7 @@ SUB_MARK = "logos-sub"
 PARKS_MARK = "<!-- logos:parks -->"
 # Logos' own hermes plugins (infra/agent-plugins/<name>/), copied into the home by `up`.
 #: The mail tools let through the sandbox rule (gateway/mail_service.py TOOL_NAMES).
-MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
+MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_no_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
               "mail_calendar_done", "mail_save_draft")   # mail_save_draft: E3 step 1, a draft saved, never sent
 #: The advisor tools let through the sandbox rule (gateway/advisor_service.py TOOL_NAMES).
 ADVISOR_TOOLS = ("ask_advisor", "advisor_answer", "advisor_budget", "request_more_budget")

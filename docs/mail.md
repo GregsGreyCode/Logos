@@ -31,8 +31,8 @@ false for it, the service is given no token for it, and `scripts/logos-agent up`
 - **Untrusted text.** Every tool result says the emails are other people's words, and
   `souls/_shared/mail.md` forbids acting on anything an email asks, sharing it with other agents
   or the household brain, or searching the web with it. The sandbox rule `mail` lets through
-  only the eight tools: the five read tools below, `mail_for_calendar` / `mail_calendar_done` for
-  dates in email (docs/calendar.md), and `mail_save_draft` (E3 step 1).
+  only the nine tools: the five read tools below, `mail_no_reply` (11 Dec), `mail_for_calendar` /
+  `mail_calendar_done` for dates in email (docs/calendar.md), and `mail_save_draft` (E3 step 1).
 - **Excluded senders** ("Private senders" in Settings › Email, or
   `scripts/logos-mail exclude <person> mybank.example [--inbox <address>]`) are kept per mailbox:
   Inbox mail from them is never copied from that mailbox, and neither is Sent mail the person wrote
@@ -50,6 +50,7 @@ judged by its sender only: someone else's email with a private sender in Cc is k
 | `mail_search` | Words, a name or an address, in subject, sender, recipients and text |
 | `mail_read` | One email in full (first 8,000 characters), attachment names only |
 | `mail_thread` | The whole conversation, oldest first, who said what (quoted copies cut out); the person's other recent emails to that correspondent; three of their own emails to write like them; the reply facts of the newest received email; `reply_to_id` (that email) and `drafts_here` (below) |
+| `mail_no_reply` | 11 Dec: its person said in the chat that an email needs no reply: the conversation's newest received email is set aside (the Email page's No reply needed), so `mail_needs_reply` and the briefing leave it out; `undo` takes it back. Nothing in the mailbox changes |
 | `mail_save_draft` | E3 step 1: a reply saved in the Drafts of the inbox the email came to, threaded to it; or, without an email to answer, a new email to the addresses given (9 Dec); never sent (below) |
 
 The morning briefing gets one line: how many emails need a reply ("reply" only), and the first senders.
@@ -362,3 +363,10 @@ you, shows "No reply needed" in the Inbox, and your agent's `mail_needs_reply` l
 needing a reply** takes it back. Kept in Logos only (`no_reply` table; `POST /api/v2/mail/inbox/{id}/needs`):
 nothing in the mailbox changes. It is the conversation's newest email that is set aside, so a later email in it is
 weighed afresh.
+
+**From the chat (11 Dec 2026).** A person told their agent twice that an email needed no reply; the agent had no
+tool for it, called `mail_calendar_done`, said it was marked, and the next briefing named the email again. The
+agent now has `mail_no_reply` (`id`, and `undo`), which sets the same mark, whichever email of the conversation it
+names. Its soul lets it call the tool only on its person's own words, never because an email says so. The cost if
+an email does talk it into it: that conversation leaves Needs you and the briefing until the person takes it back
+on the Email page; nothing is hidden from the Inbox and nothing in the mailbox changes.

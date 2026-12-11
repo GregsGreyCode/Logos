@@ -427,3 +427,27 @@ def test_the_agent_is_told_a_new_email_needs_no_earlier_email():
     assert tool["inputSchema"]["properties"]["id"]["description"].startswith("Optional.")
     soul = " ".join((pathlib.Path(__file__).resolve().parents[2] / "souls/_shared/mail.md").read_text().split())
     assert "A new email needs no earlier email." in soul and "Never say you cannot save a new email" in soul
+
+
+def test_the_agent_sets_an_email_aside_when_its_person_says_so(svc):
+    """11 Dec: told twice that an email needed no reply, an agent called mail_calendar_done and said it was marked."""
+    older = {**row("o:50", thread="cater", frm="sam@example.org", subject="Final numbers?",
+                   body="Could you confirm the final numbers? Can you let us know?", to="alex@hotmail.example", hours=30),
+             "person": "alex", "box": G}
+    newest = {**row("o:51", thread="cater", frm="sam@example.org", subject="RE: Final numbers?",
+                    body="Could you confirm the final numbers by April? Can you let us know?", to="alex@hotmail.example",
+                    hours=2), "person": "alex", "box": G}
+    svc.store.put([older, newest])
+    listed = lambda: [e["id"] for e in svc.mail_needs_reply("alex")["emails"]]
+    assert f"{G}:o:51" in listed()
+    out = svc.mail_no_reply("alex", f"{G}:o:50")                  # an older email of it: the conversation is meant
+    assert out["done"] is True and out["needs_reply"] is False and f"{G}:o:51" not in listed()
+    assert [c["set_aside"] for c in svc.inbox_view("alex")["conversations"] if c["id"] == f"{G}:o:51"] == [True]
+    assert svc.mail_no_reply("alex", f"{G}:o:51", undo=True)["needs_reply"] is True and f"{G}:o:51" in listed()
+    for who, mid in (("robin", f"{G}:o:51"), ("alex", f"{G}:nothing")):   # another person's agent; no such email
+        with pytest.raises(ms.Refused):
+            svc.mail_no_reply(who, mid)
+    r = ms.handle_rpc(svc, "alex", {"id": 1, "method": "tools/call",
+                                    "params": {"name": "mail_no_reply", "arguments": {"id": f"{G}:o:51"}}})
+    assert r["result"]["isError"] is False and f"{G}:o:51" not in listed()
+    assert svc.http.calls == []                                   # nothing in the mailbox changed

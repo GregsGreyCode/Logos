@@ -909,7 +909,7 @@ network_policies:
         ep = yaml.safe_load(r.policy_path("alpha", gary).read_text())["network_policies"]["mail"]["endpoints"][0]
         assert (ep["host"], ep["port"]) == ("172.17.0.1", 8099)
         assert ep["rules"][-1] == {"allow": {"method": "tools/call", "tool": {"any": [
-            "mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
+            "mail_new", "mail_needs_reply", "mail_no_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
             "mail_calendar_done", "mail_save_draft"]}}}   # read, and save a draft: nothing that sends
         assert "## Your person's email" in r.soul_text(gary)
 
