@@ -11,6 +11,8 @@
   --card-bg: rgba(10, 16, 19, 0.88); --card-border: 1px solid var(--line); --card-shadow: none;
   --r-small: 2px; --r-ctl: 2px; --r-card: 2px; --r-sheet: 4px; --r-pill: 2px; --r-bubble: 2px;
   --bar: #05080a;
+  /* Count badges: dark ink on the green, not white (the "3" by Notifications, the bell, Skills > Wanted were unreadable) */
+  --attn: var(--accent); --attn-ink: var(--accent-ink);
   color-scheme: dark;
 }
 [data-look="hud"] body { background-color: var(--ground);
@@ -81,10 +83,22 @@
 [data-look="hud"] .done-what::before { content: "› "; color: var(--accent); }
 
 @media (max-width: 599px) {
-  [data-look="hud"] .tabbar { background: rgba(5, 8, 10, 0.94); }
+  /* Solid bars: at 94% with no blur the page's text showed through the title and the tab icons */
+  [data-look="hud"] .tabbar { background: #05080a; }
   [data-look="hud"] .tabbar [aria-current="page"] { border-image: none; border-top-color: var(--accent); }
-  [data-look="hud"] .topbar { background: rgba(5, 8, 10, 0.94); }
+  [data-look="hud"] .topbar { background: #05080a; }
   [data-look="hud"] .topbar .brand { font-size: 13px; }
 }
 [data-look="hud"] .hud-strip:empty { display: none; }
 /* The tab bar is icons only in every look (29 Nov), HUD too; the bell's number is in the top bar. */
+
+/* Review of 11 Dec: things that broke or stood out in this look only */
+/* Initials on the green avatar and the Home "Done" button: dark ink, white was too faint */
+[data-look="hud"] .avatar, [data-look="hud"] .home-edit-link.done { color: var(--accent-ink); }
+/* Your own message in a chat sits at the right edge, in line with its time (stretched, it stopped at its 640 px cap) */
+[data-look="hud"] .mx-turn.me .msg.user { align-self: flex-end; }
+/* Square edges where a round shape was hard-coded: chat cards, ask boxes, pickers, filter chips, tips and the set-up bar */
+[data-look="hud"] .void-group, [data-look="hud"] .gesture-tip, [data-look="hud"] .tour-bar, [data-look="hud"] .mine-tile { border-radius: var(--r-card); }
+[data-look="hud"] .home-ask textarea, [data-look="hud"] .doc .ask textarea, [data-look="hud"] .ask-row textarea,
+[data-look="hud"] .card .actions select, [data-look="hud"] .advisor-page select, [data-look="hud"] .chip-pill,
+[data-look="hud"] .store-chip, [data-look="hud"] .mx-chip, [data-look="hud"] .home-edit-link { border-radius: var(--r-ctl); }

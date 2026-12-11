@@ -59,7 +59,8 @@
 [data-look="paper"] .msg.assistant, [data-look="paper"] .mx-turn.agent .msg { background: transparent; border: 0; border-left: 2px solid var(--line); border-radius: 0; padding-left: 14px; box-shadow: none; }
 [data-look="paper"] .msg.user, [data-look="paper"] .mx-turn.me .msg { background: var(--ink); color: var(--ground); }
 [data-look="paper"] .composer, [data-look="paper"] .home-ask { background: var(--ground); border-color: var(--ink); }
-[data-look="paper"] input, [data-look="paper"] textarea, [data-look="paper"] select { border-radius: var(--r-ctl); border-color: var(--line); background: var(--surface); }
+/* background-color, not background: the shorthand wiped the arrow a dropdown draws as its background picture (.st-select) */
+[data-look="paper"] input, [data-look="paper"] textarea, [data-look="paper"] select { border-radius: var(--r-ctl); border-color: var(--line); background-color: var(--surface); }
 [data-look="paper"] .set-row[aria-current="page"], [data-look="paper"] .settings-tab[aria-current="page"] { background: transparent; box-shadow: inset 3px 0 0 var(--accent); }
 @media (max-width: 599px) {
   [data-look="paper"] .tabbar { background: var(--ground); border-top: 1px solid var(--ink); }
@@ -68,4 +69,32 @@
 @media (min-width: 1100px) {
   [data-look="paper"] .nav-links a { gap: 10px; padding-left: 12px; padding-right: 10px; }
   [data-look="paper"] .nav-links a .nav-label { font-size: 14px; }
+}
+/* 11 Dec review: rules that crossed, doubled or stopped short */
+/* a label inside a card, a tinted box or a fold's line: the box has its rule already (two rules; one ran through the fold button on a phone) */
+[data-look="paper"] .card .label, [data-look="paper"] .home-next .label, [data-look="paper"] summary .label { padding-top: 0; border-top: 0; }
+/* a head with a label and a control beside it: the rule runs the head's whole width, not the word's */
+[data-look="paper"] .home-sec-head, [data-look="paper"] .feed-day-head { padding-top: 8px; border-top: 2px solid var(--ink); }
+[data-look="paper"] .home-sec-head > .label, [data-look="paper"] .feed-day-head > .label { padding-top: 0; border-top: 0; }
+/* every head's bottom rule in ink: Home, Settings, Brain and the menu's corner had a faint one beside the ink one of other pages */
+:root[data-look="paper"] .brand-row, :root[data-look="paper"] .page > .home-head, :root[data-look="paper"] .page > .subpage-head, :root[data-look="paper"] :is(.side, .void-groups) > .col-head,
+:root[data-look="paper"] .agent-bar.one-bar, :root[data-look="paper"] .page > header > h1 { border-bottom-color: var(--ink); }
+/* Agent conversations: its head's rule stopped at the text column's width (760px), two thirds across the page */
+:root[data-look="paper"] .page.notifications > .subpage-head { width: auto; max-width: none; }
+/* Permissions: the fold's heading keeps the row's type (its summary and tag were set in bold serif) */
+[data-look="paper"] .perm-fold-h { font: inherit; letter-spacing: normal; }
+@media (min-width: 600px) {
+  /* a chat's head: the agent bar inside has the rule; a second one under it made the head 1px taller than the column's beside it */
+  [data-look="paper"] .chat-head.with-bar { border-bottom: 0; }
+  /* the chats column's head is a bar with its own rule: no second, short one over CHATS */
+  [data-look="paper"] .col-head .label { padding-top: 0; border-top: 0; }
+}
+@media (max-width: 599px) {
+  /* the current tab's bar in one vermilion: the brand gradient starts in ink and ran into the bar's top rule */
+  [data-look="paper"] .tabbar [aria-current="page"] { border-image: none; border-top-color: var(--accent); }
+  /* Agents: the rule over CHATS runs the head's width, as the other heads' do, not the word's */
+  [data-look="paper"] .void-groups > .col-head { padding-top: 8px; border-top: 2px solid var(--ink); }
+  [data-look="paper"] .void-groups > .col-head > .label { padding-top: 0; border-top: 0; }
+  /* a phone's page name: 26px cut "Agent conversations" and "New quick command" short */
+  [data-look="paper"] .screen-name { font-size: 21px; }
 }

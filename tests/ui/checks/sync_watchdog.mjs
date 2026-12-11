@@ -21,7 +21,7 @@ async function setup(typed = '') {
     // As the library's loop, the stand-in has a poll out once it has synced, asked through mx.js's own fetchFn and kept
     // in this page (it hangs until the next sync answers it or a kick cuts it), and a retry asks again: mx.js takes a
     // loop with no poll out for some seconds for one that stopped asking, and replaces it (9 Dec; sync_restart_sdk).
-    const POLL = '/_matrix/client/v3/sync?stand-in=1', pageFetch = window.fetch.bind(window);
+    const POLL = '/_matrix/client/v3/sync?stand-in=1&timeout=86400000&since=s1', pageFetch = window.fetch.bind(window);
     let answer = null, out = false;
     window.fetch = (url, o = {}) => (String(url) !== POLL ? pageFetch(url, o) : new Promise((res, rej) => { answer = () => res(new Response('{}'));
       if (o.signal) o.signal.addEventListener('abort', () => rej(new DOMException('cut', 'AbortError')), { once: true }); }));

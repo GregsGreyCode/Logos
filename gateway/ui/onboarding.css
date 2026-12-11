@@ -105,3 +105,13 @@ html.in-setup .main { display: block; padding-bottom: 0; }
 .setup-look .look-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .setup-look .look-text .when { display: none; }
 .setup-look .look-text strong { font-size: 11px; font-weight: 600; line-height: 1.25; display: block; overflow-wrap: break-word; letter-spacing: 0; }
+/* 11 Dec, the look review: the swatches sat on the card's top line and "Light or dark" on its bottom line, in every look. */
+.setup-look .st-list { padding-block: 12px; }
+
+/* The AI computer (11 Dec): the line for the PC, where the PC and the model stand, one question asked of the model. */
+.setup-model .sm-also { display: flex; gap: 8px; align-items: center; padding: 0 14px 10px; }
+.setup-model .sm-line { display: block; width: calc(100% - 28px); margin: 0 14px 8px; font: var(--t-xs)/1.4 var(--font-mono); }
+.setup-model .sm-copy-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 0 14px 10px; }
+.setup-model .sm-copy-row:has(> .sm-copy[hidden]):has(> .sm-said:empty) { display: none; }
+.setup-model .sm-answer { margin: 0 14px 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); display: grid; gap: 6px; }
+.setup-model .sm-words { margin: 0; overflow-wrap: anywhere; }

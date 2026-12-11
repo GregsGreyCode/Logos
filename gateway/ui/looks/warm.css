@@ -72,3 +72,20 @@
   [data-look="warm"] .tabbar [aria-current="page"] { border-image: none; color: var(--accent-text); }
   [data-look="warm"] .topbar { background: var(--ground); }
 }
+
+/* Review of 11 Dec: lines and marks that broke on warm's round corners and light accent */
+/* Phone tab bar: the gliding highlight is a short line inside the bar's round top corners, not a full-width one poking out of them */
+[data-look="warm"] .tab-glow { clip-path: inset(0 22px round 0 0 2px 2px); }
+/* Notifications › Needs you: the attention bar stays clear of the card's round corners */
+[data-look="warm"] .feed.needs > .feed-item::before { top: 10px; bottom: 10px; }
+/* Brain's list of changed pages: a straight divider, not one that curls up at both ends */
+[data-look="warm"] .bt-hit { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* Count badges: readable on warm's light accent (dark mode was white on light blue), and not lost on the selected item's accent pill */
+[data-look="warm"] .nav-links .nb-badge, [data-look="warm"] .skills-tab-n { color: var(--attn-ink, var(--accent-ink)); }
+[data-look="warm"] .nav-links a[aria-current="page"] .nb-badge, [data-look="warm"] .skills-tab[aria-selected="true"] .skills-tab-n { background: var(--accent-ink); color: var(--accent); }
+/* Settings side list: Nunito's taller line made each group title 2px higher than in the other looks */
+[data-look="warm"] .set-group-title { line-height: 16px; }
+@media (min-width: 600px) {
+  /* An agent's top bar is the page's ground like every other top bar here (it was a white band in light mode) */
+  [data-look="warm"] .agent-bar.one-bar { background: var(--ground); }
+}

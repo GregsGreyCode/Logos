@@ -6,6 +6,8 @@ drafts, then sending only after the person presses **Send** on the dashboard (E3
 false for it, the service is given no token for it, and `scripts/logos-agent up` stops with an error if a
 `mail:` is added to its definition.
 
+**11 Dec: nothing is sent from Logos.** The owner: no Send for any mailbox, "we just have Open Outlook", "same with Gmail". Every draft is in the mailbox's own Drafts and its page in Logos has one button, Open Outlook or Open Gmail; the person sends it there. One switch, `SEND_FROM_LOGOS` in `gateway/mail_service.py` (False), brings back everything "The person sends" describes below; its rules stay tested with the switch on.
+
 ## How it fits together
 
 - **The agent never holds a mail login.** It calls the Logos mail service

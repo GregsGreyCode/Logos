@@ -493,3 +493,7 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
   .st-select option:checked { background: var(--accent-soft); font-weight: 600; }
   .st-select option::checkmark { display: none; }
 }
+/* 11 Dec, the look review: scrolled down, the help card slid under the round account button at the top right. */
+@media (min-width: 900px) { .st-panel-on .st-panel { top: 68px; max-height: calc(100vh - 92px); } }
+/* 11 Dec, the look review: a long choice ("Qwen 3.6 35B A3B (default)") wrapped onto two lines and made its dropdown taller than its neighbours. */
+.st-select { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

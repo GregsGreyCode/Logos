@@ -79,3 +79,20 @@
   [data-look="glass"] .composer { background: transparent; border-top: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
   [data-look="glass"] .chat-head { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* ── Look review, 11 Dec: lines and boxes that crossed or broke in glass ── */
+/* A title inside a band (Lists, Skills, Notifications) got the glass pane twice: a paler box stood behind the word. */
+[data-look="glass"] .page > header.page-band > h1 { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (min-width: 600px) {
+  /* Routines' band is glass like every other screen's band (it was the bare page, darker than the rest in light mode). */
+  [data-look="glass"] .page > header.rc-head { background: var(--glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); }
+  [data-look="glass"] .page > header.rc-head > h1 { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+/* Brain, "Changed this week": each row's rule curled up at both ends (the row's hover corners bent its bottom line). */
+[data-look="glass"] .bt-hit { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* Brain: the ask bar stuck to the foot of a page was a solid band paler (light) or darker (dark) than the glass page it sits on. */
+[data-look="glass"] .doc .ask { background: color-mix(in srgb, #fff 4.5%, var(--ground)); }
+[data-look="glass"][data-theme="light"] .doc .ask { background: color-mix(in srgb, #fff 78%, var(--ground)); }
+/* Activity: the job picker was the browser's own square box among pills. */
+[data-look="glass"] .act-job select { -webkit-appearance: none; appearance: none; padding: 0 34px 0 14px; border-radius: var(--r-pill);
+  background: var(--card-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ba3b2' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center; }

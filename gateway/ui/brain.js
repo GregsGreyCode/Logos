@@ -438,14 +438,15 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     const backlinks = h('section', { class: 'bt-backlinks', hidden: true, 'aria-label': 'Pages that link here' });
     const introEl = h('div', { class: 'doc-intro' }, ...(body.trim() ? markdown(intro, opts) : [h('p', { class: 'when' }, 'This page is empty.')]));
     armTodos(introEl, 0, tick);
-    head.replaceChildren(crumbs(folderOf(d.path), folderLink, { lastIsLink: true }),
+    // The browser's own replaceChildren writes a missing part as the word "null" (11 Dec: it showed under "Changed …").
+    head.replaceChildren(...[crumbs(folderOf(d.path), folderLink, { lastIsLink: true }),
       h('div', { class: 'doc-title-row' }, h('h1', {}, noteTitle(d.title)),
         h('div', { class: 'doc-tools' },
           heads && heads.length > 1 ? h('button', { type: 'button', class: 'icon-btn bt-outline', 'aria-label': 'Outline: jump to a section', title: 'Outline', onclick: () => outline(heads, openSection) }, bi('outline')) : null,
           pinButton(d.path, noteTitle(d.title)),
           h('button', { type: 'button', class: 'btn quiet small bt-edit', 'aria-label': 'Edit this page', onclick: () => edit(d) }, icon(ICONS.pencil), h('span', { class: 'btn-words' }, ' Edit')))),
       d.modified ? h('p', { class: 'doc-meta' }, icon(ICONS.clock), ` Changed ${ago(d.modified)}${d.last_by ? ` by ${d.last_by === 'agent' ? agent.display_name : d.last_by}` : ''}`) : null,
-      draftNotice(d));
+      draftNotice(d)].filter(Boolean));
     article.replaceChildren(head,
       ask || askBox(d.path),
       h('div', { class: 'doc-body' },

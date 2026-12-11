@@ -70,3 +70,9 @@ def test_a_found_model_is_asked_of_the_pc_and_becomes_a_model_when_its_files_are
     assert new["mmproj"] == "C:\\llama\\models\\mmproj-Tiny-4B-BF16.gguf" and (new["window"], new["n_cpu_moe"]) == (65536, 7)
     # Logos's own two are still offered, and cannot be displaced by a found one.
     assert set(pc.CATALOGUE) <= set(pc.catalogue(conf))
+
+
+def test_one_answered_question_shows_the_words_the_time_and_the_speed():
+    out = {"model": "example/model-a", "choices": [{"message": {"content": "  Hello, everyone.  "}}], "timings": {"predicted_per_second": 41.26}}
+    assert pc.try_result(out, 3.44) == {"ok": True, "model": "example/model-a", "answer": "Hello, everyone.", "seconds": 3.4, "tokens_per_s": 41.3}
+    assert pc.try_result({"choices": []}, 1)["answer"] == "" and pc.try_result({"choices": []}, 1)["tokens_per_s"] is None

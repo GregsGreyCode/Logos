@@ -88,3 +88,27 @@
 [data-look="pop"] .brain-nav .bt-search { border: 2px solid var(--ink); background: var(--surface); }
 [data-look="pop"][data-theme="dark"] .brain-nav .bt-search { border-color: var(--line); }
 [data-look="pop"] .brain-nav .bt-search input { border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* 11 Dec review ("lines cross over and break UI elements"). Each rule below puts right one thing this look's own rules broke. */
+/* Routines, wide list: the rows are lines in one grid, not boxes (the .card rule above had boxed each row, shadows running into the next) */
+@container rclists (min-width: 760px) {
+  [data-look="pop"] .rc-card.card { background: none; border: 0; border-radius: 0; box-shadow: none; }
+  [data-look="pop"] .rc-card.card + .rc-card { border-top: 1px solid var(--line); }
+  [data-look="pop"] .rc-card.card.rc-again { border-top-color: transparent; }
+  [data-look="pop"] .rc-card.card:hover { background: var(--chip); }
+}
+/* An agent's top bar (chat, brain, settings, activity) on a computer: one thick line under it, not a thin one on a thick one, and the page's ground like every other top bar */
+@media (min-width: 600px) {
+  [data-look="pop"] .chat-head.with-bar { border-bottom: 0; }
+  [data-look="pop"] .agent-bar.one-bar { background: var(--ground); border-bottom: 2px solid var(--line); }
+}
+/* Plain dropdowns (Activity's "Every job and chat") are pills too, like the Settings ones */
+[data-look="pop"] select:not([multiple]):not([size]) { border-radius: var(--r-pill); }
+[data-look="pop"] .act-job select { padding-left: 14px; }
+/* Count badges on pink: dark figures, as on every other pink thing here (white on pink was hard to read in dark) */
+[data-look="pop"] .nav-links .nb-badge, [data-look="pop"] .skills-tab-n { color: var(--accent-ink); }
+/* The line under the top of the screen is one thickness all the way across: the menu's corner and a side column's head had a thin one beside the thick one */
+@media (min-width: 600px) {
+  [data-look="pop"] .nav > .brand-row, [data-look="pop"] .col-head, [data-look="pop"] .page > header > h1, [data-look="pop"] .page > h1,
+  [data-look="pop"] .page.home > .home-head, [data-look="pop"] .page > header.subpage-head, [data-look="pop"] .page > header.rc-head,
+  [data-look="pop"] .chat.void > .void-groups > .col-head, [data-look="pop"] .side.pin-wide > .col-head { border-bottom-width: 2px; }
+}

@@ -15,7 +15,7 @@
 .bt-search .search-clear { position: static; flex: none; width: 36px; height: 36px; border: 0; border-radius: 18px; background: transparent; color: var(--muted); cursor: pointer; }
 .bt-results { margin-top: 10px; }
 .bt-caps, .doc h2.bt-caps { margin: 16px 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; font-family: inherit; }
-.bt-hit { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; border-radius: var(--r-small); }
+.bt-hit { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; border-radius: var(--r-small) var(--r-small) 0 0; }   /* square at the foot: round corners bent the row's rule up at both ends (11 Dec) */
 .bt-hit:hover { background: var(--chip); }
 .bt-where { color: var(--muted); font-size: 13px; }
 .bt-snip { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }

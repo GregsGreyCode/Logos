@@ -66,7 +66,8 @@ export const fetchFn = (url, opts = {}) => {
     if (since) { try { lastSince = decodeURIComponent(since[1]); } catch (e) { /* as it was */ } }
     // Only a poll that goes on from an earlier sync (has `since`): the very first one on a new device
     // can be large and slow, and must not be cut.
-    if (/[?&]since=/.test(String(url))) {
+    ctl.first = !since;
+    if (since) {
       const wait = Number((String(url).match(/[?&]timeout=(\d+)/) || [])[1] || 0);
       timer = setTimeout(() => ctl.abort(), wait + SYNC_GRACE_MS);
     }
@@ -76,7 +77,10 @@ export const fetchFn = (url, opts = {}) => {
     (e) => { if (!(o.signal && o.signal.aborted)) reach.lost(); throw e; })     // reach.js
     .finally(() => { if (ctl) { clearTimeout(timer); inflight.delete(ctl); } });
 };
-export function dropSyncs() { for (const c of [...inflight]) c.abort(); }
+// (The first sync is left alone by all of it: the cut here, the kick, the restart and the stall watchdog below. On a
+// connection that died it ends by the library's own time limit, and the library asks again.)
+export function dropSyncs() { for (const c of [...inflight]) if (!c.first) c.abort(); }
+const firstOut = () => [...inflight].some((c) => c.first);
 for (const ev of ['online', 'offline']) window.addEventListener(ev, dropSyncs);
 if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', dropSyncs);
 
@@ -354,6 +358,7 @@ export function kick(why = 'kick') {
 // last poll asked (the library drops events it already has), so nothing in that answer is lost.
 export function restartSync(why = 'restart', fromKick = false) {
   const c = watched, old = c && c.syncApi;
+  if (firstOut()) return false;               // the first sync is still loading: nothing yet to go on from
   note(`${why}-restart`);
   const Sync = old && old.constructor;
   const kickInstead = () => { if (fromKick) return false; lastKick = 0; return kick(why); };
@@ -414,7 +419,7 @@ export function watch(c, m) {
   window.addEventListener('pageshow', (e) => { if (e.persisted) wake('pageshow', true); });
   reach.onBack(() => wake('back', true));
   setInterval(() => {
-    if (document.visibilityState !== 'visible' || reach.isDown() || watched !== c) return;
+    if (document.visibilityState !== 'visible' || reach.isDown() || watched !== c || firstOut()) return;
     const stalled = Date.now() - Math.max(lastSync, visibleSince);
     if (stalled < SYNC_STALL_MS) return;
     if (!nudged) { nudged = Date.now(); asked = 1; lastKick = 0; kick('stall'); return; }

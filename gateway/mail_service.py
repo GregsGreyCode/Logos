@@ -89,6 +89,10 @@ WRITE_SCOPES = "offline_access User.Read Mail.ReadWrite"
 # Sending (E3 step 2): only ever asked for when a person pressed Send on their own screen, for a mailbox whose
 # sign-in was given Mail.Send ("Reconnect to allow sending"). No agent call can reach it.
 SEND_SCOPES = "offline_access User.Read Mail.Send"
+# 11 Dec (the owner: no Send in Logos for any mailbox, "we just have Open Outlook", "same with Gmail"): a draft is
+# sent from the person's own mail app, where it already is. True brings Send back (then only a refused mailbox goes
+# through the mail app, as from 10 Dec).
+SEND_FROM_LOGOS = False
 UNDO_S = 300                      # seconds between the person's Send and the sending (Undo), unless they chose another
 WAIT_MAX_S = 3600                 # the longest wait a person may choose (Settings › Email › Wait before sending)
 RESTART_MISSED = "Logos restarted while it was waiting, so it was not sent. Open the draft to send it."
@@ -2001,7 +2005,7 @@ class Service:
                            for r in rows if r["box"] in self.mailboxes and self.mailboxes[r["box"]]["person"] == person],
                 # mailboxes whose last email sent from Logos the provider refused: sent from the mail app until "Try again"
                 "send_off": [self.address(b) for b in self.boxes_of(person)
-                             if self.mailboxes[b].get("send") and self.send_refused(b)],
+                             if SEND_FROM_LOGOS and self.mailboxes[b].get("send") and self.send_refused(b)],
                 "undo_s": UNDO_S}
 
     def _open_drafts(self, person: str) -> List[dict]:
@@ -2272,6 +2276,8 @@ class Service:
         Microsoft's outgoing filter refused every email Logos sent from a Hotmail inbox on a shared home address, while
         the same email from the mail app went). Until one sent from Logos goes, its drafts are sent from the mail app.
         The person's own "Try again" (send_retry) sets that refusal aside: the next send from Logos is the new test."""
+        if not SEND_FROM_LOGOS:
+            return True                                    # no mailbox sends from Logos: every draft goes from the mail app
         last = self.store.query("SELECT done_at FROM drafts WHERE box = ? AND state = 'sent' AND done_at IS NOT NULL "
                                 "ORDER BY done_at DESC LIMIT 1", (box,))
         if not last or not last[0]["done_at"]:
@@ -2309,7 +2315,7 @@ class Service:
                 "undo_s": self._undo_left(row), "outside": self._outside(row, live),
                 "due": (float(row["due"]) if row["state"] == "waiting" and row["due"] else None),
                 "can_send": bool(box.get("send")), "new_email": not row["reply_to"],
-                **({"send_in_app": True} if box.get("send") and self.send_refused(row["box"]) else {}),
+                **({"send_in_app": True} if not SEND_FROM_LOGOS or (box.get("send") and self.send_refused(row["box"])) else {}),
                 "replying_to": ({"from": orig[0]["from_name"] or orig[0]["from_addr"], "address": orig[0]["from_addr"],
                                  "subject": orig[0]["subject"], "date": orig[0]["date"]} if orig else None)}
 

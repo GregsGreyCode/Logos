@@ -758,6 +758,52 @@ async def handle_find_download(request: Any) -> Any:
     return web.json_response(out)
 
 
+TRY_QUESTION = "Say hello to this household in one short sentence."
+
+
+def try_result(out: Mapping[str, Any], seconds: float) -> Dict[str, Any]:
+    """What one answered question shows: the model's words, how long it took, and its speed where the server says."""
+    msg = ((out.get("choices") or [{}])[0].get("message") or {})
+    timings = out.get("timings") if isinstance(out.get("timings"), Mapping) else {}
+    tps = timings.get("predicted_per_second")
+    return {"ok": True, "model": str(out.get("model") or ""), "answer": str(msg.get("content") or "").strip()[:600],
+            "seconds": round(seconds, 1), "tokens_per_s": round(float(tps), 1) if isinstance(tps, (int, float)) and tps > 0 else None}
+
+
+@rbac.require_admin("models", body=None)
+async def handle_try(request: Any) -> Any:
+    """POST /api/v2/models/pc/try — one real question to the agents' own local model, to show it answers (the set-up's
+    "The AI computer" step, 11 Dec). Through the model guard when the agents use it, so it waits its turn. No tools,
+    no memory: nothing of the household is in it. 503 with ``message`` when no model answers."""
+    import aiohttp
+    from aiohttp import web
+    from gateway import model_gateway, testing_ground, agent_chat
+    definitions = await asyncio.to_thread(testing_ground._definitions, request.app)
+    model = next((d.get("model") or {} for d in definitions.values()
+                  if str((d.get("model") or {}).get("provider") or "") in model_gateway.LOCAL_ONLY_PROVIDERS
+                  and (d.get("model") or {}).get("default")), None)
+    if not model:
+        return web.json_response({"ok": False, "message": "No agent here has a local model yet."}, status=503)
+    bind = ""
+    if model.get("gateway"):
+        runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+        bind = await asyncio.to_thread(model_gateway.ModelGateway(runtime).bind_address) if runtime else ""
+    url = model_gateway.local_chat_url(model, bind) if bind or not model.get("gateway") else ""
+    if not url:
+        return web.json_response({"ok": False, "message": "No agent here has a local model yet."}, status=503)
+    body = {"model": model["default"], "max_tokens": 120, "reasoning_effort": "none",
+            "messages": [{"role": "user", "content": TRY_QUESTION}]}
+    started = time.monotonic()
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=240)) as s:
+            async with s.post(url, json=body) as r:
+                r.raise_for_status()
+                out = await r.json()
+    except Exception:
+        return web.json_response({"ok": False, "message": "The model did not answer."}, status=503)
+    return web.json_response(try_result(out, time.monotonic() - started))
+
+
 # The two scripts the PC needs, served to it by its own Logos so setting a PC up is one pasted line (7 Dec).
 # They are the files in the public repo, with nothing of this household in them, so they need no token; the
 # token is in the pasted line and never in what is served.
@@ -796,6 +842,7 @@ def register(app: Any, path: Optional[Path] = None) -> None:
         app.router.add_get(script, handle_script)
     app.router.add_get("/api/v2/models/pc", handle_get)
     app.router.add_put("/api/v2/models/pc", require_csrf(handle_put))
+    app.router.add_post("/api/v2/models/pc/try", require_csrf(handle_try))
     app.router.add_get("/api/v2/models/pc/find", handle_find)
     app.router.add_post("/api/v2/models/pc/find", require_csrf(handle_find_download))
     app.router.add_post("/api/v2/models/pc/{action}", require_csrf(handle_action))

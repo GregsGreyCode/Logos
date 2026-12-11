@@ -19,6 +19,7 @@ import { getPref, setPref } from './prefs.js';
 
 export const STEPS = [
   { id: 'welcome', page: true, name: 'Welcome' },
+  { id: 'model', page: true, name: 'The AI computer' },
   { id: 'chats', page: true, name: 'Chats on this device' },
   { id: 'yours', page: true, name: 'Make it yours' },
   { id: 'done', page: true, name: 'You’re set' },

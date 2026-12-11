@@ -28,6 +28,13 @@ spec.loader.exec_module(ms)
 
 from tests.unit.test_mail_service import row  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def sending_on(monkeypatch):
+    """These are the rules of sending from Logos. It is off for every mailbox since 11 Dec (SEND_FROM_LOGOS): on here,
+    so they stay tested for the day it is switched back; the last test below is the service as it ships."""
+    monkeypatch.setattr(ms, "SEND_FROM_LOGOS", True)
+
 G, B = "aaaa0001", "bbbb0001"
 ALEX, ROBIN = "p" * 40, "q" * 40                      # the people's own tokens (Logos's screens)
 
@@ -647,3 +654,16 @@ def test_after_the_provider_refuses_a_send_the_next_drafts_go_from_the_mail_app(
     # a wrong address coming back is not the provider refusing Logos
     svc.store.execute("UPDATE messages SET body = ? WHERE id = 'o:77'", ("The address was not found. 550 5.1.1",))
     assert not svc.send_refused(G)
+
+
+def test_as_shipped_no_mailbox_sends_from_logos(svc, monkeypatch):
+    """11 Dec (the owner: no Send for any mailbox, "we just have Open Outlook", "same with Gmail"): every draft is marked
+    for the mail app, a send is refused with the words that say where the draft is, and Settings has nothing to retry."""
+    monkeypatch.setattr(ms, "SEND_FROM_LOGOS", False)
+    key = saved(svc)
+    view = svc.draft_view("alex", key)
+    assert view["send_in_app"] is True and svc.send_refused(G)
+    with pytest.raises(ms.Refused):
+        svc.draft_send("alex", key, view["version"])
+    assert svc.drafts_list("alex")["send_off"] == []
+    assert svc.store.query("SELECT state FROM drafts WHERE key = ?", (key,))[0]["state"] == "saved"

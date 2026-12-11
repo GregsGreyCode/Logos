@@ -5,6 +5,7 @@
 //   overlap   two pieces of text drawn over each other
 //   covered   a button, link or field whose middle is under something else
 //   spill     text wider than the box that holds it, not cut with an ellipsis
+//   stray     the word "null" or "undefined" drawn on the page
 //   sideways  the page scrolls sideways
 // Run against the fake server (tests/ui/serve.py):   node tests/ui/tools/look_sweep.mjs <out> [look,look]
 import { createRequire } from 'module';
@@ -18,8 +19,10 @@ const LOOKS = [['glass', 'dark'], ['glass', 'light'], ['hud', 'dark'], ['warm', 
   .filter(([l]) => !ONLY || ONLY.includes(l));
 const MAIN = ['home', 'chat', 'chat/gary', 'calendar/month', 'calendar/list', 'lists', 'brain/gary', 'brain/gary/projects/House/',
   'brain/gary/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents', 'agents/gary', 'agents/gary/settings',
-  'agents/gary/activity', 'people', 'settings', 'skills', 'skills/home', 'email', 'models', 'routines', 'notifications', 'household', 'advisor',
-  'updates', 'setup/welcome', 'setup/yours', 'settings/speaker/guide', 'settings/notifications/services', 'settings/quick/new'];
+  'agents/gary/activity', 'people', 'settings', 'skills', 'skills/home', 'email', 'models', 'advisor',
+  'updates', 'settings/speaker/guide', 'settings/notifications/services', 'settings/quick/new'];
+// The set-up comes last: once opened it leaves its "Back to set-up" bar on every Settings page after it.
+const LAST = ['setup/welcome', 'setup/yours'];
 const STILL = '*, *::before, *::after { transition: none !important; animation-duration: 0s !important; animation-delay: 0s !important; caret-color: transparent !important; }';
 
 function measure() {
@@ -80,6 +83,8 @@ function measure() {
     if (s.display === 'inline' || s.textOverflow === 'ellipsis' || /auto|scroll/.test(s.overflowX)) continue;
     if (el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0) { const key = `${name(el)} "${words(el)}" ${el.scrollWidth} in ${el.clientWidth}`; if (!out.spill.includes(key)) out.spill.push(key); }
   }
+  // The word a browser writes for a part that was missing (replaceChildren(null) draws "null").
+  out.stray = texts.filter(({ el }) => /^\s*(null|undefined|NaN|\[object Object\])\s*$/.test(el.textContent)).map(({ el }) => `${name(el.parentElement || el)} shows "${el.textContent.trim()}"`).slice(0, 6);
   out.overlap = out.overlap.slice(0, 12); out.covered = out.covered.slice(0, 12); out.spill = out.spill.slice(0, 12);
   return out;
 }
@@ -92,7 +97,7 @@ for (const [vp, viewport] of [['desktop', { width: 1440, height: 1000 }], ['phon
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
   await page.addStyleTag({ content: STILL });
   const fromList = await page.$$eval('a[href^="#/settings/"]', (as) => [...new Set(as.map((a) => a.getAttribute('href').slice(2)))]);
-  const routes = [...new Set([...MAIN, ...fromList])];
+  const routes = [...new Set([...MAIN, ...fromList, ...LAST])];
   for (const route of routes) {
     const file = route.replace(/[^a-z0-9]+/gi, '_');
     await page.evaluate(() => { location.hash = '#/x'; });
@@ -106,8 +111,8 @@ for (const [vp, viewport] of [['desktop', { width: 1440, height: 1000 }], ['phon
       const m = await page.evaluate(measure);
       const long = await page.evaluate(() => { const s = document.scrollingElement; if (s.scrollHeight > innerHeight * 1.25) { s.scrollTo(0, s.scrollHeight); return true; } return false; });
       if (long) { await page.waitForTimeout(150); await page.screenshot({ path: `${dir}/${file}__foot.png` });
-        const f = await page.evaluate(measure); for (const k of ['overlap', 'covered', 'spill']) m[k] = [...new Set([...m[k], ...f[k]])]; }
-      if (m.overlap.length || m.covered.length || m.spill.length || m.sideways) ((findings[`${look}-${mode}`] ||= {})[vp] ||= {})[route] = m;
+        const f = await page.evaluate(measure); for (const k of ['overlap', 'covered', 'spill', 'stray']) m[k] = [...new Set([...m[k], ...f[k]])]; }
+      if (m.overlap.length || m.covered.length || m.spill.length || m.stray.length || m.sideways) ((findings[`${look}-${mode}`] ||= {})[vp] ||= {})[route] = m;
     }
   }
   await ctx.close();

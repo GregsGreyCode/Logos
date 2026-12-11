@@ -169,11 +169,15 @@ let syncMode = 'ok';
 const held = [];
 Object.assign(window.__mx, { retries: 0, restarts: 0 });
 const deliver = (roomId, content, sender) => window.__mx.addEvent(roomId, content, sender);
-const FAKE_POLL = '/_matrix/client/v3/sync?fake=1';
+const FAKE_POLL = '/_matrix/client/v3/sync?fake=1&timeout=86400000&since=fake';   // a poll that goes on (has `since`), never timed out here
 const pageFetch = window.fetch.bind(window);
 let answer = null, out = false;
 window.fetch = (url, o = {}) => (String(url) !== FAKE_POLL ? pageFetch(url, o) : new Promise((res, rej) => {
-  answer = () => res(new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
+  // Out of reach (a check took the browser offline, or lets nothing through): no answer, as for a real poll; else
+  // reach.js hears "the server answered" every 10 s from a poll that never left the page (9 Dec: out_of_reach's and
+  // screen_notices' line never came up). So each answer first looks at the server, as reach.js does.
+  answer = () => pageFetch('/sw.js', { method: 'HEAD', cache: 'no-store' }).then(
+    () => res(new Response('{}', { headers: { 'Content-Type': 'application/json' } })), () => rej(new TypeError('Failed to fetch')));
   if (o.signal) o.signal.addEventListener('abort', () => rej(new DOMException('The poll was cut', 'AbortError')), { once: true });
 }));
 function poll() {

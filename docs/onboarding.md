@@ -18,6 +18,7 @@ One count for all of them ("Step 3 of 5"). A step this person has no use for is 
 |---|---|---|
 | Welcome | Your name; your agent's name and colour, its mark following both | never |
 | Chats on this device | The chat password, then the recovery key: the form of Settings › Chats & devices | no chat account, or this device is already connected |
+| The AI computer | For whoever manages Logos, on a first run, while no model answers (11 Dec): the one line to paste into PowerShell on the PC, the PC appearing, the model's download, then one real question asked of the model with its answer and its speed (`gateway/ui/setup-model.js`, `POST /api/v2/models/pc/try`) | not whoever manages Logos; a model already answers; the set-up is run again |
 | Welcome: Have an agent already? | First run only: bringing an agent in, before the agent's own rows. Taking one out is Settings › Your account, never the set-up (11 Dec) | this Logos does not allow it, or the set-up is run again |
 | Make it yours | The look and this phone's notifications, chosen in place; the house speaker as a card; the other Settings pages behind "More to set up" | the person can open none of them |
 | You're set | Where Settings is, the chat with your agent, Open Home | never |

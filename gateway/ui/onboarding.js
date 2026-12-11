@@ -24,6 +24,7 @@ import { nameRow, agentColourRow, chatDevice, thinkingRow, thisPhoneGroup } from
 import { agentNameRow } from './agent-settings.js';
 import * as mx from './mx.js';
 import * as tour from './setup-tour.js';
+import { modelPc, needsModel, modelStep } from './setup-model.js';
 
 const PHONE = '(max-width: 599px)';           // the phone layout: the bottom bar (app.css)
 const first = (name) => String(name || '').trim().split(/\s+/)[0] || '';
@@ -42,12 +43,13 @@ const settingsOf = (agent) => getJSON(`/api/v2/agents/${agent.name}/settings`).c
 let got = null;
 async function gather(me) {
   if (got && got.user === me.username && Date.now() - got.at < 600000) return got;      // a later Set up again asks afresh
-  const [agents, importsD, verified] = await Promise.all([
+  const [agents, pc, importsD, verified] = await Promise.all([
     agentsNow(),
+    tour.firstRun() ? modelPc() : null,                      // whoever manages Logos, on a first run: is there a model?
     getJSON(`/api/v2/people/${encodeURIComponent(me.username)}/imports`).catch(() => null),
     me.matrix_id && mx.saved() ? mx.isVerified().catch(() => false) : false]);
   const agent = ownAgent(agents, me);
-  got = { user: me.username, at: Date.now(), agent, settings: agent ? await settingsOf(agent) : null, connected: !!verified, canImport: !!(importsD && importsD.can) };
+  got = { user: me.username, at: Date.now(), agent, settings: agent ? await settingsOf(agent) : null, connected: !!verified, canImport: !!(importsD && importsD.can), pc };
   return got;
 }
 // For checks: ask again.
@@ -57,6 +59,7 @@ export function _forget() { got = null; }
 function stepsFor(d, me) {
   const has = {
     welcome: true,
+    model: needsModel(d.pc),                                  // the AI computer: only while no model answers (11 Dec)
     chats: !!me.matrix_id && !d.connected,                    // no chat account, or this device already connected: nothing to do
     yours: tour.choices().length > 0,
     done: true,
@@ -184,7 +187,8 @@ function yours({ state }) {
   }
   return parts;
 }
-const DRAW = { welcome, chats, yours, done };
+const model = ({ d, alive }) => modelStep({ alive, pc: d.pc });
+const DRAW = { welcome, model, chats, yours, done };
 const titleOf = (step, me) => (step.id === 'welcome' && first(me.display_name) ? `Welcome, ${first(me.display_name)}` : step.name);
 
 // ── the screen ──────────────────────────────────────────────────────────────────────────────────

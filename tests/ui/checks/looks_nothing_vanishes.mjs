@@ -74,7 +74,9 @@ function snapshot() {
       const s = getComputedStyle(a);
       const sx = /auto|scroll/.test(s.overflowX), sy = /auto|scroll/.test(s.overflowY);
       if (sx || sy) { scroller = true; continue; }                                      // reachable by scrolling it
-      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
+      // Inside something that scrolls, where it sits now says nothing: it is reached by scrolling (11 Dec: a heading
+      // below a side panel's fold, and the last Settings link in a look with taller rows, were "cut off by shell").
+      if (!scroller && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) {
         const p = a.getBoundingClientRect();
         if (p.width >= 1 && p.height >= 1 && (r.right <= p.left || r.left >= p.right || r.bottom <= p.top || r.top >= p.bottom)) return 'cut off by ' + (a.className || a.tagName);
       }

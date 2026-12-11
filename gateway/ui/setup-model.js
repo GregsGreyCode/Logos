@@ -1,0 +1,97 @@
+// The set-up's "The AI computer" step (11 Dec, the owner: "does the onboarding need to help set up the llama + model
+// using the PowerShell script and confirm via testing?"). For whoever manages Logos, on a first run, while no model
+// answers: get the one line, paste it on the PC, watch the PC appear and the model arrive, then ask the model one real
+// question and see its answer and its speed. The same link, download and files as Models › Model PC (model-pc.js).
+import { h, api, getJSON, isAdmin } from './util.js';
+import { group, setRow } from './setting.js';
+import { downloadWords } from './model-pc.js';
+
+const PATH = '/api/v2/models/pc';
+const gb = (n) => `${(Number(n || 0) / 2 ** 30).toFixed(0)} GB`;
+async function send(path, body) {
+  const r = await api(path, { method: 'POST', body }).catch(() => null);
+  return { ok: !!(r && r.ok), out: r ? await r.json().catch(() => ({})) : {} };
+}
+
+// The PC as Logos sees it now, or null (not whoever manages Logos, or Logos did not answer).
+export async function modelPc() {
+  if (!isAdmin()) return null;
+  return getJSON(PATH).catch(() => null);
+}
+// The step is offered while no model answers: no PC linked, none heard, or no model on it.
+export const needsModel = (v) => !!v && !(v.linked && v.heard && v.running && (v.models || []).length);
+
+// Where the PC stands, in one word and one line each: [the PC, the model].
+export function stages(v) {
+  const dl = (v.downloads || [])[0];
+  const pc = !v.linked ? ['Not linked', 'Get the line below, then paste it into PowerShell on the PC, opened as administrator.']
+    : !v.heard ? ['Waiting for the PC', 'It appears here within seconds of the line being run.']
+      : ['Linked', v.game ? `Paused while ${v.game} runs.` : 'It answers Logos.'];
+  const model = !v.linked || !v.heard ? ['Not yet', 'After the PC is linked.']
+    : dl ? [dl.state === 'done' ? 'Downloaded' : 'Downloading', `${dl.name}: ${downloadWords(dl)}`]
+      : !(v.models || []).length ? ['None yet', 'Pick one under Models › Model PC › Download a model.']
+        : v.running ? ['Ready', `${v.models.length} on the PC.`] : ['Starting', 'The model server is starting.'];
+  return { pc, model, ready: v.linked && v.heard && v.running && (v.models || []).length > 0 && !dl };
+}
+
+export function modelStep({ alive, pc }) {
+  let v = pc;
+  const first = (v.catalogue || []).find((c) => !c.have);
+  const also = first ? h('input', { type: 'checkbox', id: 'sm-also', checked: '' }) : null;
+  const line = h('textarea', { class: 'pc-line sm-line', readonly: '', rows: 4, hidden: '', 'aria-label': 'The setup command, to paste into PowerShell on the PC, opened as administrator' });
+  const said = h('span', { class: 'when sm-said', role: 'status' });
+  const copy = h('button', { type: 'button', class: 'btn sm-copy', hidden: '', onclick: async () => {
+    line.focus(); line.select();
+    try { await navigator.clipboard.writeText(line.value); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select it and copy'; }
+  } }, 'Copy');
+  const get = h('button', { type: 'button', class: 'btn sm-get', onclick: async () => {
+    get.disabled = true;
+    const r = await send(`${PATH}/link`, { url: location.origin });
+    if (!r.ok || !r.out.line) { get.disabled = false; said.textContent = r.out.error || 'Could not get the setup command.'; return; }
+    line.value = r.out.line; line.hidden = false; copy.hidden = false; get.hidden = true;
+    if (also && also.checked) await send(`${PATH}/download`, { id: first.id });
+    if (also) also.disabled = true;
+    said.textContent = 'Copy it now: it is not shown again.';
+    look();
+  } }, 'Get the line');
+  const pcRow = setRow({ title: 'The PC', short: '', cls: 'sm-pc' });
+  const modelRow = setRow({ title: 'The model', short: '', cls: 'sm-model' });
+  const answer = h('div', { class: 'sm-answer', role: 'status', hidden: '' });
+  const ask = h('button', { type: 'button', class: 'btn sm-ask', disabled: '', onclick: async () => {
+    ask.disabled = true; answer.hidden = false; answer.replaceChildren(h('span', { class: 'when' }, 'Asking…'));
+    const r = await send(`${PATH}/try`);
+    ask.disabled = false;
+    if (!r.ok || !r.out.ok) { answer.replaceChildren(h('span', { class: 'when' }, r.out.message || 'The model did not answer.')); return; }
+    const speed = [`${r.out.seconds} s`, r.out.tokens_per_s ? `${Math.round(r.out.tokens_per_s)} tokens a second` : ''].filter(Boolean).join(' · ');
+    answer.replaceChildren(h('p', { class: 'sm-words' }, r.out.answer || '(no words)'), h('span', { class: 'when sm-speed' }, speed));
+    ask.textContent = 'Ask again';
+  } }, 'Ask it something');
+  const askRow = setRow({ title: 'Does it answer?', short: 'One real question, with its answer and its speed.', cls: 'sm-try', control: ask });
+  const word = (row, [w, say]) => {
+    const text = row.querySelector('.st-text') || row;
+    let s = row.querySelector('.st-short');
+    if (!s) { s = h('span', { class: 'when st-short' }); text.append(s); }
+    s.textContent = `${w}. ${say}`;
+  };
+  const paint = () => {
+    const st = stages(v);
+    word(pcRow, st.pc); word(modelRow, st.model);
+    pcRow.dataset.state = st.pc[0]; modelRow.dataset.state = st.model[0];
+    ask.disabled = !st.ready;
+    if (v.linked && v.heard) { get.hidden = true; if (also) also.closest('label').hidden = true; }
+  };
+  async function look() {
+    if (!alive()) return;
+    const now = await getJSON(PATH).catch(() => null);
+    if (!alive()) return;
+    if (now) { v = now; paint(); }
+    setTimeout(look, 4000);
+  }
+  paint();
+  setTimeout(look, 4000);
+  return [group('', { label: 'The AI computer', cls: 'sm-group' },
+    setRow({ title: 'The line for the PC', short: 'Paste it into PowerShell on the PC, opened as administrator.', cls: 'sm-link', control: get }),
+    also ? h('label', { class: 'sm-also when', for: 'sm-also' }, also, ` Also download ${first.name} (${gb(first.size)})`) : null,
+    line, h('div', { class: 'sm-copy-row' }, copy, said),
+    pcRow, modelRow, askRow, answer)];
+}

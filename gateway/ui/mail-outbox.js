@@ -138,7 +138,7 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
     const busy = (on) => { for (const b of [send, discard, save]) b.disabled = on; if (!on) save.disabled = !changed(); subject.disabled = text.disabled = toIn.disabled = ccIn.disabled = on; };
     for (const f of [subject, text, toIn, ccIn]) f.addEventListener('input', () => { save.disabled = !changed(); });
 
-    const cannot = !v.can_send;
+    const cannot = !v.can_send && !v.send_in_app;      // with no sending from Logos there is nothing to reconnect for
     const m = boxes.find((x) => x.address === v.inbox);
     const reconnectNote = cannot ? h('div', { class: 'mail-draft-cannot' },
       h('p', { class: 'when' }, `${v.inbox || 'This mailbox'} was connected without permission to send. It is in your Drafts, to send from your mail app.`),
@@ -147,7 +147,9 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
     if (cannot) send.hidden = true;
     // The mail provider refused the last email Logos sent from this mailbox (10 Dec): no Send here; the draft is
     // opened in the mail app, where it already is. Sending from Logos is tried again from Settings › Email.
-    const inApp = !cannot && v.send_in_app ? mailAppLink(v.kind, v.inbox) : null;
+    // 11 Dec: no mailbox sends from Logos any more, so this is every draft, also one whose mailbox was connected
+    // without permission to send (nothing to reconnect for).
+    const inApp = v.send_in_app ? mailAppLink(v.kind, v.inbox) : null;
     if (inApp) { send.hidden = true; actions.append(inApp); }
 
     // The draft changed since it was shown (in your mail app, or by your agent saving again): show it as it is now.
