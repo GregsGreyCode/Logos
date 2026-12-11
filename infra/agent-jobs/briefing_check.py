@@ -29,8 +29,7 @@ def sent_today(jobs, today):
 
 def plain(today, e):
     sky, evs = bt.weather(e), bt.events(e, today)
-    first = f"**{today:%A} {today.day} {today:%B}.**" + (f" {sky}." if sky else "")
-    lines = [first]
+    lines = [f"**{today:%A} {today.day} {today:%B}.**"] + ([f"{sky}."] if sky else [])   # 11 Dec: one line per item
     if evs is None:
         lines.append("I couldn't read the calendar this morning.")
     else:

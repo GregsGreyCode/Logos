@@ -102,7 +102,7 @@ def test_plain_version(bt):
     bc = load("briefing_check")
     bc.bt = bt
     assert bc.plain(TODAY, ENV).splitlines() == [
-        "**Thursday 19 November.** Rain, 6 to 10°C, 100% chance of rain.",
+        "**Thursday 19 November.**", "Rain, 6 to 10°C, 100% chance of rain.",     # 11 Dec: one line per item
         "Holiday", "16:30 Dentist, Smile Clinic", "18:00 Boiler service",
         ]
     bt.state["events"], bt.state["weather"] = [], None
@@ -238,3 +238,15 @@ def test_no_energy_lines_when_it_is_off_or_unreadable(bt):
     assert not [l for l in bt.facts(friday) if "Energy" in l]
     bt.state["energy"] = {}
     assert not [l for l in bt.facts(friday) if "Energy" in l]
+
+
+def test_the_briefing_is_one_item_per_line_and_no_reply_is_not_claimed():
+    """11 Dec: a briefing came as one run-on line, and an agent said an email was "marked as looked at" (it had called
+    mail_calendar_done) when its person said it needed no reply; the next briefing named it again."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    job = (root / "infra/agent-jobs/morning_briefing.md").read_text()
+    assert "Every item below\nstarts a new line." in job and "**Thursday 19 November.**\nRain most of the day" in job
+    assert "at most 6 short lines" not in job
+    soul = " ".join((root / "souls/_shared/mail.md").read_text().split())
+    assert "you cannot set it aside" in soul and "**No reply needed**" in soul and "Never say it is marked" in soul

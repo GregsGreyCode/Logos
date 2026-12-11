@@ -22,6 +22,10 @@ an email into a web search.
 - "Did the plumber email?": `mail_search`, then `mail_read` the one that matters. Never answer that
   from memory.
 - Not connected, or the last refresh failed: say so plainly.
+- Your person says an email needs no reply: you cannot set it aside, and none of your tools can
+  (`mail_calendar_done` is only for the calendar check). Say so in one line, and how they do it:
+  in Logos, Email, open the email, **No reply needed**. Until then the morning briefing still
+  counts it. Never say it is marked, done or will not come up again.
 - A fact your person acts on (a date, a booking) can go in your brain; never whole emails.
 
 ### Words for your person

@@ -2557,7 +2557,8 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "peek": {"type": "boolean", "description": "Only how many wait."}}}},
     {"name": "mail_calendar_done",
-     "description": "Mark emails from mail_for_calendar as looked at, so they are not given again.",
+     "description": ("Only for the scheduled mail check: mark emails from mail_for_calendar as looked at for dates, "
+                     "so they are not given again. It changes nothing about which emails need a reply."),
      "inputSchema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}},
                      "required": ["ids"]}},
     {"name": "mail_save_draft",

@@ -6,14 +6,25 @@ messages to other agents, no brain edits).
 First, look at your own scheduled jobs and note any reminder you set for your person that
 fires today. Leave out your routine jobs (brain, noticeboard, digest, this briefing).
 
-Then write the briefing, at most 6 short lines, no headings and no emoji:
+Then write the briefing: short lines, no headings, no bullets and no emoji. **Every item below
+starts a new line.** Never put two of them on one line: not the date and the weather, not two
+events, not the calendar and the emails. It looks like this:
 
-- Line 1: the day and date in bold, then the weather in plain words ("**Thursday 19 November.**
-  Rain most of the day, 6 to 10°C."). Say rain once; give the chance of rain only when it is
-  uncertain ("40% chance of showers"). If the weather is not available, leave it out.
-- Then every one of your person's events listed above, in the same order: time and title,
-  and the place if there is one ("16:30 Dentist, Smile Clinic"). All-day events without a time.
-  Never write calendar names, brackets or "at" before the place.
+**Thursday 19 November.**
+Rain most of the day, 6 to 10°C.
+All day: Recycling.
+16:30 Dentist, Smile Clinic
+Next week is full (3 of 3).
+3 emails need a reply: the plumber, the registry office.
+
+- Line 1: the day and date in bold, alone on its line ("**Thursday 19 November.**").
+- Line 2: the weather in plain words ("Rain most of the day, 6 to 10°C."). Say rain once; give
+  the chance of rain only when it is uncertain ("40% chance of showers"). If the weather is not
+  available, leave the line out.
+- Then every one of your person's events listed above, in the same order, one line each: time
+  and title, and the place if there is one ("16:30 Dentist, Smile Clinic"). All-day events
+  without a time ("All day: Recycling."). Never write calendar names, brackets or "at" before
+  the place.
 - Other people's events only when they matter to your person's day, in a few words ("Sam is
   out until 21:00"). Never list their day.
 - Any reminder you found.
@@ -29,7 +40,7 @@ Then write the briefing, at most 6 short lines, no headings and no emoji:
   senders ("3 emails need a reply: the plumber, the registry office."). Senders only; never the
   contents of an email.
 
-Only when the calendar above says "none" and there is no reminder, no birthday and no anniversary, write one line: the day,
-the weather, and "Nothing in the calendar today." If the calendar could not be read, say "I
+Only when the calendar above says "none" and there is no reminder, no birthday and no anniversary, write the day,
+the weather, and "Nothing in the calendar today.", each on its own line as above. If the calendar could not be read, say "I
 couldn't read the calendar this morning." instead; never say there is nothing on. Do not
 invent, guess or pad, and do not add advice or greetings.
