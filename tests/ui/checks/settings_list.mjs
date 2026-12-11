@@ -36,7 +36,7 @@ ok(JSON.stringify(youOrder) === JSON.stringify(YOU), `the You group in order (${
 ok(await page.locator('.set-row', { hasText: 'Updates' }).locator('.set-value').textContent() === 'Up to date', 'Updates: up to date');
 ok(await page.locator('.set-row.set-danger', { hasText: 'Sign out' }).count() === 1, 'Sign out at the end, in red');
 ok(/^Logos abc1234 · .*\b2026\b/.test(await page.locator('.set-version').textContent()), 'and under it, which Logos this is (its date in the browser\'s own way)');
-ok(await page.locator('.set-row', { hasText: 'Household' }).isVisible(), 'Household, Models and the Advisor are reachable from here on a phone');
+ok(await page.locator('.set-row.set-elsewhere[href="#/people"]').isVisible(), 'Household, Models and the Advisor are reachable from here on a phone');
 const fits = await page.$$eval('.set-row, .set-profile', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
 ok(fits, 'every row fits the screen');
 await page.locator('.set-row', { hasText: 'Notifications' }).tap(); await page.waitForTimeout(1200);
