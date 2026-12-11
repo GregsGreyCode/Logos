@@ -125,3 +125,21 @@ def test_outlook_patches_is_read_only():
     o.mark_read(["o:AB/1="])
     graph = [c for c in calls if not c[1].endswith("/token")]
     assert [(m, u.split("/me/")[1], json.loads(b)) for m, u, b in graph] == [("PATCH", "messages/AB%2F1%3D", {"isRead": True})]
+
+
+def test_outlook_reads_every_page_of_unread_or_none():
+    """11 Dec: with more than 200 unread, the first page alone was taken for all of them, and the newer unread
+    emails were shown as read."""
+    pages = {"1": {"value": [{"id": "a"}, {"id": "b"}], "@odata.nextLink": "https://graph.microsoft.com/v1.0/next2"},
+             "2": {"value": [{"id": "c"}]}}
+
+    def http(method, url, headers, body=None):
+        if url.endswith("/token"):
+            return 200, json.dumps({"access_token": "R", "refresh_token": "R2", "expires_in": 3600}).encode()
+        return 200, json.dumps(pages["2" if url.endswith("next2") else "1"]).encode()
+    o = ms.Outlook({"client_id": "cid"}, lambda: "R1", lambda t: None, http=http)
+    assert o.unread_ids(ms.now()) == {"o:a", "o:b", "o:c"}
+    pages["2"]["@odata.nextLink"] = "https://graph.microsoft.com/v1.0/next2"            # it never ends: not known
+    assert o.unread_ids(ms.now()) is None
+    o.http = lambda *a, **k: (500, b"{}")
+    assert o.unread_ids(ms.now()) is None

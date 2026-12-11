@@ -76,6 +76,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 PROTOCOL_VERSION = "2025-06-18"
 DAYS = 90                         # how much mail is kept
 SYNC_SECONDS = 300
+UNREAD_PAGES = 25                 # of 200: an Inbox with more unread than that keeps the copy's own marks
 READ_DAYS = 30                    # how far back the copy follows what was read in the mail app
 BODY_MAX = 20000                  # characters of body text kept per message
 PAGE_TEXT = 20000                 # characters of one email shown on the person's own Email page
@@ -614,10 +615,17 @@ class Outlook:
         read in the mail app."""
         url = (f"{GRAPH}/me/mailFolders/inbox/messages?$select=id&$top=200&$filter="
                + urllib.parse.quote(f"isRead eq false and receivedDateTime ge {since.strftime('%Y-%m-%dT%H:%M:%SZ')}"))
+        out: set = set()
         try:
-            return {"o:" + str(m.get("id")) for m in (self.get(url).get("value") or []) if m.get("id")}
+            for _ in range(UNREAD_PAGES):              # every page: a first page alone would call the rest read
+                data = self.get(url)
+                out |= {"o:" + str(m.get("id")) for m in (data.get("value") or []) if m.get("id")}
+                url = data.get("@odata.nextLink")
+                if not url:
+                    return out
         except Exception:
             return None
+        return None                                    # more unread than is asked for: the copy is left as it is
 
     def discard_draft(self, ref: str) -> None:
         status, _ = self._write("DELETE", self._draft_url(ref), None)
