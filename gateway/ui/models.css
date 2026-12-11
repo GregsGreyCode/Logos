@@ -68,7 +68,7 @@
 .models-page .tg-list h3 { font-size: .9rem; color: var(--muted); font-weight: 600; }
 .models-page .tg-list ul, .models-page .tg-agents { margin: 4px 0 0; padding-left: 1.2em; }
 .models-page .tg-proposal > .actions { padding-top: 4px; }
-.models-page .tg-history { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.models-page .tg-history { margin-top: 10px; }
 .models-page .tg-night > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .models-page .tg-verdict { margin-top: 2px; }
 .models-page .tg-form fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -190,3 +190,21 @@
 .models-page .mw-end { fill: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
 .models-page .mw-cross { stroke: var(--muted); stroke-width: 1; }
 .models-page .mw-tools td.bad { color: var(--bad); font-weight: 600; }
+
+/* Testing ground › So far (11 Dec): one line per model, a word for the answer, its runs as a band on a shared scale. */
+.models-page .tg-standing { margin: 12px 0 4px; }
+.models-page .tg-standing h3 { margin: 0 0 4px; font-size: 1rem; }
+.models-page .tg-stands { list-style: none; margin: 0; padding: 0; }
+.models-page .tg-stand { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); min-width: 0; }
+.models-page .tg-stand-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; }
+.models-page .tg-stand-head strong { overflow-wrap: anywhere; }
+.models-page .tg-word { font-weight: 600; }
+.models-page .tg-quiet .tg-word { color: var(--muted); }
+.models-page .tg-good .tg-word::before { content: '✓ '; }
+.models-page .tg-bad .tg-word::before { content: '✕ '; }
+.models-page .tg-warn .tg-word::before { content: '! '; }
+.models-page .tg-strip { position: relative; height: 12px; margin: 2px 0; border-radius: 6px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.models-page .tg-band { position: absolute; top: 2px; bottom: 2px; min-width: 6px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 45%, transparent); }
+.models-page .tg-mark { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); }
+.models-page .tg-say { overflow-wrap: anywhere; }
+.models-page .tg-scale { display: flex; justify-content: space-between; gap: 8px; font-size: var(--t-xs); padding-top: 2px; }

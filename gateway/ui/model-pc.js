@@ -159,6 +159,57 @@ export function downloadWords(d) {
   return `Downloading: ${(Number(d.got || 0) / 2 ** 30).toFixed(1)} of ${gb(d.size)} (${Math.floor(100 * d.got / Math.max(1, d.size))}%)`;
 }
 
+// Find a model on huggingface.co (11 Dec, gateway/model_browse.py): search, open a project, pick one of its files.
+// Each file says its compression level and size, and how that compares with the models this PC runs now.
+const tally = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+export function fitWords(size, here) {
+  const top = Math.max(0, ...(here || []));
+  if (!top) return '';
+  if (size <= top * 1.05) return 'No larger than a model this PC runs now';
+  return `${(size / top).toFixed(1)}x the largest model this PC runs now: it may not fit, or run slowly`;
+}
+function findBlock(repaint) {
+  const box = h('input', { type: 'search', id: 'pc-find-q', placeholder: 'Search huggingface.co', autocomplete: 'off', 'aria-label': 'Search for a model' });
+  const go = h('button', { type: 'submit', class: 'btn ghost pc-find-go' }, 'Search');
+  const out = h('div', { class: 'pc-find-out', 'aria-live': 'polite' });
+  const say = (t) => out.replaceChildren(h('p', { class: 'when', role: 'status' }, t));
+  async function open(repo) {
+    say('Reading its files…');
+    const d = await getJSON(`${PATH}/find?repo=${encodeURIComponent(repo)}`).catch(() => null);
+    if (!d || d.error) return say((d && d.error) || 'huggingface.co did not answer just now.');
+    const back = h('button', { type: 'button', class: 'linkish pc-find-back', onclick: () => search() }, '‹ Results');
+    const pic = (d.pictures || []).length;
+    const rows = (d.models || []).map((m) => h('li', { class: 'pc-model pc-find-file' },
+      h('div', {}, h('strong', {}, m.quant || m.file), h('div', { class: 'when' }, [gb(m.size), m.quant ? m.file : '', m.in_parts ? 'In several files: cannot be fetched yet' : fitWords(m.size, d.here)].filter(Boolean).join(' · '))),
+      h('div', { class: 'actions' }, m.in_parts ? null : h('button', { type: 'button', class: 'btn pc-find-get', 'aria-label': `Download ${m.file}`, onclick: async (ev) => {
+        ev.target.disabled = true;
+        const r = await send('POST', `${PATH}/find`, { repo, file: m.file });
+        ev.target.textContent = r.ok ? 'Asked' : (r.out.error || 'Could not ask');
+        if (r.ok) repaint();
+      } }, 'Download'))));
+    out.replaceChildren(back, h('h3', { class: 'pc-find-repo' }, repo),
+      h('p', { class: 'when' }, pic ? 'Sees photos: its picture part is fetched with it.' : 'Text only: this project has no picture part.'),
+      rows.length ? h('ul', { class: 'pc-models' }, rows) : h('p', { class: 'when' }, 'No model files here.'));
+  }
+  let last = [];
+  async function search(fresh) {
+    if (fresh) {
+      const q = box.value.trim();
+      if (!q) return;
+      say('Searching…');
+      const d = await getJSON(`${PATH}/find?q=${encodeURIComponent(q)}`).catch(() => null);
+      if (!d || d.error) return say((d && d.error) || 'huggingface.co did not answer just now.');
+      last = d.results || [];
+    }
+    if (!last.length) return say('Nothing found.');
+    out.replaceChildren(h('ul', { class: 'pc-models pc-find-results' }, last.map((r) => h('li', { class: 'pc-model' },
+      h('button', { type: 'button', class: 'pc-find-open', onclick: () => open(r.repo) },
+        h('strong', {}, r.repo.split('/')[1]), h('span', { class: 'when' }, [r.repo.split('/')[0], `${tally(r.downloads)} downloads`, r.sees_photos ? 'sees photos' : ''].filter(Boolean).join(' · ')))))));
+  }
+  return h('form', { class: 'pc-find', onsubmit: (e) => { e.preventDefault(); search(true); } },
+    h('h3', {}, 'Find another'), h('div', { class: 'pc-find-bar' }, box, go), out);
+}
+
 function downloadSheet(v, repaint) {
   const list = (v.catalogue || []).map((c) => h('li', { class: 'pc-model' },
     h('div', {}, h('strong', {}, c.name), h('div', { class: 'when' }, `${gb(c.size)} · ${c.note}`),
@@ -170,10 +221,10 @@ function downloadSheet(v, repaint) {
       if (r.ok) repaint();
     } }, 'Download'))));
   const aboutDl = info('downloading a model', 'The PC fetches the files from huggingface.co, and goes on where it stopped after a restart.',
-    'The model is added with settings for a 16 GB graphics card; change them after.', 'A download pauses while a game runs, and goes on 2 minutes after it closes.');
+    'One of the two listed is added with settings for a 16 GB graphics card; one you find, with the settings of the first model on the PC. Change them after.', 'A download pauses while a game runs, and goes on 2 minutes after it closes.');
   formSheet({ title: 'Download a model', save: 'Done', cls: 'cost-sheet pc-sheet', ready: () => true,
     body: [h('p', { class: 'when pc-keep' }, 'Logos adds the model once the PC has it. ', aboutDl.btn), aboutDl.more,
-      h('ul', { class: 'pc-models' }, list)],
+      h('ul', { class: 'pc-models' }, list), findBlock(repaint)],
     onSave: async () => true });
 }
 

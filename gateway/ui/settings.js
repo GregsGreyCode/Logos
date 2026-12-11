@@ -426,7 +426,7 @@ export function nameRow(state, note, { title = 'Name', short = 'Your name in cha
   return setRow({ title, short, control: nameBtn, cls: 'acc-name-row' });
 }
 // 7 Dec: your agent as a file to take with you (agent-export.js). Only for someone with an agent of their own: the
-// row is hidden until the server says so. Also in the set-up's "Your agent as a file" (onboarding.js).
+// row is hidden until the server says so. (The set-up has only the bringing in, on Welcome: onboarding.js.)
 export const exportAllowed = (d) => !!(d && (d.can || d.job || (d.exports || []).length));
 export function exportRow(state) {
   const btn = valueButton({ value: 'Export', label: 'Your agent', cls: 'acc-export-pick', onOpen: async () => {

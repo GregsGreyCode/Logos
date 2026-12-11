@@ -5,7 +5,7 @@
 //   welcome  your name; your agent's name and colour (while a new person's agent is still being made, the Logos tree
 //            fills in slowly, and the rows come when it is there);
 //   chats    connecting this device to the chats (Settings › Chats & devices' own form);
-//   file     your agent as a file: bringing one in on a first run (see IMPORT, below), taking it out when run again;
+//   (11 Dec: no step for the agent as a file. Bringing one in is on Welcome, before the agent's own rows; see IMPORT, below);
 //   yours    "Make it yours": the look and this phone's notifications, chosen in place; the house speaker as a card to
 //            its guide (speaker-guide.js); the other Settings pages (setup-tour.js CHOICES) behind "More to set up".
 //   done     where Settings is, the chat with the agent, Open Home.
@@ -20,7 +20,7 @@ import { getPref } from './prefs.js';
 import { mark } from './agents-void.js';
 import { group, setRow, openRow } from './setting.js';
 import { importRow } from './agent-import.js';
-import { nameRow, agentColourRow, chatDevice, exportRow, exportAllowed, thinkingRow, thisPhoneGroup } from './settings.js';
+import { nameRow, agentColourRow, chatDevice, thinkingRow, thisPhoneGroup } from './settings.js';
 import { agentNameRow } from './agent-settings.js';
 import * as mx from './mx.js';
 import * as tour from './setup-tour.js';
@@ -31,7 +31,7 @@ const note = () => h('p', { class: 'when appearance-note', role: 'status' });
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
 
 // IMPORT. Bringing an agent in from another Logos (agent-import.js, docs/agent-export.md): the row of Settings › Your
-// account. A new person's run has the "Your agent as a file" step only where this Logos allows it (the server's `can`).
+// account. A new person's Welcome has "Have an agent already?" only where this Logos allows it (the server's `can`).
 
 // Their own agent has their username (docs/people.md); failing that, the first that is not shared.
 const ownAgent = (agents, me) => agents.find((a) => a.name === me.username) || agents.find((a) => !a.shared && !a.household) || null;
@@ -42,13 +42,12 @@ const settingsOf = (agent) => getJSON(`/api/v2/agents/${agent.name}/settings`).c
 let got = null;
 async function gather(me) {
   if (got && got.user === me.username && Date.now() - got.at < 600000) return got;      // a later Set up again asks afresh
-  const [agents, exportsD, importsD, verified] = await Promise.all([
+  const [agents, importsD, verified] = await Promise.all([
     agentsNow(),
-    getJSON(`/api/v2/people/${encodeURIComponent(me.username)}/exports`).catch(() => null),
     getJSON(`/api/v2/people/${encodeURIComponent(me.username)}/imports`).catch(() => null),
     me.matrix_id && mx.saved() ? mx.isVerified().catch(() => false) : false]);
   const agent = ownAgent(agents, me);
-  got = { user: me.username, at: Date.now(), agent, settings: agent ? await settingsOf(agent) : null, connected: !!verified, canExport: exportAllowed(exportsD), canImport: !!(importsD && importsD.can) };
+  got = { user: me.username, at: Date.now(), agent, settings: agent ? await settingsOf(agent) : null, connected: !!verified, canImport: !!(importsD && importsD.can) };
   return got;
 }
 // For checks: ask again.
@@ -59,7 +58,6 @@ function stepsFor(d, me) {
   const has = {
     welcome: true,
     chats: !!me.matrix_id && !d.connected,                    // no chat account, or this device already connected: nothing to do
-    file: tour.firstRun() ? d.canImport : d.canExport,        // a first run brings one in; run again, it can be taken out
     yours: tour.choices().length > 0,
     done: true,
   };
@@ -140,7 +138,11 @@ function welcome({ d, state, retitle, alive }) {
     };
     setTimeout(ask, 4000);
   }
-  return [hero, group('You', { after: said }, nameRow(state, said, { title: 'Your name', short: 'What Logos calls you.', onSaved: retitle })), agentBox];
+  // 11 Dec (the owner: "we don't need an export agent in the set up, just an import and then create/customise"): bringing
+  // an agent in comes first, on a first run where this Logos allows it; taking one out is Settings › Your account's.
+  const bring = tour.firstRun() && d.canImport ? importRow(state, { fresh: true }) : null;
+  return [hero, group('You', { after: said }, nameRow(state, said, { title: 'Your name', short: 'What Logos calls you.', onSaved: retitle })),
+    bring ? h('div', { class: 'setup-file' }, group('Have an agent already?', {}, bring)) : null, agentBox];
 }
 
 // Chats on this device: Settings › Chats & devices' own form (the chat password, then the recovery key). Once this
@@ -150,12 +152,6 @@ function chats({ d, state, onward }) {
   if (d.connected) return [group('', { label: 'Chats on this device' }, setRow({ title: 'Connected', short: 'This device reads your chats.', cls: 'setup-chats-on' }))];
   let went = false;
   return [h('div', { class: 'setup-chats st-blocks' }, ...chatDevice(state, () => { if (!went) { went = true; onward(); } }))];
-}
-
-// Your agent as a file. A first run: bringing one in (IMPORT, above). Run again: the Export of Settings › Your account.
-function file({ state }) {
-  const rows = tour.firstRun() ? [importRow(state, { fresh: true })] : [exportRow(state)];
-  return [group('', { label: 'Your agent as a file' }, ...rows.filter(Boolean))];
 }
 
 // Done: where Settings is, then Home, or the chat with their agent.
@@ -188,7 +184,7 @@ function yours({ state }) {
   }
   return parts;
 }
-const DRAW = { welcome, chats, file, yours, done };
+const DRAW = { welcome, chats, yours, done };
 const titleOf = (step, me) => (step.id === 'welcome' && first(me.display_name) ? `Welcome, ${first(me.display_name)}` : step.name);
 
 // ── the screen ──────────────────────────────────────────────────────────────────────────────────

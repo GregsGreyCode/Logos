@@ -287,12 +287,15 @@ MODEL_PC = {'v': None, 'asked': []}
 # checks/testing_ground.mjs changes it: /__testing_ground {set} puts it back with fields set (a proposal, say).
 def _testing_ground():
     night = {'id': 'n1', 'night': '2026-11-29', 'started': '2026-11-30T01:00', 'ended': '2026-11-30T05:40', 'outcome': 'ran',
-             'current': 'example/model-a', 'candidates': ['example/model-b'], 'rounds': 2, 'builds': ['b7100-0abc123'],
+             'current': 'example/model-a', 'candidates': ['example/model-b', 'example/model-a-low'], 'rounds': 2, 'builds': ['b7100-0abc123'],
              'build_changed': True, 'notes': [],
              'results': {'example/model-a': ['2026-11-30_0100_example-model-a.json'], 'example/model-b': ['2026-11-30_0215_example-model-b.json']},
              'verdict': {'outcome': 'keep', 'models': {
-                 'example/model-a': {'rate': 0.91, 'write_tps': 65.2, 's_task': 12.5, 'plumbing': {'raw_tool_calls': 0, 'timeouts': 0}},
-                 'example/model-b': {'rate': 0.85, 'write_tps': 55.1, 's_task': 14.0, 'plumbing': {'raw_tool_calls': 3, 'timeouts': 1}}},
+                 'example/model-a': {'rate': 0.91, 'runs': 3, 'run_rates': [0.88, 0.91, 0.94], 'spread': 0.06, 'write_tps': 65.2, 's_task': 12.5, 'plumbing': {'raw_tool_calls': 0, 'timeouts': 0}},
+                 'example/model-b': {'rate': 0.85, 'runs': 3, 'run_rates': [0.8, 0.86, 0.89], 'spread': 0.09, 'rate_understood': 0.9, 'write_tps': 55.1, 's_task': 14.0, 'plumbing': {'raw_tool_calls': 3, 'timeouts': 1}},
+                 'example/model-a-low': {'rate': 0.89, 'runs': 3, 'run_rates': [0.86, 0.89, 0.92], 'spread': 0.06, 'write_tps': 98.0, 's_task': 9.1, 'plumbing': {'raw_tool_calls': 0, 'timeouts': 0}}},
+                 'candidates': {'example/model-b': {'meets': False, 'better': False, 'faster': False, 'speedup': 0.89, 'noise': 0.09, 'within_noise': True, 'few_runs': False, 'why': []},
+                                'example/model-a-low': {'meets': False, 'better': False, 'faster': False, 'speedup': 1.37, 'noise': 0.06, 'within_noise': True, 'few_runs': False, 'why': []}},
                  'not_counted': {'noticeboard': 'crashed 2 times'},
                  'summary': 'Keep the current model. example/model-b: filing 68% vs 95%, tool calls not understood: 3; not counted: noticeboard (crashed 2 times)'}}
     skipped = {'id': 'n0', 'night': '2026-11-22', 'started': '2026-11-23T01:00', 'outcome': 'skipped', 'reason': 'the AI computer was busy',

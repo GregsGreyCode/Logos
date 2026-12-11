@@ -19,6 +19,13 @@ Models › Testing ground (whoever manages Logos):
    default (a start before noon is the next morning: Sunday night 01:00 is Monday 01:00, the server's
    local time). Rounds: 2.
 
+**So far** (11 Dec), at the top of the card, says where each model stands after the last night that ran (which
+counts earlier nights' runs too): a word for the answer, the share of the checks it passed with the range its
+runs covered, and its speed. The words: In use, Better, Faster, as good, No real difference (less apart than a
+model's own runs are), Too early to say (fewer than 3 runs of each), Worse, Better, not by enough, Cannot be
+judged yet (the model server failed its tool calls) and Ruled out. Each model's runs are also a band on one
+scale: bands that overlap are models the checks cannot tell apart. The nights themselves are behind one line.
+
 `agents/bench.local.yaml` must point the bench agent at the model PC (docs/model-review.md, "Before the
 day"), as for any eval.
 

@@ -4424,3 +4424,13 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 .speaker-guide-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 0; }
 .speaker-guide-n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--chip); font-weight: 600; font-size: var(--t-sm); }
 .speaker-guide-text { display: grid; gap: 2px; min-width: 0; }
+
+/* Models › Model PC › Download a model › Find another (11 Dec): a search of huggingface.co, a project's files. */
+.pc-find { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pc-find h3 { margin: 0 0 8px; font-size: var(--t-sm); }
+.pc-find-bar { display: flex; gap: 8px; }
+.pc-find-bar input { flex: 1 1 auto; min-width: 0; min-height: 44px; }
+.pc-find-open { display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pc-find-open strong { overflow-wrap: anywhere; }
+.pc-find-repo { margin: 6px 0 2px; overflow-wrap: anywhere; }
+.pc-find-file > div:first-child { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }

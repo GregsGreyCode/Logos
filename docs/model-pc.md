@@ -40,6 +40,15 @@ already on the list keeps its settings. Logos never sends an address: the watche
 huggingface.co, a project and file name it checks itself. A download pauses while a game runs (watcher 5, below):
 the card says "Paused while <game> runs", and it goes on from where it stopped two minutes after the game closes.
 
+**Finding another model** (11 Dec). The same sheet has **Find another**: a search of huggingface.co for projects
+with GGUF files, the most downloaded first. Opening a project lists its model files, smallest first, each with its
+compression level (Q4_K_M, IQ3_XXS…), its size, and how that compares with the largest model this PC runs now
+(more than that may not fit, or run slowly). Download asks the PC for that file and, when the project has one,
+its picture part (so the model sees photos). Logos reads the sizes from huggingface.co itself, never from the
+page, and the model is added with the settings of the first model on the PC: change them after. A model split
+over several files is listed and cannot be fetched yet. Only the words typed leave the house: no login, no
+token (`gateway/model_browse.py`, `GET`/`POST /api/v2/models/pc/find`, for whoever manages Logos).
+
 The two scripts are served at `/api/v2/model-pc/setup.ps1` and `/api/v2/model-pc/watch.ps1` without a sign-in:
 they are the files in this repo and hold nothing of the household. The token is only in the pasted line. The
 line is fetched over the address you give, so on plain `http://` anyone on the same network could alter it in

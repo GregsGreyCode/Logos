@@ -25,15 +25,23 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Is there a better model\?/.test(t) && /\bOff\b/.test(t) && /None picked/.test(t), `${n}: off by default, no candidate`);
   ok(await page.locator(`${SEC} [role="switch"]`).isChecked() === false, `${n}: the weekly switch is off`);
   ok(/Sunday night, 01:00 to 06:00 · 2 rounds/.test(t), `${n}: the night, the window and the rounds`);
-  ok(/Mon 30 Nov, 01:00/.test(t) && /Model A: 91% · 65 tokens\/s · 12\.5 s a reply/.test(t), `${n}: a night's score and speed per model`);
+  // 11 Dec: where each model stands, in words, before any detail
+  const stands = await page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
+  ok(stands.length === 3 && /^Model A In use 91% of the checks · 3 runs, 88% to 94% · 12\.5 s a reply/.test(stands[0]), `${n}: the model in use, its share and the range of its runs (${stands[0]})`);
+  ok(/Cannot be judged yet/.test(stands[1]) && /did not understand 3 of its tool calls \(without them 90%\)/.test(stands[1]), `${n}: a candidate the server failed is not judged`);
+  ok(/No real difference/.test(stands[2]) && /2 points fewer, less than its own runs differ \(6 points\), replies 1\.4x as fast/.test(stands[2]), `${n}: a difference within the spread is none (${stands[2]})`);
+  const strips = await page.locator(`${SEC} .tg-band`).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(), p = e.parentElement.getBoundingClientRect(); return [(r.left - p.left) / p.width, r.width / p.width]; }));
+  ok(strips.length === 3 && Math.abs(strips[0][0] - 0.76) < 0.02 && Math.abs(strips[0][1] - 0.12) < 0.02, `${n}: each model's runs as a band on one scale (${JSON.stringify(strips[0])})`);
+  // the nights themselves are behind one line
+  const earlier = page.locator('.tg-earlier');
+  ok(!/Model A: 91% · 65 tokens/.test(t) && /2 nights: last Mon 30 Nov, 01:00/.test(await earlier.locator('summary').innerText()), `${n}: the nights are behind one line`);
+  await earlier.locator('summary').click(); await page.waitForTimeout(200);
+  t = await text();
+  ok(/Model A: 91% · 65 tokens\/s · 12\.5 s a reply/.test(t), `${n}: a night's score and speed per model`);
   ok(/Model B: 85% · 55 tokens\/s · 14 s a reply · tool calls not understood: 3 · timeouts: 1/.test(t), `${n}: the candidate's plumbing signs`);
   ok(/Keep the current model\. .*filing 68% vs 95%/.test(t) && /not counted: noticeboard \(crashed 2 times\)/.test(t), `${n}: the verdict, crashed suites named`);
   ok(/llama\.cpp b7100-0abc123 \(new this week\)/.test(t), `${n}: the build, and that it changed`);
-  // 8 Dec: the last night is in view; earlier ones are behind one line
-  const earlier = page.locator('.tg-earlier');
-  ok(!/Skipped: the AI computer was busy/.test(t) && /1 earlier night/.test(await earlier.locator('summary').innerText()), `${n}: earlier nights are behind one line`);
-  await earlier.locator('summary').click(); await page.waitForTimeout(200);
-  ok(/Skipped: the AI computer was busy/.test(await earlier.innerText()), `${n}: a skipped night says why`);
+  ok(/Skipped: the AI computer was busy/.test(t), `${n}: a skipped night says why`);
   ok(await page.locator(`${SEC} .tg-files a`).first().getAttribute('href') === '/api/v2/models/testing-ground/results/2026-11-30_0100_example-model-a.json', `${n}: the full results are linked`);
   ok(!/A candidate meets the bar when/.test(t), `${n}: the explanation is behind the ⓘ`);
   await page.locator(`${SEC} .card-title .st-info`).click();

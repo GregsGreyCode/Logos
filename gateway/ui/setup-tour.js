@@ -1,6 +1,6 @@
 // The set-up (9 Dec): one walk through what a person chooses for themselves, in one list of steps (STEPS, below),
 // each a page of its own, the whole screen, drawn by onboarding.js at #/setup/<id>: Welcome, connecting this device
-// to the chats, the agent as a file, "Make it yours", and Done.
+// to the chats, "Make it yours", and Done.
 // "Make it yours" is a short list of Settings pages to look at or leave (CHOICES). Until 10 Dec the walk stopped at
 // each of those pages in turn ("Step 4 of 12"): a lot for a first visit. A page opened from the list is the real
 // Settings page, with a small bar that brings the person back to the list.
@@ -20,7 +20,6 @@ import { getPref, setPref } from './prefs.js';
 export const STEPS = [
   { id: 'welcome', page: true, name: 'Welcome' },
   { id: 'chats', page: true, name: 'Chats on this device' },
-  { id: 'file', page: true, name: 'Your agent as a file' },
   { id: 'yours', page: true, name: 'Make it yours' },
   { id: 'done', page: true, name: 'You’re set' },
 ];

@@ -18,7 +18,7 @@ One count for all of them ("Step 3 of 5"). A step this person has no use for is 
 |---|---|---|
 | Welcome | Your name; your agent's name and colour, its mark following both | never |
 | Chats on this device | The chat password, then the recovery key: the form of Settings › Chats & devices | no chat account, or this device is already connected |
-| Your agent as a file | First run: bringing an agent in. Run again: Export, the control of Settings › Your account | first run: this Logos does not allow it. Run again: no agent to export |
+| Welcome: Have an agent already? | First run only: bringing an agent in, before the agent's own rows. Taking one out is Settings › Your account, never the set-up (11 Dec) | this Logos does not allow it, or the set-up is run again |
 | Make it yours | The look and this phone's notifications, chosen in place; the house speaker as a card; the other Settings pages behind "More to set up" | the person can open none of them |
 | You're set | Where Settings is, the chat with your agent, Open Home | never |
 

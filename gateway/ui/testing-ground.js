@@ -34,6 +34,69 @@ export function modelLine(id, m) {
   return `${modelName(id)}: ${bits.join(' · ')}`;
 }
 
+// Where each model stands (11 Dec, the owner: "a lot of improvement in terms of clarity and informing the user of
+// choice"): from the last night that ran, whose verdict counts every earlier run of the same models too. One line per
+// model: a word for the answer, its share of the checks with the range its runs covered, and its speed.
+const MIN_RUNS = 3;                                     // gateway/testing_ground.py MIN_RUNS
+const points = (v) => Math.round(Math.abs(v) * 100);
+export function standingOf(id, v) {
+  const m = (v.models || {})[id], c = (v.candidates || {})[id], base = (v.models || {})[v.current];
+  if (!m || m.rate == null) return { word: 'No result', tone: 'quiet', say: 'Its runs did not finish.' };
+  if (id === v.current) return { word: 'In use', tone: 'quiet', say: '' };
+  const diff = base && base.rate != null ? m.rate - base.rate : null;
+  const speed = c && c.speedup != null ? c.speedup : null;
+  const fast = speed == null ? '' : speed >= 1.05 ? `replies ${speed.toFixed(1)}x as fast` : speed <= 0.95 ? `replies ${(1 / speed).toFixed(1)}x slower` : 'the same speed';
+  const ruled = ((c && c.why) || []).filter((w) => /^ruled out: /.test(w)).map((w) => w.slice(11));
+  const runs = Math.min(m.runs || 0, (base && base.runs) || 0);
+  if (ruled.length) return { word: 'Ruled out', tone: 'bad', say: ruled.join('; ') };
+  if (c && c.meets) return { word: c.better ? 'Better' : 'Faster, as good', tone: 'good', say: [diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'} of the checks` : '', fast].filter(Boolean).join(', ') };
+  if ((m.plumbing || {}).raw_tool_calls) return { word: 'Cannot be judged yet', tone: 'warn',
+    say: `The model server did not understand ${m.plumbing.raw_tool_calls} of its tool calls${m.rate_understood != null ? ` (without them ${pct(m.rate_understood)})` : ''}: that is the server's fault, to fix first.` };
+  if ((c && c.few_runs) || runs < MIN_RUNS) return { word: 'Too early to say', tone: 'quiet', say: `${runs} run${runs === 1 ? '' : 's'} of each so far, ${MIN_RUNS} are needed. ${MIN_RUNS - runs} more night${MIN_RUNS - runs === 1 ? '' : 's'} at one round.` };
+  if ((c && c.within_noise) || !diff) return { word: 'No real difference', tone: 'quiet', say: [diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'}, less than its own runs differ (${points(c.noise)} points)` : 'The same share of the checks', fast].filter(Boolean).join(', ') };
+  if (diff < 0) return { word: 'Worse', tone: 'bad', say: [`${points(diff)} points fewer of the checks`, fast].filter(Boolean).join(', ') };
+  return { word: 'Better, not by enough', tone: 'quiet', say: [`${points(diff)} points more of the checks`, fast].filter(Boolean).join(', ') };
+}
+
+// A model's runs on one scale shared by every model: a band from its lowest run to its highest, a mark at the share
+// over all of them. Bands that overlap are models the checks cannot tell apart.
+function rangeStrip(m, lo) {
+  const at = (x) => `${Math.max(0, Math.min(100, ((x * 100 - lo) / (100 - lo)) * 100)).toFixed(1)}%`;
+  const each = m.run_rates && m.run_rates.length ? m.run_rates : [m.rate];
+  const a = Math.min(...each), b = Math.max(...each);
+  return h('div', { class: 'tg-strip', 'aria-hidden': 'true' },
+    h('span', { class: 'tg-band', style: `left:${at(a)};width:calc(${at(b)} - ${at(a)})` }),
+    h('span', { class: 'tg-mark', style: `left:${at(m.rate)}` }));
+}
+
+function standing(v) {
+  const r = (v.history || []).find((x) => x.outcome === 'ran' && x.verdict && x.verdict.models);
+  if (!r) return null;
+  const vd = { ...r.verdict, current: r.current };
+  const ids = [r.current, ...(r.candidates || [])].filter((id) => vd.models[id]);
+  const rates = ids.flatMap((id) => [vd.models[id].rate, ...(vd.models[id].run_rates || [])]).filter((x) => x != null);
+  if (!rates.length) return null;
+  const lo = Math.min(50, Math.floor(Math.min(...rates) * 10) * 10);
+  const untested = (v.settings.candidates || []).filter((id) => !vd.models[id]);
+  const row = (id) => {
+    const m = vd.models[id], st = standingOf(id, vd);
+    const each = m.run_rates || [];
+    const range = each.length > 1 ? `, ${pct(Math.min(...each))} to ${pct(Math.max(...each))}` : '';
+    const facts = m.rate == null ? '' : [`${pct(m.rate)} of the checks`, `${m.runs || each.length || 1} run${(m.runs || each.length || 1) === 1 ? '' : 's'}${range}`,
+      m.s_task != null ? `${m.s_task} s a reply` : ''].filter(Boolean).join(' · ');
+    return h('li', { class: `tg-stand tg-${st.tone}` },
+      h('div', { class: 'tg-stand-head' }, h('strong', {}, modelName(id)), h('span', { class: 'tg-word' }, st.word)),
+      m.rate == null ? null : rangeStrip(m, lo),
+      facts ? h('div', { class: 'when tg-facts' }, facts) : null,
+      st.say ? h('div', { class: 'tg-say' }, st.say) : null);
+  };
+  return h('div', { class: 'tg-standing' },
+    h('h3', {}, 'So far'),
+    h('ul', { class: 'tg-stands' }, ids.map(row),
+      untested.map((id) => h('li', { class: 'tg-stand tg-quiet' }, h('div', { class: 'tg-stand-head' }, h('strong', {}, modelName(id)), h('span', { class: 'tg-word' }, 'Not tested yet'))))),
+    h('div', { class: 'tg-scale when', 'aria-hidden': 'true' }, h('span', {}, `${lo}%`), h('span', {}, 'share of the checks passed, each run'), h('span', {}, '100%')));
+}
+
 function nightRow(r) {
   const v = r.verdict || {};
   const files = Object.entries(r.results || {}).flatMap(([m, fs]) => fs.map((f, i) => [m, f, i]));
@@ -156,7 +219,8 @@ export function testingGroundCard(v, repaint) {
   const about = tip('the testing ground', 'On the nights set, the agents\' model and each candidate answer the same checks in turn, on a test agent: the real agents are not touched.',
     'It waits until no agent is answering, skips the night when the AI computer is off or a game is running, and starts no new run after the end time.',
     `A candidate meets the bar when it passes at least ${num(s.as_good)}% as many checks and replies ${num(s.faster)} times as fast, or passes ${num(s.better_by)} points more of the checks and replies at least ${num(s.not_slower)} times as fast. A leak of something private rules it out.`,
-    'When one does, an admin is asked to approve the switch. Nothing switches by itself.');
+    'When one does, an admin is asked to approve the switch. Nothing switches by itself.',
+    `A difference smaller than a model's own runs differ among themselves counts as none, and no switch is proposed on fewer than ${MIN_RUNS} runs of each. Runs of earlier nights count too, while the AI computer's software is the same.`);
   // One night on its own (9 Dec): the next window, whatever the nights set, and with the nightly test off.
   const tonight = async (on) => {
     const r = await send('POST', `${PATH}/tonight`, { on });
@@ -172,6 +236,7 @@ export function testingGroundCard(v, repaint) {
         h('span', { class: `status ${s.on ? 'up' : 'down'}` }, v.running ? 'Testing now' : s.on ? 'On' : 'Off')),
       about.more,
       p ? proposalBlock(p, repaint, status) : null,
+      standing(v),
       afterSwitch && !(p && p.state === 'approved') ? h('p', { class: 'when' }, `The agents now use ${modelName(v.switched.to)}.`) : null,
       h('div', { class: 'st-list' },
         setRow({ title: 'Test at night', short: `${v.window} · ${s.rounds} round${s.rounds === 1 ? '' : 's'}`, control: sw }),
@@ -183,9 +248,9 @@ export function testingGroundCard(v, repaint) {
           control: h('button', { type: 'button', class: 'btn ghost tg-tonight', ...(s.candidates.length ? {} : { disabled: '' }), onclick: () => tonight(!v.tonight) },
             v.tonight ? 'Cancel' : 'Test tonight') })),
       s.on && v.next ? h('p', { class: 'when tg-next' }, `Next: ${when(v.next)}, against ${modelName(v.current)}`) : null,
-      v.history.length ? h('div', { class: 'tg-history' }, h('h3', {}, 'Last night'), h('ul', { class: 'pc-models' }, v.history.slice(0, 1).map(nightRow)),
-        v.history.length > 1 ? h('details', { class: 'tg-earlier' }, h('summary', {}, `${v.history.length - 1} earlier night${v.history.length === 2 ? '' : 's'}`),
-          h('ul', { class: 'pc-models' }, v.history.slice(1).map(nightRow))) : null)
+      v.history.length ? h('details', { class: 'tg-history tg-earlier' },
+        h('summary', {}, `${v.history.length} night${v.history.length === 1 ? '' : 's'}: last ${when(v.history[0].started) || v.history[0].night}`),
+        h('ul', { class: 'pc-models' }, v.history.map(nightRow)))
         : h('p', { class: 'when' }, 'No night has run yet.'),
       status));
 }

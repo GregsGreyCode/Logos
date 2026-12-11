@@ -242,10 +242,6 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   for (let k = 0; k < 16; k += 1) {
     const before = page.url();
     if (await page.locator('.setup').count()) {
-      if (await step(page) === 'file') {
-        ok(await until(async () => await page.locator('.setup-file .acc-export-pick').count() === 1 && await page.locator('.setup-file .acc-export').isVisible()), `${kind}: "Your agent as a file" has the Export of Settings › Your account, and nothing to bring one in`);
-        await page.screenshot({ path: `${OUT}/onboarding-${kind}-file.png` });
-      }
       if (await step(page) === 'done') break;
       await next(page);
     } else await barNext(page);
@@ -253,7 +249,7 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
     await page.waitForTimeout(700);                // the page has asked for what it shows
     walked.push(page.url().split('/').pop());
   }
-  ok(await at(page, 'done') && walked.includes('file') && walked.includes('yours') && !walked.includes('chats'), `${kind}: all of it with Next alone (${walked.join(', ')})`);
+  ok(await at(page, 'done') && !walked.includes('file') && walked.includes('yours') && !walked.includes('chats'), `${kind}: all of it with Next alone (${walked.join(', ')})`);
   await next(page);
   ok(await until(() => /#\/home$/.test(page.url())) && await until(() => page.locator('.home').count()), `${kind}: Open Home`);
   await page.waitForTimeout(800);
@@ -267,12 +263,12 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
   ok(!errs.length, `${kind}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
-// Where this Logos lets an agent be brought in: a new person's run has the step, with the row of Settings › Your account.
+// Where this Logos lets an agent be brought in: a new person's Welcome has the row of Settings › Your account (11 Dec: no step of its own, no export).
 {
   const { page, errs, wrote } = await open(PHONE, { onboarded: 'todo' }, { noChat: true, canImport: true });
   await page.goto(BASE + '#/home'); await at(page, 'welcome');
-  await next(page);
-  ok(await at(page, 'file') && await until(() => page.locator('.setup .acc-import:not([hidden]) .acc-import-pick').count()), 'import allowed: after Welcome, "Your agent as a file" with Bring your agent');
+  ok(await until(() => page.locator('.setup .setup-file .acc-import:not([hidden]) .acc-import-pick').count()), 'import allowed: Welcome has "Have an agent already?" with Bring your agent');
+  ok(await page.evaluate(() => { const f = document.querySelector('.setup-file'); return !!f && !!f.previousElementSibling && !!f.nextElementSibling && !document.querySelector('.setup .acc-export'); }), 'import allowed: it sits between You and the agent\'s own rows, and nothing takes an agent out');
   ok(!wrote.some((w) => /imports/.test(w)), `import allowed: nothing is sent by showing it ${wrote.filter((w) => /imports/.test(w)).join(' ')}`);
   await page.screenshot({ path: `${OUT}/onboarding-phone-file-import.png` });
   ok(!errs.length, `import allowed: no page errors ${errs.join(' | ')}`);

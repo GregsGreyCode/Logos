@@ -254,10 +254,51 @@ def _watcher_state(seen: Mapping[str, Any], served: str, heard: bool, now: float
     return "old" if isinstance(since, int) and now - since > UPDATING_FOR else "updating"
 
 
-def _wanted_files(ids: Any) -> List[Dict[str, Any]]:
+MAX_FOUND = 30                         # models found on huggingface.co and asked for, kept with their sizes
+
+
+def catalogue(conf: Optional[Mapping[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
+    """What can be downloaded: Logos's own two, and the models someone found on huggingface.co (``found``)."""
+    found = (conf or {}).get("found")
+    return {**(found if isinstance(found, dict) else {}), **CATALOGUE}
+
+
+def add_found(found: Mapping[str, Any], file: str, picture: bool = True, path: Optional[Path] = None) -> str:
+    """Ask the PC for a model found on huggingface.co (gateway/model_browse.py ``files``): one of the project's model
+    files, with its picture part when it has one and ``picture`` is true. Its sizes are the ones Logos read from
+    huggingface.co itself; its settings start as those of the first model on the PC. Returns its id."""
+    from gateway import model_browse
+    conf = load(path)
+    if not conf.get("hash"):
+        raise ValueError("Link the PC first.")
+    m = next((x for x in found.get("models") or [] if x.get("file") == file), None)
+    if not m:
+        raise ValueError("That file is not in the project.")
+    if m.get("in_parts"):
+        raise ValueError("That model is split over several files, which the PC cannot fetch yet.")
+    mid = model_browse.model_id(str(found["repo"]), file)
+    pic = model_browse.picture_for(found) if picture else None
+    base = next(iter(conf.get("models") or []), None) or CATALOGUE["qwen/qwen4-35b-a3b"]["settings"]
+    settings = {k: base.get(k) for k in ("window", "parallel", "gpu_layers", "n_cpu_moe", "kv_cache", "thinking") if k in base}
+    entry = {"name": file[:-5], "note": f"{m.get('quant') or 'GGUF'}, from {found['repo']}.", "repo": str(found["repo"]),
+             "model": {"file": file, "size": int(m["size"])}, "settings": settings,
+             **({"mmproj": {"file": pic["file"], "size": int(pic["size"])}} if pic else {})}
+    clean({"id": mid, "model": DOWNLOAD_DIR + "\\" + file, **settings})          # the id and the path are ones Logos takes
+    kept = dict(conf.get("found") or {})
+    kept.pop(mid, None)
+    kept[mid] = entry
+    conf["found"] = dict(list(kept.items())[-MAX_FOUND:])
+    if mid not in (conf.get("downloads") or []):
+        conf["downloads"] = list(conf.get("downloads") or []) + [mid]
+    save(conf, path)
+    return mid
+
+
+def _wanted_files(ids: Any, cat: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     out = []
+    cat = CATALOGUE if cat is None else cat
     for mid in ids or []:
-        c = CATALOGUE.get(mid)
+        c = cat.get(mid)
         for part in ("model", "mmproj"):
             if c and c.get(part):
                 out.append({"repo": c["repo"], "file": c[part]["file"], "size": c[part]["size"]})
@@ -266,9 +307,9 @@ def _wanted_files(ids: Any) -> List[Dict[str, Any]]:
 
 def ask_download(model_id: str, path: Optional[Path] = None) -> None:
     """Ask the PC to fetch a model from the catalogue. Logos adds it to the models when the files are there."""
-    if model_id not in CATALOGUE:
-        raise ValueError("That model is not one Logos can ask the PC to download.")
     conf = load(path)
+    if model_id not in catalogue(conf):
+        raise ValueError("That model is not one Logos can ask the PC to download.")
     if not conf.get("hash"):
         raise ValueError("Link the PC first.")
     if model_id not in (conf.get("downloads") or []):
@@ -284,8 +325,9 @@ def cancel_download(model_id: str, path: Optional[Path] = None) -> None:
         save(conf, path)
 
 
-def _download_view(model_id: str, reported: Mapping[str, Any], paused_for: str = "") -> Dict[str, Any]:
-    c = CATALOGUE[model_id]
+def _download_view(model_id: str, reported: Mapping[str, Any], paused_for: str = "",
+                   cat: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    c = (CATALOGUE if cat is None else cat)[model_id]
     parts = [c[p] for p in ("model", "mmproj") if c.get(p)]
     got = sum(min(int((reported.get(f["file"]) or {}).get("got") or 0), f["size"]) for f in parts)
     states = [str((reported.get(f["file"]) or {}).get("state") or "") for f in parts]
@@ -520,7 +562,7 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
     # "watcher" is a version and a hash, never script text: the file itself is only ever the repo's, fetched
     # by the watcher from SCRIPT_PATHS and checked against this hash.
     return {"models": conf.get("models") or [], "revision": revision(conf), "restart": int(conf.get("restart") or 0),
-            "downloads": _wanted_files(conf.get("downloads")), "watcher": served,
+            "downloads": _wanted_files(conf.get("downloads"), catalogue(conf)), "watcher": served,
             # Watcher 5: process names that are games, or never one, besides its own rules, and "look now" (a count,
             # as restart). A watcher before 5 does not read these fields.
             "games": list(conf.get("games") or []), "not_games": list(conf.get("not_games") or []),
@@ -533,7 +575,7 @@ def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Opt
     the watcher downloads into and the catalogue's file names), never what the PC reported."""
     done = {d["file"] for d in report.get("downloads") or [] if d.get("state") == "done"}
     for mid in list(conf.get("downloads") or []):
-        c = CATALOGUE.get(mid)
+        c = catalogue(conf).get(mid)
         if c and not all(c[p]["file"] in done for p in ("model", "mmproj") if c.get(p)):
             continue
         if c and not any(m.get("id") == mid for m in conf.get("models") or []):
@@ -563,8 +605,9 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
             "files": seen.get("files") or [], "watcher": seen.get("watcher") or "",
             "watcher_served": served, "watcher_state": _watcher_state(seen, served, heard, now),
             "watcher_error": seen.get("update_error") or "",
-            "downloads": [_download_view(d, {x["file"]: x for x in seen.get("downloads") or []}, str(seen.get("paused_for") or ""))
-                          for d in conf.get("downloads") or [] if d in CATALOGUE],
+            "downloads": [_download_view(d, {x["file"]: x for x in seen.get("downloads") or []}, str(seen.get("paused_for") or ""),
+                                         catalogue(conf))
+                          for d in conf.get("downloads") or [] if d in catalogue(conf)],
             "games": list(conf.get("games") or []), "not_games": list(conf.get("not_games") or []),
             "running_now": seen.get("running_now") or [], "running_now_at": seen.get("running_now_at"),
             "running_games": seen.get("running_games") or [], "seen_games": seen.get("seen_games") or [],
@@ -667,6 +710,54 @@ async def handle_action(request: Any) -> Any:
     return web.json_response(out)
 
 
+def _models_here(path: Optional[Path]) -> List[int]:
+    """The sizes of the model files the PC's own list names, as the PC reported them: what is known to run there."""
+    conf, seen = load(path), load(seen_path(path))
+    named = {str(m.get("model") or "").lower() for m in conf.get("models") or []}
+    return sorted(int(f.get("size") or 0) for f in seen.get("files") or [] if str(f.get("path") or "").lower() in named)
+
+
+@rbac.require_admin("models", body=None)
+async def handle_find(request: Any) -> Any:
+    """GET /api/v2/models/pc/find?q=words — projects with GGUF files on huggingface.co, the most downloaded first;
+    ?repo=owner/name — that project's model files and picture parts, with ``here``: the sizes of the model files this
+    PC already runs (to judge what fits). Only the words typed go to huggingface.co."""
+    from aiohttp import web
+    from gateway import model_browse
+    repo, q = request.query.get("repo") or "", request.query.get("q") or ""
+    try:
+        if repo:
+            out = await asyncio.to_thread(model_browse.files, repo)
+            out["here"] = await asyncio.to_thread(_models_here, request.app["model_pc_path"])
+            return web.json_response(out)
+        return web.json_response({"results": await asyncio.to_thread(model_browse.search, q)})
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    except model_browse.Unreachable:
+        return web.json_response({"error": "huggingface.co did not answer just now."}, status=502)
+
+
+@rbac.require_admin("models", body=None)
+async def handle_find_download(request: Any) -> Any:
+    """POST /api/v2/models/pc/find {repo, file, picture?} — ask the PC to download that file of that project (and
+    its picture part). The sizes are read from huggingface.co here, never taken from the page."""
+    from aiohttp import web
+    from gateway import model_browse
+    try:
+        body = await request.json()
+        body = body if isinstance(body, dict) else {}
+        found = await asyncio.to_thread(model_browse.files, body.get("repo"))
+        mid = await asyncio.to_thread(add_found, found, str(body.get("file") or ""), body.get("picture") is not False,
+                                      request.app["model_pc_path"])
+    except ValueError as e:
+        return web.json_response({"error": str(e) or "That was not understood."}, status=400)
+    except model_browse.Unreachable:
+        return web.json_response({"error": "huggingface.co did not answer just now."}, status=502)
+    out = await asyncio.to_thread(view, request.app["model_pc_path"])
+    out["asked"] = mid
+    return web.json_response(out)
+
+
 # The two scripts the PC needs, served to it by its own Logos so setting a PC up is one pasted line (7 Dec).
 # They are the files in the public repo, with nothing of this household in them, so they need no token; the
 # token is in the pasted line and never in what is served.
@@ -705,4 +796,6 @@ def register(app: Any, path: Optional[Path] = None) -> None:
         app.router.add_get(script, handle_script)
     app.router.add_get("/api/v2/models/pc", handle_get)
     app.router.add_put("/api/v2/models/pc", require_csrf(handle_put))
+    app.router.add_get("/api/v2/models/pc/find", handle_find)
+    app.router.add_post("/api/v2/models/pc/find", require_csrf(handle_find_download))
     app.router.add_post("/api/v2/models/pc/{action}", require_csrf(handle_action))
