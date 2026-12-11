@@ -599,6 +599,9 @@ details.card summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .pc-form select { min-height: 40px; padding: 0 10px; border-radius: var(--r-small); border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; max-width: 100%; }
 .pc-where { display: grid; gap: 4px; }
 .pc-also { display: block; margin: 10px 0; }
+/* A newly linked PC (11 Dec): the wait for what it has, then the model that fits it best with its Download. */
+.m-pc .pc-first { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0 4px; }
+.m-pc .pc-first .when { flex: 1 1 220px; min-width: 0; }
 .pc-more { margin: 8px 0; }
 .pc-keep .st-info, .m-pc .card-title .st-info { vertical-align: middle; margin-left: 4px; }
 /* Model PC (7 Dec, later): each part has a header row, its buttons at the right; on a phone they wrap under it and

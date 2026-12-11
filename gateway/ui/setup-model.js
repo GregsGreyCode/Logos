@@ -4,10 +4,9 @@
 // question and see its answer and its speed. The same link, download and files as Models › Model PC (model-pc.js).
 import { h, api, getJSON, isAdmin } from './util.js';
 import { group, setRow, choice } from './setting.js';
-import { downloadWords, SYSTEMS, PASTE, firstOffer } from './model-pc.js';
+import { downloadWords, SYSTEMS, PASTE, firstOffer, ALSO } from './model-pc.js';
 
 const PATH = '/api/v2/models/pc';
-const gb = (n) => `${(Number(n || 0) / 2 ** 30).toFixed(0)} GB`;
 async function send(path, body) {
   const r = await api(path, { method: 'POST', body }).catch(() => null);
   return { ok: !!(r && r.ok), out: r ? await r.json().catch(() => ({})) : {} };
@@ -30,15 +29,25 @@ export function stages(v, system = 'windows') {
       : ['Linked', v.game ? `Paused while ${v.game} runs.` : 'It answers Logos.'];
   const model = !v.linked || !v.heard ? ['Not yet', 'After the PC is linked.']
     : dl ? [dl.state === 'done' ? 'Downloaded' : 'Downloading', `${dl.name}: ${downloadWords(dl)}`]
-      : !(v.models || []).length ? ['None yet', 'Pick one under Models › Model PC › Download a model.']
+      : !(v.models || []).length ? firstStage(v)
         : v.running ? ['Ready', `${v.models.length} on the PC.`] : ['Starting', 'The model server is starting.'];
   return { pc, model, ready: v.linked && v.heard && v.running && (v.models || []).length > 0 && !dl };
 }
 
+// No model yet (11 Dec): the first one waits for what the PC has, then the one that fits it best is offered (or, when
+// the PC does not say, the smallest); any other is under Models.
+const OTHERS = 'Others: Models › Model PC › Download a model.';
+function firstStage(v) {
+  const f = firstOffer(v);
+  if (!f) return ['None yet', 'Pick one under Models › Model PC › Download a model.'];
+  if (f.state === 'waiting') return ['Not yet', f.words || 'Waiting for the PC to say what it has…'];
+  return [f.model ? 'Choose one' : 'None yet', `${f.words} ${OTHERS}`];
+}
+
 export function modelStep({ alive, pc }) {
   let v = pc;
-  const first = firstOffer(v);
-  const also = first ? h('input', { type: 'checkbox', id: 'sm-also', checked: '' }) : null;
+  // (a PC with no model yet: the first one is chosen once the PC has said what it has, never here)
+  const also = !(v.models || []).length && !(v.downloads || []).length ? h('input', { type: 'checkbox', id: 'sm-also', checked: '' }) : null;
   // Windows or Linux: the line differs, and where it is pasted.
   let system = v.linked && v.os === 'linux' ? 'linux' : 'windows';
   const line = h('textarea', { class: 'pc-line sm-line', readonly: '', rows: 4, hidden: '', 'aria-label': PASTE[system].box });
@@ -49,11 +58,10 @@ export function modelStep({ alive, pc }) {
   } }, 'Copy');
   const get = h('button', { type: 'button', class: 'btn sm-get', onclick: async () => {
     get.disabled = true;
-    const r = await send(`${PATH}/link`, { url: location.origin, os: system });
+    const r = await send(`${PATH}/link`, { url: location.origin, os: system, first: !!(also && also.checked) });
     if (!r.ok || !r.out.line) { get.disabled = false; said.textContent = r.out.error || 'Could not get the setup command.'; return; }
     line.value = r.out.line; line.hidden = false; copy.hidden = false; get.hidden = true;
     systemRow.hidden = true;                    // the line made is for that system
-    if (also && also.checked) await send(`${PATH}/download`, { id: first.id });
     if (also) also.disabled = true;
     said.textContent = 'Copy it now: it is not shown again.';
     look();
@@ -67,7 +75,17 @@ export function modelStep({ alive, pc }) {
       paint();
     } }) });
   const pcRow = setRow({ title: 'The PC', short: '', cls: 'sm-pc' });
-  const modelRow = setRow({ title: 'The model', short: '', cls: 'sm-model' });
+  // The model offered first, once the PC has said what it has: asked for here.
+  let offered = null;
+  const fetchIt = h('button', { type: 'button', class: 'btn sm-first', hidden: '', onclick: async () => {
+    if (!offered) return;
+    fetchIt.disabled = true;
+    const r = await send(`${PATH}/download`, { id: offered.id });
+    fetchIt.disabled = false;
+    if (!r.ok) { said.textContent = r.out.error || 'Could not ask.'; return; }
+    if (r.out && r.out.linked != null) { v = r.out; paint(); }
+  } }, 'Download');
+  const modelRow = setRow({ title: 'The model', short: '', cls: 'sm-model', control: fetchIt });
   const answer = h('div', { class: 'sm-answer', role: 'status', hidden: '' });
   const ask = h('button', { type: 'button', class: 'btn sm-ask', disabled: '', onclick: async () => {
     ask.disabled = true; answer.hidden = false; answer.replaceChildren(h('span', { class: 'when' }, 'Asking…'));
@@ -90,6 +108,11 @@ export function modelStep({ alive, pc }) {
     word(pcRow, st.pc); word(modelRow, st.model);
     pcRow.dataset.state = st.pc[0]; modelRow.dataset.state = st.model[0];
     ask.disabled = !st.ready;
+    const f = v.linked && v.heard && !(v.downloads || []).length && !(v.models || []).length ? firstOffer(v) : null;
+    offered = (f && f.model) || null;
+    fetchIt.hidden = !offered;
+    if (offered) fetchIt.setAttribute('aria-label', `Download ${offered.name}`);
+    modelRow.dataset.first = f ? f.state : '';
     if (v.linked && v.heard) { get.hidden = true; systemRow.hidden = true; if (also) also.closest('label').hidden = true; }
   };
   async function look() {
@@ -103,7 +126,7 @@ export function modelStep({ alive, pc }) {
   setTimeout(look, 4000);
   return [group('', { label: 'The AI computer', cls: 'sm-group' },
     systemRow, linkRow,
-    also ? h('label', { class: 'sm-also when', for: 'sm-also' }, also, ` Also download ${first.name} (${gb(first.size)})`) : null,
+    also ? h('label', { class: 'sm-also when', for: 'sm-also' }, also, ALSO) : null,
     line, h('div', { class: 'sm-copy-row' }, copy, said),
     pcRow, modelRow, askRow, answer)];
 }

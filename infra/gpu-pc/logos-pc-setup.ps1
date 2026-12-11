@@ -12,7 +12,8 @@
 #      an administrator: in a PowerShell not opened as one, Windows asks at this point, and saying no leaves
 #      the rest working but Logos unable to reach the model. The watcher itself never runs as administrator.
 # Safe to run again: an existing config.yaml and the model files are never touched.
-# After it: add a model in Logos (Models > Model PC > Add a model). Model files (.gguf) are not downloaded here.
+# After it: Logos offers the model that fits this PC once the watcher has said what the PC has, and the watcher
+# downloads what Logos asks for. Model files (.gguf) are not downloaded here.
 param(
     [Parameter(Mandatory = $true)][string]$Url,
     [Parameter(Mandatory = $true)][string]$Token,
@@ -141,4 +142,4 @@ if (Get-NetFirewallRule -DisplayName $Rule -ErrorAction SilentlyContinue) {
 
 Write-Host ''
 Write-Host 'Done. In Logos, Models > Model PC should say it has heard from this PC within 10 seconds.'
-Write-Host 'Next: put a model file (.gguf) on this PC, then Add a model there.'
+Write-Host 'Next, in Logos: it offers the model that fits this PC, and this PC downloads it. (Or put a .gguf file here and Add a model there.)'

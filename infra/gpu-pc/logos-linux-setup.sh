@@ -13,7 +13,8 @@
 #   4. where a firewall is on (ufw or firewalld), lets the local network reach the model server on port 8080.
 #      This is the only step that uses sudo, and it says so first. No firewall on: nothing is changed.
 # Safe to run again: an existing config.yaml and the model files are never touched.
-# After it: add a model in Logos (Models > Model PC). Model files (.gguf) are not downloaded here.
+# After it: Logos offers the model that fits this computer once the watcher has said what it has, and the watcher
+# downloads what Logos asks for. Model files (.gguf) are not downloaded here.
 #
 # Which llama.cpp build:
 #   an NVIDIA card with a working driver (nvidia-smi answers)   CUDA 13 for driver 580 or newer, CUDA 12 for

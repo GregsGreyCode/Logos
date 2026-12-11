@@ -21,6 +21,9 @@ on the PC and no model is loaded to find out: it is sizes, and so an estimate (d
 
     memory that can be spared = system memory - the larger of 4 GiB and a quarter of it
 
+The first model of a newly linked PC (11 Dec, ``first_offer``): nothing is offered until the PC has said what it has;
+then the entry of the shelf that fits it best; and when it has not said after FIRST_WAIT seconds, the smallest.
+
 Pure functions, no I/O: tests/unit/test_model_fit.py.
 """
 from __future__ import annotations
@@ -146,6 +149,36 @@ def sort_key(fit: Mapping[str, Any], declared: int = 0) -> tuple:
     least of it there first), then the rest in the order they were declared, and what is too large last."""
     code, need = fit.get("code"), int(fit.get("needed") or 0)
     return (rank(fit), -need if code == "gpu" else need if code in ("split", "cpu", "large") else 0, declared)
+
+
+# The first model of a newly linked PC (11 Dec, the owner: other households have smaller and better cards than his, so
+# the first model offered is the one for the PC that was linked, never the first of the list).
+FIRST_WAIT = 90                        # seconds after the PC's first call before Logos stops waiting for what it has
+RATED = ("gpu", "split", "cpu", "large")    # ratings worked out from what the PC has, not guessed
+
+
+def first_offer(shelf: Iterable[Mapping[str, Any]], reported: bool, waited: Optional[float]) -> Dict[str, Any]:
+    """Which model of the shelf to offer a newly linked PC first: {state, id}. ``shelf``: its rows ({id, size, fit,
+    have}), in the order kept; ``reported``: the PC has said what it has; ``waited``: seconds since its first call,
+    None when it has not called.
+
+    waiting    it has not said yet: nothing is offered (id None)
+    ready      it has: the row that fits best (on the card, the largest; else the least of it on the processor),
+               among those its disk has room for
+    none       it has, and no row fits it
+    fallback   it has not said after FIRST_WAIT seconds, or not the figure the answer hangs on (a card whose memory
+               is not known): the smallest row, never the first of the list"""
+    rows = [r for r in shelf if not r.get("have")]
+    code = lambda r: (r.get("fit") or {}).get("code")
+    if any(code(r) in RATED for r in rows):
+        order = {r["id"]: i for i, r in enumerate(rows)}
+        fits = sorted((r for r in rows if code(r) in ("gpu", "split", "cpu") and not r["fit"].get("no_room")),
+                      key=lambda r: sort_key(r["fit"], order[r["id"]]))
+        return {"state": "ready", "id": fits[0]["id"]} if fits else {"state": "none", "id": None}
+    if not reported and (waited is None or waited < FIRST_WAIT):
+        return {"state": "waiting", "id": None}
+    smallest = min(rows, key=lambda r: int(r.get("size") or 0), default=None)
+    return {"state": "fallback", "id": smallest["id"] if smallest else None}
 
 
 _BITS = re.compile(r"Q(\d)", re.I)

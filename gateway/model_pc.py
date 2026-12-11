@@ -32,6 +32,10 @@ changed or restarted from Logos (Models page, or ``scripts/logos-models pc``) an
   set-up script; both speak the same call. Which one a PC is: what its watcher says (a Linux watcher's version
   starts with ``linux.``), and before its first call the choice made when the line was asked for (``os``). The
   version and hash in the answer, the paths Logos builds and the line to paste all follow from that (``pc_os``).
+- **The first model waits for what the machine has** (11 Dec). A newly linked PC is offered no model, and none is
+  asked for, until its watcher has said what it has; then the one of the shelf that fits it best (``first_offer``).
+  When the link was made with "also download", that one is asked for in the call that brought the report
+  (``_first_download``). A PC that has not said after ``model_fit.FIRST_WAIT`` seconds is offered the smallest.
 """
 from __future__ import annotations
 
@@ -607,15 +611,24 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def new_token(path: Optional[Path] = None, os_name: Optional[str] = None) -> str:
+def new_token(path: Optional[Path] = None, os_name: Optional[str] = None, first: bool = False) -> str:
     """Link the PC (or link it again): a new token, returned once. Only its hash is kept. ``os_name`` ('windows' or
     'linux') is what the line was asked for: what the PC is taken to be until its watcher has called. With one
-    given, what the PC before reported is forgotten, since it may be another computer."""
+    given, what the PC before reported is forgotten, since it may be another computer. What the machine has is
+    forgotten with every new token (the watcher says it again in its first call), so the first model is never
+    chosen for the computer linked before. ``first``: also download the model that fits the PC best, once it has
+    said what it has (``_first_download``)."""
     if os_name is not None and os_name not in OS:
         raise ValueError("Windows or Linux.")
     conf = load(path)
     token = secrets.token_urlsafe(32)
     conf.update(hash=_hash(token), since=int(time.time()))
+    conf.pop("first", None)
+    if first:
+        conf["first"] = True
+    seen = load(seen_path(path))
+    if any(k in seen for k in ("hardware", "hardware_at", "first_at")):
+        save({k: v for k, v in seen.items() if k not in ("hardware", "hardware_at", "first_at")}, seen_path(path))
     if os_name:
         if os_name != pc_os(conf, load(seen_path(path))):
             try:
@@ -629,7 +642,7 @@ def new_token(path: Optional[Path] = None, os_name: Optional[str] = None) -> str
 
 def unlink(path: Optional[Path] = None) -> None:
     conf = load(path)
-    for k in ("hash", "since"):
+    for k in ("hash", "since", "first"):
         conf.pop(k, None)
     save(conf, path)
     try:
@@ -695,6 +708,9 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
         report["hardware"] = model_fit.hardware(prev.get("hardware"))
         if report["hardware"] is not None and isinstance(prev.get("hardware_at"), int):
             report["hardware_at"] = prev["hardware_at"]
+    # Its first call since it was linked: what the wait for what it has is counted from (``first_offer``).
+    since = conf.get("since") if isinstance(conf.get("since"), int) else 0
+    report["first_at"] = prev["first_at"] if isinstance(prev.get("first_at"), int) and since <= prev["first_at"] <= report["at"] else report["at"]
     # What runs on the PC now, when the watcher looked this time (watcher 5); otherwise what it saw last.
     # Watcher 7 adds which programs it counts as games at that moment (running_games, same rules as the game it pauses for).
     looked = isinstance(body, Mapping) and "running_now" in body
@@ -713,6 +729,8 @@ def sync(body: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
     report["seen_games"] = _seen_games(prev.get("seen_games"), counted, list(conf.get("games") or []), report["at"])
     save(report, seen_path(path))   # its own file: a call never writes over a change
     conf = _finish_downloads(conf, report, path)
+    if conf.get("first"):
+        conf = _first_download(conf, report, path)
     # "watcher" is a version and a hash, never script text: the file itself is only ever the repo's, fetched
     # by the watcher from SCRIPT_PATHS and checked against this hash.
     return {"models": conf.get("models") or [], "revision": revision(conf), "restart": int(conf.get("restart") or 0),
@@ -750,6 +768,34 @@ def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Opt
     return conf
 
 
+def first_offer(conf: Mapping[str, Any], seen: Mapping[str, Any], now: float) -> Optional[Dict[str, Any]]:
+    """The first model of a newly linked PC: None once it has a model or one is asked for (or it is not linked), else
+    {state, id, wanted} (``model_fit.first_offer``): 'waiting' until the PC has said what it has, then 'ready' with
+    the shelf's best fit for it; 'fallback' with the smallest when it has not said FIRST_WAIT seconds after its first
+    call since it was linked. ``wanted``: the link asked for that model to be downloaded too."""
+    if not conf.get("hash") or conf.get("models") or conf.get("downloads"):
+        return None
+    first_at, since = seen.get("first_at"), conf.get("since") if isinstance(conf.get("since"), int) else 0
+    waited = now - first_at if isinstance(first_at, int) and first_at >= since else None
+    out = model_fit.first_offer(shelf(conf, seen), model_fit.hardware(seen.get("hardware")) is not None, waited)
+    return {**out, "wanted": bool(conf.get("first"))}
+
+
+def _first_download(conf: Dict[str, Any], report: Mapping[str, Any], path: Optional[Path]) -> Dict[str, Any]:
+    """The link asked for the first model to be downloaded too: once the PC has said what it has, the one that fits
+    it best is asked for (in the answer to this same call). Never before, and never a guess: a PC that does not
+    say is offered the smallest on the page, and the person chooses. Asked once: choosing a model ends it."""
+    offer = first_offer(conf, report, report["at"])
+    if offer and offer["state"] in ("waiting", "fallback"):
+        return conf
+    conf = load(path)
+    conf.pop("first", None)
+    if offer and offer["state"] == "ready" and not conf.get("models") and not conf.get("downloads"):
+        conf["downloads"] = [offer["id"]]
+    save(conf, path)
+    return conf
+
+
 def _here(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> List[int]:
     """The sizes of the model files the PC's own list names, as the PC reported them: what is known to run there."""
     named = {str(m.get("model") or "").lower() for m in conf.get("models") or []}
@@ -777,14 +823,17 @@ def settings_for(c: Mapping[str, Any], hw: Optional[Mapping[str, Any]]) -> Dict[
     """The settings a downloaded model is added with on this PC: the catalogue's, except for a dense model (one
     with ``layers``) that fits the card only in part. That one gets as many of its layers on the card as the card
     has room for beside the window and the picture part, so "partly on the processor" is how it is loaded and not
-    an overflow. A mixture of experts keeps the catalogue's own split (``n_cpu_moe``)."""
+    an overflow. A mixture of experts keeps the catalogue's own split (``n_cpu_moe``), except on a card that has
+    room for all of it (11 Dec: a 32 or 48 GB card): there none of its experts stay on the processor."""
     s = dict(c.get("settings") or {})
     layers, size = c.get("layers"), int(c["model"]["size"])
-    if not layers or s.get("n_cpu_moe") is not None:
-        return s
     picture = int(c["mmproj"]["size"]) if c.get("mmproj") else 0
     fit = model_fit.rate(size, picture, int(s.get("window") or 0), hw, kv_cache=str(s.get("kv_cache") or "q8_0"), kv=c.get("kv"))
-    if fit["code"] == "split":
+    if s.get("n_cpu_moe") is not None:
+        if fit["code"] == "gpu":
+            s["n_cpu_moe"] = None
+        return s
+    if layers and fit["code"] == "split":
         room = model_fit.card_memory(hw) - (fit["needed"] - size)
         s["gpu_layers"] = max(0, min(int(layers), int(layers * room / size)))
     return s
@@ -858,6 +907,8 @@ def view(path: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, 
             "hardware": model_fit.hardware(seen.get("hardware")), "hardware_at": seen.get("hardware_at"),
             "facts": model_facts(conf, seen),
             "catalogue": shelf(conf, seen),
+            # The first model of a newly linked PC (11 Dec): waits for what the PC has, then the best fit.
+            "first": first_offer(conf, seen, now),
             "choices": {"thinking": list(THINKING), "kv_cache": list(KV_CACHE)}}
 
 
@@ -908,7 +959,7 @@ async def handle_action(request: Any) -> Any:
     add or remove a game by process name ({name, list: games|not_games}), or ask what runs now (look)."""
     from aiohttp import web
     path, action = request.app["model_pc_path"], request.match_info["action"]
-    token, url, os_name = None, "", None
+    token, url, os_name, first = None, "", None, False
     if action == "link":                 # the address the PC reaches Logos at, checked before the old token is dropped
         try:
             body = await request.json() if request.can_read_body else {}
@@ -916,6 +967,7 @@ async def handle_action(request: Any) -> Any:
             body = {}
         body = body if isinstance(body, dict) else {}
         url = str(body.get("url") or "")
+        first = body.get("first") is True    # also download the model that fits the PC best, once it has said what it has
         os_name = body.get("os")         # "windows" (also when not said, as before 11 Dec) or "linux"
         if os_name is not None and os_name not in OS:
             return web.json_response({"error": "Windows or Linux."}, status=400)
@@ -944,7 +996,7 @@ async def handle_action(request: Any) -> Any:
     elif action == "restart":
         await asyncio.to_thread(ask_restart, path)
     elif action == "link":
-        token = await asyncio.to_thread(new_token, path, os_name)    # shown now, never again
+        token = await asyncio.to_thread(new_token, path, os_name, first)    # shown now, never again
     elif action == "unlink":
         await asyncio.to_thread(unlink, path)
     else:

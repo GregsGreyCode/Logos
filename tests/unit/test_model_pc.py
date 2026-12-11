@@ -708,6 +708,14 @@ def test_the_link_gives_the_line_for_the_system_chosen_and_remembers_it(tmp_path
             assert (await (await c.get("/api/v2/models/pc")).json())["os"] == "linux"
             r = await (await c.post("/api/v2/models/pc/link", json={"url": url, "os": "windows"}, headers=h)).json()
             assert r["line"] == model_pc.setup_line(url, r["token"]) and r["os"] == "windows"
+            # 11 Dec: "also download" is kept with the link and nothing is asked for yet; only a plain true counts.
+            assert r["first"] == {"state": "waiting", "id": None, "wanted": False} and r["downloads"] == []
+            r = await (await c.post("/api/v2/models/pc/link", json={"url": url, "os": "windows", "first": "yes"}, headers=h)).json()
+            assert r["first"]["wanted"] is False
+            r = await (await c.post("/api/v2/models/pc/link", json={"url": url, "os": "windows", "first": True}, headers=h)).json()
+            assert r["first"] == {"state": "waiting", "id": None, "wanted": True} and r["downloads"] == []
+            want = await (await c.post(model_pc.SYNC_PATH, json={"watcher": "8", "hardware": card(8, 16)}, headers={"Authorization": f"Bearer {r['token']}"})).json()
+            assert [d["file"] for d in want["downloads"]][0] == "Qwen3.5-4B-Q6_K.gguf"
     asyncio.run(flow())
 
 
@@ -1001,3 +1009,134 @@ def test_a_dense_model_that_fits_in_part_gets_that_share_of_its_layers_on_the_ca
     moe = model_pc.CATALOGUE["qwen/qwen3.6-35b-a3b-q4"]
     assert model_pc.settings_for(moe, card(16)) == moe["settings"]                       # experts keep the split they were given
     assert c["settings"]["gpu_layers"] == 99                                             # and the shelf itself is not changed
+
+
+# ── the first model of a newly linked PC waits for what the PC has (11 Dec) ──
+
+def test_a_newly_linked_pc_is_offered_nothing_until_it_has_said_what_it_has(tmp_path):
+    from gateway import model_fit
+    p = tmp_path / "model-pc.json"
+    assert model_pc.view(p)["first"] is None                                           # not linked: nothing to say
+    model_pc.new_token(p, "windows", True)                                             # "also download" was ticked
+    v = model_pc.view(p)
+    assert v["first"] == {"state": "waiting", "id": None, "wanted": True} and v["downloads"] == []
+    # The PC calls, without saying what it has (its reading failed, or an older watcher): nothing is asked for.
+    want = model_pc.sync({"watcher": "8"}, p)
+    assert want["downloads"] == [] and want["need_hardware"] is True
+    at = model_pc.load(model_pc.seen_path(p))["first_at"]
+    assert model_pc.view(p, now=at + 10)["first"] == {"state": "waiting", "id": None, "wanted": True}
+    model_pc.sync({"watcher": "8"}, p)
+    assert model_pc.load(model_pc.seen_path(p))["first_at"] == at                      # counted from its first call
+    # It says what it has: the best fit for that card is asked for in the same answer, and only then.
+    want = model_pc.sync({"watcher": "8", "hardware": card(16)}, p)
+    assert [d["file"] for d in want["downloads"]][0] == model_pc.CATALOGUE["qwen/qwen3.5-9b-q6"]["model"]["file"]
+    v = model_pc.view(p)
+    assert v["first"] is None and [d["id"] for d in v["downloads"]] == ["qwen/qwen3.5-9b-q6"]     # no longer a first run
+    assert "first" not in model_pc.load(p)                                             # asked once
+    model_pc.cancel_download("qwen/qwen3.5-9b-q6", p)
+    model_pc.sync({"watcher": "8"}, p)
+    assert model_pc.view(p)["downloads"] == [] and model_pc.view(p)["first"]["state"] == "ready"   # stopped: offered, not asked for again
+
+
+def test_without_also_download_the_best_fit_is_offered_and_not_asked_for(tmp_path):
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p, "linux")
+    want = model_pc.sync({"watcher": "linux.2", "hardware": card(12, 32), "models_dir": "/home/alex/llama/models"}, p)
+    assert want["downloads"] == []
+    assert model_pc.view(p)["first"] == {"state": "ready", "id": "qwen/qwen3.5-9b", "wanted": False}
+    model_pc.ask_download("qwen/qwen3.5-4b", p)                                        # the person chose another
+    assert model_pc.view(p)["first"] is None
+
+
+def test_a_pc_that_does_not_say_what_it_has_is_offered_the_smallest_after_the_wait(tmp_path):
+    from gateway import model_fit
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p, "windows", True)
+    model_pc.sync({"watcher": "7"}, p)
+    at = model_pc.load(model_pc.seen_path(p))["first_at"]
+    assert model_pc.view(p, now=at + model_fit.FIRST_WAIT - 1)["first"]["state"] == "waiting"
+    v = model_pc.view(p, now=at + model_fit.FIRST_WAIT)
+    smallest = min(model_pc.CATALOGUE, key=lambda k: model_pc.CATALOGUE[k]["model"]["size"])
+    assert v["first"] == {"state": "fallback", "id": smallest, "wanted": True} and smallest == "qwen/qwen3.5-4b"
+    assert v["catalogue"][0]["id"] == "qwen/qwen4-35b-a3b"                             # the chooser's own order is as it was
+    # A call after the wait asks for nothing by itself: Logos does not guess; the person chooses on the page.
+    seen = model_pc.load(model_pc.seen_path(p))
+    model_pc.save({**seen, "first_at": at - 500}, model_pc.seen_path(p))
+    model_pc.save({**model_pc.load(p), "since": at - 600}, p)
+    assert model_pc.sync({"watcher": "7"}, p)["downloads"] == [] and model_pc.load(p)["first"] is True
+    assert model_pc.view(p)["first"]["state"] == "fallback"
+    # The watcher updated itself and says what it has after all: the best fit is asked for, as was wanted.
+    want = model_pc.sync({"watcher": "8", "hardware": card(24)}, p)
+    assert model_pc.view(p)["downloads"][0]["id"] == "qwen/qwen3.8-27b" and len(want["downloads"]) == 2
+    # A report without the figure the answer hangs on (a card whose memory is not known): the smallest, at once.
+    q = tmp_path / "q.json"
+    model_pc.new_token(q, "windows", True)
+    want = model_pc.sync({"watcher": "8", "hardware": {"gpus": [{"name": "Example Graphics"}], "memory": 32 * G}}, q)
+    assert want["downloads"] == [] and model_pc.view(q)["first"] == {"state": "fallback", "id": "qwen/qwen3.5-4b", "wanted": True}
+    # A PC nothing on the shelf fits: none is offered or asked for.
+    r = tmp_path / "r.json"
+    model_pc.new_token(r, "windows", True)
+    assert model_pc.sync({"watcher": "8", "hardware": card(0, 8)}, r)["downloads"] == []
+    assert model_pc.view(r)["first"] == {"state": "none", "id": None, "wanted": False}
+
+
+@pytest.mark.parametrize("gb, memory, want, on_card", [
+    (0, 16, "qwen/qwen3.5-4b", False),             # no card: the smallest, on the processor
+    (0, 64, "qwen/qwen3.5-4b", False),             # however much memory: a processor is slow, so still the smallest
+    (8, 16, "qwen/qwen3.5-4b-q6", True),
+    (12, 32, "qwen/qwen3.5-9b", True),
+    (16, 32, "qwen/qwen3.5-9b-q6", True),
+    (24, 64, "qwen/qwen3.8-27b", True),
+    (32, 64, "qwen/qwen3.6-35b-a3b-q4", True),     # a better card: the 35B whole on the card with its full window
+    (48, 64, "qwen/qwen4-35b-a3b", True),          # and the largest file of the shelf, whole on a 48 GB card
+])
+def test_the_first_model_is_the_best_fit_for_the_card(tmp_path, gb, memory, want, on_card):
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p, "windows", True)
+    model_pc.sync({"watcher": "8", "hardware": card(gb, memory)}, p)
+    v = model_pc.view(p)
+    assert [d["id"] for d in v["downloads"]] == [want]
+    row = next(c for c in v["catalogue"] if c["id"] == want)
+    assert row["fit"]["code"] == ("gpu" if on_card else "cpu")
+    if gb:                                                                              # nothing that fits the card whole is larger
+        assert all(c["fit"]["needed"] <= row["fit"]["needed"] for c in v["catalogue"] if c["fit"]["code"] == "gpu")
+
+
+def test_two_cards_are_rated_by_the_larger_one(tmp_path):
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p, "windows", True)
+    two = {**card(24), "gpus": [{"name": "Example card", "memory": 24 * G}, {"name": "Example card", "memory": 12 * G}]}
+    model_pc.sync({"watcher": "8", "hardware": two}, p)
+    assert [d["id"] for d in model_pc.view(p)["downloads"]] == ["qwen/qwen3.8-27b"]
+
+
+def test_a_mixture_of_experts_that_fits_the_card_whole_keeps_no_experts_on_the_processor():
+    moe = model_pc.CATALOGUE["qwen/qwen3.6-35b-a3b-q4"]
+    assert moe["settings"]["n_cpu_moe"] == 25
+    assert model_pc.settings_for(moe, card(24)) == moe["settings"]                      # partly on the processor: its own split
+    assert model_pc.settings_for(moe, card(32)) == {**moe["settings"], "n_cpu_moe": None}
+    big = model_pc.CATALOGUE["qwen/qwen4-35b-a3b"]
+    assert model_pc.settings_for(big, card(32))["n_cpu_moe"] == 25 and model_pc.settings_for(big, card(48))["n_cpu_moe"] is None
+    assert model_pc.settings_for(moe, None) == moe["settings"] and moe["settings"]["n_cpu_moe"] == 25   # not known: as kept
+
+
+def test_a_new_token_forgets_what_the_machine_had(tmp_path):
+    """Set up again may be another computer: the first model is never chosen for the one linked before."""
+    p = tmp_path / "model-pc.json"
+    model_pc.new_token(p)
+    model_pc.sync({"watcher": "8", "hardware": card(48)}, p)
+    assert model_pc.view(p)["first"]["id"] == "qwen/qwen4-35b-a3b"
+    model_pc.new_token(p, None, True)
+    v = model_pc.view(p)
+    assert v["hardware"] is None and v["first"] == {"state": "waiting", "id": None, "wanted": True}
+    assert model_pc.sync({"watcher": "8"}, p)["need_hardware"] is True                 # the watcher says it again
+    model_pc.unlink(p)
+    assert "first" not in model_pc.load(p) and model_pc.view(p)["first"] is None
+
+
+def test_neither_set_up_script_fetches_a_model():
+    """The model is chosen by Logos once the PC has said what it has: the set-up scripts download none."""
+    for name in ("logos-pc-setup.ps1", "logos-linux-setup.sh"):
+        text = (REPO / "infra/gpu-pc" / name).read_text()
+        assert "huggingface" not in text.lower() and "Model files (.gguf) are not downloaded here" in text, name
+        assert not re.search(r"\.gguf['\"]?\s*(-OutFile|-o )|resolve/main", text), name

@@ -31,22 +31,35 @@ async function open(viewport, pc) {
   await page.goto(`${BASE}/#/home`);
   return { page, errs, sent, ctx };
 }
-const CAT = [{ id: 'example/model-c', name: 'Model C', note: 'For a graphics card with 16 GB.', size: 37 * 2 ** 30, have: false }];
-const none = { linked: false, heard: false, running: false, models: [], downloads: [], catalogue: CAT, game: '' };
+// The models on offer, in the order kept (the largest first, as the real list), and the first model of a newly linked
+// PC as Logos says it (gateway/model_pc.py first_offer).
+const CAT = [{ id: 'example/model-c', name: 'Model C', note: 'For a graphics card with 16 GB.', size: 37 * 2 ** 30, have: false },
+  { id: 'example/model-m', name: 'Model M', note: 'For a graphics card with 16 GB.', size: 9 * 2 ** 30, have: false },
+  { id: 'example/model-s', name: 'Model S', note: 'For a small PC.', size: 5 * 2 ** 30, have: false }];
+const none = { linked: false, heard: false, running: false, models: [], downloads: [], catalogue: CAT, game: '', first: null };
+const first = (state, id = null, wanted = false) => ({ state, id, wanted });
 
 for (const [n, viewport] of [['phone', { width: 412, height: 915 }], ['desktop', { width: 1440, height: 900 }]]) {
   const pc = { v: { ...none }, answers: false };
   const { page, errs, sent, ctx } = await open(viewport, pc);
   await page.waitForSelector('.setup-next'); await page.locator('.setup-next').click();
-  ok(await until(() => /#\/setup\/model$/.test(page.url())) && /The AI computer/.test(await page.locator('.setup-title').innerText()), `${n}: with no model, the step after Welcome is The AI computer`);
+  ok(await until(async () => /#\/setup\/model$/.test(page.url()) && /The AI computer/.test(await page.locator('.setup-title').innerText())), `${n}: with no model, the step after Welcome is The AI computer`);
   const g = page.locator('.setup-model');
   ok(/Not linked\./.test(await g.locator('.sm-pc').innerText()) && /Not yet\./.test(await g.locator('.sm-model').innerText()) && await g.locator('.sm-ask').isDisabled(), `${n}: nothing linked: the PC and the model say so, and Ask waits`);
   await g.locator('.sm-get').click();
   ok(await until(() => g.locator('.sm-line').isVisible()) && /setup\.ps1/.test(await g.locator('.sm-line').inputValue()) && await g.locator('.sm-copy').isVisible(), `${n}: Get the line shows the one line, with Copy`);
   ok(sent.some(([w, b]) => w === 'link' && b.os === 'windows') && await g.locator('.sm-system').isHidden(), `${n}: Windows unless Linux is chosen, and the choice goes once the line is made`);
-  ok(sent.some(([w, b]) => w === 'link' && /^http/.test(b.url)) && sent.some(([w, b]) => w === 'download' && b.id === 'example/model-c'), `${n}: and asks for the first model to be downloaded too`);
+  // 11 Dec: the first model waits for what the PC has. No model is named or asked for at linking; Logos is told to
+  // fetch the one that fits once the PC has said.
+  ok(/Also download the model that fits this PC best/.test(await g.innerText()) && !/Model C/.test(await g.innerText()), `${n}: the line comes with "also download the model that fits this PC best", naming none`);
+  ok(sent.some(([w, b]) => w === 'link' && /^http/.test(b.url) && b.first === true) && !sent.some(([w]) => w === 'download'), `${n}: Logos is told so, and no download is asked for before the PC has said what it has`);
+  pc.v = { ...none, linked: true, heard: true, seen_at: Date.now() / 1000, first: first('waiting', null, true) };
+  ok(await until(async () => /Not yet\. Waiting for the PC to say what it has…/.test(await g.locator('.sm-model').innerText()), 9000) && await g.locator('.sm-first').isHidden() && !/Model [CMS]/.test(await g.innerText()),
+    `${n}: the PC is linked and has not said what it has: the model waits, and none is offered`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll while it waits`);
+  await page.screenshot({ path: `${OUT}/setup-model-waiting-${n}.png` });
   pc.v = { ...none, linked: true, heard: true, downloads: [{ id: 'example/model-c', name: 'Model C', got: 9 * 2 ** 30, size: 37 * 2 ** 30, state: 'downloading' }] };
-  ok(await until(async () => /Linked\./.test(await g.locator('.sm-pc').innerText()), 9000) && /Downloading\. Model C: Downloading: 9\.0 of 37\.0 GB/.test(await g.locator('.sm-model').innerText()), `${n}: the PC appears by itself, and the download says how far it is (${(await g.locator('.sm-model').innerText()).replace(/\s+/g, ' ')})`);
+  ok(/Linked\./.test(await g.locator('.sm-pc').innerText()) && await until(async () => /Downloading\. Model C: Downloading: 9\.0 of 37\.0 GB/.test(await g.locator('.sm-model').innerText()), 9000), `${n}: the PC appears by itself, and the download Logos asked for says how far it is (${(await g.locator('.sm-model').innerText()).replace(/\s+/g, ' ')})`);
   ok(await g.locator('.sm-ask').isDisabled(), `${n}: Ask still waits for the model`);
   pc.v = { ...none, linked: true, heard: true, running: true, models: [{ id: 'example/model-c' }] }; pc.answers = true;
   ok(await until(async () => /Ready\./.test(await g.locator('.sm-model').innerText()), 9000) && await g.locator('.sm-ask').isEnabled(), `${n}: the model is ready, and can be asked`);
@@ -54,6 +67,40 @@ for (const [n, viewport] of [['phone', { width: 412, height: 915 }], ['desktop',
   ok(await until(async () => /Hello, everyone at home\./.test(await g.locator('.sm-answer').innerText())) && /3\.4 s · 41 tokens a second/.test(await g.locator('.sm-speed').innerText()), `${n}: one real question: its answer, and its speed`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/setup-model-${n}.png` });
+  ok(!errs.length, `${n}: no page errors ${errs.join(' | ')}`);
+  await ctx.close();
+}
+// Without "also download" (11 Dec): once the PC has said what it has, the model that fits it best is offered with its
+// Download; a PC that does not say is offered the smallest; one nothing fits says so. Never the first of the list.
+for (const [n, viewport] of [['phone', { width: 412, height: 915 }], ['desktop', { width: 1440, height: 900 }]]) {
+  const pc = { v: { ...none }, answers: false };
+  const { page, errs, sent, ctx } = await open(viewport, pc);
+  await page.waitForSelector('.setup-next'); await page.locator('.setup-next').click();
+  const g = page.locator('.setup-model'); await g.waitFor();
+  await g.locator('#sm-also').uncheck();
+  await g.locator('.sm-get').click();
+  ok(await until(() => g.locator('.sm-line').isVisible()) && sent.some(([w, b]) => w === 'link' && b.first === false), `${n}: unticked, Logos is not told to fetch a model`);
+  const live = { ...none, linked: true, heard: true, seen_at: Date.now() / 1000 };
+  pc.v = { ...live, first: first('waiting') };
+  ok(await until(async () => /Waiting for the PC to say what it has…/.test(await g.locator('.sm-model').innerText()), 9000) && await g.locator('.sm-first').isHidden(), `${n}: it waits for what the PC has`);
+  pc.v = { ...live, first: first('ready', 'example/model-m') };
+  ok(await until(async () => /Choose one\. Model M \(9\.0 GB\) fits this PC best\./.test(await g.locator('.sm-model').innerText()), 9000) && await g.getByRole('button', { name: 'Download Model M' }).isVisible()
+    && !/Model C/.test(await g.innerText()), `${n}: then the model that fits this PC best is offered with its Download, not the largest (${(await g.locator('.sm-model').innerText()).replace(/\s+/g, ' ')})`);
+  ok(/Others: Models › Model PC › Download a model\./.test(await g.locator('.sm-model').innerText()) && await g.locator('.sm-ask').isDisabled(), `${n}: with where the others are, and Ask still waiting`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the offer`);
+  await page.screenshot({ path: `${OUT}/setup-model-offer-${n}.png` });
+  pc.v = { ...live, first: first('fallback', 'example/model-s') };
+  ok(await until(async () => /Choose one\. The PC has not said what it has\. Model S \(5\.0 GB\) is the smallest\./.test(await g.locator('.sm-model').innerText()), 9000) && await g.getByRole('button', { name: 'Download Model S' }).isVisible(),
+    `${n}: a PC that does not say what it has: the smallest is offered, and said to be that`);
+  await page.screenshot({ path: `${OUT}/setup-model-fallback-${n}.png` });
+  pc.v = { ...live, first: first('none') };
+  ok(await until(async () => /None yet\. No suggested model fits this PC\./.test(await g.locator('.sm-model').innerText()), 9000) && await g.locator('.sm-first').isHidden(), `${n}: a PC nothing suggested fits says so, and offers none`);
+  pc.v = { ...live, first: first('ready', 'example/model-m') };
+  await until(() => g.locator('.sm-first').isVisible(), 9000);
+  const dl = { ...live, first: null, downloads: [{ id: 'example/model-m', name: 'Model M', got: 0, size: 9 * 2 ** 30, state: 'asked' }] };
+  await g.locator('.sm-first').click(); pc.v = dl;
+  ok(await until(async () => /Downloading\. Model M: Asked/.test(await g.locator('.sm-model').innerText()), 9000) && sent.some(([w, b]) => w === 'download' && b.id === 'example/model-m') && await g.locator('.sm-first').isHidden(),
+    `${n}: Download asks the PC for that model, and the row follows it`);
   ok(!errs.length, `${n}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }

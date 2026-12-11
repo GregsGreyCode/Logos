@@ -228,10 +228,11 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await page.getByRole('button', { name: 'Add a model' }).count() === 0, `${n}: nothing to add before linking`);
   await page.getByRole('button', { name: 'Set up the PC' }).click();
   await sheet.waitFor();
-  ok(/Also download Model C \(37\.0 GB\) and add it/.test(await sheet.innerText()) && await sheet.locator('#pc-also').isChecked(), `${n}: linking offers to download a model too`);
+  // 11 Dec: no model is named before the PC has said what it has (it named the first of the list, the largest).
+  ok(/Also download the model that fits this PC best/.test(await sheet.innerText()) && !/Model C|GB\)/.test(await sheet.innerText()) && await sheet.locator('#pc-also').isChecked(), `${n}: linking offers to download the model that fits the PC, and names none yet`);
   await sheet.getByRole('button', { name: 'Get setup command' }).click(); await page.waitForTimeout(400);
   ok(await page.locator('.ask-panel', { hasText: 'Get a new setup command?' }).count() === 0, `${n}: a first set-up asks nothing first`);
-  ok((await asked()).some((x) => x[0] === 'download' && x[1] === 'example/model-c'), `${n}: and asks for it`);
+  ok((await asked()).some((x) => x[0] === 'link' && x[2] === true) && !(await asked()).some((x) => x[0] === 'download'), `${n}: Logos is told to fetch it once the PC has said what it has: no download is asked for now`);
   const line = await sheet.locator('.pc-line').inputValue();
   ok(/^& \(\[scriptblock\]::Create\(\(irm 'http:\/\/127\.0\.0\.1:\d+\/api\/v2\/model-pc\/setup\.ps1'\)\)\) -Url 'http:\/\/127\.0\.0\.1:\d+' -Token 'made-up-token-for-the-check'$/.test(line), `${n}: the line to paste sets the PC up and links it (${line.slice(0, 50)}…)`);
   ok(/Paste the command in PowerShell on the PC, run as administrator\./.test(await sheet.innerText()), `${n}: the sheet says to run PowerShell as administrator, in view`);
@@ -268,6 +269,33 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the Linux command`);
   await sheet.screenshot({ path: `${OUT}/model-pc-link-linux-${n}.png` });
   await sheet.getByRole('button', { name: 'Done' }).click(); await sheet.waitFor({ state: 'detached' });
+  // A newly linked PC (11 Dec): no model is offered until the PC has said what it has; then the one that fits it best,
+  // with the page reading again by itself; a PC that does not say is offered the smallest, never the first of the list.
+  {
+    const first = page.locator(`${SEC} .pc-first`);
+    await reset({ models: [], files: [], hardware: null, waited: 5 }); await open();
+    ok(/^Waiting for the PC to say what it has…$/.test((await first.innerText()).trim()) && await first.getByRole('button').count() === 0 && !/No models here yet|Model [CSM]/.test(await text()),
+      `${n}: a newly linked PC that has not said what it has: the card waits, and offers no model`);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll while it waits`);
+    await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-first-waiting-${n}.png` });
+    await reset({ models: [], files: [] });                            // the PC said what it has (a 16 GB card): no reload
+    ok(await page.waitForFunction((sel) => /Model M \(9\.0 GB\) fits this PC best\./.test((document.querySelector(sel) || {}).innerText || ''), `${SEC} .pc-first`, { timeout: 12000 }).then(() => true, () => false),
+      `${n}: once the PC has said, the card offers the model that fits it best, by itself`);
+    ok(await first.getByRole('button', { name: 'Download Model M' }).isVisible() && !/Model C/.test(await first.innerText()), `${n}: with its Download, and not the largest on the list`);
+    await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-first-offer-${n}.png` });
+    await first.getByRole('button', { name: 'Download Model M' }).click(); await page.waitForTimeout(600);
+    ok((await asked()).some((x) => x[0] === 'download' && x[1] === 'example/model-m') && /Model M/.test(await page.locator(`${SEC} .pc-downloads`).innerText()) && await first.count() === 0,
+      `${n}: Download asks the PC for it, and the offer gives way to the download`);
+    await reset({ models: [], files: [], hardware: null, waited: 200 }); await open();
+    ok(/^The PC has not said what it has\. Model S \(5\.0 GB\) is the smallest\./.test((await first.innerText()).trim()) && await first.getByRole('button', { name: 'Download Model S' }).isVisible(),
+      `${n}: a PC that does not say what it has is offered the smallest model, never the largest`);
+    await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-first-fallback-${n}.png` });
+    await reset({ models: [], files: [], hardware: { gpus: [{ name: 'Example Graphics', memory: null }], memory: 64 * 2 ** 30 }, waited: 1 }); await open();
+    ok(/The PC has not said what it has\. Model S/.test(await first.innerText()), `${n}: a card whose memory is not known: the smallest too, without the wait`);
+    await reset({ models: [], files: [], hardware: { gpus: [], memory: 8 * 2 ** 30 }, waited: 1 }); await open();
+    ok(/^No suggested model fits this PC\.$/.test((await first.innerText()).trim()) && await first.getByRole('button').count() === 0 && await page.getByRole('button', { name: 'Download a model' }).isVisible(),
+      `${n}: a PC nothing suggested fits says so, with Download a model for the rest`);
+  }
   // A Linux PC has no games folders: what it counts by itself is said to be started by Steam; setting it up again
   // starts from Linux.
   await reset({ os: 'linux' }); await open();

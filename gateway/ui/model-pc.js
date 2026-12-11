@@ -120,13 +120,26 @@ export const PASTE = {
     box: 'The setup command, to paste into a terminal on the Linux computer' },
 };
 
-// The model offered with the set-up: the first on the shelf the PC does not have (what fits it best is first, once
-// the PC has said what it has), never one too large for it.
-export const firstOffer = (v) => (v.catalogue || []).find((c) => !c.have && (c.fit || {}).code !== 'large');
+// The first model of a newly linked PC (11 Dec, gateway/model_pc.py first_offer): nothing is offered, or asked for,
+// until the PC has said what it has; then the one that fits it best. When it does not say, the smallest. Returns null
+// when this is not a first run (a model is there or asked for), else { state, model, words }: the words in view, and
+// the model to offer with a Download button (none while waiting, or when nothing fits).
+export const ALSO = ' Also download the model that fits this PC best';
+export function firstOffer(v) {
+  const f = v.first;
+  if (!v.linked || !f) return null;
+  const model = (v.catalogue || []).find((c) => c.id === f.id) || null;
+  const named = model ? `${model.name} (${gb(model.size)})` : '';
+  if (f.state === 'ready' && model) return { state: 'ready', model, words: `${named} fits this PC best.` };
+  if (f.state === 'fallback' && model) return { state: 'fallback', model, words: `The PC has not said what it has. ${named} is the smallest.` };
+  if (f.state === 'none') return { state: 'none', model: null, words: 'No suggested model fits this PC.' };
+  if (!v.seen_at && !v.heard) return { state: 'waiting', model: null, words: '' };          // the PC has not called: its own line says so
+  return { state: 'waiting', model: null, words: 'Waiting for the PC to say what it has…' };
+}
 
 function linkSheet(v, repaint) {
-  const first = firstOffer(v);
-  const also = first ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
+  // (a PC with no model yet: the first one is chosen once the PC has said what it has, never here)
+  const also = !(v.models || []).length && !(v.downloads || []).length ? h('input', { type: 'checkbox', id: 'pc-also', checked: '' }) : null;
   const where = h('input', { type: 'url', name: 'where', value: location.origin, required: '' });
   const line = h('textarea', { class: 'pc-line', readonly: '', rows: 4, hidden: '', 'data-fs-ignore': '' });
   const about = {
@@ -157,7 +170,7 @@ function linkSheet(v, repaint) {
       // (not something typed that closing the sheet would lose: left out of its "discard what you typed?" question)
       h('div', { class: 'pc-where pc-system', 'data-fs-ignore': '' }, h('span', { class: 'when' }, 'System'), pick),
       keep, more,
-      also ? h('label', { class: 'pc-also', for: 'pc-also' }, also, ` Also download ${first.name} (${gb(first.size)}) and add it. ${first.note}`) : null,
+      also ? h('label', { class: 'pc-also', for: 'pc-also' }, also, ALSO) : null,
       line, copy],
     onSave: async ({ msg }) => {
       if (v.linked && !await ask({ title: 'Get a new setup command?', yes: 'Get new command', danger: true,
@@ -165,10 +178,9 @@ function linkSheet(v, repaint) {
       let url;
       try { url = new URL(where.value); } catch (e) { return 'That is not an address.'; }
       if (!/^https?:$/.test(url.protocol)) return 'An address starting with http:// or https:// is needed.';
-      const r = await send('POST', `${PATH}/link`, { url: url.origin, os: system });
+      const r = await send('POST', `${PATH}/link`, { url: url.origin, os: system, first: !!(also && also.checked) });
       if (!r.ok || !r.out.line) return r.out.error || 'Could not get the setup command.';
       line.value = r.out.line;
-      if (also && also.checked) await send('POST', `${PATH}/download`, { id: first.id });
       if (also) also.disabled = true;
       line.hidden = false; where.readOnly = true; copy.hidden = false;
       for (const el of sheet.panel.querySelectorAll('[data-choice="pc-os"]')) el.disabled = true;      // the command made is for that system
@@ -536,7 +548,23 @@ export function modelPcCard(v, repaint, measured = {}) {
   // header row with its buttons at the right. The PC itself: its state, Restart and Set up again. The models: Add and
   // Download. Games › Running now: Look now. Every .btn on the card is one height (app.css .m-pc .btn).
   const setup = h('button', { type: 'button', class: v.linked ? 'btn ghost' : 'btn', onclick: () => linkSheet(v, repaint) }, v.linked ? 'Set up again' : 'Set up the PC');
-  return h('section', { 'aria-label': 'Model PC' },
+  // A newly linked PC: the page reads again by itself while it waits for the PC (to call, to say what it has, to be
+  // asked for its first model), and draws the card anew when that changed.
+  const first = firstOffer(v);
+  const section = h('section', { 'aria-label': 'Model PC' });
+  if (first && first.state === 'waiting') {
+    const mark = (x) => `${(x.first || {}).state}|${(x.first || {}).id}|${(x.downloads || []).length}|${!!x.seen_at}`;
+    let tries = 0;
+    const again = async () => {
+      if (!section.isConnected && tries) return;
+      if (++tries > 200) return;
+      const nv = section.isConnected ? await getJSON(PATH).catch(() => null) : null;
+      if (nv && mark(nv) !== mark(v)) { repaint(); return; }
+      setTimeout(again, 4000);
+    };
+    setTimeout(again, 4000);
+  }
+  section.append(
     h('div', { class: 'card m-pc' },
       h('p', { class: 'label' }, 'Model PC'),
       h('div', { class: 'pc-head pc-state' }, h('span', { class: `status ${st.level}` }, st.text),
@@ -551,7 +579,14 @@ export function modelPcCard(v, repaint, measured = {}) {
           h('button', { type: 'button', class: 'btn', onclick: () => edit(v, {}, repaint) }, 'Add a model'),
           (v.catalogue || []).length ? h('button', { type: 'button', class: 'btn ghost', onclick: () => downloadSheet(v, repaint, measured) }, 'Download a model') : null) : null),
       aboutCard.more,
-      v.linked && !v.models.length ? h('p', { class: 'when' }, 'No models here yet.') : null,
+      v.linked && !v.models.length && !(first && first.words) ? h('p', { class: 'when' }, 'No models here yet.') : null,
+      first && first.words ? h('div', { class: 'pc-first', 'data-state': first.state, role: 'status' }, h('span', { class: 'when' }, first.words),
+        first.model ? h('button', { type: 'button', class: 'btn pc-first-get', 'aria-label': `Download ${first.model.name}`, onclick: async (ev) => {
+          ev.target.disabled = true;
+          const r = await send('POST', `${PATH}/download`, { id: first.model.id });
+          if (!r.ok) { status.textContent = r.out.error || 'Could not ask.'; ev.target.disabled = false; return; }
+          repaint();
+        } }, 'Download') : null) : null,
       rows.length ? h('ul', { class: 'pc-cards', 'aria-label': 'Models on the PC' }, rows) : null,
       (v.downloads || []).length ? h('ul', { class: 'pc-models pc-downloads' }, v.downloads.map((d) => h('li', { class: 'pc-model' },
         h('div', {}, h('strong', {}, d.name), h('div', { class: 'when' }, downloadWords(d)),
@@ -560,6 +595,7 @@ export function modelPcCard(v, repaint, measured = {}) {
           await send('POST', `${PATH}/cancel-download`, { id: d.id }); repaint();
         } }, 'Stop'))))) : null,
       ));
+  return section;
 }
 
 // The card, or nothing: only whoever manages Logos may read it.

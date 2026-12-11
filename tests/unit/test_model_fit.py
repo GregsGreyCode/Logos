@@ -126,3 +126,31 @@ def test_two_or_three_files_of_a_project_are_offered_first(hw, want):
     got = mf.recommend(PROJECT, lambda m: mf.rate(m["size"], 0, 0, hw))
     assert got == want
     assert all("IQ2" not in f and "BF16" not in f and "00001" not in f for f in got)      # never the extremes, never one in parts
+
+
+# ── the first model of a newly linked PC (11 Dec) ───────────────────────────
+
+def _row(mid, size_gb, code, needed_gb=None, **fit):
+    return {"id": mid, "size": int(size_gb * 2 ** 30), "have": False,
+            "fit": {"code": code, "needed": int((needed_gb or size_gb) * 2 ** 30), **fit}}
+
+
+def test_the_first_offer_waits_then_takes_the_best_fit_and_falls_back_to_the_smallest():
+    from gateway.model_fit import first_offer, FIRST_WAIT
+    unknown = [_row("big", 36, "unknown"), _row("small", 3, "unknown"), _row("mid", 8, "unknown")]
+    assert first_offer(unknown, False, None) == {"state": "waiting", "id": None}        # the PC has not called
+    assert first_offer(unknown, False, 0) == {"state": "waiting", "id": None}
+    assert first_offer(unknown, False, FIRST_WAIT - 1) == {"state": "waiting", "id": None}
+    assert first_offer(unknown, False, FIRST_WAIT) == {"state": "fallback", "id": "small"}   # never "big", the first kept
+    assert first_offer(unknown, True, 0) == {"state": "fallback", "id": "small"}        # it said, without the figure needed
+    assert 30 <= FIRST_WAIT <= 300
+    rated = [_row("big", 36, "split", 41), _row("small", 3, "gpu", 6), _row("mid", 8, "gpu", 13), _row("huge", 90, "large", 99)]
+    assert first_offer(rated, True, 0) == {"state": "ready", "id": "mid"}               # the largest that fits the card
+    assert first_offer(rated, True, 9999) == {"state": "ready", "id": "mid"}
+    assert first_offer([_row("big", 36, "split", 41), _row("mid", 8, "split", 13)], True, 0)["id"] == "mid"   # the least on the processor
+    assert first_offer([_row("b", 9, "cpu", 13), _row("a", 3, "cpu", 6)], True, 0)["id"] == "a"   # on a processor, the smallest
+    assert first_offer([_row("huge", 90, "large", 99)], True, 0) == {"state": "none", "id": None}
+    # A model the PC's disk has no room for is not the one offered; one it has already is not either.
+    assert first_offer([_row("mid", 8, "gpu", 13, no_room=True), _row("small", 3, "gpu", 6)], True, 0)["id"] == "small"
+    assert first_offer([{**_row("mid", 8, "gpu", 13), "have": True}, _row("small", 3, "gpu", 6)], True, 0)["id"] == "small"
+    assert first_offer([], False, FIRST_WAIT) == {"state": "fallback", "id": None}

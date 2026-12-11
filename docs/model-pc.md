@@ -72,7 +72,7 @@ serial numbers, no account, nothing of the network.
 Logos checks it as everything else the watcher says (`gateway/model_fit.py` `hardware`, called from `_report`):
 at most four cards, names cut to 60 plain characters, each figure a whole number within bounds or "not known",
 any other field dropped. It is kept in `model-pc-seen.json` with when it was said (`hardware_at`), forgotten with
-the link, shown in the view (`GET /api/v2/models/pc` → `hardware`) and on the Model PC card as one line: "NVIDIA
+the link and with every new set-up command (11 Dec: the command may be run on another computer), shown in the view (`GET /api/v2/models/pc` → `hardware`) and on the Model PC card as one line: "NVIDIA
 GeForce RTX 4060 Ti · 16 GB graphics memory · 64 GB memory · 412 GB free · 24 threads".
 
 ### Does it fit
@@ -150,7 +150,8 @@ too large last, marked. Until the PC has said what it has, the order is the one 
 mixture of experts, it is added with as many of its layers on the card as have room there
 (`settings_for`: `gpu_layers` = layers × the card's room after the window, the picture part and the 1 GiB, over
 the file's size), so it is loaded that way and does not overflow the card. A mixture of experts keeps the
-entry's own `n_cpu_moe`, and a found file the settings of the first model on the PC: change those by hand.
+entry's own `n_cpu_moe`, except on a card that has room for all of it (11 Dec: Qwen3.6 35B A3B on 32 GB, Qwen4
+35B A3B on 48 GB), where it is added with none of its experts on the processor; a found file keeps the settings of the first model on the PC: change those by hand.
 
 **To add one:**
 
@@ -167,6 +168,52 @@ entry's own `n_cpu_moe`, and a found file the settings of the first model on the
    PC (watchers 8 and linux.2 keep the file under that name; `tests` check no two entries share one).
 4. Run `tests/unit/test_model_pc.py`: it says when the entry does not fit the tier it claims. Keep the shelf to
    about ten entries: it is what a household reads first.
+
+### The first model (11 Dec)
+
+The owner: other households have smaller and better cards than his, so the first model of a newly linked PC is
+the one for that PC. Before, "Also download …" named the first entry of the list, the 36 GB one, because at
+linking Logos does not yet know the machine.
+
+- **At linking nothing is named or asked for.** The set-up sheet and the set-up's "The AI computer" step have one
+  tick box, "Also download the model that fits this PC best" (ticked). It goes with the link
+  (`POST /api/v2/models/pc/link {…, first: true}`) and is kept as `first` in `model-pc.json`. Neither set-up
+  script downloads a model file: the watcher fetches what Logos asks for.
+- **Logos waits for what the PC has.** It comes with the watcher's first call, seconds after the set-up ends.
+  Meanwhile the view says `first: {state: "waiting"}` and the page "Waiting for the PC to say what it has…". A new
+  set-up command forgets what the machine before had, so the wait is for this computer.
+- **Then the best fit.** `model_fit.first_offer`: of the shelf's entries the PC's disk has room for, the first in
+  the shelf's own order for that PC (what fits the card whole, the largest first; else the least on the
+  processor). With the box ticked it is asked for in the answer to the very call that brought the report
+  (`_first_download`); without, the page offers it with a Download button ("Qwen3.5 9B, finer (7.8 GB) fits this
+  PC best."). The others are under **Download a model**, as before.
+- **A PC that does not say.** 90 seconds (`model_fit.FIRST_WAIT`) after its first call since the link, or at once
+  when it reported without the figure the answer hangs on (a card whose memory is not known), the page says "The
+  PC has not said what it has. Qwen3.5 4B (3.2 GB) is the smallest." and offers that one with Download. Logos
+  asks for nothing by itself then, even with the box ticked: the person chooses. If the report comes later and
+  nothing was chosen, the ticked box still counts.
+- **Nothing fits** (no card and 8 GB of memory): "No suggested model fits this PC."; nothing is asked for.
+- It ends when the PC has a model or one is asked for (`first: null` in the view). **Download a model** itself is
+  unchanged: until the PC has said what it has, its list keeps the order of the file.
+
+What each PC is offered first, with the shelf as it is (`tests/unit/test_model_pc.py` holds these):
+
+| The PC has | First offer | How it runs |
+| --- | --- | --- |
+| no graphics card, 16 GB of memory or more | Qwen3.5 4B | on the processor |
+| no graphics card, 8 GB of memory | none | |
+| 8 GB card | Qwen3.5 4B, finer | whole on the card |
+| 12 GB | Qwen3.5 9B | whole on the card |
+| 16 GB | Qwen3.5 9B, finer | whole on the card |
+| 24 GB | Qwen3.8 27B | whole on the card |
+| 32 GB | Qwen3.6 35B A3B (Q4_K_M) | whole on the card, with its 135,168-token window |
+| 48 GB | Qwen4 35B A3B (Q4_K_M) | whole on the card, with its 135,168-token window |
+| two cards | as for the larger one | cards are not added up |
+| not said | Qwen3.5 4B, after 90 seconds | |
+
+The shelf has no entry made for a 32 or 48 GB card: those cards get the two large mixtures of experts, which the
+smaller cards run partly on the processor. A finer file of them (Q6 or Q8), or the 27B with a longer window,
+would suit such cards better and is not on the shelf yet: add one as below, from huggingface.co's own figures.
 
 ### The sheet
 

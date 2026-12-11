@@ -307,6 +307,8 @@ def _pc_derive(v):
         order = {r['id']: i for i, r in enumerate(rows)}
         rows.sort(key=lambda r: FIT.sort_key(r['fit'], order[r['id']]))
     v['catalogue'] = rows
+    # 11 Dec: the first model of a newly linked PC (gateway/model_pc.py first_offer); a check sets 'waited' (seconds since the PC's first call).
+    v['first'] = None if not v.get('linked') or v.get('models') or v.get('downloads') else {**FIT.first_offer(rows, hw is not None, v.get('waited')), 'wanted': bool(v.get('first_wanted'))}
     v['facts'] = {}
     for m in v.get('models') or []:
         size, pic = sizes.get(str(m.get('model') or '').lower()), sizes.get(str(m.get('mmproj') or '').lower(), 0)
@@ -424,8 +426,8 @@ def model_pc_api(method, p, body):
         v['look'] += 1; v.update(running_now=v['running_now'] + ['ExamplePainter'], running_now_at=_time.time()); return 200, v
     if action == 'restart': v['applied'] = False; return 200, v
     if action == 'link':
-        v.update(linked=True); tok = 'made-up-token-for-the-check'
-        MODEL_PC['asked'][-1] = ['link', body.get('os')]
+        v.update(linked=True, first_wanted=body.get('first') is True); tok = 'made-up-token-for-the-check'
+        MODEL_PC['asked'][-1] = ['link', body.get('os'), body.get('first')]; _pc_derive(v)
         if body.get('os') == 'linux':        # as gateway/model_pc.py setup_line: a line for a terminal
             v.update(os='linux')
             return 200, {**v, 'token': tok, 'line': "curl -fsSL '%s/api/v2/model-pc/linux-setup.sh' | bash -s -- --url '%s' --token '%s'" % (body.get('url'), body.get('url'), tok)}
