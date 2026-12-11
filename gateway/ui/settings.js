@@ -4,7 +4,7 @@
 import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
-import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, setHand, LOOKS, current as currentLook } from './appearance.js';
+import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, setTextSize, setHand, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.js';
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
@@ -165,7 +165,7 @@ export function yourMessages(note, short = 'In a chat with an agent.') {
 
 function appearance() {
   const { looksBox, modeBox, note } = lookControls();
-  const cNote = savedNote(), mNote = savedNote();
+  const cNote = savedNote(), mNote = savedNote(), chatNote = savedNote();
   const agentsList = loading('rows', 2);
   // Agent colours: the same for everyone. You set those you may use (your own, the household's).
   getJSON('/api/v2/agents').then((d) => {
@@ -190,7 +190,9 @@ function appearance() {
       ...ownColourRows(cNote),
       agentsList),
     // How your own messages look beside an agent's answer (9 Dec; answers are always laid out as a page now).
-    group('Chat', { cls: 'chat-style-group' }, ...yourMessages(mNote)),
+    // One Chat section (11 Dec, the owner: "in appearance we have chat twice?"): how your messages look, the size of
+    // the words, then the rows that were a second "Chat" at the foot of the page.
+    group('Chat', { cls: 'chat-style-group', after: chatNote }, ...yourMessages(mNote), ...textSizeRows(chatNote), ...chatRows(chatNote)),
     // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.
     group('Movement', { after: mNote },
       setRow({ title: 'Agent movement', short: 'On the Agents screen.', more: optionWords(MOTION_SAYS),
@@ -476,17 +478,24 @@ function account(state) {
     whoSeesWhatLink())];
 }
 
-function chat() {
-  const note = h('p', { class: 'when appearance-note', role: 'status' });
-  const saved = async (p) => { note.textContent = (await p) ? 'Saved: it follows you to your other devices.' : 'Used here, but could not be saved just now.'; };
-  return [group('Chat', { label: 'In each conversation', after: note },
+// The size of the words in a conversation: yours, and the agents'.
+const SIZES = [{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }];
+function textSizeRows(note) {
+  const now = () => [getPref('text_mine', 'medium'), getPref('text_agent', 'medium')];
+  const row = (pref, title, at) => setRow({ title, cls: `text-size-row ${pref.replace('_', '-')}`,
+    control: choice({ name: pref, label: title, value: now()[at], options: SIZES,
+      onPick: (v) => { const n = now(); n[at] = v; setTextSize(...n); say(note, setPref(pref, v)); } }) });
+  return [row('text_mine', 'Your text', 0), row('text_agent', 'Agents’ text', 1)];
+}
+function chatRows(note) {
+  return [
     setRow({ title: 'Chats panel (desktop)', short: 'The list of chats beside a conversation.', cls: 'wide-only',
       more: optionWords({ 'slides away': 'Shows for a moment when a chat opens, then tucks away; the Chats button brings it back.',
         'stays open': 'Always beside the conversation; hide it with its own button.' }),
-      control: choice({ name: 'panel', label: 'Chats panel', value: getPref('panel', 'slide'), onPick: (v) => saved(setPref('panel', v)),
+      control: choice({ name: 'panel', label: 'Chats panel', value: getPref('panel', 'slide'), onPick: (v) => say(note, setPref('panel', v)),
         options: [{ value: 'slide', label: 'Slides away', short: 'Tucks away after a moment' }, { value: 'open', label: 'Stays open', short: 'Always beside the conversation' }] }) }),
     // "Show scheduled jobs" is gone (21 Nov): scheduled messages arrive in the chat itself now.
-    thinkingRow(note), debugRow(note))];
+    thinkingRow(note), debugRow(note)];
 }
 // 10 Dec: what Logos counts of the agent's requests to the model, in its chat (docs/debug-details.md).
 function debugRow(note) {
@@ -1945,7 +1954,7 @@ export async function settingsView(root, [section, sub], state) {
     }
   } catch (e) { /* no memory: no focus */ }
   // Every page is one container of blocks (setting.js blocks()), so a wide desktop can flow them into columns.
-  if (id === 'appearance') body.replaceChildren(blocks(...appearance(), ...chat()));
+  if (id === 'appearance') body.replaceChildren(blocks(...appearance()));
   else if (id === 'account') body.replaceChildren(blocks(...account(state)));
   else if (id === 'matrix') body.replaceChildren(blocks(...matrix(state)));
   else if (id === 'notifications') body.replaceChildren(blocks(...notifications(state, sub || '')));

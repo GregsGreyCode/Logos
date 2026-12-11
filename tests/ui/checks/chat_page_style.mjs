@@ -142,4 +142,33 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1280, height: 900 } 
   ok(await page.locator('.chat-style-group .mine-preview:not(.mine-sample)').getAttribute('data-mine') === 'pill', `${tag}: Settings › Appearance shows the same choice`);
   await ctx.close();
 }
+// 11 Dec: Appearance has one Chat section, and in it the size of the words: yours and the agents', apart.
+for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ['desktop', { viewport: { width: 1440, height: 900 } }]]) {
+  const ctx = await browser.newContext(opts); const page = await ctx.newPage();
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const sent = [];
+  await ctx.route('**/api/v2/me/prefs', (r) => { if (r.request().method() !== 'PUT') return r.continue(); sent.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+  await page.goto(`${BASE}#/settings/appearance`); await page.waitForSelector('.text-size-row');
+  const heads = await page.locator('.st-group .st-h').allTextContents();
+  ok(heads.filter((t) => /^Chat$/.test(t.trim())).length === 1 && !/In each conversation/.test(await page.locator('.main').innerText()), `${label}: Appearance has one Chat section (${heads.join(', ')})`);
+  ok(await page.locator('.chat-style-group .text-size-row').count() === 2 && await page.locator('.chat-style-group #set-thinking').count() === 1 && await page.locator('.chat-style-group #set-debug').count() === 1,
+    `${label}: with Your text, Agents' text, Show thinking and Debug details in it`);
+  const pickSize = async (pref, name) => {
+    const c = page.locator(`[data-choice="${pref}"], select[name="${pref}"]`).first();
+    if (opts.isMobile) { await c.tap(); await page.locator('.st-option', { hasText: name }).tap(); } else await c.selectOption(name.toLowerCase());
+    await page.waitForTimeout(400);
+  };
+  await pickSize('text_mine', 'Large'); await pickSize('text_agent', 'Small');
+  ok(await page.evaluate(() => document.documentElement.dataset.textMine === 'large' && document.documentElement.dataset.textAgent === 'small'), `${label}: choosing a size applies at once`);
+  ok(sent.some((b) => b.text_mine === 'large') && sent.some((b) => b.text_agent === 'small'), `${label}: and is saved with your login`);
+  await page.screenshot({ path: `${process.argv[2]}/text-size-settings-${label}.png`, fullPage: true });
+  await page.goto(`${BASE}#/chat/gary`); await page.waitForSelector('.mx-turn.agent .msg.assistant');
+  const z = await page.evaluate(() => { const g = (q) => { const e = document.querySelector(q); return e ? Number(getComputedStyle(e).zoom) : null; };
+    return [g('.mx-turn.me .msg.user'), g('.mx-turn.agent .msg.assistant')]; });
+  ok(z[0] > 1.1 && z[1] < 0.95, `${label}: in a chat your words are larger and the agent's smaller (${z.join(', ')})`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: no sideways scroll`);
+  await page.screenshot({ path: `${process.argv[2]}/text-size-chat-${label}.png` });
+  ok(!errs.length, `${label}: no page errors (${errs.join('; ')})`);
+  await ctx.close();
+}
 await browser.close();

@@ -102,6 +102,11 @@ export const chatAsPage = () => root.dataset.chat === 'page';
 export const MINE_STYLES = ['heading', 'quiet', 'accent', 'tint', 'outline', 'pill', 'bar', 'note', 'rule', 'band', 'quote', 'label', 'bubble'];
 export function setChatMine(value) { root.dataset.mine = MINE_STYLES.includes(value) ? value : 'heading'; }
 setChatMine('heading');
+// How large the words of a conversation are (11 Dec, the owner: "a small medium large for both our text and the
+// agents text"): yours and the agents' apart. Medium is the size as designed; chat-page.css does the rest.
+export const TEXT_SIZES = ['small', 'medium', 'large'];
+const sizeOf = (v) => (TEXT_SIZES.includes(v) ? v : 'medium');
+export function setTextSize(mine, agent) { root.dataset.textMine = sizeOf(mine); root.dataset.textAgent = sizeOf(agent); }
 
 // Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): with "left" the thumb controls of a phone (handles to
 // drag, the round Add button, Home's edit buttons) are on the left. One class on <html>, "handles-left"; the CSS does the rest.
@@ -181,6 +186,7 @@ export function adopt(me) {
   setAnimations(p.animations || 'on');
   setChatStyle(p.chat_style || 'bubbles');
   setChatMine(p.chat_mine || 'heading');
+  setTextSize(p.text_mine, p.text_agent);
   setHand(p.hand || 'right');
   if (me && me.look) apply(me.look);
   else { paintColours(); paintBars(); }

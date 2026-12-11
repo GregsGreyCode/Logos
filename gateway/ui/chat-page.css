@@ -91,3 +91,12 @@
 .mine-tile-name { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .mine-tile[aria-checked="true"] .mine-tile-name { color: var(--ink); font-weight: 600; }
 .mine-preview[hidden] { display: none; }
+
+/* Text size in a conversation (11 Dec): yours and the agents', each small, medium (as designed) or large. The whole
+   message scales, so every style of "Your messages" and every heading, table and code block keeps its proportions;
+   pictures in an answer stay the size they were. */
+[data-text-mine="small"] { --mine-zoom: .88; } [data-text-mine="large"] { --mine-zoom: 1.18; }
+[data-text-agent="small"] { --agent-zoom: .88; } [data-text-agent="large"] { --agent-zoom: 1.18; }
+.mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)), .mine-preview:not(.mine-sample) .mp-q { zoom: var(--mine-zoom, 1); }
+.mx-turn.agent .msg.assistant { zoom: var(--agent-zoom, 1); }
+.mx-turn.agent .msg.assistant :is(img, video) { zoom: calc(1 / var(--agent-zoom, 1)); }
