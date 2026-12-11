@@ -316,7 +316,7 @@ export async function routineView(root, agentArg, sub) {
     const d = new Date((run.at || 0) * 1000);
     const at = `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const where = run.where === 'speaker' ? 'at the speaker' : run.where === 'chat' ? 'in the chat' : '';
-    const words = { handed: `handed to ${who()}`, 'not reached': 'not reached' };
+    const words = { handed: `handed to ${who()}`, parked: 'waits for the model', 'not reached': 'not reached' };
     const bad = (run.steps || []).some((s) => s.outcome === 'failed' || s.outcome === 'skipped');
     return h('li', { class: `rb-run${bad ? ' rb-run-bad' : ''}`, 'data-run': run.id },
       h('strong', {}, `${at}${where ? ` · ${where}` : ''}`),

@@ -102,11 +102,22 @@ household's scheduled jobs were dropped this way after waiting over an hour behi
   (`testing_until`, `busy`). A run that ends with the guard's refusal is kept the same way. Chats in Matrix (the
   ordinary ones) are the agent's own waiting list, so the chat's line "Being tested until 14:00. Messages will be
   answered after." is now true.
-- **What each list says.** The Models page's "Waiting for the AI computer" rows say when each is tried: "when the
+- **What each list says.** The Models page's "Kept for later" rows (not only while the AI computer is off: a model test, a long line or a
+  timed-out turn park work too) say when each is tried: "when the
   AI computer is back", "when the model test is done", "when the model is free", "once more, when the model is
   free" (each item's `why`, sent by the agent only when it is not `off`). The Activity page says "the model was
   being tested" / "the model was busy" for a failed run and shows a parked one as Queued; the failure digest has
   a line for each; the week's figures count a refusal as "the model was busy or being tested", not as off.
+- **A routine's agent step** (`gateway/routine_waits.py`, docs/routines.md). The last step of a routine may be the
+  agent's. When it starts and the model is not free (held for a test, a long line, the AI computer off or on a game:
+  `model_ready.check` and the guard's `busy`), the step itself is parked in `routine-waits.json`, not the phrase and
+  not a chat turn: Logos's other steps are done at once, the answer says when the last one will be ("... does the
+  last step when the model test is done, and puts the answer in the chat"), and the Routines page shows "Waits for
+  the model". Every 30 seconds, while any waits, Logos asks again and hands the step to the agent once, in a
+  conversation of its own, told when it began; the answer is posted in the chat. At most once: it is marked as
+  being done before the agent is called, and one found so after a restart is closed as failed, not run again.
+  Dropped with a line after 12 hours. Where nothing can be asked (the model is not Logos's local one, no answer
+  from the guard in time) the step is handed over as before.
 - **Not changed**: noticeboard checks still retry by themselves every half hour (and are listed with their
   reason); the house speaker is still answered at once and never kept; what is told to the group chat (only the
   AI computer going off and coming back; no notice for a model test).
@@ -161,7 +172,7 @@ household's scheduled jobs were dropped this way after waiting over an hour behi
 
 The agent does the work, Logos knows about it (9 Dec). Each kind of work still looks after its own second try,
 exactly as above. What an agent has parked it **tells Logos**, and Logos keeps one stored list, shown on the Models
-page under the live queue ("The model now", **Waiting for the AI computer (n)**), as a count in the Model queue
+page under the live queue ("The model now", **Kept for later (n)** (work waits for a model that is busy or being tested as well as for an AI computer that is off)), as a count in the Model queue
 widget and in the block's folded line.
 
 ```

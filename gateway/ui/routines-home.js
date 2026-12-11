@@ -129,10 +129,10 @@ function jobLast(jobs) {
 function runLast(run) {
   if (!run) return { state: 'none', at: null };
   const out = (run.steps || []).map((s) => s.outcome);
-  const state = out.some((o) => o === 'failed' || o === 'skipped') ? 'failed' : out.every((o) => o === 'done' || o === 'handed') ? 'done' : 'started';
+  const state = out.some((o) => o === 'failed' || o === 'skipped') ? 'failed' : out.some((o) => o === 'parked') ? 'waiting' : out.every((o) => o === 'done' || o === 'handed') ? 'done' : 'started';
   return { state, at: new Date((run.at || 0) * 1000) };
 }
-const LAST_WORD = { done: 'Done', failed: 'Failed', started: 'Started' };
+const LAST_WORD = { done: 'Done', failed: 'Failed', started: 'Started', waiting: 'Waits for the model' };
 // "Done 21 Nov 07:00" inside a sentence: its first letter only (7 Dec: it said "nov").
 const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
 const lastWords = (l) => (l.state === 'none' ? 'Not run yet' : `${LAST_WORD[l.state]} ${dayTime(l.at)}`);

@@ -85,7 +85,7 @@ MAX_REASON = 160
 #: Never part of a step, whatever the house offers (gateway/fast_home.py NEVER_DOMAINS: locks, covers, heating…).
 NEVER = ("lock", "alarm_control_panel", "cover", "climate", "camera", "siren", "valve", "water_heater")
 #: What a step's outcome may be, in a run's record.
-OUTCOMES = ("done", "skipped", "failed", "started", "waiting", "handed", "not reached")
+OUTCOMES = ("done", "skipped", "failed", "started", "waiting", "handed", "parked", "not reached")
 _ID = re.compile(r"^a[0-9a-f]{10}$")
 _RUN = re.compile(r"^r[0-9a-f]{8}$")
 _AGENT = re.compile(r"^[a-z][a-z0-9-]{0,31}$")

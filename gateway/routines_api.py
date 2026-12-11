@@ -57,6 +57,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from gateway import routine_waits
 from gateway import routines as ro
 from gateway import timers as tm
 from gateway import timers_api
@@ -72,6 +73,9 @@ NOTE = ("[Logos: this started the routine “{name}”, run by Logos without you
 #: goes with the turn's instructions).
 ASK_NOTE = ("“{heard}” started the routine “{name}”. {did} Its last step is yours: do this now, as if they "
             "had asked it themselves, and answer only that: “{ask}”")   # marked as Logos's by logos-fast-home (logos_note.py)
+#: For the agent's chat when the last step waits for the model (the message does not go on to the agent).
+NOTE_PARKED = ("[Logos: this started the routine “{name}”. Logos did its own steps; its last step, yours, waits until the "
+               "model is free, and Logos will ask you then. Nothing to do now.]")
 HOUSE_AWAY = "the house could not be asked"
 _ROOM = re.compile(r"^![^\s:]{1,120}:[^\s]{1,120}$")
 _DEVICE = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
@@ -403,11 +407,12 @@ class _Ran:
     said: List[str]                 # what to answer (the first part of a run only)
     problems: int = 0
     ask: str = ""                   # the last step is the agent's: its request
+    parked: str = ""                # ... but the model was not free: why (routine_waits.REASON key); it waits there
 
 
 async def _run(app: Any, steps: List[Mapping[str, Any]], ctx: Mapping[str, Any], *, agent: str, household: str,
                who: str, where: str, lang: str, first: bool, late: bool = False,
-               definition: Optional[Mapping[str, Any]] = None) -> _Ran:
+               definition: Optional[Mapping[str, Any]] = None, heard: str = "") -> _Ran:
     """Do ``steps`` in order, up to and including the next timer or wait (which carries the rest). ``first``: this is
     the answer to the phrase itself, so what a step says is part of what is answered, not announced. Each step's
     outcome is kept in the run's record; one that could not be done is skipped, the rest go on, and the agent's chat
@@ -480,8 +485,24 @@ async def _run(app: Any, steps: List[Mapping[str, Any]], ctx: Mapping[str, Any],
             await note(i, outcome, reason)
         elif kind == "ask_agent":
             if first:
-                out.ask = str(step.get("text") or "")
-                await note(i, "handed")
+                ok, why = await routine_waits.free(app, agent, definition)
+                if ok is False:
+                    said = " ".join(p for p in out.said if p)
+                    did = f"Logos did its other steps just now and answered “{said}”." if said else ""
+                    ask = str(step.get("text") or "")
+                    row = {"routine": aid, "run": rid, "step": at + i, "name": str(ctx.get("name") or ""), "ask": ask,
+                           "handover": ASK_NOTE.format(heard=" ".join(heard.split())[:200], name=ctx.get("name") or "",
+                                                       did=did, ask=ask),
+                           "chat": chat, "where": "speaker" if where else "chat", "who": who, "lang": lang, "why": why}
+                    if await asyncio.to_thread(routine_waits.park, app, agent, row):
+                        await note(i, "parked", routine_waits.REASON.get(why, ""))
+                        out.said.append(routine_waits.line(why, ctx.get("name") or name, lang))
+                        out.parked = why
+                    else:
+                        await note(i, "skipped", "the same step already waits for the model")
+                else:
+                    out.ask = str(step.get("text") or "")
+                    await note(i, "handed")
             else:                                         # cannot be: an ask is never after a timer or a wait
                 await note(i, "skipped", "the agent can only be asked at once")
         # an unknown kind cannot be here: steps are checked when stored and again when a timer hands them back
@@ -507,7 +528,7 @@ async def start(app: Any, agent: str, definition: Mapping[str, Any], a: Mapping[
                                   str(a["trigger"].get("kind") or ""), list(a["steps"]))
     ctx = {"routine": a["id"], "name": a["name"], "chat": chat if _ROOM.match(chat or "") else "", "run": rid, "at": 0}
     ran = await _run(app, list(a["steps"]), ctx, agent=agent, household=household, who=who, where=where,
-                     lang=lang if lang in ("en", "fr") else "en", first=True, definition=definition)
+                     lang=lang if lang in ("en", "fr") else "en", first=True, definition=definition, heard=heard)
     logger.info("routines: one of %s's started (%d step%s, %s%s)", agent, len(a["steps"]),
                 "" if len(a["steps"]) == 1 else "s", "speaker" if where else "chat",
                 f", {ran.problems} not done" if ran.problems else "")
@@ -518,6 +539,8 @@ async def start(app: Any, agent: str, definition: Mapping[str, Any], a: Mapping[
         return Result(False, said, "routine", ask_agent=ran.ask,
                       handover=ASK_NOTE.format(heard=short, name=a["name"], did=did, ask=ran.ask))
     reply = said or "Done."
+    if ran.parked:
+        return Result(True, reply, "routine", note=NOTE_PARKED.format(name=a["name"]))
     return Result(True, reply, "routine", note=NOTE.format(
         name=a["name"], who=f"{who} " if who else "They ", heard=short, reply=reply))
 
@@ -953,6 +976,7 @@ async def handle_all(request: Any) -> Any:
 
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
+    routine_waits.register(app)
     app.router.add_get(ALL_PATH, handle_all)
     app.router.add_get(PATH, handle_list)
     app.router.add_get(PATH + "/options", handle_options)

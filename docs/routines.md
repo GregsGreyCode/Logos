@@ -89,6 +89,18 @@ nothing to stop. A timer that is the last step is an ordinary timer and rings li
    prompt, the check of what the agent claims it did, a model that is off ("the AI computer is off", and the
    request put in its chat) all work as they always do. What Logos already did is said first. In the chat the
    message goes on to the agent with a note saying which routine this is and what to do.
+   **Unless the model is not free** (11 Dec; `gateway/routine_waits.py`): held for a model test, busy with a long
+   line, or the AI computer off or on a game. Logos looks first, for both paths, and when it is not free the step is
+   **parked**: Logos's own steps are done at once, the answer says "Movie time does the last step when the model
+   test is done, and puts the answer in the chat" (no "Shall I do it when it's back?"), and the message does not go
+   to the agent. Every 30 seconds Logos asks again; when the model is free the step is handed to the agent once, in a
+   conversation of its own, told when it was started, and its answer is posted in the chat ("Routine “Movie time”,
+   its last step, done at 15:10 (it waited for the model): ..."). The routine is looked at again first: turned off,
+   deleted or no longer allowed, the step is skipped. One step of a routine waits at a time (a second run's step is
+   skipped), at most 20 wait in all, none longer than 12 hours. **At most once**: the step is marked as being done
+   before the agent is called, so if Logos restarts in the middle it is not done again, and the chat and the page
+   say so; an agent that called a tool and then failed is not asked again either. A model that is not known to be
+   free or not (nothing to ask) is handed over as ever.
 
 **Checked twice.** When a step is made, and again every time it runs:
 
@@ -111,12 +123,16 @@ phrase starts one routine only.
 
 Each time one starts, a small record is kept: when, where (the speaker or the chat), what started it, and for each
 step its kind, who did it and what became of it (`done`, `skipped`, `failed`, `started` for a timer still running,
-`waiting`, `handed` to the agent, `not reached`), with a fixed reason when it was not done. The last 20 per routine
+`waiting`, `handed` to the agent, `parked` until the model is free, `not reached`), with a fixed reason when it was not done. The last 20 per routine
 are shown on its page under **Last runs**. Outcomes only: no phrase, no line, no name of who said it.
 
     {"id": "r1a2b3c4d", "at": 1765000000.0, "where": "speaker", "trigger": "phrase",
      "steps": [{"kind": "scene", "by": "logos", "outcome": "done", "reason": ""},
                {"kind": "ask_agent", "by": "agent", "outcome": "handed", "reason": ""}]}
+
+A parked step reads "waits for the model" with its reason ("the model was being tested") and, once done, "done, at
+15:10, when the model was free" (or failed, with why). A routine whose last run has a parked step is shown on the
+Routines page as "Waits for the model".
 
 The shape is meant to grow into a wider record of "what handled this request, and what happened".
 

@@ -80,7 +80,8 @@ def decide(guard_off: Optional[bool], pc: Optional[Mapping[str, Any]], hold: Any
 def _state(app: Any) -> Dict[str, Any]:
     state = app.get(KEY)
     if state is None:
-        state = app[KEY] = {"guard": None, "guard_at": -1e9, "task": None, "pc": None, "pc_at": -1e9, "hold": None}
+        state = app[KEY] = {"guard": None, "guard_at": -1e9, "task": None, "pc": None, "pc_at": -1e9, "hold": None,
+                                   "busy": None}
     return state
 
 
@@ -112,8 +113,9 @@ async def _guard(app: Any, state: Dict[str, Any], runtime: Any, clock: Any) -> O
                 health = await metrics.guard_health(runtime)
                 state["guard"] = None if health is None else bool(health.get("off"))
                 state["hold"] = None if health is None else held_until(health.get("hold"))
+                state["busy"] = None if health is None else health.get("busy")
             except Exception:
-                state["guard"] = state["hold"] = None
+                state["guard"] = state["hold"] = state["busy"] = None
             state["guard_at"] = clock()
         task = state["task"] = asyncio.ensure_future(ask())
     done, _ = await asyncio.wait({task}, timeout=BUDGET_S)       # not cancelled when late: its answer is for the next one
@@ -159,5 +161,16 @@ def until(app: Any) -> Optional[float]:
     """When the model test's hold on the model ends, as last read from the guard; None when it is not held."""
     try:
         return held_until(_state(app).get("hold"))
+    except Exception:
+        return None
+
+
+def busy(app: Any) -> Optional[Mapping[str, Any]]:
+    """Why the model is not free for parked work, as the guard's ``/guard/health`` last said (``busy``: ``reason``
+    ``testing`` or ``line``); None when it is free or nothing is known. Never raises; asks nothing itself (call
+    :func:`check` first, which reads the guard)."""
+    try:
+        got = _state(app).get("busy")
+        return got if isinstance(got, Mapping) and got.get("reason") else None
     except Exception:
         return None

@@ -59,6 +59,7 @@
 .rc-who + .rc-end::before, .rc-end > * + *::before { content: '·'; margin: 0 6px; color: var(--muted); }
 .rc-last::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
 .rc-last-done::before { background: var(--ok); }
+.rc-last-waiting::before { background: var(--warn-ink); }
 .rc-last-failed { color: var(--bad); }
 .rc-last-failed::before { background: var(--bad); }
 .rc-saved { color: var(--muted); }
