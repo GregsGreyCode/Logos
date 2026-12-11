@@ -19,7 +19,7 @@ def test_the_estimate_is_the_files_the_window_and_a_gigabyte():
     assert mf.window_bytes(1000, "q8_0", kv=40_960) == 43_520_000                        # the file's own figure, when Logos has read it
     assert mf.window_bytes(1000, "nonsense") == mf.window_bytes(1000, "q8_0")
     assert mf.needed(10 * G, G, 1000) == 11 * G + 69_632_000 + G
-    # 12 Dec: a model can have four fifths of the memory (it was three quarters), and never the last 4 GiB.
+    # 11 Dec: a model can have four fifths of the memory (it was three quarters), and never the last 4 GiB.
     assert mf.spare_memory(64 * G) == 64 * G - 64 * G // 5 and mf.spare_memory(40 * G) == 32 * G and mf.spare_memory(20 * G) == 16 * G
     assert mf.spare_memory(16 * G) == 12 * G and mf.spare_memory(8 * G) == 4 * G and mf.spare_memory(2 * G) == 0 and mf.spare_memory(None) is None
 
@@ -107,7 +107,7 @@ def test_the_shelf_order_is_best_fit_first():
     assert mf.rank({"code": "nonsense"}) > mf.rank({"code": "large"})
 
 
-# ── a mixture of experts with its experts in memory (12 Dec) ────────────────
+# ── a mixture of experts with its experts in memory (11 Dec) ────────────────
 
 EXPERTS = "Fits the card, with experts in memory"
 
@@ -164,7 +164,7 @@ def test_what_fits_well_is_sorted_with_what_fits_the_card_largest_first():
 
 
 def test_the_owners_pc_runs_its_35b_well():
-    """12 Dec: a 16 GB card, 64 GB of memory, the 35B at Q4_K_M (22.1 GB, a 0.9 GB picture part, 40,960 numbers a
+    """11 Dec: a 16 GB card, 64 GB of memory, the 35B at Q4_K_M (22.1 GB, a 0.9 GB picture part, 40,960 numbers a
     token) with a 135,168-token window, experts of 25 layers in memory."""
     hw = mf.hardware({"gpus": [{"name": "Example Graphics 16", "memory": 16 * G - 2 ** 24}], "memory": 64 * G - 2 ** 27, "threads": 24})
     fit = mf.rate(22_134_528_992, 902_822_624, 135168, hw, kv=40_960, experts=True)
@@ -224,7 +224,7 @@ def test_the_first_offer_waits_then_takes_the_best_fit_and_falls_back_to_the_sma
     assert first_offer(rated, True, 0) == {"state": "ready", "id": "mid"}               # the largest that fits the card
     assert first_offer(rated, True, 9999) == {"state": "ready", "id": "mid"}
     assert first_offer([_row("big", 36, "split", 41), _row("mid", 8, "split", 13)], True, 0)["id"] == "mid"   # the least on the processor
-    # 12 Dec: a mixture of experts that runs well split counts with what fits the card, and the largest of them is offered.
+    # 11 Dec: a mixture of experts that runs well split counts with what fits the card, and the largest of them is offered.
     assert first_offer(rated + [_row("experts", 21, "split", 28, well=True)], True, 0)["id"] == "experts"
     assert first_offer(rated + [_row("experts", 5, "split", 9, well=True)], True, 0)["id"] == "mid"
     assert first_offer(rated + [_row("experts", 21, "split", 28, well=True, no_room=True)], True, 0)["id"] == "mid"

@@ -205,17 +205,22 @@ def test_three_requests_in_a_row_timed_out_or_dropped():
     # cut for a household request, or stopped by hand: not the model's doing, and not a break in the row either
     w.rows([row(6, "yielded"), row(7, "stopped"), row(5, 200, seconds=880.0)])
     assert w.streak == 2 and w.signs["gave_way"] == 1
-    w.rows([row(8, "gone")])
+    w.rows([row(8, "gone")])                                   # while the cut one's time ran: the household's doing, no sign
+    assert w.streak == 2 and w.check(1100.0) is None
+    w.rows([row(60, "gone")])
     # each of the three too slow while the model served only the test: the model's failure
     assert w.check(1100.0) == {"outcome": "stopped", "sign": "requests_failing", "why": "3 requests in a row timed out"}
     # the household's requests, and those from before this run, are not this run's
     w2 = watch()
     w2.rows([{**row(1, "dropped"), "who": "person"}, {**row(2, "dropped"), "ended": 900.0}] * 3)
     assert w2.streak == 0 and w2.check(1100.0) is None
-    assert w.live()["signs"] == {"timeouts": 4, "dropped": 1, "gave_way": 1}
-    # connections that broke, or requests that timed out behind the household's: the run stops, but as disturbed
+    assert w.live()["signs"] == {"timeouts": 5, "dropped": 1, "gave_way": 1}
+    # connections that broke: the run stops, but as disturbed. A request that timed out behind the household's is
+    # no part of the row at all (11 Dec: the time it waited is not the model's)
     w3 = watch()
     w3.rows([row(1, "dropped"), row(2, 502), row(3, "gone", waited_s=400.0)])
+    assert w3.check(1100.0) is None and w3.streak == 2 and w3.signs["timeouts"] == 1
+    w3.rows([row(4, 503)])
     got = w3.check(1100.0)
     assert got["outcome"] == "disturbed" and got["why"] == "3 requests in a row were dropped or timed out behind others"
 
@@ -816,8 +821,10 @@ def test_what_went_on_around_a_check_keeps_it_out_of_the_signs():
     # a run or a check over its limit while it was being held up is disturbed, not too slow
     w3 = watch()
     w3.suite_started("writes", 1000.0)
-    w3.rows([{**row(5, 200), "who": "person"}])
-    assert w3.check(1000.0 + 1800) == {"outcome": "disturbed", "sign": "suite_over", "why": "writes was held up: the household used the model meanwhile"}
+    w3.rows([{**row(5, 200), "who": "person"}])                        # 20 s of the household's, 5 of them in this check
+    assert w3.check(1000.0 + 1800) is None                             # which are not the check's time
+    assert w3.check(1000.0 + 1805) == {"outcome": "disturbed", "sign": "suite_over", "suite": "writes",
+                                       "why": "writes was held up: the household used the model meanwhile"}
     w3.rows([row(6, "yielded")])
     assert w3.check(1000.0 + 9000)["outcome"] == "disturbed"
 
@@ -869,8 +876,9 @@ def test_checks_that_failed_from_the_surroundings_are_run_again_once_and_then_co
 
 
 def test_a_run_still_not_clean_is_disturbed_and_never_a_low_score(store, tmp_path):
-    rec, seen = night2(store, tmp_path, {CUR: [spec(9)], BIG: [spec(2, RESTART), spec(3, RESTART)], OTHER: [spec(9)]}, cands=(BIG, OTHER))
-    assert seen["ran"] == [(CUR, ()), (BIG, ()), (BIG, ("writes",)), (OTHER, ())]
+    rec, seen = night2(store, tmp_path, {CUR: [spec(9)], BIG: [spec(2, RESTART), spec(3, RESTART), spec(3, RESTART)], OTHER: [spec(9)]}, cands=(BIG, OTHER))
+    assert seen["ran"] == [(CUR, ()), (BIG, ()), (BIG, ("writes",)), (BIG, ("writes",)), (OTHER, ())]     # again twice, no more
+    assert rec["parts"][BIG]["missing"] == ["writes"]                             # its clean check (brain) is kept for its next run
     o = rec["models"][BIG]
     assert o["outcome"] == "disturbed" and o["why"] == "the model gateway restarted" and o["suites"] == ["writes"]
     assert BIG not in rec["results"] and len(rec["disturbed"][BIG]) == 1          # kept to look at, not counted
@@ -897,7 +905,7 @@ def test_a_test_agent_that_did_not_start_is_tried_once_more_and_is_not_the_model
 
 
 def test_the_current_models_disturbed_run_is_no_yardstick(store, tmp_path):
-    rec, seen = night2(store, tmp_path, {CUR: [spec(2, RESTART), spec(2, RESTART)], BIG: [spec(9)]})
+    rec, seen = night2(store, tmp_path, {CUR: [spec(2, RESTART), spec(2, RESTART), spec(2, RESTART)], BIG: [spec(9)]})
     assert rec["models"][CUR]["outcome"] == "disturbed" and CUR not in rec["results"]
     assert seen["plans"][-1]["suite_limits"] == {} and seen["plans"][-1]["by"] == "share"
     assert rec["verdict"]["outcome"] == "incomplete"                             # no verdict from a disturbed run

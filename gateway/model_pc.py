@@ -71,9 +71,9 @@ _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML c
 # each size of graphics card, so a household finds one for the PC it has. Each entry also says:
 #   tier     the graphics memory, in GB, it is meant for (TIERS; 0 = a PC without a graphics card). With its window it
 #            fits a card of that size whole, unless ``partly`` (a mixture of experts meant to run there with experts
-#            kept in system memory: rated as fitting well, 12 Dec). tests/unit/test_model_pc.py checks this with
+#            kept in system memory: rated as fitting well, 11 Dec). tests/unit/test_model_pc.py checks this with
 #            gateway/model_fit.py. The tier says what the entry was made for, not the only PC it is offered to: since
-#            12 Dec a mixture of experts is listed first on any PC whose card and memory hold it between them.
+#            11 Dec a mixture of experts is listed first on any PC whose card and memory hold it between them.
 #   for      what it is for: "everyday", "small" (small and fast). Seeing photos follows from ``mmproj``.
 #   quant    its compression level, as the file name has it.
 #   kv       numbers kept per token of the window (layers x key/value heads x (key + value length)), read from the
@@ -86,7 +86,7 @@ _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML c
 # 2026; docs/model-pc.md, "The shelf", says how to add one.
 TIERS = (0, 8, 12, 16, 24)
 # The catalogue's splits of a mixture of experts (n_cpu_moe) were worked out on a 16 GB card. On a smaller one that
-# split would overflow the card, so all the experts are kept in memory there (12 Dec; slower, but it loads).
+# split would overflow the card, so all the experts are kept in memory there (11 Dec; slower, but it loads).
 MOE_TUNED = 15 * 2**30
 PURPOSES = ("everyday", "photos", "small")
 DOWNLOAD_DIR = "C:\\llama\\models"

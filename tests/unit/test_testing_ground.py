@@ -144,7 +144,9 @@ def test_keep_the_current_model_with_its_reasons_and_crashes_not_counted():
     assert "noticeboard" not in v["models"][CUR]["suites"]                  # though the current model had one
     assert v["models"][CAND]["plumbing"] == {"raw_tool_calls": 1, "timeouts": 2}
     why = v["candidates"][CAND]["why"]
-    assert why[0].startswith("2 of 3 clean runs (") and why[1].startswith("filing 64% vs 95%") and "timeouts: 2" in why
+    # two runs of each (11 Dec): the answer is given when it is clear, and here it is
+    assert why[0] == "after 2 runs: clearly below (the model server did not understand its tool calls)"
+    assert why[1].startswith("filing 64% vs 95%") and "timeouts: 2" in why
     assert any(w.startswith("tool calls not understood by the model server: 1 (without them") for w in why)
     assert v["summary"].startswith("Keep the current model.") and "not counted: noticeboard (crashed 3 times)" in v["summary"]
 
@@ -186,10 +188,10 @@ def test_a_difference_inside_the_run_to_run_spread_is_not_a_difference():
     assert v["models"][CUR]["run_rates"] == [0.96, 0.8, 0.88] and v["models"][CUR]["spread"] == 0.16
     lower = [result(CAND, [f(17), f(15), f(16)])]
     assert tg.verdict({CUR: cur, CAND: lower}, CUR, [CAND])["candidates"][CAND]["why"][0].startswith("4 points lower is within")
-    # Fewer than three runs of each: no switch yet, however good it looks.
-    two = tg.verdict({CUR: [result(CUR, [f(17)] * 2)], CAND: [result(CAND, [f(20)] * 2)]}, CUR, [CAND])
-    assert two["outcome"] == "keep" and two["candidates"][CAND]["few_runs"]
-    assert two["candidates"][CAND]["why"][0] == f"2 of 3 clean runs ({CUR}: 2 of 3): 3 of each are needed before a switch"
+    # One run of each: no switch yet, however good it looks. (Two of each: tests/unit/test_testing_ground_rounds.py.)
+    one = tg.verdict({CUR: [result(CUR, [f(17)])], CAND: [result(CAND, [f(20)])]}, CUR, [CAND])
+    assert one["outcome"] == "keep" and one["candidates"][CAND]["few_runs"] and not one["candidates"][CAND]["decided"]
+    assert one["candidates"][CAND]["why"][0] == f"1 of 3 clean runs ({CUR}: 1 of 3): 3 of each are needed before a switch"
 
 
 def test_a_tool_call_the_server_did_not_understand_is_the_servers_not_the_models():

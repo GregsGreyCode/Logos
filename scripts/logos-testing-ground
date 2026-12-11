@@ -21,7 +21,9 @@ done three looks running before each run, screens each candidate first (it loads
 the current model, calls a tool), and runs `scripts/logos-eval --all --model <id>` (the throwaway bench agent
 only; the real agents keep their model) for the current model and each candidate in the order set on the Models
 page, for the rounds set there. Each run and each check has a time limit sized from the current model's own run,
-a candidate is stopped early on clear signs that it is failing, and everything is over by the end time. However
+a candidate is stopped early on clear signs that it is failing, and everything is over by the end time. A check the
+household was in the way of is run again, not the whole run; long_chat runs once per model, not every round; and after
+two rounds a candidate that is clearly below or clearly above the bar gets no more runs. However
 it ends (done, the end time, `systemctl --user stop logos-testing-ground`, a crash) the bench agent is taken down,
 nothing of the test is left in the model's queue, and a hold it had on the model (--alone) is released. The verdict, and a proposal for an admin when a candidate
 meets the bar, are kept in ~/.config/logos/testing-ground/. Nothing switches without an admin's approval.
@@ -79,13 +81,19 @@ def stop_proc(proc, grace=None):
         pass
 
 
+LOOK = {"queue": None}       # the guard's queue as guard_rows last saw it (what runs and waits now)
+
+
 def guard_rows(guard):
-    """The guard's finished requests (its /guard/health), or None."""
+    """The guard's finished requests (its /guard/health), or None. Its queue as it is now is kept in LOOK."""
+    LOOK["queue"] = None
     if not guard:
         return None
     try:
         with urllib.request.urlopen(guard, timeout=5) as r:
-            return json.load(r).get("recent") or []
+            got = json.load(r)
+        LOOK["queue"] = got.get("queue") if isinstance(got.get("queue"), dict) else None
+        return got.get("recent") or []
     except Exception:
         return None
 
@@ -196,8 +204,12 @@ def run_eval(model, plan=None, suites=None, via=None, guard=None, live=lambda s:
                         watch.event(now, kind, words)
                     if rows is not None:
                         watch.rows(rows)
+                        watch.queue(LOOK["queue"], now)      # the household has the model now: not the check's time
                     stopped = watch.check(now)
                     live(watch.live())
+                if stopped and stopped.get("outcome") == tg.DISTURBED and stopped.get("suite"):
+                    say(f"{model}: {stopped['why']}: that check again when the queue is quiet, and the rest of its run")
+                    break
                 if stopped:
                     say(f"{model}: stopping its run ({stopped.get('why') or 'out of time'})")
                     break

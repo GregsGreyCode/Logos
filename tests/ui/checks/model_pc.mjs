@@ -278,7 +278,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
       `${n}: a newly linked PC that has not said what it has: the card waits, and offers no model`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll while it waits`);
     await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-first-waiting-${n}.png` });
-    // The PC said what it has (a 16 GB card, 64 GB of memory): no reload. 12 Dec: a mixture of experts that runs with
+    // The PC said what it has (a 16 GB card, 64 GB of memory): no reload. 11 Dec: a mixture of experts that runs with
     // its experts in memory is the best fit there, before the smaller model the card holds whole.
     await reset({ models: [], files: [] });
     ok(await page.waitForFunction((sel) => /Model C \(37\.0 GB\) fits this PC best\./.test((document.querySelector(sel) || {}).innerText || ''), `${SEC} .pc-first`, { timeout: 12000 }).then(() => true, () => false),

@@ -146,6 +146,20 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(told.length === 3 && /^Model C Disturbed: needs a clean run the model gateway restarted/.test(told[2]), `${n}: a disturbed run is shown as disturbed, never as a score (${told[2]})`);
   ok(/^Model A Low Skipped at screening too slow: writes 3 tokens a second against 24/.test(told[0]) && /^Model B Dropped after 6 min 3 requests in a row/.test(told[1]), `${n}: with no comparison yet, what became of each candidate (${told.join(' | ')})`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-failed-${n}.png` });
+  // 11 Dec: after two runs of each the answer is given when it is clear, and a third run is asked for when it is close
+  const two = JSON.parse(JSON.stringify(base.history[0]));
+  for (const m of Object.values(two.verdict.models)) { m.runs = 2; m.run_rates = m.run_rates.slice(0, 2); m.plumbing = { raw_tool_calls: 0, timeouts: 0 }; }
+  two.verdict.models['example/model-b'].rate = 0.7;
+  two.verdict.candidates['example/model-b'] = { meets: false, speedup: 0.43, noise: 0.06, within_noise: false, few_runs: false, early: 'below', decided: true, why: ['after 2 runs: clearly below (replies 0.43x as fast, and the bar asks 0.6x)'] };
+  two.verdict.candidates['example/model-a-low'] = { meets: false, speedup: 1.37, noise: 0.06, within_noise: true, few_runs: true, early: 'close', decided: false, why: ['close: a third run is needed'] };
+  await reset({ settings: { ...base.settings, candidates: ['example/model-b', 'example/model-a-low'] }, history: [two] });
+  await open();
+  const early = await page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
+  ok(/^Model B Below the bar/.test(early[1]) && /21 points fewer of the checks, replies 2\.3x slower, clear after 2 runs$/.test(early[1]), `${n}: clearly below after two runs is said (${early[1]})`);
+  ok(/^Model A Low Too early to say/.test(early[2]) && /Close after 2 runs: a third run is needed, 2 points fewer of the checks, replies 1\.4x as fast$/.test(early[2]), `${n}: close after two runs asks for a third (${early[2]})`);
+  await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-two-runs-${n}.png` });
+  await reset({ settings: { ...base.settings, candidates: ['example/model-a-low', 'example/model-b', 'example/model-c'] }, history: [failed], offered: ['example/model-a-low', 'example/model-b', 'example/model-c'] });
+  await open();
   // the order: those picked first, as set; "Earlier" moves one up; saved in that order
   await page.locator(`${SEC} .tg-settings`).click();
   await sheet.waitFor();

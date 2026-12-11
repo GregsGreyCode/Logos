@@ -41,7 +41,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   let cards = await readAll(mine);
   ok(cards.length === 2 && cards.every((c) => same(c.labels, ORDER)), `${n}: each model on the PC is a card with the same facts in the same order (${cards[0] && cards[0].labels.join(', ')})`);
   const a = cards[0].facts;
-  // 12 Dec: its settings keep experts in memory (a mixture of experts), so over the card is how it runs well: said so, in the good tone.
+  // 11 Dec: its settings keep experts in memory (a mixture of experts), so over the card is how it runs well: said so, in the good tone.
   ok(a.Fit === 'Fits the card, with experts in memory' && await mine.first().locator('.pc-fit.pc-fit-good').count() === 1 && await mine.first().locator('.pc-fit-mid').count() === 0
     && await mine.first().getAttribute('data-fit') === 'split', `${n}: a mixture of experts over the card fits with its experts in memory, marked as good (${a.Fit})`);
   ok(cards[0].name === 'Model A' && a.Size === '23.3 GB' && a.Window === '135k tokens' && a['Sees photos'] === 'Yes',

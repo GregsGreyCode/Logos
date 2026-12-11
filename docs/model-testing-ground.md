@@ -22,8 +22,9 @@ Models › Testing ground (whoever manages Logos):
 **So far** (11 Dec), at the top of the card, says where each model stands after the last night that ran (which
 counts earlier nights' runs too): a word for the answer, the share of the checks it passed with the range its
 runs covered, and its speed. The words: In use, Better, Faster, as good, No real difference (less apart than a
-model's own runs are), Too early to say (fewer than 3 runs of each), Worse, Better, not by enough, Cannot be
-judged yet (the model server failed its tool calls) and Ruled out. Each model's runs are also a band on one
+model's own runs are), Too early to say (one run of either, or close after two: a third run is needed), Below the
+bar (clear after two runs), Worse, Better, not by enough, Cannot be judged yet (the model server failed its tool
+calls) and Ruled out. Each model's runs are also a band on one
 scale: bands that overlap are models the checks cannot tell apart. The nights themselves are behind one line.
 
 `agents/bench.local.yaml` must point the bench agent at the model PC (docs/model-review.md, "Before the
@@ -65,7 +66,7 @@ systemd-run --user --unit=logos-testing-ground --collect --property=TimeoutStopS
   venv/bin/python scripts/logos-testing-ground run --now --hours N --alone
 ```
 
-(`--rounds R`: the rounds asked for, 3 unless given, which is what a verdict needs; `--first <id>` as for any
+(`--rounds R`: the rounds asked for, 3 unless given: what a verdict needs when it is close; `--first <id>` as for any
 hand run. `systemctl --user stop logos-testing-ground` ends it.)
 
 **What is different from a night:**
@@ -79,7 +80,8 @@ hand run. `systemctl --user stop logos-testing-ground` ends it.)
   drops requests still are.
 - It **uses the whole window**: as many rounds as fit, up to those asked. A further round starts only when all of
   it fits (by what each model's run took), and it ends between two runs when the next cannot fit, so the agents
-  get the model back early rather than at the end time.
+  get the model back early rather than at the end time. It also ends as soon as every candidate has its answer
+  ("A verdict in fewer hours", below).
 - Its record is marked `alone`, and its row in the card's history says "On its own: the agents waited".
 
 **What the household sees meanwhile.** Messages are not lost. The guard refuses each at once and its agent parks
@@ -121,9 +123,10 @@ On the card, under Candidates and "Checks and the bar" (one sheet):
 - **Agents first.** Before every run it waits until the model queue (`/guard/health`) shows nothing
   running or waiting three looks in a row, a minute apart. An agent that starts a reply during a run
   still gets the model (llama-swap swaps back): that run's timings suffer, the reply is only slower.
-- **The runs.** The current model, then each candidate in the order set, for the rounds set:
-  `scripts/logos-eval --all --model <id>`, on the throwaway bench agent only. Everything is over by the end
-  time: no run starts without time for it (ten minutes, or what that model's last run took).
+- **The runs.** Round by round: the current model once, then each candidate once in the order set, then round
+  two, for the rounds set: `scripts/logos-eval --all --model <id>` (or `--only` the checks that round does), on
+  the throwaway bench agent only. Everything is over by the end time: no run starts without time for it (ten
+  minutes, or what that model's runs took for the checks this one does).
 - **The build.** The llama.cpp build is recorded with the night (from the PC's watcher when it reports
   one, else llama-server's `/props`), and the history says when it changed since the week before.
 
@@ -166,9 +169,26 @@ only the test) or `surroundings` (a service restarted under the run: the model g
 mail service, the noticeboard, the calendar service or the dashboard, seen by their start times; a request
 cut for a household request, or one that waited 30 s or more in the queue behind others; the model server
 dropped the connection or could not be reached; the AI computer taken for a game or off; the bench agent did
-not start; the eval's own error). Checks that failed from the surroundings are run again once, when the
+not start; the eval's own error). Checks that failed from the surroundings are run again, when the
 queue is quiet, and replace the first try. A run that is still not clean is **disturbed**: kept to look at
-(`disturbed`), never counted, never a low score, and no verdict is drawn from it. Any restart seen during a
+(`disturbed`), never counted, never a low score, and no verdict is drawn from it.
+
+**Disturbed means "that check again", not "drop the run" (11 Dec 2026).** With the agents first, a candidate's
+whole run was abandoned after 11 minutes because one household request used the model during its third check.
+Now, for a candidate as for the current model:
+
+- Time that went to the household is not the check's time: a household request that had the model, a test
+  request that waited 30 s or more for its turn, one that was cut for the household, and every look at the queue
+  (each 15 s) that finds something of the household's running or waiting. That time counts neither toward a
+  check's limit, nor toward a candidate's limit by speed, and a request that timed out meanwhile is no part of
+  "3 requests in a row" (`Watch.held_s`).
+- A check that is over its limit all the same, with something in its way, is stopped, and the run goes on: that
+  check and those the run had not come to are run when the queue is quiet. A check is run again at most
+  **twice** in one run (`RERUNS`), and only within the run's own time limit and the night's end.
+- The run is disturbed only if a check still has no clean run. Its clean checks are kept (`parts` in the night's
+  record: the file, the checks missing, the build): the model's next run, the same night or a later night within
+  the pooling window (28 days, the same current model, the same llama.cpp build), does only the missing checks,
+  and the run then counts as one whole run (`completed`). Any restart seen during a
 run is noted with the night. `scripts/logos-deploy` refuses to deploy while a test runs (`--during-test`
 deploys anyway).
 
@@ -197,6 +217,38 @@ speaker: at once), and its caller asks again; a test request whose caller hung u
 model stops reading for it. The night also waits for the household's queue to be quiet before each run, as
 before.
 
+## A verdict in fewer hours (11 Dec 2026)
+
+**How often each check runs** is one table, `testing_ground.SUITE_EVERY`: a number N (every Nth run of a
+model) or `ONCE` (once per model per verdict). Today: `long_chat` once, everything else every round. long_chat
+took 12.5 of the current model's 31 minutes a run and scored 4 of 4. A model that has a clean long_chat among
+the runs the verdict counts (tonight's, or an earlier night's that is pooled) is not asked for it again. A round
+without it is a whole clean run. In the score each check weighs by its number of checks, however many runs a
+model has of it, and each run's own share (the spread) counts a check it did not do at the model's own share
+for it, so runs with and without long_chat can be put side by side.
+
+**Two rounds first, the third only when it is close.** After 2 clean runs of the current model and of a
+candidate (`EARLY_RUNS`), with the margin = 1.5 × the run-to-run spread seen (the larger of the two models'
+best run minus worst; never taken as under 4 points, so the margin is 6 points at least):
+
+| After 2 runs | When | Then |
+|---|---|---|
+| clearly below | its share of the checks is more than the margin under what the bar asks: "as good" (95 %) of the current model's share if it replies at least 0.85 × "faster by" (1.275×), else the current model's share plus "better by" (3 points); or it replies slower than 0.85 × "at least this fast" (0.51×); or a privacy check failed; or the model server did not understand its tool calls | no more runs for it; the verdict says "after 2 runs: clearly below (why)" |
+| clearly above | as good with the margin to spare (95 % of the current model's share plus the margin) and replies at least 1.15 × "faster by" (1.725×); or better by "better by" plus the margin (9 points at least) and replies at least 1.15 × "at least this fast" (0.69×) | a switch is proposed on 2 runs of each; the summary says "after 2 runs: clearly above" |
+| close | anything else | "close: a third run is needed"; with 3 runs of each the answer is as before |
+
+Why 1.5: a third run that differed from a model's first two by twice the spread seen would move its pooled
+share by two thirds of that spread; both models moving against each other close a gap of four thirds of it. The
+settings keep their meaning (rounds, as good, faster by, better by, at least this fast); 0.85, 1.15, 1.5 and the
+4 points are fixed.
+
+**The night's order.** The current model once, then each candidate once, then round two. After every round a
+candidate whose answer no further run changes (clearly below or clearly above after two runs of each, or three
+runs of each) gets no more runs that night, and the night ends when every candidate has its answer ("ended after
+2 of 3 rounds: every candidate has its answer"). With the default 2 rounds at night, a close candidate gets its
+third run the next night (earlier nights count); a test on its own asks for 3 rounds and does the third only for
+those still in question.
+
 ## The verdict
 
 Each model's runs are pooled and compared with the review's own comparison (`evals/lib/review.py`):
@@ -214,7 +266,7 @@ Each model's runs are pooled and compared with the review's own comparison (`eva
   (`run_rates`), and a model's **spread** is its best run minus its worst. A candidate is only "better" when it is
   better by more than the spread of either model; a smaller difference, up or down, is reported as "within the
   run-to-run spread: no real difference shown". No switch is proposed on fewer than **3 clean runs** of each
-  model, and the words say how many each has.
+  model (2 when it is clearly above: "A verdict in fewer hours"), and the words say how many each has.
 - **Earlier nights count.** Results of earlier nights for the same current model on the same llama.cpp build
   (the newest 4 nights, within 28 days) are pooled with tonight's, so the runs add up week by week without a
   longer night. The night's record lists them under `pooled`.

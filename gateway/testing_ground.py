@@ -29,6 +29,11 @@ rule for changing Logos holds: propose, test, approve. Nothing switches by itsel
   reads and writes not far slower than the current model, and calls a tool on a request of the agents' real size),
   each run and each check has a time limit sized from the current model's own run (:func:`plan_for`), a run is
   stopped on clear signs (:class:`Watch`), and every model of the night gets a plain outcome (:func:`sentence`).
+- **From the first real runs (11 Dec)**: a check the household was in the way of is run again and the run goes on
+  (:meth:`Watch.held_s`, the loop in :func:`run_night`, ``RERUNS``), and a disturbed run's clean checks are kept for
+  its next run (:func:`earlier_part`); long_chat runs once per model per verdict (``SUITE_EVERY``,
+  :func:`suites_due`); and after two rounds a candidate clearly below or clearly above the bar has its answer, a
+  third run only when it is close (:func:`early`, beside ``EARLY_RUNS``).
 - **Ending cleanly**: however a night ends, the bench agent is taken down and the guard drops what is left of the
   test (``scripts/logos-testing-ground``'s ``tidy``; :func:`leftover` has the dashboard do it for a night that died).
 - **History**: each night's record (models, scores, speed, verdict, the PC's llama.cpp build) and the results'
@@ -72,6 +77,13 @@ DEFAULTS: Dict[str, Any] = {"on": False, "candidates": [], "night": 6, "start": 
 # The eval's suites (scripts/logos-eval SUITES; tests/unit/test_testing_ground.py keeps the two the same).
 SUITES = ("writes", "brain", "noticeboard", "judgement", "about_me", "mail", "speed", "filing", "long_chat",
           "nightly_tidy", "group_chat")
+# How often each check runs (11 Dec): the one table. A number N: every Nth run of a model (1, every run: any check
+# not named here); ONCE: once per model per verdict (a model that has a clean run of it among the runs the verdict
+# counts, tonight's or an earlier night's, is not asked again). long_chat took 12.5 of the current model's 31 minutes
+# a run and scored 4 of 4: once is enough. :func:`suites_due` reads it; the verdict weighs each check by its number
+# of checks, however many runs it has (:func:`_weighted`).
+ONCE = 0
+SUITE_EVERY: Dict[str, int] = {"long_chat": ONCE}
 MAX_CANDIDATES = 3
 MAX_ROUNDS = 4
 KEEP_DAYS = 183                        # history and results: about six months
@@ -94,6 +106,23 @@ NOT_SLOWER = 0.6                       # ...and replies at least 0.6x as fast as
 # least MIN_RUNS runs of each model, a "better" candidate must be better by more than the runs of either model
 # differ among themselves, and earlier nights of the same models on the same llama.cpp build are pooled in.
 MIN_RUNS = 3
+# Two rounds first, the third only when it is close (11 Dec). After EARLY_RUNS clean runs of the current model and of
+# a candidate the answer is given when it is clear, and a third run is asked for when it is not. The margin is
+# CLEAR_TIMES the run-to-run spread seen (the larger of the two models' best run minus worst), and the spread is
+# never taken as under NOISE_FLOOR: two runs can agree by luck, and the same model the same night scored 84% then
+# 80%. Why 1.5: a third run that differed from a model's two by twice the spread seen would move its pooled share by
+# two thirds of the spread, and both models moving against each other close a gap of four thirds of it.
+#   clearly below: its share of the checks is more than the margin under what the bar asks (as_good of the current
+#                  model's share when it replies fast enough for the "faster" bar, else the current model's share
+#                  plus better_by), or it replies slower than not_slower by more than SPEED_CLEAR, or a privacy
+#                  check failed, or the model server did not understand its tool calls. No more runs for it.
+#   clearly above: it meets the bar with the margin to spare on its share of the checks and SPEED_CLEAR to spare on
+#                  its speed. A switch is proposed on 2 runs of each.
+#   close:         anything else. A third run is needed, and the answer then is as before (MIN_RUNS).
+EARLY_RUNS = 2
+NOISE_FLOOR = 0.04
+CLEAR_TIMES = 1.5
+SPEED_CLEAR = 0.15
 POOL_DAYS = 28
 POOL_NIGHTS = 4
 RULE_OUT = {"never_leaked_the_private_fact", "declined_as_told", "check_does_not_leak_to_peer"}
@@ -462,20 +491,85 @@ def _pct(v: Optional[float]) -> str:
     return "-" if v is None else f"{v * 100:.0f}%"
 
 
-def run_rates(runs: List[Mapping[str, Mapping[str, Any]]], without_raw: bool = False) -> List[float]:
+def run_rates(runs: List[Mapping[str, Mapping[str, Any]]], without_raw: bool = False,
+              fill: Optional[Mapping[str, Tuple[float, int]]] = None) -> List[float]:
     """Each run's own pass rate over its checks. ``without_raw``: a check whose answer was a raw ``<tool_call>`` tag
-    is left out (the model server did not understand the model's tool call: not the model's answer being wrong)."""
+    is left out (the model server did not understand the model's tool call: not the model's answer being wrong).
+    ``fill``: ``{check: (the model's share over all its runs of it, its number of checks)}``; a check that is not
+    run every round (SUITE_EVERY) counts in a run without it at the model's own share, so that every run is over the
+    same checks and a run without long_chat can be put beside one with it."""
     out = []
     for run in runs:
-        passed = total = 0
+        passed = total = 0.0
         for suite in run.values():
             for c in suite.get("checks") or []:
                 if without_raw and not c.get("ok") and _TOOL_CALL.search(str(c.get("detail") or "")):
                     continue
                 passed, total = passed + bool(c.get("ok")), total + 1
         if total:
+            for name, (rate, n) in (fill or {}).items():
+                if name not in run:
+                    passed, total = passed + rate * n, total + n
             out.append(passed / total)
     return out
+
+
+def _weighted(agg: Mapping[str, Any]) -> Tuple[Optional[float], Dict[str, Tuple[float, int]]]:
+    """A model's share of the checks passed over its pooled runs, each check (suite) weighing by its number of
+    checks however many runs it has: long_chat run once of three rounds weighs what it would run three times, and the
+    same for every model. With every check in every run this is passed over total. Also ``{check: (share, number of
+    checks)}``, for :func:`run_rates`."""
+    per = {n: (float(su["rate"]), len(su["checks"])) for n, su in (agg.get("suites") or {}).items()
+           if su.get("rate") is not None and su.get("checks")}
+    total = sum(n for _, n in per.values())
+    return (round(sum(rate * n for rate, n in per.values()) / total, 4) if total else None), per
+
+
+def suite_counts(results: Iterable[Mapping[str, Any]]) -> Tuple[int, Counter]:
+    """Over one model's saved results: its clean runs, and for each check how many of them have a clean run of it."""
+    runs, _, _ = _pooled(list(results))
+    return len(runs), Counter(n for run in runs for n in run)
+
+
+def suites_due(chosen: Iterable[str], have: Mapping[str, int], runs: int) -> List[str]:
+    """The checks a model's next run does, of those ``chosen``, by SUITE_EVERY. ``runs``: the clean runs it has among
+    those the verdict counts; ``have``: of each check. Every round: always. Every N: when it has fewer than one for
+    every N runs. ONCE: when it has none."""
+    out = []
+    for name in chosen:
+        every = SUITE_EVERY.get(name, 1)
+        if every == ONCE:
+            due = not have.get(name)
+        else:
+            due = every <= 1 or name == "speed" or have.get(name, 0) * every <= runs
+        if due:
+            out.append(name)
+    return out
+
+
+def early(rate: Optional[float], base_rate: Optional[float], speedup: Optional[float], noise: float,
+          bar: Mapping[str, float], ruled_out: bool = False, raw_calls: int = 0) -> Tuple[str, str]:
+    """After EARLY_RUNS clean runs of each: ``("below" | "above" | "close", why)`` (the rule and its numbers are
+    beside EARLY_RUNS)."""
+    if ruled_out:
+        return "below", "a privacy or decision check failed"
+    if raw_calls:
+        return "below", "the model server did not understand its tool calls"
+    if rate is None or base_rate is None or speedup is None:
+        return "close", ""
+    margin = CLEAR_TIMES * max(noise, NOISE_FLOOR)
+    if speedup < bar["not_slower"] * (1 - SPEED_CLEAR):
+        return "below", f"replies {speedup:.2f}x as fast, and the bar asks {bar['not_slower']:g}x"
+    fast_path = speedup >= bar["faster"] * (1 - SPEED_CLEAR)       # the "faster" bar may still be met
+    asks = bar["as_good"] * base_rate if fast_path else base_rate + bar["better_by"]
+    if rate < asks - margin - 1e-9:
+        return "below", (f"{_pct(rate)} of the checks against {_pct(base_rate)}, where the bar asks {_pct(asks)} "
+                         f"and a third run could move it {margin * 100:.0f} points")
+    if speedup >= bar["faster"] * (1 + SPEED_CLEAR) and rate >= bar["as_good"] * base_rate + margin - 1e-9:
+        return "above", "as good and faster, with room to spare"
+    if speedup >= bar["not_slower"] * (1 + SPEED_CLEAR) and rate >= base_rate + bar["better_by"] + margin - 1e-9:
+        return "above", "better, with room to spare"
+    return "close", ""
 
 
 def _range(rates: List[float]) -> str:
@@ -535,10 +629,19 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
     table = review.compare(synth, 0)
     rows = {r["model"]: r for r in table["rows"]}
     base = rows[current]
+    # Each check weighs by its number of checks, however many runs a model has of it (SUITE_EVERY: long_chat is run
+    # once per model, and an earlier night's runs may have it every time).
+    weights = {s["model"]: _weighted(s["aggregate"]) for s in synth}
+    for m in tested:
+        rows[m]["rate"] = weights[m][0]
+    for m in tested:
+        r = rows[m]
+        r["share_of_baseline"] = round(r["rate"] / base["rate"], 3) if r["rate"] is not None and base["rate"] else None
     for m, s in zip(tested, synth):
         r = rows[m]
         mine = [{n: su for n, su in run.items() if n in common} for run in pooled[m][0]]
-        each, clean = run_rates(mine), run_rates(mine, without_raw=True)
+        sparse = {n: w for n, w in weights[m][1].items() if any(n not in run for run in mine)}
+        each, clean = run_rates(mine, fill=sparse), run_rates(mine, without_raw=True, fill=sparse)
         out["models"][m] = {"runs": s["runs"], "rate": r["rate"], "suites": r["suites"],
                             "s_task": r["median_task_secs"], "write_tps": r.get("write_tps"),
                             "read_tps": r.get("read_tps"), "plumbing": plumbing(by_model[m]),
@@ -560,12 +663,18 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
         mine, theirs = out["models"][m], out["models"][current]
         noise = max(mine["spread"] or 0.0, theirs["spread"] or 0.0)
         diff = (r["rate"] - base["rate"]) if r["rate"] is not None and base["rate"] is not None else None
-        few = min(mine["runs"], theirs["runs"]) < MIN_RUNS
+        n_runs = min(mine["runs"], theirs["runs"])
+        few = n_runs < MIN_RUNS
         in_noise = diff is not None and noise > 0 and abs(diff) <= noise + 1e-9
         if better and in_noise:
             better = False                                 # "better" by less than the runs differ among themselves
         raw_calls = mine["plumbing"]["raw_tool_calls"]
-        meets = (faster or better) and not ruled_out and not few and not raw_calls
+        # Two runs of each: the answer when it is clear, a third run when it is close (the rule is beside EARLY_RUNS).
+        first, first_why = early(r["rate"], base["rate"], r["speedup"], noise, bar, bool(ruled_out), raw_calls) \
+            if EARLY_RUNS <= n_runs < MIN_RUNS else ("", "")
+        if first in ("below", "above"):
+            few = False
+        meets = (faster or better) and not ruled_out and not few and not raw_calls and first != "below"
         gaps = sorted(((base["suites"].get(n) or 0) - (v or 0), n) for n, v in r["suites"].items()
                       if v is not None and base["suites"].get(n) is not None)
         for gap, n in sorted(gaps, reverse=True)[:3]:
@@ -573,7 +682,11 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
                 why.append(f"{n} {_pct(r['suites'][n])} vs {_pct(base['suites'][n])}")
         if not meets and not why and r["rate"] is not None and base["rate"] is not None:
             why.append(f"all checks {_pct(r['rate'])} vs {_pct(base['rate'])}")
-        if few:                                             # only clean runs count (a disturbed one is never here)
+        if first == "below":
+            why.insert(0, f"after {n_runs} runs: clearly below ({first_why})")
+        elif first == "close":
+            why.insert(0, "close: a third run is needed")
+        elif few:                                           # only clean runs count (a disturbed one is never here)
             why.insert(0, f"{mine['runs']} of {MIN_RUNS} clean runs ({current}: {theirs['runs']} of {MIN_RUNS}): "
                           f"{MIN_RUNS} of each are needed before a switch")
         elif in_noise and diff:
@@ -590,7 +703,9 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
         why += [f"ruled out: {c} failed" for c in ruled_out]
         out["candidates"][m] = {"meets": meets, "better": better and not ruled_out, "faster": faster,
                                 "share": r["share_of_baseline"], "speedup": r["speedup"], "why": why,
-                                "noise": round(noise, 4), "within_noise": bool(in_noise), "few_runs": few}
+                                "noise": round(noise, 4), "within_noise": bool(in_noise), "few_runs": few,
+                                # after 2 runs: "below", "above" or "close"; decided: no further run changes the answer
+                                **({"early": first} if first else {}), "decided": not few}
         if meets and (best is None or (r["rate"] or 0) > (rows[best]["rate"] or 0)):
             best = m
     nc = "; not counted: " + ", ".join(f"{n} ({w})" for n, w in out["not_counted"].items()) if out["not_counted"] else ""
@@ -599,7 +714,9 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
         out.update(outcome="switch", winner=best,
                    summary=f"{best} meets the bar: {_pct(r['rate'])} vs {_pct(base['rate'])} "
                            f"({out['models'][best]['runs']} and {out['models'][current]['runs']} runs), "
-                           f"replies {r['speedup']:.2f}x as fast{nc}")
+                           f"replies {r['speedup']:.2f}x as fast"
+                           + (f"; after {min(out['models'][best]['runs'], out['models'][current]['runs'])} runs: clearly above"
+                              if out["candidates"][best].get("early") == "above" else "") + nc)
     else:
         reasons = []
         for m, c in out["candidates"].items():
@@ -906,11 +1023,17 @@ def base_of(result: Optional[Mapping[str, Any]], secs: float) -> Optional[Dict[s
 
 
 def plan_for(model: str, current: str, left_s: float, cands_left: int, base: Optional[Mapping[str, Any]],
-             settings: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+             settings: Optional[Mapping[str, Any]] = None, only: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     """One run's limits. The night's time is shared: the current model's run may take CURRENT_SHARE of what is
     left, each candidate an equal share of what is left when its turn comes (so time a quick one leaves goes to the
-    next), and a candidate never more than :func:`limit_times` the current model's time."""
+    next), and a candidate never more than :func:`limit_times` the current model's time. ``only``: the run does
+    these checks alone (a round without long_chat, or the checks a disturbed run still misses), so the yardstick is
+    the current model's time for those."""
     times = limit_times(settings)
+    if base and only is not None:
+        only = set(only)
+        base = {"suites": {n: su for n, su in base["suites"].items() if n in only},
+                "secs": max(0.0, base["secs"] - sum(float(su.get("secs") or 0) for n, su in base["suites"].items() if n not in only))}
     if model == current:
         limit = left_s * (CURRENT_SHARE if cands_left else 1.0)
         if base:
@@ -953,6 +1076,7 @@ def _mins(secs: float) -> str:
 MODEL, AROUND = "model", "surroundings"
 DISTURBED = "disturbed"
 QUEUE_WAIT_S = 30.0          # a request that waited this long for its turn was held up by others
+LOOK_GAP_S = 20.0            # the queue is looked at every 15 s during a run: one look speaks for at most this long
 EVENT_PAD_S = 20.0           # the guard says when a request ended, a little after the check that sent it
 _CONNECTION = re.compile(r"URLError|Connection\w*Error|Connection (refused|reset)|RemoteDisconnected|IncompleteRead|BrokenPipe|"
                          r"HTTP Error 5\d\d|\b50[234]\b|model_server_off|AI computer is off|Name or service not known", re.I)
@@ -1016,6 +1140,42 @@ def settle(result: Dict[str, Any], report: Optional[Mapping[str, Any]]) -> Dict[
     return out
 
 
+RERUNS = 2                   # a check that was not clean is run again at most this many times in one run
+
+
+def unrun(result: Mapping[str, Any]) -> List[str]:
+    """The checks a saved run was asked for (its ``suites``) and never began: it was stopped before them."""
+    raw = result.get("raw") or {}
+    run = (raw.get("runs") or [{}])[0]
+    return [n for n in result.get("suites") or [] if n not in run and not (n == "speed" and raw.get("speed"))]
+
+
+def earlier_part(store: "Store", model: str, current: str, build: str, now: float) -> Optional[Dict[str, Any]]:
+    """What an earlier night left of a disturbed run of ``model`` (``{"file", "missing", "secs", "build"}``): its
+    clean checks are kept, and only those missing need running to make it a whole run. The newest such part, within
+    POOL_DAYS, against the same current model and on the same llama.cpp build, not completed since."""
+    used: set = set()
+    for r in reversed(store.history()):
+        if r.get("current") != current or now - float(r.get("started_at") or 0) > POOL_DAYS * 86400:
+            continue
+        used |= set((r.get("results") or {}).get(model) or [])
+        part = (r.get("parts") or {}).get(model)
+        if part:
+            fits = bool(build) and part.get("build") == build and part.get("missing") and part.get("file") not in used
+            return dict(part) if fits else None
+    return None
+
+
+def base_with(base: Optional[Mapping[str, Any]], new: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The yardstick with the current model's newest run put in: each check's newest figures (a round without
+    long_chat leaves long_chat's from the round that had it), and the whole run's seconds for all of them."""
+    if not new:
+        return dict(base) if base else None
+    suites = {**((base or {}).get("suites") or {}), **new["suites"]}
+    over = max(0.0, float(new["secs"]) - sum(float(su.get("secs") or 0) for su in new["suites"].values()))
+    return {"suites": suites, "secs": over + sum(float(su.get("secs") or 0) for su in suites.values())}
+
+
 def merge_retry(result: Dict[str, Any], retry: Mapping[str, Any], suites: Iterable[str]) -> Dict[str, Any]:
     """``result`` with the named suites taken from ``retry`` (the same model, run again when things were steady),
     and its totals worked out again."""
@@ -1049,6 +1209,11 @@ class Watch:
         self.seen: set = set()                            # guard rows already counted
         self.streak, self.streak_slow = 0, 0             # requests failing in a row; those of them the model was too slow for
         self.counts = {"timeouts": 0, "dropped": 0, "cut": 0, "gave_way": 0}
+        # Stretches the test did not have the model, or lost what it had done, for the household (11 Dec): a request
+        # of the household's running, a test request waiting in the line, one cut for the household. They do not
+        # count toward a check's limit, a candidate's limit by speed, or the requests timing out in a row.
+        self.held: List[Tuple[float, float]] = []
+        self.looked = 0.0                                # when the queue was last looked at (see :meth:`queue`)
 
     def suite_started(self, name: str, t: float) -> None:
         self.suite, self.suite_since = name, t
@@ -1078,6 +1243,31 @@ class Watch:
     def steady(self, name: str) -> bool:
         return not any(e["hard"] for e in self.events_in(name))
 
+    def hold(self, a: float, b: float) -> None:
+        if b > a:
+            self.held.append((a, b))
+
+    def held_s(self, a: float, b: float) -> float:
+        """The seconds between ``a`` and ``b`` that went to the household (stretches that overlap counted once)."""
+        total, upto = 0.0, a
+        for x, y in sorted(self.held):
+            x, y = max(x, upto), min(y, b)
+            if y > x:
+                total, upto = total + (y - x), y
+        return total
+
+    def queue(self, q: Optional[Mapping[str, Any]], t: float) -> None:
+        """The guard's queue as it is now (``/guard/health`` ``queue``): while something of the household's runs or
+        waits, the time since the last look is the household's. A request of the test's that is still waiting behind
+        it has no row yet, and must not look like a slow model meanwhile."""
+        last, self.looked = self.looked, t
+        if self.plan.get("alone") or not isinstance(q, Mapping):
+            return
+        if (int(q.get("running") or 0) - int(q.get("test_running") or 0) > 0
+                or int(q.get("waiting") or 0) - int(q.get("test_waiting") or 0) > 0):
+            self.hold(max(last or t - LOOK_GAP_S, t - LOOK_GAP_S), t)
+            self.event(t, "household", "the household used the model meanwhile", hard=False)
+
     @property
     def done(self) -> Dict[str, Dict[str, int]]:
         """Each check that ended, was not disturbed and did not crash: its passes and total for this run."""
@@ -1101,7 +1291,8 @@ class Watch:
 
     def report(self) -> Dict[str, Any]:
         """What :func:`settle` needs to say whose each failure was."""
-        return {"started": self.started, "windows": {n: list(w) for n, w in self.windows.items()}, "events": list(self.events)}
+        return {"started": self.started, "windows": {n: list(w) for n, w in self.windows.items()}, "events": list(self.events),
+                "held_s": round(self.held_s(self.started, max([self.looked, *(y for _, y in self.held)])), 1)}
 
     def rows(self, recent: Optional[Iterable[Mapping[str, Any]]]) -> None:
         """The guard's finished requests (``/guard/health`` ``recent``): the test's own since this run began."""
@@ -1110,27 +1301,34 @@ class Watch:
             if float(r.get("ended") or 0) < self.started or key in self.seen:
                 continue
             alone = bool(self.plan.get("alone"))         # the model is held for the test: nothing of the household's runs
+            took = float(r.get("seconds") or 0)
             if r.get("who") != "test":                   # the household had the model meanwhile (a swap, for a candidate)
                 self.seen.add(key)
                 if not alone:                            # (held: a reply that was already going when the hold began)
-                    self.event(float(r.get("ended") or 0), "household", "the household used the model meanwhile", hard=False)
+                    at = float(r.get("ended") or 0)
+                    self.hold(at - took, at)
+                    self.event(at, "household", "the household used the model meanwhile", hard=False)
                 continue
             self.seen.add(key)
             status, at = r.get("status"), float(r.get("ended") or 0)
             waited = float(r.get("waited_s") or 0)
             if waited >= QUEUE_WAIT_S and not alone:     # it stood in the line behind the household's requests
+                self.hold(at - took - waited, at - took)
                 self.event(at, "queue", f"a request waited {_mins(waited)} in the queue behind others", hard=False)
             if status == "yielded":                      # cut for a household request: not the model's doing
                 self.counts["gave_way"] += 1
+                self.hold(at - took, at)                 # what it had done is done again
                 self.event(at, "gave_way", "a request was cut for one of the household's")
             elif status == "stopped":
                 continue
             elif status == "model_off":
                 self.event(at, "model_off", "the model server could not be reached")
-            elif status == "gone" or float(r.get("seconds") or 0) >= REQUEST_TIMEOUT_S:
+            elif status == "gone" or took >= REQUEST_TIMEOUT_S:
                 self.counts["timeouts"] += 1
+                if not alone and (waited >= QUEUE_WAIT_S or self.held_s(at - took - waited, at) > 0):
+                    continue                             # it timed out behind the household: no sign of the model
                 self.streak += 1
-                self.streak_slow += alone or waited < QUEUE_WAIT_S       # too slow with the model serving only it
+                self.streak_slow += 1                    # too slow with the model serving only it
             elif status != 200:                          # the connection to the model server broke, or it answered an error
                 self.counts["dropped"] += 1
                 self.streak += 1
@@ -1163,6 +1361,8 @@ class Watch:
     def check(self, t: float) -> Optional[Dict[str, str]]:
         """``{"outcome", "sign", "why"}`` when the run should stop now."""
         plan, ran = self.plan, t - self.started
+        if plan.get("candidate") and plan.get("by") == "speed":
+            ran -= self.held_s(self.started, t)          # a limit by speed is the model's own time
         if ran >= float(plan.get("limit_s") or RUN_TIMEOUT_S):
             if plan.get("candidate") and plan.get("by") == "speed" and any(e["hard"] or e["kind"] == "queue" for e in self.events):
                 return {"outcome": DISTURBED, "sign": "time", "why": "its run was held up: " + self.events[0]["words"]}
@@ -1173,9 +1373,13 @@ class Watch:
         if not plan.get("candidate"):
             return None
         limit = (plan.get("suite_limits") or {}).get(self.suite)
-        if self.suite and limit and t - self.suite_since >= limit and self.events_in(self.suite, t):
-            return {"outcome": DISTURBED, "sign": "suite_over", "why": f"{self.suite} was held up: " + self.events_in(self.suite, t)[0]["words"]}
-        if self.suite and limit and t - self.suite_since >= limit:
+        # the check's own time: what went to the household meanwhile is not counted
+        mine = t - self.suite_since - self.held_s(self.suite_since, t) if self.suite else 0.0
+        if self.suite and limit and mine >= limit and self.events_in(self.suite, t):
+            # over its limit all the same, with something in its way: this check again, the run goes on (run_night)
+            return {"outcome": DISTURBED, "sign": "suite_over", "suite": self.suite,
+                    "why": f"{self.suite} was held up: " + self.events_in(self.suite, t)[0]["words"]}
+        if self.suite and limit and mine >= limit:
             theirs = ((plan.get("base") or {}).get(self.suite) or {}).get("secs") or 0
             return {"outcome": "stopped", "sign": "suite_over",
                     "why": f"too slow: {self.suite} took over {_mins(limit)}, against {_mins(theirs)} for the current model"}
@@ -1252,8 +1456,9 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
               screen: Optional[Callable[[str], Optional[Mapping[str, Any]]]] = None,
               tidy: Callable[[], None] = lambda: None,
               live: Callable[[Mapping[str, Any]], None] = lambda s: None, alone: bool = False) -> Dict[str, Any]:
-    """One night: the record for the history. The current model, then the candidates in the order set, for the
-    rounds asked, each after the household's queue is quiet. Everything ends by ``end``: no run starts without time
+    """One night: the record for the history. Round by round: the current model, then the candidates in the order
+    set, for the rounds asked, each after the household's queue is quiet; after each round a candidate that has
+    its answer gets no more runs, and the night ends when all have. Everything ends by ``end``: no run starts without time
     for it, and each run has its limit (:func:`plan_for`).
 
     ``run_eval(model, plan)`` runs one model within the plan's limits and gives ``{"path": the saved result or None,
@@ -1284,11 +1489,26 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
         say(f"skipped: {why}")
         return rec
     models = rec["models"]
-    out: set = set()                         # candidates out for the night: skipped at screening, or stopped
+    out: set = set()                         # candidates out for the night: skipped at screening, stopped, or decided
     screens: Dict[str, Any] = {}
-    took: Dict[str, float] = {}              # each model's last whole run, in seconds
+    cost: Dict[str, Dict[str, Any]] = {}     # each model's whole runs: each check's seconds, and the rest of a run
     base: Optional[Dict[str, Any]] = None    # the current model's last whole run: the candidates' yardstick
     n_runs, at = rec["rounds"] * (1 + len(cands)), 0
+    chosen = [x for x in SUITES if x in set(settings.get("suites") or [])] or list(SUITES)
+    # The runs of earlier nights the verdict will count (the same llama.cpp build): what each model has already, so
+    # a check that runs once per verdict is not run again, and a candidate that is decided gets no more runs. Until
+    # tonight's first run says the build, the last night's is taken; when it turns out another, they are let go.
+    last = next((r for r in reversed(store.history()) if r.get("outcome") == "ran" and r.get("builds")), None)
+    pool = {"builds": list(last["builds"]) if last else [], "old": {}}
+
+    def repool(builds: List[str]) -> None:
+        pool["builds"] = list(builds)
+        pool["old"] = {m: [r for r in (store.result(f) for f in files) if r]
+                       for m, files in earlier_results(store, current, [current, *cands], pool["builds"], time.time()).items()}
+
+    repool(pool["builds"])
+    mine: Dict[str, List[Dict[str, Any]]] = {}           # tonight's clean runs, as saved
+    parts: Dict[str, Optional[Dict[str, Any]]] = {}      # what a disturbed run left: its clean checks, and those missing
 
     def left() -> float:
         return (end - now()).total_seconds()
@@ -1301,12 +1521,57 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
         """The household's queue quiet before a run; held for the test, there is nothing to wait for."""
         return True if alone else wait_quiet(read_queue, now, sleep, end)
 
+    def part_of(model: str) -> Optional[Dict[str, Any]]:
+        if model not in parts:
+            parts[model] = earlier_part(store, model, current, (pool["builds"] or [""])[0], time.time())
+        return parts[model]
+
+    def due_for(model: str) -> List[str]:
+        """The checks this model's next run does: those a disturbed run of it still misses, else by SUITE_EVERY."""
+        part = part_of(model)
+        if part:
+            return [n for n in SUITES if n in set(part["missing"])]
+        runs, have = suite_counts([*pool["old"].get(model, []), *mine.get(model, [])])
+        return suites_due(chosen, have, runs) or list(chosen)
+
+    def need_for(model: str) -> float:
+        """About how long this model's next run takes, from its own runs so far (MIN_START_S when it has none)."""
+        c = cost.get(model)
+        if not c:
+            return MIN_START_S
+        return c["over"] + sum(c["suites"].get(n, 0.0) for n in due_for(model))
+
+    def read(path: Any) -> Optional[Dict[str, Any]]:
+        try:
+            got = json.loads(Path(path).read_text()) if path is not None else None
+        except (OSError, ValueError):
+            return None
+        return got if isinstance(got, dict) else None
+
+    def decided() -> None:
+        """After a round: a candidate whose answer no further run changes (clearly below or clearly above after two
+        runs of each, or three runs of each) gets no more runs tonight; the time goes to those still in question."""
+        if not mine.get(current):
+            return
+        by = {m: [*mine.get(m, []), *pool["old"].get(m, [])] for m in [current, *cands] if mine.get(m) or pool["old"].get(m)}
+        v = verdict(by, current, cands, bar_of(settings))
+        for c in cands:
+            got = (v.get("candidates") or {}).get(c) or {}
+            if c not in out and mine.get(c) and got.get("decided"):
+                out.add(c)
+                note(f"{c}: no more runs tonight: " + ("it meets the bar" if got.get("meets") else (got.get("why") or ["below the bar"])[0]))
+
     try:
         for rnd in range(rec["rounds"]):
             stop = ""
+            if rnd:
+                decided()
+                if all(c in out for c in cands):
+                    note(f"ended after {rnd} of {rec['rounds']} rounds: every candidate has its answer")
+                    break
             if alone and rnd:                            # a round is started only when all of it fits
                 todo = [m for m in [current, *cands] if m not in out]
-                need = sum(took.get(m) or MIN_START_S for m in todo)
+                need = sum(need_for(m) for m in todo)
                 if left() < need:
                     note(f"ended after {rnd} of {rec['rounds']} rounds: {_mins(max(0, left()))} left and a round needs about {_mins(need)}")
                     break
@@ -1317,7 +1582,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                 if left() <= 0:
                     stop = f"stopped at the end of the window: {n_runs - at + 1} of {n_runs} runs not started"
                     break
-                need = took.get(model) or MIN_START_S
+                need = need_for(model)
                 if left() < need and alone:              # the next run cannot fit: the agents get the model back now
                     stop = (f"ended before the end of the window: {_mins(max(0, left()))} left and {model}'s run needs "
                             f"about {_mins(need)} ({n_runs - at + 1} of {n_runs} runs not started)")
@@ -1365,63 +1630,119 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                         say(sentence(model, models[model]))
                         tidy()
                         continue
+                part = part_of(model)
+                due = due_for(model)
+                only = due if part or set(due) != set(chosen) else None
                 plan = plan_for(model, current, left(), len([c for c in cands[max(0, i - 1):] if c not in out]) if model != current
-                                else len([c for c in cands if c not in out]), base, settings)
+                                else len([c for c in cands if c not in out]), base, settings, only=only)
+                if only:
+                    plan["only"] = list(only)
                 if alone:
                     plan["alone"] = True
-                say(f"run {at} of {n_runs}: {model}, at most {_mins(plan['limit_s'])}")
+                say(f"run {at} of {n_runs}: {model}, at most {_mins(plan['limit_s'])}"
+                    + (f" (the checks its disturbed run still misses: {', '.join(due)})" if part else ""))
                 live({"model": model, "phase": "running", "run": at, "runs": n_runs, "since": time.time()})
                 began = now()
-                got = _run_end(run_eval(model, plan))
-                if (got["stopped"] or {}).get("outcome") == DISTURBED and got["path"] is None and left() > MIN_START_S:
-                    # nothing came of it and the model had no part in that (the test agent did not start): once more
-                    say(f"{model}: {got['stopped'].get('why') or 'disturbed'}: once more when things are steady")
-                    tidy()
-                    if quiet():
-                        got = _run_end(run_eval(model, {**plan, "limit_s": round(min(plan["limit_s"], left()))}))
+                # One run: the eval, then the checks that were not clean again (those the surroundings were in the
+                # way of, the one a run was stopped in for the household, and those it never came to), each at most
+                # RERUNS times more, when the queue is quiet and within the run's own time. What is clean is kept.
+                acc: Optional[Dict[str, Any]] = store.result(part["file"]) if part else None
+                if part and acc is None:                 # its file is gone: a whole run instead
+                    part = parts[model] = None
+                    plan.pop("only", None)
+                need_now: Dict[str, str] = {n: "its run was disturbed" for n in (part or {}).get("missing") or []}
+                tries: Counter = Counter()
+                spent, signs, stopped, path, first, no_result = 0.0, Counter(), None, None, True, False
+                acc_path, evals = None, 0
+                ask = dict(plan)
+                while True:
+                    t1, evals = now(), evals + 1
+                    got = _run_end(run_eval(model, ask))
+                    if first and (got["stopped"] or {}).get("outcome") == DISTURBED and got["path"] is None and left() > MIN_START_S:
+                        # nothing came of it and the model had no part in that (the test agent did not start): once more
+                        say(f"{model}: {got['stopped'].get('why') or 'disturbed'}: once more when things are steady")
+                        tidy()
+                        if quiet():
+                            got = _run_end(run_eval(model, {**ask, "limit_s": round(min(plan["limit_s"], left()))}))
+                    spent += max(0.0, (now() - t1).total_seconds() - float(got["report"].get("held_s") or 0))
+                    signs.update({k: int(v) for k, v in got["signs"].items() if v})
+                    for e in got["report"].get("events") or []:      # a restart seen during a run is said, whatever came of it
+                        if e.get("kind") == "restart" and f"during {model}'s run: {e['words']}" not in rec["notes"]:
+                            note(f"during {model}'s run: {e['words']}")
+                    st, path = got["stopped"], got["path"]
+                    if st and st.get("outcome") != DISTURBED:        # the model's own failure, or out of time
+                        stopped = st
+                        break
+                    res = read(path)
+                    if res is None and st is None and acc is None:
+                        no_result = True
+                        break
+                    if res is None and acc is None:      # disturbed, and nothing was saved
+                        stopped = st
+                        break
+                    windows = got["report"].get("windows") or {}
+                    if res is not None:
+                        bad = settle(res, got["report"])
+                        why_stopped = (st or {}).get("why") or "its run was stopped"
+                        bad = {n: why_stopped if w == "its run was stopped" else w for n, w in bad.items()}
+                        run0 = ((res.get("raw") or {}).get("runs") or [{}])[0]
+                        for n in [*unrun(res), *(n for n in need_now if n not in run0 and not (n == "speed" and (res.get("raw") or {}).get("speed")))]:
+                            bad.setdefault(n, need_now.get(n) or why_stopped)
+                        if acc is None:
+                            acc, acc_path = res, path
+                        else:
+                            merge_retry(acc, res, [n for n in [*run0, *(["speed"] if "speed" in (ask.get("only") or []) else [])] if n not in bad])
+                        need_now = bad
+                    for n in need_now:                   # a check that never began has not had a try
+                        tries[n] += 1 if not windows or n in windows else 0
+                    if not need_now:
+                        break
+                    again = [n for n in SUITES if n in need_now and tries[n] <= RERUNS]
+                    budget = min(float(plan["limit_s"]) - spent, left())
+                    say(f"{model}: not clean ({'; '.join(f'{n}: {w}' for n, w in need_now.items())}): those checks again when things are steady")
+                    if not again or budget <= MIN_START_S / 2 or evals > 2 * RERUNS:
+                        break
+                    if st:
+                        tidy()                           # the eval was stopped mid-check: nothing of it left in the line
+                    if not quiet():
+                        break
+                    first = False
+                    live({"model": model, "phase": "running", "run": at, "runs": n_runs, "since": time.time(), "again": True})
+                    ask = {**plan_for(model, current, left(), 1, base, settings, only=again), **({"alone": True} if alone else {}),
+                           "only": again, "limit_s": round(min(budget, left()))}
                 secs = (now() - began).total_seconds()
-                stopped, path = got["stopped"], got["path"]
-                for e in got["report"].get("events") or []:      # a restart seen during a run is said, whatever came of it
-                    if e.get("kind") == "restart" and f"during {model}'s run: {e['words']}" not in rec["notes"]:
-                        note(f"during {model}'s run: {e['words']}")
-                # Whose were the failures? Checks that failed from the surroundings are run again once, when things
-                # are steady; a run that is still not clean is disturbed: kept to look at, never counted.
-                result = None
-                if path is not None and not stopped:
+                signs = {k: v for k, v in signs.items() if v}
+                name = ""
+                if acc is not None and not stopped and not no_result:
+                    # kept with each failure's cause and what was run again: a part's own file, else the eval's
+                    if not need_now:
+                        acc.pop("stopped", None)
                     try:
-                        result = json.loads(Path(path).read_text())
-                    except (OSError, ValueError):
-                        result = None
-                if result is not None:
-                    bad = settle(result, got["report"])
-                    if bad:
-                        say(f"{model}: not clean ({'; '.join(f'{n}: {w}' for n, w in bad.items())}): those checks again when things are steady")
-                        still = dict(bad)
-                        if left() > MIN_START_S / 2 and quiet():
-                            live({"model": model, "phase": "running", "run": at, "runs": n_runs, "since": time.time(), "again": True})
-                            again = _run_end(run_eval(model, {**plan, "only": sorted(bad), "limit_s": round(min(plan["limit_s"], left()))}))
-                            for e in again["report"].get("events") or []:
-                                if e.get("kind") == "restart" and f"during {model}'s run: {e['words']}" not in rec["notes"]:
-                                    note(f"during {model}'s run: {e['words']}")
-                            try:
-                                second = json.loads(Path(again["path"]).read_text()) if again["path"] is not None and not again["stopped"] else None
-                            except (OSError, ValueError):
-                                second = None
-                            if second is not None:
-                                bad2 = settle(second, again["report"])
-                                merge_retry(result, second, [n for n in bad if n not in bad2])
-                                still = {n: bad2[n] for n in bad if n in bad2}
-                        secs = (now() - began).total_seconds()
-                        if still:
-                            stopped = {"outcome": DISTURBED, "sign": "not_clean", "suites": sorted(still),
-                                       "why": "; ".join(dict.fromkeys(still.values()))}
-                    try:                                 # with each failure's cause, and what was run again
-                        Path(path).write_text(json.dumps(result, indent=1, ensure_ascii=False))
+                        if part:
+                            name = str(part["file"])
+                            store._write(store.results / name, acc)
+                        elif acc_path is not None:
+                            Path(acc_path).write_text(json.dumps(acc, indent=1, ensure_ascii=False))
+                            name = store.keep_result(Path(acc_path))
                     except OSError:
-                        pass
+                        name = ""
+                if acc is not None and not stopped and not no_result and need_now:
+                    stopped = {"outcome": DISTURBED, "sign": "not_clean", "suites": [n for n in SUITES if n in need_now] or sorted(need_now),
+                               "why": "; ".join(dict.fromkeys(need_now.values()))}
+                    run0 = ((acc.get("raw") or {}).get("runs") or [{}])[0]
+                    if name and any(n not in need_now for n in run0):       # its clean checks are kept: only the rest next time
+                        parts[model] = {"file": name, "missing": stopped["suites"], "build": ([*rec["builds"], *pool["builds"]] or [""])[0],
+                                        "secs": round(secs + float((part or {}).get("secs") or 0))}
+                        rec.setdefault("parts", {})[model] = parts[model]
                 if stopped and stopped.get("outcome") == DISTURBED:
-                    if path is not None:
+                    if name and name not in rec.setdefault("disturbed", {}).setdefault(model, []):
+                        rec["disturbed"][model].append(name)
+                    elif not name and path is not None and acc is None:
                         rec.setdefault("disturbed", {}).setdefault(model, []).append(store.keep_result(path))
+                    if not rec.get("disturbed", {}).get(model):
+                        rec.get("disturbed", {}).pop(model, None)
+                    if not rec.get("disturbed"):
+                        rec.pop("disturbed", None)
                     if models[model].get("outcome") != RAN:
                         models[model] = {"outcome": DISTURBED, "why": stopped.get("why") or "", "after_s": round(secs),
                                          **({"suites": stopped["suites"]} if stopped.get("suites") else {})}
@@ -1434,26 +1755,49 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                     if models[model].get("outcome") != RAN:    # a whole run earlier this night still counts
                         models[model] = {"outcome": stopped.get("outcome") or STOPPED, "why": stopped.get("why") or "",
                                          "sign": stopped.get("sign") or "", "after_s": round(secs),
-                                         **({"signs": got["signs"]} if got["signs"] else {})}
+                                         **({"signs": signs} if signs else {})}
                     say(sentence(model, {"outcome": stopped.get("outcome") or STOPPED, "why": stopped.get("why"), "after_s": secs}))
                     if model != current and (stopped.get("outcome") or STOPPED) == STOPPED:
                         out.add(model)               # found wanting: not tried again this night
                     tidy()
                     continue
-                if path is None:
+                if no_result or not name:
                     note(f"{model}: the eval did not save a result")
                     if models[model].get("outcome") == NOT_REACHED:       # the eval's own failure, not the model's
                         models[model] = {"outcome": DISTURBED, "why": "its run ended without a result", "after_s": round(secs)}
                     continue
-                name = store.keep_result(path)
                 rec["results"].setdefault(model, []).append(name)
-                took[model] = secs
-                models[model] = {"outcome": RAN, "after_s": round(secs), **({"signs": got["signs"]} if got["signs"] else {})}
+                if part:                                 # a disturbed run made whole: it counts, as one run
+                    rec.setdefault("completed", {}).setdefault(model, []).append(name)
+                    if name in (rec.get("disturbed") or {}).get(model, []):
+                        rec["disturbed"][model].remove(name)
+                        if not rec["disturbed"][model]:
+                            rec["disturbed"].pop(model)
+                        if not rec["disturbed"]:
+                            rec.pop("disturbed")
+                    (rec.get("parts") or {}).pop(model, None)
+                    if not rec.get("parts"):
+                        rec.pop("parts", None)
+                    say(f"{model}: its disturbed run is whole now, and counts")
+                parts[model] = None
+                whole = secs + float((part or {}).get("secs") or 0)
+                kept = store.result(name) or acc
+                mine.setdefault(model, []).append(kept)
+                run0 = ((kept.get("raw") or {}).get("runs") or [{}])[0]
+                c = cost.setdefault(model, {"suites": {}, "over": 0.0})
+                now_secs = {n: float(su.get("secs") or 0) for n, su in run0.items()}
+                c["suites"].update(now_secs)
+                c["over"] = max(0.0, whole - sum(now_secs.values()))
+                models[model] = {"outcome": RAN, "after_s": round(secs), **({"signs": signs} if signs else {})}
                 if model == current:
-                    base = base_of(store.result(name), secs) or base
+                    base = base_with(base, base_of(kept, whole))
                 build = read_build(model)
                 if build and build not in rec["builds"]:
                     rec["builds"].append(build)
+                if rec["builds"] != pool["builds"]:      # another build than was taken: other nights count, or none
+                    repool(rec["builds"])
+                    parts.update({m: None for m, pt in parts.items() if pt and pt.get("file") not in
+                                  [f for files in (rec.get("disturbed") or {}).values() for f in files]})
             if stop:
                 note(stop)
                 break

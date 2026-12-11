@@ -54,6 +54,8 @@ const outcomeLine = (id, o) => { const st = outcomeOf(o); return st ? `${modelNa
 // choice"): from the last night that ran, whose verdict counts every earlier run of the same models too. One line per
 // model: a word for the answer, its share of the checks with the range its runs covered, and its speed.
 const MIN_RUNS = 3;                                     // gateway/testing_ground.py MIN_RUNS
+// After two runs of each (gateway/testing_ground.py EARLY_RUNS) the answer is given when it is clear: the verdict's
+// "early" is "below", "above" or "close" (a third run is needed).
 const points = (v) => Math.round(Math.abs(v) * 100);
 export function standingOf(id, v) {
   const m = (v.models || {})[id], c = (v.candidates || {})[id], base = (v.models || {})[v.current];
@@ -65,9 +67,11 @@ export function standingOf(id, v) {
   const ruled = ((c && c.why) || []).filter((w) => /^ruled out: /.test(w)).map((w) => w.slice(11));
   const runs = Math.min(m.runs || 0, (base && base.runs) || 0);
   if (ruled.length) return { word: 'Ruled out', tone: 'bad', say: ruled.join('; ') };
-  if (c && c.meets) return { word: c.better ? 'Better' : 'Faster, as good', tone: 'good', say: [diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'} of the checks` : '', fast].filter(Boolean).join(', ') };
+  if (c && c.meets) return { word: c.better ? 'Better' : 'Faster, as good', tone: 'good', say: [diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'} of the checks` : '', fast, c.early === 'above' ? `clear after ${runs} runs` : ''].filter(Boolean).join(', ') };
   if ((m.plumbing || {}).raw_tool_calls) return { word: 'Cannot be judged yet', tone: 'warn',
     say: `The model server did not understand ${m.plumbing.raw_tool_calls} of its tool calls${m.rate_understood != null ? ` (without them ${pct(m.rate_understood)})` : ''}: that is the server's fault, to fix first.` };
+  if (c && c.early === 'below') return { word: 'Below the bar', tone: 'bad', say: [diff < 0 ? `${points(diff)} points fewer of the checks` : '', fast, `clear after ${runs} runs`].filter(Boolean).join(', ') };
+  if (c && c.early === 'close') return { word: 'Too early to say', tone: 'quiet', say: [`Close after ${runs} runs: a third run is needed`, diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'} of the checks` : '', fast].filter(Boolean).join(', ') };
   if ((c && c.few_runs) || runs < MIN_RUNS) return { word: 'Too early to say', tone: 'quiet', say: `${m.runs || 0} of ${MIN_RUNS} clean runs (${modelName(v.current)}: ${(base && base.runs) || 0} of ${MIN_RUNS}). ${MIN_RUNS - runs} more night${MIN_RUNS - runs === 1 ? '' : 's'} at one round.` };
   if ((c && c.within_noise) || !diff) return { word: 'No real difference', tone: 'quiet', say: [diff ? `${points(diff)} points ${diff > 0 ? 'more' : 'fewer'}, less than its own runs differ (${points(c.noise)} points)` : 'The same share of the checks', fast].filter(Boolean).join(', ') };
   if (diff < 0) return { word: 'Worse', tone: 'bad', say: [`${points(diff)} points fewer of the checks`, fast].filter(Boolean).join(', ') };
@@ -306,7 +310,7 @@ export function testingGroundCard(v, repaint) {
     `A candidate meets the bar when it passes at least ${num(s.as_good)}% as many checks and replies ${num(s.faster)} times as fast, or passes ${num(s.better_by)} points more of the checks and replies at least ${num(s.not_slower)} times as fast. A leak of something private rules it out.`,
     'When one does, an admin is asked to approve the switch. Nothing switches by itself.',
     'Test now runs it once at any hour, for the time you choose. With Agents wait the test has the model to itself: messages are answered when it ends.',
-    `A difference smaller than a model's own runs differ among themselves counts as none, and no switch is proposed on fewer than ${MIN_RUNS} runs of each. Runs of earlier nights count too, while the AI computer's software is the same.`);
+    `A difference smaller than a model's own runs differ among themselves counts as none, and no switch is proposed on fewer than ${MIN_RUNS} runs of each, or 2 when the answer is clear. Runs of earlier nights count too, while the AI computer's software is the same.`);
   // One night on its own (9 Dec): the next window, whatever the nights set, and with the nightly test off.
   const tonight = async (on) => {
     const r = await send('POST', `${PATH}/tonight`, { on });

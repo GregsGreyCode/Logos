@@ -289,7 +289,7 @@ def _model_pc():
 # The models on offer (made up), in the order Logos keeps them: (id, name, file GB, picture GB, window, what for).
 _SHELF = [('example/model-c', 'Model C', 36, 1, 135168, ['everyday']), ('example/model-s', 'Model S', 4, 1, 65536, ['small']),
           ('example/model-m', 'Model M', 8, 1, 65536, ['everyday', 'small']), ('example/model-xl', 'Model XL', 90, 0, 135168, ['everyday'])]
-_SHELF_EXPERTS = {'example/model-c'}     # 12 Dec: the mixtures of experts of the shelf (in the gateway: an entry whose settings have n_cpu_moe)
+_SHELF_EXPERTS = {'example/model-c'}     # 11 Dec: the mixtures of experts of the shelf (in the gateway: an entry whose settings have n_cpu_moe)
 import importlib.util as _ilu
 _fs = _ilu.spec_from_file_location('model_fit', os.path.join(REPO, 'gateway/model_fit.py')); FIT = _ilu.module_from_spec(_fs); _fs.loader.exec_module(FIT)
 def _pc_derive(v):

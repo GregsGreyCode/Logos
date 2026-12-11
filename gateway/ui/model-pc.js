@@ -279,7 +279,7 @@ const fits = (c) => ['gpu', 'split', 'cpu', 'like'].includes((c.fit || {}).code)
 export function shelfFor(way, shelf) {
   if (way === 'suggested') return shelf;
   if (way === 'largest') {
-    const well = (c) => (c.fit || {}).code === 'gpu' || !!(c.fit || {}).well;      // 12 Dec: with a mixture of experts that runs well split
+    const well = (c) => (c.fit || {}).code === 'gpu' || !!(c.fit || {}).well;      // 11 Dec: with a mixture of experts that runs well split
     const whole = shelf.filter(well), part = shelf.filter((c) => !well(c) && ['split', 'cpu'].includes((c.fit || {}).code));
     return [...(whole.length ? whole : part)].sort((a, b) => b.size - a.size).slice(0, 3);
   }

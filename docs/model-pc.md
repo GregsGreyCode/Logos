@@ -98,12 +98,12 @@ one already on the PC, and for a found file that of the first model on the PC (1
 | --- | --- |
 | Fits the graphics card | needed ≤ the memory of the largest card |
 | Fits, partly on the processor: slower | needed ≤ that + the system memory that can be spared |
-| Fits the card, with experts in memory | the same, and the model is a mixture of experts (12 Dec) |
+| Fits the card, with experts in memory | the same, and the model is a mixture of experts (11 Dec) |
 | Fits on the processor: slow | the PC has no graphics card, and needed ≤ the memory that can be spared |
 | Too large | more than that |
 | Not known yet | the PC has not said what it has, or not the figure the answer hangs on |
 
-The memory that can be spared is the system memory less the larger of 4 GiB and a fifth of it (12 Dec, the owner:
+The memory that can be spared is the system memory less the larger of 4 GiB and a fifth of it (11 Dec, the owner:
 a model can use 75 to 80% of his PC's memory; a quarter was kept back before). The card's total
 memory counts, not what is free now (the model loaded now is what fills it). Two cards are not added up. When the
 free disk space is known and the download plus 2 GiB does not go on it, the rating also says "no room on the
@@ -111,7 +111,7 @@ PC's disk". Until the PC has said what it has, a file is compared with the large
 as before 11 Dec: "No larger than a model this PC runs now", or "3.0x the largest model this PC runs now: it may
 not fit".
 
-**A mixture of experts** (12 Dec, the owner: his PC runs a 35B one on a 16 GB card, at 24 tokens a second, with
+**A mixture of experts** (11 Dec, the owner: his PC runs a 35B one on a 16 GB card, at 24 tokens a second, with
 its experts in its 64 GB of memory). Such a model keeps its experts in system memory and the rest on the card, and
 runs close to its speed on the card alone; a dense model split the same way crawls. So one rated "partly on the
 processor" is said as "Fits the card, with experts in memory", shown in the same tone as what fits the card,
@@ -152,7 +152,7 @@ Logos. All see photos (each has a picture part).
 unless it says `partly` (a mixture of experts meant to keep experts in system memory, rated as fitting well
 there); the entry for no graphics card fits 16 GB of system memory. `tests/unit/test_model_pc.py` checks every
 entry that way, so one that no longer fits its tier fails the tests. "Meant for" is what the entry was made for,
-not the only PC it is offered to: since 12 Dec a mixture of experts comes first on any PC whose card and memory
+not the only PC it is offered to: since 11 Dec a mixture of experts comes first on any PC whose card and memory
 hold it between them (the table under "The first model"). The windows are smaller on the smaller cards because the window is what
 a small card has no room for.
 
@@ -233,7 +233,7 @@ What each PC is offered first, with the shelf as it is (`tests/unit/test_model_p
 | two cards | as for the larger one | cards are not added up |
 | not said | Qwen3.5 4B, after 90 seconds | |
 
-Before 12 Dec a card was offered the largest model it holds whole (the 4B on 8 GB, the 9B on 12 and 16, the 27B
+Before 11 Dec a card was offered the largest model it holds whole (the 4B on 8 GB, the 9B on 12 and 16, the 27B
 on 24), and a mixture of experts only once the card held all of it. Those models are still on the shelf, next in
 the order, for a household that wants the whole model on the card.
 

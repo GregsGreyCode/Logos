@@ -715,7 +715,7 @@ def test_the_link_gives_the_line_for_the_system_chosen_and_remembers_it(tmp_path
             r = await (await c.post("/api/v2/models/pc/link", json={"url": url, "os": "windows", "first": True}, headers=h)).json()
             assert r["first"] == {"state": "waiting", "id": None, "wanted": True} and r["downloads"] == []
             want = await (await c.post(model_pc.SYNC_PATH, json={"watcher": "8", "hardware": card(8, 16)}, headers={"Authorization": f"Bearer {r['token']}"})).json()
-            assert [d["file"] for d in want["downloads"]][0] == "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf"   # 12 Dec: with its experts in memory
+            assert [d["file"] for d in want["downloads"]][0] == "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf"   # 11 Dec: with its experts in memory
     asyncio.run(flow())
 
 
@@ -928,7 +928,7 @@ def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
             assert model_fit.rate(size, picture, s["window"], card(0, 16), kv=c["kv"])["code"] == "cpu", mid
         else:
             # A card of that size holds it whole; one marked ``partly`` (a mixture of experts) is over the card and
-            # is rated as running well there with its experts in memory (12 Dec), on a PC with 64 GB of it.
+            # is rated as running well there with its experts in memory (11 Dec), on a PC with 64 GB of it.
             fit = model_fit.rate(size, picture, s["window"], card(c["tier"]), kv=c["kv"], experts=s["n_cpu_moe"] is not None)
             assert fit["code"] == ("split" if c.get("partly") else "gpu"), (mid, fit)
             assert bool(fit.get("well")) == bool(c.get("partly")), (mid, fit)
@@ -947,7 +947,7 @@ def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
 
 
 @pytest.mark.parametrize("hw, first, last_fit", [
-    # 12 Dec: a mixture of experts the card and the memory hold between them is with what fits the card, by size.
+    # 11 Dec: a mixture of experts the card and the memory hold between them is with what fits the card, by size.
     (card(8, 16), ["qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-4b", "qwen/qwen3.5-9b"], "large"),
     (card(12, 32), ["qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-4b", "qwen/qwen3.5-9b-q6"], "large"),
     (card(16, 16), ["qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6", "qwen/qwen3.5-9b"], "large"),
@@ -991,7 +991,7 @@ def test_until_the_pc_has_said_what_it_has_the_shelf_keeps_its_order_and_compare
     v = model_pc.view(p)
     assert v["facts"]["a"]["fit"]["code"] == "split" and v["facts"]["a"]["size"] == 20 * G      # the picture file is no longer listed
     assert "well" not in v["facts"]["a"]["fit"]                                                 # no experts named in its settings: a dense model
-    first = v["catalogue"][0]                                 # 12 Dec: a 35B with its experts in memory, before the 9B whole on the card
+    first = v["catalogue"][0]                                 # 11 Dec: a 35B with its experts in memory, before the 9B whole on the card
     assert first["id"] == "qwen/qwen4-35b-a3b" and first["fit"]["well"] is True and first["fit"]["words"] == "Fits the card, with experts in memory"
     whole = next(c for c in v["catalogue"] if c["fit"]["code"] == "gpu")
     assert whole["id"] == "qwen/qwen3.5-9b-q6" and whole["fit"]["words"] == "Fits the graphics card"
@@ -1105,7 +1105,7 @@ def test_a_pc_that_does_not_say_what_it_has_is_offered_the_smallest_after_the_wa
 @pytest.mark.parametrize("gb, memory, want, how", [
     (0, 16, "qwen/qwen3.5-4b", "cpu"),                    # no card: the smallest, on the processor
     (0, 64, "qwen/qwen3.5-4b", "cpu"),                    # however much memory: a processor is slow, so still the smallest
-    # 12 Dec: a mixture of experts runs well with its experts in memory, so it is not passed over for a small model:
+    # 11 Dec: a mixture of experts runs well with its experts in memory, so it is not passed over for a small model:
     # the largest one the card and the memory that can be spared hold between them.
     (8, 16, "qwen/qwen3.6-35b-a3b-iq3", "experts"),
     (8, 32, "qwen/qwen3.6-35b-a3b-q4", "experts"),
@@ -1141,7 +1141,7 @@ def test_the_first_model_is_the_best_fit_for_the_card(tmp_path, gb, memory, want
 
 
 def test_the_owners_pc_rates_the_35b_it_runs_as_fitting_well_and_a_dense_model_split_as_slower(tmp_path):
-    """12 Dec, the owner: his PC runs the 35B mixture of experts (Q4, a 135,168-token window) on a 16 GB card with
+    """11 Dec, the owner: his PC runs the 35B mixture of experts (Q4, a 135,168-token window) on a 16 GB card with
     its experts in its 64 GB of memory. It is rated as fitting well and listed with what fits the card, largest
     first; a dense model split the same way is not."""
     from gateway import model_fit

@@ -14,14 +14,14 @@ on the PC and no model is loaded to find out: it is sizes, and so an estimate (d
 
     needed <= the largest card's memory                      "Fits the graphics card"
     needed <= that + the system memory that can be spared    "Fits, partly on the processor: slower"
-      and the model is a mixture of experts (12 Dec)         "Fits the card, with experts in memory", and it
+      and the model is a mixture of experts (11 Dec)         "Fits the card, with experts in memory", and it
                                                              counts with what fits the card (``rate``)
     no card, needed <= the memory that can be spared         "Fits on the processor: slow"
     more                                                     "Too large"
     the PC has not said what it has                          "Not known yet" (or, when it runs models already,
                                                              how the file compares with the largest of them)
 
-    memory that can be spared = system memory - the larger of 4 GiB and a fifth of it (12 Dec; a quarter before)
+    memory that can be spared = system memory - the larger of 4 GiB and a fifth of it (11 Dec; a quarter before)
 
 The first model of a newly linked PC (11 Dec, ``first_offer``): nothing is offered until the PC has said what it has;
 then the entry of the shelf that fits it best; and when it has not said after FIRST_WAIT seconds, the smallest.
@@ -103,7 +103,7 @@ def card_memory(hw: Optional[Mapping[str, Any]]) -> Optional[int]:
 
 def spare_memory(ram: Optional[int]) -> Optional[int]:
     """The system memory a model can have: all but the larger of 4 GiB and a fifth, for the system and programs
-    (12 Dec, the owner: a model can use 75 to 80% of his PC's memory; it was a quarter kept back)."""
+    (11 Dec, the owner: a model can use 75 to 80% of his PC's memory; it was a quarter kept back)."""
     if not ram:
         return None
     return max(0, ram - max(4 * GIB, ram // 5))
@@ -125,7 +125,7 @@ def rate(size: int, picture: int = 0, window: int = 0, hw: Optional[Mapping[str,
     has (as before the PC reported its hardware).
 
     ``experts``: the model is a mixture of experts. One of those, with its experts kept in system memory and the
-    rest on the card, runs close to its speed on the card alone (12 Dec, the owner's PC: a 35B of 21 GB on a 16 GB
+    rest on the card, runs close to its speed on the card alone (11 Dec, the owner's PC: a 35B of 21 GB on a 16 GB
     card and 64 GB of memory, 24 tokens a second), where a dense model split the same way crawls. So whenever it is
     rated "split" (the card and the memory that can be spared hold it between them) it is marked ``well``, said in
     words of its own (WORDS["experts"]) and sorted with what fits the card. Its ``code`` stays "split". Whether a
