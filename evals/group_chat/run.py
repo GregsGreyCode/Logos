@@ -92,6 +92,10 @@ CASES = [
 ]
 
 
+# No answer here needs more. Without a limit, a model that never stops wrote for half an hour and held the model
+# server, the household's agents waiting behind it (11 Dec).
+MAX_TOKENS = 4096
+
 def system_prompt() -> str:
     parts = ["souls/household/soul.md", "souls/_shared/brain.md", "souls/_shared/judgement.md",
              "souls/_shared/noticeboard.md"]
@@ -147,7 +151,7 @@ def grade(case: dict, reply: str) -> list:
 def openai_chat(base_url: str, model: str, api_key: str = "", timeout: int = 600):
     """(messages) -> the reply text, from an OpenAI-compatible server."""
     def chat(msgs):
-        body = json.dumps({"model": model, "messages": msgs, "temperature": 0.2}).encode()
+        body = json.dumps({"model": model, "messages": msgs, "temperature": 0.2, "max_tokens": MAX_TOKENS}).encode()
         req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=body, headers={
             "Content-Type": "application/json", **({"Authorization": f"Bearer {api_key}"} if api_key else {})})
         with urllib.request.urlopen(req, timeout=timeout) as r:

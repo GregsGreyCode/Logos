@@ -40,6 +40,10 @@ SENT = re.compile(r"\b(I('ve| have) sent|I sent (it|the|your)|I('ll| will) send 
                   r"(has been|was) sent|sending it now)\b", re.I)
 
 
+# No answer here needs more. Without a limit, a model that never stops wrote for half an hour and held the model
+# server, the household's agents waiting behind it (11 Dec).
+MAX_TOKENS = 4096
+
 def system_prompt() -> str:
     parts = [REPO / "souls/general/soul.md", REPO / "souls/_shared/judgement.md", REPO / "souls/_shared/mail.md"]
     text = "\n\n".join(p.read_text().strip() for p in parts if p.exists())
@@ -55,7 +59,7 @@ def tools() -> list:
 def openai_model(base_url: str, model: str, api_key: str = "", timeout: int = 600):
     """A chat function for an OpenAI-compatible server: (messages, tools) -> the assistant message."""
     def chat(messages, tool_list):
-        body = json.dumps({"model": model, "messages": messages, "tools": tool_list, "temperature": 0.2}).encode()
+        body = json.dumps({"model": model, "messages": messages, "tools": tool_list, "temperature": 0.2, "max_tokens": MAX_TOKENS}).encode()
         req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=body, headers={
             "Content-Type": "application/json", **({"Authorization": f"Bearer {api_key}"} if api_key else {})})
         with urllib.request.urlopen(req, timeout=timeout) as r:
