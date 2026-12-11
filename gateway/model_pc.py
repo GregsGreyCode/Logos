@@ -961,6 +961,27 @@ def view(path: Optional[Path] = None, now: Optional[float] = None, need: Optiona
             "choices": {"thinking": list(THINKING), "kv_cache": list(KV_CACHE)}}
 
 
+def load_hold(path: Optional[Path] = None, now: Optional[float] = None) -> str:
+    """Why the model must not be loaded on the PC right now ("" when it may be): a game runs there, or the watcher
+    that would pause the model for one has been silent for more than ``model_pc_watch.SILENT_AFTER``.
+    No PC linked, or one that never reported: "" (nothing known, nothing to wait for). Used by the start-up of
+    agents (deploy, ``scripts/logos-agent up``) and ``scripts/logos-models local load``; a person's message,
+    the model guard and the testing ground load by their own rules."""
+    from gateway import model_pc_watch
+    conf, seen = load(path), load(seen_path(path))
+    if not conf.get("hash") or not seen.get("at"):
+        return ""
+    now = time.time() if now is None else now
+    silent = now - float(seen["at"])
+    if silent > model_pc_watch.SILENT_AFTER:
+        return (f"the model PC's watcher has not reported for {int(silent // 60)} min, "
+                "so a game could be running")
+    game = _CTRL.sub("", str(seen.get("game") or "")).strip()
+    if game:
+        return f"a game ({game}) is running on the model PC"
+    return ""
+
+
 # ── the summary the set-up scripts print ─────────────────────────────────────────────────────
 
 def _words(v: Any) -> str:

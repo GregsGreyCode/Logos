@@ -569,6 +569,17 @@ reported, or a switched-off one (the model guard says the model server is off to
 Notifications › "Model PC watcher" can make it Quiet. The card shows "Not heard from since …" meanwhile, and
 `logos-models pc` says QUIET.
 
+### No loading on top of a game (11 Dec)
+
+Starting an agent (a deploy, `scripts/logos-agent up`) loads or checks the model on the PC. It asks the PC's state
+first (`model_pc.load_hold`) and does not load while a game is running there, or while the watcher has been silent
+for more than 5 minutes (`model_pc_watch.SILENT_AFTER`: a game could be running with nobody to pause the model). It
+prints one line, `model not loaded: a game (<name>) is running on the model PC` or `model not loaded: the model PC's
+watcher has not reported for <n> min, so a game could be running`, and starts the agents as it does when the model
+server does not answer. No PC linked, or one that never reported: loads as before. `scripts/logos-models local load`
+and `local use` print the same line and load only with `--anyway`. `--no-model-load` (the dashboard's Apply and
+the testing ground's switch use it) never loaded, so they are unchanged.
+
 ## Notices on the PC (watcher 9, linux.3)
 
 When the model stops for a game and when it comes back, the PC shows a short notice, so nobody wonders why the

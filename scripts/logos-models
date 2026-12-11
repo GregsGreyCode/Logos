@@ -8,7 +8,9 @@ Usage:
 
 The local model server (LM Studio), which the gateway passes local model calls on to:
   scripts/logos-models local               what the agents need, what is loaded, and anything extra
-  scripts/logos-models local load          load what the agents need, with their context size
+  scripts/logos-models local load [--anyway]   load what the agents need, with their context size; while a game runs
+                                           on the model PC (or its watcher has gone quiet) it says so and loads
+                                           only with --anyway
   scripts/logos-models local unload <id>   unload one model
   scripts/logos-models local tidy          unload loaded models that no agent uses
   scripts/logos-models local use <id>      switch every agent to another model on the server, for
@@ -60,7 +62,19 @@ def _load(name):
     return mod
 
 
-def use(rt, art, lm, model_id):
+def pc_hold(args):
+    """True when to go on loading: no game on the model PC (or --anyway). Otherwise the reason is printed."""
+    why = _load("model_pc").load_hold()
+    if not why:
+        return True
+    if "--anyway" in args:
+        print(f"warning: {why}; loading anyway")
+        return True
+    print(f"model not loaded: {why} (--anyway loads it regardless)")
+    return False
+
+
+def use(rt, art, lm, model_id, anyway=False):
     """Point every agent at ``model_id`` (or back at its own with "default") and restart them."""
     http = rt.runner.http
     before = lm.wanted({n: rt.load(n) for n in rt.defined()})
@@ -74,7 +88,12 @@ def use(rt, art, lm, model_id):
     lm.write_override(REPO / "agents", model_id)       # agents/all.local.yaml, as the testing ground's approval does
     agents = {n: rt.load(n) for n in rt.defined()}
     server_up = True
+    rt.load_anyway = anyway
     for base, models in lm.wanted(agents).items():
+        why = "" if anyway else _load("model_pc").load_hold()
+        if why:
+            print(f"model not loaded: {why} (--anyway loads it regardless); the agents are switched anyway")
+            break
         try:
             have = lm.loaded(http, base)
             for old in before.get(base, {}):            # free the memory first; other models are left alone
@@ -106,7 +125,7 @@ def local(args):
     want = lm.wanted(agents)
     try:
         if args[:1] == ["load"]:
-            for base, models in want.items():
+            for base, models in (want.items() if pc_hold(args[1:]) else ()):
                 for model_id, ctx in models.items():
                     did = lm.ensure(http, base, model_id, ctx)
                     print(f"{model_id}: {'loaded' if did else 'already loaded'}")
@@ -114,8 +133,8 @@ def local(args):
             for base in want:
                 if args[1] in lm.loaded(http, base):
                     lm.unload(http, base, args[1]); print(f"{args[1]}: unloaded")
-        elif args[:1] == ["use"] and len(args) == 2:
-            return use(rt, art, lm, args[1])
+        elif args[:1] == ["use"] and len(args) - ("--anyway" in args) == 2:
+            return use(rt, art, lm, args[1], "--anyway" in args)
         elif args[:1] == ["tidy"]:
             for base, models in want.items():
                 for model_id in lm.strays(lm.loaded(http, base), models):
