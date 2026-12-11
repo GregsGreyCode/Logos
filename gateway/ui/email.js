@@ -318,12 +318,15 @@ export function emailView(root, rest) {
       btn.disabled = true;
       const rr = await api(`/api/v2/mail/inbox/${enc(id)}/needs`, { method: 'POST', body: { needs } }).catch(() => null);
       if (!rr || !rr.ok) { btn.disabled = false; if (btn.classList.contains('icon-btn')) btn.title = 'Not saved: try again'; else btn.textContent = 'Not saved: try again'; return; }
+      // On a phone, dismissing goes back to the list, where the email is gone from Needs you (11 Dec: it stayed open
+      // with the tick turned into an envelope, which read as "nothing happened" and was pressed again, undoing it).
+      if (phone && !needs) { sel = ''; try { history.replaceState(history.state, '', '#/email'); } catch (e) { /* stays */ } }
       shown = null; load();
     };
     // "Dismiss" (10 Dec): "No reply needed" read as what the email was, not as something to press.
     // On a phone it is an icon beside the subject (10 Dec: in the bar it was half of what stood between you and the email).
     const needs = (back, words, label) => h('button', { type: 'button', class: `${phone ? 'icon-btn' : 'btn quiet small'} em-needs ${back ? 'em-needs-back' : 'em-needs-no'}`,
-      ...(phone ? { 'aria-label': words } : {}), title: label, onclick: (e) => flag(back, e.currentTarget) }, phone ? icon(back ? ICONS.mail : ICONS.check) : words);
+      ...(phone ? { 'aria-label': words } : {}), title: label, onclick: (e) => flag(back, e.currentTarget) }, phone ? (back ? h('span', { class: 'em-needs-word' }, 'Needs a reply') : icon(ICONS.check)) : words);
     const tool = row.set_aside ? needs(true, 'Mark as needing a reply', 'Mark as needing a reply')
       : ['reply', 'maybe', 'failed'].includes(row.suggestion) && !c.draft ? needs(false, 'Dismiss', 'No reply needed') : null;
     // On a phone (10 Dec: the reply was a long scroll under the email) the ways to answer are one row that stays at the

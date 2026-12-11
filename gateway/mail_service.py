@@ -115,6 +115,12 @@ NO_REPLY = re.compile(r"no-?reply|do-?not-?reply|ne-?pas-?r[eé]pondre|mailer-da
 ROLE = re.compile(r"^(notifications?|notify|alerts?|updates?|news|newsletters?|marketing|info|support|billing|"
                   r"receipts?|orders?|accounts?|service|services|admin|help|helpdesk|sales|promo|offers?|"
                   r"automated|system|reminders?|calendar|security|digest)\b", re.I)
+TRANSACTIONAL = re.compile(r"^\s*(?:(?:your|order|payment|delivery|booking|reservation|subscription)\b.{0,40}\b"
+                           r"(?:confirm(?:ed|ation)|receipt|invoice|dispatched|shipped|delivered|on its way|received|"
+                           r"renew(?:ed|al)|cancell?ed|refund(?:ed)?)|"
+                           r"(?:receipt|invoice|order confirmation|booking confirmation|e-?ticket|your statement)\b|"
+                           r"(?:verify|confirm) your (?:email|account)|(?:reset|change) your password|"
+                           r"(?:security alert|new sign-?in|sign-?in code|verification code))", re.I)
 # Headers that bulk-mail senders add (Mailchimp, SendGrid, Amazon SES, Mailgun, Brevo, Mailjet, ...).
 ESP_PREFIXES = ("x-mc-", "x-mailchimp", "x-campaign", "x-sg-", "x-ses-", "x-mailgun", "x-sib-", "x-mailjet",
                 "x-hubspot", "x-sfmc", "x-marketo", "x-klaviyo", "x-newsletter", "x-mailer-recptid")
@@ -1191,6 +1197,13 @@ def sender_kind(msg: Mapping[str, Any], own: Iterable[str], flags: Mapping[str, 
         return "automated", signals
     if ROLE.match(local):
         return "automated", signals + [f"it is from a company address ({local}@)"]
+    # ebay@ebay.com, amazon@amazon.co.uk: a company writing under its own name, and what a shop sends about an order
+    # (11 Dec: an order confirmation stood in Needs you as "May need a reply"; the mailbox gave no headers to go by).
+    domain = frm.split("@")[-1].split(".")
+    if local and len(local) > 2 and local in domain[:-1]:
+        return "automated", signals + [f"a company writing under its own name ({frm})"]
+    if TRANSACTIONAL.search(msg.get("subject") or ""):
+        return "automated", signals + ["its subject is an order, delivery, receipt or account notice"]
     if flags.get("list") or flags.get("precedence") == "list":
         return "mailing list", signals
     if msg.get("automated") and msg.get("headers") in (None, "", "{}", {}):      # copied before E2

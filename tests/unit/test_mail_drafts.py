@@ -405,3 +405,14 @@ def test_an_email_that_came_back_is_not_delivered_until_it_is_sent_again(svc):
     assert ms.is_bounce({"from_addr": "mailer-daemon@googlemail.example", "subject": "Delivery Status Notification (Failure)"})
     assert ms.is_bounce({"from_addr": "mailer-daemon@googlemail.example", "subject": "Address not found"})
     assert not ms.is_bounce({"from_addr": "pat@example.org", "subject": "Undeliverable parcel"})
+
+
+def test_a_shop_writing_about_an_order_is_automatic_even_without_headers():
+    """11 Dec: an order confirmation from ebay@ebay.com stood in Needs you as "May need a reply"."""
+    from gateway import mail_service as ms
+    kind = lambda frm, subject="Hello": ms.sender_kind({"from_addr": frm, "subject": subject, "body": "Look out for it. Any questions?"}, {"alex@example.org"}, {})[0]
+    assert kind("shop@shop.example") == "automated" and kind("market@market.co.example") == "automated"
+    assert kind("pat@example.org", "Order confirmed: a lamp") == "automated" and kind("pat@example.org", "Your order has been dispatched") == "automated"
+    assert kind("pat@example.org", "Reset your password") == "automated" and kind("pat@example.org", "Your receipt from the cafe") == "automated"
+    assert kind("pat@example.org", "Lunch on Friday?") == "person" and kind("pat@example.org", "Can you confirm the order of play?") == "person"
+    assert kind("al@al.example") == "person"                 # two letters: too short to be a company's own name

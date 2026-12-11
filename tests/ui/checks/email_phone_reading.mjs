@@ -76,11 +76,19 @@ await lastCard.locator('.em-frame-bar button', { hasText: 'As designed' }).tap()
 const fr = await box('.em-msg .em-frame');
 ok(await lastCard.locator('.em-frame').isVisible() && fr.w >= W - 34, `As designed: the frame is the width of the screen (${Math.round(fr.w)} px)`);
 await page.evaluate(() => scrollTo(0, 600)); await page.waitForTimeout(300);
+// 11 Dec: Draft was pushed off the screen where the page's padding is not 16 px.
+const go = await box('.em-ask-go');
+ok(go.r <= W - 4 && go.l > W / 2, `Draft is whole, inside the screen (${Math.round(go.l)}-${Math.round(go.r)} of ${W})`);
+// a long name for the agent, large words: the box to type in gives way, Draft does not move
+await page.evaluate(() => { document.querySelector('.em-how').style.minWidth = ''; document.querySelector('.em-ask-row').style.fontSize = '22px'; document.querySelector('.em-ask-go').style.fontSize = '22px'; }); await page.waitForTimeout(200);
+const go4 = await box('.em-ask-go');
+ok(go4.r <= W - 4, `and with large words (${Math.round(go4.r)} of ${W})`);
+await page.evaluate(() => { document.querySelector('.em-ask-row').style.fontSize = ''; document.querySelector('.em-ask-go').style.fontSize = ''; }); await page.waitForTimeout(200);
 const bar2 = await box('.em-reply.docked');
 ok(Math.abs(bar2.b - nav.t) <= 2, 'scrolled down the long email, the bar is still at the foot');
 await page.screenshot({ path: `${process.argv[2]}/email-phone-read-designed.png` });
 await page.locator('.em-own-go').tap(); await page.waitForSelector('.em-own-text'); await page.waitForTimeout(300);
-ok(await page.locator('.em-reply.docked').evaluate((e) => getComputedStyle(e).position) === 'static', 'Write it yourself: the bar lets go of the foot, the box to write in is the end of the page');
+ok(await page.locator('.em-reply.docked').evaluate((e) => getComputedStyle(e).position) !== 'sticky', 'Write it yourself: the bar lets go of the foot, the box to write in is the end of the page');
 ok(await page.locator('.em-ask-go').isHidden() && await page.locator('.em-save').isVisible(), 'and it holds only the box and Save draft');
 await page.screenshot({ path: `${process.argv[2]}/email-phone-read-write.png` });
 

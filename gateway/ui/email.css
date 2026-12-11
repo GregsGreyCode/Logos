@@ -169,10 +169,13 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
   .em-msg p.em-frame-bar { margin: 6px 8px 2px; }
   /* The ways to answer: one bar at the foot of the screen (until you write it yourself: then it is the page's end). */
   .em-read.conv > .em-ask.docked { margin: 0 -16px; max-width: none; padding: 10px 16px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--surface); }
+  /* 11 Dec: Draft was pushed off the screen on a phone. The row may shrink, the box to type in gives way first, and
+     Draft keeps its size. */
+  .em-ask.docked .em-ask-row { min-width: 0; } .em-ask.docked .em-ask-go { flex: none; }
   .em-read.conv > .em-ask.docked:not(.writing) { position: sticky; bottom: 0; z-index: 5; }
   .em-ask.docked .em-reply-h { display: none; }
   .em-ask.docked .em-ask-row { flex-wrap: nowrap; }
-  .em-ask.docked .em-how { flex: 1 1 0; }
+  .em-ask.docked .em-how { flex: 1 1 0; width: 0; }
   .em-ask.docked .em-ask-row > .em-own-go { flex: none; width: 44px; height: 44px; color: var(--muted); }
   .em-ask.docked .em-own { margin-top: 0; }
   /* The earlier emails: one row until pressed. The sender's address: behind a press on the name. */
@@ -184,7 +187,7 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 }
 @media (max-width: 599px) {
   /* Held to the foot of the screen, so under a short email it does not float up the page. */
-  .em-read.conv > .em-ask.docked:not(.writing) { position: fixed; left: 0; right: 0; margin: 0; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .em-read.conv > .em-ask.docked:not(.writing) { position: fixed; left: 0; right: auto; width: 100vw; box-sizing: border-box; margin: 0; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
   .em-read.conv:has(> .em-ask.docked:not(.writing)) { padding-bottom: 76px; }
 }
 
@@ -207,3 +210,6 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-failed > .em-own-go.icon-btn { flex: none; width: 44px; height: 44px; color: var(--muted); }
 .em-failed.writing > .em-failed-what, .em-failed.writing > .em-again, .em-failed.writing > .em-own-go { display: none; }
 .em-failed > .em-own { flex: 1 1 100%; }
+
+/* An email you dismissed, opened again on a phone: the way back is in words (11 Dec: an envelope said nothing). */
+@media (max-width: 899px) { .em-head > .em-needs.em-needs-back { width: auto; padding: 0 10px; font-size: var(--t-sm); white-space: nowrap; } }
