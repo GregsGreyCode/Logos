@@ -128,18 +128,18 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
 for (const [tag, opts] of [['desktop', { viewport: { width: 1280, height: 900 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]]) {
   const ctx = await browser.newContext(opts); const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(BASE + '#/agents/gary/settings'); await page.waitForSelector('.agent-chat .chat-mine-row');
-  const prev = page.locator('.agent-chat .mine-preview:not(.mine-sample)');
-  ok(await prev.count() === 1 && await page.locator('.agent-chat a[href="#/settings/appearance"]').count() === 0, `${tag}: the agent's settings have Your messages with its picture, and no row that only leads to Appearance (11 Dec)`);
-  if (tag === 'desktop') await page.locator('.agent-chat .chat-mine-row select').selectOption('pill');
-  else { await page.locator('.agent-chat #set-chat-mine-pick').tap(); await page.locator('.st-option', { has: page.locator('input[value="pill"]') }).tap(); }
+  await page.goto(BASE + '#/agents/gary/settings'); await page.waitForSelector('.agent-look .chat-mine-row');
+  const prev = page.locator('.agent-look .mine-preview:not(.mine-sample)');
+  ok(await prev.count() === 1 && await page.locator('.agent-look a[href="#/settings/appearance"]').count() === 0, `${tag}: the agent's settings have Your messages with its picture, and no row that only leads to Appearance (11 Dec)`);
+  if (tag === 'desktop') await page.locator('.agent-look .chat-mine-row select').selectOption('pill');
+  else { await page.locator('.agent-look #set-chat-mine-pick').tap(); await page.locator('.st-option', { has: page.locator('input[value="pill"]') }).tap(); }
   await page.waitForFunction(() => document.documentElement.dataset.mine === 'pill');
   ok(await prev.getAttribute('data-mine') === 'pill', `${tag}: choosing there changes the chat's look at once, and the picture`);
-  await page.locator('.agent-chat .chat-mine-row').scrollIntoViewIfNeeded(); await page.waitForTimeout(900);
+  await page.locator('.agent-look .chat-mine-row').scrollIntoViewIfNeeded(); await page.waitForTimeout(900);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1) && errs.length === 0, `${tag}: nothing wider than the screen, no page errors ${errs.join(' | ')}`);
   await page.screenshot({ path: `${OUT}/agent-settings-chat-look-${tag}.png` });
   await page.goto(BASE + '#/settings/appearance'); await page.waitForSelector('.chat-mine-row');
-  ok(await page.locator('.chat-style-group .mine-preview:not(.mine-sample)').getAttribute('data-mine') === 'pill', `${tag}: Settings › Appearance shows the same choice`);
+  ok(await page.locator('.chat-style-group .mine-preview:not(.mine-sample)').getAttribute('data-mine') === 'heading', `${tag}: Settings › Appearance keeps the general choice (the agent's is its own: checks/chat_mine_per_agent.mjs)`);
   await ctx.close();
 }
 // 11 Dec: Appearance has one Chat section, and in it the size of the words: yours and the agents', apart.

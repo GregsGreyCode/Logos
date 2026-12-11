@@ -734,7 +734,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (!isBeside && matchMedia('(pointer: coarse)').matches && !localStorage.getItem('logos.tip.back')) {
       localStorage.setItem('logos.tip.back', '1');
       const tip = h('div', { class: 'gesture-tip', role: 'status' }, 'Tip: swipe right or pinch to see all your agents');
-      root.querySelector('section.chat')?.append(tip);
+      log.before(tip);
       setTimeout(() => tip.classList.add('gone'), 5000); setTimeout(() => tip.remove(), 5600);
     }
   } catch (e) { /* no storage: no tip */ }

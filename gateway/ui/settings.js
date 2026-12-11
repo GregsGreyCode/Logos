@@ -4,7 +4,7 @@
 import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName, aiNow, clockTime } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
-import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, setTextSize, setHand, LOOKS, current as currentLook } from './appearance.js';
+import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, generalChatMine, setTextSize, setHand, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.js';
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
@@ -136,22 +136,35 @@ export function agentColourRow(a, note, title = a.display_name) {
     false, `var(--agent-${a.name}, var(--${a.name}, var(--accent)))`);
 }
 // Your own messages beside a page-style answer (9 Dec): the choice, and a small picture of the one chosen.
-export function yourMessages(note, short = 'In a chat with an agent.') {
-  const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': getPref('chat_mine', 'heading') },
+// With an agent (its Agent settings page) the choice is that agent's alone, over the general one: "Same as the others"
+// takes it away (the pref chat_mine_for, {agent: style}). Without one it is the general choice, for every agent.
+export function yourMessages(note, short = 'In a chat with an agent.', agent = null) {
+  const SAME = 'same';
+  const own = () => (getPref('chat_mine_for', {}) || {})[agent];
+  const current = () => (agent ? (own() || SAME) : getPref('chat_mine', 'heading'));
+  const shownStyle = (v) => (v === SAME ? generalChatMine() : v);
+  const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': shownStyle(current()) },
     h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a' }), h('span', { class: 'mp-a short' }));
   let tiles = null;
   const mark = (v) => { if (tiles) for (const t of tiles.children) t.setAttribute('aria-checked', String(t.dataset.value === v)); };
-  const pick = (v) => { setChatMine(v); mineShow.dataset.mine = v; mark(v); say(note, setPref('chat_mine', v)); };
+  const save = (v) => {
+    if (!agent) return setPref('chat_mine', v);
+    const map = { ...(getPref('chat_mine_for', {}) || {}) };
+    if (v === SAME) delete map[agent]; else map[agent] = v;
+    return setPref('chat_mine_for', map);
+  };
+  const pick = (v) => { setChatMine(agent ? shownStyle(v) : v); mineShow.dataset.mine = shownStyle(v); mark(v); say(note, save(v)); };
   // In the phone's list each option shows how it looks, so nothing has to be chosen to be seen (10 Dec).
-  const sample = (v) => () => h('span', { class: 'mine-preview mine-sample', 'data-mine': v }, h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a short' }));
-  const options = [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
+  const sample = (v) => () => h('span', { class: 'mine-preview mine-sample', 'data-mine': shownStyle(v) }, h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a short' }));
+  const options = [...(agent ? [{ value: SAME, label: 'Same as the others', short: 'As in Settings › Appearance' }] : []),
+        { value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
         { value: 'accent', label: 'Colour', short: 'Your colour, solid' }, { value: 'tint', label: 'Tint', short: 'Your colour, faint' },
         { value: 'outline', label: 'Outline', short: 'A line in your colour' }, { value: 'pill', label: 'Pill', short: 'Small and round' },
         { value: 'bar', label: 'Bar', short: 'A line down the right' }, { value: 'note', label: 'Note', short: 'Grey italics, no box' },
         { value: 'rule', label: 'Rule', short: 'A line under it, full width' }, { value: 'band', label: 'Band', short: 'A band across the page' },
         { value: 'quote', label: 'Quote', short: 'Grey italics, a line beside it' }, { value: 'label', label: 'Label', short: 'Bold, under "You"' },
         { value: 'bubble', label: 'Bubble', short: 'A box on the right' }].map((o) => ({ ...o, sample: sample(o.value) }));
-  const control = choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pick, options });
+  const control = choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: current(), onPick: pick, options });
   const row = setRow({ title: 'Your messages', short, cls: 'chat-mine-row', control });
   // 11 Dec (the owner: the choices "don't appear very conveniently on desktop vs mobile"): with a mouse every style is
   // shown as it looks, in a grid to click, where a dropdown named them and showed only the one chosen.
@@ -193,7 +206,7 @@ function appearance() {
     // How your own messages look beside an agent's answer (9 Dec; answers are always laid out as a page now).
     // One Chat section (11 Dec, the owner: "in appearance we have chat twice?"): how your messages look, the size of
     // the words, then the rows that were a second "Chat" at the foot of the page.
-    group('Chat', { cls: 'chat-style-group', after: chatNote }, ...yourMessages(mNote), ...textSizeRows(chatNote), ...chatRows(chatNote)),
+    group('Chat', { cls: 'chat-style-group', after: chatNote }, ...yourMessages(mNote, 'In every agent’s chat. One agent’s own: its Agent settings.'), ...textSizeRows(chatNote), ...chatRows(chatNote)),
     // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.
     group('Movement', { after: mNote },
       setRow({ title: 'Agent movement', short: 'On the Agents screen.', more: optionWords(MOTION_SAYS),
@@ -1697,8 +1710,9 @@ function statusOf(id, state) {
   const v = (value, problem = null) => ({ value, problem });
   if (id === 'appearance') {
     const { look, mode } = currentLook();
-    const name = (LOOKS.find((l) => l.id === look) || {}).name || look;
-    return v(`${{ glass: 'Glass', hud: 'HUD', warm: 'Warm' }[look] || name} · ${{ dark: 'Dark', light: 'Light', auto: 'Auto' }[mode] || mode}`);
+    const found = LOOKS.find((l) => l.id === look) || {}, name = { glass: 'Glass', hud: 'HUD', warm: 'Warm' }[look] || found.name || look;
+    // A look with one mode has nothing to say about light or dark (11 Dec).
+    return v((found.modes || []).length === 1 ? name : `${name} · ${{ dark: 'Dark', light: 'Light', auto: 'Auto' }[mode] || mode}`);
   }
   if (id === 'matrix') return v(state.me.matrix_id ? (mx.saved() ? 'Connected' : 'Not connected') : '');
   if (id === 'notifications') return push.status().then((st) => (st === 'on'
@@ -1963,7 +1977,7 @@ export async function settingsView(root, [section, sub], state) {
     }
   } catch (e) { /* no memory: no focus */ }
   // Every page is one container of blocks (setting.js blocks()), so a wide desktop can flow them into columns.
-  if (id === 'appearance') body.replaceChildren(blocks(...appearance()));
+  if (id === 'appearance') body.replaceChildren(blocks({ cls: 'appearance-page' }, ...appearance()));
   else if (id === 'account') body.replaceChildren(blocks(...account(state)));
   else if (id === 'matrix') body.replaceChildren(blocks(...matrix(state)));
   else if (id === 'notifications') body.replaceChildren(blocks(...notifications(state, sub || '')));

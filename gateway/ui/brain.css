@@ -4,7 +4,7 @@
 .brain .brain-body { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; flex: 1; }
 .brain-nav { position: sticky; top: 0; align-self: stretch; min-width: 0; padding: 16px 20px 32px; border-right: 1px solid var(--line);
   max-height: calc(100dvh - var(--topbar-h, 56px)); overflow-y: auto; overscroll-behavior: contain; }
-.brain .brain-body > .doc { min-width: 0; }
+.brain .brain-body > .doc { min-width: 0; align-self: stretch; }
 
 /* search */
 .bt-search { position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 14px; border-radius: var(--r-pill);

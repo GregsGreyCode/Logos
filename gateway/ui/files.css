@@ -114,3 +114,5 @@ mark.file-hit { background: var(--accent-soft); color: var(--accent-text); borde
   .file-by { display: block; }
   .file-tools { width: 140px; justify-content: flex-end; }
 }
+/* 11 Dec, wide-space review: a big screen is not left a third empty beside the list. */
+@media (min-width: 1500px) { .files-page { max-width: 1600px; } }

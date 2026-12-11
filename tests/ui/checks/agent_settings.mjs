@@ -31,7 +31,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await link.click(); await page.waitForTimeout(1500);
   ok(page.url().endsWith('#/agents/gary/settings'), `${label}: it opens #/agents/gary/settings`);
   const heads = await page.$$eval('.agent-settings .st-group > .st-h', (els) => els.map((e) => e.textContent));
-  ok(heads.join('|') === 'Personality|Model|Chat|Changes', `${label}: four sections, no Apply section (${heads})`);
+  ok(heads.join('|') === 'Personality|Model|Chat|Chat look|Changes', `${label}: five sections, no Apply section (${heads})`);
   // Changes (4 Dec): who changed what, and when; the latest in view, the rest in a sheet.
   ok(/Stopped · .* · by Robin/.test(await page.locator('.agent-changes .st-short').innerText()), `${label}: the latest change, by whom`);
   await page.locator('.agent-changes .st-open').click(); await page.waitForTimeout(400);

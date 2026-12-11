@@ -275,16 +275,19 @@ export async function agentSettingsView(root, name) {
   const modelRow = setRow({ title: 'Model', short: 'Writes its answers', cls: 'model-row', control: modelPick, keep: why ? [why] : [],
     more: 'The model on the AI computer that writes its answers. Loaded models answer at once; another one is loaded first, which takes a little while.' });
   const paintModel = () => { const s = modelRow.querySelector('.st-short'); if (s) s.textContent = tagsOf(choices.find((x) => x.id === modelV) || {}) || 'Writes its answers'; };
-  const windowRow = setRow({ title: 'Context window', short: m.running ? `Running with ${n(m.running)} tokens` : 'How much of a conversation it holds at once.', cls: 'window-row',
-    more: 'Bigger remembers more of a long chat, but is slower and needs more of the AI computer’s memory. Its rules and memory take about 8,000 tokens.' });
+  const windowRow = setRow({ title: 'Context window', short: m.running ? `Running with ${n(m.running)} tokens${m.floor ? ` · fixed prompt ${n(m.floor.fixed)}` : ''}` : 'How much of a conversation it holds at once.', cls: 'window-row',
+    more: ['Bigger remembers more of a long chat, but is slower and needs more of the AI computer’s memory.',
+      m.floor ? `Its fixed prompt (rules, memory, skills, tools) is ${n(m.floor.fixed)} tokens${m.floor.estimated ? ', estimated' : ''}. It needs at least ${n(m.floor.context_min)}.` : 'Its fixed prompt (rules, memory, skills, tools) takes part of it.'] });
   let windowPick = null;
+  // What the agent's fixed prompt says of a size (11 Dec): nothing is disabled, the line only tells.
+  const tooSmall = (s) => (!m.floor || !s ? '' : s < m.floor.context_min ? 'Too small for this agent' : s < m.floor.context_comfortable ? 'Older messages summarised early' : '');
   function fillWindows() {
     const sizes = sizesFor(modelV);
     windowPick = choice({ name: 'window', id: 'model-window', label: 'Context window', value: String(windowV), disabled: !canModel || running,
       options: [...(m.auto_offered && modelV === m.default ? [{ value: 'auto', label: m.auto_now ? `Automatic (${n(m.auto_now)} tokens)` : 'Automatic',
-        short: m.loaded ? `Follows the model: ${n(m.loaded)} loaded` : 'Follows the model' }]
+        short: tooSmall(m.auto_now) || (m.loaded ? `Follows the model: ${n(m.loaded)} loaded` : 'Follows the model') }]
         : m.auto_offered ? [{ value: 'auto', label: 'Automatic', short: 'Follows the model' }] : []),
-      ...sizes.map((s) => ({ value: String(s), label: `${n(s)} tokens` }))],
+      ...sizes.map((s) => ({ value: String(s), label: `${n(s)} tokens`, short: tooSmall(s) }))],
       onPick: async (s) => {
         if (await put({ model: { default: modelV, context_length: sent(s) } }, windowRow)) windowV = sent(s);
         windowPick.setValue(String(windowV));
@@ -368,11 +371,12 @@ export async function agentSettingsView(root, name) {
     chatRows.push(webRow);
   }
   // How the chat looks, here too (10 Dec: looked for in the chat's own settings before the main ones, "and she was
-  // surprised it wasn't available from there"). The same choice as Settings › Appearance, for every agent's chat.
+  // surprised it wasn't available from there"). Here it is this agent's own, over the one in Settings › Appearance.
   const lookNote = h('p', { class: 'when appearance-note', role: 'status' });
-  chatRows.push(...yourMessages(lookNote, 'In every agent’s chat.'));
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
-  const chat = group('Chat', { label: 'Chat', cls: 'agent-chat', after: lookNote }, ...chatRows);
+  const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
+  // Its own block (11 Dec): the tiles are tall, and beside the other rows they made one column seven times the others.
+  const look = group('Chat look', { label: 'Chat look', cls: 'agent-look', after: lookNote }, ...yourMessages(lookNote, 'Only in this agent’s chat.', name));
   // What it is made from (10 Dec): its definition with this machine's files and Settings laid over it, to read.
   // Sent to whoever manages Logos only.
   const made = v.definition ? group('Definition', { label: 'Definition', cls: 'agent-made' },
@@ -463,7 +467,7 @@ export async function agentSettingsView(root, name) {
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
       v.shared ? intro({ title: v.display_name, short: 'Shared: everyone it belongs to can change these.' }) : null,
-      personality, model, chat, history, power, made)))));
+      personality, model, chat, look, history, power, made)))));
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));

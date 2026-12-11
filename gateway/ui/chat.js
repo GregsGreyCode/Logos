@@ -1,6 +1,7 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
 import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime } from './util.js';
 import { getPref, setPref } from './prefs.js';
+import { setChatMine, chatMineFor, generalChatMine } from './appearance.js';
 import * as mx from './mx.js';
 import { matrixChat } from './chat-mx.js';
 import { voidView, MOODS, baseMood } from './agents-void.js';
@@ -100,6 +101,7 @@ export function warmAgents() {
 
 export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   let alive = true;
+  if (!agentArg || agentArg === 'room') setChatMine(generalChatMine());       // no agent's chat yet: the general look
   // The agent list is kept from the last visit, so switching between chats draws at once; a fresh
   // copy is fetched in the background for next time (21 Nov: switching lagged on a phone).
   let agents = agentsKept;
@@ -143,6 +145,10 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   // F36: #/chat/<agent>/group/<room id> is a group room that agent is in (the Household Group).
   const groupId = chatArg === 'group' && threadArg ? decodeURIComponent(threadArg) : null;
   const matrixMode = connected && (!chatArg || !!threadId || !!groupId);
+  // How your messages look in this chat: this agent's own choice if it has one (Agent settings), else the general one; a
+  // group has the general one. Set before anything is drawn, put back on leaving (a chat that follows keeps its own).
+  setChatMine(groupId ? generalChatMine() : chatMineFor(agent.name));
+  const restoreMine = () => { if (!/^#\/chat(\/|\?|$)/.test(location.hash)) setChatMine(generalChatMine()); };
   // M5 (switch-over): chat with an agent on Matrix happens only in its room. Old web chats stay readable.
   const archived = !!agent.matrix_id && !!chatArg && !threadId && !groupId;
   const connectNote = null;
@@ -167,7 +173,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
       }
       old.replaceChildren(...(rows.length ? rows : [none('None in the last 30 days.')]));
     }).catch(() => old.replaceChildren(none('Could not list them just now.')));
-    return () => {};
+    return restoreMine;
   }
   let showThinking = getPref('thinking', false);
   let showJobs = getPref('jobs', false);
@@ -648,7 +654,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     const sideTop = h('div', { class: 'side-top' });
     const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList };
     const done = await twoPanes(root, agent, agents, state, bits, threadId, groupId);
-    return () => { alive = false; done(); bigQuery.removeEventListener('change', onBig); document.removeEventListener('keydown', onKey); };
+    return () => { alive = false; restoreMine(); done(); bigQuery.removeEventListener('change', onBig); document.removeEventListener('keydown', onKey); };
   }
 
   root.replaceChildren(
@@ -691,7 +697,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     }
   }
   focusIfKeyboard(input);
-  return () => { alive = false; stopRecording(); working('chat', false); document.removeEventListener('keydown', onKey); };
+  return () => { alive = false; restoreMine(); stopRecording(); working('chat', false); document.removeEventListener('keydown', onKey); };
 }
 
 // ── Two chats side by side (28 Nov) ──────────────────────────────────────────────────────────

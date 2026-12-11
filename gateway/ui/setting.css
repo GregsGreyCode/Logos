@@ -501,3 +501,35 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 @media (min-width: 900px) { .st-panel-on .st-panel { top: 68px; max-height: calc(100vh - 92px); } }
 /* 11 Dec, the look review: a long choice ("Qwen 3.6 35B A3B (default)") wrapped onto two lines and made its dropdown taller than its neighbours. */
 .st-select { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 11 Dec, wide-space review (tests/ui/checks/wide_space.mjs): a wide page's blocks differ a lot in height (the agent's Chat look is
+   tall, its Changes one row), which CSS columns cannot balance as a block is never split. So the agent page and Settings ›
+   Appearance place theirs by name, on a desktop only; the DOM order, the phone's, is untouched. Rows have no gap of their
+   own (the blocks carry it) so a column's empty rows cost nothing; the last row takes what a tall neighbour adds.
+   Agent settings: everything but Chat look in the first column, Chat look beside it. */
+@container st-page (min-width: 868px) {
+  .agent-settings .st-blocks.st-blocks { display: grid; columns: auto; max-width: 1108px; --r0: 1;
+    grid-template-columns: repeat(2, minmax(0, 540px)); grid-template-rows: repeat(6, auto) 1fr; gap: 0 28px; align-items: start; }
+  .agent-settings .st-blocks.st-blocks:has(> .st-intro) { --r0: 2; }
+  .agent-settings .st-blocks.st-blocks > * { margin: 0 0 28px; grid-column: 1; }
+  .agent-settings .st-blocks.st-blocks > .st-intro { grid-column: 1 / -1; grid-row: 1; }
+  .agent-settings .st-blocks.st-blocks > .agent-look { grid-column: 2; grid-row: var(--r0) / -1; margin: 0; }
+  .appearance-page.appearance-page.st-blocks { display: grid; columns: auto; max-width: 1108px;
+    grid-template-columns: repeat(2, minmax(0, 540px)); grid-template-rows: repeat(3, auto) 1fr; gap: 0 28px; align-items: start; }
+  .appearance-page.st-blocks > * { margin: 0 0 28px; grid-column: 1; }
+  .appearance-page.st-blocks > .chat-style-group { grid-column: 2; grid-row: 1 / -1; margin: 0; }
+}
+/* A laptop (1100-1499 px, a help panel beside): the same two columns. */
+@media (min-width: 1100px) and (max-width: 1499.98px) and (hover: hover) {
+  .agent-settings .st-layout.st-panel-on { grid-template-columns: minmax(0, 1fr) 240px; }
+  .agent-settings .st-layout > .settings-cards { container: st-agent / inline-size; }
+}
+@container st-agent (min-width: 760px) {
+  .agent-settings .st-blocks.st-blocks { display: grid; columns: auto; --r0: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(6, auto) 1fr; gap: 0 28px; align-items: start; }
+  .agent-settings .st-blocks.st-blocks:has(> .st-intro) { --r0: 2; }
+  .agent-settings .st-blocks.st-blocks > * { margin: 0 0 28px; grid-column: 1; }
+  .agent-settings .st-blocks.st-blocks > .st-intro { grid-column: 1 / -1; grid-row: 1; }
+  .agent-settings .st-blocks.st-blocks > .agent-look { grid-column: 2; grid-row: var(--r0) / -1; margin: 0; }
+}
+/* A choice's words are not cut: the dropdown is as wide as its longest, up to its row */
+.agent-model .st-select { width: auto; min-width: 13em; max-width: 100%; }

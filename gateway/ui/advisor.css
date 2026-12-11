@@ -76,3 +76,5 @@
 @media (min-width: 1000px) {
   .advisor-page .adv-cols { grid-template-columns: minmax(0, 1fr) 360px; gap: 20px 32px; align-items: start; }
 }
+/* 11 Dec, wide-space review: a big screen is not left a quarter empty beside the page. */
+@media (min-width: 1500px) { .advisor-page .adv-cols { max-width: 1600px; } }

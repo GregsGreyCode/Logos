@@ -100,7 +100,6 @@
   [data-look="paper"] .chat-head:has(+ .mx-chips.phone-only) { border-bottom: 0; }
   [data-look="paper"] .mx-chips.phone-only { padding-top: 4px; padding-bottom: 10px; border-bottom-color: var(--ink); }
   [data-look="paper"] .chat-head.group-head.with-bar .one-bar { border-bottom: 0; }
-  [data-look="paper"].in-conv .gesture-tip { top: 124px; }    /* the tip keeps its distance from the rule, 5px lower now */
   /* a phone's page name: 26px cut "Agent conversations" and "New quick command" short */
   [data-look="paper"] .screen-name { font-size: 21px; }
 }

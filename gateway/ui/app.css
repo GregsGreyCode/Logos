@@ -641,6 +641,7 @@ details.card summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .pc-link:hover { background: var(--chip); }
 .pc-never h4 { margin-top: 10px; }
 .pc-add-game { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.pc-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 4px; min-height: 44px; }
 .pc-add-game input, .pc-add-game select { min-height: 44px; padding: 0 10px; border-radius: var(--r-small); border: 1px solid var(--line);
   background: var(--surface); color: inherit; font: inherit; min-width: 0; box-sizing: border-box; }
 .pc-add-game input { flex: 1 1 200px; }
@@ -2708,10 +2709,8 @@ html.dialog-open { overflow: hidden; }
 .mx-pending-add { width: 64px; height: 64px; border-radius: 10px; border: 1px dashed var(--line); background: transparent; color: var(--muted);
   font-size: 24px; cursor: pointer; }
 .mx-pending-hint { flex-basis: 100%; }
-/* The gesture tip at the top of the chat, under its header (23 Nov: at the bottom it covered the
-   photos waiting to be sent and the thinking line). */
-.gesture-tip { top: 64px; bottom: auto !important; }
-@media (max-width: 599px) { .in-conv .gesture-tip { top: 116px; } }
+/* The gesture tip (11 Dec): in the page's flow between the chat's head and its messages, so it covers nothing ("Earlier messages" was under it). */
+.chat > .gesture-tip { position: static; flex: none; width: calc(100% - 32px); max-width: 520px; margin: 8px auto 0; box-shadow: none; }
 /* Claude Advisor (23 Nov review): the model picker styled like the app's other pickers; the log close
    together; on a phone a budget's buttons go under the name, so the words keep the width. */
 .card .actions select { min-height: 40px; padding: 0 46px 0 16px; border: 1px solid var(--line); border-radius: 999px; background-color: var(--surface);
@@ -3807,13 +3806,13 @@ a.skill-row:hover strong { text-decoration: underline; }
 .store-card-about { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
 .store-card-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .store-tile { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; font: 600 22px/1 var(--font-display);
-  color: #fff; background: hsl(var(--tile-h, 245) 55% 48%); }
+  color: #fff; background: hsl(var(--tile-h, 245) 55% var(--tile-l, 48%)); }
 .store-tile.emoji { background: var(--chip); font-size: 26px; }
 .store-tile.big { width: 72px; height: 72px; border-radius: 18px; font-size: 34px; }
 .store-tile.big.emoji { font-size: 40px; }
-.store-tile[data-hue="0"] { --tile-h: 245; } .store-tile[data-hue="1"] { --tile-h: 200; } .store-tile[data-hue="2"] { --tile-h: 160; }
-.store-tile[data-hue="3"] { --tile-h: 25; } .store-tile[data-hue="4"] { --tile-h: 340; } .store-tile[data-hue="5"] { --tile-h: 280; }
-.store-tile[data-hue="6"] { --tile-h: 95; } .store-tile[data-hue="7"] { --tile-h: 0; }
+.store-tile[data-hue="0"] { --tile-h: 245; } .store-tile[data-hue="1"] { --tile-h: 200; --tile-l: 40%; } .store-tile[data-hue="2"] { --tile-h: 160; --tile-l: 33%; }
+.store-tile[data-hue="3"] { --tile-h: 25; --tile-l: 42%; } .store-tile[data-hue="4"] { --tile-h: 340; } .store-tile[data-hue="5"] { --tile-h: 280; }
+.store-tile[data-hue="6"] { --tile-h: 95; --tile-l: 33%; } .store-tile[data-hue="7"] { --tile-h: 0; }
 .store-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
 .store-state:empty { display: none; }
 .store-add { min-height: var(--ctl); }
@@ -4424,6 +4423,10 @@ body.touring .page { padding-bottom: 96px; }
    in the body, not in the columns: a look that blurs a column's background would otherwise clip them. */
 :root { --nav-w: 216px; --chats-w: 300px; }
 .col-grip { display: none; position: fixed; top: 0; bottom: 0; z-index: 6; width: 9px; margin-left: -4px; cursor: col-resize; touch-action: none; }
+/* At rest (11 Dec, the owner: "I can't see the vertical line to the right of the menu"): a hairline down the edge and a
+   short handle half way down, in every look, so it is plain the edge can be moved; the accent bar still comes on hover. */
+.col-grip { background: linear-gradient(color-mix(in srgb, var(--muted) 70%, transparent), color-mix(in srgb, var(--muted) 70%, transparent)) 3px 50% / 3px 44px no-repeat; }
+.col-grip::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: color-mix(in srgb, var(--muted) 35%, transparent); }
 .col-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; background: var(--accent); opacity: 0; transition: opacity .15s; }
 .col-grip:hover::after, .col-grip:focus-visible::after, .col-grip.dragging::after { opacity: 1; }
 .col-grip:focus { outline: none; }
@@ -4464,3 +4467,9 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 @media (min-width: 761px) { body:has(.tour-bar) .main { padding-bottom: 110px; } }
 /* Calendar: the period's first digit touched the round Earlier button. */
 .cal-nav .cal-title { margin: 0 6px; }
+/* 11 Dec, wide-space review (checks/wide_space.mjs): on a big screen Skills and the Notifications page use the width they have. */
+@media (min-width: 1500px) {
+  .skills-screen > :not(.page-band, .skills-tabs) { max-width: 1600px; }
+  .skills-screen .store-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .notifications.with-log > .nb-main { max-width: none; }
+}

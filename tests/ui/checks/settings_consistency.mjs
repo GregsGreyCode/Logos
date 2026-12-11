@@ -159,7 +159,8 @@ function audit() {
   const edges = [...new Set([...scope.querySelectorAll('.st-list > .st-row:not(.st-sub) > .st-main > .st-control')].filter(vis)
     .filter((c) => c.getBoundingClientRect().top - c.closest('.st-main').getBoundingClientRect().top < 30)        // beside its title, not wrapped under it
     .map((c) => Math.round(c.getBoundingClientRect().right - c.closest('.st-list').getBoundingClientRect().right)))];
-  const selects = [...new Set([...scope.querySelectorAll('.st-select')].filter(vis).map((e) => Math.round(e.getBoundingClientRect().width)))];
+  // The agent's Model block grows its dropdowns to show a long model name whole (11 Dec, wide_space.mjs), so it is left out.
+  const selects = [...new Set([...scope.querySelectorAll('.st-select:not(.agent-model .st-select)')].filter(vis).map((e) => Math.round(e.getBoundingClientRect().width)))];
   // The space between one group and the next, in one column (a desktop's two columns aside).
   const groups = [...scope.querySelectorAll('.st-group')].filter((g) => vis(g) && !g.closest('.ask-layer') && !g.parentElement.closest('.st-group'));
   const gaps = [];

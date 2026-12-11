@@ -80,7 +80,6 @@
   [data-look="pop"] .mx-chips.phone-only { padding-top: 4px; padding-bottom: 10px; border-bottom: 2px solid var(--line); }
   /* a group has no conversations strip: its bar keeps the one thick rule, not a thin one on it as well */
   [data-look="pop"] .chat-head.group-head.with-bar .one-bar { border-bottom: 0; }
-  [data-look="pop"].in-conv .gesture-tip { top: 124px; }     /* the tip keeps its distance from the rule, 5px lower now */
   [data-look="pop"] .chat > .composer { border-top: 0; }
   [data-look="pop"] .tabbar [aria-current="page"] { border-image: none; }
   [data-look="pop"] .tab-glow { top: -2px; height: 4px; border-radius: 0 0 3px 3px; box-shadow: none; }

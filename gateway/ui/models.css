@@ -292,3 +292,6 @@
   .ask-panel.form-sheet.pc-pick { width: min(1120px, calc(100vw - 64px)); max-width: none; }
 }
 @media (max-width: 380px) { .pc-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* A heading ending in its (i) (11 Dec): the button's larger tap area reached 8-9px past a heading exactly as wide as its words. */
+.models-page h2:has(> .st-info:last-child) { padding-right: 10px; }
