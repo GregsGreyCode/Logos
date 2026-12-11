@@ -434,7 +434,7 @@ def main():
     ap.add_argument("--now", action="store_true", help="start now, whatever the night and window")
     ap.add_argument("--hours", type=float, default=5.0, help="with --now: over by this many hours from now")
     ap.add_argument("--first", metavar="ID", help="this candidate first (and added to the candidates, for this night only)")
-    ap.add_argument("--alone", action="store_true", help="with --now: the model to itself until the end; the agents wait")
+    ap.add_argument("--alone", action="store_true", help="the model to itself until the end (of --now, or of the --night window); the agents wait")
     ap.add_argument("--rounds", type=int, help=f"with --now: the rounds asked for (1 to {tg.MAX_ROUNDS}; --alone: {tg.ALONE_ROUNDS} unless given)")
     ap.add_argument("--force", action="store_true", help="with tidy: even while a night is running")
     args = ap.parse_args()
@@ -457,11 +457,11 @@ def main():
         tidy(rt, guard_root, release=True)
         store.save_live(None)
         return 0
-    if args.alone and not args.now:
-        ap.error("--alone goes with --now --hours H")
-    if args.alone and not tg.NOW_MIN_H <= args.hours <= tg.NOW_MAX_H:
+    if args.alone and not (args.now or args.night):
+        ap.error("--alone goes with --now --hours H, or with --night")
+    if args.alone and args.now and not tg.NOW_MIN_H <= args.hours <= tg.NOW_MAX_H:
         ap.error(f"--alone: between {tg.NOW_MIN_H:g} and {tg.NOW_MAX_H:g} hours")
-    if args.now and (args.rounds or args.alone):
+    if args.now and (args.rounds or args.alone):          # (a night keeps the rounds set)
         settings["rounds"] = max(1, min(tg.MAX_ROUNDS, int(args.rounds or tg.ALONE_ROUNDS)))
     current = tg.current_model(definitions(rt))
     if args.first:

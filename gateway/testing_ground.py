@@ -73,7 +73,10 @@ DEFAULTS: Dict[str, Any] = {"on": False, "candidates": [], "night": 6, "start": 
                             # 9 Dec ("far more configuration possibilities"): several nights a week, which checks run,
                             # the bar itself, and one night on its own ("tonight": the evening it begins, or "").
                             "nights": [6], "suites": [], "as_good": 95, "faster": 1.5, "better_by": 3, "not_slower": 0.6,
-                            "tonight": ""}
+                            "tonight": "",
+                            # 11 Dec: at night nobody is using the agents, so the test has the model to itself (their
+                            # scheduled jobs are run again afterwards): true, the agents wait; false, they go first.
+                            "alone": True}
 # The eval's suites (scripts/logos-eval SUITES; tests/unit/test_testing_ground.py keeps the two the same).
 SUITES = ("writes", "brain", "noticeboard", "judgement", "about_me", "mail", "speed", "filing", "long_chat",
           "nightly_tidy", "group_chat")
@@ -232,6 +235,10 @@ def clean_settings(body: Any, offered: Optional[Iterable[str]], current: str) ->
         raise ValueError("That was not understood.")
     out = dict(DEFAULTS)
     out["on"] = bool(body.get("on"))
+    alone = body.get("alone", DEFAULTS["alone"])
+    if not isinstance(alone, bool):
+        raise ValueError("That was not understood.")
+    out["alone"] = alone
     cands = body.get("candidates") or []
     if not isinstance(cands, list) or not all(isinstance(c, str) and _ID.fullmatch(c) for c in cands):
         raise ValueError("Pick the candidates from the models the PC offers.")
@@ -1894,8 +1901,9 @@ def now_hours(body: Any, now: dt.datetime) -> float:
 
 def start_argv(night: str = "", *, hours: Optional[float] = None, alone: bool = False, rounds: Optional[int] = None) -> List[str]:
     """The transient unit that runs one night, outliving a restart of the dashboard (as updates.start_argv).
-    With ``hours``: one started now for that long (``run --now``), ``alone`` with the model held for it."""
-    what = ["--night", night] if hours is None else ["--now", "--hours", f"{float(hours):g}", *(["--alone"] if alone else []),
+    With ``hours``: one started now for that long (``run --now``), ``alone`` with the model held for it. A night
+    (``run --night``) is ``alone`` when the settings say the agents wait: the hold lasts until its end time."""
+    what = ["--night", night, *(["--alone"] if alone else [])] if hours is None else ["--now", "--hours", f"{float(hours):g}", *(["--alone"] if alone else []),
                                                      *(["--rounds", str(int(rounds))] if rounds else [])]
     # Stopped (systemctl --user stop), it gets SIGTERM and time to keep its record, take the bench agent down and
     # clear the guard's queue before systemd would kill it (the default is 90 s).
@@ -1921,7 +1929,7 @@ def start(store: Store, night: str, runner: Callable[[List[str]], int] = None) -
     store.save_state(st)
     run = runner or (lambda argv: subprocess.run(argv, cwd=REPO, capture_output=True, timeout=20).returncode)
     try:
-        rc = run(start_argv(night))
+        rc = run(start_argv(night, alone=bool(store.settings().get("alone"))))
     except (OSError, subprocess.SubprocessError) as e:
         return f"Could not start the night: {type(e).__name__}"
     return None if rc == 0 else "Could not start the night."

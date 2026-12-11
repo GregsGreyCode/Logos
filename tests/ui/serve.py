@@ -358,7 +358,7 @@ def _testing_ground():
     skipped = {'id': 'n0', 'night': '2026-11-22', 'started': '2026-11-23T01:00', 'outcome': 'skipped', 'reason': 'the AI computer was busy',
                'current': 'example/model-a', 'candidates': ['example/model-b'], 'results': {}, 'builds': [], 'notes': []}
     return {'settings': {'on': False, 'candidates': [], 'night': 6, 'start': '01:00', 'end': '06:00', 'rounds': 2, 'nights': [6], 'suites': [],
-                         'as_good': 95, 'faster': 1.5, 'better_by': 3, 'not_slower': 0.6, 'tonight': ''}, 'switched': None, 'tonight': False,
+                         'as_good': 95, 'faster': 1.5, 'better_by': 3, 'not_slower': 0.6, 'tonight': '', 'alone': True}, 'switched': None, 'tonight': False,
             'suites_all': ['writes', 'brain', 'noticeboard', 'judgement', 'about_me', 'mail', 'speed', 'filing', 'long_chat', 'nightly_tidy', 'group_chat'],
             'current': 'example/model-a', 'offered': ['example/model-a-low', 'example/model-b'],
             'days': ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], 'next': None,
@@ -378,6 +378,7 @@ def testing_ground_api(method, p, body):
     if method == 'PUT':
         TG['asked'].append(['put', body])
         if body.get('on') and not body.get('candidates'): return 400, {'error': 'Pick a candidate to test, or leave it off.'}
+        if not body.get('nights'): return 400, {'error': 'Pick at least one night of the week.'}
         v['settings'] = {k: body.get(k, v['settings'][k]) for k in v['settings']}
         v['next'] = '2026-12-14T01:00' if v['settings']['on'] else None
         return 200, v

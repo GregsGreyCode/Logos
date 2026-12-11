@@ -78,6 +78,15 @@
 .tg-sheet .tg-cand-row .tg-cand { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tg-sheet .tg-cand-row:not(.tg-cand-row ~ .tg-cand-row) .tg-earlier-btn { visibility: hidden; }
 .tg-sheet .tg-form .wide { grid-column: 1 / -1; }
+/* 11 Dec: the nights on the row itself: seven toggle buttons, one line at 360 px, dimmed (still tappable) while the switch is off. */
+.models-page .tg-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 420px; }
+.models-page .tg-day { min-height: 36px; min-width: 0; padding: 0 2px; border: 1px solid var(--line); border-radius: var(--r-pill, 999px); background: transparent;
+  color: var(--muted); font: inherit; font-size: var(--t-sm, 13px); cursor: pointer; overflow: hidden; }
+.models-page .tg-day[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text, var(--ink)); font-weight: 600;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.models-page .tg-days.off .tg-day { opacity: .55; }
+.models-page .tg-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.models-page .tg-next[hidden] { display: none; }
 .tg-sheet .tg-picks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .tg-sheet .tg-pick { display: inline-flex; gap: 8px; align-items: center; min-height: 36px; }
 .tg-sheet .tg-form input[type="checkbox"] { min-height: 0; padding: 0; }

@@ -66,6 +66,8 @@ systemd-run --user --unit=logos-testing-ground --collect --property=TimeoutStopS
   venv/bin/python scripts/logos-testing-ground run --now --hours N --alone
 ```
 
+(A night is `run --night YYYY-MM-DD [--alone]`: held until the window's end, the rounds as set.)
+
 (`--rounds R`: the rounds asked for, 3 unless given: what a verdict needs when it is close; `--first <id>` as for any
 hand run. `systemctl --user stop logos-testing-ground` ends it.)
 
@@ -110,7 +112,15 @@ On the card, under Candidates and "Checks and the bar" (one sheet):
 
 - **Candidates**: up to three of the models the PC offers, **in the order they are tested** (Earlier moves one
   up; the current model always runs first).
-- **Nights**: one or more nights of the week, with the start and the end. Everything is over by the end.
+- **Nights**: one or more nights of the week, set on the "Test at night" row itself: seven day buttons (Mon to
+  Sun, `aria-pressed`) under the title. Tapping one sets or unsets that night and saves at once; tapped while the
+  switch is off, the switch comes on with that day set. Unsetting the last night turns the switch off and keeps
+  that night (the backend needs at least one). The row's line says the times, rounds and who has the model.
+- **Start and end**: in the sheet. Everything is over by the end.
+- **At night**: "Agents wait" (the default, `alone` true in the settings) or "Agents first", the same words as Test
+  now. Waiting: nobody is using the agents at night, so the unit is started with `--alone` and holds the model for the
+  test from the start until the end time of the night's window, never past it (the agents' scheduled jobs are run
+  again afterwards), which gives clean runs. "Test tonight" is a night and follows the same setting.
 - **Rounds**: 1 to 4.
 - **Checks**: which of the eval's suites run (`scripts/logos-eval --only`); all of them when none is left out.
 - **The bar**: "as good as" (percent of the current model's checks, default 95) and "faster by" (default 1.5),

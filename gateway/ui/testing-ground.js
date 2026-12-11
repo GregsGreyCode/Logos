@@ -201,11 +201,21 @@ const num = (v) => String(Number(v));
 export const barWords = (s) => `as good (${num(s.as_good)}%) and ${num(s.faster)}x as fast, or ${num(s.better_by)} point${Number(s.better_by) === 1 ? '' : 's'} better`;
 export const checksWords = (v) => { const n = (v.settings.suites || []).length, all = (v.suites_all || []).length; return !n || n === all ? `All ${all} checks` : `${n} of ${all} checks`; };
 
+// The nights set, as the backend keeps them (0 = Monday, the order of its DAYS).
+const nightsOf = (s) => (s.nights && s.nights.length ? s.nights : [s.night]);
+const SHORT_DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+// At night, who has the model (11 Dec): the same two answers as Test now.
+const atNightRow = (alone, onPick) => setRow({ title: 'At night', control: choice({ name: 'tg-at-night', label: 'At night', value: alone ? 'wait' : 'first',
+  options: [{ value: 'wait', label: 'Agents wait', short: 'The test has the model to itself' }, { value: 'first', label: 'Agents first', short: 'An agent that needs the model goes first' }],
+  onPick: (x) => onPick(x === 'wait') }),
+  more: ['Agents wait: nobody is using the agents at night, so the test has the model to itself until the end. Their scheduled jobs are run again afterwards.',
+    'Agents first: an agent that needs the model goes first, and the test waits.'].map((t) => h('p', {}, t)) });
+export const nightLine = (s) => `${s.start} to ${s.end} · ${s.rounds} round${s.rounds === 1 ? '' : 's'} · ${s.alone === false ? 'agents first' : 'agents wait'}`;
+
 // The settings (9 Dec: "far more configuration possibilities"): who is tested, on which nights, which checks, and the
 // bar a candidate has to meet. One sheet, in that order.
 function settingsSheet(v, repaint, { turnOn = false } = {}) {
   const s = v.settings;
-  const nights = s.nights && s.nights.length ? s.nights : [s.night];
   const picked = s.suites && s.suites.length ? s.suites : (v.suites_all || []);
   const box = (name, value, label, on, cls = 'tg-cand') => h('label', { class: cls },
     h('input', { type: 'checkbox', name, value, ...(on ? { checked: '' } : {}) }), ` ${label}`);
@@ -228,11 +238,10 @@ function settingsSheet(v, repaint, { turnOn = false } = {}) {
   const form = h('div', { class: 'cost-form tg-form' },
     h('fieldset', { class: 'wide tg-cands' }, h('legend', { class: 'when' }, 'Candidates, in order ', order.btn), order.more,
       boxes.length ? boxes : h('p', { class: 'when' }, 'The PC offers no other model yet: add one under Model PC.')),
-    h('fieldset', { class: 'wide tg-nights' }, h('legend', { class: 'when' }, 'Nights'),
-      h('div', { class: 'tg-picks' }, v.days.map((d, i) => box('night', i, d.slice(0, 3), nights.includes(i), 'tg-pick')))),
     field('Start', h('input', { type: 'time', name: 'start', value: s.start, required: '' })),
     field('End', h('input', { type: 'time', name: 'end', value: s.end, required: '' })),
     field('Rounds', h('input', { type: 'number', name: 'rounds', value: s.rounds, min: 1, max: 4, inputmode: 'numeric' })),
+    h('div', { class: 'wide tg-at-night st-list' }, atNightRow(s.alone !== false, (x) => { agents.alone = x; })),
     h('fieldset', { class: 'wide tg-suites' }, h('legend', { class: 'when' }, 'Checks'),
       h('div', { class: 'tg-picks' }, (v.suites_all || []).map((id) => box('suite', id, SUITE[id] || id, picked.includes(id), 'tg-pick')))),
     h('fieldset', { class: 'wide tg-bar' }, h('legend', { class: 'when' }, 'The bar: faster'),
@@ -241,13 +250,14 @@ function settingsSheet(v, repaint, { turnOn = false } = {}) {
     h('fieldset', { class: 'wide tg-bar' }, h('legend', { class: 'when' }, 'The bar: better'),
       h('div', { class: 'tg-pair' }, field('Better by (points)', number('better_by', s.better_by, 1, 30, 1)),
         field('and at least this fast (times)', number('not_slower', s.not_slower, 0.2, 1, 0.1)))));
+  const agents = { alone: s.alone !== false };
   const val = (n) => form.querySelector(`[name="${n}"]`).value;
   const all = (n) => [...form.querySelectorAll(`[name="${n}"]:checked`)].map((b) => b.value);
   const stand = () => [...form.querySelectorAll('[name="cand"]')].map((b) => b.value).join('|');
   const stood = stand();
   formSheet({ title: 'Testing ground', cls: 'cost-sheet tg-sheet', ready: turnOn ? () => true : null, body: [form], changed: () => stand() !== stood,
     onSave: async () => {
-      const body = { on: turnOn || s.on, candidates: all('cand'), nights: all('night').map(Number), start: val('start'), end: val('end'),
+      const body = { on: turnOn || s.on, candidates: all('cand'), nights: nightsOf(s), alone: agents.alone, start: val('start'), end: val('end'),
         rounds: Number(val('rounds')), suites: all('suite'), as_good: Number(val('as_good')), faster: Number(val('faster')),
         better_by: Number(val('better_by')), not_slower: Number(val('not_slower')) };
       const r = await send('PUT', PATH, body);
@@ -298,11 +308,55 @@ export function liveWords(l) {
 export function testingGroundCard(v, repaint) {
   const s = v.settings;
   const status = h('p', { class: 'when', role: 'status' });
-  const sw = toggle({ label: 'Test at night', checked: s.on, onChange: async (checked) => {
-    if (checked && !s.candidates.length) { sw.input.checked = false; settingsSheet(v, repaint, { turnOn: true }); return; }
-    const r = await send('PUT', PATH, { ...s, on: checked });
-    if (!r.ok) { sw.input.checked = !checked; status.textContent = r.out.error || 'That did not save just now.'; return; }
-    repaint();
+  // The row keeps its own state (settings as last saved, and as shown): a day or the switch is shown at once and saved
+  // at once, in place, so the page keeps its place and the focus stays on the button just pressed.
+  let confirmed = { ...s }, pending = 0, chain = Promise.resolve();
+  const cur = () => v.settings;
+  const pill = h('span', { class: 'status' });
+  const next = h('p', { class: 'when tg-next' });
+  const days = h('div', { class: 'tg-days', role: 'group', 'aria-label': 'Nights' });
+  const dayBtns = SHORT_DAY.map((d, i) => h('button', { type: 'button', class: 'tg-day', 'aria-pressed': 'false', 'aria-label': v.days[i],
+    onclick: () => tapDay(i) }, d));
+  days.append(...dayBtns);
+  let sw, row;
+  const draw = () => {
+    const c = cur(), on = nightsOf(c);
+    dayBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(on.includes(i))));
+    days.classList.toggle('off', !c.on);
+    sw.input.checked = !!c.on;
+    const short = row && row.querySelector('.st-short');
+    if (short) short.textContent = nightLine(c);
+    pill.className = `status ${c.on ? 'up' : 'down'}`;
+    pill.textContent = v.running ? 'Testing now' : c.on ? 'On' : 'Off';
+    next.textContent = c.on && v.next ? `Next: ${when(v.next)}, against ${modelName(v.current)}` : '';
+    next.hidden = !next.textContent;
+  };
+  const save = (change) => {
+    v.settings = { ...cur(), ...change };
+    draw();
+    status.textContent = '';
+    pending++;
+    chain = chain.then(async () => {
+      const r = await send('PUT', PATH, { ...cur() });
+      pending--;
+      if (!r.ok) { v.settings = { ...confirmed }; status.textContent = r.out.error || 'That did not save just now.'; draw(); return; }
+      confirmed = { ...r.out.settings };
+      if (!pending) { Object.assign(v, r.out); draw(); }
+    });
+    return chain;
+  };
+  // A day tapped: that night is set or unset. The last one cannot be unset: the switch goes off, the day is kept.
+  // Tapped while the switch is off, it comes on with that day set (when a candidate is picked to test).
+  const tapDay = (i) => {
+    const c = cur(), set = nightsOf(c), has = set.includes(i);
+    if (has && c.on && set.length === 1) return save({ on: false });
+    if (has && !c.on) return c.candidates.length ? save({ on: true }) : settingsSheet(v, repaint, { turnOn: true });
+    const nights = (has ? set.filter((n) => n !== i) : [...set, i]).sort((a, b) => a - b);
+    return save({ nights, ...(c.on || !c.candidates.length ? {} : { on: true }) });
+  };
+  sw = toggle({ label: 'Test at night', checked: s.on, onChange: async (checked) => {
+    if (checked && !cur().candidates.length) { sw.input.checked = false; settingsSheet(v, repaint, { turnOn: true }); return; }
+    save({ on: checked });
   } });
   const about = tip('the testing ground', 'On the nights set, the agents\' model and each candidate answer the same checks in turn, on a test agent: the real agents are not touched.',
     'It waits until no agent is answering, skips the night when the AI computer is off or a game is running, and is over by the end time. An agent that needs the model during the test goes first.',
@@ -327,11 +381,13 @@ export function testingGroundCard(v, repaint) {
   const liveShort = [v.alone_until ? `Agents wait until ${clockTime(v.alone_until)}` : '', v.stopping ? 'Stopping' : liveWords(v.live)].filter(Boolean).join(' · ');
   const p = v.proposal;
   const afterSwitch = v.switched && !s.candidates.length;
+  row = setRow({ title: 'Test at night', short: nightLine(s), control: sw, after: [days], cls: 'tg-night-row' });
+  draw();
   return h('section', { 'aria-label': 'Testing ground' },
     h('div', { class: 'card m-tg' },
       h('p', { class: 'label' }, 'Testing ground'),
       h('div', { class: 'card-title' }, h('h2', {}, 'Is there a better model? ', about.btn),
-        h('span', { class: `status ${s.on ? 'up' : 'down'}` }, v.running ? 'Testing now' : s.on ? 'On' : 'Off')),
+        pill),
       about.more,
       p ? proposalBlock(p, repaint, status) : null,
       standing(v),
@@ -339,7 +395,7 @@ export function testingGroundCard(v, repaint) {
       h('div', { class: 'st-list' },
         v.running && (v.live || v.alone_until || v.stopping) ? setRow({ title: 'Testing now', short: liveShort, cls: 'tg-live',
           control: v.stopping ? null : h('button', { type: 'button', class: 'btn ghost tg-stop', onclick: stop }, 'Stop') }) : null,
-        setRow({ title: 'Test at night', short: `${v.window} · ${s.rounds} round${s.rounds === 1 ? '' : 's'}`, control: sw }),
+        row,
         setRow({ title: 'Candidates', short: s.candidates.length ? s.candidates.map(modelName).join(', ') : (afterSwitch ? 'Pick the next one, or leave it off' : 'None picked'),
           control: h('button', { type: 'button', class: 'btn ghost', onclick: () => settingsSheet(v, repaint) }, afterSwitch ? 'Pick the next' : 'Change') }),
         setRow({ title: 'Checks and the bar', short: `${checksWords(v)} · ${barWords(s)}`,
@@ -349,7 +405,7 @@ export function testingGroundCard(v, repaint) {
             v.tonight ? 'Cancel' : 'Test tonight') }),
         v.running ? null : setRow({ title: 'Test now', short: 'Once, for the time you choose',
           control: h('button', { type: 'button', class: 'btn ghost tg-now-btn', ...(s.candidates.length ? {} : { disabled: '' }), onclick: () => nowSheet(v, repaint) }, 'Test now') })),
-      s.on && v.next ? h('p', { class: 'when tg-next' }, `Next: ${when(v.next)}, against ${modelName(v.current)}`) : null,
+      next,
       v.history.length ? h('details', { class: 'tg-history tg-earlier' },
         h('summary', {}, `${v.history.length} night${v.history.length === 1 ? '' : 's'}: last ${when(v.history[0].started) || v.history[0].night}`),
         h('ul', { class: 'pc-models' }, v.history.map(nightRow)))

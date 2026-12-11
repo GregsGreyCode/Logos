@@ -12,7 +12,7 @@ const reset = (set = {}) => fetch(`${BASE}/__testing_ground`, { method: 'POST', 
 const asked = async () => (await fetch(`${BASE}/__testing_ground`)).json();
 const SEC = 'section[aria-label="Testing ground"]';
 
-for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'desktop']]) {
+for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'desktop']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
@@ -24,7 +24,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   let t = await text();
   ok(/Is there a better model\?/.test(t) && /\bOff\b/.test(t) && /None picked/.test(t), `${n}: off by default, no candidate`);
   ok(await page.locator(`${SEC} [role="switch"]`).isChecked() === false, `${n}: the weekly switch is off`);
-  ok(/Sunday night, 01:00 to 06:00 · 2 rounds/.test(t), `${n}: the night, the window and the rounds`);
+  ok(/Test at night\s*01:00 to 06:00 · 2 rounds · agents wait/.test(t) && !/Sunday night/.test(t), `${n}: the row says the times, the rounds and who has the model, not the days`);
+  const days = page.locator(`${SEC} .tg-day`);
+  const pressed = () => days.evaluateAll((els) => els.map((e) => e.getAttribute('aria-pressed') === 'true' ? e.textContent : '').filter(Boolean).join(','));
+  ok(await days.count() === 7 && (await days.allInnerTexts()).join(',') === 'Mon,Tue,Wed,Thu,Fri,Sat,Sun' && await pressed() === 'Sun', `${n}: seven day buttons, Sunday set`);
+  const boxes = await days.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.top, r.height, r.left, r.right]; }));
+  ok(boxes.every((b) => b[1] >= 36 && Math.abs(b[0] - boxes[0][0]) < 1) && boxes.at(-1)[3] <= w, `${n}: each at least 36 px tall, all in one line`);
+  ok(await page.locator(`${SEC} .tg-days`).evaluate((e) => getComputedStyle(e.querySelector('.tg-day')).opacity === '0.55'), `${n}: dimmed while the switch is off`);
+  // a narrow phone: still one clean line, nothing sideways
+  await page.setViewportSize({ width: 360, height: 800 }); await page.waitForTimeout(200);
+  const narrow = await days.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.top, r.height, e.scrollWidth <= e.clientWidth + 1]; }));
+  ok(narrow.every((b) => b[1] >= 36 && Math.abs(b[0] - narrow[0][0]) < 1 && b[2]) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: at 360 px the days stay in one line and fit`);
+  await page.setViewportSize({ width: w, height: hgt }); await page.waitForTimeout(200);
   // 11 Dec: where each model stands, in words, before any detail
   const stands = await page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
   ok(stands.length === 3 && /^Model A In use 91% of the checks · 3 runs, 88% to 94% · 12\.5 s a reply/.test(stands[0]), `${n}: the model in use, its share and the range of its runs (${stands[0]})`);
@@ -49,6 +60,16 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.locator(`${SEC} .card-title .st-info`).click();
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-${n}.png` });
+  // the row in other looks: the days follow each
+  await days.first().scrollIntoViewIfNeeded();
+  for (const [look, mode] of [['hud', 'dark'], ['paper', 'light'], ['pop', 'light'], ['glass', 'dark']]) {
+    await page.evaluate(([l, m]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.mode = m; d.dataset.theme = m; }, [look, mode]);
+    await page.waitForTimeout(250);
+    await page.locator(`${SEC} .tg-night-row`).screenshot({ path: `${OUT}/testing-ground-row-${look}-${n}.png` });
+    const st = await days.evaluateAll((els) => els.map((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.color]; }));
+    ok(st[6][0] !== st[0][0] && st[6][1] !== st[0][1], `${n}: ${look}: a set night looks different from one not set`);
+  }
+  await page.evaluate(() => { const d = document.documentElement; d.dataset.look = 'glass'; d.dataset.mode = 'dark'; d.dataset.theme = 'dark'; });
 
   // Pick a candidate from what the PC offers (never the current model), then turn it on.
   await page.locator(SEC).getByRole('button', { name: 'Change' }).click();
@@ -67,12 +88,48 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   t = await text();
   ok((await asked()).at(-1)[1].on === true && /\bOn\b/.test(t) && /Next: Mon 14 Dec, 01:00, against Model A/.test(t), `${n}: turned on, the next night shown`);
 
+  // 11 Dec: the days on the row: tap to set or unset a night, saved at once; the last one off turns the switch off.
+  const sw = page.locator(`${SEC} .tg-night-row [role="switch"]`);
+  const tap = async (name) => { await days.filter({ hasText: name }).click(); await page.waitForTimeout(350); };
+  const put = async () => (await asked()).at(-1)[1];
+  await days.first().scrollIntoViewIfNeeded();
+  const topOf = () => days.first().evaluate((e) => e.getBoundingClientRect().top);
+  const yRow = await topOf();
+  await tap('Wed');
+  ok(await pressed() === 'Wed,Sun' && JSON.stringify((await put()).nights) === '[2,6]' && (await put()).on === true && (await put()).candidates.length === 1, `${n}: Wednesday added and saved at once (${await pressed()})`);
+  ok(Math.abs(await topOf() - yRow) < 1, `${n}: the page stays where it was`);
+  ok(await days.first().evaluate((e) => e.getAttribute('aria-pressed') === 'false') && await page.locator(`${SEC} .tg-days`).evaluate((e) => !e.classList.contains('off')), `${n}: not dimmed while on`);
+  await tap('Sun');
+  ok(await pressed() === 'Wed' && JSON.stringify((await put()).nights) === '[2]' && (await put()).on === true, `${n}: Sunday removed`);
+  await tap('Wed');
+  ok(await pressed() === 'Wed' && (await put()).on === false && JSON.stringify((await put()).nights) === '[2]' && !(await sw.isChecked()), `${n}: the last night off turns the switch off and keeps it (${JSON.stringify(await put())})`);
+  ok(/\bOff\b/.test(await page.locator(`${SEC} .card-title .status`).innerText()) && !(await page.locator(`${SEC} .tg-next`).isVisible()), `${n}: and the card says Off`);
+  await tap('Fri');
+  ok(await pressed() === 'Wed,Fri' && (await put()).on === true && JSON.stringify((await put()).nights) === '[2,4]' && await sw.isChecked(), `${n}: a day tapped while off turns it on with that day set`);
+  ok(/Next: Mon 14 Dec, 01:00/.test(await text()), `${n}: the next night shown again`);
+  // a failed save puts it back, with the page's own error
+  await page.route('**/api/v2/models/testing-ground', (r) => r.request().method() === 'PUT' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"That did not save just now."}' }) : r.fallback());
+  await tap('Sat');
+  ok(await pressed() === 'Wed,Fri' && /That did not save just now/.test(await text()), `${n}: a failed save is put back, and said`);
+  await page.unroute('**/api/v2/models/testing-ground');
+  await tap('Fri'); await tap('Sun');
+  ok(await pressed() === 'Wed,Sun' && JSON.stringify((await put()).nights) === '[2,6]', `${n}: back to Wednesday and Sunday`);
+  await page.locator(`${SEC} .tg-night-row`).screenshot({ path: `${OUT}/testing-ground-row-on-${n}.png` });
+
   // 9 Dec: "far more configuration possibilities": nights, the checks, the bar, and one night on its own.
   ok(/Checks and the bar\s*All 11 checks · as good \(95%\) and 1\.5x as fast, or 3 points better/.test(t), `${n}: the checks and the bar are said in a line`);
   await page.locator(`${SEC} .tg-settings`).click();
   await sheet.waitFor();
-  ok(await sheet.locator('.tg-nights input:checked').count() === 1 && await sheet.locator('.tg-suites input:checked').count() === 11, `${n}: the sheet opens on what is set: one night, every check`);
-  await sheet.locator('.tg-nights input[value="2"]').check();
+  ok(await sheet.locator('.tg-nights').count() === 0 && !/Nights/.test(await sheet.innerText()) && await sheet.locator('.tg-suites input:checked').count() === 11, `${n}: the sheet has no Nights (they are on the row), every check set`);
+  ok(/At night/.test(await sheet.innerText()) && /Agents wait/.test(await sheet.locator('.tg-at-night').innerText()), `${n}: the sheet says who has the model at night: Agents wait`);
+  const atNight = async (value) => {
+    const sel = sheet.locator('select[data-choice="tg-at-night"]');
+    if (await sel.count()) { await sel.selectOption(value); return; }
+    await sheet.locator('button[data-choice="tg-at-night"]').click();
+    await page.locator('.st-option', { has: page.locator(`input[name="tg-at-night-sheet"][value="${value}"]`) }).click();
+    await page.waitForTimeout(350);
+  };
+  await atNight('first');
   await sheet.locator('.tg-suites input[value="mail"]').uncheck();
   await sheet.locator('input[name="faster"]').fill('1.2');
   await sheet.locator('input[name="better_by"]').fill('5');
@@ -81,9 +138,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await sheet.getByRole('button', { name: 'Save' }).click();
   await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
   last = (await asked()).at(-1);
-  ok(last[0] === 'put' && JSON.stringify(last[1].nights) === '[2,6]' && last[1].suites.length === 10 && !last[1].suites.includes('mail')
+  ok(last[0] === 'put' && JSON.stringify(last[1].nights) === '[2,6]' && last[1].alone === false && last[1].suites.length === 10 && !last[1].suites.includes('mail')
     && last[1].faster === 1.2 && last[1].better_by === 5 && last[1].as_good === 95 && last[1].on === true, `${n}: nights, checks and the bar are saved (${JSON.stringify(last[1].nights)}, ${last[1].suites.length} checks)`);
   ok(/10 of 11 checks · as good \(95%\) and 1\.2x as fast, or 5 points better/.test(await text()), `${n}: and shown`);
+  ok(/01:00 to 06:00 · 2 rounds · agents first/.test(await text()) && await pressed() === 'Wed,Sun', `${n}: the row says agents first; the sheet's save kept the nights`);
   await page.locator(`${SEC} .tg-tonight`).click(); await page.waitForTimeout(500);
   ok((await asked()).at(-1)[0] === 'tonight' && (await asked()).at(-1)[1].on === true && /Test tonight\s*Set: starts 01:00/.test(await text()), `${n}: Test tonight sets one night on its own`);
   ok(await page.locator(`${SEC} .tg-tonight`).innerText() === 'Cancel', `${n}: and can be cancelled`);

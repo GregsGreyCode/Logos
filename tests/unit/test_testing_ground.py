@@ -77,6 +77,43 @@ def test_the_dashboard_starts_a_due_night_once(store):
     assert argv[:3] == ["systemd-run", "--user", f"--unit={tg.UNIT}"] and argv[-3:] == ["run", "--night", "2026-12-06"]
 
 
+def test_start_argv_night_alone():
+    plain = tg.start_argv("2026-12-06")
+    assert "--alone" not in plain
+    held = tg.start_argv("2026-12-06", alone=True)
+    assert held[-4:] == ["run", "--night", "2026-12-06", "--alone"]
+    assert "--now" not in held
+
+
+def test_night_starts_alone_by_the_setting(tmp_path):
+    store = tg.Store(tmp_path)
+    for alone in (True, False):
+        store.save_settings(on(alone=alone))
+        got = []
+        assert tg.start(store, f"2026-12-0{6 if alone else 7}", runner=lambda argv: got.append(argv) or 0) is None
+        assert ("--alone" in got[0]) is alone
+
+
+def test_alone_setting():
+    body = {"on": True, "candidates": [CAND], "nights": [6]}
+    assert tg.DEFAULTS["alone"] is True
+    assert tg.clean_settings(body, [CUR, CAND], CUR)["alone"] is True            # not said: the agents wait
+    assert tg.clean_settings({**body, "alone": False}, [CUR, CAND], CUR)["alone"] is False
+    assert tg.clean_settings({**body, "alone": True}, [CUR, CAND], CUR)["alone"] is True
+    with pytest.raises(ValueError):
+        tg.clean_settings({**body, "alone": "no"}, [CUR, CAND], CUR)
+
+
+def test_sheet_save_keeps_the_nights():
+    # the sheet no longer has the nights: it sends the ones set, and they stay as they were
+    kept = tg.clean_settings({"on": True, "candidates": [CAND], "nights": [0, 2, 4]}, [CUR, CAND], CUR)
+    again = tg.clean_settings({**kept, "start": "02:00"}, [CUR, CAND], CUR)
+    assert again["nights"] == [0, 2, 4] and again["start"] == "02:00" and again["alone"] is True
+    # the last night cannot be unset in the settings; the row sends off with the nights unchanged
+    off = tg.clean_settings({**kept, "on": False}, [CUR, CAND], CUR)
+    assert off["on"] is False and off["nights"] == [0, 2, 4]
+
+
 # ── waiting for the model ────────────────────────────────────────────────────────────────────
 
 class Clock:
