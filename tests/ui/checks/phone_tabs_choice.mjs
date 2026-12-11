@@ -22,7 +22,10 @@ ok(JSON.stringify(await tabs()) === '["Home","Agents","Calendar","Lists"]', `the
 ok(/Home, Agents, Calendar, Lists/.test(await page.locator('.tab-bar-pick').getAttribute('aria-label')), 'Settings › Layout: one row showing what is on the bar');
 await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
 const picks = page.locator('.pick-panel .nav-edit-row');
-ok(await picks.count() === 12, `every screen can be chosen (Skills too, with agents), People, Models and Claude Advisor for whoever manages Logos (${await picks.count()})`);
+const offered = await picks.evaluateAll((rs) => rs.map((r) => r.dataset.id));
+// Email too (its screen came on 10 Dec): thirteen.
+ok(offered.length === 13 && ['skills', 'email', 'people', 'models', 'advisor'].every((id) => offered.includes(id)),
+  `every screen can be chosen (Skills too, with agents, and Email), People, Models and Claude Advisor for whoever manages Logos (${offered})`);
 ok(await picks.first().getAttribute('data-id') === 'home' && await picks.first().evaluate((r) => r.classList.contains('locked')), 'Home is on the bar and stays');
 await page.locator('.pick-panel .pick-body').screenshot({ path: `${process.argv[2]}/phone-tabs-choice-before.png` });
 

@@ -300,10 +300,9 @@ table.plain td { vertical-align: top; }
 .upd .upd-row:hover { background: none; }
 .upd .upd-row .set-name { white-space: normal; line-height: 1.35; padding: 6px 0; }
 .upd .upd-row .set-value { max-width: 50%; white-space: normal; text-align: right; line-height: 1.35; }
-.upd .upd-change, .upd .upd-step, .upd .upd-more { min-height: 40px; }
+.upd .upd-change, .upd .upd-step { min-height: 40px; }
 .upd .upd-change .set-name { font-weight: 400; }
 .upd .upd-change .set-value, .upd .upd-span .set-value, .upd .upd-past .set-value { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; }
-.upd .upd-more .set-name { color: var(--muted); font-weight: 400; }
 .upd .upd-step.todo .set-name { color: var(--muted); font-weight: 400; }
 .upd .upd-step.done .set-name { font-weight: 400; }
 /* 8 Dec: no filled pill behind the current step (it ran into the row under it): the spinner and the bold say it. */
@@ -2660,7 +2659,6 @@ html.dialog-open { overflow: hidden; }
 .void-avatar.group { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
   background: color-mix(in srgb, var(--mark) 18%, transparent); color: var(--mark); }
 .void-avatar.group .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.void-more { align-self: center; margin-top: 4px; font-size: var(--t-sm); }
 /* Foldables (23 Nov). The chat's gesture tip styled beyond phones too (an unfolded fold is touch and
    showed it bare); Home's widgets in two columns from 820 px. */
 @media (min-width: 600px) {
@@ -3676,7 +3674,6 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .sites-page .site-row .row-main { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .sites-page .site-row .btn.small { margin-left: 0; flex: none; }
 .site-deny .site-name { color: var(--muted); }
-.sites-more { margin-top: 6px; }
 .site-add { margin-top: 10px; }
 /* A long placeholder ("Message Household Group") ends in … on one line instead of a cut second line. */
 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -22,9 +22,13 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const open = async (hash, wait = 2500) => { await page.goto("about:blank"); await page.goto(`${BASE}/${hash}`); await page.waitForTimeout(wait); };
   const main = () => page.locator('main, #app').first().innerText().catch(() => '');
+  // The name is asked for and filled in after the page is drawn: waited for where it is expected (11 Dec: on CI's
+  // slower machine the fixed wait alone ran out on one page or another), then the page is read as before.
+  const named = (sel, text = NAME) => page.waitForFunction(([q, t]) => [...document.querySelectorAll(q)].some((e) => (e.textContent || '').includes(t)), [sel, text], { timeout: 15000 }).catch(() => {});
 
   // Who can see what: the column (desktop) or the picker (phone) is the agent's name.
   await open(`#/settings/privacy`, 2500);
+  await named(tag === 'desktop' ? '.wsw-grid thead th[data-col="home"] .wsw-col-title' : '.wsw-pick');
   if (tag === 'desktop') {
     const title = await page.locator('.wsw-grid thead th[data-col="home"] .wsw-col-title').textContent().catch(() => '');
     ok(title === NAME, `${tag}: Who can see what: the column is titled ${NAME} (${title})`);
@@ -50,6 +54,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
 
   // Settings › Speaker: the button's Hold talks to it by name.
   await open(`#/settings/speaker`, 2500);
+  await named('.speaker-button-hold', `Talk to ${NAME}`);
   const holdRow = page.locator('.speaker-button-hold');            // a phone: the chosen value; a desktop: a dropdown
   const hold = tag === 'phone' ? await holdRow.locator('.st-pick-value').textContent().catch(() => '')
     : await holdRow.locator('select option:checked').textContent().catch(() => '');
@@ -57,16 +62,19 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
 
   // Settings › Permissions: the agents across.
   await open(`#/settings/permissions`, 2500);
+  await named('main, #app');
   const perm = await main();
   ok(perm.includes(NAME) && !/Household agent/.test(perm), `${tag}: Permissions names it ${NAME}`);
 
   // Settings › Your voice › Household: what a guest gets, from it, by name.
   await open(`#/settings/voice`, 2500);
+  await named('section[aria-label="Guests"]', `pointed to ${NAME}`);
   const guest = await page.locator('section[aria-label="Guests"]').textContent().catch(() => '');
   ok(guest.includes(`${NAME} answers it as a guest`) && guest.includes(`pointed to ${NAME}`) && stray(guest) === 0, `${tag}: Your voice: a guest is answered by ${NAME}`);
 
   // Settings › Notifications › What an alert shows: the example alert is from it.
   await open(`#/settings/notifications`, 2000);
+  await named('.notify-privacy', `${NAME} · The green bin`);
   const alert = await page.locator('.notify-privacy').textContent().catch(() => '');
   ok(alert.includes(`${NAME} · The green bin`) && stray(alert) === 0, `${tag}: Notifications: the example alert says "${NAME} · …"`);
 

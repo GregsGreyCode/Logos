@@ -2,9 +2,11 @@
 // dropdowns ... huge amounts of text that could be hidden until needed"). The pages are found from the Settings list
 // itself (and the sub-pages each page links to), so a page added later is checked too. At a desktop (1440x900) and a
 // phone (412x915), on each page:
-//   - no pill groups or segmented controls (only the look's picture cards and colour swatches, which are pictures);
+//   - no pill groups or segmented controls (only the look's picture cards, the colour swatches and the grid of your
+//     own messages in each style, which are pictures: .st-picker);
 //   - every control is one of three kinds: a switch, the value with › (a dropdown on a desktop, a sheet on a phone),
 //     or a small button on the right; text editors live in forms (.st-form), list rows open their details (.st-open);
+//     a list that grows has the one pager under it (pager.js: two arrows and "1–10 of 14");
 //   - each row: a title, at most one short line (under ~90 characters), the control; only the lines that must stay
 //     (privacy, safety, cost, can't be undone: .st-keep) may be longer;
 //   - no long loose text: the page's explanation is one line with "More ›" (closed at first);
@@ -101,7 +103,7 @@ function audit() {
   if (!scope) return { missing: true };
   const vis = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]');
   const say = (e) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === 'string' ? `.${e.className.trim().split(/\s+/).join('.')}` : ''} "${(e.textContent || e.value || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
-  const PICTURES = '.st-picker';                        // the look's cards, the colour swatches, the menus drawn small (Home): pictures to choose from
+  const PICTURES = '.st-picker';                        // the look's cards, the colour swatches, the menus drawn small (Home), your own messages in each style (a desktop's grid, 11 Dec): pictures to choose from
   const ASIDE = '.ask-layer, .st-content, .st-panel';              // a sheet or dialog; content that is not a setting (what changed, a log, a skill's text)
   const problems = [];
   // 1. No pill groups or segmented controls. A page in parts (setting.js tabs(): Your voice, 3 Dec) is not a choice:
@@ -113,6 +115,7 @@ function audit() {
   const kind = (c) => {
     if (c.closest('.st-form, .empty-state, ' + PICTURES + ', ' + ASIDE)) return 'form';
     if (c.matches('.st-info, .st-more-btn, .st-open, .st-open *, .st-back, .st-search input, .st-tabs > .st-tab') || c.closest('.agent-bar')) return 'row';      // the row's own, a search, the way back
+    if (c.matches('.pager > .pager-btn')) return 'row';              // the two arrows under a list that grows (pager.js, 11 Dec): the list's own, not a setting
     const ctl = c.closest('.st-control');
     if (!ctl) return null;
     if (c.closest('label.switch')) return 'switch';

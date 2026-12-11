@@ -146,10 +146,12 @@ class Pc:
         f.write_text(text); f.chmod(0o755)
 
     def program(self, name, *args, via=None):
-        """A program of that name, running: a copy of sleep (so its file, and so its process, has the name)."""
+        """A program of that name, running: a script of that name that only waits. The kernel names the process after
+        the script's file. (It was a copy of sleep: where sleep is one program of many names, as on CI, the copy
+        refuses to run under a name it does not know.)"""
         exe = self.bin / name
         if not exe.exists():
-            shutil.copy(shutil.which("sleep"), exe)
+            exe.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(300)\n"); exe.chmod(0o755)
         p = subprocess.Popen(via or [str(exe), "300"], start_new_session=True)
         self.others.append(p)
         return p
@@ -295,8 +297,10 @@ def test_the_watcher_links_applies_downloads_pauses_and_updates_itself(pair, mon
     # A game Steam started (under "reaper SteamLaunch ..."), on no list: counted by itself, and told to Logos as found
     # by the PC. Named under "Never pauses for", it no longer counts.
     reaper = pc.bin / "reaper"
-    shutil.copy(shutil.which("sleep"), pc.bin / "ExampleSteamGame")
-    reaper.write_text('#!/bin/sh\n"%s" 300 &\nwait\n' % (pc.bin / "ExampleSteamGame")); reaper.chmod(0o755)
+    # The game: the Python program itself under the game's name (its file, and so its process, has the name whatever
+    # the system's sleep is), told to wait.
+    shutil.copy(os.path.realpath(sys.executable), pc.bin / "ExampleSteamGame")
+    reaper.write_text('#!/bin/sh\n"%s" -I -S -c "import time; time.sleep(300)" &\nwait\n' % (pc.bin / "ExampleSteamGame")); reaper.chmod(0o755)
     steam = pc.program("reaper", via=["/bin/sh", str(reaper), "SteamLaunch", "AppId=480", "--", "ExampleSteamGame"])
     assert until(lambda: logos.last().get("game") == "ExampleSteamGame" and pc.swap_pid() == 0), pc.log()
     assert {"name": "ExampleSteamGame", "how": "folder"}.items() <= logos.view()["seen_games"][0].items()

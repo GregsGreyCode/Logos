@@ -1,8 +1,10 @@
 /* Pages of a list (pager.js): two arrows and "11–20 of 47", centred under the list it turns, in every look (the
    arrows are quiet buttons, so each look's own buttons; the rest is the looks' own colours and corners). */
-.pager { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box;
+/* nav.pager: the pager itself, not Home's row of lists shown one at a time, which has had the class "pager" since
+   4 Dec (.home-lists-row.pager, app.css) and was centred by these rules: it opened on its middle list. */
+nav.pager { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box;
   margin: 10px 0 0; padding: 0; align-self: stretch; grid-column: 1 / -1; flex: none; }
-.pager[hidden] { display: none; }
+nav.pager[hidden] { display: none; }
 .pager .pager-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 40px;
   height: 40px; min-height: 40px; margin: 0; padding: 0; border-radius: var(--r-ctl); font-size: 20px; line-height: 1; }
 .pager .pager-btn[disabled] { opacity: .4; cursor: default; }

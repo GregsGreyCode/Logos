@@ -206,7 +206,7 @@ span.st-answer.st-answer { display: inline-flex; }
 .upd .upd-row .st-value { max-width: none; white-space: normal; text-align: right; }
 .upd .st-row.upd-change .st-value, .upd .st-row.upd-span .st-value, .upd .st-row.upd-past .st-value { white-space: nowrap; }
 .upd .upd-value { gap: 8px; max-width: 55%; }
-.upd .upd-change .set-name, .upd .upd-step.done .set-name, .upd .upd-more .set-name, .upd .upd-step.todo .set-name { font-weight: 400; }
+.upd .upd-change .set-name, .upd .upd-step.done .set-name, .upd .upd-step.todo .set-name { font-weight: 400; }
 .upd .upd-back, .upd .upd-noback { margin-left: 0; }
 .upd .upd-why { padding: 0 0 0 30px; margin: 0; }
 .upd .upd-prev .upd-why { padding: 0; }

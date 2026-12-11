@@ -71,7 +71,8 @@ for (const phone of [true, false]) {
   await cap.scrollIntoViewIfNeeded();
   ok((await cap.locator('.st-short').textContent()) === '3 kept', `${n}: the recordings kept are counted`);
   await tap(cap.locator('.switch-track')); await page.waitForTimeout(600);
-  ok(/^On until \d\d:\d\d · 3 kept$/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: turned on, it says until when`);
+  // the time as the browser's own language writes it (CI's is en-US: "03:25 AM")
+  ok(/^On until \d\d:\d\d(\s?[AP]M)? · 3 kept$/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: turned on, it says until when`);
   await tap(page.locator('.speaker-test-clips button')); await page.waitForTimeout(600);
   ok(await page.locator('.speaker-test-clips').count() === 0 && /0 kept/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: Delete deletes them`);
   const fits = await page.evaluate(() => [...document.querySelectorAll('.speaker-tests-page .st-row')].every((r) => r.getBoundingClientRect().right <= innerWidth + 0.5));

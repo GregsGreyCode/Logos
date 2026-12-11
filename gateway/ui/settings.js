@@ -156,7 +156,7 @@ export function yourMessages(note, short = 'In a chat with an agent.') {
   // 11 Dec (the owner: the choices "don't appear very conveniently on desktop vs mobile"): with a mouse every style is
   // shown as it looks, in a grid to click, where a dropdown named them and showed only the one chosen.
   if (control.tagName !== 'SELECT') return [row, mineShow];
-  tiles = h('div', { class: 'mine-grid', role: 'radiogroup', 'aria-label': 'Your messages, as they look' },
+  tiles = h('div', { class: 'mine-grid st-picker', role: 'radiogroup', 'aria-label': 'Your messages, as they look' },
     options.map((o) => h('button', { type: 'button', class: 'mine-tile', role: 'radio', 'data-value': o.value, title: o.short,
       onclick: () => { control.value = o.value; pick(o.value); } }, o.sample(), h('span', { class: 'mine-tile-name' }, o.label))));
   mark(control.value);

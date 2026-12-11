@@ -633,7 +633,9 @@ def test_after_the_provider_refuses_a_send_the_next_drafts_go_from_the_mail_app(
     assert not svc.send_refused(G)                                    # sent, and nothing came back
     svc.store.put([{**row("o:77", thread="registry", frm="postmaster@outlook.example", subject="Undeliverable: RE: Giving notice",
                           body="Delivery has failed.\nRemote server returned '554 5.7.0 '", hours=0, automated=True),
-                    "person": "alex", "box": G}])
+                    # dated as it arrives: the helpers' clock is the moment this file was read, which in a whole run is
+                    # minutes before this test sends, and only what comes back around the send counts
+                    "date": ms.iso(ms.now()), "person": "alex", "box": G}])
     assert svc.send_refused(G)
     saved(svc, body="Second try.")                                    # a new draft for the same email
     key2 = svc.store.query("SELECT key FROM drafts WHERE state = 'saved'", ())[0]["key"]
