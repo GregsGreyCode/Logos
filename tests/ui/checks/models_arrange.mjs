@@ -32,10 +32,10 @@ const SERVER = 'server-192-0-2-10-8080';
   await page.clock.install();
   await page.goto(URL); await page.waitForTimeout(3000);
   const ids = await order(page);
-  ok(ids.join() === [SERVER, 'queue', 'speed', 'who', 'pc', 'pause', 'ground', 'cost'].join(), `desktop: every section is a block, in the page's order (${ids.join(', ')})`);
+  ok(ids.join() === [SERVER, 'queue', 'who', 'pc', 'pause', 'ground', 'cost'].join(), `desktop: every section is a block, in the page's order (${ids.join(', ')})`);
   let p = await places(page);
-  ok(p.speed.y === p.who.y && p.who.x > p.speed.x && Math.abs(p.speed.w - p.who.w) < 4, 'with nothing arranged, Replies this week and Who answers start side by side');
-  ok([SERVER, 'queue', 'cost'].every((i) => p[i].w > 1.3 * p.speed.w) && p.pc.y >= p.speed.y, 'and each of the others at the width that suits it: the model, the queue and the costs wider');
+  ok(p[SERVER].y < p.who.y, 'with nothing arranged, Who answers is under the model (11 Dec: Replies this week is gone)');
+  ok([SERVER, 'queue', 'cost'].every((i) => p[i].w >= p.who.w) && p.pc.y >= p[SERVER].y, 'and each of the others at the width that suits it: the model, the queue and the costs wider');
   ok(await page.locator('.arr-board.free').count() === 1 && await page.locator('.widget-handle, .widget-grip').count() === 0, 'not arranging: the grid, with no handles or corners');
   ok(/Edit/.test(await page.locator('.arr-tools .home-edit-link').textContent()) && !await page.locator('.arr-tools .home-tidy').isVisible(), 'Edit at the top right; Tidy up and Reset layout not yet');
   ok(state.puts.length === 0, 'looking saves nothing');
@@ -44,7 +44,7 @@ const SERVER = 'server-192-0-2-10-8080';
   await page.locator('.arr-tools .home-edit-link').click(); await page.waitForTimeout(700);
   ok(/Done/.test(await page.locator('.arr-tools .home-edit-link').textContent()) && await page.locator('.arr-tools .home-tidy').isVisible() && await page.locator('.arr-tools .home-reset').isVisible(), 'Edit: Done, with Tidy up and Reset layout beside it');
   ok(await page.locator('.arr-board .widget-handle').count() === ids.length && await page.locator('.grip-layer .widget-grip').count() === ids.length, 'a handle and a resize corner on every block');
-  ok(await page.getByRole('button', { name: 'Move The model now' }).count() === 1 && await page.getByRole('button', { name: 'Resize Replies this week' }).count() === 1, 'named for what they move and resize');
+  ok(await page.getByRole('button', { name: 'Move The model now' }).count() === 1 && await page.getByRole('button', { name: 'Resize Who answers' }).count() === 1, 'named for what they move and resize');
   await page.screenshot({ path: `${OUT}/models-arrange-desktop-edit.png`, fullPage: true });
 
   // Drag "Who answers" to the top left: it lands there and the others make room.
@@ -97,10 +97,10 @@ const SERVER = 'server-192-0-2-10-8080';
   await page.locator('.arr-tools .home-edit-link').click(); await page.waitForTimeout(500);
   await page.locator('.arr-tools .home-reset').click(); await page.waitForTimeout(900);
   p = await places(page);
-  ok(JSON.stringify(state.prefs.models_grid) === '{}' && p[SERVER].y < p.who.y && p.speed.y === p.who.y && p.queue.w > 1.3 * p.speed.w, 'Reset layout puts everything back');
+  ok(JSON.stringify(state.prefs.models_grid) === '{}' && p[SERVER].y < p.who.y && p.queue.w >= p.who.w, 'Reset layout puts everything back');
   // The keyboard: arrows on the handle move a block.
-  await page.getByRole('button', { name: 'Move Who answers' }).focus(); await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(400);
-  ok(state.prefs.models_grid.who && state.prefs.models_grid.who.x === 5, `an arrow on the handle moves it a column (${JSON.stringify(state.prefs.models_grid.who)})`);
+  await page.getByRole('button', { name: 'Move Who answers' }).focus(); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(400);
+  ok(state.prefs.models_grid.who && state.prefs.models_grid.who.x === 1, `an arrow on the handle moves it a column (${JSON.stringify(state.prefs.models_grid.who)})`);
   ok(errs.length === 0, `desktop: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
@@ -109,7 +109,7 @@ const SERVER = 'server-192-0-2-10-8080';
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  const narrow = Object.fromEntries([SERVER, 'queue', 'speed', 'who', 'pc', 'ground', 'cost'].map((id, i) => [id, { x: 0, y: i * 10, w: 1, h: 0 }]));
+  const narrow = Object.fromEntries([SERVER, 'queue', 'who', 'pc', 'ground', 'cost'].map((id, i) => [id, { x: 0, y: i * 10, w: 1, h: 0 }]));
   await withPrefs(page, { models_grid: narrow, models_grid_width: 1150 });
   await page.goto(URL); await page.waitForTimeout(3500);
   const got = await page.$$eval('.arr-board > .home-widget:not(.off)', (els) => els.map((e) => {

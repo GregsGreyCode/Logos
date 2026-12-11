@@ -766,6 +766,13 @@ def finish(store: Store, rec: Dict[str, Any], registry: List[Mapping[str, Any]],
     if p:
         rec["proposal"] = p["id"]
         store.save_proposal(p)
+    else:
+        # A later night tested the proposed model again and did not choose it: the question is withdrawn, where it
+        # stood in Notifications until someone answered (11 Dec: "this notification also won't go").
+        old = store.proposal()
+        if old and old.get("state") == "open" and old.get("candidate") in (rec.get("results") or {}):
+            old.update(state="lapsed", lapsed_by=rec["night"])
+            store.save_proposal(old)
     add_night(store, rec, now)
     return p
 

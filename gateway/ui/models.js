@@ -298,6 +298,23 @@ function serverBlock(srv, canChange, repaint) {
   return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
 }
 
+// "Who answers" without a paid provider (11 Dec, rebuilt as the rest of Logos is: a row each, the answer at the right,
+// the explanation behind an ⓘ, and only the household's own agents: the model tests' agent stood in it too).
+function whoAnswers(agents) {
+  const own = agents.filter((a) => !a.test);
+  const how = tip('who answers', 'Every agent answers on the home server: nothing is sent out or spent.');
+  const row = (a) => {
+    const c = a.current;
+    return h('li', { class: 'm-agent', 'data-agent': a.name || '' },
+      h('div', { class: 'm-agent-top' }, h('strong', {}, a.display_name),
+        h('span', { class: `status ${a.now.kind === 'none' ? 'down' : a.now.kind === 'local' ? 'up' : 'paid'}` }, a.now.label)),
+      h('div', { class: 'when m-agent-last' }, c ? `${modelName(c.model)} · ${ago(c.last_call)}` : 'No answers yet'));
+  };
+  return h('section', { 'aria-label': 'Agents' }, h('div', { class: 'card' },
+    h('h2', { class: 'm-card-head' }, 'Who answers ', how.btn), how.more,
+    own.length ? h('ul', { class: 'm-agents' }, own.map(row)) : none('No agents yet.')));
+}
+
 async function localModel(repaint) {
   let d;
   try { d = await getJSON('/api/v2/models/local'); } catch (e) {
@@ -537,28 +554,21 @@ export async function modelsView(root) {
     // spend and the projection, and stays a table across the page.
     // Paid: how the projection is made, behind the ⓘ. Local only: what stays at home, in view (privacy).
     const how = paidOn ? tip('the projection', 'It carries on the last 7 days, hour by hour, since paid answers cluster when the local model is off.') : null;
-    const note = 'Every agent answers on the home server: nothing is sent out or spent.';
     const who = paidOn ? h('section', { 'aria-label': 'Agents' },
       h('h2', { class: 'label' }, `Who answers, and spend in ${d.month} `, how.btn), how.more,
       h('div', { class: 'table-box' }, h('table', { class: 'plain wide' },
         h('thead', {}, h('tr', {}, ['Agent', 'Answering now', 'Paid fallback', 'Spent this month', 'Projected month end'].map((t, i) => h('th', { class: i > 2 ? 'num' : '' }, t)))),
         h('tbody', {}, rows))))
-      : h('section', { 'aria-label': 'Agents' }, h('div', { class: 'card' }, h('h2', {}, 'Who answers'),
-        d.agents.length ? h('ul', { class: 'm-agents' }, d.agents.map((a) => h('li', {},
-          h('div', { class: 'm-agent-top' }, h('strong', {}, a.display_name, a.test ? h('span', { class: 'when' }, ' test agent') : null),
-            h('span', { class: `status ${a.now.kind === 'none' ? 'down' : a.now.kind === 'local' ? 'up' : 'paid'}` }, a.now.label)),
-          h('div', { class: 'when' }, a.current
-            ? `Last answered by ${a.current.kind === 'local' ? 'Local' : a.current.provider} · ${modelName(a.current.model)}, ${ago(a.current.last_call)}` : 'No calls yet')))) : none('No agents yet.'),
-        h('p', { class: 'when' }, note)));
-    const local_n = d.agents.filter((a) => a.now.kind === 'local').length;
-    const whoSummary = !d.agents.length ? 'No agents yet' : local_n === d.agents.length ? `${d.agents.length} agent${d.agents.length === 1 ? '' : 's'}, all on the local model`
-      : `${local_n} of ${d.agents.length} on the local model`;
+      : whoAnswers(d.agents);
+    const own = d.agents.filter((a) => !a.test), local_n = own.filter((a) => a.now.kind === 'local').length;
+    const whoSummary = !own.length ? 'No agents yet' : local_n === own.length ? `${own.length} agent${own.length === 1 ? '' : 's'}, all on the local model`
+      : `${local_n} of ${own.length} on the local model`;
     // Side by side to start with, as they were: "Replies this week" and the short "Who answers" (no paid provider).
     const sections = [
       ...local.blocks,
       local.blocks.length ? { id: 'queue', name: 'The model now', node: queue.node, summary: queue.summary() } : null,
-      { id: 'speed', name: 'Replies this week', node: local.speed, cols: paidOn ? 12 : 6, summary: local.speedSummary },
-      paidOn ? null : { id: 'who', name: 'Who answers', node: who, cols: 6, summary: whoSummary },
+      // (11 Dec: "Replies this week" is gone: the server's card has its speed and "How replies went" the rest.)
+      paidOn ? null : { id: 'who', name: 'Who answers', node: who, summary: whoSummary },
       { id: 'pc', name: 'Model PC', node: pc.node, summary: pc.summary },
       { id: 'pause', name: 'Pause the model', node: pc.pause, summary: 'For games and other programs on the PC' },
       { id: 'ground', name: 'Testing ground', node: ground, summary: ground ? ground.dataset.summary : '' },

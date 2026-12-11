@@ -336,8 +336,10 @@ export function arrangeable({ what, prefs, minPx = () => [320, 120], fitPx = nul
     b.row.hidden = !isFolded;
     b.quick.hidden = isFolded;
     b.quick.setAttribute('aria-label', `Fold to one line: ${b.name}`);
-    if (isFolded) b.row.replaceChildren(h('span', { class: 'arr-fold-mark', 'aria-hidden': 'true' }, '›'), h('strong', {}, b.name),
-      b.summary ? h('span', { class: 'arr-fold-sum' }, b.summary) : null, h('span', { class: 'arr-fold-open' }, 'Show'));
+    // The mark that opens it is where the one that folds it was: the block's right-hand corner (11 Dec: "the collapse
+    // button is on a different side to the one that opens").
+    if (isFolded) b.row.replaceChildren(h('strong', {}, b.name),
+      b.summary ? h('span', { class: 'arr-fold-sum' }, b.summary) : h('span', { class: 'arr-fold-sum' }), h('span', { class: 'arr-fold-open', 'aria-hidden': 'true' }, '⌄'));
     b.row.setAttribute('aria-label', `Show ${b.name}`);
   }
   function fold(id, v) {

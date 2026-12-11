@@ -115,7 +115,8 @@
 .arr-fold-row > strong { flex: none; }
 .arr-fold-mark { flex: none; color: var(--muted); }
 .arr-fold-sum { flex: 1; min-width: 0; color: var(--muted); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.arr-fold-open { flex: none; margin-left: auto; color: var(--accent); font-size: var(--t-sm); }
+.arr-fold-open { flex: none; align-self: center; width: 28px; height: 28px; margin: -4px -8px -4px auto; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; line-height: 1; color: var(--muted); }
+.arr-fold-row:hover .arr-fold-open { color: var(--ink); border-color: var(--accent); }
 .arr-acts { display: inline-flex; gap: 4px; margin-left: auto; }
 .arr-act { min-height: 26px; min-width: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--ground); color: inherit; font: inherit; font-size: var(--t-sm); cursor: pointer; }
 .arr-act:hover { border-color: var(--accent); }
@@ -211,3 +212,13 @@
 /* Set up the PC: the Windows / Linux choice sits under the address, as wide as its words. */
 .pc-sheet .pc-system { margin: 10px 0 2px; justify-items: start; }
 .pc-sheet .pc-about:empty { display: none; }
+
+/* Who answers (11 Dec): the model and when, in one quiet line under the name. */
+.models-page .m-agent-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Lately, on a phone (11 Dec: a long "18 s, 18 s of it reading · waited 55 s" squeezed the name to "B… a… · a m…"):
+   the name keeps its room, and a long figure goes under it, at the right. */
+@media (max-width: 599px) {
+  .mdq-recent .mdq-done { flex-wrap: wrap; row-gap: 0; }
+  .mdq-recent .mdq-done .w-name { flex: 1 1 55%; min-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mdq-recent .mdq-done .w-meta { margin-left: auto; text-align: right; }
+}

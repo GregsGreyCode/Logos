@@ -27,8 +27,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok((await card.locator('h2').textContent()) === 'Busy with a game', `${n}: its heading says why`);
   ok((await card.textContent()).includes(TEXT), `${n}: the reason in plain words`);
   ok(!(await sec.textContent()).includes('URLError'), `${n}: the error's name is not shown`);
-  const a = await card.boundingBox(), b = await page.locator('section[aria-label="Replies this week"] .card').boundingBox();
-  ok(b.y - (a.y + a.height) >= 12, `${n}: a gap before "Replies this week" (${Math.round(b.y - (a.y + a.height))} px)`);
+  const a = await card.boundingBox(), b = await page.locator('[data-widget="queue"]').boundingBox();
+  ok(b.y - (a.y + a.height) >= 12, `${n}: a gap before the next card (${Math.round(b.y - (a.y + a.height))} px)`);
   ok(Math.abs(a.x - b.x) <= 1, `${n}: its left edge in line with the card below`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);

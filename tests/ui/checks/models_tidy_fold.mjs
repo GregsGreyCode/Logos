@@ -45,7 +45,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
   const bb = await page.locator('.arr-board').boundingBox(), edge = Math.round(bb.x + bb.width);
   const ragged = (bx) => Object.entries(bx).filter(([k, x]) => x.x + x.w < edge - 3 && !Object.entries(bx).some(([o, y]) => o !== k && y.x > x.x + x.w - 3 && y.x < x.x + x.w + 40 && y.y < x.y + x.h && y.y + y.h > x.y)).map(([k]) => k);
   ok(ragged(b).length === 0, `Tidy up: every block ends at the board's edge or at the next block (${ragged(b).join(', ') || 'all'})`);
-  ok(b.speed.w < b[server].w * 0.7 && b.speed.y === b[server].y && b.speed.x > b[server].x, 'a short block sits beside the model, not under it');
+  ok(b.who.w <= b[server].w && b.who.y >= b[server].y, 'Who answers has its place by the model (11 Dec: Replies this week is gone)');
   const board = bb.width;
   ok(Object.values(b).every((x) => x.w < board - 200), 'no block takes the whole width of a wide screen');
   const kept = state.prefs.models_grid || {};

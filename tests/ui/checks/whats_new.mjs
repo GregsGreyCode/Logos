@@ -98,7 +98,7 @@ const switchFirst = (page) => page.evaluate(() => {
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   ok(await panel(page).count() === 0 && s.posts.some(([k]) => k === 'seen'), 'Escape closes it, as seen');
   await page.evaluate(() => { location.hash = '#/settings/notifications'; }); await page.waitForTimeout(1500);
-  ok(await page.getByText("Show what's new after updates").count() === 1, "Settings › Notifications › Show what's new after updates");
+  ok(await page.getByText("Show what's new after updates").count() === 0, "Settings › Notifications no longer repeats the after-updates switch (11 Dec: on What's new only)");
   await page.evaluate(() => { location.hash = '#/settings/whatsnew'; }); await page.waitForTimeout(1500);
   ok(await page.locator('.set-row[href="#/settings/whatsnew"]').count() === 1, "Settings lists What's new");
   ok(await switchFirst(page), 'desktop: the switch comes first, above the changes');

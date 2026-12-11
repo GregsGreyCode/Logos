@@ -508,3 +508,13 @@ def test_one_night_on_its_own_whatever_the_nights_and_with_the_weekly_test_off()
     assert tg.night_due(s, dt.datetime(2026, 12, 10, 1, 5), ["2026-12-09"]) is None
     assert tg.next_night(s, wed) == dt.datetime(2026, 12, 10, 1)
     assert tg.night_due({**s, "candidates": []}, dt.datetime(2026, 12, 10, 1, 5), []) is None
+
+
+def test_a_proposal_is_withdrawn_when_a_later_night_tests_it_again_and_does_not_choose_it(tmp_path):
+    """11 Dec: a proposal from one night stood in Notifications for days."""
+    store = tg.Store(tmp_path / "logos")
+    store.save_proposal({"id": "n1-aaaaaa", "state": "open", "candidate": "example/model-b", "current": "example/model-a"})
+    tg.finish(store, {"night": "n2", "results": {"example/model-a": [], "example/model-c": []}, "verdict": {"outcome": "keep"}}, [], [], 2.0)
+    assert store.proposal()["state"] == "open" and tg.notification(store)            # not tested that night: it stays
+    tg.finish(store, {"night": "n3", "results": {"example/model-a": [], "example/model-b": []}, "verdict": {"outcome": "keep"}}, [], [], 3.0)
+    assert store.proposal()["state"] == "lapsed" and store.proposal()["lapsed_by"] == "n3" and tg.notification(store) is None

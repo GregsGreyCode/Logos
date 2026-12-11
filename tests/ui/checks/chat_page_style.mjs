@@ -130,7 +130,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1280, height: 900 } 
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(BASE + '#/agents/gary/settings'); await page.waitForSelector('.agent-chat .chat-mine-row');
   const prev = page.locator('.agent-chat .mine-preview:not(.mine-sample)');
-  ok(await prev.count() === 1 && await page.locator('.agent-chat a[href="#/settings/appearance"]').count() === 1, `${tag}: the agent's settings have Your messages with its picture, and a row to Settings › Appearance`);
+  ok(await prev.count() === 1 && await page.locator('.agent-chat a[href="#/settings/appearance"]').count() === 0, `${tag}: the agent's settings have Your messages with its picture, and no row that only leads to Appearance (11 Dec)`);
   if (tag === 'desktop') await page.locator('.agent-chat .chat-mine-row select').selectOption('pill');
   else { await page.locator('.agent-chat #set-chat-mine-pick').tap(); await page.locator('.st-option', { has: page.locator('input[value="pill"]') }).tap(); }
   await page.waitForFunction(() => document.documentElement.dataset.mine === 'pill');
