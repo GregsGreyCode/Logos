@@ -11,11 +11,14 @@ these rules (decided 19 Nov 2026). Check a new message, prompt or fallback again
   - The model being unavailable is always **"the AI computer is off"** / **"back on"**. Never
     "the model", "LM Studio", "the model server" or "I'm offline" (the agent is running; the
     computer it thinks with is not).
+  - Since 11 Dec two things are not the AI computer being off and are said as what they are: **"the model is
+    being tested until 14:00"** (a model test has it for a while) and **"the model is busy"** (too much is waiting
+    for it). Nothing else about the model is named to people.
   - The parts of the system are **"the agents"** (Logos) and **"the home servers"** (homelab).
   - Other agents are "Robin's agent", "Alex's agent", "the household agent".
 - **One message per event.** The group chat hears about the AI computer going off once (from the
   household agent's model-watch). After that, the household agent answers each message there
-  that asks it (an @mention or a reply to it; others it never sees) with one short line ("Noted. I'll answer this when the AI computer is back on."), not the full
+  that asks it (an @mention or a reply to it; others it never sees) with one short line ("Noted. I'll answer this when the AI computer is back on."; the same for a model test or a long line since 11 Dec: "Noted. I'll answer this when the model test is done." / "... when the model is free."), not the full
   explanation again.
 - **Light formatting.** Scheduled posts start with a **bold first line** (the date, "What changed
   today", "Your week, ..."). Short "- " bullets where there is a list. No headings, no tables,

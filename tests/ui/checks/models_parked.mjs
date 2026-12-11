@@ -43,6 +43,19 @@ try {
     ok(/Household · a noticeboard check/.test(nb) && /within 30 minutes, by itself/.test(nb), `${n}: a noticeboard check the outage stopped is a row`);
     ok(/Bela's agent/.test(quiet) && /not heard from this agent since \d/.test(quiet) && await mq.locator('.mdq-quiet').count() === 1, `${n}: an agent not heard from is said so, its row as last told`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: still no sideways scroll`);
+    // 11 Dec: parked for more than the AI computer being off (a model test has the model, its line was too long, a turn
+    // gave up waiting): each row says when it is tried, in its own words; the AI computer is on meanwhile.
+    const busy = { parked_n: 3, parked_kinds: { message: 2, job: 1 }, parked_more: 0, parked: [
+      { agent: "Gary's agent", kind: 'message', what: 'a message in Matrix', why: 'testing', since: now - 2400, next: 'when the model test is done', gives_up: now + 40000 },
+      { agent: 'Household', kind: 'message', what: 'a message in Matrix', why: 'timeout', since: now - 600, next: 'once more, when the model is free', gives_up: now + 42000 },
+      { agent: 'Household', kind: 'job', what: 'weekly-digest', why: 'busy', since: now - 3000, next: 'when the model is free, today', gives_up: now + 20000 }] };
+    await post({ set: { ...busy, off: false, names: true } }); await page.waitForTimeout(3000);
+    const busyText = await mq.innerText();
+    ok(/Gary's agent · a message in Matrix\s*when the model test is done/.test(busyText) && /once more, when the model is free/.test(busyText)
+      && /Household · weekly-digest\s*when the model is free, today/.test(busyText), `${n}: held for a test, too slow, busy: each row says when it is tried`);
+    ok(!/The AI computer is off/.test(busyText) && await mq.locator('.mdq-park').count() === 3, `${n}: and the AI computer is not said to be off`);
+    await mq.screenshot({ path: `${OUT}/models-parked-busy-${n}.png` });
+    await post({ set: { off: true } });
     await post({ set: { ...more, parked: [], names: false } }); await page.waitForTimeout(3000);
     ok(/3 messages, 1 scheduled job, 1 noticeboard check, tried again/.test(await mq.innerText()), `${n}: the count names noticeboard checks too`);
     await post({ set: { ...PARKED, names: true } }); await page.waitForTimeout(3000);

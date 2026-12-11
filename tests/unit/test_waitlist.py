@@ -101,7 +101,8 @@ def test_back_answers_oldest_first_one_at_a_time(wl):
         sent.append(origin)
         g._running_agents = {"k": 1}          # the re-sent turn runs for a while
 
-    async def note(g, origin):
+    async def note(g, origin, text):
+        assert text == wl.EXPIRED_NOTE
         notes.append(origin)
 
     async def busy(g):

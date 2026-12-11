@@ -103,6 +103,12 @@ def translate(ev: HermesEvent, state: TurnState) -> List[Dict[str, Any]]:
         })
         return out
     if t in ("run_failed", "run_interrupted"):
+        # The model guard refused it to be done later (held for a model test, or its line too long; 11 Dec): the page
+        # keeps the message and sends it by itself when the model is free, as it does when the AI computer is off.
+        from gateway import outage_rules
+        why = outcome_busy(outage_rules.failure_reason(ev.error))
+        if why:
+            return [busy_event(why)]
         return [{"type": "error", "error_type": t, "error_title": "Something went wrong and the agent couldn't finish. Try sending it again.",
                  "content": ev.error or "The run ended without a reply."}]
     return []
@@ -240,6 +246,24 @@ MODEL_OFF_MESSAGE = ("The AI computer is off, so no one can answer right now. "
 
 
 BACKUP_MESSAGE = "The AI computer is off, so a backup model is answering."
+
+# The model is there but not free for the household (11 Dec; the model guard's 503 ``model_busy``): held for a model
+# test until a set time, or its line too long. The web chat keeps the message and sends it when the model is free.
+MODEL_BUSY = "model_busy"
+MODEL_TESTING_MESSAGE = "The model is being tested, so no one can answer right now. Your message will be sent when it's done."
+MODEL_BUSY_MESSAGE = "The model is busy, so no one can answer right now. Your message will be sent when it's free."
+
+
+def outcome_busy(why: str) -> str:
+    """"testing" or "busy" for a failure the web chat parks as busy; "" for any other (off has its own path)."""
+    return why if why in ("testing", "busy") else ""
+
+
+def busy_event(reason: str, until: Optional[float] = None) -> Dict[str, Any]:
+    """The ``error`` event that tells the web chat to keep the message until the model is free."""
+    testing = reason == "testing"
+    return {"type": "error", "error_type": MODEL_BUSY, "reason": "testing" if testing else "busy", "until": until if testing else None,
+            "error_title": MODEL_TESTING_MESSAGE if testing else MODEL_BUSY_MESSAGE}
 
 
 def has_backup(definition: Mapping[str, Any]) -> bool:

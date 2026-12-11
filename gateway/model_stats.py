@@ -11,7 +11,8 @@ them on:
 - **The model guard's log**: one ``{"event": "chat", …}`` line per request (who, agent, waited, seconds, first word,
   tokens, status; and since 9 Dec whether the reply called a tool, was cut off, and the names of the tools whose
   results the request brought back, with which of them reported a failure), and ``chat_off`` for a request refused
-  because the model was known to be off. Never any text.
+  because the model was known to be off (``chat_busy``: refused to be done later, the model held for a test or its
+  line too long). Never any text.
 - **The model PC's looks** (gateway/model_server_metrics.py): what is loaded and in which state, and the GPU.
 
 Kept in ``~/.logos/model-stats.json`` (owner-only): a row per request for :data:`KEEP_DAYS` days (at most
@@ -42,7 +43,7 @@ MAX_GAP = 90.0               # two looks further apart than this: the time betwe
 SAVE_EVERY = 60.0
 NEAR = 0.85                  # a prompt this share of the window is "near the limit"
 WHO = ("person", "speaker", "scheduled", "sub")
-FAILS = ("model_off", "dropped", "loop_cut", "error", "cut")
+FAILS = ("model_off", "model_busy", "dropped", "loop_cut", "error", "cut")     # model_busy: refused to be parked (11 Dec)
 
 
 def path(env: Optional[Mapping[str, str]] = None) -> Path:
@@ -132,7 +133,7 @@ class Stats:
                     r = json.loads(m.group(3))
                 except ValueError:
                     continue
-                if not isinstance(r, dict) or r.get("event") not in ("chat", "chat_off"):
+                if not isinstance(r, dict) or r.get("event") not in ("chat", "chat_off", "chat_busy"):
                     continue
                 who = r.get("who") if r.get("who") in WHO else "person"
                 row: Dict[str, Any] = {"t": stamp[0], "w": who}
@@ -140,6 +141,8 @@ class Stats:
                     row["a"] = r["agent"][:40]
                 if r["event"] == "chat_off":
                     row["st"] = "model_off"
+                elif r["event"] == "chat_busy":            # held for a model test, or the line too long: its agent parked it
+                    row["st"] = "model_busy"
                 else:
                     st = "stopped" if r.get("status") == "stopped" else outcome(r.get("status"))
                     if st != "ok":

@@ -46,7 +46,7 @@ The same rule as the Activity page, because the same rows are counted:
 | From | What becomes a line | The record |
 | --- | --- | --- |
 | The house speaker | A request not answered, by its reason (the AI computer busy with a game, or off; the agent not reached; something went wrong; it said "done" with nothing sent). An answer too long to say aloud. A request that sounded like a quick command when none matched, so it went to the agent | Each request's record, kept 14 days (`gateway/request_record.py`) |
-| Chat replies, scheduled jobs, noticeboard checks | Failed (the AI computer off, or no answer came; a job or check Logos stopped because it went round in circles or ran out of steps), did not run at its time, left waiting for the AI computer | The Activity page's runs (`gateway/run_timeline.py`, `gateway/activity_history.py`) |
+| Chat replies, scheduled jobs, noticeboard checks | Failed (the AI computer off, the model being tested or busy, or no answer came; a job or check Logos stopped because it went round in circles or ran out of steps), did not run at its time, left waiting for the model (off, being tested, busy: it runs by itself when the model is free) | The Activity page's runs (`gateway/run_timeline.py`, `gateway/activity_history.py`) |
 | Routines | A step that was not done, by the kind of step (scene, lights, list and so on) | The runs kept with each routine (`gateway/routines.py`) |
 | The homelab gate | An approved action that did not work; a question nobody answered in a day | The gate's log (`gateway/homelab_gate.py`) |
 

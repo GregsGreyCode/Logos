@@ -443,9 +443,19 @@ async def _handle_chat(request: web.Request) -> web.StreamResponse:
         # A local model that was unloaded is loaded here with the agent's own
         # settings, and the person is told why the first reply is slow.
         model_off = False
+        # Held for a model test (11 Dec): the agent would only be refused. Said at once, and the page keeps the
+        # message until the hold is over. Only an agent that thinks with the local model and has nothing else.
+        from gateway import dashboard_api as _dash, model_ready as _model_ready
+        _backup = await asyncio.to_thread(_agent_chat.has_backup, _definition)
+        _held = await _dash.testing_until(request.app) if _model_ready.local_only(_definition, _backup) else None
+        if _held:
+            logger.info("chat: the model is held for a model test; %s was not asked", agent_name)
+            await resp.write(_agent_chat.sse(_agent_chat.busy_event("testing", _held)))
+            beat.cancel()
+            await resp.write_eof()
+            return resp
         async for payload in _agent_chat.wake_model(
-                _definition.get("model") or {}, links.runtime.runner.http,
-                backup=await asyncio.to_thread(_agent_chat.has_backup, _definition)):
+                _definition.get("model") or {}, links.runtime.runner.http, backup=_backup):
             await resp.write(_agent_chat.sse(payload))
             model_off = model_off or payload.get("error_type") == _agent_chat.MODEL_OFF
         if model_off:

@@ -129,7 +129,9 @@ async def guard_health(runtime: Any) -> Optional[Dict[str, Any]]:
         url = f"http://{model_gateway.ModelGateway(runtime).bind_address()}:{model_gateway.GUARD_PORT}/guard/health"
         h = json.loads(await asyncio.to_thread(runtime.runner.http, url, timeout=3))
         return {"off": bool(h.get("model_server_off")), "off_since": h.get("off_since"), "queue": h.get("queue"),
-                "hold": h.get("hold") if isinstance(h.get("hold"), dict) else None}     # held for the model test, until when
+                "hold": h.get("hold") if isinstance(h.get("hold"), dict) else None,     # held for the model test, until when
+                # why parked work is not sent yet ({"reason": "testing" | "line", ...}), None when the model is free for it
+                "busy": h.get("busy") if isinstance(h.get("busy"), dict) else None}
     except Exception:
         return None
 

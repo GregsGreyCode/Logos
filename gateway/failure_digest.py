@@ -13,7 +13,7 @@ proposing a change to a rule from it, a test suite judging the change, the owner
 - **The house speaker**: each request's record (gateway/request_record.py: its outcome and fixed reason, and
   whether Logos's quick commands nearly matched). 14 days are kept, which is this period and the one before.
 - **Chat replies, scheduled jobs, noticeboard checks**: the runs the Activity page shows (gateway/run_timeline.py,
-  kept by gateway/activity_history.py): failed, missed, or left waiting for the AI computer. A chat message is
+  kept by gateway/activity_history.py): failed, missed, or left waiting for the model. A chat message is
   counted here and not from its request record, so one that waited is not counted twice.
 - **Routines**: the steps of a run that were not done (gateway/routines.py ``routine-runs.json``), by the kind of
   step. Never a step's own reason: that line can name a scene or a light.
@@ -143,13 +143,19 @@ for _kind, (_one, _many) in {"chat": ("reply", "replies"), "job": ("job", "jobs"
     _add(f"{_kind}.failed.ai_off", _kind, "agent", "problem",
          (f"1 {_one} failed because the AI computer was off", f"{{n}} {_many} failed because the AI computer was off"),
          f"kind={_kind}&outcome=failed&why=ai_off")
+    _add(f"{_kind}.failed.ai_testing", _kind, "agent", "problem",
+         (f"1 {_one} failed because the model was being tested", f"{{n}} {_many} failed because the model was being tested"),
+         f"kind={_kind}&outcome=failed&why=ai_testing")
+    _add(f"{_kind}.failed.ai_busy", _kind, "agent", "problem",
+         (f"1 {_one} failed because the model was busy", f"{{n}} {_many} failed because the model was busy"),
+         f"kind={_kind}&outcome=failed&why=ai_busy")
     _add(f"{_kind}.failed.no_reply", _kind, "agent", "problem",
          (f"1 {_one} never came: the agent stopped without an answer", f"{{n}} {_many} never came: the agent stopped without an answer"),
          f"kind={_kind}&outcome=failed&why=no_reply")
     _add(f"{_kind}.failed.unknown", _kind, "agent", "problem",
          (f"1 {_one} failed, with no reason kept", f"{{n}} {_many} failed, with no reason kept"), f"kind={_kind}&outcome=failed")
     _add(f"{_kind}.queued", _kind, "agent", "problem",
-         (f"1 {_one} left waiting for the AI computer", f"{{n}} {_many} left waiting for the AI computer"),
+         (f"1 {_one} left waiting for the model", f"{{n}} {_many} left waiting for the model"),
          f"kind={_kind}&outcome=queued")
     _add(f"{_kind}.missed", _kind, "agent", "problem",
          (f"1 {_one} did not run at its time", f"{{n}} {_many} did not run at their time"), f"kind={_kind}&outcome=missed")

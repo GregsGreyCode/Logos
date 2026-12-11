@@ -127,7 +127,7 @@ export function weekBlocks(s, names = {}) {
 
   // ── How replies went ──
   const f = s.failures, F = s.first, W = s.first_with_wait, R = s.reply;
-  const parts = [[f.model_off, 'the model was off'], [f.dropped, 'the connection dropped'], [f.loop_cut, 'thinking went in circles'], [f.cut, 'ran out of room'], [f.error, 'the model server refused']]
+  const parts = [[f.model_off, 'the model was off'], [f.model_busy, 'the model was busy or being tested'], [f.dropped, 'the connection dropped'], [f.loop_cut, 'thinking went in circles'], [f.cut, 'ran out of room'], [f.error, 'the model server refused']]
     .filter(([n]) => n).map(([n, why]) => `${count(n)} ${why}`);
   out.push({ id: 'week', name: 'How replies went', summary: F.n ? `First word in ${span(F.median)}, ${count(f.total)} failed` : 'No replies yet',
     node: sec('How replies went', 'How replies went', !s.requests ? none('No requests yet.') : [tiles([

@@ -71,6 +71,9 @@ tool), `cut` (it ran out of room: `finish_reason: length`), `tools_back` and `to
 the request brought back, and which of them said they failed: a JSON result with `error`, `success: false` or
 `ok: false`, or text that starts as an error), `m` (the model). A request refused at once because the model is known
 to be off is logged as `chat_off`, a name of its own so nothing that adds up `chat` lines counts it as a reply.
+A request refused to be done later (11 Dec: the model held for a model test, or its line too long;
+docs/model-downtime.md) is logged as `chat_busy` in the same way, and counted among the week's failures as "the
+model was busy or being tested", apart from "the model was off".
 
 Kept in `~/.logos/model-stats.json` (owner-only): a row per request for eight days, seconds off per hour and why, each
 load, and 48 hours of GPU points. It starts on the day it is deployed: nothing earlier is rebuilt. Anyone signed in

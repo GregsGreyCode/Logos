@@ -29,7 +29,7 @@ def test_an_agents_waiting_messages_and_jobs_become_rows_without_a_word_of_them(
     rows = ww.ordered(ww.items("Gary's agent", _raw(now), now))
     assert [r["kind"] for r in rows] == ["message", "message", "message", "job"]          # messages first, as the queue serves them
     assert [r["what"] for r in rows] == ["a message in Telegram", "a message in Matrix", "a message", "weekly-digest"]   # oldest first; a place it does not know is only "a message"
-    assert all(set(r) == {"agent", "kind", "what", "since", "next", "gives_up"} for r in rows)
+    assert all(set(r) == {"agent", "kind", "what", "since", "next", "gives_up", "why"} and r["why"] == "off" for r in rows)
     m = rows[1]
     assert m["agent"] == "Gary's agent" and m["since"] == now - 600 and m["next"] == "when the AI computer is back"
     assert m["gives_up"] == m["since"] + 12 * 3600                                         # the 12-hour rule
@@ -75,7 +75,8 @@ def test_the_reader_lets_out_platforms_times_and_job_names_only(tmp_path):
     out = subprocess.run([sys.executable, "-c", ww.READER.replace('H = "/opt/data"', f"H = {str(home)!r}")], capture_output=True, text=True).stdout
     assert "SECRET" not in out and "session" not in out
     got = ww.parse(out)
-    assert got["waiting"] == [["matrix", 1234.5]] and list(got["jobs"]) == ["a1"] and got["jobs"]["a1"]["name"] == "weekly-digest"
+    assert got["waiting"] == [["matrix", 1234.5, "off"]] and list(got["jobs"]) == ["a1"] and got["jobs"]["a1"]["name"] == "weekly-digest"
+    assert got["jobs"]["a1"]["failed_off"] is True and got["jobs"]["a1"]["failed_why"] == "off"
     assert got["rerun"] == ["x1 2026-12-07T10:00:00+00:00"]
     # no files at all: an empty answer, not an error
     empty = subprocess.run([sys.executable, "-c", ww.READER.replace('H = "/opt/data"', f"H = {str(tmp_path / 'none')!r}")], capture_output=True, text=True).stdout

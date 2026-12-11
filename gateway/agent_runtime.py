@@ -57,6 +57,11 @@ SUBAGENTS = {"max_concurrent_children": 2, "oneshot_max_children": 3, "max_itera
 # What marks a sub-agent's model requests for the model guard (gateway/model_guard.py SUB_MARK, a test checks they
 # agree): hermes adds ``delegation.request_overrides`` to every request a child sends, and to no other.
 SUB_MARK = "logos-sub"
+# What says, in an agent's SOUL.md, that its plugins park a ``model_busy`` refusal (11 Dec; gateway/model_guard.py
+# PARKS_MARK, a test checks they agree). Written by `up` together with the plugins that understand it, and by
+# nothing else, so the model guard sends that refusal only to an agent that has them: one made before this has no
+# mark and waits in the guard's line as it always did.
+PARKS_MARK = "<!-- logos:parks -->"
 # Logos' own hermes plugins (infra/agent-plugins/<name>/), copied into the home by `up`.
 #: The mail tools let through the sandbox rule (gateway/mail_service.py TOOL_NAMES).
 MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_search", "mail_read", "mail_thread", "mail_for_calendar",
@@ -2370,7 +2375,7 @@ class AgentRuntime:
             self.ensure_model(agent["model"])
         else:
             print("model: not checked or loaded (--no-model-load)")
-        soul = self.soul_text(agent)
+        soul = self.soul_text(agent).rstrip() + "\n\n" + PARKS_MARK + "\n"     # with the plugins put just above
         most = soul_max_chars(agent["model"].get("context_length"))
         if len(soul) > most:
             raise AgentRuntimeError(f"SOUL.md is {len(soul)} characters, over {most}: hermes would cut the middle of it. "

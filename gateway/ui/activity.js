@@ -118,8 +118,9 @@ export const OUTCOMES = {
   working: { word: 'Working…', cls: 'good' },
   skipped: { word: 'Not answered', cls: '' },   // a request nobody was meant to answer, or was allowed to: not a failure
 };
-const WHY = { ai_off: 'the AI computer was off', no_reply: 'no answer came',
+const WHY = { ai_off: 'the AI computer was off', ai_testing: 'the model was being tested', ai_busy: 'the model was busy', no_reply: 'no answer came',
   loop: 'went round in circles, so it was stopped', cap: 'ran out of steps before it finished' };
+const QUEUED_WHY = { ai_testing: 'runs when the model test is done', ai_busy: 'runs when the model is free', no_reply: 'tried once more when the model is free' };
 // Kinds of run, in the charts' fixed colour order (a kind keeps its colour whatever is filtered).
 const KINDS = [
   { key: 'chat', word: 'Chats', cls: 'k1' },
@@ -190,7 +191,7 @@ const keep = (s) => (r) => (!s.kinds.size || s.kinds.has(r.kind)) && (!s.outcome
 const opened = new Set();                  // rows left open across the minute's refresh
 function runRow(r) {
   const o = OUTCOMES[r.outcome] || OUTCOMES.failed;
-  const why = r.detail ? '' : r.outcome === 'queued' ? 'runs when the AI computer is back' : r.outcome === 'failed' ? WHY[r.why] || '' : '';
+  const why = r.detail ? '' : r.outcome === 'queued' ? QUEUED_WHY[r.why] || 'runs when the AI computer is back' : r.outcome === 'failed' ? WHY[r.why] || '' : '';
   const meta = [r.detail, took(r.seconds), tools(r.tools), why].filter(Boolean).join(' · ');
   const words = `${hhmm(r.start)} ${r.label}: ${o.word}${meta ? `, ${meta}` : ''}`;
   const cells = [h('span', { class: 'run-time' }, hhmm(r.start)),

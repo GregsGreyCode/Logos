@@ -19,8 +19,10 @@ Not in the list:
 - **web chat**: the message waits in the person's browser, not in Logos;
 - **the house speaker**: a request there is answered at once ("the AI computer is off"), never kept.
 
-An item is ``{agent, kind: "message" | "job" | "noticeboard", what, since, next, gives_up}``, and ``heard`` (when its
-agent last reported) with ``quiet: true`` when that is too long ago to take the row as current. ``what`` is the place
+An item is ``{agent, kind: "message" | "job" | "noticeboard", what, since, next, gives_up, why}``, and ``heard`` (when
+its agent last reported) with ``quiet: true`` when that is too long ago to take the row as current. ``why`` (11 Dec)
+is what it waits for: "off" (the AI computer), "testing" (a model test has the model), "busy" (the model's line was
+too long) or "timeout" (it gave up waiting, and is tried once more); ``next`` says it in words. ``what`` is the place
 a message came from ("a message in Matrix"), the job's name, or "a noticeboard check": never a word of a message.
 ``next`` says in plain words when it is tried; ``gives_up`` is when it no longer will be. Messages first, then jobs,
 then noticeboard checks; the oldest first within each.
@@ -34,6 +36,8 @@ import threading
 import time
 from typing import Any, Dict, List, Mapping, Optional
 
+from gateway import outage_rules as _rules
+
 logger = logging.getLogger(__name__)
 
 MAX_AGE = 12 * 3600          # a waiting message older than this gets a note, not an answer (logos-waitlist MAX_AGE)
@@ -44,18 +48,28 @@ NEXT_NOTICEBOARD = "within 30 minutes, by itself"
 PLACES = {"matrix": "Matrix", "telegram": "Telegram", "signal": "Signal", "whatsapp": "WhatsApp", "discord": "Discord",
           "slack": "Slack", "email": "email", "sms": "SMS"}
 NEXT_BACK = "when the AI computer is back"
+#: When a parked item is tried, by why it is parked (gateway/outage_rules.py WHYS).
+NEXT = {"off": NEXT_BACK, "testing": "when the model test is done", "busy": "when the model is free",
+        "timeout": "once more, when the model is free"}
 
 # Runs in the helper container. It prints numbers, platform names, job ids and job names only.
 READER = r'''
 import json, os
 H = "/opt/data"
-OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")
+MARKS, TIMEOUT, NOT_TIMEOUT = __MARKS__, __TIMEOUT__, __NOT_TIMEOUT__     # gateway/outage_rules.py
+def reason(detail):
+    text = str(detail or "")
+    for why, marks in MARKS.items():
+        if any(m in text for m in marks): return why
+    low = text.lower()
+    if any(m in low for m in NOT_TIMEOUT): return ""
+    return "timeout" if any(m in low for m in TIMEOUT) else ""
 out = {"waiting": [], "jobs": {}, "rerun": []}
 try:
     w = json.load(open(os.path.join(H, "waitlist.json")))
     for v in (w.values() if isinstance(w, dict) else []):
         if isinstance(v, dict):
-            out["waiting"].append([str(v.get("platform") or "")[:24], float(v.get("since") or 0)])
+            out["waiting"].append([str(v.get("platform") or "")[:24], float(v.get("since") or 0), v.get("why") if v.get("why") in ("testing", "busy", "timeout") else "off"])
 except Exception:
     pass
 try:
@@ -63,9 +77,11 @@ try:
     jobs = data.get("jobs", data) if isinstance(data, dict) else data
     for j in (jobs.values() if isinstance(jobs, dict) else jobs):
         f = j.get("last_failure") or {}
-        if f.get("at") and any(o in str(f.get("detail")) for o in OFF):
+        why = reason(f.get("detail"))
+        if f.get("at") and why:
             out["jobs"][str(j.get("id"))] = {"name": str(j.get("name") or "")[:80], "no_agent": bool(j.get("no_agent")),
-                "last_status": str(j.get("last_status") or ""), "failed_at": str(f.get("at")), "failed_off": True}
+                "last_status": str(j.get("last_status") or ""), "failed_at": str(f.get("at")), "failed_off": why == "off",
+                "failed_why": why}
 except Exception:
     pass
 try:
@@ -73,7 +89,8 @@ try:
 except Exception:
     pass
 print(json.dumps(out))
-'''
+'''.replace("__MARKS__", repr(dict(_rules.MARKS))).replace("__TIMEOUT__", repr(_rules.TIMEOUT)).replace("__NOT_TIMEOUT__", repr(_rules.NOT_TIMEOUT))
+
 
 
 def parse(out: Optional[str]) -> Optional[dict]:
@@ -109,9 +126,10 @@ def items(agent: str, raw: Mapping[str, Any], now: float) -> List[dict]:
             continue
         if since <= 0:
             continue
+        why = row[2] if len(row) > 2 and row[2] in NEXT else "off"
         late = now - since > MAX_AGE
-        out.append({"agent": agent, "kind": "message", "what": _place(platform), "since": since,
-                    "next": ("a note instead of an answer, " if late else "") + NEXT_BACK, "gives_up": since + MAX_AGE})
+        out.append({"agent": agent, "kind": "message", "what": _place(platform), "since": since, "why": why,
+                    "next": ("a note instead of an answer, " if late else "") + NEXT[why], "gives_up": since + MAX_AGE})
     jobs = {str(k): v for k, v in (raw.get("jobs") or {}).items() if isinstance(v, dict)}
     for jid in sorted(run_timeline._queued_jobs(jobs, [str(x) for x in raw.get("rerun") or []], now)):
         j = jobs.get(jid) or {}
@@ -120,8 +138,9 @@ def items(agent: str, raw: Mapping[str, Any], now: float) -> List[dict]:
         except (TypeError, ValueError):
             continue
         name = str(j.get("name") or "a scheduled job")
-        out.append({"agent": agent, "kind": "job", "what": name, "since": failed.timestamp(),
-                    "next": NEXT_BACK + (", before 09:00" if name == "consolidate" else ", today"),
+        why = j.get("failed_why") if j.get("failed_why") in NEXT else "off"
+        out.append({"agent": agent, "kind": "job", "what": name, "since": failed.timestamp(), "why": why,
+                    "next": NEXT[why] + (", before 09:00" if name == "consolidate" else ", today"),
                     "gives_up": _job_until(name, failed)})
     return out
 
@@ -165,16 +184,17 @@ def waiting(runtime: Any, now: float = 0.0, skip: Any = ()) -> List[dict]:
 _names: Dict[str, str] = {}                   # agent -> the name to show (learnt at each look, :func:`refresh`)
 
 
-def _job_next(since: float, until: Optional[float]) -> str:
+def _job_next(since: float, until: Optional[float], why: str = "off") -> str:
     """When a parked job is still run again, from its own ``until``: today, before an hour, or until a day."""
+    back = NEXT.get(why, NEXT_BACK)
     if not until:
-        return NEXT_BACK
+        return back
     a, b = dt.datetime.fromtimestamp(since).astimezone(), dt.datetime.fromtimestamp(until).astimezone()
     if b.date() == a.date():
-        return f"{NEXT_BACK}, before {b:%H:%M}"
+        return f"{back}, before {b:%H:%M}"
     if b.date() == a.date() + dt.timedelta(days=1) and (b.hour, b.minute) == (0, 0):
-        return f"{NEXT_BACK}, today"
-    return f"{NEXT_BACK}, until {(b - dt.timedelta(seconds=1)):%A}"
+        return f"{back}, today"
+    return f"{back}, until {(b - dt.timedelta(seconds=1)):%A}"
 
 
 def told(stored: List[dict], now: float) -> List[dict]:
@@ -183,14 +203,15 @@ def told(stored: List[dict], now: float) -> List[dict]:
     out: List[dict] = []
     for r in stored:
         kind, since, until = r["kind"], float(r["since"]), r.get("until")
+        why = r.get("why") if r.get("why") in NEXT else "off"
         if kind == "message":
-            what, nxt = _place(r.get("label") or ""), ("a note instead of an answer, " if until and now > until else "") + NEXT_BACK
+            what, nxt = _place(r.get("label") or ""), ("a note instead of an answer, " if until and now > until else "") + NEXT[why]
         elif kind == "job":
-            what, nxt = r.get("label") or "a scheduled job", _job_next(since, until)
+            what, nxt = r.get("label") or "a scheduled job", _job_next(since, until, why)
         else:
             what, nxt = "a noticeboard check", NEXT_NOTICEBOARD
         heard = float(r.get("reported_at") or 0)
-        out.append({"agent": _names.get(r["agent"], r["agent"]), "kind": kind, "what": what, "since": since, "next": nxt,
+        out.append({"agent": _names.get(r["agent"], r["agent"]), "kind": kind, "what": what, "since": since, "next": nxt, "why": why,
                     "gives_up": until, "heard": heard, "quiet": now - heard > parked_work.QUIET_AFTER})
     return out
 

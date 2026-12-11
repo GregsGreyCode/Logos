@@ -1,5 +1,5 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
-import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords } from './util.js';
+import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import * as mx from './mx.js';
 import { matrixChat } from './chat-mx.js';
@@ -326,12 +326,17 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   // Story D2: a message the model could not take (model server offline) waits here and is sent by
   // itself when the server is back, as the agents do in their Matrix chats. It waits only while this page
   // is open; "Cancel" puts the words back in the box instead.
-  async function sendWhenBack(text, reply, used) {
+  // 11 Dec: the same for a model that is there but not free (busy: { reason: 'testing' | 'busy', until }): held for a
+  // model test until a set time, or its line too long. Sent when the model is free again.
+  const WAIT_WORDS = (busy) => (!busy ? 'The AI computer is off. This message will be sent when it\'s back on (keep this page open). '
+    : busy.reason === 'testing' ? `The model is being tested${busy.until ? ` until ${clockTime(busy.until)}` : ''}. This message will be sent when it's done (keep this page open). `
+      : 'The model is busy. This message will be sent when it\'s free (keep this page open). ');
+  async function sendWhenBack(text, reply, used, busy = null) {
     reply.remove(); used.remove();
     const mine = log.lastElementChild;
     const cancel = h('button', { type: 'button', class: 'btn small' }, 'Cancel');
     const note = h('div', { class: 'msg waiting', role: 'status' },
-      h('span', {}, 'The AI computer is off. This message will be sent when it\'s back on (keep this page open). '), cancel);
+      h('span', {}, WAIT_WORDS(busy)), cancel);
     log.append(note);
     setBusy(false);
     scroll();
@@ -347,7 +352,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
       if (!alive || cancelled) return;
       const r = await api(`/api/v2/model?agent=${encodeURIComponent(agent.name)}`).catch(() => null);
       const s = r && r.ok ? await r.json().catch(() => ({})) : {};
-      if (s.model_up === true) {
+      if (s.model_up === true && !s.testing_until && !s.busy) {
         note.remove();
         if (mine && mine.classList.contains('user')) mine.remove();
         modelOff(false);
@@ -371,7 +376,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     log.append(used);
     scroll();
     setBusy(true);
-    let body = '', failed = null, lost = false, finished = false, unsent = false;
+    let body = '', failed = null, lost = false, finished = false, unsent = false, busy = null;
     const tools = {};
     setPending(agent.name, { chatId, text, at: Date.now() });
     try {
@@ -412,6 +417,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
             failed = d.error_title || d.content || 'Something went wrong';
             // Never handed to the agent: give the words back so they need not be typed again.
             if (d.error_type === 'model_off') { unsent = true; modelOff(true); }
+            else if (d.error_type === 'model_busy') { unsent = true; busy = { reason: d.reason, until: d.until || null }; }
           }
           scroll();
         }
@@ -429,7 +435,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
       return waitForReply(text);
     }
     setPending(agent.name, null);
-    if (unsent) return sendWhenBack(text, reply, used);
+    if (unsent) return sendWhenBack(text, reply, used, busy);
     if (failed) {
       if (!body) reply.remove();
       log.append(h('div', { class: 'msg error' }, failed));

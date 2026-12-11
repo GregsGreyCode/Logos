@@ -3,7 +3,7 @@
 Each agent tells Logos what it has parked (its plugin ``logos_parked.py``: chat messages on its waiting list, scheduled
 jobs it will run again, a noticeboard check the outage stopped). The agent still does the retrying; Logos only knows.
 
-    POST /api/v2/agent-parked  {agent, token, seq, items: [{kind, key, place | name, since, until}]}
+    POST /api/v2/agent-parked  {agent, token, seq, items: [{kind, key, place | name, since, until, why?}]}
         ->  {"ok": true, "kept": n}
 
 **A report is the agent's whole parked set**, so it simply replaces that agent's rows, in one transaction. Nothing is
@@ -12,8 +12,10 @@ arrives after a newer one). At most :data:`MAX_ITEMS` items and :data:`MAX_BODY`
 minute per agent.
 
 **What is kept**: per item its kind, an opaque key (the agent's salted hash: Logos cannot turn it back into a session),
-a platform's name or a job's name, when it was parked and until when it is still tried. No message text, session id
-or room id is ever sent, and anything that is not one of those fields is refused, not stored.
+a platform's name or a job's name, when it was parked and until when it is still tried, and why it is parked
+(``why``, 11 Dec: "off" when the item does not say, else "testing", "busy" or "timeout"; docs/model-downtime.md).
+No message text, session id or room id is ever sent, and anything that is not one of those fields is refused, not
+stored.
 
 **Reading costs nothing when nothing changed**: the rows are held in memory and read from the database again only
 after a report changed them. The Models page asks every 2.5 seconds; that is a list in memory.
@@ -56,7 +58,8 @@ PRUNE_AFTER = 86400.0        # a row this long past its `until` is dropped
 _AGENT = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _KEY = re.compile(r"[0-9a-f]{8,40}")
 _LABEL = re.compile(r"[\w .:+/()'-]{0,80}")
-_FIELDS = {"kind", "key", "place", "name", "since", "until"}
+_FIELDS = {"kind", "key", "place", "name", "since", "until", "why"}
+WHYS = ("off", "testing", "busy", "timeout")     # gateway/outage_rules.py WHYS
 
 
 def uses_parked(agent: Mapping[str, Any]) -> bool:
@@ -99,8 +102,12 @@ def clean(items: Any, now: float) -> List[dict]:
                 or not isinstance(since, (int, float)) or not 0 < since <= now + 3600
                 or not (until is None or (isinstance(until, (int, float)) and not isinstance(until, bool) and 0 < until < now + 400 * 86400))):
             raise Refused("item")
+        why = it.get("why", "off")
+        if why not in WHYS:
+            raise Refused("item")
         seen.add(key)
-        out.append({"kind": kind, "key": key, "label": label, "since": float(since), "until": None if until is None else float(until)})
+        out.append({"kind": kind, "key": key, "label": label, "since": float(since), "until": None if until is None else float(until),
+                    "why": why})
     return out
 
 
@@ -119,6 +126,8 @@ class Store:
             c.execute("CREATE TABLE IF NOT EXISTS parked (agent TEXT NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL, "
                       "label TEXT NOT NULL, since REAL NOT NULL, until REAL, PRIMARY KEY (agent, key))")
             c.execute("CREATE TABLE IF NOT EXISTS reporters (agent TEXT PRIMARY KEY, seq INTEGER NOT NULL, reported_at REAL NOT NULL)")
+            if "why" not in {r[1] for r in c.execute("PRAGMA table_info(parked)")}:      # a store from before 11 Dec
+                c.execute("ALTER TABLE parked ADD COLUMN why TEXT NOT NULL DEFAULT 'off'")
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.db, timeout=5)
@@ -132,11 +141,12 @@ class Store:
             row = c.execute("SELECT seq FROM reporters WHERE agent = ?", (agent,)).fetchone()
             if row and seq <= int(row[0]):
                 return "old"
-            had = c.execute("SELECT key, kind, label, since, until FROM parked WHERE agent = ? ORDER BY key", (agent,)).fetchall()
-            new = sorted((i["key"], i["kind"], i["label"], i["since"], i["until"]) for i in items)
+            had = c.execute("SELECT key, kind, label, since, until, why FROM parked WHERE agent = ? ORDER BY key", (agent,)).fetchall()
+            new = sorted(((i["key"], i["kind"], i["label"], i["since"], i["until"], i.get("why") or "off") for i in items),
+                         key=lambda n: n[0])
             if had != new:
                 c.execute("DELETE FROM parked WHERE agent = ?", (agent,))
-                c.executemany("INSERT INTO parked (agent, key, kind, label, since, until) VALUES (?, ?, ?, ?, ?, ?)",
+                c.executemany("INSERT INTO parked (agent, key, kind, label, since, until, why) VALUES (?, ?, ?, ?, ?, ?, ?)",
                               [(agent, *n) for n in new])
             c.execute("DELETE FROM parked WHERE until IS NOT NULL AND until < ?", (now - PRUNE_AFTER,))
             c.execute("INSERT INTO reporters (agent, seq, reported_at) VALUES (?, ?, ?) "
@@ -151,9 +161,9 @@ class Store:
             with self._conn() as c:
                 self.reads += 1
                 agents = {a: {"seq": int(s), "reported_at": float(t)} for a, s, t in c.execute("SELECT agent, seq, reported_at FROM reporters")}
-                rows = [{"agent": a, "key": k, "kind": kind, "label": label, "since": since, "until": until}
-                        for a, k, kind, label, since, until in
-                        c.execute("SELECT agent, key, kind, label, since, until FROM parked ORDER BY since, agent, key")]
+                rows = [{"agent": a, "key": k, "kind": kind, "label": label, "since": since, "until": until, "why": why or "off"}
+                        for a, k, kind, label, since, until, why in
+                        c.execute("SELECT agent, key, kind, label, since, until, why FROM parked ORDER BY since, agent, key")]
             self._rows, self._agents = rows, agents
 
     def rows(self, now: float) -> List[dict]:

@@ -28,8 +28,10 @@ The nightly model test's requests (:data:`TEST`: the test agents named in GUARD_
 has the model is cut once a household request has waited :data:`TEST_YIELD` seconds behind it, one whose caller hung
 up is taken out of the line, and ``POST /guard/drop`` clears them all when the test ends. The other way round, by
 the owner's choice and for a window he sets: ``POST /guard/hold`` gives the test the model to itself (:class:`Hold`:
-the household's requests wait and go when it ends, the house speaker is told at once, and a hold nobody says again
-for two minutes is released).
+the household's requests are refused at once with a 503 ``model_busy`` their agents park and do later
+(:data:`BUSY_CODE`; an agent made before 11 Dec waits in the line instead), the house speaker is told at once, and a
+hold nobody says again for two minutes is released). The same refusal goes to a household request that has waited
+:data:`LINE_BOUND` in the line, so its caller parks it rather than giving up on it.
 A request that has waited :data:`AGE_BUMP` seconds moves up one place in that order (scheduled work
 joins people's messages, by arrival), so nothing waits for ever. If the model server still runs
 several slots the guard still sends one reply at a time; only a request that has waited
@@ -262,9 +264,10 @@ def keep_recent(folder: str, recent: list) -> None:
 
 
 # ── the model test on its own (11 Dec) ──────────────────────────────────────────────────────
-# By day the owner gives the test a window in which it has the model to itself ("using up that downtime"): the
-# household's requests wait in the line, neither run nor dropped, and go when the hold ends; the test's requests run
-# freely and are not cut for them. A hold has an end time and can never outlast HOLD_MAX from when it began, however
+# By day the owner gives the test a window in which it has the model to itself ("using up that downtime"): nothing
+# of the household's runs. A request whose agent can park it is refused at once and done when the hold ends (see
+# BUSY_CODE below); one that cannot waits in the line, neither run nor dropped, and goes then. The test's requests
+# run freely and are not cut for them. A hold has an end time and can never outlast HOLD_MAX from when it began, however
 # often it is set again. It also ends when whoever set it stops saying so: the test sets it again every minute, and a
 # hold not set again for HOLD_WATCHDOG is released, so a test that died can never leave the household without its
 # agents. Kept in GUARD_STATE too, so a restart of the guard (a deploy) does not drop it.
@@ -403,6 +406,68 @@ def hold_said(hold) -> str:
     """What the house speaker hears while the model is held: short and plain."""
     says = (hold or {}).get("says")
     return f"The model is being tested until {says}." if says else "The model is being tested. Ask again later."
+
+
+# ── "busy": work its caller parks and does later (11 Dec) ─────────────────────────────────────
+# Until now an agent's work survived one failure only, the model server being off (``model_server_off``: the
+# logos-waitlist plugin parks the message and re-sends it, rerun_after_outage.py reruns the job). A request the model
+# was merely not free for (a hold of hours; a long line) waited until its caller gave up (the model gateway, after
+# 15 minutes of silence; hermes asks a few times more), and then the message was not answered and the job not run.
+# So the guard refuses such a request with a second 503 its caller parks in the same way:
+#
+#   {"error": {"code": "model_busy", "type": "model_busy_testing" | "model_busy_line", "reason": "testing" | "line",
+#              "until": <epoch seconds or null>, "says": "14:00" | "", "message": <plain words>}}
+#
+# - ``testing``: the model is held for the model test (:class:`Hold`). Refused at once.
+# - ``line``: it has waited LINE_BOUND in the line (time held not counted). 10 minutes: well inside the 15 the model
+#   gateway gives a silent request, so the refusal always arrives before the caller has gone, and long enough that
+#   an ordinary wait behind one long reply (the longest lately: 3 to 6 minutes) is never refused.
+#
+# Only to a caller that can park: an agent whose instructions carry PARKS_MARK, which Logos writes into SOUL.md at
+# the same moment it copies the plugin that understands the refusal (gateway/agent_runtime.py ``up``). An agent made
+# before this has neither: its plugin would take an unknown 503 for an overloaded provider, ask three times more and
+# tell the person to "add a backup provider", which is worse than waiting, so it waits in the line exactly as
+# before. So does a request that names no agent, and a sub-agent's (its failure would only fail a step of a turn).
+# The house speaker is answered at once either way (:class:`Held`).
+BUSY_CODE = "model_busy"
+BUSY_TESTING, BUSY_LINE = "testing", "line"
+LINE_BOUND = 600.0            # seconds a household request waits in the line before it is refused to be parked (GUARD_LINE_BOUND)
+LINE_FREE = 120.0             # the model is "free" for parked work again once nothing of the household's has waited this long
+PARKS_MARK = "<!-- logos:parks -->"     # in an agent's SOUL.md when its plugin parks a ``model_busy`` (agent_runtime.PARKS_MARK)
+BUSY_TESTING_SAID = "I can't answer right now: the model is being tested{until}. I'll answer when it's done."
+BUSY_LINE_SAID = "I can't answer right now: the model is busy. I'll answer when it's free."
+
+
+def busy_said(reason: str, says: str = "") -> str:
+    """The plain words of the refusal (the plugin has the same, for the chat)."""
+    if reason == BUSY_TESTING:
+        return BUSY_TESTING_SAID.format(until=f" until {says}" if says else "")
+    return BUSY_LINE_SAID
+
+
+def busy_body(reason: str, until=None, says: str = "") -> bytes:
+    return json.dumps({"error": {"message": busy_said(reason, says), "type": f"{BUSY_CODE}_{reason}", "code": BUSY_CODE,
+                                 "reason": reason, "until": until, "says": says or ""}}).encode()
+
+
+def parks(body: bytes) -> bool:
+    """Whether the agent this chat request is for parks a ``model_busy`` (PARKS_MARK in its instructions: only a
+    system message counts, never the same words in what someone wrote)."""
+    if PARKS_MARK.encode() not in (body or b""):
+        return False
+    try:
+        messages = json.loads(body).get("messages") or ()
+    except (ValueError, TypeError, AttributeError):
+        return False
+    for m in messages:
+        if not isinstance(m, dict) or m.get("role") not in ("system", "developer"):
+            continue
+        content = m.get("content")
+        if isinstance(content, list):
+            content = " ".join(str(p.get("text") or "") for p in content if isinstance(p, dict))
+        if PARKS_MARK in str(content or ""):
+            return True
+    return False
 
 
 # A sub-agent's request (9 Dec; hermes's delegate_task, docs/subagents.md): a child run started by an agent's turn.
@@ -670,6 +735,15 @@ class Held(Exception):
     """A house-speaker request while the model is held for the test: answered at once, never kept waiting."""
 
 
+class Busy(Exception):
+    """A household request whose caller parks it (``Gate.enter``'s ``parks``): the model is held for the test, or
+    it has waited the line's bound. ``reason``: BUSY_TESTING or BUSY_LINE."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
 def hung_up(sock) -> bool:
     """Whether the caller of a request closed its connection. Its whole request has been read, so the socket has
     nothing more to say until it closes: readable with nothing to read is the end."""
@@ -715,13 +789,17 @@ class Gate:
     server it keeps its place, as the server would only queue it (and lose the order).
 
     While the model is held for the test (``held()``: the seconds the hold still has, 0 for none; :class:`Hold`) the
-    household's requests stay in the line and the test's go first and are not cut. The time a request spent held
-    does not count as waiting: when the hold ends the line goes as it would have, people's messages before
-    scheduled work, each kind oldest first. A house-speaker request is not kept waiting (:class:`Held`)."""
+    test's requests go first and are not cut. A household request whose caller parks it (``parks``) is refused at
+    once (:class:`Busy`); one whose caller cannot stays in the line, and the time it spent held does not count as
+    waiting: when the hold ends the line goes as it would have, people's messages before scheduled work, each kind
+    oldest first. A house-speaker request is not kept waiting (:class:`Held`). Outside a hold, a request that parks
+    and has waited ``line_bound`` is refused too (0: never)."""
 
     def __init__(self, slots: int, window, max_wait: float = MAX_QUEUE_WAIT, clock=time.monotonic,
-                 age_bump: float = AGE_BUMP, test_yield: float = TEST_YIELD, on_yield=None, held=None):
+                 age_bump: float = AGE_BUMP, test_yield: float = TEST_YIELD, on_yield=None, held=None,
+                 line_bound: float = LINE_BOUND):
         self.slots, self.window, self.max_wait, self.clock = max(1, int(slots)), window, max_wait, clock
+        self.line_bound = line_bound
         self.room = self.slots            # the model server's own slots, when known (make_handler sets it)
         self.age_bump = age_bump
         # The model test gives way (see TEST): ``on_yield(tickets)`` cuts the running test requests named.
@@ -735,7 +813,7 @@ class Gate:
         self.waiting = []                 # (priority, seq, tokens, since, whose, kind)
         self.cancelled = set()            # seq of waiting requests someone stopped
         self.seq = itertools.count()
-        self.stats = {"served": 0, "queued": 0, "waited_total": 0.0, "waited_max": 0.0, "forced": 0}
+        self.stats = {"served": 0, "queued": 0, "waited_total": 0.0, "waited_max": 0.0, "forced": 0, "refused": 0}
 
     def _fits(self, tokens: int) -> bool:
         if not self.running:
@@ -800,15 +878,19 @@ class Gate:
             self.cond.notify_all()
 
     def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None, whose: str = "", kind: str = "",
-              alive=None, alive_held=None) -> tuple:
+              alive=None, alive_held=None, parks: bool = False) -> tuple:
         """Block until this request may run. Returns (ticket, seconds waited, forced).
         ``max_wait`` overrides the gate's own (a speaker question's is a few seconds). ``whose``: the agent's
         name, for the line the Models page shows. ``kind``: what the line calls it when that is not its
         priority's own word (a sub-agent's request, which waits as scheduled work does). ``alive``: asked every
         few seconds while it waits; False (its caller hung up) takes it out of the line (:class:`Gone`).
         ``alive_held``: the same, asked only while the model is held (a household request whose caller gave up
-        during a hold of hours leaves the line, and does not take the model when the hold ends)."""
+        during a hold of hours leaves the line, and does not take the model when the hold ends). ``parks``: its
+        caller parks a refusal and does the work later, so it is refused (:class:`Busy`) rather than left to wait
+        through a hold or beyond ``line_bound``."""
         limit = self.max_wait if max_wait is None else max_wait
+        parks = parks and prio in (PERSON, SCHEDULED)      # the household's own; never the speaker's or the test's
+        bound = self.line_bound if parks and self.line_bound and self.line_bound > 0 else 0.0
         with self.cond:
             me = (prio, next(self.seq), tokens, self.clock(), whose, kind)
             self.waiting.append(me)
@@ -826,6 +908,11 @@ class Gate:
                     self.waiting.remove(me)
                     self.cond.notify_all()
                     raise Held()
+                if blocked and parks:                      # its agent parks it and asks again when the hold is over
+                    self.waiting.remove(me)
+                    self.stats["refused"] += 1
+                    self.cond.notify_all()
+                    raise Busy(BUSY_TESTING)
                 waited, free = now - me[3], self._free(me[3], now)
                 forced = free >= limit
                 if not blocked and self._line()[0] is me and (
@@ -837,8 +924,15 @@ class Gate:
                     self.waiting.remove(me)
                     self.cond.notify_all()
                     raise Gone()
+                if bound and not blocked and free >= bound:    # it would wait too long: parked by its caller instead
+                    self.waiting.remove(me)
+                    self.stats["refused"] += 1
+                    self.cond.notify_all()
+                    raise Busy(BUSY_LINE)
                 queued = True
                 wake = 5.0 if forced else limit - free
+                if bound and not blocked:
+                    wake = min(wake, bound - free)
                 if PERSON < prio < TEST and self.age_bump > 0:
                     wake = min(wake, self.age_bump - free % self.age_bump)
                 if held > 0:
@@ -889,6 +983,13 @@ class Gate:
         with self.cond:
             return not self.running and not self.waiting
 
+    def longest_wait(self) -> float:
+        """The seconds the household's longest-waiting request has waited (time held not counted); 0 for none."""
+        with self.cond:
+            self._held()
+            now = self.clock()
+            return max([self._free(w[3], now) for w in self.waiting if PERSON <= w[0] < TEST] or [0.0])
+
     def view(self) -> dict:
         with self.cond:
             s = dict(self.stats)
@@ -903,7 +1004,7 @@ class Gate:
                     # the model test's own share of the two counts above (the test waits for the household's to be 0)
                     "test_running": sum(1 for t in self.running if self.kinds.get(t, 0) >= TEST),
                     "test_waiting": sum(1 for w in self.waiting if w[0] >= TEST),
-                    "served": s["served"], "queued": s["queued"], "forced": s["forced"],
+                    "served": s["served"], "queued": s["queued"], "forced": s["forced"], "refused": s["refused"],
                     "wait_avg_s": round(served / s["served"], 1) if s["served"] else 0.0,
                     "wait_max_s": round(s["waited_max"], 1)}
 
@@ -1319,7 +1420,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                  windows: dict = None, warm_every: float = WARM_EVERY, warm_idle: float = WARM_IDLE,
                  speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP, state_dir: str = "",
                  test_agents=(), test_yield: float = TEST_YIELD, drop_gone: str = "test",
-                 hold_watchdog: float = HOLD_WATCHDOG, hold_max: float = HOLD_MAX, wall=time.time):
+                 hold_watchdog: float = HOLD_WATCHDOG, hold_max: float = HOLD_MAX, wall=time.time,
+                 line_bound: float = LINE_BOUND, line_free: float = LINE_FREE):
     """``test_agents``: the names (as their instructions give them) of the agents the model test uses: their
     requests are :data:`TEST`. ``drop_gone``: whose requests are dropped when their caller hangs up while they wait
     or while the model reads the prompt: "test" (the model test's only), "all", or "off"."""
@@ -1370,8 +1472,19 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     # The model held for the test on its own (see HOLD_PATH): the household's requests wait, the speaker is told.
     hold = Hold(state_dir, wall=wall, max_s=hold_max, watchdog=hold_watchdog, log=log)
     gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump,
-                test_yield=test_yield, on_yield=give_way, held=hold.left)
+                test_yield=test_yield, on_yield=give_way, held=hold.left, line_bound=line_bound)
     hold.changed = gate.poke
+
+    def busy_now():
+        """Why the household's parked work should not be sent again yet, for ``/guard/health`` (``busy``): the
+        model held for the test, or the line long; None when the model is free for it."""
+        h = hold.view()
+        if h:
+            return {"reason": BUSY_TESTING, "until": h["until"], "says": h["says"]}
+        longest = gate.longest_wait()
+        if line_free > 0 and longest >= line_free:
+            return {"reason": BUSY_LINE, "until": None, "says": "", "waited_s": round(longest)}
+        return None
 
     class CallerGone(OSError):
         """The caller hung up while the model was still reading its prompt."""
@@ -1468,6 +1581,18 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
 
         def _off(self) -> None:
             body = off_body()
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self._write(body)
+            self.close_connection = True
+
+        def _busy(self, reason: str) -> None:
+            """The 503 ``model_busy`` (see BUSY_CODE): the caller parks the work and does it when the model is free."""
+            h = hold.view() if reason == BUSY_TESTING else None
+            body = busy_body(reason, (h or {}).get("until"), (h or {}).get("says") or "")
             self.send_response(503)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -1589,7 +1714,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                         "answer_chars": r["watch"].answer, "loop_ratio": round(r["watch"].worst, 1)}
                        for r in list(live.values())]
             out = json.dumps({"ok": True, "model_server_off": state["off"],
-                              "off_since": state["off_since"], "hold": hold.view(), "queue": gate.view(), "live": running,
+                              "off_since": state["off_since"], "hold": hold.view(), "busy": busy_now(), "queue": gate.view(), "live": running,
                               "test_agents": sorted(test_names),
                               "doing": [doing_view(d, now) for d in list(doing.values())], "tools": tools_view(tools, now),
                               "turns": turns_view(turns, now), "recent": list(recent),
@@ -1697,11 +1822,20 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 warmer.ended()
                 return self._stopped(model, streamed)
             watched = drop_gone == "all" or (drop_gone == "test" and test)
+            # Its agent parks a refusal and does the work later (see BUSY_CODE); a sub-agent's request and one that
+            # names no such agent wait in the line as before.
+            can_park = not test and parent is None and bool(whose) and parks(full)
             try:
                 ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None, whose,
                                                         SUB if parent is not None and not test else "",
                                                         alive=(lambda: not hung_up(self.connection)) if watched else None,
-                                                        alive_held=(lambda: not hung_up(self.connection)) if drop_gone != "off" else None)
+                                                        alive_held=(lambda: not hung_up(self.connection)) if drop_gone != "off" else None,
+                                                        parks=can_park)
+            except Busy as b:                        # held for the test, or the line too long: parked by its agent
+                warmer.ended()
+                log(json.dumps({"event": "chat_busy", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "who": self._who,
+                                "reason": b.reason, **({"agent": whose} if whose else {})}), flush=True)
+                return self._busy(b.reason)
             except Held:                             # the model is the test's for now: the speaker says so at once
                 warmer.ended()
                 log(json.dumps({"event": "chat_held", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "who": self._who,
@@ -1986,7 +2120,8 @@ def main() -> int:
         test_agents=[n for n in (os.environ.get("GUARD_TEST_AGENTS") or "").split("|") if n.strip()],
         test_yield=float(os.environ.get("GUARD_TEST_YIELD", str(TEST_YIELD))),
         drop_gone=os.environ.get("GUARD_DROP_GONE", "test"),
-        hold_watchdog=float(os.environ.get("GUARD_HOLD_WATCHDOG", str(HOLD_WATCHDOG)))))
+        hold_watchdog=float(os.environ.get("GUARD_HOLD_WATCHDOG", str(HOLD_WATCHDOG))),
+        line_bound=float(os.environ.get("GUARD_LINE_BOUND", str(LINE_BOUND)))))
     server.daemon_threads = True
     if warm_every > 0:
         threading.Thread(target=warm_loop, args=(server.RequestHandlerClass, warm_every), daemon=True).start()

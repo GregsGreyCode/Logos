@@ -10,7 +10,12 @@ minutes while it is not empty; an agent with nothing parked and nothing changed 
 ever is sent even when empty, so Logos knows this agent reports.
 
 What leaves the volume, per item: its kind, an opaque key (a salted hash; never the session id), the platform's name
-for a message or the job's name for a job, and two times. Never message text, a session id or a room id.
+for a message or the job's name for a job, two times, and since 11 Dec why it is parked when that is not the AI
+computer being off (``why``: "testing", "busy" or "timeout"). Never message text, a session id or a room id.
+
+11 Dec: work is parked for more than the AI computer being off (docs/model-downtime.md, "Busy, tested, or too
+slow"). The marks that tell why a failure happened, and what the model guard's health says of the model being free
+again, are here, for the plugin and the rerun script both.
 
 Sending never holds up a turn or a job: three seconds at most, failures swallowed. Standard library only: imported by
 the plugin (plugins/) and by the job script (scripts/), and by the tests.
@@ -34,7 +39,45 @@ HEARTBEAT = 600.0                     # seconds between reports while something 
 DEBOUNCE = 2.0                        # changes this close together are one report
 TIMEOUT = 3.0
 MAX_ITEMS = 200
-OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")
+# Why a failure happened, found by these marks in its text (the guard's codes and its plain words; the same tuples
+# as gateway/outage_rules.py MARKS, held together by a test). Each is named for what it is:
+OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")        # the AI computer is off
+TESTING = ("model_busy_testing", "can't answer right now: the model is being tested")     # held for a model test
+BUSY = ("model_busy_line", "model_busy", "can't answer right now: the model is busy")     # the line was too long
+# A scheduled job that gave up waiting on the model (lower case; hermes's own words for a request that timed out
+# and for a job that went quiet). Never a job's own script, and never a failure that would only happen again:
+TIMEOUT = ("timed out", "timeout", "idle for ")
+NOT_TIMEOUT = ("script timed out", "context size", "context length", "repetition", "runaway",
+               "went round in circles", "ran out of steps")
+WHYS = ("off", "testing", "busy", "timeout")
+
+
+def failure_reason(detail) -> str:
+    """Why a failure's text says it happened: "off", "testing", "busy", "timeout", or "" for anything else."""
+    text = str(detail or "")
+    for why, marks in (("off", OFF), ("testing", TESTING), ("busy", BUSY)):
+        if any(m in text for m in marks):
+            return why
+    low = text.lower()
+    if any(m in low for m in NOT_TIMEOUT):
+        return ""
+    return "timeout" if any(m in low for m in TIMEOUT) else ""
+
+
+def once_key(job_id, failed_at) -> str:
+    """The stamp that says a job that timed out was already run again that day (one such rerun a day, so a job
+    that times out every time is not run for ever)."""
+    return f"{job_id} timeout {str(failed_at)[:10]}"
+
+
+def free(health) -> bool:
+    """From the model guard's ``/guard/health``: can parked work be sent now? Not while the model server is off,
+    held for a model test, or its line is long (``busy``; a guard from before 11 Dec says nothing of that)."""
+    if not isinstance(health, dict):
+        return False
+    return not health.get("model_server_off", True) and not health.get("busy")
+
+
 NOTICEBOARD_JOBS = ("noticeboard-check", "noticeboard-urgent")
 # The same values as gateway/outage_rules.py RULES (a test holds them together): used when Logos wrote no file.
 DEFAULT_RULES = {
@@ -119,8 +162,9 @@ def snapshot(home: str = "", now: float = 0.0, salt: str = "") -> list:
         except (TypeError, ValueError):
             continue
         if since > 0:
+            why = item.get("why") if item.get("why") in WHYS else "off"
             out.append({"kind": "message", "key": _key(salt, "m", str(sid)), "place": str(item.get("platform") or "")[:24],
-                        "since": since, "until": since + max_age})
+                        "since": since, "until": since + max_age, **({"why": why} if why != "off" else {})})
     data = _read_json(os.path.join(home, "cron", "jobs.json"), [])
     jobs = data.get("jobs", data) if isinstance(data, dict) else data
     jobs = list(jobs.values()) if isinstance(jobs, dict) else list(jobs if isinstance(jobs, list) else [])
@@ -135,19 +179,23 @@ def snapshot(home: str = "", now: float = 0.0, salt: str = "") -> list:
         if not isinstance(job, dict):
             continue
         failure = job.get("last_failure") or {}
-        if job.get("last_status") == "ok" or not isinstance(failure, dict) or not any(o in str(failure.get("detail")) for o in OFF):
+        why = failure_reason(failure.get("detail")) if isinstance(failure, dict) else ""
+        if job.get("last_status") == "ok" or not why:
             continue
+        said = {"why": why} if why != "off" else {}      # not sent for "off": a report of that alone is as before
         try:
             failed = datetime.datetime.fromisoformat(str(failure["at"])).astimezone()
         except (KeyError, TypeError, ValueError):
             continue
         name = str(job.get("name") or "")
         if name in NOTICEBOARD_JOBS:
-            # Its last check could not run because the AI computer was off; it tries again by itself (half-hourly).
+            # Its last check could not run for want of the model; it tries again by itself (half-hourly).
             out.append({"kind": "noticeboard", "key": _key(salt, "n", str(job.get("id"))), "name": name[:80],
-                        "since": failed.timestamp(), "until": None})
+                        "since": failed.timestamp(), "until": None, **said})
             continue
         if name in not_queued or job.get("no_agent") or f"{job.get('id')} {failure['at']}" in done:
+            continue
+        if why == "timeout" and once_key(job.get("id"), failed.date().isoformat()) in done:
             continue
         days, before = job_window(rule_set, name)
         age = (today.date() - failed.date()).days
@@ -156,7 +204,7 @@ def snapshot(home: str = "", now: float = 0.0, salt: str = "") -> list:
         last = failed.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(days=days)
         until = last + (datetime.timedelta(hours=before) if before < 24 else datetime.timedelta(days=1))
         out.append({"kind": "job", "key": _key(salt, "j", f"{job.get('id')} {failure['at']}"), "name": name[:80],
-                    "since": failed.timestamp(), "until": until.timestamp()})
+                    "since": failed.timestamp(), "until": until.timestamp(), **said})
     out.sort(key=lambda i: (i["kind"], i["since"], i["key"]))
     return out[:MAX_ITEMS]
 

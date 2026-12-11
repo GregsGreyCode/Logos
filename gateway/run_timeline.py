@@ -36,6 +36,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from gateway import outage_rules as _rules
+
 MAX_DAYS = 30                # the longest range the Activity dashboard shows (it compares it with the one before)
 READ_MAX_DAYS = 60           # how far back one read may go (gateway/activity_history.py keeps the rest)
 CACHE_SECONDS = 60
@@ -143,7 +145,17 @@ def spell(name):
         server, _, tool = n[4:].partition("_")
         return (server.replace("-", " ") + (": " + tool.replace("_", " ").replace("-", " ") if tool else "")).strip()[:40]
     return " ".join(n.replace("-", "_").replace(".", "_").split("_")).strip()[:40]
-OFF = ("model_server_off", "the AI computer is off", "LM Studio isn't running")   # marks to find, not words shown: the last is in older outputs
+# Marks to find, not words shown (gateway/outage_rules.py MARKS): why a reply or a job could not get the model.
+MARKS, TIMEOUT, NOT_TIMEOUT = __MARKS__, __TIMEOUT__, __NOT_TIMEOUT__
+WHYS = list(MARKS)                # "off", "testing", "busy": a row's ``off`` is 1, 2, 3 in that order (0: none of them)
+OFF = tuple(m for why in WHYS for m in MARKS[why])
+def reason(detail):
+    text = str(detail or "")
+    for why in WHYS:
+        if any(m in text for m in MARKS[why]): return why
+    low = text.lower()
+    if any(m in low for m in NOT_TIMEOUT): return ""
+    return "timeout" if any(m in low for m in TIMEOUT) else ""
 STOPPED = __STOPPED__   # why Logos stopped a job: the fixed words its plugin writes (logos-job-limits EVIDENCE)
 FINISH = ("stop", "length", "tool_calls", "content_filter", "error", "incomplete")
 def at(s):
@@ -160,7 +172,9 @@ def db(name):
             pass
     return None
 def off_sql(col):
-    return "(" + " or ".join(f"instr(coalesce({col}, ''), ?) > 0" for _ in OFF) + ")"
+    # 0, or which kind of "could not get the model" the text carries (1 off, 2 being tested, 3 busy): never the text
+    return "(case " + " ".join("when " + " or ".join(f"instr(coalesce({col}, ''), ?) > 0" for _ in MARKS[why]) + f" then {n + 1}"
+                               for n, why in enumerate(WHYS)) + " else 0 end)"
 out = {"sessions": {}, "messages": {}, "executions": [], "jobs": {}, "waiting": [], "rerun": []}
 c = db("state.db")
 if c:
@@ -180,7 +194,7 @@ if c:
         try: used = [word(n) for n in json.loads(called)] if called else []
         except Exception: used = []
         out["messages"].setdefault(str(sid), []).append([role, float(ts), int(bool(has_text)), len(used), finish if finish in FINISH else "",
-                                                          int(bool(off)), used])
+                                                          int(off or 0), used])
 e = db(os.path.join("cron", "executions.db"))
 if e:
     day = datetime.fromtimestamp(SINCE - 86400).strftime("%Y-%m-%d")
@@ -191,7 +205,7 @@ if e:
             " from executions where claimed_at >= ?", OFF + tuple(x for w, m in STOPPED for x in (m, w)) + (day,)):
         t = at(started) or at(claimed)
         if t >= SINCE:
-            out["executions"].append([str(jid), str(status), t, at(finished), int(bool(off)), str(why or "")])
+            out["executions"].append([str(jid), str(status), t, at(finished), int(off or 0), str(why or "")])
 try:
     data = json.load(open(os.path.join(H, "cron", "jobs.json")))
     jobs = data.get("jobs", data) if isinstance(data, dict) else data
@@ -199,7 +213,7 @@ try:
         f = j.get("last_failure") or {}
         out["jobs"][str(j.get("id"))] = {"name": str(j.get("name") or ""), "no_agent": bool(j.get("no_agent")),
             "last_status": str(j.get("last_status") or ""), "failed_at": str(f.get("at") or ""),
-            "failed_off": any(o in str(f.get("detail")) for o in OFF)}
+            "failed_off": reason(f.get("detail")) == "off", "failed_why": reason(f.get("detail"))}
 except Exception:
     pass
 try: out["waiting"] = sorted(json.load(open(os.path.join(H, "waitlist.json"))))
@@ -207,7 +221,13 @@ except Exception: pass
 try: out["rerun"] = [l.strip() for l in open(os.path.join(H, ".rerun_after_outage")) if l.strip()]
 except Exception: pass
 print(json.dumps(out))
-'''.replace("__STOPPED__", repr(STOPPED))
+'''.replace("__STOPPED__", repr(STOPPED)).replace("__MARKS__", repr(dict(_rules.MARKS))).replace("__TIMEOUT__", repr(_rules.TIMEOUT)).replace("__NOT_TIMEOUT__", repr(_rules.NOT_TIMEOUT))
+
+
+
+#: Why a run failed for want of the model, by the reader's number (0: it did not): ``why`` in a run.
+OFF_WHY = {1: "ai_off", 2: "ai_testing", 3: "ai_busy"}
+WAITS = tuple(OFF_WHY.values())       # a run that failed this way and is parked shows as queued
 
 
 def parse(out: str) -> Optional[dict]:
@@ -261,16 +281,16 @@ def turns(messages: List[list], now: float) -> List[dict]:
         if role == "user":
             if cur is not None and not cur["answered"] and ts - cur["end"] <= SAME_REQUEST_SECONDS:
                 cur["end"] = ts
-                cur["off"] = cur["off"] or bool(off)
+                cur["off"] = cur["off"] or int(off or 0)
                 continue                                  # still the same request
-            cur = {"start": ts, "end": ts, "tools": 0, "used": [], "answered": False, "replied": False, "off": bool(off), "finish": ""}
+            cur = {"start": ts, "end": ts, "tools": 0, "used": [], "answered": False, "replied": False, "off": int(off or 0), "finish": ""}
             runs.append(cur)
             continue
         if cur is None:                                   # the agent spoke first (a reminder delivered later): its own run
-            cur = {"start": ts, "end": ts, "tools": 0, "used": [], "answered": False, "replied": False, "off": False, "finish": ""}
+            cur = {"start": ts, "end": ts, "tools": 0, "used": [], "answered": False, "replied": False, "off": 0, "finish": ""}
             runs.append(cur)
         cur["end"] = max(cur["end"], ts)
-        cur["off"] = cur["off"] or bool(off)
+        cur["off"] = cur["off"] or int(off or 0)
         if role == "assistant":
             cur["answered"] = True
             cur["tools"] += int(calls or 0)
@@ -283,7 +303,7 @@ def turns(messages: List[list], now: float) -> List[dict]:
     for i, r in enumerate(runs):
         last = i == len(runs) - 1
         if r["off"]:
-            r["outcome"], r["why"] = "failed", "ai_off"
+            r["outcome"], r["why"] = "failed", OFF_WHY.get(int(r["off"]), "ai_off")
         elif r["replied"]:
             r["outcome"], r["why"] = "done", ""
         elif last and now - r["end"] < WORKING_SECONDS:
@@ -308,13 +328,18 @@ def _due_rerun() -> Optional[Callable]:
 _due = _due_rerun()
 
 
+# A mark for each reason, as the rerun script finds it (the reader sends the reason, never the failure's text).
+_MARK_OF = {"off": "model_server_off", "testing": "model_busy_testing", "busy": "model_busy_line", "timeout": "timed out"}
+
+
 def _queued_jobs(jobs: Mapping[str, Mapping[str, Any]], rerun: List[str], now: float) -> set:
     """Ids of the jobs whose last failure (the AI computer off) will be run again when it is back."""
     if _due is None:
         return set()
     import datetime as dt
     shaped = [{"id": jid, "name": j.get("name"), "no_agent": j.get("no_agent"), "last_status": j.get("last_status"),
-               "last_failure": {"at": j.get("failed_at"), "detail": "model_server_off" if j.get("failed_off") else ""}}
+               "last_failure": {"at": j.get("failed_at"),
+                                "detail": _MARK_OF.get(j.get("failed_why") or ("off" if j.get("failed_off") else ""), "")}}
               for jid, j in jobs.items() if j.get("failed_at")]
     try:
         return {jid for jid, _key in _due(shaped, dt.datetime.fromtimestamp(now).astimezone(), set(rerun))}
@@ -346,7 +371,7 @@ def build(raw: Mapping[str, Any], now: float, stops: Optional[List[float]] = Non
                 r["job"] = cron_job_of(sid)
                 cron_runs.setdefault(r["job"], []).append(r)
                 continue                                  # placed with its scheduled run below
-            if r["outcome"] == "failed" and r["why"] == "ai_off" and i == len(found) - 1 and sid in waiting:
+            if r["outcome"] == "failed" and (r["why"] in WAITS or r["why"] == "no_reply") and i == len(found) - 1 and sid in waiting:
                 r["outcome"] = "queued"
             if kind in ("chat", "noticeboard", "other") and r["outcome"] in ("failed", "working") and any(
                     r["start"] - 5 <= t <= max(r["end"], r["start"]) + 120 for t in stops or []):
@@ -372,7 +397,8 @@ def build(raw: Mapping[str, Any], now: float, stops: Optional[List[float]] = Non
                "sid": (session or {}).get("sid", ""), "source": "cron", "who": "", "tools": (session or {}).get("tools", 0),
                "used": list((session or {}).get("used") or []),
                "outcome": outcome,
-               "why": ("ai_off" if off or (session or {}).get("why") == "ai_off" else stopped) if outcome == "failed" else "",
+               "why": (OFF_WHY.get(int(off or 0)) or ((session or {}).get("why") if (session or {}).get("why") in WAITS else "")
+                       or stopped) if outcome == "failed" else "",
                "no_model": bool(job.get("no_agent"))}
         if outcome == "failed":
             latest_failed[jid] = run
@@ -381,7 +407,7 @@ def build(raw: Mapping[str, Any], now: float, stops: Optional[List[float]] = Non
         r["no_model"] = False
         runs.append(r)                                    # a scheduled session with no run on record (older hermes)
     for jid, run in latest_failed.items():
-        if jid in queued and run["why"] == "ai_off":
+        if jid in queued:                 # off, being tested, busy, or it gave up waiting: it runs again by itself
             run["outcome"] = "queued"
     for r in runs:
         r.pop("_used", None)

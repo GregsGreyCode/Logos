@@ -679,10 +679,21 @@ async def testing_until(app: Any) -> Optional[float]:
         try:
             health = await metrics.guard_health(runtime)
             cache[1] = model_ready.held_until((health or {}).get("hold"))
+            busy = (health or {}).get("busy")
+            cache[2:] = [str(busy.get("reason") or "") if isinstance(busy, dict) else ""]
         except Exception:
-            cache[1] = None
+            cache[1:] = [None, ""]
     until = cache[1]
     return until if until and until > time.time() else None
+
+
+async def model_busy(app: Any) -> str:
+    """Why the model is not free for the household just now, as the guard's health says (asked with
+    :func:`testing_until`, at most every 10 seconds): "testing" (held for a model test), "line" (its line is long),
+    or "" when it is free. A message the web chat kept is sent when this is ""."""
+    await testing_until(app)
+    cache = app.get("testing_until") or []
+    return str(cache[2] or "") if len(cache) > 2 else ""
 
 
 def model_off_since(request: web.Request, definition: Mapping[str, Any]) -> Optional[float]:
@@ -703,7 +714,7 @@ async def handle_model(request: web.Request) -> web.Response:
     definition = agents[name]["definition"]
     up = await model_server_up(request, definition)
     return web.json_response({"model_up": up, "off_since": model_off_since(request, definition),
-                              "testing_until": await testing_until(request.app)})
+                              "testing_until": await testing_until(request.app), "busy": await model_busy(request.app)})
 
 
 def _stopped(runtime: Any) -> set:

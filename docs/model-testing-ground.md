@@ -82,17 +82,22 @@ hand run. `systemctl --user stop logos-testing-ground` ends it.)
   get the model back early rather than at the end time.
 - Its record is marked `alone`, and its row in the card's history says "On its own: the agents waited".
 
-**What the household sees meanwhile.** Messages are not lost: each waits in the guard's line and is answered when
-the hold ends, people's messages first. In a chat, the line where "AI computer off" would stand says "Being tested
-until 14:00. Messages will be answered after."; a message that waits says so in its "is thinking" line; the
-logo's words and Settings › Needs attention say the same. At the house speaker a request that needs the agent is
+**What the household sees meanwhile.** Messages are not lost. The guard refuses each at once and its agent parks
+it (docs/model-downtime.md, "Busy, tested, or too slow"): the person reads "I can't answer right now: the model is
+being tested until 14:00. I'll answer when it's done.", and the answer comes by itself when the hold ends, the
+oldest first. A scheduled job that falls in the window is queued and run when the test is done, the same day (the
+nightly tidy before 09:00; not the morning briefing, whose plain version goes out anyway). In a chat, the line
+where "AI computer off" would stand says "Being tested until 14:00. Messages will be answered after."; the logo's
+words and Settings › Needs attention say the same. At the house speaker a request that needs the agent is
 answered at once: "The model is being tested until 14:00." (and, as when the AI computer is off, "Shall I do it
 when it's back?"). What Logos does itself (timers, lights, lists, quick commands) works as ever. No notification
 is sent when such a test starts or ends.
 
-A request waits only as long as its caller does: the model gateway gives up on a silent request after 15
-minutes, and the agent then asks again, a few times. A message sent early in a long hold can therefore end with
-the agent's own "could not answer" note rather than an answer when the hold is over.
+An agent made before 11 Dec (not made again since with `scripts/logos-agent up`; a deploy that changes the
+agents' plugins does it) cannot park the refusal, so its requests still wait in the guard's line as they did: the
+model gateway gives up on a silent request after 15 minutes, the agent asks again a few times, and a message sent
+early in a long hold can end with the agent's own "could not answer" note. Since 11 Dec such a turn that gave up
+waiting is itself sent again once when the model is free, but only by an agent that has the new plugin.
 
 ## What can be set (9 Dec 2026)
 
