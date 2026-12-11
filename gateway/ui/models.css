@@ -161,6 +161,8 @@
 /* The model now: what waits for the AI computer, a row each. */
 .mdq-park .mdq-at { flex: none; }
 .mdq-park .w-meta { text-align: right; }
+.mdq-park .w-name { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 599px) { .mdq-park .w-meta { flex: 1 0 100%; margin-left: calc(3.2em + 10px); text-align: left; } }
 
 /* Fold without arranging (8 Dec): a small button in each block's top corner, in the card's own padding. On a computer it
    shows when the pointer is on the block (or the keyboard is in it); on a touch screen it is always there, quietly. */

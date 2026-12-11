@@ -27,11 +27,11 @@ try {
     ok(/A chat message sent now is answered when it is back; a scheduled job that fails runs again the same day/.test(await mq.innerText()), `${n}: off with nothing parked: what is true of each kind`);
     await post({ set: PARKED }); await page.waitForTimeout(3000);
     const text = await mq.innerText();
-    ok(/Waiting for the AI computer \(3\)/.test(text) && await mq.locator('.mdq-park').count() === 3, `${n}: the section, a row each`);
+    ok(/Kept for later \(3\)/.test(text) && await mq.locator('.mdq-park').count() === 3, `${n}: the section, a row each`);
     const first = await mq.locator('.mdq-park').first().innerText(), last = await mq.locator('.mdq-park').last().innerText();
     ok(/since \d/.test(first) && /Gary's agent · a message in Matrix/.test(first) && /when the AI computer is back/.test(first), `${n}: who, what, since when and when it is tried`);
     ok(/Household · weekly-digest/.test(last) && /today/.test(last), `${n}: a scheduled job by its name, tried again today`);
-    ok(/What waits for it is listed below/.test(text), `${n}: the off line points at the list`);
+    ok(/The AI computer is off\./.test(text) && !/listed below/.test(text), `${n}: the off line says only that it is off`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
     // 9 Dec: the agents tell Logos themselves. A noticeboard check the outage stopped is a row; an agent not heard
     // from for half an hour has its rows as last told, and said so.
@@ -54,15 +54,23 @@ try {
     ok(/Gary's agent · a message in Matrix\s*when the model test is done/.test(busyText) && /once more, when the model is free/.test(busyText)
       && /Household · weekly-digest\s*when the model is free, today/.test(busyText), `${n}: held for a test, too slow, busy: each row says when it is tried`);
     ok(!/The AI computer is off/.test(busyText) && await mq.locator('.mdq-park').count() === 3, `${n}: and the AI computer is not said to be off`);
+    await post({ set: { parked: [], names: false } }); await page.waitForTimeout(3000);
+    ok(/2 messages, 1 scheduled job, tried again when the model is free/.test(await mq.innerText()), `${n}: busy, without names: tried again when the model is free`);
+    await post({ set: { ...busy, names: true } }); await page.waitForTimeout(3000);
     await mq.screenshot({ path: `${OUT}/models-parked-busy-${n}.png` });
     await post({ set: { off: true } });
     await post({ set: { ...more, parked: [], names: false } }); await page.waitForTimeout(3000);
-    ok(/3 messages, 1 scheduled job, 1 noticeboard check, tried again/.test(await mq.innerText()), `${n}: the count names noticeboard checks too`);
+    ok(/3 messages, 1 scheduled job, 1 noticeboard check, tried again when the AI computer is back/.test(await mq.innerText()), `${n}: the count names noticeboard checks too`);
     await post({ set: { ...PARKED, names: true } }); await page.waitForTimeout(3000);
     await mq.screenshot({ path: `${OUT}/models-parked-${n}.png` });
+    if (n === 'phone') {
+      const cut = await mq.locator('.mdq-park .w-name').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+      ok(cut === 0, `phone: no parked name is cut off (${cut} cut)`);
+      ok(/Gary's agent · a message in Matrix/.test(await mq.locator('.mdq-park').first().innerText()), 'phone: the first row shows the whole name');
+    }
     // Someone who may not see names: the count by kind only
     await post({ set: { parked: [], names: false } }); await page.waitForTimeout(3000);
-    ok(/2 messages, 1 scheduled job, tried again when it is back/.test(await mq.innerText()) && await mq.locator('.mdq-park').count() === 0, `${n}: without names: how many of each kind`);
+    ok(/2 messages, 1 scheduled job, tried again when the AI computer is back/.test(await mq.innerText()) && await mq.locator('.mdq-park').count() === 0, `${n}: without names: how many of each kind`);
     // The small widget's rows (compact): the count line only
     const compact = await page.evaluate(async (d) => {
       const src = [...document.querySelectorAll('script[type="module"]')].map((s) => s.src).find(Boolean) || performance.getEntriesByType('resource').map((r) => r.name).find((x) => /model-queue\.js/.test(x));
@@ -71,14 +79,14 @@ try {
       const box = document.createElement('div'); box.append(...m.queueRows({ known: true, off: true, running: [], waiting: [], recent: [], ...d }, { compact: true }));
       return { text: box.textContent, rows: box.querySelectorAll('.mdq-park').length };
     }, PARKED);
-    ok(/Waiting for the AI computer \(3\)/.test(compact.text) && /2 messages, 1 scheduled job/.test(compact.text) && compact.rows === 0, `${n}: the small widget says how many, no rows`);
+    ok(/Kept for later \(3\)/.test(compact.text) && /2 messages, 1 scheduled job/.test(compact.text) && compact.rows === 0, `${n}: the small widget says how many, no rows`);
     if (n === 'desktop') {      // folded: the line says how many wait
       await post({ set: PARKED }); await page.waitForTimeout(3000);
       await page.locator('.m-band .home-edit-link').click(); await page.waitForTimeout(400);
       await page.getByRole('button', { name: 'Fold to one line: The model now' }).click({ force: true }); await page.waitForTimeout(500);
       await page.waitForTimeout(3200);
       const line = await page.locator('.arr-board > [data-widget="queue"] .arr-fold-row').innerText().catch(() => '');
-      ok(/3 waiting for the AI computer/.test(line), `folded: the line says how many wait (${line.replace(/\s+/g, ' ').slice(0, 90)})`);
+      ok(/3 kept for later/.test(line), `folded: the line says how many wait (${line.replace(/\s+/g, ' ').slice(0, 90)})`);
     }
     ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
     await ctx.close();

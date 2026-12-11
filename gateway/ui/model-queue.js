@@ -35,9 +35,9 @@ function stopButton(r, took) {
 export function queueRows(d, { compact = false, lately = 6, took = null, from = 0 } = {}) {
   if (!d || !d.known) return [h('p', { class: 'when mdq-none' }, 'The queue could not be read just now.')];
   const out = [];
-  // 8 Dec: what is parked until the AI computer is back (gateway/waiting_work.py), one list for every agent.
+  // 8 Dec: what is kept for later (gateway/waiting_work.py), one list for every agent: the AI computer off, or on but busy.
   const parkedN = d.parked_n || 0;
-  if (d.off) out.push(h('p', { class: 'when mdq-off' }, parkedN ? 'The AI computer is off. What waits for it is listed below.'
+  if (d.off) out.push(h('p', { class: 'when mdq-off' }, parkedN ? 'The AI computer is off.'
     : 'The AI computer is off. A chat message sent now is answered when it is back; a scheduled job that fails runs again the same day.'));
   const running = d.running || [], waiting = d.waiting || [];
   const stop = (r) => (d.can_stop && took && r.id != null ? stopButton(r, took) : '');
@@ -64,7 +64,7 @@ export function queueRows(d, { compact = false, lately = 6, took = null, from = 
   return out;
 }
 
-// Waiting for the AI computer: a row each (who, what, since when, when it is tried). A small widget, or someone who
+// Kept for later (11 Dec: not only while the AI computer is off): a row each (who, what, since when, when it is tried). A small widget, or someone who
 // may not see the agents' names, gets the count only, by kind.
 const KINDS = { message: ['message', 'messages'], job: ['scheduled job', 'scheduled jobs'], noticeboard: ['noticeboard check', 'noticeboard checks'] };
 export const parkedWords = (d) => {
@@ -74,8 +74,8 @@ export const parkedWords = (d) => {
 };
 function parkedRows(d, compact) {
   const n = d.parked_n || 0, rows = d.parked || [];
-  const head = h('p', { class: 'mdq-head mdq-parked-head' }, `Waiting for the AI computer (${n})`);
-  if (compact || !rows.length) return [head, h('p', { class: 'when mdq-parked-n' }, `${parkedWords(d)}, tried again when it is back.`)];
+  const head = h('p', { class: 'mdq-head mdq-parked-head' }, `Kept for later (${n})`);
+  if (compact || !rows.length) return [head, h('p', { class: 'when mdq-parked-n' }, `${parkedWords(d)}, tried again ${d.off ? 'when the AI computer is back' : 'when the model is free'}.`)];
   // 9 Dec: the agents tell Logos themselves; one not heard from for half an hour has its rows as last told, said so.
   return [head, h('div', { class: 'mdq-parked' }, ...rows.map((r) => h('div', { class: `w-row mdq-park mdq-park-${r.kind}${r.quiet ? ' mdq-quiet' : ''}` },
     h('span', { class: 'mdq-at' }, `since ${clock(r.since)}`),
@@ -180,7 +180,7 @@ export function queueCard() {
     if (!d || d.kept) return 'Reading the queue…';
     if (!d.known) return 'The queue could not be read just now';
     const run = (d.running || [])[0], wait = (d.waiting || []).length;
-    const parked = d.parked_n ? ` · ${d.parked_n} waiting for the AI computer` : '';
+    const parked = d.parked_n ? ` · ${d.parked_n} kept for later` : '';
     if (d.off) return `The AI computer is off${parked}`;
     return `${run ? `${whose(run)}, ${secs(run.seconds)}` : 'Idle'}${wait ? ` · ${wait} in line` : ''}${parked}`;
   };
