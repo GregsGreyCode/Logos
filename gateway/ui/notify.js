@@ -153,8 +153,20 @@ export async function feed() {
 export async function countNew() {
   const { items, waiting } = await feed();
   const needs = waiting.length + items.filter(urgent).length;
-  const messages = items.filter((i) => !urgent(i) && i.type === 'message' && i.fresh).length;
-  return { needs, messages, total: needs + messages };
+  const fresh = items.filter((i) => !urgent(i) && i.type === 'message' && i.fresh);
+  // The menu's dots (11 Dec): the screens where what the bell counts is waiting (an unread message from an agent is on
+  // Agents, a question for Claude on Claude Advisor…). Notifications itself has the number.
+  const screens = [...new Set([...items.filter(urgent), ...fresh].map((i) => (String(i.link || '').match(/^#\/([a-z-]+)/) || [])[1]).filter((s) => s && s !== 'noticeboard' && s !== 'notifications'))];
+  return { needs, messages: fresh.length, total: needs + fresh.length, screens };
+}
+
+// Email's dot (11 Dec): something on the Email page needs you (a draft that waits, an email that may need a reply):
+// what its "Needs you" counts. False without a mailbox, or when it could not be asked.
+export async function emailNeeds() {
+  const [outbox, inbox] = await Promise.all(['/api/v2/mail/outbox', '/api/v2/mail/inbox'].map((u) => getJSON(u).catch(() => null)));
+  const open = ((outbox && outbox.drafts) || []).filter((x) => x.state !== 'sent');
+  const keys = new Set(open.map((x) => x.key));
+  return open.some((x) => !x.answered) || ((inbox && inbox.conversations) || []).some((c) => c.suggestion !== 'no' && !keys.has(c.draft));
 }
 
 export const markSeen = () => api('/api/v2/notifications/seen', { method: 'POST' }).catch(() => {});

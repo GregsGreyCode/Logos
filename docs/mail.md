@@ -356,6 +356,27 @@ and an Outlook mailbox keeps Microsoft's rotated token (`outlook-<person>.token`
 `outlook-<id>.token`). The agents get `mail_thread` with the new sandbox rule, so each mail agent
 is restarted by the deploy.
 
+### Refresh, Mark as read, Drafts, and the menu's dot (11 Dec 2026)
+
+- **Refresh** (the round arrow beside the search) copies the person's own mailboxes again now
+  (`POST /api/v2/mail/refresh`), instead of at the next five-minute turn, then reads the list again.
+- **Mark as read** (beside the subject, only while the conversation is unread) marks its unread Inbox emails read
+  **in the mailbox itself** (Gmail: the `\Seen` flag; Outlook: `isRead`), then in the copy
+  (`POST /api/v2/mail/inbox/{id}/read`). This is the one thing besides drafts that Logos changes in a mailbox. It is
+  the person's own act from their own screen: no agent tool does it, and the sandbox rule lets none through.
+- **Read in the mail app** now shows here too: each refresh asks the mailbox which Inbox emails of the last 30 days
+  are unread, and the copy follows (before, an email kept the unread it was copied with).
+- **Drafts** is a tab with every draft that waits, replies and new emails alike. Only the drafts saved through Logos
+  (by the agent or written on this page): one started in the mail app is not listed.
+- **Nothing is sent from the list.** The ticks and "Send ticked" went, since no mailbox sends from Logos; a draft
+  opens in the mail app.
+- **The draft**: To, then Subject, then the text. Cc waits behind a button at the end of To's row and gets its line
+  under To when pressed (it is there from the start when the draft has someone in Cc). Under its conversation the
+  "Replying to …" line is gone; the sheet opened from the chat or a notification keeps it.
+- **The side menu's dots**: a screen has a small dot while something there waits for you: Email (what Needs you
+  counts), Agents (an unread message from an agent), and any screen a counted notification points to (Claude
+  Advisor's questions, a Calendar suggestion). Notifications keeps its number.
+
 ### No reply needed (9 Dec 2026)
 
 An open conversation that Logos thinks needs (or may need) a reply has **No reply needed**. It then leaves Needs

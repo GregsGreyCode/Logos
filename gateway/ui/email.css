@@ -114,7 +114,8 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 /* The docked draft: who it goes to, the text and Send first; the rest (From, Cc, Subject) under them, a scroll away. */
 @media (min-width: 900px) {
   .em-read.conv .mail-draft > * { order: 5; }
-  .em-read.conv .mail-draft > .mail-draft-to, .em-read.conv .mail-draft > .mail-draft-outside { order: 1; }
+  .em-read.conv .mail-draft > .mail-draft-to, .em-read.conv .mail-draft > .mail-draft-cc, .em-read.conv .mail-draft > .mail-draft-outside,
+  .em-read.conv .mail-draft > .mail-draft-subject { order: 1; }      /* 11 Dec: Subject between To and the text */
   .em-read.conv .mail-draft > #mail-draft-text { order: 2; }
   .em-read.conv .mail-draft > .mail-draft-cannot, .em-read.conv .mail-draft > .mail-draft-msg { order: 3; }
   .em-read.conv .mail-draft > .mail-draft-actions { order: 4; }
@@ -213,3 +214,20 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 
 /* An email you dismissed, opened again on a phone: the way back is in words (11 Dec: an envelope said nothing). */
 @media (max-width: 899px) { .em-head > .em-needs.em-needs-back { width: auto; padding: 0 10px; font-size: var(--t-sm); white-space: nowrap; } }
+
+/* 11 Dec: Refresh beside the search; Mark as read beside the subject; Cc behind its button at the end of To. */
+.em-refresh { flex: none; width: 40px; height: 40px; color: var(--muted); }
+.em-refresh.bad { color: var(--danger, #b3261e); }
+.em-refresh.going .icon { animation: em-turn 1s linear infinite; }
+@keyframes em-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .em-refresh.going .icon { animation: none; opacity: .5; } }
+.em-head > .em-mark-read { flex: none; margin-left: auto; align-self: center; }
+.em-head > .em-mark-read + .em-needs { margin-left: 0; }
+.em-to-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.em-to-row .em-field { flex: 1; min-width: 0; }
+.em-cc-btn { flex: none; min-height: 44px; }
+.em-fields > [hidden] { display: none; }
+@media (max-width: 899px) {
+  .em-refresh { width: 44px; height: 44px; }
+  .em-head > .em-mark-read { width: 44px; height: 44px; margin-top: 4px; align-self: flex-start; color: var(--muted); }
+}

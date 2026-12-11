@@ -98,7 +98,7 @@
 .nav-more.open .nav-more-btn .icon { transform: rotate(90deg); }
 .nav-more-list { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; margin-left: 10px; border-left: 1px solid var(--line); }
 /* A count waiting under More: a dot on More while it is closed */
-.nav-more:not(.open):has(.nb-badge:not([hidden])) .nav-more-btn::after { content: ''; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--attn, #7c3aed); }
+.nav-more:not(.open):has(.nb-badge:not([hidden]), .nav-dot) .nav-more-btn::after { content: ''; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--attn, #7c3aed); }
 @media (min-width: 600px) and (max-width: 1099px) {
   .nav-more-btn { flex-direction: column; justify-content: center; gap: 4px; min-height: 54px; padding: 6px 2px; text-align: center; border-radius: 14px; }
   .nav-more-btn .nav-label { font-size: 11px; line-height: 1.2; }

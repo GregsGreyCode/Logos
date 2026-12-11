@@ -439,7 +439,11 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
   .settings-layout > .set-index { padding-right: 14px; margin-right: -14px; }
 }
 /* A draft's To and Cc, changeable (9 Dec): the name beside its field. */
-.mail-draft-who { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); align-items: center; gap: 8px; }
+.mail-draft-who { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); align-items: center; gap: 8px; }
+/* 11 Dec: Cc waits behind its button, at the end of To's row; Subject is a row like To, just above the text. */
+.mail-draft-who.with-cc-btn { grid-template-columns: 4.2em minmax(0, 1fr) auto; }
+.mail-draft-who[hidden] { display: none; }
+.mail-draft-cc-btn { min-height: 40px; }
 .mail-draft .mail-draft-who input[type="text"] { min-height: 40px; padding: 6px 12px; }
 /* Lists on a phone (9 Dec): New list is a round + over the bottom corner, as the Calendar's Add and Routines' (the side
    follows Settings › Layout › Phone hand; held, it goes where it is dragged: add-move.js sets left/top). */

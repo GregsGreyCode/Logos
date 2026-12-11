@@ -1,8 +1,9 @@
 // Email (9 Dec, Beta): your mail as a mail page. A list of conversations on the left (Needs you: drafts to send and
 // emails that may need an answer; Inbox: the last two weeks), the one you pick on the right: every email of it as it
 // reads, and under it the reply your agent drafted, to change, discard or send right there, or a way to ask your
-// agent for one. On a phone the list and the conversation are two screens. Several drafts can be ticked and sent
-// together; each still waits its "Wait before sending" with Undo, and one to a new address is left to open.
+// agent for one. On a phone the list and the conversation are two screens. Nothing is sent from here (11 Dec: no
+// mailbox sends from Logos, so the ticks and "Send ticked" went): a draft opens in the mail app. Drafts has every draft
+// that waits; Refresh copies the mailboxes again now; Mark as read marks the conversation read in the mailbox too.
 // Read as you, from the mail service's copy of your own mailboxes (GET /api/v2/mail/inbox, …/inbox/{id}); nobody
 // else's screen can ask. The inboxes themselves stay in Settings › Email. Other kinds of messages can join the list.
 import { h, api, getJSON, loading, when, emptyState, icon, ICONS } from './util.js';
@@ -10,7 +11,6 @@ import { draftPane, clock } from './mail-outbox.js';
 import { handOver } from './home.js';
 
 const WIDE = '(min-width: 900px)';
-const READY = new Set(['saved', 'failed']);
 const ago = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? when(t / 1000) : ''; };
 // ── an email as it was designed (9 Dec) ──────────────────────────────────────────────────────
 // A designed email (a newsletter, a ticket) as text lost its layout, pictures and buttons. Its own HTML is asked for
@@ -62,7 +62,6 @@ async function designed(m, card, body, more, still) {
   draw();
 }
 
-const post = (path, body) => api(`/api/v2/mail/outbox/${path}`, body ? { method: 'POST', body } : { method: 'POST' }).catch(() => null);
 const enc = encodeURIComponent;
 // What was read last, kept while the page is open in this window: coming back to the list shows it at once.
 // The view chosen ('' until one is: then Needs you when something does, else the Inbox; 9 Dec).
@@ -81,8 +80,7 @@ function linked(text) {
 const title = () => h('h1', {}, 'Email', h('span', { class: 'beta-tag' }, 'Beta'));
 
 export function emailView(root, rest) {
-  let alive = true, timer = null, said = '', busy = false, pane = null, shown = null, toDraft = false;
-  const picked = new Set();
+  let alive = true, timer = null, pane = null, shown = null, toDraft = false;
   let sel = '', query = '', found = null, seeking = null, auto = false;
   try { sel = rest && rest[0] && rest[1] ? `${rest[0]}/${decodeURIComponent(rest[1])}` : ''; } catch (e) { sel = ''; }
   const wide = () => matchMedia(WIDE).matches;
@@ -90,7 +88,6 @@ export function emailView(root, rest) {
   const listBox = h('div', { class: 'em-list', role: 'list' });
   const readBox = h('section', { class: 'em-read', 'aria-label': 'Conversation' });
   const tabsBox = h('div', { class: 'em-tabs', role: 'tablist', 'aria-label': 'Which emails' });
-  const bulk = h('div', { class: 'em-bulk' });
   const searchIn = h('input', { type: 'search', class: 'em-search-in', placeholder: 'Search your email', 'aria-label': 'Search your email', autocomplete: 'off', enterkeyhint: 'search' });
   searchIn.addEventListener('input', () => {
     query = searchIn.value.trim(); clearTimeout(seeking);
@@ -106,7 +103,19 @@ export function emailView(root, rest) {
   // it (the link stood under the list like one more email).
   const newBtn = h('button', { type: 'button', class: 'btn small em-new', 'aria-label': 'New email', title: 'New email', onclick: () => go('n/new') },
     icon(ICONS.pencil), h('span', { class: 'em-new-word' }, 'New email'));
-  const top = h('div', { class: 'em-search' }, searchIn, newBtn,
+  // Refresh (11 Dec): the mailboxes are copied again now (they are every few minutes anyway), then the list is drawn.
+  const refreshBtn = h('button', { type: 'button', class: 'icon-btn em-refresh', 'aria-label': 'Refresh', title: 'Refresh', onclick: async () => {
+    if (refreshBtn.disabled) return;
+    refreshBtn.disabled = true; refreshBtn.classList.add('going');
+    const r = await api('/api/v2/mail/refresh', { method: 'POST' }).catch(() => null);
+    const out = r && r.ok ? await r.json().catch(() => null) : null;
+    if (!alive) return;
+    refreshBtn.title = out && out.ok ? 'Refresh' : `Could not be refreshed just now${out && (out.failed || []).length ? `: ${out.failed.join(', ')}` : ''}`;
+    refreshBtn.classList.toggle('bad', !(out && out.ok));
+    shown = null; await load();
+    refreshBtn.disabled = false; refreshBtn.classList.remove('going');
+  } }, icon(ICONS.refresh));
+  const top = h('div', { class: 'em-search' }, searchIn, newBtn, refreshBtn,
     h('a', { class: 'icon-btn em-settings', href: '#/settings/email', 'aria-label': 'Inboxes and settings', title: 'Inboxes and settings' }, icon(ICONS.gear)));
   const page = h('div', { class: 'page email-page' }, title(), loading('rows', 5));
   root.replaceChildren(page);
@@ -124,24 +133,7 @@ export function emailView(root, rest) {
     const needs = [...open.filter((x) => !x.answered).map(row), ...convs.filter((c) => c.suggestion !== 'no' && !withDraft.has(c.draft)).map(plain)];
     const inbox = convs.map((c) => { const x = c.draft && open.find((y) => y.key === c.draft); return x ? row(x) : plain(c); });
     const sent = drafts.filter((x) => x.state === 'sent').map((x) => ({ id: `s/${x.key}`, draft: x, conv: null, who: `To ${x.to || ''}`, subject: x.subject, date: x.sent, snippet: '' }));
-    return { needs, inbox, sent };
-  }
-
-  async function sendPicked() {
-    if (busy) return;
-    busy = true; said = ''; drawList();
-    let sent = 0; const left = [];
-    for (const key of [...picked]) {
-      const v = await getJSON(`/api/v2/mail/outbox/${enc(key)}`).catch(() => null);
-      const r = v ? await post(`${enc(key)}/send`, { version: v.version }) : null;
-      if (r && r.ok) { sent += 1; picked.delete(key); continue; }
-      const e = r ? await r.json().catch(() => ({})) : {};
-      left.push(e.code === 'confirm_outside' ? 'a new address to check' : (e.message || 'could not be sent'));
-    }
-    busy = false;
-    said = [sent ? `${sent} on ${sent === 1 ? 'its' : 'their'} way.` : '', left.length ? `${left.length} not sent: open ${left.length === 1 ? 'it' : 'each'} (${[...new Set(left)].join('; ')}).` : ''].filter(Boolean).join(' ');
-    shown = null;
-    load();
+    return { needs, inbox, sent, drafts: open.map(row) };      // Drafts (11 Dec): every draft that waits, in one place
   }
 
   function go(id) {
@@ -149,35 +141,23 @@ export function emailView(root, rest) {
     try { history[wide() ? 'replaceState' : 'pushState'](history.state, '', `#/email/${id.slice(0, 1)}/${enc(id.slice(2))}`); } catch (e) { /* stays */ }
     draw();
   }
-  function back() { sel = ''; try { history.replaceState(history.state, '', '#/email'); } catch (e) { /* stays */ } shown = null; draw(); }
+  function back() { sel = ''; try { history.replaceState(history.state, '', '#/email'); } catch (e) { /* stays */ } shown = null; draw(); load(); }   // and read again: what was done in the conversation shows in the list
 
   function drawList() {
     const d = kept; if (!d) return;
     const all = items(d);
-    const parts = [['inbox', 'Inbox', 0], ['needs', 'Needs you', all.needs.length], ['sent', 'Sent', 0]].filter(([id]) => id !== 'sent' || all.sent.length);
+    const parts = [['inbox', 'Inbox', 0], ['needs', 'Needs you', all.needs.length], ['drafts', 'Drafts', all.drafts.length], ['sent', 'Sent', 0]].filter(([id]) => id !== 'sent' || all.sent.length);
     const tab = tabOf(all);
     tabsBox.replaceChildren(...parts.map(([id, name, n]) => h('button', { type: 'button', role: 'tab', class: 'em-tab', 'data-tab': id, 'aria-selected': String(tab === id),
       onclick: () => { chosen = id; if (wide()) { sel = ''; shown = null; draw(); } else drawList(); } }, name, n ? h('span', { class: 'em-count' }, String(n)) : null)));
     const plainRow = (c) => ({ id: `c/${c.id}`, draft: null, conv: c, who: c.from, subject: c.subject, date: c.date, snippet: c.snippet });
     const list = query ? (found || []).map(plainRow) : all[tab];
     tabsBox.hidden = !!query;
-    // A draft for a conversation you have answered since (from your mail app) is not ticked with the rest.
-    const ready = list.filter((it) => it.draft && READY.has(it.draft.state) && !it.draft.answered).map((it) => it.draft.key);
-    for (const k of [...picked]) if (!ready.includes(k)) picked.delete(k);
-    bulk.replaceChildren(...(ready.length || said ? [
-      ready.length > 1 ? h('label', { class: 'em-all' }, h('input', { type: 'checkbox', class: 'em-all-box', ...(picked.size === ready.length ? { checked: '' } : {}),
-        onchange: (e) => { if (e.target.checked) ready.forEach((k) => picked.add(k)); else picked.clear(); drawList(); } }), 'All drafts') : null,
-      h('span', { class: 'when em-said', role: 'status' }, said),
-      ready.length ? h('button', { type: 'button', class: 'btn small em-send', ...(picked.size && !busy ? {} : { disabled: '' }), onclick: sendPicked }, busy ? 'Sending…' : picked.size ? `Send ${picked.size}` : 'Send ticked') : null,
-    ].filter(Boolean) : []));
-    bulk.hidden = !bulk.children.length;
     listBox.replaceChildren(...(list.length ? list.map((it) => {
       const x = it.draft;
       const chip = !x ? (it.conv.suggestion === 'failed' ? ['Not delivered', 'bad'] : it.conv.suggestion === 'reply' ? ['Needs a reply', 'need'] : it.conv.suggestion === 'maybe' ? ['May need a reply', 'maybe'] : it.conv.set_aside ? ['No reply needed', 'done'] : null)
         : x.state === 'sent' ? [`Sent ${ago(x.sent).toLowerCase()}`, 'done'] : x.state === 'waiting' ? [x.due ? `Sending at ${clock(x.due)}` : 'Sending…', 'wait'] : x.state === 'sending' ? ['Sending…', 'wait']
           : x.state === 'failed' ? ['Not sent', 'bad'] : x.answered ? ['You replied since', 'done'] : [x.new_email ? 'New email ready' : 'Draft ready', 'draft'];
-      const tick = x && READY.has(x.state) && !x.answered ? h('input', { type: 'checkbox', class: 'em-pick', 'aria-label': `Send: ${x.subject || 'no subject'}, to ${x.to || 'nobody yet'}`, ...(picked.has(x.key) ? { checked: '' } : {}),
-        onclick: (e) => e.stopPropagation(), onchange: (e) => { if (e.target.checked) picked.add(x.key); else picked.delete(x.key); drawList(); } }) : null;
       const btn = h('button', { type: 'button', class: 'em-open', 'aria-current': sel === it.id ? 'true' : null, onclick: () => go(it.id) },
         h('span', { class: 'em-top' }, h('span', { class: 'em-who' }, it.conv && it.conv.unread ? h('span', { class: 'em-dot', role: 'img', 'aria-label': 'Unread' }) : null, it.who || 'Someone'), h('span', { class: 'em-when when' }, ago(it.date))),
         h('span', { class: 'em-subject' }, it.subject || '(no subject)', it.conv && it.conv.count > 1 ? h('span', { class: 'em-n when' }, ` ${it.conv.count}`) : null),
@@ -191,8 +171,8 @@ export function emailView(root, rest) {
           const rr = await api(`/api/v2/mail/inbox/${enc(it.conv.id)}/needs`, { method: 'POST', body: { needs: false } }).catch(() => null);
           if (!rr || !rr.ok) { b.disabled = false; return; }
           shown = null; load(); } }, icon(ICONS.check)) : null;
-      return h('div', { class: `em-item${sel === it.id ? ' on' : ''}${it.conv && it.conv.unread ? ' unread' : ''}`, role: 'listitem', 'data-item': it.id, ...(x ? { 'data-draft': x.key, 'data-state': x.state } : {}) }, tick, btn, dismiss);
-    }) : [h('p', { class: 'when em-none', role: 'status' }, query ? (found ? 'Nothing found.' : 'Searching…') : tab === 'needs' ? 'Nothing needs you.' : 'Nothing here.')]));
+      return h('div', { class: `em-item${sel === it.id ? ' on' : ''}${it.conv && it.conv.unread ? ' unread' : ''}`, role: 'listitem', 'data-item': it.id, ...(x ? { 'data-draft': x.key, 'data-state': x.state } : {}) }, btn, dismiss);
+    }) : [h('p', { class: 'when em-none', role: 'status' }, query ? (found ? 'Nothing found.' : 'Searching…') : tab === 'needs' ? 'Nothing needs you.' : tab === 'drafts' ? 'No drafts.' : 'Nothing here.')]));
   }
 
   // A draft you write yourself: saved in your Drafts, then shown in the same editor, where Send is.
@@ -217,8 +197,12 @@ export function emailView(root, rest) {
     const text = h('textarea', { id: 'em-text', class: 'em-field', rows: '10', spellcheck: 'true', 'aria-label': 'Your email' });
     const msg = h('p', { class: 'when em-msg-line', role: 'status' });
     const save = h('button', { type: 'submit', class: 'btn em-save' }, 'Save draft');
+    // Cc waits behind its button, beside To (11 Dec): pressed, its line comes under To.
+    ccL.hidden = cc.hidden = true;
+    const ccBtn = h('button', { type: 'button', class: 'btn quiet small em-cc-btn', 'aria-expanded': 'false', 'aria-controls': 'em-cc', onclick: () => {
+      ccL.hidden = cc.hidden = false; ccBtn.hidden = true; ccBtn.setAttribute('aria-expanded', 'true'); cc.focus(); } }, 'Cc');
     return h('form', { class: 'em-reply em-compose', onsubmit: (e) => { e.preventDefault(); write({ to: to.value, cc: cc.value, subject: subject.value, text: text.value, inbox: from.value }, msg, save); } },
-      h('div', { class: 'em-fields' }, ...(can.length > 1 ? [h('label', { class: 'when', for: 'em-from' }, 'From'), from] : []), toL, to, ccL, cc, suL, subject), text,
+      h('div', { class: 'em-fields' }, ...(can.length > 1 ? [h('label', { class: 'when', for: 'em-from' }, 'From'), from] : []), toL, h('span', { class: 'em-to-row' }, to, ccBtn), ccL, cc, suL, subject), text,
       h('div', { class: 'em-compose-foot' }, msg, save));
   }
 
@@ -232,10 +216,10 @@ export function emailView(root, rest) {
     // The subject has the row to itself, two lines at most, without its "RE:"s (10 Dec: beside its button it ran to six
     // lines on a phone and broke a number in two); on a phone the button beside it is an icon.
     const bare = (t) => String(t || '').replace(/^(\s*(re|fw|fwd)\s*:\s*)+/i, '');
-    const head = (subject, sub, tool = null) => h('header', { class: 'em-head' },
+    const head = (subject, sub, ...tools) => h('header', { class: 'em-head' },
       wide() ? null : h('button', { type: 'button', class: 'icon-btn em-back', 'aria-label': 'Back to the list', onclick: back }, icon(ICONS.chevron)),
       h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title', title: subject || null }, bare(subject) || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null),
-      tool);
+      ...tools.filter(Boolean));
     if (!sel) { readBox.replaceChildren(h('p', { class: 'when em-pick-one' }, query || items(d)[tabOf(items(d))].length ? 'Pick an email to read it.' : '')); return; }
     if (sel === 'n/new') { readBox.replaceChildren(head('New email'), compose(d)); return; }
     const [kind, id] = [sel.slice(0, 1), sel.slice(2)];
@@ -327,8 +311,14 @@ export function emailView(root, rest) {
     // On a phone it is an icon beside the subject (10 Dec: in the bar it was half of what stood between you and the email).
     const needs = (back, words, label) => h('button', { type: 'button', class: `${phone ? 'icon-btn' : 'btn quiet small'} em-needs ${back ? 'em-needs-back' : 'em-needs-no'}`,
       ...(phone ? { 'aria-label': words } : {}), title: label, onclick: (e) => flag(back, e.currentTarget) }, phone ? (back ? h('span', { class: 'em-needs-word' }, 'Needs a reply') : icon(ICONS.check)) : words);
-    const tool = row.set_aside ? needs(true, 'Mark as needing a reply', 'Mark as needing a reply')
+    const needTool = row.set_aside ? needs(true, 'Mark as needing a reply', 'Mark as needing a reply')
       : ['reply', 'maybe', 'failed'].includes(row.suggestion) && !c.draft ? needs(false, 'Dismiss', 'No reply needed') : null;
+    // Mark as read (11 Dec): read in the mailbox too, so the mail app agrees. There only while it is unread.
+    const readBtn = row.unread ? h('button', { type: 'button', class: `${phone ? 'icon-btn' : 'btn quiet small'} em-mark-read`, ...(phone ? { 'aria-label': 'Mark as read' } : {}), title: 'Mark as read (in your mailbox too)',
+      onclick: async (e) => { const b = e.currentTarget; b.disabled = true;
+        const rr = await api(`/api/v2/mail/inbox/${enc(id)}/read`, { method: 'POST' }).catch(() => null);
+        if (!rr || !rr.ok) { const er = rr ? await rr.json().catch(() => ({})) : {}; b.disabled = false; b.title = er.message || 'Not marked: try again'; if (!phone) b.textContent = 'Not marked: try again'; return; }
+        row.unread = false; b.remove(); drawList(); window.dispatchEvent(new CustomEvent('logos:notify-changed')); } }, phone ? icon(ICONS.eye) : 'Mark as read') : null;
     // On a phone (10 Dec: the reply was a long scroll under the email) the ways to answer are one row that stays at the
     // foot of the screen: what to say, the pencil to write it yourself, Draft.
     const more = inRow ? null : ownBtn;
@@ -363,7 +353,7 @@ export function emailView(root, rest) {
     readBox.classList.add('conv');
     // Under the subject: how many emails when there are several, and which inbox when there is more than one.
     const sub = [msgs.length > 1 && !phone ? `${msgs.length} emails` : '', d.boxes.length > 1 ? c.inbox : ''].filter(Boolean).join(' · ');
-    readBox.replaceChildren(...[head(c.subject, sub, tool), scroller, reply].filter(Boolean));
+    readBox.replaceChildren(...[head(c.subject, sub, readBtn, needTool), scroller, reply].filter(Boolean));
     if (toDraft) { toDraft = false; if (c.draft && reply) requestAnimationFrame(() => reply.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
     if (wide() && cards.length) { const lastCard = cards[cards.length - 1]; scroller.scrollTop = Math.max(0, lastCard.offsetTop - scroller.offsetTop - 8); }
   }
@@ -378,7 +368,7 @@ export function emailView(root, rest) {
     const tab = tabOf(items(d));
     if (w && auto && !query && !items(d)[tab].some((it) => it.id === sel)) { sel = ''; shown = null; }   // the one opened by itself left the list
     if (w && !sel && !query) { const first = items(d)[tab][0]; if (first) { sel = first.id; auto = true; } }
-    const side = h('div', { class: 'em-side' }, top, tabsBox, bulk, listBox);
+    const side = h('div', { class: 'em-side' }, top, tabsBox, listBox);
     const want = w ? 'both' : sel ? 'read' : 'list';
     if (page.dataset.shape !== want || !listBox.isConnected && want !== 'read') {
       page.dataset.shape = want;
@@ -396,7 +386,6 @@ export function emailView(root, rest) {
     kept = { boxes: mail.mailboxes || [], agent: mail.agent || '', agentName: mail.agent_name || '',
       drafts: (outbox && outbox.drafts) || (kept ? kept.drafts : []), convs: (inbox && inbox.conversations) || (kept ? kept.convs : []) };
     draw();
-    said = '';
     const drafts = kept.drafts;
     const due = drafts.filter((x) => x.state === 'waiting' && x.due).map((x) => x.due * 1000 - Date.now());
     again(drafts.some((x) => x.state === 'sending') ? 2500 : due.length ? Math.max(1500, Math.min(30000, Math.min(...due) + 1500)) : 60000);

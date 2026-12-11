@@ -1603,6 +1603,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
   .nav-links a .nav-label { font-size: 11px; line-height: 1.2; }
   .nav-links a .icon { width: 22px; height: 22px; }
   .nav-links a .badge { position: absolute; top: 4px; right: 10px; margin: 0; font-size: 0; min-width: 10px; height: 10px; padding: 0; }
+  .nav-links a .nav-dot { position: absolute; top: 6px; right: calc(50% + 8px); margin: 0; }   /* by the icon; Beta has the other corner */
 }
 /* With Calendar in the menu (27 Nov) the narrow menu is a little taller: on a short window its items close up, so
    the whole menu still fits without scrolling. */
@@ -2439,6 +2440,8 @@ html.dialog-open { overflow: hidden; }
   place-items: center; font-size: 11px; font-weight: 700; line-height: 1; white-space: nowrap;
   background: var(--attn, var(--accent)); color: var(--attn-ink, #fff); }
 .nav-links .nb-badge[hidden] { display: none; }
+/* The menu's dots (11 Dec): something waits on that screen. At the row's end; on the narrow menu, by the icon. */
+.nav-links .nav-dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--attn, var(--accent)); }
 
 /* ── Desktop structure (23 Nov) ─────────────────────────────────────────────────────────
    One side-menu width on every screen (it grew with a bold "Notifications" and its count, so the

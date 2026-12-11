@@ -610,6 +610,16 @@ async def handle_needs(request: web.Request) -> web.Response:
     return await _drafts_call(request, "needs", id=request.match_info["id"], needs=b.get("needs"))
 
 
+async def handle_mark_read(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/inbox/{id}/read: mark that conversation read, in your mailbox too (11 Dec). Yours only."""
+    return await _drafts_call(request, "mark_read", id=request.match_info["id"])
+
+
+async def handle_refresh(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/refresh: copy your own mailboxes again now (the Email page's Refresh, 11 Dec)."""
+    return await _drafts_call(request, "refresh")
+
+
 async def handle_conversation(request: web.Request) -> web.Response:
     """GET /api/v2/mail/inbox/{id}: one of your conversations, every email of it, and the draft that answers it."""
     return await _drafts_call(request, "read", id=request.match_info["id"])
@@ -708,6 +718,8 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/mail/inbox/{id}/files/{n}", handle_message_file)
     app.router.add_post("/api/v2/mail/inbox/{id}/pictures", require_csrf(handle_pictures_always))
     app.router.add_post("/api/v2/mail/inbox/{id}/needs", require_csrf(handle_needs))
+    app.router.add_post("/api/v2/mail/inbox/{id}/read", require_csrf(handle_mark_read))
+    app.router.add_post("/api/v2/mail/refresh", require_csrf(handle_refresh))
     app.router.add_get("/api/v2/mail/outbox/{key}", handle_outbox_one)
     app.router.add_put("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_edit))
     app.router.add_delete("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_discard))

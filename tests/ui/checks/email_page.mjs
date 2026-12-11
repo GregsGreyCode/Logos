@@ -1,6 +1,6 @@
 // Email (9 Dec, Beta): a mail page. Conversations in a list (Needs you, Inbox), the one picked beside it (a second
 // screen on a phone): every email of it as it reads, and under it the draft that answers it, to change and send
-// there; or a way to ask your agent for one. Ticked drafts are sent together; one to a new address is kept to open.
+// there; or a way to ask your agent for one. Drafts lists every draft; Refresh; Mark as read (11 Dec: no ticks to send).
 // A made-up mail service: nothing here sends anything.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -30,9 +30,12 @@ for (const [label, opts] of sizes) {
                    { id: 'b', date: '2026-12-08T18:00:00Z', mine: false, from: 'Sam Carter', address: 'sam@example.org', to: 'alex@gmail.example', cc: '', text: 'We thought the new place by the river: https://example.org/menu.\n\nSam', whole: 'We thought the new place by the river: https://example.org/menu.\n\nSam\n\nOn Monday Alex wrote:\n> Where were you thinking?', attachments: 'menu.pdf' }],
               m3: [{ id: 'd', date: '2026-12-07T09:00:00Z', mine: false, from: 'Parcel Service', address: 'post@parcel.example', to: 'alex@gmail.example', cc: '', text: 'Expected Thursday.', attachments: '' }],
               m2: [{ id: 'c', date: '2026-12-08T12:00:00Z', mine: false, from: 'Robin', address: 'robin@example.org', to: 'alex@gmail.example', cc: '', text: 'Could you leave the keys with me?\n\n' + 'A long paragraph about the weekend. '.repeat(120), attachments: '' }] };
-  const sends = [], wrote = [], edits = []; let empty = false;
+  const sends = [], wrote = [], edits = [], marked = []; let empty = false, refreshed = 0;
   await page.route('**/api/v2/mail**', async (route) => {
     const r = route.request(), u = new URL(r.url());
+    if (u.pathname.endsWith('/mail/refresh')) { refreshed += 1; return route.fulfill({ json: { ok: true, refreshed: 1, failed: [] } }); }
+    const rd = u.pathname.match(/\/mail\/inbox\/(.+)\/read$/);
+    if (rd) { const id = decodeURIComponent(rd[1]); marked.push(id); C.find((c) => c.id === id).unread = false; return route.fulfill({ json: { ok: true, read: 1 } }); }
     if (u.pathname.endsWith('/mail/search')) return route.fulfill({ json: { conversations: /keys/i.test(u.searchParams.get('q')) ? [{ ...C[1], suggestion: 'no', unread: false }] : [] } });
     if (u.pathname.endsWith('/mail/inbox') && empty) return route.fulfill({ json: { mailboxes: 1, conversations: [C[3]] } });
     if (u.pathname.endsWith('/mail/inbox')) return route.fulfill({ json: { mailboxes: 1, conversations: C.map((c) => ({ ...c, draft: c.draft && ['saved', 'waiting'].includes(D[c.draft].state) ? c.draft : '' })) } });
@@ -62,6 +65,9 @@ for (const [label, opts] of sizes) {
   await page.goto(`${BASE}/#/email`); await page.waitForSelector('.email-page .em-item');
   ok(await page.locator('.em-item').count() === 4 && await page.locator('.em-tab[aria-selected="true"] .em-count').textContent() === '4', `${label}: Needs you: three drafts and one email to answer, counted`);
   ok(!phone ? await page.locator('.email-page h1 .beta-tag').isVisible() : true, `${label}: marked Beta`);
+  // The menu's dot (11 Dec): Email has one while something there needs you; Notifications keeps its number.
+  if (!phone) { await page.waitForSelector('.nav-links a[data-view="email"] .nav-dot');
+    ok(await page.locator('.nav-links a[data-view="noticeboard"] .nav-dot').count() === 0 && await page.locator('.nav-links a[data-view="lists"] .nav-dot').count() === 0, `${label}: the menu has a dot on Email, none where nothing waits`); }
   const first = page.locator('.em-item').first();
   ok(/Sam Carter/.test(await first.textContent()) && /We thought the new place/.test(await first.textContent()) && /Draft ready/.test(await first.textContent()), `${label}: a row says who, the subject, how it starts and that a draft is ready`);
   ok(/New email ready/.test(await page.locator('[data-draft="k2"]').textContent()) && /May need a reply/.test(await page.locator('[data-item="c/aaaa0001:m2"]').textContent()), `${label}: a new email and a "may need a reply" say so`);
@@ -88,15 +94,43 @@ for (const [label, opts] of sizes) {
   await page.waitForFunction(() => document.querySelectorAll('.em-item').length === 4 && /Parcel Service/.test(document.querySelector('.em-list').textContent));
   ok(true, `${label}: Inbox lists every recent conversation`);
   await press(page.locator('.em-tab[data-tab="needs"]'));
-  // Several at once.
-  ok(await page.locator('.em-send').isDisabled(), `${label}: Send waits for a tick`);
-  await press(page.locator('.em-all-box'));
-  await page.waitForFunction(() => /Send 3/.test(document.querySelector('.em-send').textContent));
-  await press(page.locator('.em-send'));
-  await page.waitForSelector('[data-draft="k1"][data-state="waiting"]');
-  ok(sends.length === 3 && await page.locator('.em-item[data-state="waiting"]').count() === 2 && /Sending at/.test(await page.locator('[data-draft="k1"]').textContent()), `${label}: the ticked ones are sent, each waiting`);
-  ok(await page.locator('[data-draft="k2"][data-state="saved"]').count() === 1 && /2 on their way\. 1 not sent: open it \(a new address to check\)/.test(await page.locator('.em-said').textContent()),
-    `${label}: the one to a new address is kept to open (${await page.locator('.em-said').textContent()})`);
+  // 11 Dec: nothing is sent from the list (no mailbox sends from Logos): no ticks, no "Send ticked".
+  ok(await page.locator('.em-pick, .em-send, .em-all-box').count() === 0, `${label}: no ticks and no Send in the list`);
+  // Drafts: every draft that waits, in one place.
+  await press(page.locator('.em-tab[data-tab="drafts"]'));
+  await page.waitForFunction(() => document.querySelectorAll('.em-item').length === 3 && document.querySelectorAll('.em-item[data-draft]').length === 3);
+  ok(await page.locator('.em-tab[data-tab="drafts"] .em-count').textContent() === '3', `${label}: Drafts lists the three drafts, counted`);
+  await press(page.locator('.em-tab[data-tab="needs"]'));
+  // Refresh: the mailboxes are copied again now, then the list is read again.
+  const before = refreshed;
+  await press(page.locator('.em-refresh'));
+  await page.waitForFunction(() => !document.querySelector('.em-refresh').disabled);
+  ok(refreshed === before + 1 && await page.locator('.em-item').count() === 4, `${label}: Refresh asks for the mailboxes again`);
+  // Mark as read: there on an unread conversation, gone once pressed, and the list's dot with it.
+  await press(page.locator('[data-item="c/aaaa0001:m2"] .em-open'));
+  await page.waitForSelector('.em-head .em-mark-read');
+  await press(page.locator('.em-head .em-mark-read'));
+  await page.waitForFunction(() => !document.querySelector('.em-mark-read'));
+  if (phone) { await press(page.locator('.em-back')); await page.waitForSelector('.em-item'); }
+  ok(marked.join() === 'aaaa0001:m2' && await page.locator('.em-item.unread').count() === 0, `${label}: Mark as read marks it (${marked.join()}) and its dot goes`);
+  // The draft under its conversation: To, then Subject, then the text; Cc behind its button; no "Replying to".
+  await press(page.locator('[data-draft="k1"] .em-open'));
+  await page.waitForSelector('.em-reply #mail-draft-text');
+  const order = await page.evaluate(() => ['#mail-draft-to', '#mail-draft-subject', '#mail-draft-text'].map((q) => document.querySelector(q).getBoundingClientRect().top));
+  ok(order[0] < order[1] && order[1] < order[2], `${label}: To, Subject, then the text (${order.map(Math.round).join(', ')})`);
+  ok(await page.locator('.mail-draft-cc').isHidden() && await page.locator('.mail-draft-re').count() === 0 && !/Replying to/.test(await page.locator('.em-reply').innerText()), `${label}: Cc is hidden and "Replying to" is gone`);
+  const toBox = await page.locator('#mail-draft-to').boundingBox(), ccBox = await page.locator('.mail-draft-cc-btn').boundingBox();
+  ok(ccBox.x >= toBox.x + toBox.width - 1 && Math.abs((ccBox.y + ccBox.height / 2) - (toBox.y + toBox.height / 2)) < 12, `${label}: the Cc button is to the right of To`);
+  await press(page.locator('.mail-draft-cc-btn'));
+  const ccTop = await page.evaluate(() => document.querySelector('#mail-draft-cc').getBoundingClientRect().top);
+  const tops = await page.evaluate(() => ['#mail-draft-to', '#mail-draft-subject'].map((q) => document.querySelector(q).getBoundingClientRect().top));
+  ok(await page.locator('.mail-draft-cc').isVisible() && await page.locator('.mail-draft-cc-btn').count() === 0 && tops[0] < ccTop && ccTop < tops[1], `${label}: pressed, the Cc line comes under To`);
+  await page.screenshot({ path: `${process.env.OUT || '/tmp'}/email-draft-${label}.png` });
+  // Send, from the draft (this made-up mailbox can still send from Logos): it waits, with Undo.
+  await press(page.locator('.em-reply .mail-draft-send'));
+  await page.waitForFunction(() => document.querySelector('.em-reply .mail-draft-undo'));
+  ok(sends.join() === 'k1' && D.k1.state === 'waiting', `${label}: Send from the draft: it waits`);
+  if (phone) { await press(page.locator('.em-back')); await page.waitForSelector('[data-draft="k1"][data-state="waiting"]'); }
   // A waiting one, opened: Undo is there.
   await press(page.locator('[data-draft="k1"] .em-open'));
   await page.waitForSelector('.em-reply .mail-draft-undo');

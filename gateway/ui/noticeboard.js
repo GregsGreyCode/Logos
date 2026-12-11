@@ -15,6 +15,17 @@ export function outcome(m) {
   return [`${m.status === 'accepted' ? 'Accepted' : 'Declined'}${text}`, m.status === 'accepted' ? 'good' : 'plain'];
 }
 
+// The menu's dots (11 Dec): a small dot on each screen in the side menu where something waits for you (`screens`: their
+// names, as in the links' data-view). Notifications keeps its number. Under More, the More button shows one too (CSS).
+export function setDots(screens) {
+  const want = new Set(screens || []);
+  for (const a of document.querySelectorAll('.nav-links a[data-view]')) {
+    const has = a.querySelector('.nav-dot'), on = want.has(a.dataset.view) && a.dataset.view !== 'noticeboard';
+    if (on && !has) a.append(Object.assign(document.createElement('span'), { className: 'nav-dot', role: 'img', ariaLabel: 'Something to look at', title: 'Something to look at' }));
+    if (!on && has) has.remove();
+  }
+}
+
 export function setBadge(n) {
   // What waits on you plus your agents' messages you have not read (notify.js countNew): the number alone, in the side menu
   // as in the tab bar (23 Nov: "1 new" wrapped into a lump on the desktop). New updates (brain changes and the like)

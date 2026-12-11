@@ -14,7 +14,7 @@ import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
 import * as setupTour from './setup-tour.js';
 import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
-import { noticeboardView, setBadge } from './noticeboard.js';
+import { noticeboardView, setBadge, setDots } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
 import { h, api, getJSON, ask, loginPath, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, can, roleWord, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause, calendarApp } from './util.js';
 import { adopt } from './appearance.js';
@@ -538,7 +538,12 @@ for (const el of document.querySelectorAll('.avatar')) el.textContent = (shown |
 for (const b of [acctBtn, acctDesk]) { b.setAttribute('aria-label', `Your account (${shown})`); b.title = `Your account (${shown})`; }
 // Keep the "waiting on you" count in the menu current on every screen.
 // The bell's number: what waits on you plus what is new (notify.js).
-const badge = () => import('./notify.js').then((n) => n.countNew()).then(setBadge).catch(() => {});
+// And the menu's dots (11 Dec): the screens where something of that waits, and Email when it has something for you.
+const badge = () => import('./notify.js').then(async (n) => {
+  const [c, mail] = await Promise.all([n.countNew().catch(() => null), n.emailNeeds().catch(() => false)]);
+  if (c) setBadge(c);
+  setDots([...((c && c.screens) || []), ...(mail ? ['email'] : [])]);
+}).catch(() => {});
 badge();
 setInterval(badge, 60000);
 // Something was dealt with (a calendar suggestion added or discarded, a request answered): the number goes down at once,

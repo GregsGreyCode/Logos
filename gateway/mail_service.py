@@ -76,6 +76,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 PROTOCOL_VERSION = "2025-06-18"
 DAYS = 90                         # how much mail is kept
 SYNC_SECONDS = 300
+READ_DAYS = 30                    # how far back the copy follows what was read in the mail app
 BODY_MAX = 20000                  # characters of body text kept per message
 PAGE_TEXT = 20000                 # characters of one email shown on the person's own Email page
 PERSON_PEOPLE = 20                # who an email the person writes or re-addresses on their Email page may go to
@@ -598,6 +599,26 @@ class Outlook:
         if status not in (200, 201):
             raise Refused(f"Outlook did not save the change ({status}).")
 
+    def mark_read(self, row_ids: Iterable[str]) -> None:
+        """11 Dec: its person marked these emails read on their Email page: read in the mailbox too (isRead), and
+        nothing else about them changes."""
+        for rid in row_ids:
+            status, _ = self._write("PATCH", f"{GRAPH}/me/messages/{urllib.parse.quote(str(rid)[2:], safe='')}", {"isRead": True})
+            if status in (401, 403):
+                raise Refused(READ_ONLY)
+            if status not in (200, 404):
+                raise Refused(f"Outlook did not mark it read ({status}).")
+
+    def unread_ids(self, since: datetime) -> Optional[set]:
+        """The ids of the Inbox's unread emails since then (None: could not be asked), so the copy follows what was
+        read in the mail app."""
+        url = (f"{GRAPH}/me/mailFolders/inbox/messages?$select=id&$top=200&$filter="
+               + urllib.parse.quote(f"isRead eq false and receivedDateTime ge {since.strftime('%Y-%m-%dT%H:%M:%SZ')}"))
+        try:
+            return {"o:" + str(m.get("id")) for m in (self.get(url).get("value") or []) if m.get("id")}
+        except Exception:
+            return None
+
     def discard_draft(self, ref: str) -> None:
         status, _ = self._write("DELETE", self._draft_url(ref), None)
         if status in (401, 403):
@@ -978,6 +999,33 @@ class Gmail:
                 raise Refused("Gmail did not save the change.")
             self._remove(imap, uid)
         self._session(work)
+
+    def mark_read(self, row_ids: Iterable[str]) -> None:
+        """11 Dec: its person marked these emails read on their Email page: read in the mailbox too (the \\Seen flag
+        on those Inbox emails), and nothing else about them changes."""
+        uids = [str(r).split(":", 2)[2] for r in row_ids if str(r).startswith("g:inbox:") and str(r).split(":", 2)[2].isdigit()]
+        if not uids:
+            return
+        def work(imap) -> None:
+            imap.select("INBOX")
+            status, _ = imap.uid("STORE", ",".join(uids), "+FLAGS", "(\\Seen)")
+            if status != "OK":
+                raise Refused("Gmail did not mark it read.")
+        self._session(work)
+
+    def unread_ids(self, since: datetime) -> Optional[set]:
+        """The ids of the Inbox's unread emails since then (None: could not be asked), so the copy follows what was
+        read in the mail app."""
+        def work(imap) -> Optional[set]:
+            imap.select("INBOX", readonly=True)
+            status, data = imap.uid("SEARCH", None, "UNSEEN", "SINCE", since.strftime("%d-%b-%Y"))
+            if status != "OK":
+                return None
+            return {f"g:inbox:{u.decode()}" for u in ((data or [b""])[0] or b"").split()}
+        try:
+            return self._session(work)
+        except Exception:
+            return None
 
     def discard_draft(self, ref: str) -> None:
         def work(imap) -> None:
@@ -1367,6 +1415,7 @@ class Service:
         self.people = {str(p): str(t) for p, t in (people or {}).items() if p and t and len(str(t)) >= 32}
         self.later = later or self._timer
         self.send_lock = threading.Lock()
+        self.sync_lock = threading.Lock()              # the timed refresh and a person's own Refresh, one at a time
         # The household agent never reads email: an entry marked as it (a hand-made config) gets no token.
         self.agents = {n: a for n, a in agents.items() if a.get("role") != "household"}
         for n in sorted(set(agents) - set(self.agents)):
@@ -1536,8 +1585,66 @@ class Service:
         self.store.put(rows)
         n = len(rows) + self._backfill(bid, box, exclude)
         self.store.prune(bid)
+        self._follow_read(bid, box)
         self.meta(bid, "synced", iso(now()))
         return n
+
+    def _follow_read(self, bid: str, box: dict) -> None:
+        """11 Dec: an email already copied kept the read or unread it had when copied, so one read in the mail app
+        stayed unread here. The Inbox's unread emails of the last weeks are asked for, and the copy follows."""
+        ask = getattr(box["client"], "unread_ids", None)
+        since = now() - timedelta(days=READ_DAYS)
+        unread = ask(since) if ask else None
+        if unread is None:
+            return
+        rows = self.store.query("SELECT id, unread FROM messages WHERE box = ? AND folder = 'inbox' AND date >= ?",
+                                (bid, iso(since + timedelta(days=1))))
+        for r in rows:
+            if bool(r["unread"]) != (r["id"] in unread):
+                self.store.execute("UPDATE messages SET unread = ? WHERE box = ? AND id = ?",
+                                   (1 if r["id"] in unread else 0, bid, r["id"]))
+
+    def _sync_one(self, bid: str) -> bool:
+        with self.sync_lock:
+            try:
+                n = self.sync(bid)
+                self.log(f"sync {bid}: {n} messages")
+                self.meta(bid, "error", "")
+                return True
+            except Exception as e:
+                self.meta(bid, "error", str(e)[:200])
+                self.log(f"sync {bid} FAILED: {type(e).__name__}: {e}")
+                return False
+
+    def refresh(self, person: str) -> dict:
+        """11 Dec, the Email page's Refresh: the person's own mailboxes are copied again now, not at the next turn."""
+        boxes = self.boxes_of(person)
+        failed = [self.address(b) for b in boxes if not self._sync_one(b)]
+        self.log(f"person:{person} refresh: {len(boxes) - len(failed)} of {len(boxes)}")
+        return {"ok": not failed, "refreshed": len(boxes) - len(failed), "failed": failed}
+
+    def read_set(self, person: str, message_id: Any) -> dict:
+        """11 Dec: the person marks a conversation read on their Email page. Its unread Inbox emails are marked read in
+        the mailbox itself (so the mail app agrees), then in the copy. Only ever from their own screen: no agent
+        tool does this."""
+        bid, _, rest = str(message_id or "").strip().partition(":")
+        found = self.store.query("SELECT * FROM messages WHERE box = ? AND id = ?", (bid, rest)) \
+            if bid in self.boxes_of(person) and rest else []
+        if not found:
+            raise Refused("That email is not one of yours.")
+        r = found[0]
+        rows = self.store.query("SELECT id FROM messages WHERE box = ? AND thread = ? AND folder = 'inbox' AND unread = 1",
+                                (bid, r["thread"])) if r["thread"] else []
+        ids = sorted({x["id"] for x in rows} | ({r["id"]} if r["unread"] and r["folder"] == "inbox" else set()))
+        if ids:
+            client = self.mailboxes[bid]["client"]
+            if not hasattr(client, "mark_read"):
+                raise Refused("This kind of mailbox cannot be changed from Logos.")
+            client.mark_read(ids)
+            for i in ids:
+                self.store.execute("UPDATE messages SET unread = 0 WHERE box = ? AND id = ?", (bid, i))
+        self.log(f"person:{person} marked read: {len(ids)}")
+        return {"ok": True, "read": len(ids)}
 
     @staticmethod
     def _keep(person: str, bid: str, folder: str, got: List[dict], exclude: List[str], rows: List[dict]) -> None:
@@ -1574,14 +1681,8 @@ class Service:
 
     def sync_forever(self, sleep=time.sleep) -> None:
         while True:
-            for bid in self.mailboxes:
-                try:
-                    n = self.sync(bid)
-                    self.log(f"sync {bid}: {n} messages")
-                    self.meta(bid, "error", "")
-                except Exception as e:
-                    self.meta(bid, "error", str(e)[:200])
-                    self.log(f"sync {bid} FAILED: {type(e).__name__}: {e}")
+            for bid in list(self.mailboxes):
+                self._sync_one(bid)
             sleep(SYNC_SECONDS)
 
     # tools
@@ -2709,6 +2810,8 @@ def make_handler(svc: Service):
                                                     req.get("to"), req.get("cc")),
                      "search": lambda: svc.search(person, req.get("q")),
                      "needs": lambda: svc.needs_set(person, req.get("id"), req.get("needs")),
+                     "mark_read": lambda: svc.read_set(person, req.get("id")),
+                     "refresh": lambda: svc.refresh(person),
                      "write": lambda: svc.draft_write(person, req.get("id"), req.get("text"), req.get("subject"),
                                                       req.get("to"), req.get("cc"), req.get("inbox"), req.get("reply_all")),
                      "discard": lambda: svc.draft_discard(person, key),

@@ -257,15 +257,22 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
       show(x ? '' : 'Logos could not tell whether it was sent: look in your Sent folder.');
     }
 
+    // 11 Dec: To, then Subject, then the text. Cc waits behind its button beside To (its line comes under To when
+    // pressed, and is there from the start when the draft has someone in it). Under its conversation on the Email
+    // page (`inline`) "Replying to …" went: it said what stands just above. The sheet, opened away from the
+    // conversation (the chat's Open draft, a notification), keeps it: there it is the only word of what is answered.
+    const ccRow = h('div', { class: 'mail-draft-who mail-draft-cc', hidden: (v.cc || []).length ? null : '' }, h('label', { class: 'when', for: 'mail-draft-cc' }, 'Cc'), ccIn);
+    const ccBtn = (v.cc || []).length ? null : h('button', { type: 'button', class: 'btn quiet small mail-draft-cc-btn', 'aria-expanded': 'false', 'aria-controls': 'mail-draft-cc',
+      onclick: () => { ccRow.hidden = false; ccBtn.closest('.mail-draft-who').classList.remove('with-cc-btn'); ccBtn.remove(); ccIn.focus(); } }, 'Cc');
     body.replaceChildren(...[
       line('From', v.inbox, 'mail-draft-from'),
-      h('div', { class: 'mail-draft-who mail-draft-to' }, h('label', { class: 'when', for: 'mail-draft-to' }, 'To'), toIn),
-      h('div', { class: 'mail-draft-who mail-draft-cc' }, h('label', { class: 'when', for: 'mail-draft-cc' }, 'Cc'), ccIn),
+      h('div', { class: `mail-draft-who mail-draft-to${ccBtn ? ' with-cc-btn' : ''}` }, h('label', { class: 'when', for: 'mail-draft-to' }, 'To'), toIn, ccBtn),
+      ccRow,
       line('Bcc', (v.bcc || []).join(', '), 'mail-draft-bcc'),
-      v.replying_to ? line('Replying to', `${v.replying_to.from || v.replying_to.address}: ${v.replying_to.subject || '(no subject)'}${saved(v.replying_to.date) ? `, ${saved(v.replying_to.date)}` : ''}`, 'mail-draft-re') : null,
+      !inline && v.replying_to ? line('Replying to', `${v.replying_to.from || v.replying_to.address}: ${v.replying_to.subject || '(no subject)'}${saved(v.replying_to.date) ? `, ${saved(v.replying_to.date)}` : ''}`, 'mail-draft-re') : null,
       outside,
-      h('label', { class: 'mail-draft-label', for: 'mail-draft-subject' }, 'Subject'), subject,
-      h('label', { class: 'mail-draft-label', for: 'mail-draft-text' }, v.new_email ? 'Your email' : 'Your reply'), text,
+      h('div', { class: 'mail-draft-who mail-draft-subject' }, h('label', { class: 'when', for: 'mail-draft-subject' }, 'Subject'), subject),
+      h('label', { class: 'mail-draft-label visually-hidden', for: 'mail-draft-text' }, v.new_email ? 'Your email' : 'Your reply'), text,
       reconnectNote, msg, actions].filter(Boolean));
     if (v.state === 'waiting') waiting(Number(v.undo_s) || 0);
     else if (v.state === 'sending') { busy(true); msg.textContent = 'Sending…'; settle(); }

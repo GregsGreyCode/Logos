@@ -35,8 +35,9 @@ const box = (sel) => page.locator(sel).first().evaluate((e) => { const r = e.get
 
 // ── the list ──
 await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-item'); await page.waitForTimeout(500);
-const s = await box('.em-search-in'), n = await box('.em-new'), g = await box('.em-search .em-settings');
-ok(n.w <= 46 && g.w <= 46 && s.w >= W - 150 && await page.locator('.em-new-word').isHidden(), `the list: the search has the row; New email and the settings are two icons (${Math.round(s.w)} px of ${W})`);
+const s = await box('.em-search-in'), n = await box('.em-new'), g = await box('.em-search .em-settings'), rf = await box('.em-search .em-refresh');
+// 11 Dec: Refresh is a third icon beside it, so the search has a little less of the row.
+ok(n.w <= 46 && g.w <= 46 && rf.w <= 46 && s.w >= W - 200 && await page.locator('.em-new-word').isHidden(), `the list: the search has the row; New email, Refresh and the settings are three icons (${Math.round(s.w)} px of ${W})`);
 ok(await page.locator('.em-new').getAttribute('aria-label') === 'New email' && await page.locator('.em-search .em-settings').getAttribute('href') === '#/settings/email'
   && !/Inboxes and settings/.test(await page.locator('.em-side').innerText()), 'both are named for a screen reader, and no link stands under the list');
 ok(await page.locator('.em-item .em-dismiss').count() === 1 && (await box('.em-item .em-dismiss')).w >= 44, 'an email that may need a reply has Dismiss at its end, big enough for a thumb');
