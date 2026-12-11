@@ -715,7 +715,7 @@ def test_the_link_gives_the_line_for_the_system_chosen_and_remembers_it(tmp_path
             r = await (await c.post("/api/v2/models/pc/link", json={"url": url, "os": "windows", "first": True}, headers=h)).json()
             assert r["first"] == {"state": "waiting", "id": None, "wanted": True} and r["downloads"] == []
             want = await (await c.post(model_pc.SYNC_PATH, json={"watcher": "8", "hardware": card(8, 16)}, headers={"Authorization": f"Bearer {r['token']}"})).json()
-            assert [d["file"] for d in want["downloads"]][0] == "Qwen3.5-4B-Q6_K.gguf"
+            assert [d["file"] for d in want["downloads"]][0] == "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf"   # 12 Dec: with its experts in memory
     asyncio.run(flow())
 
 
@@ -927,9 +927,13 @@ def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
         if c["tier"] == 0:                                                            # no graphics card: 16 GB of memory holds it
             assert model_fit.rate(size, picture, s["window"], card(0, 16), kv=c["kv"])["code"] == "cpu", mid
         else:
-            fit = model_fit.rate(size, picture, s["window"], card(c["tier"]), kv=c["kv"])
+            # A card of that size holds it whole; one marked ``partly`` (a mixture of experts) is over the card and
+            # is rated as running well there with its experts in memory (12 Dec), on a PC with 64 GB of it.
+            fit = model_fit.rate(size, picture, s["window"], card(c["tier"]), kv=c["kv"], experts=s["n_cpu_moe"] is not None)
             assert fit["code"] == ("split" if c.get("partly") else "gpu"), (mid, fit)
+            assert bool(fit.get("well")) == bool(c.get("partly")), (mid, fit)
         assert (s["n_cpu_moe"] is None) == bool(c.get("layers")), mid                 # dense: layers known; experts: their own split
+        assert bool(c.get("partly")) <= (s["n_cpu_moe"] is not None), mid             # only a mixture of experts is meant to run partly
         for part in ("model", "mmproj"):
             if c.get(part):
                 assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.gguf", model_pc._saved(c[part])), mid
@@ -943,20 +947,30 @@ def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
 
 
 @pytest.mark.parametrize("hw, first, last_fit", [
-    (card(8, 16), ["qwen/qwen3.5-4b-q6", "qwen/qwen3.5-4b"], "large"),
-    (card(12, 32), ["qwen/qwen3.5-9b", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-4b"], "large"),
-    (card(16, 64), ["qwen/qwen3.5-9b-q6", "qwen/qwen3.5-9b"], "split"),
-    (card(24, 64), ["qwen/qwen3.8-27b", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6"], "split"),
+    # 12 Dec: a mixture of experts the card and the memory hold between them is with what fits the card, by size.
+    (card(8, 16), ["qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-4b", "qwen/qwen3.5-9b"], "large"),
+    (card(12, 32), ["qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-4b", "qwen/qwen3.5-9b-q6"], "large"),
+    (card(16, 16), ["qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6", "qwen/qwen3.5-9b"], "large"),
+    (card(16, 32), ["qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6", "qwen/qwen3.5-9b"], "split"),
+    (card(16, 64), ["qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6", "qwen/qwen3.5-9b"], "split"),
+    (card(20, 32), ["qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6"], "split"),
+    (card(24, 64), ["qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.8-27b", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6"], "gpu"),
+    (card(48, 64), ["qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.8-27b"], "gpu"),
     (card(0, 16), ["qwen/qwen3.5-4b", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-9b"], "large"),
+    (card(0, 64), ["qwen/qwen3.5-4b", "qwen/qwen3.5-4b-q6", "qwen/qwen3.5-9b"], "cpu"),       # no card: nothing is marked, the smallest first
 ])
 def test_the_shelf_puts_what_fits_this_pc_first_and_what_does_not_last(hw, first, last_fit):
     from gateway import model_fit
     rows = model_pc.shelf({}, {"hardware": hw})
     assert [r["id"] for r in rows[:len(first)]] == first
-    ranks = [model_fit.rank(r["fit"]) for r in rows]
+    good = lambda r: r["fit"]["code"] == "gpu" or bool(r["fit"].get("well"))        # whole on the card, or its experts in memory
+    ranks = [0 if good(r) else model_fit.rank(r["fit"]) for r in rows]
     assert ranks == sorted(ranks) and rows[-1]["fit"]["code"] == last_fit           # best first, worst last
-    on_card = [r for r in rows if r["fit"]["code"] == "gpu"]
+    on_card = [r for r in rows if good(r)]
     assert [r["fit"]["needed"] for r in on_card] == sorted((r["fit"]["needed"] for r in on_card), reverse=True)   # the largest that fits first
+    for r in rows:                                                                  # a mixture of experts, when split: those and no other
+        assert bool(r["fit"].get("well")) == (r["fit"]["code"] == "split" and model_pc.CATALOGUE[r["id"]]["settings"]["n_cpu_moe"] is not None), r
+        assert r["fit"]["words"] == ("Fits the card, with experts in memory" if r["fit"].get("well") else model_fit.WORDS[r["fit"]["code"]])
     assert {r["id"] for r in rows} == set(model_pc.CATALOGUE) and all(r["size"] > 0 and r["window"] for r in rows)
     assert all(r["sees_photos"] == ("photos" in r["for"]) for r in rows)
 
@@ -976,7 +990,15 @@ def test_until_the_pc_has_said_what_it_has_the_shelf_keeps_its_order_and_compare
     model_pc.sync({"watcher": "8", "files": [{"path": GGUF, "size": 20 * G}], "hardware": CARD16}, p)
     v = model_pc.view(p)
     assert v["facts"]["a"]["fit"]["code"] == "split" and v["facts"]["a"]["size"] == 20 * G      # the picture file is no longer listed
-    assert v["catalogue"][0]["id"] == "qwen/qwen3.5-9b-q6" and v["catalogue"][0]["fit"]["words"] == "Fits the graphics card"
+    assert "well" not in v["facts"]["a"]["fit"]                                                 # no experts named in its settings: a dense model
+    first = v["catalogue"][0]                                 # 12 Dec: a 35B with its experts in memory, before the 9B whole on the card
+    assert first["id"] == "qwen/qwen4-35b-a3b" and first["fit"]["well"] is True and first["fit"]["words"] == "Fits the card, with experts in memory"
+    whole = next(c for c in v["catalogue"] if c["fit"]["code"] == "gpu")
+    assert whole["id"] == "qwen/qwen3.5-9b-q6" and whole["fit"]["words"] == "Fits the graphics card"
+    # The PC's own model, once its settings keep experts in memory, is rated the same way.
+    model_pc.set_models([{"id": "a", "model": GGUF, "n_cpu_moe": 25}], p)
+    fit = model_pc.view(p)["facts"]["a"]["fit"]
+    assert fit["code"] == "split" and fit["well"] is True and fit["words"] == "Fits the card, with experts in memory"
     model_pc.sync({"watcher": "8", "files": []}, p)
     assert model_pc.view(p)["facts"]["a"] == {"size": None, "fit": {"code": "unknown", "words": "Not known yet"}}
 
@@ -1029,11 +1051,11 @@ def test_a_newly_linked_pc_is_offered_nothing_until_it_has_said_what_it_has(tmp_
     assert model_pc.load(model_pc.seen_path(p))["first_at"] == at                      # counted from its first call
     # It says what it has: the best fit for that card is asked for in the same answer, and only then.
     want = model_pc.sync({"watcher": "8", "hardware": card(16)}, p)
-    assert [d["file"] for d in want["downloads"]][0] == model_pc.CATALOGUE["qwen/qwen3.5-9b-q6"]["model"]["file"]
+    assert [d["file"] for d in want["downloads"]][0] == model_pc.CATALOGUE["qwen/qwen4-35b-a3b"]["model"]["file"]
     v = model_pc.view(p)
-    assert v["first"] is None and [d["id"] for d in v["downloads"]] == ["qwen/qwen3.5-9b-q6"]     # no longer a first run
+    assert v["first"] is None and [d["id"] for d in v["downloads"]] == ["qwen/qwen4-35b-a3b"]     # no longer a first run
     assert "first" not in model_pc.load(p)                                             # asked once
-    model_pc.cancel_download("qwen/qwen3.5-9b-q6", p)
+    model_pc.cancel_download("qwen/qwen4-35b-a3b", p)
     model_pc.sync({"watcher": "8"}, p)
     assert model_pc.view(p)["downloads"] == [] and model_pc.view(p)["first"]["state"] == "ready"   # stopped: offered, not asked for again
 
@@ -1043,7 +1065,7 @@ def test_without_also_download_the_best_fit_is_offered_and_not_asked_for(tmp_pat
     model_pc.new_token(p, "linux")
     want = model_pc.sync({"watcher": "linux.2", "hardware": card(12, 32), "models_dir": "/home/alex/llama/models"}, p)
     assert want["downloads"] == []
-    assert model_pc.view(p)["first"] == {"state": "ready", "id": "qwen/qwen3.5-9b", "wanted": False}
+    assert model_pc.view(p)["first"] == {"state": "ready", "id": "qwen/qwen3.6-35b-a3b-q4", "wanted": False}
     model_pc.ask_download("qwen/qwen3.5-4b", p)                                        # the person chose another
     assert model_pc.view(p)["first"] is None
 
@@ -1067,7 +1089,7 @@ def test_a_pc_that_does_not_say_what_it_has_is_offered_the_smallest_after_the_wa
     assert model_pc.view(p)["first"]["state"] == "fallback"
     # The watcher updated itself and says what it has after all: the best fit is asked for, as was wanted.
     want = model_pc.sync({"watcher": "8", "hardware": card(24)}, p)
-    assert model_pc.view(p)["downloads"][0]["id"] == "qwen/qwen3.8-27b" and len(want["downloads"]) == 2
+    assert model_pc.view(p)["downloads"][0]["id"] == "qwen/qwen4-35b-a3b" and len(want["downloads"]) == 2
     # A report without the figure the answer hangs on (a card whose memory is not known): the smallest, at once.
     q = tmp_path / "q.json"
     model_pc.new_token(q, "windows", True)
@@ -1080,26 +1102,73 @@ def test_a_pc_that_does_not_say_what_it_has_is_offered_the_smallest_after_the_wa
     assert model_pc.view(r)["first"] == {"state": "none", "id": None, "wanted": False}
 
 
-@pytest.mark.parametrize("gb, memory, want, on_card", [
-    (0, 16, "qwen/qwen3.5-4b", False),             # no card: the smallest, on the processor
-    (0, 64, "qwen/qwen3.5-4b", False),             # however much memory: a processor is slow, so still the smallest
-    (8, 16, "qwen/qwen3.5-4b-q6", True),
-    (12, 32, "qwen/qwen3.5-9b", True),
-    (16, 32, "qwen/qwen3.5-9b-q6", True),
-    (24, 64, "qwen/qwen3.8-27b", True),
-    (32, 64, "qwen/qwen3.6-35b-a3b-q4", True),     # a better card: the 35B whole on the card with its full window
-    (48, 64, "qwen/qwen4-35b-a3b", True),          # and the largest file of the shelf, whole on a 48 GB card
+@pytest.mark.parametrize("gb, memory, want, how", [
+    (0, 16, "qwen/qwen3.5-4b", "cpu"),                    # no card: the smallest, on the processor
+    (0, 64, "qwen/qwen3.5-4b", "cpu"),                    # however much memory: a processor is slow, so still the smallest
+    # 12 Dec: a mixture of experts runs well with its experts in memory, so it is not passed over for a small model:
+    # the largest one the card and the memory that can be spared hold between them.
+    (8, 16, "qwen/qwen3.6-35b-a3b-iq3", "experts"),
+    (8, 32, "qwen/qwen3.6-35b-a3b-q4", "experts"),
+    (12, 16, "qwen/qwen3.6-35b-a3b-iq3", "experts"),
+    (12, 32, "qwen/qwen3.6-35b-a3b-q4", "experts"),
+    (12, 64, "qwen/qwen4-35b-a3b", "experts"),
+    (16, 16, "qwen/qwen3.6-35b-a3b-q4", "experts"),
+    (16, 32, "qwen/qwen4-35b-a3b", "experts"),            # four fifths of 32 GB and the card: just
+    (16, 64, "qwen/qwen4-35b-a3b", "experts"),            # the owner's PC: the largest, before the 35B it runs
+    (24, 16, "qwen/qwen3.6-35b-a3b-q4", "experts"),
+    (24, 32, "qwen/qwen4-35b-a3b", "experts"),
+    (24, 64, "qwen/qwen4-35b-a3b", "experts"),
+    (32, 64, "qwen/qwen4-35b-a3b", "experts"),
+    (48, 64, "qwen/qwen4-35b-a3b", "gpu"),                # the largest file of the shelf, whole on a 48 GB card
+    (48, 128, "qwen/qwen4-35b-a3b", "gpu"),
 ])
-def test_the_first_model_is_the_best_fit_for_the_card(tmp_path, gb, memory, want, on_card):
+def test_the_first_model_is_the_best_fit_for_the_card(tmp_path, gb, memory, want, how):
+    from gateway import model_fit
     p = tmp_path / "model-pc.json"
     model_pc.new_token(p, "windows", True)
     model_pc.sync({"watcher": "8", "hardware": card(gb, memory)}, p)
     v = model_pc.view(p)
     assert [d["id"] for d in v["downloads"]] == [want]
     row = next(c for c in v["catalogue"] if c["id"] == want)
-    assert row["fit"]["code"] == ("gpu" if on_card else "cpu")
-    if gb:                                                                              # nothing that fits the card whole is larger
-        assert all(c["fit"]["needed"] <= row["fit"]["needed"] for c in v["catalogue"] if c["fit"]["code"] == "gpu")
+    assert row["fit"]["code"] == ("split" if how == "experts" else how) and bool(row["fit"].get("well")) == (how == "experts")
+    if gb:                                                # nothing that fits the card, whole or with its experts in memory, is larger
+        assert all(c["fit"]["needed"] <= row["fit"]["needed"] for c in v["catalogue"] if c["fit"]["code"] == "gpu" or c["fit"].get("well"))
+    # It is added as it is rated: its experts kept in memory when that is how it fits, none when the card holds it whole.
+    c = model_pc.CATALOGUE[want]
+    added = model_pc.settings_for(c, model_fit.hardware(card(gb, memory)))
+    assert added["n_cpu_moe"] == (None if how == "gpu" else 99 if 0 < gb < 16 else c["settings"]["n_cpu_moe"])   # under 16 GB: all in memory
+    assert (added["n_cpu_moe"] is not None) == (how == "experts")
+
+
+def test_the_owners_pc_rates_the_35b_it_runs_as_fitting_well_and_a_dense_model_split_as_slower(tmp_path):
+    """12 Dec, the owner: his PC runs the 35B mixture of experts (Q4, a 135,168-token window) on a 16 GB card with
+    its experts in its 64 GB of memory. It is rated as fitting well and listed with what fits the card, largest
+    first; a dense model split the same way is not."""
+    from gateway import model_fit
+    words = "Fits the card, with experts in memory"
+    rows = model_pc.shelf({}, {"hardware": CARD16})
+    ids = [r["id"] for r in rows]
+    q4 = next(r for r in rows if r["id"] == "qwen/qwen3.6-35b-a3b-q4")
+    assert q4["window"] == 135168 and q4["fit"]["code"] == "split" and q4["fit"]["well"] is True and q4["fit"]["words"] == words
+    assert model_pc.settings_for(model_pc.CATALOGUE[q4["id"]], model_fit.hardware(CARD16))["n_cpu_moe"] == 25
+    # Before every model the card holds whole, and after the one larger mixture of experts this PC also holds.
+    assert ids[:4] == ["qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b-q4", "qwen/qwen3.6-35b-a3b-iq3", "qwen/qwen3.5-9b-q6"]
+    assert rows[0]["fit"]["well"] is True and rows[3]["fit"]["code"] == "gpu"
+    assert model_fit.first_offer(rows, True, 0) == {"state": "ready", "id": "qwen/qwen4-35b-a3b"}
+    dense = next(r for r in rows if r["id"] == "qwen/qwen3.8-27b")                      # smaller than the Q4, and dense: split, it crawls
+    assert dense["fit"]["code"] == "split" and "well" not in dense["fit"] and dense["fit"]["words"] == "Fits, partly on the processor: slower"
+    assert dense["fit"]["needed"] < q4["fit"]["needed"] and rows[-1] is dense           # after all that fits well
+    # The same card with 16 GB of memory: the largest is too large there, and the Q4 is the first and the one offered.
+    half = model_pc.shelf({}, {"hardware": {**CARD16, "memory": 16 * G}})
+    assert half[0]["id"] == "qwen/qwen3.6-35b-a3b-q4" and half[0]["fit"]["well"] is True and half[-1]["fit"]["code"] == "large"
+    assert model_fit.first_offer(half, True, 0)["id"] == "qwen/qwen3.6-35b-a3b-q4"
+    # A disk with no room for the larger two: the next that fits is offered.
+    full = model_pc.shelf({}, {"hardware": {**CARD16, "disk_free": 20 * G}})
+    assert full[0]["fit"].get("no_room") and full[1]["fit"].get("no_room")
+    assert model_fit.first_offer(full, True, 0)["id"] == "qwen/qwen3.6-35b-a3b-iq3"
+    # A PC that has the model already is offered the next one.
+    have = model_pc.shelf({"models": [{"id": "qwen/qwen4-35b-a3b"}]}, {"hardware": CARD16})
+    assert model_fit.first_offer(have, True, 0)["id"] == "qwen/qwen3.6-35b-a3b-q4"
 
 
 def test_two_cards_are_rated_by_the_larger_one(tmp_path):
@@ -1107,7 +1176,10 @@ def test_two_cards_are_rated_by_the_larger_one(tmp_path):
     model_pc.new_token(p, "windows", True)
     two = {**card(24), "gpus": [{"name": "Example card", "memory": 24 * G}, {"name": "Example card", "memory": 12 * G}]}
     model_pc.sync({"watcher": "8", "hardware": two}, p)
-    assert [d["id"] for d in model_pc.view(p)["downloads"]] == ["qwen/qwen3.8-27b"]
+    assert [d["id"] for d in model_pc.view(p)["downloads"]] == ["qwen/qwen4-35b-a3b"]     # 24 GB and 64 of memory: its experts in memory
+    # Were the two added up (36 GB), the 35B Q4 would count as whole on the card: it does not.
+    q4 = next(c for c in model_pc.view(p)["catalogue"] if c["id"] == "qwen/qwen3.6-35b-a3b-q4")
+    assert q4["fit"]["code"] == "split" and q4["fit"]["well"] is True
 
 
 def test_a_mixture_of_experts_that_fits_the_card_whole_keeps_no_experts_on_the_processor():
@@ -1115,6 +1187,8 @@ def test_a_mixture_of_experts_that_fits_the_card_whole_keeps_no_experts_on_the_p
     assert moe["settings"]["n_cpu_moe"] == 25
     assert model_pc.settings_for(moe, card(24)) == moe["settings"]                      # partly on the processor: its own split
     assert model_pc.settings_for(moe, card(32)) == {**moe["settings"], "n_cpu_moe": None}
+    assert model_pc.settings_for(moe, card(12))["n_cpu_moe"] == 99                      # a smaller card: every expert in memory
+    assert model_pc.settings_for(moe, card(16)) == moe["settings"]
     big = model_pc.CATALOGUE["qwen/qwen4-35b-a3b"]
     assert model_pc.settings_for(big, card(32))["n_cpu_moe"] == 25 and model_pc.settings_for(big, card(48))["n_cpu_moe"] is None
     assert model_pc.settings_for(moe, None) == moe["settings"] and moe["settings"]["n_cpu_moe"] == 25   # not known: as kept

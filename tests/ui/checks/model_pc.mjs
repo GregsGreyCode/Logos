@@ -278,13 +278,15 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
       `${n}: a newly linked PC that has not said what it has: the card waits, and offers no model`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll while it waits`);
     await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-first-waiting-${n}.png` });
-    await reset({ models: [], files: [] });                            // the PC said what it has (a 16 GB card): no reload
-    ok(await page.waitForFunction((sel) => /Model M \(9\.0 GB\) fits this PC best\./.test((document.querySelector(sel) || {}).innerText || ''), `${SEC} .pc-first`, { timeout: 12000 }).then(() => true, () => false),
+    // The PC said what it has (a 16 GB card, 64 GB of memory): no reload. 12 Dec: a mixture of experts that runs with
+    // its experts in memory is the best fit there, before the smaller model the card holds whole.
+    await reset({ models: [], files: [] });
+    ok(await page.waitForFunction((sel) => /Model C \(37\.0 GB\) fits this PC best\./.test((document.querySelector(sel) || {}).innerText || ''), `${SEC} .pc-first`, { timeout: 12000 }).then(() => true, () => false),
       `${n}: once the PC has said, the card offers the model that fits it best, by itself`);
-    ok(await first.getByRole('button', { name: 'Download Model M' }).isVisible() && !/Model C/.test(await first.innerText()), `${n}: with its Download, and not the largest on the list`);
+    ok(await first.getByRole('button', { name: 'Download Model C' }).isVisible() && !/Model XL|Model M|Model S/.test(await first.innerText()), `${n}: with its Download, and not the one too large for it nor a smaller one`);
     await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-first-offer-${n}.png` });
-    await first.getByRole('button', { name: 'Download Model M' }).click(); await page.waitForTimeout(600);
-    ok((await asked()).some((x) => x[0] === 'download' && x[1] === 'example/model-m') && /Model M/.test(await page.locator(`${SEC} .pc-downloads`).innerText()) && await first.count() === 0,
+    await first.getByRole('button', { name: 'Download Model C' }).click(); await page.waitForTimeout(600);
+    ok((await asked()).some((x) => x[0] === 'download' && x[1] === 'example/model-c') && /Model C/.test(await page.locator(`${SEC} .pc-downloads`).innerText()) && await first.count() === 0,
       `${n}: Download asks the PC for it, and the offer gives way to the download`);
     await reset({ models: [], files: [], hardware: null, waited: 200 }); await open();
     ok(/^The PC has not said what it has\. Model S \(5\.0 GB\) is the smallest\./.test((await first.innerText()).trim()) && await first.getByRole('button', { name: 'Download Model S' }).isVisible(),

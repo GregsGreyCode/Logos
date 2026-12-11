@@ -289,6 +289,7 @@ def _model_pc():
 # The models on offer (made up), in the order Logos keeps them: (id, name, file GB, picture GB, window, what for).
 _SHELF = [('example/model-c', 'Model C', 36, 1, 135168, ['everyday']), ('example/model-s', 'Model S', 4, 1, 65536, ['small']),
           ('example/model-m', 'Model M', 8, 1, 65536, ['everyday', 'small']), ('example/model-xl', 'Model XL', 90, 0, 135168, ['everyday'])]
+_SHELF_EXPERTS = {'example/model-c'}     # 12 Dec: the mixtures of experts of the shelf (in the gateway: an entry whose settings have n_cpu_moe)
 import importlib.util as _ilu
 _fs = _ilu.spec_from_file_location('model_fit', os.path.join(REPO, 'gateway/model_fit.py')); FIT = _ilu.module_from_spec(_fs); _fs.loader.exec_module(FIT)
 def _pc_derive(v):
@@ -302,7 +303,7 @@ def _pc_derive(v):
         size, picture = gb * 2**30, pic * 2**30
         rows.append({'id': mid, 'name': name, 'note': 'For a graphics card with 16 GB.', 'size': size + picture, 'have': any(m.get('id') == mid for m in v.get('models') or []),
                      'repo': 'example/' + name.replace(' ', '-') + '-GGUF', 'quant': 'Q4_K_M', 'window': window, 'sees_photos': bool(pic), 'tier': 16,
-                     'for': what + (['photos'] if pic else []), 'fit': FIT.rate(size, picture, window, hw, here=here, download=size + picture)})
+                     'for': what + (['photos'] if pic else []), 'fit': FIT.rate(size, picture, window, hw, here=here, download=size + picture, experts=mid in _SHELF_EXPERTS)})
     if hw is not None:
         order = {r['id']: i for i, r in enumerate(rows)}
         rows.sort(key=lambda r: FIT.sort_key(r['fit'], order[r['id']]))
@@ -313,7 +314,7 @@ def _pc_derive(v):
     for m in v.get('models') or []:
         size, pic = sizes.get(str(m.get('model') or '').lower()), sizes.get(str(m.get('mmproj') or '').lower(), 0)
         v['facts'][m['id']] = {'size': size + pic if size else None,
-                               'fit': FIT.rate(size, pic, m.get('window') or 0, hw, kv_cache=m.get('kv_cache') or 'q8_0') if size else {'code': 'unknown', 'words': FIT.WORDS['unknown']}}
+                               'fit': FIT.rate(size, pic, m.get('window') or 0, hw, kv_cache=m.get('kv_cache') or 'q8_0', experts=m.get('n_cpu_moe') is not None) if size else {'code': 'unknown', 'words': FIT.WORDS['unknown']}}
     return v
 # Download a model › the lists and the search (gateway/model_browse.py), made up; checks/model_find.mjs.
 _FOUND = [{'repo': 'example/Tiny-4B-GGUF', 'downloads': 1234567, 'likes': 10, 'sees_photos': True},

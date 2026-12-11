@@ -41,7 +41,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   let cards = await readAll(mine);
   ok(cards.length === 2 && cards.every((c) => same(c.labels, ORDER)), `${n}: each model on the PC is a card with the same facts in the same order (${cards[0] && cards[0].labels.join(', ')})`);
   const a = cards[0].facts;
-  ok(cards[0].name === 'Model A' && a.Fit === 'Fits, partly on the processor: slower' && a.Size === '23.3 GB' && a.Window === '135k tokens' && a['Sees photos'] === 'Yes',
+  // 12 Dec: its settings keep experts in memory (a mixture of experts), so over the card is how it runs well: said so, in the good tone.
+  ok(a.Fit === 'Fits the card, with experts in memory' && await mine.first().locator('.pc-fit.pc-fit-good').count() === 1 && await mine.first().locator('.pc-fit-mid').count() === 0
+    && await mine.first().getAttribute('data-fit') === 'split', `${n}: a mixture of experts over the card fits with its experts in memory, marked as good (${a.Fit})`);
+  ok(cards[0].name === 'Model A' && a.Size === '23.3 GB' && a.Window === '135k tokens' && a['Sees photos'] === 'Yes',
     `${n}: size, fit, window and photos as figures (${JSON.stringify(a)})`);
   ok(a['Speed here'] === '65 tokens/s' && a['Tests here'] === '91%', `${n}: what this household measured of it: speed and test score`);
   ok(a.Downloads === '—', `${n}: a fact that does not apply keeps its place, as a dash`);
@@ -84,12 +87,13 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const offer = sheet.locator('.pc-pick-out .pc-cards > .pc-card');
   await page.waitForTimeout(400);                                   // the downloads counts arrive
   cards = await readAll(offer);
-  ok(same(cards.map((c) => c.name), ['Model M', 'Model S', 'Model C', 'Model XL']), `${n}: what fits the graphics card first (the largest first), then partly on the processor, then too large (${cards.map((c) => c.name).join(', ')})`);
-  ok(same(cards.map((c) => c.facts.Fit), ['Fits the graphics card', 'Fits the graphics card', 'Fits, partly on the processor: slower', 'Too large']), `${n}: each says how it fits this PC`);
+  ok(same(cards.map((c) => c.name), ['Model C', 'Model M', 'Model S', 'Model XL']), `${n}: what fits the graphics card, whole or with its experts in memory, first (the largest first), then too large (${cards.map((c) => c.name).join(', ')})`);
+  ok(same(cards.map((c) => c.facts.Fit), ['Fits the card, with experts in memory', 'Fits the graphics card', 'Fits the graphics card', 'Too large']), `${n}: each says how it fits this PC`);
+  ok(await offer.nth(0).locator('.pc-fit-good').count() === 1 && await offer.nth(1).locator('.pc-fit-good').count() === 1 && !cards[0].off, `${n}: a mixture of experts with its experts in memory is marked as good, like one whole on the card`);
   ok(cards[3].off && !cards[0].off && await offer.nth(3).locator('.pc-fit-bad').count() === 1, `${n}: the one that is too large is marked and set back`);
   ok(cards.every((c) => same(c.labels, ORDER)), `${n}: the cards on offer have the same facts in the same order as the ones on the PC`);
-  ok(cards[0].facts.Size === '9.0 GB' && cards[0].facts.Window === '66k tokens' && cards[0].facts['Sees photos'] === 'Yes' && cards[3].facts['Sees photos'] === 'No', `${n}: size, window and photos of one on offer`);
-  ok(cards[0].facts.Downloads === '2.1M' && cards[2].facts.Downloads === '52k' && cards[1].facts.Downloads === '—', `${n}: how often each is downloaded, a dash where huggingface.co did not say (${cards.map((c) => c.facts.Downloads).join(', ')})`);
+  ok(cards[1].facts.Size === '9.0 GB' && cards[1].facts.Window === '66k tokens' && cards[1].facts['Sees photos'] === 'Yes' && cards[3].facts['Sees photos'] === 'No', `${n}: size, window and photos of one on offer`);
+  ok(cards[1].facts.Downloads === '2.1M' && cards[0].facts.Downloads === '52k' && cards[2].facts.Downloads === '—', `${n}: how often each is downloaded, a dash where huggingface.co did not say (${cards.map((c) => c.facts.Downloads).join(', ')})`);
   ok(cards[0].facts['Speed here'] === 'Not measured' && cards[0].facts['Tests here'] === 'Not tested', `${n}: one this household never ran says so`);
   ok(await noSideways() && await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${n}: no sideways scroll in the sheet`);
   ok(mob ? await perRow(offer) === 1 : await perRow(offer) >= 2, `${n}: ${mob ? 'one card a row' : 'a grid of cards'} in the sheet (${await perRow(offer)} in the first row)`);
@@ -99,15 +103,15 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const way = async (name) => { await sheet.locator('.pc-ways [role=tab]', { hasText: name }).click(); await page.waitForTimeout(350); };
   const names = async () => (await readAll(offer)).map((c) => c.name);
   await way('Everyday');
-  ok(same(await names(), ['Model M', 'Model C', 'Model XL']) && /More on huggingface\.co/.test(await sheet.innerText()) && /Tiny-4B-GGUF/.test(await sheet.locator('.pc-pick-more').innerText()),
+  ok(same(await names(), ['Model C', 'Model M', 'Model XL']) && /More on huggingface\.co/.test(await sheet.innerText()) && /Tiny-4B-GGUF/.test(await sheet.locator('.pc-pick-more').innerText()),
     `${n}: Everyday: Logos's own for that, in the same order, then huggingface.co's most downloaded`);
   await way('Sees photos');
-  ok(same(await names(), ['Model M', 'Model S', 'Model C']) && !/Small-1B/.test(await sheet.locator('.pc-pick-more').innerText()), `${n}: Sees photos: only those that do`);
+  ok(same(await names(), ['Model C', 'Model M', 'Model S']) && !/Small-1B/.test(await sheet.locator('.pc-pick-more').innerText()), `${n}: Sees photos: only those that do`);
   await way('Small and fast');
   ok(same(await names(), ['Model M', 'Model S']) && /Small-1B-GGUF/.test(await sheet.locator('.pc-pick-more').innerText()), `${n}: Small and fast`);
   await sheet.screenshot({ path: `${OUT}/model-cards-small-${n}.png` });
   await way('Largest that fits');
-  ok(same(await names(), ['Model M', 'Model S']) && await sheet.locator('.pc-pick-more').count() === 0, `${n}: Largest that fits: what fits the card whole, the largest first (${(await names()).join(', ')})`);
+  ok(same(await names(), ['Model C', 'Model M', 'Model S']) && await sheet.locator('.pc-pick-more').count() === 0, `${n}: Largest that fits: what fits the card whole or with its experts in memory, the largest first (${(await names()).join(', ')})`);
   await way('Popular now');
   ok(await offer.count() === 0 && /Rising-12B-GGUF\s*example · 88k downloads/.test(await sheet.locator('.pc-pick-more').innerText()), `${n}: Popular now: huggingface.co's own list`);
 
@@ -141,8 +145,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // A suggested one is asked of the PC from its card.
   await way('Suggested');
-  await offer.first().getByRole('button', { name: 'Download Model M' }).click(); await page.waitForTimeout(400);
-  ok(same((await asked()).at(-1), ['download', 'example/model-m']) && await offer.first().getByRole('button', { name: 'Download Model M' }).innerText() === 'Asked', `${n}: Download on a card asks the PC for it`);
+  await offer.nth(1).getByRole('button', { name: 'Download Model M' }).click(); await page.waitForTimeout(400);
+  ok(same((await asked()).at(-1), ['download', 'example/model-m']) && await offer.nth(1).getByRole('button', { name: 'Download Model M' }).innerText() === 'Asked', `${n}: Download on a card asks the PC for it`);
   await sheet.getByRole('button', { name: 'Done' }).click(); await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(300);
   ok(/Model M/.test(await page.locator(`${SEC} .pc-downloads`).innerText()), `${n}: and the card shows it downloading`);
 

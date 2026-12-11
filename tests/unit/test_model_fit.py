@@ -19,7 +19,9 @@ def test_the_estimate_is_the_files_the_window_and_a_gigabyte():
     assert mf.window_bytes(1000, "q8_0", kv=40_960) == 43_520_000                        # the file's own figure, when Logos has read it
     assert mf.window_bytes(1000, "nonsense") == mf.window_bytes(1000, "q8_0")
     assert mf.needed(10 * G, G, 1000) == 11 * G + 69_632_000 + G
-    assert mf.spare_memory(64 * G) == 48 * G and mf.spare_memory(8 * G) == 4 * G and mf.spare_memory(2 * G) == 0 and mf.spare_memory(None) is None
+    # 12 Dec: a model can have four fifths of the memory (it was three quarters), and never the last 4 GiB.
+    assert mf.spare_memory(64 * G) == 64 * G - 64 * G // 5 and mf.spare_memory(40 * G) == 32 * G and mf.spare_memory(20 * G) == 16 * G
+    assert mf.spare_memory(16 * G) == 12 * G and mf.spare_memory(8 * G) == 4 * G and mf.spare_memory(2 * G) == 0 and mf.spare_memory(None) is None
 
 
 # size GB, picture GB, window, the PC -> code. A window of 135,168 tokens costs 135,168 x 65,536 x 8.5 / 8 = 8.77 GiB;
@@ -31,7 +33,7 @@ CASES = [
     (4, 1, 135168, pc(8, 16), "split"),                # the window is what does not fit: 14.8 needed
     (4, 1, 32768, pc(8, 16), "split"),                 # a smaller window: 8.13 needed, an eighth over the card
     (4, 0.5, 32768, pc(8, 16), "gpu"),                 # and with a smaller picture part it fits: 7.63
-    (20, 1, 135168, pc(16, 64), "split"),              # 30.8 needed; 16 + 48 spare
+    (20, 1, 135168, pc(16, 64), "split"),              # 30.8 needed; 16 + 51 spare
     (20, 1, 135168, pc(16, 16), "large"),              # 16 + 12 spare is not enough
     (20, 1, 135168, pc(24, 16), "split"),              # 24 + 12
     (20, 1, 0, pc(24, 16), "gpu"),
@@ -105,6 +107,73 @@ def test_the_shelf_order_is_best_fit_first():
     assert mf.rank({"code": "nonsense"}) > mf.rank({"code": "large"})
 
 
+# ── a mixture of experts with its experts in memory (12 Dec) ────────────────
+
+EXPERTS = "Fits the card, with experts in memory"
+
+
+def test_a_mixture_of_experts_that_runs_split_is_marked_as_fitting_well():
+    # 20 GiB and a full window: 30.8 needed, on a 16 GB card with 51 GiB of memory to spare.
+    fit = mf.rate(20 * G, G, 135168, pc(16, 64), experts=True)
+    assert fit == {"code": "split", "well": True, "words": EXPERTS, "needed": mf.needed(20 * G, G, 135168)}
+    assert mf.WORDS["experts"] == EXPERTS and "experts" not in mf.ORDER                 # words, not a rating of its own
+    # A dense model split the same way is not: partly on the processor, slower.
+    dense = mf.rate(20 * G, G, 135168, pc(16, 64))
+    assert dense == {"code": "split", "words": "Fits, partly on the processor: slower", "needed": fit["needed"]}
+    assert mf.rate(20 * G, G, 135168, pc(16, 64), experts=False) == dense
+    # However little of it the card holds, and up to the last byte the card and the memory hold between them.
+    assert mf.rate(20 * G, G, 135168, pc(4, 64), experts=True)["well"] is True
+    edge = mf.rate(27 * G, 0, 0, pc(16, 16), experts=True)                              # 28 needed; 16 + 12 to spare
+    assert edge["code"] == "split" and edge["well"] is True
+    over = mf.rate(27 * G + 1, 0, 0, pc(16, 16), experts=True)
+    assert over["code"] == "large" and "well" not in over and over["words"] == "Too large"
+    just = mf.rate(15 * G + 1, 0, 0, pc(16, 64), experts=True)                          # a byte over the card
+    assert just["code"] == "split" and just["well"] is True
+    # The disk is still said: no room for the download.
+    assert mf.rate(20 * G, G, 135168, pc(16, 64, 5), experts=True, download=21 * G) == {**fit, "no_room": True}
+
+
+@pytest.mark.parametrize("size, hw, code", [
+    (15, pc(16, 64), "gpu"),                           # whole on the card: said as that, nothing kept in memory
+    (20, pc(0, 64), "cpu"),                            # no card: on the processor, slow, experts or not
+    (90, pc(16, 64), "large"),
+    (20, pc(16, None), "unknown"),                     # over the card, and the memory was not said
+    (20, pc("?", 64), "unknown"),
+    (20, None, "unknown"),
+])
+def test_only_a_split_mixture_of_experts_is_marked(size, hw, code):
+    fit = mf.rate(size * G, 0, 0, hw, experts=True)
+    assert fit == mf.rate(size * G, 0, 0, hw) and fit["code"] == code and "well" not in fit
+    here = mf.rate(20 * G, 0, 0, None, here=[20 * G], experts=True)                     # compared with what runs: not marked either
+    assert here["code"] == "like" and "well" not in here
+
+
+def test_what_fits_well_is_sorted_with_what_fits_the_card_largest_first():
+    well = lambda gb: {"code": "split", "well": True, "needed": gb * G}
+    fits = {"dense-part-little": {"code": "split", "needed": 18 * G}, "whole-mid": {"code": "gpu", "needed": 13 * G},
+            "experts-big": well(41), "whole-small": {"code": "gpu", "needed": 6 * G}, "experts-small": well(20),
+            "whole-big": {"code": "gpu", "needed": 15 * G}, "dense-part-much": {"code": "split", "needed": 40 * G},
+            "experts-smaller-than-whole": well(14), "too-large": {"code": "large", "needed": 99 * G}}
+    order = sorted(fits, key=lambda k: mf.sort_key(fits[k], list(fits).index(k)))
+    assert order == ["experts-big", "experts-small", "whole-big", "experts-smaller-than-whole", "whole-mid", "whole-small",
+                     "dense-part-little", "dense-part-much", "too-large"]
+    # A dense model split sorts after all of them, though it needs less than the mixture of experts ahead of it.
+    assert mf.sort_key(fits["dense-part-little"]) > mf.sort_key(fits["experts-big"])
+    assert mf.sort_key(well(10), 1) > mf.sort_key({"code": "gpu", "needed": 10 * G}, 0)   # the same size: as declared
+    assert mf.rank(well(10)) == mf.rank({"code": "split"})                              # the rating itself is unchanged
+
+
+def test_the_owners_pc_runs_its_35b_well():
+    """12 Dec: a 16 GB card, 64 GB of memory, the 35B at Q4_K_M (22.1 GB, a 0.9 GB picture part, 40,960 numbers a
+    token) with a 135,168-token window, experts of 25 layers in memory."""
+    hw = mf.hardware({"gpus": [{"name": "Example Graphics 16", "memory": 16 * G - 2 ** 24}], "memory": 64 * G - 2 ** 27, "threads": 24})
+    fit = mf.rate(22_134_528_992, 902_822_624, 135168, hw, kv=40_960, experts=True)
+    assert fit["code"] == "split" and fit["well"] is True and fit["words"] == EXPERTS and 27 * G < fit["needed"] < 29 * G
+    assert mf.rate(22_134_528_992, 902_822_624, 135168, hw, kv=40_960)["words"] == "Fits, partly on the processor: slower"
+    nine = mf.rate(7_458_301_152, 921_705_024, 65536, hw)                               # a 9B whole on the card
+    assert nine["code"] == "gpu" and mf.sort_key(fit) < mf.sort_key(nine)               # no longer passed over for it
+
+
 def files(*rows):
     return [{"file": f"M-{q}.gguf", "quant": q, "size": int(gb * G), "in_parts": parts} for q, gb, parts in rows]
 
@@ -128,6 +197,13 @@ def test_two_or_three_files_of_a_project_are_offered_first(hw, want):
     assert all("IQ2" not in f and "BF16" not in f and "00001" not in f for f in got)      # never the extremes, never one in parts
 
 
+def test_a_found_file_marked_as_fitting_well_is_still_recommended_as_one_that_runs_partly():
+    """Whether a found file is a mixture of experts is not known, so none is rated as one; were one marked, the
+    recommendation reads the rating alone and is as before."""
+    plain = mf.recommend(PROJECT, lambda m: mf.rate(m["size"], 0, 0, pc(2, 32)))
+    assert mf.recommend(PROJECT, lambda m: mf.rate(m["size"], 0, 0, pc(2, 32), experts=True)) == plain
+
+
 # ── the first model of a newly linked PC (11 Dec) ───────────────────────────
 
 def _row(mid, size_gb, code, needed_gb=None, **fit):
@@ -148,6 +224,10 @@ def test_the_first_offer_waits_then_takes_the_best_fit_and_falls_back_to_the_sma
     assert first_offer(rated, True, 0) == {"state": "ready", "id": "mid"}               # the largest that fits the card
     assert first_offer(rated, True, 9999) == {"state": "ready", "id": "mid"}
     assert first_offer([_row("big", 36, "split", 41), _row("mid", 8, "split", 13)], True, 0)["id"] == "mid"   # the least on the processor
+    # 12 Dec: a mixture of experts that runs well split counts with what fits the card, and the largest of them is offered.
+    assert first_offer(rated + [_row("experts", 21, "split", 28, well=True)], True, 0)["id"] == "experts"
+    assert first_offer(rated + [_row("experts", 5, "split", 9, well=True)], True, 0)["id"] == "mid"
+    assert first_offer(rated + [_row("experts", 21, "split", 28, well=True, no_room=True)], True, 0)["id"] == "mid"
     assert first_offer([_row("b", 9, "cpu", 13), _row("a", 3, "cpu", 6)], True, 0)["id"] == "a"   # on a processor, the smallest
     assert first_offer([_row("huge", 90, "large", 99)], True, 0) == {"state": "none", "id": None}
     # A model the PC's disk has no room for is not the one offered; one it has already is not either.

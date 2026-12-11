@@ -98,21 +98,33 @@ one already on the PC, and for a found file that of the first model on the PC (1
 | --- | --- |
 | Fits the graphics card | needed ≤ the memory of the largest card |
 | Fits, partly on the processor: slower | needed ≤ that + the system memory that can be spared |
+| Fits the card, with experts in memory | the same, and the model is a mixture of experts (12 Dec) |
 | Fits on the processor: slow | the PC has no graphics card, and needed ≤ the memory that can be spared |
 | Too large | more than that |
 | Not known yet | the PC has not said what it has, or not the figure the answer hangs on |
 
-The memory that can be spared is the system memory less the larger of 4 GiB and a quarter of it. The card's total
+The memory that can be spared is the system memory less the larger of 4 GiB and a fifth of it (12 Dec, the owner:
+a model can use 75 to 80% of his PC's memory; a quarter was kept back before). The card's total
 memory counts, not what is free now (the model loaded now is what fills it). Two cards are not added up. When the
 free disk space is known and the download plus 2 GiB does not go on it, the rating also says "no room on the
 PC's disk". Until the PC has said what it has, a file is compared with the largest model file the PC runs now,
 as before 11 Dec: "No larger than a model this PC runs now", or "3.0x the largest model this PC runs now: it may
 not fit".
 
+**A mixture of experts** (12 Dec, the owner: his PC runs a 35B one on a 16 GB card, at 24 tokens a second, with
+its experts in its 64 GB of memory). Such a model keeps its experts in system memory and the rest on the card, and
+runs close to its speed on the card alone; a dense model split the same way crawls. So one rated "partly on the
+processor" is said as "Fits the card, with experts in memory", shown in the same tone as what fits the card,
+and counted with what fits the card wherever models are put in order (the fit keeps `code: "split"` and gains
+`well: true`). Logos knows a model is one from its settings: a shelf entry, or a model on the PC, whose
+**Experts kept on the CPU** (`n_cpu_moe`) is set. For a file found by searching it does not know, and rates it as
+a dense model. Nothing more is asked than that the card and the memory that can be spared hold it between them:
+not how much of it the card takes, so on a small card with little memory the rating is generous.
+
 What it is not: a measurement. It does not know how full the card is with other programs, and for a file found
 by searching it does not know the model's real figures. It was checked against one real set-up: a 21 GB
-mixture of experts with a 135,168-token window on a 16 GB card comes out as "partly on the processor", needing
-about 28 GiB, which is how that PC runs it (the experts of 25 of its 40 layers on the processor).
+mixture of experts with a 135,168-token window on a 16 GB card comes out as over the card, needing about 28 GiB,
+which is how that PC runs it (the experts of 25 of its 40 layers in memory).
 
 ### The shelf
 
@@ -127,30 +139,34 @@ of the model file for `kv` and `layers`).
 | 8 GB | Qwen3.5 4B, finer | the same project, Q6_K, 3.5 GB | 32,768 |
 | 12 GB | Qwen3.5 9B | `unsloth/Qwen3.5-9B-GGUF` Q4_K_M, 5.7 GB | 65,536 |
 | 16 GB | Qwen3.5 9B, finer | the same project, Q6_K, 7.5 GB | 65,536 |
-| 16 GB, partly on the processor | Qwen3.6 35B A3B, smaller | `unsloth/Qwen3.6-35B-A3B-GGUF` UD-IQ3_XXS, 13 GB | 135,168 |
+| 16 GB, with experts in memory | Qwen3.6 35B A3B, smaller | `unsloth/Qwen3.6-35B-A3B-GGUF` UD-IQ3_XXS, 13 GB | 135,168 |
 | 24 GB | Qwen3.8 27B | `unsloth/Qwen3.8-27B-GGUF` UD-Q4_K_M, 17 GB | 32,768 |
-| 24 GB, partly on the processor | Qwen3.6 35B A3B | `unsloth/Qwen3.6-35B-A3B-GGUF` UD-Q4_K_M, 22 GB | 135,168 |
-| 24 GB, partly on the processor | Qwen4 35B A3B | `lmstudio-community/Qwen4-35B-A3B-GGUF` Q4_K_M, 36 GB | 135,168 |
+| 24 GB, with experts in memory | Qwen3.6 35B A3B | `unsloth/Qwen3.6-35B-A3B-GGUF` UD-Q4_K_M, 22 GB | 135,168 |
+| 24 GB, with experts in memory | Qwen4 35B A3B | `lmstudio-community/Qwen4-35B-A3B-GGUF` Q4_K_M, 36 GB | 135,168 |
 
 All of one family, because that is the family this project has run and has workarounds for
 (`infra/model-workarounds.yaml`); only Qwen3.6 35B A3B and Qwen4 35B A3B have been run by a household with
 Logos. All see photos (each has a picture part).
 
 **How it is chosen.** With its own window each entry fits a card of its size whole, with the formula above,
-unless it says `partly` (a mixture of experts meant to keep some experts on the processor); the entry for no
-graphics card fits 16 GB of system memory. `tests/unit/test_model_pc.py` checks every entry that way, so one that
-no longer fits its tier fails the tests. The windows are smaller on the smaller cards because the window is what
+unless it says `partly` (a mixture of experts meant to keep experts in system memory, rated as fitting well
+there); the entry for no graphics card fits 16 GB of system memory. `tests/unit/test_model_pc.py` checks every
+entry that way, so one that no longer fits its tier fails the tests. "Meant for" is what the entry was made for,
+not the only PC it is offered to: since 12 Dec a mixture of experts comes first on any PC whose card and memory
+hold it between them (the table under "The first model"). The windows are smaller on the smaller cards because the window is what
 a small card has no room for.
 
-**How it is shown.** `shelf()` rates every entry for this PC and sorts: what fits the graphics card first, the
-largest (so the most able) first; then what runs partly on the processor, the least of it there first; what is
+**How it is shown.** `shelf()` rates every entry for this PC and sorts: what fits the graphics card, and the mixtures of
+experts that run with their experts in memory, first, the largest (so the most able) of them first; then what
+runs partly on the processor, the least of it there first; what is
 too large last, marked. Until the PC has said what it has, the order is the one in the file.
 
 **A dense model on a smaller card.** When a downloaded shelf model is rated "partly on the processor" and is not a
 mixture of experts, it is added with as many of its layers on the card as have room there
 (`settings_for`: `gpu_layers` = layers × the card's room after the window, the picture part and the 1 GiB, over
 the file's size), so it is loaded that way and does not overflow the card. A mixture of experts keeps the
-entry's own `n_cpu_moe`, except on a card that has room for all of it (11 Dec: Qwen3.6 35B A3B on 32 GB, Qwen4
+entry's own `n_cpu_moe` whatever the card (it is not worked out from the card's size, so on a card smaller than
+the one the entry was made for, check **Experts kept on the CPU** after the download), except on a card that has room for all of it (11 Dec: Qwen3.6 35B A3B on 32 GB, Qwen4
 35B A3B on 48 GB), where it is added with none of its experts on the processor; a found file keeps the settings of the first model on the PC: change those by hand.
 
 **To add one:**
@@ -183,9 +199,9 @@ linking Logos does not yet know the machine.
   Meanwhile the view says `first: {state: "waiting"}` and the page "Waiting for the PC to say what it has…". A new
   set-up command forgets what the machine before had, so the wait is for this computer.
 - **Then the best fit.** `model_fit.first_offer`: of the shelf's entries the PC's disk has room for, the first in
-  the shelf's own order for that PC (what fits the card whole, the largest first; else the least on the
-  processor). With the box ticked it is asked for in the answer to the very call that brought the report
-  (`_first_download`); without, the page offers it with a Download button ("Qwen3.5 9B, finer (7.8 GB) fits this
+  the shelf's own order for that PC (what fits the card whole or is a mixture of experts with its experts in
+  memory, the largest first; else the least on the processor). With the box ticked it is asked for in the answer to the very call that brought the report
+  (`_first_download`); without, the page offers it with a Download button ("Qwen3.6 35B A3B (21.5 GB) fits this
   PC best."). The others are under **Download a model**, as before.
 - **A PC that does not say.** 90 seconds (`model_fit.FIRST_WAIT`) after its first call since the link, or at once
   when it reported without the figure the answer hangs on (a card whose memory is not known), the page says "The
@@ -198,21 +214,31 @@ linking Logos does not yet know the machine.
 
 What each PC is offered first, with the shelf as it is (`tests/unit/test_model_pc.py` holds these):
 
-| The PC has | First offer | How it runs |
+| The PC has (card / memory) | First offer | How it runs |
 | --- | --- | --- |
 | no graphics card, 16 GB of memory or more | Qwen3.5 4B | on the processor |
 | no graphics card, 8 GB of memory | none | |
-| 8 GB card | Qwen3.5 4B, finer | whole on the card |
-| 12 GB | Qwen3.5 9B | whole on the card |
-| 16 GB | Qwen3.5 9B, finer | whole on the card |
-| 24 GB | Qwen3.8 27B | whole on the card |
-| 32 GB | Qwen3.6 35B A3B (Q4_K_M) | whole on the card, with its 135,168-token window |
+| 8 GB / 16 GB | Qwen3.6 35B A3B, smaller (IQ3_XXS) | the card, with its experts in memory |
+| 8 GB / 32 GB | Qwen3.6 35B A3B (Q4_K_M) | the card, with its experts in memory |
+| 12 GB / 16 GB | Qwen3.6 35B A3B, smaller (IQ3_XXS) | the card, with its experts in memory |
+| 12 GB / 32 GB | Qwen3.6 35B A3B (Q4_K_M) | the card, with its experts in memory |
+| 12 GB / 64 GB | Qwen4 35B A3B (Q4_K_M) | the card, with its experts in memory |
+| 16 GB / 16 GB | Qwen3.6 35B A3B (Q4_K_M) | the card, with its experts in memory |
+| 16 GB / 32 GB | Qwen4 35B A3B (Q4_K_M) | the card, with its experts in memory (just: 41.1 of 41.6 GiB) |
+| 16 GB / 64 GB | Qwen4 35B A3B (Q4_K_M) | the card, with its experts in memory |
+| 24 GB / 16 GB | Qwen3.6 35B A3B (Q4_K_M) | the card, with its experts in memory |
+| 24 GB / 32 or 64 GB | Qwen4 35B A3B (Q4_K_M) | the card, with its experts in memory |
+| 32 GB / 32 or 64 GB | Qwen4 35B A3B (Q4_K_M) | the card, with its experts in memory |
 | 48 GB | Qwen4 35B A3B (Q4_K_M) | whole on the card, with its 135,168-token window |
 | two cards | as for the larger one | cards are not added up |
 | not said | Qwen3.5 4B, after 90 seconds | |
 
+Before 12 Dec a card was offered the largest model it holds whole (the 4B on 8 GB, the 9B on 12 and 16, the 27B
+on 24), and a mixture of experts only once the card held all of it. Those models are still on the shelf, next in
+the order, for a household that wants the whole model on the card.
+
 The shelf has no entry made for a 32 or 48 GB card: those cards get the two large mixtures of experts, which the
-smaller cards run partly on the processor. A finer file of them (Q6 or Q8), or the 27B with a longer window,
+smaller cards run with their experts in memory. A finer file of them (Q6 or Q8), or the 27B with a longer window,
 would suit such cards better and is not on the shelf yet: add one as below, from huggingface.co's own figures.
 
 ### The sheet
@@ -223,7 +249,8 @@ facts over it. The other ways in need no name either:
 - **Everyday**, **Sees photos**, **Small and fast**: the shelf's entries for that, then "More on huggingface.co",
   its most downloaded projects of that kind (small: up to 9 billion parameters, by the size in the project's
   name);
-- **Largest that fits**: the three largest entries that fit the graphics card whole (or, when none does, partly);
+- **Largest that fits**: the three largest entries that fit the graphics card whole or are mixtures of experts with their
+  experts in memory (or, when there is none, those that run partly on the processor);
 - **Popular now**: huggingface.co's own order of what is rising;
 - **Search**, last: the words typed, searched for among projects with GGUF files.
 
@@ -237,7 +264,8 @@ household. Only the words typed into the search leave the house: no login, no to
 Opening a project lists its files as cards: under **Recommended for this PC** the two or three worth having
 (`model_fit.recommend`: of the files in one piece compressed to between 3 and 8 bits, the largest that fits the
 card, Q4_K_M when it fits, and the next one down; when none fits the card, Q4_K_M and the smallest that run
-partly on the processor; when the PC has not said what it has, Q4_K_M alone), and the rest folded under "All the
+partly on the processor; when the PC has not said what it has, Q4_K_M alone; a found file is never rated as a mixture of
+experts, since Logos does not know that it is one), and the rest folded under "All the
 other files". Download asks the PC for that file and, when the project has one, its picture part. Logos reads the
 sizes from huggingface.co itself, never from the page, and the model is added with the settings of the first
 model on the PC: change them after. A model split over several files is listed and cannot be fetched yet.

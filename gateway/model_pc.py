@@ -70,8 +70,10 @@ _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML c
 # 11 Dec, the shelf (the owner: "how would others with different setups choose correct models"): a few models for
 # each size of graphics card, so a household finds one for the PC it has. Each entry also says:
 #   tier     the graphics memory, in GB, it is meant for (TIERS; 0 = a PC without a graphics card). With its window it
-#            fits a card of that size whole, unless ``partly`` (a mixture of experts meant to run with some of its
-#            experts on the processor). tests/unit/test_model_pc.py checks this with gateway/model_fit.py.
+#            fits a card of that size whole, unless ``partly`` (a mixture of experts meant to run there with experts
+#            kept in system memory: rated as fitting well, 12 Dec). tests/unit/test_model_pc.py checks this with
+#            gateway/model_fit.py. The tier says what the entry was made for, not the only PC it is offered to: since
+#            12 Dec a mixture of experts is listed first on any PC whose card and memory hold it between them.
 #   for      what it is for: "everyday", "small" (small and fast). Seeing photos follows from ``mmproj``.
 #   quant    its compression level, as the file name has it.
 #   kv       numbers kept per token of the window (layers x key/value heads x (key + value length)), read from the
@@ -83,6 +85,9 @@ _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML c
 # Every project, file name and size here was read from huggingface.co (api/models/<project>?blobs=true) on 11 Dec
 # 2026; docs/model-pc.md, "The shelf", says how to add one.
 TIERS = (0, 8, 12, 16, 24)
+# The catalogue's splits of a mixture of experts (n_cpu_moe) were worked out on a 16 GB card. On a smaller one that
+# split would overflow the card, so all the experts are kept in memory there (12 Dec; slower, but it loads).
+MOE_TUNED = 15 * 2**30
 PURPOSES = ("everyday", "photos", "small")
 DOWNLOAD_DIR = "C:\\llama\\models"
 # On Linux the folder is in the home of whoever set the PC up (~/llama/models), which Logos cannot know: the
@@ -812,7 +817,7 @@ def model_facts(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> Dict[str, D
         picture = sizes.get(str(m.get("mmproj") or "").lower()) if m.get("mmproj") else 0
         if size:
             fit = model_fit.rate(size, picture or 0, int(m.get("window") or 0), hw, kv_cache=str(m.get("kv_cache") or "q8_0"),
-                                 kv=(cat.get(str(m.get("id"))) or {}).get("kv"))
+                                 kv=(cat.get(str(m.get("id"))) or {}).get("kv"), experts=m.get("n_cpu_moe") is not None)
         else:
             fit = {"code": "unknown", "words": model_fit.WORDS["unknown"]}
         out[str(m.get("id"))] = {"size": size + (picture or 0) if size else None, "fit": fit}
@@ -832,6 +837,8 @@ def settings_for(c: Mapping[str, Any], hw: Optional[Mapping[str, Any]]) -> Dict[
     if s.get("n_cpu_moe") is not None:
         if fit["code"] == "gpu":
             s["n_cpu_moe"] = None
+        elif (model_fit.card_memory(hw) or MOE_TUNED) < MOE_TUNED:
+            s["n_cpu_moe"] = 99        # a smaller card than the split was worked out on: every expert in memory
         return s
     if layers and fit["code"] == "split":
         room = model_fit.card_memory(hw) - (fit["needed"] - size)
@@ -845,7 +852,8 @@ def shelf_entry(mid: str, c: Mapping[str, Any], conf: Mapping[str, Any], seen: M
     picture = int(c["mmproj"]["size"]) if c.get("mmproj") else 0
     s = c.get("settings") or {}
     fit = model_fit.rate(size, picture, int(s.get("window") or 0), model_fit.hardware(seen.get("hardware")),
-                         kv_cache=str(s.get("kv_cache") or "q8_0"), kv=c.get("kv"), here=_here(conf, seen), download=size + picture)
+                         kv_cache=str(s.get("kv_cache") or "q8_0"), kv=c.get("kv"), here=_here(conf, seen), download=size + picture,
+                         experts=s.get("n_cpu_moe") is not None)
     return {"id": mid, "name": c["name"], "note": c["note"], "size": size + picture,
             "have": any(m.get("id") == mid for m in conf.get("models") or []),
             "repo": c["repo"], "quant": c.get("quant") or "", "window": int(s.get("window") or 0), "sees_photos": bool(picture),
@@ -853,8 +861,9 @@ def shelf_entry(mid: str, c: Mapping[str, Any], conf: Mapping[str, Any], seen: M
 
 
 def shelf(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """Logos's own models on offer. Once the PC has said what it has: what fits its graphics card first (the largest
-    first), then what runs partly on the processor, and what is too large last. Until then, in the order kept here."""
+    """Logos's own models on offer. Once the PC has said what it has: what fits its graphics card, and the mixtures
+    of experts it runs with their experts in memory, first (the largest first), then what runs partly on the
+    processor, and what is too large last. Until then, in the order kept here."""
     rows = [shelf_entry(k, c, conf, seen) for k, c in CATALOGUE.items()]
     if model_fit.hardware(seen.get("hardware")) is None:
         return rows

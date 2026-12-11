@@ -217,7 +217,7 @@ const quiet = (t) => h('span', { class: 'pc-quiet' }, t);
 const FIT_TONE = { gpu: 'good', like: 'good', split: 'mid', cpu: 'mid', larger: 'mid', large: 'bad', unknown: 'none' };
 export function fitOf(fit) {
   const f = fit || { code: 'unknown', words: 'Not known yet' };
-  return { code: f.code, words: f.no_room ? `${f.words} · no room on the PC's disk` : f.words, tone: f.no_room ? 'bad' : (FIT_TONE[f.code] || 'none') };
+  return { code: f.code, words: f.no_room ? `${f.words} · no room on the PC's disk` : f.words, tone: f.no_room ? 'bad' : f.well ? 'good' : (FIT_TONE[f.code] || 'none') };
 }
 
 // What this household measured of each model (the testing ground's nights, the newest that tested it): the share of
@@ -279,7 +279,8 @@ const fits = (c) => ['gpu', 'split', 'cpu', 'like'].includes((c.fit || {}).code)
 export function shelfFor(way, shelf) {
   if (way === 'suggested') return shelf;
   if (way === 'largest') {
-    const whole = shelf.filter((c) => (c.fit || {}).code === 'gpu'), part = shelf.filter((c) => ['split', 'cpu'].includes((c.fit || {}).code));
+    const well = (c) => (c.fit || {}).code === 'gpu' || !!(c.fit || {}).well;      // 12 Dec: with a mixture of experts that runs well split
+    const whole = shelf.filter(well), part = shelf.filter((c) => !well(c) && ['split', 'cpu'].includes((c.fit || {}).code));
     return [...(whole.length ? whole : part)].sort((a, b) => b.size - a.size).slice(0, 3);
   }
   return shelf.filter((c) => (c.for || []).includes(way));

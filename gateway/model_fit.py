@@ -14,12 +14,14 @@ on the PC and no model is loaded to find out: it is sizes, and so an estimate (d
 
     needed <= the largest card's memory                      "Fits the graphics card"
     needed <= that + the system memory that can be spared    "Fits, partly on the processor: slower"
+      and the model is a mixture of experts (12 Dec)         "Fits the card, with experts in memory", and it
+                                                             counts with what fits the card (``rate``)
     no card, needed <= the memory that can be spared         "Fits on the processor: slow"
     more                                                     "Too large"
     the PC has not said what it has                          "Not known yet" (or, when it runs models already,
                                                              how the file compares with the largest of them)
 
-    memory that can be spared = system memory - the larger of 4 GiB and a quarter of it
+    memory that can be spared = system memory - the larger of 4 GiB and a fifth of it (12 Dec; a quarter before)
 
 The first model of a newly linked PC (11 Dec, ``first_offer``): nothing is offered until the PC has said what it has;
 then the entry of the shelf that fits it best; and when it has not said after FIRST_WAIT seconds, the smallest.
@@ -41,6 +43,7 @@ MAX_GPUS = 4
 WORDS = {
     "gpu": "Fits the graphics card",
     "split": "Fits, partly on the processor: slower",
+    "experts": "Fits the card, with experts in memory",
     "cpu": "Fits on the processor: slow",
     "large": "Too large",
     "unknown": "Not known yet",
@@ -99,10 +102,11 @@ def card_memory(hw: Optional[Mapping[str, Any]]) -> Optional[int]:
 
 
 def spare_memory(ram: Optional[int]) -> Optional[int]:
-    """The system memory a model can have: all but the larger of 4 GiB and a quarter, for the system and programs."""
+    """The system memory a model can have: all but the larger of 4 GiB and a fifth, for the system and programs
+    (12 Dec, the owner: a model can use 75 to 80% of his PC's memory; it was a quarter kept back)."""
     if not ram:
         return None
-    return max(0, ram - max(4 * GIB, ram // 4))
+    return max(0, ram - max(4 * GIB, ram // 5))
 
 
 def window_bytes(window: int, kv_cache: str = "q8_0", kv: Optional[int] = None) -> int:
@@ -115,10 +119,18 @@ def needed(size: int, picture: int = 0, window: int = 0, kv_cache: str = "q8_0",
 
 
 def rate(size: int, picture: int = 0, window: int = 0, hw: Optional[Mapping[str, Any]] = None, *, kv_cache: str = "q8_0",
-         kv: Optional[int] = None, here: Iterable[int] = (), download: int = 0) -> Dict[str, Any]:
+         kv: Optional[int] = None, here: Iterable[int] = (), download: int = 0, experts: bool = False) -> Dict[str, Any]:
     """How a model file fits this PC: {code, words, needed} and ``no_room`` when ``download`` bytes do not fit on its
     disk. ``here``: the sizes of the model files the PC runs now, compared with when the PC has not said what it
-    has (as before the PC reported its hardware)."""
+    has (as before the PC reported its hardware).
+
+    ``experts``: the model is a mixture of experts. One of those, with its experts kept in system memory and the
+    rest on the card, runs close to its speed on the card alone (12 Dec, the owner's PC: a 35B of 21 GB on a 16 GB
+    card and 64 GB of memory, 24 tokens a second), where a dense model split the same way crawls. So whenever it is
+    rated "split" (the card and the memory that can be spared hold it between them) it is marked ``well``, said in
+    words of its own (WORDS["experts"]) and sorted with what fits the card. Its ``code`` stays "split". Whether a
+    file is a mixture of experts is known for the shelf and for the PC's own models (a setting for the experts,
+    ``n_cpu_moe``); for a file found by searching it is not, and it is rated as a dense model."""
     need = needed(size, picture, window, kv_cache, kv)
     card, spare = card_memory(hw), spare_memory((hw or {}).get("memory"))
     code = "unknown"
@@ -127,6 +139,8 @@ def rate(size: int, picture: int = 0, window: int = 0, hw: Optional[Mapping[str,
     elif card is not None and spare is not None:
         code = ("split" if card else "cpu") if need <= card + spare else "large"
     out: Dict[str, Any] = {"code": code, "words": WORDS.get(code, ""), "needed": need}
+    if experts and code == "split":
+        out.update(well=True, words=WORDS["experts"])
     if code == "unknown":
         top = max([0, *[int(x or 0) for x in here]])
         if top and size <= top * 1.05:
@@ -145,9 +159,12 @@ def rank(fit: Mapping[str, Any]) -> int:
 
 
 def sort_key(fit: Mapping[str, Any], declared: int = 0) -> tuple:
-    """What fits best first: on the card (the largest, so the most able, first), then partly on the processor (the
-    least of it there first), then the rest in the order they were declared, and what is too large last."""
+    """What fits best first: on the card, and with it a mixture of experts that runs well with its experts in memory
+    (``well``), the largest of them, so the most able, first; then partly on the processor (the least of it there
+    first), then the rest in the order they were declared, and what is too large last."""
     code, need = fit.get("code"), int(fit.get("needed") or 0)
+    if fit.get("well"):                # a mixture of experts that runs well split: with what fits the card, by size
+        return (0, -need, declared)
     return (rank(fit), -need if code == "gpu" else need if code in ("split", "cpu", "large") else 0, declared)
 
 
@@ -163,8 +180,8 @@ def first_offer(shelf: Iterable[Mapping[str, Any]], reported: bool, waited: Opti
     None when it has not called.
 
     waiting    it has not said yet: nothing is offered (id None)
-    ready      it has: the row that fits best (on the card, the largest; else the least of it on the processor),
-               among those its disk has room for
+    ready      it has: the row that fits best (on the card, or a mixture of experts with its experts in memory: the
+               largest; else the least of it on the processor), among those its disk has room for
     none       it has, and no row fits it
     fallback   it has not said after FIRST_WAIT seconds, or not the figure the answer hangs on (a card whose memory
                is not known): the smallest row, never the first of the list"""
