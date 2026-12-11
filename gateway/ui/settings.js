@@ -66,7 +66,6 @@ const SECTIONS = [
   { id: 'connectors', name: 'Home connectors', icon: 'external', group: 'Voice and home', admin: 'homelab_approve' },
   // Logos (4 Dec: no Help group): What's new and Tips for everyone, then the admin pages.
   { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
-  { id: 'tips', name: 'Tips', icon: 'bulb', group: 'Logos' },
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: 'metrics' },
   { id: 'health', name: 'Health', icon: 'pulse', group: 'Logos', admin: 'health' },     // logos doctor's checks, in plain words (4 Dec)
@@ -1905,7 +1904,7 @@ export async function settingsView(root, [section, sub], state) {
   const wide = matchMedia(WIDE).matches;
   // A phone opens on the list; a wider screen opens on Appearance beside it. Old links still land
   // (#/settings/chat went under Appearance on 22 Nov).
-  const id = known.some((s) => s.id === section) ? section : (section === 'chat' ? 'appearance' : (wide ? 'appearance' : null));
+  const id = known.some((s) => s.id === section) ? section : (section === 'chat' ? 'appearance' : section === 'tips' ? 'whatsnew' : (wide ? 'appearance' : null));
   const page = h('div', { class: `page settings${id ? '' : ' at-index'}` });
   const body = h('div', { class: 'settings-body' });
   let done = null;
@@ -1958,7 +1957,6 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'account') body.replaceChildren(blocks(...account(state)));
   else if (id === 'matrix') body.replaceChildren(blocks(...matrix(state)));
   else if (id === 'notifications') body.replaceChildren(blocks(...notifications(state, sub || '')));
-  else if (id === 'tips') body.replaceChildren(blocks(...tips()));
   else if (id === 'layout') body.replaceChildren(blocks(...layoutPage(isAdmin())));
   else if (id === 'metrics') body.replaceChildren(blocks(...metricsPage()));
   else if (id === 'email') done = email(body, sub || '');
@@ -1975,7 +1973,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'health') done = healthPage(body);
   else if (id === 'connectors') done = homeConnectorsPage(body);
   else if (id === 'calendar') done = energyPage(body);
-  else if (id === 'whatsnew') done = whatsNewPage(body);
+  else if (id === 'whatsnew') done = whatsNewPage(body, tips);     // 11 Dec: Tips' two rows live here; #/settings/tips still lands
   else if (id === 'permissions') done = permissionsPage(body);
   else if (id === 'privacy') done = whoSeesWhatPage(body);
   else if (id === 'updates') done = await updatesView(body, [], state, true);

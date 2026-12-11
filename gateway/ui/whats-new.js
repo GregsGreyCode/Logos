@@ -185,14 +185,16 @@ export function start() {
 // without scrolling past 30 days of them), and stays put while they load.
 // After an update (#/settings/whatsnew?since=<the version before>): "New since your last update" first, highlighted,
 // with "Small fixes and improvements" when nothing there is worth a line, and Done back to where the person was.
-export function whatsNewPage(body) {
+export function whatsNewPage(body, extra = null) {
   let alive = true;
   const since = sinceOf();
   const back = since ? returnRoute() : '';
   const top = () => (since ? null : intro({ title: "What's new", short: 'The last 30 days.' }));
   const done = () => { try { sessionStorage.removeItem(BACK_KEY); } catch (e) { /* none */ } location.hash = back || '#/home'; };
   const sw = showSwitch();
-  body.replaceChildren(blocks(top(), sw, loading('rows', 4)));
+  // The tips and the set-up, once more (11 Dec: they had a page of their own, for two rows); not after an update.
+  const more = !since && extra ? extra() : [];
+  body.replaceChildren(blocks(top(), sw, ...more, loading('rows', 4)));
   getJSON(withZone('/api/v2/whats-new/history', since ? { since } : {})).then((d) => {
     if (!alive) return;
     const groups = (d && d.groups) || [];
@@ -203,11 +205,11 @@ export function whatsNewPage(body) {
     fresh.length ? h('div', { class: 'wn-body' }, ...lines(fresh, 0, { details: true })) : h('p', { class: 'wn-small' }, 'Small fixes and improvements.')) : '';
     // Read: the morning sheet need not say it again (whats_new.py: this version is seen).
     if (since && d && d.commit) post('/api/v2/whats-new/seen', { commit: d.commit });
-    body.replaceChildren(blocks(top(), sw, freshBlock,
+    body.replaceChildren(blocks(top(), sw, ...more, freshBlock,
       groups.length ? block('wn-body wn-page st-content', since ? h('h2', { class: 'wn-earlier' }, 'Earlier') : '', ...lines(groups, 0, { details: true }))
         : since ? '' : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' }))));
   }).catch(() => {
-    if (alive) body.replaceChildren(blocks(emptyState({ icon: 'update', heading: 'Could not load what changed', text: 'Try again in a moment.' })));
+    if (alive) body.replaceChildren(blocks(...more, emptyState({ icon: 'update', heading: 'Could not load what changed', text: 'Try again in a moment.' })));
   });
   return () => { alive = false; };
 }

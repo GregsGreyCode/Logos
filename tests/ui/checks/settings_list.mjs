@@ -18,7 +18,7 @@ const groupRows = (p, title) => p.$$eval('.set-index .set-group', (gs, t) => {
   const g = gs.find((x) => (x.querySelector('.set-group-title') || {}).textContent === t);
   return g ? [...g.querySelectorAll('a.set-row:not(.set-elsewhere) .set-name')].map((e) => e.textContent) : [];
 }, title);
-const LOGOS = ["What's new", 'Tips', 'Updates', 'Metrics', 'Health'];   // Health: logos doctor's checks (4 Dec)
+const LOGOS = ["What's new", 'Updates', 'Metrics', 'Health'];   // 11 Dec: Tips' rows are on What's new   // Health: logos doctor's checks (4 Dec)
 const logosOrder = await groupRows(page, 'Logos');
 ok(JSON.stringify(logosOrder) === JSON.stringify(LOGOS), `the Logos group in order, for an admin (${logosOrder.join(', ')})`);
 ok(await page.locator('.set-profile', { hasText: 'Gary' }).count() === 1, 'your name and initial at the top');
@@ -54,8 +54,8 @@ await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings`); awai
 ok(await page.locator('.settings-layout .set-row[aria-current="page"]', { hasText: 'Appearance' }).count() === 1, 'desktop opens on Appearance, marked in the list');
 ok(await page.locator('.settings-body section[aria-label="Look"]').count() === 1, 'with its page beside the list');
 ok(!(await page.locator('.settings-layout .set-row', { hasText: 'Models' }).isVisible()), 'People and Models only in the sidebar');
-await page.locator('.set-row', { hasText: 'Tips' }).click(); await page.waitForTimeout(1000);
-ok(await page.getByRole('button', { name: 'Show the tips again' }).count() === 1, 'Tips has its own page');
+await page.locator('.set-row', { hasText: "What's new" }).click(); await page.waitForTimeout(1000);
+ok(await page.getByRole('button', { name: 'Show the tips again' }).count() === 1 && await page.locator('.setup-again').count() === 1, "What's new holds the tips and Set up again");
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/chat`); await page.waitForTimeout(1500);
 ok(await page.locator('.settings-body section[aria-label="Look"]').count() === 1, 'an old link (#/settings/chat) still lands on Appearance');
 await page.screenshot({ path: `${OUT}/settings-desktop.png` });
@@ -75,7 +75,7 @@ for (const [tag, vp] of [['phone', { viewport: { width: 412, height: 915 }, isMo
   const gs = await p.$$eval('.set-index .set-group-title', (els) => els.map((x) => x.textContent));
   ok(gs.includes('Logos') && !gs.includes('Help'), `member, ${tag}: a Logos group, no Help (${gs.join(', ')})`);
   const rows = await groupRows(p, 'Logos');
-  ok(JSON.stringify(rows) === JSON.stringify(["What's new", 'Tips']), `member, ${tag}: Logos holds What's new and Tips (${rows.join(', ')})`);
+  ok(JSON.stringify(rows) === JSON.stringify(["What's new"]), `member, ${tag}: Logos holds What's new (${rows.join(', ')})`);
   await p.screenshot({ path: `${OUT}/settings-member-${tag}.png`, fullPage: tag === 'phone' });
   ok(e.length === 0, `member, ${tag}: no page errors ${e.join('|')}`);
   await ctx.close();
