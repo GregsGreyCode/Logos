@@ -26,7 +26,10 @@ they came. Nothing is cut short for the speaker: it goes next.
 The nightly model test's requests (:data:`TEST`: the test agents named in GUARD_TEST_AGENTS, and anything sent under
 :data:`TEST_PATH`) go last and never move up: every request of the household is ahead of them, a test request that
 has the model is cut once a household request has waited :data:`TEST_YIELD` seconds behind it, one whose caller hung
-up is taken out of the line, and ``POST /guard/drop`` clears them all when the test ends.
+up is taken out of the line, and ``POST /guard/drop`` clears them all when the test ends. The other way round, by
+the owner's choice and for a window he sets: ``POST /guard/hold`` gives the test the model to itself (:class:`Hold`:
+the household's requests wait and go when it ends, the house speaker is told at once, and a hold nobody says again
+for two minutes is released).
 A request that has waited :data:`AGE_BUMP` seconds moves up one place in that order (scheduled work
 joins people's messages, by arrival), so nothing waits for ever. If the model server still runs
 several slots the guard still sends one reply at a time; only a request that has waited
@@ -256,6 +259,152 @@ def keep_recent(folder: str, recent: list) -> None:
         os.replace(path + ".tmp", path)
     except OSError:
         pass
+
+
+# ── the model test on its own (11 Dec) ──────────────────────────────────────────────────────
+# By day the owner gives the test a window in which it has the model to itself ("using up that downtime"): the
+# household's requests wait in the line, neither run nor dropped, and go when the hold ends; the test's requests run
+# freely and are not cut for them. A hold has an end time and can never outlast HOLD_MAX from when it began, however
+# often it is set again. It also ends when whoever set it stops saying so: the test sets it again every minute, and a
+# hold not set again for HOLD_WATCHDOG is released, so a test that died can never leave the household without its
+# agents. Kept in GUARD_STATE too, so a restart of the guard (a deploy) does not drop it.
+HOLD_PATH = "/guard/hold"               # POST {"until": epoch, "by": "test", "says": "14:00"}; DELETE (or POST {"release": true})
+HOLD_MAX = 12 * 3600.0                  # seconds a hold may last from when it began
+HOLD_WATCHDOG = 120.0                   # seconds without being set again before it is released (GUARD_HOLD_WATCHDOG)
+HOLD_FILE = "hold.json"
+_HOLD_SAYS = re.compile(r"[0-2]?\d:[0-5]\d\Z")   # the end as a clock time, in the household's own time zone
+
+
+class Hold:
+    """The one hold on the model (see above): ``{"until", "by", "since", "says"}`` or nothing."""
+
+    def __init__(self, folder: str = "", wall=time.time, clock=time.monotonic, max_s: float = HOLD_MAX,
+                 watchdog: float = HOLD_WATCHDOG, log=print, changed=None):
+        self.folder, self.wall, self.clock, self.max_s, self.watchdog, self.log = folder, wall, clock, max_s, watchdog, log
+        self.changed = changed            # called, outside the lock, whenever a hold begins or ends
+        self.lock = threading.Lock()
+        self.now = self._load()
+
+    def _load(self):
+        """The hold kept before a restart, when its time has not come. Whoever set it has HOLD_WATCHDOG from now to
+        say so again."""
+        if not self.folder:
+            return None
+        try:
+            with open(os.path.join(self.folder, HOLD_FILE), encoding="utf-8") as f:
+                h = json.load(f)
+            until, since = float(h["until"]), float(h["since"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        if not self.wall() < until <= since + self.max_s:
+            return None
+        return {"until": until, "since": since, "by": str(h.get("by") or "")[:40], "says": str(h.get("says") or "")[:5],
+                "asserted": self.clock()}
+
+    def _keep(self) -> None:
+        if not self.folder:
+            return
+        path = os.path.join(self.folder, HOLD_FILE)
+        try:
+            if self.now is None:
+                os.remove(path)
+            else:
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump({k: self.now[k] for k in ("until", "since", "by", "says")}, f)
+                os.replace(path + ".tmp", path)
+        except OSError:
+            pass
+
+    def _live(self):
+        """(lock held) The hold, ended here when its time has come or nobody set it again. ``(hold, ended)``."""
+        h = self.now
+        if h is None:
+            return None, False
+        why = ("its time came" if self.wall() >= h["until"] else
+               f"not set again for {self.watchdog:.0f} s: whoever set it is gone" if self.clock() - h["asserted"] > self.watchdog else "")
+        if not why:
+            return h, False
+        self._end(why)
+        return None, True
+
+    def _end(self, why: str) -> None:
+        h, self.now = self.now, None
+        self._keep()
+        self.log(json.dumps({"event": "hold_ended", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "by": h["by"], "why": why,
+                             "held_s": round(self.wall() - h["since"])}), flush=True)
+
+    def _tell(self) -> None:
+        if self.changed is not None:
+            try:
+                self.changed()
+            except Exception:
+                pass
+
+    def set(self, until, by: str = "test", says: str = ""):
+        """Begin the hold, or say it again (a new end time is taken; the 12 hours count from when it began).
+        The hold as :meth:`view`, or None when ``until`` is not a time still to come."""
+        try:
+            until = float(until)
+        except (TypeError, ValueError):
+            return None
+        with self.lock:
+            h, ended = self._live()
+            now = self.wall()
+            if not until > now:
+                out = None
+            else:
+                since = h["since"] if h else now
+                new = h is None
+                self.now = {"until": min(until, since + self.max_s), "since": since, "by": " ".join(str(by or "test").split())[:40],
+                            "says": says if isinstance(says, str) and _HOLD_SAYS.match(says) and until <= since + self.max_s else "",
+                            "asserted": self.clock()}
+                if new or h["until"] != self.now["until"] or h["says"] != self.now["says"]:
+                    self._keep()
+                if new:
+                    self.log(json.dumps({"event": "hold", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "by": self.now["by"],
+                                         "for_s": round(self.now["until"] - now)}), flush=True)
+                ended = ended or new
+                out = self._view(self.now)
+        if ended:
+            self._tell()
+        return out
+
+    def release(self, why: str = "released") -> bool:
+        with self.lock:
+            h, ended = self._live()
+            if h is not None:
+                self._end(why)
+        if h is not None or ended:
+            self._tell()
+        return h is not None
+
+    def left(self) -> float:
+        """Seconds until the hold ends by itself (its time, or the watchdog); 0 when there is none."""
+        with self.lock:
+            h, ended = self._live()
+            out = max(0.001, min(h["until"] - self.wall(), self.watchdog - (self.clock() - h["asserted"]))) if h else 0.0
+        if ended:
+            self._tell()
+        return out
+
+    def _view(self, h: dict) -> dict:
+        return {"until": h["until"], "since": h["since"], "by": h["by"], "says": h["says"], "left_s": max(0, round(h["until"] - self.wall()))}
+
+    def view(self):
+        with self.lock:
+            h, ended = self._live()
+            out = self._view(h) if h else None
+        if ended:
+            self._tell()
+        return out
+
+
+def hold_said(hold) -> str:
+    """What the house speaker hears while the model is held: short and plain."""
+    says = (hold or {}).get("says")
+    return f"The model is being tested until {says}." if says else "The model is being tested. Ask again later."
+
+
 # A sub-agent's request (9 Dec; hermes's delegate_task, docs/subagents.md): a child run started by an agent's turn.
 # hermes sends the child's requests with whatever ``delegation.request_overrides`` says, and Logos writes
 # ``user: "logos-sub:<the agent's name>"`` there (gateway/agent_runtime.py), so the mark is Logos's own and not
@@ -517,6 +666,10 @@ class Gone(Exception):
     """A waiting request whose caller hung up (``Gate.enter``'s ``alive``)."""
 
 
+class Held(Exception):
+    """A house-speaker request while the model is held for the test: answered at once, never kept waiting."""
+
+
 def hung_up(sock) -> bool:
     """Whether the caller of a request closed its connection. Its whole request has been read, so the socket has
     nothing more to say until it closes: readable with nothing to read is the end."""
@@ -529,23 +682,24 @@ def hung_up(sock) -> bool:
         return True
 
 
-def stopped_body(model: str, stream: bool) -> bytes:
-    """A whole, well-formed reply that says only "Stopped.": the caller's turn ends instead of asking again."""
+def stopped_body(model: str, stream: bool, said: str = STOP_SAID) -> bytes:
+    """A whole, well-formed reply that says only "Stopped." (or ``said``): the caller's turn ends instead of asking
+    again."""
     now = int(time.time())
     if not stream:
         return json.dumps({"id": "logos-stopped", "object": "chat.completion", "created": now, "model": model,
                            "choices": [{"index": 0, "finish_reason": "stop",
-                                        "message": {"role": "assistant", "content": STOP_SAID}}],
+                                        "message": {"role": "assistant", "content": said}}],
                            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}).encode()
-    return stopped_tail(model, True, role=True)
+    return stopped_tail(model, True, role=True, said=said)
 
 
-def stopped_tail(model: str, say: bool, role: bool = False) -> bytes:
+def stopped_tail(model: str, say: bool, role: bool = False, said: str = STOP_SAID) -> bytes:
     """The end of a streamed reply that was stopped: "Stopped." when it had no answer yet, then its proper close."""
     def piece(delta: dict, finish) -> bytes:
         return b"data: " + json.dumps({"id": "logos-stopped", "object": "chat.completion.chunk", "created": int(time.time()),
                                        "model": model, "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}).encode() + b"\n\n"
-    first = {**({"role": "assistant"} if role else {}), **({"content": STOP_SAID} if say else {})}
+    first = {**({"role": "assistant"} if role else {}), **({"content": said} if say else {})}
     return (piece(first, None) if first else b"") + piece({}, "stop") + b"data: [DONE]\n\n"
 
 
@@ -558,15 +712,22 @@ class Gate:
     starved by a busy chat. One request always runs alone, however large (the model server then
     refuses it, and hermes shortens the conversation). After ``max_wait`` the first in line goes in
     anyway, but only while ``room`` (the model server's own slots) has space: with one slot on the
-    server it keeps its place, as the server would only queue it (and lose the order)."""
+    server it keeps its place, as the server would only queue it (and lose the order).
+
+    While the model is held for the test (``held()``: the seconds the hold still has, 0 for none; :class:`Hold`) the
+    household's requests stay in the line and the test's go first and are not cut. The time a request spent held
+    does not count as waiting: when the hold ends the line goes as it would have, people's messages before
+    scheduled work, each kind oldest first. A house-speaker request is not kept waiting (:class:`Held`)."""
 
     def __init__(self, slots: int, window, max_wait: float = MAX_QUEUE_WAIT, clock=time.monotonic,
-                 age_bump: float = AGE_BUMP, test_yield: float = TEST_YIELD, on_yield=None):
+                 age_bump: float = AGE_BUMP, test_yield: float = TEST_YIELD, on_yield=None, held=None):
         self.slots, self.window, self.max_wait, self.clock = max(1, int(slots)), window, max_wait, clock
         self.room = self.slots            # the model server's own slots, when known (make_handler sets it)
         self.age_bump = age_bump
         # The model test gives way (see TEST): ``on_yield(tickets)`` cuts the running test requests named.
         self.test_yield, self.on_yield = test_yield, on_yield
+        self.held = held                  # () -> seconds the hold on the model still has (0: none)
+        self.spans = []                   # [began, ended or None]: when the model was held, by this gate's clock
         self.kinds = {}                   # ticket -> priority, of the running requests
         self.yielded = set()              # running test tickets already told to give way
         self.cond = threading.Condition()
@@ -582,12 +743,33 @@ class Gate:
         window = int(self.window() or 0)
         return len(self.running) < self.slots and (not window or sum(self.running.values()) + tokens <= window)
 
-    def _rank(self, w: tuple, now: float) -> tuple:
+    def _held(self) -> float:
+        """(lock held) The seconds the hold still has, 0 for none; and when it began and ended is noted."""
+        try:
+            left = float(self.held() or 0) if self.held is not None else 0.0
+        except Exception:                     # never the request's trouble: no hold
+            left = 0.0
+        now = self.clock()
+        if left > 0 and (not self.spans or self.spans[-1][1] is not None):
+            self.spans.append([now, None])
+            del self.spans[:-8]
+        elif left <= 0 and self.spans and self.spans[-1][1] is None:
+            self.spans[-1][1] = now
+        return left
+
+    def _free(self, since: float, now: float) -> float:
+        """The seconds a request has waited since ``since``, without those the model was held."""
+        held = sum(max(0.0, min(now, end if end is not None else now) - max(since, began)) for began, end in self.spans)
+        return max(0.0, now - since - held)
+
+    def _rank(self, w: tuple, now: float, held: bool = False) -> tuple:
         """Where a waiting request stands: its priority, raised one step per ``age_bump`` waited (never
-        above a person's message), then its arrival."""
+        above a person's message), then its arrival. While the model is held, the test's go first."""
         prio = w[0]
+        if held and prio >= TEST:
+            return SPEAKER - 1, w[1]
         if PERSON < prio < TEST and self.age_bump > 0:     # the model test never moves up (see TEST)
-            prio = max(PERSON, prio - int((now - w[3]) // self.age_bump))
+            prio = max(PERSON, prio - int(self._free(w[3], now) // self.age_bump))
         return prio, w[1]
 
     def _give_way(self, prio: int, waited: float) -> float:
@@ -609,16 +791,23 @@ class Gate:
 
     def _line(self) -> list:
         """The waiting requests in the order they will go."""
-        now = self.clock()
-        return sorted(self.waiting, key=lambda w: self._rank(w, now))
+        now, held = self.clock(), self._held() > 0
+        return sorted(self.waiting, key=lambda w: self._rank(w, now, held))
+
+    def poke(self) -> None:
+        """A hold began or ended: everyone waiting looks again."""
+        with self.cond:
+            self.cond.notify_all()
 
     def enter(self, tokens: int, prio: int = PERSON, max_wait: float = None, whose: str = "", kind: str = "",
-              alive=None) -> tuple:
+              alive=None, alive_held=None) -> tuple:
         """Block until this request may run. Returns (ticket, seconds waited, forced).
         ``max_wait`` overrides the gate's own (a speaker question's is a few seconds). ``whose``: the agent's
         name, for the line the Models page shows. ``kind``: what the line calls it when that is not its
         priority's own word (a sub-agent's request, which waits as scheduled work does). ``alive``: asked every
-        few seconds while it waits; False (its caller hung up) takes it out of the line (:class:`Gone`)."""
+        few seconds while it waits; False (its caller hung up) takes it out of the line (:class:`Gone`).
+        ``alive_held``: the same, asked only while the model is held (a household request whose caller gave up
+        during a hold of hours leaves the line, and does not take the model when the hold ends)."""
         limit = self.max_wait if max_wait is None else max_wait
         with self.cond:
             me = (prio, next(self.seq), tokens, self.clock(), whose, kind)
@@ -630,23 +819,34 @@ class Gate:
                     self.waiting.remove(me)
                     self.cond.notify_all()
                     raise Cancelled()
-                waited = self.clock() - me[3]
-                forced = waited >= limit
-                if self._line()[0] is me and (
+                now = self.clock()
+                held = self._held()
+                blocked = held > 0 and prio < TEST         # the model is the test's for now: the household waits
+                if blocked and prio == SPEAKER:            # someone is standing there: told at once, not kept
+                    self.waiting.remove(me)
+                    self.cond.notify_all()
+                    raise Held()
+                waited, free = now - me[3], self._free(me[3], now)
+                forced = free >= limit
+                if not blocked and self._line()[0] is me and (
                         self._fits(tokens) or (forced and len(self.running) < self.slots)
                         or (forced and prio not in (SPEAKER, TEST) and len(self.running) < max(self.slots, self.room))):
                     break
-                if queued and alive is not None and not alive():
+                check = alive if alive is not None else alive_held if blocked else None
+                if queued and check is not None and not check():
                     self.waiting.remove(me)
                     self.cond.notify_all()
                     raise Gone()
                 queued = True
-                wake = 5.0 if forced else limit - waited
+                wake = 5.0 if forced else limit - free
                 if PERSON < prio < TEST and self.age_bump > 0:
-                    wake = min(wake, self.age_bump - waited % self.age_bump)
-                due = self._give_way(prio, waited)
-                if due is not None:
-                    wake = min(wake, due)
+                    wake = min(wake, self.age_bump - free % self.age_bump)
+                if held > 0:
+                    wake = min(wake, held)               # the test is not cut for a household request meanwhile
+                else:
+                    due = self._give_way(prio, waited)
+                    if due is not None:
+                        wake = min(wake, due)
                 self.cond.wait(timeout=max(0.05, min(5.0, wake)))
             self.waiting.remove(me)
             self.running[me[1]] = tokens
@@ -695,7 +895,7 @@ class Gate:
             served = s.pop("waited_total")
             now = self.clock()
             return {"slots": self.slots, "server_slots": self.room, "running": len(self.running),
-                    "waiting": len(self.waiting),
+                    "waiting": len(self.waiting), "held": self._held() > 0,
                     # in the order they will go: who (speaker, person, scheduled, sub) and how long so far
                     "line": [{"id": w[1], "who": w[5] or WHO.get(w[0], "person"), "seconds": round(now - w[3]), "agent": w[4],
                               "est_tokens": w[2]} for w in self._line()],
@@ -1118,7 +1318,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                  log=print, loop_ratio: float = LOOP_RATIO, loop_window: int = LOOP_WINDOW, loop_every: int = LOOP_EVERY,
                  windows: dict = None, warm_every: float = WARM_EVERY, warm_idle: float = WARM_IDLE,
                  speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP, state_dir: str = "",
-                 test_agents=(), test_yield: float = TEST_YIELD, drop_gone: str = "test"):
+                 test_agents=(), test_yield: float = TEST_YIELD, drop_gone: str = "test",
+                 hold_watchdog: float = HOLD_WATCHDOG, hold_max: float = HOLD_MAX, wall=time.time):
     """``test_agents``: the names (as their instructions give them) of the agents the model test uses: their
     requests are :data:`TEST`. ``drop_gone``: whose requests are dropped when their caller hangs up while they wait
     or while the model reads the prompt: "test" (the model test's only), "all", or "off"."""
@@ -1166,8 +1367,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             print(f"model test: {len(cut)} request(s) cut for a household request", flush=True)
         return cut
 
+    # The model held for the test on its own (see HOLD_PATH): the household's requests wait, the speaker is told.
+    hold = Hold(state_dir, wall=wall, max_s=hold_max, watchdog=hold_watchdog, log=log)
     gate = Gate(slots, lambda: options["window"], max_wait=max_queue_wait, age_bump=age_bump,
-                test_yield=test_yield, on_yield=give_way)
+                test_yield=test_yield, on_yield=give_way, held=hold.left)
+    hold.changed = gate.poke
 
     class CallerGone(OSError):
         """The caller hung up while the model was still reading its prompt."""
@@ -1331,9 +1535,33 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             self.end_headers()
             self._write(out)
 
-        def _stopped(self, model: str, stream: bool) -> None:
-            """The whole "Stopped." reply, to a caller that has had nothing yet."""
-            out = stopped_body(model, stream)
+        def _json(self, status: int, data: dict) -> None:
+            out = json.dumps(data).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self._write(out)
+
+        def _hold(self) -> None:
+            """POST /guard/hold {"until": epoch, "by": "test", "says": "14:00"} (11 Dec): the model is the test's
+            until then; said again every minute by whoever holds it (see HOLD_WATCHDOG). ``{"release": true}``, or
+            DELETE, ends it. The answer says what holds now: ``{"ok", "hold": {...} or null}``."""
+            try:
+                req = json.loads(self._body() or b"{}") or {}
+            except (ValueError, AttributeError):
+                req = None
+            if self.command == "DELETE" or (isinstance(req, dict) and req.get("release")):
+                return self._json(200, {"ok": True, "released": hold.release(), "hold": None})
+            got = hold.set(req.get("until"), req.get("by") or "test", req.get("says") or "") if isinstance(req, dict) else None
+            if got is None:
+                return self._json(400, {"ok": False, "error": "until must be a time still to come (epoch seconds)", "hold": hold.view()})
+            return self._json(200, {"ok": True, "hold": got})
+
+        def _stopped(self, model: str, stream: bool, said: str = STOP_SAID) -> None:
+            """The whole "Stopped." reply (or ``said``), to a caller that has had nothing yet."""
+            out = stopped_body(model, stream, said)
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
             self.send_header("Content-Length", str(len(out)))
@@ -1361,7 +1589,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                         "answer_chars": r["watch"].answer, "loop_ratio": round(r["watch"].worst, 1)}
                        for r in list(live.values())]
             out = json.dumps({"ok": True, "model_server_off": state["off"],
-                              "off_since": state["off_since"], "queue": gate.view(), "live": running,
+                              "off_since": state["off_since"], "hold": hold.view(), "queue": gate.view(), "live": running,
                               "test_agents": sorted(test_names),
                               "doing": [doing_view(d, now) for d in list(doing.values())], "tools": tools_view(tools, now),
                               "turns": turns_view(turns, now), "recent": list(recent),
@@ -1405,6 +1633,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 self.path = self.path[len(TEST_PATH):]
             if self.command == "POST" and self.path == DROP_PATH:
                 return self._drop()
+            if self.command in ("POST", "DELETE") and self.path == HOLD_PATH:
+                return self._hold()
             if self.command == "GET" and self.path == HEALTH_PATH:
                 try:
                     return self._health()
@@ -1470,7 +1700,13 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             try:
                 ticket, waited, forced = gate.enter(tokens, prio, speaker_wait if prio == SPEAKER else None, whose,
                                                         SUB if parent is not None and not test else "",
-                                                        alive=(lambda: not hung_up(self.connection)) if watched else None)
+                                                        alive=(lambda: not hung_up(self.connection)) if watched else None,
+                                                        alive_held=(lambda: not hung_up(self.connection)) if drop_gone != "off" else None)
+            except Held:                             # the model is the test's for now: the speaker says so at once
+                warmer.ended()
+                log(json.dumps({"event": "chat_held", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "who": self._who,
+                                **({"agent": whose} if whose else {})}), flush=True)
+                return self._stopped(model, streamed, hold_said(hold.view()))
             except Gone:                             # its caller gave up while it waited: nothing to answer, nobody to hear
                 warmer.ended()
                 log(json.dumps({"event": "chat", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "who": self._who,
@@ -1678,8 +1914,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
         Returns the log records. Never makes LM Studio load a model."""
         done = []
         for key, seed in warmer.due():
-            if not gate.idle() or state["off"] or time.monotonic() - state["known_off_at"] < known_off:
-                break                                # people first; and no use while it is off
+            if not gate.idle() or state["off"] or time.monotonic() - state["known_off_at"] < known_off or hold.left() > 0:
+                break                                # people first; no use while it is off; and not while the test has it
             model = model_of(seed["body"])
             try:
                 loaded = loader.loaded()
@@ -1749,7 +1985,8 @@ def main() -> int:
         state_dir=os.environ.get("GUARD_STATE", ""),
         test_agents=[n for n in (os.environ.get("GUARD_TEST_AGENTS") or "").split("|") if n.strip()],
         test_yield=float(os.environ.get("GUARD_TEST_YIELD", str(TEST_YIELD))),
-        drop_gone=os.environ.get("GUARD_DROP_GONE", "test")))
+        drop_gone=os.environ.get("GUARD_DROP_GONE", "test"),
+        hold_watchdog=float(os.environ.get("GUARD_HOLD_WATCHDOG", str(HOLD_WATCHDOG)))))
     server.daemon_threads = True
     if warm_every > 0:
         threading.Thread(target=warm_loop, args=(server.RequestHandlerClass, warm_every), daemon=True).start()

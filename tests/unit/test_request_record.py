@@ -255,7 +255,8 @@ def test_the_model_off_lines_are_short_and_in_both_languages():
         assert reason in rr.REASONS and set(lines) == {"en", "fr"}
         for lang in lines:
             line = vc.model_off_line(lang, reason, "Home")
-            assert "Home" in line and len(line) < 140 and speech_lang.detect(line) == lang
+            # (the model test's line names no agent: every agent waits)
+            assert ("Home" in line or reason == "model_testing") and len(line) < 140 and speech_lang.detect(line) == lang
     assert "game" in vc.model_off_line("en", "model_off_game", "Home") and "jeu" in vc.model_off_line("fr", "model_off_game", "Home")
     assert vc.model_off_line("de", "nonsense", "") == vc.MODEL_OFF_LINES["model_off"]["en"].format(name="the agent")
     assert vc.spoken(vc.model_off_line("en", "model_off", "Home")) == vc.model_off_line("en", "model_off", "Home")

@@ -661,6 +661,30 @@ async def model_loaded(request: web.Request, definition: Mapping[str, Any]) -> O
     return None if ids is None else model_id in ids
 
 
+TESTING_CHECK_SECONDS = 10
+
+
+async def testing_until(app: Any) -> Optional[float]:
+    """When the model test's hold on the model ends (epoch seconds), or None when the model is not held (11 Dec: a
+    model test on its own; the agents wait until then, gateway/model_guard.py ``Hold``). From the guard's own
+    health, asked at most every 10 seconds. For the chat's line and the logo, as ``model_up`` is."""
+    runtime = agent_chat.runtime_of(app.get("sandbox_backend"))
+    if runtime is None:
+        return None
+    cache = app.setdefault("testing_until", [-1e9, None])
+    now = asyncio.get_running_loop().time()
+    if now - cache[0] > TESTING_CHECK_SECONDS:
+        from gateway import metrics, model_ready
+        cache[0] = now                                  # before the asking: one look at a time
+        try:
+            health = await metrics.guard_health(runtime)
+            cache[1] = model_ready.held_until((health or {}).get("hold"))
+        except Exception:
+            cache[1] = None
+    until = cache[1]
+    return until if until and until > time.time() else None
+
+
 def model_off_since(request: web.Request, definition: Mapping[str, Any]) -> Optional[float]:
     """When this agent's model server was first seen off (epoch seconds), or None while it is on."""
     from gateway import local_models
@@ -678,7 +702,8 @@ async def handle_model(request: web.Request) -> web.Response:
         return web.json_response({"error": "not_found"}, status=404)
     definition = agents[name]["definition"]
     up = await model_server_up(request, definition)
-    return web.json_response({"model_up": up, "off_since": model_off_since(request, definition)})
+    return web.json_response({"model_up": up, "off_since": model_off_since(request, definition),
+                              "testing_until": await testing_until(request.app)})
 
 
 def _stopped(runtime: Any) -> set:
@@ -938,6 +963,7 @@ async def handle_home(request: web.Request) -> web.Response:
                                      "voice": bool(definition.get("voice"))},
                            "model_up": await model_server_up(request, definition)}
     out["model_off_since"] = model_off_since(request, definition)
+    out["testing_until"] = await testing_until(request.app)
     if runtime is None:
         out.update(today={"error": "no_backend"}, brain_changes=[])
         return web.json_response(out)
@@ -989,17 +1015,19 @@ async def agent_is_working(client: Any, now: float) -> bool:
 
 
 async def handle_activity(request: web.Request) -> web.Response:
-    """GET /api/v2/activity — {"working": [names], "model_up": bool|None}: the user's agents that are
-    working right now, and whether the AI computer is on (any of their agents' model servers answering;
-    None when none uses a local model). The logo shows both (21 Nov)."""
+    """GET /api/v2/activity — {"working": [names], "model_up": bool|None, "testing_until": epoch|None}: the user's
+    agents that are working right now, and whether the AI computer is on (any of their agents' model servers
+    answering; None when none uses a local model). The logo shows both (21 Nov). ``testing_until``: the model is
+    held for a model test until then, and the agents wait (11 Dec)."""
     import time as _time
     user = _user(request)
     links = request.app.get("agent_links")
     visible = await _visible_agents(request, user["username"])
     ups = [await model_server_up(request, a["definition"]) for a in visible.values()]
     model_up = True if any(u is True for u in ups) else (False if any(u is False for u in ups) else None)
+    held = await testing_until(request.app)
     if links is None:
-        return web.json_response({"working": [], "model_up": model_up})
+        return web.json_response({"working": [], "model_up": model_up, "testing_until": held})
     cache = request.app.setdefault("activity_cache", {})
     now = _time.time()
     backend = request.app.get("sandbox_backend")
@@ -1022,7 +1050,7 @@ async def handle_activity(request: web.Request) -> web.Response:
             cache[name] = (now, busy)
         if busy:
             working.append(name)
-    return web.json_response({"working": sorted(working), "model_up": model_up})
+    return web.json_response({"working": sorted(working), "model_up": model_up, "testing_until": held})
 
 
 # ── agent status ─────────────────────────────────────────────────────────────
@@ -2531,7 +2559,7 @@ async def handle_local_model(request: web.Request) -> web.Response:
 
 def model_progress(runtime: Any) -> dict:
     """Replies the model is writing now, from the model guard (F33): numbers only, never text."""
-    from gateway import model_gateway
+    from gateway import model_gateway, model_ready
     gw = model_gateway.ModelGateway(runtime)
     try:
         h = json.loads(runtime.runner.http(f"http://{gw.bind_address()}:{model_gateway.GUARD_PORT}/guard/health", timeout=3))
@@ -2542,7 +2570,9 @@ def model_progress(runtime: Any) -> dict:
     return {"live": [{k: r.get(k) for k in keys} for r in (h.get("live") or []) if isinstance(r, dict)],
             # replies waiting their turn (one runs at a time), in the order they will go: who and how long
             "waiting": [{"who": r.get("who"), "seconds": r.get("seconds")} for r in line if isinstance(r, dict)],
-            "model_server_off": bool(h.get("model_server_off"))}
+            "model_server_off": bool(h.get("model_server_off")),
+            # held for a model test until then (epoch seconds): replies wait, and the chat says so
+            "hold_until": model_ready.held_until(h.get("hold"))}
 
 
 async def handle_model_progress(request: web.Request) -> web.Response:

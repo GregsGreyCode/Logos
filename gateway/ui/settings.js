@@ -1,7 +1,7 @@
 // Settings (ST1): one screen for everything you set for yourself. A grouped list of sections (SECTIONS below, in
 // the groups You, Connected, Voice and home and Logos: Appearance, Notifications, Chats & devices, Permissions,
 // Updates and the rest; some only for admins). Each section is its own address (#/settings/devices…), so it can be linked to.
-import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName } from './util.js';
+import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName, aiNow, clockTime } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, setTextSize, setHand, LOOKS, current as currentLook } from './appearance.js';
@@ -1900,6 +1900,8 @@ function gather(state) {
       const all = (d && d.agents) || [];
       const out = [];
       if (all.some((a) => a.model_up === false)) out.push({ key: 'model', text: 'The AI computer is off: the agents reply when it is back', href: can('models') ? '#/models' : '#/chat' });
+      // A model test on its own (11 Dec): the agents wait until it ends.
+      else if (aiNow().testing) out.push({ key: 'model', text: `The model is being tested until ${clockTime(aiNow().testing)}: the agents reply after`, href: can('models') ? '#/models' : '#/chat' });
       for (const a of all.filter((x) => x.running === false)) out.push({ key: `agent-${a.name}`, text: `${a.display_name} is not running`, href: `#/agents/${encodeURIComponent(a.name)}/settings` });
       return out;
     }),

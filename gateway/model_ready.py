@@ -20,6 +20,8 @@ the guard says the model server answers     on (whatever the watcher last said)
 the guard says it does not                  off; ``model_off_game`` when the watcher names a game
 no answer from the guard in time            off only if the watcher, heard from lately, says the
                                             model server is not running; otherwise not known
+the guard says the model is held for the    not now: ``model_testing``, with ``until`` (11 Dec: a
+model test (its ``hold``)                   model test on its own; the agents wait until it ends)
 ==========================================  =====================================================
 
 Not known is never "off": the request goes on exactly as before (gateway/agent_chat.py ``wake_model`` then
@@ -39,6 +41,7 @@ logger = logging.getLogger(__name__)
 CACHE_S = 5.0            # an answer is reused this long
 BUDGET_S = 0.1           # the most a request waits for the check
 GAME, OFF = "model_off_game", "model_off"      # the reasons, as kept in a request's record (gateway/request_record.py)
+TESTING = "model_testing"                      # the model is held for the model test until a set time (the guard's hold)
 KEY = "model_ready"
 
 
@@ -50,8 +53,21 @@ def from_pc(pc: Optional[Mapping[str, Any]]) -> Optional[str]:
     return GAME if pc.get("game") else OFF
 
 
-def decide(guard_off: Optional[bool], pc: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
-    """``{"on": True | False | None, "reason": "" | "model_off_game" | "model_off"}`` (the table above)."""
+def held_until(hold: Any, now: Optional[float] = None) -> Optional[float]:
+    """When the guard's hold on the model ends (epoch seconds), from its ``/guard/health`` ``hold``; None for none."""
+    try:
+        until = float(hold["until"]) if isinstance(hold, Mapping) else float(hold or 0)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return until if until > (time.time() if now is None else now) else None
+
+
+def decide(guard_off: Optional[bool], pc: Optional[Mapping[str, Any]], hold: Any = None) -> Dict[str, Any]:
+    """``{"on": True | False | None, "reason": "" | "model_off_game" | "model_off" | "model_testing"}`` (the table
+    above); with ``until`` when the model is held for the test."""
+    until = held_until(hold)
+    if until and guard_off is not True:
+        return {"on": False, "reason": TESTING, "until": until}
     if guard_off is False:
         return {"on": True, "reason": ""}
     if guard_off is True:
@@ -64,7 +80,7 @@ def decide(guard_off: Optional[bool], pc: Optional[Mapping[str, Any]]) -> Dict[s
 def _state(app: Any) -> Dict[str, Any]:
     state = app.get(KEY)
     if state is None:
-        state = app[KEY] = {"guard": None, "guard_at": -1e9, "task": None, "pc": None, "pc_at": -1e9}
+        state = app[KEY] = {"guard": None, "guard_at": -1e9, "task": None, "pc": None, "pc_at": -1e9, "hold": None}
     return state
 
 
@@ -95,8 +111,9 @@ async def _guard(app: Any, state: Dict[str, Any], runtime: Any, clock: Any) -> O
                 from gateway import metrics
                 health = await metrics.guard_health(runtime)
                 state["guard"] = None if health is None else bool(health.get("off"))
+                state["hold"] = None if health is None else held_until(health.get("hold"))
             except Exception:
-                state["guard"] = None
+                state["guard"] = state["hold"] = None
             state["guard_at"] = clock()
         task = state["task"] = asyncio.ensure_future(ask())
     done, _ = await asyncio.wait({task}, timeout=BUDGET_S)       # not cancelled when late: its answer is for the next one
@@ -120,7 +137,7 @@ async def check(app: Any, runtime: Any, definition: Mapping[str, Any], backup: b
         state = _state(app)
         guard_off = await _guard(app, state, runtime, clock)
         pc = await _pc(app, state, clock)
-        return decide(guard_off, pc)
+        return decide(guard_off, pc, state.get("hold"))
     except Exception as e:
         logger.info("model ready: not checked (%s)", type(e).__name__)
         return {"on": None, "reason": ""}
@@ -130,7 +147,17 @@ def why_off(app: Any) -> str:
     """The reason to give when something else found the model off (``wake_model``): a game when the watcher,
     as last read, names one; else plainly off."""
     try:
+        if held_until(_state(app).get("hold")):
+            return TESTING
         pc = _state(app)["pc"]
         return GAME if pc and pc.get("linked") and pc.get("heard") and pc.get("game") else OFF
     except Exception:
         return OFF
+
+
+def until(app: Any) -> Optional[float]:
+    """When the model test's hold on the model ends, as last read from the guard; None when it is not held."""
+    try:
+        return held_until(_state(app).get("hold"))
+    except Exception:
+        return None

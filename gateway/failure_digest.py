@@ -79,6 +79,7 @@ def _add(key: str, where: str, layer: str, kind: str, words: Any, link: str = ""
 
 # The house speaker: a request's outcome and reason (request_record.OUTCOMES, REASONS).
 for _why, _words in (("model_off_game", "the AI computer was busy with a game"), ("model_off", "the AI computer was off"),
+                     ("model_testing", "the model was being tested"),
                      ("agent_down", "the agent could not be reached"),
                      ("agent_failed", "something went wrong while the agent worked on it"),
                      ("not_backed", "the agent said something was done that it had not done"),
@@ -207,7 +208,7 @@ def first_day(period: str, now: float) -> str:
 # ── what each source says went wrong: (key, agent, when, a name for the thing itself) ─────────────────
 
 Item = Tuple[str, str, float, str]
-_NOT_ANSWERED = ("model_off_game", "model_off", "agent_down", "agent_failed", "not_backed", "not_done")
+_NOT_ANSWERED = ("model_off_game", "model_off", "model_testing", "agent_down", "agent_failed", "not_backed", "not_done")
 _REFUSED = ("permission_off", "voice_not_allowed")
 _RUN_KINDS = ("chat", "job", "noticeboard", "other")
 

@@ -120,6 +120,7 @@ _CAPS = (
                 "GET /api/v2/models/pc/find", "POST /api/v2/models/pc/find", "POST /api/v2/models/pc/try",
                 "GET /api/v2/models/testing-ground", "PUT /api/v2/models/testing-ground",
                 "POST /api/v2/models/testing-ground/proposal/{action}", "POST /api/v2/models/testing-ground/tonight",
+                "POST /api/v2/models/testing-ground/now", "POST /api/v2/models/testing-ground/stop",
                 "GET /api/v2/models/testing-ground/results/{name}")),
     Capability("outlook_app", LOGOS, "Register the Outlook app that everyone's Outlook mailbox connects through.",
                ("PUT /api/v2/mail/outlook-app",)),

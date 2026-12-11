@@ -1,8 +1,8 @@
 // Models › Testing ground (7 Dec, gateway/testing_ground.py, docs/model-testing-ground.md): once a week at night the
 // agents' model is tested against candidates the model PC offers. When one meets the bar, an admin is asked to switch
 // (propose, test, approve: nothing switches by itself). For whoever manages Logos.
-import { h, api, getJSON, modelName, ask, formSheet } from './util.js';
-import { tip, setRow, toggle } from './setting.js';
+import { h, api, getJSON, modelName, ask, formSheet, clockTime } from './util.js';
+import { tip, setRow, toggle, choice } from './setting.js';
 
 const PATH = '/api/v2/models/testing-ground';
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -136,6 +136,7 @@ function nightRow(r) {
       ...order.filter((m) => v.models && v.models[m] && v.models[m].rate != null).map((m) => h('div', { class: 'when tg-score' }, modelLine(m, v.models[m]))),
       v.said || v.summary ? h('div', { class: 'tg-verdict' }, plain(v.said || v.summary)) : null,
       told.map((line) => h('div', { class: 'when tg-outcome' }, line)),
+      r.alone ? h('div', { class: 'when tg-alone' }, 'On its own: the agents waited') : null,
       (r.notes || []).map((n) => h('div', { class: 'when' }, plain(n))),
       (r.builds || []).length ? h('div', { class: 'when' }, `llama.cpp ${r.builds.join(', ')}${r.build_changed ? ' (new this week)' : ''}`) : null,
       files.length ? h('div', { class: 'when tg-files' }, 'Results: ', files.map(([m, f, i], n) => [n ? ', ' : '',
@@ -252,6 +253,34 @@ function settingsSheet(v, repaint, { turnOn = false } = {}) {
     } });
 }
 
+// "Test now" (11 Dec): once, from now, for the time chosen. "Agents wait": the test has the model to itself until the
+// end (the model guard holds the household's requests; gateway/model_guard.py Hold), so its runs are undisturbed.
+// "Agents first": as at night, an agent that needs the model goes first.
+const HOURS = [['2', '2 hours'], ['4', '4 hours'], ['8', '8 hours'], ['until', 'Until a time']];
+function nowSheet(v, repaint) {
+  const pick = { hours: '4', agents: 'wait' };
+  const at = new Date(Date.now() + 4 * 3600 * 1000);
+  const until = h('input', { type: 'time', name: 'until', 'aria-label': 'Until', value: `${String(at.getHours()).padStart(2, '0')}:00`, required: '' });
+  const untilRow = setRow({ title: 'Until', control: until, cls: 'tg-until' });
+  untilRow.hidden = true;
+  const form = h('div', { class: 'st-list tg-now' },
+    setRow({ title: 'For', control: choice({ name: 'tg-hours', label: 'For', value: pick.hours, options: HOURS.map(([value, label]) => ({ value, label })),
+      onPick: (x) => { pick.hours = x; untilRow.hidden = x !== 'until'; } }) }),
+    untilRow,
+    setRow({ title: 'Agents', control: choice({ name: 'tg-agents', label: 'Agents', value: pick.agents,
+      options: [{ value: 'wait', label: 'Agents wait', short: 'The test has the model to itself' }, { value: 'first', label: 'Agents first', short: 'As at night' }],
+      onPick: (x) => { pick.agents = x; } }),
+      more: ['Agents wait: the test has the model to itself until the end. Messages are answered when it ends, and the house speaker says so.',
+        'Agents first: an agent that needs the model goes first, as at night, and the test waits.'].map((t) => h('p', {}, t)) }));
+  formSheet({ title: 'Test now', save: 'Start', cls: 'cost-sheet tg-now-sheet', ready: () => pick.hours !== 'until' || !!until.value, body: [form],
+    onSave: async () => {
+      const r = await send('POST', `${PATH}/now`, { ...(pick.hours === 'until' ? { until: until.value } : { hours: Number(pick.hours) }), alone: pick.agents === 'wait' });
+      if (!r.ok) return r.out.error || 'That did not start just now.';
+      repaint();
+      return true;
+    } });
+}
+
 // What the running night is at (11 Dec): which model, which check, for how long, and the signs so far.
 const SIGN = { timeouts: 'timeouts', dropped: 'dropped', raw_tool_calls: 'tool calls not understood', cut: 'replies cut short', gave_way: 'gave way to the household' };
 export function liveWords(l) {
@@ -276,6 +305,7 @@ export function testingGroundCard(v, repaint) {
     'Each candidate has a first short test: it must load, answer, call a tool, and not be far slower than the model in use. One that fails is skipped. A run is also stopped early when it is clearly failing or far too slow, so one model cannot take the night.',
     `A candidate meets the bar when it passes at least ${num(s.as_good)}% as many checks and replies ${num(s.faster)} times as fast, or passes ${num(s.better_by)} points more of the checks and replies at least ${num(s.not_slower)} times as fast. A leak of something private rules it out.`,
     'When one does, an admin is asked to approve the switch. Nothing switches by itself.',
+    'Test now runs it once at any hour, for the time you choose. With Agents wait the test has the model to itself: messages are answered when it ends.',
     `A difference smaller than a model's own runs differ among themselves counts as none, and no switch is proposed on fewer than ${MIN_RUNS} runs of each. Runs of earlier nights count too, while the AI computer's software is the same.`);
   // One night on its own (9 Dec): the next window, whatever the nights set, and with the nightly test off.
   const tonight = async (on) => {
@@ -283,6 +313,14 @@ export function testingGroundCard(v, repaint) {
     if (!r.ok) { status.textContent = r.out.error || 'That did not work just now.'; return; }
     repaint();
   };
+  // The running test ended cleanly: its record kept, the test agent taken down, the model given back to the agents.
+  const stop = async () => {
+    if (!await ask({ title: 'Stop the test?', yes: 'Stop' })) return;
+    const r = await send('POST', `${PATH}/stop`);
+    if (!r.ok) { status.textContent = r.out.error || 'That did not work just now.'; return; }
+    repaint();
+  };
+  const liveShort = [v.alone_until ? `Agents wait until ${clockTime(v.alone_until)}` : '', v.stopping ? 'Stopping' : liveWords(v.live)].filter(Boolean).join(' · ');
   const p = v.proposal;
   const afterSwitch = v.switched && !s.candidates.length;
   return h('section', { 'aria-label': 'Testing ground' },
@@ -295,7 +333,8 @@ export function testingGroundCard(v, repaint) {
       standing(v),
       afterSwitch && !(p && p.state === 'approved') ? h('p', { class: 'when' }, `The agents now use ${modelName(v.switched.to)}.`) : null,
       h('div', { class: 'st-list' },
-        v.running && v.live ? setRow({ title: 'Testing now', short: liveWords(v.live), cls: 'tg-live' }) : null,
+        v.running && (v.live || v.alone_until || v.stopping) ? setRow({ title: 'Testing now', short: liveShort, cls: 'tg-live',
+          control: v.stopping ? null : h('button', { type: 'button', class: 'btn ghost tg-stop', onclick: stop }, 'Stop') }) : null,
         setRow({ title: 'Test at night', short: `${v.window} · ${s.rounds} round${s.rounds === 1 ? '' : 's'}`, control: sw }),
         setRow({ title: 'Candidates', short: s.candidates.length ? s.candidates.map(modelName).join(', ') : (afterSwitch ? 'Pick the next one, or leave it off' : 'None picked'),
           control: h('button', { type: 'button', class: 'btn ghost', onclick: () => settingsSheet(v, repaint) }, afterSwitch ? 'Pick the next' : 'Change') }),
@@ -303,7 +342,9 @@ export function testingGroundCard(v, repaint) {
           control: h('button', { type: 'button', class: 'btn ghost tg-settings', onclick: () => settingsSheet(v, repaint) }, 'Settings') }),
         v.running ? null : setRow({ title: 'Test tonight', short: v.tonight ? `Set: starts ${s.start}, when no agent is answering` : `Once, from ${s.start}`,
           control: h('button', { type: 'button', class: 'btn ghost tg-tonight', ...(s.candidates.length ? {} : { disabled: '' }), onclick: () => tonight(!v.tonight) },
-            v.tonight ? 'Cancel' : 'Test tonight') })),
+            v.tonight ? 'Cancel' : 'Test tonight') }),
+        v.running ? null : setRow({ title: 'Test now', short: 'Once, for the time you choose',
+          control: h('button', { type: 'button', class: 'btn ghost tg-now-btn', ...(s.candidates.length ? {} : { disabled: '' }), onclick: () => nowSheet(v, repaint) }, 'Test now') })),
       s.on && v.next ? h('p', { class: 'when tg-next' }, `Next: ${when(v.next)}, against ${modelName(v.current)}`) : null,
       v.history.length ? h('details', { class: 'tg-history tg-earlier' },
         h('summary', {}, `${v.history.length} night${v.history.length === 1 ? '' : 's'}: last ${when(v.history[0].started) || v.history[0].night}`),
@@ -317,6 +358,6 @@ export async function testingGround(repaint) {
   let v;
   try { v = await getJSON(PATH); } catch (e) { return null; }
   const node = testingGroundCard(v, repaint);
-  if (node) node.dataset.summary = v.running ? 'Testing now' : v.tonight ? 'Testing tonight' : v.settings && v.settings.on ? `On: ${v.window}` : 'Off';
+  if (node) node.dataset.summary = v.running ? (v.alone_until ? `Testing now: agents wait until ${clockTime(v.alone_until)}` : 'Testing now') : v.tonight ? 'Testing tonight' : v.settings && v.settings.on ? `On: ${v.window}` : 'Off';
   return node;
 }

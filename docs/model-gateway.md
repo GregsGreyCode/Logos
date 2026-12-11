@@ -265,3 +265,35 @@ household request has waited 90 s behind it (`GUARD_TEST_YIELD`; the house speak
 `yielded`. A test request whose caller hung up, while it waits or while the model reads its prompt, is dropped
 (`gone`; `GUARD_DROP_GONE=all` does the same for every kind, `off` for none). `POST /guard/drop {"who":
 "test"}` stops every test request, running and waiting; nothing of the household's can be cleared that way.
+
+### The model held for the test ("Test now, on its own", 11 Dec 2026)
+
+The other way round, by the owner's choice and for a window he sets: a model test started with "Agents wait"
+(docs/model-testing-ground.md) has the model to itself, so that nothing swaps the model away under its runs.
+
+- `POST /guard/hold {"until": <epoch seconds>, "by": "test", "says": "14:00"}` begins the hold, and says it again
+  (the test does, every minute). `DELETE /guard/hold`, or `POST /guard/hold {"release": true}`, ends it.
+  `/guard/health` shows it as `hold` (`until`, `since`, `by`, `says`, `left_s`; `null` when there is none) and
+  `queue.held`. `says` is the end as a clock time in the household's own time (the guard's container has no time
+  zone of its own).
+- **While it holds**, the household's requests are neither run nor dropped: they stay in the line (`queue.line`),
+  their callers' own time limits still apply, and one whose caller hung up leaves the line. The test's requests go
+  first and are not cut for a household request that waits. A reply that was already being written when the hold
+  began finishes.
+- **The house speaker** never waits in silence: a speaker request gets a whole, ordinary reply at once, "The model
+  is being tested until 14:00." (logged as `chat_held`; nothing reaches the model). Logos itself says the same
+  before it hands a spoken request to the agent (`gateway/model_ready.py`: reason `model_testing`, from the
+  guard's `hold`), so this is the backstop for a turn already under way.
+- **When it ends**, the line goes as it would have: people's messages first, oldest first, then scheduled work.
+  Time spent held does not count as waiting, so a job is not moved up among people's messages for it.
+- **It always ends.** At `until`, whatever the test does; never later than 12 hours after it began, however often
+  it is set again (`HOLD_MAX`); and when nobody has said it again for 2 minutes (`HOLD_WATCHDOG`,
+  `GUARD_HOLD_WATCHDOG`): a test that crashed or was killed cannot leave the household without its agents for
+  longer than that. Each end is logged (`hold_ended`, with why).
+- **Over a restart.** The hold is kept in `GUARD_STATE` (`hold.json`, beside `recent.json`) and restored when the
+  guard starts, if its time has not come; whoever set it then has 2 minutes to say so again.
+- The chat says why no answer comes ("Being tested until 14:00. Messages will be answered after.", where "AI
+  computer off" is said), from `testing_until` in `/api/v2/activity`, `/api/v2/model` and `/api/v2/home`, and
+  `hold_until` in `/api/v2/models/progress`.
+
+These paths are as open as `/guard/cancel` and `/guard/drop`: to whatever can reach the guard's port.

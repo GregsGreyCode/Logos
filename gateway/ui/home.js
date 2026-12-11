@@ -1192,7 +1192,7 @@ export async function homeView(root, rest, state) {
       return;
     }
     // Whether the AI computer is on shows on the logo now, on every screen (21 Nov).
-    aiState(data.model_up, data.model_off_since);
+    aiState(data.model_up, data.model_off_since, data.testing_until || null);
     waitingLabel.textContent = nb.waiting.length ? `Waiting on you · ${nb.waiting.length}` : 'Waiting on you';
     // Not under an answer being typed (1 Dec): the cards wait for the next look (the words are kept anyway, drafts.js).
     if (!typing(waitingBox)) waitingBox.replaceChildren(...(nb.waiting.length ? nb.waiting.map((m) => requestCard(m, doing, load, { open: !!opened[m.id], onToggle: (v) => { opened[m.id] = v; } }))

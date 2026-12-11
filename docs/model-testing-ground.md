@@ -4,7 +4,7 @@ Once a week at night, Logos tests the agents' model against one or more candidat
 as the [model review](model-review.md), until a candidate is better. Then it **proposes** the switch; an
 admin approves it. Nothing switches by itself (the household's rule: propose, test, approve).
 
-Code: `gateway/testing_ground.py` (settings, schedule, verdict, proposal, the card's API),
+Code: `gateway/testing_ground.py` (settings, schedule, verdict, proposal, the card's API, starting and stopping),
 `scripts/logos-testing-ground` (the night), `gateway/ui/testing-ground.js` (the card),
 `infra/model-workarounds.yaml` (the registry below).
 
@@ -39,8 +39,60 @@ shows it: `systemd-run --user --unit=logos-testing-ground --collect --property=T
 --property=KillMode=mixed --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=PYTHONUNBUFFERED=1
 venv/bin/python scripts/logos-testing-ground run --now --hours 5 --first <id>`);
 `scripts/logos-testing-ground status` prints the settings, a waiting proposal, the last nights and what a
-running night is at; `scripts/logos-testing-ground tidy` takes the bench agent down and clears the test's
-requests from the model guard.
+running night is at; `scripts/logos-testing-ground tidy` takes the bench agent down, clears the test's
+requests from the model guard and releases a hold a test left on the model. Every test started by hand has its
+own name in the record (`2026-12-11-now-1405`: the date and the time it started), so two the same day are both
+kept and can be told apart.
+
+## Test now, on its own (11 Dec 2026)
+
+At night the test gives way to the household. By day the owner can instead give it the model for a window he
+chooses, "using up that downtime": the agents wait, nothing swaps the model away under a run, and three clean
+rounds can be had in a day.
+
+**On the card**: **Test now** opens a small sheet: for how long (2, 4 or 8 hours, or until a time; 12 hours at
+most) and **Agents wait** (the test has the model to itself) or **Agents first** (as at night). Start begins it at
+once, as the same systemd unit a night is (`POST /api/v2/models/testing-ground/now {"hours" | "until", "alone"}`;
+refused while a test runs). While the agents wait, the card's "Testing now" row says "Agents wait until 14:00",
+and **Stop** ends any running test cleanly (`POST /api/v2/models/testing-ground/stop`: `systemctl --user stop
+--no-block logos-testing-ground`, so it keeps its record, takes the test agent down and gives the model back).
+
+**By hand**, on the server, for N hours:
+
+```
+systemd-run --user --unit=logos-testing-ground --collect --property=TimeoutStopSec=300 --property=KillMode=mixed \
+  --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=PYTHONUNBUFFERED=1 \
+  venv/bin/python scripts/logos-testing-ground run --now --hours N --alone
+```
+
+(`--rounds R`: the rounds asked for, 3 unless given, which is what a verdict needs; `--first <id>` as for any
+hand run. `systemctl --user stop logos-testing-ground` ends it.)
+
+**What is different from a night:**
+
+- It **holds the model** in the model guard until the end time (`POST /guard/hold`, docs/model-gateway.md), says
+  so again every minute, and releases it at every end: done, the end time, stopped, a crash. If the guard does not
+  take the hold, the test does not start. The guard lets go by itself at the end time, and 2 minutes after the
+  test last said it: a test that died cannot leave the household without its agents.
+- It **does not wait for quiet**, and a request of its own that waited is not counted as the surroundings' doing
+  (nothing of the household's runs meanwhile). Restarts, the AI computer taken for a game and a model server that
+  drops requests still are.
+- It **uses the whole window**: as many rounds as fit, up to those asked. A further round starts only when all of
+  it fits (by what each model's run took), and it ends between two runs when the next cannot fit, so the agents
+  get the model back early rather than at the end time.
+- Its record is marked `alone`, and its row in the card's history says "On its own: the agents waited".
+
+**What the household sees meanwhile.** Messages are not lost: each waits in the guard's line and is answered when
+the hold ends, people's messages first. In a chat, the line where "AI computer off" would stand says "Being tested
+until 14:00. Messages will be answered after."; a message that waits says so in its "is thinking" line; the
+logo's words and Settings › Needs attention say the same. At the house speaker a request that needs the agent is
+answered at once: "The model is being tested until 14:00." (and, as when the AI computer is off, "Shall I do it
+when it's back?"). What Logos does itself (timers, lights, lists, quick commands) works as ever. No notification
+is sent when such a test starts or ends.
+
+A request waits only as long as its caller does: the model gateway gives up on a silent request after 15
+minutes, and the agent then asks again, a few times. A message sent early in a long hold can therefore end with
+the agent's own "could not answer" note rather than an answer when the hold is over.
 
 ## What can be set (9 Dec 2026)
 
@@ -191,5 +243,6 @@ agents' definitions and deploy.
 ## Kept
 
 `~/.config/logos/testing-ground.json` (settings) and `~/.config/logos/testing-ground/` (history, the
-proposal, each run's result JSON, linked from the card; `live.json` while a night runs), owner-only, never in git. Nights and results
+proposal, each run's result JSON, linked from the card; `live.json` while a night runs, with `alone` and `until`
+for a test on its own), owner-only, never in git. Nights and results
 older than about six months are removed.

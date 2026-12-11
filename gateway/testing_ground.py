@@ -727,6 +727,19 @@ def prune(store: Store, now: float, keep_days: int = KEEP_DAYS) -> List[Dict[str
     return kept
 
 
+def hand_night(now: dt.datetime, taken: Iterable[str] = ()) -> str:
+    """The name of a test started by hand: "2026-12-11-now-1405", its own for every start (11 Dec: "<date>-now" was
+    the same for every hand run of a day, so two of them could not be told apart in the record, the proposal or the
+    status file). ``taken``: the names in the history; one already there (the same minute) gets "-2", "-3"."""
+    taken = set(taken)
+    base = f"{now.date().isoformat()}-now-{now:%H%M}"
+    name, n = base, 1
+    while name in taken:
+        n += 1
+        name = f"{base}-{n}"
+    return name
+
+
 def add_night(store: Store, record: Mapping[str, Any], now: float) -> None:
     rows = [r for r in store.history() if r.get("night") != record.get("night") or r.get("id") != record.get("id")]
     rows.append(dict(record))
@@ -1096,14 +1109,16 @@ class Watch:
             key = (r.get("id"), r.get("ended"))
             if float(r.get("ended") or 0) < self.started or key in self.seen:
                 continue
+            alone = bool(self.plan.get("alone"))         # the model is held for the test: nothing of the household's runs
             if r.get("who") != "test":                   # the household had the model meanwhile (a swap, for a candidate)
                 self.seen.add(key)
-                self.event(float(r.get("ended") or 0), "household", "the household used the model meanwhile", hard=False)
+                if not alone:                            # (held: a reply that was already going when the hold began)
+                    self.event(float(r.get("ended") or 0), "household", "the household used the model meanwhile", hard=False)
                 continue
             self.seen.add(key)
             status, at = r.get("status"), float(r.get("ended") or 0)
             waited = float(r.get("waited_s") or 0)
-            if waited >= QUEUE_WAIT_S:                   # it stood in the line behind the household's requests
+            if waited >= QUEUE_WAIT_S and not alone:     # it stood in the line behind the household's requests
                 self.event(at, "queue", f"a request waited {_mins(waited)} in the queue behind others", hard=False)
             if status == "yielded":                      # cut for a household request: not the model's doing
                 self.counts["gave_way"] += 1
@@ -1115,7 +1130,7 @@ class Watch:
             elif status == "gone" or float(r.get("seconds") or 0) >= REQUEST_TIMEOUT_S:
                 self.counts["timeouts"] += 1
                 self.streak += 1
-                self.streak_slow += waited < QUEUE_WAIT_S       # too slow with the model serving only it
+                self.streak_slow += alone or waited < QUEUE_WAIT_S       # too slow with the model serving only it
             elif status != 200:                          # the connection to the model server broke, or it answered an error
                 self.counts["dropped"] += 1
                 self.streak += 1
@@ -1236,7 +1251,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
               store: Store, say: Callable[[str], None] = lambda s: None,
               screen: Optional[Callable[[str], Optional[Mapping[str, Any]]]] = None,
               tidy: Callable[[], None] = lambda: None,
-              live: Callable[[Mapping[str, Any]], None] = lambda s: None) -> Dict[str, Any]:
+              live: Callable[[Mapping[str, Any]], None] = lambda s: None, alone: bool = False) -> Dict[str, Any]:
     """One night: the record for the history. The current model, then the candidates in the order set, for the
     rounds asked, each after the household's queue is quiet. Everything ends by ``end``: no run starts without time
     for it, and each run has its limit (:func:`plan_for`).
@@ -1245,13 +1260,20 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
     "stopped": None or {"outcome", "sign", "why"}, "signs"}``. ``screen(model)``: the screening's figures
     (:func:`screen_measure`), done once per model before its first run. ``tidy()``: the bench agent taken down and
     the test's requests dropped, after a model that was skipped or stopped. ``live(status)``: for the card.
-    :class:`Stopped` raised by any of them ends the night there, with its record."""
+    :class:`Stopped` raised by any of them ends the night there, with its record.
+
+    ``alone`` (11 Dec, "Test now, on its own"): the model is held for the test until ``end`` (the model guard's
+    ``/guard/hold``, set by whoever calls this), so nothing of the household's runs meanwhile. It does not wait for
+    quiet, a request that waited is not the surroundings' doing, and the whole window is used: as many rounds as
+    fit, up to those asked, ending between two runs when the next cannot fit (the agents get the model back)."""
     cands = [c for c in settings.get("candidates") or [] if c and c != current]
     t0 = now()
     rec: Dict[str, Any] = {"id": secrets.token_hex(3), "night": night, "started_at": time.time(),
                            "started": t0.isoformat(timespec="minutes"), "current": current, "candidates": cands,
                            "rounds": int(settings.get("rounds") or 1), "results": {}, "builds": [], "notes": [],
                            "models": {m: {"outcome": NOT_REACHED} for m in [current, *cands] if m}}
+    if alone:
+        rec["alone"] = True                  # the agents waited: its runs had the model to themselves
     if not current or not cands:
         rec.update(outcome="skipped", reason="nothing to compare")
         return rec
@@ -1275,9 +1297,19 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
         rec["notes"].append(text)
         say(text)
 
+    def quiet() -> bool:
+        """The household's queue quiet before a run; held for the test, there is nothing to wait for."""
+        return True if alone else wait_quiet(read_queue, now, sleep, end)
+
     try:
         for rnd in range(rec["rounds"]):
             stop = ""
+            if alone and rnd:                            # a round is started only when all of it fits
+                todo = [m for m in [current, *cands] if m not in out]
+                need = sum(took.get(m) or MIN_START_S for m in todo)
+                if left() < need:
+                    note(f"ended after {rnd} of {rec['rounds']} rounds: {_mins(max(0, left()))} left and a round needs about {_mins(need)}")
+                    break
             for i, model in enumerate([current, *cands]):
                 at += 1
                 if model in out:
@@ -1286,6 +1318,10 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                     stop = f"stopped at the end of the window: {n_runs - at + 1} of {n_runs} runs not started"
                     break
                 need = took.get(model) or MIN_START_S
+                if left() < need and alone:              # the next run cannot fit: the agents get the model back now
+                    stop = (f"ended before the end of the window: {_mins(max(0, left()))} left and {model}'s run needs "
+                            f"about {_mins(need)} ({n_runs - at + 1} of {n_runs} runs not started)")
+                    break
                 if left() < need:
                     note(f"{model}: not started, {_mins(max(0, left()))} left and a run needs about {_mins(need)}")
                     continue
@@ -1294,9 +1330,10 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                 if why:
                     stop = f"stopped: {why}"
                     break
-                say(f"waiting for the model queue to be quiet before {model} ...")
-                live({"model": model, "phase": "waiting", "run": at, "runs": n_runs, "since": time.time()})
-                if not wait_quiet(read_queue, now, sleep, end):
+                if not alone:
+                    say(f"waiting for the model queue to be quiet before {model} ...")
+                    live({"model": model, "phase": "waiting", "run": at, "runs": n_runs, "since": time.time()})
+                if not quiet():
                     stop = f"stopped: the agents were busy until the end of the window ({n_runs - at + 1} runs not started)"
                     break
                 began = now()
@@ -1304,10 +1341,12 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                     say(f"screening {model} ...")
                     live({"model": model, "phase": "screening", "run": at, "runs": n_runs, "since": time.time()})
                     screens[model] = dict(screen(model) or {})
+                    if alone:                            # held for the test: the household did not have the model
+                        screens[model].pop("busy", None)
                     if screens[model].get("busy"):       # the household used the model meanwhile: once more, when quiet
                         say(f"the household used the model during the screening of {model}: again when it is quiet")
                         tidy()
-                        if wait_quiet(read_queue, now, sleep, end):
+                        if quiet():
                             screens[model] = dict(screen(model) or {})
                         if screens[model].get("busy"):
                             note(f"{model}: the screening was disturbed by the household's requests twice: not judged by it")
@@ -1328,6 +1367,8 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                         continue
                 plan = plan_for(model, current, left(), len([c for c in cands[max(0, i - 1):] if c not in out]) if model != current
                                 else len([c for c in cands if c not in out]), base, settings)
+                if alone:
+                    plan["alone"] = True
                 say(f"run {at} of {n_runs}: {model}, at most {_mins(plan['limit_s'])}")
                 live({"model": model, "phase": "running", "run": at, "runs": n_runs, "since": time.time()})
                 began = now()
@@ -1336,7 +1377,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                     # nothing came of it and the model had no part in that (the test agent did not start): once more
                     say(f"{model}: {got['stopped'].get('why') or 'disturbed'}: once more when things are steady")
                     tidy()
-                    if wait_quiet(read_queue, now, sleep, end):
+                    if quiet():
                         got = _run_end(run_eval(model, {**plan, "limit_s": round(min(plan["limit_s"], left()))}))
                 secs = (now() - began).total_seconds()
                 stopped, path = got["stopped"], got["path"]
@@ -1356,7 +1397,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                     if bad:
                         say(f"{model}: not clean ({'; '.join(f'{n}: {w}' for n, w in bad.items())}): those checks again when things are steady")
                         still = dict(bad)
-                        if left() > MIN_START_S / 2 and wait_quiet(read_queue, now, sleep, end):
+                        if left() > MIN_START_S / 2 and quiet():
                             live({"model": model, "phase": "running", "run": at, "runs": n_runs, "since": time.time(), "again": True})
                             again = _run_end(run_eval(model, {**plan, "only": sorted(bad), "limit_s": round(min(plan["limit_s"], left()))}))
                             for e in again["report"].get("events") or []:
@@ -1479,14 +1520,45 @@ def finish(store: Store, rec: Dict[str, Any], registry: List[Mapping[str, Any]],
 
 # ── on the server: starting the night, and the card ─────────────────────────────────────────
 
-def start_argv(night: str) -> List[str]:
-    """The transient unit that runs one night, outliving a restart of the dashboard (as updates.start_argv)."""
+STOPPING_S = 360.0                       # how long "Stopping" is believed (the unit has 300 s to tidy up)
+_STOPPING = {"at": 0.0}                  # when the card's Stop was last used (this dashboard process)
+NOW_MIN_H, NOW_MAX_H = 0.5, 12.0         # "Test now": for how long (the guard's own cap on a hold is 12 hours)
+ALONE_ROUNDS = MIN_RUNS                  # a test on its own asks for the 3 rounds a verdict needs
+
+
+def now_hours(body: Any, now: dt.datetime) -> float:
+    """For how long a test started now runs, from the sheet: ``{"hours": 2}`` or ``{"until": "14:00"}`` (the next
+    time the clock says so). ValueError, in words, for anything else."""
+    body = body if isinstance(body, Mapping) else {}
+    until = body.get("until")
+    if isinstance(until, str) and until:
+        if not _HM.match(until):
+            raise ValueError("Give the end as a time, like 14:00.")
+        end = dt.datetime.combine(now.date(), _hm(until))
+        if end <= now:
+            end += dt.timedelta(days=1)
+        hours = (end - now).total_seconds() / 3600
+    else:
+        try:
+            hours = float(body.get("hours"))
+        except (TypeError, ValueError):
+            raise ValueError("Say for how long.")
+    if not NOW_MIN_H <= hours <= NOW_MAX_H:
+        raise ValueError("Between half an hour and 12 hours.")
+    return round(hours, 2)
+
+
+def start_argv(night: str = "", *, hours: Optional[float] = None, alone: bool = False, rounds: Optional[int] = None) -> List[str]:
+    """The transient unit that runs one night, outliving a restart of the dashboard (as updates.start_argv).
+    With ``hours``: one started now for that long (``run --now``), ``alone`` with the model held for it."""
+    what = ["--night", night] if hours is None else ["--now", "--hours", f"{float(hours):g}", *(["--alone"] if alone else []),
+                                                     *(["--rounds", str(int(rounds))] if rounds else [])]
     # Stopped (systemctl --user stop), it gets SIGTERM and time to keep its record, take the bench agent down and
     # clear the guard's queue before systemd would kill it (the default is 90 s).
     return ["systemd-run", "--user", f"--unit={UNIT}", "--collect", "--quiet", f"--working-directory={REPO}",
             "--property=TimeoutStopSec=300", "--property=KillMode=mixed",
             f"--setenv=PATH={os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}", "--setenv=PYTHONUNBUFFERED=1",
-            sys.executable, str(SCRIPT), "run", "--night", night]
+            sys.executable, str(SCRIPT), "run", *what]
 
 
 def unit_active() -> bool:
@@ -1509,6 +1581,34 @@ def start(store: Store, night: str, runner: Callable[[List[str]], int] = None) -
     except (OSError, subprocess.SubprocessError) as e:
         return f"Could not start the night: {type(e).__name__}"
     return None if rc == 0 else "Could not start the night."
+
+
+def start_now(store: Store, hours: float, alone: bool, runner: Callable[[List[str]], int] = None,
+              active: Callable[[], bool] = None) -> Optional[str]:
+    """Start a test now, as the same unit a night is ("Test now", 11 Dec): for ``hours``, ``alone`` with the agents
+    waiting (the model held for it), else giving way to them as a night does. An error in words, or None."""
+    if (active or unit_active)():
+        return "A test is running already."
+    if not store.settings().get("candidates"):
+        return "Pick a candidate to test first."
+    run = runner or (lambda argv: subprocess.run(argv, cwd=REPO, capture_output=True, timeout=20).returncode)
+    try:
+        rc = run(start_argv(hours=hours, alone=alone))
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"Could not start the test: {type(e).__name__}"
+    return None if rc == 0 else "Could not start the test."
+
+
+def stop(runner: Callable[[List[str]], int] = None) -> Optional[str]:
+    """End the running test cleanly: the unit is told to stop (SIGTERM), keeps its record, takes the test agent
+    down, clears the guard's queue and releases its hold on the model (docs/model-testing-ground.md, "Ending
+    cleanly"). Not waited for: that takes up to a few minutes. An error in words, or None."""
+    run = runner or (lambda argv: subprocess.run(argv, capture_output=True, timeout=20).returncode)
+    try:
+        rc = run(["systemctl", "--user", "stop", "--no-block", UNIT])
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"Could not stop the test: {type(e).__name__}"
+    return None if rc == 0 else "Could not stop the test."
 
 
 def tick(store: Store, now: dt.datetime, starter: Callable[[Store, str], Optional[str]] = start) -> Optional[str]:
@@ -1588,11 +1688,15 @@ def view(store: Store, pc_view: Mapping[str, Any], current: str, now: Optional[d
     p = store.proposal()
     history = list(reversed(store.history()))[:HISTORY_SHOWN]
     running = unit_active()
+    live = store.live() if running else {}
+    held = float(live.get("until") or 0) if live.get("alone") else 0.0
     return {"settings": {k: s[k] for k in DEFAULTS}, "switched": s.get("switched"), "current": current,
             "suites_all": list(SUITES), "tonight": bool(s.get("tonight")) and s["tonight"] >= tonight_evening(s, now),
             "offered": [m for m in offered_models(pc_view) if m != current], "days": list(DAYS),
             "next": nxt.isoformat(timespec="minutes") if nxt else None, "window": night_words(s),
-            "running": running, "live": live_view(store.live(), time.time()) if running else None, "proposal": p if p and (p.get("state") == "open" or p.get("state") == "approved") else None,
+            "running": running, "live": live_view(live, time.time()) if running else None,
+            # a test on its own: the agents wait until then (the model guard's hold, set by the test itself)
+            "alone_until": held if held > time.time() else None, "proposal": p if p and (p.get("state") == "open" or p.get("state") == "approved") else None,
             "history": history}
 
 
@@ -1619,7 +1723,10 @@ def _pc(app: Any) -> Dict[str, Any]:
 async def _now_view(app: Any) -> Dict[str, Any]:
     pc = await asyncio.to_thread(_pc, app)
     current = await asyncio.to_thread(lambda: current_model(_definitions(app)))
-    return await asyncio.to_thread(view, _store(app), pc, current)
+    v = await asyncio.to_thread(view, _store(app), pc, current)
+    # told to stop (handle_stop): it keeps its record and tidies up first, a few minutes at most
+    v["stopping"] = bool(v["running"]) and time.time() - _STOPPING["at"] < STOPPING_S
+    return v
 
 
 @rbac.require_admin("models")
@@ -1670,6 +1777,41 @@ async def handle_tonight(request: Any) -> Any:
         return web.json_response({"error": "Pick a candidate to test first."}, status=400)
     s["tonight"] = tonight_evening(s, dt.datetime.now()) if body.get("on") else ""
     await asyncio.to_thread(store.save_settings, s)
+    return web.json_response(await _now_view(request.app))
+
+
+@rbac.require_admin("models")
+async def handle_now(request: Any) -> Any:
+    """POST /api/v2/models/testing-ground/now {"hours": 2 | "until": "14:00", "alone": bool} — "Test now" (11 Dec):
+    the test started at once as the unit a night runs as, for that long. ``alone``: the agents wait (the model is
+    held for the test, so its runs are undisturbed); else the agents go first, as at night. Refused while one runs."""
+    from aiohttp import web
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    try:
+        hours = now_hours(body, dt.datetime.now())
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    starter = request.app.get("testing_ground_start_now") or start_now
+    err = await asyncio.to_thread(starter, _store(request.app), hours, bool(isinstance(body, Mapping) and body.get("alone")))
+    if err:
+        return web.json_response({"error": err}, status=409)
+    _STOPPING["at"] = 0.0                    # a new test: not the one that was told to stop
+    return web.json_response(await _now_view(request.app))
+
+
+@rbac.require_admin("models")
+async def handle_stop(request: Any) -> Any:
+    """POST /api/v2/models/testing-ground/stop — end the running test cleanly (its record kept, the test agent taken
+    down, its hold on the model released)."""
+    from aiohttp import web
+    stopper = request.app.get("testing_ground_stop") or stop
+    err = await asyncio.to_thread(stopper)
+    if err:
+        return web.json_response({"error": err}, status=409)
+    _STOPPING["at"] = time.time()            # the card says "Stopping" until the unit is gone
     return web.json_response(await _now_view(request.app))
 
 
@@ -1780,5 +1922,7 @@ def register(app: Any) -> None:
     app.router.add_put("/api/v2/models/testing-ground", require_csrf(handle_put))
     app.router.add_post("/api/v2/models/testing-ground/proposal/{action}", require_csrf(handle_decide))
     app.router.add_post("/api/v2/models/testing-ground/tonight", require_csrf(handle_tonight))
+    app.router.add_post("/api/v2/models/testing-ground/now", require_csrf(handle_now))
+    app.router.add_post("/api/v2/models/testing-ground/stop", require_csrf(handle_stop))
     app.router.add_get("/api/v2/models/testing-ground/results/{name}", handle_result)
     app.on_startup.append(_start)

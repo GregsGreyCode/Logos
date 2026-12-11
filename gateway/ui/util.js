@@ -126,18 +126,30 @@ export function working(who, on) {
 }
 // The logo says whether the AI computer is on (21 Nov): in colour when it is, grey when it is off,
 // cycling while an agent works. up: true, false, or null (no agent uses a local model: shown as on).
-export function aiState(up, offSince = null) {
+// "14:00" from epoch seconds, the same in every browser language (as the server and the speaker say it).
+export const clockTime = (epoch) => { const d = new Date(epoch * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// What a model test on its own means for everyone else (11 Dec): the agents wait until it ends. One wording, for
+// the chat's line and the list of what needs attention.
+export const testingWords = (until) => `Being tested until ${clockTime(until)}. Messages will be answered after.`;
+let aiLast = { up: null, testing: null };
+// The last word on the AI computer: { up, testing } (testing: epoch seconds the model is held for a model test until, or null).
+export const aiNow = () => ({ up: aiLast.up, testing: aiLast.testing && aiLast.testing * 1000 > Date.now() ? aiLast.testing : null });
+// testing: the model is held for a model test until then (epoch seconds; null: not held). The agents wait.
+export function aiState(up, offSince = null, testing = null) {
   const off = up === false;
+  testing = testing && testing * 1000 > Date.now() ? testing : null;
+  aiLast = { up, testing };
   document.documentElement.classList.toggle('ai-off', off);
   const at = offSince ? new Date(offSince * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-  const words = off ? `AI computer off${at ? ` since ${at}` : ''} · replies when it's back` : 'AI computer on';
+  const words = off ? `AI computer off${at ? ` since ${at}` : ''} · replies when it's back`
+    : testing ? `Model being tested until ${clockTime(testing)} · replies after` : 'AI computer on';
   for (const el of document.querySelectorAll('.logo')) {
     el.dataset.ai = words;
     if (!el.classList.contains('busy')) el.title = words;
   }
   for (const a of document.querySelectorAll('.logo-link')) a.title = `Logos · Home · ${words}`;
   // A chat's "AI computer off" line listens (chat-mx.js), so it goes when the logo's own check says the computer is back.
-  try { window.dispatchEvent(new CustomEvent('logos-ai', { detail: { up } })); } catch (e) { /* an old browser: the line asks by itself */ }
+  try { window.dispatchEvent(new CustomEvent('logos-ai', { detail: { up, testing } })); } catch (e) { /* an old browser: the line asks by itself */ }
 }
 // "Nothing here" is always the same quiet line: no box, no table, no logo.
 export const none = (text) => h('p', { class: 'none' }, text);

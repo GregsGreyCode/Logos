@@ -147,7 +147,7 @@ def test_every_line_is_made_of_fixed_words_only():
     # Every reason a request's record can end with has its own line, or is one the digest leaves out on purpose.
     for why in rr.REASONS:
         rec = {"where": "speaker", "agent": "household", "at": NOW, "id": "r1-1", "reason": why,
-               "outcome": next(o for o, whys in {"not_answered": ("model_off_game", "model_off", "agent_down", "agent_failed", "not_backed", "not_done"),
+               "outcome": next(o for o, whys in {"not_answered": ("model_off_game", "model_off", "model_testing", "agent_down", "agent_failed", "not_backed", "not_done"),
                                                  "in_chat": ("took_too_long", "private"), "refused": ("permission_off", "voice_not_allowed"),
                                                  "not_for_me": ("no_wake_word", "not_the_name", "filler", "nothing_said"),
                                                  "unclear": ("unclear",), "handed": ("no_match", "sounded_like_one"),

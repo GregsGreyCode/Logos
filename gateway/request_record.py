@@ -87,7 +87,7 @@ STAGE_OUTCOMES = {
 }
 OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_answered", "not_for_me", "refused",
             "unclear")
-REASONS = ("model_off_game", "model_off", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
+REASONS = ("model_off_game", "model_off", "model_testing", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
            "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word", "claimed_no_tool",
            "denied_no_tool", "not_the_name", "unclear", "filler", "nothing_said", "denied_no_family_tool",
            "sounds_like", "meaning", "learned_retry", "not_done")
@@ -404,6 +404,7 @@ HANDLER_WORDS = {"timer": "timer", "basic": "time, date or volume", "routine": "
 REASON_WORDS = {
     "model_off_game": "the AI computer was busy with a game",
     "model_off": "the AI computer was off",
+    "model_testing": "the model was being tested",
     "agent_down": "{name} could not be reached",
     "agent_failed": "something went wrong while {name} worked on it",
     "took_too_long": "it took too long to say aloud",

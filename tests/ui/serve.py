@@ -385,6 +385,18 @@ def testing_ground_api(method, p, body):
         TG['asked'].append(['tonight', body])
         if body.get('on') and not v['settings']['candidates']: return 400, {'error': 'Pick a candidate to test first.'}
         v['tonight'] = bool(body.get('on')); return 200, v
+    if p.endswith('/now'):                   # "Test now" (11 Dec): started at once; alone: the agents wait until it ends
+        TG['asked'].append(['now', body])
+        if v.get('running'): return 409, {'error': 'A test is running already.'}
+        if not v['settings']['candidates']: return 409, {'error': 'Pick a candidate to test first.'}
+        import time as _t
+        hours = body.get('hours') or 3
+        v.update(running=True, stopping=False, alone_until=_t.time() + hours * 3600 if body.get('alone') else None,
+                 live={'model': 'example/model-a', 'phase': 'running', 'suite': 'writes', 'run': 1, 'runs': 6, 'seconds': 240, 'run_seconds': 240, 'signs': {}})
+        return 200, v
+    if p.endswith('/stop'):
+        TG['asked'].append(['stop'])
+        v.update(running=False, stopping=False, alone_until=None, live=None); return 200, v
     action = p.rsplit('/', 1)[-1]
     TG['asked'].append([action])
     if not v.get('proposal') or v['proposal'].get('state') != 'open': return 409, {'error': 'There is nothing waiting for an answer.'}
@@ -1734,7 +1746,7 @@ class H(http.server.BaseHTTPRequestHandler):
             st = body.get('set') or {}
             if st.pop('proposal', None): TG['v']['proposal'] = dict(TG_PROPOSAL)
             TG['v'].update(st); return self.send(200, b'{}', 'application/json')
-        if p.startswith('/api/v2/models/testing-ground/proposal/') or p == '/api/v2/models/testing-ground/tonight':
+        if p.startswith('/api/v2/models/testing-ground/proposal/') or p in ('/api/v2/models/testing-ground/tonight', '/api/v2/models/testing-ground/now', '/api/v2/models/testing-ground/stop'):
             code, out = testing_ground_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__passkeys':
             if body.get('reset'): PASSKEYS.update(list=[], recent=False, signed_out=False, challenges={}, n=0, origins=None)

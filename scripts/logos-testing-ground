@@ -7,6 +7,10 @@ Usage:
   scripts/logos-testing-ground run --now [--hours H] [--first ID]
                                                        one now, over by H hours from now (default 5); --first puts
                                                        that candidate at the head of the order for this night
+  scripts/logos-testing-ground run --now --hours H --alone [--rounds N]
+                                                       one now with the model to itself for H hours (12 at most): the
+                                                       agents wait until it ends, nothing disturbs its runs, and it
+                                                       does as many rounds as fit, up to N (default 3)
   scripts/logos-testing-ground status                  the settings, a waiting proposal and the last nights
   scripts/logos-testing-ground tidy                    take the bench agent down and drop the test's requests from
                                                        the model guard (what a night does when it ends; refused
@@ -18,8 +22,8 @@ the current model, calls a tool), and runs `scripts/logos-eval --all --model <id
 only; the real agents keep their model) for the current model and each candidate in the order set on the Models
 page, for the rounds set there. Each run and each check has a time limit sized from the current model's own run,
 a candidate is stopped early on clear signs that it is failing, and everything is over by the end time. However
-it ends (done, the end time, `systemctl --user stop logos-testing-ground`, a crash) the bench agent is taken down
-and nothing of the test is left in the model's queue. The verdict, and a proposal for an admin when a candidate
+it ends (done, the end time, `systemctl --user stop logos-testing-ground`, a crash) the bench agent is taken down,
+nothing of the test is left in the model's queue, and a hold it had on the model (--alone) is released. The verdict, and a proposal for an admin when a candidate
 meets the bar, are kept in ~/.config/logos/testing-ground/. Nothing switches without an admin's approval.
 """
 import argparse, datetime as dt, json, os, re, signal, subprocess, sys, threading, time, urllib.request
@@ -37,6 +41,7 @@ POLL_S = 5.0                 # how often a run is looked at (its time, its signs
 ROWS_EVERY_S = 15.0          # how often the guard is asked what the test's requests did
 STOP_GRACE_S = 25.0          # after SIGTERM the eval saves what it finished; then it and its children are killed
 PROC = {"p": None}           # the eval running now, so that an end from outside can stop it
+HOLD_EVERY_S = 60.0          # --alone: how often the hold on the model is said again (the guard lets go after 120 s)
 
 
 def say(s):
@@ -241,9 +246,81 @@ def screen(model, via=None, guard=None):
     return got or {"error": "it gave no figures"}
 
 
-def tidy(rt, guard_root, say=say, down=None):
+def guard_hold(http, guard_root):
+    """The hold on the model as the guard has it now (its /guard/health ``hold``), or None (none, or no answer)."""
+    try:
+        return json.loads(http(f"{guard_root}/guard/health", timeout=5)).get("hold") or None
+    except Exception:
+        return None
+
+
+def release_hold(http, guard_root, say=say, always=False):
+    """Give the model back to the household: the test's hold released (``always``: asked even when the guard did
+    not say there is one). Tried three times; never fails (the guard lets go by itself two minutes after the test
+    last said it, and at the hold's own end time)."""
+    if not guard_root or not (always or guard_hold(http, guard_root)):
+        return False
+    for i in range(3):
+        try:
+            got = json.loads(http(f"{guard_root}/guard/hold", data=json.dumps({"release": True}).encode(),
+                                  headers={"Content-Type": "application/json"}, timeout=5))
+            if got.get("released"):
+                say("the agents have the model again")
+            return True
+        except Exception as e:
+            err = type(e).__name__
+            time.sleep(0.5 * i)
+    say(f"the model guard did not take the release ({err}): it lets go by itself within two minutes")
+    return False
+
+
+class Holder:
+    """--alone: the model held for the test until ``end`` (the model guard's POST /guard/hold), said again every
+    minute so the guard knows the test is alive. :meth:`release` at every end."""
+
+    def __init__(self, http, guard_root, end, say=say, every=None):
+        self.http, self.root, self.end, self.say = http, guard_root, end, say
+        self.every = HOLD_EVERY_S if every is None else every
+        self.over, self.thread, self.lost = threading.Event(), None, 0
+
+    def once(self):
+        """Say it (again). The hold as the guard has it, or None."""
+        try:
+            got = json.loads(self.http(f"{self.root}/guard/hold", data=json.dumps(
+                {"until": self.end.timestamp(), "by": "test", "says": f"{self.end:%H:%M}"}).encode(),
+                headers={"Content-Type": "application/json"}, timeout=5))
+            return got.get("hold") or None
+        except Exception:
+            return None
+
+    def start(self):
+        """True when the guard holds the model for the test from now."""
+        if not self.once():
+            return False
+
+        def loop():
+            while not self.over.wait(self.every):
+                if dt.datetime.now() >= self.end:
+                    return
+                if self.once():
+                    self.lost = 0
+                else:
+                    self.lost += 1
+                    if self.lost == 2:           # two minutes unsaid: the guard has let go by now
+                        self.say("the model guard is not taking the hold: the agents may have the model meanwhile")
+        self.thread = threading.Thread(target=loop, daemon=True)
+        self.thread.start()
+        return True
+
+    def release(self):
+        self.over.set()
+        release_hold(self.http, self.root, self.say, always=True)
+
+
+def tidy(rt, guard_root, say=say, down=None, release=False):
     """Nothing of the test left behind: its requests dropped from the model guard (running and waiting), every test
-    agent that is up taken down, and the guard asked once more (for what an agent sent as it went). Never fails."""
+    agent that is up taken down, and the guard asked once more (for what an agent sent as it went). ``release``:
+    a hold on the model that a test left is released too (not between two runs of a test on its own). Never fails."""
     def drop():
         if not guard_root:
             return
@@ -271,6 +348,8 @@ def tidy(rt, guard_root, say=say, down=None):
             say(f"{name}: could not be taken down ({type(e).__name__}): scripts/logos-agent down {name}")
     if up:
         drop()
+    if release:
+        release_hold(rt.runner.http, guard_root, say)
 
 
 def put_back(rt, via, model, say=say):
@@ -292,6 +371,8 @@ def main():
     ap.add_argument("--now", action="store_true", help="start now, whatever the night and window")
     ap.add_argument("--hours", type=float, default=5.0, help="with --now: over by this many hours from now")
     ap.add_argument("--first", metavar="ID", help="this candidate first (and added to the candidates, for this night only)")
+    ap.add_argument("--alone", action="store_true", help="with --now: the model to itself until the end; the agents wait")
+    ap.add_argument("--rounds", type=int, help=f"with --now: the rounds asked for (1 to {tg.MAX_ROUNDS}; --alone: {tg.ALONE_ROUNDS} unless given)")
     ap.add_argument("--force", action="store_true", help="with tidy: even while a night is running")
     args = ap.parse_args()
     store = tg.Store()
@@ -310,15 +391,22 @@ def main():
         if tg.unit_active() and not args.force:
             say("a night is running: nothing tidied (stop it first: systemctl --user stop logos-testing-ground)")
             return 1
-        tidy(rt, guard_root)
+        tidy(rt, guard_root, release=True)
         store.save_live(None)
         return 0
+    if args.alone and not args.now:
+        ap.error("--alone goes with --now --hours H")
+    if args.alone and not tg.NOW_MIN_H <= args.hours <= tg.NOW_MAX_H:
+        ap.error(f"--alone: between {tg.NOW_MIN_H:g} and {tg.NOW_MAX_H:g} hours")
+    if args.now and (args.rounds or args.alone):
+        settings["rounds"] = max(1, min(tg.MAX_ROUNDS, int(args.rounds or tg.ALONE_ROUNDS)))
     current = tg.current_model(definitions(rt))
     if args.first:
         settings["candidates"] = [args.first, *[c for c in settings.get("candidates") or [] if c != args.first]]
     if args.now:
-        night = dt.date.today().isoformat() + "-now"
-        end = dt.datetime.now() + dt.timedelta(hours=args.hours)
+        started = dt.datetime.now()
+        night = tg.hand_night(started, [r.get("night") for r in store.history()])     # its own name for every hand run
+        end = started + dt.timedelta(hours=args.hours)
     elif args.night:
         evening = dt.date.fromisoformat(args.night)
         night, end = args.night, tg.window_for(evening, settings)[1]
@@ -381,8 +469,10 @@ def main():
 
     suites = [x for x in settings.get("suites") or [] if x in tg.SUITES]
     say(f"night {night}: {current} against {', '.join(settings.get('candidates') or []) or 'nothing'}, "
-        f"{settings.get('rounds')} round(s), over by {end:%H:%M}")
+        f"{'up to ' if args.alone else ''}{settings.get('rounds')} round(s), over by {end:%H:%M}"
+        + (", on its own: the agents wait" if args.alone else ""))
     rec, ended_well, kept = None, False, False
+    holder = Holder(http, guard_root, end) if args.alone else None
 
     def keep():
         pc_models = (model_pc.load().get("models") or [])
@@ -392,12 +482,25 @@ def main():
             say(f"proposed for an admin's approval: {proposal['title']}")
 
     try:
-        tidy(rt, guard_root)                     # what an earlier night may have left (one that was killed outright)
+        tidy(rt, guard_root, release=True)       # what an earlier night may have left (one that was killed outright)
+        if holder is not None:
+            if not current or not settings.get("candidates"):
+                say("nothing to compare: the model is not held")
+                holder = None
+            elif tg.pc_busy(*pc_state()):        # nothing to hold the model for: the night says why it is skipped
+                holder = None
+            elif not holder.start():
+                # Not run without it: its runs would take the model from the agents with nothing said to anyone.
+                say("the model guard did not take the hold (is it up, and up to date?): not started")
+                return 1
+            else:
+                say(f"the model is held for the test until {end:%H:%M}: the agents wait")
+                live({"alone": True, "until": end.timestamp()})     # the card: "Agents wait until 14:00"
         rec = tg.run_night(night=night, settings=settings, current=current, end=end, now=dt.datetime.now,
                            sleep=time.sleep, read_queue=read_queue, pc_state=pc_state,
                            run_eval=lambda m, plan: run_eval(m, plan, suites, via, guard, live, pc_state=pc_state),
                            screen=lambda m: screen(m, via, guard), tidy=lambda: tidy(rt, guard_root), live=live,
-                           read_build=read_build, store=store, say=say)
+                           read_build=read_build, store=store, say=say, alone=holder is not None)
         keep()
         kept = True
         ended_well = not any(str(n).startswith("stopped: the test was stopped") for n in rec.get("notes") or [])
@@ -411,6 +514,8 @@ def main():
             signal.signal(sig, signal.SIG_IGN)
         if PROC["p"] is not None:
             stop_proc(PROC["p"], grace=5)
+        if holder is not None:                   # first of all: the agents get the model back (never fails)
+            holder.release()
         tidy(rt, guard_root)
         store.save_live(None)
         if ended_well:

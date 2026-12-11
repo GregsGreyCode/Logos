@@ -1,5 +1,5 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
-import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends } from './util.js';
+import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import * as mx from './mx.js';
 import { matrixChat } from './chat-mx.js';
@@ -190,10 +190,19 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     ? h('div', { class: 'model-line', role: 'status', hidden: true }, 'The AI computer is off: a backup model is replying')
     : h('div', { class: 'model-line down', role: 'status', hidden: true },
       'The AI computer is off: no replies until it\'s back on.');
-  const modelOff = (off) => { modelStatus.hidden = !off; };
+  // The same line says a model test has the model for now (11 Dec: the agents wait until it ends).
+  const OFF_WORDS = modelStatus.textContent;
+  let isOff = agent.model_up === false, testing = aiNow().testing;
+  const paintModel = () => {
+    const held = !isOff && !!testing && testing * 1000 > Date.now();
+    const words = held ? testingWords(testing) : OFF_WORDS;
+    if (modelStatus.textContent !== words) modelStatus.textContent = words;
+    modelStatus.hidden = !(isOff || held);
+  };
+  const modelOff = (off) => { isOff = !!off; paintModel(); };
   modelOff(agent.model_up === false);
   // Kept current by the logo's own check (aiState, every 10 s on screen and on coming back): 1 Dec.
-  const onAi = (e) => { if (!alive) { window.removeEventListener('logos-ai', onAi); return; } const up = e.detail && e.detail.up; if (up === true || up === false) modelOff(!up); };
+  const onAi = (e) => { if (!alive) { window.removeEventListener('logos-ai', onAi); return; } const up = e.detail && e.detail.up; testing = (e.detail && e.detail.testing) || null; if (up === true || up === false) modelOff(!up); else paintModel(); };
   window.addEventListener('logos-ai', onAi);
   const scroll = () => { log.scrollTop = log.scrollHeight; };
   const bubble = (role, text) => {

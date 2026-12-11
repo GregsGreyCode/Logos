@@ -137,7 +137,8 @@ def test_model_progress_passes_on_numbers_only(monkeypatch):
                                                                "queue": {"line": line}}).encode()
     got = dashboard_api.model_progress(rt)
     assert got == {"live": [{"seconds": 95, "who": "person", "thinking_chars": 5400, "answer_chars": 0}],
-                   "waiting": [{"who": "person", "seconds": 40}], "model_server_off": False}
+                   "waiting": [{"who": "person", "seconds": 40}], "model_server_off": False,
+                   "hold_until": None}                 # 11 Dec: the model held for a model test, until when
 
     def down(url, timeout=10, **k):
         raise OSError("refused")

@@ -801,7 +801,7 @@ def test_agent_is_working_looks_at_the_newest_conversation():
 
 def test_activity_lists_only_your_running_agents(run):
     status, body = run("u-gary", "/api/v2/activity")
-    assert status == 200 and set(body) == {"working", "model_up"}
+    assert status == 200 and set(body) == {"working", "model_up", "testing_until"}
     assert set(body["working"]) <= {"gary"}          # household is not running in this fake
     assert body["model_up"] in (True, False, None)
 

@@ -8,7 +8,7 @@
 // conversation. Its title is that first message; threads quiet for 30 days leave the list (21 Nov).
 // On a phone the conversations are chips above the chat (K2 chosen).
 import { chatDrafts } from './mail-outbox.js';
-import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends, ask } from './util.js';
+import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends, ask, aiNow, testingWords, clockTime } from './util.js';
 import * as mx from './mx.js';
 import * as identity from './agent-identity.js';
 import { clearRoom, viewingRoom } from './push.js';
@@ -463,29 +463,42 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const flowHandUp = () => { if (flowHand) { clearTimeout(flowHandTimer); flowHandTimer = setTimeout(() => { flowHand = false; }, 120); } };
   for (const k of ['pointerup', 'pointercancel']) { document.addEventListener(k, flowHandUp, { passive: true }); off.push(() => document.removeEventListener(k, flowHandUp)); }
   const idLine = h('div', { class: 'model-line down mx-identity-line', role: 'alert', hidden: true });
-  const modelLine = h('div', { class: 'model-line down', role: 'status', hidden: agent.model_up !== false },
-    'AI computer off · your message will queue');
+  // The same line says a model test has the model for now (11 Dec, a test on its own: the agents wait until it ends).
+  const OFF_WORDS = 'AI computer off · your message will queue';
+  let modelUp = agent.model_up, testing = aiNow().testing;
+  const modelLine = h('div', { class: 'model-line down', role: 'status', hidden: true }, OFF_WORDS);
+  const paintModel = () => {
+    const held = modelUp !== false && !!testing && testing * 1000 > Date.now();
+    const words = held ? testingWords(testing) : OFF_WORDS;
+    if (modelLine.textContent !== words) modelLine.textContent = words;
+    modelLine.hidden = !(modelUp === false || held);
+  };
+  paintModel();
   // The line goes as soon as the AI computer is back (1 Dec: on his phone it stayed until he closed the app; it
   // was only ever set when the chat opened). Asked again every 15 s while it shows (slower the longer it lasts, at most
   // a minute), at once when the app comes back to the screen (a phone asleep pauses timers), when the connection comes
   // back, when the logo's own check says so (aiState's logos-ai), and an answer from the agent hides it outright.
   let modelWait = 15000, modelTimer = null;
-  const showModel = (up) => {
-    if (up !== true && up !== false) return;
-    modelLine.hidden = up !== false;
+  const showModel = (up, held) => {
+    if (held !== undefined) testing = held || null;
+    else if (up !== true && up !== false) return;
+    if (up === true || up === false) modelUp = up;
+    paintModel();
     if (modelLine.hidden) { modelWait = 15000; clearTimeout(modelTimer); modelTimer = null; } else if (!modelTimer) nextModel();
   };
   const checkModel = async () => {
     clearTimeout(modelTimer); modelTimer = null;
     if (!alive) return;
     if (document.visibilityState === 'visible') {
-      try { showModel((await getJSON(`/api/v2/model?agent=${encodeURIComponent(agent.name)}`)).model_up); } catch (e) { /* asked again below */ }
+      try { const d = await getJSON(`/api/v2/model?agent=${encodeURIComponent(agent.name)}`); showModel(d.model_up, d.testing_until || null); } catch (e) { /* asked again below */ }
     }
     if (alive && !modelLine.hidden && !modelTimer) nextModel();
   };
   function nextModel() { modelTimer = setTimeout(checkModel, modelWait); modelWait = Math.min(Math.round(modelWait * 1.5), 60000); }
   const modelBack = () => { if (document.visibilityState === 'visible') { modelWait = 15000; checkModel(); } };
-  const onAi = (e) => { const up = e.detail && e.detail.up; if (up === false || (up === true && !modelLine.hidden)) checkModel(); };
+  const onAi = (e) => { const up = e.detail && e.detail.up, held = (e.detail && e.detail.testing) || null;
+    if (held !== testing) showModel(undefined, held);          // a model test began or ended: said (or gone) at once
+    if (up === false || (up === true && modelUp === false)) checkModel(); };
   document.addEventListener('visibilitychange', modelBack); off.push(() => document.removeEventListener('visibilitychange', modelBack));
   window.addEventListener('online', modelBack); off.push(() => window.removeEventListener('online', modelBack));
   window.addEventListener('pageshow', modelBack); off.push(() => window.removeEventListener('pageshow', modelBack));
@@ -1684,6 +1697,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         const busy = (p.live || []).find((r) => r.who !== 'person');
         let more = '';
         if (p.model_server_off) more = ' · the AI computer is off; the answer comes when it is back';
+        else if (p.hold_until && p.hold_until * 1000 > Date.now()) more = ` · the model is being tested until ${clockTime(p.hold_until)}; the answer comes after`;
         else if (mineWaits) more = q.ahead ? ` · waiting its turn, ${q.ahead} ahead` : ' · waiting its turn';
         else if (!people.length && line.length && busy) {
           // No message is being answered and one is in line: this one is waiting its turn.
@@ -1698,7 +1712,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         if (!mineWaits && people.length && line.length) more += line.length === 1 ? ' · 1 more reply waiting its turn' : ` · ${line.length} more replies waiting their turn`;
         // What the agent is doing, by the tool its turn last called ("checking the calendar", 9 Dec): the kind of
         // thing only; not once it writes the answer, and not while its reply waits for the model.
-        const tool = q && q.known && !mineWaits && !p.model_server_off && !/writing the answer/.test(more) ? String(q.tool || '') : '';
+        const tool = q && q.known && !mineWaits && !p.model_server_off && !p.hold_until && !/writing the answer/.test(more) ? String(q.tool || '') : '';
         thinkingMore.textContent = base + (tool ? ` · ${tool}` : '') + more;
       }).catch(() => {});
     }

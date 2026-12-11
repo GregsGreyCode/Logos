@@ -551,9 +551,9 @@ window.addEventListener('hashchange', badge);
 const activity = async () => {
   if (document.visibilityState !== 'visible') return;
   try {
-    const { working: names, model_up: up } = await getJSON('/api/v2/activity');
+    const { working: names, model_up: up, testing_until: testing } = await getJSON('/api/v2/activity');
     working('agents', names.length > 0);
-    aiState(up);
+    aiState(up, null, testing || null);
     if (names.length) for (const el of document.querySelectorAll('.logo')) el.title = `Working: ${names.join(', ')}`;
   } catch (e) { /* the dashboard restarting: try again next time */ }
 };
