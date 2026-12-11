@@ -49,6 +49,11 @@ START = ("/opt/hermes/docker/stage2-hook.sh; "
          "cp -R \"$p\" \"/opt/data/plugins/$n\"; done; fi; "
          "exec hermes gateway run")
 MEMORY_CHAR_LIMIT = 6000             # hermes default is 2,200; raised so the brain index has room
+# hermes ``compression.threshold``: the share of the context at which a chat is summarised. At hermes's default of 0.5
+# (0.75 for a context under 512k, and never under 64,000 tokens) a personal agent with a ~50k fixed prompt had only
+# 10-15k of conversation before every chat was summarised (11 Dec); the owner chose 0.8. gateway/model_fit.py COMPRESS_AT
+# repeats the number (that module is stdlib-only); a test keeps them equal.
+COMPRESS_AT = 0.8
 RESET_PLUGIN = "hermes-session-reset-policy"
 # What a sub-agent may use (hermes ``delegation.*``): two at a time, three in one turn, each at most half the
 # parent's model calls, stopped after ten minutes with no progress; one level only, no orchestrating children.
@@ -934,6 +939,7 @@ class AgentRuntime:
         # behind a tool_search step, which the local model often skips, so it never sees them.
         # Our agents have about a dozen MCP tools, so the extra context is small.
         cfg["tools"] = {"tool_search": {"enabled": "off"}}
+        cfg["compression"] = {"threshold": COMPRESS_AT}
         # The whole SOUL.md, never cut: hermes caps context files at 20,000 characters for a 64k window
         # and drops the middle of a longer one (keeping 70% head, 20% tail), so rules vanished
         # silently once the shared rules passed it (20 Nov, 21.8k-23.8k). ~24k chars is ~6k tokens.

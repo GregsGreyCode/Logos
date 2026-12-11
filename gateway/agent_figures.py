@@ -36,6 +36,31 @@ def routines(app: Any, runtime: Any, agent: str) -> Dict[str, Dict[str, int]]:
     return out
 
 
+def fixed_prompt(app: Any, runtime: Any, agent: str) -> Optional[Dict[str, Any]]:
+    """{fixed, estimated, window_min}: tokens sent with every request before any conversation (what the model guard
+    measured, else an estimate from the agent's files), and the window that needs. None when not known. Blocking."""
+    from gateway import model_fit, model_stats
+    stats = app.get("model_stats") if app is not None else None
+    if stats is None:
+        return None
+    try:
+        definition = runtime.load(agent)
+        shown = str(definition.get("display_name") or agent)
+        f = stats.floor_of(agent) or stats.floor_of(shown)
+        if f is None:
+            from gateway import agent_settings
+            persona = agent_settings.own_soul(runtime.repo, runtime.env, definition)
+            total = runtime.soul_text(definition)
+            import yaml
+            servers = list((yaml.safe_load(runtime.config_text(agent, definition)) or {}).get("mcp_servers") or {})
+            e = model_stats.estimate(len(persona), max(0, len(total) - len(persona)), servers, stats.learned())
+            f = {**e, "need_fixed": e["fixed"], "estimated": True}
+        n = model_fit.window_need(f["need_fixed"])
+        return {"fixed": f["fixed"], "estimated": bool(f["estimated"]), "window_min": n["window_min"]} if n else None
+    except Exception:
+        return None
+
+
 def figures(app: Any, runtime: Any, agent: str) -> Dict[str, Any]:
     """Everything the Activity page shows of one agent; what could not be read is left out, never guessed. Blocking."""
     from gateway import agent_stats, vault_stats
@@ -49,6 +74,9 @@ def figures(app: Any, runtime: Any, agent: str) -> Dict[str, Any]:
     if brain:
         out["brain_pages"], out["brain_bytes"] = brain.get("pages", 0), brain.get("kb", 0) * 1024
     out["routines"] = routines(app, runtime, agent)
+    prompt = fixed_prompt(app, runtime, agent)
+    if prompt:
+        out["prompt"] = prompt
     return out
 
 

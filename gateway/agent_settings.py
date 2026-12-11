@@ -53,7 +53,7 @@ MAIL_KEYS = ("calendar",)
 CONTEXT_CHOICES = (16_384, 32_768, 65_536, 96_512, 131_072)
 AUTO = "auto"                     # the context window follows the model (10 Dec)
 MIN_CONTEXT = 16_384
-SHORT_CONTEXT = 32_768             # below this, long chats lose their start (the rules alone are ~7k tokens)
+SHORT_CONTEXT = 32_768             # without a measured figure: below this, long chats lose their start (an agent's fixed prompt is far more than the old ~8k)
 _NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 _WORD = re.compile(r"^[^\W\d_]+(?:['’-][^\W\d_]+)*$")       # letters, maybe O'Neil or Jean-Luc
 _HISTORY_ID = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{4}$")
@@ -339,8 +339,10 @@ def model_choices(listing: Any) -> List[dict]:
 
 
 def check_model(choice: Any, choices: List[dict], current: Mapping[str, Any],
-                others: Mapping[str, Mapping[str, Any]]) -> Tuple[dict, List[dict]]:
-    """``choice`` {default, context_length} -> (the model block to keep, warnings).
+                others: Mapping[str, Mapping[str, Any]], floor: Optional[Mapping[str, Any]] = None) -> Tuple[dict, List[dict]]:
+    """``choice`` {default, context_length} -> (the model block to keep, warnings). ``floor``: what this agent needs
+    (model_fit.window_need of its fixed prompt: {fixed, context_min, …}); a picked size below its ``context_min`` has
+    to be agreed to.
 
     ``current`` is the agent's model block now; ``others`` the other agents' model blocks (what
     they share on the model server). A warning with ``confirm: True`` must be agreed to first."""
@@ -378,9 +380,14 @@ def check_model(choice: Any, choices: List[dict], current: Mapping[str, Any],
             warnings.append({"confirm": True, "text": (
                 f"{window:,} tokens is more than {model_id} is loaded with ({biggest:,}). It is loaded again with the "
                 "larger window" + (f", which pauses {', '.join(shared)} for a minute" if shared else "") + ".")})
-        if not auto and window < SHORT_CONTEXT:
+        if floor and floor.get("context_min") and not auto:
+            if window < int(floor["context_min"]):
+                warnings.append({"confirm": True, "text": (
+                    f"{window:,} tokens is less than this agent needs ({int(floor['context_min']):,}): "
+                    f"its instructions and tools alone take {int(floor.get('fixed') or 0):,}.")})
+        elif not auto and window < SHORT_CONTEXT:
             warnings.append({"confirm": False, "text": (
-                f"{window:,} tokens is small: the agent's rules and memory take about 8,000, so long chats lose their start.")})
+                f"{window:,} tokens is small: the agent's instructions and tools take a large part of it, so long chats lose their start.")})
         if current.get("vision") and not found["vision"]:
             warnings.append({"confirm": False, "text": f"{model_id} cannot see photos; photos sent in a chat will not be understood."})
     block = {"default": model_id, "vision": bool(found["vision"]), **({} if auto else {"context_length": window})}

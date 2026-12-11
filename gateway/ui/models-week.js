@@ -1,8 +1,9 @@
 // The Models page's week (9 Dec; gateway/model_stats.py, GET /api/v2/models/stats): what people who run agents at home
-// watch and the page did not show. Seven blocks of the page's board, each one question:
+// watch and the page did not show. Eight blocks of the page's board, each one question:
 //   week     How replies went: the wait for the first word, the slow replies, what failed
 //   usage    Who used the model: by agent, and by what asked (people, the speaker, scheduled work, sub-agents)
 //   context  How full each window got
+//   prompt   Fixed prompt size: what every request carries before any conversation, and the window that needs
 //   busy     When it was busy: the wait by hour of the day
 //   tools    Tools: steps per answer, which are used, which fail
 //   there    Was the model there: time lost to games and to being off, and loading
@@ -11,6 +12,7 @@
 // in the page's own series colour, the figures in the text colour, a tooltip on hover or focus, and the same numbers
 // as a table under "Show as a table".
 import { h } from './util.js';
+import { tip } from './setting.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
@@ -152,6 +154,39 @@ export function weekBlocks(s, names = {}) {
         return { name: nameOf(c.agent), value: c.window ? share : 0, hot: share >= 0.85, figure: c.window ? `${Math.round(share * 100)} %` : count(c.largest),
           under: `largest ${count(c.largest)}${c.window ? ` of ${count(c.window)}` : ''} tokens · usually ${count(c.median)} · now ${count(c.last)}${c.near ? ` · ${count(c.near)} near the limit` : ''}` }; }))) });
   const ctx = out[out.length - 1].node.querySelector('.mw-shares'); if (ctx) ctx.classList.add('mw-full');
+
+  // ── Fixed prompt size (11 Dec; docs/model-metrics.md) ──
+  const pr = s.prompt || { agents: [], need: null }, need = pr.need, k = (n) => `${Math.round(n / 1000)}k`;
+  const PARTS = { tools: 'tool descriptions', rules: 'rules', skills: 'skills', memory: 'memory', persona: 'personality', other: 'other' };
+  const inView = pr.agents.filter((a) => a.fixed);
+  let promptNode;
+  if (!inView.length || !need) promptNode = sec('Fixed prompt size', 'Fixed prompt size', none('Nothing measured yet.'));
+  else {
+    const rl = need.rules, t = tip('the fixed prompt',
+      'Tokens sent with every request before any conversation: instructions, memory, skills and tool descriptions.',
+      'Measured from the newest request that started a conversation, and split by size, so the parts are approximate.',
+      `Minimum window: the largest fixed prompt, ${k(rl.turn)} for a short exchange and ${k(rl.reply)} for the reply, and never under ${k(rl.least + rl.reply)}.`,
+      `Older messages are summarised once a conversation passes ${Math.round(rl.compress_at * 100)} % of its window, or ${k(rl.least)}.`);
+    const parts = (a) => Object.entries(a.parts || {}).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]).map(([p, n]) => `${count(n)} ${PARTS[p] || p}`);
+    const under = (a) => [...parts(a), a.talk && a.talk.median != null ? `conversation usually ${count(a.talk.median)}` : null,
+      a.room != null ? `${count(a.room)} before summarising` : null, a.mark === 'tight' ? 'tight' : null, a.mark === 'small' ? 'too small' : null,
+      a.estimated ? 'estimated from its files' : !a.clean ? 'about' : null, a.short ? `speaker's short prompt ${count(a.short)}` : null].filter(Boolean).join(' · ');
+    const largest = new Map();
+    for (const a of inView) for (const x of (a.tools || {}).largest || []) largest.set(x.tool, Math.max(largest.get(x.tool) || 0, x.tokens));
+    const top = [...largest].sort((x, y) => y[1] - x[1]).slice(0, 8);
+    const names2 = inView.map((a) => nameOf(a.agent));
+    const rows = Object.keys(PARTS).map((p) => [PARTS[p][0].toUpperCase() + PARTS[p].slice(1), ...inView.map((a) => count((a.parts || {})[p] || 0))]);
+    rows.push(['Conversation (usual)', ...inView.map((a) => (a.talk ? count(a.talk.median) : '—'))], ['Fixed in all', ...inView.map((a) => count(a.fixed))]);
+    promptNode = h('section', { class: 'card mw', 'aria-label': 'Fixed prompt size' }, h('div', { class: 'mw-head' }, h('h2', { class: 'label' }, 'Fixed prompt size ', t.btn),
+      h('span', { class: 'when mw-scope' }, scope)), t.more,
+      tiles([['Minimum window', `${k(need.window_min)} tokens`, `comfortable from ${k(need.window_comfortable)}`],
+        ['Largest fixed prompt', count(need.fixed), need.agent ? nameOf(need.agent) : '']]),
+      shares(inView.map((a) => ({ name: nameOf(a.agent), figure: count(a.fixed), value: a.context ? a.fixed / a.context : 0, hot: a.mark === 'small', under: under(a) }))),
+      top.length ? h('h3', { class: 'mw-sub' }, 'Largest tool descriptions') : null,
+      top.length ? shares(top.map(([name, n]) => ({ name: short(name), figure: count(n), value: n }))) : null,
+      ...asTable(['Part', ...names2], rows));
+  }
+  out.push({ id: 'prompt', name: 'Fixed prompt size', summary: need ? `Needs a ${k(need.window_min)} window` : 'Nothing yet', node: promptNode });
 
   // ── When it was busy ──
   const anyWait = s.hours.some((x) => x.requests);

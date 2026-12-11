@@ -234,3 +234,60 @@ def test_the_first_offer_waits_then_takes_the_best_fit_and_falls_back_to_the_sma
     assert first_offer([_row("mid", 8, "gpu", 13, no_room=True), _row("small", 3, "gpu", 6)], True, 0)["id"] == "small"
     assert first_offer([{**_row("mid", 8, "gpu", 13), "have": True}, _row("small", 3, "gpu", 6)], True, 0)["id"] == "small"
     assert first_offer([], False, FIRST_WAIT) == {"state": "fallback", "id": None}
+
+
+# ── the window the agents need (11 Dec) ─────────────────────────────────────
+
+def test_the_numbers_shared_with_other_modules_agree():
+    from gateway import agent_runtime, local_models
+    assert mf.REPLY_ROOM == local_models.REPLY_RESERVE and mf.SHARE == local_models.AUTO_SHARE
+    assert mf.COMPRESS_AT == agent_runtime.COMPRESS_AT == 0.8
+
+
+def test_hermes_summarises_at_the_share_of_the_context_never_under_the_floor_and_capped_when_the_floor_binds():
+    assert mf.summary_trigger(118_784) == 95_027                  # 0.8 x the context
+    assert mf.summary_trigger(200_000) == 160_000
+    assert mf.summary_trigger(64_512) == 54_835                   # the 64,000 floor binds, so 85% of the context
+    assert mf.summary_trigger(78_000) == 64_000                   # the floor, under the cap
+    assert mf.summary_trigger(100_000, 0.5) == 75_000             # a share under 75% is raised to it for a context under 512k
+    assert mf.summary_trigger(600_000, 0.5) == 300_000
+
+
+@pytest.mark.parametrize("fixed, context_min, context_comfortable, window_min, window_comfortable, window_min_2", [
+    (49_000, 67_584, 81_920, 83_968, 98_304, 90_112),
+    (54_000, 73_728, 88_064, 90_112, 104_448, 98_304),
+    (25_000, 64_512, 64_512, 80_896, 80_896, 86_016),       # the household's full prompt: hermes's own minimum context decides
+])
+def test_the_window_needed_for_a_fixed_prompt(fixed, context_min, context_comfortable, window_min, window_comfortable, window_min_2):
+    n = mf.window_need(fixed)
+    assert (n["context_min"], n["context_comfortable"], n["window_min"], n["window_comfortable"]) == \
+        (context_min, context_comfortable, window_min, window_comfortable)
+    assert n["rules"]["compress_at"] == 0.8 and n["rules"]["least"] == 64_000
+    assert mf.room_before_summary(n["context_min"], fixed) >= mf.TURN_ROOM
+    assert mf.room_before_summary(n["context_min"] - 1024, fixed) < mf.TURN_ROOM or n["context_min"] == 64_512
+    assert mf.room_before_summary(n["context_comfortable"], fixed) >= mf.CONVERSATION_ROOM
+    assert mf.window_need(fixed, slots=2)["window_min"] == window_min_2 and mf.window_need(0) == {}
+
+
+def test_room_before_summary_at_todays_window():
+    assert mf.room_before_summary(118_784, 49_000) == 46_027
+    assert mf.room_before_summary(118_784, 54_000) == 41_027
+    assert mf.room_before_summary(118_784, 25_000) == 70_027
+    assert mf.room_before_summary(118_784, 99_000) == 0
+    assert mf.room_before_summary(118_784, 54_000, 0.5) == 35_088          # at hermes's raised minimum of 75%
+
+
+def test_window_marks():
+    n = mf.window_need(49_000)
+    assert [mf.window_mark(w, n) for w in (32_768, 65_536, 83_967, 83_968, 98_303, 98_304, 135_168)] == \
+        ["small", "small", "small", "tight", "tight", "ok", "ok"]
+    assert mf.window_mark(32_768, None) == "" and mf.window_mark(0, n) == "" and mf.window_mark(32_768, {}) == ""
+    assert mf.window_mark(60_000, n, "context") == "small" and mf.window_mark(70_000, n, "context") == "tight"
+
+
+def test_the_first_offer_prefers_a_window_big_enough_and_says_when_none_is():
+    rows = [{**_row("old", 8, "gpu", 13), "window_mark": "small"}, {**_row("new", 4, "gpu", 6), "window_mark": "ok"}]
+    assert mf.first_offer(rows, True, 0) == {"state": "ready", "id": "new"}      # a smaller model, but a window that works
+    only_small = [{**_row("old", 8, "gpu", 13), "window_mark": "small"}, {**_row("b", 4, "gpu", 6), "window_mark": "small"}]
+    assert mf.first_offer(only_small, True, 0) == {"state": "ready", "id": "old", "small": True}
+    assert mf.first_offer([_row("a", 8, "gpu", 13)], True, 0) == {"state": "ready", "id": "a"}

@@ -30,10 +30,10 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 860 
   stage = 'idle';
   await page.waitForFunction(() => document.querySelector('.act-now-words').textContent === 'Idle', null, { timeout: 8000 });
   ok(await page.locator('.act-now .mdp-done .mdp-chip').count() === 1 && !(await page.locator('.act-now.busy').count()), `${label}: done, the chip is in Done and the words say Idle`);
-  ok(await page.locator('.activity-today .act-fig').count() >= 2 && await page.locator('.act-glance .act-fig').count() === 4, `${label}: Today and This agent are blocks of figures`);
-  ok(!(await page.locator('.activity-top .st-tip').isVisible()), `${label}: no line of advice until the ⓘ is pressed`);
+  ok(await page.locator('.activity-today .act-fig').count() >= 2 && await page.locator('.act-glance .act-fig').count() === 5, `${label}: Today and This agent are blocks of figures`);
+  ok(!(await page.locator('.activity-today .st-tip').isVisible()), `${label}: no line of advice until the ⓘ is pressed`);
   await page.locator('.activity-today .st-info').click();
-  ok(/never what was said/.test(await page.locator('.activity-top .st-tip').innerText()), `${label}: the ⓘ says what Activity never shows`);
+  ok(/never what was said/.test(await page.locator('.activity-today .st-tip').innerText()), `${label}: the ⓘ says what Activity never shows`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
   ok(!errs.length, `${label}: no page errors ${errs.join(' | ')}`);
   await ctx.close();

@@ -26,6 +26,9 @@ on the PC and no model is loaded to find out: it is sizes, and so an estimate (d
 The first model of a newly linked PC (11 Dec, ``first_offer``): nothing is offered until the PC has said what it has;
 then the entry of the shelf that fits it best; and when it has not said after FIRST_WAIT seconds, the smallest.
 
+The window the household's agents need (11 Dec; ``window_need``, ``window_mark``): from the fixed prompt of their requests
+(gateway/model_stats.py), the room a conversation needs, and when hermes summarises it.
+
 Pure functions, no I/O: tests/unit/test_model_fit.py.
 """
 from __future__ import annotations
@@ -37,6 +40,79 @@ GIB = 2 ** 30
 KV_BITS = {"f16": 16.0, "q8_0": 8.5, "q4_0": 4.5}
 KV_PER_TOKEN = 65_536                  # numbers kept per token when the file's own figures are not known
 OVERHEAD = GIB                         # working buffers, and the screen's share of the card
+
+# What an agent's window must hold (11 Dec; docs/model-metrics.md "Fixed prompt size"). The fixed prompt (rules, memory,
+# skills, tool descriptions) goes with every request; hermes summarises the conversation when a request passes its
+# trigger. Constants from the agent image (hermes 0.23.1, agent/context_compressor.py): MINIMUM_CONTEXT_LENGTH and the
+# small-window floor of 75%; ``COMPRESS_AT`` is the one Logos writes into every agent's config
+# (gateway/agent_runtime.py COMPRESS_AT; a test pins them equal, this module being stdlib-only).
+TURN_ROOM = 8_192           # one message, a tool result or two: the least a conversation needs before summarising
+CONVERSATION_ROOM = 16_384  # several turns with tool results before older messages are summarised
+REPLY_ROOM = 16_384         # = local_models.REPLY_RESERVE: the reply and its thinking (one slot)
+SHARE = 0.75                # = local_models.AUTO_SHARE (several slots)
+COMPRESS_AT = 0.8           # = agent_runtime.COMPRESS_AT: the share of the context at which an agent's chat is summarised
+SUMMARY_FLOOR = 64_000      # hermes never summarises below this (MINIMUM_CONTEXT_LENGTH)
+SMALL_WINDOW = 512_000      # hermes raises a threshold under 75% to 75% for a context below this
+SMALL_PERCENT = 0.75
+FLOOR_CAP = 0.85            # when the floor is what sets the trigger, hermes caps it at this share of the context
+
+
+def _up(n: float) -> int:
+    return -(-int(n) // 1024) * 1024
+
+
+def summary_trigger(context: int, compress_at: float = COMPRESS_AT, least: int = SUMMARY_FLOOR) -> int:
+    """The prompt size, in tokens, at which hermes summarises, for an agent whose context_length is ``context``
+    (hermes ContextCompressor._compute_threshold_tokens, with no output reservation)."""
+    context = int(context)
+    pct = max(compress_at, SMALL_PERCENT) if 0 < context < SMALL_WINDOW else compress_at
+    by_pct = int(context * pct)
+    floored = max(by_pct, least)
+    cap = int(context * FLOOR_CAP)
+    if context > 0 and floored > by_pct and floored > cap:
+        floored = max(by_pct, cap)
+    if context > 0 and floored >= context:
+        return max(1, min(cap, context - 1))
+    return floored
+
+
+def room_before_summary(context: int, fixed: int, compress_at: float = COMPRESS_AT, least: int = SUMMARY_FLOOR) -> int:
+    """Tokens of conversation an agent can carry on top of its fixed prompt before hermes summarises it."""
+    return max(0, summary_trigger(context, compress_at, least) - int(fixed))
+
+
+def _context_for(fixed: int, room: int, compress_at: float, least: int) -> int:
+    """The least context_length (whole 1,024s) that leaves ``room`` tokens of conversation before summarising."""
+    need = int(fixed) + int(room)
+    c = max(1024, _up(need))
+    while room_before_summary(c, fixed, compress_at, least) < room and c < 4_194_304:
+        c += 1024
+    return c
+
+
+def window_need(fixed: int, slots: int = 1, compress_at: float = COMPRESS_AT, least: int = SUMMARY_FLOOR) -> Dict[str, Any]:
+    """What an agent whose fixed prompt is ``fixed`` tokens needs: {fixed, context_min, context_comfortable, window_min,
+    window_comfortable, rules}. context_* is the agent's context_length (room for a turn, or several, before summarising);
+    window_* the window the model is loaded with (the context and the reply's room, one slot; or its share, several)."""
+    fixed = int(fixed or 0)
+    if fixed <= 0:
+        return {}
+    cmin = max(_context_for(fixed, TURN_ROOM, compress_at, least), _up(least))     # hermes refuses a context under its minimum
+    ccomf = max(cmin, _context_for(fixed, CONVERSATION_ROOM, compress_at, least))
+    win = lambda c: _up(c + REPLY_ROOM if slots == 1 else c / SHARE)
+    return {"fixed": fixed, "context_min": cmin, "context_comfortable": ccomf,
+            "window_min": win(cmin), "window_comfortable": win(ccomf),
+            "rules": {"turn": TURN_ROOM, "conversation": CONVERSATION_ROOM, "reply": REPLY_ROOM,
+                      "compress_at": compress_at, "least": least}}
+
+
+def window_mark(window: int, need: Optional[Mapping[str, Any]], key: str = "window") -> str:
+    """"" when there is no figure; "small" below {key}_min; "tight" below {key}_comfortable; else "ok"."""
+    lo, hi = (need or {}).get(f"{key}_min"), (need or {}).get(f"{key}_comfortable")
+    if not lo or not isinstance(window, (int, float)) or not window:
+        return ""
+    return "small" if window < lo else "tight" if hi and window < hi else "ok"
+
 DISK_RESERVE = 2 * GIB                 # what the watcher leaves free after a download
 MAX_GPUS = 4
 
@@ -180,7 +256,7 @@ def first_offer(shelf: Iterable[Mapping[str, Any]], reported: bool, waited: Opti
     None when it has not called.
 
     waiting    it has not said yet: nothing is offered (id None)
-    ready      it has: the row that fits best (on the card, or a mixture of experts with its experts in memory: the
+    ready      it has: the row that fits best, one whose window is big enough for the agents first (``small`` when none is) (on the card, or a mixture of experts with its experts in memory: the
                largest; else the least of it on the processor), among those its disk has room for
     none       it has, and no row fits it
     fallback   it has not said after FIRST_WAIT seconds, or not the figure the answer hangs on (a card whose memory
@@ -190,7 +266,9 @@ def first_offer(shelf: Iterable[Mapping[str, Any]], reported: bool, waited: Opti
     if any(code(r) in RATED for r in rows):
         order = {r["id"]: i for i, r in enumerate(rows)}
         fits = sorted((r for r in rows if code(r) in ("gpu", "split", "cpu") and not r["fit"].get("no_room")),
-                      key=lambda r: sort_key(r["fit"], order[r["id"]]))
+                      key=lambda r: (r.get("window_mark") == "small", sort_key(r["fit"], order[r["id"]])))
+        if fits and fits[0].get("window_mark") == "small":      # only entries whose window is too small for the agents
+            return {"state": "ready", "id": fits[0]["id"], "small": True}
         return {"state": "ready", "id": fits[0]["id"]} if fits else {"state": "none", "id": None}
     if not reported and (waited is None or waited < FIRST_WAIT):
         return {"state": "waiting", "id": None}

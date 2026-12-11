@@ -23,7 +23,7 @@ import { agentBar } from './agents-void.js';
 import { justDone } from './quick-commands.js';
 import { pipeline, secs, KIND } from './model-queue.js';
 import { tip } from './setting.js';
-import { pager, pageOf, clampPage } from './pager.js';
+import { pager, pageOf, clampPage, dayPages } from './pager.js';
 
 const RUNS_PAGE = 20;                    // runs to a page of the list (pager.js)
 
@@ -46,6 +46,7 @@ export function glanceWords(f) {
     const on = kinds.reduce((n, k) => n + (k.on || 0), 0), off = kinds.reduce((n, k) => n + (k.off || 0), 0);
     parts.push(`${on} routine${on === 1 ? '' : 's'} on${off ? `, ${off} off` : ''}`);
   }
+  if (f.prompt) parts.push(`${f.prompt.fixed.toLocaleString()} tokens of fixed prompt`);
   return parts;
 }
 // One figure as a block (9 Dec: "reduce the Today 66 runs ... agent 319mb on disk to proper blocks for information
@@ -61,6 +62,7 @@ function glanceFigs(f) {
     const on = kinds.reduce((n, k) => n + (k.on || 0), 0), off = kinds.reduce((n, k) => n + (k.off || 0), 0);
     out.push(fig(String(on), `routine${on === 1 ? '' : 's'} on${off ? `, ${off} off` : ''}`));
   }
+  if (f.prompt) out.push(fig(`${Math.round(f.prompt.fixed / 1000)}k`, 'tokens before every request'));
   return out;
 }
 function glanceRow(name) {
@@ -69,7 +71,10 @@ function glanceRow(name) {
   const refresh = () => getJSON(`/api/v2/agents/${encodeURIComponent(name)}/figures`).then((f) => {
     const figs = glanceFigs(f || {});
     el.hidden = !figs.length;
-    el.replaceChildren(h('h2', { class: 'act-figs-h' }, 'This agent'), h('div', { class: 'act-figs-row' }, ...figs));
+    // The fixed prompt (11 Dec): what every request carries before any conversation, and the window that needs.
+    const t = f && f.prompt ? tip('the fixed prompt', 'Sent with every request before any conversation: its instructions, memory, skills and tool descriptions.',
+      `It needs a window of at least ${Number(f.prompt.window_min).toLocaleString()} tokens.`) : null;
+    el.replaceChildren(h('h2', { class: 'act-figs-h' }, 'This agent', ...(t ? [' ', t.btn] : [])), ...(t ? [t.more] : []), h('div', { class: 'act-figs-row' }, ...figs));
   }).catch(() => {});
   refresh();
   return { el, refresh };
@@ -603,12 +608,13 @@ export async function activityView(root, name) {
     for (const r of dash.runs) { const k = dayKey(r.start); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(r); }
     if (!filtered(s)) for (const [k, n] of Object.entries(d.checks || {})) if (n && dayKey(d.since) <= k && !byDay.has(k)) byDay.set(k, []);
     const keys = [...byDay.keys()].sort().reverse();
-    // Twenty runs to a page (pager.js, 11 Dec: it was two days, then "Load more"), each under its day; a day cut by
-    // the page's end goes on under the same heading on the next. A day of quick checks only sits with the runs before it.
+    // Twenty runs to a page, whole days only (pager.js dayPages: a page never starts mid-day; a day over twenty is a page
+    // of its own), each under its day. A day of quick checks only sits with the runs before it.
     const flat = keys.flatMap((k) => byDay.get(k).map((r) => [k, r]));
-    runPage = clampPage(runPage, flat.length, RUNS_PAGE);
-    const onPage = pageOf(flat, runPage, RUNS_PAGE);
-    const firstOf = (n) => (flat[n * RUNS_PAGE] || [''])[0];
+    const breaks = dayPages(flat, (e) => e[0], RUNS_PAGE);
+    runPage = clampPage(runPage, flat.length, breaks);
+    const onPage = pageOf(flat, runPage, breaks);
+    const firstOf = (n) => (flat[breaks[n]] || [''])[0];
     const here = new Map();
     for (const [k, r] of onPage) { if (!here.has(k)) here.set(k, []); here.get(k).push(r); }
     for (const k of keys) if (!byDay.get(k).length && (runPage === 0 || k < firstOf(runPage)) && k > firstOf(runPage + 1)) here.set(k, []);
@@ -619,7 +625,7 @@ export async function activityView(root, name) {
         list.length ? h('div', { class: 'card run-list', role: 'list' }, ...list.map(runRow)) : null,
         checks ? h('p', { class: 'when run-checks' }, `And ${checks} quick check${checks === 1 ? '' : 's'} that needed no AI.`) : null);
     });
-    const more = pager({ total: flat.length, size: RUNS_PAGE, page: runPage, label: 'Runs', names: ['Newer', 'Older'],
+    const more = pager({ total: flat.length, size: breaks, page: runPage, label: 'Runs', names: ['Newer', 'Older'],
       top: () => page.querySelector('.act-list-head'), onPage: (to) => { runPage = to; return draw(); } });
     const todays = (d.runs || []).filter((r) => dayKey(r.start) === dayKey(Date.now() / 1000));
     const failedToday = todays.filter((r) => r.outcome === 'failed').length;

@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from gateway import model_fit as mf
 from gateway import model_guard as g
 from gateway import model_stats as ms
 
@@ -127,3 +128,109 @@ def test_the_guard_names_the_tools_a_request_brings_back_and_which_failed_never_
     for text, failed in (("Error: boom", True), ("{\"success\": false}", True), ("{\"ok\": true}", False), ("The error rate fell", False),
                          ("", False), ("Traceback (most recent call last):", True)):
         assert g.result_failed(text) is failed, text
+
+
+# ── the fixed prompt (11 Dec) ───────────────────────────────────────────────
+
+def shape(talk=100, pics=0, msgs=1, tools=4000, rules=2000, memory=800, skills=200, persona=100, other=50):
+    return {"c": {"persona": persona, "rules": rules, "memory": memory, "skills": skills, "other": other, "tools": tools, "talk": talk},
+            "pics": pics, "msgs": msgs, "tools_n": 3, "groups": {"built_in": tools - 1000, "mail": 1000},
+            "big": [["terminal", 2500], ["mcp_mail_send", 1000]]}
+
+
+def test_prompt_tokens_are_shared_out_by_size():
+    s = shape(talk=550)
+    a = ms.apportion(7000, s)                                # 7,700 characters, 7,000 tokens: 0.909 a character
+    assert a["talk"] == 500 and a["fixed"] == 6500 and sum(a["parts"].values()) == a["fixed"]
+    assert a["parts"]["tools"] in (3636, 3637) and a["groups"]["mail"] == 909 and a["big"][0] == ["terminal", 2273]
+    assert a["clean"] is True and a["tools_n"] == 3
+    pic = ms.apportion(5000 + 2 * g.IMAGE_TOKENS, shape(talk=1000, pics=2, msgs=3))       # a picture is counted, not shared out
+    assert pic["talk"] - 2 * g.IMAGE_TOKENS < 700 and pic["fixed"] + pic["talk"] == 5000 + 2 * g.IMAGE_TOKENS
+    assert ms.apportion(0, s) is None and ms.apportion(100, {"c": {}}) is None and ms.apportion(100, {}) is None
+    assert ms.apportion(20000, shape(talk=8000, msgs=6))["clean"] is False
+
+
+def test_the_fixed_prompt_is_the_newest_clean_request_and_carried_talk_is_apart(stats):
+    stats.feed([line(T0 - 900, who="person", agent="gary", seconds=5, prompt_tokens=8000, shape=shape(talk=200)),
+                line(T0 - 600, who="person", agent="gary", seconds=5, prompt_tokens=12000, shape=shape(talk=5000, msgs=8))])
+    f = stats.floor_of("gary")
+    assert f["clean"] is True and f["kind"] == "person" and f["t"] == T0 - 900 and f["estimated"] is False
+    assert 7000 < f["fixed"] < 8000                                             # the first request's, not the second's
+    p = stats.summary()["prompt"]["agents"][0]
+    assert p["agent"] == "gary" and p["talk"]["largest"] > 4000 and p["talk"]["median"] > 0
+    assert p["fixed"] == f["fixed"] and p["fixed_range"]["least"] < p["fixed_range"]["most"] and p["clean"] is True
+    assert sum(p["parts"].values()) == p["fixed"] and p["tools"]["largest"][0]["tool"] == "terminal"
+    # only a request carrying much conversation: shown, not clean
+    stats.feed([line(T0 - 300, who="person", agent="bela", seconds=5, prompt_tokens=12000, shape=shape(talk=6000, msgs=9))])
+    b = stats.floor_of("bela")
+    assert b["clean"] is False and b["fixed"] < 12000
+
+
+def test_short_speaker_prompts_and_sub_agents_do_not_set_the_need(stats):
+    stats.feed([line(T0 - 900, who="person", agent="household", seconds=5, prompt_tokens=24000, shape=shape(rules=9000)),
+                line(T0 - 800, who="speaker", agent="household", seconds=5, prompt_tokens=7000, short=True, shape=shape(tools=500, rules=100, memory=50)),
+                line(T0 - 700, who="sub", agent="household", seconds=5, prompt_tokens=60000, shape=shape())])
+    s = stats.summary({"household": 118784})["prompt"]
+    a = s["agents"][0]
+    assert a["short"] is not None and a["short"] < 7000 and a["fixed"] > 20000
+    assert s["need"]["fixed"] == a["fixed"] and s["need"]["agent"] == "household"
+    assert a["fixed_range"]["most"] == a["fixed"]                         # the short turn's and the sub-agent's are not in it
+    assert a["room"] == 95027 - a["fixed"] and a["mark"] == "ok"
+
+
+def test_the_model_tests_requests_are_left_out(stats):
+    stats.feed([line(T0 - 10, who="test", agent="probe", seconds=5, prompt_tokens=9000, shape=shape())])
+    assert stats.floor_of("probe") is None and stats.summary()["prompt"] == {"agents": [], "need": None}
+    assert "fx" not in stats.data["rows"][0]
+
+
+def test_with_no_requests_an_agent_is_estimated_from_its_files():
+    e = ms.estimate(1200, 12000, ["mail", "calendar"], {})
+    assert e["estimated"] is True and sum(e["parts"].values()) == e["fixed"]
+    assert e["parts"]["memory"] == int((6000 + ms.USER_PROFILE_CHARS) / ms.CHARS_PER_TOKEN) and e["parts"]["skills"] == ms.SKILLS_TOKENS
+    assert e["groups"] == {"built_in": ms.BUILT_IN_TOOLS_TOKENS, "mail": ms.SERVER_TOOLS_TOKENS, "calendar": ms.SERVER_TOOLS_TOKENS}
+    m = ms.estimate(1200, 12000, ["mail", "calendar"], {"groups": {"mail": 6100}, "skills": 2600, "built_in": 9000, "cpt": 3.0})
+    assert m["groups"] == {"built_in": 9000, "mail": 6100, "calendar": ms.SERVER_TOOLS_TOKENS} and m["parts"]["skills"] == 2600
+    assert m["parts"]["rules"] == 4000
+
+
+def test_a_measured_agent_teaches_the_estimate_and_an_unmeasured_one_is_shown_estimated(stats):
+    stats.feed([line(T0 - 10, who="person", agent="gary", seconds=5, prompt_tokens=7000, shape=shape(talk=0, msgs=1))])
+    learned = stats.learned()
+    assert learned["groups"]["mail"] > 0 and learned["skills"] > 0 and learned["cpt"] > 0
+    est = {"bela": ms.estimate(1000, 8000, ["mail"], learned)}
+    s = stats.summary(estimates=est)["prompt"]
+    bela = next(a for a in s["agents"] if a["agent"] == "bela")
+    assert bela["estimated"] is True and bela["clean"] is False and bela["talk"] is None and bela["fixed"] > 0
+    assert next(a for a in s["agents"] if a["agent"] == "gary")["estimated"] is False
+    assert stats.floor_of("bela") is None and stats.floor_of("bela", est)["estimated"] is True
+
+
+def test_floors_older_than_the_week_are_forgotten_and_hold_no_text(tmp_path):
+    now = [T0]
+    stats = ms.Stats(tmp_path / "model-stats.json", clock=lambda: now[0])
+    stats.feed([line(T0 - 10, who="person", agent="gary", seconds=5, prompt_tokens=7000, shape=shape())])
+    assert stats.floor_of("gary") is not None
+    now[0] += 9 * 86400
+    stats.save(force=True)
+    assert json.loads((tmp_path / "model-stats.json").read_text())["floors"] == {}
+    stats.feed([line(now[0] - 10, who="person", agent="gary", seconds=5, prompt_tokens=7000, shape=shape())])
+    stats.save(force=True)
+    kept = json.loads((tmp_path / "model-stats.json").read_text())["floors"]["gary"]["person"]["clean"]
+    assert set(kept) == {"t", "fixed", "talk", "parts", "groups", "big", "tools_n", "m", "cpt"}
+    assert all(isinstance(v, (int, float)) for v in kept["parts"].values())
+    assert all(isinstance(n, str) and isinstance(v, int) for n, v in kept["big"])
+
+
+def test_the_need_uses_the_largest_floor_and_names_only_visible_agents(stats):
+    stats.feed([line(T0 - 900, who="person", agent="gary", seconds=5, prompt_tokens=50000, shape=shape()),
+                line(T0 - 800, who="person", agent="bela", seconds=5, prompt_tokens=54000, shape=shape()),
+                line(T0 - 700, who="speaker", agent="household", seconds=5, prompt_tokens=25000, shape=shape())])
+    n = stats.need()
+    assert 53000 < n["fixed"] < 54000                                      # 54,000 less its share that is conversation
+    assert n["agent"] == "bela" and n["window_min"] == mf.window_need(n["fixed"])["window_min"] and n["rules"]["compress_at"] == 0.8
+    assert stats.need(agents={"gary", "household"})["agent"] == "gary"
+    s = stats.summary({"gary": 118784, "bela": 118784}, only={"gary"})["prompt"]
+    assert [a["agent"] for a in s["agents"]] == ["gary"] and "agent" not in s["need"] and s["need"]["fixed"] == n["fixed"]
+    # Gary's own mark is judged on the largest prompt any kind of his runs with
+    assert s["agents"][0]["mark"] == "ok" and s["agents"][0]["room"] == 95027 - s["agents"][0]["fixed"]

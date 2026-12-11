@@ -174,6 +174,10 @@ estimate, `waited_s`, `alongside` (how many others were running), `seconds`, and
 when the server reports them. `/guard/health` shows the queue now and since start. Before 4 Dec,
 with two at once, sharing roughly doubled `seconds` (`alongside: 1`), which is why one slot answers
 each person about as soon and leaves the whole window to one conversation.
+Since 11 Dec the line of a named agent's chat (not the model test's) also has `shape`: the sizes, in characters, of the
+parts of its prompt (personality, rules, memory, skills, other, tool descriptions, conversation), the count of messages,
+pictures and tools, the tool descriptions' size per tool server, and the largest tools by name. Sizes and tool names only,
+never any of the prompt's words (`model_guard.prompt_shape`; `docs/model-metrics.md`, "Fixed prompt size").
 
 ## When the model server is off
 

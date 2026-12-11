@@ -48,7 +48,8 @@ request's instructions in memory (its system message and tools, never what was s
 question and a one-token answer (:class:`Warmer`). The server then still holds them when someone
 speaks. It takes 0.1 to 1 s when they are still held, and adds nothing to any conversation.
 
-Apart from that it keeps nothing, and changes two things in the traffic: models whose reasoning is only on or
+Apart from that it keeps nothing (the log line of a named agent's chat says how big the parts of its prompt are, never
+what they say: :func:`prompt_shape`), and changes two things in the traffic: models whose reasoning is only on or
 off get no ``reasoning_effort`` level they cannot take (:func:`fix_reasoning`), and a chat request
 that sets no presence penalty gets one (:func:`add_presence_penalty`), against thinking that loops. A house-speaker
 turn Logos marked short gets only its own short prompt and the speaker's tools (:func:`short_for_speaker`). Stdlib only;
@@ -712,6 +713,91 @@ def offered_tools(body: bytes) -> set:
         if isinstance(f, dict) and isinstance(f.get("name"), str):
             out.add(f["name"])
     return out
+
+
+# ── what a prompt is made of (11 Dec) ───────────────────────────────────────
+# The log line of a named agent's chat request says how big the parts of its prompt are, in characters (docs/model-metrics.md,
+# "Fixed prompt size"), so Logos can tell what an agent's fixed prompt is made of and how big a window it needs. Names and
+# numbers only, never a word of the prompt. The headers are hermes's own wording (agent image 0.23.1): a header it words
+# differently only moves characters into ``rules``; the total stays right.
+NAME_MARK = "In Logos you are called **"          # agent_rename.name_section: the persona ends before its line
+SEP = "═" * 46                                     # hermes's line around a memory block
+PROMPT_MARKS = (("memory", "MEMORY (your personal notes)"), ("memory", "USER PROFILE (who the user is)"),
+                ("skills", "## Skills (mandatory)"), ("other", "# Project Context"), ("other", "Conversation started:"))
+# The tool servers Logos gives an agent (agent_runtime.config_text; a test keeps them equal), longest name first.
+MCP_SERVERS = ("homelab_alerts", "noticeboard", "logos_web", "calendar", "advisor", "house", "mail")
+BIG_TOOLS = 8
+
+
+def _chars(value) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
+def _tool_group(name: str) -> str:
+    if not name.startswith("mcp_"):
+        return "built_in"
+    return next((srv for srv in MCP_SERVERS if name.startswith(f"mcp_{srv}_")), "mcp_other")
+
+
+def prompt_shape(body: bytes) -> dict:
+    """What a chat request's prompt is made of, in characters: {"c": {persona, rules, memory, skills, other, tools, talk},
+    "pics", "msgs", "tools_n", "groups": {group: chars}, "big": [[tool, chars], ...]}. Names and numbers only, never text.
+    {} when the body is not a chat request."""
+    try:
+        req = json.loads(body)
+        messages = req.get("messages")
+        if not isinstance(messages, list):
+            return {}
+    except (ValueError, TypeError, AttributeError):
+        return {}
+    parts, rest = [], []
+    for m in messages:
+        if not rest and isinstance(m, dict) and m.get("role") in ("system", "developer"):
+            content = m.get("content")
+            if isinstance(content, list):
+                content = " ".join(str(p.get("text") or "") for p in content if isinstance(p, dict))
+            parts.append(str(content or ""))
+        else:
+            rest.append(m)
+    text = "\n\n".join(parts)
+    i = text.find(NAME_MARK)
+    persona = text.rfind("\n", 0, i) + 1 if i >= 0 else 0
+    cuts = []
+    for label, header in PROMPT_MARKS:
+        at = text.find(header, persona)
+        if at < 0:
+            continue
+        if label == "memory":
+            j = text.rfind(SEP, persona, at)
+            if j >= 0 and at - (j + len(SEP)) <= 2:
+                at = j
+        cuts.append((at, label))
+    cuts.sort()
+    c = {"persona": persona, "rules": 0, "memory": 0, "skills": 0, "other": 0}
+    edges = [(persona, "rules")] + cuts
+    for n, (at, label) in enumerate(edges):
+        end = edges[n + 1][0] if n + 1 < len(edges) else len(text)
+        c[label] += max(0, end - at)
+    tools = req.get("tools") if isinstance(req.get("tools"), list) else []
+    groups, sizes = {}, []
+    for t in tools:
+        f = t.get("function") if isinstance(t, dict) and isinstance(t.get("function"), dict) else t
+        name = f.get("name") if isinstance(f, dict) else None
+        n = _chars(t)
+        groups_key = _tool_group(name) if isinstance(name, str) else "built_in"
+        groups[groups_key] = groups.get(groups_key, 0) + n
+        if isinstance(name, str) and _TOOL_NAME.match(name):
+            sizes.append([name, n])
+    c["tools"] = _chars(tools) if tools else 0
+    pics = 0
+    talk = 0
+    for m in rest:
+        count, size = _pictures({"messages": [m]})
+        pics += count
+        talk += max(0, len(json.dumps(m, ensure_ascii=False)) - size)
+    c["talk"] = talk
+    sizes.sort(key=lambda t: (-t[1], t[0]))
+    return {"c": c, "pics": pics, "msgs": len(rest), "tools_n": len(tools), "groups": groups, "big": sizes[:BIG_TOOLS]}
 
 
 def called_in(data: bytes) -> str:
@@ -1955,6 +2041,10 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 record["short"] = True
             if by_model:                             # taken for the test's by the model it asked for, not by a name
                 record["by_model"] = True
+            if whose and not test:                    # what this agent's prompt is made of (names and sizes only)
+                shape = prompt_shape(body)            # ``body``: what is sent (a short speaker turn: its short prompt)
+                if shape:
+                    record["shape"] = shape
             try:
                 # Loaded, and at its window, before LM Studio would load it by itself (Loader).
                 fixed = loader.ensure(model_of(body), alone=alongside == 0)

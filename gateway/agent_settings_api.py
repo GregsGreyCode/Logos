@@ -376,7 +376,7 @@ def set_names(runtime: Any, name: str, plain: Mapping[str, Any], current: Mappin
 
 
 def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: Optional[dict],
-                  manager: bool = False) -> dict:
+                  manager: bool = False, floor: Optional[dict] = None) -> dict:
     """Everything the Settings page shows for one agent. Blocking. ``manager``: for whoever manages Logos, who also
     sees the Sub-agents switch (9 Dec; docs/subagents.md)."""
     from gateway import agent_runtime as ar, wake_host
@@ -416,7 +416,7 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
                   **_window_view(runtime, name, m, pm, over),
                   "custom": "model" in over, "locked": lock.get("model"),
                   "server_up": models is not None, "choices": S.model_choices(models) if models is not None else [],
-                  "context_choices": list(S.CONTEXT_CHOICES)},
+                  "context_choices": list(S.CONTEXT_CHOICES), "floor": floor},
         "chat": chat,
         **({"subagents": {"value": agent.get("subagents") is True, "default": plain.get("subagents") is True,
                           "locked": lock.get("subagents")}} if manager else {}),
@@ -430,7 +430,8 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
 
 
 def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Optional[dict],
-           people: Optional[Mapping[str, str]] = None, admin: bool = False, manager: bool = False) -> dict:
+           people: Optional[Mapping[str, str]] = None, admin: bool = False, manager: bool = False,
+           floor: Optional[Mapping[str, Any]] = None) -> dict:
     """Check every change in ``body`` first, then keep them all. Blocking. ``admin``: ``by`` manages Logos or is an
     admin of the agent's household. ``manager``: ``by`` manages Logos (the Sub-agents switch is theirs alone).
 
@@ -535,7 +536,7 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
         if models is None:
             raise S.Invalid("The model server is not answering, so the models cannot be checked. Try again when it is on.")
         block, warns = S.check_model(body["model"], S.model_choices(models), agent.get("model") or {},
-                                     _others(runtime, name))
+                                     _others(runtime, name), floor=floor)
         warnings += warns
         pm = plain.get("model") or {}
         if block["default"] == str(pm.get("default") or ""):
@@ -610,6 +611,27 @@ async def tell_people(app: Any, runtime: Any, name: str, owners: Optional[List[s
 
 # ── handlers ─────────────────────────────────────────────────────────────────────────────────
 
+async def floor_of(app: Any, name: str, definition: Mapping[str, Any]) -> Optional[dict]:
+    """What this agent's window must hold (docs/model-metrics.md, "Fixed prompt size"): {fixed, estimated, context_min,
+    context_comfortable, window_min, window_comfortable}, from the size of its own requests' fixed part; None when it
+    is not known."""
+    from gateway import model_fit, model_stats
+    stats = app.get("model_stats")
+    if stats is None:
+        return None
+    try:
+        est = await model_stats.estimates(app)
+        shown = str(definition.get("display_name") or name)
+        f = stats.floor_of(name, est) or stats.floor_of(shown, est)
+    except Exception:
+        return None
+    if not f:
+        return None
+    n = model_fit.window_need(f["need_fixed"])
+    return {"fixed": n["fixed"], "estimated": bool(f["estimated"]), **{k: n[k] for k in (
+        "context_min", "context_comfortable", "window_min", "window_comfortable")}} if n else None
+
+
 async def handle_settings(request: web.Request) -> web.Response:
     name, owners, user, runtime = await _agent(request)
     jobs = request.app.setdefault("agent_settings_jobs", {})
@@ -623,8 +645,9 @@ async def handle_settings(request: web.Request) -> web.Response:
     else:
         models = await asyncio.to_thread(listing, runtime, definition)
         cache[base] = (time.monotonic(), models)
+    floor = await floor_of(request.app, name, definition)
     if request.method == "GET":
-        view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_logos_admin(user))
+        view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_logos_admin(user), floor)
         return web.json_response({**view, "apply": apply_view(jobs.get(name))})
     if (jobs.get(name) or {}).get("state") in RUNNING:
         return _err(409, "restarting", "The agent is restarting. Change it again once it is back.")
@@ -640,7 +663,7 @@ async def handle_settings(request: web.Request) -> web.Response:
     try:
         done = await asyncio.to_thread(change, runtime, name, body, user["username"], models, people,
                                        rbac.is_admin(user, "agents_all", household=request.get("agent_household")),
-                                       rbac.is_logos_admin(user))
+                                       rbac.is_logos_admin(user), floor)
     except S.Invalid as e:
         return _err(400, "invalid", str(e))
     if "confirm" in done:
@@ -657,7 +680,7 @@ async def handle_settings(request: web.Request) -> web.Response:
         only_names = set(done["changed"]) <= set(agent_rename.NAME_KEYS)
         await agent_rename.apply_live(request.app, runtime, name, before, by=user["username"],
                                       mark_applied=only_names and not was_pending)
-    view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_logos_admin(user))
+    view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_logos_admin(user), floor)
     return web.json_response({**view, "apply": apply_view(jobs.get(name)), "changed": done["changed"], "warnings": done["warnings"]})
 
 

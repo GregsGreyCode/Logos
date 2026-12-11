@@ -1081,3 +1081,97 @@ def test_a_waiting_request_is_stopped_before_it_reaches_the_model(guard):
         Upstream.hold.set()
         Upstream.hold = None
     first.read()
+
+
+# ── what a prompt is made of (11 Dec) ───────────────────────────────────────
+
+def _prompt_body(**more):
+    sep = model_guard.SEP
+    persona = "You are a helper for the household.\n"
+    name = "In Logos you are called **Gary's agent**: in the chat.\n"
+    rules = "Rules about the brain and the calendar.\n" * 5
+    memory = f"{sep}\nMEMORY (your personal notes) [40% - 880/2,200 chars]\n{sep}\nnotes one\n§\nnotes two\n\n{sep}\nUSER PROFILE (who the user is) [10%]\n{sep}\nlikes tea"
+    skills = "\n\n## Skills (mandatory)\n<available_skills>\n- one: does a thing\n</available_skills>"
+    tail = "\n\nConversation started: Friday, December 11, 2026"
+    system = persona + name + rules + memory + skills + tail
+    tools = [{"type": "function", "function": {"name": n, "description": "d" * k, "parameters": {"type": "object"}}}
+             for n, k in (("mcp_mail_send", 900), ("mcp_logos_web_search_web", 400), ("mcp_homelab_alerts_list", 100), ("terminal", 2000))]
+    return {"model": "qwen/q", "messages": [{"role": "system", "content": system}, {"role": "user", "content": "hello there"}],
+            "tools": tools, **more}, (persona, name, rules, memory, skills, tail)
+
+
+def test_a_prompt_is_split_into_its_parts_by_size():
+    req, (persona, name, rules, memory, skills, tail) = _prompt_body()
+    shape = model_guard.prompt_shape(json.dumps(req).encode())
+    c = shape["c"]
+    assert c["persona"] == len(persona)
+    # each part runs from its own header to the next one (the blank line before a header belongs to the part before it);
+    # the memory blocks start at their line of ═
+    assert c["rules"] == len(name + rules) and c["memory"] == len(memory) + 2
+    assert c["skills"] == len(skills) and c["other"] == len(tail) - 2
+    assert sum(c[k] for k in ("persona", "rules", "memory", "skills", "other")) == len(persona + name + rules + memory + skills + tail)
+    assert set(shape["groups"]) == {"mail", "logos_web", "homelab_alerts", "built_in"}
+    assert [n for n, _ in shape["big"]] == ["terminal", "mcp_mail_send", "mcp_logos_web_search_web", "mcp_homelab_alerts_list"]
+    assert shape["big"] == sorted(shape["big"], key=lambda t: -t[1])
+    assert shape["msgs"] == 1 and shape["tools_n"] == 4 and shape["pics"] == 0
+    assert c["tools"] == len(json.dumps(req["tools"], ensure_ascii=False, separators=(",", ":")))
+    assert sum(shape["groups"].values()) == c["tools"] - 5          # the brackets and the three commas of the array
+    assert c["talk"] == len(json.dumps(req["messages"][1], ensure_ascii=False))
+
+
+def test_without_marks_the_system_text_is_rules():
+    body = json.dumps({"messages": [{"role": "system", "content": "Be kind."}, {"role": "user", "content": "hi"}]}).encode()
+    shape = model_guard.prompt_shape(body)
+    assert shape["c"] == {"persona": 0, "rules": 8, "memory": 0, "skills": 0, "other": 0, "tools": 0, "talk": shape["c"]["talk"]}
+    assert shape["c"]["talk"] > 0 and shape["big"] == [] and shape["groups"] == {}
+    assert model_guard.prompt_shape(b"not json") == {} and model_guard.prompt_shape(b'{"model": "x"}') == {}
+
+
+def test_pictures_are_counted_not_their_base64():
+    img = "data:image/png;base64," + "A" * 50_000
+    body = json.dumps({"messages": [{"role": "system", "content": "s"}, {"role": "user", "content": [
+        {"type": "text", "text": "look"}, {"type": "image_url", "image_url": {"url": img}}]}]}).encode()
+    shape = model_guard.prompt_shape(body)
+    assert shape["pics"] == 1 and shape["c"]["talk"] < 500
+
+
+def test_the_shape_holds_no_words_of_the_prompt():
+    req, _ = _prompt_body()
+    text = json.dumps(model_guard.prompt_shape(json.dumps(req).encode()))
+    for word in ("notes one", "likes tea", "household", "Rules about", "hello there", "does a thing", "Gary"):
+        assert word not in text
+    assert "mcp_mail_send" in text                       # tool names are what it keeps
+
+
+def test_the_mcp_servers_the_guard_knows_are_agent_runtimes():
+    import re
+    from pathlib import Path
+    seen = re.findall(r'setdefault\("mcp_servers", \{\}\)\["([a-z_]+)"\]', (Path(model_guard.__file__).parent / "agent_runtime.py").read_text())
+    assert set(seen) == set(model_guard.MCP_SERVERS)
+    names = model_guard.MCP_SERVERS
+    assert all(not names[j].startswith(names[i] + "_") for i in range(len(names)) for j in range(i))   # a longer name is tried first
+
+
+def test_a_named_chat_is_logged_with_its_shape_and_a_test_request_is_not():
+    up = serve(Upstream)
+    lines = []
+    g = serve(model_guard.make_handler(f"http://127.0.0.1:{up.server_address[1]}", connect_timeout=1, slots=1,
+                                       test_agents=["Probe"], log=lambda line, **kw: lines.append(json.loads(line))))
+    def chat(agent):
+        req, _ = _prompt_body()
+        req["messages"][0]["content"] = req["messages"][0]["content"].replace("Gary's agent", agent)
+        req["stream"] = True
+        conn = http.client.HTTPConnection("127.0.0.1", g.server_address[1], timeout=10)
+        conn.request("POST", "/v1/chat/completions", body=json.dumps(req), headers={"Content-Type": "application/json"})
+        conn.getresponse().read()
+    try:
+        chat("Gary's agent"); chat("Probe")
+        for _ in range(50):
+            if len(lines) == 2:
+                break
+            time.sleep(0.05)
+        by = {l["agent"]: l for l in lines}
+        assert by["Gary's agent"]["shape"]["msgs"] == 1 and by["Gary's agent"]["shape"]["c"]["memory"] > 0
+        assert "shape" not in by["Probe"]
+    finally:
+        g.shutdown(); up.shutdown()

@@ -28,7 +28,7 @@ await desk.locator('.act-chart .hit').nth(6).hover(); await desk.waitForTimeout(
 ok(await desk.locator('.act-chart .chart-tip:not([hidden])').count() === 1, 'charts: hovering a day shows its numbers');
 await desk.screenshot({ path: `${out}/desk/activity-dashboard.png`, fullPage: true });
 const glance = (await desk.locator('.act-glance').innerText()).replace(/\s+/g, ' ');
-ok(/1\.3 GB on disk 214 files in its vault \(812 MB\) 96 brain pages \(4\.2 MB\) 7 routines on, 1 off/.test(glance) && await desk.locator('.act-glance .act-fig').count() === 4, `glance: disk, vault, brain, routines (${glance})`);
+ok(/1\.3 GB on disk 214 files in its vault \(812 MB\) 96 brain pages \(4\.2 MB\) 7 routines on, 1 off 50k tokens before every request/.test(glance) && await desk.locator('.act-glance .act-fig').count() === 5, `glance: disk, vault, brain, routines, fixed prompt (${glance})`);
 
 // Filters: they change the numbers, the charts and the list, and the link.
 await desk.locator('.act-chip', { hasText: 'Failed' }).click(); await desk.waitForTimeout(400);

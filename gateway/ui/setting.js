@@ -335,7 +335,7 @@ export function choice({ name, label, options, value, onPick, id = null, disable
   const pics = options.some((o) => o.pic);
   if (!matchMedia(TOUCH_MEDIA).matches) {
     const sel = h('select', { class: 'st-select', name, id, disabled: disabled ? '' : null, 'aria-label': label, 'data-choice': name },
-      options.map((o) => h('option', { value: o.value, selected: o.value === value ? '' : null }, o.label)));
+      options.map((o) => h('option', { value: o.value, selected: o.value === value ? '' : null, title: o.short || null }, o.label)));
     const pic = pics ? h('span', { class: 'st-pic', 'aria-hidden': 'true' }) : null;
     const paintPic = () => { if (pic) pic.replaceChildren(find(sel.value).pic ? find(sel.value).pic() : ''); };
     sel.addEventListener('change', () => { paintPic(); onPick(sel.value); });

@@ -181,6 +181,29 @@ def test_model_choices_and_guard_rails():
     assert warns[0]["confirm"] and "pauses household" in warns[0]["text"]
     assert S.check_model({"default": "some/model", "context_length": 65536}, choices, current, {})[1] == []
 
+    assert "instructions and tools take a large part" in warns_text(S.check_model({"default": "small/model", "context_length": 16384}, choices, current, {})[1])
+
+
+def warns_text(warns):
+    return " | ".join(w["text"] for w in warns)
+
+
+def test_a_window_below_what_the_agent_needs_has_to_be_agreed_to():
+    from gateway import model_fit
+    choices = S.model_choices(LISTING)
+    current = {"default": "some/model", "context_length": 65536, "vision": True}
+    floor = model_fit.window_need(50_000)
+    assert floor["context_min"] == 68_608
+    _, warns = S.check_model({"default": "some/model", "context_length": 32768}, choices, current, {}, floor=floor)
+    short = [w for w in warns if "less than this agent needs" in w["text"]]
+    assert len(short) == 1 and short[0]["confirm"] is True
+    assert "32,768 tokens is less than this agent needs (68,608)" in short[0]["text"] and "take 50,000" in short[0]["text"]
+    assert not any("is small" in w["text"] for w in warns)
+    _, warns = S.check_model({"default": "some/model", "context_length": 131072}, choices, current, {}, floor=floor)
+    assert not any("less than" in w["text"] for w in warns)
+    _, warns = S.check_model({"default": "some/model", "context_length": "auto"}, choices, current, {}, floor=floor)
+    assert not any("less than" in w["text"] for w in warns)
+
 
 # ── the endpoints ────────────────────────────────────────────────────────────────────────────
 
@@ -676,3 +699,22 @@ def test_asking_after_reading_the_web_is_on_and_the_agents_own_person_may_switch
     (s, seen), (s2, out) = call(make, ("GET", "/api/v2/agents/alpha/settings", None),
                                 ("PUT", "/api/v2/agents/alpha/settings", {"web_confirm": False}))
     assert seen["web_confirm"]["locked"] and s2 == 400 and "alpha.local.yaml" in out["message"]
+
+
+def test_the_activity_figures_say_the_fixed_prompt_and_the_window_it_needs(tmp_path):
+    import time
+    from gateway import agent_figures, model_stats
+    stats = model_stats.Stats(tmp_path / "ms.json", clock=lambda: 1_800_000_000)
+    shape = {"c": {"persona": 100, "rules": 2000, "memory": 800, "skills": 200, "other": 50, "tools": 4000, "talk": 0},
+             "pics": 0, "msgs": 1, "tools_n": 2, "groups": {"built_in": 4000}, "big": []}
+    stats.feed([time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(1_800_000_000 - 5)) + ".000000001Z " +
+                json.dumps({"event": "chat", "status": 200, "who": "person", "agent": "gary", "prompt_tokens": 50_000, "shape": shape})])
+
+    class Runtime:
+        def load(self, name):
+            return {"name": name}
+    p = agent_figures.fixed_prompt({"model_stats": stats}, Runtime(), "gary")
+    from gateway import model_fit
+    assert p == {"fixed": 50_000, "estimated": False, "window_min": model_fit.window_need(50_000)["window_min"]}
+    assert p["window_min"] == 84_992
+    assert agent_figures.fixed_prompt({}, Runtime(), "gary") is None

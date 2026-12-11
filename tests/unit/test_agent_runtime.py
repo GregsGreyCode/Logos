@@ -590,6 +590,12 @@ network_policies:
         assert "LOGOS_MODEL_KEY=sk-bf-" in env
         assert "LOGOS_MODEL_KEY" not in r.env_file(r.load("alpha"), "logos-home-alpha")
 
+    def test_a_chat_is_summarised_at_four_fifths_of_the_context(self, repo):
+        # hermes ``compression.threshold`` (11 Dec): at its 0.5 a ~50k fixed prompt left 10-15k of conversation.
+        r = rt(repo)
+        cfg = yaml.safe_load(r.config_text("alpha", r.load("alpha")))
+        assert cfg["compression"] == {"threshold": 0.8} and cfg["compression"]["threshold"] == art.COMPRESS_AT
+
     def test_chat_settings_for_matrix(self, repo):
         r = rt(repo)
         agent = {**r.load("alpha"), "matrix": {"enabled": True}}
@@ -1244,6 +1250,7 @@ network_policies:
             "agent": {"auto_recovery_cycles": 0, "disabled_toolsets": ["web", "browser", "delegation"], "max_turns": 40,
                       "gateway_notify_interval": 0},
             "tools": {"tool_search": {"enabled": "off"}},
+            "compression": {"threshold": 0.8},                                 # chats are summarised late
             "context_file_max_chars": 80000,                                   # SOUL.md is never cut
             "cron": {"wrap_response": False, "mirror_delivery": True},         # no header; agent sees its own jobs
             "updates": {"check": False}, "model_catalog": {"enabled": False},   # no calling home

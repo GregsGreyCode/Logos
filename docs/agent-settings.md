@@ -226,3 +226,16 @@ is hidden; the definition holds none by design.
 
 When "Answers at the speaker" is off for the agent in Settings › Permissions, its name wakes nothing. The name row
 and "Think before answering at the speaker" cannot be changed then, and the row says why.
+
+## The window and the fixed prompt (11 Dec 2026)
+
+The Context window row says the agent's fixed prompt (its rules, memory, skills and tool descriptions: measured from its
+own requests, else estimated from its files) in its short line and its ⓘ, and the least context it needs. In the list
+of sizes, one under that least says "Too small for this agent" and one under the comfortable size "Older messages
+summarised early" (on a phone's sheet; a computer's list shows it as the option's tooltip). Nothing is switched off:
+picking a size under the least has to be agreed to, with a warning that names the figure (`agent_settings.check_model`,
+`floor`). `GET /api/v2/agents/{name}/settings` gives it as `model.floor`.
+
+Every agent's hermes config (`config.yaml`, written by `agent_runtime.config_text`) holds `compression: {threshold: 0.8}`
+(`agent_runtime.COMPRESS_AT`): a conversation is summarised when a request passes 80 % of its context, and never under
+64,000 tokens. hermes's own default is 0.5; see `docs/model-metrics.md`, "Fixed prompt size".
