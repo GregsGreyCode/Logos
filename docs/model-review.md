@@ -163,3 +163,14 @@ definitions (or try it first with `scripts/logos-models local use <id>`) and dep
 
 To keep testing a candidate once a week at night until it is better, with a proposal for an admin to
 approve when it meets the bar, see [model-testing-ground.md](model-testing-ground.md).
+
+## A fair setup for each model (11 Dec)
+
+A model is tested with what its own card asks for, not with what the current model needed. The model guard adds
+sampling per model (`gateway/model_guard.py` `SAMPLING`): Qwen4 gets temperature 1.0, top_p 0.95, top_k 20 and no
+presence penalty when thinking (0.7, 0.8, 20 and 1.5 with thinking off); every other model gets the guard's presence
+penalty of 1.5 alone, which was added for Qwen3.6's loops. Before this, Qwen4 had been tried with Qwen3.6's penalty and
+the server's default temperature. A request that sets a field keeps its own. When a new model is added to the
+candidates, read its card and add its line there first.
+
+Every result is also copied to `~/.config/logos/eval-results/`, outside the checkout.

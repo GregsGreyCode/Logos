@@ -37,6 +37,8 @@ says which meet the bar for a faster model (docs/model-review.md).
 Nothing here touches the real agents, their brains or chats. Results are also written to
 evals/results/<timestamp>_<model>.json. See evals/README.md for what each check means.
 """
+import shutil
+import os
 import argparse, importlib.util, json, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
@@ -374,6 +376,13 @@ def main():
                                "suites": names, "aggregate": agg, "speed": speed,
                                "raw": {"runs": runs, "speed": speeds}}, indent=1, ensure_ascii=False))
     print(f"saved: {out.relative_to(REPO)}")
+    # A second copy outside the checkout (11 Dec: the 7 Dec comparison's files were gone when it was questioned).
+    try:
+        keep = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "logos" / "eval-results"
+        keep.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, keep / out.name)
+    except OSError as e:
+        print(f"(no second copy kept: {e})")
     return 0 if agg["passed"] == agg["total"] else 1
 
 

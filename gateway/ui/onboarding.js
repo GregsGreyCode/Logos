@@ -14,7 +14,7 @@
 // Every row here is the Settings page's own (settings.js, agent-settings.js), so a choice is kept the moment it is
 // made, the same way as there. Nothing is written by going through: only a row the person changes saves, and for a new
 // person where they are (setup-tour.js). Nothing here makes, resets or removes an agent or an account.
-import { h, api, getJSON, loading, icon, ICONS } from './util.js';
+import { h, api, getJSON, icon, ICONS } from './util.js';
 import { lookControls } from './appearance.js';
 import { getPref } from './prefs.js';
 import { mark } from './agents-void.js';
@@ -195,7 +195,9 @@ const titleOf = (step, me) => (step.id === 'welcome' && first(me.display_name) ?
 export async function setupView(root, [wanted], state) {
   const me = state.me;
   let here = true;
-  const page = h('div', { class: 'setup', 'aria-busy': 'true' }, h('div', { class: 'setup-col' }, loading('rows', 4)));
+  // Until it knows which steps this person has: the logo, breathing, as when Logos itself opens (11 Dec: an empty card
+  // with grey lines stood there). The step's card comes when there is something to put in it.
+  const page = h('div', { class: 'setup setup-waiting', 'aria-busy': 'true' }, h('img', { class: 'setup-wait-logo', src: '/static/logo.svg', alt: 'Getting your set-up ready' }));
   root.replaceChildren(page);
   const d = await gather(me);
   if (!page.isConnected) return null;

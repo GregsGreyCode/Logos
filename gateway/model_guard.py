@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import http.client
 import itertools
+import fnmatch
 import json
 import re
 import os
@@ -897,20 +898,44 @@ def short_for_speaker(path: str, body: bytes) -> bytes:
 PRESENCE_PENALTY = 1.5
 
 
+# What a model's own card asks for, where it is not this guard's default (11 Dec: Qwen4 was tried with the 1.5
+# presence penalty that Qwen3.6 needs against looping, and whatever temperature the server defaults to; its card
+# asks for none of the first and its own figures for the rest, different with thinking off). Patterns as the model
+# server names models ("qwen/qwen4*"); an id with its provider first ("lm-studio/qwen/qwen4-...") matches too.
+# Each field is only ever added: a request that sets one keeps its own.
+SAMPLING = [
+    ("qwen/qwen4*", {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0},
+                     "no_thinking": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}}),
+]
+
+
+def sampling_for(model: str, thinking: bool = True) -> dict:
+    """The sampling fields to add for this model: its card's (SAMPLING), else the guard's presence penalty alone."""
+    names = [model] + ([model.split("/", 1)[1]] if model.count("/") >= 2 else [])
+    for pattern, sets in SAMPLING:
+        if any(fnmatch.fnmatchcase(n, pattern) for n in names):
+            return dict(sets["thinking" if thinking else "no_thinking"])
+    return {"presence_penalty": PRESENCE_PENALTY}
+
+
 def add_presence_penalty(path: str, body: bytes) -> bytes:
-    """Give a chat request :data:`PRESENCE_PENALTY` unless it sets its own. Anything else passes. Every model,
-    and every kind of request (a chat, the house speaker, a scheduled job): nothing here looks at the model's
-    name. 7 Dec: only the request's own field counts; before, the word anywhere in it (a page the agent had
-    read that mentions it) left the request without one."""
+    """Give a chat request the sampling its model wants (:func:`sampling_for`), each field unless the request sets
+    its own: for most models that is :data:`PRESENCE_PENALTY` alone. Every kind of request (a chat, the house
+    speaker, a scheduled job). 7 Dec: only the request's own field counts; before, the word anywhere in it (a page
+    the agent had read that mentions it) left the request without one."""
     if not path.split("?", 1)[0].endswith("/chat/completions"):
         return body
     try:
         req = json.loads(body)
     except ValueError:
         return body
-    if not isinstance(req, dict) or "presence_penalty" in req:
+    if not isinstance(req, dict):
         return body
-    req["presence_penalty"] = PRESENCE_PENALTY
+    want = sampling_for(str(req.get("model") or ""), thinking=req.get("reasoning_effort") != "none")
+    add = {k: v for k, v in want.items() if k not in req}
+    if not add:
+        return body
+    req.update(add)
     return json.dumps(req).encode()
 
 

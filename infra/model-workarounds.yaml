@@ -39,6 +39,13 @@
   models: ["qwen/qwen3.6*"]
   since: 20 Nov, four replies lost to a repetition loop in thinking
 
+- id: guard-sampling-qwen4
+  what: The model guard gives Qwen4 its card's sampling (temperature 1.0, top_p 0.95, top_k 20, no presence penalty; with thinking off 0.7, 0.8, 20 and 1.5)
+  where: gateway/model_guard.py SAMPLING
+  kind: guard
+  models: ["qwen/qwen4*"]
+  since: 11 Dec, it had been tried with Qwen3.6's presence penalty and the server's default temperature
+
 - id: guard-loop-watch
   what: The model guard cuts a reply whose thinking goes round in circles, and asks again a little warmer
   where: gateway/model_guard.py, the loop watch (F33)

@@ -91,3 +91,9 @@ html.in-setup .main { display: block; padding-bottom: 0; }
 .setup-more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--accent-text); font-weight: 600; }
 .setup-more[open] > summary { margin-bottom: 6px; }
 .setup-look .look-mode { margin-top: 10px; }
+
+/* Before the steps are known: the logo alone, breathing (the same as when Logos opens: app.html). */
+.setup.setup-waiting { align-items: center; }
+.setup-wait-logo { width: 96px; height: 96px; animation: boot-breathe 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .setup-wait-logo { animation: none; opacity: .9; } }
+[data-anim="off"] .setup-wait-logo { animation: none; opacity: .9; }

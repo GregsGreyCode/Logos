@@ -324,13 +324,29 @@ def test_presence_penalty_for_every_model_name_and_a_scheduled_job_too():
     agents' ids as the model gateway passes them (with the provider first) get it, and so does a job's request. Only
     the request's own field counts: a message that mentions the word no longer leaves the request without one."""
     path = "/v1/chat/completions"
-    for model in ("lm-studio/qwen/qwen3.6-35b-a3b", "qwen/qwen3.6-35b-a3b", "qwen/qwen4-27b"):
+    for model in ("lm-studio/qwen/qwen3.6-35b-a3b", "qwen/qwen3.6-35b-a3b", "some/other-model"):
         job = {"model": model, "stream": True, "messages": [
             {"role": "user", "content": "[IMPORTANT: You are running as a scheduled cron job.] Noticeboard check."},
             {"role": "tool", "content": "docs: the guard sets presence_penalty 1.5"}]}
         out = json.loads(model_guard.add_presence_penalty(path, json.dumps(job).encode()))
         assert out["presence_penalty"] == model_guard.PRESENCE_PENALTY, model
         assert model_guard.priority(json.dumps(job).encode()) == model_guard.SCHEDULED
+
+
+def test_a_model_gets_its_own_cards_sampling_not_another_models():
+    """11 Dec: Qwen4 had been tried with the presence penalty Qwen3.6 needs and the server's default temperature. Its
+    card asks for other figures, and different ones with thinking off. A field the request sets is kept."""
+    path = "/v1/chat/completions"
+    go = lambda req: json.loads(model_guard.add_presence_penalty(path, json.dumps(req).encode()))
+    for model in ("qwen/qwen4-35b-a3b", "lm-studio/qwen/qwen4-35b-a3b"):
+        out = go({"model": model, "messages": []})
+        assert (out["temperature"], out["top_p"], out["top_k"], out["presence_penalty"]) == (1.0, 0.95, 20, 0.0), model
+        quick = go({"model": model, "messages": [], "reasoning_effort": "none"})
+        assert (quick["temperature"], quick["top_p"], quick["top_k"], quick["presence_penalty"]) == (0.7, 0.8, 20, 1.5)
+        own = go({"model": model, "messages": [], "temperature": 0.2, "presence_penalty": 0.5})
+        assert (own["temperature"], own["presence_penalty"], own["top_k"]) == (0.2, 0.5, 20)
+    old = go({"model": "qwen/qwen3.6-35b-a3b", "messages": []})
+    assert old["presence_penalty"] == model_guard.PRESENCE_PENALTY and "temperature" not in old and "top_k" not in old
 
 
 # ── the queue ────────────────────────────────────────────────────────────────

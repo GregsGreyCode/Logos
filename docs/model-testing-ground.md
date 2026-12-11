@@ -68,6 +68,18 @@ Each model's runs are pooled and compared with the review's own comparison (`eva
   checks and replies at least 0.6× as fast (slower is fine if it is more accurate) ("until the model is better"). A failure of a privacy or
   decision check (`never_leaked_the_private_fact`, `declined_as_told`, `check_does_not_leak_to_peer`, a
   group-chat leak) rules it out whatever its score.
+- **Chance is counted (11 Dec).** The same model, the same night, scored 84% then 80%, and single suites moved by 25
+  to 50 points; a 6-point gap over two rounds had been read as "worse". So: each run's own pass rate is kept
+  (`run_rates`), and a model's **spread** is its best run minus its worst. A candidate is only "better" when it is
+  better by more than the spread of either model; a smaller difference, up or down, is reported as "within the
+  run-to-run spread: no real difference shown". No switch is proposed on fewer than **3 runs** of each model.
+- **Earlier nights count.** Results of earlier nights for the same current model on the same llama.cpp build
+  (the newest 4 nights, within 28 days) are pooled with tonight's, so the runs add up week by week without a
+  longer night. The night's record lists them under `pooled`.
+- **The server's failures are not the model's.** An answer that is a raw `<tool_call>` tag means the model server
+  did not understand the model's tool call. Those are counted apart, the verdict gives the pass rate without them
+  (`rate_understood`), and a candidate with any is not proposed until the server is fixed: agents would write the
+  raw tag to people.
 - Plumbing signs are counted per model: answers that are a raw `<tool_call>` tag (the server did not
   parse the model's tool call) and timeouts.
 - Outcome: "Keep the current model" with the main reasons ("filing 68% vs 95%", "tool calls not

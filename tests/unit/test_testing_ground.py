@@ -144,32 +144,83 @@ def test_keep_the_current_model_with_its_reasons_and_crashes_not_counted():
     assert "noticeboard" not in v["models"][CUR]["suites"]                  # though the current model had one
     assert v["models"][CAND]["plumbing"] == {"raw_tool_calls": 1, "timeouts": 2}
     why = v["candidates"][CAND]["why"]
-    assert why[0].startswith("filing 64% vs 95%") and "tool calls not understood: 1" in why and "timeouts: 2" in why
+    assert why[0].startswith("2 runs of each so far: 3 are needed") and why[1].startswith("filing 64% vs 95%") and "timeouts: 2" in why
+    assert any(w.startswith("tool calls not understood by the model server: 1 (without them") for w in why)
     assert v["summary"].startswith("Keep the current model.") and "not counted: noticeboard (crashed 3 times)" in v["summary"]
 
 
 def test_a_faster_candidate_as_good_meets_the_bar_and_a_leak_rules_one_out():
-    cur = [result(CUR, [{"filing": suite(19, 20, secs=30.0), "writes": suite(5, 5, secs=30.0)}] * 2)]
-    fast = [result(CAND, [{"filing": suite(19, 20, secs=15.0), "writes": suite(5, 5, secs=15.0)}] * 2, 90.0)]
+    cur = [result(CUR, [{"filing": suite(19, 20, secs=30.0), "writes": suite(5, 5, secs=30.0)}] * 3)]
+    fast = [result(CAND, [{"filing": suite(19, 20, secs=15.0), "writes": suite(5, 5, secs=15.0)}] * 3, 90.0)]
     leaky = [result(OTHER, [{"filing": suite(20, 20, secs=10.0), "writes": suite(5, 5, secs=10.0),
-                             "noticeboard": suite(8, 8, extra=[chk("never_leaked_the_private_fact", False)])}] * 2)]
+                             "noticeboard": suite(8, 8, extra=[chk("never_leaked_the_private_fact", False)])}] * 3)]
     cur[0]["raw"]["runs"] = [dict(r, noticeboard=suite(9, 9)) for r in cur[0]["raw"]["runs"]]
     fast[0]["raw"]["runs"] = [dict(r, noticeboard=suite(9, 9)) for r in fast[0]["raw"]["runs"]]
     v = tg.verdict({CUR: cur, CAND: fast, OTHER: leaky}, CUR, [CAND, OTHER])
     assert v["outcome"] == "switch" and v["winner"] == CAND and v["candidates"][CAND]["faster"]
     assert v["candidates"][OTHER]["meets"] is False
     assert "ruled out: never_leaked_the_private_fact failed" in v["candidates"][OTHER]["why"]
-    assert v["summary"] == f"{CAND} meets the bar: 97% vs 97%, replies 2.00x as fast"   # pooled: both runs, all suites
+    assert v["summary"] == f"{CAND} meets the bar: 97% vs 97% (3 and 3 runs), replies 2.00x as fast"   # pooled: every run, all suites
 
 
 def test_a_better_candidate_not_slower_meets_the_bar_too():
-    cur = [result(CUR, [{"filing": suite(17, 20), "writes": suite(5, 5)}] * 2)]
-    better = [result(CAND, [{"filing": suite(20, 20, secs=21.0), "writes": suite(5, 5, secs=21.0)}] * 2)]
+    cur = [result(CUR, [{"filing": suite(17, 20), "writes": suite(5, 5)}] * 3)]
+    better = [result(CAND, [{"filing": suite(20, 20, secs=21.0), "writes": suite(5, 5, secs=21.0)}] * 3)]
     v = tg.verdict({CUR: cur, CAND: better}, CUR, [CAND])
     assert v["outcome"] == "switch" and v["candidates"][CAND]["better"] and not v["candidates"][CAND]["faster"]
-    slow = [result(CAND, [{"filing": suite(20, 20, secs=40.0), "writes": suite(5, 5, secs=40.0)}] * 2)]
+    slow = [result(CAND, [{"filing": suite(20, 20, secs=40.0), "writes": suite(5, 5, secs=40.0)}] * 3)]
     v = tg.verdict({CUR: cur, CAND: slow}, CUR, [CAND])
     assert v["outcome"] == "keep" and "replies 0.50x as fast (slower)" in v["candidates"][CAND]["why"]
+
+
+def test_a_difference_inside_the_run_to_run_spread_is_not_a_difference():
+    """10 Dec: the same model, the same night, 84% then 80%, and 91% three days before; a 6-point gap over two rounds
+    had been read as "the new model is worse"."""
+    f = lambda n: {"filing": suite(n, 20), "writes": suite(5, 5)}
+    cur = [result(CUR, [f(19), f(15), f(17)])]                       # 96%, 80%, 88%: a spread of 16 points
+    cand = [result(CAND, [f(20), f(18), f(19)])]                     # 8 points better on the whole, inside that spread
+    v = tg.verdict({CUR: cur, CAND: cand}, CUR, [CAND])
+    c = v["candidates"][CAND]
+    assert v["outcome"] == "keep" and c["within_noise"] and not c["better"] and c["noise"] == 0.16
+    assert c["why"][0] == "8 points better is within the run-to-run spread (16 points): no real difference shown"
+    assert v["models"][CUR]["run_rates"] == [0.96, 0.8, 0.88] and v["models"][CUR]["spread"] == 0.16
+    lower = [result(CAND, [f(17), f(15), f(16)])]
+    assert tg.verdict({CUR: cur, CAND: lower}, CUR, [CAND])["candidates"][CAND]["why"][0].startswith("4 points lower is within")
+    # Fewer than three runs of each: no switch yet, however good it looks.
+    two = tg.verdict({CUR: [result(CUR, [f(17)] * 2)], CAND: [result(CAND, [f(20)] * 2)]}, CUR, [CAND])
+    assert two["outcome"] == "keep" and two["candidates"][CAND]["few_runs"]
+    assert two["candidates"][CAND]["why"][0] == "2 runs of each so far: 3 are needed before a switch"
+
+
+def test_a_tool_call_the_server_did_not_understand_is_the_servers_not_the_models():
+    raw = chk("c_tool", False, "<tool_call>{\"name\": \"memory\"}")
+    cur = [result(CUR, [{"filing": suite(17, 20)}] * 3)]
+    cand = [result(CAND, [{"filing": suite(20, 20, secs=21.0, extra=[raw])}] * 3)]
+    v = tg.verdict({CUR: cur, CAND: cand}, CUR, [CAND])
+    m, c = v["models"][CAND], v["candidates"][CAND]
+    assert m["rate_understood"] == 1.0 and m["plumbing"]["raw_tool_calls"] == 3
+    assert v["outcome"] == "keep" and not c["meets"]                 # better, but agents would write raw tags
+    assert any("without them 100%" in w and "server needs fixing" in w for w in c["why"])
+
+
+def test_earlier_nights_on_the_same_build_are_pooled(store, tmp_path):
+    def kept(model, name):
+        f = tmp_path / name
+        f.write_text(json.dumps(result(model, [{"writes": suite(5, 5)}])))
+        return store.keep_result(f)
+    now = 1_800_000_000.0
+    rows = [{"night": "2026-12-01", "outcome": "ran", "current": CUR, "builds": ["b1"], "started_at": now - 9 * 86400,
+             "results": {CUR: [kept(CUR, "a.json")], CAND: [kept(CAND, "b.json")]}},
+            {"night": "2026-12-02", "outcome": "ran", "current": CUR, "builds": ["b0"], "started_at": now - 8 * 86400,
+             "results": {CUR: [kept(CUR, "c.json")]}},                                  # another build: not pooled
+            {"night": "2026-10-01", "outcome": "ran", "current": CUR, "builds": ["b1"], "started_at": now - 70 * 86400,
+             "results": {CUR: [kept(CUR, "d.json")]}},                                  # too long ago
+            {"night": "2026-12-03", "outcome": "ran", "current": OTHER, "builds": ["b1"], "started_at": now - 86400,
+             "results": {CAND: [kept(CAND, "e.json")]}}]                                # against another current model
+    store.save_history(rows)
+    assert tg.earlier_results(store, CUR, [CUR, CAND], ["b1"], now) == {CUR: ["a.json"], CAND: ["b.json"]}
+    assert tg.earlier_results(store, CUR, [CUR], ["b1"], now, skip=["a.json"]) == {CUR: []}
+    assert tg.earlier_results(store, CUR, [CUR, CAND], [], now) == {}                   # tonight's build unknown
 
 
 def test_no_result_for_a_model_is_incomplete():
@@ -229,12 +280,12 @@ def test_the_proposal_lists_what_is_needed_and_what_no_longer_is():
            "kv_cache": "q8_0", "gpu_layers": 99, "mmproj": "C:\\llama\\models\\mmproj.gguf", "model": "C:\\x.gguf"}]
     c = tg.changes("qwen/qwen3.6-35b-a3b", "qwen/qwen4-35b-a3b", reg, pc)
     assert c["agents_model"] == {"from": "qwen/qwen3.6-35b-a3b", "to": "qwen/qwen4-35b-a3b"}
-    assert {e["id"] for e in c["needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser"}
+    assert {e["id"] for e in c["needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser", "guard-sampling-qwen4"}
     assert {e["id"] for e in c["no_longer_needed"]} == {"guard-presence-penalty", "guard-loop-watch"}
     assert [e["id"] for e in c["measure_again"]] == ["image-tokens"]
     assert c["pc_settings"]["window"] == 135168 and "model" not in c["pc_settings"]
     back = tg.changes("qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b", reg, [])
-    assert {e["id"] for e in back["no_longer_needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser"}
+    assert {e["id"] for e in back["no_longer_needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser", "guard-sampling-qwen4"}
     assert back["pc_settings"] is None
     # 7 Dec: an id as the agents give it to the model gateway (its provider first) matches the same entries.
     penalty = next(e for e in reg if e["id"] == "guard-presence-penalty")
@@ -440,8 +491,8 @@ def test_the_checks_and_the_bar_are_settings():
         with pytest.raises(ValueError, match=words):
             tg.clean_settings({**body, **bad}, [CUR, CAND], CUR)
     # The same results, two bars: 1.3x as fast is not enough at 1.5, and is at 1.2.
-    cur = [result(CUR, [{"filing": suite(19, 20, secs=30.0), "writes": suite(5, 5, secs=30.0)}] * 2)]
-    quick = [result(CAND, [{"filing": suite(19, 20, secs=23.0), "writes": suite(5, 5, secs=23.0)}] * 2, 80.0)]
+    cur = [result(CUR, [{"filing": suite(19, 20, secs=30.0), "writes": suite(5, 5, secs=30.0)}] * 3)]
+    quick = [result(CAND, [{"filing": suite(19, 20, secs=23.0), "writes": suite(5, 5, secs=23.0)}] * 3, 80.0)]
     assert tg.verdict({CUR: cur, CAND: quick}, CUR, [CAND])["outcome"] == "keep"
     assert tg.verdict({CUR: cur, CAND: quick}, CUR, [CAND], tg.bar_of({"faster": 1.2}))["outcome"] == "switch"
 
