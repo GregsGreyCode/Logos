@@ -61,7 +61,10 @@
 [data-look="pop"][data-theme="dark"] .msg { border-color: var(--line); box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6); }
 [data-look="pop"] .msg.user, [data-look="pop"] .mx-turn.me .msg { background: var(--accent); color: var(--accent-ink); }
 [data-look="pop"] .composer, [data-look="pop"] .home-ask { background: var(--ground); border-color: var(--ink); }
-[data-look="pop"] input, [data-look="pop"] textarea, [data-look="pop"] select { border: 2px solid var(--ink); border-radius: var(--r-ctl); background: var(--surface); }
+[data-look="pop"] input, [data-look="pop"] textarea, [data-look="pop"] select { border: 2px solid var(--ink); border-radius: var(--r-ctl); background-color: var(--surface); }
+/* 11 Dec (the owner: "everything is rounded but the drop down isn't"): a dropdown is a pill like the buttons beside it, and keeps its arrow
+   (the background shorthand above had taken it away). Its open list is rounded too: setting.css, base-select. */
+[data-look="pop"] select.st-select { border-radius: var(--r-pill); padding-left: 16px; }
 [data-look="pop"][data-theme="dark"] input, [data-look="pop"][data-theme="dark"] textarea { border-color: var(--line); }
 [data-look="pop"] .set-row[aria-current="page"], [data-look="pop"] .settings-tab[aria-current="page"] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--ink); border-radius: var(--r-ctl); }
 @media (max-width: 599px) {

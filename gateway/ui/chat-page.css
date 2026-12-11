@@ -81,3 +81,13 @@
 [data-chat="page"][data-mine="label"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file))::before, .mine-preview[data-mine="label"] .mp-q::before { content: "You"; display: block; margin-bottom: 2px; font-family: var(--font-display); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 [data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me:not(:has(.msg img, .msg video, .msg audio, .msg .mx-file)) { margin-top: 18px; }
 @media (max-width: 599px) { [data-chat="page"][data-mine="heading"] .chat:not(.with-people) .mx-turn.me .msg.user:not(:has(img, video, audio, .mx-file)) { font-size: 18px; } }
+
+/* Your messages, with a mouse (11 Dec): every style as it looks, in a grid. The dropdown stays for the keyboard. */
+.mine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 4px 0 14px; }
+.mine-tile { display: grid; gap: 6px; align-content: space-between; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mine-tile:hover { border-color: color-mix(in srgb, var(--ink) 35%, transparent); }
+.mine-tile[aria-checked="true"] { border-color: var(--accent-text); background: var(--accent-soft); }
+.mine-tile .mine-sample { border: 0; padding: 6px 4px; pointer-events: none; }
+.mine-tile-name { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.mine-tile[aria-checked="true"] .mine-tile-name { color: var(--ink); font-weight: 600; }
+.mine-preview[hidden] { display: none; }

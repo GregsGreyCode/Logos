@@ -480,3 +480,16 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 .act-now .mdp { margin-top: 10px; }
 .activity-top .st-tip { margin: 6px 0 0; }
 @media (max-width: 599px) { .act-now:not(.busy) .mdp { display: none; } }
+
+/* A dropdown's open list in the look's own shape and colours (11 Dec), where the browser can draw it (Chrome and Edge
+   135 on; elsewhere it stays the system's list). */
+@supports (appearance: base-select) {
+  .st-select, .st-select::picker(select) { appearance: base-select; }
+  .st-select { align-items: center; }
+  .st-select::picker-icon { display: none; }
+  .st-select::picker(select) { margin-top: 6px; padding: 6px; border: var(--card-border, 1px solid var(--line)); border-radius: var(--r-card); background: var(--surface, var(--ground)); color: var(--ink); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+  .st-select option { min-height: 36px; padding: 6px 12px; border-radius: var(--r-ctl); cursor: pointer; }
+  .st-select option:hover, .st-select option:focus-visible { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .st-select option:checked { background: var(--accent-soft); font-weight: 600; }
+  .st-select option::checkmark { display: none; }
+}

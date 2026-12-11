@@ -138,19 +138,29 @@ export function agentColourRow(a, note, title = a.display_name) {
 export function yourMessages(note, short = 'In a chat with an agent.') {
   const mineShow = h('div', { class: 'mine-preview', 'aria-hidden': 'true', 'data-mine': getPref('chat_mine', 'heading') },
     h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a' }), h('span', { class: 'mp-a short' }));
-  const pick = (v) => { setChatMine(v); mineShow.dataset.mine = v; say(note, setPref('chat_mine', v)); };
+  let tiles = null;
+  const mark = (v) => { if (tiles) for (const t of tiles.children) t.setAttribute('aria-checked', String(t.dataset.value === v)); };
+  const pick = (v) => { setChatMine(v); mineShow.dataset.mine = v; mark(v); say(note, setPref('chat_mine', v)); };
   // In the phone's list each option shows how it looks, so nothing has to be chosen to be seen (10 Dec).
   const sample = (v) => () => h('span', { class: 'mine-preview mine-sample', 'data-mine': v }, h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a short' }));
-  return [setRow({ title: 'Your messages', short, cls: 'chat-mine-row',
-    control: choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pick,
-      options: [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
+  const options = [{ value: 'heading', label: 'Heading', short: 'Large, on the right, no box' }, { value: 'quiet', label: 'Quiet', short: 'A faint tint' },
         { value: 'accent', label: 'Colour', short: 'Your colour, solid' }, { value: 'tint', label: 'Tint', short: 'Your colour, faint' },
         { value: 'outline', label: 'Outline', short: 'A line in your colour' }, { value: 'pill', label: 'Pill', short: 'Small and round' },
         { value: 'bar', label: 'Bar', short: 'A line down the right' }, { value: 'note', label: 'Note', short: 'Grey italics, no box' },
         { value: 'rule', label: 'Rule', short: 'A line under it, full width' }, { value: 'band', label: 'Band', short: 'A band across the page' },
         { value: 'quote', label: 'Quote', short: 'Grey italics, a line beside it' }, { value: 'label', label: 'Label', short: 'Bold, under "You"' },
-        { value: 'bubble', label: 'Bubble', short: 'A box on the right' }].map((o) => ({ ...o, sample: sample(o.value) })) }) }),
-  mineShow];
+        { value: 'bubble', label: 'Bubble', short: 'A box on the right' }].map((o) => ({ ...o, sample: sample(o.value) }));
+  const control = choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: getPref('chat_mine', 'heading'), onPick: pick, options });
+  const row = setRow({ title: 'Your messages', short, cls: 'chat-mine-row', control });
+  // 11 Dec (the owner: the choices "don't appear very conveniently on desktop vs mobile"): with a mouse every style is
+  // shown as it looks, in a grid to click, where a dropdown named them and showed only the one chosen.
+  if (control.tagName !== 'SELECT') return [row, mineShow];
+  tiles = h('div', { class: 'mine-grid', role: 'radiogroup', 'aria-label': 'Your messages, as they look' },
+    options.map((o) => h('button', { type: 'button', class: 'mine-tile', role: 'radio', 'data-value': o.value, title: o.short,
+      onclick: () => { control.value = o.value; pick(o.value); } }, o.sample(), h('span', { class: 'mine-tile-name' }, o.label))));
+  mark(control.value);
+  mineShow.hidden = true;
+  return [row, tiles, mineShow];
 }
 
 function appearance() {

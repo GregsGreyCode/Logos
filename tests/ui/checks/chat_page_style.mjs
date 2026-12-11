@@ -92,11 +92,19 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await page.goto(BASE + '#/settings/appearance'); await page.waitForSelector('.chat-mine-row');
   ok(await page.locator('#set-chat-page').count() === 0, 'settings: no switch for answers as a page any more');
-  const prev = page.locator('.chat-style-group .mine-preview');
+  const prev = page.locator('.chat-style-group .mine-preview:not(.mine-sample)');
   ok(await prev.getAttribute('data-mine') === 'heading', 'settings: Your messages starts as Heading, with a picture of it');
   await page.locator('.chat-mine-row select').selectOption('quiet');
   await page.waitForFunction(() => document.documentElement.dataset.mine === 'quiet');
   ok(await prev.getAttribute('data-mine') === 'quiet', 'settings: picking Quiet changes it at once, and the picture');
+  // 11 Dec: with a mouse every style is shown as it looks, to click
+  const tiles = page.locator('.chat-style-group .mine-tile');
+  ok(await tiles.count() === 13 && await page.locator('.mine-tile[aria-checked="true"]').getAttribute('data-value') === 'quiet', 'settings: every style is a tile showing how it looks, the chosen one marked');
+  await page.locator('.mine-tile[data-value="band"]').click();
+  await page.waitForFunction(() => document.documentElement.dataset.mine === 'band');
+  ok(await page.locator('.chat-mine-row select').inputValue() === 'band' && await page.locator('.mine-tile[aria-checked="true"]').getAttribute('data-value') === 'band', 'settings: clicking a tile chooses it, and the dropdown follows');
+  await page.locator('.chat-mine-row select').selectOption('quiet');
+  await page.waitForFunction(() => document.documentElement.dataset.mine === 'quiet');
   await page.screenshot({ path: `${OUT}/chat-mine-settings.png` });
 }
 // A phone (10 Dec): the list shows every way as it looks, so none has to be chosen to be seen.
