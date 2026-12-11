@@ -193,7 +193,9 @@ class Pusher:
             if not entities:
                 return {}
             now = self.clock()
-            want = wanted(svc.store.live(None), svc.ring_device, await self.household(), now)
+            from gateway import timers_api
+            live = [t for t in svc.store.live(None) if not timers_api.silent(self.app, t)]      # never a test agent's
+            want = wanted(live, svc.ring_device, await self.household(), now)
             self.active = bool(want["seconds"] or want["ringing"])
             key = (want["key"], tuple(entities))
             if not force and not self.failed and key == self.sent:

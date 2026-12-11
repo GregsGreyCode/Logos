@@ -452,6 +452,25 @@ def announce(entity: str, message: str, sound: str = "", env: Optional[Mapping[s
         raise speaker_say.SayError(type(e).__name__)
 
 
+_HIDDEN: Dict[str, bool] = {}
+
+
+def silent(app: Any, t: Any) -> bool:
+    """A timer set by an agent that is not one of the household's (``dashboard: false``: the model tests' own agent)
+    is never heard or shown on a speaker and alerts no phone. 11 Dec: the night's model test set a timer, as its
+    checks do, and the house speaker rang at half past two."""
+    agent = str(getattr(t, "agent", "") or "")
+    if not agent:
+        return False
+    if agent not in _HIDDEN:
+        from gateway import speaker_voice
+        d = speaker_voice._definition(app, agent)
+        if not d:
+            return False                      # not known just now: ask again next time
+        _HIDDEN[agent] = d.get("dashboard") is False
+    return _HIDDEN[agent]
+
+
 async def _rings_on_speaker(app: Any, t: tm.Timer) -> bool:
     """Set at the speaker: yes. Set elsewhere: while its person's phone is home, or when that cannot be told."""
     if t.where:
@@ -474,6 +493,8 @@ async def ring(app: Any, t: tm.Timer, first: bool) -> None:
     With the speakers ringing by themselves (gateway/speaker_timers.py; ``TIMER_RING`` both or tone): the first time,
     the words once (both), then the speakers ring; the times after, nothing (they still ring), unless the speaker it is
     announced on could not ring by itself: there it is said again, as before."""
+    if silent(app, t):
+        return
     svc: Timers = app["timers"]
     if first:
         svc.on_speaker[t.id] = await _rings_on_speaker(app, t)
