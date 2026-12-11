@@ -123,7 +123,8 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-head > .em-needs { flex: none; margin-left: auto; align-self: center; }
 
 /* An email as it was designed (9 Dec): a white frame the height of what it shows; its own line says pictures are off. */
-.em-frame { display: block; width: calc(100% - 32px); max-width: 720px; height: 240px; margin: 4px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+/* 11 Dec (the owner: "this should be wide on desktop"): the message fills the reading pane, where it stopped at 720px. */
+.em-frame { display: block; width: calc(100% - 32px); height: 240px; margin: 4px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .em-msg p.em-frame-bar { margin: 6px 16px 2px; font-size: 12px; }
 @media (max-width: 599px) { .em-frame { width: calc(100% - 20px); margin: 4px 10px 12px; } }
 
