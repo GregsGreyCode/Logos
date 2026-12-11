@@ -359,7 +359,7 @@ def svc():
 
 def test_search_agents_get_read_page(svc):
     tools = ws.handle_rpc(svc, "gary", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert [t["name"] for t in tools] == ["search_web", "add_private_name", "read_page", "weather"]
+    assert [t["name"] for t in tools] == ["search_web", "add_private_name", "read_page", "find_table", "weather"]
     assert ws.READ_PAGE["inputSchema"]["required"] == ["url", "question"]
 
 

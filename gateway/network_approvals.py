@@ -652,6 +652,10 @@ NEEDED, NOT_NEEDED, ASK = "needed", "not_needed", "ask"
 SITES: Dict[str, Tuple[str, str, str]] = {
     "models.dev": ("A public catalogue of AI models and their prices.", NOT_NEEDED,
                    "The agent software reads it; Logos gives every agent its own copy."),
+    "opentable.co.uk": ("OpenTable: restaurant bookings.", NOT_NEEDED,
+                        "Logos gives your agent booking links; it never needs to reach the site."),
+    "opentable.com": ("OpenTable: restaurant bookings.", NOT_NEEDED,
+                      "Logos gives your agent booking links; it never needs to reach the site."),
     "pypi.org": ("The Python package index: where Python libraries are downloaded from.", ASK,
                  "Only if you asked the agent for something that needs a new Python library."),
     "pythonhosted.org": ("Downloads for the Python package index (pypi.org).", ASK,

@@ -820,6 +820,11 @@ class AgentRuntime:
             return
         lm = _sibling("local_models")
         try:
+            pc = _sibling("model_pc")
+            hold = "" if getattr(self, "load_anyway", False) else pc.load_hold(pc.config_path(self.env))
+            if hold:
+                print(f"model not loaded: {hold}")
+                return
             window = lm.load_window(model)
             if lm.ensure(self.runner.http, lm.server(model), model["default"], window):
                 print(f"loaded {model['default']} in LM Studio (context {window})")
@@ -1109,6 +1114,8 @@ class AgentRuntime:
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/calendar.md").read_text()
         if _sibling("web_host").uses_web(agent):
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/web.md").read_text()
+            if (self.repo / "souls/_shared/tables.md").exists():
+                text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/tables.md").read_text()   # restaurant booking links
         hh = _sibling("house_host")
         if hh.uses_house(agent):
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/house.md").read_text()

@@ -884,6 +884,25 @@ def test_the_same_event_proposed_again_is_one_draft_and_a_discarded_one_is_not_a
     assert d["id"] not in [x["id"] for x in dsvc.list_drafts("gary")["drafts"]]
 
 
+def test_a_proposed_event_keeps_its_alert_straight_in_and_as_a_draft(dsvc):
+    """A restaurant booking from an email: one phone alert two hours before, whether it goes in or waits as a draft."""
+    got = dsvc.propose_event("gary", "personal", "The Example Arms (table for 2)", "2026-12-12 19:30", "2026-12-12 21:30",
+                             source="email", alert=120, sure=True)
+    assert got["added"]["alert"] == 120
+    ev = [e for e in dsvc.list_events("gary", "2026-12-12", "2026-12-12")["events"] if "Example Arms" in e["title"]]
+    assert len(ev) == 1 and ev[0].get("alert") == 120
+    waits = dsvc.propose_event("gary", "personal", "Table at the Test Kitchen", "2026-12-13 20:00", source="email",
+                               alert=120, sure=False)["draft"]
+    added = dsvc.accept_draft("gary", waits["id"])["added"]
+    assert added["alert"] == 120
+    none = dsvc.propose_event("gary", "personal", "Dentist", "2026-12-14 09:00", source="email", sure=True)
+    assert "alert" not in none["added"]
+    with pytest.raises(cs.Refused):
+        dsvc.propose_event("gary", "personal", "Too late", "2026-12-15 09:00", source="email", alert=99999)
+    tool = next(t for t in cs.TOOLS if t["name"] == "propose_event")
+    assert tool["inputSchema"]["properties"]["alert"]["maximum"] == 10080
+
+
 def test_each_email_about_one_parcel_updates_it_and_never_asks_again(dsvc):
     """3 Dec: every Amazon email about one parcel offered another "add to calendar" beside the event already
     there. The same thing, told again, brings the draft or the event up to date instead. (The event itself only when the

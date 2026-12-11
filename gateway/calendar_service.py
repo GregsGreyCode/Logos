@@ -709,7 +709,8 @@ class Drafts:
             self.db.execute("ALTER TABLE drafts ADD COLUMN energy TEXT DEFAULT ''")    # F52: what the draft takes
         # 4 Dec: a draft that changes an event already in the calendar (``replaces``: its id; ``was``: its old
         # start, end and place as JSON; ``of_draft``: the draft it was added from, kept in step when accepted).
-        for col in ("replaces", "was", "of_draft"):
+        # A phone alert asked for with the draft, minutes before the start ('' for none): used when it is added.
+        for col in ("replaces", "was", "of_draft", "alert"):
             if col not in have:
                 self.db.execute(f"ALTER TABLE drafts ADD COLUMN {col} TEXT DEFAULT ''")
         self.db.commit()
@@ -1883,7 +1884,7 @@ class Service:
 
     def propose_event(self, agent: str, calendar: str, title: str, start: str, end: str = "", location: str = "",
                       notes: str = "", source: str = "", sender: str = "", energy: str = "",
-                      sure: bool = False) -> Dict[str, Any]:
+                      sure: bool = False, alert: Any = None) -> Dict[str, Any]:
         """A date the agent found. ``sure`` (8 Dec: "the agents can add it in without me having to confirm, unless they
         are unsure"; the tool's default): straight into the calendar, reported with Undo. Not sure: a draft for the
         person to confirm, unless it came by email from a sender they trust (three of their own Yes taps). A calendar
@@ -1895,6 +1896,7 @@ class Service:
         if not title:
             raise Refused("A draft needs a title.")
         tag = energy_tag(energy)
+        alert_min = parse_alert(alert)
         tz = self.tz(agent)
         s, s_day = parse_when(start, tz)
         e_txt = ""
@@ -1997,9 +1999,10 @@ class Service:
         did = uuid.uuid4().hex[:10]
         now = self.clock().timestamp()
         self.drafts.run("INSERT INTO drafts (id, person, created, calendar, title, start, end_, location, notes, source, "
-                        "sender, status, energy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+                        "sender, status, energy, alert) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)",
                         (did, person, now, calendar, title, show(s, tz), e_txt, str(location or "")[:MAX_TEXT],
-                         str(notes or "")[:MAX_TEXT], str(source or "")[:200], address, tag))
+                         str(notes or "")[:MAX_TEXT], str(source or "")[:200], address, tag,
+                         "" if alert_min is None else str(alert_min)))
         self.log(f"{agent} propose_event {did}")
         trusted = bool(address and self.drafts.trusted(person, address))
         if (sure or trusted) and not self._suggest_only(agent, calendar):
@@ -2029,7 +2032,7 @@ class Service:
             return {**(got.get("updated") or {}), "draft": did, "changed": True}
         cal = calendar or r["calendar"]
         got = self.add_event(agent, cal, r["title"], r["start"], r["end_"], r["location"], r["notes"], r["energy"] or "",
-                             close_drafts=False)
+                             close_drafts=False, alert=r["alert"] or None)
         added = {**got["added"], **{k: v for k, v in got.items() if k.startswith("energy_")}}
         self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, automatic = ?, decided = ?, calendar = ? "
                         "WHERE id = ?", (added["id"], 1 if automatic else 0, self.clock().timestamp(), cal, did))
@@ -2635,6 +2638,8 @@ REMINDER_HELP = ("true for a reminder, not an event: a time to tell your person 
                  "the phone alerts at its time unless `alert` says otherwise.")
 ALERT_HELP = ("A Logos phone alert this many minutes before it starts (10, 30, 60, ...; 0 is at the start). Only "
               "when your person asks for one.")
+PROPOSE_ALERT_HELP = ("A Logos phone alert this many minutes before it starts. Only for a restaurant booking "
+                      "(120, two hours before) or when your person asks for one.")
 REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yearly day that is not a birthday or "
                "anniversary: those have their own tools). Once it repeats, only your person can change or cancel it, "
                "on the Calendar screen, so get it right first.")
@@ -2803,6 +2808,7 @@ TOOLS = [
          "source": {"type": "string", "description": "Where it came from, in a few words: 'your screenshot', 'email from the dentist'."},
          "sender": {"type": "string", "description": "For an email only: the sender's address."},
          "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
+         "alert": {"type": "integer", "minimum": 0, "maximum": 10080, "description": PROPOSE_ALERT_HELP},
          "unsure": {"type": "string", "description": ("Only when you are not sure: what you are unsure of, in a few "
                                                       "words ('the day is not clear', 'may be an advert', 'may not "
                                                       "be going'). Then it waits as a draft for them to confirm.")}},
@@ -2887,7 +2893,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                        args.get("end") or "", args.get("location") or "",
                                                        args.get("notes") or "", args.get("source") or "",
                                                        args.get("sender") or "", args.get("energy") or "",
-                                                       sure=not str(args.get("unsure") or "").strip()),
+                                                       sure=not str(args.get("unsure") or "").strip(),
+                                                       alert=args.get("alert")),
             "list_drafts": lambda: svc.list_drafts(agent),
             "accept_draft": lambda: svc.accept_draft(agent, args.get("id"), args.get("calendar") or ""),
             "discard_draft": lambda: svc.discard_draft(agent, args.get("id")),

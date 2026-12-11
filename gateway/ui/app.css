@@ -3088,6 +3088,13 @@ html.dialog-open { overflow: hidden; }
 .mx-confirm-buttons { display: flex; gap: 8px; }
 .mx-confirm-buttons .btn.small { margin-left: 0; }
 .mx-confirm.done .mx-confirm-what { color: var(--muted); }
+/* A restaurant booking link (util.js tableOf): a button-like block, not a line of text. */
+.md-table { display: flex; flex-direction: column; justify-content: center; gap: 2px; box-sizing: border-box; min-height: 48px;
+  width: 100%; max-width: 380px; margin: 6px 0; padding: 8px 16px; border-radius: var(--r-ctl); background: var(--accent);
+  color: var(--accent-ink); text-decoration: none; overflow-wrap: anywhere; }
+.md-table:hover, .md-table:focus-visible { filter: brightness(1.1); }
+.md-table-book { font-weight: 600; }
+.md-table-where { font-size: var(--t-xs); opacity: .9; }
 .mx-by-logos { display: block; margin-top: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 /* What speech-to-text heard, word by word (4 Dec): a tap on a word opens Fix a word (chat-fix.js). */
 .mx-echo { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }

@@ -715,6 +715,9 @@ EDITABLE = {
     # The rest (4 Dec), one at a time. Websites: on or off, the web reader refuses a lowered agent's searches and page
     # reads (its other tools there stay: the weather, the homelab's notes, feature requests).
     "web.search": ("none", "read"),
+    # Restaurant booking links: the web reader's find_table makes an OpenTable link for the person to open and
+    # confirm; nothing is booked. Suggest is its one level up: the person books.
+    "web.tables": ("none", "suggest"),
     # Timers: the agent's own timer tool on or off, asked by Logos at each call. What people say to the speaker, type in
     # a chat or tap on the Timers card is Logos's own and theirs: never changed here.
     "timers.timers": ("none", "tell"),
@@ -1346,6 +1349,33 @@ def _web_search(g: Agent, f: Facts) -> dict:
                 parts=[part("Only through Logos's web reader.", "locked", "sandbox rule `web`"),
                        part("What it searches for is screened for private details before it leaves.", "checked",
                             "web reader (gateway/web_service.py, privacy filter)")])
+
+
+@web("tables", "Restaurant booking links")
+def _web_tables(g: Agent, f: Facts) -> dict:
+    from gateway import web_host
+    src = g.src("web.enabled")
+    where = "web reader (gateway/web_service.py `find_table`), sandbox rule `web`"
+    if kind_of(g.a) == "household":
+        return cell("none", "Cannot make restaurant booking links.", where + " (`uses_web`)", g.src("role"),
+                    locked=True, why=NO_WEB_WHY,
+                    parts=[part("Never the web: the web reader refuses it and its sandbox has no route to it.", "locked",
+                                where + " (`uses_web`)")])
+    if not web_host.uses_web(g.a):
+        return cell("none", "Cannot make restaurant booking links.", where, src,
+                    parts=[setting_off(g, "The web is not switched on for it.", "web.enabled")])
+    lv = f.levels_of(g.name)
+    if lv.get("web.search") == "none" or lv.get("web.tables") == "none":
+        return cell("none", "Cannot make restaurant booking links: the web reader refuses it. Turned off in "
+                    "Settings › Permissions.", "web reader (gateway/web_service.py `tables_off`, the permissions table)",
+                    src + "; " + TABLE, note="turned off here",
+                    parts=[part("The web reader refuses its find_table.", "checked",
+                                "web reader (gateway/web_service.py `tables_off`, the permissions table)")])
+    return cell("suggest", "Finds a restaurant on OpenTable and gives its person a booking link. It books nothing and "
+                "cannot see free times: its person opens the link and confirms on OpenTable.", where, src,
+                parts=[part("Only a link Logos builds from a search result: the agent never writes one.", "locked",
+                            "web reader (gateway/web_service.py `opentable_page`, `table_link`)"),
+                       part("Logos never contacts OpenTable.", "locked", "web reader (gateway/web_service.py)")])
 
 
 @web("always", "Always-allowed sites")

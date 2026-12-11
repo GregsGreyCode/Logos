@@ -62,7 +62,7 @@ TOOL_WORDS = {
     "image_generate": "image maker", "text_to_speech": "speech", "send_message": "messages", "react_to_message": "reactions",
     "vault_search": "vault search", "say_on_speaker": "speaker", "set_my_name": "its name", "my_morning": "briefing settings",
     "add_calendar": "calendar", "change_calendar": "calendar", "setup_status": "set-up", "spotify_setup": "Spotify set-up",
-    "voice_transcripts": "voice notes", "skills_library_search": "shared skills", "skills_library_take": "shared skills", "skills_library_want": "shared skills", "skills_store_search": "skill store", "skills_store_request": "skill store",
+    "voice_transcripts": "voice notes", "find_table": "restaurant tables", "mcp_logos_web_find_table": "restaurant tables", "skills_library_search": "shared skills", "skills_library_take": "shared skills", "skills_library_want": "shared skills", "skills_store_search": "skill store", "skills_store_request": "skill store",
 }
 TOOL_PREFIXES = {
     "mcp_calendar_": "calendar", "mcp_mail_": "mail", "mcp_noticeboard_": "noticeboard", "mcp_house_": "home",
@@ -72,7 +72,7 @@ OTHER_TOOL = "a tool"
 # What an agent is doing while it uses a tool, for the chat's "… is thinking" line (9 Dec; :func:`doing_words`): by the
 # tool's kind above, with the few tools that deserve their own words first. A tool with no words here says nothing.
 DOING_KINDS = {
-    "web search": "searching the web", "web pages": "reading a page", "browser": "using the browser",
+    "web search": "searching the web", "restaurant tables": "looking for a table", "web pages": "reading a page", "browser": "using the browser",
     "commands": "running a command", "files": "working with its files", "memory": "checking its memory",
     "past chats": "looking through past chats", "skills": "reading its skills", "routines": "looking at routines",
     "to-do list": "updating its to-do list", "a helper": "asking a helper", "images": "looking at a picture",

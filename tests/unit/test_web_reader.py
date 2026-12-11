@@ -72,7 +72,7 @@ def test_refusals_come_back_as_tool_errors_and_send_nothing(svc):
     assert out["isError"] and "Not done" in out["content"][0]["text"]
     assert not [u for u in svc.seen if isinstance(u, str)]           # nothing was sent to SearXNG
     tools = ws.handle_rpc(svc, "gary", {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
-    assert [t["name"] for t in tools] == ["search_web", "add_private_name", "weather"]
+    assert [t["name"] for t in tools] == ["search_web", "add_private_name", "find_table", "weather"]
     assert svc.agent_for_token("tg") == "gary" and svc.agent_for_token("nope") is None
 
 
@@ -178,7 +178,7 @@ def test_agents_can_add_private_names_but_not_junk(svc, tmp_path):
                                     "params": {"name": "add_private_name", "arguments": {"name": "St Mary's School"}}})
     assert "added" in out["result"]["content"][0]["text"]
     tools = ws.handle_rpc(s, "gary", {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]
-    assert [t["name"] for t in tools] == ["search_web", "add_private_name", "weather"]
+    assert [t["name"] for t in tools] == ["search_web", "add_private_name", "find_table", "weather"]
 
 
 # ── weather for the morning briefing (story C4) ─────────────────────────────
@@ -625,7 +625,7 @@ def test_the_household_token_lists_and_calls_only_file_request(svc):
         "name": "file_request", "arguments": ASK}}, False)
     assert "filed" in filed["result"]["content"][0]["text"] and len(page.entries) == 1
     tools = ws.handle_rpc(svc, "gary", {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]
-    assert [t["name"] for t in tools] == ["search_web", "add_private_name", "weather", "file_request"]
+    assert [t["name"] for t in tools] == ["search_web", "add_private_name", "find_table", "weather", "file_request"]
 
 
 def test_recent_changes_tool_for_every_reader_agent(svc, git_dir):
@@ -635,7 +635,7 @@ def test_recent_changes_tool_for_every_reader_agent(svc, git_dir):
     svc.changes = ws.Changes(repos(git_dir), "ghtok", get=get, log=lambda m: None)
     assert svc.mcp_agent("th") == ("household", False)
     for agent, search, want in (("household", False, ["weather", "recent_changes"]),
-                                ("gary", True, ["search_web", "add_private_name", "weather", "recent_changes"])):
+                                ("gary", True, ["search_web", "add_private_name", "find_table", "weather", "recent_changes"])):
         listed = ws.handle_rpc(svc, agent, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, search)
         assert [t["name"] for t in listed["result"]["tools"]] == want
 

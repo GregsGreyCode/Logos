@@ -48,3 +48,14 @@ def test_an_announcement_is_not_the_persons_plan():
     assert "a booking, a ticket, an order or a registration in their name" in text
     assert "never propose it, even when it names a date and a place" in text
     assert text.index("counts only when the email shows") < text.index("Leave out newsletters")
+
+
+def test_restaurant_bookings_get_an_alert_and_a_cancellation_is_only_asked_about():
+    """A confirmation is proposed with one alert two hours before; a cancellation email never cancels by itself."""
+    assert "Restaurant bookings" in FLAT and "alert: 120" in FLAT
+    assert '"<Restaurant> (table for <n>)"' in FLAT and "household together" in FLAT
+    assert "Never put the confirmation number, a link, a phone number, card or deposit details" in FLAT
+    assert "never call cancel_event, and cancel nothing" in FLAT
+    assert "<Restaurant> cancelled your table, <day as the email gives it>. Take it out of your calendar?" in FLAT
+    assert "Do not call send_message, update_event or cancel_event" in FLAT
+    assert FLAT.index("Restaurant bookings") < FLAT.index("counts only when the email shows")

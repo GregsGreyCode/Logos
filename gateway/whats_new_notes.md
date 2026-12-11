@@ -7,6 +7,12 @@ written here is shown in these words instead of the commit titles. How to add on
 - `[admin]` at the end of a line: only whoever manages Logos sees it.
 - Changes committed after this file was last changed still show under the day, in their own words.
 
+## 2026-12-11
+
+- Ask your agent for a restaurant table: it finds it on OpenTable and gives you a Book button. You confirm on OpenTable
+- A restaurant booking confirmed by email goes in your calendar with an alert two hours before; a cancellation is asked about first
+- Settings › Permissions › Websites: Restaurant booking links can be turned off for an agent [admin]
+
 ## 2026-12-04
 
 - The house speaker no longer says it hoovered or switched something when nothing was sent: it says it couldn't

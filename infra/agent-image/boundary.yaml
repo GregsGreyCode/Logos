@@ -160,7 +160,7 @@ network_policies:
           - allow:
               method: tools/call
               tool:
-                any: [search_web, read_page, add_private_name, weather, file_request, recent_changes,
+                any: [search_web, read_page, find_table, add_private_name, weather, file_request, recent_changes,
                       search_docs, read_doc, list_docs]
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*

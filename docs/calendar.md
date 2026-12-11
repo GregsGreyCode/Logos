@@ -219,6 +219,8 @@ Undo (8 Dec). When it is not sure it gives `unsure` (what it is unsure of), and 
 the agent asks about. A calendar marked **Suggest** only ever gets drafts. A date the person *asks* to add (a
 screenshot with "put this in") is added straight away, as before.
 
+- **`alert`:** `propose_event` takes an `alert` (minutes before the start, as `add_event` does). It is kept with a
+  draft and used when the draft is added. The email job gives 120 to a restaurant booking (docs/tables.md).
 - **Where they wait:** above the calendar on the Calendar screen, each with **Add** and **Discard**; or the person
   answers in the chat and the agent calls `accept_draft` or `discard_draft`. `list_drafts` shows what waits.
 - **The same thing, told again:** a second proposal for something already waiting, added or discarded makes

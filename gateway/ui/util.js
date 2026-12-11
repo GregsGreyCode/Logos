@@ -552,6 +552,30 @@ function webLink(href, label) {
 // A link to a Settings page, as an agent hands one on ("[Settings › Spotify](#/settings/spotify)", gateway/agent_setup.py
 // PAGES; a test holds the two together). Only these pages, written exactly so: any other "#" address stays plain words.
 export const SETTINGS_LINK = /^#\/settings\/(spotify|email|calendar|notifications|voice|signin)$/;
+// A restaurant booking link as Logos's own web reader builds it (gateway/web_service.py table_link): a restaurant's page
+// on OpenTable with the party and time in its address. Only exactly this shape gets the Book card; the time and the
+// number shown come from the address itself, never from the words the model put on the link.
+export const TABLE_LINK = /^https:\/\/(www\.)?opentable\.(co\.uk|ie|com)\/(r\/[a-z0-9-]{3,120}|restaurant\/profile\/\d{1,9})\/?\?/;
+export function tableOf(href) {
+  if (!TABLE_LINK.test(href)) return null;
+  let u;
+  try { u = new URL(href); } catch (e) { return null; }
+  const party = /^\d{1,2}$/.test(u.searchParams.get('covers') || '') ? Number(u.searchParams.get('covers')) : 0;
+  const m = (u.searchParams.get('dateTime') || '').match(/^(\d{4})-(\d\d)-(\d\d)T([01]\d|2[0-3]):([0-5]\d)$/);
+  if (!m || party < 1 || party > 20) return null;
+  const day = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (day.getMonth() !== Number(m[2]) - 1 || day.getDate() !== Number(m[3])) return null;
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return { party, time: `${m[4]}:${m[5]}`, day: `${DAYS[day.getDay()]} ${day.getDate()} ${MONTHS[day.getMonth()]}` };
+}
+function tableCard(href, words, t) {
+  const place = String(words || '').replace(/^\s*Book\b.*?\bat\s+/i, '').trim() || 'OpenTable';
+  return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'md-table' },
+    h('span', { class: 'md-table-book' }, `Book ${t.time} · ${t.day} · ${t.party} ${t.party === 1 ? 'person' : 'people'}`),
+    h('span', { class: 'md-table-where' }, `${place} · OpenTable `, h('span', { 'aria-hidden': 'true' }, '↗')),
+    h('span', { class: 'sr' }, ' (opens OpenTable in a new tab)'));
+}
 function inline(text, opts = {}) {
   const out = [];
   let last = 0, m;
@@ -572,7 +596,9 @@ function inline(text, opts = {}) {
       const mm = t.match(/^!?\[([^\]]*)\]\(\s*<?([^)<>\n]+?\.md(?:#[^)\s]*)?|[^)\s>]+)>?/);
       const words = mm[1] || (image ? 'image' : mm[2]);
       const href = mm[2];
-      if (WEB.test(href)) out.push(webLink(href, image ? `${words} (picture)` : inline(words, opts)));
+      const table = !image && tableOf(href);
+      if (table) out.push(tableCard(href, mm[1], table));
+      else if (WEB.test(href)) out.push(webLink(href, image ? `${words} (picture)` : inline(words, opts)));
       else if (!image && SETTINGS_LINK.test(href)) out.push(h('a', { href, class: 'md-settings' }, words));
       else if (!image && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') && opts.link) {
         let target = href;

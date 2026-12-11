@@ -24,7 +24,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   others answer.
 - **Sandbox rule:** the `web` rule in `infra/agent-image/policy.yaml` (and the same list in
   `boundary.yaml`) lets only the MCP handshake, the tool list, `search_web`, `read_page`,
-  `add_private_name`, `weather` and the tools below through.
+  `add_private_name`, `weather`, `find_table` (docs/tables.md) and the tools below through.
 
 - **Reading a page (story W2):** `read_page(url, question)`: the reader fetches the page, strips
   it to text, and the local model answers the question from it in at most 300 words of plain

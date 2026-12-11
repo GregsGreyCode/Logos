@@ -158,7 +158,7 @@ and the grid does not, the test fails.
 | Brain | Its own brain (Act); the household's brain (only the household agent; others ask it through the noticeboard) | the sandbox's mounts | every agent has one |
 | Timers | Timers and alarms | timers (`gateway/timers_api.py`), sandbox rule `fast_home` | every sandboxed agent unless `timers: false` |
 | Speaker | Answers at the speaker; Speaks to guests (fixed for a person's agent: only its person's voice, once learnt); Says private things aloud; Speaks up unasked | `gateway/voice_converse.py` (`voice_id`, `presence`), `gateway/speaker_say.py`, sandbox rule `speaker_say` | `speaker_name`, `speaker_wake`, `speaker_voice`, `speaker_say`; the `voice` add-on |
-| Websites | Search and read the web (fixed: never the household agent); always-allowed sites; other sites (its people decide each one) | the web reader (privacy filter on what leaves), sandbox rule `web`; sandbox rules `logos_net_*`; network approvals | `web.enabled`; Settings › Sites |
+| Websites | Search and read the web (fixed: never the household agent); restaurant booking links; always-allowed sites; other sites (its people decide each one) | the web reader (privacy filter on what leaves), sandbox rule `web`; sandbox rules `logos_net_*`; network approvals | `web.enabled`; Settings › Sites |
 | Skills | Make and use its own; take from the household's library; share (fixed: a person's action) | hermes's skills; the skills library, sandbox rule `skills_library` | every agent; `skills_library: false` opts out |
 | Agent-to-agent | Messages; questions and reminders; asking for a shared change | the noticeboard (limits, households apart, shared changes only to the household agent), sandbox rule `noticeboard`; the noticeboard rules in the souls | `noticeboard: true`, `role` |
 | Home network | Home network and devices (fixed: none); the homelab menu; homelab alerts (both fixed: household agent only); Jellyseerr and Docmost (every agent's own) | the sandbox's network policy, proven within `infra/agent-image/boundary.yaml` at every start; the homelab gate; homelab alerts | `homelab.enabled`, `homelab.changes`, `homelab_alerts.enabled` |
@@ -347,7 +347,8 @@ routines) and tells the page what waits.
 | Email › Read | No access | every mail tool (the `mail` server is left out); the `mail-calendar` routine |
 | Email › Save drafts in the mailbox | Suggest or No access | `mail_save_draft` |
 | Calendar › Calendar events from email | No access | `mail_for_calendar`, `mail_calendar_done`; the `mail-calendar` routine |
-| Websites › Search and read the web | No access | `search_web`, `read_page` (the weather and the homelab's notes stay) |
+| Websites › Search and read the web | No access | `search_web`, `read_page`, `find_table` (the weather and the homelab's notes stay) |
+| Websites › Restaurant booking links | No access | `find_table` |
 | Lights & scenes › Lights | Read | `set_lights`, `list_scenes`, `activate_scene` |
 | Lights & scenes › Lights | No access | those and `list_lights` |
 | Lights & scenes › Scenes | No access | `list_scenes`, `activate_scene` |
@@ -459,6 +460,7 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 | Cell | Levels offered | Enforced by the web reader as |
 |---|---|---|
 | Search and read the web | No access, Read | No access: `"web": "none"` in that agent's entry of the web reader's config (`web_host.reader_config`, from `permission_table.web_off`). The reader no longer offers it `search_web` or `read_page`, and refuses a call to either before anything leaves the house, with words that name Settings › Permissions (`web_service.WEB_OFF`) |
+| Restaurant booking links | No access, Suggest | No access: `"tables": "none"` in that agent's entry of the reader's config (`permission_table.tables_off`); the reader no longer offers `find_table` (docs/tables.md). No access to Search and read the web takes it away too |
 | Sites it may always reach | not editable | Each site is a rule of the agent's sandbox, chosen by its people. Taking one away here would change the sandbox's network rules. Its people remove a site in Settings › Sites |
 | Ask to reach a new site | not editable | Its people answer each request themselves (once, always, deny), and a yes becomes a sandbox rule. That stays with them |
 

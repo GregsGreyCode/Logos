@@ -148,7 +148,7 @@ def test_the_reader_refuses_a_lowered_agents_search_and_pages_and_names_settings
     assert svc.web_off == {"alex"}
     # Not offered any more; the tools that do not go out onto the web stay.
     assert listed(svc, "alex") == ["add_private_name", "weather"]
-    assert listed(svc, "robin") == ["search_web", "add_private_name", "read_page", "weather"]
+    assert listed(svc, "robin") == ["search_web", "add_private_name", "read_page", "find_table", "weather"]
     for tool, args in (("search_web", {"query": "boiler service"}), ("read_page", {"url": "https://example.org/", "question": "?"})):
         out = call(svc, "alex", tool, args)["result"]
         assert out["isError"] and "Settings › Permissions" in out["content"][0]["text"] and "do not try again" in out["content"][0]["text"]
@@ -178,6 +178,21 @@ def test_web_cells_what_may_be_lowered_and_what_is_fixed(env):
     # The reader's config and the grid agree (the pin of tests/unit/test_permissions.py, with a table).
     cfg = wh.reader_config(AGENTS, TOKENS, [], [], web_off=["alex"])
     assert {n for n, a in cfg["agents"].items() if a.get("web") != "none"} == {n for n in AGENTS if g["web.search"][n]["level"] == "read"}
+
+
+def test_the_restaurant_links_cell_is_on_by_default_lowered_alone_or_with_the_web(env):
+    g = grid(env)
+    assert g["web.tables"]["alex"]["level"] == "suggest" and ed(g, "web.tables", "alex")["options"] == ["none", "suggest"]
+    assert "options" not in ed(g, "web.tables", "sam") and g["web.tables"]["household"]["locked"]
+    g = grid(env, {"alex": {"web.tables": "none"}})
+    assert g["web.tables"]["alex"]["level"] == "none" and g["web.search"]["alex"]["level"] == "read"
+    assert pt.tables_off(env) == [] and pt.web_off(env) == []
+    pt.save(env, "household", {"agents": {"alex": {"web.tables": "none"}}})
+    assert pt.tables_off(env) == ["alex"] and pt.web_off(env) == []
+    cfg = wh.reader_config(AGENTS, TOKENS, [], [], tables_off=pt.tables_off(env))
+    assert cfg["agents"]["alex"]["tables"] == "none" and "tables" not in cfg["agents"]["robin"]
+    assert grid(env, {"alex": {"web.search": "none"}})["web.tables"]["alex"]["level"] == "none"       # no web, no links
+    assert ("web.tables", ("none",), "logos_web", ("find_table",)) in pt.TOOLS_OFF
 
 
 def test_put_web_off_and_undo_and_the_ceiling(put, env):

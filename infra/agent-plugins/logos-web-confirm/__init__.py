@@ -65,9 +65,9 @@ LOG = os.path.join(HOME, "logs", "web-confirm.log")
 KEEP = 500
 JOB_PLATFORMS = {"cron"}
 
-#: Tools whose answer is text from the web. The reader's two (as MCP tools: ``mcp__logos_web__search_web``), and
+#: Tools whose answer is text from the web. The reader's three (as MCP tools: ``mcp__logos_web__search_web``), and
 #: hermes's own web and browser tools, which Logos keeps off: were one ever on, its answer counts too.
-WEB_TOOLS = ("search_web", "read_page", "web_search", "web_extract", "x_search", "browser_exec", "browser_cdp")
+WEB_TOOLS = ("search_web", "read_page", "find_table", "web_search", "web_extract", "x_search", "browser_exec", "browser_cdp")
 
 #: Always held back in a web-touched turn: tool -> what the person is told it is.
 GATED = {
