@@ -300,7 +300,9 @@ def test_the_watcher_links_applies_downloads_pauses_and_updates_itself(pair, mon
     # The game: the Python program itself under the game's name (its file, and so its process, has the name whatever
     # the system's sleep is), told to wait.
     shutil.copy(os.path.realpath(sys.executable), pc.bin / "ExampleSteamGame")
-    reaper.write_text('#!/bin/sh\n"%s" -I -S -c "import time; time.sleep(300)" &\nwait\n' % (pc.bin / "ExampleSteamGame")); reaper.chmod(0o755)
+    import sysconfig
+    reaper.write_text('#!/bin/sh\nPYTHONHOME="%s" LD_LIBRARY_PATH="%s" "%s" -S -c "import time; time.sleep(300)" &\nwait\n'
+                      % (sys.base_prefix, sysconfig.get_config_var("LIBDIR") or "", pc.bin / "ExampleSteamGame")); reaper.chmod(0o755)
     steam = pc.program("reaper", via=["/bin/sh", str(reaper), "SteamLaunch", "AppId=480", "--", "ExampleSteamGame"])
     assert until(lambda: logos.last().get("game") == "ExampleSteamGame" and pc.swap_pid() == 0), pc.log()
     assert {"name": "ExampleSteamGame", "how": "folder"}.items() <= logos.view()["seen_games"][0].items()

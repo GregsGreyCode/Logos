@@ -268,7 +268,10 @@ def test_restart_now_or_discard_takes_the_place_of_a_wait_for_idle(site, env):
         return gone, after, ups_then, first, now, await over()
     gone, after, ups_then, first, now, done = site.run(steps)
     assert gone[0] == 200 and gone[1]["waiting"] == [] and after["state"] == "idle" and ups_then == []
-    assert now[0] == 202 and first["state"] == "cancelled" and first["reason"] == "cancelled"
+    # Restart now takes the waiting one's place. On a slow machine the waiting one can see the agent idle first and
+    # start by itself (CI, 11 Dec): then Restart now is told one is already going, and that one restarts it.
+    assert (now[0] == 202 and first["state"] == "cancelled" and first["reason"] == "cancelled") or \
+        (now[0] == 409 and first["state"] in ("running", "done"))
     assert done["state"] == "done" and site.ups == [("alex", ())]
 
 

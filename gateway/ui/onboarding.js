@@ -45,7 +45,7 @@ async function gather(me) {
   if (got && got.user === me.username && Date.now() - got.at < 600000) return got;      // a later Set up again asks afresh
   const [agents, pc, importsD, verified] = await Promise.all([
     agentsNow(),
-    tour.firstRun() ? modelPc() : null,                      // whoever manages Logos, on a first run: is there a model?
+    modelPc(),                                               // whoever manages Logos: is there a model? (null for anyone else)
     getJSON(`/api/v2/people/${encodeURIComponent(me.username)}/imports`).catch(() => null),
     me.matrix_id && mx.saved() ? mx.isVerified().catch(() => false) : false]);
   const agent = ownAgent(agents, me);
@@ -59,7 +59,9 @@ export function _forget() { got = null; }
 function stepsFor(d, me) {
   const has = {
     welcome: true,
-    model: needsModel(d.pc),                                  // the AI computer: only while no model answers (11 Dec)
+    // On a first run only. Asked here, not when the PC was looked up: what is gathered is kept for ten minutes, and
+    // on a slow machine the first look came before the run was known to be a first one (CI, 11 Dec).
+    model: tour.firstRun() && needsModel(d.pc),                                  // the AI computer: only while no model answers (11 Dec)
     chats: !!me.matrix_id && !d.connected,                    // no chat account, or this device already connected: nothing to do
     yours: tour.choices().length > 0,
     done: true,
