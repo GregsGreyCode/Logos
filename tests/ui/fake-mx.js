@@ -49,6 +49,7 @@ dev.push(new Ev(D, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', e
 const rooms = [mkRoom(D, '', [ME, GA], dev), mkRoom(G, 'Household Group', [ME, BELA, HH], gev), mkRoom('!inv:test', 'Holiday planning', [BELA, HH], [], 'invite')];
 const emit = (name, ...a) => (handlers.get(name) || []).forEach((f) => f(...a));
 window.__mx = { sent: [], stateFails: localStorage.getItem('fake.stateFails') === '1' };
+window.__mx.emit = emit;                  // checks send the library's other events by name (chat_keeps_bubbles: a local echo, a decrypted message)
 // Tests may add more group chats before the page draws: localStorage 'fake.groups' = N.
 try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0; i < k; i++) { const id = `!g${i}:test`; rooms.push(mkRoom(id, `Group ${i + 1}${i % 3 === 0 ? ' trip' : ''}`, [ME, BELA, HH], [new Ev(id, 'm.room.message', { msgtype: 'm.text', body: `Plan number ${i + 1}` }, BELA, 60 + i)])); } } catch (e) {}
 window.__mx.addEvent = (roomId, content, sender, ago = 0) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', content, sender || GA, ago); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };

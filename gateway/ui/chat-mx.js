@@ -1009,16 +1009,20 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const a = agentIds.has(ev.getSender()) && ev.getType() === 'm.room.message' ? ev.getContent()[CONFIRM_KEY]?.ask : null;
     return a && typeof a.id === 'string' && a.id && typeof a.what === 'string' && a.what ? a : null;
   };
-  function confirmState(id) {
-    let state = '';
-    for (const e of eventsNow()) {
+  // Each question's state in one pass over the events, the last word winning (11 Dec: asked of every message in turn
+  // it read the whole room once per question; draw() works it out once and bubbleFor / the keys look it up).
+  let confirmStates = null;
+  function confirmStatesOf(events) {
+    const out = new Map();
+    for (const e of events) {
       const f = e.getType() === 'm.room.message' && !e.isRedacted?.() ? e.getContent()[CONFIRM_KEY] : null;
       if (!f) continue;
-      if (agentIds.has(e.getSender())) { if (f.done?.id === id && typeof f.done.state === 'string') state = f.done.state; }
-      else if (f.id === id && typeof f.allow === 'boolean' && e.status !== 'not_sent') state = f.allow ? 'allowed' : 'declined';
+      if (agentIds.has(e.getSender())) { if (f.done && typeof f.done.state === 'string') out.set(f.done.id, f.done.state); }
+      else if (typeof f.allow === 'boolean' && e.status !== 'not_sent') out.set(f.id, f.allow ? 'allowed' : 'declined');
     }
-    return state;
+    return out;
   }
+  const confirmState = (id) => (confirmStates || confirmStatesOf(eventsNow())).get(id) || '';
   async function answerConfirm(id, allow, buttons) {
     buttons.forEach((b) => { b.disabled = true; });
     const content = { ...(group ? groupMessage(allow ? 'Allowed' : 'Not allowed') : { msgtype: 'm.text', body: allow ? 'Allowed' : 'Not allowed', ...askThis() }),
@@ -1337,10 +1341,17 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (l.other > (s.at[key] || 0) && l.other > s.floor) { s.at[key] = l.other; saveSeen(); }
   }
   const convList = h('div', { class: 'convs' });
+  let listsSig = '';
   function drawLists() {
     const list = threadsNow();
     markSeen();
-    const dot = (key, on) => (!on && isUnread(key) ? h('span', { class: 'conv-new', role: 'img', 'aria-label': 'New messages', title: 'New messages' }) : null);
+    // Which conversations hold something new, worked out once (11 Dec: each lastIn('main') reads the whole room). The
+    // lists are drawn again only when what they show changed: every event used to rebuild the chips and read their layout.
+    const unread = new Map(['main', ...list.map((t) => t.id)].map((k) => [k, isUnread(k)]));
+    const sig = JSON.stringify([threadId, isNew, new Date().toDateString(), list.map((t) => [t.id, t.title, t.last]), [...unread]]);
+    if (sig === listsSig) return;
+    listsSig = sig;
+    const dot = (key, on) => (!on && unread.get(key) ? h('span', { class: 'conv-new', role: 'img', 'aria-label': 'New messages', title: 'New messages' }) : null);
     const link = (href, title, last, on, key) => { const d = dot(key, on); return h('a', { href, class: `conv-link${d ? ' unread' : ''}`, 'aria-current': on ? 'true' : null },
       h('span', { class: 'conv-title' }, title), d, h('span', { class: 'when' }, last ? when(last / 1000) : '')); };
     convList.replaceChildren(link(main, 'Main conversation', 0, !threadId && !isNew, 'main'),
@@ -1355,7 +1366,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // A dot on ☰ while another conversation holds something new: its own chip may be scrolled out of the row (10 Dec:
     // "how will users know that a notification is waiting in a specific thread").
     const cur = here();
-    if (panel && ['main', ...list.map((t) => t.id)].some((k) => k !== cur && isUnread(k))) {
+    if (panel && ['main', ...list.map((t) => t.id)].some((k) => k !== cur && unread.get(k))) {
       panel.classList.add('unread'); panel.setAttribute('aria-label', 'All conversations, new messages');
       panel.append(h('span', { class: 'conv-new', 'aria-hidden': 'true' }));
     }
@@ -1447,8 +1458,47 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     return n;
   }
 
+  // What a message's bubble is drawn from (11 Dec): the chat is no longer rebuilt whole on every event, only the bubbles
+  // whose key changed. Anything bubbleFor() reads must be here, or its bubble stays as it was. A bubble that is being
+  // written (its words come a few at a time) has no key and is drawn at every draw. The key only reads: it never calls revealed(), rootOf() or bubbleFor(),
+  // which start things (the reveal's steps, a fetch, an unsettled mark).
+  const objNo = new WeakMap();
+  let objNext = 0;
+  const objId = (o) => { if (!o || typeof o !== 'object') return 0; let n = objNo.get(o); if (!n) objNo.set(o, n = ++objNext); return n; };
+  const SEP = '\u0001';
+  // What every bubble depends on alike: when it changes, all of them are drawn again.
+  const drawSig = () => [chatAsPage(), !!getPref('thinking', false), new Date().toDateString()].join(SEP);
+  function rowKey(ev, d, showTime, showName, prevId, now) {
+    const id = ev.getId() || '';
+    if ((flow && flow.id === id) || (writingId === id && isWriting())) return null;
+    const sender = ev.getSender(), mine = sender === me;
+    const content = d.edits.get(id) || ev.getContent() || {};
+    const rx = d.reactions.get(id), age = now - ev.getTs();
+    const k = [id, ev.getType(), objId(content), ev.isDecryptionFailure?.() ? 'x' : '', ev.status || '', ev.getTs(),
+      showTime ? 't' : '', showName ? `n${nameOf(sender)}` : '', ev === latestShown ? 'L' : '',
+      `${age < 10 * 60000 ? 1 : 0}${age > PAGE_FOLD_AFTER ? 1 : 0}${age > CONFIRM_KEEP ? 1 : 0}`,
+      unfolded.has(id) ? 'u' : '', pickerFor === id ? 'p' : '', failMenuFor === ev ? 'f' : '',
+      rx ? [...rx].map(([e, r]) => `${e}${r.n}${r.mine || ''}`).join(',') : '',
+      d.inMain ? (replyMap.get(id)?.count || 0) : '', debugSums.get(id) || '',
+      mine ? fromWhere(ev) : '', (fixedHere.get(id) || []).join('|')];
+    const to = content['m.relates_to']?.['m.in_reply_to']?.event_id;
+    if (to) {
+      const orig = room.findEventById(to) || farReplies.find((e) => e.getId() === to) || farRoots.get(to);
+      const o = orig && typeof orig === 'object' ? orig : null;
+      k.push(`q${to}`, prevId === to ? 'a' : '', o ? `${objId(d.edits.get(to) || o.getContent())}${nameOf(o.getSender())}` : String(orig || ''));
+    }
+    const ask = confirmAsk(ev);
+    if (ask) k.push(`c${confirmState(ask.id)}`);
+    if (d.inMain && !group && cronJob(ev) && briefs.has(id)) k.push(`b${rowKey(briefs.get(id), { ...d, inMain: false }, showTime, false, prevId, now) ?? `~${++objNext}`}`);
+    return k.join(SEP);
+  }
+
   let drawnOnce = false;
-  let drawn = null;                          // what draw() last drew with, for growAnswer(): { edits, reactions, inMain, rows }
+  let drawn = null;                          // what draw() last drew with, for growAnswer(): { edits, reactions, inMain, rows, list, shown }
+  const drawStats = { full: 0, patched: 0, built: 0 };
+  // The next draw builds every bubble (11 Dec): after Earlier messages, a reset of the timeline, a sync after a break, a
+  // jump to a message; anything the keys cannot be trusted for.
+  let fullNext = false;
   // Pinned to the newest message (23 Nov: on a desktop a chat opened short of the bottom, as images,
   // folds and the fade-in grew it after the first scroll): while pinned, anything that makes the log taller
   // keeps it at the bottom; scrolling up unpins it, coming back down pins it again.
@@ -1479,8 +1529,97 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const logResize = new ResizeObserver(() => { measureBar(); toBottom(); });
   logResize.observe(log);
   off.push(() => { logGrows.disconnect(); logResize.disconnect(); });
+  // The placeholder bubble for a recording being turned into words (voicing).
+  const voicingTurn = () => h('div', { class: 'mx-turn me voicing' },
+    h('div', { class: 'msg user' }, voiceBar(voicing), h('div', { class: 'mx-voice-words wait' }, 'Turning it into words…')));
+  // One message drawn: what bubbleFor() needs from the row and from the draw it belongs to.
+  function buildRow(r, d) {
+    prevShownId = r.prev;
+    drawStats.built += 1;
+    return bubbleFor(r.ev, d.edits, d.reactions, d.inMain, r.showTime, r.showName);
+  }
+  // Read: tell Matrix this chat has been read up to its newest message (as Element X does), so it
+  // leaves Notifications here and on the phone (21 Nov). Only while the page is on screen.
+  function markRead() {
+    const newest = [...room.getLiveTimeline().getEvents()].reverse().find((e) => e.getId() && !e.getId().startsWith('~') && e.getSender() !== me);
+    if (document.visibilityState === 'visible') clearRoom(room.roomId);   // its phone notification, if any (F37)
+    if (newest && newest.getId() !== lastReceipt && document.visibilityState === 'visible') {
+      lastReceipt = newest.getId();
+      c.sendReadReceipt(newest).catch(() => { lastReceipt = null; });
+    }
+  }
+  // What follows a draw of the messages: the "is thinking" line and what goes with it (Send or Stop, the pulse, the
+  // debug details), and the read-out of how long the agent has been at it. Not drawing, so also run alone when only
+  // typing changed.
+  function afterDraw(shown) {
+    // Still waiting for the agent when the newest message is yours.
+    const last = shown[shown.length - 1];
+    // (a conversation's title notice is not a message waiting for an answer)
+    // Waiting for the agent: your newest readable message, under 15 minutes old, that is not a conversation's
+    // opening (its title notice, or a message whose thread already has replies).
+    const waitingOnAgent = !!(last && last.getSender() === me && last.status !== 'not_sent' && !last.isDecryptionFailure()
+      && String(last.getContent().body || '').trim().toLowerCase() !== '/stop'      // a Stop is not a question waiting
+      && last.getContent().msgtype !== 'm.notice' && !replyMap.has(last.getId()) && Date.now() - last.getTs() < 15 * 60000
+      && (!group || (last.getContent()['m.mentions']?.user_ids || []).some((id) => agentIds.has(id))));
+    const wasWorking = !thinkingRow.hidden;
+    thinkingRow.hidden = !waitingOnAgent && !typing;
+    syncWriting();
+    syncWorking();
+    syncSend();
+    if (wasWorking && thinkingRow.hidden || !debugAsked) askDebug();
+    if (wasWorking !== !thinkingRow.hidden && shown.some((e) => e.getSender() === me && e.status === 'sent')) setTimeout(() => redraw(), 0);
+    askedAt = waitingOnAgent ? last.getTs() : (typing ? askedAt || Date.now() : 0);
+    progress();
+  }
+  // Every bubble built and the list laid out from nothing: the first draw, and the way back whenever the keyed draw
+  // below meets something it did not expect.
+  function drawAll(rows, d) {
+    const older = threadId ? null : h('button', { type: 'button', class: 'linkish mx-older', onclick: async (e) => {
+      e.target.textContent = 'Loading…'; await c.scrollback(room, 30); fullNext = true; draw(false);
+    } }, 'Earlier messages');
+    for (const r of rows) r.el = buildRow(r, d);
+    confirmStates = null;
+    const tail = voicing ? voicingTurn() : null;
+    log.replaceChildren(...(older ? [older] : []), ...(rows.length ? rows.map((r) => r.el) : [none('Nothing said here yet.')]), ...(tail ? [tail] : []));
+    return { older, voicingEl: tail };
+  }
+  // The keyed draw (11 Dec): a bubble whose key is the one it was drawn with stays the same element; the others are
+  // built, and the list is put in order around them. The place being read stays where it is when something above it
+  // grew or shrank (done here, not left to the browser: Safari on a phone does not keep it). Returns what drawAll()
+  // returns, or null when the list is not as expected (the caller then draws everything).
+  function patchLog(was, rows, d, stick, atBottom) {
+    const older = threadId ? null : was.older;
+    if (older && log.firstChild !== older) return null;
+    for (const r of rows) {
+      const o = was.rows.get(r.id);
+      if (o && o.el && o.el.parentNode === log && r.key !== null && o.key === r.key && o.ev === r.ev) r.el = o.el;
+    }
+    let anchor = null, anchorTop = 0;
+    if (!stick && !atBottom && !holding) {
+      const top = log.getBoundingClientRect().top;
+      for (const r of rows) if (r.el) { const b = r.el.getBoundingClientRect(); if (b.bottom > top) { anchor = r.el; anchorTop = b.top; break; } }
+    }
+    for (const r of rows) if (!r.el) r.el = buildRow(r, d);
+    confirmStates = null;
+    const tail = voicing ? (was.voicing === voicing && was.voicingEl ? was.voicingEl : voicingTurn()) : null;
+    const keep = new Set(rows.map((r) => r.el));
+    for (const n of [...log.childNodes]) if (n !== older && n !== tail && !keep.has(n)) n.remove();
+    let at = older ? older.nextSibling : log.firstChild;
+    for (const r of rows) { if (r.el === at) at = at.nextSibling; else log.insertBefore(r.el, at); }
+    if (tail && log.lastChild !== tail) log.append(tail);
+    if (log.childNodes.length !== (older ? 1 : 0) + rows.length + (tail ? 1 : 0)) return null;
+    if (anchor && anchor.isConnected) { const moved = anchor.getBoundingClientRect().top - anchorTop; if (Math.abs(moved) >= 1) log.scrollTop += moved; }
+    return { older, voicingEl: tail };
+  }
+  // (11 Dec) counted on the list itself for the screen checks (checks/chat_keeps_bubbles.mjs): draws of each kind, bubbles
+  // built, and how long the last draw took.
+  function noteDraw(t0) {
+    log.dataset.drawFull = String(drawStats.full); log.dataset.drawPatched = String(drawStats.patched);
+    log.dataset.drawBuilt = String(drawStats.built); log.dataset.drawMs = (performance.now() - t0).toFixed(1);
+  }
   function draw(stick) {
     if (!room || !alive) return;
+    const t0 = performance.now();
     if (!drawnOnce) { drawnOnce = true; reveal(log); }
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     const events = eventsNow();
@@ -1510,53 +1649,36 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const shown = events.filter((ev) => (ev.getType() === 'm.room.message' || (ev.isEncrypted() && ev.isDecryptionFailure()))
       && !(ev.getContent()['m.relates_to']?.rel_type === 'm.replace') && !ev.isRedacted()
       && (!inMain || group || !ev.threadRootId || ev.threadRootId === ev.getId()));
-    if (isNew) { log.replaceChildren(none('A new chat.')); return; }
+    if (isNew) { drawn = null; log.replaceChildren(none('A new chat.')); return; }
     if (threadId) { const t = rootOf(threadId); convTitle.textContent = readable(t) ? titleOf(t) : keptTitles[threadId] || 'Conversation'; }
-    const older = h('button', { type: 'button', class: 'linkish mx-older', onclick: async (e) => {
-      e.target.textContent = 'Loading…'; await c.scrollback(room, 30); draw(false);
-    } }, 'Earlier messages');
     latestShown = shown[shown.length - 1] || null;
     debugSums = sumsFor(shown);
-    drawn = { edits, reactions, inMain, rows: new Map() };
-    const voicingTurn = voicing ? h('div', { class: 'mx-turn me voicing' },
-      h('div', { class: 'msg user' }, voiceBar(voicing), h('div', { class: 'mx-voice-words wait' }, 'Turning it into words…'))) : null;
-    log.replaceChildren(...(threadId ? [] : [older]), ...(shown.length ? shown.map((ev, i) => {
+    const d = { edits, reactions, inMain };
+    confirmStates = confirmStatesOf(events);
+    const now = Date.now();
+    const rows = shown.map((ev, i) => {
       // The time shows at the end of a run: the next message is from someone else, or 5+ minutes later.
       const next = shown[i + 1];
       const showTime = !next || next.getSender() !== ev.getSender() || next.getTs() - ev.getTs() > 5 * 60000;
       // In a group, who said it: once at the start of each run of someone else's messages.
       const prev = shown[i - 1];
       const showName = !!group && ev.getSender() !== me && (!prev || cronJob(prev) || prev.getSender() !== ev.getSender() || ev.getTs() - prev.getTs() > 5 * 60000);
-      prevShownId = prev ? prev.getId() : null;
-      drawn.rows.set(ev.getId(), { ev, showTime, showName, prev: prevShownId });
-      return bubbleFor(ev, edits, reactions, inMain, showTime, showName);
-    }) : [none('Nothing said here yet.')]), ...(voicingTurn ? [voicingTurn] : []));
-    // Read: tell Matrix this chat has been read up to its newest message (as Element X does), so it
-    // leaves Notifications here and on the phone (21 Nov). Only while the page is on screen.
-    const newest = [...room.getLiveTimeline().getEvents()].reverse().find((e) => e.getId() && !e.getId().startsWith('~') && e.getSender() !== me);
-    if (document.visibilityState === 'visible') clearRoom(room.roomId);   // its phone notification, if any (F37)
-    if (newest && newest.getId() !== lastReceipt && document.visibilityState === 'visible') {
-      lastReceipt = newest.getId();
-      c.sendReadReceipt(newest).catch(() => { lastReceipt = null; });
-    }
-    // Still waiting for the agent when the newest message is yours.
-    const last = shown[shown.length - 1];
-    // (a conversation's title notice is not a message waiting for an answer)
-    // Waiting for the agent: your newest readable message, under 15 minutes old, that is not a conversation's
-    // opening (its title notice, or a message whose thread already has replies).
-    const waitingOnAgent = !!(last && last.getSender() === me && last.status !== 'not_sent' && !last.isDecryptionFailure()
-      && String(last.getContent().body || '').trim().toLowerCase() !== '/stop'      // a Stop is not a question waiting
-      && last.getContent().msgtype !== 'm.notice' && !replyMap.has(last.getId()) && Date.now() - last.getTs() < 15 * 60000
-      && (!group || (last.getContent()['m.mentions']?.user_ids || []).some((id) => agentIds.has(id))));
-    const wasWorking = !thinkingRow.hidden;
-    thinkingRow.hidden = !waitingOnAgent && !typing;
-    syncWriting();
-    syncWorking();
-    syncSend();
-    if (wasWorking && thinkingRow.hidden || !debugAsked) askDebug();
-    if (wasWorking !== !thinkingRow.hidden && shown.some((e) => e.getSender() === me && e.status === 'sent')) setTimeout(() => redraw(), 0);
-    askedAt = waitingOnAgent ? last.getTs() : (typing ? askedAt || Date.now() : 0);
-    progress();
+      const prevId = prev ? prev.getId() : null;
+      return { id: ev.getId() || '', ev, showTime, showName, prev: prevId, key: rowKey(ev, d, showTime, showName, prevId, now), el: null };
+    });
+    // Anything out of the ordinary draws every bubble, as the page always did: a first draw, a list that was or is empty,
+    // the same message twice, a list that is not as the last draw left it.
+    const sig = drawSig(), was = drawn;
+    let made = null;
+    const full = fullNext || !was || !was.list || was.sig !== sig || !rows.length || !was.list.length || new Set(rows.map((r) => r.id)).size !== rows.length;
+    fullNext = false;
+    if (!full) { try { made = patchLog(was, rows, d, stick, atBottom); } catch (e) { made = null; } }
+    if (made) drawStats.patched += 1; else { made = drawAll(rows, d); drawStats.full += 1; }
+    drawn = { ...d, rows: new Map(rows.map((r) => [r.id, r])), list: rows, shown, sig, older: made.older, voicing, voicingEl: made.voicingEl };
+    confirmStates = null;
+    markRead();
+    afterDraw(shown);
+    noteDraw(t0);
     if (holding) {
       const el = heldEl();
       if (el && Date.now() < flashUntil) el.classList.add('flash', 'jumped');
@@ -1600,9 +1722,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     unfolded.add(id);                                  // a long reply opens whole
     holding = found ? id : null;
     flashUntil = Date.now() + 2000;
-    draw(!found);
+    fullNext = true; draw(!found);
     if (!heldEl()) {
-      holding = null; draw(true);
+      holding = null; fullNext = true; draw(true);
       note.textContent = found ? 'That message is not shown in this chat.' : 'That message is further back than this chat goes: here are the newest.';
       setTimeout(() => { if (note.textContent.startsWith('That message')) note.textContent = ''; }, 8000);
       return;
@@ -1743,18 +1865,21 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (!row || row.ev.getSender() !== ev.getSender()) return false;
     const before = drawn.edits.get(rel.event_id);
     drawn.edits.set(rel.event_id, now);
-    if (drawAnswer(rel.event_id)) return true;
+    try { if (drawAnswer(rel.event_id)) return true; } catch (e) { fullNext = true; }
     if (before) drawn.edits.set(rel.event_id, before); else drawn.edits.delete(rel.event_id);
     return false;
   }
-  // The one message drawn again in its place, as much of it as is due (revealed()).
+  // The one message drawn again in its place, as much of it as is due (revealed()). Its row keeps the new element and
+  // the key it has now, so the next full draw leaves it as it is when nothing else about it changed (an answer being
+  // written has no key, and is drawn at every draw until its words stop coming).
   function drawAnswer(id) {
     const row = drawn?.rows.get(id);
-    const was = log.querySelector(`.mx-turn > .msg[data-ev="${CSS.escape(id)}"]`)?.parentElement;
-    if (!row || !was || cronJob(row.ev)) return false;
-    prevShownId = row.prev;
-    was.replaceWith(bubbleFor(row.ev, drawn.edits, drawn.reactions, drawn.inMain, row.showTime, row.showName));
+    if (!row || !row.el || row.el.parentNode !== log || !row.el.classList.contains('mx-turn') || cronJob(row.ev)) return false;
+    const el = buildRow(row, drawn);
+    row.el.replaceWith(el); row.el = el;
+    row.key = rowKey(row.ev, drawn, row.showTime, row.showName, row.prev, Date.now());
     syncWriting();
+    noteDraw(performance.now());
     return true;
   }
   // An edit still locked (an encrypted room hands it over twice: as it arrives, then unlocked): nothing to draw yet.
@@ -1769,7 +1894,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // Agents repeat "typing" every few seconds while they work: redraw only when it changes, or the chat
     // was rebuilt under the mouse the whole time (the ☺ flickered and could not be clicked).
     if (typing === member.typing) return;
-    typing = member.typing; thinkingRow.hidden = !typing && thinkingRow.hidden; if (!typing) flowFinish(); syncWorking(); redraw();
+    typing = member.typing; thinkingRow.hidden = !typing && thinkingRow.hidden; if (!typing) flowFinish(); syncWorking();
+    // Typing changes no message (11 Dec): only the "is thinking" line and what goes with it. A message of yours the server
+    // has ("sent") says "received" while the agent works, so then it is drawn (only that bubble changes).
+    if (due || !drawn || drawn.list.some((r) => r.ev.getSender() === me && r.ev.status === 'sent')) redraw(); else afterDraw(drawn.shown);
   };
   const onEcho = (ev) => { keepSent(ev); redraw(); };
   c.on(m.RoomEvent.Timeline, onTimeline); off.push(() => c.off(m.RoomEvent.Timeline, onTimeline));
@@ -1777,7 +1905,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   c.on(m.RoomMemberEvent.Typing, onTyping); off.push(() => c.off(m.RoomMemberEvent.Typing, onTyping));
   c.on(m.RoomEvent.LocalEchoUpdated, onEcho); off.push(() => c.off(m.RoomEvent.LocalEchoUpdated, onEcho));
   // A sync after a long gap starts the room's timeline afresh (the library's "limited" sync): draw the new one.
-  const onReset = (r) => { if (room && r && r.roomId === room.roomId) redraw(); };
+  const onReset = (r) => { if (room && r && r.roomId === room.roomId) { fullNext = true; redraw(); } };
   if (m.RoomEvent.TimelineReset) { c.on(m.RoomEvent.TimelineReset, onReset); off.push(() => c.off(m.RoomEvent.TimelineReset, onReset)); }
 
   // A group message for the agents picked above: their names first (as Element writes a mention) and
@@ -1895,7 +2023,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const onSeen = (ev, r) => { if (r?.roomId === room?.roomId && ev?.getType?.() === SEEN) seenBack(); };
     c.on(m.RoomEvent.AccountData, onSeen); off.push(() => c.off(m.RoomEvent.AccountData, onSeen));
   }
-  const onSync = (state, prev) => { if ((state === 'SYNCING' || state === 'PREPARED') && prev !== state && prev !== 'SYNCING') { redraw(); if (prev) retryAll(); } };
+  const onSync = (state, prev) => { if ((state === 'SYNCING' || state === 'PREPARED') && prev !== state && prev !== 'SYNCING') { fullNext = true; redraw(); if (prev) retryAll(); } };
   if (m.ClientEvent?.Sync) { c.on(m.ClientEvent.Sync, onSync); off.push(() => c.off(m.ClientEvent.Sync, onSync)); }
   const retryTimer = setInterval(() => { if (navigator.onLine !== false && failedNow().length) retryAll(); }, 10000);
   off.push(() => clearInterval(retryTimer));
