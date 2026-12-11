@@ -416,3 +416,14 @@ def test_a_shop_writing_about_an_order_is_automatic_even_without_headers():
     assert kind("pat@example.org", "Reset your password") == "automated" and kind("pat@example.org", "Your receipt from the cafe") == "automated"
     assert kind("pat@example.org", "Lunch on Friday?") == "person" and kind("pat@example.org", "Can you confirm the order of play?") == "person"
     assert kind("al@al.example") == "person"                 # two letters: too short to be a company's own name
+
+
+def test_the_agent_is_told_a_new_email_needs_no_earlier_email():
+    """11 Dec: asked to "add it to my drafts" for a new email, an agent said it had no tool for a draft without an
+    email to reply to, and never called mail_save_draft."""
+    import pathlib
+    tool = next(t for t in ms.TOOLS if t["name"] == "mail_save_draft")
+    assert "brand-new email" in tool["description"] and "needs no earlier email" in tool["description"]
+    assert tool["inputSchema"]["properties"]["id"]["description"].startswith("Optional.")
+    soul = " ".join((pathlib.Path(__file__).resolve().parents[2] / "souls/_shared/mail.md").read_text().split())
+    assert "A new email needs no earlier email." in soul and "Never say you cannot save a new email" in soul

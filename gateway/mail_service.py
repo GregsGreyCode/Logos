@@ -2562,17 +2562,17 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}},
                      "required": ["ids"]}},
     {"name": "mail_save_draft",
-     "description": ("Save an email you wrote in your person's Drafts. It is NOT sent: your person checks and sends it "
-                     "themselves. A reply: give id; it is saved in the inbox the email came to, in the same email "
-                     "conversation, to the sender only unless reply_all (only where mail_thread says drafts_here is "
-                     "'on'). A new email, about something no email conversation is about: leave id out and give to "
-                     "and subject. Never put a new subject under an unrelated email conversation."),
+     "description": ("Save an email you wrote in your person's Drafts: a brand-new email to any address, or a reply. It "
+                     "is NOT sent: your person checks and sends it themselves. A NEW email needs no earlier email and "
+                     "no id: give to, subject and body. A reply: give id; it is saved in the inbox the email came to, "
+                     "in the same email conversation, to the sender only unless reply_all (only where mail_thread says "
+                     "drafts_here is 'on'). Never put a new subject under an unrelated email conversation."),
      "inputSchema": {"type": "object", "properties": {
-         "id": {"type": "string", "description": "The email to answer (mail_thread's reply_to_id). Leave out for a new email."},
+         "id": {"type": "string", "description": "Optional. Only for a reply: the email to answer (mail_thread's reply_to_id). Leave out for a new email."},
          "to": {"type": "string", "description": "New email only: the address it goes to (several: commas). One your person gave or their mail shows; never a guess."},
          "cc": {"type": "string", "description": "New email only: addresses to copy in. Only if your person asks."},
          "inbox": {"type": "string", "description": "New email only: which of your person's inboxes it is sent from, if they have several."},
-         "body": {"type": "string", "description": "The reply's text only, plain text: no quoted earlier emails."},
+         "body": {"type": "string", "description": "The email's text only, plain text: no quoted earlier emails."},
          "subject": {"type": "string", "description": "A new email's subject. For a reply only to change it (default: Re: the email's)."},
          "reply_all": {"type": "boolean", "description": "Also to everyone else on the email. Only if your person asks."}},
          "required": ["body"]}},
