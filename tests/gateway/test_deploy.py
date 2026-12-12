@@ -182,6 +182,27 @@ def test_an_agent_definition_leaving_git_is_kept_on_this_machine(deploy, tmp_pat
         deploy.kept_definitions(after, before)
 
 
+def test_an_agent_definition_that_git_calls_renamed_is_kept_too(deploy, tmp_path, monkeypatch):
+    # 12 Dec: a person's agent taken out of git while a near copy went in as agents/examples/person.yaml was
+    # listed as a rename, not a deletion, and was not kept (the agent still loaded from its private copy).
+    import subprocess
+    repo = tmp_path / "repo"
+    (repo / "agents").mkdir(parents=True)
+    run = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    run("init", "-q", "-b", "v2"); run("config", "user.email", "t@example.org"); run("config", "user.name", "t")
+    text = "name: alex\n" + "".join(f"line{i}: {i}\n" for i in range(40))
+    (repo / "agents" / "alex.yaml").write_text(text)
+    run("add", "."); run("commit", "-qm", "alex")
+    before = run("rev-parse", "HEAD")
+    (repo / "agents" / "examples").mkdir()
+    run("mv", "agents/alex.yaml", "agents/examples/person.yaml"); run("commit", "-qm", "an example instead")
+    after = run("rev-parse", "HEAD")
+    (repo / "agents" / "alex.yaml").write_text(text)     # still here before the move, as on the machine
+    monkeypatch.setattr(deploy, "REPO", repo)
+    keep, clear = deploy.kept_definitions(before, after)
+    assert keep == {"agents/alex.yaml": text} and clear == []
+
+
 def test_previous_is_where_the_last_deploy_started(deploy, tmp_path, monkeypatch):
     repo, shas, _ = _repo(tmp_path)
     monkeypatch.setattr(deploy, "REPO", repo)

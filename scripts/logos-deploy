@@ -280,7 +280,7 @@ def kept_definitions(before: str, after: str):
     keep, clear = {}, []
     if before == after:
         return keep, clear
-    for line in git("diff", "--name-status", before, after, "--", "agents/").splitlines():
+    for line in git("diff", "--name-status", "--no-renames", before, after, "--", "agents/").splitlines():
         status, _, path = line.partition("\t")
         if not _is_definition(path):
             continue
