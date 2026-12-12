@@ -1750,6 +1750,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/shopify/test':
             SHOPIFY['posts'].append({'test': True, **{k: ('<secret>' if k == 'client_secret' and v else v) for k, v in body.items()}})
             return self.send(200, json.dumps({'state': 'connected', 'message': SHOPIFY['test']}).encode(), 'application/json')
+        if re.fullmatch(r'/api/v2/shop/offers/of_([a-f])\1{23}/open', p):   # 12 Dec: the Buy button asks for the shop's address
+            if p[len('/api/v2/shop/offers/of_')] == 'd': return self.send(429, json.dumps({'error': 'The shop is busy. Try again in a few minutes.'}).encode(), 'application/json')
+            return self.send(200, json.dumps({'url': 'https://example-goods.test/checkouts/c/1?key=k'}).encode(), 'application/json')
         if p == '/__job_edits': JOB_EDITS.clear(); JOB_PLACES.clear(); JOB_PLACES.update(_job_places()); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/models/queue/stop':                   # 8 Dec: Stop on a running or waiting request
             q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))

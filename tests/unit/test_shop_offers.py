@@ -203,3 +203,28 @@ def test_bad_ids_are_not_found(tmp_path):
     async def step(c, app):
         return (await c.get("/api/v2/shop/offers/of_short")).status, (await c.get("/shop/go/of_short", allow_redirects=False)).status
     assert run(tmp_path, [step])[0] == [(404, 404)]
+
+
+def test_the_apps_buy_button_gets_the_address_as_json_and_records_opened(tmp_path):
+    # 12 Dec: on Android the installed app kept /shop/go inside itself and reloaded Logos; the button now asks for the
+    # address and opens the shop itself.
+    async def open_(c, app):
+        r = await c.post(f"/api/v2/shop/offers/{OID}/open")
+        return r.status, await r.json(), r.headers.get("Cache-Control")
+    (res,), _ = run(tmp_path, [open_])
+    assert res == (200, {"url": URL}, "no-store")
+    assert shop_offers.Offers(tmp_path / "s.db").get(OID)["opened_by"] == "alex"
+
+
+def test_the_apps_buy_button_says_why_not(tmp_path):
+    async def open_(c, app):
+        r = await c.post(f"/api/v2/shop/offers/{OID}/open")
+        return r.status, await r.json()
+    reader = Reader()
+    reader.checkout = (429, {"retry_after": 90})
+    (res,), _ = run(tmp_path, [open_], reader=reader)
+    assert res[0] == 429 and "busy" in res[1]["error"] and "url" not in res[1]
+
+    async def bad(c, app):
+        return (await c.post("/api/v2/shop/offers/of_short/open")).status
+    assert run(tmp_path / "y", [bad])[0] == [404]

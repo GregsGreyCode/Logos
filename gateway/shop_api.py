@@ -138,44 +138,65 @@ def _page(text: str, status: int) -> web.Response:
                         headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
 
-async def go(request: web.Request) -> web.Response:
-    oid = request.match_info["id"]
+async def _open(request: web.Request, oid: str) -> Tuple[Optional[str], str, int]:
+    """(the shop's address, "", 200), or (None, what to tell the person, status). Shared by the redirect and the
+    app's own Buy button."""
     app = request.app
     if not OFFER.match(oid):
-        return _page("This offer has expired. Ask again.", 404)
+        return None, "This offer has expired. Ask again.", 404
     store = await asyncio.to_thread(_store, app)
     row = await asyncio.to_thread(store.get, oid)
     if row is None:
         try:
             status, offer = await asyncio.to_thread(_ask, app, "GET", f"/{oid}")
         except OSError:
-            return _page("The shop could not be reached. Try again in a few minutes.", 503)
+            return None, "The shop could not be reached. Try again in a few minutes.", 503
         if status != 200:
-            return _page("This offer has expired. Ask again.", 404)
+            return None, "This offer has expired. Ask again.", 404
         await asyncio.to_thread(store.put, oid, offer)
         row = await asyncio.to_thread(store.get, oid)
     username, ok = await _may_see(request, row["agent"])
     if not ok:
-        return _page("This offer has expired. Ask again.", 404)
+        return None, "This offer has expired. Ask again.", 404
     if await asyncio.to_thread(store.may_buy, row, username):
-        return _page("This is on hold for now. Open the chat and check.", 409)
+        return None, "This is on hold for now. Open the chat and check.", 409
     try:
         status, body = await asyncio.to_thread(_ask, app, "POST", f"/{oid}/checkout")
     except OSError:
-        return _page("The shop could not be reached. Try again in a few minutes.", 503)
+        return None, "The shop could not be reached. Try again in a few minutes.", 503
     if status == 404:
-        return _page("This offer has expired. Ask again.", 404)
+        return None, "This offer has expired. Ask again.", 404
     if status == 429:
-        return _page("The shop is busy. Try again in a few minutes.", 429)
+        return None, "The shop is busy. Try again in a few minutes.", 429
     url = body.get("url") if status == 200 else None
     if not url:
-        return _page("The shop could not be reached. Try again in a few minutes.", 503)
+        return None, "The shop could not be reached. Try again in a few minutes.", 503
     await asyncio.to_thread(store.opened, oid, username)
     logger.info("shop: an offer was opened")                       # never the address
+    return url, "", 200
+
+
+async def go(request: web.Request) -> web.Response:
+    url, text, status = await _open(request, request.match_info["id"])
+    if not url:
+        return _page(text, status)
     # A plain 302 with the header set as given: no URL class may tidy the address, Shopify's rule is "unchanged".
     return web.Response(status=302, headers={"Location": url, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+
+
+async def open_offer(request: web.Request) -> web.Response:
+    """The app's Buy button (12 Dec): on Android the installed app opens every address of its own inside itself, so a
+    link to /shop/go reloaded Logos instead of reaching the shop. The button asks here for the shop's address and opens
+    that itself. The address goes to the person's own browser only, as the redirect's did; never logged or stored."""
+    url, text, status = await _open(request, request.match_info["id"])
+    if not url:
+        return web.json_response({"error": text}, status=status, headers={"Cache-Control": "no-store"})
+    return web.json_response({"url": url}, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
 
 
 def register(app: Any) -> None:
     app.router.add_get("/api/v2/shop/offers/{id}", offer_card)
     app.router.add_get("/shop/go/{id}", go)
+    app.router.add_post("/api/v2/shop/offers/{id}/open", open_offer)

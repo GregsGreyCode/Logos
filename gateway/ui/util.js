@@ -591,12 +591,37 @@ function offerFill(box, id, o) {
   if (!o.available) kids.push(offerLine('md-offer-gone', 'Sold out now'));
   else if (o.held) kids.push(offerLine('md-offer-held', o.held));
   else if (o.buy) {
-    kids.push(h('a', { href: `/shop/go/${id}`, target: '_blank', rel: 'noopener noreferrer', class: 'md-offer-buy' },
+    const buy = h('a', { href: `/shop/go/${id}`, target: '_blank', rel: 'noopener noreferrer', class: 'md-offer-buy' },
       `${o.link === 'checkout' ? 'Buy' : 'View'} at ${o.shop} `, h('span', { 'aria-hidden': 'true' }, '↗'),
-      h('span', { class: 'sr' }, o.link === 'checkout' ? " (opens the shop's checkout in a new tab)" : ' (opens the shop in a new tab)')));
+      h('span', { class: 'sr' }, o.link === 'checkout' ? " (opens the shop's checkout in a new tab)" : ' (opens the shop in a new tab)'));
+    buy.addEventListener('click', (e) => offerOpen(e, buy, id));
+    kids.push(buy);
     kids.push(offerLine('md-offer-note', "You check and pay on the shop's page."));
   }
   box.replaceChildren(...kids);
+}
+// The Buy button asks for the shop's address and opens it itself (12 Dec): on Android the installed app keeps every
+// address of its own inside the app, so following /shop/go there reloaded Logos instead of reaching the shop. The plain
+// link stays as the way in when this cannot run. If the browser blocks the new tab, the button now points at the shop,
+// so a second tap opens it.
+async function offerOpen(e, a, id) {
+  if (a.dataset.shop) return;                        // already holds the shop's address: let the tap follow it
+  e.preventDefault();
+  if (a.dataset.busy) return;
+  a.dataset.busy = '1';
+  try {
+    const r = await api(`/api/v2/shop/offers/${id}/open`, { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !/^https:\/\//i.test(d.url || '')) {
+      a.replaceWith(offerLine('md-offer-line', d.error || 'The shop could not be reached. Try again in a few minutes.'));
+      return;
+    }
+    a.href = d.url;
+    a.dataset.shop = '1';
+    window.open(d.url, '_blank', 'noopener,noreferrer');
+  } catch (err) {
+    a.replaceWith(offerLine('md-offer-line', 'The shop could not be reached. Try again in a few minutes.'));
+  } finally { delete a.dataset.busy; }
 }
 function offerCard(id) {
   const box = h('div', { class: 'md-offer', 'data-offer': id }, offerLine('md-offer-line', 'Checking price…'));

@@ -28,9 +28,18 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(/Delivery £3\.95 · by Fri 18 Dec/.test(text), `${label}: delivery is shown`);
   const buy = card.locator('a.md-offer-buy');
   ok(await buy.getAttribute('href') === `/shop/go/${id('a')}` && await buy.getAttribute('target') === '_blank'
-    && /noopener/.test(await buy.getAttribute('rel')) && /noreferrer/.test(await buy.getAttribute('rel')), `${label}: Buy goes to Logos's own /shop/go, in a new tab, noopener noreferrer`);
+    && /noopener/.test(await buy.getAttribute('rel')) && /noreferrer/.test(await buy.getAttribute('rel')), `${label}: without the app's script, Buy still goes to Logos's own /shop/go, in a new tab, noopener noreferrer`);
   ok(/^Buy at Example Goods/.test((await buy.innerText()).trim()), `${label}: the button says where`);
   ok(/pay on the shop's page/.test(text), `${label}: says you pay on the shop's page`);
+  // 12 Dec: on Android the installed app kept /shop/go inside itself and reloaded Logos; a tap asks for the shop's address
+  // and opens that in a new tab itself, and the button then points at the shop.
+  await page.evaluate(() => { window.__opened = []; window.open = (u, t, f) => { window.__opened.push([u, t, f]); return null; }; });
+  const url0 = page.url();
+  await buy.click(); await page.waitForTimeout(400);
+  const opened = await page.evaluate(() => window.__opened);
+  ok(opened.length === 1 && opened[0][0] === 'https://example-goods.test/checkouts/c/1?key=k' && opened[0][1] === '_blank' && /noopener/.test(opened[0][2]) && /noreferrer/.test(opened[0][2]),
+    `${label}: a tap opens the shop's own address in a new tab, noopener noreferrer (${JSON.stringify(opened)})`);
+  ok(page.url() === url0 && await buy.getAttribute('href') === 'https://example-goods.test/checkouts/c/1?key=k', `${label}: Logos stays where it was and the button now points at the shop`);
   const box = await buy.boundingBox();
   ok(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= opts.viewport.width, `${label}: the button is at least 44px high and inside the screen (${Math.round(box?.height)}px)`);
 
@@ -44,6 +53,9 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(/Sold out now/.test(await msg(b).innerText()) && await msg(b).locator('.md-offer-buy').count() === 0, `${label}: sold out shows no Buy`);
   ok(/budget/.test(await msg(c).innerText()) && await msg(c).locator('.md-offer-buy').count() === 0, `${label}: held shows its text and no button`);
   ok(/£24\.99 at 14:05/.test(await msg(d).innerText()) && /Ships in 3 weeks/.test(await msg(d).innerText()), `${label}: a stale price shows when it was checked, and the warning`);
+  await page.evaluate(() => { window.__opened = []; });
+  await msg(d).locator('a.md-offer-buy').click(); await page.waitForTimeout(400);
+  ok(/The shop is busy/.test(await msg(d).innerText()) && (await page.evaluate(() => window.__opened)).length === 0, `${label}: a busy shop says so on the card and opens nothing`);
   ok(/^View at Example Goods/.test((await msg(e).locator('a.md-offer-buy').innerText()).trim()), `${label}: a shop page only says View`);
   ok(/This offer has expired/.test(await msg(f).innerText()) && /This offer has expired/.test(await msg(g).innerText()), `${label}: expired and unknown offers say so`);
   await msg(e).scrollIntoViewIfNeeded();
