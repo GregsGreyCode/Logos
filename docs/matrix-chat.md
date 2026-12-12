@@ -74,6 +74,14 @@ Element and Logos devices all carry their own cross-signing signature). Since th
   key is shown once (Copy, Download, "I have saved it", Done); Logos does not keep it. An account that already has an
   identity is never set up again: it is unlocked with its recovery key as before. The agents trust the new identity on
   first sight (mautrix "cross-signed, trust on first use", which `verified_only` accepts), so no server step is needed.
+  **It needs HTTPS, or Logos opened at `localhost`**: the browser gives a page its Web Crypto (`crypto.subtle`, which
+  secret storage, the recovery key and files in chats use) only in a secure context. Over plain http to another address
+  (`http://192.0.2.10:8091`) Chats & devices says "Chat encryption needs HTTPS or localhost" and connects, sets up,
+  unlocks and re-keys nothing (`mx.js` `secure`). For the first set-up before HTTPS is in place, open Logos through an
+  SSH tunnel (`ssh -L 8091:localhost:8091 <the Logos server>`, then `http://localhost:8091`); the browser keeps the
+  chat keys per address, so later use the address you will keep using. A set-up that made the identity but stopped
+  before the recovery key (such as one over plain http before 12 Dec) is finished on that same device: Chats & devices
+  shows **Finish set-up** in place of "Connected and secure" (`mx.js` `keyMissing`).
 - **No chat account yet** (12 Dec): the first-run setup page makes the admin's (and the second account's) chat account
   with the same username and password, as an invitation does, when the chat server already runs. Otherwise Chats &
   devices offers **Make chat account** with the Logos password (`POST /api/v2/me/chat-account`, people_api.py), then

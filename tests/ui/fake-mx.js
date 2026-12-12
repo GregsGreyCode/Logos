@@ -217,9 +217,14 @@ const fresh = { saved: localStorage.getItem('fake.mxNew') !== '1', verified: loc
 fresh.identity = localStorage.getItem('fake.mxNoIdentity') !== '1';
 if (!fresh.identity) fresh.verified = false;
 export const hasIdentity = async () => fresh.identity;
+// A set-up that made the identity here but never stored it under a recovery key (chat_needs_https.mjs): localStorage
+// fake.mxKeyMissing = '1'. setUp finishes it. secure() and its words are the real ones (window.isSecureContext).
+fresh.keyMissing = localStorage.getItem('fake.mxKeyMissing') === '1';
+export const keyMissing = async () => fresh.keyMissing;
+export { secure, NEEDS_HTTPS } from '/ui/mx.js?real';
 export const setUp = async (password) => { (window.__mx.setUps ||= []).push(password);
   if (window.__mx.setUpFail) { const e = window.__mx.setUpFail; window.__mx.setUpFail = null; throw e; }
-  fresh.identity = true; fresh.verified = true;
+  fresh.identity = true; fresh.verified = true; fresh.keyMissing = false;
   return { privateKey: new Uint8Array(32).fill(7), encoded: 'EsTc F1rs tK3y 0001 xR8v Nq4s Hj6t Yb2c Fg5w Zp7k Mn1d Qq2w' }; };
 export const saved = () => fresh.saved;
 export const get = async () => client;

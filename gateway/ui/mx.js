@@ -6,7 +6,7 @@
 // The session is kept per dashboard account: a browser only ever uses the Matrix session of whoever
 // is signed in to the dashboard (owner, from /api/v2/me), never one a previous person left behind.
 import * as reach from './reach.js';
-import { reloadWhenSafe, reloadFor, wouldLose, held } from './util.js';
+import { reloadWhenSafe, reloadFor, wouldLose, held, refreshSession } from './util.js';
 
 const LEGACY = 'logos-mx-session';
 let owner = null;
@@ -73,10 +73,18 @@ export const fetchFn = (url, opts = {}) => {
     }
   }
   return fetch(url, { ...o, credentials: 'same-origin' }).then(
-    (r) => { reach.ok(); return r; },
+    (r) => { reach.ok(); return renewed(r, url, o); },
     (e) => { if (!(o.signal && o.signal.aborted)) reach.lost(); throw e; })     // reach.js
     .finally(() => { if (ctl) { clearTimeout(timer); inflight.delete(ctl); } });
 };
+// The dashboard session ran out (its 15 minutes) while only the chat was asking: the pass-through answers 503 with
+// X-Logos-Session: expired (gateway/matrix_proxy.py). The session is renewed and the request made once more (12 Dec:
+// Start the conversation failed with "[503] Sign in to Logos again" though the person was signed in; a retry worked).
+export async function renewed(r, url, o, again = (u, opts) => fetch(u, opts)) {
+  if (r.status !== 503 || r.headers.get('X-Logos-Session') !== 'expired' || (o.signal && o.signal.aborted)) return r;
+  if (!await refreshSession()) return r;
+  return again(url, { ...o, credentials: 'same-origin' });
+}
 // (The first sync is left alone by all of it: the cut here, the kick, the restart and the stall watchdog below. On a
 // connection that died it ends by the library's own time limit, and the library asks again.)
 export function dropSyncs() { for (const c of [...inflight]) if (!c.first) c.abort(); }
@@ -464,8 +472,16 @@ export function pushed(room = '') {
   }, PUSH_CHECK_MS);
 }
 
+// Chat encryption needs the browser's Web Crypto (crypto.subtle), which a browser gives only to a secure page: HTTPS,
+// or localhost (12 Dec: over plain http the first set-up made the identity, then failed to store it under a recovery
+// key, and the page still said "Connected and secure"). Nothing is set up, unlocked or re-keyed without it.
+export const NEEDS_HTTPS = 'Chat encryption needs HTTPS or localhost.';
+export const secure = () => !!(window.isSecureContext && globalThis.crypto && globalThis.crypto.subtle);
+function needSecure() { if (!secure()) throw new RecoveryKeyError('insecure', NEEDS_HTTPS); }
+
 // Step 1: sign in with the Matrix password (used once) and become a new device.
 export async function connect(userId, password) {
+  needSecure();
   const m = await sdk();
   const tmp = m.createClient({ baseUrl: base(), fetchFn });
   const r = await tmp.login('m.login.password', { identifier: { type: 'm.id.user', user: userId }, password,
@@ -476,6 +492,7 @@ export async function connect(userId, password) {
 
 // Step 2: the recovery key proves this browser is you (cross-signs it) and unlocks earlier messages.
 export async function unlock(recoveryKey) {
+  needSecure();
   const m = await sdk();
   const c = await get();
   secretKey = m.decodeRecoveryKey(recoveryKey.trim());
@@ -536,6 +553,7 @@ export async function setUpIdentity(crypto, userId, password, { hold = () => {} 
   return { privateKey: key.privateKey, encoded: key.encodedPrivateKey };
 }
 export async function setUp(password) {
+  needSecure();
   const c = await get();
   const out = await setUpIdentity(c.getCrypto(), c.getUserId(), password, { hold: (k) => { secretKey = k; } });
   c.getCrypto().getUserVerificationStatus(c.getUserId()).catch(() => {});
@@ -583,17 +601,30 @@ export async function rotateRecoveryKey(crypto, key, { freshBackup = false, hold
   return { backup: freshBackup || check.backup === 'none' ? 'new' : 'kept' };
 }
 export async function recoveryKeyState() {
+  needSecure();
   const c = await get();
   return recoveryCheck(c.getCrypto());
 }
 export async function newRecoveryKey() {
+  needSecure();
   const c = await get();
   const k = await c.getCrypto().createRecoveryKeyFromPassphrase();
   return { privateKey: k.privateKey, encoded: k.encodedPrivateKey };
 }
 export async function useRecoveryKey(key, opts = {}) {
+  needSecure();
   const c = await get();
   return rotateRecoveryKey(c.getCrypto(), key, { ...opts, hold: (k) => { secretKey = k; } });
+}
+
+// A first set-up that stopped half way (made the identity here, never stored it under a recovery key): this browser
+// holds the keys, the server holds none. setUp() finishes it. Not "Connected and secure" until then.
+export async function keyMissing() {
+  const c = await get();
+  if (!c) return false;
+  const s = await c.getCrypto().getCrossSigningStatus();
+  const k = s.privateKeysCachedLocally || {};
+  return !!(s.publicKeysOnDevice && k.masterKey && k.selfSigningKey && k.userSigningKey && !s.privateKeysInSecretStorage);
 }
 
 // Verified: the server-confirmed status, or (sooner and just as sure) this browser holding your

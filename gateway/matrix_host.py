@@ -131,7 +131,9 @@ class MatrixHost:
 
     def settings(self) -> Dict[str, str]:
         path = settings_file(self.rt.env)
-        found = parse_env(path.read_text()) if path.exists() else {}
+        if not path.exists():
+            raise MatrixError(f"{path} is missing: chat is not set up yet (see docs/matrix.md)")
+        found = parse_env(path.read_text())
         for key in ("MATRIX_SERVER_NAME", "MATRIX_REGISTRATION_TOKEN"):
             if not found.get(key):
                 raise MatrixError(f"{key} is not set in {path} (see gateway/matrix_host.py)")

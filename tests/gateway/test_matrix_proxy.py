@@ -9,7 +9,7 @@ from gateway import matrix_proxy
 from gateway.auth import middleware
 
 
-def run(signed_in, method, path, headers=None, body=None, matrix=None, active=True):
+def run(signed_in, method, path, headers=None, body=None, matrix=None, active=True, got=None):
     async def flow():
         seen = {}
 
@@ -28,6 +28,8 @@ def run(signed_in, method, path, headers=None, body=None, matrix=None, active=Tr
             try:
                 async with TestClient(TestServer(app)) as client:
                     r = await client.request(method, path, headers=headers or {}, data=body)
+                    if got is not None:
+                        got.update(r.headers)
                     return r.status, await r.json(), seen
             finally:
                 matrix_proxy.get_user_from_request, matrix_proxy._still_active = orig, orig_active
@@ -41,8 +43,17 @@ def test_passes_client_requests_with_the_matrix_token_untouched():
 
 def test_an_expired_dashboard_session_is_try_again_never_401():
     for who in (None, middleware.TOKEN_EXPIRED):
-        status, out, seen = run(who, "GET", "/_matrix/client/v3/sync")
+        got = {}
+        status, out, seen = run(who, "GET", "/_matrix/client/v3/sync", got=got)
         assert status == 503 and out["errcode"] == "M_UNKNOWN" and seen == {}
+        # 12 Dec: said, so the page renews the session and asks again at once (mx.js renewed)
+        assert got.get(matrix_proxy.SESSION_HEADER) == "expired"
+
+
+def test_a_matrix_server_that_does_not_answer_is_not_a_session_to_renew():
+    got = {}
+    status, out, seen = run({"sub": "u"}, "GET", "/_matrix/client/v3/sync", matrix="http://127.0.0.1:9", got=got)
+    assert status == 503 and matrix_proxy.SESSION_HEADER not in got
 
 
 def test_only_client_and_media_apis_are_passed_on():

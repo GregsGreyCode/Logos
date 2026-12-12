@@ -67,6 +67,14 @@ def test_missing_settings_say_where(tmp_path):
         mh.MatrixHost(rt).settings()
 
 
+def test_no_settings_file_says_the_file_is_missing(tmp_path):
+    """12 Dec: with no matrix.env the setup log said "MATRIX_SERVER_NAME is not set"."""
+    rt = Runtime(tmp_path)
+    Path(rt.env["LOGOS_MATRIX_ENV"]).unlink()
+    with pytest.raises(mh.MatrixError, match="is missing: chat is not set up yet"):
+        mh.MatrixHost(rt).settings()
+
+
 def test_the_sandbox_policy_lets_matrix_ids_through():
     # Secret-storage key ids (and other Matrix ids in paths) contain an encoded '/'; the
     # sandbox proxy drops those unless the rule allows them, which broke cross-signing.

@@ -208,6 +208,20 @@ def test_long_tool_output_is_cut():
     assert len(call["result"]) < 4100 and call["result"].endswith("more characters)")
 
 
+def test_the_matrix_server_name_is_read_again_until_it_is_found(monkeypatch, tmp_path):
+    """12 Dec (clean install): the gateway started before matrix.env was written kept "no Matrix" until restarted."""
+    from types import SimpleNamespace
+    from gateway import matrix_host
+    rt = SimpleNamespace(env={"LOGOS_MATRIX_ENV": str(tmp_path / "matrix.env")}, runner=None)
+    app = {"sandbox_backend": SimpleNamespace(runtime=rt)}
+    req = SimpleNamespace(app=app)
+    assert dashboard_api.matrix_id_of(req, "alex") is None and "matrix_server_name" not in app
+    monkeypatch.setattr(matrix_host.MatrixHost, "settings", lambda self: {"MATRIX_SERVER_NAME": "chat.example.org"})
+    assert dashboard_api.matrix_id_of(req, "alex") == "@alex:chat.example.org"
+    monkeypatch.setattr(matrix_host.MatrixHost, "settings", lambda self: 1 / 0)
+    assert dashboard_api.matrix_id_of(req, "robin") == "@robin:chat.example.org"     # kept once found
+
+
 def test_conversation_prefix():
     assert dashboard_api.conversation_prefix("usr_1") == "web-usr_1-"
 

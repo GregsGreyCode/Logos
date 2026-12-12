@@ -536,7 +536,7 @@ export const chatDevice = (state, done) => matrix(state, null, { done });
 function matrix(state, redraw, { done = null } = {}) {
   const box = slot(loading());
   const me = state.me.matrix_id;
-  if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', action: { admin: true, ask: 'to set it up', label: 'See Household', href: '#/people' } })];
+  if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', text: isAdmin() ? 'Set it up on the server: docs/matrix.md.' : '', action: { admin: true, ask: 'to set it up' } })];
   const steps = (n, names = ['Connect', 'Unlock', 'Done']) => h('div', { class: 'mx-steps', role: 'list' }, names.map((t, i) =>
     h('span', { role: 'listitem', class: `mx-step${i === n ? ' now' : ''}${i < n ? ' done' : ''}` }, `${i < n ? '✓ ' : ''}${t}`)));
   const FIRST = ['Connect', 'Save key', 'Done'];
@@ -573,7 +573,7 @@ function matrix(state, redraw, { done = null } = {}) {
   // (the server may ask for it to publish the identity); one that has one is unlocked with its recovery key (show).
   async function afterConnect(pass, msg, go) {
     try {
-      if (await mx.hasIdentity()) { pass.value = ''; show(); return; }
+      if (await mx.hasIdentity() && !await mx.keyMissing()) { pass.value = ''; show(); return; }
       msg.textContent = 'Setting up secure chat… this can take half a minute.';
       const key = await mx.setUp(pass.value); pass.value = '';
       stepSaveKey(key);
@@ -605,20 +605,27 @@ function matrix(state, redraw, { done = null } = {}) {
     h('div', { class: 'row' }, go), msg)));
   }
 
-  // Connected before, with no identity yet (a set-up that stopped): the same set-up, with the chat password.
-  function stepSetUp(why = '') {
+  // Connected before, with no identity yet (a set-up that stopped): the same set-up, with the chat password. `resume`:
+  // the identity was made here but never stored under a recovery key (mx.keyMissing); no password is needed to finish.
+  function stepSetUp(why = '', resume = false) {
     const pass = h('input', { id: 'mx-pass', type: 'password', autocomplete: 'current-password' });
     const msg = note();
     if (why) msg.textContent = `Could not set up: ${why}`;
-    const go = h('button', { type: 'submit', class: 'btn mx-setup' }, 'Set up');
-    box.fill(intro({ title: 'Chats & devices', short: 'Set up secure chat on your account.' }),
+    const go = h('button', { type: 'submit', class: 'btn mx-setup' }, resume ? 'Finish set-up' : 'Set up');
+    box.fill(intro({ title: 'Chats & devices', short: resume ? 'Your recovery key is not made yet.' : 'Set up secure chat on your account.' }),
     block('mx-connect', steps(1, FIRST), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = true;
       await afterConnect(pass, msg, go);
     } },
-    ...field('mx-pass', 'Chat password (used once, never kept)', revealable(pass)),
+    ...(resume ? [] : field('mx-pass', 'Chat password (used once, never kept)', revealable(pass))),
     h('div', { class: 'row' }, go), msg)));
+  }
+
+  // Not a secure page (plain http to an address other than localhost): the browser gives no Web Crypto, so nothing can be
+  // set up, unlocked or re-keyed here (mx.secure).
+  function stepInsecure() {
+    box.fill(block('mx-insecure', emptyState({ icon: 'lock', heading: mx.NEEDS_HTTPS.replace(/\.$/, ''), text: `Open Logos at its https address${isAdmin() ? ', or at localhost on the server' : ''}.` })));
   }
 
   // The new recovery key, shown once: copied or downloaded, then Done. Logos does not keep it. Already in use: closing
@@ -811,9 +818,11 @@ function matrix(state, redraw, { done = null } = {}) {
   }
 
   async function show(why = '') {
+    if (!mx.secure()) return stepInsecure();
     if (!mx.saved()) return stepAccount();
     box.fill(loading());
     try {
+      if (await mx.keyMissing()) { stepSetUp(why, true); return; }
       if (await mx.isVerified()) { if (done) done(); else stepDone(); return; }
       if (await mx.hasIdentity()) stepUnlock(); else stepSetUp(why);
     }

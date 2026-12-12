@@ -30,8 +30,15 @@ TIMEOUT = aiohttp.ClientTimeout(total=120)          # /sync waits up to 30 s; up
 MAX_BODY = 50 * 1024 * 1024
 
 
-def _try_again(text: str) -> web.Response:
-    return web.json_response({"errcode": "M_UNKNOWN", "error": text}, status=503, headers={"Retry-After": "5"})
+#: Says a 503 is the dashboard session that ran out (12 Dec): the page renews it and asks again at once (mx.js fetchFn).
+#: Before, only the Matrix library's own retries did, which a one-off request (Start the conversation) does not make:
+#: it failed with "[503] Sign in to Logos again" while the person was signed in.
+SESSION_HEADER = "X-Logos-Session"
+
+
+def _try_again(text: str, session_expired: bool = False) -> web.Response:
+    headers = {"Retry-After": "5", **({SESSION_HEADER: "expired"} if session_expired else {})}
+    return web.json_response({"errcode": "M_UNKNOWN", "error": text}, status=503, headers=headers)
 
 
 def matrix_url(app: web.Application) -> Optional[str]:
@@ -47,7 +54,7 @@ def matrix_url(app: web.Application) -> Optional[str]:
 async def handle(request: web.Request) -> web.StreamResponse:
     user = get_user_from_request(request)
     if user is None or user is TOKEN_EXPIRED or not _still_active(user):
-        return _try_again("Sign in to Logos again; this retries by itself.")
+        return _try_again("Sign in to Logos again; this retries by itself.", session_expired=True)
     # The app lock (gateway/auth/app_lock.py): while this session is locked no chat is passed on either. "Try
     # again", like an expired session, so the browser's chat device is not signed out by it.
     from gateway.auth import app_lock

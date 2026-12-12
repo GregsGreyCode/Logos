@@ -432,9 +432,11 @@ def agent_colours() -> Dict[str, str]:
 
 
 def matrix_id_of(request: web.Request, username: str) -> Optional[str]:
-    """The person's Matrix ID (@username:server), for connecting their browser (M1); None without Matrix."""
-    if "matrix_server_name" not in request.app:
-        name = None
+    """The person's Matrix ID (@username:server), for connecting their browser (M1); None without Matrix.
+    A server name once found is kept; none found is read again next time, so chat set up after the gateway
+    started (matrix.env written, scripts/logos-matrix up) shows without a restart."""
+    name = request.app.get("matrix_server_name")
+    if not name:
         runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
         if runtime is not None:
             try:
@@ -442,8 +444,8 @@ def matrix_id_of(request: web.Request, username: str) -> Optional[str]:
                 name = MatrixHost(runtime).settings()["MATRIX_SERVER_NAME"]
             except Exception:
                 name = None
-        request.app["matrix_server_name"] = name
-    name = request.app["matrix_server_name"]
+        if name:
+            request.app["matrix_server_name"] = name
     return f"@{username}:{name}" if name and username else None
 
 

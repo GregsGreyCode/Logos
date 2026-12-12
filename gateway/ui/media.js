@@ -9,27 +9,33 @@ const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const unb64 = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (String(s).length % 4)) % 4)), (c) => c.charCodeAt(0));
 const unpad = (s) => s.replace(/=+$/, '');
 
+// Web Crypto is there on a secure page only (HTTPS or localhost): say so rather than "reading 'importKey' of undefined".
+const subtle = () => {
+  if (!(globalThis.crypto && globalThis.crypto.subtle)) throw new Error('Chat encryption needs HTTPS or localhost.');
+  return globalThis.crypto.subtle;
+};
+
 // The Matrix attachment format (v2): AES-256-CTR, the key as a JWK, a 16-byte counter block whose last
 // 8 bytes start at zero, and the SHA-256 of the ciphertext.
 export async function decryptAttachment(data, file) {
   const want = file && file.hashes && file.hashes.sha256;
   if (!want) throw new Error('no hash');
-  const got = unpad(b64(await crypto.subtle.digest('SHA-256', data)));
+  const got = unpad(b64(await subtle().digest('SHA-256', data)));
   if (got !== unpad(want)) throw new Error('the file does not match its hash');
-  const key = await crypto.subtle.importKey('jwk', { ...file.key, key_ops: ['encrypt', 'decrypt'] }, { name: 'AES-CTR' }, false, ['decrypt']);
-  return crypto.subtle.decrypt({ name: 'AES-CTR', counter: unb64(file.iv), length: 64 }, key, data);
+  const key = await subtle().importKey('jwk', { ...file.key, key_ops: ['encrypt', 'decrypt'] }, { name: 'AES-CTR' }, false, ['decrypt']);
+  return subtle().decrypt({ name: 'AES-CTR', counter: unb64(file.iv), length: 64 }, key, data);
 }
 
 export async function encryptAttachment(data) {
-  const key = await crypto.subtle.generateKey({ name: 'AES-CTR', length: 256 }, true, ['encrypt', 'decrypt']);
+  const key = await subtle().generateKey({ name: 'AES-CTR', length: 256 }, true, ['encrypt', 'decrypt']);
   const iv = new Uint8Array(16);
   crypto.getRandomValues(iv.subarray(0, 8));
-  const cipher = await crypto.subtle.encrypt({ name: 'AES-CTR', counter: iv, length: 64 }, key, data);
-  const jwk = await crypto.subtle.exportKey('jwk', key);
+  const cipher = await subtle().encrypt({ name: 'AES-CTR', counter: iv, length: 64 }, key, data);
+  const jwk = await subtle().exportKey('jwk', key);
   return {
     data: cipher,
     file: { v: 'v2', key: { kty: 'oct', key_ops: ['encrypt', 'decrypt'], alg: 'A256CTR', k: jwk.k, ext: true },
-      iv: unpad(b64(iv)), hashes: { sha256: unpad(b64(await crypto.subtle.digest('SHA-256', cipher))) } },
+      iv: unpad(b64(iv)), hashes: { sha256: unpad(b64(await subtle().digest('SHA-256', cipher))) } },
   };
 }
 
