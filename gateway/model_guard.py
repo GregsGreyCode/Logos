@@ -161,7 +161,7 @@ class Loader:
         # in case it arrives with that prefix.
         model = next((k for k in self.windows if model == k or model.endswith("/" + k)), model)
         window = self.windows.get(model)
-        if not window or self.is_swap():
+        if not window or self.is_swap() or getattr(self, "_plain", False):
             return ""
 
         def fine(have) -> bool:
@@ -194,6 +194,14 @@ class Loader:
                                      "was": [w for _, w in have], "at": time.strftime("%Y-%m-%d %H:%M:%S")}), flush=True)
                 return what
         except (OSError, ValueError, http.client.HTTPException) as e:
+            if "/api/v1/models: 404" in str(e):
+                # Neither LM Studio nor llama-swap (plain llama.cpp: 12 Dec, a clean install logged model_load_failed on
+                # every request): it serves the model it was started with and has nothing to load. Said once, as
+                # `scripts/logos-agent up` says it (agent_runtime), then left alone.
+                self._plain = True
+                self.log(json.dumps({"event": "model_server_plain", "note": "not LM Studio or llama-swap: nothing is "
+                                     "loaded from here; it serves the model it was started with"}), flush=True)
+                return ""
             self.log(json.dumps({"event": "model_load_failed", "model": model, "error": str(e)[:200]}), flush=True)
             return "failed"
 

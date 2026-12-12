@@ -919,6 +919,33 @@ def test_other_models_and_a_refused_load_leave_things_as_they_were():
         srv.shutdown()
 
 
+def test_plain_llama_cpp_is_said_once_not_logged_as_a_failure_on_every_request():
+    """12 Dec (a clean install against plain llama.cpp): every request logged model_load_failed … /api/v1/models: 404.
+    A server that is neither LM Studio nor llama-swap has nothing to load: one note, then nothing is asked."""
+    from http.server import BaseHTTPRequestHandler
+
+    class Plain(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.server.asked.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+            self.wfile.write(b"File Not Found")
+
+        def log_message(self, *a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Plain)
+    srv.daemon_threads, srv.asked = True, []
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        logs = []
+        ld = loader_for(srv, logs)
+        assert [ld.ensure(QWEN, alone=True) for _ in range(3)] == ["", "", ""]
+        assert len(logs) == 1 and "model_server_plain" in logs[0] and "model_load_failed" not in logs[0]
+        assert srv.asked == ["/running", "/api/v1/models"]                           # asked once, then left alone
+    finally:
+        srv.shutdown()
+
+
 def test_the_windows_come_from_the_agents():
     from gateway import model_gateway
     agents = {"gary": {"model": {"provider": "lmstudio", "default": QWEN, "context_length": 65536, "load_context_length": WIN}},
