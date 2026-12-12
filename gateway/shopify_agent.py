@@ -176,6 +176,37 @@ def hand_off_ok(url: Any, shop_domain: str, variant_num: str = "", seller_url: s
     return bool(re.match(r"^/buy/", path)) and bool(variant_num) and variant_num in path
 
 
+def variant_label(title: Any, variant: Any) -> str:
+    """The variant's name to show beside the product's: nothing when it is empty, "Default Title", or the same as (or
+    inside) the product's own name, compared without case or edge spaces."""
+    v = " ".join(str(variant or "").split())
+    t = " ".join(str(title or "").split())
+    if not v or v.lower() == "default title" or v.lower() in t.lower():
+        return ""
+    return v
+
+
+def policy_url_ok(url: Any, shop_domain: str, seller_url: str = "", seller_id: str = "") -> bool:
+    """A policy address: on the shop's own domain or seller.url host (:func:`shop_url_ok`), or Shopify's policy host with
+    this seller's own shop number as the first part of the path."""
+    if shop_url_ok(url, shop_domain, seller_url):
+        return True
+    p = _parts(url)
+    num = re.search(r"(\d+)$", str(seller_id or ""))
+    m = POLICY_PATH.match(p[0].path) if p else None
+    return bool(p and m and num and p[1] == POLICY_HOST and m.group(1) == num.group(1) and not p[0].query and not p[0].fragment)
+
+
+def seller_policies(seller: Any, shop_domain: str, seller_url: str = "") -> Dict[str, str]:
+    """{type: address} for the policy links of a seller that pass :func:`policy_url_ok` (pure). Memory only."""
+    out: Dict[str, str] = {}
+    for link in (seller.get("links") if isinstance(seller, dict) else None) or []:
+        kind = link.get("type") if isinstance(link, dict) else None
+        if kind in POLICY_TYPES and kind not in out and policy_url_ok(link.get("url"), shop_domain, seller_url, str(seller.get("id") or "")):
+            out[kind] = str(link["url"])
+    return out
+
+
 def money(minor: Any, currency: str) -> str:
     try:
         n = int(minor)
@@ -210,6 +241,11 @@ MAX_MEDIA = 6
 MAX_OPTIONS = 3
 MAX_VALUES = 30
 PRODUCT_ID = re.compile(r"^gid://shopify/p/[A-Za-z0-9]+$")
+#: The seller's own policy pages a person may open from the sheet (13 Dec). Live data has no shop rating: the seller object
+#: is only id, name, url, domain and links[{type, url}].
+POLICY_TYPES = ("refund_policy", "shipping_policy", "terms_of_service")
+POLICY_HOST = "checkout.shopify.com"                      # where Shopify serves a shop's policies: /<shop number>/policies/<id>.html
+POLICY_PATH = re.compile(r"^/(\d{1,20})/policies/[A-Za-z0-9_.-]{1,60}$")
 # Controls (but not newline) and the invisible direction marks that can make text read backwards.
 _JUNK = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
@@ -374,7 +410,8 @@ def _variant_offer(prod: Dict[str, Any], var: Any, cur: str, facts: Optional[Dic
     first = next((str(m.get("url")) for m in var.get("media") or [] if isinstance(m, dict) and m.get("url")), "")
     pid = str(prod.get("id") or "")
     offer: Dict[str, Any] = {
-        "title": _text(prod.get("title"), 120), "variant_title": _text(var.get("title"), 80),
+        "title": _text(prod.get("title"), 120), "variant_title": variant_label(_text(prod.get("title"), 120), _text(var.get("title"), 80)),
+        "policies": seller_policies(seller, domain, seller_url),
         "variant_id": vid, "variant_num": num.group(1), "shop_name": _text(seller.get("name"), 60) or domain,
         "shop_domain": domain, "seller_url": seller_url if _parts(seller_url) else "",
         "price_minor": minor, "currency": cur, "list_minor": list_minor, "delivery_minor": None, "delivery_by": "",

@@ -603,3 +603,55 @@ def test_rest_detail_choose_checkout_and_img(rest):
     for bad in ("/img/9?w=480", "/img/0?w=500", "/img/0?w=x", "/img/00000?w=480"):
         assert call(f"/offer/{oid}{bad}", raw=True)[0] == 404
     assert call(f"/offer/{oid}/img/0", token="tg", raw=True)[0] == 401
+
+
+# ── 13 Dec: the variant's name, and the shop's policy pages ───────────────────────────────────────────────────
+POLICIES = {"refund_policy": "https://checkout.shopify.com/60588163242/policies/1.html",
+            "shipping_policy": f"https://{SHOP}/policies/shipping"}
+
+
+@pytest.mark.parametrize("variant, name", [("Example Kettle 0", "Example Kettle 0"), ("example kettle 0 ", "Example Kettle 0"),
+                                           ("Default Title", "Example Kettle 0"), ("", "Example Kettle 0"),
+                                           ("Steel", "Example Kettle 0 (Steel)")])
+def test_find_product_names_the_variant_only_when_it_adds_something(variant, name):
+    s = make([offer(variant_title=variant)])
+    assert s.find_product("gary", {"query": "kettle"})["options"][0]["name"] == name
+
+
+def test_detail_names_the_policies_but_never_their_addresses():
+    s, oid = make_rich(policies=dict(POLICIES))
+    looked(s)
+    d = s.detail(oid)
+    assert d["policies"] == ["refund_policy", "shipping_policy"] and "http" not in json.dumps(d)
+    assert "http" not in json.dumps(s.offer(oid)) and "policies" not in s.offer(oid)
+
+
+def test_get_product_policies_replace_the_offers_when_the_variant_fits():
+    s, oid = make_rich()
+    looked(s, [variant_of("Matte Black", 5, policies={"refund_policy": POLICIES["refund_policy"]})])
+    assert s.detail(oid)["policies"] == ["refund_policy"]
+    s2, oid2 = make_rich(policies=POLICIES)
+    looked(s2, [variant_of("Matte Black", 5, shop_domain="other.myshopify.com", policies={"terms_of_service": "https://x.example/t"})])
+    assert s2.detail(oid2)["policies"] == ["refund_policy", "shipping_policy"]
+
+
+def test_checkout_for_a_policy_gives_that_page_unchanged_and_asks_nothing():
+    s, oid = make_rich(policies=POLICIES)
+    assert s.checkout_for(oid, None, "policy:refund_policy") == POLICIES["refund_policy"]
+    assert s.checkout_for(oid, "4242", "policy:shipping_policy") == POLICIES["shipping_policy"]
+    for bad in ("policy:terms_of_service", "policy:", "policy:../x"):
+        with pytest.raises(KeyError):
+            s.checkout_for(oid, None, bad)
+    assert not [c for c in s.shop.calls if c[0] in ("checkout", "get_product")]
+    with pytest.raises(KeyError):
+        s.checkout_for("of_" + "1" * 24, None, "policy:refund_policy")
+
+
+def test_rest_policy_goes_through_checkout_with_a_policy_key_only(rest):
+    s, call = rest
+    oid = one(s)
+    s.offers[oid]["policies"] = POLICIES
+    assert call(f"/offer/{oid}/checkout", post={"to": "policy:refund_policy"}) == (200, {"url": POLICIES["refund_policy"]})
+    assert call(f"/offer/{oid}/checkout", post={"to": "policy:terms_of_service"})[0] == 404
+    for bad in ({"to": "policy:"}, {"to": "policy:Refund"}, {"to": "policy:a/b"}, {"to": 5}, {"to": "elsewhere"}):
+        assert call(f"/offer/{oid}/checkout", post=bad)[0] == 400

@@ -436,3 +436,50 @@ def test_the_two_new_columns_are_added_to_an_old_file(tmp_path):
     s.opened("of_x", "alex", "77", "page")
     assert (s.get("of_x")["opened_variant"], s.get("of_x")["opened_kind"]) == ("77", "page")
     assert "opened_variant" in shop_offers.COLUMNS and "opened_kind" in shop_offers.COLUMNS
+
+
+# ── 13 Dec: choices words, the variant's name, policy buttons ─────────────────────────────────────────────────
+@pytest.mark.parametrize("name, want", [("Ring size", "13 sizes"), ("SIZE", "13 sizes"), ("Size (UK)", "13 sizes"),
+                                        ("Colour", "13 colours"), ("Color", "13 colours"), ("Metal colour", "13 colours"),
+                                        ("Material", "13 materials"), ("Frame material", "13 materials"),
+                                        ("Pattern", "13 choices"), ("", "13 choices")])
+def test_choices_words_follow_the_option_name(name, want):
+    assert shop_api._choices_text([{"name": name, "count": 13}]) == want
+
+
+def test_the_card_shows_a_variant_only_when_it_adds_something():
+    for variant, want in (("Large Smoky Topaz Ring", ""), ("large smoky topaz ring ", ""), ("Default Title", ""), ("", ""), ("Size 13", "Size 13")):
+        c = shop_api.card(offer(title="Large Smoky Topaz Ring", variant_title=variant), "")
+        assert c["variant"] == want and c["name"] == "Large Smoky Topaz Ring"
+
+
+def test_detail_passes_only_known_policy_names(tmp_path):
+    reader = Reader()
+    reader.detail_body = {**DETAIL, "policies": ["refund_policy", "privacy_policy", "shipping_policy"]}
+
+    async def step(c, app):
+        return await (await c.get(f"/api/v2/shop/offers/{OID}/detail")).json()
+    (body,), _ = run(tmp_path, [step], reader=reader)
+    assert body["policies"] == ["refund_policy", "shipping_policy"] and "http" not in json.dumps(body)
+
+
+def test_open_a_policy_forwards_the_key_and_does_not_count_as_opening_the_shop(tmp_path):
+    async def step(c, app):
+        r = await c.post(f"/api/v2/shop/offers/{OID}/open", json={"to": "policy:refund_policy"})
+        return r.status, await r.json()
+    (res,), reader = run(tmp_path, [step])
+    assert res == (200, {"url": URL}) and reader.bodies == [{"to": "policy:refund_policy"}]
+    row = shop_offers.Offers(tmp_path / "s.db").get(OID)
+    assert row["opened_by"] is None and row["opened_kind"] is None
+
+
+def test_open_a_policy_is_not_held_back_and_bad_keys_are_400(tmp_path):
+    shop_offers.CHECKS.append(lambda o, who: "Over budget.")
+
+    async def step(c, app):
+        ok = (await c.post(f"/api/v2/shop/offers/{OID}/open", json={"to": "policy:shipping_policy"})).status
+        bad = [(await c.post(f"/api/v2/shop/offers/{OID}/open", json={"to": t})).status
+               for t in ("policy:", "policy:privacy_policy", "policy:../x", "policy:refund_policy ", "Policy:refund_policy")]
+        return ok, bad
+    ((ok, bad),), reader = run(tmp_path, [step])
+    assert ok == 200 and bad == [400] * 5 and reader.bodies == [{"to": "policy:shipping_policy"}]

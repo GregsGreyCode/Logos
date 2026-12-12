@@ -619,7 +619,7 @@ function shopSet(box, src, alt) {
 export function shopImage(src, alt, cls, size) {
   const img = h('img', { alt: '', decoding: 'async', width: size || null, height: size || null });
   const box = h('div', { class: `${cls} shop-pic`, 'aria-hidden': 'true' }, img);
-  shopSet(box, src, alt);
+  if (src) shopSet(box, src, alt);
   box.swap = (s, a) => shopSet(box, s, a);
   return box;
 }
@@ -639,7 +639,7 @@ function cardFor(id) {
 const imgUrl = (id, n, w) => `/api/v2/shop/offers/${id}/img/${n}?w=${w}`;
 function offerFill(box, id, o) {
   if (o.expired) return box.replaceChildren(offerLine('md-offer-line', 'This offer has expired. Ask again.'));
-  const kids = [h('div', { class: 'md-offer-name' }, o.name + (o.variant ? ` · ${o.variant}` : ''))];
+  const kids = [h('div', { class: 'md-offer-name' }, o.name + (o.variant && !o.name.toLowerCase().includes(o.variant.trim().toLowerCase()) ? ` · ${o.variant}` : ''))];
   const price = o.stale && o.checked ? `${o.price} at ${o.checked}` : o.price;
   kids.push(h('div', { class: 'md-offer-price' }, price, o.list_price ? [' ', h('s', {}, o.list_price)] : null, ` · ${o.shop}`));
   kids.push(offerLine('md-offer-ship', o.delivery));
@@ -648,7 +648,7 @@ function offerFill(box, id, o) {
   if (o.warning) kids.push(offerLine('md-offer-warn', o.warning));
   if (!o.available) kids.push(offerLine('md-offer-gone', 'Sold out now'));
   else if (o.held) kids.push(offerLine('md-offer-held', o.held));
-  const open = () => offerSheet(id);        // a tap here is not a tap on the message (that opens its actions)
+  const open = () => offerSheet(id, offersOf(box, id));        // a tap here is not a tap on the message (that opens its actions)
   const main = h('div', { class: `md-offer-main${o.thumb ? '' : ' nopic'}`, role: 'button', tabindex: '0', 'aria-haspopup': 'dialog',
     onclick: (e) => { e.stopPropagation(); open(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } } },
     o.thumb ? shopImage(imgUrl(id, o.image || 0, 160), '', 'md-offer-pic', 64) : null,
@@ -679,27 +679,205 @@ async function offerOpen(e, a, id, body = null, say = null) {
   } finally { delete a.dataset.busy; }
 }
 
+function offersOf(box, id) {
+  const root = box.closest('.msg') || box.parentElement;
+  const ids = [...new Set([...(root ? root.querySelectorAll('.md-offer[data-offer]') : [])].filter((b) => b.querySelector('.md-offer-main')).map((b) => b.dataset.offer))];
+  return ids.includes(id) ? ids : [id];
+}
+const smooth = () => (stillMotion() ? 'auto' : 'smooth');
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+// Pictures not yet near the screen are not fetched (13 Dec): each slide loads when it is within one slide of the view.
+function lazyStrip(strip, items) {
+  const load = (it) => { if (!it.on) { it.on = true; it.pic.swap(it.src, it.alt); } };
+  if (!('IntersectionObserver' in window)) return items.forEach(load);
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) load(items[+e.target.dataset.n]); }),
+    { root: strip, rootMargin: '0px 50% 0px 50%' });
+  items.forEach((it) => io.observe(it.slide));
+}
+// Which page a snapped strip is on, kept up to date as it scrolls.
+function pager(strip, n, onPage) {
+  let raf = 0, cur = 0;
+  const at = () => clamp(Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth)), 0, n - 1);
+  strip.addEventListener('scroll', () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => { const i = at(); if (i !== cur) { cur = i; onPage(i); } });
+  }, { passive: true });
+  return { page: () => cur, go: (i) => { i = clamp(i, 0, n - 1); strip.scrollTo({ left: i * strip.clientWidth, behavior: smooth() }); } };
+}
+// The sheet's pictures: one per view, swiped (CSS scroll-snap), "2 / 5" and arrows on a desktop. A tap opens the viewer.
+function gallery(imgs, big, open, onPage) {
+  const n = imgs.length;
+  const strip = h('div', { class: 'shop-strip', role: 'group', 'aria-roledescription': 'carousel', 'aria-label': 'Pictures', tabindex: n > 1 ? '0' : null });
+  const items = imgs.map((im, i) => {
+    const pic = shopImage(null, '', 'shop-slide-pic', null);
+    const slide = h('button', { type: 'button', class: 'shop-slide', 'data-n': i, 'aria-label': `Picture ${i + 1} of ${n}${im.alt ? `: ${im.alt}` : ''}. Open full screen`,
+      onclick: () => open(i) }, pic);
+    return { slide, pic, src: `${im.src}?w=${big}`, alt: im.alt || '' };
+  });
+  strip.append(...items.map((x) => x.slide));
+  const count = h('div', { class: 'shop-count', 'aria-hidden': 'true' }, `1 / ${n}`);
+  const prev = h('button', { type: 'button', class: 'shop-arrow prev', 'aria-label': 'Previous picture', disabled: '', onclick: () => pg.go(pg.page() - 1) }, '‹');
+  const next = h('button', { type: 'button', class: 'shop-arrow next', 'aria-label': 'Next picture', onclick: () => pg.go(pg.page() + 1) }, '›');
+  const pg = pager(strip, n, (i) => {
+    count.textContent = `${i + 1} / ${n}`;
+    prev.disabled = i === 0; next.disabled = i === n - 1;
+    onPage(i);
+  });
+  strip.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); pg.go(pg.page() + (e.key === 'ArrowLeft' ? -1 : 1)); }
+  });
+  lazyStrip(strip, items);
+  const root = h('div', { class: 'shop-gallery' }, strip, ...(n > 1 ? [count, prev, next] : []));
+  root.go = pg.go;
+  return root;
+}
+// The full-screen viewer (13 Dec): over everything, dark, swipe between pictures; pinch or double-tap (a click with a mouse)
+// zooms, a zoomed picture is dragged about; ✕, Escape, Back (dialog() watches it) or a swipe down closes it.
+function photoViewer(imgs, start) {
+  const n = imgs.length;
+  let cur = clamp(start, 0, n - 1);
+  const zoom = { s: 1, x: 0, y: 0 };
+  const strip = h('div', { class: 'shop-vstrip' });
+  const items = imgs.map((im, i) => {
+    const pic = shopImage(null, '', 'shop-vpic', null);
+    return { slide: h('div', { class: 'shop-vslide', 'data-n': i }, pic), pic, src: `${im.src}?w=960`, alt: im.alt || `Picture ${i + 1}` };
+  });
+  strip.append(...items.map((x) => x.slide));
+  const count = h('div', { class: 'shop-vcount', role: 'status' }, `${cur + 1} / ${n}`);
+  const apply = () => {
+    const W = strip.clientWidth, H = strip.clientHeight;
+    zoom.x = clamp(zoom.x, -(zoom.s - 1) * W / 2, (zoom.s - 1) * W / 2);
+    zoom.y = clamp(zoom.y, -(zoom.s - 1) * H / 2, (zoom.s - 1) * H / 2);
+    items[cur].pic.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+    strip.classList.toggle('zoomed', zoom.s > 1);
+  };
+  const reset = () => { zoom.s = 1; zoom.x = zoom.y = 0; items.forEach((it) => { it.pic.style.transform = ''; }); strip.classList.remove('zoomed'); };
+  const zoomAt = (s, px, py) => {                      // px, py: the point to keep still, from the middle of the stage
+    s = clamp(s, 1, 4);
+    const k = s / zoom.s;
+    zoom.x = px - (px - zoom.x) * k; zoom.y = py - (py - zoom.y) * k; zoom.s = s;
+    if (s === 1) zoom.x = zoom.y = 0;
+    apply();
+  };
+  const centre = (x, y) => { const r = strip.getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
+  const toggle = (x, y) => { const [px, py] = centre(x, y); zoomAt(zoom.s > 1 ? 1 : 2.5, px, py); };
+  const pg = pager(strip, n, (i) => { reset(); cur = i; count.textContent = `${i + 1} / ${n}`; prev.disabled = i === 0; next.disabled = i === n - 1; });
+  const prev = h('button', { type: 'button', class: 'shop-varrow prev', 'aria-label': 'Previous picture', onclick: () => pg.go(cur - 1) }, '‹');
+  const next = h('button', { type: 'button', class: 'shop-varrow next', 'aria-label': 'Next picture', onclick: () => pg.go(cur + 1) }, '›');
+  prev.disabled = cur === 0; next.disabled = cur === n - 1;
+  const ptrs = new Map();
+  let pinch = null, moved = false, tap = { at: 0, x: 0, y: 0 };
+  const dist = ([a, b]) => Math.hypot(a.x - b.x, a.y - b.y);
+  strip.addEventListener('pointerdown', (e) => {
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) moved = false;
+    if (ptrs.size === 2) pinch = { d: dist([...ptrs.values()]) || 1, s: zoom.s };
+  });
+  strip.addEventListener('pointermove', (e) => {
+    const p = ptrs.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pinch && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const [px, py] = centre((a.x + b.x) / 2, (a.y + b.y) / 2);
+      moved = true;
+      zoomAt(pinch.s * dist([a, b]) / pinch.d, px, py);
+    } else if (zoom.s > 1 && ptrs.size === 1 && (e.pointerType !== 'mouse' || e.buttons)) {
+      if (Math.abs(dx) + Math.abs(dy) > 0 && (moved || Math.hypot(dx, dy) > 1)) moved = true;
+      zoom.x += dx; zoom.y += dy; apply();
+    }
+  });
+  const up = (e) => {
+    if (!ptrs.delete(e.pointerId)) return;
+    if (pinch && ptrs.size < 2) { pinch = null; if (zoom.s < 1.05) zoomAt(1, 0, 0); }
+    if (e.type !== 'pointerup' || moved || ptrs.size) return;
+    if (e.pointerType === 'mouse') { toggle(e.clientX, e.clientY); return; }          // a desktop: one click zooms
+    const now = Date.now();
+    if (now - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 40) { tap.at = 0; toggle(e.clientX, e.clientY); } else tap = { at: now, x: e.clientX, y: e.clientY };
+  };
+  strip.addEventListener('pointerup', up); strip.addEventListener('pointercancel', up);
+  // A swipe down closes the viewer (dialog() does that on a phone); sideways, two fingers or a zoomed picture are the viewer's own.
+  let axis = null, from = null;
+  const own = (e) => e.touches.length > 1 || zoom.s > 1 || axis === 'x';
+  strip.addEventListener('touchstart', (e) => { axis = null; from = e.touches[0]; if (own(e)) e.stopPropagation(); }, { passive: true });
+  strip.addEventListener('touchmove', (e) => {
+    if (!axis && from) {
+      const dx = e.touches[0].clientX - from.clientX, dy = e.touches[0].clientY - from.clientY;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > 8) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    }
+    if (own(e)) { e.stopPropagation(); if (zoom.s > 1 || e.touches.length > 1) e.preventDefault(); }
+  }, { passive: false });
+  strip.addEventListener('touchend', (e) => { if (zoom.s > 1 || axis === 'x') e.stopPropagation(); }, { passive: true });
+  const d = dialog({ label: 'Pictures', cls: 'shop-viewer', onClose: () => document.removeEventListener('keydown', onKey, true) },
+    strip, count, h('button', { type: 'button', class: 'shop-vclose', 'aria-label': 'Close', onclick: () => d.close() }, '✕'),
+    ...(n > 1 ? [prev, next] : []));
+  d.layer.classList.add('shop-viewer-layer');
+  function onKey(e) {
+    if (openDialogs[openDialogs.length - 1] !== d) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); pg.go(cur + (e.key === 'ArrowLeft' ? -1 : 1)); }
+  }
+  document.addEventListener('keydown', onKey, true);
+  strip.scrollLeft = cur * strip.clientWidth;
+  lazyStrip(strip, items);
+  return d;
+}
+
 // The sheet (13 Dec): pictures, choices and the shop's own words, and Buy only here. Everything from the shop goes in as
 // text. A choice asks the reader for that variant (POST choose); Buy and See it name the variant they were shown.
+// ``ids``: the offers of the same message in card order: "‹ 2 of 3 ›" and a sideways swipe on the info move between them.
 let sheetOpen = null;
+const POLICY_WORDS = { refund_policy: 'Returns policy', shipping_policy: 'Shipping policy', terms_of_service: 'Terms of sale' };
 function stars(r) {
   if (!r) return '';
   if (typeof r === 'string') return r;
   return r.value ? `${r.value} ★${r.count ? ` (${r.count})` : ''}` : '';
 }
-export function offerSheet(id) {
+export function offerSheet(id, ids = [id]) {
   if (sheetOpen) return;
-  const body = h('div', { class: 'shop-sheet' }, offerLine('md-offer-line', 'Loading…'));
-  const close = sheet({ title: 'Details', body, onClose: () => { sheetOpen = null; } });
+  let at = Math.max(0, ids.indexOf(id)), ticket = 0;
+  const body = h('div', { class: 'shop-sheet' });
+  const step = (by) => { if (ids[at + by]) { at += by; load(); } };
+  const count = h('span', { class: 'shop-nav-count', role: 'status' });
+  const prev = h('button', { type: 'button', class: 'shop-nav-btn', 'aria-label': 'Previous offer', onclick: () => step(-1) }, '‹');
+  const next = h('button', { type: 'button', class: 'shop-nav-btn', 'aria-label': 'Next offer', onclick: () => step(1) }, '›');
+  const nav = ids.length > 1 ? h('div', { class: 'shop-nav' }, prev, count, next) : null;
+  const close = sheet({ title: 'Details', body, extra: nav, onClose: () => { sheetOpen = null; ticket++; } });
   sheetOpen = close;
-  getJSON(`/api/v2/shop/offers/${id}/detail`).then((d) => {
-    if (d.expired) return body.replaceChildren(offerLine('md-offer-line', 'This offer has expired. Ask again.'));
-    fillSheet(body, id, d);
-  }).catch((e) => body.replaceChildren(offerLine('md-offer-line', e && e.status === 404 ? 'This offer has expired. Ask again.' : 'Could not load this offer.')));
+  function load() {
+    const me = ++ticket, cur = ids[at];
+    body.replaceChildren(offerLine('md-offer-line', 'Loading…'));
+    delete body.dataset.busy;
+    body.parentElement.scrollTop = 0;
+    close.setTitle('Details');
+    count.textContent = `${at + 1} of ${ids.length}`;
+    prev.disabled = at === 0; next.disabled = at === ids.length - 1;
+    getJSON(`/api/v2/shop/offers/${cur}/detail`).then((d) => {
+      if (me !== ticket) return;
+      if (d.expired) return body.replaceChildren(offerLine('md-offer-line', 'This offer has expired. Ask again.'));
+      close.setTitle(d.name || 'Details');
+      fillSheet(body, cur, d);
+    }).catch((e) => { if (me === ticket) body.replaceChildren(offerLine('md-offer-line', e && e.status === 404 ? 'This offer has expired. Ask again.' : 'Could not load this offer.')); });
+  }
+  if (nav) {                                           // a sideways swipe on the info (not on the pictures) moves to the next offer
+    let t0 = null;
+    body.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      t0 = e.touches.length === 1 && !e.target.closest('.shop-gallery, .shop-thumbs') ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+    }, { passive: true });
+    body.addEventListener('touchend', (e) => {
+      const from = t0; t0 = null;
+      const t = e.changedTouches[0];
+      if (!from || !t) return;
+      const dx = t.clientX - from.x, dy = t.clientY - from.y;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > 1.7 * Math.abs(dy) && Date.now() - from.at < 900) step(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  }
+  load();
 }
 function fillSheet(body, id, d) {
-  const imgs = d.images || [];
-  const big = window.devicePixelRatio > 1 && window.innerWidth > 870 ? 960 : 480;
+  const imgs = (d.images || []).slice(0, 6);
+  const big = window.devicePixelRatio > 1 ? 960 : 480;
   let v = d.variant || {};
   const sel = new Map();                                  // option name -> chosen label
   const opts = d.options || [];
@@ -711,19 +889,16 @@ function fillSheet(body, id, d) {
   }
   const msg = h('div', { class: 'shop-msg', role: 'status' });
   const say = (t) => { msg.textContent = t || ''; };
-  const main = imgs.length ? shopImage(`${imgs[0].src}?w=${big}`, imgs[0].alt, 'shop-main', null) : null;
   const thumbs = [];
-  const show = (n) => {
-    if (!main || !imgs[n]) return;
-    main.swap(`${imgs[n].src}?w=${big}`, imgs[n].alt);
-    thumbs.forEach((t, i) => t.setAttribute('aria-pressed', i === n ? 'true' : 'false'));
-  };
-  if (imgs.length > 1) imgs.slice(0, 6).forEach((im, n) => {
-    const t = h('button', { type: 'button', class: 'shop-thumb', 'aria-label': `Picture ${n + 1} of ${Math.min(imgs.length, 6)}`, 'aria-pressed': n === 0 ? 'true' : 'false',
+  const mark = (n) => thumbs.forEach((t, i) => t.setAttribute('aria-pressed', i === n ? 'true' : 'false'));
+  const main = imgs.length ? gallery(imgs, big, (i) => photoViewer(imgs, i), mark) : null;
+  const show = (n) => { if (main && imgs[n]) main.go(n); };
+  if (imgs.length > 1) imgs.forEach((im, n) => {
+    const t = h('button', { type: 'button', class: 'shop-thumb', 'aria-label': `Picture ${n + 1} of ${imgs.length}`, 'aria-pressed': n === 0 ? 'true' : 'false',
       onclick: () => show(n) }, shopImage(`${im.src}?w=160`, '', 'shop-thumb-pic', 48));
     thumbs.push(t);
   });
-  const head = h('div', { class: 'shop-head' }, h('div', { class: 'md-offer-name' }, d.name), d.rating ? offerLine('md-offer-meta', stars(d.rating)) : null);
+  const head = d.rating ? h('div', { class: 'shop-head' }, offerLine('md-offer-meta', stars(d.rating))) : null;
   const facts = h('div', { class: 'shop-facts' });
   const buy = h('button', { type: 'button', class: 'btn shop-buy' });
   const see = h('button', { type: 'button', class: 'btn quiet shop-see' });
@@ -783,8 +958,14 @@ function fillSheet(body, id, d) {
   if ((d.features || []).length) shopWords.append(h('ul', { class: 'shop-features' }, ...d.features.slice(0, 5).map((f) => h('li', {}, f))));
   for (const para of String(d.description || '').split(/\n\s*\n/)) if (para.trim()) shopWords.append(h('p', {}, para.trim()));
   drawFacts();
+  const policies = (d.policies || []).filter((k) => POLICY_WORDS[k]).map((k) => {
+    const b = h('button', { type: 'button', class: 'btn quiet shop-policy' }, `${POLICY_WORDS[k]} ↗`);
+    b.addEventListener('click', (e) => offerOpen(e, b, id, { to: `policy:${k}` }, say));
+    return b;
+  });
   body.replaceChildren(...[main, thumbs.length ? h('div', { class: 'shop-thumbs' }, ...thumbs) : null, head, facts, ...groups,
     ...(d.warnings || []).slice(0, 3).map((w) => offerLine('md-offer-warn', w)), shopWords,
+    policies.length ? h('div', { class: 'shop-policies' }, ...policies) : null,
     offerLine('md-offer-note', "You check and pay on the shop's page."), h('div', { class: 'shop-actions' }, msg, buy, see)].filter(Boolean));
 }
 function offerCard(id) {
@@ -1022,11 +1203,15 @@ export function leaveSubpage() {
 
 // A list to pick from (the voice picker): the dialog above, with its title and ✕ on top and `body`
 // scrolling under them (28 Nov). Returns close().
-export function sheet({ title, body, onClose = null }) {
+export function sheet({ title, body, onClose = null, extra = null }) {
+  const h2 = h('h2', {}, title);
+  const head = h('div', { class: 'pick-head' }, h2,
+    h('button', { type: 'button', class: 'icon-btn pick-close', 'aria-label': 'Close', onclick: () => d.close() }, '✕'));
+  // ``extra``: a row under the title (the shop sheet's "‹ 1 of 3 ›"); the returned close() has setTitle(text).
   const d = dialog({ label: title, cls: 'pick-panel', onClose },
-    h('div', { class: 'pick-head' }, h('h2', {}, title),
-      h('button', { type: 'button', class: 'icon-btn pick-close', 'aria-label': 'Close', onclick: () => d.close() }, '✕')),
+    ...(extra ? [head, extra] : [head]),
     h('div', { class: 'pick-body' }, ...[body].flat()));
+  d.close.setTitle = (t) => { h2.textContent = t; h2.title = t; };
   return d.close;
 }
 

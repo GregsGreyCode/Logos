@@ -943,7 +943,8 @@ class Service:
                 oid = "of_" + secrets.token_hex(12)
                 self.offers[oid] = {**o, "agent": agent, "made_at": now, "looked_at": now,
                                     "variants": {o["variant_num"]: {k: o.get(k) for k in VARIANT_KEYS}}}
-                name = o["title"] + (f" ({o['variant_title']})" if o["variant_title"] and o["variant_title"] != "Default Title" else "")
+                shown = mod.variant_label(o["title"], o["variant_title"])
+                name = o["title"] + (f" ({shown})" if shown else "")
                 if o["delivery_minor"] is None:
                     delivery = "shown at checkout"
                 else:
@@ -1085,7 +1086,10 @@ class Service:
                     for v in got.get("variants") or []:
                         if self._variant_fits(o, v):
                             self._store_variant(o, v)
+                            if v.get("policies"):
+                                o["policies"] = dict(v["policies"])
             return {"name": o["title"], "shop": o["shop_name"],
+                    "policies": [k for k in mod.POLICY_TYPES if (o.get("policies") or {}).get(k)],
                     "images": [{"n": i, "alt": m.get("alt", "")} for i, m in enumerate(o.get("media") or [])],
                     "description": o.get("description") or "", "features": list(o.get("features") or []),
                     "rating": o.get("rating"), "options": [dict(x) for x in o.get("options") or []],
@@ -1151,6 +1155,11 @@ class Service:
             o = self.offers.get(oid) if OFFER_ID.match(str(oid)) else None
             if o is None or now - o["made_at"] > OFFER_TTL:
                 raise KeyError(oid)
+            if to.startswith("policy:"):                     # the shop's own policy page (13 Dec); no Buy, no variant
+                got = (o.get("policies") or {}).get(to[7:])
+                if not got:
+                    raise KeyError(to)
+                return got
             v = self._pick(o, variant)
             if to == "page":
                 return v["product_url"]
@@ -3007,7 +3016,8 @@ def make_weather_handler(svc: Service):
                 if body is not None and not isinstance(body, dict):
                     raise ValueError("body")
                 variant, to = (body or {}).get("variant"), (body or {}).get("to", "checkout")
-                if (variant is not None and not (isinstance(variant, str) and re.fullmatch(r"\d{1,20}", variant))) or to not in ("checkout", "page"):
+                if (variant is not None and not (isinstance(variant, str) and re.fullmatch(r"\d{1,20}", variant))) or not isinstance(to, str) \
+                        or not (to in ("checkout", "page") or re.fullmatch(r"policy:[a-z_]{1,30}", to)):
                     raise ValueError("body")
             except ValueError:
                 return self._send(400, {"error": "bad request"})

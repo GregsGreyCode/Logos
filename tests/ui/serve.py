@@ -1601,7 +1601,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/shopify': return self.send(200, json.dumps({k: v for k, v in SHOPIFY.items() if k not in ('posts', 'next', 'test')}).encode(), 'application/json')
         if p == '/__shop_open': return self.send(200, json.dumps(SHOP_OPEN[-1] if SHOP_OPEN else {}).encode(), 'application/json')
         if p.startswith('/api/v2/shop/offers/'):      # 12 Dec (gateway/shop_api.py): the Buy card's record of an offer
-            m = re.fullmatch(r'/api/v2/shop/offers/(of_([a-f])\2{23})(/detail|/img/(\d))?', p)
+            m = re.fullmatch(r'/api/v2/shop/offers/(of_([a-f2-3])\2{23})(/detail|/img/(\d))?', p)
             if not m: return self.send(404, b'{"error":"not_found"}', 'application/json')
             oid, kind = m.group(1), m.group(2)
             base = {'name': 'Example Kettle 1.7 l', 'variant': '', 'shop': 'Example Goods', 'price': '£24.99', 'price_minor': 2499, 'currency': 'GBP',
@@ -1609,9 +1609,12 @@ class H(http.server.BaseHTTPRequestHandler):
                     'link': 'checkout', 'held': '', 'buy': True, 'thumb': True, 'image': 0, 'rating': '4.8 ★ (40)', 'list_price': '£29.99',
                     'choices': '2 colours', 'running_low': False}
             fakes = {'a': base, 'b': {**base, 'available': False, 'buy': False}, 'c': {**base, 'held': 'Over this month’s budget.', 'buy': False},
-                     'd': {**base, 'stale': True, 'warning': 'Ships in 3 weeks'}, 'e': {**base, 'link': 'shop_page', 'delivery': 'Delivery shown at checkout',
+                     'd': {**base, 'stale': True, 'warning': 'Ships in 3 weeks'}, 'e': {**base, 'name': 'Example Kettle 1.7 l Stainless Steel Cordless Rapid Boil Jug with Temperature Control and Keep Warm Function - Brushed Silver - Large', 'link': 'shop_page', 'delivery': 'Delivery shown at checkout',
                      'variant': 'Steel, extra long name to see how a long line wraps on a phone', 'thumb': False, 'rating': '', 'list_price': '', 'choices': ''},
-                     'f': {'expired': True}}
+                     'f': {'expired': True},
+                     # 13 Dec: two more cards for next/previous in one message; the variant is the name again (as the shop sends it), sizes
+                     '2': {**base, 'name': 'Example Teapot 0.9 l', 'variant': 'example teapot 0.9 L', 'price': '£18.00', 'list_price': '', 'choices': '13 sizes', 'rating': ''},
+                     '3': {**base, 'name': 'Example Mug Set of 4', 'price': '£12.50', 'list_price': '', 'choices': '', 'rating': '4.2 ★ (9)'}}
             if m.group(3) is None: return self.send(200, json.dumps(fakes[kind]).encode(), 'application/json')
             if kind == 'f': return self.send(404, b'{"error":"not_found"}', 'application/json')
             if m.group(3) == '/detail':
@@ -1620,7 +1623,8 @@ class H(http.server.BaseHTTPRequestHandler):
                        'delivery': c['delivery'], 'image': 0, 'buy': c['buy'], 'link': c['link'], 'stale': c['stale'], 'checked': c['checked']}
                 return self.send(200, json.dumps({
                     'name': c['name'], 'shop': c['shop'], 'held': c['held'], 'page': True, 'variant': var,
-                    'images': [{'src': f'/api/v2/shop/offers/{oid}/img/{i}', 'alt': f'Example Kettle view {i + 1}'} for i in range(3)],
+                    'policies': ['refund_policy', 'shipping_policy'] if kind in 'a23' else [],
+                    'images': [{'src': f'/api/v2/shop/offers/{oid}/img/{i}', 'alt': f'Example Kettle view {i + 1}'} for i in range(5 if kind == 'a' else 1 if kind == '3' else 3)],
                     'description': 'A quiet kettle that boils fast.\n\n<img src=x onerror=alert(1)> Stainless steel inside.',
                     'features': ['1.7 litre capacity', 'Auto shut-off', 'Removable filter'],
                     'rating': {'value': 4.8, 'count': 40, 'scale_max': 5},
@@ -1778,12 +1782,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/shopify/test':
             SHOPIFY['posts'].append({'test': True, **{k: ('<secret>' if k == 'client_secret' and v else v) for k, v in body.items()}})
             return self.send(200, json.dumps({'state': 'connected', 'message': SHOPIFY['test']}).encode(), 'application/json')
-        if re.fullmatch(r'/api/v2/shop/offers/of_([a-f])\1{23}/open', p):   # 12 Dec: the Buy button asks for the shop's address
+        if re.fullmatch(r'/api/v2/shop/offers/of_([a-f2-3])\1{23}/open', p):   # 12 Dec: the Buy button asks for the shop's address
             SHOP_OPEN.append(body)
             if p[len('/api/v2/shop/offers/of_')] == 'd': return self.send(429, json.dumps({'error': 'The shop is busy. Try again in a few minutes.'}).encode(), 'application/json')
+            if str(body.get('to', '')).startswith('policy:'): return self.send(200, json.dumps({'url': 'https://example-goods.test/policies/' + body['to'][7:]}).encode(), 'application/json')
             if body.get('to') == 'page': return self.send(200, json.dumps({'url': 'https://example-goods.test/products/kettle?variant=' + str(body.get('variant', ''))}).encode(), 'application/json')
             return self.send(200, json.dumps({'url': 'https://example-goods.test/checkouts/c/1?key=k'}).encode(), 'application/json')
-        if re.fullmatch(r'/api/v2/shop/offers/of_([a-f])\1{23}/choose', p):   # 13 Dec: a colour picked in the sheet
+        if re.fullmatch(r'/api/v2/shop/offers/of_([a-f2-3])\1{23}/choose', p):   # 13 Dec: a colour picked in the sheet
             sel = {x.get('label') for x in body.get('selected', [])}
             if 'Red' in sel: return self.send(400, json.dumps({'error': 'That choice is not available.'}).encode(), 'application/json')
             black = 'Matte Black' in sel

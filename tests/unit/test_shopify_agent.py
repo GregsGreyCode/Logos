@@ -491,3 +491,68 @@ def test_get_product_of_another_product_is_down(fake):
         shop(fake).get_product("gid://shopify/p/abc123", "GB")
     with pytest.raises(sa.Down):
         shop(fake).get_product("not-a-gid", "GB")
+
+
+# ── 13 Dec: the variant's name, and the seller's policy pages ──────────────────────────────────────────────────
+@pytest.mark.parametrize("title, var, want", [
+    ("Large Smoky Topaz Ring", "Large Smoky Topaz Ring", ""),
+    ("Large Smoky Topaz Ring - 18k", "  large smoky topaz ring  ", ""),
+    ("Large Smoky Topaz Ring", "Topaz", ""),                     # inside the name
+    ("Example Kettle", "", ""), ("Example Kettle", None, ""), ("Example Kettle", "Default Title", ""),
+    ("Example Kettle", "default title", ""),
+    ("Example Kettle", "Matte Black", "Matte Black"), ("Example Kettle", " Matte   Black ", "Matte Black")])
+def test_variant_label(title, var, want):
+    assert sa.variant_label(title, var) == want
+
+
+def test_a_variant_named_like_the_product_has_no_variant_title():
+    p = live_product(title="Large Smoky Topaz Ring")
+    p["variants"][0]["title"] = "Large Smoky Topaz Ring"
+    assert sa.offers_from({"products": [p]}, "GB")[0]["variant_title"] == ""
+    p["variants"][0]["title"] = "Size 13"
+    assert sa.offers_from({"products": [p]}, "GB")[0]["variant_title"] == "Size 13"
+
+
+POLICY = "https://checkout.shopify.com/60588163242/policies/25476989098.html?locale=en"
+
+
+def seller(links, **more):
+    s = {"id": "gid://shopify/Shop/60588163242", "name": "Example Goods", "url": OWN, "domain": SHOP, "links": links}
+    s.update(more)
+    return s
+
+
+def test_seller_policies_are_the_shops_own_and_only_the_wanted_types():
+    ok = "https://checkout.shopify.com/60588163242/policies/25476989098.html"
+    got = sa.seller_policies(seller([{"type": "refund_policy", "url": ok}, {"type": "shipping_policy", "url": f"{OWN}/policies/shipping"},
+                                     {"type": "terms_of_service", "url": f"https://{SHOP}/policies/terms"},
+                                     {"type": "privacy_policy", "url": f"{OWN}/policies/privacy"},
+                                     {"type": "refund_policy", "url": f"{OWN}/second"}]), SHOP, OWN)
+    assert got == {"refund_policy": ok, "shipping_policy": f"{OWN}/policies/shipping", "terms_of_service": f"https://{SHOP}/policies/terms"}
+
+
+@pytest.mark.parametrize("url", [
+    "https://checkout.shopify.com/99999/policies/1.html",                 # another shop's number
+    "https://checkout.shopify.com/60588163242/policies/1.html?x=1",       # an address of its own
+    "https://checkout.shopify.com/60588163242/checkout/1.html",
+    "http://checkout.shopify.com/60588163242/policies/1.html",
+    "https://checkout.shopify.com:8443/60588163242/policies/1.html",
+    "https://user@checkout.shopify.com/60588163242/policies/1.html",
+    "https://shopify.com/60588163242/policies/1.html",
+    "https://checkout.shopify.com.example.org/60588163242/policies/1.html",
+    "https://example.org/policies/refund", "", None])
+def test_seller_policies_refuse_anything_else(url):
+    assert sa.seller_policies(seller([{"type": "refund_policy", "url": url}]), SHOP, OWN) == {}
+
+
+def test_a_policy_on_shopifys_host_needs_the_sellers_own_number():
+    assert sa.seller_policies(seller([{"type": "refund_policy", "url": POLICY.split("?")[0]}], id="x"), SHOP, OWN) == {}
+    assert sa.seller_policies(seller("nope"), SHOP, OWN) == {} and sa.seller_policies(None, SHOP, OWN) == {}
+
+
+def test_offers_carry_the_policies_and_a_search_gets_no_shop_rating():
+    p = live_product()
+    ok = "https://checkout.shopify.com/60588163242/policies/25476989098.html"
+    p["variants"][0]["seller"] = seller([{"type": "refund_policy", "url": ok}, {"type": "shipping_policy", "url": "https://example.org/x"}])
+    o = sa.offers_from({"products": [p]}, "GB")[0]
+    assert o["policies"] == {"refund_policy": ok} and "seller_rating" not in o

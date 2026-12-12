@@ -39,6 +39,8 @@ PICTURE_TYPES = ("image/webp", "image/jpeg", "image/png")
 BUSY = "The shop is busy. Try again in a few minutes."
 UNREACHABLE = "The shop could not be reached. Try again in a few minutes."
 NO_CHOICE = "That choice is not available."
+POLICY_LABELS = {"refund_policy": "Returns policy", "shipping_policy": "Shipping policy", "terms_of_service": "Terms of sale"}
+TO = re.compile(r"^(checkout|page|policy:(refund_policy|shipping_policy|terms_of_service))$")
 
 
 def _reader(app: web.Application) -> Tuple[str, str]:
@@ -127,7 +129,7 @@ def _rating_text(r: Any) -> str:
     return f"{round(value * 5 / top, 1):g} ★" + (f" ({count})" if count else "")
 
 
-WORDS = {"color": "colour", "colour": "colour", "size": "size", "material": "material"}
+WORDS = (("size", "size"), ("colour", "colour"), ("color", "colour"), ("material", "material"))
 
 
 def _choices_text(choices: Any) -> str:
@@ -138,7 +140,8 @@ def _choices_text(choices: Any) -> str:
         except (TypeError, ValueError, KeyError):
             continue
         if n > 1:
-            word = WORDS.get(str(c.get("name") or "").strip().lower())
+            name = str(c.get("name") or "").lower()
+            word = next((w for k, w in WORDS if k in name), "")
             return f"{n} {word}s" if word else f"{n} choices"
     return ""
 
@@ -149,9 +152,7 @@ def _checked(at: Any) -> str:
 
 def card(offer: Dict[str, Any], held: str) -> Dict[str, Any]:
     cur = str(offer.get("currency") or "")
-    variant = str(offer.get("variant_title") or "")
-    if variant == "Default Title":
-        variant = ""
+    variant = sa.variant_label(offer.get("title"), offer.get("variant_title"))
     available = offer.get("available") is not False
     image = offer.get("image")
     return {"name": offer.get("title") or "", "variant": variant, "shop": offer.get("shop_name") or "",
@@ -278,7 +279,8 @@ async def _open(request: web.Request, oid: str, variant: str = "", to: str = "ch
     url = got.get("url") if status == 200 else None
     if not url:
         return None, UNREACHABLE, 503
-    await asyncio.to_thread(store.opened, oid, username, variant, to)
+    if not to.startswith("policy:"):
+        await asyncio.to_thread(store.opened, oid, username, variant, to)      # reading a policy is not opening the shop
     logger.info("shop: an offer was opened")                       # never the address
     return url, "", 200
 
@@ -302,7 +304,7 @@ async def open_offer(request: web.Request) -> web.Response:
             body = await request.json()
         except ValueError:
             body = None
-        if not isinstance(body, dict) or not isinstance(body.get("variant", ""), str) or body.get("to", "checkout") not in ("checkout", "page") \
+        if not isinstance(body, dict) or not isinstance(body.get("variant", ""), str) or not isinstance(body.get("to", "checkout"), str) or not TO.match(body.get("to", "checkout")) \
                 or not re.fullmatch(r"\d{0,20}", body.get("variant", "")):
             return web.json_response({"error": "That did not work."}, status=400, headers={"Cache-Control": "no-store"})
         variant, to = body.get("variant", ""), body.get("to", "checkout")
@@ -340,6 +342,7 @@ async def offer_detail(request: web.Request) -> web.Response:
         "description": got.get("description") or "", "features": [str(f) for f in got.get("features") or []],
         "rating": ({**rating, "text": _rating_text(rating)} if rating else None), "options": got.get("options") or [],
         "warnings": [str(w) for w in got.get("warnings") or []], "page": bool(got.get("page")), "held": held,
+        "policies": [str(k) for k in got.get("policies") or [] if k in POLICY_LABELS],
         "variant": _variant(got.get("variant") or {}, held)})
 
 
