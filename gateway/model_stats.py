@@ -582,8 +582,10 @@ async def household_need(app: Any) -> Optional[dict]:
     if runtime is not None:
         from gateway import dashboard_api
         try:
-            names = {n for n, d in await asyncio.to_thread(dashboard_api._local_definitions, runtime).items() if d.get("role") != "test"}
-            names |= {str(runtime.load(n).get("display_name") or n) for n in list(names)}
+            def agents() -> set:
+                found = {n for n, d in dashboard_api._local_definitions(runtime).items() if d.get("role") != "test"}
+                return found | {str(runtime.load(n).get("display_name") or n) for n in list(found)}
+            names = await asyncio.to_thread(agents)
         except Exception:
             names = None
     return await asyncio.to_thread(stats.need, est, names)
