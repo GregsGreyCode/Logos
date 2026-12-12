@@ -62,6 +62,15 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
     && r.uiaAsk.tries[1]?.password === 'pw' && r.uiaAsk.tries[1]?.identifier?.user === '@sam:example.org', 'logic: a server that asks gets the chat password, in its session');
   ok(r.uiaNoPw.err === 'password_needed', 'logic: asked with no password at hand: says the password is needed');
   ok(r.uiaOther.err === 'M_FORBIDDEN' && r.uiaOther.tries.length === 1, 'logic: any other refusal comes through as it is');
+  // The real library throws from getPendingEvents with its default ordering (found on the test VM, 12 Dec): every 10 s
+  // and inside Send's error handling, so a failed send said nothing.
+  const pend = await page.evaluate(async () => {
+    const { pendingOf } = await import('/ui/chat-mx.js');
+    const ev = { id: 1 };
+    return { throws: pendingOf({ getPendingEvents: () => { throw new Error('Cannot call getPendingEvents with pendingEventOrdering == chronological'); } }),
+      some: pendingOf({ getPendingEvents: () => [ev] }).length, none: pendingOf({}) };
+  });
+  ok(Array.isArray(pend.throws) && !pend.throws.length && pend.some === 1 && Array.isArray(pend.none), 'logic: a library that will not list pending messages counts as none, never an error');
   await page.close();
 }
 

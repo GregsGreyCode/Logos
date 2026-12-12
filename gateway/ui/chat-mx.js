@@ -329,6 +329,13 @@ export function backGestures(el, back) {
 // Mounted twice on a very wide screen (28 Nov): sideBits.pane === 'beside' is the second chat, to the right. It has no
 // chats panel of its own, takes no question from Home, leaves the page's own classes and focus alone, and moves only
 // itself (sideBits.go: a link inside it changes the ?beside= part of the address).
+// A room's messages still on their way. The library keeps them apart only with pendingEventOrdering "detached"; with
+// the default ("chronological", how mx.js makes the client) they are in the timeline and getPendingEvents throws (12 Dec:
+// on a real server that error, every 10 s and inside Send's own error handling, left a failed send saying nothing).
+export function pendingOf(room) {
+  try { return room.getPendingEvents?.() || []; } catch (e) { return []; }
+}
+
 export async function matrixChat(root, agent, agents, state, sideBits, threadId = null, groupId = null) {
   const isBeside = sideBits.pane === 'beside';
   const go = sideBits.go || ((hash) => { location.hash = hash; });
@@ -790,7 +797,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   room = group ? c.getRoom(group) : pickRoom(c, agent.matrix_id);
   // A message still on its way (not yet sent, not yet failed) is not thrown away by a reload the page makes by itself;
   // two minutes at most, so a send that hangs does not stop a stuck chat from starting over for good.
-  off.push(holdReload(() => !!room && [...(room.getPendingEvents?.() || []), ...room.getLiveTimeline().getEvents().slice(-20)]
+  off.push(holdReload(() => !!room && [...pendingOf(room), ...room.getLiveTimeline().getEvents().slice(-20)]
     .some((ev) => ev.status && ev.status !== 'sent' && ev.status !== 'not_sent' && ev.status !== 'cancelled' && Date.now() - (ev.getTs?.() || 0) < 120000)));
   // This chat is on screen: the service worker shows no notification for it while it is in front (push.js showing),
   // and coming back to it (the app reopened, the window focused) takes away any that came meanwhile (1 Dec).
@@ -2015,7 +2022,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   function failedNow() {
     if (!room) return [];
     const seen = new Set();
-    return [...(room.getPendingEvents?.() || []), ...room.getLiveTimeline().getEvents()]
+    return [...pendingOf(room), ...room.getLiveTimeline().getEvents()]
       .filter((ev) => ev.status === 'not_sent' && !seen.has(ev) && seen.add(ev));
   }
   const tries = new WeakMap();
