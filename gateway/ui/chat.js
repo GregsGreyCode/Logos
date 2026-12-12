@@ -158,7 +158,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
       h('header', {}, h('h1', {}, 'Chat')),
       h('div', { class: 'connect-card' },
         h('h2', {}, 'Connect this browser to chat here'),
-        h('p', {}, 'Once, with your chat password and recovery key.'),
+        h('p', {}, 'Once on each device.'),
         h('a', { href: '#/settings/matrix', class: 'btn' }, 'Settings › Chats & devices')),
       h('section', { 'aria-label': 'Old web chats' }, h('h2', { class: 'label' }, 'Old web chats (read only)'), old)));
     getJSON(`/api/v2/agents/${agent.name}/conversations`).then(({ conversations }) => {

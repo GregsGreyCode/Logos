@@ -860,3 +860,57 @@ def test_admin_history_is_read_a_page_at_a_time(api):
     status, small = api["call"]("GET", "/api/v2/people/audit?offset=3&limit=2")[:2]
     assert [a["about_username"] for a in small["actions"]] == first[3:5]
     assert api["call"]("GET", "/api/v2/people/audit?offset=x&limit=-4")[0] == 200
+
+
+# ── your own chat account (12 Dec: the setup page's admin had none) ─────────────────────────────
+
+def test_someone_without_a_chat_account_makes_one_with_their_logos_password(api, caplog):
+    caplog.set_level(logging.DEBUG)
+    from gateway.auth.password import hash_password
+    call, mx = api["call"], api["world"]["mx"]
+    bela = api["member"]
+    auth_db.update_user(bela["id"], password_hash=hash_password("bela's long password"))
+    code, out, _ = call("GET", "/api/v2/me/chat-account", who=bela)
+    assert code == 200 and out == {"matrix_id": "@bela:home.test", "exists": False}
+    assert call("POST", "/api/v2/me/chat-account", {"password": "bela's long password"}, who=bela, csrf=False)[0] == 403
+    assert call("POST", "/api/v2/me/chat-account", {"password": "bela's long password"}, who=None)[0] == 401
+    code, out, _ = call("POST", "/api/v2/me/chat-account", {"password": "not it"}, who=bela)
+    assert code == 403 and out["error"] == "wrong_password" and "bela" not in mx.people
+    code, out, _ = call("POST", "/api/v2/me/chat-account", {"password": "bela's long password"}, who=bela)
+    assert code == 201 and out["matrix_id"] == "@bela:home.test"
+    assert mx.people == {"bela": "bela's long password"}               # the same password, as an invitation gives
+    assert call("GET", "/api/v2/me/chat-account", who=bela)[1]["exists"] is True
+    code, out, _ = call("POST", "/api/v2/me/chat-account", {"password": "bela's long password"}, who=bela)
+    assert code == 409 and out["error"] == "exists"                     # never a second one, never a changed password
+    logged = caplog.text + json.dumps(auth_db.list_audit(limit=50))
+    assert "bela's long password" not in logged and "chat_account_made" in logged
+
+
+def test_a_chat_server_that_does_not_answer_makes_nothing(api, monkeypatch):
+    from gateway.auth.password import hash_password
+    call, mx = api["call"], api["world"]["mx"]
+    bela = api["member"]
+    auth_db.update_user(bela["id"], password_hash=hash_password("bela's long password"))
+
+    def down(local):
+        raise OSError("connection refused")
+    monkeypatch.setattr(mx, "available", down)
+    assert call("GET", "/api/v2/me/chat-account", who=bela)[1]["exists"] is None
+    code, out, _ = call("POST", "/api/v2/me/chat-account", {"password": "bela's long password"}, who=bela)
+    assert code == 503 and out["error"] == "chat_down" and not mx.people
+
+
+def test_setup_makes_chat_accounts_when_the_chat_server_runs(world, monkeypatch):
+    app = web.Application()
+    app["people_factory"] = lambda: world["mgr"]
+    mx = world["mx"]
+    out = people_api.make_chat_accounts(app, [("sam", "Sam", "sam's long password"), ("gary", "Gary", "x")])
+    assert out["sam"] == {"matrix_id": "@sam:home.test"} and mx.people["sam"] == "sam's long password"
+    assert out["gary"]["why"] == "it was there already" and "gary" not in mx.people      # left as it was
+
+    def refused(local, password, display_name=""):
+        raise RuntimeError(f"{local!r} cannot be a person's chat name")
+    monkeypatch.setattr(mx, "register_person", refused)
+    assert "cannot be" in people_api.make_chat_accounts(app, [("bo_2", "Bo", "pw long enough")])["bo_2"]["why"]
+    # No chat server set up (or not running yet): nothing made, never an error; Settings offers it later.
+    assert "why" in people_api.make_chat_accounts(web.Application(), [("tom", "Tom", "pw")])["tom"]

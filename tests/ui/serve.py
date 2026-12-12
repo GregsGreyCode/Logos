@@ -38,6 +38,9 @@ def _fresh():
         if _job.get('name') == 'daily-question': _job['next_run'] = datetime.datetime.combine(tom, datetime.time(10)).astimezone().isoformat()
 AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household', 'household': n == 'household'}
 # Settings › Shopify (gateway/shopify_settings.py): what was saved; 'next' is the state a save leads to; 'test' what Test says.
+# Your own chat account (12 Dec, checks/chat_first_setup.mjs): the cookie fake_chat_account=none means there is none yet;
+# the POST that makes it is kept here (its password as 'pw'); the password 'wrong' is refused.
+CHAT_ACCOUNT = {'made': [], 'asked': 0}
 SHOP_OPEN = []        # 13 Dec: what the sheet's Buy and See it sent to /open (last one read at /__shop_open)
 SHOPIFY = {'saved': False, 'api_key': '', 'profile': '', 'state': 'none', 'next': 'connected', 'test': 'Connected', 'posts': []}
 
@@ -1658,6 +1661,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
         if p.startswith('/api/v2/skills') and skills_fake(p, self.path) is not None: return self.send(200, json.dumps(skills_fake(p, self.path)).encode(), 'application/json')
+        if p == '/api/v2/me/chat-account':
+            CHAT_ACCOUNT['asked'] += 1
+            none = re.search(r'(?:^|;\s*)fake_chat_account=none', self.headers.get('Cookie') or '') and not CHAT_ACCOUNT['made']
+            return self.send(200, json.dumps({'matrix_id': '@gary:test', 'exists': not none}).encode(), 'application/json')
+        if p == '/__chat_account':
+            if 'reset=1' in self.path: CHAT_ACCOUNT.update(made=[], asked=0)
+            return self.send(200, json.dumps(CHAT_ACCOUNT).encode(), 'application/json')
         # The names every screen gets without the People screen (people_api.handle_names, 4 Dec).
         if p == '/api/v2/me/people': return self.send(200, json.dumps({'people': [{k: q.get(k) for k in ('username', 'display_name', 'is_you')}
             for q in EXTRA.get('/api/v2/people', {}).get('people', [])]}).encode(), 'application/json')
@@ -1795,6 +1805,10 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps({'variant': {'key': '222' if black else '111', 'label': 'Matte Black' if black else 'Cream', 'price': '£27.50' if black else '£24.99',
                 'list_price': '', 'available': True, 'running_low': black, 'delivery': 'Delivery £4.95 · by Mon 21 Dec' if black else 'Delivery £3.95 · by Fri 18 Dec',
                 'image': 1 if black else 0, 'buy': True, 'link': 'checkout', 'stale': False, 'checked': '14:06'}}).encode(), 'application/json')
+        if p == '/api/v2/me/chat-account':
+            if body.get('password') == 'wrong': return self.send(403, json.dumps({'error': 'wrong_password', 'message': 'That is not your Logos password.'}).encode(), 'application/json')
+            CHAT_ACCOUNT['made'].append({'pw': body.get('password')})
+            return self.send(201, json.dumps({'matrix_id': '@gary:test', 'exists': True}).encode(), 'application/json')
         if p == '/__job_edits': JOB_EDITS.clear(); JOB_PLACES.clear(); JOB_PLACES.update(_job_places()); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/models/queue/stop':                   # 8 Dec: Stop on a running or waiting request
             q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))

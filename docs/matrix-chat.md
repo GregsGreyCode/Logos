@@ -67,6 +67,19 @@ Element and Logos devices all carry their own cross-signing signature). Since th
   holds only what this device can read. If there was no backup, one is started. Logos never keeps the key; a copy
   someone else kept of the old key stops working. Lost key and no device holding your keys: not fixable here (a reset
   of your cross-signing identity would leave the agents ignoring every device of yours until each is verified again).
+- **First-time set-up** (12 Dec): a brand-new chat account has no cross-signing identity and no recovery key (the
+  accounts before got theirs from Element). Settings › Chats & devices sees that after Connect (`mx.js` `hasIdentity`:
+  the server is asked) and sets it up in the browser (`setUpIdentity`: `bootstrapCrossSigning`, with the chat password
+  only if the server asks for it, then `bootstrapSecretStorage` with a new recovery key and a new message backup). The
+  key is shown once (Copy, Download, "I have saved it", Done); Logos does not keep it. An account that already has an
+  identity is never set up again: it is unlocked with its recovery key as before. The agents trust the new identity on
+  first sight (mautrix "cross-signed, trust on first use", which `verified_only` accepts), so no server step is needed.
+- **No chat account yet** (12 Dec): the first-run setup page makes the admin's (and the second account's) chat account
+  with the same username and password, as an invitation does, when the chat server already runs. Otherwise Chats &
+  devices offers **Make chat account** with the Logos password (`POST /api/v2/me/chat-account`, people_api.py), then
+  connects and sets up in one go.
+- A device connected but not set up says so in the chat ("agents will not answer it", with Set it up); Send with no chat
+  with the agent yet says to start it.
 - If a device stops getting answers, check it is verified: Logos › Settings › Chats & devices lists each
   device as verified or not. (Any other Matrix app connected to the account must be verified the same
   way; the household uses Logos only.)

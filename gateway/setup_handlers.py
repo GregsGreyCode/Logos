@@ -23,6 +23,7 @@ admin account.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import ipaddress
 import logging
@@ -262,11 +263,22 @@ async def handle_setup_complete(request: web.Request) -> web.Response:
             {"error": err.error, "detail": err.detail}, status=err.status
         )
 
+    # Their chat (Matrix) accounts, as an invited person gets one: same username, same password (12 Dec: the admin
+    # made here had none, and nothing said how to get one). Only when the chat server is already running; otherwise
+    # Settings › Chats & devices offers it (people_api.handle_make_chat_account).
+    accounts = [(admin_user["username"], admin_user.get("display_name") or admin_user["username"], body.get("password"))]
+    if second_user:
+        accounts.append((second_user["username"], second_user.get("display_name") or second_user["username"],
+                         (body.get("second") or {}).get("password")))
+    from gateway import people_api
+    chat = await asyncio.to_thread(people_api.make_chat_accounts, request.app, accounts)
+
     user_id = admin_user["id"]
     auth_db.write_audit_log(
         user_id,
         "setup_completed",
-        metadata={"second_account": second_user is not None},
+        metadata={"second_account": second_user is not None,
+                  "chat_accounts": sorted(u for u, r in chat.items() if "matrix_id" in r and "why" not in r)},
         ip_address=request.remote,
     )
     logger.info("setup completed by %s", user_id)
@@ -296,6 +308,7 @@ async def handle_setup_complete(request: web.Request) -> web.Response:
             "ok": True,
             "user": _public(admin_user),
             "second_user": _public(second_user) if second_user else None,
+            "chat": chat,
         },
         headers={"Cache-Control": "no-store"},
     )

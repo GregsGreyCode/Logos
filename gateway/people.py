@@ -455,6 +455,26 @@ class People:
             pass
         return out
 
+    # ── a chat account for someone who has none (12 Dec) ─────────────────────────────────────
+    # The admin made on the first-run setup page, and anyone whose Logos came before its chat server, have a Logos
+    # login but no chat (Matrix) account. They get one as an invited person does: their username, the same password.
+
+    def chat_account(self, username: str) -> Dict[str, Any]:
+        """``{"matrix_id", "exists"}`` for this person; ``exists`` is None when the chat server did not answer.
+        Raises when this Logos has no chat server set up."""
+        mx = self.matrix()
+        mxid = mx.user_id(username)
+        try:
+            exists: Optional[bool] = not mx.available(username)
+        except Exception:
+            exists = None
+        return {"matrix_id": mxid, "exists": exists}
+
+    def make_chat_account(self, username: str, password: str, display_name: str = "") -> str:
+        """Their chat account, with the password they gave. Returns its Matrix ID; raises (MatrixError) when the name
+        is taken or the server refuses."""
+        return self.matrix().register_person(username, password, display_name)
+
     # ── 2. the person accepts: accounts that need their password ─────────────────────────────
 
     def accept_accounts(self, username: str, display_name: str, password: str, options: Mapping[str, Any]) -> Steps:

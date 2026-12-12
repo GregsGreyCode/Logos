@@ -114,6 +114,50 @@ def test_fresh_db_setup_creates_admin_and_login_works(fresh_db):
     assert total == 1 and users[0]["role"] == "admin"
 
 
+def test_setup_gives_both_accounts_a_chat_account_with_their_password(fresh_db):
+    """12 Dec (a clean install of v2.0.0): the admin made here had no chat account. Now both get one, as an invited
+    person does, when the chat server already runs; when it does not, setup still completes."""
+    made = {}
+
+    class Chat:
+        def chat_account(self, username):
+            return {"matrix_id": f"@{username}:example.org", "exists": False}
+
+        def make_chat_account(self, username, password, display_name=""):
+            made[username] = (password, display_name)
+            return f"@{username}:example.org"
+
+    async def main(factory):
+        app = _app()
+        if factory:
+            app["people_factory"] = factory
+        async with TestClient(TestServer(app), cookie_jar=aiohttp.CookieJar(unsafe=True)) as client:
+            r = await client.post("/api/setup/complete", json={**GARY, "second": BELA})
+            return r.status, await r.json()
+
+    status, body = asyncio.run(main(lambda: Chat()))
+    assert status == 200
+    assert made == {"gary": ("correct-horse", "Gary"), "bela": ("battery-staple", "Béla")}
+    assert body["chat"]["gary"] == {"matrix_id": "@gary:example.org"}
+    assert "correct-horse" not in str(auth_db.list_audit(limit=20))
+
+
+def test_setup_completes_without_a_chat_server(fresh_db):
+    class Down:
+        def chat_account(self, username):
+            return {"matrix_id": f"@{username}:example.org", "exists": None}
+
+    async def main():
+        app = _app()
+        app["people_factory"] = lambda: Down()
+        async with TestClient(TestServer(app), cookie_jar=aiohttp.CookieJar(unsafe=True)) as client:
+            r = await client.post("/api/setup/complete", json=GARY)
+            return r.status, await r.json()
+
+    status, body = asyncio.run(main())
+    assert status == 200 and body["ok"] is True and "why" in body["chat"]["gary"]
+
+
 def test_setup_with_optional_second_user(fresh_db):
     async def flow(client, jar):
         r = await client.post("/api/setup/complete", json={**GARY, "second": BELA})

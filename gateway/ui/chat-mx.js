@@ -463,6 +463,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const flowHandUp = () => { if (flowHand) { clearTimeout(flowHandTimer); flowHandTimer = setTimeout(() => { flowHand = false; }, 120); } };
   for (const k of ['pointerup', 'pointercancel']) { document.addEventListener(k, flowHandUp, { passive: true }); off.push(() => document.removeEventListener(k, flowHandUp)); }
   const idLine = h('div', { class: 'model-line down mx-identity-line', role: 'alert', hidden: true });
+  // This device connected but not set up or unlocked (12 Dec: a clean install's admin was stuck there, and Send did nothing
+  // that anyone could see): the agents answer verified devices only, so it says so, with the way to fix it.
+  const setupLine = h('div', { class: 'model-line down mx-setup-line', role: 'alert', hidden: true },
+    'This device is not set up for chat yet, so agents will not answer it. ', h('a', { href: '#/settings/matrix' }, 'Set it up'));
   // The same line says a model test has the model for now (11 Dec, a test on its own: the agents wait until it ends).
   const OFF_WORDS = 'AI computer off · your message will queue';
   let modelUp = agent.model_up, testing = aiNow().testing;
@@ -718,7 +722,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, threadAgent, convTitle) : pageTitle,
         ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
           ...(sideBits.extraTools || []), threadPill])),
-      group ? null : chipsRow, log, thinkingRow, note, idLine, modelLine, draftsLine, replyBar, pending, form),
+      group ? null : chipsRow, log, thinkingRow, note, setupLine, idLine, modelLine, draftsLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
   // Phone (21 Nov): in a conversation the chat's own header replaces the Logos bar, and you go
@@ -750,6 +754,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   if (!alive) return () => {};
   const me = c.getUserId();
   const m = await mx.sdk();
+  mx.isVerified().then((v) => { setupLine.hidden = !!v; }, () => {});
 
   // Where each of your messages came from: this browser, or another of your devices (Element X…),
   // told apart by the sending device's key; names of devices new since the page opened are looked up.
@@ -859,6 +864,12 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           await c.setAccountData('m.direct', { ...direct, [agent.matrix_id]: [...(direct[agent.matrix_id] || []), r.room_id] });
           for (let i = 0; i < 50 && !c.getRoom(r.room_id); i++) await new Promise((ok) => setTimeout(ok, 200));
           room = c.getRoom(r.room_id);
+          // Made, but not yet here (the chat's sync not running): said, with a way on, never a dead button.
+          if (!room) {
+            note.replaceChildren(`The chat with ${agent.display_name} was made but has not reached this device yet. `,
+              h('a', { href: location.hash, onclick: (ev) => { ev.preventDefault(); location.reload(); } }, 'Reload'));
+            return;
+          }
           draw(true);
         } catch (err) {
           note.textContent = `Could not start the conversation: ${err.message}`;
@@ -1937,7 +1948,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     letGo();                                   // writing: back to the newest, as usual
     // Only words that came from the box empty it (a voice message, or a question from Home, leaves what is typed there).
     const fromBox = !!text && text === input.value.trim();
-    if (!text || !room) return;
+    if (!text) return;
+    if (!room) { note.textContent = `No chat with ${agent.display_name} yet: press Start the conversation first.`; return; }
     // A voice message carries its length and shape beside the words (agents ignore it; Element X shows plain text).
     const extra = spoken && spoken.seconds > 0 ? { 'org.logos.voice': { seconds: spoken.seconds, wave: spoken.wave || [] } } : {};
     const quoting = replyTo;

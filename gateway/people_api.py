@@ -23,7 +23,7 @@ from gateway import agent_chat
 from gateway import people as pp
 from gateway.auth import rbac
 from gateway.auth.middleware import check_rate_limit, require_admin, require_csrf
-from gateway.auth.password import hash_password
+from gateway.auth.password import hash_password, verify_password
 from gateway import account_notices
 from gateway.auth.tokens import REFRESH_TOKEN_TTL, issue_access_token, issue_refresh_token, set_auth_cookies
 
@@ -326,6 +326,82 @@ async def handle_cancel(request: web.Request) -> web.Response:
     auth_db.set_people_setup(user["username"], None)
     _audit(request, "invite_cancelled", None, username=user["username"])
     return web.json_response({"ok": True})
+
+
+# ── your own chat account (12 Dec) ───────────────────────────────────────────────────────────────
+# The admin made on the first-run setup page had no chat account, and nothing said how to get one (a clean install
+# of v2.0.0). Setup now makes it when the chat server is already there (make_chat_accounts); otherwise, or for anyone
+# else without one, Settings › Chats & devices offers it here, with their Logos password, as an invitation does.
+
+async def handle_chat_account(request: web.Request) -> web.Response:
+    """GET /api/v2/me/chat-account — {matrix_id, exists}: exists is null when the chat server did not answer."""
+    mgr = _people(request)
+    me = _me(request)
+    if mgr is None or not me["username"]:
+        return _refuse("Chat is not set up on this Logos.", 404, "no_chat")
+    try:
+        out = await asyncio.to_thread(mgr.chat_account, me["username"])
+    except Exception:
+        return _refuse("Chat is not set up on this Logos.", 404, "no_chat")
+    return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+
+async def handle_make_chat_account(request: web.Request) -> web.Response:
+    """POST /api/v2/me/chat-account {password} — make your chat account with your Logos password (checked here)."""
+    me = _me(request)
+    if not check_rate_limit(f"chat-account:{me['id']}", max_requests=5, window=60):
+        return _refuse("Too many tries. Wait a minute.", 429, "rate_limited")
+    b = await _body(request)
+    password = b.get("password") if isinstance(b.get("password"), str) else ""
+    row = auth_db.get_user_by_id(me["id"]) if me["id"] else None
+    if not row or not password or not verify_password(row["password_hash"], password):
+        return _refuse("That is not your Logos password.", 403, "wrong_password")
+    mgr = _people(request)
+    if mgr is None:
+        return _refuse("Chat is not set up on this Logos.", 404, "no_chat")
+    try:
+        state = await asyncio.to_thread(mgr.chat_account, me["username"])
+    except Exception:
+        return _refuse("Chat is not set up on this Logos.", 404, "no_chat")
+    if state["exists"] is None:
+        return _refuse("The chat server did not answer. Try again in a minute.", 503, "chat_down")
+    if state["exists"]:
+        return _refuse("You have a chat account already: connect with its password.", 409, "exists")
+    async with _lock(request.app):
+        try:
+            mxid = await asyncio.to_thread(mgr.make_chat_account, me["username"], password, me["display_name"])
+        except Exception as e:
+            logger.warning("chat account for %s not made: %s", me["username"], pp._plain(e))
+            return _refuse(f"Your chat account could not be made: {pp._plain(e)}", 502, "not_made")
+    password = None                                         # noqa: F841 — not kept
+    _audit(request, "chat_account_made", row, matrix_id=mxid)
+    return web.json_response({"matrix_id": mxid, "exists": True}, status=201)
+
+
+def make_chat_accounts(app: web.Application, accounts: List[tuple]) -> Dict[str, Dict[str, Any]]:
+    """The first-run setup's accounts get their chat accounts, with the passwords just chosen, when this Logos's chat
+    server is already running (blocking). ``accounts``: ``[(username, display_name, password)]``. Returns, per
+    username, ``{"matrix_id"}`` or ``{"why"}``; never raises (Settings › Chats & devices offers it later)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    try:
+        mgr = _people(app)
+    except Exception:
+        mgr = None
+    for username, display, password in accounts:
+        try:
+            if mgr is None:
+                raise RuntimeError("chat is not set up yet")
+            state = mgr.chat_account(username)
+            if state["exists"] is None:
+                raise RuntimeError("the chat server is not running yet")
+            if state["exists"]:
+                out[username] = {"matrix_id": state["matrix_id"], "why": "it was there already"}
+                continue
+            out[username] = {"matrix_id": mgr.make_chat_account(username, password, display)}
+        except Exception as e:
+            out[username] = {"why": pp._plain(e)}
+            logger.info("setup: no chat account for %s yet (%s)", username, pp._plain(e))
+    return out
 
 
 # ── the invited person ─────────────────────────────────────────────────────────────────────────
@@ -903,6 +979,8 @@ def register(app: web.Application) -> None:
     admin_get = require_admin("people")
     app.router.add_get("/api/v2/people", require_admin("people_view")(handle_people))     # household: in the handler
     app.router.add_get("/api/v2/me/people", handle_names)
+    app.router.add_get("/api/v2/me/chat-account", handle_chat_account)
+    app.router.add_post("/api/v2/me/chat-account", require_csrf(handle_make_chat_account))
     app.router.add_post("/api/v2/people", admin(handle_invite))
     app.router.add_get("/api/v2/people/audit", admin_get(handle_audit))
     app.router.add_get("/api/v2/people/{username}", require_admin("people_view", household=_person_household)(handle_person))

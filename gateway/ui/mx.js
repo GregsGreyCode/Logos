@@ -497,6 +497,51 @@ export async function unlock(recoveryKey) {
   }
 }
 
+// First-time set-up (12 Dec). A brand-new chat account has no encryption identity (cross-signing keys) and no
+// recovery key: the accounts before had theirs from Element, which the household no longer uses, so a clean install
+// asked for a recovery key that did not exist. hasIdentity() asks the server; setUp() makes the identity here (signing
+// this browser with it), a recovery key, secret storage locked with that key, and a backup of messages, as Element's
+// "set up secure messages" does. The key is returned once, to be shown and saved; Logos does not keep it.
+// Never run for an account that has an identity: a new one would leave every agent ignoring its devices.
+export async function hasIdentity() {
+  const c = await get();
+  return c.getCrypto().userHasCrossSigningKeys(c.getUserId(), true);
+}
+// The server asks for the chat password once to publish a new identity (user-interactive auth); some servers do not.
+export const passwordAuth = (userId, password) => async (makeRequest) => {
+  try { return await makeRequest(null); }
+  catch (e) {
+    if (!(e && e.httpStatus === 401 && e.data && e.data.flows)) throw e;
+    if (!password) throw new RecoveryKeyError('password_needed', 'Your chat password is needed to set up.');
+    return makeRequest({ type: 'm.login.password', identifier: { type: 'm.id.user', user: userId }, password, session: e.data.session });
+  }
+};
+// The set-up itself, on a crypto API (testable with a fake one); ``hold(key)`` as for rotateRecoveryKey.
+export async function setUpIdentity(crypto, userId, password, { hold = () => {} } = {}) {
+  if (await crypto.userHasCrossSigningKeys(userId, true)) {
+    // Made here by a set-up that stopped before the recovery key was saved: this browser holds the keys, so it goes on.
+    const s = await crypto.getCrossSigningStatus();
+    const k = s.privateKeysCachedLocally || {};
+    if (!(k.masterKey && k.selfSigningKey && k.userSigningKey) || s.privateKeysInSecretStorage) {
+      throw new RecoveryKeyError('has_identity', 'Your chat account is set up already: unlock this device with your recovery key.');
+    }
+  } else await crypto.bootstrapCrossSigning({ authUploadDeviceSigningKeys: passwordAuth(userId, password) });
+  const key = await crypto.createRecoveryKeyFromPassphrase();
+  hold(key.privateKey);
+  try {
+    await crypto.bootstrapSecretStorage({ createSecretStorageKey: async () => key, setupNewSecretStorage: true, setupNewKeyBackup: true });
+  } finally { hold(null); }
+  const after = await crypto.getCrossSigningStatus();
+  if (!after.privateKeysInSecretStorage) throw new RecoveryKeyError('not_stored', 'Your chat keys were made but not saved with the recovery key. Try again.');
+  return { privateKey: key.privateKey, encoded: key.encodedPrivateKey };
+}
+export async function setUp(password) {
+  const c = await get();
+  const out = await setUpIdentity(c.getCrypto(), c.getUserId(), password, { hold: (k) => { secretKey = k; } });
+  c.getCrypto().getUserVerificationStatus(c.getUserId()).catch(() => {});
+  return out;
+}
+
 // A new recovery key (4 Dec; before, only another Matrix app could make one). This browser must hold your
 // cross-signing keys (it does once unlocked here); the new key then locks them, and the key to your earlier messages'
 // backup, in your secret storage on the server in place of the old one, which stops working. Your identity and the

@@ -537,10 +537,19 @@ function matrix(state, redraw, { done = null } = {}) {
   const box = slot(loading());
   const me = state.me.matrix_id;
   if (!me) return [emptyState({ icon: 'chat', heading: 'Chat is not set up on this Logos', action: { admin: true, ask: 'to set it up', label: 'See Household', href: '#/people' } })];
-  const steps = (n) => h('div', { class: 'mx-steps', role: 'list' }, ['Connect', 'Unlock', 'Done'].map((t, i) =>
+  const steps = (n, names = ['Connect', 'Unlock', 'Done']) => h('div', { class: 'mx-steps', role: 'list' }, names.map((t, i) =>
     h('span', { role: 'listitem', class: `mx-step${i === n ? ' now' : ''}${i < n ? ' done' : ''}` }, `${i < n ? '✓ ' : ''}${t}`)));
+  const FIRST = ['Connect', 'Save key', 'Done'];
   const field = (id, label, input) => [h('label', { for: id, class: 'field-label' }, label), input];
   const note = () => h('p', { class: 'when', role: 'status' });
+
+  // Not connected: a person with no chat account yet makes it here; anyone else connects with their chat password.
+  async function stepAccount() {
+    box.fill(loading());
+    let acct = null;
+    try { acct = await getJSON('/api/v2/me/chat-account'); } catch (e) { /* asked again at the next visit */ }
+    if (acct && acct.exists === false) stepMake(); else stepConnect();
+  }
 
   function stepConnect() {
     const pass = h('input', { id: 'mx-pass', type: 'password', autocomplete: 'current-password' });
@@ -551,12 +560,99 @@ function matrix(state, redraw, { done = null } = {}) {
     block('mx-connect', steps(0), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
       e.preventDefault();
       go.disabled = true; msg.textContent = 'Connecting… the first time this browser fetches about 2 MB.';
-      try { await mx.connect(me, pass.value); pass.value = ''; show(); }
-      catch (err) { msg.textContent = err.httpStatus === 403 ? 'That password was not accepted.' : `Could not connect: ${err.message}`; go.disabled = false; }
+      try { await mx.connect(me, pass.value); }
+      catch (err) { msg.textContent = err.httpStatus === 403 ? 'That password was not accepted.' : `Could not connect: ${err.message}`; go.disabled = false; return; }
+      await afterConnect(pass, msg, go);
     } },
     ...field('mx-user', 'Your chat account', h('input', { id: 'mx-user', type: 'text', value: me, readonly: true })),
     ...field('mx-pass', 'Chat password (used once, never kept)', revealable(pass)),
     h('div', { class: 'row' }, go), msg)));
+  }
+
+  // Connected: an account with no encryption identity yet (a new one) is set up at once, while the password is at hand
+  // (the server may ask for it to publish the identity); one that has one is unlocked with its recovery key (show).
+  async function afterConnect(pass, msg, go) {
+    try {
+      if (await mx.hasIdentity()) { pass.value = ''; show(); return; }
+      msg.textContent = 'Setting up secure chat… this can take half a minute.';
+      const key = await mx.setUp(pass.value); pass.value = '';
+      stepSaveKey(key);
+    } catch (err) { pass.value = ''; show(err.message); }
+  }
+
+  // No chat account yet (the admin made on the setup page, or a Logos older than its chat server): made with your
+  // Logos password, then connected and set up in one go.
+  function stepMake() {
+    const pass = h('input', { id: 'mx-pass', type: 'password', autocomplete: 'current-password' });
+    const msg = note();
+    const go = h('button', { type: 'submit', class: 'btn mx-make' }, 'Make chat account');
+    box.fill(intro({ title: 'Chats & devices', short: 'You have no chat account yet.',
+      more: 'It has your username and the same password as Logos.' }),
+    block('mx-connect', steps(0, FIRST), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
+      e.preventDefault();
+      go.disabled = true; msg.textContent = 'Making your chat account…';
+      try {
+        const r = await api('/api/v2/me/chat-account', { method: 'POST', body: { password: pass.value } });
+        const out = await r.json().catch(() => ({}));
+        if (!r.ok && out.error !== 'exists') { msg.textContent = out.message || `Could not make it (HTTP ${r.status}).`; go.disabled = false; return; }
+        msg.textContent = 'Connecting… the first time this browser fetches about 2 MB.';
+        await mx.connect(me, pass.value);
+      } catch (err) { msg.textContent = err.httpStatus === 403 ? 'That password was not accepted.' : `Could not connect: ${err.message}`; go.disabled = false; return; }
+      await afterConnect(pass, msg, go);
+    } },
+    ...field('mx-user', 'Your chat account', h('input', { id: 'mx-user', type: 'text', value: me, readonly: true })),
+    ...field('mx-pass', 'Logos password (used once, never kept)', revealable(pass)),
+    h('div', { class: 'row' }, go), msg)));
+  }
+
+  // Connected before, with no identity yet (a set-up that stopped): the same set-up, with the chat password.
+  function stepSetUp(why = '') {
+    const pass = h('input', { id: 'mx-pass', type: 'password', autocomplete: 'current-password' });
+    const msg = note();
+    if (why) msg.textContent = `Could not set up: ${why}`;
+    const go = h('button', { type: 'submit', class: 'btn mx-setup' }, 'Set up');
+    box.fill(intro({ title: 'Chats & devices', short: 'Set up secure chat on your account.' }),
+    block('mx-connect', steps(1, FIRST), h('form', { class: 'settings-form st-form', onsubmit: async (e) => {
+      e.preventDefault();
+      go.disabled = true;
+      await afterConnect(pass, msg, go);
+    } },
+    ...field('mx-pass', 'Chat password (used once, never kept)', revealable(pass)),
+    h('div', { class: 'row' }, go), msg)));
+  }
+
+  // The new recovery key, shown once: copied or downloaded, then Done. Logos does not keep it. Already in use: closing
+  // the page here loses only this sight of it (Recovery key › New key makes another on this device).
+  function stepSaveKey(key) {
+    const status = note();
+    const saved = h('input', { type: 'checkbox', id: 'mx-key-saved' });
+    const go = h('button', { type: 'submit', class: 'btn mx-key-done', disabled: true }, 'Done');
+    saved.addEventListener('change', () => { go.disabled = !saved.checked; });
+    box.fill(intro({ title: 'Chats & devices', short: 'Save this key.',
+      keep: 'You need it to connect another device and read earlier messages. It is shown only now.' }),
+    block('mx-connect', steps(1, FIRST), h('form', { class: 'settings-form st-form mx-first-key', onsubmit: (e) => {
+      e.preventDefault();
+      if (!saved.checked) return;
+      key.privateKey?.fill?.(0); key.encoded = '';
+      show();
+    } },
+    h('p', { class: 'mono mx-new-key', tabindex: '0' }, key.encoded),
+    h('div', { class: 'row' }, keyButtons(key, status)),
+    h('label', { class: 'ask-check', for: 'mx-key-saved' }, saved, ' ', 'I have saved it somewhere safe'),
+    status,
+    h('div', { class: 'row' }, go))));
+  }
+  // Copy and Download for a recovery key (the first one, and a new one).
+  function keyButtons(key, status) {
+    const copy = h('button', { type: 'button', class: 'btn quiet small mx-key-copy', onclick: async () => {
+      try { await navigator.clipboard.writeText(key.encoded); status.textContent = 'Copied.'; } catch (e) { status.textContent = 'Could not copy: select the key and copy it.'; }
+    } }, 'Copy');
+    const download = h('button', { type: 'button', class: 'btn quiet small mx-key-download', onclick: () => {
+      const url = URL.createObjectURL(new Blob([`Logos chat recovery key for ${me}\n\n${key.encoded}\n`], { type: 'text/plain' }));
+      const a = h('a', { href: url, download: 'logos-recovery-key.txt' }); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); status.textContent = 'Downloaded as logos-recovery-key.txt.';
+    } }, 'Download');
+    return [copy, download];
   }
 
   function stepUnlock() {
@@ -614,14 +710,7 @@ function matrix(state, redraw, { done = null } = {}) {
       const saved = h('input', { type: 'checkbox', id: 'mx-key-saved' });
       const use = h('button', { type: 'submit', class: 'btn', disabled: true }, 'Use this key');
       saved.addEventListener('change', () => { use.disabled = !saved.checked; });
-      const copy = h('button', { type: 'button', class: 'btn quiet small mx-key-copy', onclick: async () => {
-        try { await navigator.clipboard.writeText(key.encoded); status.textContent = 'Copied.'; } catch (e) { status.textContent = 'Could not copy: select the key and copy it.'; }
-      } }, 'Copy');
-      const download = h('button', { type: 'button', class: 'btn quiet small mx-key-download', onclick: () => {
-        const url = URL.createObjectURL(new Blob([`Logos chat recovery key for ${me}\n\n${key.encoded}\n`], { type: 'text/plain' }));
-        const a = h('a', { href: url, download: 'logos-recovery-key.txt' }); document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000); status.textContent = 'Downloaded as logos-recovery-key.txt.';
-      } }, 'Download');
+      const [copy, download] = keyButtons(key, status);
       let used = false;
       const d = dialog({ label: 'Your new recovery key', form: true, cls: 'mx-key-sheet', onClose: () => {
         key.privateKey?.fill?.(0); key.encoded = '';
@@ -721,10 +810,13 @@ function matrix(state, redraw, { done = null } = {}) {
     devGroup.querySelector('.st-h').textContent = `Your devices · ${devs.length}`;
   }
 
-  async function show() {
-    if (!mx.saved()) return stepConnect();
+  async function show(why = '') {
+    if (!mx.saved()) return stepAccount();
     box.fill(loading());
-    try { (await mx.isVerified()) ? (done ? done() : stepDone()) : stepUnlock(); }
+    try {
+      if (await mx.isVerified()) { if (done) done(); else stepDone(); return; }
+      if (await mx.hasIdentity()) stepUnlock(); else stepSetUp(why);
+    }
     catch (e) { box.fill(block('', h('div', { class: 'notice' }, `This device could not connect to your chats: ${e.message}`),
       h('button', { type: 'button', class: 'btn quiet', onclick: async () => { await mx.disconnect(); show(); } }, 'Start again'))); }
   }

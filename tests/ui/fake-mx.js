@@ -211,10 +211,20 @@ export const elsewhereWords = () => ({ app: 'Chat is open in the Logos app', tab
 window.__mx.holderIs = (k) => { window.__mx.holder = k; window.dispatchEvent(new CustomEvent('logos:chat-holder')); };
 // A device not connected to the chats yet (checks/onboarding.mjs): localStorage fake.mxNew = '1' before the page loads.
 const fresh = { saved: localStorage.getItem('fake.mxNew') !== '1', verified: localStorage.getItem('fake.mxNew') !== '1' };
+// A brand-new chat account, with no encryption identity yet (checks/chat_first_setup.mjs): localStorage fake.mxNoIdentity
+// = '1'. setUp makes it (window.__mx.setUps: the passwords it was given; window.__mx.setUpFail: an error it throws once).
+// The real logic is checked on its own there (mx.js setUpIdentity against a fake crypto API).
+fresh.identity = localStorage.getItem('fake.mxNoIdentity') !== '1';
+if (!fresh.identity) fresh.verified = false;
+export const hasIdentity = async () => fresh.identity;
+export const setUp = async (password) => { (window.__mx.setUps ||= []).push(password);
+  if (window.__mx.setUpFail) { const e = window.__mx.setUpFail; window.__mx.setUpFail = null; throw e; }
+  fresh.identity = true; fresh.verified = true;
+  return { privateKey: new Uint8Array(32).fill(7), encoded: 'EsTc F1rs tK3y 0001 xR8v Nq4s Hj6t Yb2c Fg5w Zp7k Mn1d Qq2w' }; };
 export const saved = () => fresh.saved;
 export const get = async () => client;
 export const bind = () => {}; export const isVerified = async () => fresh.verified;
-export const connect = async () => { fresh.saved = true; }; export const unlock = async () => { fresh.verified = true; return { verified: true }; }; const DAY = 86400000;
+export const connect = async (u, pw) => { (window.__mx.connects ||= []).push(pw); fresh.saved = true; }; export const unlock = async () => { fresh.verified = true; return { verified: true }; }; const DAY = 86400000;
 export const devices = async () => [
   { id: 'A', name: 'Logos (Chrome on Android)', here: true, verified: true, lastSeen: Date.now() },
   { id: 'B', name: 'Element X', verified: true, lastSeen: Date.now() - 1.5 * 3600000 },
