@@ -276,7 +276,11 @@ rebuilt the rest for one household, phone first.
   - A model on the CPU only cannot serve the agents: on a 4-vCPU VM, reading that first prompt took 9
     to 15 minutes and the requests timed out (600 to 900 seconds).
 - HTTPS for the dashboard and Matrix, for example with [Tailscale](https://tailscale.com).
-  Phone alerts and adding it to your home screen need it.
+  Chat needs it: its encryption runs in the browser, which allows that only on an `https://`
+  address or at `localhost` (over plain `http://` to another address, Settings › Chats & devices
+  says so and sets nothing up). Until HTTPS is in place, do the first chat set-up through an SSH
+  tunnel (`ssh -L 8091:localhost:8091 <host>`, then open `http://localhost:8091`). Phone alerts,
+  the microphone and adding Logos to your home screen need HTTPS too.
 - Optional: Home Assistant, DAVx5, a mail account, an
   Anthropic API key (Advisor only), and the homelab services the widgets read.
 
@@ -320,11 +324,11 @@ There is no one-step installer yet. These are the steps the reference install us
 
    - The gateway writes its log to `~/.logos/logs/gateway.log` (and problems to `errors.log` beside
      it), not to the journal.
-   - If that log warns about `fs.inotify.max_user_instances`, raise the limit (each OpenShell sandbox
-     uses many):
+   - If that log warns about `fs.inotify.max_user_instances` or `fs.inotify.max_user_watches`, raise
+     the limits (each OpenShell sandbox uses many):
 
      ```shell
-     echo 'fs.inotify.max_user_instances=8192' | sudo tee -a /etc/sysctl.d/99-openshell.conf
+     printf 'fs.inotify.max_user_instances=8192\nfs.inotify.max_user_watches=524288\n' | sudo tee -a /etc/sysctl.d/99-openshell.conf
      sudo sysctl --system
      ```
 
@@ -332,10 +336,24 @@ There is no one-step installer yet. These are the steps the reference install us
      header): `logos-agents-revive.service` brings back agents a restart of the machine left in
      Error, and `logos-backup-export.service` with its `.timer` makes the nightly export for your
      backups ([docs/backups.md](docs/backups.md)).
-6. Create the admin account: open `http://localhost:8091` on the host. From another machine, run
-   `venv/bin/logos gateway setup-link` on the host and open the one-time link it shows.
-7. Set up chat and calendar: [docs/matrix.md](docs/matrix.md) (`~/.config/logos/matrix.env` and
-   starting the Matrix server) and [docs/calendar.md](docs/calendar.md).
+6. Start the chat and calendar servers, before you make your account, so the setup page can give
+   you an account on each: write `~/.config/logos/matrix.env` as [docs/matrix.md](docs/matrix.md)
+   says, then
+
+   ```shell
+   scripts/logos-matrix up
+   scripts/logos-calendar up
+   ```
+
+   ([docs/calendar.md](docs/calendar.md) has the rest: DAVx5 on phones). The scripts in `scripts/`
+   use the repository's `venv` by themselves; there is no need to activate it.
+7. Create the admin account: open `http://localhost:8091` on the host. From another machine, run
+   `venv/bin/logos gateway setup-link` on the host and open the one-time link it shows. The page
+   shows the **username** it makes from your name (for example "Alex Admin" becomes `alex-admin`);
+   Settings › Your account shows it too. Setup makes your chat and calendar accounts with the same
+   password and puts you in the Household. If a server was not running at that moment: Settings ›
+   Chats & devices offers **Make chat account**, and `scripts/logos-calendar add-person <username>`
+   makes the calendar account.
 8. Tell each agent where your model server is, in an untracked `agents/<name>.local.yaml` (for
    example `agents/household.local.yaml`):
 
@@ -346,20 +364,23 @@ There is no one-step installer yet. These are the steps the reference install us
      default: qwen/qwen3.6-35b-a3b         # exactly an id the server lists at /v1/models
    ```
 
-   [docs/llama-swap.md](docs/llama-swap.md) says more, for plain llama.cpp too. Then start each agent:
+   [docs/llama-swap.md](docs/llama-swap.md) says more, for plain llama.cpp too. Then start the
+   Household agent (it takes in the Household's people, you included, each time it starts):
 
    ```shell
-   scripts/logos-agent up <name>
+   scripts/logos-agent up household
    ```
 
-   Without Home Assistant, an agent that would use it (the Household agent) starts without the
-   lights and lists tools, with a warning. The scripts in `scripts/` use the repository's `venv`
-   by themselves; there is no need to activate it.
-
-9. Add people from **People › Add a person** ([docs/people.md](docs/people.md)). To write a person's agent
-   by hand instead, start from [agents/examples/person.yaml](agents/examples/person.yaml) (its header says
-   where to copy it).
-10. Check everything with `logos doctor` ([docs/doctor.md](docs/doctor.md)): sandboxes and their
+   Without Home Assistant, it starts without the lights and lists tools, with a warning.
+9. Connect your browser to chat: Settings › Chats & devices, on an `https://` address or at
+   `localhost` (an SSH tunnel will do: see [What you need](#what-you-need)). The first time, it sets up
+   encryption and shows your **recovery key** once: save it. Then open the Household agent in Agents and
+   press **Start the conversation**.
+10. Add people from **People › Add a person** ([docs/people.md](docs/people.md)): each gets an account,
+    their own agent, chat and calendar. Setup gives you no agent of your own; to have one, write it
+    from [agents/examples/person.yaml](agents/examples/person.yaml) (its header says where to copy it and
+    what to change), then run `scripts/logos-agent up <your username>`.
+11. Check everything with `logos doctor` ([docs/doctor.md](docs/doctor.md)): sandboxes and their
     policies, secrets, services, deploy, disk and backup. It only reads, so it is safe at any time.
 
 To update, run `scripts/logos-deploy` or use the **Updates** screen: it moves to the newest

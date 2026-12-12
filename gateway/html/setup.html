@@ -121,6 +121,7 @@
           <input id="setup-name" x-model="name" type="text" autocomplete="name" maxlength="100" required
             class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm focus:border-indigo-500 focus:outline-none transition-colors"
             style="-webkit-box-shadow:0 0 0 1000px #111827 inset;-webkit-text-fill-color:#f3f4f6;color:#f3f4f6" />
+          <p class="text-[11px] text-gray-500 mt-1 px-1" x-show="username(name, email)" x-cloak data-testid="setup-username">Username: <span class="font-mono" x-text="username(name, email)"></span></p>
         </div>
         <div>
           <label class="block text-xs text-gray-500 mb-1.5" for="setup-email">Email address</label>
@@ -166,7 +167,7 @@
               aria-label="Second account password" autocomplete="new-password"
               :class="second.password && second.password.length < 10 ? 'border-red-600' : 'border-gray-700'"
               class="w-full bg-gray-900 border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:border-indigo-500 focus:outline-none transition-colors" />
-            <p class="text-[11px] text-gray-600">They sign in with this email and password. Not an admin.</p>
+            <p class="text-[11px] text-gray-600">They sign in with this email and password. Not an admin.<span x-show="username(second.name, second.email)"> Username: <span class="font-mono" x-text="username(second.name, second.email)"></span>.</span></p>
           </div>
         </template>
       </div>
@@ -209,6 +210,15 @@ function setup() {
         ['logos_setup_scan', 'logos_setup_progress', 'logos_setup_progress_v2']
           .forEach(k => localStorage.removeItem(k));
       } catch {}
+    },
+
+    // The username Logos makes from the name, as gateway/setup_handlers.py username_from_name does ("Zoë D." -> "zoe-d"):
+    // shown, since the calendar and chat accounts are named by it.
+    username(name, email) {
+      const slug = (t) => String(t || '').normalize('NFKD').replace(/[^\x00-\x7f]/g, '').toLowerCase()
+        .replace(/[^a-z0-9_]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+      if (!String(name || '').trim()) return '';
+      return slug(name) || slug(String(email || '').split('@')[0]) || 'user';
     },
 
     secondFilled() {

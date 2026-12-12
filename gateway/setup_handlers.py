@@ -32,11 +32,12 @@ import secrets
 import time
 import unicodedata
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from aiohttp import web
 
 import gateway.auth.db as auth_db
+from gateway import agent_chat
 from gateway.auth.password import MIN_PASSWORD_LENGTH, hash_password
 from gateway.auth.tokens import (
     REFRESH_TOKEN_TTL,
@@ -240,6 +241,63 @@ def complete_setup(admin_raw: object, second_raw: object = None) -> tuple[dict, 
     return admin_user, second_user
 
 
+def join_first_household(app: Any, usernames: List[str]) -> str:
+    """Blocking: put the setup's accounts in the first household (gateway/households.py), as Settings › Households
+    › Move would: the households file is written (made, if there is none yet) with them in it, so the household agent
+    takes them as its people at its next start (households.fit_owners), the calendar walls let them in, and Home and
+    People show them in it. Returns the household id, or "" when it could not be done (logged; never raises: Settings
+    › Households can still place them)."""
+    from gateway import households as hh
+    from gateway import households_api
+    try:
+        rt = agent_chat.runtime_of(app.get("sandbox_backend"))
+        env = households_api._env(app)
+        agents = households_api.agents_of(rt)
+        with hh.locked(env):
+            data = hh.materialise(env, agents)
+            for username in usernames:
+                hh.move(data, username, hh.FIRST)
+            hh.write(env, data)
+        return hh.FIRST
+    except Exception as e:
+        logger.warning("setup: the new accounts were not placed in the first household (%s)", e)
+        return ""
+
+
+def make_calendar_accounts(app: Any, accounts: List[tuple]) -> Dict[str, Dict[str, Any]]:
+    """Blocking: the setup's accounts get their calendar accounts (their own calendar and the household's), with the
+    passwords just chosen, when the calendar server already runs, as an invited person does. ``accounts``:
+    ``[(username, display_name, password)]``. Returns, per username, ``{"made": True}`` or ``{"why"}``; never
+    raises (``scripts/logos-calendar add-person <username>`` makes it later: docs/calendar.md)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    rt = agent_chat.runtime_of(app.get("sandbox_backend"))
+    try:
+        if app.get("calendar_factory"):                  # tests
+            cal = app["calendar_factory"]()
+        elif rt is None:
+            cal = None
+        else:
+            from gateway.calendar_host import CalendarHost
+            cal = CalendarHost(rt)
+        running = bool(cal and cal.running())
+    except Exception:
+        cal, running = None, False
+    for username, display, password in accounts:
+        if not running:
+            out[username] = {"why": "the calendar server is not running yet"}
+            continue
+        try:
+            if username in cal.people():
+                out[username] = {"why": "it was there already"}
+                continue
+            cal.add_person(username, display, password=password)
+            out[username] = {"made": True}
+        except Exception as e:
+            out[username] = {"why": str(e)[:200]}
+            logger.info("setup: no calendar account for %s yet (%s)", username, e)
+    return out
+
+
 async def handle_setup_complete(request: web.Request) -> web.Response:
     """POST /api/setup/complete — create the account(s) and log the admin in."""
     try:
@@ -272,13 +330,20 @@ async def handle_setup_complete(request: web.Request) -> web.Response:
                          (body.get("second") or {}).get("password")))
     from gateway import people_api
     chat = await asyncio.to_thread(people_api.make_chat_accounts, request.app, accounts)
+    # The first household (12 Dec: the admin made here started "Not in a household · No agent", so the household agent
+    # left them out and they had no calendar): both join it, as Settings › Households would place them, and get their
+    # calendar account when the calendar server already runs (else `scripts/logos-calendar add-person <username>`).
+    household = await asyncio.to_thread(join_first_household, request.app, [a[0] for a in accounts])
+    calendar = await asyncio.to_thread(make_calendar_accounts, request.app, accounts)
 
     user_id = admin_user["id"]
     auth_db.write_audit_log(
         user_id,
         "setup_completed",
         metadata={"second_account": second_user is not None,
-                  "chat_accounts": sorted(u for u, r in chat.items() if "matrix_id" in r and "why" not in r)},
+                  "chat_accounts": sorted(u for u, r in chat.items() if "matrix_id" in r and "why" not in r),
+                  "household": household,
+                  "calendar_accounts": sorted(u for u, r in calendar.items() if r.get("made"))},
         ip_address=request.remote,
     )
     logger.info("setup completed by %s", user_id)
@@ -309,6 +374,8 @@ async def handle_setup_complete(request: web.Request) -> web.Response:
             "user": _public(admin_user),
             "second_user": _public(second_user) if second_user else None,
             "chat": chat,
+            "household": household,
+            "calendar": calendar,
         },
         headers={"Cache-Control": "no-store"},
     )

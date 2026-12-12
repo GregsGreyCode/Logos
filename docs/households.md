@@ -55,6 +55,10 @@ who saw the household's calendars before. Reading never writes the file; the fir
 Households writes it from what is in force at that moment. Running that again changes nothing. A file that cannot be read
 is not "no file" (7 Dec, below: the walls stand and nothing is written over it).
 
+A new install (12 Dec) writes the file at once: the first-run setup page puts the admin (and its optional second
+account) in the first household (`setup_handlers.join_first_household`), since the repository's
+`agents/household.yaml` has `owners: []`. The household agent takes them in at its next start (`fit_owners`).
+
 With no file and no household agent at all there are no walls (everyone sees everyone), as before. If an admin makes a
 household on such an install, everyone who can sign in at that moment is put in the first household, so nobody loses
 anything.

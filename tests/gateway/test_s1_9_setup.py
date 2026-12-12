@@ -158,6 +158,79 @@ def test_setup_completes_without_a_chat_server(fresh_db):
     assert status == 200 and body["ok"] is True and "why" in body["chat"]["gary"]
 
 
+def test_setup_puts_both_accounts_in_the_first_household_with_calendars(fresh_db):
+    """12 Dec (a second clean install): the admin made here started "Not in a household · No agent", so the household
+    agent left them out and they had no calendar. Now both join the first household (the households file says so, and
+    the household agent takes them in at its next start) and get calendar accounts when the calendar server runs."""
+    import os
+    from gateway import households as hh
+    made = {}
+
+    class Cal:
+        def running(self):
+            return True
+
+        def people(self):
+            return ["bela"]                              # there already: left as it is
+
+        def add_person(self, name, display_name="", password=""):
+            made[name] = (display_name, password)
+
+    async def main(factory):
+        app = _app()
+        if factory:
+            app["calendar_factory"] = factory
+        async with TestClient(TestServer(app), cookie_jar=aiohttp.CookieJar(unsafe=True)) as client:
+            r = await client.post("/api/setup/complete", json={**GARY, "second": BELA})
+            return r.status, await r.json()
+
+    status, body = asyncio.run(main(lambda: Cal()))
+    assert status == 200 and body["household"] == hh.FIRST
+    data = hh.read(os.environ)
+    assert data["people"] == {"gary": hh.FIRST, "bela": hh.FIRST}
+    assert hh.homes_of(data, {}) == {"gary": hh.FIRST, "bela": hh.FIRST}
+    assert made == {"gary": ("Gary", "correct-horse")}
+    assert body["calendar"] == {"gary": {"made": True}, "bela": {"why": "it was there already"}}
+    assert "correct-horse" not in str(auth_db.list_audit(limit=20))
+
+
+def test_setup_without_a_calendar_server_still_joins_the_household(fresh_db):
+    import os
+    from gateway import households as hh
+
+    class Down:
+        def running(self):
+            return False
+
+    async def main():
+        app = _app()
+        app["calendar_factory"] = lambda: Down()
+        async with TestClient(TestServer(app), cookie_jar=aiohttp.CookieJar(unsafe=True)) as client:
+            r = await client.post("/api/setup/complete", json=GARY)
+            return r.status, await r.json()
+
+    status, body = asyncio.run(main())
+    assert status == 200 and "why" in body["calendar"]["gary"]
+    assert hh.read(os.environ)["people"] == {"gary": hh.FIRST}
+
+
+def test_the_household_agent_takes_the_setup_admin_in(fresh_db, monkeypatch):
+    """With the repository's agents/household.yaml (owners: []), the admin placed by setup becomes one of its people,
+    with their chat id, when it starts (households.fit_owners)."""
+    import os
+    from gateway import households as hh
+    asyncio.run(_post_setup())
+    agent = {"role": "household", "owners": [], "matrix": {"enabled": True, "allowed_users": []}}
+    hh.fit_owners(agent, os.environ, matrix_id=lambda u: f"@{u}:example.org")
+    assert agent["owners"] == ["gary"] and agent["matrix"]["allowed_users"] == ["@gary:example.org"]
+
+
+async def _post_setup():
+    async with TestClient(TestServer(_app()), cookie_jar=aiohttp.CookieJar(unsafe=True)) as client:
+        r = await client.post("/api/setup/complete", json=GARY)
+        assert r.status == 200
+
+
 def test_setup_with_optional_second_user(fresh_db):
     async def flow(client, jar):
         r = await client.post("/api/setup/complete", json={**GARY, "second": BELA})
