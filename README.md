@@ -279,10 +279,10 @@ rebuilt the rest for one household, phone first.
 
 There is no one-step installer yet. These are the steps the reference install uses:
 
-1. Clone the `v2` branch (v2 is developed and installed from `v2`; `main` still holds v1):
+1. Clone the repository. `main` is the latest release; work in progress is on `v2`:
 
    ```shell
-   git clone -b v2 https://github.com/GregsGreyCode/Logos.git && cd Logos
+   git clone https://github.com/GregsGreyCode/Logos.git && cd Logos
    ```
 
 2. Install OpenShell 0.1.8: [infra/openshell/README.md](infra/openshell/README.md).
@@ -342,7 +342,8 @@ Not done yet:
 
 Off until someone switches it on: the energy budget, reply drafts in your mailbox, phone
 notifications, fingerprint sign-in and the app lock, the homelab gate and the home connectors,
-trying new models, Prometheus and OTLP metrics, and self sign-up (nothing in the app turns that on).
+trying new models, Prometheus and OTLP metrics, answers written as they come (streaming), sub-agents,
+and self sign-up (nothing in the app turns that on).
 
 ## Documentation
 
