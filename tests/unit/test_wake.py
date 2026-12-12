@@ -128,10 +128,11 @@ def test_a_name_two_agents_share_wakes_neither():
 
 def test_the_shipped_agents_have_names():
     import yaml
-    greg = yaml.safe_load((REPO / "agents/greg.yaml").read_text())
+    sam = yaml.safe_load((REPO / "agents/examples/person.yaml").read_text())
     home = yaml.safe_load((REPO / "agents/household.yaml").read_text())
-    assert greg["speaker_name"] == "Finn" and home["speaker_name"] == "Home"
-    assert {r["phrase"] for r in wake_host.all_phrases({"greg": greg, "household": home})} == {"Hey Finn", "Hey Home"}   # bare "Finn" woke on "fine" (30 Nov)
+    assert sam["speaker_name"] == "Zephyr" and home["speaker_name"] == "Home"
+    # a person's agent wakes to "Hey <name>" only: a short bare name can wake on everyday words
+    assert {r["phrase"] for r in wake_host.all_phrases({"sam": sam, "household": home})} == {"Hey Zephyr", "Hey Home"}
 
 
 def test_names_file_is_written_only_where_the_wake_words_are_set_up(tmp_path):

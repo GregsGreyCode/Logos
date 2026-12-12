@@ -235,7 +235,8 @@ repository, so the speaker cannot be set up from this repository alone.
   ([ADR 0001](docs/adr/0001-agent-brains-on-docker-volumes.md)).
 - Agents use the **services** over MCP.
 - Agents are described in `agents/<name>.yaml`, with machine-specific values in an untracked
-  `agents/<name>.local.yaml`.
+  `agents/<name>.local.yaml`. People's own agents are kept outside the repository
+  (`~/.logos/people/agents/`); [agents/examples/person.yaml](agents/examples/person.yaml) shows one.
 
 - A request is first tried by **Logos itself** (fixed code, no model: timers, the time, quick commands
   for the lights, lists, routines) and only then handed to the **agent**, which needs the model. Which
@@ -355,7 +356,9 @@ There is no one-step installer yet. These are the steps the reference install us
    lights and lists tools, with a warning. The scripts in `scripts/` use the repository's `venv`
    by themselves; there is no need to activate it.
 
-9. Add people from **People › Add a person** ([docs/people.md](docs/people.md)).
+9. Add people from **People › Add a person** ([docs/people.md](docs/people.md)). To write a person's agent
+   by hand instead, start from [agents/examples/person.yaml](agents/examples/person.yaml) (its header says
+   where to copy it).
 10. Check everything with `logos doctor` ([docs/doctor.md](docs/doctor.md)): sandboxes and their
     policies, secrets, services, deploy, disk and backup. It only reads, so it is safe at any time.
 

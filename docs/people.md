@@ -53,7 +53,7 @@ the 30 days brings them back. A password reset keeps them.
 
 ### The template
 
-The new agent is like the first people's agents (`agents/<name>.yaml`): the general soul, the noticeboard, voice notes, web
+The new agent is like the example person's agent (`agents/examples/person.yaml`): the general soul, the noticeboard, voice notes, web
 search, the nightly tidy-up, the weekly digest, the morning briefing (with chat and a calendar), owners `[<username>]` and
 chat only with them. The model, image and timezone are copied from the household agent. The Claude advisor starts **off**
 (5 Dec): the definition has `advisor: {enabled: false, person: <username>}`, so turning it on later is setting
@@ -73,6 +73,12 @@ definition is laid over it. An agent in `agents/` always wins over one of the sa
 Joining the household agent is not an edit of `agents/household.yaml`: when the household agent's definition is loaded,
 every person here with `person.household: true` is added to its `owners`, its `matrix.allowed_users`, and (with a calendar)
 its `calendar.free_busy`.
+
+A person's agent can also be written by hand: copy `agents/examples/person.yaml` to
+`~/.logos/people/agents/<name>.yaml`, change its names, and run `scripts/logos-agent up <name>`. It has no `person:`
+block, so it does not join the household agent by itself: put its person in `owners` and `calendar.free_busy` of the
+untracked `agents/household.local.yaml`. The repo ships no person's agent; `agents/` holds only the household, dev and
+bench agents.
 
 ## Their role and their password (4 Dec)
 

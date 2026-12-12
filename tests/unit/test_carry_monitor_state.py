@@ -78,7 +78,7 @@ def test_the_routines_page_fills_a_new_jobs_last_run_from_the_kept_one():
                "    Last run:  2026-12-07T10:06:09+00:00  ok\n")
     kept = '{"weekly-digest": {"last_run_at": "2026-12-06T18:40:05+00:00", "last_status": "ok"}, "daily-question": {"last_run_at": "2026-12-01T10:00:00+00:00", "last_status": "error"}}'
     runtime = types.SimpleNamespace(sbx=lambda name, script, input=None: kept if script.startswith("cat ") else listing)
-    jobs = {j["name"]: j for j in api._jobs(runtime, "bere")}
+    jobs = {j["name"]: j for j in api._jobs(runtime, "sam")}
     assert jobs["weekly-digest"]["last_run"] == "2026-12-06T18:40:05+00:00" and jobs["weekly-digest"]["last_ok"] is True
     assert jobs["daily-question"]["last_run"].startswith("2026-12-07T10:06") and jobs["daily-question"]["last_ok"] is True   # its own wins
 

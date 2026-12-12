@@ -4,7 +4,9 @@
 name: household
 display_name: Household agent
 role: household                # the only agent that can be asked for a shared change
-owners: [greg, bere]               # web dashboard usernames that may see and talk to this agent
+owners: []                     # web dashboard usernames that may see and talk to this agent: the household's
+                                # people, set in the untracked agents/household.local.yaml. People added from
+                                # People › Add a person join the household by themselves.
 image: logos-agent:0.23.1
 soul: souls/household/soul.md
 policy: infra/agent-image/policy.yaml
@@ -18,7 +20,7 @@ speaker_name: Home               # the house speaker wakes to "Hey Home" (docs/v
 speaker_wake: [Hey Home]         # not the bare name: "home" is too common a word
 calendar:                       # Household calendar in full; each person's busy times only (docs/calendar.md)
   enabled: true
-  free_busy: {greg: Greg, bere: Béré}
+  free_busy: {}                 # username: display name, set in agents/household.local.yaml (as owners above)
 house:                          # the lights and their scenes, through the house service (docs/house.md)
   enabled: true
   domains: [light, scene, todo, switch, vacuum]   # todo: the shared lists; switch: only the switches and plugs ticked in

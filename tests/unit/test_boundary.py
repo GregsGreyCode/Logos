@@ -31,11 +31,17 @@ class ProverRunner(FakeRunner):
         return super().run(argv, input=input, text=text)
 
 
-def _copy(tmp_path: Path) -> Path:
-    """The tracked agent definitions and policies, without this machine's untracked .local.yaml files."""
+EXAMPLE = REPO / "agents" / "examples" / "person.yaml"   # a person's own agent, as `sam`
+
+
+def _copy(tmp_path: Path, example: bool = False) -> Path:
+    """The tracked agent definitions and policies, without this machine's untracked .local.yaml files.
+    ``example``: with the example person's agent as agents/sam.yaml, as an install would have one."""
     repo = tmp_path / "repo"
     shutil.copytree(REPO / "agents", repo / "agents", ignore=shutil.ignore_patterns("*.local.yaml"))
     shutil.copytree(REPO / "infra" / "agent-image", repo / "infra" / "agent-image")
+    if example:
+        shutil.copy(EXAMPLE, repo / "agents" / "sam.yaml")
     return repo
 
 
@@ -50,9 +56,9 @@ def _sandboxed() -> list:
 
 
 @needs_prover
-@pytest.mark.parametrize("name", _sandboxed())
+@pytest.mark.parametrize("name", _sandboxed() + ["sam"])
 def test_every_agents_policy_is_within_the_boundary(name, tmp_path):
-    repo = _copy(tmp_path)
+    repo = _copy(tmp_path, example=True)
     r = _rt(repo, tmp_path)
     assert r.prove(name, r.load(name)) == "within_boundary"
 

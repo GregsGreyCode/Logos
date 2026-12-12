@@ -7,6 +7,7 @@ its robot vacuum's presets, its notes about the lights) and for a persona edited
 """
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -30,11 +31,15 @@ def runtime(tmp_path):
                                                               "description": "Crumbs after a meal."}}}))
     os.chmod(robot, 0o600)
     (cfg / "house-notes.md").write_text("The hall light is the one by the front door. " * 10)
+    people_agents = tmp_path / ".logos" / "people" / "agents"     # a person's own agent, kept outside the repo
+    people_agents.mkdir(parents=True)
+    shutil.copy(REPO / "agents" / "examples" / "person.yaml", people_agents / "sam.yaml")
     return AgentRuntime(REPO, None, env={"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config")})
 
 
 def agents(r):
-    found = {n: r.load(n) for n in ("greg", "bere", "household", "dev")}
+    found = {n: r.load(n) for n in ("sam", "household", "dev")}
+    found["sam as admin"] = {**found["sam"], "advisor": {**found["sam"]["advisor"], "admin": True}}
     found["new household"] = household_agents.template(r, "h2", "Second", ["alex", "sam"], ["alex", "sam"], {}, {})
     found["new person"] = people.template(r, "sam", "Sam", {"calendar": True, "email": True, "household": True},
                                           matrix_id="@sam:example.org", today="2026-01-01")
@@ -51,7 +56,7 @@ def test_every_agents_soul_is_well_under_the_limit(runtime):
 
 def test_the_longest_souls_have_every_part(runtime):
     """The measurement is of the full soul: the docs, the robot vacuum and the home's notes are in it."""
-    greg = runtime.soul_text(runtime.load("greg"))
+    sam = runtime.soul_text(runtime.load("sam"))
     for part in ("## The homelab docs", "## The hoover", "### This home's robot vacuum presets",
                  "### About this home's lights", "## Your person's email", "## The calendar"):
-        assert part in greg, part
+        assert part in sam, part

@@ -410,9 +410,9 @@ def test_the_boundary_and_the_agents_rules_name_the_two_tools():
     soul = (tf.REPO / "souls" / "_shared" / "switches.md").read_text()
     assert PLACE in soul and "set_switches" in soul and "list_switches" in soul
     import yaml
-    for name in ("household", "greg", "bere"):
-        d = yaml.safe_load((tf.REPO / "agents" / f"{name}.yaml").read_text())
-        assert "switch" in d["house"]["domains"], name
+    for file in ("agents/household.yaml", "agents/examples/person.yaml"):
+        d = yaml.safe_load((tf.REPO / file).read_text())
+        assert "switch" in d["house"]["domains"], file
     assert "switch" in house_host.SUPPORTED_DOMAINS and "fan" not in house_host.SUPPORTED_DOMAINS
     assert "switch" not in hs.NEVER and {"lock", "climate", "cover", "alarm_control_panel"} <= set(hs.NEVER)
 

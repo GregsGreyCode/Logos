@@ -494,9 +494,9 @@ def test_the_boundary_the_definitions_and_the_soul_name_it():
     for file in ("infra/agent-image/boundary.yaml", "infra/agent-image/policy.yaml"):
         assert "vacuum_status, clean_rooms, vacuum_control" in (tf.REPO / file).read_text(), file
     import yaml
-    for name in ("household", "greg", "bere"):
-        d = yaml.safe_load((tf.REPO / "agents" / f"{name}.yaml").read_text())
-        assert "vacuum" in d["house"]["domains"], name
+    for file in ("agents/household.yaml", "agents/examples/person.yaml"):
+        d = yaml.safe_load((tf.REPO / file).read_text())
+        assert "vacuum" in d["house"]["domains"], file
     soul = (tf.REPO / "souls" / "_shared" / "vacuum.md").read_text()
     for needed in ("vacuum_status", "clean_rooms", "vacuum_control", "hoover and mop", "from memory", "noticeboard",
                    "asks you directly"):

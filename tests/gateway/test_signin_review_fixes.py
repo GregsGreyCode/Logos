@@ -273,11 +273,11 @@ def test_an_account_is_made_lowercase_and_a_name_in_another_case_is_taken(home):
 
 def test_names_kept_as_typed_before_are_made_lowercase_once(home):
     with auth_db._conn() as conn:
-        for email, name in (("a@example.org", "Greg"), ("b@example.org", "Sam"), ("c@example.org", "sam")):
+        for email, name in (("a@example.org", "Tom"), ("b@example.org", "Sam"), ("c@example.org", "sam")):
             conn.execute("INSERT INTO users (id, email, username, password_hash, role, status, created_at) "
                          "VALUES (?, ?, ?, 'x', 'user', 'active', 0)", (f"usr_{name}", email, name))
     auth_db._run_migrations()
     auth_db._run_migrations()
     with auth_db._conn() as conn:
         names = sorted(r["username"] for r in conn.execute("SELECT username FROM users"))
-    assert names == ["Sam", "gary", "greg", "sam"]             # "Sam" would clash with "sam": left as it is, and said
+    assert names == ["Sam", "gary", "sam", "tom"]             # "Sam" would clash with "sam": left as it is, and said

@@ -1,9 +1,13 @@
-# Agent definition for Béré's agent (story S5.1). Create or recreate with:
-#   scripts/logos-agent up bere
+# Example: one person's own agent. Not loaded from here (Logos reads only agents/*.yaml).
+# To use it, copy it to agents/<name>.yaml, or outside the repo to ~/.logos/people/agents/<name>.yaml,
+# and change `name`, `display_name`, `owners`, every `person:` and the speaker name to the person's.
+# Machine-specific values (model address, Matrix users) go in the untracked agents/<name>.local.yaml.
+# Create or recreate the agent with:
+#   scripts/logos-agent up sam
 # Secrets are not stored here. The Matrix login is kept in the agent's private home volume.
-name: bere
-display_name: Béré's agent
-owners: [bere]                 # web dashboard usernames that may see and talk to this agent
+name: sam
+display_name: Sam's agent
+owners: [sam]                   # web dashboard usernames that may see and talk to this agent
 image: logos-agent:0.23.1
 soul: souls/general/soul.md
 policy: infra/agent-image/policy.yaml
@@ -12,16 +16,18 @@ providers: []                   # OpenShell providers to attach. None: everythin
 timezone: Europe/London
 noticeboard: true               # may exchange messages with the other agents (docs/noticeboard.md)
 voice: true                     # voice notes are turned into text by the voice service (docs/voice.md)
-voice_echo: true                # show Béré the text of each voice note before the answer (she asked, 19 Nov)
-busy_input_mode: steer           # a follow-up sent while this agent is answering joins the run after its next step (she asked to try it, 23 Nov; default: queue)
-calendar: {enabled: true, person: bere}   # Béré's own calendar + Household (docs/calendar.md)
+speaker_voice: en_GB-alan-medium     # its voice on the house speaker; Settings can change it
+speaker_name: Zephyr             # the house speaker wakes to "Hey Zephyr" (docs/voice.md)
+speaker_wake: [Hey Zephyr]       # not the bare name: a short name can wake on everyday words
+busy_input_mode: steer           # a follow-up sent while this agent is answering joins the run after its next step (default: queue, it waits its turn)
+calendar: {enabled: true, person: sam}   # the person's own calendar + Household (docs/calendar.md)
 
 model:
   provider: lmstudio
-  base_url: http://192.0.2.117:1234/v1   # placeholder; put the real address in agents/bere.local.yaml
-  default: qwen/qwen3.6-35b-a3b   # provisional; S3.4 benchmark decides
+  base_url: http://192.0.2.117:1234/v1   # placeholder; put the real address in agents/sam.local.yaml
+  default: qwen/qwen3.6-35b-a3b
   context_length: 65536           # used only until Logos has seen the model server: set from its loaded window when the agent starts (local_models.auto_context)
-  load_context_length: 96512      # LM Studio only (20 Nov): its window, shared by its parallel slots,
+  load_context_length: 96512      # LM Studio only: its window, shared by its parallel slots,
                                   # room beside a long chat. On llama-swap the window is its own config.yaml.
   gateway: true                 # model calls go through the model gateway (docs/model-gateway.md)
   vision: true                  # it sees photos sent in a chat (on llama-swap: needs its --mmproj file)
@@ -33,15 +39,16 @@ matrix:                           # the household's own Matrix server (docs/matr
   enabled: true
   e2ee: required
   verified_only: true            # answer only devices the person verified (M5, docs/matrix-chat.md)
-  allowed_users: []               # set in agents/bere.local.yaml (untracked): @name:example.org
+  allowed_users: []               # set in agents/sam.local.yaml (untracked): @name:example.org
 
 advisor:                        # ask Claude, each question approved on the dashboard first (docs/advisor.md)
   enabled: true
-  person: bere
+  person: sam
+  # admin: true                 # only for the one who may raise or reset budgets (A3)
 
-mail:                           # Béré's own email, read only (docs/mail.md); connect with scripts/logos-mail
+mail:                           # the person's own email, read only (docs/mail.md); connect with scripts/logos-mail
   enabled: true
-  person: bere
+  person: sam
   calendar: true                # C6: dates in new email become draft events (docs/calendar.md)
 
 house:                          # the lights and their scenes, through the house service (docs/house.md)
@@ -55,7 +62,8 @@ web:                              # web search through the web reader (docs/web-
 
 consolidation:                  # nightly brain tidy-up (hermes cron job `consolidate`)
   enabled: true
-  schedule: "0 2 * * *"         # staggered from Greg's 02:30 so the two do not share the local model
+  schedule: "30 2 * * *"        # in the agent's timezone; before the 03:00 fresh session. Stagger each
+                                # person's agent (e.g. 02:00, 02:30) so they do not share the local model
   # model / provider: omit to use the agent's main (local) model
 
 briefing:                       # the day ahead + weather, sent in its Logos chat (story C4, docs/briefing.md)
