@@ -946,8 +946,11 @@ def not_done_text(why: str, agent_name: str) -> str:
     return NOT_DONE[why].format(name=agent_name or "the agent")
 
 
+_WHY_OF = {"kept_testing": "testing", "kept": "off"}      # the structured reason (org.logos.speaker "why") per key
+
+
 async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[str, Any], heard: str, why: str,
-                        username: str = "") -> str:
+                        username: str = "", kept_id: str = "") -> str:
     """Hand a turn the agent did not take to its plugin, for its chat: "queued" (it is asking now), "held" (it will
     be posted when the plugin next asks), or "" (not posted: no words, no chat, no queue)."""
     from gateway import matrix_host as mh
@@ -964,7 +967,9 @@ async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[
         who = await asyncio.to_thread(voice_id.display_name, username) if username else ""
         answer = not_done_text(why, str(definition.get("display_name") or agent))
         listening = fast.listening(agent)
-        await asyncio.to_thread(fast.queue_post, agent, heard, answer, who, True)
+        await asyncio.to_thread(fast.queue_post, agent, heard, answer, who, True,
+                                outcome="kept" if why in ("kept", "kept_testing") else "not_done",
+                                why=_WHY_OF.get(why, why), kept_id=str(kept_id or ""))
         if listening:
             logger.info("voice: %s's turn that was not done (%s) handed to its plugin for its chat", agent, why)
             return "queued"
@@ -1185,10 +1190,11 @@ async def handle_converse(request: "Any") -> "Any":
         else:
             _chains.pop(device, None)
             if yes:
-                await asyncio.to_thread(speaker_kept.store_of(request.app).add, keep_q["agent"], keep_q["words"],
-                                        keep_q["who"], keep_q["lang"], keep_q["at"])
+                kept_row = await asyncio.to_thread(speaker_kept.store_of(request.app).add, keep_q["agent"],
+                                                   keep_q["words"], keep_q["who"], keep_q["lang"], keep_q["at"])
             asyncio.ensure_future(post_not_done(request.app, runtime, keep_q["agent"], keep_q["definition"],
-                                                keep_q["words"], ("kept_testing" if keep_q["why"] == "testing" else "kept") if yes else keep_q["why"], keep_q["who"]))
+                                                keep_q["words"], ("kept_testing" if keep_q["why"] == "testing" else "kept") if yes else keep_q["why"], keep_q["who"],
+                                                str((kept_row or {}).get("id") or "") if yes else ""))
             logger.info("voice: %s via %s: asked whether to do it when the model is back: %s", keep_q["agent"],
                         device[:12], "kept" if yes else "not kept")
             said_line = speaker_kept.line(speaker_kept.KEPT if yes else speaker_kept.DROPPED, keep_q["lang"])

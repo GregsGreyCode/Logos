@@ -640,6 +640,41 @@ def mark(chat_id, content) -> bool:
         return False
 
 
+# The household agent's model-watch job (infra/agent-jobs/model_watch.py) says these; kept equal by a unit test.
+AI_OFF_TEXT = ("**The AI computer is off.** The agents can't reply until it's back on; "
+               "anything you send now will be answered then.")
+AI_BACK_TEXT = "**The AI computer is back on.** The agents are answering what was waiting."
+EVENT_KEY = "org.logos.event"
+WATCH_STATE = os.path.join(HOME, ".model_watch")
+
+
+def _flat(text) -> str:
+    return " ".join(str(text or "").replace("*", "").split())
+
+
+def mark_event(content) -> bool:
+    """Put ``org.logos.event`` ``{kind: "ai", state, since?}`` on the model-watch notices (12 Dec). Never raises."""
+    try:
+        if not isinstance(content, dict) or content.get("msgtype") not in ("m.text", "m.notice"):
+            return False
+        body = _flat(content.get("body"))
+        state = "off" if body == _flat(AI_OFF_TEXT) else "on" if body == _flat(AI_BACK_TEXT) else ""
+        if not state:
+            return False
+        event = {"kind": "ai", "state": state}
+        try:
+            with open(WATCH_STATE) as f:
+                since = json.load(f).get("off_since")
+            if state == "off" and isinstance(since, (int, float)):
+                event["since"] = int(since)
+        except (OSError, ValueError, AttributeError):
+            pass
+        content[EVENT_KEY] = event
+        return True
+    except Exception:
+        return False
+
+
 def _find_adapter_class():
     for name, mod in list(sys.modules.items()):
         if name.endswith(ADAPTER_MODULE_SUFFIX) and hasattr(mod, "MatrixAdapter"):
@@ -654,6 +689,7 @@ def patch(cls) -> None:
 
     async def _send_room_message(self, chat_id, msg_content, *args, **kwargs):
         mark(chat_id, msg_content)                    # before sending: the mark is part of the message
+        mark_event(msg_content)
         return await original(self, chat_id, msg_content, *args, **kwargs)
 
     cls._send_room_message = _send_room_message
@@ -716,6 +752,14 @@ def _post_one(p: dict) -> bool:
         if p.get("plain") and hasattr(chat, "post_plain"):
             return chat.post_plain(str(p.get("answer") or ""), room=str(p.get("room") or "")) is not False  # a routine's line
         said = (str(p.get("heard") or ""), str(p.get("answer") or ""), False)
+        extra = {k: str(p[k]) for k in ("outcome", "why", "kept_id") if p.get(k)}
+        if p.get("asked_at"):
+            extra["asked_at"] = float(p["asked_at"])
+        if extra:                           # a held turn's result as data (12 Dec); an older speaker-chat: without it
+            try:
+                return chat.post(*said, who=str(p.get("who") or ""), **extra) is not False
+            except TypeError:
+                pass
         if p.get("by") == "logos":          # Logos did it itself: the chat says so
             try:
                 return chat.post(*said, who=str(p.get("who") or ""), by="logos") is not False

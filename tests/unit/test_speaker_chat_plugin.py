@@ -89,6 +89,28 @@ def test_only_this_agents_speaker_sessions(monkeypatch, tmp_path):
     assert not m.is_speaker_session("voice-household-x", "")
 
 
+def test_result_fields_are_in_the_key_only_when_given(monkeypatch, tmp_path):
+    m = load(monkeypatch, tmp_path)
+    assert m.content_for("hi", "ok", False)["org.logos.speaker"] == {"heard": "hi", "late": False}
+    c = m.content_for("hi", "Kept", True, outcome="kept", why="off", asked_at=7, kept_id="ab")["org.logos.speaker"]
+    assert c["outcome"] == "kept" and c["why"] == "off" and c["asked_at"] == 7.0 and c["kept_id"] == "ab"
+    assert m.content_for("hi", "ok", False, by="logos")["org.logos.speaker"]["outcome"] == "done"
+    k = m.content_for("hi", "ok", True, kept=True, kept_id="ab")["org.logos.speaker"]
+    assert k["outcome"] == "done" and k["kept"] is True and k["kept_id"] == "ab"
+
+
+def test_a_kept_session_gives_done_and_its_id(monkeypatch, tmp_path):
+    m = load(monkeypatch, tmp_path)
+    sent = []
+
+    async def send(adapter, room, content):
+        sent.append(content)
+    monkeypatch.setattr(m, "_send", send)
+    monkeypatch.setattr(m, "logos_settings", lambda: {})
+    asyncio.run(m._held_then_send(object(), "!r", "hi", "done", True, "", "voice-household-kept-ab12"))
+    assert sent[0]["org.logos.speaker"]["kept_id"] == "ab12" and sent[0]["org.logos.speaker"]["outcome"] == "done"
+
+
 def test_content_quotes_the_words_heard_inside_the_agents_message(monkeypatch, tmp_path):
     m = load(monkeypatch, tmp_path)
     c = m.content_for("  what's on\n tomorrow? ", "**Dentist** at ten.", False, lambda t: "<p><b>Dentist</b> at ten.</p>")

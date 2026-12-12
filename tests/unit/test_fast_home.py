@@ -879,6 +879,59 @@ def test_speaker_exchanges_wait_for_the_agents_plugin(tmp_path, monkeypatch):
     assert asyncio.run(f.wait_posts("household", wait=0.05)) == []
 
 
+def test_a_held_turns_result_goes_to_the_plugin_as_data(tmp_path):
+    f, _ = fast(tmp_path)
+    f.queue_post("household", "hall off", "Not done: the AI computer is off.", "sam", True, outcome="not_done", why="off")
+    f.queue_post("household", "porch", "Kept: later.", "", True, outcome="kept", why="off", kept_id="ab12")
+    f.queue_post("household", "kitchen off", "Done.", "sam")
+    a, b, c = asyncio.run(f.wait_posts("household", wait=0.05))
+    assert a["outcome"] == "not_done" and a["why"] == "off" and a["asked_at"] == a["at"]
+    assert a["answer"].endswith("Not done: the AI computer is off.") and a["answer"].startswith("At ")
+    assert b["kept_id"] == "ab12" and b["outcome"] == "kept"
+    assert "outcome" not in c and "asked_at" not in c
+    g, _ = fast(tmp_path)                               # held fields outlive a restart of Logos
+    f.queue_post("household", "again", "x", "", True, outcome="kept", why="testing", kept_id="z9")
+    assert fast(tmp_path)[0].posts["household"][-1]["kept_id"] == "z9"
+
+
+def test_the_plugin_forwards_the_result_and_survives_an_older_speaker_chat(monkeypatch, tmp_path):
+    p = _plugin(monkeypatch, tmp_path)
+    calls = []
+
+    class New:
+        @staticmethod
+        def post(heard, answer, late, **kw):
+            calls.append(kw)
+            return True
+
+    class Old:
+        @staticmethod
+        def post(heard, answer, late, who=""):
+            calls.append({"old": who})
+            return True
+    monkeypatch.setattr(p, "_speaker_chat", lambda: New)
+    held = {"heard": "h", "answer": "a", "who": "sam", "outcome": "kept", "why": "off", "kept_id": "k1", "asked_at": 5.0}
+    assert p._post_one(held)
+    assert calls[-1] == {"who": "sam", "outcome": "kept", "why": "off", "kept_id": "k1", "asked_at": 5.0}
+    monkeypatch.setattr(p, "_speaker_chat", lambda: Old)
+    assert p._post_one(held) and calls[-1] == {"old": "sam"}
+
+
+def test_the_model_watch_notices_are_marked_as_ai_events(monkeypatch, tmp_path):
+    p = _plugin(monkeypatch, tmp_path)
+    mw = importlib.util.spec_from_file_location("mw_test", REPO / "infra/agent-jobs/model_watch.py")
+    m = importlib.util.module_from_spec(mw)
+    mw.loader.exec_module(m)
+    assert p.AI_OFF_TEXT == m.OFFLINE and p.AI_BACK_TEXT == m.BACK
+    (tmp_path / ".model_watch").write_text('{"off_since": 1700000000.5, "told": true}')
+    off = {"msgtype": "m.text", "body": m.OFFLINE}
+    assert p.mark_event(off) and off["org.logos.event"] == {"kind": "ai", "state": "off", "since": 1700000000}
+    back = {"msgtype": "m.text", "body": m.BACK}
+    assert p.mark_event(back) and back["org.logos.event"] == {"kind": "ai", "state": "on"}
+    other = {"msgtype": "m.text", "body": "hello"}
+    assert not p.mark_event(other) and "org.logos.event" not in other
+
+
 def test_the_token_is_the_agents_own(tmp_path):
     key = b"k" * 32
     assert api.token_for("household", key=key) != api.token_for("sam", key=key)

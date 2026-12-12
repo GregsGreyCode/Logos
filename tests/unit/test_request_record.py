@@ -600,6 +600,6 @@ def test_a_speaker_exchange_logos_did_carries_the_mark(tmp_path):
     chat = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(chat)
     by_logos = chat.content_for("hall off", "Done: hall light off.", False, None, "", False, "logos")
-    assert by_logos[chat.KEY] == {"heard": "hall off", "late": False, "by": "logos"}
+    assert by_logos[chat.KEY] == {"heard": "hall off", "late": False, "by": "logos", "outcome": "done"}
     assert "by" not in chat.content_for("what's on?", "Nothing.", False)[chat.KEY]
     assert "by" not in chat.content_for("what's on?", "Nothing.", False, by="someone")[chat.KEY]

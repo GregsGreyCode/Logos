@@ -164,7 +164,7 @@ household's scheduled jobs were dropped this way after waiting over an hour behi
   the AI computer is off. It will run as soon as it's back on today", in place of hermes's
   "failed: the AI model service is overloaded ... add a backup provider" notice.
 - **`model-watch`** (`infra/agent-jobs/model_watch.py`): every minute, no model, household
-  agent only. It posts to the group chat on the two changes.
+  agent only. It posts to the group chat on the two changes. The notice carries `org.logos.event` (`kind: ai`, `state: off|on`, `since`), put on by logos-fast-home.
 - **`noticeboard_state.py`**: the half-hour retry stamp while a message is unread.
 - **Sandbox rule `model_health`**: `GET /guard/health` only.
 

@@ -524,6 +524,7 @@ def test_while_its_plugin_listens_the_turn_goes_to_it_at_once(home, monkeypatch,
     _turn(ChatLinks(FakeClient([])), "what's on tomorrow", fast=f)
     post, = _plugin_gets(f)
     assert post["heard"] == "what's on tomorrow" and post["answer"].endswith("Not done: the AI computer is off.")
+    assert post["outcome"] == "not_done" and post["why"] == "off" and post["asked_at"] == post["at"]
     assert matrix == []
 
 
@@ -779,3 +780,24 @@ def test_a_kept_requests_answer_is_posted_as_done_late_and_alerts():
     m = mod.content_for("email the plumber", "Emailed.", True, None, "Gary", kept=True)
     assert m["msgtype"] == "m.text" and m["body"].startswith("🔊 Gary asked at the house speaker earlier, done now:")
     assert m[mod.KEY]["kept"] is True and m[mod.KEY]["late"] is True
+
+
+def test_not_done_and_kept_posts_carry_outcome_why_and_kept_id(home):
+    from types import SimpleNamespace as NS
+    f = _fast(home)
+    app = {"fast_home": f}
+    definition = {"matrix": {"home_room": "!r:example.org"}, "display_name": "Home"}
+    import gateway.matrix_host as mh
+    orig = mh.uses_matrix
+    mh.uses_matrix = lambda d: True
+    try:
+        for why, outcome, shown in (("off", "not_done", "off"), ("game", "not_done", "game"),
+                                    ("kept", "kept", "off"), ("kept_testing", "kept", "testing"),
+                                    ("gave_up", "not_done", "gave_up")):
+            asyncio.run(vc.post_not_done(app, NS(), "household", definition, "lights", why, "",
+                                         "ab12" if outcome == "kept" else ""))
+            got, = f.posts["household"][-1:]
+            assert got["outcome"] == outcome and got["why"] == shown
+            assert got.get("kept_id", "") == ("ab12" if outcome == "kept" else "")
+    finally:
+        mh.uses_matrix = orig
