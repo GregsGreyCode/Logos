@@ -1,6 +1,17 @@
 {
   "ucp": {
     "version": "2026-08-25",
+    "services": {
+      "dev.ucp.shopping": [
+        {
+          "version": "2026-08-25",
+          "spec": "https://ucp.dev/2026-08-25/specification/overview",
+          "transport": "mcp",
+          "schema": "https://ucp.dev/2026-08-25/services/shopping/mcp.openrpc.json"
+        }
+      ]
+    },
+    "payment_handlers": {},
     "capabilities": {
       "dev.ucp.shopping.catalog.search": [
         {

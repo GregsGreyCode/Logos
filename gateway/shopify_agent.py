@@ -103,7 +103,14 @@ def profile() -> Dict[str, Any]:
     def cap(name: str, spec: str, schema: str, **more: Any) -> List[Dict[str, Any]]:
         return [{"version": UCP_VERSION, "spec": spec, "schema": schema, **more}]
     base = f"https://ucp.dev/{UCP_VERSION}"
-    return {"ucp": {"version": UCP_VERSION, "capabilities": {
+    # "services" and "payment_handlers" MUST be present (UCP 2026-08-25 overview, Profile Structure); Shopify answers
+    # "Missing services" without them (12 Dec). The service entry is Shopify's own MCP agent sample.
+    return {"ucp": {"version": UCP_VERSION,
+                    "services": {"dev.ucp.shopping": [{"version": UCP_VERSION, "spec": f"{base}/specification/overview",
+                                                       "transport": "mcp",
+                                                       "schema": f"{base}/services/shopping/mcp.openrpc.json"}]},
+                    "payment_handlers": {},
+                    "capabilities": {
         "dev.ucp.shopping.catalog.search": cap("search", f"{base}/specification/catalog/search",
                                                f"{base}/schemas/shopping/catalog_search.json"),
         "dev.ucp.shopping.catalog.lookup": cap("lookup", f"{base}/specification/catalog/lookup",
