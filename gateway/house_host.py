@@ -124,6 +124,12 @@ def ha_settings(env: Mapping[str, str]) -> Dict[str, str]:
     return _read_settings(path, f"no {path}: put HA_URL and HA_TOKEN (a non-admin Home Assistant user) in it")
 
 
+def ha_configured(env: Mapping[str, str]) -> bool:
+    """Whether this machine has Home Assistant set up at all (~/.config/logos/home-assistant exists). Home Assistant
+    is optional: without it ``scripts/logos-agent up`` starts an agent that asks for the house without its tools."""
+    return (config_dir(env) / SETTINGS_FILE).exists()
+
+
 def ha_admin_settings(env: Mapping[str, str]) -> Dict[str, str]:
     """``{"url", "token"}`` from ~/.config/logos/home-assistant-admin, or ``{}`` when there is none
     (creating lists is then off). Raises HouseError when the file is there but unusable."""

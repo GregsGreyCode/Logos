@@ -2322,6 +2322,14 @@ class AgentRuntime:
             raise AgentRuntimeError(f"{name} was stopped on purpose; start it first "
                                     f"(scripts/logos-agent start {name}, or Start on its card)")
         agent = self.load(name)
+        hh = _sibling("house_host")
+        if hh.uses_house(agent) and not hh.ha_configured(self.env):
+            # Home Assistant is optional (README): an agent whose definition asks for the house starts without its
+            # tools, rather than not at all. A settings file that is there but wrong still stops `up` below.
+            print(f"warning: house: Home Assistant is not set up on this machine "
+                  f"({hh.config_dir(self.env) / hh.SETTINGS_FILE}, docs/house.md); "
+                  f"{name} starts without the lights and lists tools", file=sys.stderr)
+            agent["house"] = {**(agent.get("house") or {}), "enabled": False}
         try:
             _sibling("model_gateway").require_local_only(name, agent)
             _sibling("mail_host").refuse_household(name, agent)

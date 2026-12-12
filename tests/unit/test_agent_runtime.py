@@ -1326,6 +1326,35 @@ network_policies:
         env_written = next(i for i, c in enumerate(runner.calls) if c[:2] == ["docker", "run"] and "cat > /v/.env" in c[-1])
         assert started and started[0] > env_written
 
+    def test_up_without_home_assistant_warns_and_starts_without_the_house(self, repo, monkeypatch, capsys):
+        # Home Assistant is optional: an agent that asks for the house starts without its tools (clean install, 12 Dec).
+        house_host = art._sibling("house_host")
+        monkeypatch.setattr(house_host.HouseHost, "up", lambda self: pytest.fail("house service started without HA"))
+        (repo / "agents" / "alpha.yaml").write_text((repo / "agents" / "alpha.yaml").read_text()
+                                                    + "house:\n  enabled: true\n  domains: [light, todo]\n")
+        runner = FakeRunner()
+        r = rt(repo, runner)
+        assert r.up("alpha") == 0
+        err = capsys.readouterr().err
+        assert "Home Assistant is not set up" in err and "alpha starts without the lights and lists tools" in err
+        (create,) = runner.matching("openshell", "sandbox", "create")
+        assert create == r.create_argv("alpha", {**r.load("alpha"), "house": {"enabled": False}})
+        env = next(c[-1] for c in runner.calls if c[:2] == ["docker", "run"] and "cat > /v/.env" in c[-1])
+        assert "LOGOS_HOUSE_URL" not in env
+
+    def test_up_with_home_assistant_set_up_still_starts_the_house(self, repo, monkeypatch):
+        house_host = art._sibling("house_host")
+        started = []
+        monkeypatch.setattr(house_host.HouseHost, "up", lambda self: started.append(True) or False)
+        cfg = repo / ".test-config" / "logos"
+        cfg.mkdir(parents=True)
+        (cfg / "home-assistant").write_text("HA_URL=http://192.0.2.10\nHA_TOKEN=t\n")
+        (repo / "souls" / "_shared" / "house.md").write_text("## The house\n")
+        (repo / "agents" / "alpha.yaml").write_text((repo / "agents" / "alpha.yaml").read_text()
+                                                    + "house:\n  enabled: true\n  domains: [light]\n")
+        assert rt(repo).up("alpha") == 0
+        assert started == [True]
+
     def test_up_replaces_an_existing_sandbox(self, repo):
         runner = FakeRunner("alpha  openshell  then  Ready\n", volumes=["logos-home-alpha", "logos-brain-alpha"])
         assert rt(repo, runner).up("alpha") == 0

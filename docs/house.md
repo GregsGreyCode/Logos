@@ -95,6 +95,10 @@ Home Assistant's logbook shows each change as made by "Logos household agent".
 
 ## Setting it up on a machine
 
+Home Assistant is optional. Without `~/.config/logos/home-assistant`, `scripts/logos-agent up` prints a
+warning and starts an agent whose definition has `house: {enabled: true}` without the lights and lists
+tools. Once the file is written, run `up` for that agent again.
+
 1. In Home Assistant (as the owner): create a **non-admin**, local-only user for Logos, sign in
    as it once and make a long-lived access token (profile, Security).
 2. On the Logos machine:
