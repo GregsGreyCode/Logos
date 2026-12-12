@@ -428,6 +428,7 @@ MAX_OFFERS = 300
 DETAIL_FRESH = 600                    # a product is looked at closely (get_product) at most once per ten minutes (12 Dec)
 CHOOSE_LIMIT = (30, 600)              # choices per offer: in ten minutes
 IMAGE_LIMIT = (300, 600)              # pictures fetched from the CDN, all offers: in ten minutes
+WARM_SPARE = 20                       # a background warm starts only with this many fetches left in the window
 IMAGE_CACHE_BYTES = 32_000_000        # picture bytes kept in memory, oldest out first
 IMAGE_TTL = 86400
 MAX_VARIANTS = 40                     # variants kept per offer
@@ -566,6 +567,7 @@ class Service:
         self._image_bytes = 0
         self._image_times: List[float] = []
         self._image_lock = threading.Lock()
+        self.warm_images = True                             # tests that must not start background fetches turn this off
         self._image_opener = urllib.request.build_opener(shopify_agent()._NoRedirect)
         self.clock: Callable[[], float] = time.time
         # Names the agents added: one per line, "name<TAB>agent<TAB>when", kept in the reader's own volume.
@@ -938,9 +940,11 @@ class Service:
             per_shop[o["shop_domain"]] = per_shop.get(o["shop_domain"], 0) + 1
             picked.append(o)
         options = []
+        warm_ids: List[str] = []
         with self._shop_lock:
             for o in picked:
                 oid = "of_" + secrets.token_hex(12)
+                warm_ids.append(oid)
                 self.offers[oid] = {**o, "agent": agent, "made_at": now, "looked_at": now,
                                     "variants": {o["variant_num"]: {k: o.get(k) for k in VARIANT_KEYS}}}
                 shown = mod.variant_label(o["title"], o["variant_title"])
@@ -962,7 +966,30 @@ class Service:
                 options.append(opt)
             self._prune_offers(now)
         self.log(f"{agent} find_product: {len(options)} options")
+        if self.warm_images and warm_ids:
+            threading.Thread(target=self._warm, args=(warm_ids,), daemon=True, name="image-warm").start()
         return {"note": SHOP_NOTE, "options": options, "more": len(found) > len(picked)}
+
+    def _warm(self, oids: List[str]) -> None:
+        """Background (13 Dec): picture 0 of each offer at the card's and the sheet's widths, through ``image()`` (all its
+        checks and the fetch limit apply), so the first look is already here. Never raises, never logs an address."""
+        failed = ""
+        try:
+            with self._image_lock:
+                now = self.clock()
+                recent = [t for t in self._image_times if now - t < IMAGE_LIMIT[1]]
+            if IMAGE_LIMIT[0] - len(recent) < WARM_SPARE:
+                return
+            for oid in oids:
+                for w in (160, 480, 960):
+                    try:
+                        self.image(oid, 0, w)
+                    except Exception as e:
+                        failed = failed or type(e).__name__
+        except Exception as e:
+            failed = failed or type(e).__name__
+        if failed:
+            self.log(f"image warm FAILED: {failed}")
 
     def _drop_offer(self, oid: str) -> None:
         self.offers.pop(oid, None)

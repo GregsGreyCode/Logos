@@ -64,6 +64,7 @@ def make(found=None, agents=None, shop=True, names=("Béla",)):
                                                            "sam": {"token": "ts", "web": "none"}, "house": {"token": "th"}},
                    ws.Filter(list(names)), fetch=lambda u: {}, log=logs.append)
     s.country, s.never_pages, s.logs = "GB", {"house"}, logs
+    s.warm_images = False                       # no background fetches unless a test asks for them
     s.t = [NOW]
     s.clock = lambda: s.t[0]
     s.gate.clock = s.clock
@@ -655,3 +656,43 @@ def test_rest_policy_goes_through_checkout_with_a_policy_key_only(rest):
     assert call(f"/offer/{oid}/checkout", post={"to": "policy:terms_of_service"})[0] == 404
     for bad in ({"to": "policy:"}, {"to": "policy:Refund"}, {"to": "policy:a/b"}, {"to": 5}, {"to": "elsewhere"}):
         assert call(f"/offer/{oid}/checkout", post=bad)[0] == 400
+
+
+def test_find_product_warms_pictures_in_the_background_without_waiting():
+    s = make([rich()])
+    s.warm_images = True
+    gate, started, fetched = threading.Event(), threading.Event(), []
+
+    def slow(url):
+        started.set()
+        gate.wait(5)
+        fetched.append(url)
+        return "image/png", PNG
+    s.fetch_image = slow
+    out = s.find_product("gary", {"query": "kettle"})        # returns while the first fetch is still held
+    assert out["options"] and not fetched
+    assert started.wait(5)
+    gate.set()
+    for t in threading.enumerate():
+        if t.name == "image-warm":
+            t.join(5)
+    oid = next(iter(s.offers))
+    assert sorted(w for (_, w) in s._images) == [160, 480, 960] and len(fetched) == 3
+    n = len(fetched)
+    assert s.image(oid, 0, 480) == ("image/png", PNG) and len(fetched) == n
+    assert not any("http" in line for line in s.logs)
+
+
+def test_warm_is_skipped_near_the_fetch_limit_and_logs_a_failure_once():
+    s = make([rich()])
+    s.find_product("gary", {"query": "kettle"})
+    s.fetch_image = lambda url: pytest.fail("fetched")
+    s._image_times = [NOW] * (ws.IMAGE_LIMIT[0] - 10)
+    s._warm(list(s.offers))
+    s._image_times = []
+
+    def boom(url):
+        raise LookupError("status")
+    s.fetch_image = boom
+    s._warm(list(s.offers))
+    assert [x for x in s.logs if "warm FAILED" in x] == ["image warm FAILED: LookupError"]

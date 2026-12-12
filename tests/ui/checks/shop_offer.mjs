@@ -19,6 +19,9 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   const add = (body, extra, sender) => page.evaluate(([d, b, e, s]) => window.__mx.addEvent(d, { msgtype: 'm.text', body: b, ...(e || {}) }, s), [D, body, extra, sender]);
   const msg = (e) => page.locator(`.log .msg[data-ev="${e}"]`);
 
+  const seen = []; page.on('request', (r) => seen.push(r.url()));
+  const big = label === 'phone' ? 960 : 480;
+  const bigRe = new RegExp(`/offers/${id('a')}/img/0\\?w=${big}$`);
   const a = await add(md('Buy cheap stuff for £1', `#/buy/${id('a')}`));
   await page.waitForTimeout(600);
   const card = msg(a).locator('.md-offer');
@@ -35,11 +38,15 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= opts.viewport.width, `${label}: Details is at least 44px high and inside the screen (${Math.round(box?.height)}px)`);
   const logOf = () => page.evaluate(() => { const l = document.querySelector('.log'); return l ? l.scrollTop : -1; });
   await msg(a).scrollIntoViewIfNeeded();
+  await page.waitForFunction((re) => performance.getEntriesByType('resource').some((e) => new RegExp(re).test(e.name)), bigRe.source, { timeout: 5000 }).catch(() => {});
+  ok(seen.filter((u) => bigRe.test(u)).length === 1, `${label}: with the card shown and the page idle, the sheet's first picture (w=${big}) is already asked for, once`);
   const reqs = []; page.on('request', (r) => reqs.push(r.url()));
   await page.evaluate(() => { window.__opened = []; window.open = (u, t, f) => { window.__opened.push([u, t, f]); return null; }; });
   const url0 = page.url(), at0 = await logOf();
   await more.click(); await page.waitForSelector('.ask-panel[role=dialog] .shop-buy');
   const dlg = page.locator('.ask-panel.pick-panel');
+  await page.waitForFunction(() => [...document.querySelectorAll('.pick-panel .shop-slide:first-child img')].every((i) => i.complete && i.naturalWidth > 0));
+  ok(!reqs.some((u) => bigRe.test(u)), `${label}: opening the sheet makes no new request for its first picture`);
   ok(await page.locator('.ask-panel[role=dialog]').count() === 1, `${label}: Details opens one dialog`);
   ok(/^Example Kettle 1\.7 l$/.test((await dlg.locator('.pick-head h2').innerText()).trim()), `${label}: the name is the sheet's title, not a heading that scrolls under it`);
   await page.waitForFunction(() => [...document.querySelectorAll('.pick-panel .shop-slide:first-child img, .pick-panel .shop-thumb img')].every((i) => i.complete && i.naturalWidth > 0));

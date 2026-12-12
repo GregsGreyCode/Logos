@@ -586,20 +586,34 @@ function offerLine(cls, text) { return h('div', { class: cls }, text); }
 // so the session and CSRF rules apply, and are shown from a blob: address; a remote address is never set as a src.
 // Each is fetched once (IMGS keeps the promise, 80 at most, the oldest let go). The box has its size before the picture
 // arrives, so a late picture never moves the chat. A picture that fails leaves the box empty and hidden from readers.
+// An entry is let go only once its picture has arrived and no <img> shows it; one that is shown stays (the map may run a
+// little over 80 until it is not), so a visible picture is never revoked. A let-go picture is fetched again (usually from
+// the browser's own cache) if it is wanted again.
 const IMGS = new Map();
+const IMG_URL = new Map();                              // src -> its blob: address, once it has arrived
+function imgShown(u) { return [...document.images].some((i) => i.src === u); }
 function shopBlob(src) {
   if (!IMGS.has(src)) {
-    IMGS.set(src, api(src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((b) => URL.createObjectURL(b)));
-    IMGS.get(src).catch(() => IMGS.delete(src));
-    while (IMGS.size > 80) {
-      const [old, p] = IMGS.entries().next().value;
-      IMGS.delete(old);
-      p.then((u) => URL.revokeObjectURL(u), () => {});
+    const p = api(src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((b) => { const u = URL.createObjectURL(b); IMG_URL.set(src, u); return u; });
+    IMGS.set(src, p);
+    p.catch(() => { if (IMGS.get(src) === p) IMGS.delete(src); });
+    if (IMGS.size > 80) {
+      for (const old of [...IMGS.keys()]) {
+        if (IMGS.size <= 80) break;
+        const u = IMG_URL.get(old);
+        if (!u || old === src || imgShown(u)) continue;
+        IMGS.delete(old); IMG_URL.delete(old);
+        URL.revokeObjectURL(u);
+      }
     }
   }
   return IMGS.get(src);
 }
+// Fetched ahead of need, quietly (a failure is not shown; the picture is asked for again when it is really wanted).
+const shopWarm = (src) => { if (src) shopBlob(src).catch(() => {}); };
+const whenIdle = (fn) => ('requestIdleCallback' in window ? window.requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 200));
+const bigWidth = () => (window.devicePixelRatio > 1 ? 960 : 480);
 function shopSet(box, src, alt) {
   const img = box.firstChild;
   box.dataset.want = src;
@@ -655,6 +669,24 @@ function offerFill(box, id, o) {
     h('div', { class: 'md-offer-text' }, ...kids));
   const more = h('button', { type: 'button', class: 'md-offer-more', 'aria-haspopup': 'dialog', onclick: open }, 'Details');
   box.replaceChildren(main, more);
+  warmCard(box, id);
+}
+// The sheet's first big picture is fetched once the card is on (or near) the screen and the browser is idle: at most three
+// cards of a message, so opening Details finds it already here.
+function warmCard(box, id) {
+  if (!('IntersectionObserver' in window) || box.dataset.warm) return;
+  box.dataset.warm = '1';
+  const io = new IntersectionObserver((es) => {
+    if (!es.some((e) => e.isIntersecting)) return;
+    io.disconnect();
+    whenIdle(() => {
+      const root = box.closest('.msg') || box.parentElement;
+      if (!root || !box.isConnected || +(root.dataset.warmed || 0) >= 3) return;
+      root.dataset.warmed = String(+(root.dataset.warmed || 0) + 1);
+      shopWarm(`${imgUrl(id, 0, bigWidth())}`);
+    });
+  }, { rootMargin: '600px 0px 600px 0px' });
+  io.observe(box);
 }
 
 // The shop's address is asked for and opened by the tap itself (12 Dec): on Android the installed app keeps every address
@@ -721,12 +753,15 @@ function gallery(imgs, big, open, onPage) {
   const pg = pager(strip, n, (i) => {
     count.textContent = `${i + 1} / ${n}`;
     prev.disabled = i === 0; next.disabled = i === n - 1;
+    around(i);
     onPage(i);
   });
   strip.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); pg.go(pg.page() + (e.key === 'ArrowLeft' ? -1 : 1)); }
   });
   lazyStrip(strip, items);
+  const around = (i) => { for (const k of [i + 1, i - 1]) if (items[k]) shopWarm(items[k].src); };
+  around(0);
   const root = h('div', { class: 'shop-gallery' }, strip, ...(n > 1 ? [count, prev, next] : []));
   root.go = pg.go;
   return root;
@@ -761,7 +796,8 @@ function photoViewer(imgs, start) {
   };
   const centre = (x, y) => { const r = strip.getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
   const toggle = (x, y) => { const [px, py] = centre(x, y); zoomAt(zoom.s > 1 ? 1 : 2.5, px, py); };
-  const pg = pager(strip, n, (i) => { reset(); cur = i; count.textContent = `${i + 1} / ${n}`; prev.disabled = i === 0; next.disabled = i === n - 1; });
+  const around = () => { for (const k of [cur + 1, cur - 1]) if (items[k]) shopWarm(items[k].src); };
+  const pg = pager(strip, n, (i) => { reset(); cur = i; count.textContent = `${i + 1} / ${n}`; prev.disabled = i === 0; next.disabled = i === n - 1; around(); });
   const prev = h('button', { type: 'button', class: 'shop-varrow prev', 'aria-label': 'Previous picture', onclick: () => pg.go(cur - 1) }, '‹');
   const next = h('button', { type: 'button', class: 'shop-varrow next', 'aria-label': 'Next picture', onclick: () => pg.go(cur + 1) }, '›');
   prev.disabled = cur === 0; next.disabled = cur === n - 1;
@@ -820,6 +856,7 @@ function photoViewer(imgs, start) {
   document.addEventListener('keydown', onKey, true);
   strip.scrollLeft = cur * strip.clientWidth;
   lazyStrip(strip, items);
+  around();
   return d;
 }
 
@@ -857,6 +894,7 @@ export function offerSheet(id, ids = [id]) {
       if (d.expired) return body.replaceChildren(offerLine('md-offer-line', 'This offer has expired. Ask again.'));
       close.setTitle(d.name || 'Details');
       fillSheet(body, cur, d);
+      whenIdle(() => { if (me === ticket) for (const k of [at + 1, at - 1]) if (ids[k]) shopWarm(imgUrl(ids[k], 0, bigWidth())); });
     }).catch((e) => { if (me === ticket) body.replaceChildren(offerLine('md-offer-line', e && e.status === 404 ? 'This offer has expired. Ask again.' : 'Could not load this offer.')); });
   }
   if (nav) {                                           // a sideways swipe on the info (not on the pictures) moves to the next offer
@@ -877,7 +915,7 @@ export function offerSheet(id, ids = [id]) {
 }
 function fillSheet(body, id, d) {
   const imgs = (d.images || []).slice(0, 6);
-  const big = window.devicePixelRatio > 1 ? 960 : 480;
+  const big = bigWidth();
   let v = d.variant || {};
   const sel = new Map();                                  // option name -> chosen label
   const opts = d.options || [];
