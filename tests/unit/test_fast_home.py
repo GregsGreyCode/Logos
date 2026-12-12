@@ -133,6 +133,8 @@ def fast(tmp_path, svc=None, clock=None, definitions=None):
     svc, ha = (svc, None) if svc is not None else house()
     defs = definitions or {"household": HOUSEHOLD}
     f = api.FastHome({"HOME": str(tmp_path)}, caller=rpc(svc), words=lambda: WORDS, clock=clock or Clock())
+    (tmp_path / ".config" / "logos").mkdir(parents=True, exist_ok=True)     # Home Assistant is set up on this machine
+    (tmp_path / ".config" / "logos" / "home-assistant").touch()
     f.definition = lambda agent: defs[agent]
     return f, svc
 

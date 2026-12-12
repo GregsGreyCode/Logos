@@ -209,6 +209,8 @@ def api(tmp_path, monkeypatch):
     (repo / "agents" / "household.yaml").write_text(yaml.safe_dump({**HOUSEHOLD, "owners": ["gary", "bela"]}))
     (repo / "agents" / "gary.yaml").write_text(yaml.safe_dump(GARY))
     env = {"HOME": str(tmp_path / "home"), "XDG_CONFIG_HOME": str(tmp_path / "config")}
+    (tmp_path / "config" / "logos").mkdir(parents=True)
+    (tmp_path / "config" / "logos" / "home-assistant").touch()       # Home Assistant is set up on this machine
     rt = Runtime(repo, env)
     monkeypatch.setattr(auth_db, "_DB_PATH", None)
     auth_db.init_db(tmp_path / "db")
@@ -602,6 +604,35 @@ def test_prepared_lists_are_kept_by_logos(api):
     api["call"]("PATCH", "/api/v2/households/rivers", {"addons": {"lists": False, "widgets": False}})
     assert pl.get(rt, "kim") is None
     assert households_api.person_addon(rt, "kim", "widgets") is False and households_api.person_addon(rt, "gary", "widgets")
+
+
+def test_without_home_assistant_on_this_machine_it_counts_as_off(api):
+    """12 Dec (a clean install without Home Assistant): Settings › Households showed "Home Assistant: lights and
+    scenes" on, and Home a Lights card no agent could work. Now, while ~/.config/logos/home-assistant is missing, the
+    first household's Home Assistant is off and cannot be turned on (said why), its lists are kept by Logos (prepared),
+    and its agents' loaded definitions have the house off. What was chosen is kept for when it is set up."""
+    from pathlib import Path
+    from gateway import prepared_lists as pl
+    rt, env = api["rt"], api["env"]
+    api["call"]("PUT", "/api/v2/households/people/kim", {"household": "household"})      # writes the file
+    ha = Path(env["XDG_CONFIG_HOME"]) / "logos" / "home-assistant"
+    ha.unlink()
+    first = next(x for x in api["call"]("GET", "/api/v2/households")[1]["households"] if x["id"] == "household")
+    assert first["addons"]["house"] is False and first["lists_mode"] == "prepared"
+    assert first["blocked"]["house"] == hh.NO_HA
+    status, out = api["call"]("PATCH", "/api/v2/households/household", {"addons": {"house": True}})
+    assert status == 400 and "not set up" in out["message"]
+    assert hh.addons_of(hh.read(env), "household")["house"] is True               # as chosen, kept
+    assert hh.addon_on(env, {}, "household", "house") is False
+    assert pl.get(rt, "kim") == {"lists": [], "note": pl.NOTE, "prepared": True}
+    loaded = lambda: {"role": "household", "house": {"enabled": True, "domains": ["light", "todo"]}}   # noqa: E731
+    agent = loaded()
+    hh.apply_addons(agent, env)
+    assert agent["house"]["enabled"] is False
+    ha.touch()
+    agent = loaded()
+    hh.apply_addons(agent, env)
+    assert hh.addon_on(env, {}, "household", "house") is True and agent["house"]["enabled"] is True
 
 
 def test_prepared_lists_are_deleted_and_edited_in_their_own_household_only(api):

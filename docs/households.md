@@ -105,6 +105,12 @@ Home Assistant is the first household's alone for now (it is this machine's), an
 household's the speaker belongs to (the first, unless "The speaker's household" below says another): another
 household's switches for them are shown but cannot be turned on (one already on can be turned off).
 
+Without Home Assistant on this machine (no `~/.config/logos/home-assistant`, 12 Dec), the first household's Home
+Assistant counts as off wherever add-ons are in force (`households.addons_of` with `env`, `ha_ready`): its switch shows
+off and cannot be turned on ("Home Assistant is not set up on this Logos"), its lists are kept by Logos (prepared), its
+agents' loaded definitions have `house.enabled: false`, and Home's Lights card says "Home Assistant is not set up." (the
+lights answer `no_ha`). What was chosen stays in the file and is in force again once Home Assistant is set up.
+
 **Prepared lists** (`gateway/prepared_lists.py`): a household with Lists but not Home Assistant (every new household, by
 default) gets lists kept by Logos in `~/.logos/people/lists/<id>.json` (0600). The Lists screen and Home's Lists card work
 on them as on Home Assistant's (shared lists only; no personal lists, which need one's own agent working Home Assistant),

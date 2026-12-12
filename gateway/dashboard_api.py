@@ -3534,6 +3534,10 @@ async def handle_home_lights(request: web.Request) -> web.Response:
     agents = await _visible_agents(request, user["username"])
     name = home.house_agent(agents, user["username"])
     runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    from gateway import households as hh
+    if not hh.ha_ready(getattr(runtime, "env", None) or os.environ):
+        # No Home Assistant on this machine at all (12 Dec, a clean install): Home says so, not that no agent can.
+        return web.json_response({"error": "no_ha"})
     if not name or runtime is None:
         return web.json_response({"error": "no_house"})
     if request.method == "POST":

@@ -119,7 +119,7 @@ def listing(rt: Any, env: Mapping[str, str]) -> Dict[str, Any]:
                 except Exception:
                     running[agent] = False
             state = "running" if running[agent] else "stopped"
-        addons = hh.addons_of(data, hid)
+        addons = hh.addons_of(data, hid, env)
         admins = hh.admins_of(data, hid)
         setup = [] if hid == hh.FIRST else (auth_db.get_people_setup(hh.agent_name(hid)) or [])
         if any(s.get("state") in ("running", "waiting", "failed") for s in setup):

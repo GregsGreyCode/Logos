@@ -161,7 +161,7 @@ def household_of(runtime: Any, username: str) -> Tuple[Optional[str], str]:
     hid = (hh.homes_of(data, agents) or {}).get(username)
     if not hid:
         return None, ""
-    return hid, hh.lists_mode(hh.addons_of(data, hid))
+    return hid, hh.lists_mode(hh.addons_of(data, hid, runtime.env))
 
 
 def mirror(runtime: Any, hid: str, lists: List[Dict[str, Any]]) -> bool:

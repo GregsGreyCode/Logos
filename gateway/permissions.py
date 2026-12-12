@@ -1031,7 +1031,7 @@ def _lists_mode(g: Agent, f: Facts) -> str:
     if data is None:
         return "live"
     hid = fast_home_api.household_of(f.env, g.a)
-    return hh.lists_mode(hh.addons_of(data, hid)) if hid else "off"
+    return hh.lists_mode(hh.addons_of(data, hid, f.env)) if hid else "off"
 
 
 def _lists_lowered(f: Facts, name: str, kind: str) -> str:

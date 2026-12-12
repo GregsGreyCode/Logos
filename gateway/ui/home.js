@@ -369,9 +369,9 @@ export async function homeView(root, rest, state) {
   // Lights: each room, lit or not; a tap switches it (on if all off, else off), and All off.
   const lightsBox = h('div', { class: 'home-lights' }, loading('tiles', 4));
   const lightsNote = h('p', { class: 'when', role: 'status' });
+  const lightsAllOff = h('button', { type: 'button', class: 'linkish', onclick: () => switchLights(['everything'], false) }, 'All off');
   const lightsSec = h('section', { class: 'home-lights-sec', 'aria-label': 'Lights' },
-    h('div', { class: 'home-sec-head' }, h('h2', { class: 'label' }, 'Lights'),
-      h('button', { type: 'button', class: 'linkish', onclick: () => switchLights(['everything'], false) }, 'All off')), lightsBox, lightsNote);
+    h('div', { class: 'home-sec-head' }, h('h2', { class: 'label' }, 'Lights'), lightsAllOff), lightsBox, lightsNote);
   // `colour`: {rgb: [r, g, b]} or {kelvin} (the colour sheet below). Answers the problem in words, or ''.
   // Nothing waits for the house (4 Dec: the widget went grey after each change and a new brightness could not be
   // chosen until the lights answered). Each room keeps one request going; anything asked meanwhile replaces what is
@@ -512,7 +512,10 @@ export async function homeView(root, rest, state) {
   function drawLights(d) {
     lightsData = d;
     lightsBox.classList.toggle('compact', compactOf('lights'));
-    if (!d || d.error || !d.rooms) { lightsBox.replaceChildren(h('p', { class: 'when' }, d && d.error === 'no_house' ? 'No agent here can work the lights.' : 'The lights could not be read just now.')); return; }
+    // No Home Assistant on this Logos (12 Dec): said, and All off goes, rather than "no agent can work the lights".
+    lightsSec.classList.toggle('no-ha', !!(d && d.error === 'no_ha'));
+    lightsAllOff.hidden = !!(d && d.error === 'no_ha');
+    if (!d || d.error || !d.rooms) { lightsBox.replaceChildren(h('p', { class: 'when' }, d && d.error === 'no_ha' ? 'Home Assistant is not set up.' : d && d.error === 'no_house' ? 'No agent here can work the lights.' : 'The lights could not be read just now.')); return; }
     // Each room is a pill (23 Nov): a tap switches it; sliding along it sets how bright, the pill
     // filling as the finger moves (from off too), set when let go. Up and down still scrolls the page.
     lightsBox.replaceChildren(...d.rooms.map((r) => {

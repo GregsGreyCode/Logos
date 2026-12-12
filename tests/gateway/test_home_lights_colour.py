@@ -18,6 +18,8 @@ def post(monkeypatch):
     monkeypatch.setattr(dashboard_api, "_user", lambda request: {"username": "alex"})
     monkeypatch.setattr(home, "house_agent", lambda agents, username: "household")
     monkeypatch.setattr(dashboard_api.agent_chat, "runtime_of", lambda backend: object())
+    from gateway import households
+    monkeypatch.setattr(households, "ha_ready", lambda env: True)
     monkeypatch.setattr(home, "lights", lambda runtime, name: {"rooms": [{"room": "Kitchen", "on": 1, "of": 1}]})
 
     def set_lights(runtime, name, targets, on, post=None, brightness=None, rgb=None, kelvin=None):
@@ -65,3 +67,12 @@ def test_a_colour_with_off_is_refused(post):
 def test_the_house_services_refusal_comes_back_in_its_words(post):
     status, out = post({"targets": ["Hall"], "on": True, "rgb": [255, 0, 0]})
     assert status == 502 and out["message"] == "None of those lights can change colour."
+
+
+def test_without_home_assistant_home_is_told_so(post, monkeypatch):
+    """12 Dec (a clean install without Home Assistant): Home said "No agent here can work the lights". Now the
+    answer says Home Assistant is not set up here, and nothing is sent."""
+    from gateway import households
+    monkeypatch.setattr(households, "ha_ready", lambda env: False)
+    status, out = post({"targets": ["Kitchen"], "on": True})
+    assert status == 200 and out == {"error": "no_ha"} and post.sent == []

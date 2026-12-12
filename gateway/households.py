@@ -311,15 +311,35 @@ def set_admin(data: dict, hid: str, username: str, on: bool, homes_map: Optional
     return h["admins"]
 
 
-def addons_of(data: Optional[Mapping[str, Any]], hid: str) -> Dict[str, bool]:
-    """The add-ons a household has; with no households at all, everything (as before F50)."""
+#: Home Assistant's settings on this machine (as gateway/house_host.py config_dir and SETTINGS_FILE: this module is also
+#: loaded by path, without the package).
+HA_SETTINGS = "home-assistant"
+NO_HA = "Home Assistant is not set up on this Logos: docs/house.md."
+
+
+def ha_ready(env: Mapping[str, str]) -> bool:
+    """Whether this machine has Home Assistant set up at all (~/.config/logos/home-assistant)."""
+    base = env.get("XDG_CONFIG_HOME") or str(Path(env.get("HOME") or Path.home()) / ".config")
+    return (Path(base) / "logos" / HA_SETTINGS).exists()
+
+
+def addons_of(data: Optional[Mapping[str, Any]], hid: str, env: Optional[Mapping[str, str]] = None) -> Dict[str, bool]:
+    """The add-ons a household has; with no households at all, everything (as before F50). ``env``: the add-ons in
+    force on this machine: Home Assistant counts as off while it is not set up here (12 Dec: a clean install without it
+    showed it on, and Home a Lights card no agent could work), so the lists are then kept by Logos (prepared). Without
+    ``env``: as chosen (what is saved)."""
     if data is None:
-        return dict(FIRST_ADDONS)
-    for h in data.get("households") or []:
-        if h.get("id") == hid:
-            base = FIRST_ADDONS if hid == FIRST else NEW_ADDONS
-            return {k: bool((h.get("addons") or {}).get(k, base[k])) for k in ADDONS}
-    return {k: False for k in ADDONS}
+        out = dict(FIRST_ADDONS)
+    else:
+        out = {k: False for k in ADDONS}
+        for h in data.get("households") or []:
+            if h.get("id") == hid:
+                base = FIRST_ADDONS if hid == FIRST else NEW_ADDONS
+                out = {k: bool((h.get("addons") or {}).get(k, base[k])) for k in ADDONS}
+                break
+    if env is not None and out.get("house") and not ha_ready(env):
+        out["house"] = False
+    return out
 
 
 def addon_on(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]], hid: Optional[str], addon: str) -> bool:
@@ -330,7 +350,7 @@ def addon_on(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]], hi
         return True
     if not hid:
         return False
-    return addons_of(data, hid).get(addon, False)
+    return addons_of(data, hid, env).get(addon, False)
 
 
 def lists_mode(addons: Mapping[str, bool]) -> str:
@@ -616,6 +636,8 @@ def blocked(data: Optional[Mapping[str, Any]], hid: str, env: Optional[Mapping[s
     out = {}
     if hid != FIRST:
         out["house"] = FIRST_ONLY["house"]
+    elif env is not None and not ha_ready(env):
+        out["house"] = NO_HA
     if hid != speaker_home(data, env):
         out["voice"] = FIRST_ONLY["voice"] if speaker_home(data, env) == FIRST else \
             "The house speaker belongs to another household."
@@ -646,7 +668,7 @@ def apply_addons(agent: dict, env: Mapping[str, str], first_owners=lambda: ()) -
         hid = person_home(data, owners[0], first_owners())
     if not hid:
         return
-    on = addons_of(data, hid)
+    on = addons_of(data, hid, env)
     house = agent.get("house")
     if isinstance(house, dict):
         if not on["house"]:
