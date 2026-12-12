@@ -738,7 +738,8 @@ PEOPLE = {
     # 4 Dec: their role, household, what the viewer may change, the admin actions about them.
     'role': 'user', 'household_admin': [], 'household': {'id': 'household', 'name': 'Household', 'admins': ['bela']},
     'can': {'role': True, 'household_admin': True, 'password_reset': True},
-    'history': [{'at': _NOW - 60, 'action': 'invite_accepted', 'by': 'Ann'}, {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Gary'}]},
+    'history': [{'at': _NOW - 60, 'action': 'invite_accepted', 'by': 'Ann'}, {'at': _NOW - 1800, 'action': 'household_member_moved', 'by': 'Gary'},
+                {'at': _NOW - 2400, 'action': 'invite_renewed', 'by': 'Gary'}, {'at': _NOW - 3600, 'action': 'person_invited', 'by': 'Gary'}]},
   '/api/v2/people/cleo': {'username': 'cleo', 'display_name': 'Cléo', 'is_admin': False, 'is_you': False, 'state': 'invited', 'busy': None, 'steps': [],
     'visibility': {'own_agent': None, 'uses': [], 'reach': [], 'seen_by': []}, 'invite': {'expires_at': _NOW + 6 * 86400, 'options': {}},
     'removable': False, 'not_removable_because': 'Cancel the invitation instead.'},

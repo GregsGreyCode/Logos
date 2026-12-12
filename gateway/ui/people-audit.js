@@ -16,7 +16,7 @@ const KINDS = {
   person_setup: ['set up again', 'ran the setup again for', 'refresh', 'plain', 'people'],
   create_user: ['added account', 'added an account for', 'plus', 'add', 'people'],
   update_user: ['changed account', 'changed the account of', 'pencil', 'plain', 'people'],
-  household_member_moved: ['moved household', 'moved', 'home', 'plain', 'people'],
+  household_member_moved: ['moved to a household', 'moved', 'home', 'plain', 'people'],
   admin_set_password: ['reset password', 'set a new password for', 'lock', 'role', 'roles'],
   person_role_set: ['changed role', 'changed the role of', 'shield', 'role', 'roles'],
   password_reset_link: ['password reset link', 'sent a password reset link to', 'lock', 'role', 'roles'],

@@ -18,23 +18,27 @@ const STATE = {
   setting_up: 'Setting up…', needs_attention: 'Setup needs a look', invited: 'Invited', invite_expired: 'Invitation expired',
   removing: 'Removing…', removed: 'Removed',
 };
+// What was done, in the table of one person's page (the person is the page's: no "for" or "of" left hanging, 12 Dec).
 const ACTIONS = {
-  person_invited: 'invited', invite_renewed: 'sent a new invitation link for', invite_cancelled: 'cancelled the invitation of',
-  invite_accepted: 'accepted the invitation', person_setup: 'ran the setup again for', person_removed: 'removed',
-  person_restored: 'restored', person_deleted: 'deleted for good (30 days after removal)', create_user: 'added an account for',
-  update_user: 'changed the account of', admin_set_password: 'set a new password for', setup_wipe: 'removed all accounts',
-  person_role_set: 'changed the role of', household_admin_set: 'made a household admin:', household_admin_unset: 'made no longer a household admin:',
-  agent_export_started: 'started an export of the agent of', agent_export_downloaded: 'downloaded an export of the agent of',
-  agent_export_deleted: 'deleted an export of the agent of',
-  agent_import_started: 'started bringing an agent file into the agent of', agent_import_done: 'brought an agent file into the agent of',
-  agent_import_failed: 'could not bring an agent file into the agent of', agent_import_put_back_started: 'started putting back, as before an import, the agent of',
-  agent_import_put_back_done: 'put back, as before an import, the agent of', agent_import_put_back_failed: 'could not put back, as before an import, the agent of',
-  agent_import_copy_deleted: 'deleted a kept copy of the agent of',
-  password_reset_link: 'made a password reset link for', password_reset_done: 'chose a new password',
+  person_invited: 'invited', invite_renewed: 'sent a new invitation link', invite_cancelled: 'cancelled the invitation',
+  invite_accepted: 'accepted the invitation', person_setup: 'ran the setup again', person_removed: 'removed',
+  person_restored: 'restored', person_deleted: 'deleted for good (30 days after removal)', create_user: 'added the account',
+  update_user: 'changed the account', admin_set_password: 'set a new password', setup_wipe: 'removed all accounts',
+  person_role_set: 'changed the role', household_admin_set: 'made a household admin', household_admin_unset: 'made no longer a household admin',
+  household_member_moved: 'moved to another household',
+  agent_export_started: 'started an export of their agent', agent_export_downloaded: 'downloaded an export of their agent',
+  agent_export_deleted: 'deleted an export of their agent',
+  agent_import_started: 'started bringing an agent file into their agent', agent_import_done: 'brought an agent file into their agent',
+  agent_import_failed: 'could not bring an agent file into their agent', agent_import_put_back_started: 'started putting their agent back as before an import',
+  agent_import_put_back_done: 'put their agent back as before an import', agent_import_put_back_failed: 'could not put their agent back as before an import',
+  agent_import_copy_deleted: 'deleted a kept copy of their agent',
+  password_reset_link: 'made a password reset link', password_reset_done: 'chose a new password',
   passkey_added: 'added fingerprint sign-in on a device', passkey_removed: 'removed fingerprint sign-in from a device',
   app_lock_on: 'turned the app lock on for a device', app_lock_off: 'turned the app lock off for a device',
   app_lock_pin_set: 'set a PIN code for the app lock', app_lock_pin_removed: 'had the app lock PIN code removed', app_lock_pin_locked_out: 'typed a wrong app lock PIN code five times',
 };
+// One this page does not know yet: its own name in words ("household_member_moved" was shown as "Household_member_moved").
+export const actionWords = (action) => ACTIONS[action] || String(action || '').replace(/_/g, ' ');
 
 // One person, one row (the rows of every Settings page: setting.js): their initial, name, and one line under it.
 function personRow(p, line, attention = false) {
@@ -284,7 +288,7 @@ async function personView(root, username, state) {
 
   function history(list) {
     return section('Admin actions about them', ppTable('Admin actions about them', ['What', 'Who', 'When'], list.map((a) => [
-      a.action === 'person_role_set' ? (MADE[a.role] || 'Changed their role') : cap(ACTIONS[a.action] || a.action),
+      a.action === 'person_role_set' ? (MADE[a.role] || 'Changed their role') : cap(actionWords(a.action)),
       a.by || 'Logos', when(a.at)]), 'pp-history'));
   }
 

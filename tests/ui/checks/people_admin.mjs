@@ -78,7 +78,11 @@ ok(await page.locator('section[aria-label="Their agents"] tbody tr').count() ===
 ok(await page.locator('section[aria-label="Their agents"] a[href="#/agents/ann"]').count() === 1, 'each links to the agent');
 ok(await page.locator('.pp-reach tbody tr').count() === 3 && await page.locator('a[href="#/settings/permissions?agent=ann"]').count() === 1,
   'what their agent can reach: a table, linking to Permissions');
-ok(await page.locator('section[aria-label="Admin actions about them"] tbody tr').count() === 2, 'the admin actions about them');
+ok(await page.locator('section[aria-label="Admin actions about them"] tbody tr').count() === 4, 'the admin actions about them');
+// 12 Dec: whole words, not a key ("Household_member_moved") nor a half sentence ("Sent a new invitation link for").
+const said = await page.locator('section[aria-label="Admin actions about them"]').textContent();
+ok(/Moved to another household/.test(said) && /Sent a new invitation link/.test(said) && !/_| for\b/.test(said),
+  `the admin actions are said in whole words (${said.replace(/\s+/g, ' ').slice(0, 160)})`);
 // Role and sign-in (4 Dec).
 const roleBox = page.locator('section[aria-label="Role and sign-in"]');
 ok(await roleBox.locator('.pp-seg-btn[aria-pressed="true"]', { hasText: 'Member' }).count() === 1, 'their role: Member is chosen');
