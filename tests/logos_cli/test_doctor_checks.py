@@ -581,6 +581,8 @@ def test_disk(world, monkeypatch):
     U = namedtuple("U", "total used free")
     monkeypatch.setattr(dc.shutil, "disk_usage", lambda p: U(100 * 1024 ** 3, 50 * 1024 ** 3, 50 * 1024 ** 3))
     assert set(statuses(dc.check_disk(world.ctx()))) == {dc.OK}
+    # It says which share it is: "(76%)" alone read as used (clean install, 12 Dec).
+    assert dc.check_disk(world.ctx())[0][2] == "50.0 GB free of 100 GB (50% free)"
     monkeypatch.setattr(dc.shutil, "disk_usage", lambda p: U(100 * 1024 ** 3, 90 * 1024 ** 3, 10 * 1024 ** 3))
     assert dc.WARN in statuses(dc.check_disk(world.ctx()))
     monkeypatch.setattr(dc.shutil, "disk_usage", lambda p: U(100 * 1024 ** 3, 99 * 1024 ** 3, 1 * 1024 ** 3))
@@ -644,3 +646,13 @@ def test_doctor_json_and_exit_code(monkeypatch, capsys):
     assert doctor.run_doctor(Args()) == 1
     text = capsys.readouterr().out
     assert "FAIL  Embedder: down" in text and "fix: docker logs" in text
+
+
+def test_fix_text_points_at_where_the_agent_is_defined(world):
+    # A person's agent added from People lives outside the repo (clean install, 12 Dec: the fix named agents/<name>.local.yaml).
+    private = world.home / ".logos" / "people" / "agents"
+    private.mkdir(parents=True)
+    (private / "sam.yaml").write_text("name: sam\n")
+    ctx = world.ctx()
+    assert dc._settings_file(ctx, "alex") == "agents/alex.local.yaml"
+    assert dc._settings_file(ctx, "sam") == "~/.logos/people/agents/sam.yaml"

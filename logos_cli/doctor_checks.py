@@ -342,6 +342,20 @@ def _iso_ts(text: str) -> float:
     return t.timestamp()
 
 
+def _settings_file(ctx: "Context", name: str) -> str:
+    """Where to change an agent's settings on this machine: ``agents/<name>.local.yaml`` for an agent defined in the
+    repo; for a person's agent added from People (F38), its own definition outside the repo
+    (``~/.logos/people/agents/<name>.yaml``, clean install 12 Dec: the fix pointed at a .local.yaml in the repo)."""
+    try:
+        if ctx.rt.is_private(name):
+            path = str(ctx.rt.definition_path(name))
+            home = str(ctx.env.get("HOME") or "")
+            return "~" + path[len(home):] if home and path.startswith(home.rstrip("/") + "/") else path
+    except Exception:
+        pass
+    return f"agents/{name}.local.yaml"
+
+
 def _up_fix(name: str) -> str:
     return f"scripts/logos-agent up {name} --no-model-load (recreates the sandbox; check it is idle first)"
 
@@ -358,7 +372,9 @@ def check_sandboxes(ctx: Context) -> List[Result]:
     for name, agent, state in ctx.agents():
         label = f"Sandbox {name}"
         if isinstance(agent, Exception):
-            out.append((FAIL, label, f"definition does not load: {agent}", f"fix agents/{name}.yaml or its .local.yaml"))
+            where = _settings_file(ctx, name)
+            fix = f"fix agents/{name}.yaml or its .local.yaml" if where.startswith("agents/") else f"fix {where}"
+            out.append((FAIL, label, f"definition does not load: {agent}", fix))
             continue
         if state == "absent":
             out.append((SKIP, label, "not set up on this machine (no home volume)", ""))
@@ -472,7 +488,7 @@ def check_agent_secrets(ctx: Context) -> List[Result]:
         if off_real:
             out.append((WARN, label, f"{summary}; still real (switched off): {', '.join(off_real)}"
                         + (f"; {literal} literal token(s) in config.yaml" if literal else ""),
-                        f"after checking those services, set credential_placeholders in agents/{name}.local.yaml, "
+                        f"after checking those services, set credential_placeholders in {_settings_file(ctx, name)}, "
                         f"then {_up_fix(name)} (docs/secrets.md, Rollout 4)"))
         if not (broken or on_but_real or off_real):
             if literal:
@@ -749,7 +765,7 @@ def check_disk(ctx: Context) -> List[Result]:
         except OSError:
             continue
         free = u.free / u.total if u.total else 0
-        detail = f"{u.free / 1024 ** 3:.1f} GB free of {u.total / 1024 ** 3:.0f} GB ({free:.0%})"
+        detail = f"{u.free / 1024 ** 3:.1f} GB free of {u.total / 1024 ** 3:.0f} GB ({free:.0%} free)"
         if free < DISK_FAIL or u.free < DISK_FAIL_BYTES:
             out.append((FAIL, label, detail, "docker image prune; clear old logs and backups"))
         elif free < DISK_WARN:

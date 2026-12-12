@@ -126,8 +126,8 @@ def _hours(detail: str) -> Optional[int]:
 
 
 def _free_share(detail: str) -> Optional[int]:
-    """The doctor's disk line ends "(38%)": the share free."""
-    m = re.search(r"\((\d{1,3})%\)\s*$", detail or "")
+    """The doctor's disk line ends "(38% free)" (before 12 Dec "(38%)"): the share free."""
+    m = re.search(r"\((\d{1,3})%(?: free)?\)\s*$", detail or "")
     return int(m.group(1)) if m else None
 
 

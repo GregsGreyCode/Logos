@@ -23,7 +23,7 @@ DOCTOR = [
     {"section": "Services", "status": "SKIP", "label": "Speaker voices (logos-tts)", "detail": "voice is off on this machine", "fix": ""},
     {"section": "Deploy and backups", "status": "PASS", "label": "Last deploy", "detail": "done 2026-12-04 at abc12345", "fix": ""},
     {"section": "Deploy and backups", "status": "PASS", "label": "Disk /", "detail": "38.0 GB free of 100 GB (38%)", "fix": ""},
-    {"section": "Deploy and backups", "status": "WARN", "label": "Disk docker", "detail": "9.0 GB free of 100 GB (9%)", "fix": ""},
+    {"section": "Deploy and backups", "status": "WARN", "label": "Disk docker", "detail": "9.0 GB free of 100 GB (9% free)", "fix": ""},
     {"section": "Deploy and backups", "status": "PASS", "label": "Backup export",
      "detail": "last success 2026-12-04 09:00 (3 h ago) in /mnt/nas.example.org/backup", "fix": ""},
 ]
