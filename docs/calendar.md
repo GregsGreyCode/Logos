@@ -350,13 +350,16 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   - `energy_check` says the same as a save would, saving nothing (the form uses it before saving).
   - `energy_load` (week or month): each week's outings against the budget, days out, free evenings, guesses, rest
     days, each month's free and kept weekends with one to keep, and what is over. Titles (`counted`) only for the
-    agent's own person; anyone else's is counts only. Who may be seen follows the calendars an agent has (F50 walls):
-    the household agent sees its people's counts, never what they do; another household sees nothing.
+    agent's own person; for anyone else (12 Dec) only the shared Household calendar counts (`counts: "shared
+    plans only"`): their own calendar is never counted, shown, or the cause of "over", it is for their own agent.
+    The same goes for the warning on `add_event`/`update_event`: it warns another person only if the Household
+    events alone take them over. Who may be seen follows the calendars an agent has (F50 walls):
+    the household agent sees its people's counts, never what they do (and, for the household agent too, only Household plans); another household sees nothing.
   - `protect_rest` adds an all-day "Rest day(s)" entry (free, `rest`) to the person's own calendar.
   - `energy_settings` and `set_energy` are not agent tools (not in `TOOLS`, not let through the sandbox).
   - The service learns whose calendars count for whom from `people` in its config (`calendar_host.energy_people`).
 - **Agents** (`souls/_shared/calendar.md`): tag what they add; pass a warning on in plain words with another date;
-  never hide it or decide; plan with `find_free_time`; others' load is counts only. The morning briefing
+  never hide it or decide; plan with `find_free_time`; others' load is the Household plans only, counts only. The morning briefing
   (`infra/agent-jobs/briefing_today.py`) adds: this week over; from Friday, next week full ("Next week is full (3 of
   3)"); on Mondays and the 1st, a month without a quiet weekend kept free, with the first free one to offer; and on
   Mondays, when the person switched the check-in on, "how did last week feel?".

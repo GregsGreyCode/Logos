@@ -243,7 +243,8 @@ def test_household_counts_for_everyone_in_it_and_other_for_no_one(svc):
     svc.add_event("alex", "other", "Cousin's recital", "2026-12-10 19:00", energy="friends_out")
     svc.add_event("alex", "personal", "Drinks", "2026-12-11 19:00", energy="friends_out")
     load = {p["key"]: p["weeks"][0]["outings"] for p in svc.energy_load("household", "2026-12-08")["people"]}
-    assert load == {"alex": 3, "sam": 2}
+    assert load == {"alex": 2, "sam": 2}            # 12 Dec: the household agent sees Household plans only
+    assert svc.energy_load("alex", "2026-12-08", person="alex")["people"][0]["weeks"][0]["outings"] == 3   # alex's own: all
 
 
 def test_each_kind_is_weighed_by_each_persons_own_weights(svc):
@@ -274,9 +275,9 @@ def test_a_household_event_warns_for_each_member(svc):
     turn_on(svc, "sam", week=1)
     svc.add_event("sam", "personal", "Sam's football", "2026-12-08 19:00", energy="normal")
     out = svc.add_event("alex", "household", "Dinner", "2026-12-10 19:00", energy="normal")
-    assert out["energy_warning"] == "Sam: 2 this week (7–13 Dec), budget 1"
+    assert "energy_warning" not in out              # 12 Dec: Sam's football is Sam's own; Household alone is 1 of 1
     out = svc.add_event("household", "household", "Lunch", "2026-12-12 12:00", energy="normal")
-    assert out["energy_warning"] == ("Alex: 2 this week (7–13 Dec), budget 1; Sam: 3 this week (7–13 Dec), budget 1")
+    assert out["energy_warning"] == ("Alex: 2 this week (7–13 Dec), budget 1; Sam: 2 this week (7–13 Dec), budget 1")
 
 
 def test_moving_an_event_does_not_count_it_twice(svc):
@@ -321,14 +322,16 @@ def test_household_agent_plans_within_both_budgets_seeing_counts_only(svc):
     turn_on(svc, "alex", week=1)
     turn_on(svc, "sam")
     svc.add_event("alex", "personal", "Secret surprise party planning", "2026-12-08 19:00", energy="normal")
+    svc.add_event("alex", "household", "Family dinner", "2026-12-09 19:00", energy="normal")
     got = svc.find_free_time("household", "2026-12-10", "2026-12-10", 60, "18:00", "22:00")
+    # 12 Dec: only the Household dinner counts for Alex (1 + the new one = 2 of 1), not the personal event
     assert got["free"] == [] and got["also_possible"][0]["over"].startswith("Alex: 2 this week")
     load = svc.energy_load("household", "2026-12-08")
     text = json.dumps(load)
     assert "Secret" not in text and "counted" not in text                # counts, never titles
     assert {p["key"] for p in load["people"]} == {"alex", "sam"}
     alex = next(p for p in load["people"] if p["key"] == "alex")
-    assert alex["weeks"][0]["outings"] == 1 and alex["weeks"][0]["full"]
+    assert alex["weeks"][0]["outings"] == 1 and alex["counts"] == "shared plans only"   # 12 Dec: her own calendar is hers
     own = svc.energy_load("alex", "2026-12-08", person="alex")["people"][0]
     assert own["counted"][0]["title"] == "Secret surprise party planning"
     other = svc.energy_load("sam", "2026-12-08", person="alex")["people"][0]
@@ -496,13 +499,67 @@ def test_fewer_outings_while_an_event_type_is_on(svc):
     assert "energy_warning" not in svc.add_event("alex", "personal", "Later", "2026-12-12 12:00", "2026-12-12 13:00", energy="normal")
     me = svc.energy_load("alex", "2026-12-07", "week")["people"][0]
     assert me["weeks"][0]["over"] and "during Cycle" in me["weeks"][0]["during"] and any("Cycle" in w for w in me["over"])
-    # someone else who sees the load is told the days, never the type's name
+    # 12 Dec: someone else sees none of it: not over, no type's name (her own calendar and types are hers)
     seen = [p for p in svc.energy_load("sam", "2026-12-07", "week")["people"] if p["key"] == "alex"][0]
-    assert seen["over"] and not any("Cycle" in w for w in seen["over"]) and "Cycle" not in json.dumps(seen)
-    # a household event on those days warns Sam's side without the name either
+    assert not seen["over"] and not seen["weeks"][0].get("over") and "Cycle" not in json.dumps(seen)
+    # a household event on those days warns Alex's side only if the shared plans alone go over
     out = svc.add_event("sam", "household", "Friends over", "2026-12-09 19:00", energy="normal")
-    assert "3 outings on 8–10 Dec, keeps those days to 1" in out["energy_warning"] and "Cycle" not in out["energy_warning"]
+    assert "energy_warning" not in out
     for bad in ({"cycle": 9}, {"Not A Key": 1}, ["cycle"], {"cycle": True}):
         with pytest.raises(cs.Refused):
             svc.set_energy("edit:alex", {"during": bad})
     assert svc.set_energy("edit:alex", {"during": {}})["during"] == {}
+
+
+def test_another_persons_own_calendar_never_counts_or_makes_them_over(svc):
+    """12 Dec: someone else's budget is theirs; only the Household plans count towards it."""
+    turn_on(svc, "alex", week=1)
+    turn_on(svc, "sam", week=1)
+    for d in (7, 8, 9):
+        svc.add_event("sam", "personal", "Sam's own", f"2026-12-{d:02d} 19:00", energy="normal")
+    seen = svc.energy_load("alex", "2026-12-07", person="sam")["people"][0]
+    assert seen["counts"] == "shared plans only" and seen["weeks"][0]["outings"] == 0 and seen["over"] == []
+    assert "Sam's own" not in json.dumps(seen) and "counted" not in seen
+    mine = svc.energy_load("sam", "2026-12-07", person="sam")["people"][0]       # Sam's own agent sees it all
+    assert mine["weeks"][0]["outings"] == 3 and mine["over"] and "counts" not in mine
+
+
+def test_shared_plans_count_for_both_people(svc):
+    turn_on(svc, "alex", week=1)
+    turn_on(svc, "sam", week=1)
+    svc.add_event("alex", "household", "Dinner", "2026-12-08 19:00", energy="normal")
+    svc.add_event("alex", "household", "Cinema", "2026-12-09 19:00", energy="normal")
+    by = lambda who: {p["key"]: p for p in svc.energy_load(who, "2026-12-07")["people"]}
+    for who in ("alex", "household"):
+        got = by(who)
+        assert got["alex"]["weeks"][0]["outings"] == 2 and got["sam"]["weeks"][0]["outings"] == 2
+        assert got["alex"]["over"] and got["sam"]["over"]
+    assert "counts" not in by("alex")["alex"] and by("alex")["sam"]["counts"] == "shared plans only"
+    assert by("household")["alex"]["counts"] == "shared plans only"
+
+
+def test_the_warning_for_someone_else_follows_the_same_rule(svc):
+    turn_on(svc, "alex", week=2)
+    turn_on(svc, "sam", week=2)
+    for d in (7, 8, 9):
+        svc.add_event("sam", "personal", "Sam's own", f"2026-12-{d:02d} 19:00", energy="normal")
+    out = svc.add_event("alex", "household", "Dinner", "2026-12-10 19:00", energy="normal")
+    assert "energy_warning" not in out              # Sam has 4 in all, but 1 of 2 shared
+    svc.add_event("alex", "household", "Lunch", "2026-12-11 12:00", energy="normal")
+    out = svc.add_event("alex", "household", "Brunch", "2026-12-12 11:00", energy="normal")
+    assert "Sam: 3 this week" in out["energy_warning"] and "Sam's own" not in out["energy_warning"]
+    # the check agrees, and an event in Sam's own calendar never warns Alex's agent about Sam
+    assert not svc.energy_check("alex", "household", "2026-12-13 12:00", energy="normal")["fine"]
+    assert svc.energy_check("edit:alex", "sam", "2026-12-13 12:00", energy="normal")["fine"]
+
+
+def test_find_free_time_never_shows_someones_own_calendar_to_another_agent(svc):
+    """12 Dec: also_possible for the household agent counts shared plans only; Alex's own agent still counts all."""
+    turn_on(svc, "alex", week=2)
+    for d in (7, 8):
+        svc.add_event("alex", "personal", "Alex's own", f"2026-12-{d:02d} 19:00", energy="normal")
+    got = svc.find_free_time("household", "2026-12-10", "2026-12-10", 60, "18:00", "22:00")
+    assert got["free"] and "also_possible" in got and not got["also_possible"]     # 0 shared: inside the budget
+    assert "Alex's own" not in json.dumps(got)
+    mine = svc.find_free_time("alex", "2026-12-10", "2026-12-10", 60, "18:00", "22:00")
+    assert mine["free"] == [] and mine["also_possible"][0]["over"].startswith("3 this week")

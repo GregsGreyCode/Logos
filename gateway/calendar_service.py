@@ -2216,15 +2216,17 @@ class Service:
         """Whose energy an event in this calendar counts against (before 'who' narrows it)."""
         return [p for p, c in self.people.items() if path == c.get("own") or path in (c.get("shared") or [])]
 
-    def _outings(self, person: str, lo: dt.date, hi: dt.date, skip: str = "") -> List[Dict[str, Any]]:
+    def _outings(self, person: str, lo: dt.date, hi: dt.date, skip: str = "", shared_only: bool = False) -> List[Dict[str, Any]]:
         """Everything that counts for ``person`` from ``lo`` to ``hi`` (their days): their own calendar's events and
-        their household's that they go to. ``skip``: an event's file name to leave out (the one being changed)."""
+        their household's that they go to. ``skip``: an event's file name to leave out (the one being changed).
+        ``shared_only`` (12 Dec): the shared Household calendars alone, never their own: another person's own time
+        is theirs and their agent's to look after."""
         c, tz = self.people[person], self._ptz(person)
         st = self._settings(person)
         rules, weights, off = st["rules"], st["weights"], off_spans(st)
         a = dt.datetime.combine(lo, dt.time(), tz).astimezone(dt.timezone.utc)
         b = dt.datetime.combine(hi + DAY, dt.time(), tz).astimezone(dt.timezone.utc)
-        paths = [c["own"]] + list(c.get("shared") or [])
+        paths = ([] if shared_only else [c["own"]]) + list(c.get("shared") or [])
         got = self._read(paths, a, b)
         out, seen = [], set()
         for p in dict.fromkeys(paths):
@@ -2254,6 +2256,9 @@ class Service:
             st = self._settings(person)
             if not st["on"] or person not in seen:
                 continue
+            mine_ = person == me
+            if not mine_ and cal.get("path", "") not in (self.people[person].get("shared") or []):
+                continue                            # 12 Dec: someone else's own calendar is not ours to warn about
             tz = self._ptz(person)
             ev = {"start": s, "end": e, "all_day": all_day, "energy": tag, "title": ""}
             new = outing(ev, tz, st["rules"], weights=st["weights"], off=off_spans(st))
@@ -2262,8 +2267,9 @@ class Service:
             first, last = min(new["days"]), max(new["days"])
             lo = dt.date(first.year, first.month, 1) - dt.timedelta(days=8)
             hi = dt.date(last.year + last.month // 12, last.month % 12 + 1, 1) + dt.timedelta(days=7)
-            found = assess(st["rules"], self._outings(person, lo, hi, skip) + [new], lo, hi,
-                           self._during(person, st, lo, hi))
+            # 12 Dec: for someone else only the shared plans count (and no event type of theirs: it is private)
+            found = assess(st["rules"], self._outings(person, lo, hi, skip, shared_only=not mine_) + [new], lo, hi,
+                           self._during(person, st, lo, hi) if mine_ else [])
             mine = [b for b in found if b["days"] & set(new["days"])]
             if mine:
                 out.append({"person": person, "label": self.people[person].get("label") or person.capitalize(),
@@ -2326,7 +2332,7 @@ class Service:
     def energy_load(self, agent: str, start: str = "", period: str = "week", person: str = "") -> Dict[str, Any]:
         """Each person's load (the people this agent may know about, or one of them): the weeks of ``period`` from
         ``start`` with outings against the budget, the month's weekends, and what is over. Titles only for the
-        agent's own person; for anyone else, counts only."""
+        agent's own person; for anyone else (12 Dec), the shared Household plans alone, counts only."""
         if not self.people:
             raise Refused("The energy budget is not set up on this Logos yet.")
         me = self._me(agent)
@@ -2358,7 +2364,8 @@ class Service:
             m1 = dt.date(last.year, last.month, 1)
             lo = monday_of(m0) - dt.timedelta(days=7)
             hi = dt.date(m1.year + m1.month // 12, m1.month % 12 + 1, 1) + dt.timedelta(days=13)
-            outs = self._outings(p, lo, hi)
+            # 12 Dec: another person's load is the Household plans alone; their own calendar is for their own agent
+            outs = self._outings(p, lo, hi, shared_only=p != me)
             weeks, w = [], monday_of(first)
             while w <= last:
                 weeks.append(week_load(st["rules"], outs, w, off_spans(st)))
@@ -2368,7 +2375,7 @@ class Service:
                 months.append(month_quiet(st["rules"], outs, m, today))
                 m = dt.date(m.year + m.month // 12, m.month % 12 + 1, 1)
             wlo, whi = monday_of(first), monday_of(last) + dt.timedelta(days=6)
-            found = assess(st["rules"], outs, lo, hi, self._during(p, st, lo, hi))
+            found = assess(st["rules"], outs, lo, hi, self._during(p, st, lo, hi) if p == me else [])
             over = [b for b in found if any(wlo <= d <= whi for d in b["days"]) and max(b["days"]) >= today]
             for b in found:                         # a week with too much during an event type is over too
                 if b["rule"] == "during":
@@ -2378,6 +2385,8 @@ class Service:
                             wk["during"] = breach_words(b, p == me)
             one.update({"weeks": weeks, "months": months, "over": [breach_words(b, p == me) for b in over],
                         "rules": {k: v["n"] for k, v in st["rules"].items() if v["on"]}, "checkin": st["checkin"]})
+            if p != me:
+                one["counts"] = "shared plans only"
             if p == me:
                 one["counted"] = [{"title": o["title"], "days": [d.isoformat() for d in o["days"] if wlo <= d <= whi],
                                    "counts": num(o["weight"]), "energy": o["tag"], **({"guessed": True} if o["guessed"] else {})}
@@ -2579,7 +2588,9 @@ class Service:
             first, last = a.astimezone(tz).date(), b.astimezone(tz).date()
             lo = dt.date(first.year, first.month, 1) - dt.timedelta(days=8)
             hi = dt.date(last.year + last.month // 12, last.month % 12 + 1, 1) + dt.timedelta(days=7)
-            ready.append((p, st, tz, lo, hi, self._outings(p, lo, hi), self._during(p, st, lo, hi)))
+            # 12 Dec: anyone but the asking agent's own person counts by the shared Household plans alone
+            ready.append((p, st, tz, lo, hi, self._outings(p, lo, hi, shared_only=p != me),
+                          self._during(p, st, lo, hi) if p == me else []))
         if not ready:
             return None
 
