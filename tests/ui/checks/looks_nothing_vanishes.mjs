@@ -23,6 +23,7 @@ const BASE_LOOK = ['glass', 'dark'];
 // and mode names as ~ (see norm).
 const ALLOW = [
   { route: /^settings\/(look|appearance)$/, key: /~ or ~|\|mode$/, looks: ['hud', 'blueprint', 'broadsheet', 'amber'], why: 'a look with one mode has no Light-or-dark row' },
+  { route: /^settings\/(look|appearance)$/, key: /^a\|Appearance~ · ~$/, looks: ['hud', 'blueprint', 'broadsheet', 'amber'], why: 'the Appearance row names a one-mode look without its mode' },
 ];
 const allowed = (route, key, look) => ALLOW.some((a) => a.route.test(route) && a.key.test(key) && (!a.looks || a.looks.includes(look)));
 

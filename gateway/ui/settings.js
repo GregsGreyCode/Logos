@@ -1747,6 +1747,11 @@ function statusOf(id, state) {
   return v('');
 }
 
+// A look picked: the Appearance row says the new one at once, not the one the list was drawn with (12 Dec).
+window.addEventListener('logos-look', () => {
+  for (const el of document.querySelectorAll('a.set-row[href="#/settings/appearance"] .set-value')) el.textContent = statusOf('appearance').value;
+});
+
 function row({ href, name, glyph, value, current, cls = '', dot = null }) {
   const val = h('span', { class: 'set-value' });
   Promise.resolve(value).then((s) => {

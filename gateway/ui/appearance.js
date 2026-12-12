@@ -152,6 +152,7 @@ export function apply({ look, mode }) {
   try { localStorage.setItem('logos-look', def.id); localStorage.setItem('logos-mode', m); } catch (e) { /* private window */ }
   paintColours();
   paintBars();
+  window.dispatchEvent(new Event('logos-look'));     // what names the look (the Settings list's Appearance row) follows
 }
 prefersLight.addEventListener('change', () => { if (root.dataset.mode === 'auto') apply(current()); });
 

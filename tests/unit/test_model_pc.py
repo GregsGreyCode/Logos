@@ -1378,9 +1378,10 @@ def test_the_setup_summary():
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="no PowerShell here")
 @pytest.mark.parametrize("name", ["logos-gpu-watch.ps1", "logos-pc-setup.ps1"])
 def test_both_ps1_files_parse(name):
-    code = ("$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$null,[ref]$e); "
+    path = str(WATCH.parent / name).replace("'", "''")       # -Command takes no arguments after it: the path goes in the code
+    code = (f"$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('{path}',[ref]$null,[ref]$e); "
             "if ($e.Count) { $e[0].Message; exit 1 }")
-    r = subprocess.run(["pwsh", "-NoProfile", "-Command", code, str(WATCH.parent / name)], capture_output=True, text=True)
+    r = subprocess.run(["pwsh", "-NoProfile", "-Command", code], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
 
 

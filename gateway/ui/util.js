@@ -571,9 +571,9 @@ export function tableOf(href) {
 }
 function tableCard(href, words, t) {
   const place = String(words || '').replace(/^\s*Book\b.*?\bat\s+/i, '').trim() || 'OpenTable';
-  return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'md-table' },
-    h('span', { class: 'md-table-book' }, `Book ${t.time} · ${t.day} · ${t.party} ${t.party === 1 ? 'person' : 'people'}`),
-    h('span', { class: 'md-table-where' }, `${place} · OpenTable `, h('span', { 'aria-hidden': 'true' }, '↗')),
+  return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'md-booking' },
+    h('span', { class: 'md-booking-book' }, `Book ${t.time} · ${t.day} · ${t.party} ${t.party === 1 ? 'person' : 'people'}`),
+    h('span', { class: 'md-booking-where' }, `${place} · OpenTable `, h('span', { 'aria-hidden': 'true' }, '↗')),
     h('span', { class: 'sr' }, ' (opens OpenTable in a new tab)'));
 }
 function inline(text, opts = {}) {
