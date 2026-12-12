@@ -1295,10 +1295,19 @@ class Service:
             s = after.by_id.get(eid)
             if s is not None:
                 now.append(light_view(s))
+        # Counts, not each light: given every light's state, the agents read them all out (12 Dec), whatever their
+        # rules said. Only a light that did not do it is named.
+        want = "on" if on else "off"
         unavailable = [v["name"] for v in now if v["state"] == "unavailable"]
-        out: Dict[str, Any] = {"done": "on" if on else "off", "now": now}
+        missed = [v["name"] for v in now if v["state"] not in ("unavailable", want)]
+        out: Dict[str, Any] = {"done": want, "lights": len(now)}
         if unavailable:
             out["not_reachable"] = unavailable
+        if missed:
+            out["not_changed"] = missed
+        out["say"] = ("Confirm in a few words (the room, or Done). Name only the lights listed as not reachable or "
+                      "not changed." if unavailable or missed else "Confirm in a few words (the room, or Done); do not "
+                      "name the lights.")
         return out
 
     def fast_index(self, agent: str, speaker: str = "", person: bool = False) -> Dict[str, Any]:

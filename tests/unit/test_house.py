@@ -262,6 +262,15 @@ def test_set_lights_reports_unreachable_lights():
     svc, _ = service()
     out = svc.set_lights("household", ["TV Gradient"], True)
     assert out["not_reachable"] == ["TV Gradient"]
+    assert "now" not in out and out["lights"] == 1 and "Name only" in out["say"]
+
+
+def test_set_lights_gives_counts_not_each_light():
+    # Given every light's state, the agents read them all out (12 Dec): only a count, and the ones that failed.
+    svc, _ = service()
+    out = svc.set_lights("household", ["Kitchen"], True)
+    assert out["done"] == "on" and "now" not in out and "not_reachable" not in out
+    assert "do not name the lights" in out["say"]
 
 
 def test_scenes():
