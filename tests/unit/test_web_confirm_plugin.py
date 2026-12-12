@@ -98,7 +98,7 @@ def test_a_turn_is_web_touched_from_a_web_answer_until_it_ends(wc):
     assert not wc.touched("other-chat", "t1")                 # nor does another conversation
 
 
-@pytest.mark.parametrize("tool", [SEARCH, PAGE, "mcp__logos_web__find_table", "mcp_logos_web_find_table", "search_web", "web_extract", "browser_exec"])
+@pytest.mark.parametrize("tool", [SEARCH, PAGE, "mcp__logos_web__find_table", "mcp_logos_web_find_table", "find_product", "mcp_logos_web_find_product", "search_web", "web_extract", "browser_exec"])
 def test_every_web_tool_sets_the_mark_and_no_other_tool_does(wc, tool):
     chat(wc, "t1")
     for other in ("mcp__logos_web__weather", "mcp__logos_web__search_docs", "mcp__mail__mail_read", "read_file",

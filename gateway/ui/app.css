@@ -3095,6 +3095,15 @@ html.dialog-open { overflow: hidden; }
 .md-booking:hover, .md-booking:focus-visible { filter: brightness(1.1); }
 .md-booking-book { font-weight: 600; }
 .md-booking-where { font-size: var(--t-xs); opacity: .9; }
+/* A Buy card (util.js offerCard): everything on it is Logos's own record of the offer. */
+.md-offer { display: flex; flex-direction: column; gap: 3px; box-sizing: border-box; width: 100%; max-width: 380px; margin: 6px 0;
+  padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); overflow-wrap: anywhere; }
+.md-offer-name { font-weight: 600; }
+.md-offer-ship, .md-offer-warn, .md-offer-note, .md-offer-gone, .md-offer-held, .md-offer-line { font-size: var(--t-xs); color: var(--muted); }
+.md-offer-warn, .md-offer-gone, .md-offer-held { color: var(--ink); }
+.md-offer-buy { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 48px; margin-top: 6px;
+  padding: 8px 16px; border-radius: var(--r-ctl); background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+.md-offer-buy:hover, .md-offer-buy:focus-visible { filter: brightness(1.1); }
 .mx-by-logos { display: block; margin-top: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 /* What speech-to-text heard, word by word (4 Dec): a tap on a word opens Fix a word (chat-fix.js). */
 .mx-echo { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }

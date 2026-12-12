@@ -195,6 +195,20 @@ def test_the_restaurant_links_cell_is_on_by_default_lowered_alone_or_with_the_we
     assert ("web.tables", ("none",), "logos_web", ("find_table",)) in pt.TOOLS_OFF
 
 
+def test_the_shopping_cell_is_on_by_default_lowered_alone_or_with_the_web(env):
+    g = grid(env)
+    assert g["web.shopping"]["alex"]["level"] == "suggest" and ed(g, "web.shopping", "alex")["options"] == ["none", "suggest"]
+    assert "options" not in ed(g, "web.shopping", "sam") and g["web.shopping"]["household"]["locked"]
+    assert pt.shopping_off(env) == []
+    pt.save(env, "household", {"agents": {"alex": {"web.shopping": "none"}}})
+    assert pt.shopping_off(env) == ["alex"] and pt.web_off(env) == []
+    cfg = wh.reader_config(AGENTS, TOKENS, [], [], shopping_off=pt.shopping_off(env), shop_token="t")
+    assert cfg["agents"]["alex"]["shopping"] == "none" and "shopping" not in cfg["agents"]["robin"]
+    assert cfg["shop"] == {"token": "t"} and "shop" not in wh.reader_config(AGENTS, TOKENS, [], [])
+    assert grid(env, {"alex": {"web.search": "none"}})["web.shopping"]["alex"]["level"] == "none"
+    assert ("web.shopping", ("none",), "logos_web", ("find_product",)) in pt.TOOLS_OFF
+
+
 def test_put_web_off_and_undo_and_the_ceiling(put, env):
     s, out = put({"agent": "alex", "cell": "web.search", "level": "none"})
     assert s == 200 and put.applied == [1] and pt.load(env, "household")["agents"] == {"alex": {"web.search": "none"}}

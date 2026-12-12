@@ -718,6 +718,9 @@ EDITABLE = {
     # Restaurant booking links: the web reader's find_table makes an OpenTable link for the person to open and
     # confirm; nothing is booked. Suggest is its one level up: the person books.
     "web.tables": ("none", "suggest"),
+    # Finding things to buy: the web reader's find_product gives its person Buy buttons that open the shop's own checkout;
+    # nothing is bought. Suggest is its one level up: the person pays.
+    "web.shopping": ("none", "suggest"),
     # Timers: the agent's own timer tool on or off, asked by Logos at each call. What people say to the speaker, type in
     # a chat or tap on the Timers card is Logos's own and theirs: never changed here.
     "timers.timers": ("none", "tell"),
@@ -1376,6 +1379,33 @@ def _web_tables(g: Agent, f: Facts) -> dict:
                 parts=[part("Only a link Logos builds from a search result: the agent never writes one.", "locked",
                             "web reader (gateway/web_service.py `opentable_page`, `table_link`)"),
                        part("Logos never contacts OpenTable.", "locked", "web reader (gateway/web_service.py)")])
+
+
+@web("shopping", "Finding things to buy")
+def _web_shopping(g: Agent, f: Facts) -> dict:
+    from gateway import web_host
+    src = g.src("web.enabled")
+    where = "web reader (gateway/web_service.py `find_product`), sandbox rule `web`"
+    if kind_of(g.a) == "household":
+        return cell("none", "Cannot look in shops.", where + " (`uses_web`)", g.src("role"),
+                    locked=True, why=NO_WEB_WHY,
+                    parts=[part("Never the web: the web reader refuses it and its sandbox has no route to it.", "locked",
+                                where + " (`uses_web`)")])
+    if not web_host.uses_web(g.a):
+        return cell("none", "Cannot look in shops.", where, src,
+                    parts=[setting_off(g, "The web is not switched on for it.", "web.enabled")])
+    lv = f.levels_of(g.name)
+    if lv.get("web.search") == "none" or lv.get("web.shopping") == "none":
+        return cell("none", "Cannot look in shops: the web reader refuses it. Turned off in Settings › Permissions.",
+                    "web reader (gateway/web_service.py `shopping_off`, the permissions table)",
+                    src + "; " + TABLE, note="turned off here",
+                    parts=[part("The web reader refuses its find_product.", "checked",
+                                "web reader (gateway/web_service.py `shopping_off`, the permissions table)")])
+    return cell("suggest", "Finds things in online shops and gives its person Buy buttons. It buys nothing: its person "
+                "checks and pays on the shop's own page.", where, src,
+                parts=[part("Only links Logos builds from Shopify: the agent never writes one.", "locked",
+                            "web reader (gateway/web_service.py `find_product`, gateway/shopify_agent.py `hand_off_ok`)"),
+                       part("Logos never holds card details or shop logins.", "locked", "web reader (gateway/web_service.py)")])
 
 
 @web("always", "Always-allowed sites")

@@ -50,7 +50,7 @@ def test_tools_follow_the_lowered_cells():
     assert pt.shape({"email.read": "none", "email.draft": "none"})["tools"] == {}         # the whole server is gone
     assert pt.shape({"email.draft": "suggest"})["tools"] == {"mail": ["mail_save_draft"]}
     assert pt.shape({"calendar.from_email": "none"})["tools"] == {"mail": ["mail_calendar_done", "mail_for_calendar"]}
-    assert pt.shape({"web.search": "none"})["tools"] == {"logos_web": ["find_table", "read_page", "search_web"]}
+    assert pt.shape({"web.search": "none"})["tools"] == {"logos_web": ["find_product", "find_table", "read_page", "search_web"]}
     assert pt.shape({"lights.lights": "read"})["tools"] == {"house": ["activate_scene", "list_scenes", "set_lights"]}
     assert "list_lights" in pt.shape({"lights.lights": "none"})["tools"]["house"]
     assert pt.shape({"lights.scenes": "none"})["tools"] == {"house": ["activate_scene", "list_scenes"]}

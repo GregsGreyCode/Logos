@@ -1116,6 +1116,8 @@ class AgentRuntime:
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/web.md").read_text()
             if (self.repo / "souls/_shared/tables.md").exists():
                 text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/tables.md").read_text()   # restaurant booking links
+            if (self.repo / "souls/_shared/shopping.md").exists():
+                text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/shopping.md").read_text()   # things to buy (Shopify)
         hh = _sibling("house_host")
         if hh.uses_house(agent):
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/house.md").read_text()

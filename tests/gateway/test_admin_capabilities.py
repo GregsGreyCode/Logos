@@ -276,7 +276,7 @@ def test_the_two_roles_and_their_scopes(two):
     assert not rbac.is_admin(ANN) and rbac.is_admin(GARY)                     # "Manages Logos": Gary alone
     assert rbac.admin_capabilities(ANN) == [] and rbac.admin_capabilities(GARY) == list(rbac.ADMIN)
     acaps = [n for n, c in rbac.ADMIN.items() if c.scope == rbac.ADMINS]
-    assert acaps == ["updates"]
+    assert acaps == ["updates", "shopify"]
     for cap in acaps:                                 # any household's admin, whatever household is named; no member
         for hid in (None, "household", "rivers"):
             assert rbac.is_admin(ANN, cap, household=hid) and rbac.is_admin(SAM, cap, household=hid), (cap, hid)

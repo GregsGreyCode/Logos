@@ -14,7 +14,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   agent, whatever its definition says.
 - **logos-reader** (`gateway/web_service.py`): an MCP server on the Docker bridge, port 8096,
   with `search_web(query, kind)` (`kind` = general, code or news), `read_page`, `add_private_name`,
-  `weather`, `file_request`, `recent_changes` and the docs tools (`search_docs`, `read_doc`,
+  `weather`, `find_product` (docs/shopping.md), `file_request`, `recent_changes` and the docs tools (`search_docs`, `read_doc`,
   `list_docs`). Read-only container, no capabilities, 192 MB. A search returns up to 8 results (title, address, snippet), marked as
   information, not instructions.
 - **logos-searxng:** SearXNG `2026.11.5` pinned by digest, on the private network `logos-web`
@@ -24,7 +24,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   others answer.
 - **Sandbox rule:** the `web` rule in `infra/agent-image/policy.yaml` (and the same list in
   `boundary.yaml`) lets only the MCP handshake, the tool list, `search_web`, `read_page`,
-  `add_private_name`, `weather`, `find_table` (docs/tables.md) and the tools below through.
+  `add_private_name`, `weather`, `find_table` (docs/tables.md), `find_product` (docs/shopping.md) and the tools below through.
 
 - **Reading a page (story W2):** `read_page(url, question)`: the reader fetches the page, strips
   it to text, and the local model answers the question from it in at most 300 words of plain

@@ -137,6 +137,8 @@ function levelWords(d, ab, id) {
       read: 'Searches the web and reads the pages it finds, when asked.' },
     'web.tables': { none: 'It cannot make restaurant booking links.',
       suggest: 'Finds a table and gives you OpenTable’s link. You book.' },
+    'web.shopping': { none: 'It cannot look in shops for you.',
+      suggest: 'Finds things in shops and gives you Buy buttons. You pay.' },
     'timers.timers': { none: 'It cannot set, list or change timers and alarms. People still set them at the speaker, in a chat and on the Timers card.',
       tell: 'Sets, lists, pauses and cancels timers and alarms when asked, then says what it did.' },
     'agents.messages': { none: 'It cannot tell other agents anything. It still reads what it is sent and answers what it is asked.',

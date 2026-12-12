@@ -576,6 +576,35 @@ function tableCard(href, words, t) {
     h('span', { class: 'md-booking-where' }, `${place} · OpenTable `, h('span', { 'aria-hidden': 'true' }, '↗')),
     h('span', { class: 'sr' }, ' (opens OpenTable in a new tab)'));
 }
+// A Buy link as Logos's web reader hands one on (gateway/web_service.py find_product): "#/buy/of_<24 hex>", an offer the
+// reader holds. Only exactly this shape gets the card, and everything on it comes from Logos's own record of the offer
+// (GET /api/v2/shop/offers/<id>), never from the words the model put on the link.
+export const OFFER_LINK = /^#\/buy\/(of_[0-9a-f]{24})$/;
+function offerLine(cls, text) { return h('div', { class: cls }, text); }
+function offerFill(box, id, o) {
+  if (o.expired) return box.replaceChildren(offerLine('md-offer-line', 'This offer has expired. Ask again.'));
+  const kids = [h('div', { class: 'md-offer-name' }, o.name + (o.variant ? ` · ${o.variant}` : ''))];
+  const price = o.stale && o.checked ? `${o.price} at ${o.checked}` : o.price;
+  kids.push(offerLine('md-offer-price', `${price} · ${o.shop}`));
+  kids.push(offerLine('md-offer-ship', o.delivery));
+  if (o.warning) kids.push(offerLine('md-offer-warn', o.warning));
+  if (!o.available) kids.push(offerLine('md-offer-gone', 'Sold out now'));
+  else if (o.held) kids.push(offerLine('md-offer-held', o.held));
+  else if (o.buy) {
+    kids.push(h('a', { href: `/shop/go/${id}`, target: '_blank', rel: 'noopener noreferrer', class: 'md-offer-buy' },
+      `${o.link === 'checkout' ? 'Buy' : 'View'} at ${o.shop} `, h('span', { 'aria-hidden': 'true' }, '↗'),
+      h('span', { class: 'sr' }, o.link === 'checkout' ? " (opens the shop's checkout in a new tab)" : ' (opens the shop in a new tab)')));
+    kids.push(offerLine('md-offer-note', "You check and pay on the shop's page."));
+  }
+  box.replaceChildren(...kids);
+}
+function offerCard(id) {
+  const box = h('div', { class: 'md-offer', 'data-offer': id }, offerLine('md-offer-line', 'Checking price…'));
+  getJSON('/api/v2/shop/offers/' + id).then((o) => offerFill(box, id, o)).catch((e) => {
+    box.replaceChildren(offerLine('md-offer-line', e && e.status === 404 ? 'This offer has expired. Ask again.' : 'Could not check this offer.'));
+  });
+  return box;
+}
 function inline(text, opts = {}) {
   const out = [];
   let last = 0, m;
@@ -597,7 +626,9 @@ function inline(text, opts = {}) {
       const words = mm[1] || (image ? 'image' : mm[2]);
       const href = mm[2];
       const table = !image && tableOf(href);
-      if (table) out.push(tableCard(href, mm[1], table));
+      const offerId = !image && (href.match(OFFER_LINK) || [])[1];
+      if (offerId) out.push(offerCard(offerId));
+      else if (table) out.push(tableCard(href, mm[1], table));
       else if (WEB.test(href)) out.push(webLink(href, image ? `${words} (picture)` : inline(words, opts)));
       else if (!image && SETTINGS_LINK.test(href)) out.push(h('a', { href, class: 'md-settings' }, words));
       else if (!image && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') && opts.link) {

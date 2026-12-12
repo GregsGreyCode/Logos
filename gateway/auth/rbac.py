@@ -122,6 +122,8 @@ _CAPS = (
                 "POST /api/v2/models/testing-ground/proposal/{action}", "POST /api/v2/models/testing-ground/tonight",
                 "POST /api/v2/models/testing-ground/now", "POST /api/v2/models/testing-ground/stop",
                 "GET /api/v2/models/testing-ground/results/{name}")),
+    Capability("shopify", ADMINS, "Connect the household's own Shopify key (Settings › Shopify) for finding things to buy.",
+               ("GET /api/v2/shopify", "PUT /api/v2/shopify", "POST /api/v2/shopify/test", "DELETE /api/v2/shopify")),
     Capability("outlook_app", LOGOS, "Register the Outlook app that everyone's Outlook mailbox connects through.",
                ("PUT /api/v2/mail/outlook-app",)),
     Capability("widgets_admin", LOGOS, "Set up Home widgets, and see the servers, Proxmox, backups, network and "

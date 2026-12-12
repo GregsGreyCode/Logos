@@ -7,6 +7,12 @@ written here is shown in these words instead of the commit titles. How to add on
 - `[admin]` at the end of a line: only whoever manages Logos sees it.
 - Changes committed after this file was last changed still show under the day, in their own words.
 
+## 2026-12-12
+
+- Ask your agent to find something to buy: it gives you up to three Buy cards, and you pay on the shop's own page
+- Settings › Permissions › Websites: Finding things to buy can be turned off for an agent [admin]
+- Settings › Shopify: connect your own Shopify key for shop searches [admin]
+
 ## 2026-12-11
 
 - Ask your agent for a restaurant table: it finds it on OpenTable and gives you a Book button. You confirm on OpenTable

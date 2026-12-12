@@ -21,6 +21,7 @@ import { quickCommandsPage, quickTitle, quickListHref, QUICK_LIST_HREF } from '.
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
 import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
+import { shopifyPage, shopifySummary } from './shopify-page.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
 import { speakerGuidePage } from './speaker-guide.js';
@@ -53,6 +54,7 @@ const SECTIONS = [
   { id: 'privacy', name: 'Who can see what', icon: 'eye', group: null },
   { id: 'signin', name: 'Sign-in', icon: 'lock', group: 'You' },   // fingerprint or face (passkeys, when Logos has them set up) and the app lock (5 Dec)
   { id: 'email', name: 'Email', icon: 'mail', group: 'Connected' },
+  { id: 'shopify', name: 'Shopify', icon: 'store', group: 'Connected', admin: 'shopify' },     // the household's own key for shop searches (12 Dec)
   { id: 'spotify', name: 'Spotify', icon: 'play', group: 'Connected' },     // your own Spotify, for music asked at the speaker (8 Dec)
   { id: 'calendar', name: 'Calendar', icon: 'calendar', group: 'Connected' },     // F52: the energy budget
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'Connected' },
@@ -1729,6 +1731,7 @@ function statusOf(id, state) {
   if (id === 'metrics') return getJSON('/api/v2/metrics').then((d) => v(d.enabled ? 'On' : 'Off'));
   if (id === 'health') return healthSummary();
   if (id === 'connectors') return homeConnectorsSummary();
+  if (id === 'shopify') return shopifySummary();
   if (id === 'speaker') return getJSON('/api/v2/speaker').then((d) => {
     const a = (d.agents || []).find((x) => x.speaks) || (d.agents || [])[0];
     const name = a ? ((d.voices || []).find((x) => x.id === a.voice) || {}).name || '' : '';
@@ -2001,6 +2004,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'switches') done = switchesPage(body);
   else if (id === 'health') done = healthPage(body);
   else if (id === 'connectors') done = homeConnectorsPage(body);
+  else if (id === 'shopify') body.replaceChildren(blocks(...shopifyPage()));
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body, tips);     // 11 Dec: Tips' two rows live here; #/settings/tips still lands
   else if (id === 'permissions') done = permissionsPage(body);

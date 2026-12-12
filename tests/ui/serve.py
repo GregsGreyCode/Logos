@@ -29,6 +29,9 @@ def _fresh():
     for _job in (EXTRA.get('/api/v2/agents/gary/status') or {}).get('jobs', []):
         if _job.get('name') == 'daily-question': _job['next_run'] = datetime.datetime.combine(tom, datetime.time(10)).astimezone().isoformat()
 AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household', 'household': n == 'household'}
+# Settings › Shopify (gateway/shopify_settings.py): what was saved; 'next' is the state a save leads to; 'test' what Test says.
+SHOPIFY = {'saved': False, 'api_key': '', 'profile': '', 'state': 'none', 'next': 'connected', 'test': 'Connected', 'posts': []}
+
 FAKE = {
   '/api/v2/me': {'username': 'gary', 'display_name': 'Gary', 'role': 'admin', 'admins': ['Gary'], 'matrix_id': '@gary:test', 'look': 'default', 'prefs': {'models_shown': ['server-192-0-2-10-8080', 'queue', 'speed', 'who', 'pc', 'pause', 'ground', 'cost', 'totals', 'overtime'], 'widgets': ['weather', 'next', 'messages', 'coming', 'lights', 'lists'], 'tips_seen': ['home', 'home.phone', 'home.2', 'agents', 'agents.more', 'agents.2', 'chat', 'chat.phone', 'chat.more', 'chat.2', 'group', 'notifications', 'notifications.2', 'routines', 'calendar', 'calendar.phone', 'calendar.desktop', 'lists', 'brain', 'brainPage', 'vault', 'settings', 'settings.phone', 'settings.desktop'], 'lists_open': ['personal/Video games', 'shared/Shopping list', 'shared/To do']}, 'agent_colours': {'gary': '#6d74ff', 'household': '#5fd49a', 'bela': '#a35bd6'}, 'version': {'commit': 'abc1234', 'date': 1795392000}},
   '/api/v2/home': {'me': 'gary', 'agent': {'name': 'gary', 'display_name': "Gary's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
@@ -1583,6 +1586,20 @@ class H(http.server.BaseHTTPRequestHandler):
         if p.startswith('/api/') and any(os.path.exists(os.path.join(d, 'slow')) for d in (HERE, os.environ.get('OUT', HERE))): import time as _t; _t.sleep(1.2)
         # ...or only the calendar, as slow as the real one was on 28 Nov (1.6 s a range): a file named slow-calendar.
         if p == '/api/v2/calendar' and any(os.path.exists(os.path.join(d, 'slow-calendar')) for d in (HERE, os.environ.get('OUT', HERE))): import time as _t; _t.sleep(1.6)
+        if p == '/__shopify':
+            if 'reset=1' in self.path: SHOPIFY.update(saved=False, api_key='', profile='', state='none', posts=[])
+            return self.send(200, json.dumps(SHOPIFY).encode(), 'application/json')
+        if p == '/api/v2/shopify': return self.send(200, json.dumps({k: v for k, v in SHOPIFY.items() if k not in ('posts', 'next', 'test')}).encode(), 'application/json')
+        if p.startswith('/api/v2/shop/offers/'):      # 12 Dec (gateway/shop_api.py): the Buy card's record of an offer
+            oid = p.rsplit('/', 1)[1]
+            base = {'name': 'Example Kettle 1.7 l', 'variant': '', 'shop': 'Example Goods', 'price': '£24.99', 'price_minor': 2499, 'currency': 'GBP',
+                    'delivery': 'Delivery £3.95 · by Fri 18 Dec', 'warning': '', 'available': True, 'stale': False, 'checked': '14:05',
+                    'link': 'checkout', 'held': '', 'buy': True}
+            fakes = {'a': base, 'b': {**base, 'available': False, 'buy': False}, 'c': {**base, 'held': 'Over this month’s budget.', 'buy': False},
+                     'd': {**base, 'stale': True, 'warning': 'Ships in 3 weeks'}, 'e': {**base, 'link': 'shop_page', 'delivery': 'Delivery shown at checkout',
+                     'variant': 'Steel, extra long name to see how a long line wraps on a phone'}, 'f': {'expired': True}}
+            if re.fullmatch(r'of_([a-f])\1{23}', oid): return self.send(200, json.dumps(fakes[oid[3]]).encode(), 'application/json')
+            return self.send(404, b'{"error":"not_found"}', 'application/json')
         if p == '/api/v2/speaker/sample': return self.send(200, SAMPLE, 'audio/wav')
         if p == '/api/v2/house/switches': return self.send(200, json.dumps(switches_state()).encode(), 'application/json')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
@@ -1730,6 +1747,9 @@ class H(http.server.BaseHTTPRequestHandler):
             ROOM_LEVELS.update(asked=0, applied=[]); return self.send(200, b'{}', 'application/json')
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if p == '/api/v2/shopify/test':
+            SHOPIFY['posts'].append({'test': True, **{k: ('<secret>' if k == 'client_secret' and v else v) for k, v in body.items()}})
+            return self.send(200, json.dumps({'state': 'connected', 'message': SHOPIFY['test']}).encode(), 'application/json')
         if p == '/__job_edits': JOB_EDITS.clear(); JOB_PLACES.clear(); JOB_PLACES.update(_job_places()); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/models/queue/stop':                   # 8 Dec: Stop on a running or waiting request
             q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))
@@ -1849,6 +1869,9 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
         if method == 'DELETE' and re.fullmatch(r'/api/v2/people/[a-z-]+/exports/[0-9a-f]{16}', p):
             code, out = exports_api('DELETE', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/api/v2/shopify' and method == 'DELETE':
+            SHOPIFY.update(saved=False, api_key='', profile='', state='none')
+            return self.send(200, json.dumps({k: v for k, v in SHOPIFY.items() if k not in ('posts', 'next', 'test')}).encode(), 'application/json')
         if method == 'DELETE' and p == '/api/v2/spotify':
             code, out = spotify_api('DELETE', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/auth/lock/pin' and method == 'DELETE':
@@ -1868,6 +1891,11 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_PATCH(self): return self._pk_change('PATCH')
     def do_DELETE(self): return self._pk_change('DELETE')
     def do_PUT(self):
+        if self.path.split('?')[0] == '/api/v2/shopify':        # 12 Dec: Settings › Shopify; the secret is never answered
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            SHOPIFY['posts'].append({k: ('<secret>' if k == 'client_secret' and v else v) for k, v in body.items()})
+            SHOPIFY.update(saved=True, api_key=body.get('api_key', ''), profile=body.get('profile', ''), state=SHOPIFY['next'])
+            return self.send(200, json.dumps({k: v for k, v in SHOPIFY.items() if k not in ('posts', 'next', 'test')}).encode(), 'application/json')
         if self.path.split('?')[0] in ('/api/v2/spotify/app', '/api/v2/spotify/player'):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = spotify_api('PUT', self.path.split('?')[0], body); return self.send(code, json.dumps(out).encode(), 'application/json')

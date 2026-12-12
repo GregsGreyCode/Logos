@@ -326,7 +326,7 @@ CELLS = (
     "calendar.types", "devices.switches", "devices.vacuum", "email.draft", "email.read", "lights.lights", "lights.quick",
     "lights.scenes", "lists.household", "lists.personal", "model.advisor", "network.alerts", "network.connectors",
     "network.homelab", "setup.chat", "skills.library", "speaker.answers", "speaker.private", "speaker.say", "timers.timers",
-    "web.search", "web.tables",
+    "web.search", "web.tables", "web.shopping",
 )
 CLOSED = {cell: "none" for cell in CELLS}
 
@@ -563,6 +563,12 @@ def tables_off(env: Mapping[str, str]) -> List[str]:
     return sorted(name for name, cells in overrides(env).items() if cells.get("web.tables") == "none")
 
 
+def shopping_off(env: Mapping[str, str]) -> List[str]:
+    """The agents whose "Finding things to buy" is at No access (gateway/web_host.reader_config: the web reader
+    then refuses their ``find_product``; searching and reading pages stay)."""
+    return sorted(name for name, cells in overrides(env).items() if cells.get("web.shopping") == "none")
+
+
 #: The Speaker cells the household admin may turn off, and what each is called where it is checked.
 SPEAKER_CELLS = {"speaker.answers": "answers", "speaker.say": "say", "speaker.private": "private"}
 
@@ -626,8 +632,9 @@ TOOLS_OFF = (
     ("email.read", ("none",), "mail", "*"),
     ("email.draft", ("none", "suggest"), "mail", ("mail_save_draft",)),
     ("calendar.from_email", ("none",), "mail", ("mail_for_calendar", "mail_calendar_done")),
-    ("web.search", ("none",), "logos_web", ("search_web", "read_page", "find_table")),
+    ("web.search", ("none",), "logos_web", ("search_web", "read_page", "find_table", "find_product")),
     ("web.tables", ("none",), "logos_web", ("find_table",)),
+    ("web.shopping", ("none",), "logos_web", ("find_product",)),
     ("lights.lights", ("none",), "house", ("list_lights", "set_lights", "list_scenes", "activate_scene")),
     ("lights.lights", ("read",), "house", ("set_lights", "list_scenes", "activate_scene")),
     ("lights.scenes", ("none",), "house", ("list_scenes", "activate_scene")),

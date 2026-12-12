@@ -34,7 +34,7 @@ def test_the_config_leaves_out_the_tools_of_lowered_cells(repo):
     cfg = yaml.safe_load(r.config_text("alpha", agent, **TOKENS, shape=pt.shape(
         {"email.read": "none", "web.search": "none", "lights.lights": "read", "network.homelab": "none"})))
     assert "mail" not in cfg["mcp_servers"] and "calendar" in cfg["mcp_servers"]
-    assert cfg["mcp_servers"]["logos_web"]["tools"] == {"exclude": ["find_table", "read_page", "search_web"]}
+    assert cfg["mcp_servers"]["logos_web"]["tools"] == {"exclude": ["find_product", "find_table", "read_page", "search_web"]}
     assert cfg["mcp_servers"]["logos_web"]["headers"] == {"Authorization": "Bearer w"}
     assert cfg["mcp_servers"]["house"]["tools"] == {"exclude": ["activate_scene", "list_scenes", "set_lights"]}
     assert "tools" not in cfg["mcp_servers"]["calendar"]

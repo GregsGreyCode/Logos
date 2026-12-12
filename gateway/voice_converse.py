@@ -257,6 +257,7 @@ def session_for(agent: str, device: str, now: Optional[datetime] = None, env: Op
 
 _FENCE = re.compile(r"```.*?```", re.S)
 _LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_OFFER = re.compile(r"\[[^\]]*\]\(#/buy/of_[0-9a-f]{24}\)")      # a Buy card: in the chat, not read out
 _URL = re.compile(r"https?://\S+")
 _MARKS = re.compile(r"(\*\*|__|\*|`|^#{1,6}\s+|^>\s?|^\s*[-*•]\s+|^\s*\d+[.)]\s+)", re.M)
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
@@ -265,6 +266,7 @@ _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
 def spoken(text: str) -> str:
     """What the speaker should say: no Markdown, links or emoji, one paragraph, not too long."""
     t = _FENCE.sub(" ", str(text or ""))
+    t = _OFFER.sub("", t)
     t = _LINK.sub(r"\1", t)
     t = _URL.sub("", t)
     t = _MARKS.sub("", t)

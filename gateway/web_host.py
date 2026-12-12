@@ -30,6 +30,12 @@ agent's ``changes-check`` hands each day's post to ``POST /changelog`` and the r
 Docmost (:mod:`changelog_book`, mounted next to the service). The page id it found is remembered
 in the names volume (``changelog.json``); nothing is written to ``~/.config``.
 
+Things to buy (12 Dec): the reader's ``find_product`` asks Shopify (:mod:`gateway.shopify_agent`, mounted next to the
+service). Anonymous Shop MCP needs nothing; with ``~/.config/logos/shopify`` (``SHOPIFY_CLIENT_ID``,
+``SHOPIFY_CLIENT_SECRET``, ``SHOPIFY_AGENT_PROFILE``; mode 0600) it uses the household's own Catalog key, copied into the
+reader's volume like the Docmost login. The gateway reaches the reader's offers with the token in
+``shop-offers-token`` (made here, mode 0600).
+
 Reading a page (story W2): the same agents get ``read_page``. The reader fetches the page itself
 (public addresses and web ports only), keeps its readable text for an hour, and has the local
 model answer the agent's question from it, through the model guard (:func:`page_reader`), never
@@ -64,6 +70,7 @@ NAMES_VOLUME = "logos-reader-names"      # names the agents added (add_private_n
 READER_IMAGE = "python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"  # 3.12-alpine
 SERVICE_FILE = Path(__file__).with_name("web_service.py")
 BOOK_FILE = Path(__file__).resolve().parents[1] / "infra" / "agent-jobs" / "changelog_book.py"   # the changelog's pages
+SHOP_FILE = Path(__file__).with_name("shopify_agent.py")     # everything about Shopify, mounted next to the service
 PORT = 8096
 WEATHER_PORT = 8097                      # GET /weather for the morning briefing (plain REST, same tokens)
 TOKEN_ENV = "LOGOS_WEB_TOKEN"
@@ -77,6 +84,8 @@ GITHUB_TOKEN_FILE = "github-changes-token"   # in ~/.config/logos; read-only, Lo
 # Logos lists its direct commits too (30 Nov: changes go straight onto v2 without a PR since 23 Nov).
 REPOS = {"logos": {"repo": "GregsGreyCode/Logos", "branch": "v2", "live_git": "/repo-git", "commits": True},
          "homelab": {"repo": "GregsGreyCode/homelab-infra", "branch": "main", "commits": True}}
+SHOPIFY_FILE = "shopify"                     # in ~/.config/logos: the household's own Catalog key (optional; docs/shopping.md)
+SHOP_TOKEN_FILE = "shop-offers-token"        # in ~/.config/logos: the gateway's Bearer for GET /offer/<id> on the reader
 LOCATION_FILE = "location"               # ~/.config/logos/location: "51.5, -0.1" (rounded to 0.1 when used),
                                          # and optionally "country GB" (the weather tool's preferred country)
 
@@ -314,6 +323,16 @@ def table_tables_off(env: Optional[Mapping[str, str]]) -> List[str]:
         return []
 
 
+def table_shopping_off(env: Optional[Mapping[str, str]]) -> List[str]:
+    """The agents whose "Finding things to buy" the household admin turned off (like :func:`table_tables_off`)."""
+    if env is None:
+        return []
+    try:
+        return _permission_table().shopping_off(env)
+    except Exception:
+        return []
+
+
 def table_web_off(env: Optional[Mapping[str, str]]) -> List[str]:
     """The agents whose "Search and read the web" the household admin turned off (Settings › Permissions; [] with
     none, or when the tables cannot be read). This file is also loaded by path, so gateway/permission_table.py is
@@ -342,7 +361,8 @@ def reader_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, 
                   names: List[str], exact: List[str], place: Optional[dict] = None,
                   changes_tokens: Optional[Mapping[str, str]] = None, docmost: Optional[Mapping[str, str]] = None,
                   country: str = "", pages: Optional[dict] = None, web_off: Optional[List[str]] = None,
-                  tables_off: Optional[List[str]] = None) -> dict:
+                  tables_off: Optional[List[str]] = None, shopping_off: Optional[List[str]] = None,
+                  shop_token: str = "") -> dict:
     """``web_off``: agents whose search and pages the household admin turned off (the permissions table): their entry
     says ``"web": "none"`` and the reader refuses those two tools. With none, the config is exactly what it was."""
     config = {"searxng": f"http://{SEARXNG}:8080",
@@ -354,6 +374,11 @@ def reader_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, 
     for n in tables_off or []:
         if n in config["agents"]:
             config["agents"][n]["tables"] = "none"
+    for n in shopping_off or []:
+        if n in config["agents"]:
+            config["agents"][n]["shopping"] = "none"
+    if shop_token and config["agents"]:
+        config["shop"] = {"token": shop_token}
     if pages is not None and config["agents"]:
         config["pages"] = pages
     if place:
@@ -394,6 +419,27 @@ class WebHost:
 
     def weather_url(self) -> str:
         return f"http://{self.bind_address()}:{WEATHER_PORT}/weather"
+
+    def offers_url(self) -> str:
+        """Where the gateway reads an offer (``/<id>``) and asks for its checkout (``/<id>/checkout``)."""
+        return f"http://{self.bind_address()}:{WEATHER_PORT}/offer"
+
+    def shop_token(self) -> str:
+        path = config_dir(self.rt.env) / SHOP_TOKEN_FILE
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            old = os.umask(0o077)
+            try:
+                path.write_text(secrets.token_hex(24))
+            finally:
+                os.umask(old)
+            path.chmod(0o600)
+        return path.read_text().strip()
+
+    def shopify_key(self) -> str:
+        """The household's own ``shopify`` file as written (KEY=VALUE lines), or "" with none."""
+        path = config_dir(self.rt.env) / SHOPIFY_FILE
+        return path.read_text() if path.exists() else ""
 
     def attach_url(self) -> str:
         return f"http://{self.bind_address()}:{WEATHER_PORT}/attachment"
@@ -518,18 +564,22 @@ class WebHost:
         config = json.dumps(reader_config(agents, tokens, names, exact, self.place(), changes_tokens, docmost,
                                           self.country(), page_reader(agents, self.bind_address()),
                                           table_web_off(getattr(self.rt, "env", None)),
-                                          table_tables_off(getattr(self.rt, "env", None))),
+                                          table_tables_off(getattr(self.rt, "env", None)),
+                                          table_shopping_off(getattr(self.rt, "env", None)),
+                                          self.shop_token() if web_agents else ""),
                             indent=1, sort_keys=True, ensure_ascii=False)
         login = "".join(f"{k}={docmost[k]}\n" for k in ("DOCMOST_EMAIL", "DOCMOST_PASSWORD") if docmost.get(k))
         github = self.github_token() if changes_agents else ""
+        shopify = self.shopify_key() if web_agents else ""
         git_dir = Path(self.rt.repo) / ".git"
         book = BOOK_FILE.read_text() if BOOK_FILE.exists() else ""
-        stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + book + READER_IMAGE + github + login).encode()).hexdigest()[:16]
+        stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + SHOP_FILE.read_text() + book + READER_IMAGE + github + login + shopify).encode()).hexdigest()[:16]
         if self._running(READER) and self._label(READER) == stamp:
             return changed
         self._write_volume(READER_VOLUME, "config.json", config, "1000:1000")
         self._write_volume(READER_VOLUME, "github-token", github, "1000:1000")
         self._write_volume(READER_VOLUME, "docmost", login, "1000:1000")
+        self._write_volume(READER_VOLUME, "shopify", shopify, "1000:1000")
         if changes_agents and not github:
             print(f"web reader: no {GITHUB_TOKEN_FILE} in {config_dir(self.rt.env)}; the daily changes are off")
         mount_git = ["-v", f"{git_dir}:/repo-git:ro"] if git_dir.is_dir() else []
@@ -544,12 +594,13 @@ class WebHost:
                      "-p", f"{self.bind_address()}:{PORT}:{PORT}",
                      "-p", f"{self.bind_address()}:{WEATHER_PORT}:{WEATHER_PORT}",
                      "-v", f"{READER_VOLUME}:/data:ro", "-v", f"{NAMES_VOLUME}:/names",
-                     "-v", f"{SERVICE_FILE}:/app/web_service.py:ro",
+                     "-v", f"{SERVICE_FILE}:/app/web_service.py:ro", "-v", f"{SHOP_FILE}:/app/shopify_agent.py:ro",
                      *(["-v", f"{BOOK_FILE}:/app/changelog_book.py:ro"] if book else []),
                      "-e", "WEB_CHANGELOG_STATE=/names/changelog.json",
                      "-e", "WEB_CONFIG=/data/config.json", "-e", f"WEB_PORT={PORT}",
                      "-e", f"WEB_WEATHER_PORT={WEATHER_PORT}",
                      "-e", "WEB_ADDED_NAMES=/names/added.txt", "-e", "WEB_GITHUB_TOKEN=/data/github-token", "-e", "WEB_DOCMOST=/data/docmost",
+                     "-e", "WEB_SHOPIFY=/data/shopify",
                      *mount_git,
                      "--entrypoint", "python3", READER_IMAGE, "/app/web_service.py"])
         self._wait()

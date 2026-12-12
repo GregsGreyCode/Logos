@@ -367,7 +367,7 @@ CONFIG_CELLS: Dict[str, List[str]] = {
 # capability in the registry must be named by an admin cell of ROWS (tests/unit/test_visibility_api.py).
 NOT_ABOUT_YOU = {
     "updates": "Logos itself", "updates_back": "Logos itself (an earlier version, the update's log)", "households": "in the sign-in row (moving you)",
-    "models": "the model server; spend per agent, not what was said", "outlook_app": "one app for everyone's Outlook",
+    "models": "the model server; spend per agent, not what was said", "outlook_app": "one app for everyone's Outlook", "shopify": "the household's shop search key",
     "widgets_admin": "the household's servers and cameras", "whats_new_details": "release notes",
     "voice_timings": "how long each step took, no words", "speaker_button": "the shared speaker",
     "house_switches": "the home's switches and plugs", "health": "the server's checks, nobody's things",

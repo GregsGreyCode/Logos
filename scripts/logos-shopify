@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Set-up for finding things to buy through Shopify (docs/shopping.md).
+
+Usage:
+  scripts/logos-shopify profile   print the agent profile JSON (no secret): host it anywhere public over https, or
+                                  leave SHOPIFY_AGENT_PROFILE out and Logos uses the one published with Logos
+  scripts/logos-shopify status    which route the web reader will use, and whether the token exchange works
+                                  (one token request; no search)
+
+The key is in ~/.config/logos/shopify (mode 0600): SHOPIFY_CLIENT_ID (the "API key" of an agent identity in
+Shopify's Dev Dashboard), SHOPIFY_CLIENT_SECRET and, optionally, SHOPIFY_AGENT_PROFILE.
+"""
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gateway import shopify_agent as sa          # noqa: E402  (standard library only)
+
+
+def config_file() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path(os.environ.get("HOME") or Path.home()) / ".config")
+    return Path(base) / "logos" / sa.KEY_FILE
+
+
+def status() -> int:
+    path = config_file()
+    if not path.exists():
+        print(f"No {path}: anonymous Shop MCP is used. Shopify says not to use that for production traffic.")
+        return 1
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        print(f"{path} is readable by others (mode {oct(mode)[2:]}); run: chmod 600 {path}")
+    key = sa.parse_key(path.read_text())
+    if not key:
+        print(f"{path} is incomplete: it needs SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET (and, if set, "
+              "SHOPIFY_AGENT_PROFILE must be an https address). Anonymous Shop MCP is used.")
+        return 1
+    own = "SHOPIFY_AGENT_PROFILE" in path.read_text()
+    print("Route: keyed Catalog API")
+    print(f"Profile: {key['profile']} ({'your own' if own else 'the one published with Logos'})")
+    ok, text = sa.Shopify(key=key).token_check()
+    print(f"Token: {text}")
+    if ok:
+        print("A search then needs Shopify to fetch the profile at that address; if it cannot, the reader logs "
+              "\"shopify profile could not be fetched\" and uses anonymous Shop MCP for an hour.")
+    return 0 if ok else 1
+
+
+def main(argv) -> int:
+    if argv[1:] == ["profile"]:
+        print(json.dumps(sa.profile(), indent=2))
+        return 0
+    if argv[1:] == ["status"]:
+        return status()
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
