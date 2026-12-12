@@ -53,6 +53,7 @@ def test_what_the_speaker_says_has_no_markdown():
     assert vc.spoken("See [the forecast](https://x.y/z) 🌧️") == "See the forecast."
     assert vc.spoken("Here:\n```\ncode\n```\nDone.") == "Here: Done."
     assert vc.spoken("Two options.\n[Buy Example Kettle](#/buy/of_aaaaaaaaaaaaaaaaaaaaaaaa)\nButtons are in the chat.") == "Two options. Buttons are in the chat."
+    assert vc.spoken("Two options.\n[Example Kettle](#/buy/of_aaaaaaaaaaaaaaaaaaaaaaaa)\nThe cards are in the chat.") == "Two options. The cards are in the chat."
     long = vc.spoken("This is a sentence. " * 80)
     assert len(long) < vc.MAX_SPOKEN + 40 and long.endswith("The rest is in the chat.")
 

@@ -20,6 +20,14 @@ def _home_today():
       {'start': f'{t} 21:00', 'title': 'Quiz night drinks', 'calendar': 'bela'},
       {'start': f'{t}', 'all_day': True, 'title': "Sam's birthday", 'calendar': 'bela'},
       {'start': f'{t}', 'all_day': True, 'title': 'Rubbish bins', 'calendar': 'household'}]}
+def _tiny_png(n):
+    """A small solid PNG, a different colour for each picture (13 Dec: the shop sheet's fake pictures)."""
+    import zlib, struct
+    rgb = [(200, 120, 60), (60, 120, 200), (90, 170, 100), (170, 90, 170), (200, 200, 70), (90, 90, 90)][n % 6]
+    raw = b''.join(b'\x00' + bytes(rgb) * 32 for _ in range(32))
+    def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 32, 32, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+
 def _fresh():
     global today, tom, d, t
     if datetime.date.today() == today: return
@@ -30,6 +38,7 @@ def _fresh():
         if _job.get('name') == 'daily-question': _job['next_run'] = datetime.datetime.combine(tom, datetime.time(10)).astimezone().isoformat()
 AG = lambda n, dn, mx, own=True: {'name': n, 'display_name': dn, 'matrix_id': mx, 'running': True, 'model_up': True, 'voice': True, 'shared': n == 'household', 'household': n == 'household'}
 # Settings › Shopify (gateway/shopify_settings.py): what was saved; 'next' is the state a save leads to; 'test' what Test says.
+SHOP_OPEN = []        # 13 Dec: what the sheet's Buy and See it sent to /open (last one read at /__shop_open)
 SHOPIFY = {'saved': False, 'api_key': '', 'profile': '', 'state': 'none', 'next': 'connected', 'test': 'Connected', 'posts': []}
 
 FAKE = {
@@ -1590,16 +1599,35 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'reset=1' in self.path: SHOPIFY.update(saved=False, api_key='', profile='', state='none', posts=[])
             return self.send(200, json.dumps(SHOPIFY).encode(), 'application/json')
         if p == '/api/v2/shopify': return self.send(200, json.dumps({k: v for k, v in SHOPIFY.items() if k not in ('posts', 'next', 'test')}).encode(), 'application/json')
+        if p == '/__shop_open': return self.send(200, json.dumps(SHOP_OPEN[-1] if SHOP_OPEN else {}).encode(), 'application/json')
         if p.startswith('/api/v2/shop/offers/'):      # 12 Dec (gateway/shop_api.py): the Buy card's record of an offer
-            oid = p.rsplit('/', 1)[1]
+            m = re.fullmatch(r'/api/v2/shop/offers/(of_([a-f])\2{23})(/detail|/img/(\d))?', p)
+            if not m: return self.send(404, b'{"error":"not_found"}', 'application/json')
+            oid, kind = m.group(1), m.group(2)
             base = {'name': 'Example Kettle 1.7 l', 'variant': '', 'shop': 'Example Goods', 'price': '£24.99', 'price_minor': 2499, 'currency': 'GBP',
                     'delivery': 'Delivery £3.95 · by Fri 18 Dec', 'warning': '', 'available': True, 'stale': False, 'checked': '14:05',
-                    'link': 'checkout', 'held': '', 'buy': True}
+                    'link': 'checkout', 'held': '', 'buy': True, 'thumb': True, 'image': 0, 'rating': '4.8 ★ (40)', 'list_price': '£29.99',
+                    'choices': '2 colours', 'running_low': False}
             fakes = {'a': base, 'b': {**base, 'available': False, 'buy': False}, 'c': {**base, 'held': 'Over this month’s budget.', 'buy': False},
                      'd': {**base, 'stale': True, 'warning': 'Ships in 3 weeks'}, 'e': {**base, 'link': 'shop_page', 'delivery': 'Delivery shown at checkout',
-                     'variant': 'Steel, extra long name to see how a long line wraps on a phone'}, 'f': {'expired': True}}
-            if re.fullmatch(r'of_([a-f])\1{23}', oid): return self.send(200, json.dumps(fakes[oid[3]]).encode(), 'application/json')
-            return self.send(404, b'{"error":"not_found"}', 'application/json')
+                     'variant': 'Steel, extra long name to see how a long line wraps on a phone', 'thumb': False, 'rating': '', 'list_price': '', 'choices': ''},
+                     'f': {'expired': True}}
+            if m.group(3) is None: return self.send(200, json.dumps(fakes[kind]).encode(), 'application/json')
+            if kind == 'f': return self.send(404, b'{"error":"not_found"}', 'application/json')
+            if m.group(3) == '/detail':
+                c = fakes[kind]
+                var = {'key': '111', 'label': 'Cream', 'price': c['price'], 'list_price': c['list_price'], 'available': c['available'], 'running_low': kind == 'd',
+                       'delivery': c['delivery'], 'image': 0, 'buy': c['buy'], 'link': c['link'], 'stale': c['stale'], 'checked': c['checked']}
+                return self.send(200, json.dumps({
+                    'name': c['name'], 'shop': c['shop'], 'held': c['held'], 'page': True, 'variant': var,
+                    'images': [{'src': f'/api/v2/shop/offers/{oid}/img/{i}', 'alt': f'Example Kettle view {i + 1}'} for i in range(3)],
+                    'description': 'A quiet kettle that boils fast.\n\n<img src=x onerror=alert(1)> Stainless steel inside.',
+                    'features': ['1.7 litre capacity', 'Auto shut-off', 'Removable filter'],
+                    'rating': {'value': 4.8, 'count': 40, 'scale_max': 5},
+                    'options': [{'name': 'Colour', 'values': [{'label': 'Cream', 'available': True}, {'label': 'Matte Black', 'available': True},
+                                                              {'label': 'Red', 'available': False}]}],
+                    'warnings': ['Ships from abroad']}).encode(), 'application/json')
+            return self.send(200, _tiny_png(int(m.group(4))), 'image/png')
         if p == '/api/v2/speaker/sample': return self.send(200, SAMPLE, 'audio/wav')
         if p == '/api/v2/house/switches': return self.send(200, json.dumps(switches_state()).encode(), 'application/json')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
@@ -1751,8 +1779,17 @@ class H(http.server.BaseHTTPRequestHandler):
             SHOPIFY['posts'].append({'test': True, **{k: ('<secret>' if k == 'client_secret' and v else v) for k, v in body.items()}})
             return self.send(200, json.dumps({'state': 'connected', 'message': SHOPIFY['test']}).encode(), 'application/json')
         if re.fullmatch(r'/api/v2/shop/offers/of_([a-f])\1{23}/open', p):   # 12 Dec: the Buy button asks for the shop's address
+            SHOP_OPEN.append(body)
             if p[len('/api/v2/shop/offers/of_')] == 'd': return self.send(429, json.dumps({'error': 'The shop is busy. Try again in a few minutes.'}).encode(), 'application/json')
+            if body.get('to') == 'page': return self.send(200, json.dumps({'url': 'https://example-goods.test/products/kettle?variant=' + str(body.get('variant', ''))}).encode(), 'application/json')
             return self.send(200, json.dumps({'url': 'https://example-goods.test/checkouts/c/1?key=k'}).encode(), 'application/json')
+        if re.fullmatch(r'/api/v2/shop/offers/of_([a-f])\1{23}/choose', p):   # 13 Dec: a colour picked in the sheet
+            sel = {x.get('label') for x in body.get('selected', [])}
+            if 'Red' in sel: return self.send(400, json.dumps({'error': 'That choice is not available.'}).encode(), 'application/json')
+            black = 'Matte Black' in sel
+            return self.send(200, json.dumps({'variant': {'key': '222' if black else '111', 'label': 'Matte Black' if black else 'Cream', 'price': '£27.50' if black else '£24.99',
+                'list_price': '', 'available': True, 'running_low': black, 'delivery': 'Delivery £4.95 · by Mon 21 Dec' if black else 'Delivery £3.95 · by Fri 18 Dec',
+                'image': 1 if black else 0, 'buy': True, 'link': 'checkout', 'stale': False, 'checked': '14:06'}}).encode(), 'application/json')
         if p == '/__job_edits': JOB_EDITS.clear(); JOB_PLACES.clear(); JOB_PLACES.update(_job_places()); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/models/queue/stop':                   # 8 Dec: Stop on a running or waiting request
             q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))

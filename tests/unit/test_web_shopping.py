@@ -43,6 +43,14 @@ class FakeShop:
             raise self.fail
         return {i: self.fresh for i in ids if self.fresh}
 
+    def get_product(self, product_id, country, selected=None, preferences=None):
+        self.calls.append(("get_product", product_id, selected, preferences))
+        if self.fail:
+            raise self.fail
+        return self.product(selected)
+
+    product = staticmethod(lambda selected: {})
+
     def checkout(self, shop, variant, country, seller_url=""):
         self.calls.append(("checkout", shop, variant))
         if self.fail:
@@ -73,7 +81,7 @@ def test_options_have_cards_and_no_addresses():
     assert shops == ["Example Goods"] * 3
     first = out["options"][0]
     assert first["price"] == "£24.99" and first["delivery"] == "£3.95, by Fri 18 Dec"
-    assert first["markdown"].startswith("[Buy Example Kettle 0 (Steel)](#/buy/of_") and first["markdown"].endswith(")")
+    assert first["markdown"].startswith("[Example Kettle 0 (Steel)](#/buy/of_") and first["markdown"].endswith(")")
     assert "http" not in json.dumps(out) and "Not bought" in out["note"]
 
 
@@ -254,14 +262,17 @@ def rest():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
 
-    def call(path, token="shoptoken", post=False):
-        req = urllib.request.Request(base + path, data=b"" if post else None, method="POST" if post else "GET",
+    def call(path, token="shoptoken", post=False, raw=False):
+        data = None if not post else (post if isinstance(post, bytes) else (json.dumps(post).encode() if post is not True else b""))
+        req = urllib.request.Request(base + path, data=data, method="POST" if post else "GET",
                                      headers={"Authorization": f"Bearer {token}"} if token else {})
         try:
             with urllib.request.urlopen(req, timeout=5) as r:
-                return r.status, json.loads(r.read())
+                body = r.read()
+                return (r.status, r.headers["Content-Type"], body) if raw else (r.status, json.loads(body))
         except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read())
+            body = e.read()
+            return (e.code, e.headers["Content-Type"], body) if raw else (e.code, json.loads(body))
     yield s, call
     server.shutdown()
 
@@ -292,3 +303,303 @@ def test_rest_status_says_the_route_and_the_problem(rest):
     s.shop.current_problem = lambda: "profile"
     assert call("/offer-status", token="tg")[0] == 401
     assert call("/offer-status") == (200, {"route": "keyed Catalog API", "problem": "profile"})
+
+
+# ── looking closer (12 Dec) ───────────────────────────────────────────────────────
+CDN = "https://cdn.shopify.com/s/files/1/"
+PID = "gid://shopify/p/abc123"
+COLOURS = ("Cream", "Matte Black", "Red")
+
+
+def rich(**more):
+    media = [{"url": f"{CDN}{i}.webp", "alt": f"View {i}"} for i in range(2)]
+    o = offer(product_id=PID, seller_product_id="sp1", media=media, description="A kettle.\n\nQuiet.",
+              features=["Boils fast"], rating={"value": 4.8, "count": 40, "scale_max": 5}, running_low=False,
+              options=[{"name": "Color", "values": [{"label": c, "available": c != "Red"} for c in COLOURS]}],
+              options_sel=[{"name": "Color", "label": "Cream"}], image=0, warnings=["Ships in 3 days"], warning="Ships in 3 days")
+    o.update(more)
+    return o
+
+
+def variant_of(colour, n, **more):
+    v = offer(n, variant_title=colour, options_sel=[{"name": "Color", "label": colour}], price_minor=2999,
+              checkout_url=f"https://{SHOP}/buy/{4242 + n}:1?utm=1&_gsid=k", image=1, seller_product_id="sp1",
+              product_url=f"https://{SHOP}/products/kettle?variant={4242 + n}&_gsid=zz")
+    v.update(more)
+    return v
+
+
+def looked(s, variants=None, media=7):
+    variants = variants if variants is not None else [variant_of("Matte Black", 5)]
+    s.shop.product = lambda selected: {
+        "product_id": PID, "media": [{"url": f"{CDN}{i}.webp", "alt": f"View {i}"} for i in range(media)],
+        "description": "Full text.", "features": ["Boils fast"], "rating": {"value": 4.8, "count": 40, "scale_max": 5},
+        "options": [{"name": "Color", "values": [{"label": c, "available": c != "Red"} for c in COLOURS]}],
+        "warnings": [], "selected": selected or [], "variants": variants}
+
+
+def make_rich(**more):
+    s = make([rich(**more)])
+    return s, one(s)
+
+
+def test_find_product_markdown_rating_choices_and_no_description():
+    s = make([rich()])
+    out = s.find_product("gary", {"query": "kettle"})
+    o = out["options"][0]
+    assert o["markdown"].startswith("[Example Kettle 0 (Steel)](#/buy/of_") and not o["markdown"].startswith("[Buy")
+    assert o["rating"] == "4.8 of 5 (40)" and o["choices"] == "Color: Cream, Matte Black, Red"
+    text = json.dumps(out)
+    assert "A kettle" not in text and "Boils" not in text and "http" not in text
+    stored = next(iter(s.offers.values()))
+    assert list(stored["variants"]) == ["4242"] and stored["variants"]["4242"]["price_minor"] == 2499
+
+
+def test_offer_card_facts_and_no_addresses():
+    s, oid = make_rich(list_minor=2999, running_low=True)
+    o = s.offer(oid)
+    assert o["thumb"] is True and o["image"] == 0 and o["list_minor"] == 2999 and o["running_low"] is True
+    assert o["rating"]["count"] == 40 and o["choices"] == [{"name": "Color", "count": 3}]
+    assert "http" not in json.dumps(o)
+
+
+def test_detail_is_asked_once_per_ten_minutes_and_merges_pictures():
+    s, oid = make_rich()
+    looked(s)
+    d = s.detail(oid)
+    assert len(d["images"]) == 7 and d["images"][3] == {"n": 3, "alt": "View 3"} and d["description"] == "Full text."
+    assert "http" not in json.dumps(d) and d["page"] is True and d["variant"]["key"] == "4242"
+    assert s.shop.calls[-1] == ("get_product", PID, [{"name": "Color", "label": "Cream"}], None)
+    s.detail(oid)
+    s.t[0] += 599
+    s.detail(oid)
+    assert [c[0] for c in s.shop.calls].count("get_product") == 1
+    s.t[0] += 2
+    s.detail(oid)
+    assert [c[0] for c in s.shop.calls].count("get_product") == 2
+
+
+def test_detail_down_keeps_the_search_data_and_says_so():
+    s, oid = make_rich()
+    s.shop.fail = sa.Down("x")
+    d = s.detail(oid)
+    assert len(d["images"]) == 2 and d["description"] == "A kettle.\n\nQuiet." and s.offers[oid]["detail_stale"] is True
+    s.shop.fail = sa.Busy(60)
+    assert s.detail(oid) is not None
+    assert s.detail("of_" + "0" * 24) is None
+
+
+def test_detail_without_a_product_id_asks_nothing():
+    s, oid = make_rich(product_id="")
+    s.detail(oid)
+    assert not [c for c in s.shop.calls if c[0] == "get_product"]
+
+
+def test_choose_validates_names_and_labels_before_any_call():
+    s, oid = make_rich()
+    looked(s)
+    for bad in ([{"name": "Size", "label": "L"}], [{"name": "Color", "label": "Pink"}], "Color",
+                [{"name": "Color", "label": "Cream"}, {"name": "Color", "label": "Cream"}],
+                [{"name": "Color", "label": "Cream"}, {"name": "Size", "label": "L"}], [{"name": 1, "label": "Cream"}]):
+        with pytest.raises(ValueError):
+            s.choose(oid, bad)
+    assert not [c for c in s.shop.calls if c[0] == "get_product"]
+    with pytest.raises(KeyError):
+        s.choose("of_" + "0" * 24, [])
+
+
+def test_choose_keeps_the_variant_and_caches_it():
+    s, oid = make_rich()
+    looked(s)
+    out = s.choose(oid, [{"name": "Color", "label": "Matte Black"}])
+    v = out["variant"]
+    assert v["key"] == "4247" and v["price_minor"] == 2999 and v["options"] == [{"name": "Color", "label": "Matte Black"}]
+    assert out["selected"] == [{"name": "Color", "label": "Matte Black"}] and "http" not in json.dumps(out)
+    assert {x["label"]: x["available"] for x in out["options"][0]["values"]}["Red"] is False
+    call = [c for c in s.shop.calls if c[0] == "get_product"][-1]
+    assert call[2] == [{"name": "Color", "label": "Matte Black"}] and call[3] == ["Color"]
+    assert "4247" in s.offers[oid]["variants"]
+    assert s.choose(oid, [{"name": "Color", "label": "Matte Black"}])["variant"]["key"] == "4247"
+    assert [c[0] for c in s.shop.calls].count("get_product") == 1
+
+
+def test_choose_is_limited_per_offer():
+    s, oid = make_rich(options=[{"name": "N", "values": [{"label": str(i), "available": True} for i in range(40)]}])
+    looked(s)
+    for i in range(30):
+        s.choose(oid, [{"name": "N", "label": str(i)}])
+    with pytest.raises(ws.TooMany):
+        s.choose(oid, [{"name": "N", "label": "31"}])
+    s.t[0] += 601
+    s.choose(oid, [{"name": "N", "label": "31"}])
+
+
+@pytest.mark.parametrize("more", [{"shop_domain": "other.myshopify.com", "product_url": "https://other.myshopify.com/p",
+                                   "checkout_url": ""}, {"currency": "USD"}, {"seller_product_id": "other"}])
+def test_choose_refuses_a_variant_that_is_not_this_offers(more):
+    s, oid = make_rich()
+    looked(s, [variant_of("Matte Black", 5, **more)])
+    with pytest.raises(ValueError):
+        s.choose(oid, [{"name": "Color", "label": "Matte Black"}])
+    assert list(s.offers[oid]["variants"]) == ["4242"]
+
+
+def test_choose_refuses_a_checkout_address_for_another_variant():
+    s, oid = make_rich()
+    looked(s, [variant_of("Matte Black", 5, checkout_url=f"https://{SHOP}/buy/9999:1")])
+    with pytest.raises(ValueError):
+        s.choose(oid, [{"name": "Color", "label": "Matte Black"}])
+
+
+def test_choose_busy_passes_through():
+    s, oid = make_rich()
+    s.shop.fail = sa.Busy(60)
+    with pytest.raises(sa.Busy):
+        s.choose(oid, [{"name": "Color", "label": "Cream"}])
+
+
+def test_checkout_for_a_chosen_variant_is_its_own_address_unchanged():
+    s, oid = make_rich()
+    looked(s)
+    s.choose(oid, [{"name": "Color", "label": "Matte Black"}])
+    assert s.checkout_for(oid, "4247") == f"https://{SHOP}/buy/4247:1?utm=1&_gsid=k"
+    assert s.checkout_for(oid, "4247", "page") == f"https://{SHOP}/products/kettle?variant=4247&_gsid=zz"
+    assert s.checkout_for(oid, "4242") == BUY and s.checkout_for(oid) == BUY
+    with pytest.raises(KeyError):
+        s.checkout_for(oid, "999")
+
+
+def test_checkout_without_an_address_creates_one_per_variant():
+    s, oid = make_rich(checkout_url="")
+    looked(s, [variant_of("Matte Black", 5, checkout_url="")])
+    s.choose(oid, [{"name": "Color", "label": "Matte Black"}])
+    s.checkout_for(oid)
+    s.checkout_for(oid, "4247")
+    s.checkout_for(oid, "4247")
+    assert [c[2] for c in s.shop.calls if c[0] == "checkout"] == ["gid://shopify/ProductVariant/4242",
+                                                                  "gid://shopify/ProductVariant/4247"]
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (30).to_bytes(4, "big") + (20).to_bytes(4, "big") + b"\x08\x06\0\0\0" + b"\0" * 8
+
+
+def with_fetch(s, fn):
+    s.fetched = []
+
+    def fetch(url):
+        s.fetched.append(url)
+        return fn(url)
+    s.fetch_image = fetch
+
+
+def test_image_is_fetched_once_at_the_asked_width_and_cached(monkeypatch):
+    monkeypatch.setattr(ws, "IMAGE_TTL", 3600)        # shorter than the offer's own day, to see it expire first
+    s, oid = make_rich()
+    with_fetch(s, lambda url: ("image/png", PNG))
+    assert s.image(oid, 1, 480) == ("image/png", PNG)
+    assert s.image(oid, 1, 480) == ("image/png", PNG)
+    assert s.fetched == [f"{CDN}1.webp?width=480"]
+    s.image(oid, 1, 160)
+    assert len(s.fetched) == 2
+    s.t[0] += ws.IMAGE_TTL + 1
+    s.image(oid, 1, 480)
+    assert len(s.fetched) == 3
+
+
+@pytest.mark.parametrize("n, w", [(2, 480), (-1, 480), (0, 500), (0, 0), ("0", 480)])
+def test_image_refuses_other_numbers_and_widths(n, w):
+    s, oid = make_rich()
+    with_fetch(s, lambda url: ("image/png", PNG))
+    with pytest.raises(LookupError):
+        s.image(oid, n, w)
+    assert s.fetched == []
+
+
+def test_image_refuses_other_hosts_and_unknown_offers():
+    s, oid = make_rich(media=[{"url": "https://example.org/x.webp", "alt": ""}])
+    with_fetch(s, lambda url: ("image/png", PNG))
+    with pytest.raises(LookupError):
+        s.image(oid, 0, 480)
+    with pytest.raises(LookupError):
+        s.image("of_" + "0" * 24, 0, 480)
+    assert s.fetched == []
+
+
+@pytest.mark.parametrize("got", [("image/svg+xml", PNG), ("image/jpeg", PNG), ("image/png", b"<svg></svg>"),
+                                 ("image/png", PNG + b"0" * 2_000_001), ("text/html", PNG)])
+def test_image_refuses_a_mismatch_and_logs_no_address(got):
+    s, oid = make_rich()
+    with_fetch(s, lambda url: got)
+    with pytest.raises(LookupError):
+        s.image(oid, 0, 480)
+    assert s.logs[-1] == "image FAILED: LookupError" and not any("cdn" in m or "http" in m for m in s.logs)
+
+
+def test_a_redirect_is_not_followed():
+    s, oid = make_rich()
+
+    class Opener:
+        def open(self, req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 302, "Found", {}, None)
+    s._image_opener = Opener()
+    with pytest.raises(LookupError):
+        s.image(oid, 0, 480)
+    assert s.logs[-1] == "image FAILED: LookupError"
+
+
+def test_image_fetches_are_limited_and_the_cache_has_a_size():
+    s, oid = make_rich()
+    with_fetch(s, lambda url: ("image/png", PNG))
+    s._image_times = [NOW] * ws.IMAGE_LIMIT[0]
+    with pytest.raises(LookupError):
+        s.image(oid, 0, 480)
+    s.t[0] += 601
+    s.image(oid, 0, 480)
+    ws.IMAGE_CACHE_BYTES, saved = len(PNG) + 1, ws.IMAGE_CACHE_BYTES
+    try:
+        s.image(oid, 1, 480)
+    finally:
+        ws.IMAGE_CACHE_BYTES = saved
+    assert len(s._images) == 1
+
+
+def test_pruning_an_offer_drops_its_pictures():
+    s, oid = make_rich()
+    with_fetch(s, lambda url: ("image/png", PNG))
+    s.image(oid, 0, 480)
+    assert s._images and s._image_bytes == len(PNG)
+    s.t[0] += ws.OFFER_TTL + 1
+    with s._shop_lock:
+        s._prune_offers(s.t[0])
+    assert not s._images and s._image_bytes == 0 and not s._image_keys
+
+
+def test_rest_detail_choose_checkout_and_img(rest):
+    s, call = rest
+    s.offers.clear()
+    s.shop.found = [rich(checkout_url="")]
+    oid = one(s)
+    looked(s)
+    with_fetch(s, lambda url: ("image/png", PNG))
+    assert call(f"/offer/{oid}/detail", token="")[0] == 401 and call(f"/offer/{oid}/detail", token="tg")[0] == 401
+    code, body = call(f"/offer/{oid}/detail")
+    assert code == 200 and len(body["images"]) == 7 and "http" not in json.dumps(body)
+    assert call("/offer/of_" + "1" * 24 + "/detail")[0] == 404
+    code, body = call(f"/offer/{oid}/choose", post={"selected": [{"name": "Color", "label": "Matte Black"}]})
+    assert code == 200 and body["variant"]["key"] == "4247"
+    assert call(f"/offer/{oid}/choose", post={"selected": [{"name": "Color", "label": "Nope"}]})[0] == 400
+    assert call(f"/offer/{oid}/choose", post=b"{nope")[0] == 400
+    assert call(f"/offer/{oid}/choose", post={"selected": [{"name": "x" * 5000, "label": "y"}]})[0] == 400
+    assert call(f"/offer/{oid}/choose", token="tg", post={"selected": []})[0] == 401
+    assert call("/offer/of_" + "1" * 24 + "/choose", post={"selected": []})[0] == 404
+    code, body = call(f"/offer/{oid}/checkout", post={"variant": "4247", "to": "page"})
+    assert code == 200 and body["url"] == f"https://{SHOP}/products/kettle?variant=4247&_gsid=zz"
+    assert call(f"/offer/{oid}/checkout", post={"variant": "999"})[0] == 404
+    assert call(f"/offer/{oid}/checkout", post={"variant": "abc"})[0] == 400
+    assert call(f"/offer/{oid}/checkout", post={"to": "elsewhere"})[0] == 400
+    assert call(f"/offer/{oid}/checkout", post=b"[1]")[0] == 400
+    assert call(f"/offer/{oid}/img/0?w=160", raw=True) == (200, "image/png", PNG)
+    assert call(f"/offer/{oid}/img/0", raw=True)[0] == 200
+    for bad in ("/img/9?w=480", "/img/0?w=500", "/img/0?w=x", "/img/00000?w=480"):
+        assert call(f"/offer/{oid}{bad}", raw=True)[0] == 404
+    assert call(f"/offer/{oid}/img/0", token="tg", raw=True)[0] == 401

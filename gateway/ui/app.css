@@ -3095,15 +3095,52 @@ html.dialog-open { overflow: hidden; }
 .md-booking:hover, .md-booking:focus-visible { filter: brightness(1.1); }
 .md-booking-book { font-weight: 600; }
 .md-booking-where { font-size: var(--t-xs); opacity: .9; }
-/* A Buy card (util.js offerCard): everything on it is Logos's own record of the offer. */
-.md-offer { display: flex; flex-direction: column; gap: 3px; box-sizing: border-box; width: 100%; max-width: 380px; margin: 6px 0;
+/* A Buy card (util.js offerCard): everything on it is Logos's own record of the offer. The picture column is 64px whether or
+   not the picture has arrived, so a late picture never moves the chat. Details opens the sheet (offerSheet). */
+.md-offer { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: 100%; max-width: 380px; margin: 6px 0;
   padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); overflow-wrap: anywhere; }
+.md-offer-main { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; cursor: pointer; border-radius: 8px; }
+.md-offer-main.nopic { grid-template-columns: minmax(0, 1fr); }
+.md-offer-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-offer-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.md-offer-pic, .shop-main, .shop-thumb-pic { display: block; box-sizing: border-box; overflow: hidden; background: var(--chip); border-radius: 8px; }
+.md-offer-pic { width: 64px; height: 64px; }
+.shop-pic img { display: none; width: 100%; height: 100%; object-fit: contain; }
+.shop-pic.has-pic img { display: block; }
 .md-offer-name { font-weight: 600; }
-.md-offer-ship, .md-offer-warn, .md-offer-note, .md-offer-gone, .md-offer-held, .md-offer-line { font-size: var(--t-xs); color: var(--muted); }
+.md-offer-ship, .md-offer-warn, .md-offer-note, .md-offer-gone, .md-offer-held, .md-offer-line, .md-offer-meta { font-size: var(--t-xs); color: var(--muted); }
 .md-offer-warn, .md-offer-gone, .md-offer-held { color: var(--ink); }
-.md-offer-buy { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 48px; margin-top: 6px;
-  padding: 8px 16px; border-radius: var(--r-ctl); background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; }
-.md-offer-buy:hover, .md-offer-buy:focus-visible { filter: brightness(1.1); }
+.md-offer s { color: var(--muted); }
+.md-offer-more { box-sizing: border-box; min-height: 48px; width: 100%; padding: 8px 16px; border-radius: var(--r-ctl); background: var(--surface);
+  color: var(--ink); border: 1px solid var(--line); font-weight: 600; }
+.md-offer-more:hover, .md-offer-more:focus-visible { filter: brightness(1.1); }
+/* The sheet (util.js offerSheet), inside .pick-panel. */
+.shop-sheet { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.shop-main { width: min(100%, 32vh); aspect-ratio: 1; margin: 0 auto; flex: none; }
+.shop-thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
+.shop-thumb { box-sizing: border-box; width: 56px; height: 56px; min-height: 44px; padding: 3px; border: 2px solid var(--line); border-radius: 10px; background: var(--surface); }
+.shop-thumb[aria-pressed="true"] { border-color: var(--accent); }
+.shop-thumb-pic { width: 100%; height: 100%; border-radius: 6px; }
+.shop-head, .shop-facts { display: flex; flex-direction: column; gap: 3px; }
+.shop-price { font-size: var(--t-lg, 1.1em); }
+.shop-price s { color: var(--muted); }
+.shop-opt { margin: 0; padding: 0; border: 0; min-width: 0; }
+.shop-opt legend { padding: 0; margin-bottom: 6px; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
+.shop-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.shop-chip { box-sizing: border-box; min-height: 44px; max-width: 100%; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+  background: var(--surface); color: var(--ink); }
+.shop-chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.shop-chip:disabled { opacity: .5; }
+.shop-chip:disabled:not([aria-pressed="true"]) { text-decoration: line-through; }
+.shop-sub { margin: 4px 0 0; font-size: var(--t-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.shop-words { display: flex; flex-direction: column; gap: 8px; }
+.shop-words p, .shop-features { margin: 0; }
+.shop-features { padding-left: 20px; }
+.shop-msg { color: var(--bad); font-size: var(--t-xs); }
+.shop-msg:empty { display: none; }
+.shop-actions { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 2px; background: var(--surface); }
+.shop-actions .btn { box-sizing: border-box; width: 100%; min-height: 48px; max-width: 100%; }
+.shop-actions .btn[hidden] { display: none; }
 .mx-by-logos { display: block; margin-top: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 /* What speech-to-text heard, word by word (4 Dec): a tap on a word opens Fix a word (chat-fix.js). */
 .mx-echo { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }

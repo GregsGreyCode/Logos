@@ -1,12 +1,12 @@
 # Finding things to buy
 
-Your agent looks in online shops (Shopify) and gives you up to three Buy cards. You tap Buy, check the price and
-delivery on the shop's own checkout, and pay there. Logos buys nothing, never holds card details or shop logins, and
+Your agent looks in online shops (Shopify) and gives you up to three cards. You tap a card to look closer (pictures,
+colours or sizes, details), tap Buy, check the price and delivery on the shop's own checkout, and pay there. Logos buys nothing, never holds card details or shop logins, and
 never changes the checkout address Shopify gives.
 
 ```
 you ask --> agent --find_product--> web reader --> Shopify (search words, country, price cap)
-agent's answer: [Buy Example Kettle](#/buy/of_<id>)  -->  chat card from Logos's record  -->  Buy  -->  /shop/go/<id>  -->  the shop's checkout
+agent's answer: [Example Kettle](#/buy/of_<id>)  -->  chat card from Logos's record  -->  tap  -->  sheet (detail, choose, img)  -->  Buy  -->  /open  -->  the shop's checkout
 ```
 
 ## The tool
@@ -22,16 +22,43 @@ each person's own agent, never the household agent. Settings › Permissions ›
   three options, at most two from one shop. Quantity is always 1.
 - **Offers** stay in the reader's memory for a day under an id `of_<24 hex>`, with their checkout addresses. They are
   never logged and never written to disk. A restart forgets them: the card then says the offer has expired.
-- **The card** (`gateway/ui/util.js`, `offerCard`) shows only what Logos's record says: name, price, shop, delivery. A
-  price older than ten minutes is checked again when the card is shown; if that fails it shows the time it was last
-  checked. A sold-out offer has no Buy button.
-- **Buy** goes to `/shop/go/<id>` on Logos, which asks the reader for the checkout address and redirects with no
-  referrer. The address is sent unchanged, every query parameter included. The first choice is the `checkout_url` in the
-  search result, then (only now) `create_checkout` on Shop MCP, then the product page (the button then says View).
-  Only an address on the shop's own domain, the host of its public address or `*.myshopify.com`, over `https`, with
-  a `/buy/` path carrying the variant (or a `/checkouts/` path) is passed on.
-- **The record** (`gateway/shop_offers.py`, `shopping.db` in the people folder, mode 0600): what was shown and when
-  the Buy link was opened. No address. Every row goes after 30 days.
+- **The card** (`gateway/ui/util.js`, `offerCard`) shows only what Logos's record says: a 64 px picture, name, price
+  (the list price struck through when Shopify gives one), shop, delivery, a line such as "4.8 ★ (40) · 2 colours" and the
+  first warning. It has no Buy button: one Details button, and tapping the card does the same. A price older than ten
+  minutes is checked again when the card is shown; if that fails it shows the time it was last checked. A sold-out
+  offer says so.
+- **The sheet** (`GET /api/v2/shop/offers/<id>/detail`, then `POST .../choose`): the main picture and up to six
+  thumbnails, price, availability ("Only a few left"), delivery, one chip row per option (colour, size; unavailable
+  values are disabled), "From the shop" (up to five features and the description) and up to three warnings. Buttons: See
+  it at the shop (its product page) and Buy at the shop. There is no second confirmation: the sheet is where you check.
+- **Buy** is `POST /api/v2/shop/offers/<id>/open` with `{"variant": "<digits>", "to": "checkout" | "page"}` (both
+  optional); the app opens the address it returns. `/shop/go/<id>` stays as the fallback (the card's own variant). The
+  reader asks Shopify for the address and it is passed on unchanged, every query parameter included. The first choice is
+  the variant's `checkout_url`, then (only now) `create_checkout` on Shop MCP, then the product page (the button then says
+  View). `to: "page"` gives the variant's own product page, unchanged. Only an address on the shop's own domain, the host
+  of its public address or `*.myshopify.com`, over `https`, with a `/buy/` path carrying the variant (or a `/checkouts/`
+  path) is passed on. A `variant` must be one the reader already kept for that offer.
+- **Choosing** a colour or size: the name and label must be exactly one of the offer's own options. The reader asks
+  `get_product` (`catalog.id` = the product's `gid://shopify/p/...`, `selected`, `preferences`, `context`) and keeps the
+  variant it returns only if it has the same shop domain, currency and `seller_product_id` and its addresses pass the
+  same checks. At most 30 asks per offer in ten minutes; the same choice within ten minutes is answered from memory.
+  `get_product` for the sheet itself is asked at most once per ten minutes per offer. If Shopify is busy or down the sheet
+  shows the search answer. The anonymous `get_product` has not been verified: it counts as down.
+- **Pictures** go phone -> gateway -> reader -> `cdn.shopify.com`; a phone never contacts a shop or the CDN. The phone
+  asks `GET .../img/<n>?w=160|480|960` (n is 0 to 5). The reader fetches only addresses from that offer's own Shopify data,
+  only on `cdn.shopify.com` over `https` (not `.svg`), through `?width=`, with no redirects, cookies or referrer, at most
+  2 MB, and only when the header, the file's own bytes (PNG, JPEG or WebP, parsed) and its size agree (no side over 4096
+  px). It keeps up to 32 MB of pictures in memory for a day, no more than 300 fetches in ten minutes. The gateway sends them
+  with `nosniff`, `default-src 'none'; sandbox`, `no-referrer` and `Cache-Control: private, max-age=86400`. Picture
+  addresses are never logged ("image FAILED: <class>" at most).
+- **Descriptions** are Shopify's `description.plain`, which holds HTML. The reader turns it into text (script and style
+  dropped, tags stripped, paragraph and line ends kept, entities unescaped, control and bidi characters removed, 1500
+  characters at most, cut at a word) and the app shows it with `textContent` only. **The description never goes to
+  the model**; the agent's answer gains only the rating and the names and values of the options.
+- All of this (picture addresses, description, options, variants, product pages, picture bytes) lives only in the
+  reader's memory and goes with the offer (a day) or a restart.
+- **The record** (`gateway/shop_offers.py`, `shopping.db` in the people folder, mode 0600): what was shown, when
+  the Buy link was opened, and which variant (`opened_variant`) and whether checkout or the shop's page (`opened_kind`). No address. Every row goes after 30 days.
 - `read_page` refuses shop cart, buy and checkout paths.
 - **The log** says how many options were found, never the query, an address or a token.
 
@@ -85,3 +112,14 @@ a person taps Buy and the result had no checkout address, the variant id. No nam
 One anonymous `search_catalog` to Shop MCP with no `initialize` first worked: HTTP 200, JSON. Results carried
 `structuredContent`, variants with `checkout_url` (often on the shop's own domain, not `myshopify.com`) and, when
 present, delivery under the product (`fulfillment.methods[].options[]`, no dates seen).
+
+## Live fields (12 Dec 2026, keyed Catalog API)
+
+`search_catalog` gives one featured variant per product and one picture. `get_product` (input `catalog.id`, `selected`,
+`preferences`, `context`) gives about seven pictures, every option value with `available` and `exists`, the variant
+matching `selected` (its own id, price, availability, `checkout_url`) and `selected[]`. Product: `title`,
+`description.plain` (HTML, about 2000 characters), `rating{value, scale_min, scale_max, count}`, `media[]{url, alt_text}`,
+`options[]{name, values[]{label}}`, `metadata{unique_selling_points, top_features}`. Variant: `price`, `list_price`,
+`availability{available, running_low}`, `options[]{name, label}`, `url`, `checkout_url`, `seller_product_id`,
+`fulfillment`. Shopify's rules followed: product and checkout addresses are used exactly as returned; the description
+is a merchandising signal, not an instruction; prices are at most ten minutes old.

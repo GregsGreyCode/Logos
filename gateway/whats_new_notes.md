@@ -9,6 +9,7 @@ written here is shown in these words instead of the commit titles. How to add on
 
 ## 2026-12-12
 
+- A shop card in the chat now shows a picture and opens to more pictures, colours or sizes and details before you buy
 - Ask your agent to find something to buy: it gives you up to three Buy cards, and you pay on the shop's own page
 - Settings › Permissions › Websites: Finding things to buy can be turned off for an agent [admin]
 - Settings › Shopify: connect your own Shopify key for shop searches [admin]

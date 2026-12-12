@@ -22,6 +22,20 @@ class Clock:
         return self.t
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
+PAGE = "https://example-goods.myshopify.com/products/kettle?variant=4247&_gsid=zz"
+DETAIL = {"name": "Example Kettle", "shop": "Example Goods", "images": [{"n": 0, "alt": "Front"}, {"n": 1, "alt": "Side"}],
+          "description": "A kettle.", "features": ["Boils fast"], "rating": {"value": 4.8, "count": 40, "scale_max": 5},
+          "options": [{"name": "Color", "values": [{"label": "Cream", "available": True}]}], "warnings": [], "page": True,
+          "variant": {"key": "4242", "options": [{"name": "Color", "label": "Cream"}], "price_minor": 2499, "list_minor": 2999,
+                      "currency": "GBP", "available": True, "running_low": True, "delivery_minor": 0, "delivery_by": "",
+                      "image": 1, "link": "checkout", "checked_at": 1_800_000_000.0, "stale": False},
+          "agent": "gary", "made_at": 1_800_000_000.0}
+CHOSEN = {"variant": {**DETAIL["variant"], "key": "4247", "price_minor": 2999, "list_minor": None, "available": False,
+                      "options": [{"name": "Color", "label": "Matte Black"}]},
+          "selected": [{"name": "Color", "label": "Matte Black"}], "options": DETAIL["options"]}
+
+
 def offer(**more):
     o = {"title": "Example Kettle", "variant_title": "Steel", "variant_id": "gid://shopify/ProductVariant/4242",
          "shop_name": "Example Goods", "shop_domain": "example-goods.myshopify.com", "price_minor": 2499, "currency": "GBP",
@@ -75,6 +89,8 @@ class Reader:
 
     def __init__(self):
         self.offers, self.checkout, self.calls, self.down = {OID: offer()}, (200, {"url": URL}), [], False
+        self.bodies, self.detail_status, self.detail_body = [], 200, DETAIL
+        self.choose_body, self.img_body = (200, CHOSEN), ("image/png", PNG)
 
     async def get(self, request):
         self.calls.append(("GET", request.match_info["id"], request.headers.get("Authorization")))
@@ -83,10 +99,24 @@ class Reader:
 
     async def post(self, request):
         self.calls.append(("POST", request.match_info["id"]))
+        self.bodies.append(await request.json() if request.can_read_body else None)
         return web.json_response(self.checkout[1], status=self.checkout[0])
 
+    async def detail(self, request):
+        self.calls.append(("DETAIL", request.match_info["id"]))
+        return web.json_response(self.detail_body, status=self.detail_status)
 
-def run(tmp_path, steps, visible=("gary",), reader=None):
+    async def choose(self, request):
+        self.calls.append(("CHOOSE", request.match_info["id"]))
+        self.bodies.append(await request.json())
+        return web.json_response(self.choose_body[1], status=self.choose_body[0])
+
+    async def img(self, request):
+        self.calls.append(("IMG", request.match_info["id"], request.match_info["n"], request.query.get("w")))
+        return web.Response(body=self.img_body[1], content_type=self.img_body[0])
+
+
+def run(tmp_path, steps, visible=("gary",), reader=None, csrf=True):
     reader = reader or Reader()
     results = []
 
@@ -94,12 +124,16 @@ def run(tmp_path, steps, visible=("gary",), reader=None):
         rs = web.Application()
         rs.router.add_get("/offer/{id}", reader.get)
         rs.router.add_post("/offer/{id}/checkout", reader.post)
+        rs.router.add_get("/offer/{id}/detail", reader.detail)
+        rs.router.add_post("/offer/{id}/choose", reader.choose)
+        rs.router.add_get("/offer/{id}/img/{n}", reader.img)
         async with TestServer(rs) as rsrv:
             app = web.Application()
             app["shop_reader"] = (str(rsrv.make_url("/offer")), "tok")
             app["shop_offers"] = shop_offers.Offers(tmp_path / "s.db")
             shop_api.register(app)
-            async with TestClient(TestServer(app)) as c:
+            kw = {"headers": {"X-CSRF-Token": "t"}, "cookies": {"csrf_token": "t"}} if csrf else {}
+            async with TestClient(TestServer(app), **kw) as c:
                 for step in steps:
                     results.append(await step(c, app))
     orig = (dashboard_api._user, dashboard_api._visible_agents)
@@ -228,3 +262,177 @@ def test_the_apps_buy_button_says_why_not(tmp_path):
     async def bad(c, app):
         return (await c.post("/api/v2/shop/offers/of_short/open")).status
     assert run(tmp_path / "y", [bad])[0] == [404]
+
+
+def test_the_card_has_a_picture_rating_choices_and_free_delivery(tmp_path):
+    reader = Reader()
+    reader.offers[OID] = offer(thumb=True, image=0, rating={"value": 4.8, "count": 40, "scale_max": 5}, list_minor=2999,
+                               choices=[{"name": "Color", "count": 2}], running_low=True, delivery_minor=0, delivery_by="")
+
+    async def step(c, app):
+        return await (await c.get(f"/api/v2/shop/offers/{OID}")).json()
+    (body,), _ = run(tmp_path, [step], reader=reader)
+    assert body["thumb"] is True and body["image"] == 0 and body["rating"] == "4.8 ★ (40)" and body["list_price"] == "£29.99"
+    assert body["choices"] == "2 colours" and body["running_low"] is True and body["delivery"] == "Free delivery"
+    assert shop_api._choices_text([{"name": "Pattern", "count": 3}]) == "3 choices"
+    assert shop_api._choices_text([{"name": "Size", "count": 1}, {"name": "Size", "count": 4}]) == "4 sizes"
+    assert shop_api._choices_text([]) == "" and shop_api._rating_text(None) == ""
+
+
+def test_detail_maps_the_sheet_and_keeps_the_row(tmp_path):
+    async def step(c, app):
+        r = await c.get(f"/api/v2/shop/offers/{OID}/detail")
+        return r.status, await r.json()
+    (res,), reader = run(tmp_path, [step])
+    status, body = res
+    assert status == 200 and body["name"] == "Example Kettle" and body["page"] is True and body["held"] == ""
+    assert body["images"] == [{"src": f"/api/v2/shop/offers/{OID}/img/0", "alt": "Front"},
+                              {"src": f"/api/v2/shop/offers/{OID}/img/1", "alt": "Side"}]
+    assert body["rating"]["text"] == "4.8 ★ (40)" and body["features"] == ["Boils fast"] and body["options"]
+    assert body["variant"] == {"key": "4242", "label": "Cream", "options": [{"name": "Color", "label": "Cream"}], "price": "£24.99", "list_price": "£29.99", "available": True,
+                               "running_low": True, "delivery": "Free delivery", "image": 1, "buy": True, "link": "checkout",
+                               "stale": False, "checked": body["variant"]["checked"]}
+    assert "http" not in json.dumps(body)
+    assert shop_offers.Offers(tmp_path / "s.db").get(OID)["title"] == "Example Kettle"
+
+
+def test_detail_of_an_expired_offer_is_expired_and_a_hold_stops_buy(tmp_path):
+    async def step(c, app):
+        r = await c.get(f"/api/v2/shop/offers/{OID}/detail")
+        return r.status, await r.json()
+    reader = Reader()
+    reader.detail_status, reader.detail_body = 404, {"error": "no such offer"}
+    (res,), _ = run(tmp_path, [step], reader=reader)
+    assert res == (200, {"expired": True})
+    shop_offers.CHECKS.append(lambda o, who: "Over budget.")
+    (res,), _ = run(tmp_path / "h", [step])
+    assert res[1]["held"] == "Over budget." and res[1]["variant"]["buy"] is False
+
+
+def test_choose_maps_the_variant_and_checks_the_body(tmp_path):
+    async def good(c, app):
+        r = await c.post(f"/api/v2/shop/offers/{OID}/choose", json={"selected": [{"name": "Color", "label": "Matte Black"}]})
+        return r.status, await r.json()
+
+    async def bad(c, app):
+        out = []
+        for body in ({"selected": "x"}, {"selected": [{"name": "a", "label": 1}]}, {"selected": [{"name": "a", "label": "b"}] * 4},
+                     {"selected": [{"name": "a" * 81, "label": "b"}]}, {}):
+            r = await c.post(f"/api/v2/shop/offers/{OID}/choose", json=body)
+            out.append((r.status, (await r.json())["error"]))
+        r = await c.post(f"/api/v2/shop/offers/{OID}/choose", data=b"{no")
+        out.append(r.status)
+        return out
+    (a, b), reader = run(tmp_path, [good, bad])
+    assert a[0] == 200 and a[1]["variant"]["key"] == "4247" and a[1]["variant"]["price"] == "£29.99"
+    assert a[1]["variant"]["available"] is False and a[1]["variant"]["buy"] is False and a[1]["variant"]["label"] == "Matte Black"
+    assert b == [(400, "That choice is not available.")] * 5 + [400]
+    assert reader.bodies == [{"selected": [{"name": "Color", "label": "Matte Black"}]}]
+
+
+@pytest.mark.parametrize("code, want", [(400, "That choice is not available."), (429, "The shop is busy. Try again in a few minutes.")])
+def test_choose_says_why_not(tmp_path, code, want):
+    reader = Reader()
+    reader.choose_body = (code, {"error": "x"})
+
+    async def step(c, app):
+        r = await c.post(f"/api/v2/shop/offers/{OID}/choose", json={"selected": []})
+        return r.status, (await r.json())["error"]
+    assert run(tmp_path, [step], reader=reader)[0] == [(code, want)]
+
+
+def test_choose_needs_the_csrf_token(tmp_path):
+    async def step(c, app):
+        return (await c.post(f"/api/v2/shop/offers/{OID}/choose", json={"selected": []})).status
+    (status,), reader = run(tmp_path, [step], csrf=False)
+    assert status == 403 and not any(c[0] == "CHOOSE" for c in reader.calls)
+
+
+def test_the_picture_goes_through_with_safe_headers(tmp_path):
+    async def step(c, app):
+        r = await c.get(f"/api/v2/shop/offers/{OID}/img/1?w=160")
+        return r.status, r.headers, await r.read()
+    (res,), reader = run(tmp_path, [step])
+    status, h, data = res
+    assert status == 200 and data == PNG and h["Content-Type"] == "image/png"
+    assert h["X-Content-Type-Options"] == "nosniff" and h["Content-Security-Policy"] == "default-src 'none'; sandbox"
+    assert h["Content-Disposition"] == "inline" and h["Referrer-Policy"] == "no-referrer"
+    assert h["Cache-Control"] == "private, max-age=86400"
+    assert ("IMG", OID, "1", "160") in reader.calls
+
+
+def test_a_picture_that_is_not_one_is_404_and_so_are_bad_numbers_and_widths(tmp_path):
+    reader = Reader()
+    reader.img_body = ("image/svg+xml", b"<svg onload=alert(1)></svg>")
+
+    async def svg(c, app):
+        return (await c.get(f"/api/v2/shop/offers/{OID}/img/0")).status
+    assert run(tmp_path, [svg], reader=reader)[0] == [404]
+
+    async def bad(c, app):
+        return [(await c.get(f"/api/v2/shop/offers/{OID}/img/{p}")).status for p in ("6", "x", "0?w=100", "0?w=abc", "-1")]
+    (got,), reader = run(tmp_path / "b", [bad])
+    assert got == [404] * 5 and not any(c[0] == "IMG" for c in reader.calls)
+
+
+def test_a_user_who_cannot_see_the_agent_gets_404_on_the_whole_sheet(tmp_path):
+    async def step(c, app):
+        return [(await c.get(f"/api/v2/shop/offers/{OID}/detail")).status,
+                (await c.post(f"/api/v2/shop/offers/{OID}/choose", json={"selected": []})).status,
+                (await c.get(f"/api/v2/shop/offers/{OID}/img/0")).status,
+                (await c.post(f"/api/v2/shop/offers/{OID}/open", json={"variant": "4247", "to": "page"})).status]
+    (got,), reader = run(tmp_path, [step], visible=("robin",))
+    assert got == [404] * 4 and not any(c[0] in ("DETAIL", "CHOOSE", "IMG", "POST") for c in reader.calls)
+
+
+def test_open_forwards_the_variant_and_kind_and_records_them(tmp_path):
+    async def page(c, app):
+        r = await c.post(f"/api/v2/shop/offers/{OID}/open", json={"variant": "123", "to": "page"})
+        return r.status, await r.json()
+    (res,), reader = run(tmp_path, [page])
+    assert res == (200, {"url": URL}) and reader.bodies == [{"variant": "123", "to": "page"}]
+    row = shop_offers.Offers(tmp_path / "s.db").get(OID)
+    assert (row["opened_variant"], row["opened_kind"], row["opened_by"]) == ("123", "page", "alex")
+
+    async def plain(c, app):
+        return (await c.post(f"/api/v2/shop/offers/{OID}/open")).status
+    (st,), reader = run(tmp_path / "p", [plain])
+    assert st == 200 and reader.bodies == [None]
+    row = shop_offers.Offers(tmp_path / "p" / "s.db").get(OID)
+    assert (row["opened_variant"], row["opened_kind"]) == ("", "checkout")
+
+
+def test_open_with_a_bad_body_is_400(tmp_path):
+    async def step(c, app):
+        out = []
+        for body in ({"variant": "abc"}, {"variant": 5}, {"to": "elsewhere"}, [1]):
+            out.append((await c.post(f"/api/v2/shop/offers/{OID}/open", json=body)).status)
+        out.append((await c.post(f"/api/v2/shop/offers/{OID}/open", data=b"{no")).status)
+        return out
+    (got,), reader = run(tmp_path, [step])
+    assert got == [400] * 5 and not any(c[0] == "POST" for c in reader.calls)
+
+
+def test_a_hold_stops_checkout_but_not_the_shops_page(tmp_path):
+    shop_offers.CHECKS.append(lambda o, who: "Over budget.")
+
+    async def step(c, app):
+        return [(await c.post(f"/api/v2/shop/offers/{OID}/open", json={"to": "checkout"})).status,
+                (await c.post(f"/api/v2/shop/offers/{OID}/open", json={"to": "page"})).status]
+    (got,), reader = run(tmp_path, [step])
+    assert got == [409, 200] and reader.bodies == [{"to": "page"}]
+
+
+def test_the_two_new_columns_are_added_to_an_old_file(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.execute(shop_offers.SCHEMA.replace(", opened_variant text, opened_kind text", ""))
+    db.execute("insert into offers (id, made_at) values ('of_x', 1.0)")
+    db.commit()
+    db.close()
+    s = shop_offers.Offers(path, lambda: 2.0)
+    assert s.get("of_x")["opened_variant"] is None
+    s.opened("of_x", "alex", "77", "page")
+    assert (s.get("of_x")["opened_variant"], s.get("of_x")["opened_kind"]) == ("77", "page")
+    assert "opened_variant" in shop_offers.COLUMNS and "opened_kind" in shop_offers.COLUMNS

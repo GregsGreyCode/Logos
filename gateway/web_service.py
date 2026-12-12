@@ -65,7 +65,8 @@ to the backlog page and remembered in ``WEB_CHANGELOG_STATE``. The Docmost login
 And things to buy (12 Dec): ``find_product`` asks Shopify (``shopify_agent.py``, mounted next to this file) for up to
 three options and keeps each, with its checkout address, in memory for a day under an id ``of_<24 hex>``. The agent's
 answer carries ``[Buy ...](#/buy/<id>)``; the gateway reads the offer (``GET /offer/<id>``, without any address) for
-the chat card and, when a person taps Buy, asks ``POST /offer/<id>/checkout`` for where to send them. Both need the
+the chat card, its look-closer sheet (``/detail``, ``/choose``, ``/img/<n>``: pictures through here, 12 Dec) and, when a
+person taps Buy, asks ``POST /offer/<id>/checkout`` for where to send them. Both need the
 gateway's token (``shop`` in the config). Nothing is bought here and no address is logged or written to disk.
 
 Stdlib only. Config (JSON, from ``WEB_CONFIG``):
@@ -407,8 +408,9 @@ def table_name(title: Any) -> str:
 FIND_PRODUCT = {
     "name": "find_product",
     "description": ("Look in online shops (Shopify) for something your person wants to buy, and get up to three options "
-                    "with Buy buttons. It buys nothing: your person opens the shop's own checkout, checks the price and "
-                    "delivery, and pays there. Put each option's `markdown` on its own line exactly as given. The search "
+                    "as cards your person can open to see pictures, choices and details, then buy at the shop. It buys "
+                    "nothing: your person opens the shop's own checkout, checks the price and delivery, and pays there. "
+                    "Put each option's `markdown` on its own line exactly as given. The search "
                     "words leave the house like a search: never a person's name or address."),
     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["query"], "properties": {
         "query": {"type": "string", "minLength": 2, "maxLength": 120,
@@ -423,6 +425,16 @@ OFFER_TTL = 86400                     # an offer is kept in memory for a day
 PRICE_FRESH = 600                     # and its price looked up again after ten minutes
 CHECKOUT_TTL = 600                    # a continue_url is kept (in memory only) ten minutes
 MAX_OFFERS = 300
+DETAIL_FRESH = 600                    # a product is looked at closely (get_product) at most once per ten minutes (12 Dec)
+CHOOSE_LIMIT = (30, 600)              # choices per offer: in ten minutes
+IMAGE_LIMIT = (300, 600)              # pictures fetched from the CDN, all offers: in ten minutes
+IMAGE_CACHE_BYTES = 32_000_000        # picture bytes kept in memory, oldest out first
+IMAGE_TTL = 86400
+MAX_VARIANTS = 40                     # variants kept per offer
+#: What belongs to one variant (the rest of an offer is the product's).
+VARIANT_KEYS = ("variant_id", "variant_num", "variant_title", "price_minor", "list_minor", "delivery_minor", "delivery_by",
+                "checkout_url", "product_url", "available", "checked_at", "running_low", "options_sel", "image",
+                "seller_product_id")
 OFFER_ID = re.compile(r"^of_[0-9a-f]{24}$")
 #: Shop carts and checkouts are for a person to open (and carry access keys): read_page never fetches them.
 NO_SHOP_PATHS = re.compile(r"^/(buy|cart|checkouts?)/|/products\.json$", re.I)
@@ -436,6 +448,10 @@ SHOPPING_OFF = ("finding things to buy is turned off for you in Settings › Per
 WEB_OFF = ("searching the web and reading web pages are turned off for you in Settings › Permissions (Websites). "
            "Whoever manages Logos, or the household's admin, can turn them back on there. Say so if asked, and do not try again.")
 WEB_TOOLS = ("search_web", "read_page", "find_table", "find_product")
+
+
+class TooMany(Exception):
+    """Too many of one kind of ask for an offer (the gateway says 429)."""
 
 
 class Refused(Exception):
@@ -543,8 +559,14 @@ class Service:
         self.shop: Any = None                               # a shopify_agent.Shopify, from the config's "shop"
         self.shop_token = ""                                # the gateway's Bearer for GET /offer/<id>
         self.offers: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()   # in memory only: they hold checkout addresses
-        self._checkouts: Dict[str, Tuple[float, str]] = {}  # offer id -> (when, continue_url): memory only, never logged
+        self._checkouts: Dict[Tuple[str, str], Tuple[float, str]] = {}  # (offer id, variant) -> (when, continue_url): memory only, never logged
         self._shop_lock = threading.Lock()
+        self._images: "OrderedDict[Tuple[str, int], Tuple[float, str, bytes]]" = OrderedDict()   # (address, width) -> picture; memory only
+        self._image_keys: Dict[str, set] = {}               # offer id -> its keys in _images
+        self._image_bytes = 0
+        self._image_times: List[float] = []
+        self._image_lock = threading.Lock()
+        self._image_opener = urllib.request.build_opener(shopify_agent()._NoRedirect)
         self.clock: Callable[[], float] = time.time
         # Names the agents added: one per line, "name<TAB>agent<TAB>when", kept in the reader's own volume.
         self.added_file = added_file
@@ -919,28 +941,46 @@ class Service:
         with self._shop_lock:
             for o in picked:
                 oid = "of_" + secrets.token_hex(12)
-                self.offers[oid] = {**o, "agent": agent, "made_at": now, "looked_at": now}
+                self.offers[oid] = {**o, "agent": agent, "made_at": now, "looked_at": now,
+                                    "variants": {o["variant_num"]: {k: o.get(k) for k in VARIANT_KEYS}}}
                 name = o["title"] + (f" ({o['variant_title']})" if o["variant_title"] and o["variant_title"] != "Default Title" else "")
                 if o["delivery_minor"] is None:
                     delivery = "shown at checkout"
                 else:
                     delivery = money_text(o["delivery_minor"], o["currency"]) + (f", by {_day_text(o['delivery_by'])}" if o["delivery_by"] else "")
                 opt = {"name": name, "shop": o["shop_name"], "price": money_text(o["price_minor"], o["currency"]),
-                       "delivery": delivery, "markdown": f"[Buy {name}](#/buy/{oid})"}
+                       "delivery": delivery, "markdown": f"[{name}](#/buy/{oid})"}
                 if o["warning"]:
                     opt["warning"] = o["warning"]
+                if o.get("rating"):                  # short facts only: the description never goes to the model (12 Dec)
+                    r = o["rating"]
+                    opt["rating"] = f"{r['value']:g} of {r['scale_max']:g}" + (f" ({r['count']})" if r["count"] else "")
+                if o.get("options"):
+                    opt["choices"] = "; ".join(f"{x['name']}: {', '.join(v['label'] for v in x['values'])}"
+                                               for x in o["options"])[:160]
                 options.append(opt)
             self._prune_offers(now)
         self.log(f"{agent} find_product: {len(options)} options")
         return {"note": SHOP_NOTE, "options": options, "more": len(found) > len(picked)}
 
+    def _drop_offer(self, oid: str) -> None:
+        self.offers.pop(oid, None)
+        for k in [k for k in self._checkouts if k[0] == oid]:
+            self._checkouts.pop(k, None)
+        with self._image_lock:
+            for key in self._image_keys.pop(oid, set()):
+                self._image_forget(key)
+
     def _prune_offers(self, now: float) -> None:
         for oid in [k for k, v in self.offers.items() if now - v["made_at"] > OFFER_TTL]:
-            self.offers.pop(oid, None)
-            self._checkouts.pop(oid, None)
+            self._drop_offer(oid)
         while len(self.offers) > MAX_OFFERS:
-            oid, _ = self.offers.popitem(last=False)
-            self._checkouts.pop(oid, None)
+            self._drop_offer(next(iter(self.offers)))
+
+    def _live(self, oid: str) -> Optional[Dict[str, Any]]:
+        """The offer, if it is there and under a day old. Call with ``_shop_lock`` held."""
+        o = self.offers.get(oid) if OFFER_ID.match(str(oid)) else None
+        return None if o is None or self.clock() - o["made_at"] > OFFER_TTL else o
 
     def offer(self, oid: str) -> Optional[Dict[str, Any]]:
         """For the gateway: one offer as it stands, without any address (those never leave this container). A price
@@ -961,38 +1001,239 @@ class Service:
                     if fresh is None:
                         o["available"], o["checked_at"], o["stale"] = False, now, False
                     else:
-                        o.update({k: fresh[k] for k in ("price_minor", "list_minor", "available", "checked_at")})
+                        o.update({k: fresh[k] for k in ("price_minor", "list_minor", "available", "checked_at", "running_low")
+                                  if k in fresh})
                         o["stale"] = False
+                    self._store_variant(o, {k: o.get(k) for k in VARIANT_KEYS})
             keep = ("title", "variant_title", "variant_id", "shop_name", "shop_domain", "price_minor", "currency",
-                    "delivery_minor", "delivery_by", "warning", "available", "checked_at", "agent", "made_at")
-            return {**{k: o.get(k) for k in keep}, "stale": bool(o.get("stale")),
+                    "delivery_minor", "delivery_by", "warning", "available", "checked_at", "agent", "made_at", "list_minor",
+                    "running_low", "image")
+            return {**{k: o.get(k) for k in keep}, "stale": bool(o.get("stale")), "thumb": bool(o.get("media")),
+                    "rating": o.get("rating"), "choices": [{"name": x["name"], "count": len(x["values"])} for x in o.get("options") or []],
                     "link": "checkout" if o.get("checkout_url") else "shop_page"}
 
-    def checkout_for(self, oid: str) -> str:
+    # -- looking closer (12 Dec): all of this stays in memory and goes with the offer
+    def _variant_fits(self, o: Dict[str, Any], v: Dict[str, Any]) -> bool:
+        """Whether a variant Shopify returned is really another way to buy this offer: same shop, currency and seller
+        product, its page on the shop, its checkout address (if any) a buy link for itself."""
+        mod = shopify_agent()
+        if v.get("shop_domain") != o["shop_domain"] or v.get("currency") != o["currency"]:
+            return False
+        if o.get("seller_product_id") and v.get("seller_product_id") and v["seller_product_id"] != o["seller_product_id"]:
+            return False
+        if not mod.shop_url_ok(v.get("product_url"), o["shop_domain"], o.get("seller_url", "")):
+            return False
+        cu = v.get("checkout_url")
+        return not cu or mod.hand_off_ok(cu, o["shop_domain"], v["variant_num"], o.get("seller_url", ""))
+
+    def _store_variant(self, o: Dict[str, Any], v: Dict[str, Any]) -> None:
+        keep = {k: v.get(k) for k in VARIANT_KEYS}
+        if keep["variant_num"] in o["variants"] or len(o["variants"]) < MAX_VARIANTS:
+            o["variants"][keep["variant_num"]] = keep
+        if keep["variant_num"] == o["variant_num"]:          # the card's own variant follows its fresh data
+            o.update(keep)
+
+    def _merge_media(self, o: Dict[str, Any], media: List[Dict[str, str]]) -> None:
+        """New pictures replace the old; picture numbers of variants are moved to follow their address."""
+        old = [m["url"] for m in o.get("media") or []]
+        new = [m["url"] for m in media]
+        for v in [o, *o["variants"].values()]:
+            i = v.get("image")
+            url = old[i] if isinstance(i, int) and i < len(old) else ""
+            v["image"] = new.index(url) if url in new else None
+        o["media"] = media
+
+    def _view(self, o: Dict[str, Any], v: Dict[str, Any]) -> Dict[str, Any]:
+        return {"key": v["variant_num"], "options": [dict(x) for x in v.get("options_sel") or []],
+                "price_minor": v.get("price_minor"), "list_minor": v.get("list_minor"), "currency": o["currency"],
+                "available": v.get("available") is not False, "running_low": bool(v.get("running_low")),
+                "delivery_minor": v.get("delivery_minor"), "delivery_by": v.get("delivery_by") or "",
+                "image": v.get("image"), "link": "checkout" if v.get("checkout_url") else "shop_page",
+                "checked_at": v.get("checked_at"), "stale": bool(o.get("stale"))}
+
+    def _pick(self, o: Dict[str, Any], key: Optional[str]) -> Dict[str, Any]:
+        """The offer's own variant (key None or its number) or another one already kept; KeyError otherwise."""
+        if key is None or key == o["variant_num"]:
+            return o
+        return o["variants"][key]
+
+    def detail(self, oid: str) -> Optional[Dict[str, Any]]:
+        """For the sheet: pictures (numbers and descriptions only), description, features, rating, options and the card's
+        variant. Shopify's ``get_product`` is asked at most once per ten minutes per offer; when it is busy or down the
+        search answer is shown (``detail_stale``). No address in the answer."""
+        mod = shopify_agent()
+        now = self.clock()
+        with self._shop_lock:
+            o = self._live(oid)
+            if o is None:
+                return None
+            if o.get("product_id") and self.shop is not None and now - o.get("detail_at", -DETAIL_FRESH) >= DETAIL_FRESH:
+                o["detail_at"] = now
+                try:
+                    got = self.shop.get_product(o["product_id"], self.country or "GB", o.get("options_sel") or None)
+                except (mod.Busy, mod.Down):
+                    o["detail_stale"] = True
+                else:
+                    o["detail_stale"] = False
+                    if got.get("media"):
+                        self._merge_media(o, got["media"])
+                    for k in ("description", "features", "rating", "options"):
+                        if got.get(k):
+                            o[k] = got[k]
+                    if got.get("warnings"):
+                        o["warnings"], o["warning"] = got["warnings"], got["warnings"][0]
+                    for v in got.get("variants") or []:
+                        if self._variant_fits(o, v):
+                            self._store_variant(o, v)
+            return {"name": o["title"], "shop": o["shop_name"],
+                    "images": [{"n": i, "alt": m.get("alt", "")} for i, m in enumerate(o.get("media") or [])],
+                    "description": o.get("description") or "", "features": list(o.get("features") or []),
+                    "rating": o.get("rating"), "options": [dict(x) for x in o.get("options") or []],
+                    "warnings": list(o.get("warnings") or ([o["warning"]] if o.get("warning") else [])), "page": True,
+                    "variant": self._view(o, o), "agent": o["agent"], "made_at": o["made_at"]}
+
+    def choose(self, oid: str, selected: Any) -> Dict[str, Any]:
+        """A person picked option values (a colour, a size). Shopify is asked for exactly that variant; what comes back is
+        kept only if it is still this shop's, this currency's, this seller product (:meth:`_variant_fits`).
+        KeyError: no such offer. ValueError: not one of this offer's own options, or not for sale. :class:`TooMany`:
+        too many asks. Busy and Down from Shopify pass through."""
+        mod = shopify_agent()
+        now = self.clock()
+        with self._shop_lock:
+            o = self._live(oid)
+            if o is None:
+                raise KeyError(oid)
+            opts = {x["name"]: {v["label"] for v in x["values"]} for x in o.get("options") or []}
+            if not isinstance(selected, list) or len(selected) > len(opts) or not o.get("product_id") or self.shop is None:
+                raise ValueError("not available")
+            chosen: Dict[str, str] = {}
+            for s in selected:
+                name, label = (s.get("name"), s.get("label")) if isinstance(s, dict) else (None, None)
+                if not isinstance(name, str) or not isinstance(label, str) or name not in opts or name in chosen or label not in opts[name]:
+                    raise ValueError("not available")
+                chosen[name] = label
+            key = tuple(sorted(chosen.items()))
+            cache = o.setdefault("choices", {})
+            at, hit = cache.get(key, (0.0, None))
+            if hit is not None and now - at < PRICE_FRESH:
+                return hit
+            times = [t for t in o.get("choose_times", []) if now - t < CHOOSE_LIMIT[1]]
+            if len(times) >= CHOOSE_LIMIT[0]:
+                raise TooMany()
+            o["choose_times"] = times + [now]
+            current = {x["name"]: x["label"] for x in o.get("options_sel") or []}
+            changed = [n for n in chosen if current.get(n) != chosen[n]]
+            prefs = changed + [n for n in chosen if n not in changed]
+            got = self.shop.get_product(o["product_id"], self.country or "GB", [{"name": n, "label": l} for n, l in chosen.items()], prefs)
+            fits = [v for v in got.get("variants") or [] if self._variant_fits(o, v)]
+            if not fits:
+                raise ValueError("not available")
+            if got.get("media"):
+                self._merge_media(o, got["media"])
+            want = sorted(chosen.items())
+            pick = next((v for v in fits if sorted((x["name"], x["label"]) for x in v["options_sel"]) == want), fits[0])
+            for v in fits:
+                self._store_variant(o, v)
+            out = {"variant": self._view(o, self._pick(o, pick["variant_num"])),
+                   "selected": [dict(x) for x in pick["options_sel"]],
+                   "options": [dict(x) for x in got.get("options") or o.get("options") or []]}
+            cache[key] = (now, out)
+            return out
+
+    def checkout_for(self, oid: str, variant: Optional[str] = None, to: str = "checkout") -> str:
         """Where the Buy button goes, passed on unchanged: a ``continue_url`` made in the last ten minutes, else the
-        search result's own ``checkout_url``, else (only now, because a person tapped Buy) ``create_checkout``, else the
-        product's page. Raises ``KeyError`` for an unknown offer, Shopify's ``Busy`` when told to slow down. Never logged."""
+        variant's own ``checkout_url``, else (only now, because a person tapped Buy) ``create_checkout``, else the
+        product's page. ``to="page"``: the variant's own product page. ``variant``: a number already kept for this offer.
+        Raises ``KeyError`` for an unknown offer or variant, Shopify's ``Busy`` when told to slow down. Never logged."""
         mod = shopify_agent()
         now = self.clock()
         with self._shop_lock:
             o = self.offers.get(oid) if OFFER_ID.match(str(oid)) else None
             if o is None or now - o["made_at"] > OFFER_TTL:
                 raise KeyError(oid)
-            at, url = self._checkouts.get(oid, (0.0, ""))
+            v = self._pick(o, variant)
+            if to == "page":
+                return v["product_url"]
+            slot = (oid, v["variant_num"])
+            at, url = self._checkouts.get(slot, (0.0, ""))
             if now - at < CHECKOUT_TTL and at:
-                return url or o["checkout_url"] or o["product_url"]
-            if o["checkout_url"]:
-                return o["checkout_url"]
-            self._checkouts[oid] = (now, "")                   # one create_checkout per offer per ten minutes
+                return url or v["checkout_url"] or v["product_url"]
+            if v["checkout_url"]:
+                return v["checkout_url"]
+            self._checkouts[slot] = (now, "")                  # one create_checkout per variant per ten minutes
             try:
-                url = self.shop.checkout(o["shop_domain"], o["variant_id"], self.country or "GB", o.get("seller_url", ""))
+                url = self.shop.checkout(o["shop_domain"], v["variant_id"], self.country or "GB", o.get("seller_url", ""))
             except mod.Busy:
-                self._checkouts.pop(oid, None)
+                self._checkouts.pop(slot, None)
                 raise
             except mod.Down:
-                return o["product_url"]
-            self._checkouts[oid] = (now, url)
+                return v["product_url"]
+            self._checkouts[slot] = (now, url)
             return url
+
+    # -- pictures (12 Dec): only addresses from this offer's own Shopify data, only cdn.shopify.com
+    def _image_forget(self, key: Tuple[str, int]) -> None:
+        got = self._images.pop(key, None)
+        if got:
+            self._image_bytes -= len(got[2])
+
+    def fetch_image(self, url: str) -> Tuple[str, bytes]:
+        """(content type, bytes) of one picture; LookupError for anything but a plain 200 within the size cap. No
+        redirects, no cookies, no referrer. Tests replace this."""
+        mod = shopify_agent()
+        if not mod.media_ok(url):
+            raise LookupError("not an image address")
+        req = urllib.request.Request(url, headers={"User-Agent": mod.USER_AGENT, "Accept": "image/webp,image/jpeg,image/png"})
+        try:
+            with self._image_opener.open(req, timeout=8) as r:
+                if r.status != 200:
+                    raise LookupError("status")
+                data = r.read(mod.IMAGE_MAX + 1)
+                return (r.headers.get("Content-Type") or "").split(";")[0].strip().lower(), data
+        except LookupError:
+            raise
+        except Exception as e:
+            raise LookupError(type(e).__name__)
+
+    def image(self, oid: str, n: int, w: int) -> Tuple[str, bytes]:
+        """One picture of an offer at 160, 480 or 960 px wide, fetched from the CDN once a day. LookupError (the gateway
+        says 404) for a number, width or offer that is not there, a refused address or a file that is not a picture."""
+        mod = shopify_agent()
+        now = self.clock()
+        with self._shop_lock:
+            o = self._live(oid)
+            media = o.get("media") if o else None
+            if not media or not isinstance(n, int) or isinstance(n, bool) or not 0 <= n < len(media) or w not in mod.IMAGE_WIDTHS:
+                raise LookupError("no such picture")
+            url = media[n]["url"]
+        if not mod.media_ok(url):
+            raise LookupError("no such picture")
+        key = (url, w)
+        with self._image_lock:
+            hit = self._images.get(key)
+            if hit and now - hit[0] < IMAGE_TTL:
+                self._images.move_to_end(key)
+                return hit[1], hit[2]
+            self._image_times = [t for t in self._image_times if now - t < IMAGE_LIMIT[1]]
+            if len(self._image_times) >= IMAGE_LIMIT[0]:
+                raise LookupError("too many pictures")
+            self._image_times.append(now)
+        try:
+            ctype, data = self.fetch_image(mod.with_width(url, w))
+            kind = mod.image_kind(data) if len(data) <= mod.IMAGE_MAX else None
+            if ctype not in mod.IMAGE_TYPES or kind is None or kind[0] != ctype:
+                raise LookupError("not a picture")
+        except Exception as e:
+            self.log(f"image FAILED: {type(e).__name__}")                 # never the address
+            raise LookupError("no such picture")
+        with self._image_lock:
+            self._image_forget(key)
+            self._images[key] = (now, ctype, data)
+            self._image_bytes += len(data)
+            self._image_keys.setdefault(oid, set()).add(key)
+            while self._image_bytes > IMAGE_CACHE_BYTES and self._images:
+                self._image_forget(next(iter(self._images)))
+        return ctype, data
 
     def search_web(self, agent: str, query: str, kind: str = "general") -> Dict[str, Any]:
         if agent in self.web_off:
@@ -2611,9 +2852,47 @@ def make_weather_handler(svc: Service):
             self.end_headers()
             self.wfile.write(data)
 
+        def _send_bytes(self, status: int, ctype: str, data: bytes):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _shop_authed(self, token: str) -> bool:
+            return bool(svc.shop_token and token and hmac.compare_digest(token.encode(), svc.shop_token.encode()))
+
+        def _look(self, token: str) -> bool:
+            """GET /offer/<id>/detail and /offer/<id>/img/<n>?w=480 (the sheet, 12 Dec); True when it was one of those."""
+            path, _, query = self.path.partition("?")
+            m = re.fullmatch(r"/offer/(of_[0-9a-f]{24})/(detail|img/\d{1,2})", path)
+            if not m:
+                return False
+            if not self._shop_authed(token):
+                self._send(401, {"error": "unknown or missing token"})
+                return True
+            try:
+                if m.group(2) == "detail":
+                    got = svc.detail(m.group(1))
+                    self._send(404, {"error": "no such offer"}) if got is None else self._send(200, got)
+                    return True
+                wq = urllib.parse.parse_qs(query).get("w", ["480"])[0]
+                if not wq.isdigit():
+                    raise LookupError("width")
+                ctype, data = svc.image(m.group(1), int(m.group(2)[4:]), int(wq))
+                self._send_bytes(200, ctype, data)
+            except LookupError:
+                self._send(404, {"error": "no such picture"})
+            except Exception as e:                           # never leak a traceback
+                svc.log(f"detail FAILED: {type(e).__name__}")
+                self._send(500, {"error": "the web reader hit an error"})
+            return True
+
         def do_GET(self):
             auth = self.headers.get("Authorization", "")
             token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            if self._look(token):
+                return
             m = re.fullmatch(r"/changes/([a-z-]{1,30})/(\d{1,2})", self.path)
             if m:
                 agent = svc.agent_for_token(token, svc.changes_agents)
@@ -2659,9 +2938,9 @@ def make_weather_handler(svc: Service):
             token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             if self.path == "/attachment":
                 return self._attachment(token)
-            m = re.fullmatch(r"/offer/(of_[0-9a-f]{24})/checkout", self.path)
+            m = re.fullmatch(r"/offer/(of_[0-9a-f]{24})/(checkout|choose)", self.path)
             if m:
-                return self._checkout(m.group(1), token)
+                return self._checkout(m.group(1), token) if m.group(2) == "checkout" else self._choose(m.group(1), token)
             if self.path != "/changelog":
                 return self._send(404, {"error": "not found"})
             agent = svc.agent_for_token(token, svc.changes_agents)
@@ -2684,13 +2963,56 @@ def make_weather_handler(svc: Service):
                 svc.log(f"{agent} changelog FAILED: {type(e).__name__}")
                 return self._send(502, {"error": "Docmost did not take it just now"})
 
-        def _checkout(self, oid: str, token: str):
-            """Where a person's Buy goes (the gateway asks when they tap it). The address is in the answer only."""
-            if not (svc.shop_token and token and hmac.compare_digest(token.encode(), svc.shop_token.encode())):
+        def _body(self, limit: int) -> Any:
+            """The request's JSON (an empty body is None); ValueError when it is bad or over ``limit`` bytes."""
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ValueError("length")
+            if size > limit:
+                self.close_connection = True
+                raise ValueError("too big")
+            return json.loads(self.rfile.read(size)) if size else None
+
+        def _choose(self, oid: str, token: str):
+            """A person picked a colour or size in the sheet: the variant's price and stock, no address."""
+            if not self._shop_authed(token):
                 return self._send(401, {"error": "unknown or missing token"})
             mod = shopify_agent()
             try:
-                return self._send(200, {"url": svc.checkout_for(oid)})
+                body = self._body(4096)
+                if not isinstance(body, dict):
+                    raise ValueError("body")
+                return self._send(200, svc.choose(oid, body.get("selected")))
+            except ValueError:
+                return self._send(400, {"error": "not available"})
+            except KeyError:
+                return self._send(404, {"error": "no such offer"})
+            except TooMany:
+                return self._send(429, {"error": "slow down", "retry_after": 600})
+            except mod.Busy as e:
+                return self._send(429, {"error": "slow down", "retry_after": e.retry_after})
+            except Exception as e:                           # never leak a traceback
+                svc.log(f"choose FAILED: {type(e).__name__}")
+                return self._send(503, {"error": "Shopify did not answer"})
+
+        def _checkout(self, oid: str, token: str):
+            """Where a person's Buy goes (the gateway asks when they tap it). The address is in the answer only. Optional
+            body {"variant": "<digits>", "to": "checkout" | "page"}; empty means the card's own variant, checkout."""
+            if not self._shop_authed(token):
+                return self._send(401, {"error": "unknown or missing token"})
+            mod = shopify_agent()
+            try:
+                body = self._body(4096)
+                if body is not None and not isinstance(body, dict):
+                    raise ValueError("body")
+                variant, to = (body or {}).get("variant"), (body or {}).get("to", "checkout")
+                if (variant is not None and not (isinstance(variant, str) and re.fullmatch(r"\d{1,20}", variant))) or to not in ("checkout", "page"):
+                    raise ValueError("body")
+            except ValueError:
+                return self._send(400, {"error": "bad request"})
+            try:
+                return self._send(200, {"url": svc.checkout_for(oid, variant, to)})
             except KeyError:
                 return self._send(404, {"error": "no such offer"})
             except mod.Busy as e:

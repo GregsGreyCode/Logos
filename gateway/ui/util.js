@@ -581,51 +581,217 @@ function tableCard(href, words, t) {
 // (GET /api/v2/shop/offers/<id>), never from the words the model put on the link.
 export const OFFER_LINK = /^#\/buy\/(of_[0-9a-f]{24})$/;
 function offerLine(cls, text) { return h('div', { class: cls }, text); }
+
+// Pictures of an offer (13 Dec). They come from Logos's own proxy (GET /api/v2/shop/offers/<id>/img/<n>?w=), through api()
+// so the session and CSRF rules apply, and are shown from a blob: address; a remote address is never set as a src.
+// Each is fetched once (IMGS keeps the promise, 80 at most, the oldest let go). The box has its size before the picture
+// arrives, so a late picture never moves the chat. A picture that fails leaves the box empty and hidden from readers.
+const IMGS = new Map();
+function shopBlob(src) {
+  if (!IMGS.has(src)) {
+    IMGS.set(src, api(src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((b) => URL.createObjectURL(b)));
+    IMGS.get(src).catch(() => IMGS.delete(src));
+    while (IMGS.size > 80) {
+      const [old, p] = IMGS.entries().next().value;
+      IMGS.delete(old);
+      p.then((u) => URL.revokeObjectURL(u), () => {});
+    }
+  }
+  return IMGS.get(src);
+}
+function shopSet(box, src, alt) {
+  const img = box.firstChild;
+  box.dataset.want = src;
+  shopBlob(src).then((u) => {
+    if (box.dataset.want !== src) return;
+    img.src = u;
+    img.alt = alt || '';
+    box.classList.add('has-pic');
+    box.removeAttribute('aria-hidden');
+  }, () => {
+    if (box.dataset.want !== src) return;
+    img.removeAttribute('src');
+    box.classList.remove('has-pic');
+    box.setAttribute('aria-hidden', 'true');
+  });
+}
+export function shopImage(src, alt, cls, size) {
+  const img = h('img', { alt: '', decoding: 'async', width: size || null, height: size || null });
+  const box = h('div', { class: `${cls} shop-pic`, 'aria-hidden': 'true' }, img);
+  shopSet(box, src, alt);
+  box.swap = (s, a) => shopSet(box, s, a);
+  return box;
+}
+
+// What the card shows is kept for a minute, so a redraw of the chat shows it at once and asks nothing.
+const CARDS = new Map();
+function cardFor(id) {
+  const c = CARDS.get(id);
+  if (c && Date.now() - c.at < 60000) return c;
+  const p = getJSON('/api/v2/shop/offers/' + id);
+  const entry = { at: Date.now(), p, o: null };
+  CARDS.set(id, entry);
+  p.then((o) => { entry.o = o; }, () => {});
+  p.catch(() => { if (CARDS.get(id) === entry) CARDS.delete(id); });
+  return entry;
+}
+const imgUrl = (id, n, w) => `/api/v2/shop/offers/${id}/img/${n}?w=${w}`;
 function offerFill(box, id, o) {
   if (o.expired) return box.replaceChildren(offerLine('md-offer-line', 'This offer has expired. Ask again.'));
   const kids = [h('div', { class: 'md-offer-name' }, o.name + (o.variant ? ` · ${o.variant}` : ''))];
   const price = o.stale && o.checked ? `${o.price} at ${o.checked}` : o.price;
-  kids.push(offerLine('md-offer-price', `${price} · ${o.shop}`));
+  kids.push(h('div', { class: 'md-offer-price' }, price, o.list_price ? [' ', h('s', {}, o.list_price)] : null, ` · ${o.shop}`));
   kids.push(offerLine('md-offer-ship', o.delivery));
+  const meta = [o.rating, o.choices].filter(Boolean).join(' · ');
+  if (meta) kids.push(offerLine('md-offer-meta', meta));
   if (o.warning) kids.push(offerLine('md-offer-warn', o.warning));
   if (!o.available) kids.push(offerLine('md-offer-gone', 'Sold out now'));
   else if (o.held) kids.push(offerLine('md-offer-held', o.held));
-  else if (o.buy) {
-    const buy = h('a', { href: `/shop/go/${id}`, target: '_blank', rel: 'noopener noreferrer', class: 'md-offer-buy' },
-      `${o.link === 'checkout' ? 'Buy' : 'View'} at ${o.shop} `, h('span', { 'aria-hidden': 'true' }, '↗'),
-      h('span', { class: 'sr' }, o.link === 'checkout' ? " (opens the shop's checkout in a new tab)" : ' (opens the shop in a new tab)'));
-    buy.addEventListener('click', (e) => offerOpen(e, buy, id));
-    kids.push(buy);
-    kids.push(offerLine('md-offer-note', "You check and pay on the shop's page."));
-  }
-  box.replaceChildren(...kids);
+  const open = () => offerSheet(id);        // a tap here is not a tap on the message (that opens its actions)
+  const main = h('div', { class: `md-offer-main${o.thumb ? '' : ' nopic'}`, role: 'button', tabindex: '0', 'aria-haspopup': 'dialog',
+    onclick: (e) => { e.stopPropagation(); open(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } } },
+    o.thumb ? shopImage(imgUrl(id, o.image || 0, 160), '', 'md-offer-pic', 64) : null,
+    h('div', { class: 'md-offer-text' }, ...kids));
+  const more = h('button', { type: 'button', class: 'md-offer-more', 'aria-haspopup': 'dialog', onclick: open }, 'Details');
+  box.replaceChildren(main, more);
 }
-// The Buy button asks for the shop's address and opens it itself (12 Dec): on Android the installed app keeps every
-// address of its own inside the app, so following /shop/go there reloaded Logos instead of reaching the shop. The plain
-// link stays as the way in when this cannot run. If the browser blocks the new tab, the button now points at the shop,
-// so a second tap opens it.
-async function offerOpen(e, a, id) {
-  if (a.dataset.shop) return;                        // already holds the shop's address: let the tap follow it
+
+// The shop's address is asked for and opened by the tap itself (12 Dec): on Android the installed app keeps every address
+// of its own inside the app, so a plain link to /shop/go reloaded Logos instead of reaching the shop. `body` says which
+// choice and where ({variant, to}). If the browser blocks the new tab, the button holds the address and a second tap opens it.
+// `say` shows an error; without it the button is replaced by the line.
+async function offerOpen(e, a, id, body = null, say = null) {
   e.preventDefault();
+  const go = (url) => window.open(url, '_blank', 'noopener,noreferrer');
+  if (a.dataset.shop) return go(a.dataset.shop);
   if (a.dataset.busy) return;
   a.dataset.busy = '1';
+  const fail = (text) => { if (say) say(text); else a.replaceWith(offerLine('md-offer-line', text)); };
   try {
-    const r = await api(`/api/v2/shop/offers/${id}/open`, { method: 'POST' });
+    const r = await api(`/api/v2/shop/offers/${id}/open`, { method: 'POST', ...(body ? { body } : {}) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || !/^https:\/\//i.test(d.url || '')) {
-      a.replaceWith(offerLine('md-offer-line', d.error || 'The shop could not be reached. Try again in a few minutes.'));
-      return;
-    }
-    a.href = d.url;
-    a.dataset.shop = '1';
-    window.open(d.url, '_blank', 'noopener,noreferrer');
+    if (!r.ok || !/^https:\/\//i.test(d.url || '')) return fail(d.error || 'The shop could not be reached. Try again in a few minutes.');
+    a.dataset.shop = d.url;
+    go(d.url);
   } catch (err) {
-    a.replaceWith(offerLine('md-offer-line', 'The shop could not be reached. Try again in a few minutes.'));
+    fail('The shop could not be reached. Try again in a few minutes.');
   } finally { delete a.dataset.busy; }
+}
+
+// The sheet (13 Dec): pictures, choices and the shop's own words, and Buy only here. Everything from the shop goes in as
+// text. A choice asks the reader for that variant (POST choose); Buy and See it name the variant they were shown.
+let sheetOpen = null;
+function stars(r) {
+  if (!r) return '';
+  if (typeof r === 'string') return r;
+  return r.value ? `${r.value} ★${r.count ? ` (${r.count})` : ''}` : '';
+}
+export function offerSheet(id) {
+  if (sheetOpen) return;
+  const body = h('div', { class: 'shop-sheet' }, offerLine('md-offer-line', 'Loading…'));
+  const close = sheet({ title: 'Details', body, onClose: () => { sheetOpen = null; } });
+  sheetOpen = close;
+  getJSON(`/api/v2/shop/offers/${id}/detail`).then((d) => {
+    if (d.expired) return body.replaceChildren(offerLine('md-offer-line', 'This offer has expired. Ask again.'));
+    fillSheet(body, id, d);
+  }).catch((e) => body.replaceChildren(offerLine('md-offer-line', e && e.status === 404 ? 'This offer has expired. Ask again.' : 'Could not load this offer.')));
+}
+function fillSheet(body, id, d) {
+  const imgs = d.images || [];
+  const big = window.devicePixelRatio > 1 && window.innerWidth > 870 ? 960 : 480;
+  let v = d.variant || {};
+  const sel = new Map();                                  // option name -> chosen label
+  const opts = d.options || [];
+  const named = v.options || v.selected || d.selected;
+  for (const o of opts) {
+    const hit = Array.isArray(named) ? (named.find((x) => x.name === o.name) || {}).label
+      : o.values.map((x) => x.label).find((l) => String(v.label || '').split(/\s*[\/·,]\s*/).includes(l));
+    if (hit) sel.set(o.name, hit);
+  }
+  const msg = h('div', { class: 'shop-msg', role: 'status' });
+  const say = (t) => { msg.textContent = t || ''; };
+  const main = imgs.length ? shopImage(`${imgs[0].src}?w=${big}`, imgs[0].alt, 'shop-main', null) : null;
+  const thumbs = [];
+  const show = (n) => {
+    if (!main || !imgs[n]) return;
+    main.swap(`${imgs[n].src}?w=${big}`, imgs[n].alt);
+    thumbs.forEach((t, i) => t.setAttribute('aria-pressed', i === n ? 'true' : 'false'));
+  };
+  if (imgs.length > 1) imgs.slice(0, 6).forEach((im, n) => {
+    const t = h('button', { type: 'button', class: 'shop-thumb', 'aria-label': `Picture ${n + 1} of ${Math.min(imgs.length, 6)}`, 'aria-pressed': n === 0 ? 'true' : 'false',
+      onclick: () => show(n) }, shopImage(`${im.src}?w=160`, '', 'shop-thumb-pic', 48));
+    thumbs.push(t);
+  });
+  const head = h('div', { class: 'shop-head' }, h('div', { class: 'md-offer-name' }, d.name), d.rating ? offerLine('md-offer-meta', stars(d.rating)) : null);
+  const facts = h('div', { class: 'shop-facts' });
+  const buy = h('button', { type: 'button', class: 'btn shop-buy' });
+  const see = h('button', { type: 'button', class: 'btn quiet shop-see' });
+  const drawFacts = () => {
+    facts.replaceChildren(...[
+      h('div', { class: 'shop-price' }, h('strong', {}, v.stale && v.checked ? `${v.price} at ${v.checked}` : v.price),
+        v.list_price ? [' ', h('s', {}, v.list_price)] : null, ` · ${d.shop}`),
+      !v.available ? offerLine('md-offer-gone', 'Sold out now') : v.running_low ? offerLine('md-offer-warn', 'Only a few left') : null,
+      v.delivery ? offerLine('md-offer-ship', v.delivery) : null,
+      d.held && v.available ? offerLine('md-offer-held', d.held) : null].filter(Boolean));
+    const canBuy = !!v.buy && v.available !== false && !d.held;
+    buy.hidden = !canBuy;
+    buy.textContent = `${v.link === 'checkout' ? 'Buy' : 'View'} at ${d.shop} ↗`;
+    see.hidden = !(d.page && v.link !== 'shop_page');
+    see.textContent = `See it at ${d.shop} ↗`;
+    delete buy.dataset.shop; delete see.dataset.shop;
+  };
+  buy.addEventListener('click', (e) => offerOpen(e, buy, id, { variant: v.key, to: 'checkout' }, say));
+  see.addEventListener('click', (e) => offerOpen(e, see, id, { variant: v.key, to: 'page' }, say));
+  const chips = [];
+  const paint = () => chips.forEach((c) => {
+    c.btn.setAttribute('aria-pressed', sel.get(c.opt) === c.label ? 'true' : 'false');
+    c.btn.disabled = c.gone || !!body.dataset.busy;
+    c.sr.hidden = !c.gone;
+  });
+  const groups = opts.slice(0, 3).map((o) => h('fieldset', { class: 'shop-opt' }, h('legend', {}, o.name),
+    h('div', { class: 'shop-chips' }, ...o.values.slice(0, 30).map((val) => {
+      const sr = h('span', { class: 'sr' }, ' (not available)');
+      const btn = h('button', { type: 'button', class: 'shop-chip', 'aria-pressed': 'false' }, val.label, sr);
+      const c = { opt: o.name, label: val.label, btn, sr, gone: val.available === false };
+      chips.push(c);
+      btn.addEventListener('click', async () => {
+        if (body.dataset.busy || sel.get(o.name) === val.label) return;
+        const next = new Map(sel); next.set(o.name, val.label);
+        body.dataset.busy = '1'; say(''); paint();
+        try {
+          const r = await api(`/api/v2/shop/offers/${id}/choose`, { method: 'POST', body: { selected: [...next].map(([name, label]) => ({ name, label })) } });
+          const a = await r.json().catch(() => ({}));
+          if (!r.ok || !a.variant) { say(a.error || 'Could not check that choice. Try again.'); return; }
+          v = a.variant;
+          next.forEach((l, n) => sel.set(n, l));
+          const flags = a.options || [];
+          for (const c2 of chips) {
+            const f = flags.find((x) => x.name === c2.opt);
+            const fv = f && (f.values || []).find((x) => x.label === c2.label);
+            if (fv) c2.gone = fv.available === false;
+          }
+          drawFacts();
+          if (Number.isInteger(v.image) && imgs[v.image]) show(v.image);
+        } catch (err) { say('Could not check that choice. Try again.'); } finally { delete body.dataset.busy; paint(); }
+      });
+      return btn;
+    }))));
+  paint();
+  const shopWords = h('div', { class: 'shop-words' });
+  if ((d.features || []).length || d.description) shopWords.append(h('h3', { class: 'shop-sub' }, 'From the shop'));
+  if ((d.features || []).length) shopWords.append(h('ul', { class: 'shop-features' }, ...d.features.slice(0, 5).map((f) => h('li', {}, f))));
+  for (const para of String(d.description || '').split(/\n\s*\n/)) if (para.trim()) shopWords.append(h('p', {}, para.trim()));
+  drawFacts();
+  body.replaceChildren(...[main, thumbs.length ? h('div', { class: 'shop-thumbs' }, ...thumbs) : null, head, facts, ...groups,
+    ...(d.warnings || []).slice(0, 3).map((w) => offerLine('md-offer-warn', w)), shopWords,
+    offerLine('md-offer-note', "You check and pay on the shop's page."), h('div', { class: 'shop-actions' }, msg, buy, see)].filter(Boolean));
 }
 function offerCard(id) {
   const box = h('div', { class: 'md-offer', 'data-offer': id }, offerLine('md-offer-line', 'Checking price…'));
-  getJSON('/api/v2/shop/offers/' + id).then((o) => offerFill(box, id, o)).catch((e) => {
+  const c = cardFor(id);
+  if (c.o) { offerFill(box, id, c.o); return box; }          // shown before the first paint: a redraw does not flash
+  c.p.then((o) => offerFill(box, id, o)).catch((e) => {
     box.replaceChildren(offerLine('md-offer-line', e && e.status === 404 ? 'This offer has expired. Ask again.' : 'Could not check this offer.'));
   });
   return box;

@@ -23,6 +23,7 @@ each with ``spec`` and ``schema`` URLs and ``extends``) come from the Catalog AP
 """
 from __future__ import annotations
 
+import html
 import json
 import re
 import threading
@@ -198,10 +199,202 @@ def _text(value: Any, limit: int) -> str:
 
 
 # ── reading answers ───────────────────────────────────────────────────────────────
+# Look-closer limits (12 Dec): what a product's pictures and words may be before the reader keeps them.
+IMAGE_HOSTS = frozenset({"cdn.shopify.com"})
+IMAGE_WIDTHS = (160, 480, 960)
+IMAGE_MAX = 2_000_000
+IMAGE_TYPES = {"image/webp", "image/jpeg", "image/png"}
+IMAGE_MAX_SIDE = 4096
+DESC_MAX = 1500
+MAX_MEDIA = 6
+MAX_OPTIONS = 3
+MAX_VALUES = 30
+PRODUCT_ID = re.compile(r"^gid://shopify/p/[A-Za-z0-9]+$")
+# Controls (but not newline) and the invisible direction marks that can make text read backwards.
+_JUNK = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def clean_text(value: Any, limit: int) -> str:
+    """A shop's HTML description as plain text: tags gone (script and style with their content), block ends and ``<br>``
+    become line breaks, entities unescaped, controls and bidi marks dropped, cut at a word boundary with "…". The
+    result is only ever shown as text, never as HTML."""
+    text = str(value or "")
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1\s*>", "", text)
+    text = re.sub(r"(?i)</p\s*>", "\n\n", text)
+    text = re.sub(r"(?i)<br\s*/?>|</(?:li|div|h[1-6])\s*>", "\n", text)
+    text = re.sub(r"(?i)<li\b[^>]*>", "• ", text)
+    text = re.sub(r"<[^>]*>", "", text)
+    text = html.unescape(text)
+    text = text.replace("\t", " ").replace("\r", " ")
+    text = _JUNK.sub("", text)
+    lines = [" ".join(line.split()) for line in text.split("\n")]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if len(text) > limit:
+        cut = text[:limit]
+        if not text[limit].isspace() and " " in cut.replace("\n", " "):
+            cut = re.sub(r"\s+\S*$", "", cut)
+        text = cut.rstrip() + "…"
+    return text
+
+
+def media_ok(url: Any) -> bool:
+    p = _parts(url)
+    return bool(p) and p[1] in IMAGE_HOSTS and not p[0].path.lower().endswith(".svg")
+
+
+def with_width(url: str, width: int) -> str:
+    """The same image address asking Shopify's CDN for a smaller one (images only; never a product or checkout link)."""
+    u = urllib.parse.urlsplit(url)
+    rest = [q for q in u.query.split("&") if q and q.split("=", 1)[0] != "width"]
+    return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path, "&".join(rest + [f"width={int(width)}"]), ""))
+
+
+def image_kind(data: bytes) -> Optional[Tuple[str, int, int]]:
+    """(content type, width, height) read from the bytes themselves (PNG, JPEG, WebP), or None for anything else or a
+    side of 0 or over :data:`IMAGE_MAX_SIDE`. Never trusts a header."""
+    kind, w, h = "", 0, 0
+    try:
+        if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+            kind, w, h = "image/png", int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        elif data[:2] == b"\xff\xd8":
+            kind, i = "image/jpeg", 2
+            while i + 9 < len(data):
+                if data[i] != 0xFF:
+                    break
+                mark = data[i + 1]
+                if mark == 0xFF:
+                    i += 1
+                    continue
+                if 0xC0 <= mark <= 0xCF and mark not in (0xC4, 0xC8, 0xCC):
+                    h, w = int.from_bytes(data[i + 5:i + 7], "big"), int.from_bytes(data[i + 7:i + 9], "big")
+                    break
+                if mark in (0xD8, 0x01) or 0xD0 <= mark <= 0xD7:
+                    i += 2
+                    continue
+                i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+        elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            chunk = data[12:16]
+            if chunk == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
+                kind = "image/webp"
+                w, h = int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF
+            elif chunk == b"VP8L" and data[20:21] == b"\x2f":
+                bits = int.from_bytes(data[21:25], "little")
+                kind, w, h = "image/webp", (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+            elif chunk == b"VP8X":
+                kind = "image/webp"
+                w, h = int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1
+    except (IndexError, ValueError):
+        return None
+    if not kind or not 0 < w <= IMAGE_MAX_SIDE or not 0 < h <= IMAGE_MAX_SIDE:
+        return None
+    return kind, w, h
+
+
+def _num(value: Any) -> Optional[float]:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _warnings(*sources: Any) -> List[str]:
+    out: List[str] = []
+    for src in sources:
+        for m in (src if isinstance(src, list) else []):
+            text = clean_text(m.get("content"), 160) if isinstance(m, dict) else ""
+            if text and text not in out:
+                out.append(text)
+    return out[:3]
+
+
+def _product_facts(prod: Dict[str, Any], var: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """What a product shows when looked at closely (pure): pictures (cdn.shopify.com only), description as text, features,
+    rating, option names and values, warnings. Picture, swatch and message image addresses beyond ``media`` are ignored."""
+    var = var or {}
+    media: List[Dict[str, str]] = []
+    for m in prod.get("media") or []:
+        if not isinstance(m, dict) or m.get("type", "image") != "image" or not media_ok(m.get("url")):
+            continue
+        if str(m["url"]) not in [x["url"] for x in media] and len(media) < MAX_MEDIA:
+            media.append({"url": str(m["url"]), "alt": clean_text(m.get("alt_text"), 160).replace("\n", " ")})
+    desc = prod.get("description")
+    description = clean_text(desc.get("plain") if isinstance(desc, dict) else "", DESC_MAX)
+    meta = prod.get("metadata") if isinstance(prod.get("metadata"), dict) else {}
+    feats = meta.get("top_features") or meta.get("unique_selling_points") or []
+    features = [t for t in (clean_text(f, 160).replace("\n", " ") for f in feats if isinstance(f, str)) if t][:5]
+    rating = None
+    r = prod.get("rating") if isinstance(prod.get("rating"), dict) else var.get("rating")
+    if isinstance(r, dict):
+        value, top, count = _num(r.get("value")), _num(r.get("scale_max")), _num(r.get("count"))
+        if value is not None and top is not None and 0 < top <= 10:
+            rating = {"value": round(value, 1), "count": int(count or 0), "scale_max": int(top) if top == int(top) else top}
+    options: List[Dict[str, Any]] = []
+    for o in prod.get("options") or []:
+        name = _text(o.get("name"), 40) if isinstance(o, dict) else ""
+        values = []
+        for v in (o.get("values") if isinstance(o, dict) else None) or []:
+            label = _text(v.get("label"), 40) if isinstance(v, dict) else ""
+            if label and len(values) < MAX_VALUES:
+                values.append({"label": label, "available": v.get("available") is not False and v.get("exists") is not False})
+        if name and values and len(options) < MAX_OPTIONS:
+            options.append({"name": name, "values": values})
+    warnings = _warnings(prod.get("messages"), var.get("messages"), prod.get("disclosures"), var.get("disclosures"))
+    return {"media": media, "description": description, "features": features, "rating": rating, "options": options,
+            "warnings": warnings}
+
+
+def _variant_offer(prod: Dict[str, Any], var: Any, cur: str, facts: Optional[Dict[str, Any]] = None,
+                   now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """One variant as an offer, or None unless it is available, priced in the household's currency, sold by a seller with
+    a domain and its page is on that shop."""
+    if not isinstance(var, dict):
+        return None
+    avail = var.get("availability")
+    if (avail.get("available") if isinstance(avail, dict) else avail) is False:
+        return None
+    price = var.get("price") if isinstance(var.get("price"), dict) else {}
+    minor = _minor(price.get("amount"))
+    seller = var.get("seller") if isinstance(var.get("seller"), dict) else {}
+    domain = str(seller.get("domain") or "").lower()
+    vid = str(var.get("id") or "")
+    num = re.search(r"(\d+)$", vid)
+    if minor is None or price.get("currency") != cur or not domain or not num:
+        return None
+    seller_url = str(seller.get("url") or "")
+    page = str(var.get("url") or "")
+    if not shop_url_ok(page, domain, seller_url):
+        return None
+    facts = facts if facts is not None else _product_facts(prod, var)
+    list_price = var.get("list_price") if isinstance(var.get("list_price"), dict) else {}
+    list_minor = _minor(list_price.get("amount"))
+    if list_minor is not None and not (list_minor > minor and list_price.get("currency") in (None, cur)):
+        list_minor = None
+    sel = []
+    for o in var.get("options") or []:
+        if isinstance(o, dict) and _text(o.get("name"), 40) and _text(o.get("label"), 40):
+            sel.append({"name": _text(o["name"], 40), "label": _text(o["label"], 40)})
+    urls = [m["url"] for m in facts["media"]]
+    first = next((str(m.get("url")) for m in var.get("media") or [] if isinstance(m, dict) and m.get("url")), "")
+    pid = str(prod.get("id") or "")
+    offer: Dict[str, Any] = {
+        "title": _text(prod.get("title"), 120), "variant_title": _text(var.get("title"), 80),
+        "variant_id": vid, "variant_num": num.group(1), "shop_name": _text(seller.get("name"), 60) or domain,
+        "shop_domain": domain, "seller_url": seller_url if _parts(seller_url) else "",
+        "price_minor": minor, "currency": cur, "list_minor": list_minor, "delivery_minor": None, "delivery_by": "",
+        "warning": (facts["warnings"] or [""])[0], "checkout_url": "", "product_url": page, "available": True,
+        "checked_at": now if now is not None else time.time(),
+        "product_id": pid if PRODUCT_ID.match(pid) else "", "seller_product_id": _text(var.get("seller_product_id"), 80),
+        "running_low": bool(avail.get("running_low")) if isinstance(avail, dict) else False,
+        "options_sel": sel, "image": urls.index(first) if first in urls else None}
+    cu = var.get("checkout_url")
+    if cu and hand_off_ok(cu, domain, offer["variant_num"], seller_url):
+        offer["checkout_url"] = str(cu)
+    offer["delivery_minor"], offer["delivery_by"] = _delivery(prod.get("fulfillment") or var.get("fulfillment"), cur)
+    return offer
+
+
 def offers_from(structured: Any, country: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
     """Offers from a search answer (pure). Each product gives its first available variant, if its price is in the
     household's currency, its seller has a domain and its page is on that shop. Delivery is read from the product's
-    ``fulfillment`` when there is one."""
+    ``fulfillment`` when there is one. Each offer also carries the product's pictures, description, features, rating,
+    options and warnings (:func:`_product_facts`)."""
     cur = CURRENCY.get(country) or CURRENCY[""]
     out: List[Dict[str, Any]] = []
     products = structured.get("products") if isinstance(structured, dict) else None
@@ -209,42 +402,36 @@ def offers_from(structured: Any, country: str, now: Optional[float] = None) -> L
         if not isinstance(prod, dict):
             continue
         for var in prod.get("variants") or []:
-            if not isinstance(var, dict):
-                continue
-            avail = var.get("availability")
-            if (avail.get("available") if isinstance(avail, dict) else avail) is False:
-                continue
-            price = var.get("price") if isinstance(var.get("price"), dict) else {}
-            minor = _minor(price.get("amount"))
-            seller = var.get("seller") if isinstance(var.get("seller"), dict) else {}
-            domain = str(seller.get("domain") or "").lower()
-            vid = str(var.get("id") or "")
-            num = re.search(r"(\d+)$", vid)
-            if minor is None or price.get("currency") != cur or not domain or not num:
-                continue
-            seller_url = str(seller.get("url") or "")
-            page = str(var.get("url") or "")
-            if not shop_url_ok(page, domain, seller_url):
-                continue
-            offer: Dict[str, Any] = {
-                "title": _text(prod.get("title"), 120), "variant_title": _text(var.get("title"), 80),
-                "variant_id": vid, "variant_num": num.group(1), "shop_name": _text(seller.get("name"), 60) or domain,
-                "shop_domain": domain, "seller_url": seller_url if _parts(seller_url) else "",
-                "price_minor": minor, "currency": cur, "list_minor": None, "delivery_minor": None, "delivery_by": "",
-                "warning": "", "checkout_url": "", "product_url": page, "available": True,
-                "checked_at": now if now is not None else time.time()}
-            msgs = prod.get("messages") if isinstance(prod.get("messages"), list) else []
-            for m in msgs:
-                if isinstance(m, dict) and m.get("content"):
-                    offer["warning"] = _text(m["content"], 160)
-                    break
-            cu = var.get("checkout_url")
-            if cu and hand_off_ok(cu, domain, offer["variant_num"], seller_url):
-                offer["checkout_url"] = str(cu)
-            offer["delivery_minor"], offer["delivery_by"] = _delivery(prod.get("fulfillment") or var.get("fulfillment"), cur)
-            out.append(offer)
-            break
+            facts = _product_facts(prod, var if isinstance(var, dict) else None)
+            offer = _variant_offer(prod, var, cur, facts, now)
+            if offer:
+                out.append({**offer, **facts})
+                break
     return out
+
+
+def product_from(structured: Any, country: str, now: Optional[float] = None) -> Dict[str, Any]:
+    """A ``get_product`` answer (pure): {product_id, title, media, description, features, rating, options, warnings,
+    selected, variants[offer]}. Raises Down when it holds no product."""
+    prod = structured.get("product") if isinstance(structured, dict) else None
+    if not isinstance(prod, dict):
+        raise Down("no product")
+    cur = CURRENCY.get(country) or CURRENCY[""]
+    facts = _product_facts(prod)
+    pid = str(prod.get("id") or "")
+    variants = []
+    for v in prod.get("variants") or []:
+        if not isinstance(v, dict):
+            continue
+        vf = _product_facts(prod, v)                      # the variant's own disclosures become its warning
+        o = _variant_offer(prod, v, cur, vf, now)
+        if o:
+            variants.append(o)
+            facts["warnings"] = facts["warnings"] or vf["warnings"]
+    sel = [{"name": _text(s.get("name"), 40), "label": _text(s.get("label"), 40)}
+           for s in prod.get("selected") or [] if isinstance(s, dict) and s.get("name") and s.get("label")]
+    return {"product_id": pid if PRODUCT_ID.match(pid) else "", "title": _text(prod.get("title"), 120), **facts,
+            "selected": sel, "variants": variants}
 
 
 def _delivery(fulfillment: Any, currency: str) -> Tuple[Optional[int], str]:
@@ -452,6 +639,25 @@ class Shopify:
         data = self._call("lookup_catalog", {"catalog": {
             "ids": list(variant_ids), "context": {"address_country": country, "currency": cur}}})
         return {o["variant_id"]: o for o in offers_from(data, country, self.clock())}
+
+    def get_product(self, product_id: str, country: str, selected: Optional[List[Dict[str, str]]] = None,
+                    preferences: Optional[List[str]] = None) -> Dict[str, Any]:
+        """One product looked at closely (:func:`product_from`), for the variant a person chose. Down when the answer is
+        about another product."""
+        country = country or "GB"
+        cur = CURRENCY.get(country) or CURRENCY[""]
+        if not PRODUCT_ID.match(str(product_id or "")):
+            raise Down("bad product id")
+        cat: Dict[str, Any] = {"id": product_id, "context": {"address_country": country, "currency": cur}}
+        if selected:
+            cat["selected"] = [{"name": s["name"], "label": s["label"]} for s in selected]
+        if preferences:
+            cat["preferences"] = list(preferences)
+        data = self._call("get_product", {"catalog": cat})
+        got = data.get("product") if isinstance(data, dict) else None
+        if not isinstance(got, dict) or got.get("id") != product_id:
+            raise Down("another product")
+        return product_from(data, country, self.clock())
 
     def checkout(self, shop_domain: str, variant_gid: str, country: str, seller_url: str = "") -> str:
         """``create_checkout`` for one of the variant (anonymous Shop MCP only); the ``continue_url`` once it passes

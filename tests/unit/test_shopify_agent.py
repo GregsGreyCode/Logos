@@ -353,3 +353,141 @@ def test_https_only_by_default():
     assert not s.local
     with pytest.raises(sa.Down):
         s._send("http://mcp.shop.com/", {}, {})
+
+
+# ── looking closer (12 Dec) ───────────────────────────────────────────────────────
+import struct
+
+CDN = "https://cdn.shopify.com/s/files/1/x.webp"
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("<p>a</p><p>b</p>", "a\n\nb"),
+    ("x<script>alert(1)</script>y<style>p{}</style>z", "xyz"),
+    ("Tea &amp; coffee", "Tea & coffee"),
+    ("a‮b​c\x00d\x07e", "abcde"),
+    ("<ul><li>One</li><li>Two</li></ul>", "• One\n• Two"),
+    ("a<br>b<br/>c", "a\nb\nc"),
+    ("&lt;img src=x&gt;", "<img src=x>"),
+    ("a   b\n\n\n\n\nc", "a b\n\nc"),
+])
+def test_clean_text(raw, want):
+    assert sa.clean_text(raw, 1500) == want
+
+
+def test_clean_text_caps_at_a_word():
+    assert sa.clean_text("alpha beta gamma delta", 12) == "alpha beta…"
+    assert sa.clean_text("alpha beta", 10) == "alpha beta"
+
+
+@pytest.mark.parametrize("url, ok", [
+    (CDN, True), ("https://cdn.shopify.com/a.jpg?v=1", True), ("http://cdn.shopify.com/a.jpg", False),
+    ("https://cdn.shopify.com:8443/a.jpg", False), ("https://cdn.shopify.com.example.org/a.jpg", False),
+    ("https://user@cdn.shopify.com/a.jpg", False), ("https://cdn.shopify.com/a.svg", False),
+    ("https://example.org/a.jpg", False), ("", False)])
+def test_media_ok(url, ok):
+    assert sa.media_ok(url) is ok
+
+
+def test_with_width_replaces():
+    assert sa.with_width("https://cdn.shopify.com/a.jpg?v=1&width=2000", 480) == "https://cdn.shopify.com/a.jpg?v=1&width=480"
+    assert sa.with_width("https://cdn.shopify.com/a.jpg", 160) == "https://cdn.shopify.com/a.jpg?width=160"
+
+
+def png(w, h):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h) + b"\x08\x06\x00\x00\x00" + b"\0" * 8
+
+
+def jpeg(w, h):
+    return b"\xff\xd8\xff\xe0" + struct.pack(">H", 16) + b"JFIF\0" + b"\x01\x01\0\0\x01\0\x01\0\0" + \
+        b"\xff\xc0" + struct.pack(">HBHH", 11, 8, h, w) + b"\x03\x01\x11\0" + b"\0" * 4
+
+
+def webp(kind, w, h):
+    if kind == "VP8 ":
+        body = b"\0\0\0" + b"\x9d\x01\x2a" + struct.pack("<HH", w, h)
+    elif kind == "VP8L":
+        body = b"\x2f" + struct.pack("<I", (w - 1) | ((h - 1) << 14))
+    else:
+        body = b"\0\0\0\0" + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little")
+    return b"RIFF" + struct.pack("<I", 4 + 8 + len(body)) + b"WEBP" + kind.encode() + struct.pack("<I", len(body)) + body
+
+
+def test_image_kind_reads_the_bytes():
+    assert sa.image_kind(png(30, 20)) == ("image/png", 30, 20)
+    assert sa.image_kind(jpeg(64, 48)) == ("image/jpeg", 64, 48)
+    for k in ("VP8 ", "VP8L", "VP8X"):
+        assert sa.image_kind(webp(k, 100, 50)) == ("image/webp", 100, 50)
+
+
+@pytest.mark.parametrize("data", [b"GIF89a" + b"\0" * 30, b"<svg xmlns='x'></svg>", b"<html></html>", png(0, 5), png(5000, 5),
+                                  jpeg(10, 5000), webp("VP8X", 4097, 3), b"", b"\xff\xd8\xff"])
+def test_image_kind_refuses(data):
+    assert sa.image_kind(data) is None
+
+
+HTML = "<p>A kettle.</p><script>x()</script><p>Fast &amp; quiet.</p>"
+
+
+def live_product(**more):
+    p = {"id": "gid://shopify/p/abc123", "title": "Example Kettle", "description": {"plain": HTML},
+         "rating": {"value": 4.83, "scale_min": 1, "scale_max": 5, "count": 40},
+         "media": [{"type": "image", "url": CDN, "alt_text": "Front", "width": 10, "height": 10},
+                   {"type": "image", "url": "https://cdn.shopify.com/s/files/1/y.webp", "alt_text": "Side"},
+                   {"type": "image", "url": "https://example.org/z.webp", "alt_text": "Elsewhere"},
+                   {"type": "image", "url": CDN, "alt_text": "Dup"}],
+         "options": [{"name": "Color", "values": [{"label": "Cream"}, {"label": "Matte Black"}]}],
+         "metadata": {"top_features": ["Boils fast", "Quiet"]},
+         "messages": [{"content": "Ships in 3 days"}],
+         "variants": [variant(list_price={"amount": 2999, "currency": "GBP"}, seller_product_id="sp1",
+                              availability={"available": True, "running_low": True},
+                              options=[{"name": "Color", "label": "Cream"}],
+                              media=[{"url": "https://cdn.shopify.com/s/files/1/y.webp"}])]}
+    p.update(more)
+    return p
+
+
+def test_offers_from_a_live_shaped_product():
+    o = sa.offers_from({"products": [live_product()]}, "GB")[0]
+    assert o["product_id"] == "gid://shopify/p/abc123" and o["seller_product_id"] == "sp1"
+    assert o["description"] == "A kettle.\n\nFast & quiet." and o["features"] == ["Boils fast", "Quiet"]
+    assert [m["alt"] for m in o["media"]] == ["Front", "Side"] and o["image"] == 1
+    assert o["rating"] == {"value": 4.8, "count": 40, "scale_max": 5}
+    assert o["options"] == [{"name": "Color", "values": [{"label": "Cream", "available": True},
+                                                         {"label": "Matte Black", "available": True}]}]
+    assert o["list_minor"] == 2999 and o["running_low"] is True and o["options_sel"] == [{"name": "Color", "label": "Cream"}]
+    assert o["warnings"] == ["Ships in 3 days"] and o["warning"] == "Ships in 3 days"
+
+
+def test_a_list_price_must_be_higher_and_the_product_id_a_product_gid():
+    p = live_product(id="p1")
+    p["variants"][0]["list_price"] = {"amount": 2000, "currency": "GBP"}
+    o = sa.offers_from({"products": [p]}, "GB")[0]
+    assert o["list_minor"] is None and o["product_id"] == ""
+
+
+def test_get_product_request_shape_anonymous_and_keyed(fake):
+    answer = {"product": live_product()}
+    fake.tool("get_product", answer)
+    fake.keyed("get_product", answer)
+    sel = [{"name": "Color", "label": "Cream"}]
+    got = shop(fake).get_product("gid://shopify/p/abc123", "GB", sel, ["Color"])
+    arg = fake.calls[0]["body"]["params"]["arguments"]["catalog"]
+    assert arg == {"id": "gid://shopify/p/abc123", "selected": sel, "preferences": ["Color"],
+                   "context": {"address_country": "GB", "currency": "GBP"}}
+    assert got["product_id"] == "gid://shopify/p/abc123" and len(got["variants"]) == 1 and got["media"]
+    fake.token()
+    shop(fake, key=KEY).get_product("gid://shopify/p/abc123", "GB")
+    c = fake.calls[-1]
+    assert c["path"] == "/cat/mcp" and c["headers"]["Authorization"] == "Bearer tok1"
+    args = c["body"]["params"]["arguments"]
+    assert args["meta"]["ucp-agent"]["profile"] == KEY["profile"] and args["catalog"]["id"] == "gid://shopify/p/abc123"
+    assert "selected" not in args["catalog"]
+
+
+def test_get_product_of_another_product_is_down(fake):
+    fake.tool("get_product", {"product": live_product(id="gid://shopify/p/other")})
+    with pytest.raises(sa.Down):
+        shop(fake).get_product("gid://shopify/p/abc123", "GB")
+    with pytest.raises(sa.Down):
+        shop(fake).get_product("not-a-gid", "GB")

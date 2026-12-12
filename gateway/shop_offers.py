@@ -19,11 +19,12 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 KEEP_DAYS = 30
 FILE = "shopping.db"
 COLUMNS = ("id", "agent", "made_at", "title", "variant_title", "variant_id", "shop_name", "shop_domain", "price_minor",
-           "currency", "delivery_minor", "delivery_by", "link_kind", "shown_at", "opened_at", "opened_by")
+           "currency", "delivery_minor", "delivery_by", "link_kind", "shown_at", "opened_at", "opened_by",
+           "opened_variant", "opened_kind")
 SCHEMA = """create table if not exists offers (
   id text primary key, agent text, made_at real, title text, variant_title text, variant_id text, shop_name text,
   shop_domain text, price_minor integer, currency text, delivery_minor integer, delivery_by text, link_kind text,
-  shown_at real, opened_at real, opened_by text)"""
+  shown_at real, opened_at real, opened_by text, opened_variant text, opened_kind text)"""
 
 #: Later skills add a function here: (offer row, username) -> a sentence that holds the Buy button back, or None.
 CHECKS: List[Callable[[Dict[str, Any], str], Optional[str]]] = []
@@ -42,6 +43,10 @@ class Offers:
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with self._db() as db:
                 db.execute(SCHEMA)
+                have = {r["name"] for r in db.execute("pragma table_info(offers)")}
+                for col in ("opened_variant", "opened_kind"):       # added 12 Dec: which variant, and checkout or the shop's page
+                    if col not in have:
+                        db.execute(f"alter table offers add column {col} text")
             self.path.chmod(0o600)
         finally:
             os.umask(old)
@@ -75,9 +80,11 @@ class Offers:
             r = db.execute("select * from offers where id = ?", (oid,)).fetchone()
         return dict(r) if r else None
 
-    def opened(self, oid: str, username: str) -> None:
+    def opened(self, oid: str, username: str, variant: str = "", kind: str = "checkout") -> None:
+        """The person opened the shop (``kind``: "checkout" or "page"), for ``variant`` (its number, "" = the card's own)."""
         with self._db() as db:
-            db.execute("update offers set opened_at = ?, opened_by = ? where id = ?", (self.clock(), username, oid))
+            db.execute("update offers set opened_at = ?, opened_by = ?, opened_variant = ?, opened_kind = ? where id = ?",
+                       (self.clock(), username, str(variant or "")[:20], str(kind or "checkout")[:10], oid))
 
     def prune(self) -> int:
         with self._db() as db:
