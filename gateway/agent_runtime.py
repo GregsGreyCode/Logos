@@ -27,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -826,8 +827,21 @@ class AgentRuntime:
                 print(f"model not loaded: {hold}")
                 return
             window = lm.load_window(model)
-            if lm.ensure(self.runner.http, lm.server(model), model["default"], window):
-                print(f"loaded {model['default']} in LM Studio (context {window})")
+            base = lm.server(model)
+            if lm.ensure(self.runner.http, base, model["default"], window):
+                where = "on llama-swap" if lm.kind(self.runner.http, base) == lm.LLAMA_SWAP else "in LM Studio"
+                print(f"loaded {model['default']} {where} (context {window})")
+        except urllib.error.HTTPError as e:
+            # A server that answered "not found": plain llama.cpp has no list to load from (a note, not a warning);
+            # llama-swap has no model by that id (docs/llama-swap.md: model.default is the id it serves).
+            if e.code == 404 and lm.kind(self.runner.http, lm.server(model)) == lm.LLAMA_SWAP:
+                print(f"warning: llama-swap serves no model called {model['default']!r}: set model.default to one of "
+                      f"the ids in its /v1/models (docs/llama-swap.md)", file=sys.stderr)
+            elif e.code == 404:
+                print(f"model: the server at {lm.server(model)} is not LM Studio or llama-swap, so nothing is "
+                      f"loaded from here; it serves the model it was started with")
+            else:
+                print(f"warning: could not check or load the model: {e}", file=sys.stderr)
         except Exception as e:
             print(f"warning: could not check or load the model in LM Studio: {e}", file=sys.stderr)
 

@@ -67,6 +67,34 @@ Once the PC is linked to Logos, its `config.yaml` is written from Logos and nobo
 
 ## In Logos
 
+### What to put in each agent's `.local.yaml`
+
+The agent definitions are written for the reference set-up. On a new install, give each agent the
+address of your model server and the id it serves, in the untracked `agents/<name>.local.yaml`
+(one for each agent you start, for example `household`):
+
+```yaml
+model:
+  provider: lmstudio                    # keep this: it is Logos's name for any local model server
+  base_url: http://192.0.2.10:8080/v1   # llama-swap's address, with /v1
+  default: qwen/qwen3.6-35b-a3b         # exactly an id the server lists at GET /v1/models
+```
+
+- `provider` stays `lmstudio` whatever the server is: LM Studio, llama-swap or plain llama.cpp. It
+  means "the local model server" (the brain stays local); there is no other value for it.
+- `default` must be exactly the id the server lists at `http://<server>/v1/models`. On llama-swap
+  that is the key under `models:` in its `config.yaml`. If they differ, `up` warns "llama-swap
+  serves no model called ..." and every reply fails.
+- **Plain llama.cpp** (`llama-server` on its own, without llama-swap) works too: `base_url` is
+  `http://<host>:<its --port>/v1`, and `default` is the id it lists (start it with `--alias` to choose
+  one, for example `--alias local-model`). Logos cannot load or swap anything there, so `up` prints a
+  one-line note and goes on. It cannot read the window either, so set `context_length` yourself: the
+  `-c` it was started with, less about 16,384 tokens for the reply.
+- The agents need a window of at least 64k tokens (65,536): an agent's first turn is about 35,000
+  tokens before anyone has said anything. See "What you need" in the README.
+
+### How Logos uses it
+
 - Each agent's `model.base_url` (in `agents/<name>.local.yaml`) is `http://<model PC>:8080/v1`.
 - `gateway/local_models.py` tells the two servers apart (llama-swap answers `/running`) and
   gives llama-swap's list in LM Studio's shapes, so the Models page, the model picker and the
@@ -94,7 +122,7 @@ Once the PC is linked to Logos, its `config.yaml` is written from Logos and nobo
   definition's `context_length` is used. A size picked in Agents › Settings, or
   `model.context_auto: false` in the definition, keeps that number instead.
 - After changing the slots in config.yaml: "Restart the model", then, with the agents idle, start each
-  agent again so it takes the new context: `for a in greg bere household; do scripts/logos-agent up $a; done`
+  agent again so it takes the new context: `scripts/logos-agent up <name>` for each agent
   (or the next deploy that recreates them). The Models page shows each agent's context, and "runs
   with … until restarted" while one still has the old number.
 - Back to LM Studio: put port 1234 back in the agents' `base_url` and run `scripts/logos-deploy`.

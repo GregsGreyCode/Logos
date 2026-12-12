@@ -491,6 +491,35 @@ class TestEnsureModel:
         rt(repo, runner).ensure_model(self.MODEL)
         assert "warning: could not check or load the model" in capsys.readouterr().err
 
+    @staticmethod
+    def _not_found(url, **k):
+        import urllib.error
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    def test_plain_llama_cpp_is_a_one_line_note(self, repo, capsys):
+        # No /running and no /api/v0 (llama-server on its own, clean install 12 Dec): nothing to load, no warning.
+        art._sibling("local_models")._kinds.clear()
+        runner = FakeRunner()
+        runner.http = self._not_found
+        rt(repo, runner).ensure_model({**self.MODEL, "base_url": "http://192.0.2.40:8081/v1"})
+        out = capsys.readouterr()
+        assert out.err == ""
+        assert "is not LM Studio or llama-swap, so nothing is loaded" in out.out
+
+    def test_llama_swap_without_the_model_names_the_fix(self, repo, capsys):
+        art._sibling("local_models")._kinds.clear()
+        runner = FakeRunner()
+
+        def http(url, **k):
+            if url.endswith("/running"):
+                return b'{"running": []}'
+            if url.endswith("/v1/models"):
+                return b'{"data": [{"id": "served-model"}]}'
+            return self._not_found(url)
+        runner.http = http
+        rt(repo, runner).ensure_model({**self.MODEL, "base_url": "http://192.0.2.41:8080/v1"})
+        assert "llama-swap serves no model called 'some/model'" in capsys.readouterr().err
+
 
 # ── create / delete / up ─────────────────────────────────────────────────────
 
