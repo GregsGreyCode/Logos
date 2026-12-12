@@ -23,6 +23,15 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+if __name__ == "__main__" and sys.prefix == sys.base_prefix:
+    # Started with a Python outside any venv (12 Dec: "ModuleNotFoundError: gateway" without `. venv/bin/activate`):
+    # run again with the repository's venv (README, Install step 4) when there is one.
+    for _venv in ("venv", ".venv"):
+        if (REPO / _venv / "bin" / "python").exists():
+            import os as _os
+            _os.execv(str(REPO / _venv / "bin" / "python"), [str(REPO / _venv / "bin" / "python"), __file__, *sys.argv[1:]])
+if str(REPO) not in sys.path:      # gateway modules import their neighbours as gateway.<name>
+    sys.path.insert(0, str(REPO))
 
 
 def load(name, file):
