@@ -634,15 +634,23 @@ Code: `gateway/model_pc.py` (also `status`, `set_notify`), `gateway/model_fit.py
 the tests; the Linux watcher and set-up script are: `tests/unit/test_linux_watcher.py`,
 `tests/unit/test_linux_setup.py`).
 
-## What brings the watcher back (watcher 10, linux.4)
+## What brings the watcher back (watcher 10 and 11, linux.4)
 
-- **Windows:** the task "Logos GPU watch" runs at log-on and every 5 minutes, with no time limit, one copy at a time
-  (`-MultipleInstances IgnoreNew`) and restarts 3 times a minute apart. A copy that finds the watcher alive stops
-  without a log line. A task made by `schtasks /Create` (before watcher 10) stopped after 72 hours and ran only at
+- **Windows:** the task "Logos GPU watch" runs at log-on and every 5 minutes, with no time limit, copies allowed
+  side by side (`-MultipleInstances Parallel`; the lock keeps it to one watcher) and restarts 3 times a minute apart.
+  A copy that finds the watcher alive stops without a log line. A task made by `schtasks /Create` (before watcher 10) stopped after 72 hours and ran only at
   log-on; the watcher repairs it at start ("task repaired: runs every 5 minutes, no time limit"), or the set-up line
   does when run again.
 - An error in one pass of the loop is logged ("pass failed: message (line n)", the same message at most once a
   minute) and the loop goes on; an error that still ends the script logs "watcher stopping: ...". A process killed
   from outside cannot log anything: then the 5-minute task starts it again.
+- **Watcher 11 (12 Dec).** The repair of the task is honest: `Register-ScheduledTask` runs with `-ErrorAction Stop`,
+  so a task made from an administrator PowerShell (which the watcher, at limited level, cannot change) logs
+  "task not repaired: ..." instead of a false "task repaired", and the reason goes to Logos as `task_error` (cut to
+  300 characters). The Models PC card then says to run the set-up line again in a PowerShell that is not
+  administrator. A task that does not allow parallel copies is repaired too. Every pass writes the time to
+  `watch-alive.txt`; a copy that finds the lock held for 15 seconds and that file older than 3 minutes ends the stuck
+  watcher ("replaced a stuck watcher (last pass at HH:mm:ss)") and takes over; a missing file counts as alive. WMI
+  calls stop after 15 seconds, and a pass over 30 seconds logs "slow pass: n s, longest in <step>" (once a minute).
 - **Linux:** the service has `Restart=always`, and one failed pass is logged and skipped.
 - The log is `C:\llama\gpu-watch.log` (Linux: the watcher's own log in its directory).

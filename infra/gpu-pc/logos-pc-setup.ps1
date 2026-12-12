@@ -62,7 +62,7 @@ function Move-Up($exe) {
 function Get-Build {
     # Which llama.cpp build suits this PC: CUDA 13 for an NVIDIA card with driver 580 or newer, CUDA 12 for an
     # older driver, Vulkan for any other card.
-    $cards = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    $cards = @(Get-CimInstance Win32_VideoController -OperationTimeoutSec 15 -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
     if (-not ($cards -match 'NVIDIA')) { return 'vulkan' }
     $major = 0
     try {
@@ -87,7 +87,7 @@ New-Item -ItemType Directory -Path $Dir -Force | Out-Null
 # Also a watcher running outside the task, or one in the middle of restarting itself after an update (the
 # watcher keeps itself current since version 4): only one watcher runs at a time, so one left here would
 # keep the new one from starting.
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+Get-CimInstance Win32_Process -OperationTimeoutSec 15 -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and
                    ($_.CommandLine.Contains('logos-gpu-watch.ps1') -or $_.CommandLine.Contains('logos-gpu-restart.ps1')) } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -131,8 +131,8 @@ Set-Content (Join-Path $Dir 'logos-link.json') (@{ url = $Url; token = $Token } 
 $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watch`""
 $trg = @((New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)))
 $pri = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-$set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
-Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Principal $pri -Settings $set -Force | Out-Null
+$set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
+Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Principal $pri -Settings $set -Force -ErrorAction Stop | Out-Null
 # END task definition
 & schtasks /Run /TN $Task | Out-Null
 Say 'The watcher is running, starts when you sign in and is started again every 5 minutes if it is not running.'
@@ -177,9 +177,9 @@ try {
     if ($st -and $st.pc) { $has = & $clean $st.pc }
     else {
         try {
-            $names = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { [string]$_.Name } |
+            $names = @(Get-CimInstance Win32_VideoController -OperationTimeoutSec 15 -ErrorAction Stop | ForEach-Object { [string]$_.Name } |
                 Where-Object { $_ -and $_ -notmatch 'Basic Display|Basic Render|Remote Display|Virtual|Mirror|Indirect' })
-            $ram = [long](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory
+            $ram = [long](Get-CimInstance Win32_ComputerSystem -OperationTimeoutSec 15 -ErrorAction Stop).TotalPhysicalMemory
             $cardText = if ($names.Count) { $names -join ', ' } else { 'no graphics card' }
             $has = "$cardText, $([Math]::Round($ram / 1GB)) GB of memory (from Windows; Logos has not said yet)"
         } catch { $has = 'not known yet: the Logos page shows it' }

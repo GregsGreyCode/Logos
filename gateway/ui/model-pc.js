@@ -520,6 +520,7 @@ function gamesPart(v, repaint) {
     form, msg,
     h('div', { class: 'pc-notice' }, h('span', {}, 'Show a notice on the PC'), sw),
     v.notice_error ? h('p', { class: 'when pc-notice-error' }, `The PC could not show its last notice: ${v.notice_error}.`) : null,
+    v.task_error ? h('p', { class: 'when pc-notice-error', title: v.task_error }, "The PC's watcher cannot fix its own task: run the setup line again in a PowerShell that is not administrator.") : null,
     running);
 }
 

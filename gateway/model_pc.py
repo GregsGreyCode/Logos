@@ -710,6 +710,8 @@ def _report(body: Mapping[str, Any]) -> Dict[str, Any]:
             "update_error": str(body.get("update_error") or "")[:300],
             # Why the PC could not show a notice (watcher 9 / linux.3), shown on the page.
             "notice_error": _CTRL.sub("", str(body.get("notice_error") or ""))[:160],
+            # Why the watcher could not repair its own scheduled task (watcher 11), shown on the page.
+            "task_error": _CTRL.sub("", str(body.get("task_error") or ""))[:300],
             # A Linux watcher: the folder its downloads go to (checked; '' from a Windows one, whose folder is fixed).
             "models_dir": _linux_dir(body.get("models_dir")),
             # The llama.cpp build the PC runs, when its watcher says (the testing ground keeps it with each night).
@@ -945,6 +947,7 @@ def view(path: Optional[Path] = None, now: Optional[float] = None, need: Optiona
             "watcher_served": served, "watcher_state": _watcher_state(seen, served, heard, now),
             "watcher_error": seen.get("update_error") or "",
             "notify": conf.get("notify") is not False, "notice_error": seen.get("notice_error") or "",
+            "task_error": seen.get("task_error") or "",
             "downloads": [_download_view(d, {x["file"]: x for x in seen.get("downloads") or []}, str(seen.get("paused_for") or ""),
                                          catalogue(conf))
                           for d in conf.get("downloads") or [] if d in catalogue(conf)],

@@ -27,8 +27,16 @@
 # Staying alive (version 10): every pass of the main loop is wrapped, so an error in one pass is logged ("pass failed:
 # message, line", the same message at most once a minute) and the watcher goes on. The scheduled task also runs every
 # 5 minutes with no time limit, so Windows brings the watcher back if it ever ends; a second copy that finds the first
-# one alive stops without a word in the log (it would be 288 lines a day). The watcher repairs its own task at start
+# one alive stops without a word in the log (it would be 288 lines a day; since version 11 only a stuck one is replaced). The watcher repairs its own task at start
 # when it lacks that (a line "task repaired" in the log). Ended from outside (killed, power cut) nothing can be logged.
+# Honest and not stuck (version 11): the repair of the task is only reported when it worked (a task made as
+# administrator cannot be changed by the watcher, and Windows says so with an error that used to go unseen: the log
+# said "task repaired" and nothing changed). It is also checked that the task may run beside itself
+# (MultipleInstances Parallel), so a copy is started every 5 minutes even while one is stuck. When it cannot be
+# repaired the reason goes to Logos (task_error) and shows on the Models page. Every pass writes the time to
+# watch-alive.txt; a copy that finds the mutex held and that file older than 3 minutes ends the stuck watcher
+# and takes its place ("replaced a stuck watcher"). Every WMI call has a 15 second limit, and a pass that took
+# over 30 seconds is logged with the step that took longest ("slow pass").
 # Logos handles a gap by itself: messages wait and are answered when the model is back
 # (docs/model-downtime.md).
 #
@@ -58,7 +66,7 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '10'                           # told to Logos, so the Models page can say the script is old
+$Version  = '11'                           # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -170,7 +178,7 @@ function Get-GraphicsCards {
             }
         } catch { }
         try {
-            Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object {
+            Get-CimInstance Win32_VideoController -OperationTimeoutSec 15 -ErrorAction Stop | ForEach-Object {
                 $name = [string]$_.Name
                 # Not a card: Windows' stand-in driver, remote desktop and virtual screens.
                 if ($name -and $name -notmatch 'Basic Display|Basic Render|Remote Display|Virtual|Mirror|Indirect') {
@@ -186,7 +194,7 @@ function Get-GraphicsCards {
 
 function Get-Hardware {
     $out = @{ gpus = @(Get-GraphicsCards) }
-    try { $out.memory = [long](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { }
+    try { $out.memory = [long](Get-CimInstance Win32_ComputerSystem -OperationTimeoutSec 15 -ErrorAction Stop).TotalPhysicalMemory } catch { }
     try { $out.disk_free = [long](Get-Item $Dir).PSDrive.Free } catch { }
     try { $out.threads = [int][Environment]::ProcessorCount } catch { }
     return $out
@@ -334,7 +342,7 @@ $script:PausedFor = ''                              # the game downloads wait fo
 # $ModelsDir is stopped. Its .part file stays, so the download goes on from there afterwards (curl -C -).
 function Stop-Downloads($why) {
     $stopped = 0
-    Get-CimInstance Win32_Process -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+    Get-CimInstance Win32_Process -OperationTimeoutSec 15 -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
         $line = [string]$_.CommandLine
         if ($line.Contains($ModelsDir)) {
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
@@ -369,7 +377,7 @@ function Sync-Downloads($wanted, $pausedFor) {
         New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null
         $got = 0
         if (Test-Path $part) { $got = (Get-Item $part).Length }
-        $busy = @(Get-CimInstance Win32_Process -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue |
+        $busy = @(Get-CimInstance Win32_Process -OperationTimeoutSec 15 -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue |
                   Where-Object { $_.CommandLine -and $_.CommandLine.Contains($part) }).Count -gt 0
         $state = 'downloading'
         if ($pausedFor) { $state = 'paused' }                    # a curl stopped a moment ago may still be ending
@@ -396,7 +404,7 @@ function Sync-Downloads($wanted, $pausedFor) {
     }
     # A download Logos no longer asks for is stopped; what it fetched stays, so asking again goes on from there.
     # (A paused one is still asked for: its .part is in $keep, so it is not counted here; Stop-Downloads stopped it.)
-    Get-CimInstance Win32_Process -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+    Get-CimInstance Win32_Process -OperationTimeoutSec 15 -Filter "Name='curl.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
         $line = [string]$_.CommandLine
         if ($line.Contains($ModelsDir) -and -not ($keep | Where-Object { $line.Contains($_) })) {
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
@@ -413,22 +421,26 @@ $script:TaskNote = ''
 
 # At start the watcher looks at its own task and makes it right when it is not: it must also run every 5 minutes (so
 # Windows brings the watcher back when it ended) and have no time limit (the default of schtasks /Create is 72 hours,
-# after which Windows ends the task). The task is this user's, at limited run level, so no administrator is needed.
+# after which Windows ends the task). The task is this user's, at limited run level, so no administrator is needed. Register-ScheduledTask fails
+# with an error that does not stop the script unless -ErrorAction Stop says so (a task made as administrator cannot be
+# changed from here): without it the log said "task repaired" and nothing had changed.
 # The lines between BEGIN and END are the same in logos-pc-setup.ps1 (a unit test holds them equal): change both.
 function Repair-Task {
+    $script:TaskNote = ''
     $watch = $PSCommandPath
     $t = Get-ScheduledTask -TaskName $Task -ErrorAction Stop
     $every = @($t.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval -eq 'PT5M' }).Count -gt 0
     $limit = [string]$t.Settings.ExecutionTimeLimit
-    if ($every -and ($limit -eq 'PT0S' -or $limit -eq '')) { return }
+    $parallel = ([string]$t.Settings.MultipleInstances -eq 'Parallel')     # else Windows starts no copy while one runs
+    if ($every -and $parallel -and ($limit -eq 'PT0S' -or $limit -eq '')) { return }
     # BEGIN task definition
     $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watch`""
     $trg = @((New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)))
     $pri = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-    $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
-    Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Principal $pri -Settings $set -Force | Out-Null
+    $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
+    Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Principal $pri -Settings $set -Force -ErrorAction Stop | Out-Null
     # END task definition
-    Say 'task repaired: runs every 5 minutes, no time limit'
+    Say 'task repaired: runs every 5 minutes, no time limit, copies may run side by side'
 }
 
 # Anything that ends the script (a terminating error outside the loop's own try) is logged first.
@@ -442,10 +454,11 @@ $UpdateFile  = Join-Path $Dir 'logos-update.json'   # the last try: {"at": <seco
 $RestartFile = Join-Path $Dir 'logos-gpu-restart.ps1'
 $script:Served = $null; $script:LogosUrl = ''; $script:UpdateError = ''; $script:UpdateTried = [datetime]::MinValue
 
-# The restart, as its own small script: a watcher cannot start its own task again (schtasks /Run does nothing
-# while the task runs, and schtasks /End would stop the one asking). It is started outside the task, waits
-# for this watcher to stop, and then starts the task. It never runs beside a watcher for long: the new
-# watcher takes the mutex, and this script only ever starts one when nobody holds it.
+# The restart, as its own small script: a watcher cannot start its own task again (schtasks /End would stop the one
+# asking, and schtasks /Run, with the task set to run copies side by side since version 11, would start a copy
+# that waits for the mutex while this one still runs). It is started outside the task, waits for this watcher to
+# stop, and then starts the task. Whatever the task does, one watcher results: a copy only runs on once it holds
+# the mutex, and this script only ever starts one when nobody holds it.
 $RestartScript = @'
 # logos-gpu-restart.ps1: written and started by logos-gpu-watch.ps1 after it replaced itself with a newer
 # version. Waits for that watcher to stop, then starts the scheduled task again. Not run by hand.
@@ -470,16 +483,16 @@ for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
 }
 if (-not $gone) { Say 'the old watcher did not stop by itself: ending the task'; & schtasks /End /TN $Task 2>$null | Out-Null }
-Start-Sleep -Seconds 3                              # Task Scheduler notices that the task ended
+Start-Sleep -Seconds 3                              # Task Scheduler notices that the task ended (with Parallel it would not matter)
 & schtasks /Run /TN $Task 2>$null | Out-Null
 if (Test-Watcher 30) { Say 'the new watcher is running'; exit }
-& schtasks /End /TN $Task 2>$null | Out-Null        # Task Scheduler still thought it was running
+& schtasks /End /TN $Task 2>$null | Out-Null        # Task Scheduler still thought it was running (ends every copy of the task)
 Start-Sleep -Seconds 3
 & schtasks /Run /TN $Task 2>$null | Out-Null
 if (Test-Watcher 30) { Say 'the new watcher is running (the task was ended first)'; exit }
 # Last resort, so the PC is never left without a watcher: outside the task, and only when none is to be found
 # by its command line either. The setup line stops this one too.
-$there = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+$there = @(Get-CimInstance Win32_Process -OperationTimeoutSec 15 -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
            Where-Object { $_.CommandLine -and $_.CommandLine.Contains('logos-gpu-watch.ps1') }).Count -gt 0
 if ($there) { Say 'a watcher is running'; exit }
 Start-Process (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -WorkingDirectory $PSScriptRoot `
@@ -501,7 +514,7 @@ function Start-Restart {                            # the restart script, starte
         # Through WMI the new process is not a child of this one, nor in the task's job: ending the task leaves it.
         $line = "`"$exe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RestartFile`" -WatcherPid $PID"
         $hidden = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 } -ErrorAction Stop
-        $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction Stop `
+        $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -OperationTimeoutSec 15 -ErrorAction Stop `
             -Arguments @{ CommandLine = $line; CurrentDirectory = $Dir; ProcessStartupInformation = [CimInstance]$hidden }
         if ($made.ReturnValue -eq 0) { return }
         Say "the restart could not be started through WMI (answer $($made.ReturnValue)): started from here instead"
@@ -591,7 +604,7 @@ function Sync-Logos($gameName) {
                running = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
                files = @(Find-Files); downloads = @($script:Downloads); error = [string]$script:SyncError
                update_error = [string]$script:UpdateError; paused_for = [string]$script:PausedFor
-               notice_error = [string]$script:NoticeError }
+               notice_error = [string]$script:NoticeError; task_error = [string]$script:TaskNote }
     # What runs now (names only), every 5 minutes or on the call after Logos asked (Look now).
     if ($script:LookNext -or ((Get-Date) - $script:LookedAt).TotalSeconds -ge 300) {
         $fields.running_now = @(Get-RunningNow); $fields.running_games = @(Get-RunningGames)
@@ -653,6 +666,50 @@ function Sync-Logos($gameName) {
     return $changed
 }
 
+# ── a stuck watcher (version 11) ─────────────────────────────────────────────────────────────
+# Every pass writes the time to this file. A watcher that froze (it holds the mutex but does nothing) is told by
+# a copy the task starts: the file is older than $StuckAfter seconds. A missing or unreadable file proves nothing
+# (the first start after version 10, which wrote none), so then the holder is left alone.
+$AliveFile  = Join-Path $Dir 'watch-alive.txt'
+$StuckAfter = 180
+$script:Step = ''; $script:StepAt = Get-Date; $script:LongStep = ''; $script:LongTook = 0.0; $script:SlowAt = [datetime]::MinValue
+
+function Write-Alive {                              # cheap, and never in the way
+    try { [IO.File]::WriteAllText($AliveFile, [string][DateTime]::UtcNow.Ticks) } catch { }
+}
+
+function Get-LastPass {                             # UTC time of the last pass written, or $null when not known
+    try {
+        if (-not (Test-Path -LiteralPath $AliveFile)) { return $null }
+        $ticks = [int64]0
+        if (-not [int64]::TryParse(([IO.File]::ReadAllText($AliveFile)).Trim(), [ref]$ticks)) { return $null }
+        if ($ticks -le 0 -or $ticks -gt [DateTime]::MaxValue.Ticks) { return $null }
+        return (New-Object DateTime $ticks, ([DateTimeKind]::Utc))
+    } catch { return $null }
+}
+
+# True when it ended another watcher because its last pass is older than $StuckAfter seconds.
+function Stop-StuckWatcher {
+    $last = Get-LastPass
+    if (-not $last) { return $false }
+    if (([DateTime]::UtcNow - $last).TotalSeconds -lt $StuckAfter) { return $false }
+    $others = @(Get-CimInstance Win32_Process -OperationTimeoutSec 15 -Filter "Name='powershell.exe'" -ErrorAction Stop |
+                Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains('logos-gpu-watch.ps1') })
+    if ($others.Count -eq 0) { return $false }
+    foreach ($o in $others) { Stop-Process -Id $o.ProcessId -Force -ErrorAction SilentlyContinue }
+    Say ("replaced a stuck watcher (last pass at {0:HH:mm:ss})" -f $last.ToLocalTime())
+    return $true
+}
+
+function Set-Step($name) {                          # names the step now running; keeps the longest one of this pass
+    $now = Get-Date
+    if ($script:Step) {
+        $took = ($now - $script:StepAt).TotalSeconds
+        if ($took -gt $script:LongTook) { $script:LongTook = $took; $script:LongStep = $script:Step }
+    }
+    $script:Step = $name; $script:StepAt = $now
+}
+
 $lastGame = [datetime]::MinValue
 $lastGameName = ''
 $off = $false
@@ -666,23 +723,43 @@ try {
     $mine = $false
     try { $mine = $script:Only.WaitOne(15000) }
     catch { if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { $mine = $true } else { throw } }
+    if (-not $mine) {
+        # The holder did not let go in 15 seconds. Alive, it wrote its last pass within 3 minutes: leave it.
+        # Stuck, it is ended, and its mutex (abandoned, so ours at once) is waited for once more.
+        $ended = $false
+        try { $ended = Stop-StuckWatcher } catch { Say "stuck watcher check: $($_.Exception.Message)" }
+        if ($ended) {
+            try { $mine = $script:Only.WaitOne(15000) }
+            catch { if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { $mine = $true } else { throw } }
+        }
+    }
     if (-not $mine) { exit }                  # quiet: the task starts a copy every 5 minutes, and a line each time would fill the log
 } catch {
     # Held by another account on this PC: its watcher is the one running.
     if ($_.Exception.GetBaseException() -is [UnauthorizedAccessException]) { exit }      # held by another account's watcher: quiet too
     Say "could not check for another watcher: $($_.Exception.Message)"
 }
+Write-Alive                                  # at once: a copy that waits for the mutex must not read the time of an earlier run
 Say "watch started (version $Version)"
-try { Repair-Task } catch { Say "task not repaired: $($_.Exception.Message)" }       # never in the watcher's way
+try { Repair-Task } catch {                                                             # never in the watcher's way
+    $why = ([string]$_.Exception.Message) -replace '\s+', ' '
+    Say "task not repaired: $why"
+    $note = "the task cannot be changed by the watcher (made as administrator?): $why"
+    $script:TaskNote = $note.Substring(0, [Math]::Min(300, $note.Length))
+}
 # A normal PowerShell exit is logged. A kill from outside (Stop-Process, End task, power cut) cannot be.
 try { [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -MessageData $Log -Action { Add-Content $Event.MessageData ("{0:yyyy-MM-dd HH:mm:ss}  watcher stopping: PowerShell exited" -f (Get-Date)) }) } catch { }
 $script:FailMsg = ''; $script:FailAt = [datetime]::MinValue
 while ($true) {
   try {
+      $passAt = Get-Date; $script:Step = ''; $script:StepAt = $passAt; $script:LongStep = ''; $script:LongTook = 0.0
+      Write-Alive
+      Set-Step 'find-game'
       $game = Find-Game
       if ($game) { $lastGame = Get-Date; $lastGameName = [string]$game.Name }
       # Downloads wait for the game, and for the same quiet time as the model after it; stopped before Logos is asked,
       # so they stay stopped when Logos cannot be reached too.
+      Set-Step 'downloads'
       if (((Get-Date) - $lastGame).TotalSeconds -lt $QuietFor) {
           if (-not $script:PausedFor) { Say "downloads wait while $lastGameName runs" }
           $script:PausedFor = $lastGameName
@@ -692,7 +769,9 @@ while ($true) {
           $script:PausedFor = ''
       }
       $restart = $false
+      Set-Step 'sync'
       try { $restart = Sync-Logos $(if ($game) { $game.Name } else { '' }) } catch { Say "sync failed: $($_.Exception.Message)" }
+      Set-Step 'model'
       if ($game) {
           if (-not $off) {
               $was = [bool](Get-Process llama-swap -ErrorAction SilentlyContinue)
@@ -712,7 +791,14 @@ while ($true) {
           $off = $false
       }
       if ($script:Balloon -and ((Get-Date) - $script:BalloonAt).TotalSeconds -ge 30) { try { $script:Balloon.Dispose() } catch { }; $script:Balloon = $null }
+      Set-Step 'update'
       try { Update-Watcher } catch { Say "update: $($_.Exception.Message)" }     # ends this process when it updated
+      Set-Step 'end'
+      $took = ((Get-Date) - $passAt).TotalSeconds
+      if ($took -gt 30 -and ((Get-Date) - $script:SlowAt).TotalSeconds -ge 60) {   # at most one line a minute
+          try { Say ("slow pass: {0:N0} s, longest in {1}" -f $took, $script:LongStep) } catch { }
+          $script:SlowAt = Get-Date
+      }
   } catch {
     $msg = "$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
     if ($msg -ne $script:FailMsg -or ((Get-Date) - $script:FailAt).TotalSeconds -ge 60) {   # one fault, one line a minute
