@@ -69,6 +69,10 @@ On its first `up`, the agent gets its own account, `@<name>-agent`. Its login is
 - **Sandbox policy:** the `matrix` rule in `infra/agent-image/policy.yaml` allows encoded slashes in request paths. Matrix secret-storage key IDs need them; without this, cross-signing fails with "Server disconnected".
 - **Reminders and digests:** scheduled messages (reminders, digests, urgent noticeboard alerts) go to the agent's Matrix `home_room` (`delivery()` in `gateway/agent_runtime.py`).
 
+## Your own chat account
+
+The first-run setup page makes the admin's chat account (`@<username>`, same password) when the chat server is already running. If chat was set up after that, open Settings › Chats & devices: **Make chat account** asks for your Logos password, makes the account, connects the browser and sets up encryption. The recovery key is shown once: save it ([matrix-chat.md](matrix-chat.md)).
+
 ## Adding a person
 
 Use People › Add a person ([people.md](people.md)): it makes their chat account with the password they choose and a chat with their own agent. By hand:
