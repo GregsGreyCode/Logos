@@ -32,3 +32,31 @@ def test_waits_for_the_adapter_when_it_loads_later(monkeypatch):
         monkeypatch.delitem(sys.modules, name)
     mod.register(None)
     assert started == ["logos-matrix-flat"]
+
+
+def test_the_home_channel_prompt_is_not_sent_other_notices_are():
+    """12 Dec (a clean install): the household agent's first message in a new chat was hermes' "No home channel is
+    set for Matrix… Type /sethome". Logos sets where scheduled messages go, so that prompt is dropped."""
+    import asyncio
+    mod = load()
+    sent = []
+
+    class Notices:
+        async def _deliver_platform_notice(self, source, content):
+            sent.append(content)
+
+    assert mod.quiet_home_prompt(Notices) and mod.quiet_home_prompt(Notices)      # once is enough; again is a no-op
+    matrix = types.SimpleNamespace(platform=types.SimpleNamespace(value="matrix"))
+    slack = types.SimpleNamespace(platform=types.SimpleNamespace(value="slack"))
+    prompt = ("📬 No home channel is set for Matrix. A home channel is where Hermes delivers cron job results and "
+              "cross-platform messages.\n\nType /sethome to make this chat your home channel, or ignore to skip.")
+    for source, content in ((matrix, prompt), (matrix, "⚠️ Something else"), (slack, prompt)):
+        asyncio.run(Notices()._deliver_platform_notice(source, content))
+    assert sent == ["⚠️ Something else", prompt]
+
+
+def test_outside_an_agent_nothing_is_wrapped_and_register_still_works(monkeypatch):
+    mod = load()
+    monkeypatch.setattr(mod, "_notices_class", lambda: None)
+    monkeypatch.setattr(mod.threading, "Thread", lambda **k: types.SimpleNamespace(start=lambda: None))
+    mod.register(None)
