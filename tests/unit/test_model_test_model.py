@@ -111,6 +111,7 @@ def test_held_an_unnamed_request_for_the_tests_model_runs_and_any_other_waits(gu
     assert call(port, "DELETE", "/guard/hold")[1]["released"] is True
     for c in (other, longer, late):
         assert b"three" in c.getresponse().read()                     # released: answered, as a person's
+    assert until(lambda: len(call(port)[1]["recent"]) == 6)            # a row is written just after its answer goes
     health = call(port)[1]
     assert sorted(r["who"] for r in health["recent"]) == ["person", "person", "person", "test", "test", "test"]
     assert health["test_model"] is None
@@ -193,8 +194,9 @@ def test_giving_way_an_unnamed_request_for_the_candidate_is_the_tests_and_stands
     assert [(r["who"], r.get("agent")) for r in rows[1:]] == [("person", "Alex's agent"), ("person", "Robin's agent"),
                                                                 ("person", None), ("test", None)]
     # the classifier (gateway/testing_ground.py Watch): the side call is the test's own, not "the household used the model"
+    # (the side call's row alone: the household's, released with it, can end in the same millisecond)
     w = tg.Watch(BIG, {"candidate": True, "limit_s": 9000}, rows[-1]["ended"] - 0.001)
-    w.rows(rows)
+    w.rows(rows[-1:])
     assert w.events == []
     # the household's model again: nothing named, and the same request is a person's
     assert call(port, "POST", "/guard/test-model", {"model": ""}) == (200, {"ok": True, "model": None})
