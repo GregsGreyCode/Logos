@@ -270,6 +270,10 @@ rebuilt the rest for one household, phone first.
 - A Linux host (a VM is fine) with Docker Engine 28 or later, systemd and Python 3.11 or later.
 - A machine with a GPU for the model, and a model that can see images if you want to send
   photos ([docs/llama-swap.md](docs/llama-swap.md)).
+  - The model server must give the agents a window of **at least 64k tokens** (65,536): an agent's
+    first turn alone is about 35,000 tokens (its instructions and 68 tools).
+  - A model on the CPU only cannot serve the agents: on a 4-vCPU VM, reading that first prompt took 9
+    to 15 minutes and the requests timed out (600 to 900 seconds).
 - HTTPS for the dashboard and Matrix, for example with [Tailscale](https://tailscale.com).
   Phone alerts and adding it to your home screen need it.
 - Optional: Home Assistant, DAVx5, a mail account, an
@@ -300,20 +304,56 @@ There is no one-step installer yet. These are the steps the reference install us
    logos doctor --host-only
    ```
 
-5. Install the systemd unit in `infra/systemd/logos-gateway.service` (instructions are in its
-   header) and set `LOGOS_SANDBOX_BACKEND=openshell` in `~/.logos/.env`. Other settings are in
-   [.env.example](.env.example).
-6. Create the admin account: open `http://localhost:8091` on the host, or from another machine
-   the one-time setup link the gateway prints at startup (`logos gateway setup-link` shows it
-   again).
-7. Set up chat and calendar: [docs/matrix.md](docs/matrix.md) and
-   [docs/calendar.md](docs/calendar.md).
-8. Put machine-specific values, such as your model server's address (for example
-   `http://192.0.2.10:8080/v1`), in `agents/<name>.local.yaml`, then start each agent:
+5. Write the gateway's settings, readable only by you (`logos doctor` fails otherwise; other settings
+   are in [.env.example](.env.example)), then install and start the gateway as a systemd user
+   service. Run these from the top of the repository, wherever you cloned it:
+
+   ```shell
+   mkdir -p ~/.logos && echo LOGOS_SANDBOX_BACKEND=openshell >> ~/.logos/.env
+   chmod 600 ~/.logos/.env
+   mkdir -p ~/.config/systemd/user
+   sed "s#@REPO@#$PWD#g" infra/systemd/logos-gateway.service > ~/.config/systemd/user/logos-gateway.service
+   systemctl --user daemon-reload && systemctl --user enable --now logos-gateway
+   loginctl enable-linger "$USER"        # so it starts at boot without a login
+   ```
+
+   - The gateway writes its log to `~/.logos/logs/gateway.log` (and problems to `errors.log` beside
+     it), not to the journal.
+   - If that log warns about `fs.inotify.max_user_instances`, raise the limit (each OpenShell sandbox
+     uses many):
+
+     ```shell
+     echo 'fs.inotify.max_user_instances=8192' | sudo tee -a /etc/sysctl.d/99-openshell.conf
+     sudo sysctl --system
+     ```
+
+   - `infra/systemd/` has two more units, installed the same way (the steps are in each file's
+     header): `logos-agents-revive.service` brings back agents a restart of the machine left in
+     Error, and `logos-backup-export.service` with its `.timer` makes the nightly export for your
+     backups ([docs/backups.md](docs/backups.md)).
+6. Create the admin account: open `http://localhost:8091` on the host. From another machine, run
+   `venv/bin/logos gateway setup-link` on the host and open the one-time link it shows.
+7. Set up chat and calendar: [docs/matrix.md](docs/matrix.md) (`~/.config/logos/matrix.env` and
+   starting the Matrix server) and [docs/calendar.md](docs/calendar.md).
+8. Tell each agent where your model server is, in an untracked `agents/<name>.local.yaml` (for
+   example `agents/household.local.yaml`):
+
+   ```yaml
+   model:
+     provider: lmstudio                    # keep: Logos's name for any local model server
+     base_url: http://192.0.2.10:8080/v1   # llama-swap, LM Studio or llama.cpp, with /v1
+     default: qwen/qwen3.6-35b-a3b         # exactly an id the server lists at /v1/models
+   ```
+
+   [docs/llama-swap.md](docs/llama-swap.md) says more, for plain llama.cpp too. Then start each agent:
 
    ```shell
    scripts/logos-agent up <name>
    ```
+
+   Without Home Assistant, an agent that would use it (the Household agent) starts without the
+   lights and lists tools, with a warning. The scripts in `scripts/` use the repository's `venv`
+   by themselves; there is no need to activate it.
 
 9. Add people from **People › Add a person** ([docs/people.md](docs/people.md)).
 10. Check everything with `logos doctor` ([docs/doctor.md](docs/doctor.md)): sandboxes and their
