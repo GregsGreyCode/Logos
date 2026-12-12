@@ -257,3 +257,14 @@ def test_finished_deploys_are_remembered(deploy, tmp_path, monkeypatch):
     monkeypatch.setattr(deploy, "HISTORY", tmp_path / "h.jsonl")
     deploy.remember(state="done", started="s", finished="f", before="a", after="b", steps=["x"])
     assert json.loads((tmp_path / "h.jsonl").read_text()) == {"state": "done", "started": "s", "finished": "f", "before": "a", "after": "b"}
+
+
+def test_the_install_line_in_each_unit_survives_its_own_sed():
+    """12 Dec: `sed "s#@REPO@#$PWD#g"` in a unit's header rewrote its own pattern in the installed copy."""
+    import re
+    for unit in sorted((Path(__file__).resolve().parents[2] / "infra" / "systemd").glob("*.service")):
+        for line in unit.read_text().splitlines():
+            if line.startswith("#"):
+                assert "@REPO@" not in line, f"{unit.name}: {line}"
+        installed = re.sub("@REPO@", "/srv/logos", unit.read_text())
+        assert "@REPO[@]" in installed or "sed" not in unit.read_text(), unit.name

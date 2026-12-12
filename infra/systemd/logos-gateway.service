@@ -3,7 +3,7 @@
 # Install, from the top of the repository wherever it was cloned ($PWD below is that folder;
 # scripts/logos-deploy keeps an installed copy up to date after that):
 #   mkdir -p ~/.config/systemd/user
-#   sed "s#@REPO@#$PWD#g" infra/systemd/logos-gateway.service > ~/.config/systemd/user/logos-gateway.service
+#   sed "s#@REPO[@]#$PWD#g" infra/systemd/logos-gateway.service > ~/.config/systemd/user/logos-gateway.service
 #   systemctl --user daemon-reload && systemctl --user enable --now logos-gateway
 #   loginctl enable-linger "$USER"        # so it starts at boot without a login
 #
