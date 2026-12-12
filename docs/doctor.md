@@ -34,8 +34,9 @@ in plain words, a row per area, each ok, needs a look, failing or not used here:
 | Agents | Sandbox *, openshell-prover | "3 running, each within its limits", "household: not running or not within its limits" |
 | Daily fresh start | Fresh start * | "Each chat starts fresh every morning" |
 | Keys and passwords | Secrets *, Host secret files, Network approvals | "Kept where they should be", "Something to tidy for household" |
-| Last update | Last deploy | "Finished", "Failed" |
+| Last update | Last deploy | "Finished", "None yet", "Failed" |
 | File search | Embedder | "Answering" |
+| Voice notes | Voice notes (logos-voice) | "Answering", "Not used on this machine" |
 | Speaker services | Speaker voices, Speech to text, Wake words | "Answering", "Not used on this machine" |
 | The server | Python, Docker, OpenShell CLI, LOGOS_HOME, Auth DB | "Docker, OpenShell and Logos's files are fine" |
 
@@ -69,7 +70,7 @@ run, the page shows a single row instead: **The checks**, "Could not run (…)",
 | | Host secret files ([inventory](secrets.md#host-side-secrets)) are owner-only and owned by this user; `agent-secrets/` is 0700 | any group or other bits, or another owner | |
 | Fresh start (F16) | For agents with `session_reset`: the reset (through logos-thread-memory since 8 Dec) is in their `config.yaml`; chat messages a person sent since the last 03:00 (the agent's timezone), outside threads, went to a conversation started after it; the brain tidy (`consolidate`) job exists and its last run | the reset is not configured | a message after 03:00 went to an older conversation; the tidy failed or its job is missing |
 | Services | Model guard (`/guard/health`), embedder (`logos-embed`), and where voice is on: speaker voices, speech to text, wake words | not answering | the model server is off |
-| Deploy and backups | `~/.logos/deploy-status.json` | the last deploy failed | finished with problems, still running, or none recorded |
+| Deploy and backups | `~/.logos/deploy-status.json` | the last deploy failed | finished with problems, or still running (none yet, on a new install, is fine) |
 | | Free disk on `/`, LOGOS_HOME and Docker's disk | under 5% or 2 GB | under 15% |
 | | The nightly backup export's last success (`logos_backup_export.prom` in `LOGOS_BACKUP_DIR`, [backups.md](backups.md)) | over 50 hours ago, or the share does not answer in 5 s | over 26 hours ago, or never ran here |
 

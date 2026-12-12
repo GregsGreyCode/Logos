@@ -20,7 +20,8 @@ DOCTOR = [
     {"section": "Fresh start (F16)", "status": "PASS", "label": "Fresh start alex", "detail": "ok", "fix": ""},
     {"section": "Services", "status": "PASS", "label": "Model guard", "detail": "up; model server answering at 192.0.2.7:8080", "fix": ""},
     {"section": "Services", "status": "PASS", "label": "Embedder (logos-embed)", "detail": "up", "fix": ""},
-    {"section": "Services", "status": "SKIP", "label": "Speaker voices (logos-tts)", "detail": "voice is off on this machine", "fix": ""},
+    {"section": "Services", "status": "PASS", "label": "Voice notes (logos-voice)", "detail": "up", "fix": ""},
+    {"section": "Services", "status": "SKIP", "label": "Speaker voices (logos-tts)", "detail": "no house speaker on this machine", "fix": ""},
     {"section": "Deploy and backups", "status": "PASS", "label": "Last deploy", "detail": "done 2026-12-04 at abc12345", "fix": ""},
     {"section": "Deploy and backups", "status": "PASS", "label": "Disk /", "detail": "38.0 GB free of 100 GB (38%)", "fix": ""},
     {"section": "Deploy and backups", "status": "WARN", "label": "Disk docker", "detail": "9.0 GB free of 100 GB (9% free)", "fix": ""},
@@ -41,6 +42,7 @@ def test_plain_rows_from_the_doctor():
     assert rows["agents"]["status"] == "fail" and rows["agents"]["text"] == "household: not running or not within its limits"
     assert rows["secrets"]["status"] == "warn" and rows["secrets"]["text"] == "Something to tidy for alex"
     assert rows["speaker"]["status"] == "skip" and rows["speaker"]["text"] == "Not used on this machine"
+    assert rows["voicenotes"] == {"id": "voicenotes", "title": "Voice notes", "status": "ok", "text": "Answering"}
     assert rows["deploy"]["text"] == "Finished" and rows["host"]["status"] == "ok"
     assert rows["agents"]["hint"] == health.HINT and "hint" not in rows["backups"]
     # The page's order
@@ -202,3 +204,8 @@ def test_a_scheduled_run_waits_for_an_update_in_progress(tmp_path):
         slept.append(s)
     asyncio.run(health.after_deploy(running=lambda: looks.pop(0), sleep=sleep))
     assert slept == [health.DEPLOY_LOOK_S] * 2 and looks == []
+
+
+def test_a_new_install_has_had_no_update_and_that_is_fine():
+    rows = by_id(health.rows_of([{"status": "PASS", "label": "Last deploy", "detail": "none yet: running the version installed"}]))
+    assert rows["deploy"] == {"id": "deploy", "title": "Last update", "status": "ok", "text": "None yet"}

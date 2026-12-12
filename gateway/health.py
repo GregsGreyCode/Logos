@@ -73,6 +73,7 @@ ROWS: Tuple[Tuple[str, str], ...] = (
     ("secrets", "Keys and passwords"),
     ("deploy", "Last update"),
     ("search", "File search"),
+    ("voicenotes", "Voice notes"),
     ("speaker", "Speaker services"),
     ("host", "The server"),
 )
@@ -104,6 +105,8 @@ def _row_of(label: str) -> Optional[str]:
         return "deploy"
     if label.startswith("Embedder"):
         return "search"
+    if label.startswith("Voice notes"):
+        return "voicenotes"
     if label.startswith(("Speaker voices", "Speech to text", "Wake words")):
         return "speaker"
     if label in ("Python", "Docker", "OpenShell CLI", "LOGOS_HOME", "Auth DB"):
@@ -202,8 +205,10 @@ def _words(row: str, lines: Sequence[Mapping[str, str]]) -> str:
         return "Something to fix" if status == FAIL else "Something to look at"
     if row == "deploy":
         c = lines[0]
+        if c["status"] == OK and c["detail"].startswith("none yet"):
+            return "None yet"                    # a new install (12 Dec): nothing to warn about
         return {OK: "Finished", WARN: "Not finished, or finished with problems", FAIL: "Failed"}.get(c["status"], "Unknown")
-    if row == "search":
+    if row in ("search", "voicenotes"):
         return {OK: "Answering", FAIL: "Not answering"}.get(status, "Something to look at")
     if row == "speaker":
         on = [c for c in lines if c["status"] != SKIP]

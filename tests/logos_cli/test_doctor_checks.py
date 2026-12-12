@@ -544,7 +544,18 @@ def test_embedder(world):
 
 
 def test_voice_off_is_skipped(world):
-    assert statuses(dc.check_voice(world.ctx(answers()))) == [dc.SKIP] * 3
+    results = dc.check_voice(world.ctx(answers()))
+    assert statuses(results) == [dc.SKIP] * 3
+    assert all("house speaker" in r[2] for r in results)        # not "voice is off" (12 Dec): voice notes are logos-voice
+
+
+def test_voice_notes(world):
+    """12 Dec: the doctor said "voice is off on this machine" while logos-voice ran the voice notes."""
+    assert dc.check_voice_notes(world.ctx(answers()))[0] == dc.SKIP
+    up = answers(containers="logos-voice\n")
+    assert dc.check_voice_notes(world.ctx(up))[0] == dc.FAIL
+    r = dc.check_voice_notes(world.ctx(up, {"http://172.17.0.1:8093/health": b"{}"}))
+    assert r[0] == dc.OK and r[1] == "Voice notes (logos-voice)"
 
 
 def test_voice_on(world):
@@ -565,7 +576,7 @@ def test_voice_on(world):
 def test_deploy_status(world):
     ctx = world.ctx()
     r = dc.check_deploy(ctx)
-    assert r[0] == dc.WARN and "no deploy" in r[2]
+    assert r[0] == dc.OK and "none yet" in r[2]          # a new install has nothing to deploy yet (12 Dec)
     status = world.home / ".logos" / "deploy-status.json"
     status.parent.mkdir(parents=True, exist_ok=True)
     for state, want in (("done", dc.OK), ("problems", dc.WARN), ("running", dc.WARN), ("failed", dc.FAIL)):

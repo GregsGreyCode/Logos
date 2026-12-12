@@ -691,6 +691,18 @@ def check_embedder(ctx: Context) -> Result:
     return OK, label, "up", ""
 
 
+def check_voice_notes(ctx: Context) -> Result:
+    """Voice notes in chats (logos-voice, gateway/voice_host.py): not the house speaker, which check_voice covers."""
+    vh = ctx.sibling("voice_host")
+    label = "Voice notes (logos-voice)"
+    if vh.CONTAINER not in ctx.containers():
+        return SKIP, label, "not set up on this machine", ""
+    up, _ = _get_json(ctx, f"http://{ctx.bind()}:{vh.PORT}/health")
+    if not up:
+        return FAIL, label, "does not answer", f"docker logs {vh.CONTAINER}; then up an agent with voice: true"
+    return OK, label, "up", ""
+
+
 def check_voice(ctx: Context) -> List[Result]:
     """The house speaker's services, only where they are switched on (~/.config/logos/speaker)."""
     out: List[Result] = []
@@ -703,7 +715,8 @@ def check_voice(ctx: Context) -> List[Result]:
             out.append((FAIL, label, f"settings: {exc}", "fix ~/.config/logos/speaker (docs/voice.md)"))
             continue
         if conf is None:
-            out.append((SKIP, label, "voice is off on this machine", ""))
+            # The house speaker only (12 Dec: "voice is off" read as voice notes, which logos-voice was running).
+            out.append((SKIP, label, "no house speaker on this machine", ""))
             continue
         bind = str(conf["bind"])
         address = ("127.0.0.1" if bind in ("0.0.0.0", "::") else bind, int(conf["port"]))
@@ -726,7 +739,9 @@ def check_deploy(ctx: Context) -> Result:
     try:
         st = json.loads(path.read_text())
     except OSError:
-        return WARN, label, "no deploy recorded on this machine", "deploy with scripts/logos-deploy"
+        # A new install has never updated (12 Dec: a clean install was told to deploy before it had anything to
+        # deploy): it runs what it was installed from. Settings › Updates says whether anything newer is waiting.
+        return OK, label, "none yet: running the version installed", ""
     except ValueError:
         return WARN, label, f"{path} is not valid JSON", "read ~/.logos/deploy-output.txt"
     state = str(st.get("state") or "")
@@ -825,6 +840,7 @@ SECTIONS: List[Tuple[str, Callable[[Context], Any]]] = [
     ("Fresh start (F16)", check_fresh_start),
     ("Services", check_model_guard),
     ("Services", check_embedder),
+    ("Services", check_voice_notes),
     ("Services", check_voice),
     ("Deploy and backups", check_deploy),
     ("Deploy and backups", check_disk),
