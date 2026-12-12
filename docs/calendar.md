@@ -16,6 +16,22 @@ Personal and household calendars live on our own server, not with Google (decide
 - **History:** every change is committed to git inside the volume (`collections/.git`), with who made it. This is the backup and the undo.
 - **Passwords:** stored as bcrypt hashes in the volume. A new password is written once to `~/.config/logos/calendar-<name>-password` (mode 0600). Type it into DAVx5, then delete the file.
 
+## Setting it up on a machine
+
+```shell
+scripts/logos-calendar up                     # start the calendar server
+scripts/logos-calendar add-person alex Alex   # an account for each person already in Logos
+tailscale serve --bg --https=8443 http://127.0.0.1:5232   # only for phones over Tailscale (DAVx5, below)
+```
+
+- `add-person <name> [display name]` takes the person's **Logos username** (the one they sign in to the
+  dashboard with), not their display name: the calendar account, their agent and the Calendar screen are
+  matched by it. The display name is optional.
+- Use it for the people who were there before the calendar, for example the first admin. Someone added later
+  from People › Add a person gets their calendar account with the rest ([people.md](people.md)).
+- The first `scripts/logos-agent up` of an agent with `calendar: {enabled: true}` also starts the server.
+- After that, `scripts/logos-deploy` keeps the server up to date.
+
 ## Agents (story C3)
 
 The Logos calendar service (`gateway/calendar_service.py`) runs in the `logos-calendar-service` container.
@@ -382,17 +398,6 @@ repeats included. An alert is a person's when the event is in their own calendar
 household), or in Other (the people marked as going, else everyone of the household). Each is sent once; one missed
 while Logos was down is still sent up to 15 minutes late, or a quarter of its lead when that is longer, and dropped
 after that. Muting: Settings › Notifications, "Event alerts and reminders". Code: `gateway/calendar_alerts.py`.
-
-## Setting it up on a machine
-
-```
-scripts/logos-calendar up
-scripts/logos-calendar add-person alex Alex
-scripts/logos-calendar add-person robin Robin
-tailscale serve --bg --https=8443 http://127.0.0.1:5232
-```
-
-After that, `scripts/logos-deploy` keeps the server up to date.
 
 ## On a phone (Android)
 
