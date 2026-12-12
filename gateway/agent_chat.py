@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 import os
 import re
 import time
@@ -199,7 +200,12 @@ def sync_definitions(runtime: Any, auth_db: Any) -> Dict[str, Optional[List[str]
         description = str(agent.get("display_name") or "")
         row = auth_db.get_agent_by_name(name)
         if row is None:
-            auth_db.create_agent(name, model=model, description=description, shared=True)
+            try:
+                auth_db.create_agent(name, model=model, description=description, shared=True)
+            except sqlite3.IntegrityError:
+                # Another request made the row between our look and our insert (12 Dec: two pages opened at once on
+                # a new install, and one got a 500 "UNIQUE constraint failed: agents.name"): it is there now.
+                pass
         elif (row.get("model") or "") != model or (row.get("description") or "") != description:
             auth_db.update_agent(row["id"], model=model, description=description)
     return shown

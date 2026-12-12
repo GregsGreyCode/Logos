@@ -154,6 +154,19 @@ class TestDefinitionsAndOwners:
         agent_chat.sync_definitions(rt, db)
         assert db.rows["gary"]["model"] == "m2"
 
+    def test_a_row_made_by_another_request_meanwhile_is_not_an_error(self):
+        """12 Dec: two pages at once on a new install, one got a 500 (UNIQUE constraint failed: agents.name)."""
+        import sqlite3
+        db, rt = FakeAuthDb(), FakeRuntime(dict(self.DEFS))
+        made = db.create_agent
+
+        def raced(name, **kw):
+            made(name, **kw)                     # the other request's insert
+            raise sqlite3.IntegrityError("UNIQUE constraint failed: agents.name")
+        db.create_agent = raced
+        assert agent_chat.sync_definitions(rt, db) == {"gary": ["gary"], "house": None}
+        assert set(db.rows) == {"gary", "house"}
+
     def test_owners_and_usernames(self):
         assert agent_chat.may_use(["gary"], "Gary") and not agent_chat.may_use(["gary"], "bela")
         assert agent_chat.may_use(None, "anyone") and not agent_chat.may_use([], "gary")
