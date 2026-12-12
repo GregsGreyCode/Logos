@@ -12,10 +12,41 @@ Matrix is the chat server under the Logos chat: people chat with their agents in
 
 ## Settings
 
-Settings live in `~/.config/logos/matrix.env` on each machine, never in the repo. See the docstring in `gateway/matrix_host.py`.
+Settings live in `~/.config/logos/matrix.env` on the Logos machine, never in the repo. Make the file
+before starting the server or any agent:
 
-- On first start, Logos creates `@logos-admin`, the server's first account and its admin. It uses the one-time token the server prints in its log.
-- One-time setup per machine:
+```shell
+mkdir -p ~/.config/logos
+cat > ~/.config/logos/matrix.env <<EOF
+MATRIX_SERVER_NAME=example.org
+MATRIX_REGISTRATION_TOKEN=$(openssl rand -hex 24)
+MATRIX_ADMIN_PASSWORD=$(openssl rand -hex 24)
+EOF
+chmod 600 ~/.config/logos/matrix.env
+```
+
+- `MATRIX_SERVER_NAME` (required): the end of every chat ID, `@alex:example.org`. Pick any name; it
+  never has to resolve, but it **cannot be changed later**. A name you own, or a made-up one, is fine.
+- `MATRIX_REGISTRATION_TOKEN` (required): the secret new accounts are made with. Logos uses it for
+  agents and for people added from People › Add a person.
+- `MATRIX_ADMIN_PASSWORD`: the password of `@logos-admin`, the server's own admin account. Logos makes
+  that account on the server's first start (with the one-time token the server prints in its log) and
+  needs it for password resets and removing people.
+- `MATRIX_CLIENT_URL` (optional): the HTTPS address other Matrix apps would use, for example the
+  Tailscale address below. The Logos chat does not need it: it reaches the server through the
+  dashboard, at the dashboard's own address, on a plain LAN as well as over Tailscale.
+
+**When the server starts.** The server (the `logos-matrix` container) is started by the first
+`scripts/logos-agent up <name>` of an agent with Matrix on, and restarted only when `matrix.env`
+changes. To start it on its own, for example before any agent:
+
+```shell
+scripts/logos-matrix up
+```
+
+It keeps running after that: Docker starts it again when the machine restarts.
+
+- To reach it from other Matrix apps over Tailscale, once per machine:
 
   ```
   sudo tailscale set --operator=$USER
@@ -68,10 +99,10 @@ It answers only people in its `allowed_users`, and any room they invite it to wo
 
 ```
 ssh logos@<the Logos server>            # or, already on the server as yourself: sudo -iu logos
-cd ~/logos && scripts/logos-matrix reset-password alex
+cd <the Logos repository> && scripts/logos-matrix reset-password alex
 ```
 
-It runs on the server as the `logos` user (Logos lives in /home/logos/logos). It asks first, then gives them a new random password using the server's own
+It runs on the server as the user Logos runs as, from the repository the gateway runs from. It asks first, then gives them a new random password using the server's own
 admin command as `@logos-admin`. The command and the server's answer are redacted from the admin room
 straight away, so the password does not stay in its history; the new password is checked by signing in
 once, then printed in your terminal only. Their phone stays signed in (no other sign-in is logged out),

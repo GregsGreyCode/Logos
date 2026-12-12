@@ -9,10 +9,11 @@ logos doctor --json        # the same, for machines
 logos doctor --host-only   # only the host checks (a new machine, or a throwaway LOGOS_HOME)
 ```
 
-On the Logos machine, from the repo, with the venv the gateway runs from:
+On the Logos machine, from the top of the repository (wherever you cloned it), with the venv the
+gateway runs from:
 
 ```shell
-cd ~/logos && venv/bin/python -m logos_cli.main doctor
+venv/bin/python -m logos_cli.main doctor
 ```
 
 Each line is `PASS`, `WARN`, `FAIL` or `SKIP` (not used on this machine), with a one-line `fix:`

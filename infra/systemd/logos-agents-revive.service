@@ -2,8 +2,9 @@
 # after a restart). OpenShell leaves the sandboxes it had in Error; this recreates those, once,
 # at boot. An agent with no sandbox was taken down on purpose and stays down.
 #
-# Install once (scripts/logos-deploy keeps an installed copy up to date after that):
-#   sed "s#@REPO@#$HOME/logos#g" infra/systemd/logos-agents-revive.service > ~/.config/systemd/user/logos-agents-revive.service
+# Install once, from the top of the repository wherever it was cloned ($PWD below is that folder;
+# scripts/logos-deploy keeps an installed copy up to date after that):
+#   sed "s#@REPO@#$PWD#g" infra/systemd/logos-agents-revive.service > ~/.config/systemd/user/logos-agents-revive.service
 #   systemctl --user daemon-reload && systemctl --user enable logos-agents-revive
 #   loginctl enable-linger "$USER"        # so it runs at boot without a login
 [Unit]

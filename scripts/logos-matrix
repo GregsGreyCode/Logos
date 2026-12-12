@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Matrix housekeeping for the household's own server (docs/matrix.md).
 
+  scripts/logos-matrix up                        start the Matrix server (or restart it when matrix.env changed)
   scripts/logos-matrix reset-password <name>     give <name> a new Matrix password (forgotten)
   scripts/logos-matrix household-levels [--apply]  each household group's power levels, by name
 
@@ -9,6 +10,9 @@ server's answer are redacted from the admin room straight after. The person's ot
 chat on their phone) stay signed in and their encryption is untouched (the recovery key is separate). The
 new password is printed here only, once: hand it over in person or by a private message, and they can
 keep it in their password manager.
+
+up: the first `scripts/logos-agent up` of an agent with Matrix on does the same, so this is only needed to
+start the server before any agent (for example to sign in to the chat first). Settings: ~/.config/logos/matrix.env.
 
 household-levels: reads only each household group's m.room.power_levels (never a message), with its household
 agent's login, and prints who has which level by name. --apply first brings them up to date as the gateway does
@@ -68,7 +72,21 @@ def household_levels(apply: bool) -> int:
     return 0
 
 
+def up() -> int:
+    from gateway.agent_runtime import AgentRuntime
+    from gateway.matrix_host import MatrixError, MatrixHost
+    try:
+        started = MatrixHost(AgentRuntime(REPO)).up()
+    except (MatrixError, TimeoutError, OSError) as e:
+        print(f"Not started: {e}")
+        return 1
+    print("Matrix server started." if started else "Matrix server already running, settings unchanged.")
+    return 0
+
+
 def main(argv) -> int:
+    if argv == ["up"]:
+        return up()
     if argv[:1] == ["household-levels"] and set(argv[1:]) <= {"--apply"}:
         return household_levels("--apply" in argv)
     if len(argv) != 2 or argv[0] != "reset-password":
