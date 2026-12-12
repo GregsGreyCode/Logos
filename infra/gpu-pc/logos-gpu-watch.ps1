@@ -433,8 +433,10 @@ function Repair-Task {
     $limit = [string]$t.Settings.ExecutionTimeLimit
     $parallel = ([string]$t.Settings.MultipleInstances -eq 'Parallel')     # else Windows starts no copy while one runs
     if ($every -and $parallel -and ($limit -eq 'PT0S' -or $limit -eq '')) { return }
+    # conhost --headless: no window at all (Windows Terminal, the default console on Windows 11, opens one and minimises it
+    # even for -WindowStyle Hidden, a flash every 5 minutes).
     # BEGIN task definition
-    $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watch`""
+    $act = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$watch`""
     $trg = @((New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)))
     $pri = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
     $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable

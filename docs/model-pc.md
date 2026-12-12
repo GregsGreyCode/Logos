@@ -652,5 +652,8 @@ the tests; the Linux watcher and set-up script are: `tests/unit/test_linux_watch
   `watch-alive.txt`; a copy that finds the lock held for 15 seconds and that file older than 3 minutes ends the stuck
   watcher ("replaced a stuck watcher (last pass at HH:mm:ss)") and takes over; a missing file counts as alive. WMI
   calls stop after 15 seconds, and a pass over 30 seconds logs "slow pass: n s, longest in <step>" (once a minute).
+- **No window.** The task starts the watcher through `conhost.exe --headless` (12 Dec): Windows Terminal, the
+  default console on Windows 11, opened a window and minimised it every 5 minutes despite `-WindowStyle Hidden`.
+  A task made before that keeps its action (the watcher does not repair it); the set-up line, run again, changes it.
 - **Linux:** the service has `Restart=always`, and one failed pass is logged and skipped.
 - The log is `C:\llama\gpu-watch.log` (Linux: the watcher's own log in its directory).
