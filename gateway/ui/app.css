@@ -3128,7 +3128,7 @@ html.dialog-open { overflow: hidden; }
 .shop-arrow.prev { left: 6px; } .shop-arrow.next { right: 6px; }
 .shop-arrow:disabled { display: none; }
 @media (hover: none) { .shop-arrow { display: none; } }
-.shop-nav { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.shop-nav { display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 8px 0 0; border-top: 1px solid var(--line); }
 .shop-nav-count { min-width: 5.5em; text-align: center; font-size: var(--t-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .shop-nav-btn { box-sizing: border-box; width: 44px; height: 44px; padding: 0 0 3px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--chip); color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; }
 .shop-nav-btn:disabled { opacity: .35; cursor: default; }

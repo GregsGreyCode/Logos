@@ -879,7 +879,7 @@ export function offerSheet(id, ids = [id]) {
   const prev = h('button', { type: 'button', class: 'shop-nav-btn', 'aria-label': 'Previous offer', onclick: () => step(-1) }, '‹');
   const next = h('button', { type: 'button', class: 'shop-nav-btn', 'aria-label': 'Next offer', onclick: () => step(1) }, '›');
   const nav = ids.length > 1 ? h('div', { class: 'shop-nav' }, prev, count, next) : null;
-  const close = sheet({ title: 'Details', body, extra: nav, onClose: () => { sheetOpen = null; ticket++; } });
+  const close = sheet({ title: 'Details', body, foot: nav, onClose: () => { sheetOpen = null; ticket++; } });
   sheetOpen = close;
   function load() {
     const me = ++ticket, cur = ids[at];
@@ -1241,14 +1241,15 @@ export function leaveSubpage() {
 
 // A list to pick from (the voice picker): the dialog above, with its title and ✕ on top and `body`
 // scrolling under them (28 Nov). Returns close().
-export function sheet({ title, body, onClose = null, extra = null }) {
+export function sheet({ title, body, onClose = null, extra = null, foot = null }) {
   const h2 = h('h2', {}, title);
   const head = h('div', { class: 'pick-head' }, h2,
     h('button', { type: 'button', class: 'icon-btn pick-close', 'aria-label': 'Close', onclick: () => d.close() }, '✕'));
-  // ``extra``: a row under the title (the shop sheet's "‹ 1 of 3 ›"); the returned close() has setTitle(text).
+  // ``extra``: a row under the title; ``foot``: a row under the body, outside its scroll (the shop sheet's "‹ 1 of 3 ›",
+  // 12 Dec: at the bottom, under the buttons, where a thumb is). The returned close() has setTitle(text).
   const d = dialog({ label: title, cls: 'pick-panel', onClose },
     ...(extra ? [head, extra] : [head]),
-    h('div', { class: 'pick-body' }, ...[body].flat()));
+    h('div', { class: 'pick-body' }, ...[body].flat()), ...(foot ? [foot] : []));
   d.close.setTitle = (t) => { h2.textContent = t; h2.title = t; };
   return d.close;
 }
