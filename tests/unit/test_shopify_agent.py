@@ -312,7 +312,7 @@ def test_the_profile_is_the_default_unless_the_file_sets_one():
     base = "SHOPIFY_CLIENT_ID=a\nSHOPIFY_CLIENT_SECRET=b\n"
     assert sa.parse_key(base)["profile"] == sa.DEFAULT_PROFILE
     assert sa.parse_key(base + "SHOPIFY_AGENT_PROFILE=https://profiles.example.org/p.json")["profile"] == "https://profiles.example.org/p.json"
-    assert sa.DEFAULT_PROFILE.endswith("/v2/infra/shopify/agent-profile.json")
+    assert sa.DEFAULT_PROFILE == f"https://cdn.jsdelivr.net/gh/GregsGreyCode/Logos@{sa.PROFILE_COMMIT}/infra/shopify/agent-profile.json"
 
 
 def test_the_profile_file_in_the_repo_is_what_the_code_makes():

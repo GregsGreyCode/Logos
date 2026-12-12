@@ -51,7 +51,7 @@ In Shopify's Dev Dashboard open Agents › Agent identities and make one (free).
 **Settings › Shopify** (any admin) is the main way:
 
 1. Paste the API key and the client secret. Leave Profile address blank to use the profile published with Logos
-   (`infra/shopify/agent-profile.json` on the `v2` branch of the Logos repository, its raw GitHub address), or give the
+   (`infra/shopify/agent-profile.json` in the Logos repository, served as JSON through jsDelivr and pinned to a commit: Shopify refuses GitHub's raw address), or give the
    address of your own: `scripts/logos-shopify profile` prints one to host anywhere public over `https`.
 2. **Test** makes one token request (no search) and says Connected, Key refused or that Shopify could not be reached. It
    saves nothing.

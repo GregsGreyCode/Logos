@@ -46,7 +46,11 @@ KEY_FILE = "shopify"                       # in ~/.config/logos
 KEY_FIELDS = ("SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET")      # SHOPIFY_AGENT_PROFILE is optional: DEFAULT_PROFILE
 KEY_OFF_FOR = 3600                         # after a refused key: anonymous for an hour
 TOKEN_EARLY = 600                          # a 60-minute token is renewed after 50 (the answer has no expires_in)
-DEFAULT_PROFILE = "https://raw.githubusercontent.com/GregsGreyCode/Logos/v2/infra/shopify/agent-profile.json"
+# Served through jsDelivr, pinned to the commit that holds infra/shopify/agent-profile.json (12 Dec): Shopify refuses
+# GitHub's raw address ("Invalid content type": text/plain) and the profile must not redirect. A change to the profile
+# needs a new commit here too (test_shopify_agent pins the file to profile()).
+PROFILE_COMMIT = "da13d22280213deb8e7e3c229d7ef59eaa8313c5"
+DEFAULT_PROFILE = f"https://cdn.jsdelivr.net/gh/GregsGreyCode/Logos@{PROFILE_COMMIT}/infra/shopify/agent-profile.json"
 MAX_BODY = 4_000_000
 
 
