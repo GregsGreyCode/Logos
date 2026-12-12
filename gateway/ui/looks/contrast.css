@@ -2,6 +2,7 @@
    Tokens only for now; the look's own rules go below the marker. */
 :root[data-look="contrast"] {
   --ground: #ffffff; --surface: #ffffff; --raised: #f0f0f0; --line: #000000;
+  --text-2: var(--ink);
   --ink: #000000; --muted: #333333; --accent: #ffd400; --accent-ink: #000000; --accent-soft: #fff1a8;
   --accent-text: #000000; --ok: #000000; --warn-bg: #fff1a8; --warn-ink: #000000; --bad: #9c0000;
   --chip: #f0f0f0; --greg: #1733b0; --bere: #733c00; --household: #005522;

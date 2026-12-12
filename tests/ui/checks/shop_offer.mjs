@@ -158,6 +158,12 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(bb && bb.y >= 0 && bb.y + bb.height <= opts.viewport.height, `${label}: Buy can be scrolled into view`);
   await dlg.locator('.shop-gallery').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/shop_sheet_${label}.png` });
+  if (label === 'desktop') {
+    const qb = async (sel) => dlg.locator(sel).first().boundingBox();
+    const dg = await page.locator('.ask-panel[role=dialog]').boundingBox(), gb = await qb('.shop-gallery'), fb2 = await qb('.shop-facts');
+    ok(dg && dg.width > 800, `desktop: the sheet is wide (${Math.round(dg?.width)}px)`);
+    ok(gb && fb2 && gb.x + gb.width <= fb2.x + 1 && gb.width > 350, `desktop: the pictures are left of the info, large (${Math.round(gb?.width)}px)`);
+  }
   await dlg.locator('.shop-buy').scrollIntoViewIfNeeded(); await page.waitForTimeout(100);
   await page.screenshot({ path: `${OUT}/shop_sheet_scrolled_${label}.png` });
   await dlg.locator('.shop-gallery').scrollIntoViewIfNeeded();
@@ -200,6 +206,10 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   await page.keyboard.press('Escape'); await page.waitForTimeout(250);
   await msg(e).locator('button.md-offer-more').click(); await page.waitForSelector('.ask-panel[role=dialog] .shop-buy:visible');
   await page.waitForTimeout(500); await page.screenshot({ path: `${OUT}/shop_sheet_long_${label}.png` });
+  if (label === 'desktop') {
+    const pb = await page.locator('.ask-panel[role=dialog]').boundingBox(), bb2 = await page.locator('.ask-panel[role=dialog] .shop-buy').boundingBox();
+    ok(pb && bb2 && bb2.y >= pb.y && bb2.y + bb2.height <= pb.y + pb.height && bb2.y + bb2.height <= opts.viewport.height, `desktop: Buy is in view without scrolling with a long description`);
+  }
   ok(/^View at Example Goods/.test((await page.locator('.ask-panel[role=dialog] .shop-buy').innerText()).trim()) && await page.locator('.ask-panel[role=dialog] .shop-see:visible').count() === 0, `${label}: a shop page only says View`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(250);
   ok(await msg(e).locator('.md-offer-pic').count() === 0, `${label}: an offer with no picture has no picture box`);

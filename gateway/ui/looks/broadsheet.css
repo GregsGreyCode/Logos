@@ -2,6 +2,7 @@
    Tokens only for now; the look's own rules go below the marker. */
 :root[data-look="broadsheet"], :root[data-look="broadsheet"][data-theme="dark"] {
   --ground: #f4f0e6; --surface: #f4f0e6; --raised: #ebe5d6; --line: rgba(20, 18, 16, 0.22);
+  --text-2: var(--ink);
   --ink: #141210; --muted: #4a463e; --accent: #141210; --accent-ink: #f4f0e6; --accent-soft: rgba(20, 18, 16, 0.07);
   --accent-text: #7a1712; --ok: #1f5a2a; --warn-bg: #efe0b4; --warn-ink: #5a3a00; --bad: #9a1b14;
   --chip: #e9e3d3; --greg: #1d3f8f; --bere: #8a4a0e; --household: #1f5a2a;

@@ -16,6 +16,9 @@
   --ctl: 44px; --ctl-sm: 36px;
   --t-xs: 12px; --t-sm: 13px; --t-md: 14px; --t-lg: 16px; --t-xl: 24px;
   --card-border: 1px solid var(--line); --card-bg: var(--surface); --card-shadow: none;
+  /* Three tiers of text (chat clarity): primary, secondary, meta; each look keeps all three at 4.5:1 or more. */
+  --text-1: var(--ink); --text-2: color-mix(in srgb, var(--ink) 80%, var(--muted)); --text-3: var(--muted);
+  --fs-2: .94em; --fs-3: var(--t-xs);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -1917,6 +1920,10 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
    a scroll, about twenty times the work; there the line is cut at the header's edge. */
 @media (max-width: 899px) { .chat .log.fade-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px); mask-image: linear-gradient(to bottom, transparent 0, #000 28px); } }
 .mx-sender { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 6px 0 2px 4px; }
+/* The name with the time of the run's first message beside it (12 Dec). */
+.mx-head { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 2px 4px; }
+.mx-head .mx-sender { display: inline; margin: 0; }
+.mx-head .mx-head-when { font-size: var(--fs-3, var(--t-xs)); color: var(--text-3, var(--muted)); }
 .mx-sender.bot { color: var(--accent-text); }
 .msg.assistant.person { background: var(--surface-2, var(--surface)); }
 /* The agents to ask, in the message box's row: on a desktop between attach and the text (who the message is for,
@@ -3080,10 +3087,29 @@ html.dialog-open { overflow: hidden; }
 .mx-voice-words { font-size: var(--t-md); line-height: 1.45; overflow-wrap: anywhere; }
 .mx-voice-words.wait { opacity: .7; font-style: italic; }
 /* Said through the house speaker (V1.3): the words heard above the agent's answer. */
-.mx-speaker { display: flex; align-items: flex-start; gap: 10px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.mx-speaker { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
+.mx-speaker:last-child { margin-bottom: 0; }
 .mx-speaker .mx-voice-mic { background: var(--line); }
-.mx-speaker-label { display: block; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
-.mx-speaker-heard { display: block; font-style: italic; line-height: 1.45; overflow-wrap: anywhere; }
+.mx-speaker-label { display: block; font-size: var(--fs-3, var(--t-xs)); font-weight: 600; color: var(--text-3, var(--muted)); }
+.mx-speaker-heard { display: block; margin-top: 3px; font-size: var(--fs-2, .94em); font-style: italic; line-height: 1.45; overflow-wrap: anywhere;
+  border-left: 2px solid var(--text-3, var(--muted)); padding-left: 10px; color: var(--text-2, inherit); }
+.mx-speaker-heard::before, .mx-speaker-heard::after { content: none; }
+/* What came of a command said at the speaker: one line, an icon and words (12 Dec). */
+.mx-outcome { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--fs-3, var(--t-xs)); font-weight: 600; color: var(--text-3, var(--muted)); }
+.mx-outcome .icon { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mx-outcome[data-outcome="done"] { color: var(--ok); }
+.mx-outcome[data-outcome="kept"] { color: var(--warn-ink); }
+.mx-outcome[data-outcome="not_done"] { color: var(--bad); }
+/* The AI computer going off and coming back, and the day changing: a line across the chat, in the meta tier (12 Dec). */
+.mx-event { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: var(--fs-3, var(--t-xs)); color: var(--text-3, var(--muted)); }
+.mx-event::before, .mx-event::after { content: ''; flex: 1; min-width: 12px; height: 0; border-top: 1px solid var(--line); }
+.mx-event > span { flex: 0 1 auto; max-width: 80%; text-align: center; overflow-wrap: anywhere; }
+[data-look="amber"] .mx-event::before, [data-look="amber"] .mx-event::after { border-top-style: dashed; }
+/* The AI computer is off or being tested: said in the box itself, "Off" beside what is typed (12 Dec). */
+.composer-status { display: none; align-items: center; gap: 5px; flex: 1 0 100%; order: -1; font-size: var(--fs-3, var(--t-xs)); font-weight: 600; color: var(--warn-ink); }
+.composer-status .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.composer[data-ai="off"]:has(textarea:not(:placeholder-shown)) .composer-status,
+.composer[data-ai="testing"]:has(textarea:not(:placeholder-shown)) .composer-status { display: flex; }
 .mx-confirm { display: flex; flex-direction: column; gap: 8px; }
 .mx-confirm-buttons { display: flex; gap: 8px; }
 .mx-confirm-buttons .btn.small { margin-left: 0; }
@@ -3182,6 +3208,20 @@ html.dialog-open { overflow: hidden; }
 .shop-actions { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 2px; background: var(--surface); }
 .shop-actions .btn { box-sizing: border-box; width: 100%; min-height: 48px; max-width: 100%; }
 .shop-actions .btn[hidden] { display: none; }
+/* Wrappers: flat on a phone, so its single column is as it was. */
+.shop-pics, .shop-info, .shop-scroll { display: contents; }
+/* A desktop: a quick view, pictures left, info right (scrolling) with Buy pinned under it, "‹ 1 of 3 ›" across the foot. */
+@media (min-width: 900px) and (min-height: 501px) {
+  .pick-panel:has(.shop-sheet) { max-width: min(1040px, 92vw); width: min(1040px, 92vw); height: min(88vh, 860px); max-height: 88vh; }
+  .pick-panel:has(.shop-sheet) .pick-body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .shop-sheet { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; }
+  .shop-sheet > .md-offer-line { grid-column: 1 / -1; }
+  .shop-pics { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow-y: auto; }
+  .shop-pics .shop-gallery { width: min(100%, calc(88vh - 230px)); }
+  .shop-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+  .shop-scroll { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+  .shop-actions { position: static; flex: none; padding: 8px 0 2px; border-top: 1px solid var(--line); }
+}
 .mx-by-logos { display: block; margin-top: 4px; font-size: var(--t-xs); font-weight: 600; color: var(--muted); }
 /* What speech-to-text heard, word by word (4 Dec): a tap on a word opens Fix a word (chat-fix.js). */
 .mx-echo { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
@@ -4571,3 +4611,9 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   .skills-screen .store-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
   .notifications.with-log > .nb-main { max-width: none; }
 }
+
+/* Message text in a monospace look (Console amber): proportional by default (Settings > Appearance > Chat > Message text);
+   names, times, meta, events and outcomes stay in the look's mono. */
+[data-read="sans"][data-look="amber"] .mx-turn .msg, [data-read="sans"][data-look="amber"] .mx-speaker-heard,
+[data-read="sans"][data-look="amber"] .mx-turn .msg :is(p, li, blockquote, h1, h2, h3, h4, td, th) { font-family: Inter, system-ui, sans-serif; }
+[data-read="sans"][data-look="amber"] .mx-turn .msg :is(code, pre, pre *, .mx-meta, .when, .mx-event, .mx-outcome) { font-family: var(--font-mono); }

@@ -4,6 +4,7 @@
   --ground: #1a1108; --surface: #22170b; --raised: #2b1d0e; --line: rgba(255, 176, 0, 0.24);
   --ink: #ffcc66; --muted: #c9954a; --accent: #ffb000; --accent-ink: #1a1108; --accent-soft: rgba(255, 176, 0, 0.12);
   --accent-text: #ffbf3f; --ok: #d4e07a; --warn-bg: rgba(255, 240, 184, 0.10); --warn-ink: #fff0b8; --bad: #ff8a66;
+  --text-2: #e6b46a; --text-3: #c9954a;
   --chip: rgba(255, 176, 0, 0.08); --greg: #9fd0ff; --bere: #ff9a4d; --household: #d4e07a;
   --other: #fff0b8; --birthdays: #ff9aa8; --anniversaries: #e0b0ff;
   --brand-gradient: linear-gradient(135deg, #ffb000, #ff7a1a);
@@ -19,9 +20,11 @@
 :root[data-look="amber"] { background-color: var(--ground); }
 [data-look="amber"] body { background: transparent; }
 [data-look="amber"] body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 1px, transparent 1px 3px),
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.08) 0 1px, transparent 1px 4px),
               radial-gradient(ellipse at 50% 40%, #2a1b0b 0, var(--ground) 75%); }
 [data-look="amber"] .logo { filter: none; }
+[data-look="amber"] .chat .log { background: color-mix(in srgb, var(--ground) 70%, transparent); }
+@media (prefers-contrast: more) { [data-look="amber"] body::before { content: none; } }
 
 /* Glow on headings */
 [data-look="amber"] .page h1, [data-look="amber"] .screen-name, [data-look="amber"] .brand, [data-look="amber"] .label {

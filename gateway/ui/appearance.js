@@ -25,7 +25,7 @@ export const LOOKS = [
     swatch: ['#efe9f3', '#b9a4f5', '#f6a6c1'] },
   { id: 'contrast', name: 'High contrast', feel: 'Black and white with yellow, thick focus rings', modes: ['light', 'dark', 'auto'],
     swatch: ['#000000', '#ffffff', '#ffd400'] },
-  { id: 'amber', name: 'Console amber', feel: 'A warm amber terminal with square corners', modes: ['dark'],
+  { id: 'amber', name: 'Console amber', feel: 'A warm amber terminal with square corners', modes: ['dark'], mono: true,       // mono: the look sets message text in monospace (Settings › Chat › Message text)
     swatch: ['#1a1108', '#ffb000', '#ffcc66'] },
 ];
 const MODE_NAMES = { dark: 'Dark', light: 'Light', auto: 'Auto' };   // Auto: follows the device
@@ -124,6 +124,12 @@ export const TEXT_SIZES = ['small', 'medium', 'large'];
 const sizeOf = (v) => (TEXT_SIZES.includes(v) ? v : 'medium');
 export function setTextSize(mine, agent) { root.dataset.textMine = sizeOf(mine); root.dataset.textAgent = sizeOf(agent); }
 
+// Message text in a look that sets it in monospace (Console amber): the look's own, or proportional. Proportional unless chosen.
+export const READ_FONTS = ['look', 'sans'];
+export function setReadFont(value) { root.dataset.read = READ_FONTS.includes(value) ? value : 'sans'; }
+setReadFont('sans');
+export const lookIsMono = () => !!(LOOKS.find((l) => l.id === root.dataset.look) || {}).mono;
+
 // Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): with "left" the thumb controls of a phone (handles to
 // drag, the round Add button, Home's edit buttons) are on the left. One class on <html>, "handles-left"; the CSS does the rest.
 // Remembered on this device too, so the page opens with them on the right side.
@@ -204,6 +210,7 @@ export function adopt(me) {
   setChatStyle(p.chat_style || 'bubbles');
   setChatMine(p.chat_mine || 'heading');
   setTextSize(p.text_mine, p.text_agent);
+  setReadFont(p.read_font);
   setHand(p.hand || 'right');
   if (me && me.look) apply(me.look);
   else { paintColours(); paintBars(); }

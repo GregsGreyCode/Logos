@@ -16,9 +16,10 @@
   color-scheme: dark;
 }
 [data-look="hud"] body { background-color: var(--ground);
-  background-image: linear-gradient(rgba(125, 249, 197, 0.035) 1px, transparent 1px),
-                    linear-gradient(90deg, rgba(125, 249, 197, 0.035) 1px, transparent 1px);
+  background-image: linear-gradient(rgba(125, 249, 197, 0.025) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(125, 249, 197, 0.025) 1px, transparent 1px);
   background-size: 24px 24px; background-attachment: fixed; }
+@media (prefers-contrast: more) { [data-look="hud"] body { background-image: none; } }
 [data-look="hud"] .logo { filter: none; }
 
 /* Monospace for every label, heading, number, time and control */

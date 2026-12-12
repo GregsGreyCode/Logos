@@ -153,6 +153,8 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          # Your own messages when answers are a page (9 Dec): the question as a heading over its answer, a quiet tint
          # on the right, or the bubble as before
          "text_mine": ("small", "medium", "large"), "text_agent": ("small", "medium", "large"),
+         # The type of a message's words in a monospace look (Console amber): that look's own, or proportional (default)
+         "read_font": ("look", "sans"),
          "chat_mine": ("heading", "quiet", "accent", "tint", "outline", "pill", "bar", "note", "rule", "band", "quote", "label", "bubble"),
          # What a phone alert shows (23 Nov): who wrote it, or nothing but "Logos · New message"
          "alerts": ("who", "private"),
@@ -1053,6 +1055,10 @@ async def handle_activity(request: web.Request) -> web.Response:
     model_up = True if any(u is True for u in ups) else (False if any(u is False for u in ups) else None)
     held = await testing_until(request.app)
     if links is None:
+        return web.json_response({"working": [], "model_up": model_up, "testing_until": held})
+    # The AI computer off, or held for a model test: an unanswered message is waiting, not being worked on (12 Dec: the
+    # logo cycled all evening while it was off). The logo's own "AI computer off" says why nothing moves.
+    if model_up is False or held:
         return web.json_response({"working": [], "model_up": model_up, "testing_until": held})
     cache = request.app.setdefault("activity_cache", {})
     now = _time.time()

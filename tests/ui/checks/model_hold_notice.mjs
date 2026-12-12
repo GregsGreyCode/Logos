@@ -10,8 +10,8 @@ const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const until = Math.floor(Date.now() / 1000) + 2 * 3600;
-const d = new Date(until * 1000), hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-const WORDS = `Being tested until ${hm}. Messages will be answered after.`;
+const d = new Date(until * 1000), hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });   // the device's own clock style
+const HOLD_WORDS = `Being tested until ${hm} \u00b7 answered after`;
 
 for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'desktop']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob, deviceScaleFactor: mob ? 2 : 1 });
@@ -23,7 +23,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.route('**/api/v2/model?*', (route) => route.fulfill({ json: { model_up: true, off_since: null, testing_until: now() } }));
   await page.route('**/api/v2/home', async (route) => { const j = await (await route.fetch()).json(); await route.fulfill({ json: { ...j, testing_until: now() } }); });
   await page.route('**/api/v2/models/progress', (route) => route.fulfill({ json: { live: [], waiting: [{ who: 'person', seconds: 30 }], model_server_off: false, hold_until: now() } }));
-  const line = page.locator('.model-line.down:not(.mx-identity-line)').first();
+  const box = page.locator('form.composer'), ph = () => page.locator('.composer textarea').getAttribute('placeholder');
 
   // Home: the logo says it (as it says the AI computer is off), not greyed: the computer is on.
   await page.goto(`${BASE}/#/home`); await page.waitForTimeout(1500);
@@ -32,9 +32,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // The chat: the line above the box.
   await page.goto(`${BASE}/#/chat/gary`);
-  await line.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  await page.locator("form.composer[data-ai='testing']").waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
   await page.locator('.log .msg').first().waitFor({ timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500);
-  ok(await line.isVisible() && (await line.innerText()).trim() === WORDS, `${n}: the chat says why no answer comes, and until when (${await line.innerText().catch(() => '')})`);
+  ok(await box.getAttribute('data-ai') === 'testing' && await ph() === HOLD_WORDS, `${n}: the box says why no answer comes, and until when (${await ph()})`);
+  ok(await page.evaluate(() => !document.querySelector('.log .model-line, .model-line.down:not(.mx-identity-line):not(.mx-setup-line)')), `${n}: no line above the box`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/model-hold-chat-${n}.png` });
 
@@ -46,11 +47,11 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // The hold ends: the next look says so and the line goes by itself.
   await page.goto(`${BASE}/#/chat/gary`);
-  await line.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  await page.locator("form.composer[data-ai='testing']").waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
   s.held = false;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForTimeout(900);
-  ok(await line.isHidden(), `${n}: the hold over: the line goes by itself`);
+  ok(!(await box.getAttribute('data-ai')) && /^Message/.test(await ph()), `${n}: the hold over: the box is itself again`);
   const after = await page.evaluate(() => document.querySelector('.logo').dataset.ai);
   ok(after === 'AI computer on', `${n}: and the logo says the AI computer is on (${after})`);
   // ...and the AI computer really off still says its own words
@@ -59,7 +60,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.route('**/api/v2/model?*', (route) => route.fulfill({ json: { model_up: false, off_since: null, testing_until: until } }));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForTimeout(900);
-  ok(await line.isVisible() && /AI computer off/.test(await line.innerText()), `${n}: off is said as off, whatever else (${await line.innerText().catch(() => '')})`);
+  ok(await box.getAttribute('data-ai') === 'off' && /AI computer off/.test(await ph()), `${n}: off is said as off, whatever else (${await ph()})`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? ': ' + errs.join('; ') : ''}`);
   await ctx.close();
 }

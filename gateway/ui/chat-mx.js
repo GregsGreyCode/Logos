@@ -474,17 +474,21 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // that anyone could see): the agents answer verified devices only, so it says so, with the way to fix it.
   const setupLine = h('div', { class: 'model-line down mx-setup-line', role: 'alert', hidden: true },
     'This device is not set up for chat yet, so agents will not answer it. ', h('a', { href: '#/settings/matrix' }, 'Set it up'));
-  // The same line says a model test has the model for now (11 Dec, a test on its own: the agents wait until it ends).
-  const OFF_WORDS = 'AI computer off · your message will queue';
+  // The AI computer being off, or a model test holding it (11 Dec), is said in the box itself (12 Dec): its placeholder,
+  // and "Off" beside it once something is typed (the form's data-ai; the line above the box is gone).
+  const OFF_PLACEHOLDER = "AI computer off \u00b7 answered when it's back on";
   let modelUp = agent.model_up, testing = aiNow().testing;
-  const modelLine = h('div', { class: 'model-line down', role: 'status', hidden: true }, OFF_WORDS);
+  const modelLine = { hidden: true };                  // whether the box says so now
+  let composerEl = null, basePlaceholder = input.placeholder;
   const paintModel = () => {
     const held = modelUp !== false && !!testing && testing * 1000 > Date.now();
-    const words = held ? testingWords(testing) : OFF_WORDS;
-    if (modelLine.textContent !== words) modelLine.textContent = words;
     modelLine.hidden = !(modelUp === false || held);
+    if (!composerEl) return;
+    const state = modelUp === false ? 'off' : held ? 'testing' : '';
+    if ((composerEl.dataset.ai || '') !== state) composerEl.dataset.ai = state;
+    const words = state === 'off' ? OFF_PLACEHOLDER : state === 'testing' ? `Being tested until ${clockTime(testing)} \u00b7 answered after` : basePlaceholder;
+    if (input.placeholder !== words) input.placeholder = words;
   };
-  paintModel();
   // The line goes as soon as the AI computer is back (1 Dec: on his phone it stayed until he closed the app; it
   // was only ever set when the chat opened). Asked again every 15 s while it shows (slower the longer it lasts, at most
   // a minute), at once when the app comes back to the screen (a phone asleep pauses timers), when the connection comes
@@ -515,7 +519,6 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   window.addEventListener('pageshow', modelBack); off.push(() => window.removeEventListener('pageshow', modelBack));
   window.addEventListener('logos-ai', onAi); off.push(() => window.removeEventListener('logos-ai', onAi));
   off.push(() => clearTimeout(modelTimer));
-  if (!modelLine.hidden) nextModel();
   // 📎 (22 Nov; several at once 23 Nov): photos and files wait in a strip above the box, each with
   // ✕, while you type the message that goes with them; Send sends them all, then the message, so the agent
   // answers them together (the logos-media-batch plugin makes them one turn). The phone's picker offers
@@ -592,7 +595,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     return files.length ? sendFiles(input.value) : sendText(input.value);
   };
   const form = h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); submit(); } },
-    h('label', { for: inputId, class: 'sr' }, 'Message'), attach, picker, input, voice.mic, send, voice.bar);
+    h('label', { for: inputId, class: 'sr' }, 'Message'), attach, picker,
+    h('span', { class: 'composer-status', role: 'status' }, icon(ICONS.pause), h('span', {}, 'Off')), input, voice.mic, send, voice.bar);
+  composerEl = form; paintModel(); if (!modelLine.hidden) nextModel();
   // @ in a group (household admin, 4 Dec: the household chats only here now): typing @ offers the agents in the
   // room; picking one puts "@Name " in the box, and the message then asks that agent (groupMessage: m.mentions and a
   // pill, as its chip does). Arrow keys move, Enter or Tab pick, Escape closes. Typing "@Name" in full works too.
@@ -729,7 +734,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, threadAgent, convTitle) : pageTitle,
         ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
           ...(sideBits.extraTools || []), threadPill])),
-      group ? null : chipsRow, log, thinkingRow, note, setupLine, idLine, modelLine, draftsLine, replyBar, pending, form),
+      group ? null : chipsRow, log, thinkingRow, note, setupLine, idLine, draftsLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
   // Phone (21 Nov): in a conversation the chat's own header replaces the Logos bar, and you go
@@ -843,7 +848,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     pageTitle.textContent = room.name || 'Group';
     const people = room.getMembers().filter((mb) => mb.membership === 'join' && !agentIds.has(mb.userId)).map((mb) => (mb.userId === me ? 'you' : mb.name));
     groupWho.textContent = [...people, ...inRoom().map((a) => a.display_name)].join(', ');
-    input.placeholder = `Message ${room.name || 'the group'}`;
+    basePlaceholder = `Message ${room.name || 'the group'}`; paintModel();
     try { asking = new Set(JSON.parse(localStorage.getItem(askKey) || '[]')); } catch (e) { asking = new Set(); }
     const drawAsk = () => {
       for (const id of [...asking]) if (!inRoom().some((a) => a.matrix_id === id)) asking.delete(id);
@@ -992,6 +997,76 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     return h('span', { class: 'when mx-meta', title: sentHere ? `Sent${seen ? ` · seen by ${agent.display_name}` : ''}` : null },
       words, sentHere ? h('span', { class: `mx-tick${seen ? ' seen' : ''}`, 'aria-label': seen ? 'seen' : 'sent' }, icon(ICONS.check)) : null);
   }
+  // ── AI computer events and day marks, drawn as dividers (12 Dec) ────────────────────────────────────────
+  // The model watch says when the AI computer goes off and comes back: a message with org.logos.event, or (older ones)
+  // the same words from an agent. They show as one line in the flow, not as an agent's message.
+  const AI_OFF = 'The AI computer is off.', AI_ON = 'The AI computer is back on.';
+  function aiEvent(ev) {
+    if (ev.getType() !== 'm.room.message') return null;
+    const content = ev.getContent() || {}, e = content['org.logos.event'];
+    if (e && e.kind === 'ai' && (e.state === 'off' || e.state === 'on')) return { state: e.state, since: Number(e.since) > 0 ? e.since * 1000 : ev.getTs() };
+    if (!agentIds.has(ev.getSender())) return null;
+    const body = String(content.body || '').replace(/\*/g, '').trim();
+    if (body.startsWith(AI_OFF)) return { state: 'off', since: ev.getTs() };
+    if (body.startsWith(AI_ON)) return { state: 'on', since: ev.getTs() };
+    return null;
+  }
+  const clockMs = (ms) => clockTime(ms / 1000);
+  const dayKey = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const weekday = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'short' });
+  // A time with its weekday unless it is today.
+  const atMs = (ms) => (dayKey(ms) === dayKey(Date.now()) ? clockMs(ms) : `${weekday(ms)} ${clockMs(ms)}`);
+  function dayLabel(ms) {
+    const k = dayKey(ms);
+    if (k === dayKey(Date.now())) return 'Today';
+    if (k === dayKey(Date.now() - 86400000)) return 'Yesterday';
+    return new Date(ms).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+  // The messages shown, as the rows drawn: messages, AI computer lines (an off directly followed by its on is one line,
+  // keyed on the off event) and day marks. Returns [{ kind: 'msg'|'ai'|'day', ev, ... }].
+  function rowsOf(shown) {
+    const seq = [], ai = shown.map(aiEvent);
+    let lastDay = '';
+    const day = (ms) => { const k = dayKey(ms); if (k !== lastDay && (lastDay || k !== dayKey(Date.now()))) seq.push({ kind: 'day', key: k, text: dayLabel(ms) }); lastDay = k; };
+    for (let i = 0; i < shown.length; i++) {
+      const ev = shown[i], a = ai[i];
+      if (!a) { day(ev.getTs()); seq.push({ kind: 'msg', ev }); continue; }
+      if (a.state === 'on' && i > 0 && ai[i - 1] && ai[i - 1].state === 'off') continue;      // part of the off line above
+      day(a.since);
+      let text, evs = [ev.getId()];
+      if (a.state === 'off' && ai[i + 1] && ai[i + 1].state === 'on') {
+        const b = ai[i + 1].since;
+        text = dayKey(a.since) === dayKey(b) ? `AI computer off ${clockMs(a.since)}–${clockMs(b)}` : `AI computer off ${weekday(a.since)} ${clockMs(a.since)} – ${clockMs(b)}`;
+        evs.push(shown[i + 1].getId());
+      } else if (a.state === 'off') text = i === shown.length - 1 ? `AI computer off since ${atMs(a.since)}` : `AI computer off · ${atMs(a.since)}`;
+      else text = `AI computer back · ${atMs(a.since)}`;
+      seq.push({ kind: 'ai', ev, text, evs: evs.join(' ') });
+    }
+    return seq;
+  }
+  // What the house speaker card says (heard card): the label, the outcome line, and the answer left over.
+  const WHY = { off: 'the AI computer was off', game: 'a game was running', testing: 'a model test was running', down: "the AI computer didn't answer", gave_up: 'it took too long' };
+  const SPEAKER_SENTENCE = /^(Yesterday )?(?:At|at) (\d{1,2}:\d{2})\.\s+(Not done|Kept): ([^\n]*)\n*/;
+  function speakerParts(sp, all, postMs) {
+    const cut = all.indexOf('\n\n');
+    let answer = cut >= 0 ? all.slice(cut + 2) : all;
+    let outcome = ['done', 'kept', 'not_done'].includes(sp.outcome) ? sp.outcome : '';
+    let why = WHY[sp.why] || '', asked = '';
+    if (Number(sp.asked_at) > 0 && Math.abs(sp.asked_at * 1000 - postMs) > 120000) asked = when(sp.asked_at);
+    const m = SPEAKER_SENTENCE.exec(answer);
+    if (m) {
+      answer = answer.slice(m[0].length);
+      if (!outcome) outcome = m[3] === 'Kept' ? 'kept' : 'not_done';
+      if (!why) why = m[4].trim().replace(/\.$/, '');
+      if (!asked) asked = `${m[1] ? 'Yesterday ' : ''}${m[2]}`;
+    }
+    if (!outcome && (sp.kept || sp.by === 'logos')) outcome = 'done';
+    let words = '', ic = ICONS.check;
+    if (outcome === 'done') words = sp.kept ? `Done later${asked ? ` · asked ${asked}` : ''}` : 'Done';
+    else if (outcome === 'kept') { words = 'Kept · done when the AI computer is back'; ic = ICONS.pause; }
+    else if (outcome === 'not_done') { words = `Not done${why ? ` · ${why}` : ''}`; ic = ICONS.close; }
+    return { answer, asked: sp.kept ? '' : asked, outcome, words, ic };
+  }
   const ACK = new Set(['✅', '✔️', '👀']);
   const unfolded = new Set();              // long posts opened with Show all (kept across redraws)
 
@@ -1100,11 +1175,14 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       // Said through the house speaker (V1.3, logos-speaker-chat): the words heard, then the agent's answer.
       // Who spoke is not known, so it is the agent's message quoting them, never shown as someone's own.
       // "done by Logos" (6 Dec): Logos did it itself, without the agent (a quick command, a timer, a routine).
-      const sp = content['org.logos.speaker'], all = String(content.body || ''), cut = all.indexOf('\n\n');
+      const sp = content['org.logos.speaker'], parts = speakerParts(sp, String(content.body || ''), ev.getTs());
+      const place = 'at the house speaker', who = typeof sp.who === 'string' && sp.who ? sp.who : '';
+      const label = `${who ? `${who} ` : 'Heard '}${parts.asked ? `${parts.asked} ` : ''}${place}${sp.held ? ' · private, not said aloud' : sp.late ? ' · answered here' : ''}`;
       body = [h('div', { class: 'mx-speaker' }, h('span', { class: 'mx-voice-mic', 'aria-hidden': 'true' }, icon(ICONS.mic)),
-        h('div', {}, h('span', { class: 'mx-speaker-label' }, `${typeof sp.who === 'string' && sp.who ? `${sp.who} at the house speaker` : 'Heard at the house speaker'}${sp.held ? ' · private, not said aloud' : sp.kept ? ' · asked earlier, done now' : sp.late ? ' · answered here' : ''}${sp.by === 'logos' ? ' · done by Logos' : ''}`),
-          h('q', { class: 'mx-speaker-heard' }, ...heardWords(sp.heard, ev.getId())))),
-      ...markdown(cut >= 0 ? all.slice(cut + 2) : all)];
+        h('div', {}, h('span', { class: 'mx-speaker-label' }, label),
+          h('q', { class: 'mx-speaker-heard' }, ...heardWords(sp.heard, ev.getId())),
+          parts.words ? h('div', { class: 'mx-outcome', 'data-outcome': parts.outcome }, h('span', { class: 'mx-outcome-icon', 'aria-hidden': 'true' }, icon(parts.ic)), parts.words) : null)),
+      ...(parts.answer.trim() ? markdown(parts.answer) : [])];
       heardText = sp.heard;
     } else if (confirmAsk(ev)) {
       body = [confirmCard(ev, confirmAsk(ev))];
@@ -1144,7 +1222,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const chips = rx.filter(([k, r]) => !(mine && ACK.has(k) && !r.mine));
     // "edited" is said of a person's message only: an agent's answer written into the chat as it comes is one message
     // edited every second or two (docs/streaming.md), and its last edit is simply the answer.
-    const meta = metaFor(ev, mine, edits.has(ev.getId()) && !fromAgent, showTime, seen);
+    const meta = metaFor(ev, mine, edits.has(ev.getId()) && !fromAgent, showTime && !(group && !mine), seen);
     // "Thinking ›" under a reply only with Settings > Show thinking on (21 Nov: off by default).
     const think = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body && getPref('thinking', false) ? thinking(String(content.body)) : null;
     const sum = debugSums.has(ev.getId()) ? h('span', { class: 'mx-debug-sum' }, debugSums.get(ev.getId())) : null;
@@ -1185,7 +1263,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // A folded message that asks something shows its question under the fold, so it is never missed.
     const asks = folded ? questionsIn(text) : [];
     const turn = h('div', { class: `mx-turn ${mine ? 'me' : 'agent'}${showTime ? '' : ' grouped'}` },
-      showName ? h('span', { class: `mx-sender${fromAgent ? ' bot' : ''}` }, nameOf(ev.getSender())) : null,
+      showName ? h('div', { class: 'mx-head' }, h('span', { class: `mx-sender${fromAgent ? ' bot' : ''}` }, nameOf(ev.getSender())),
+        h('span', { class: 'when mx-head-when' }, clockTime(ev.getTs() / 1000))) : null,
       bubble,
       asks.length ? h('div', { class: 'mx-asks', role: 'note' }, h('span', { class: 'mx-asks-label' }, asks.length > 1 ? 'Questions' : 'Question'),
         ...asks.map((q) => h('p', {}, q))) : null,
@@ -1526,7 +1605,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // while anything arrives or grows (no jump to the bottom) until the person scrolls, taps or writes. Not in a chat beside.
   const jumpId = isBeside ? null : jumpEvent();
   let holding = null, flashUntil = 0;
-  const heldEl = () => (holding ? log.querySelector(`[data-ev="${CSS.escape(holding)}"]`) : null);
+  const heldEl = () => (holding ? log.querySelector(`[data-ev="${CSS.escape(holding)}"], [data-evs~="${CSS.escape(holding)}"]`) : null);
   const centreHeld = () => {
     const el = heldEl();
     if (!el) return;
@@ -1552,6 +1631,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     h('div', { class: 'msg user' }, voiceBar(voicing), h('div', { class: 'mx-voice-words wait' }, 'Turning it into words…')));
   // One message drawn: what bubbleFor() needs from the row and from the draw it belongs to.
   function buildRow(r, d) {
+    if (r.kind !== 'msg') {                      // an AI computer line or a day mark
+      drawStats.built += 1;
+      return h('div', { class: `mx-event ${r.kind}`, role: 'note', 'data-evs': r.evs || null }, h('span', {}, r.text));
+    }
     prevShownId = r.prev;
     drawStats.built += 1;
     return bubbleFor(r.ev, d.edits, d.reactions, d.inMain, r.showTime, r.showName);
@@ -1674,15 +1757,19 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const d = { edits, reactions, inMain };
     confirmStates = confirmStatesOf(events);
     const now = Date.now();
-    const rows = shown.map((ev, i) => {
-      // The time shows at the end of a run: the next message is from someone else, or 5+ minutes later.
-      const next = shown[i + 1];
+    const seq = rowsOf(shown);
+    const rows = seq.map((it, i) => {
+      if (it.kind === 'day') return { id: `day:${it.key}`, kind: 'day', ev: null, text: it.text, key: `day:${it.key}:${it.text}`, el: null };
+      if (it.kind === 'ai') { const id = it.ev.getId() || ''; return { id, kind: 'ai', ev: it.ev, text: it.text, evs: it.evs, key: `ai:${id}:${it.text}`, el: null }; }
+      const ev = it.ev;
+      // An AI computer line or a day mark is a break: the run before it ends, the one after it starts again.
+      const next = seq[i + 1] && seq[i + 1].kind === 'msg' ? seq[i + 1].ev : null;
       const showTime = !next || next.getSender() !== ev.getSender() || next.getTs() - ev.getTs() > 5 * 60000;
       // In a group, who said it: once at the start of each run of someone else's messages.
-      const prev = shown[i - 1];
+      const prev = seq[i - 1] && seq[i - 1].kind === 'msg' ? seq[i - 1].ev : null;
       const showName = !!group && ev.getSender() !== me && (!prev || cronJob(prev) || prev.getSender() !== ev.getSender() || ev.getTs() - prev.getTs() > 5 * 60000);
       const prevId = prev ? prev.getId() : null;
-      return { id: ev.getId() || '', ev, showTime, showName, prev: prevId, key: rowKey(ev, d, showTime, showName, prevId, now), el: null };
+      return { id: ev.getId() || '', kind: 'msg', ev, showTime, showName, prev: prevId, key: rowKey(ev, d, showTime, showName, prevId, now), el: null };
     });
     // Anything out of the ordinary draws every bubble, as the page always did: a first draw, a list that was or is empty,
     // the same message twice, a list that is not as the last draw left it.
@@ -1880,7 +1967,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     flowTo(rel.event_id, String(now.body || ''));
     if (due || !drawn) return false;
     const row = drawn.rows.get(rel.event_id);
-    if (!row || row.ev.getSender() !== ev.getSender()) return false;
+    if (!row || row.kind !== 'msg' || row.ev.getSender() !== ev.getSender()) return false;
     const before = drawn.edits.get(rel.event_id);
     drawn.edits.set(rel.event_id, now);
     try { if (drawAnswer(rel.event_id)) return true; } catch (e) { fullNext = true; }
@@ -1892,7 +1979,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // written has no key, and is drawn at every draw until its words stop coming).
   function drawAnswer(id) {
     const row = drawn?.rows.get(id);
-    if (!row || !row.el || row.el.parentNode !== log || !row.el.classList.contains('mx-turn') || cronJob(row.ev)) return false;
+    if (!row || row.kind !== 'msg' || !row.el || row.el.parentNode !== log || !row.el.classList.contains('mx-turn') || cronJob(row.ev)) return false;
     const el = buildRow(row, drawn);
     row.el.replaceWith(el); row.el = el;
     row.key = rowKey(row.ev, drawn, row.showTime, row.showName, row.prev, Date.now());
@@ -1915,7 +2002,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     typing = member.typing; thinkingRow.hidden = !typing && thinkingRow.hidden; if (!typing) flowFinish(); syncWorking();
     // Typing changes no message (11 Dec): only the "is thinking" line and what goes with it. A message of yours the server
     // has ("sent") says "received" while the agent works, so then it is drawn (only that bubble changes).
-    if (due || !drawn || drawn.list.some((r) => r.ev.getSender() === me && r.ev.status === 'sent')) redraw(); else afterDraw(drawn.shown);
+    if (due || !drawn || drawn.list.some((r) => r.kind === 'msg' && r.ev.getSender() === me && r.ev.status === 'sent')) redraw(); else afterDraw(drawn.shown);
   };
   const onEcho = (ev) => { keepSent(ev); redraw(); };
   c.on(m.RoomEvent.Timeline, onTimeline); off.push(() => c.off(m.RoomEvent.Timeline, onTimeline));

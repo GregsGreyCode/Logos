@@ -1,0 +1,37 @@
+// Chat clarity: in Console amber message text is proportional unless "Monospace" is chosen; names and meta stay mono;
+// the Message text row shows only in a look that sets it in monospace.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+const base = `http://127.0.0.1:${process.env.PORT || 8779}`;
+await page.goto(`${base}/#/settings/look`); await page.waitForTimeout(1800);
+await page.locator('.look-option.look-amber').click(); await page.waitForTimeout(500);
+ok(await page.evaluate(() => document.documentElement.dataset.read) === 'sans', 'amber: message text is proportional by default');
+const fonts = () => page.evaluate(() => {
+  const d = document.documentElement;
+  const mk = (cls, parent) => { const e = document.createElement('div'); e.className = cls; (parent || document.body).append(e); e.textContent = 'x'; return e; };
+  const turn = mk('mx-turn agent'), msg = mk('msg assistant', turn), when = mk('when', turn), meta = mk('mx-meta', turn), heard = mk('mx-speaker-heard', turn);
+  const f = (e) => getComputedStyle(e).fontFamily; const r = { msg: f(msg), when: f(when), meta: f(meta), heard: f(heard) }; turn.remove(); return r;
+});
+let f = await fonts();
+ok(!/mono/i.test(f.msg) && /Inter/.test(f.msg), `amber + proportional: message text is not monospace (${f.msg})`);
+ok(/mono/i.test(f.when) && /mono/i.test(f.meta), 'a name/time and meta stay monospace');
+ok(!/mono/i.test(f.heard), 'the heard words follow the message text');
+await page.goto(`${base}/#/settings/appearance`); await page.waitForTimeout(1500);
+const row = page.locator('.read-font-row');
+ok(await row.isVisible(), 'amber: the Message text row is shown');
+await page.evaluate(() => { document.documentElement.dataset.read = 'look'; });
+f = await fonts();
+ok(/mono/i.test(f.msg), `"Monospace" chosen: message text is the look's own mono (${f.msg})`);
+await page.evaluate(async () => { const m = await import('/ui/appearance.js'); m.apply({ look: 'glass', mode: 'dark' }); });
+await page.waitForTimeout(300);
+ok(!(await row.isVisible()), 'glass: the Message text row is hidden');
+await page.evaluate(async () => { const m = await import('/ui/appearance.js'); m.apply({ look: 'amber', mode: 'dark' }); });
+await page.waitForTimeout(300);
+ok(await row.isVisible(), 'back on amber: the row returns');
+ok(errs.length === 0, `no page errors ${errs.slice(0, 2).join('; ')}`);
+await browser.close();

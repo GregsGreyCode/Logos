@@ -4,7 +4,7 @@
 import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName, aiNow, clockTime } from './util.js';
 import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
-import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, generalChatMine, setTextSize, setHand, LOOKS, current as currentLook } from './appearance.js';
+import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, generalChatMine, setTextSize, setReadFont, lookIsMono, setHand, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.js';
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
@@ -507,7 +507,15 @@ function textSizeRows(note) {
   const row = (pref, title, at) => setRow({ title, cls: `text-size-row ${pref.replace('_', '-')}`,
     control: choice({ name: pref, label: title, value: now()[at], options: SIZES,
       onPick: (v) => { const n = now(); n[at] = v; setTextSize(...n); say(note, setPref(pref, v)); } }) });
-  return [row('text_mine', 'Your text', 0), row('text_agent', 'Agents’ text', 1)];
+  // Only in a look that sets message text in monospace; follows the look picked above.
+  const font = setRow({ title: 'Message text', cls: 'read-font-row',
+    control: choice({ name: 'read_font', label: 'Message text', value: getPref('read_font', 'sans'),
+      onPick: (v) => { setReadFont(v); say(note, setPref('read_font', v)); },
+      options: [{ value: 'look', label: 'Monospace', short: 'As the look sets it' }, { value: 'sans', label: 'Proportional', short: 'Easier to read' }] }) });
+  const show = () => { font.hidden = !lookIsMono(); };
+  show();
+  window.addEventListener('logos-look', () => { if (font.isConnected) show(); });
+  return [row('text_mine', 'Your text', 0), row('text_agent', 'Agents’ text', 1), font];
 }
 function chatRows(note) {
   return [

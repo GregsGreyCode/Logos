@@ -126,8 +126,9 @@ export function working(who, on) {
 }
 // The logo says whether the AI computer is on (21 Nov): in colour when it is, grey when it is off,
 // cycling while an agent works. up: true, false, or null (no agent uses a local model: shown as on).
-// "14:00" from epoch seconds, the same in every browser language (as the server and the speaker say it).
-export const clockTime = (epoch) => { const d = new Date(epoch * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// "14:00" from epoch seconds, in the device's own clock style ("02:00 PM" or "14:00"): the one clock formatter, used
+// by when() too, so a time reads the same in the chat, the lists and the logo.
+export const clockTime = (epoch) => new Date(epoch * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 // What a model test on its own means for everyone else (11 Dec): the agents wait until it ends. One wording, for
 // the chat's line and the list of what needs attention.
 export const testingWords = (until) => `Being tested until ${clockTime(until)}. Messages will be answered after.`;
@@ -350,7 +351,7 @@ export function when(ts) {
   if (!ts) return '';
   const d = new Date(ts * 1000), now = new Date();
   const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = clockTime(ts);
   if (days === 0) return time;            // today: the time alone, everywhere (22 Nov)
   if (days === 1) return `Yesterday ${time}`;
   if (days < 7) return d.toLocaleDateString([], { weekday: 'long' });
@@ -1001,10 +1002,16 @@ function fillSheet(body, id, d) {
     b.addEventListener('click', (e) => offerOpen(e, b, id, { to: `policy:${k}` }, say));
     return b;
   });
-  body.replaceChildren(...[main, thumbs.length ? h('div', { class: 'shop-thumbs' }, ...thumbs) : null, head, facts, ...groups,
-    ...(d.warnings || []).slice(0, 3).map((w) => offerLine('md-offer-warn', w)), shopWords,
-    policies.length ? h('div', { class: 'shop-policies' }, ...policies) : null,
-    offerLine('md-offer-note', "You check and pay on the shop's page."), h('div', { class: 'shop-actions' }, msg, buy, see)].filter(Boolean));
+  // Two boxes (pictures | info, the info scrolling above the pinned buttons): a desktop puts them side by side, a phone
+  // flattens them (display: contents) into the one column it always had.
+  body.replaceChildren(
+    h('div', { class: 'shop-pics' }, ...[main, thumbs.length ? h('div', { class: 'shop-thumbs' }, ...thumbs) : null].filter(Boolean)),
+    h('div', { class: 'shop-info' },
+      h('div', { class: 'shop-scroll' }, ...[head, facts, ...groups,
+        ...(d.warnings || []).slice(0, 3).map((w) => offerLine('md-offer-warn', w)), shopWords,
+        policies.length ? h('div', { class: 'shop-policies' }, ...policies) : null,
+        offerLine('md-offer-note', "You check and pay on the shop's page.")].filter(Boolean)),
+      h('div', { class: 'shop-actions' }, msg, buy, see)));
 }
 function offerCard(id) {
   const box = h('div', { class: 'md-offer', 'data-offer': id }, offerLine('md-offer-line', 'Checking price…'));

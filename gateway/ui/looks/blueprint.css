@@ -16,9 +16,10 @@
 
 /* ── the look's own rules ── */
 [data-look="blueprint"] body { background-color: var(--ground);
-  background-image: linear-gradient(rgba(127,220,255,.10) 1px, transparent 1px), linear-gradient(90deg, rgba(127,220,255,.10) 1px, transparent 1px),
-    linear-gradient(rgba(127,220,255,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(127,220,255,.04) 1px, transparent 1px);
+  background-image: linear-gradient(rgba(127,220,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(127,220,255,.06) 1px, transparent 1px),
+    linear-gradient(rgba(127,220,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(127,220,255,.025) 1px, transparent 1px);
   background-size: 96px 96px, 96px 96px, 16px 16px, 16px 16px; background-attachment: fixed; }
+@media (prefers-contrast: more) { [data-look="blueprint"] body { background-image: none; } }
 /* Drawing labels: mono capitals with a leader tick drawn in CSS */
 [data-look="blueprint"] .label, [data-look="blueprint"] .sub-label, [data-look="blueprint"] .set-group-title { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .14em; font-size: 11px; font-weight: 500; }
 [data-look="blueprint"] .label { color: var(--accent-text); }
