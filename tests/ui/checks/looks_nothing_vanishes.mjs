@@ -32,7 +32,7 @@ const allowed = (route, key, look) => ALLOW.some((a) => a.route.test(route) && a
 const PANEL_ROUTE = 'chat/gary?panel=pn_000000000000000000000001';
 const MAIN = ['home', 'chat', 'chat/gary', 'calendar/month', 'calendar/list', 'lists', 'brain/gary', 'brain/gary/projects/House/',
   'brain/gary/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents',
-  'agents/gary', 'agents/gary/settings', 'agents/gary/activity', 'agents/household/vault', 'people', 'settings', 'skills', 'skills/home', 'skills/wanted',
+  'agents/gary', 'agents/gary/settings', 'agents/gary/activity', 'agents/household/vault', 'people', 'settings', 'skills', 'skills/home', 'skills/wanted', 'models', 'models/live', 'models/manage',
   PANEL_ROUTE];
 const EXTRA_SETTINGS = ['settings/notifications/services', 'settings/quick/new', 'settings/permissions#open'];
 // Something to do on a screen before it is read: Permissions with an area opened.

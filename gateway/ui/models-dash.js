@@ -4,10 +4,10 @@
 // charts in place, so the reader's place and a pinned reading are kept. Refreshes every minute (every 15 s on the last hour)
 // and not while the page is hidden. Names, reasons and labels from the server only ever become text.
 import { h, getJSON, modelName } from './util.js';
-import { tip } from './setting.js';
 import { getPref, setPref } from './prefs.js';
 import { timeSync, timeChart, bandStrip, sparkline, statTile, statStrip, heatmap, rankedBars, tableView, fmtNum } from './charts.js';
 import { span } from './models-week.js';
+import { panel as box, group } from './models-ui.js';
 
 const RANGES = [['1h', '1h'], ['24h', '24h'], ['7d', '7d'], ['30d', '30d']];
 const LAST = { '1h': 'hour', '24h': '24 h', '7d': '7 days', '30d': '30 days' };
@@ -23,23 +23,18 @@ function money(n, cur) {
   return v !== 0 && Math.abs(v) < 0.005 ? `< ${f(0.01)}` : f(v);
 }
 
-// A panel: a title, its ⓘ (one short sentence), the Table switch, and the chart. `setChart` swaps the chart (the window-fill
-// chart is drawn again when the agents it names change).
-function panel({ id, title, why, cols, sub = null, chart = null }) {
-  const info = tip(title, why);
-  const acts = h('div', { class: 'md-acts' });
-  const subEl = h('div', { class: 'md-sub', hidden: true });
+// A chart panel (models-ui.js `panel`, with the Table switch): `setChart` swaps the chart (the window-fill chart is drawn again
+// when the agents it names change).
+function panel({ id, title, why, cols, sub = '', chart = null }) {
   const slot = h('div', { class: 'md-slot' });
-  const node = h('section', { class: `md-panel md-c${cols}`, 'data-panel': id },
-    h('div', { class: 'md-hh' }, h('h3', {}, title), acts), info.more, subEl, slot);
+  const p = box({ id, title, cols, sub, why, body: [slot] });
   let cur = null;
   const api = {
-    node, title,
-    setSub(text) { subEl.textContent = text || ''; subEl.hidden = !text; },
+    node: p.node, title, setSub: p.setSub,
     setChart(c) {
       if (cur && cur !== c) cur.destroy();
       cur = c;
-      acts.replaceChildren(info.btn, ...(c.tableData ? [tableView(c)] : []));
+      p.acts.replaceChildren(...(p.info ? [p.info.btn] : []), ...(c.tableData ? [tableView(c)] : []));
       slot.replaceChildren(c.node);
     },
     get chart() { return cur; },
@@ -132,23 +127,6 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
   const bandPanel = panel({ id: 'availability', title: 'Availability', cols: 12, chart: band, why: 'Green is ready; grey is off, hatched is game time. Marks show model loads, updates and test runs.' });
   bandPanel.node.classList.add('md-band');
 
-  // ---- rows that fold (kept with the login in models_folded) ----
-  const folded = new Set(getPref('models_folded', []) || []);
-  const group = (id, word, panels) => {
-    const body = h('div', { class: 'md-grid' }, panels.filter(Boolean).map((p) => p.node));
-    const btn = h('button', { type: 'button', class: 'md-fold', 'aria-controls': `md-${id}` });
-    const node = h('section', { class: 'md-group', 'data-group': id }, h('h2', {}, btn), body);
-    body.id = `md-${id}`;
-    const sync_ = () => { const f = folded.has(id); body.hidden = f; btn.setAttribute('aria-expanded', String(!f)); btn.replaceChildren(h('span', { class: 'md-chev', 'aria-hidden': 'true' }, f ? '›' : '⌄'), word); };
-    btn.addEventListener('click', () => {
-      if (folded.has(id)) folded.delete(id); else folded.add(id);
-      setPref('models_folded', [...folded]).catch(() => {});
-      sync_();
-      if (!body.hidden) for (const p of panels) if (p && p.chart && p.chart.draw) p.chart.draw();
-    });
-    sync_();
-    return node;
-  };
   const grid = h('div', { class: 'md-groups' },
     group('dash-replies', 'Replies', [P.req, P.wait, P.line, P.speed, P.busy, P.prompt, P.ctx]),
     group('dash-gpu', 'The graphics card', [P.mem, P.power, P.temp, P.util]),

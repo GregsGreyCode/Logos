@@ -17,7 +17,8 @@ const AGENT = (name, display, prompt, completion) => ({ name, display_name: disp
 const card = 'section[aria-label="Local vs cloud"]';
 const facts = async (page) => page.evaluate((sel) => {
   const out = {};
-  for (const dt of document.querySelectorAll(`${sel} dl.facts dt`)) out[dt.textContent] = dt.nextElementSibling.textContent;
+  // 13 Dec: stat tiles (label, figure, note), not a definition list; the figure and its note read as one line, as before
+  for (const t of document.querySelectorAll(`${sel} .vz-stat`)) out[t.querySelector('.vz-l').textContent] = [t.querySelector('.vz-v').textContent.trim(), t.querySelector('.vz-d').textContent.trim()].filter(Boolean).join(' · ');
   return out;
 }, card);
 const verdicts = async (page) => page.evaluate((sel) => Object.fromEntries([...document.querySelectorAll(`${sel} tbody tr`)]
@@ -55,7 +56,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Haiku 5\.5's cache-read price is not published: assumed 10 %/.test(notes) && /cache-write premium left out/.test(notes), `${n}: the cache price assumptions are labelled`);
   ok(/30 W of GPU idle draw is left out \(measured/.test(notes), `${n}: the idle baseline is explained`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
-  await page.locator(`${card} .card`).screenshot({ path: `${OUT}/local-vs-cloud-${n}.png` });
+  await page.locator(`${card}`).screenshot({ path: `${OUT}/local-vs-cloud-${n}.png` });
 
   // This month: the projected month and each agent's share
   await page.getByRole('button', { name: 'This month' }).click();
@@ -70,8 +71,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     `${n}: each Claude model by the month's end, against home (${month.slice(1).join(' ; ')})`);
   ok(!(await page.locator(`${card} .cost-projected`).count()), `${n}: no sentence about it`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: this month: no sideways scroll`);
-  await page.locator(`${card} .card`).screenshot({ path: `${OUT}/local-vs-cloud-month-${n}.png` });
-  const agents = await page.locator(`${card} .cost-agents li`).allTextContents();
+  await page.locator(`${card}`).screenshot({ path: `${OUT}/local-vs-cloud-month-${n}.png` });
+  const agents = (await page.locator(`${card} .cost-agents .vz-rank-r`).allInnerTexts()).map((x) => x.replace(/\s+/g, ' '));
   ok(agents.length === 2 && /^Gary's agent 60M in · 2M out · 67 %/.test(agents[0]), `${n}: each agent's share this month (${agents[0]})`);
   f = await facts(page);
   ok(/^87\.4M/.test(f['Tokens in'] || ''), `${n}: month tokens (${f['Tokens in']})`);
@@ -80,7 +81,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(!(await page.locator(`${card} .cost-then`).count()) && !(await page.locator(`${card} .cost-agents`).count()), `${n}: since tracking: no projection or agent list`);
 
   // Settings: price per kWh, currency, dollar rate, idle baseline
-  await page.locator(`${card} .cost-settings > summary`).click();
+  ok(/0\.25 GBP per kWh/.test(await page.locator(`${card} .cost-now`).textContent()) && await page.locator(`${card} .cost-change`).isVisible(), `${n}: the prices are one visible line with Change prices`);
   await page.locator(`${card} .cost-change`).click();
   const sheet = page.locator('.form-sheet.cost-sheet');
   const base = sheet.locator('input[name="baseline"]');

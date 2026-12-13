@@ -81,3 +81,11 @@ the Models pages); "Logos", not the component inside it.
 the first group of words above. A word an admin page needs goes in its `ALLOWED` list with the
 reason. `PENDING` lists pages whose review was still running when the guard was added; delete an
 entry once its page is clear.
+
+## Alert rows and facts grids (13 Dec, the Models page)
+
+A problem that needs action is one **alert row** (`alertRow` in `models-ui.js`): a "!" mark, a bold short line, a short rest, an ⓘ holding
+the how-to and the action button. It stays in view; its explanation does not. Figures that were a sentence each are a **facts grid** of
+label, figure and short note (`fact`), 5 columns wide, 3 below 1100 px, 2 on a phone. A verdict that explains itself (a test result,
+"no real difference") is a tag with the sentence behind its ⓘ; a verdict that warns (cannot be judged yet, ruled out) keeps its short
+line in view.

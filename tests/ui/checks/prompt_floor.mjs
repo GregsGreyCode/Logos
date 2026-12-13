@@ -21,27 +21,32 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1600, height: 1000
   const tap = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
   // ── the Models page: the block ──
   await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.models_shown = IDS; await route.fulfill({ json: d }); });
-  await page.goto(`${BASE}/#/models/manage`); await page.waitForSelector('[data-widget="prompt"]:not(.off)'); await page.waitForTimeout(1500);
-  const block = page.locator('[data-widget="prompt"]');
+  await page.goto(`${BASE}/#/models/manage`); await page.waitForSelector('[data-panel="prompt"]'); await page.waitForTimeout(1500);
+  const block = page.locator('[data-panel="prompt"]');
   const text = async () => (await block.innerText()).replace(/\s+/g, ' ');
   ok(/Minimum window 86k tokens/i.test(await text()) && /comfortable from 100k/i.test(await text()) && /Largest fixed prompt 50,240/i.test(await text()), `${label}: the block says the least window and the comfortable one (${(await text()).slice(0, 120)})`);
-  const rowOf = (name) => block.locator('.mw-shares > li', { hasText: name }).first();
+  // 13 Dec: one stacked bar per agent, the length of its window; the figure and a tag at its right, the parts in words on the bar
+  const rowOf = (name) => block.locator('.vz-stack-r', { hasText: name }).first();
   const gary = (await rowOf('gary').innerText().catch(() => '')).replace(/\s+/g, ' ');
-  ok(/50,240/.test(gary) && /tool descriptions/.test(gary) && /15,296 before summarising/.test(gary) && /tight/.test(gary), `${label}: Gary's row: the fixed prompt, its parts, the room left and "tight" (${gary})`);
+  const garyBar = await rowOf('gary').locator('.vz-stack-bar').getAttribute('aria-label').catch(() => '');
+  ok(/50,240/.test(gary) && /tight/.test(gary) && /30,640 tool descriptions/.test(garyBar) && /14,200 rules/.test(garyBar), `${label}: Gary's bar: the fixed prompt, "tight", and its parts said in words (${gary} | ${garyBar})`);
+  ok(await rowOf('gary').locator('.vz-stack-cut').count() === 1, `${label}: a dashed mark where older messages are summarised`);
   ok(/estimated from its files/.test((await rowOf('bela').innerText().catch(() => '')) || (await text())), `${label}: an agent that has not answered yet is said to be estimated`);
   ok(/speaker's short prompt 7,480/.test(await text()), `${label}: the speaker's short prompt is its own figure`);
-  ok(/Largest tool descriptions/i.test(await text()) && /mail send/i.test(await text()), `${label}: the largest tool descriptions are named`);
+  ok(await block.locator('.vz-stack-leg > span').count() >= 5, `${label}: one legend names the parts`);
+  const tools = page.locator('[data-panel="tools"]');
+  ok(/Largest tool descriptions/i.test(await tools.innerText()) && /mail send/i.test(await tools.innerText()), `${label}: the largest tool descriptions are named, in their own panel`);
   // the tip
-  const info = block.locator('h2 .st-info');
+  const info = block.locator('.md-hh .st-info');
   await info.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
   ok(await info.getAttribute('aria-expanded') === 'true' && /80 % of its window/.test(await block.locator('.st-more').innerText()), `${label}: the (i) opens, from the keyboard, and says when older messages are summarised`);
   const long = await block.evaluate((el) => [...el.querySelectorAll('p')].filter((p) => !p.closest('.st-more') && !p.closest('[hidden]') && p.textContent.trim().length > 90).map((p) => p.textContent.trim().slice(0, 40)));
   ok(long.length === 0, `${label}: no explanatory paragraph in view (${long.join('|') || 'none'})`);
-  const tb = block.locator('button', { hasText: 'Show as a table' });
+  const tb = block.locator('.vz-tbtn');
   await tap(tb); await page.waitForTimeout(150);
   ok(await block.locator('table tbody tr').count() === 8 && /Tool descriptions/i.test(await block.locator('table').innerText()), `${label}: the same as a table, a row for each part`);
-  const spill = await page.$$eval('.arr-board > .home-widget:not(.off)', (els) => els.filter((e) => { const R = e.getBoundingClientRect(); return [...e.querySelectorAll('*')].some((d) => { const r = d.getBoundingClientRect(); return r.width && !d.closest('[hidden], .visually-hidden, .chart-tip, .table-box') && (r.right > R.right + 1 || r.left < R.left - 1); }); }).map((e) => e.dataset.widget));
-  ok(spill.length === 0 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing spills out of a block or the screen (${spill.join(', ') || 'none'})`);
+  const spill = await page.$$eval('.md-panel', (els) => els.filter((e) => { const R = e.getBoundingClientRect(); return [...e.querySelectorAll('*')].some((d) => { const r = d.getBoundingClientRect(); return r.width && !d.closest('[hidden], .visually-hidden, .chart-tip, .table-box, .vz-tbl-scroll, .pc-table-box') && (r.right > R.right + 1 || r.left < R.left - 1); }); }).map((e) => e.dataset.panel));
+  ok(spill.length === 0 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing spills out of a panel or the screen (${spill.join(', ') || 'none'})`);
   await page.screenshot({ path: `${OUT}/prompt_floor_models_${label}.png`, fullPage: true });
   ok(errs.length === 0, `${label}: no page errors ${errs.join('|')}`);
   await ctx.close();

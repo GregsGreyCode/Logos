@@ -10,6 +10,7 @@
 //   statTile({ label, value, unit, sub, delta, spark, meter, status, tone }) / statStrip(tiles)
 //   heatmap({ label, days, data, fmt })               day x hour grid
 //   rankedBars({ label, rows, fmt })                  names and bars in HTML
+//   stackBars({ label, parts, rows, legend })         one stacked bar per row, the length of its whole (an agent's window)
 //   tableView(chart)                                  -> the "Table" toggle button for a panel header
 //
 // Every chart is { node, update(data, ...), loading(on), tableData(), destroy() }. Names, labels and reasons that come
@@ -676,6 +677,49 @@ export function rankedBars({ label = 'Ranked', rows = [], fmt = fmtNum, cls = 'c
     update(d) { if (d == null) { chart.loading(true); return; } rs = Array.isArray(d) ? d : d.rows || rs; chart.loading(false); draw(); if (!table.hidden) buildTable(table, chart.tableData(), label); },
     loading(on) { node.classList.toggle('vz-loading', !!on); },
     tableData() { return { head: ['Name', 'Value'], rows: rs.map((r) => [r.name, r.text != null ? r.text : fmt(r.value)]) }; },
+    destroy() { node.remove(); },
+  };
+  draw();
+  return chart;
+}
+
+// ---- stacked bars ------------------------------------------------------------------------------------------------
+// One bar per row, as long as the row's whole (13 Dec: an agent's window), cut into parts. parts: [{ key, name, cls }] (the legend,
+// once). rows: [{ name, whole, segs: { key: value }, talk (hatched: what the conversation usually is), cut (a dashed mark),
+// text (the figure at the right), tag: { text, tone } }]. Each bar says its parts in words (role="img"), the legend names them.
+export function stackBars({ label = 'Stacked', parts = [], rows = [], talkName = 'Conversation, usually', cutName = 'summarised from here', fmt = fmtNum } = {}) {
+  const { node, body, table } = shell('vz-stack', label);
+  const list = h('div', { class: 'vz-stack-list', role: 'list', 'aria-label': label });
+  const legend = h('div', { class: 'vz-stack-leg' });
+  body.append(list, legend);
+  let rs = rows;
+  const pct = (v, whole) => `${clamp((v / whole) * 100, 0, 100)}%`;
+  function draw() {
+    list.replaceChildren(...rs.map((r) => {
+      const whole = r.whole || 1;
+      const segs = parts.filter((p) => (r.segs || {})[p.key] > 0);
+      const words = `${r.name}: ${segs.map((p) => `${fmt(r.segs[p.key])} ${p.name.toLowerCase()}`).join(', ')}${r.talk ? `, usually ${fmt(r.talk)} of conversation` : ''}, of a ${fmt(whole)} window`;
+      const bar = h('div', { class: 'vz-stack-bar', role: 'img', 'aria-label': words },
+        ...segs.map((p) => h('i', { class: `vz-seg vz-c-${p.cls}`, style: `width:${pct(r.segs[p.key], whole)}`, title: `${p.name}: ${fmt(r.segs[p.key])}` })),
+        r.talk ? h('i', { class: 'vz-seg vz-talk', style: `width:${pct(Math.min(r.talk, whole - segs.reduce((a, p) => a + r.segs[p.key], 0)), whole)}`, title: `${talkName}: ${fmt(r.talk)}` }) : null,
+        r.cut ? h('span', { class: 'vz-stack-cut', style: `left:${pct(r.cut, whole)}`, title: cutName }) : null);
+      return h('div', { class: 'vz-stack-r', role: 'listitem' }, h('span', { class: 'vz-stack-n', title: r.name }, r.name), bar,
+        h('span', { class: 'vz-stack-x' }, h('span', {}, r.text || ''), r.tag ? h('span', { class: `vz-stack-tag ${r.tag.tone || ''}` }, r.tag.text) : null,
+          r.note ? h('span', { class: 'vz-stack-note' }, r.note) : null));
+    }));
+    if (!rs.length) list.append(h('div', { class: 'vz-note-line' }, 'Nothing yet'));
+    legend.replaceChildren(...parts.map((p) => h('span', {}, h('i', { class: `vz-stk-sw vz-c-${p.cls}` }), p.name)),
+      ...(rs.some((r) => r.talk) ? [h('span', {}, h('i', { class: 'vz-stk-sw vz-talk' }), talkName)] : []),
+      ...(rs.some((r) => r.cut) ? [h('span', {}, h('i', { class: 'vz-stk-cut' }), cutName)] : []));
+  }
+  const chart = {
+    node, draw,
+    update(d) { if (d == null) { chart.loading(true); return; } rs = Array.isArray(d) ? d : d.rows || rs; chart.loading(false); draw(); if (!table.hidden) buildTable(table, chart.tableData(), label); },
+    loading(on) { node.classList.toggle('vz-loading', !!on); },
+    tableData() {
+      return { head: ['Agent', ...parts.map((p) => p.name), talkName, 'Window'],
+        rows: rs.map((r) => [r.name, ...parts.map((p) => fmt((r.segs || {})[p.key] || 0)), r.talk ? fmt(r.talk) : '—', fmt(r.whole || 0)]) };
+    },
     destroy() { node.remove(); },
   };
   draw();

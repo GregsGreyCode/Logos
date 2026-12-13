@@ -455,7 +455,7 @@ downloads from GitHub, llama.cpp starting, the real service, lingering and the f
 
 ## Using it
 
-**On the Models page** (7 Dec; for whoever manages Logos): the **Model PC** card is in three parts, each with its
+**On the Models page** (7 Dec; 13 Dec: it is the **Manage** tab, `#/models/manage`; Live holds what the model is doing now, and the health chip is gone, with "X is down · See Live" on every tab instead; for whoever manages Logos): the **Model PC** row is in three parts: a strip, **Models on the PC** (a table, or a card each when the panel is narrow) and **Pause the model**, each with its
 buttons at the right of its own header row (on a phone they wrap under it):
 
 - **The PC**: whether it is there and has applied the list ("Running with these settings", "A game is running on

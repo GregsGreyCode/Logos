@@ -7,6 +7,7 @@ import { h, getJSON, api, modelName, ask, formSheet } from './util.js';
 import { tip } from './setting.js';
 import { timeSync, timeChart, sparkline, statTile, statStrip } from './charts.js';
 import { queueCard, QUEUE_WHY } from './model-queue.js';
+import { panel as box, fact, unit, alertRow } from './models-ui.js';
 
 const EVERY = 15000;                                  // the figures behind it are cached for about this long: never ask faster
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -20,26 +21,7 @@ const post = async (action, body) => {
   return { ok: r.ok, body: await r.json().catch(() => ({})) };
 };
 
-// A panel, as Overview's (models-dash.js): title, a muted sub-line, the ⓘ and the actions at the right.
-function box({ id, title, cols, sub = '', why = null, acts = [], body = [], cls = '' }) {
-  const info = why ? tip(title, ...[why].flat()) : null;
-  const subEl = h('span', { class: 'md-sub-i' }, sub);
-  const node = h('section', { class: `md-panel md-c${cols} ${cls}`.trim(), 'data-panel': id },
-    h('div', { class: 'md-hh' }, h('h3', {}, title, subEl), h('div', { class: 'md-acts' }, ...(info ? [info.btn] : []), ...acts)), info ? info.more : null, ...body);
-  return { node, setSub(t) { subEl.textContent = t || ''; } };
-}
-// One cell of a facts grid: a label, a figure, a short note. tone 'warn' for what needs attention.
-const fact = (label, value, note = null, tone = '') => h('div', { class: `m-fact${tone ? ` ${tone}` : ''}` },
-  h('div', { class: 'l', title: label }, label), h('div', { class: 'v' }, ...[value].flat()), note ? h('div', { class: 'n' }, ...[note].flat()) : null);
-const unit = (u) => h('small', {}, ` ${u}`);
-
 // A check's one sentence becomes a bold lead, a short rest and, behind the ⓘ, whatever more it says (docs/ui-text.md).
-function alertRow({ lead, rest = '', why = null, action = null, level = 'warn' }) {
-  const info = why ? tip(lead.replace(/[:.]$/, ''), why) : null;
-  return h('div', { class: 'ml-alertbox' }, h('div', { class: `ml-alert${level === 'bad' ? ' bad' : ''}`, role: 'alert' },
-    h('span', { class: 'ml-bang', 'aria-hidden': 'true' }, '!'), h('span', { class: 'visually-hidden' }, 'Problem: '),
-    h('span', { class: 'ml-txt' }, h('b', {}, lead), rest ? ` ${rest}` : ''), ...(info ? [info.btn] : []), ...(action ? [action] : [])), info ? info.more : null);
-}
 function splitCheck(text) {
   const [first, ...more] = String(text).split(/(?<=[.!?])\s+/);
   const i = first.indexOf(': ');

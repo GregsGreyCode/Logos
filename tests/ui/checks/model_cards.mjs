@@ -35,7 +35,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // ── The PC says what it has, and its models are cards ─────────────────────────────────────────────
   await reset(); await open();
-  const hw = (await page.locator(`${SEC} .pc-hw`).innerText()).trim();
+  const chips = async () => (await page.locator(`${SEC} .pc-hw .m-tag`).allInnerTexts()).join(' · ').trim();   // (13 Dec: one chip each)
+  const hw = await chips();
   ok(hw === 'Example Graphics 16 · 16 GB graphics memory · 64 GB memory · 412 GB free · 24 threads', `${n}: one line says what the PC has (${hw})`);
   const mine = page.locator(`${SEC} .pc-cards[aria-label="Models on the PC"] > .pc-card`);
   let cards = await readAll(mine);
@@ -48,17 +49,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     `${n}: size, fit, window and photos as figures (${JSON.stringify(a)})`);
   ok(a['Speed here'] === '65 tokens/s' && a['Tests here'] === '91%', `${n}: what this household measured of it: speed and test score`);
   ok(a.Downloads === '—', `${n}: a fact that does not apply keeps its place, as a dash`);
-  ok(cards[1].facts['Speed here'] === '98 tokens/s' && /Thinking low/.test(await mine.nth(1).locator('.pc-card-sub').innerText()), `${n}: a second model from the same file says what sets it apart, under its name`);
-  const face = await mine.first().innerText();
+  ok(cards[1].facts['Speed here'] === '98 tokens/s' && /Thinking low/.test(await mine.nth(1).locator('.pc-card-sub').textContent()), `${n}: a second model from the same file says what sets it apart, under its name`);
+  // 13 Dec: a table on a desktop, a card each on a phone: both hold the same facts (the cards are hidden, not gone)
+  const face = mob ? await mine.first().innerText() : await page.locator(`${SEC} .pc-row`).first().innerText();
   ok(!/KV cache|Layers on the GPU|Model-A-Q4_K_M\.gguf|C:\\models/.test(face), `${n}: the llama settings and the file name are off the card's face`);
-  await mine.first().locator('details.pc-card-more > summary').click();
-  const more = (await mine.first().locator('.pc-detail').innerText()).replace(/\s+/g, ' ');
+  if (mob) await mine.first().locator('details.pc-card-more > summary').click(); else await page.locator(`${SEC} .pc-row .pc-chev`).first().click();
+  const more = (await (mob ? mine.first().locator('.pc-detail') : page.locator(`${SEC} .pc-row-detail .pc-detail`).first()).innerText()).replace(/\s+/g, ' ');
   ok(/Model file Model-A-Q4_K_M\.gguf/.test(more) && /KV cache Q8_0/.test(more) && /Experts kept on the CPU \(layers\) 25/.test(more) && /Thinking the model's own/.test(more) && !/C:\\models/.test(more),
     `${n}: Details opens them, the file by its name only`);
   ok(await noSideways(), `${n}: no sideways scroll with the cards`);
   if (mob) ok(await perRow(mine) === 1, `${n}: one card a row on a phone`);
-  const cols = await mine.first().locator('.pc-fact:not(.pc-fact-fit)').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
-  ok(cols === 3 || cols === 2, `${n}: the facts sit in ${cols} columns`);
+  const cols = !mob ? 0 : await mine.first().locator('.pc-fact:not(.pc-fact-fit)').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
+  ok(!mob || cols === 3 || cols === 2, `${n}: the facts sit in ${cols} columns`);
   await page.locator(SEC).screenshot({ path: `${OUT}/model-cards-pc-${n}.png` });
 
   // What is not known keeps its place: the PC listed no files, and nobody tested the model.
@@ -72,9 +74,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await reset({ hardware: null }); await open();
   ok(await page.locator(`${SEC} .pc-hw`).count() === 0 && (await readAll(mine))[0].facts.Fit === 'Not known yet', `${n}: until the PC has said what it has there is no line, and Fit says "Not known yet"`);
   await reset({ hardware: { gpus: [], memory: 16 * 2 ** 30, disk_free: 80 * 2 ** 30, threads: 8 } }); await open();
-  ok(/^No graphics card · 16 GB memory · 80 GB free · 8 threads$/.test((await page.locator(`${SEC} .pc-hw`).innerText()).trim()), `${n}: a PC without a graphics card says so`);
+  ok(/^No graphics card · 16 GB memory · 80 GB free · 8 threads$/.test((await chips())), `${n}: a PC without a graphics card says so`);
   await reset({ hardware: { gpus: [{ name: 'Example Arc', memory: null, free: null }], memory: 32 * 2 ** 30, disk_free: null, threads: 12 } }); await open();
-  ok(/^Example Arc · graphics memory not known · 32 GB memory · 12 threads$/.test((await page.locator(`${SEC} .pc-hw`).innerText()).trim()), `${n}: a card whose memory could not be read says "not known"`);
+  ok(/^Example Arc · graphics memory not known · 32 GB memory · 12 threads$/.test((await chips())), `${n}: a card whose memory could not be read says "not known"`);
 
   // ── Download a model: suggested for this PC first ─────────────────────────────────────────────────
   await reset(); await open();

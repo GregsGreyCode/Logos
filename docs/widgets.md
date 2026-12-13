@@ -197,13 +197,18 @@ order that the desktop never moves.
 
 ## The Models page (13 Dec: three pages; the board of 8 Dec is gone)
 
-The Models page is three pages, a segmented control in the title's strip: **Overview** (`#/models`, the charts:
-`gateway/ui/models-dash.js`), **Live** (`#/models/live`: each local model's card and The model now) and **Manage**
-(`#/models/manage`, whoever manages Logos only; anyone else who opens it gets Overview: Model PC, Pause the model, Testing
-ground, Who answers, Fixed prompt size, Local vs cloud, and the paid-spend blocks when a paid provider is on).
+The Models page is three pages, a segmented control in a tool row under the title band (which holds only "Models" and Beta; there is
+no health chip: what is down shows as one short row on every tab, "X is down · See Live", only while something is): **Overview**
+(`#/models`, the charts: `gateway/ui/models-dash.js`), **Live** (`#/models/live`, `models-live.js`: alert rows, eight tiles, Working on,
+Last hour, the loaded model's facts grid, Services) and **Manage** (`#/models/manage`, whoever manages Logos only; anyone else who
+opens it gets Overview).
 
-Live and Manage are a plain grid (`foldBoard` in `gateway/ui/models.js`): nothing is dragged, resized, added or taken off.
-Each block folds to one line (its name and what it says now; the small button in its corner, or the line, opens it
-again), kept with the login as `models_folded`. On Overview the three rows of panels fold the same way (`dash-replies`,
-`dash-gpu`, `dash-use`), and the range (1h, 24h, 7d, 30d) is kept as `models_range`. Checked by
-`tests/ui/checks/models_dash.mjs`. `arrangeable` in `board.js` is still there for other screens.
+All three draw with `gateway/ui/models-ui.js`: `panel()` (title, sub-line beside it, ⓘ and actions at the right, `md-cN` columns on a
+12-column grid), `group()` (a row of panels that folds), `fact()` (a facts-grid cell) and `alertRow()`. Manage has four rows:
+**Model PC** (a strip, then Models on the PC as a table, cards when the panel is under 860 px), **Pausing and testing** (Pause the
+model, Testing ground), **Agents and their windows** (Who answers, Fixed prompt size as stacked bars, Largest tool descriptions) and
+**Cost** (Local vs cloud with its period, prices and Change prices; `models-cost.js`; the paid totals and per-day columns only when a
+paid provider answers). Nothing is dragged, resized, added or taken off. Each row folds, kept with the login as `models_folded` (ids
+`dash-replies`, `dash-gpu`, `dash-use` on Overview; `manage-pc`, `manage-pause`, `manage-agents`, `manage-cost` on Manage), and the
+range (1h, 24h, 7d, 30d) is kept as `models_range`. Checked by `tests/ui/checks/models_dash.mjs`. `arrangeable` and the `arr-*`
+fold styles in `board.js` are Home's.

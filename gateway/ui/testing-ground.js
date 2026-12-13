@@ -3,6 +3,7 @@
 // (propose, test, approve: nothing switches by itself). For whoever manages Logos.
 import { h, api, getJSON, modelName, ask, formSheet, clockTime } from './util.js';
 import { tip, setRow, toggle, choice } from './setting.js';
+import { panel } from './models-ui.js';
 
 const PATH = '/api/v2/models/testing-ground';
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -90,39 +91,42 @@ function rangeStrip(m, lo) {
     h('span', { class: 'tg-mark', style: `left:${at(m.rate)}` }));
 }
 
+// A row of "So far" (13 Dec): the name, the strip of its runs and its share; under them the verdict as a tag and its speed, and the
+// sentence behind an ⓘ. What is a warning (cannot be judged yet, ruled out, dropped) stays in view as a second tag.
+function standRow(id, st, { m = null, lo = 50, speed = '' } = {}) {
+  const say = st.say ? tip(st.word, st.say) : null, warn = st.say && (st.tone === 'warn' || st.tone === 'bad');
+  const runs = m && m.rate != null ? (m.run_rates || []) : [];
+  const range = runs.length > 1 ? `${runs.length} runs, ${pct(Math.min(...runs))} to ${pct(Math.max(...runs))}` : m && m.rate != null ? `${m.runs || 1} run${(m.runs || 1) === 1 ? '' : 's'}` : '';
+  return h('li', { class: `tg-stand tg-${st.tone}` },
+    h('strong', { class: 'tg-name' }, modelName(id)), m && m.rate != null ? rangeStrip(m, lo) : h('span', { class: 'tg-strip tg-none', 'aria-hidden': 'true' }),
+    h('span', { class: 'tg-pct' }, m && m.rate != null ? pct(m.rate) : ''),
+    h('div', { class: 'tg-line2' }, h('span', { class: 'tg-word' }, st.word), ...(m && m.rate != null ? [h('span', { class: 'when tg-facts' }, [range, speed].filter(Boolean).join(' · '))] : []),
+      ...(say && !warn ? [say.btn] : [])),
+    warn ? h('div', { class: 'tg-say tg-warnline' }, st.say) : null, say && !warn ? say.more : null);
+}
+
 function standing(v) {
   const r = (v.history || []).find((x) => x.outcome === 'ran' && x.verdict && x.verdict.models && Object.values(x.verdict.models).some((m) => m.rate != null));
   // A candidate with no result yet: what the last night made of it (skipped at screening, dropped, not reached).
   const last = ((v.history || [])[0] || {}).models || {};
-  const plain = (id) => { const st = outcomeOf(last[id]) || { word: 'Not tested yet', tone: 'quiet', say: '' };
-    return h('li', { class: `tg-stand tg-${st.tone}` }, h('div', { class: 'tg-stand-head' }, h('strong', {}, modelName(id)), h('span', { class: 'tg-word' }, st.word)),
-      st.say ? h('div', { class: 'tg-say' }, st.say) : null); };
+  const plain = (id) => standRow(id, outcomeOf(last[id]) || { word: 'Not tested yet', tone: 'quiet', say: '' });
   const vd = r ? { ...r.verdict, current: r.current } : { models: {} };
   const ids = r ? [r.current, ...(r.candidates || [])].filter((id) => vd.models[id]) : [];
   const rates = ids.flatMap((id) => [vd.models[id].rate, ...(vd.models[id].run_rates || [])]).filter((x) => x != null);
+  const title = h('h4', { class: 'tg-so-far' }, 'So far', h('span', { class: 'when' }, ' · share of the checks passed, each run'));
   if (!rates.length) {
     const told = (v.settings.candidates || []).filter((id) => outcomeOf(last[id]));
-    return told.length ? h('div', { class: 'tg-standing' }, h('h3', {}, 'So far'), h('ul', { class: 'tg-stands' }, told.map(plain))) : null;
+    return told.length ? h('div', { class: 'tg-standing' }, title, h('ul', { class: 'tg-stands' }, told.map(plain))) : null;
   }
   const lo = Math.min(50, Math.floor(Math.min(...rates) * 10) * 10);
   const untested = (v.settings.candidates || []).filter((id) => !vd.models[id]);
   const row = (id) => {
-    const m = vd.models[id], st = standingOf(id, vd);
-    const each = m.run_rates || [];
-    const range = each.length > 1 ? `, ${pct(Math.min(...each))} to ${pct(Math.max(...each))}` : '';
-    const facts = m.rate == null ? '' : [`${pct(m.rate)} of the checks`, `${m.runs || each.length || 1} run${(m.runs || each.length || 1) === 1 ? '' : 's'}${range}`,
-      m.s_task != null ? `${m.s_task} s a reply` : ''].filter(Boolean).join(' · ');
-    return h('li', { class: `tg-stand tg-${st.tone}` },
-      h('div', { class: 'tg-stand-head' }, h('strong', {}, modelName(id)), h('span', { class: 'tg-word' }, st.word)),
-      m.rate == null ? null : rangeStrip(m, lo),
-      facts ? h('div', { class: 'when tg-facts' }, facts) : null,
-      st.say ? h('div', { class: 'tg-say' }, st.say) : null);
+    const m = vd.models[id];
+    return standRow(id, standingOf(id, vd), { m, lo, speed: m.s_task != null ? `${m.s_task} s a reply` : '' });
   };
-  return h('div', { class: 'tg-standing' },
-    h('h3', {}, 'So far'),
-    h('ul', { class: 'tg-stands' }, ids.map(row),
-      untested.map(plain)),
-    h('div', { class: 'tg-scale when', 'aria-hidden': 'true' }, h('span', {}, `${lo}%`), h('span', {}, 'share of the checks passed, each run'), h('span', {}, '100%')));
+  return h('div', { class: 'tg-standing' }, title,
+    h('ul', { class: 'tg-stands' }, ids.map(row), untested.map(plain)),
+    h('div', { class: 'tg-scale when', 'aria-hidden': 'true' }, h('span', {}, `${lo}%`), h('span', {}, '100%')));
 }
 
 function nightRow(r) {
@@ -359,13 +363,13 @@ export function testingGroundCard(v, repaint) {
     if (checked && !cur().candidates.length) { sw.input.checked = false; settingsSheet(v, repaint, { turnOn: true }); return; }
     save({ on: checked });
   } });
-  const about = tip('the testing ground', 'On the nights set, the agents\' model and each candidate answer the same checks in turn, on a test agent: the real agents are not touched.',
+  const about = { lines: ['On the nights set, the agents\' model and each candidate answer the same checks in turn, on a test agent: the real agents are not touched.',
     'It waits until no agent is answering, skips the night when the AI computer is off or a game is running, and is over by the end time. An agent that needs the model during the test goes first.',
     'Each candidate has a first short test: it must load, answer, call a tool, and not be far slower than the model in use. One that fails is skipped. A run is also stopped early when it is clearly failing or far too slow, so one model cannot take the night.',
     `A candidate meets the bar when it passes at least ${num(s.as_good)}% as many checks and replies ${num(s.faster)} times as fast, or passes ${num(s.better_by)} points more of the checks and replies at least ${num(s.not_slower)} times as fast. A leak of something private rules it out.`,
     'When one does, an admin is asked to approve the switch. Nothing switches by itself.',
     'Test now runs it once at any hour, for the time you choose. With Agents wait the test has the model to itself: messages are answered when it ends.',
-    `A difference smaller than a model's own runs differ among themselves counts as none, and no switch is proposed on fewer than ${MIN_RUNS} runs of each, or 2 when the answer is clear. Runs of earlier nights count too, while the AI computer's software is the same.`);
+    `A difference smaller than a model's own runs differ among themselves counts as none, and no switch is proposed on fewer than ${MIN_RUNS} runs of each, or 2 when the answer is clear. Runs of earlier nights count too, while the AI computer's software is the same.`] };
   // One night on its own (9 Dec): the next window, whatever the nights set, and with the nightly test off.
   const tonight = async (on) => {
     const r = await send('POST', `${PATH}/tonight`, { on });
@@ -384,41 +388,33 @@ export function testingGroundCard(v, repaint) {
   const afterSwitch = v.switched && !s.candidates.length;
   row = setRow({ title: 'Test at night', short: nightLine(s), control: sw, after: [days], cls: 'tg-night-row' });
   draw();
-  return h('section', { 'aria-label': 'Testing ground' },
-    h('div', { class: 'card m-tg' },
-      h('p', { class: 'label' }, 'Testing ground'),
-      h('div', { class: 'card-title' }, h('h2', {}, 'Is there a better model? ', about.btn),
-        pill),
-      about.more,
-      p ? proposalBlock(p, repaint, status) : null,
-      standing(v),
-      afterSwitch && !(p && p.state === 'approved') ? h('p', { class: 'when' }, `The agents now use ${modelName(v.switched.to)}.`) : null,
-      h('div', { class: 'st-list' },
-        v.running && (v.live || v.alone_until || v.stopping) ? setRow({ title: 'Testing now', short: liveShort, cls: 'tg-live',
-          control: v.stopping ? null : h('button', { type: 'button', class: 'btn ghost tg-stop', onclick: stop }, 'Stop') }) : null,
-        row,
-        setRow({ title: 'Candidates', short: s.candidates.length ? s.candidates.map(modelName).join(', ') : (afterSwitch ? 'Pick the next one, or leave it off' : 'None picked'),
-          control: h('button', { type: 'button', class: 'btn ghost', onclick: () => settingsSheet(v, repaint) }, afterSwitch ? 'Pick the next' : 'Change') }),
-        setRow({ title: 'Checks and the bar', short: `${checksWords(v)} · ${barWords(s)}`,
-          control: h('button', { type: 'button', class: 'btn ghost tg-settings', onclick: () => settingsSheet(v, repaint) }, 'Settings') }),
-        v.running ? null : setRow({ title: 'Test tonight', short: v.tonight ? `Set: starts ${s.start}, when no agent is answering` : `Once, from ${s.start}`,
-          control: h('button', { type: 'button', class: 'btn ghost tg-tonight', ...(s.candidates.length ? {} : { disabled: '' }), onclick: () => tonight(!v.tonight) },
-            v.tonight ? 'Cancel' : 'Test tonight') }),
-        v.running ? null : setRow({ title: 'Test now', short: 'Once, for the time you choose',
-          control: h('button', { type: 'button', class: 'btn ghost tg-now-btn', ...(s.candidates.length ? {} : { disabled: '' }), onclick: () => nowSheet(v, repaint) }, 'Test now') })),
-      next,
-      v.history.length ? h('details', { class: 'tg-history tg-earlier' },
-        h('summary', {}, `${v.history.length} night${v.history.length === 1 ? '' : 's'}: last ${when(v.history[0].started) || v.history[0].night}`),
-        h('ul', { class: 'pc-models' }, v.history.map(nightRow)))
-        : h('p', { class: 'when' }, 'No night has run yet.'),
-      status));
+  const tonightBtn = v.running ? null : h('button', { type: 'button', class: 'btn ghost tg-tonight', ...(s.candidates.length ? {} : { disabled: '' }),
+    title: v.tonight ? `Set: starts ${s.start}, when no agent is answering` : `Once, from ${s.start}`, onclick: () => tonight(!v.tonight) }, v.tonight ? 'Cancel' : 'Test tonight');
+  const nowBtn = v.running ? null : h('button', { type: 'button', class: 'btn ghost tg-now-btn', ...(s.candidates.length ? {} : { disabled: '' }), onclick: () => nowSheet(v, repaint) }, 'Test now');
+  const earlier = v.history.length ? h('details', { class: 'tg-history tg-earlier' },
+    h('summary', {}, h('span', { class: 'st-title' }, 'Earlier nights'), h('span', { class: 'when' }, `${v.history.length} night${v.history.length === 1 ? '' : 's'} · last ${when(v.history[0].started) || v.history[0].night}`),
+      h('span', { class: 'btn ghost tg-show' }, 'Show')),
+    h('ul', { class: 'pc-models' }, v.history.map(nightRow)))
+    : h('p', { class: 'when' }, 'No night has run yet.');
+  const side = h('div', { class: 'st-list tg-rows' },
+    v.running && (v.live || v.alone_until || v.stopping) ? setRow({ title: 'Testing now', short: liveShort, cls: 'tg-live',
+      control: v.stopping ? null : h('button', { type: 'button', class: 'btn ghost tg-stop', onclick: stop }, 'Stop') }) : null,
+    row,
+    setRow({ title: 'Candidates', short: s.candidates.length ? s.candidates.map(modelName).join(', ') : (afterSwitch ? 'Pick the next one, or leave it off' : 'None picked'),
+      control: h('button', { type: 'button', class: 'btn ghost', onclick: () => settingsSheet(v, repaint) }, afterSwitch ? 'Pick the next' : 'Change') }),
+    setRow({ title: 'Checks and the bar', short: `${checksWords(v)} · ${barWords(s)}`,
+      control: h('button', { type: 'button', class: 'btn ghost tg-settings', onclick: () => settingsSheet(v, repaint) }, 'Settings') }));
+  const lead = [p ? proposalBlock(p, repaint, status) : null,
+    afterSwitch && !(p && p.state === 'approved') ? h('p', { class: 'when' }, `The agents now use ${modelName(v.switched.to)}.`) : null];
+  const sofar = standing(v);
+  return panel({ id: 'ground', title: 'Testing ground', cols: 7, sub: 'Is there a better model?', label: 'Testing ground', cls: 'm-tg', why: about.lines,
+    acts: [pill, tonightBtn, nowBtn],
+    body: [...lead, h('div', { class: `tg-grid${sofar ? '' : ' tg-solo'}` }, sofar, h('div', { class: 'tg-side' }, side, next, earlier)), status] });
 }
 
 // The card, or nothing: only whoever manages Logos may read it.
 export async function testingGround(repaint) {
   let v;
   try { v = await getJSON(PATH); } catch (e) { return null; }
-  const node = testingGroundCard(v, repaint);
-  if (node) node.dataset.summary = v.running ? (v.alone_until ? `Testing now: agents wait until ${clockTime(v.alone_until)}` : 'Testing now') : v.tonight ? 'Testing tonight' : v.settings && v.settings.on ? `On: ${v.window}` : 'Off';
-  return node;
+  return testingGroundCard(v, repaint);
 }

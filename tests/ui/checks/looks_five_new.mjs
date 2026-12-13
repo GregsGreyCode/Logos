@@ -13,7 +13,7 @@ const NEW = [['blueprint', 'Blueprint', ['dark']], ['broadsheet', 'Broadsheet', 
   ['contrast', 'High contrast', ['light', 'dark']], ['amber', 'Console amber', ['dark']]].filter(([id]) => !ONLY || ONLY.includes(id));
 // Drawn text that is allowed below the bar, on purpose: { look, re, why }. Empty until a look needs one.
 const ALLOW = [];
-const ROUTES = ['home', 'chat/gary', 'chat/household/group/%21group%3Atest', 'settings', 'models', 'brain/gary/projects/House/Kitchen%20refit/Quotes.md'];
+const ROUTES = ['home', 'chat/gary', 'chat/household/group/%21group%3Atest', 'settings', 'models', 'models/live', 'models/manage', 'brain/gary/projects/House/Kitchen%20refit/Quotes.md'];
 const setLook = (page, l, t) => page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.mode = t; d.dataset.theme = t; }, [l, t]);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME });

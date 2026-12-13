@@ -23,9 +23,9 @@ ok(await rows() === 3 && await page.locator('.mdq-pages .pager').isHidden(), 'Sh
 await page.goto('about:blank'); await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/models/manage`);   // (Local vs cloud is on Manage)
 const sec = page.locator('section[aria-label="Local vs cloud"]'); await sec.waitFor();
 await sec.scrollIntoViewIfNeeded(); await sec.hover(); await page.waitForTimeout(400);
-const hit = await sec.evaluate((s) => { const f = s.closest('.arr-block').querySelector(':scope > .arr-quick-fold').getBoundingClientRect();
-  return [...s.querySelectorAll('.cost-periods button')].some((b) => { const r = b.getBoundingClientRect(); return !(r.right <= f.left || r.left >= f.right || r.bottom <= f.top || r.top >= f.bottom); }); });
-ok(!hit, 'Local vs cloud: the fold button does not touch the period buttons');
+const hit = await sec.evaluate((s) => { const hh = s.querySelector('.md-hh').getBoundingClientRect(), a = s.querySelector('.md-acts').getBoundingClientRect();
+  return [...s.querySelectorAll('.cost-periods button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= a.left - 1 && r.right <= hh.right + 1 && r.height >= 36; }); });
+ok(hit, 'Local vs cloud: the period buttons sit inside the panel header, at least 36 px tall');
 // A phone (11 Dec, from a photo of it: the pager sat at the left under "Show fewer"): centred in the panel.
 { const phone = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   phone.on('pageerror', (e) => errs.push(e.message));

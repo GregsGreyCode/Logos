@@ -27,15 +27,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   let t = await text();
   ok(/Running with these settings \(heard \d+ s ago\)/.test(t), `${n}: the PC is there and has applied the list (${t.split('\n')[2]})`);
   // 11 Dec: a model is a card of facts (checks/model_cards.mjs); its llama settings are behind Details.
-  ok(/Window\s*135k tokens/.test(t) && /Sees photos\s*Yes/.test(t) && !/KV cache/.test(t), `${n}: a model's facts as labelled figures, its llama settings off the card's face`);
-  await page.locator(`${SEC} .pc-card`).nth(1).locator('details > summary').click();
+  // 13 Dec: a table on a desktop (a card each on a phone): the same facts, down the columns
+  ok(mob ? /Window\s*135k tokens/.test(t) && /Sees photos\s*Yes/.test(t) && !/KV cache/.test(t)
+    : /Window/.test(t) && /Sees photos/.test(t) && /135k\s*tokens/.test(t) && !/KV cache/.test(t), `${n}: a model's facts as labelled figures, its llama settings off the card's face`);
+  if (mob) await page.locator(`${SEC} .pc-card`).nth(1).locator('details > summary').click();
+  else await page.locator(`${SEC} .pc-row`).nth(1).locator('.pc-chev').click();
   t = await text();
   ok(/Thinking low/.test(t) && /Model-A-Q4_K_M\.gguf/.test(t) && /KV cache\s*Q8_0/.test(t), `${n}: the second model, and under Details its settings and the file by its name only`);
   ok(!/C:\\models/.test(t), `${n}: no folder paths on the card`);
   ok(!/Logos sends settings, never a command/.test(t), `${n}: the card's explanation is folded away`);
-  await page.locator(`${SEC} .card-title .st-info`).click();
+  await page.locator(`${SEC} .pc-state .st-info`).click();
   ok(/Logos sends settings, never a command/.test(await text()), `${n}: the ⓘ opens what Logos can do on the PC`);
-  await page.locator(`${SEC} .card-title .st-info`).click();
+  await page.locator(`${SEC} .pc-state .st-info`).click();
   await page.goto('about:blank'); await page.goto(`${BASE}/#/models/live`); await page.waitForSelector('.ml-loaded-box'); await page.waitForTimeout(400);   // (the model's card is on Live)
   const local = await page.locator('.ml-loaded-box').first().innerText().catch(() => '');
   await open();
@@ -52,8 +55,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const rest = boxes.filter((b) => !pcOwn.includes(b.t)), own = boxes.filter((b) => pcOwn.includes(b.t));
   ok(rest.length >= (mob ? 7 : 9) && new Set(rest.map((b) => b.h)).size === 1, `${n}: every other button on the card is one height (${[...new Set(rest.map((b) => b.h))].join(', ')} px)`);
   if (mob) {
-    ok(own.length === 2 && own[0].h === own[1].h && own[0].h < rest[0].h && own[0].top === own[1].top,
-      `${n}: on a phone Restart and Set up again are small and side by side (${own.map((b) => `${b.h}px@${b.top}`).join(', ')})`);
+    // 13 Dec: no longer smaller (44 px targets everywhere on a phone); they stay side by side, in the strip's header
+    ok(own.length === 2 && own[0].h === own[1].h && own[0].h >= 44 && own[0].top === own[1].top,
+      `${n}: on a phone Restart and Set up again are one 44 px height and side by side (${own.map((b) => `${b.h}px@${b.top}`).join(', ')})`);
   }
   const inRow = async (sel, names) => {
     const tops = []; for (const nm of names) tops.push(await page.locator(`${SEC} ${sel}`).getByRole('button', { name: nm, exact: true }).evaluate((b) => Math.round(b.getBoundingClientRect().top)).catch(() => null));
@@ -90,7 +94,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await sheet.locator('[name="window"]').fill('262144');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
-  ok(/Model A Wide/.test(await text()) && /Window\s*262k tokens/.test(await text()), `${n}: the copy is on the list`);
+  ok(/Model A Wide/.test(await text()) && (mob ? /Window\s*262k tokens/ : /262k\s*tokens/).test(await text()), `${n}: the copy is on the list`);
 
   // Remove asks first.
   await page.getByRole('button', { name: 'Remove example/model-a-wide' }).click();
@@ -149,8 +153,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // is to the PC (a game by name, by its folder, never one) or offers Add.
   const run = page.locator(`${PAUSE} .pc-running`);
   ok(await run.locator('.pc-head').getByRole('button', { name: 'Look now' }).count() === 1, `${n}: Look now is in the Running now header`);
-  ok(/ExampleShooter/.test(await run.innerText()) && /Seen 2 min ago/.test(await run.locator('.pc-head').innerText()), `${n}: Running now lists what the PC saw, and when`);
-  const mark = async (name) => (await run.locator('li', { hasText: name }).innerText()).replace(/\s+/g, ' ');
+  ok(/ExampleShooter/.test(await run.innerText()) && /seen 2 min ago/.test(await run.locator('.pc-head').innerText()), `${n}: Running now lists what the PC saw, and when`);
+  const mark = async (name) => (await run.locator('.pc-chip', { hasText: name }).innerText()).replace(/\s+/g, ' ');
   ok(/Pauses · games folder/.test(await mark('ExampleShooter')), `${n}: a game found by folder says so (${await mark('ExampleShooter')})`);
   ok(/Pauses$/.test((await mark('ExampleCraft')).trim()) && await run.getByRole('button', { name: 'Pause for ExampleCraft' }).count() === 0, `${n}: one on the games list says so, without Add`);
   // The page stays where it was (8 Dec, the owner: adding a program and taking it off "moved me twice"): the page is
@@ -164,13 +168,13 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['add-game', 'games', 'ExampleBrowser']), `${n}: Add beside a running program adds it`);
   await page.locator(`${PAUSE} .pc-running`).getByRole('button', { name: 'Look now' }).click(); await page.waitForTimeout(300);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['look']), `${n}: Look now asks the PC`);
-  await page.locator(`${PAUSE} .pc-running li`, { hasText: 'ExamplePainter' }).waitFor({ timeout: 8000 }).catch(() => {});
-  ok(/ExamplePainter/.test(await page.locator(`${PAUSE} .pc-running`).innerText()) && /Seen just now/.test(await page.locator(`${PAUSE} .pc-running`).innerText()), `${n}: and the list is drawn again once the PC has answered`);
+  await page.locator(`${PAUSE} .pc-running .pc-chip`, { hasText: 'ExamplePainter' }).waitFor({ timeout: 8000 }).catch(() => {});
+  ok(/ExamplePainter/.test(await page.locator(`${PAUSE} .pc-running`).innerText()) && /seen just now/.test(await page.locator(`${PAUSE} .pc-running`).innerText()), `${n}: and the list is drawn again once the PC has answered`);
   // Counted as games: the names typed here, and those the PC counted by folder, with when it last saw them.
   const seenRows = page.locator(`${PAUSE} ul[aria-label="Pauses for"]`);
   t = (await seenRows.innerText()).replace(/\s+/g, ' ');
   ok(/ExampleQuest-Win64-Shipping found by the PC in a games folder · seen 2 h ago/.test(t) && /ExampleShooter found by the PC in a games folder · seen 2 min ago/.test(t), `${n}: games the PC counted by folder are listed, with when (${t.slice(0, 80)})`);
-  ok((t.match(/ExampleCraft/g) || []).length === 1 && /ExampleCraft added here Remove/.test(t), `${n}: a name added here is listed once, says so, with Remove`);
+  ok((t.match(/ExampleCraft/g) || []).length === 1 && /ExampleCraft added here (running )?Remove/.test(t), `${n}: a name added here is listed once, says so, with Remove`);
   ok(await seenRows.locator('li', { hasText: 'ExampleShooter' }).getByRole('button').count() === 0, `${n}: a game the PC found by itself is only said, with nothing to press`);
   await page.locator(`input[name="game"]`).fill('ExampleQuest-Win64-Shipping'); await page.locator(`${PAUSE} select[name="list"]`).selectOption('not_games');
   await page.locator(`.pc-games`).getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(400);
@@ -225,7 +229,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // Not linked: one line and the way in; linking shows the line once.
   await reset({ linked: false, models: [], seen_at: null, heard: false, files: [] }); await open();
   t = await text();
-  await page.locator(`${SEC} .card-title .st-info`).click();
+  await page.locator(`${SEC} .pc-state .st-info`).click();
   ok(/Not linked/.test(t) && /Until the PC is linked it uses its own config\.yaml/.test(await text()), `${n}: an unlinked PC's ⓘ says what it uses until then`);
   ok(await page.getByRole('button', { name: 'Add a model' }).count() === 0, `${n}: nothing to add before linking`);
   await page.getByRole('button', { name: 'Set up the PC' }).click();
@@ -310,8 +314,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await sheet.getByRole('button', { name: /Cancel|Done/ }).first().click(); await page.waitForTimeout(300);
   // 12 Dec (watcher 9): the switch for the notices the PC shows when the model stops for a game and comes back.
   await reset(); await open();
-  const sw = page.locator(`${PAUSE} .pc-games #pc-notice`);
-  ok(await sw.count() === 1 && await sw.isChecked() && await page.locator(`${PAUSE} .pc-notice`).innerText().then((x) => /Show a notice on the PC/.test(x)), `${n}: the notice switch is in the Pause the model block, and on`);
+  const sw = page.locator(`${PAUSE} #pc-notice`);
+  ok(await sw.count() === 1 && await sw.isChecked() && await page.locator(`${PAUSE} .pc-notice`).innerText().then((x) => /Notice on the PC/.test(x)), `${n}: the notice switch is in the Pause the model block, and on`);
   ok(await page.locator('.pc-notice-error').count() === 0, `${n}: no notice error line while the PC has none`);
   await page.locator(`${PAUSE} .pc-notice .switch`).click(); await page.waitForTimeout(400);
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['notify', false]) && !(await page.locator(`${PAUSE} #pc-notice`).isChecked()), `${n}: turning it off is asked of Logos and the page redraws it off`);

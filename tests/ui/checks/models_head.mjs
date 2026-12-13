@@ -90,4 +90,27 @@ for (const tab of ['live', 'manage']) {
   await page.screenshot({ path: `${OUT}/models/phone-${tab}.png`, clip: { x: 0, y: 0, width: 390, height: 300 } });
   await ctx.close();
 }
+
+// Manage (13 Dec, chunks 4-8): at every width and look nothing runs past its panel or the screen; on a phone every button, chip and day is 44 px.
+// The screenshots of the whole page are in out/models (the owner's looks at 1100, 1440 and 1920, and a phone).
+const MAN = [[600, false], [900, false], [1100, false], [1280, false], [1440, false], [1920, false], [390, true]];
+for (const [w, phone] of MAN) for (const [look, theme] of [['amber', 'dark'], ['paper', 'light'], ['glass', 'dark'], ['contrast', 'light'], ['broadsheet', 'light']]) {
+  if (!phone && w !== 1100 && w !== 1440 && look !== 'amber') continue;           // (every look at 1100, 1440 and the phone; the other widths in amber)
+  if (look === 'broadsheet' && w !== 1440 && !phone) continue;
+  const { ctx, page, errs } = await open({ width: w, height: 900 }, 'manage', look, theme, 'a', phone);
+  await page.waitForSelector('[data-panel="cost"]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(500);
+  const tag = `manage ${w} ${look}`;
+  const spill = await page.$$eval('.md-panel', (els) => els.filter((e) => { const R = e.getBoundingClientRect(); return e.offsetParent && [...e.querySelectorAll('*')].some((d) => { const r = d.getBoundingClientRect();
+    return r.width && !d.closest('[hidden], .visually-hidden, .chart-tip, .table-box, .vz-tbl-scroll, .pc-table-box') && getComputedStyle(d).position !== 'fixed' && (r.right > R.right + 1 || r.left < R.left - 1); }); }).map((e) => e.dataset.panel));
+  ok(spill.length === 0 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${tag}: nothing runs past its panel or the screen (${spill.join(', ') || 'none'})`);
+  ok(await page.locator('[data-panel="pc-models"]').count() === 1 && await page.locator('.pc-table-box').evaluate((e) => getComputedStyle(e).display !== 'none') === (await page.locator('.m-pc').first().evaluate((e) => e.clientWidth) >= 860),
+    `${tag}: Models on the PC is a table when its panel is 860 px wide or more, cards under`);
+  if (phone) {
+    const small = await page.$$eval('.m-manage .md-panel .btn, .m-manage .pc-link, .m-manage .pc-chip, .m-manage .act-seg, .m-manage .tg-day, .m-manage .pc-chev, .m-manage .tg-earlier > summary', (els) => els.filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => `${e.className} ${e.textContent.trim().slice(0, 14)} ${Math.round(e.getBoundingClientRect().height)}`));
+    ok(small.length === 0, `${tag}: buttons, chips and days are 44 px tall (${small.slice(0, 4).join(' | ') || 'all'})`);
+  }
+  if ((w === 1100 || w === 1440 || w === 1920 || phone) && (look === 'amber' || look === 'paper')) { await page.evaluate(() => scrollTo(0, 0)); await page.screenshot({ path: `${OUT}/models/manage-full-${look}-${w}.png`, fullPage: true }); }
+  ok(errs.length === 0, `${tag}: no page errors ${errs.join('|')}`);
+  await ctx.close();
+}
 await browser.close();

@@ -104,17 +104,20 @@ for (const size of ['desktop', 'phone']) {
 { // routes
   const { ctx, page } = await open('desktop', '#/models/live');
   ok(await page.locator('.m-tab.on').innerText() === 'Live' && await page.locator('[data-panel="now"]').count() === 1 && await page.locator('.ml-loaded-box').count() >= 1, 'live: Working on and the loaded model');
-  ok(await page.locator('.md:not(.ml)').count() === 0 && await page.locator('[data-widget="pc"]').count() === 0, 'live: nothing of Overview or Manage');
-  await page.evaluate(() => { location.hash = '#/models/manage'; }); await page.waitForSelector('[data-widget="pc"]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(800);
-  ok(await page.locator('.m-tab.on').innerText() === 'Manage' && await page.locator('[data-widget="ground"]').count() === 1 && await page.locator('[data-widget="pause"]').count() === 1 && await page.locator('[data-widget="who"]').count() === 1, 'manage: Model PC, Pause, Testing ground, Who answers');
+  ok(await page.locator('.md:not(.ml)').count() === 0 && await page.locator('[data-panel="pc"]').count() === 0, 'live: nothing of Overview or Manage');
+  await page.evaluate(() => { location.hash = '#/models/manage'; }); await page.waitForSelector('[data-panel="pc"]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(800);
+  ok(await page.locator('.m-tab.on').innerText() === 'Manage' && await page.locator('[data-panel="ground"]').count() === 1 && await page.locator('[data-panel="pause"]').count() === 1 && await page.locator('[data-panel="who"]').count() === 1
+    && await page.locator('[data-panel="pc-models"]').count() === 1 && await page.locator('[data-panel="prompt"]').count() === 1 && await page.locator('[data-panel="cost"]').count() === 1, 'manage: Model PC, Models on the PC, Pause, Testing ground, Who answers, Fixed prompt size, Local vs cloud');
   ok(await page.locator('.board-edit, .home-edit-link, .widget-handle, .arr-tools').count() === 0, 'manage: nothing to drag or resize');
-  // a block folds to one line (kept with the login) and opens again
-  const h0 = (await page.locator('[data-widget="ground"]').boundingBox()).height;
-  await page.locator('[data-widget="ground"] > .arr-quick-fold').click({ force: true }); await page.waitForTimeout(200);
-  const h1 = (await page.locator('[data-widget="ground"]').boundingBox()).height;
-  ok(h1 < 80 && h0 > 200, `manage: a block folds to one line (${Math.round(h0)} → ${Math.round(h1)})`);
-  await page.locator('[data-widget="ground"] > .arr-fold-row').click(); await page.waitForTimeout(200);
-  ok((await page.locator('[data-widget="ground"]').boundingBox()).height > 200, 'manage: and opens again from its line');
+  // a row folds (kept with the login) and opens again
+  const grp = page.locator('[data-group="manage-pause"]');
+  const h0 = (await grp.boundingBox()).height;
+  await grp.locator('> h2 .md-fold').click(); await page.waitForTimeout(200);
+  const h1 = (await grp.boundingBox()).height;
+  ok(h1 < 60 && h0 > 200 && await page.locator('[data-panel="ground"]').isHidden(), `manage: a row folds to its line (${Math.round(h0)} → ${Math.round(h1)})`);
+  await grp.locator('> h2 .md-fold').click(); await page.waitForTimeout(200);
+  ok((await grp.boundingBox()).height > 200, 'manage: and opens again from its line');
+  ok(await page.locator('.m-board, .arr-quick-fold, .arr-fold-row').count() === 0, 'manage: no corner fold buttons');
   await ctx.close();
 }
 { // someone who does not manage Logos
@@ -124,7 +127,7 @@ for (const size of ['desktop', 'phone']) {
   const body = await page.locator('.md').innerText();
   ok(!/Bela|bela/.test(await page.locator('[data-panel="who"]').innerText()) || /Other agents/.test(body), 'user: other people\'s agents are not named');
   await page.evaluate(() => { location.hash = '#/models/manage'; }); await page.waitForTimeout(1200);
-  ok(await page.locator('.md').count() === 1 && await page.locator('[data-widget="pc"]').count() === 0, 'user: Manage opens Overview');
+  ok(await page.locator('.md').count() === 1 && await page.locator('[data-panel="pc"]').count() === 0, 'user: Manage opens Overview');
   ok((await page.evaluate(() => location.hash)) === '#/models', 'user: the address is Overview again');
   await ctx.close();
 }

@@ -39,7 +39,6 @@
 /* Column rules */
 @media (min-width: 600px) {
   [data-look="broadsheet"] .home-widgets > .home-widget { padding-left: 14px; border-left: 1px solid var(--line); }
-  [data-look="broadsheet"] .models-page .m-cols > * + * { padding-left: 14px; border-left: 1px solid var(--line); }
 }
 @media (min-width: 1200px) {
   [data-look="broadsheet"] .brain .doc .fold-body, [data-look="broadsheet"] .brain .doc .doc-intro { columns: 2 300px; column-gap: 32px; column-rule: 1px solid var(--line); }

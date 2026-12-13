@@ -38,14 +38,17 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await page.setViewportSize({ width: w, height: hgt }); await page.waitForTimeout(200);
   // 11 Dec: where each model stands, in words, before any detail
   const stands = await page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
-  ok(stands.length === 3 && /^Model A In use 91% of the checks · 3 runs, 88% to 94% · 12\.5 s a reply/.test(stands[0]), `${n}: the model in use, its share and the range of its runs (${stands[0]})`);
+  ok(stands.length === 3 && /^Model A 91% In use 3 runs, 88% to 94% · 12\.5 s a reply/.test(stands[0]), `${n}: the model in use, its share and the range of its runs (${stands[0]})`);
   ok(/Cannot be judged yet/.test(stands[1]) && /did not understand 3 of its tool calls \(without them 90%\)/.test(stands[1]), `${n}: a candidate the server failed is not judged`);
-  ok(/No real difference/.test(stands[2]) && /2 points fewer, less than its own runs differ \(6 points\), replies 1\.4x as fast/.test(stands[2]), `${n}: a difference within the spread is none (${stands[2]})`);
+  // 13 Dec: the sentence is behind the row's ⓘ (a tag and the speed in view); a warning keeps its line in view (Model B above)
+  await page.locator(`${SEC} .tg-stand`).nth(2).locator('.st-info').click();
+  const saidBy = (await page.locator(`${SEC} .tg-stand`).nth(2).innerText()).replace(/\s+/g, ' ');
+  ok(/No real difference/.test(stands[2]) && !/less than its own runs differ/.test(stands[2]) && /2 points fewer, less than its own runs differ \(6 points\), replies 1\.4x as fast/.test(saidBy), `${n}: a difference within the spread is none (${stands[2]} | ${saidBy})`);
   const strips = await page.locator(`${SEC} .tg-band`).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(), p = e.parentElement.getBoundingClientRect(); return [(r.left - p.left) / p.width, r.width / p.width]; }));
   ok(strips.length === 3 && Math.abs(strips[0][0] - 0.76) < 0.02 && Math.abs(strips[0][1] - 0.12) < 0.02, `${n}: each model's runs as a band on one scale (${JSON.stringify(strips[0])})`);
   // the nights themselves are behind one line
   const earlier = page.locator('.tg-earlier');
-  ok(!/Model A: 91% · 65 tokens/.test(t) && /2 nights: last Mon 30 Nov, 01:00/.test(await earlier.locator('summary').innerText()), `${n}: the nights are behind one line`);
+  ok(!/Model A: 91% · 65 tokens/.test(t) && /Earlier nights\s*2 nights · last Mon 30 Nov, 01:00/.test(await earlier.locator('summary').innerText()), `${n}: the nights are behind one line`);
   await earlier.locator('summary').click(); await page.waitForTimeout(200);
   t = await text();
   ok(/Model A: 91% · 65 tokens\/s · 12\.5 s a reply/.test(t), `${n}: a night's score and speed per model`);
@@ -55,9 +58,9 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(/Skipped: the AI computer was busy/.test(t), `${n}: a skipped night says why`);
   ok(await page.locator(`${SEC} .tg-files a`).first().getAttribute('href') === '/api/v2/models/testing-ground/results/2026-11-30_0100_example-model-a.json', `${n}: the full results are linked`);
   ok(!/A candidate meets the bar when/.test(t), `${n}: the explanation is behind the ⓘ`);
-  await page.locator(`${SEC} .card-title .st-info`).click();
+  await page.locator(`${SEC} .md-hh .st-info`).click();
   ok(/A candidate meets the bar when/.test(await text()) && /Nothing switches by itself/.test(await text()), `${n}: the ⓘ opens the bar and the rule`);
-  await page.locator(`${SEC} .card-title .st-info`).click();
+  await page.locator(`${SEC} .md-hh .st-info`).click();
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-${n}.png` });
   // the row in other looks: the days follow each
@@ -103,7 +106,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(await pressed() === 'Wed' && JSON.stringify((await put()).nights) === '[2]' && (await put()).on === true, `${n}: Sunday removed`);
   await tap('Wed');
   ok(await pressed() === 'Wed' && (await put()).on === false && JSON.stringify((await put()).nights) === '[2]' && !(await sw.isChecked()), `${n}: the last night off turns the switch off and keeps it (${JSON.stringify(await put())})`);
-  ok(/\bOff\b/.test(await page.locator(`${SEC} .card-title .status`).innerText()) && !(await page.locator(`${SEC} .tg-next`).isVisible()), `${n}: and the card says Off`);
+  ok(/\bOff\b/.test(await page.locator(`${SEC} .md-hh .status`).innerText()) && !(await page.locator(`${SEC} .tg-next`).isVisible()), `${n}: and the card says Off`);
   await tap('Fri');
   ok(await pressed() === 'Wed,Fri' && (await put()).on === true && JSON.stringify((await put()).nights) === '[2,4]' && await sw.isChecked(), `${n}: a day tapped while off turns it on with that day set`);
   ok(/Next: Mon 14 Dec, 01:00/.test(await text()), `${n}: the next night shown again`);
@@ -143,10 +146,10 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(/10 of 11 checks · as good \(95%\) and 1\.2x as fast, or 5 points better/.test(await text()), `${n}: and shown`);
   ok(/01:00 to 06:00 · 2 rounds · agents first/.test(await text()) && await pressed() === 'Wed,Sun', `${n}: the row says agents first; the sheet's save kept the nights`);
   await page.locator(`${SEC} .tg-tonight`).click(); await page.waitForTimeout(500);
-  ok((await asked()).at(-1)[0] === 'tonight' && (await asked()).at(-1)[1].on === true && /Test tonight\s*Set: starts 01:00/.test(await text()), `${n}: Test tonight sets one night on its own`);
+  ok((await asked()).at(-1)[0] === 'tonight' && (await asked()).at(-1)[1].on === true && /Set: starts 01:00/.test(await page.locator(`${SEC} .tg-tonight`).getAttribute('title')), `${n}: Test tonight sets one night on its own`);
   ok(await page.locator(`${SEC} .tg-tonight`).innerText() === 'Cancel', `${n}: and can be cancelled`);
   await page.locator(`${SEC} .tg-tonight`).click(); await page.waitForTimeout(500);
-  ok((await asked()).at(-1)[1].on === false && /Once, from 01:00/.test(await text()), `${n}: cancelled`);
+  ok((await asked()).at(-1)[1].on === false && /Once, from 01:00/.test(await page.locator(`${SEC} .tg-tonight`).getAttribute('title')), `${n}: cancelled`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: still no sideways scroll`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-on-${n}.png` });
 
@@ -189,7 +192,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await open();
   t = await text();
   ok(/Testing now\s*Model B · Filing · 12 min · run 3 of 8 · timeouts 2/.test(t), `${n}: while it runs: the model, the check, how long, the signs so far`);
-  ok(await page.locator(`${SEC} .card-title .status`).innerText() === 'Testing now' && await page.locator(`${SEC} .tg-tonight`).count() === 0, `${n}: the card says it is testing`);
+  ok(await page.locator(`${SEC} .md-hh .status`).innerText() === 'Testing now' && await page.locator(`${SEC} .tg-tonight`).count() === 0, `${n}: the card says it is testing`);
   // the nights that compared still say where each model stands; last night's failures are in the night's own row
   await page.locator('.tg-earlier summary').click(); await page.waitForTimeout(200);
   const night1 = (await page.locator(`${SEC} .tg-night`).first().innerText()).replace(/\s+/g, ' ');
@@ -213,8 +216,10 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await reset({ settings: { ...base.settings, candidates: ['example/model-b', 'example/model-a-low'] }, history: [two] });
   await open();
   const early = await page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
-  ok(/^Model B Below the bar/.test(early[1]) && /21 points fewer of the checks, replies 2\.3x slower, clear after 2 runs$/.test(early[1]), `${n}: clearly below after two runs is said (${early[1]})`);
-  ok(/^Model A Low Too early to say/.test(early[2]) && /Close after 2 runs: a third run is needed, 2 points fewer of the checks, replies 1\.4x as fast$/.test(early[2]), `${n}: close after two runs asks for a third (${early[2]})`);
+  ok(/^Model B 70% Below the bar/.test(early[1]) && /21 points fewer of the checks, replies 2\.3x slower, clear after 2 runs$/.test(early[1]), `${n}: clearly below after two runs is said (${early[1]})`);
+  await page.locator(`${SEC} .tg-stand`).nth(2).locator('.st-info').click();      // (13 Dec: a quiet verdict's sentence is behind its ⓘ)
+  const sayLow = (await page.locator(`${SEC} .tg-stand`).nth(2).innerText()).replace(/\s+/g, ' ');
+  ok(/^Model A Low 89% Too early to say/.test(early[2]) && /Close after 2 runs: a third run is needed, 2 points fewer of the checks, replies 1\.4x as fast$/.test(sayLow), `${n}: close after two runs asks for a third (${sayLow})`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-two-runs-${n}.png` });
   // 11 Dec: after ONE run a candidate clearly too slow is cut without a second run
   const slow = JSON.parse(JSON.stringify(base.history[0]));
@@ -224,7 +229,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await reset({ settings: { ...base.settings, candidates: ['example/model-b'] }, history: [slow] });
   await open();
   const cut = await page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
-  ok(cut.length > 1 && /^Model B Too slow/.test(cut[1]) && /replies 2\.8x slower, clear after 1 run$/.test(cut[1]), `${n}: clearly too slow after one run is said (${cut[1]})`);
+  ok(cut.length > 1 && /^Model B 88% Too slow/.test(cut[1]) && /replies 2\.8x slower, clear after 1 run$/.test(cut[1]), `${n}: clearly too slow after one run is said (${cut[1]})`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll after one run`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-one-run-${n}.png` });
   await reset({ settings: { ...base.settings, candidates: ['example/model-a-low', 'example/model-b', 'example/model-c'] }, history: [failed], offered: ['example/model-a-low', 'example/model-b', 'example/model-c'] });
@@ -254,7 +259,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await reset({ settings: { ...base.settings, candidates: ['example/model-b'] } });
   await open();
   const nowBtn = page.locator(`${SEC} .tg-now-btn`);
-  ok(/Test now\s*Once, for the time you choose/.test(await text()) && await nowBtn.isEnabled(), `${n}: Test now stands beside Test tonight`);
+  ok(await nowBtn.isEnabled() && await nowBtn.evaluate((b) => b.getBoundingClientRect().top === document.querySelector('.tg-tonight').getBoundingClientRect().top), `${n}: Test now stands beside Test tonight`);
   const pickIn = async (name, value) => {            // a desktop: a dropdown; a phone: a button that opens a list
     const sel = page.locator(`.tg-now-sheet select[data-choice="${name}"]`);
     if (await sel.count()) { await sel.selectOption(value); return; }
@@ -290,7 +295,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await page.locator(`${SEC} .tg-live`).scrollIntoViewIfNeeded();
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-held-${n}.png` });
   // Stop: asked once, then the clean stop; the page stays where it was
-  const cardTop = () => page.evaluate((q) => document.querySelector(`${q} h2`).getBoundingClientRect().top, SEC);
+  const cardTop = () => page.evaluate((q) => document.querySelector(`${q} .md-ht h3`).getBoundingClientRect().top, SEC);
   await page.locator(`${SEC} .tg-stop`).scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
   const yBefore = await cardTop();
   await page.locator(`${SEC} .tg-stop`).click();

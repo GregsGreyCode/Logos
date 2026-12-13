@@ -1,56 +1,9 @@
-/* Models (7 Dec): the page laid out with intent. One line of status beside the title; the model that is running as the
-   page's main card, its live figures large beside the quiet list of how it was loaded; then pairs of cards side by side
-   on a computer, one under another on a phone. Everything here is under .models-page, so no other screen changes. */
+/* Models (7 Dec, laid out again 13 Dec as three pages): the title band and tool row, then panels on a 12-column grid (Overview, Live,
+   Manage; the shared pieces are in models-ui.js). Everything here is under .models-page, so no other screen changes. */
 .models-page { gap: 20px; }
 .models-page > :not(.m-head) { width: 100%; max-width: 1240px; }            /* (the title's strip still runs edge to edge) */
-/* 8 Dec: the board of blocks uses the whole width, as Home's does: a wider window has room for more blocks side by side. */
-.models-page > .arr-host, .models-page > .arr-tools { max-width: none; }
-.models-page .card > .label { margin-bottom: -6px; }                       /* the small word over a card's own title */
-.models-page .card h2 { font-size: 18px; }
-.models-page .m-heroes, .models-page .m-cols { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
-.models-page .m-cols > section { min-width: 0; }
-.models-page .m-cols > section > .card { flex: 1; }                         /* a pair is as tall as each other */
-
-/* The running model */
-.models-page .m-hero { padding: 24px; gap: 14px; }
-.models-page .m-hero .card-title h2 { font-size: 24px; line-height: 1.2; }
-.models-page .m-hero-body { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
-
-/* Figures: a small word, the number, what explains it */
-.models-page dl.m-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
-.models-page .m-stat { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 16px; border-radius: var(--r-ctl); background: var(--raised); }
-.models-page .m-stat dt { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-.models-page .m-stat dd { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.models-page .m-val { font-size: 22px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.models-page .m-sub { font-size: 13px; line-height: 1.4; color: var(--muted); }
-.models-page .m-sep { display: none; }
-.models-page .m-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.models-page .m-bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent-text); }
-.models-page .m-bar.hot > i { background: var(--warn-ink); }
-
-/* How it was loaded: a quiet list, ruled */
-.models-page .m-loaded > summary { cursor: pointer; padding: 4px 0; }
-.models-page .m-loaded .facts { grid-template-columns: max-content minmax(0, 1fr); gap: 0 20px; margin: 6px 0 0; }
-.models-page .m-loaded .facts dt, .models-page .m-loaded .facts dd { padding: 9px 0; border-top: 1px solid var(--line); }
-.models-page .m-loaded .facts dd { font-variant-numeric: tabular-nums; }
-.models-page .m-hero .card-foot { margin-top: 6px; }
-.models-page .m-hero-main { display: grid; gap: 16px; min-width: 0; align-content: start; }
-.models-page .m-hero-main > .card-foot { margin-top: 0; padding-top: 16px; }
-
-/* Who answers */
-.models-page .m-agents { list-style: none; margin: 0; padding: 0; }
-.models-page .m-agents li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--line); }
-.models-page .m-agents li:first-child { border-top: 0; padding-top: 4px; }
-.models-page .m-agent-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-
-/* Models on the PC */
-.models-page .pc-model { padding: 14px 0; }
-.models-page .m-pc > .actions { padding-top: 14px; border-top: 1px solid var(--line); }
 
 /* Testing ground */
-.models-page .m-tg .st-list { margin-top: 6px; }
-/* 9 Dec: the rows had no room of their own here (Change sat on the line above it) */
-.models-page .m-tg .st-list > .st-row { padding: 12px 0; }
 .models-page .tg-proposal { display: grid; gap: 8px; margin: 12px 0; }
 .models-page .tg-proposal h3, .models-page .tg-history h3 { margin: 0; font-size: 1rem; }
 .models-page .tg-list h3 { font-size: .9rem; color: var(--muted); font-weight: 600; }
@@ -80,32 +33,14 @@
 .tg-sheet .tg-form input[type="checkbox"] { min-height: 0; padding: 0; }
 .tg-sheet .tg-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
 
-/* Local vs cloud */
-.models-page .m-card-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
-.models-page .m-card-head > div:first-child { display: grid; gap: 4px; }
-.models-page .m-card-head .cost-periods { margin: 0; }
-.models-page .m-cost-body { display: grid; gap: 16px 24px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-.models-page .cost-card .table-box { margin-top: 0; }
+/* Local vs cloud (the table; its figures are stat tiles) */
 .models-page .cost-table .cost-home td { color: var(--muted); }
 .models-page .cost-table .cost-then { font-weight: 600; }
 .models-page .cost-table.cost-month td.num { white-space: nowrap; }
 .models-page .cost-table.cost-month td.num:last-child { white-space: normal; }
-.models-page .cost-settings > summary { cursor: pointer; color: var(--muted); }
 /* What explains a card is behind its ⓘ (7 Dec, docs/ui-text.md): the button beside the heading, the words under it. */
-.models-page h2 .st-info, .models-page .config-note .st-info { vertical-align: middle; margin-left: 4px; }
-.models-page .st-tip { margin: 8px 0 12px; max-width: 64ch; }
+.models-page .config-note .st-info { vertical-align: middle; margin-left: 4px; }
 .models-page .st-tip .cost-notes { margin: 0; }
-.models-page .cost-settings { margin-top: 0; }
-
-@media (min-width: 900px) {
-  .models-page .m-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .models-page .m-hero { padding: 28px; }
-  .models-page .m-hero-body { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px 40px; align-items: start; }
-  .models-page .m-hero-body.solo { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
-  .models-page .m-val { font-size: 26px; }
-  .models-page .m-loaded .facts { margin-top: 10px; }
-  .models-page .m-cost-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
-}
 
 /* 8 Dec: the Models page's board. A block folded to one line; the buttons on its edit bar; what is hidden, to put back. */
 .arr-fold-row { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--r-lg, 16px);
@@ -125,7 +60,6 @@
 .arr-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .arr-hidden[hidden] { display: none; }
 /* The local model's "Loaded with" closed: the figures take the card's whole width. */
-@media (min-width: 900px) { .models-page .m-hero-body:has(> details.m-loaded:not([open])) { grid-template-columns: minmax(0, 1fr); } }
 .models-page .tg-earlier > summary { cursor: pointer; padding: 6px 0; color: var(--muted); }
 .models-page .mdq-more { margin-top: 6px; }
 .arr-hidden { justify-content: flex-start; }
@@ -157,30 +91,12 @@
 .mdq-park.mdq-quiet { opacity: .6; }
 /* The fold button of a block (top right, on hover) kept clear of what a card has there (9 Dec: it cut into Local vs
    cloud's "Since 28 Nov"): the card's head leaves it room. */
-.models-page .arr-block:has(> .arr-quick-fold:not([hidden])) .m-card-head { padding-right: 34px; }
 /* "Lately", shown in full: ten at a time. */
 .mdq-pager { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .mdq-pager .when { min-width: 9em; text-align: center; }
 .mdq-pager .btn.small { min-width: 40px; min-height: 36px; margin: 0; }
 
 /* The week (models-week.js, 9 Dec): seven blocks from gateway/model_stats.py. */
-.models-page .mw { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.models-page .mw-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.models-page .mw-head .label { margin: 0; }
-.models-page .mw-sub { margin: 4px 0 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-.models-page .mw-why, .models-page .mw-none { margin: 0; }
-.models-page .mw-shares { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.models-page .mw-shares li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; }
-.models-page .mw-share-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.models-page .mw-share-fig { font-variant-numeric: tabular-nums; }
-.models-page .mw-shares .m-bar, .models-page .mw-share-under { grid-column: 1 / -1; }
-.models-page .mw-shares.mw-full .m-bar > i { max-width: 100%; }
-.models-page .mw .chart { width: 100%; height: auto; display: block; }
-.models-page .mw-line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.models-page .mw-dot { fill: var(--series-1); stroke: var(--surface); stroke-width: 2; }
-.models-page .mw-end { fill: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
-.models-page .mw-cross { stroke: var(--muted); stroke-width: 1; }
-.models-page .mw-tools td.bad { color: var(--bad); font-weight: 600; }
 
 /* Testing ground › So far (11 Dec): one line per model, a word for the answer, its runs as a band on a shared scale. */
 .models-page .tg-standing { margin: 12px 0 4px; }
@@ -204,7 +120,6 @@
 .pc-sheet .pc-about:empty { display: none; }
 
 /* Who answers (11 Dec): the model and when, in one quiet line under the name. */
-.models-page .m-agent-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Lately, on a phone (11 Dec: a long "18 s, 18 s of it reading · waited 55 s" squeezed the name to "B… a… · a m…"):
    the name keeps its room, and a long figure goes under it, at the right. */
 @media (max-width: 599px) {
@@ -269,8 +184,6 @@
 }
 @media (max-width: 380px) { .pc-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* A heading ending in its (i) (11 Dec): the button's larger tap area reached 8-9px past a heading exactly as wide as its words. */
-.models-page h2:has(> .st-info:last-child) { padding-right: 10px; }
 
 /* The three pages (13 Dec): the title's strip holds Overview | Live | Manage, a segmented control like Activity's range. */
 .m-tabs { flex: none; }
@@ -278,13 +191,9 @@
 .m-tab:hover:not(.on) { color: var(--accent-text); }
 .m-tab:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 /* Live and Manage: blocks in a plain grid, one column on a phone, two on a wide screen; the wide ones take the row. */
-.m-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
-@media (min-width: 1100px) { .m-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .m-board > .m-block.wide { grid-column: 1 / -1; } }
-.models-page > .m-board { max-width: none; }
-.m-block { min-width: 0; }
 
 /* Overview: the stat strip, the availability band and the panels (gateway/ui/models-dash.js, charts.js). */
-.models-page.m-overview > .md { max-width: 1680px; }
+.models-page.m-overview > .md, .models-page.m-live > .md, .models-page.m-manage > .md { max-width: 1680px; }
 .md { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .md-notice { margin: 0; }
 .md-groups { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -300,8 +209,8 @@
 .md-c3 { grid-column: span 3; } .md-c4 { grid-column: span 4; } .md-c6 { grid-column: span 6; } .md-c12 { grid-column: span 12; }
 .md-hh { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 .md-hh h3 { margin: 0; min-width: 0; font: 600 13px var(--font-body); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-ht { display: flex; align-items: baseline; min-width: 0; flex: 1 1 auto; }
 .md-acts { display: flex; align-items: center; gap: 8px; flex: none; }
-.md-sub { min-height: 16px; font-size: 11px; color: var(--text-3); }
 .md-panel .st-tip { margin: 4px 0 8px; font-size: 12px; max-width: none; }
 .md-band { padding-bottom: 8px; }
 @media (max-width: 1100px) { .md-c3, .md-c4 { grid-column: span 6; } }
@@ -349,7 +258,6 @@
 .m-down-go:hover { text-decoration: underline; }
 
 /* Live (13 Dec, models-live.js): alert rows, the stat strip, Working on beside Last hour, the loaded model's facts, Services. */
-.models-page.m-live > .md { max-width: 1680px; }
 .ml-alerts { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ml-alerts:empty { display: none; }
 .ml-alert { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px 6px 12px; border-radius: var(--r-small, 8px); background: var(--warn-bg); color: var(--warn-ink);
@@ -361,7 +269,6 @@
 .ml-alert .btn { display: inline-flex; align-items: center; flex: none; margin: 0; min-height: 36px; color: var(--warn-ink); border-color: color-mix(in srgb, currentColor 50%, transparent); white-space: nowrap; }
 .ml-alert.bad .btn { color: var(--bad); }
 .ml-alertbox > .st-tip { margin: 4px 0 0; font-size: 12px; max-width: none; }
-.ml .md-hh h3 { display: flex; align-items: baseline; min-width: 0; }
 .md-sub-i { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
 .md-sub-i:empty { display: none; }
 .md-c5 { grid-column: span 5; } .md-c7 { grid-column: span 7; } .md-c8 { grid-column: span 8; }
@@ -370,13 +277,13 @@
 .ml-loaded { grid-column: span 12; display: grid; gap: 12px; min-width: 0; }
 .ml-loaded:empty { display: none; }
 .ml .mdp { margin: 8px 0 10px; }
-.ml .md-hh { flex-wrap: wrap; row-gap: 6px; }
-.ml .md-acts { flex-wrap: wrap; justify-content: flex-end; }
-.ml .md-acts .btn { min-height: 36px; margin: 0; }
-@media (pointer: coarse), (max-width: 599px) { .ml .md-acts .btn, .ml-alert .btn { min-height: 44px; } }
-.ml .md-acts .btn.small, .ml-alert .btn.small { padding: 0 14px; }
+.md .md-hh { flex-wrap: wrap; row-gap: 6px; }
+.md .md-acts { flex-wrap: wrap; justify-content: flex-end; }
+.md .md-acts .btn { min-height: 36px; margin: 0; }
+@media (pointer: coarse), (max-width: 599px) { .md .md-acts .btn, .ml-alert .btn { min-height: 44px; } }
+.md .md-acts .btn.small, .ml-alert .btn.small { padding: 0 14px; }
 .m-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; color: var(--text-2); border: 1px solid var(--line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.m-tag.ok { color: var(--ok); } .m-tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.m-tag.ok { color: var(--ok); } .m-tag.warn { color: var(--warn-ink); border-color: color-mix(in srgb, var(--warn-ink) 45%, transparent); } .m-tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
 /* The last hour: three small charts one under another beside Working on; side by side when it has a row to itself. */
 .ml-minis { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 700px) and (max-width: 1279px) { .ml-minis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
@@ -410,7 +317,149 @@
 .ml-svc.down .ml-svc-s, .ml-svc.down b { color: var(--bad); }
 /* (13 Dec) a phone: the panel's title takes its own line, the tag and buttons wrap under it, inside the panel. */
 @media (max-width: 599px) {
-  .ml .md-hh h3 { flex: 1 1 100%; }
-  .ml .md-acts { flex: 1 1 100%; justify-content: flex-start; }
-  .ml .md-hh > .md-acts > .st-info { margin-left: auto; order: 9; }
+  .md .md-ht { flex: 1 1 100%; }
+  .md .md-acts { flex: 1 1 100%; justify-content: flex-start; }
+  .md .md-hh > .md-acts > .st-info { margin-left: auto; order: 9; }
 }
+
+/* Manage (13 Dec, models.js, model-pc.js, testing-ground.js, models-week.js, models-cost.js): four rows of panels on the same grid. */
+.md-wrap { display: contents; }
+@media (max-width: 1100px) { .md-c5, .md-c7, .md-c8, .m-manage .md-c4 { grid-column: span 12; } }
+.md-panel table { min-width: 0; width: 100%; }                       /* (app.css gives every table min-width: 640px) */
+.md-panel .md-slot { min-width: 0; }
+.md-panel .btn.ghost { margin-top: 0; }
+.m-manage .md-panel .st-info { margin: 0; }
+.m-manage .md-ht { flex-wrap: wrap; gap: 0 8px; }
+.m-manage .md-sub-i { margin-left: 0; white-space: nowrap; }
+.mw-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px 0 8px; }
+.mw-none { margin: 4px 0; }
+
+/* The PC: a strip (status, what it has) and the models as a table, or cards when the panel is narrow (a container query, not the window). */
+.m-pc { container-type: inline-size; }
+.pc-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 6px 0 2px; }
+.pc-strip .status { flex: 0 1 auto; min-width: 0; }
+.pc-hw { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; font-size: 11px; }
+.pc-table-box { display: none; overflow-x: auto; margin-top: 4px; }
+.pc-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pc-table th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-3); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.pc-table td { padding: 4px 8px; min-height: 48px; border-bottom: 1px solid var(--line); vertical-align: middle; color: var(--text-1); }
+.pc-table .num, .pc-table th.num { text-align: right; white-space: nowrap; }
+.pc-c-name { min-width: 130px; }
+.pc-c-name b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.pc-c-name .when, .pc-c-name .m-tag { display: block; font-size: 11px; }
+.pc-c-name .m-tag { display: inline-flex; margin-top: 2px; }
+.pc-c-chev { width: 44px; padding: 0; }
+.pc-chev { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); font: inherit; font-size: 16px; cursor: pointer; }
+.pc-chev span { transition: transform .15s; }
+.pc-chev[aria-expanded="true"] span { transform: rotate(90deg); }
+.pc-chev:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }
+.pc-c-fit { min-width: 150px; }
+.pc-rowacts { display: flex; gap: 6px; justify-content: flex-end; }
+.pc-rowacts .btn { min-height: 36px; padding: 0 12px; margin: 0; font-size: 13px; }
+.pc-row-detail td { padding: 0 8px 8px 52px; }
+.pc-row-detail .pc-detail { margin: 0; max-width: 560px; }
+.pc-row-detail[hidden] { display: none; }
+@container (min-width: 860px) {
+  .pc-table-box { display: block; }
+  .m-pc .pc-cards { display: none; }
+}
+.m-pc .pc-cards { margin-top: 4px; }
+.pc-downloads { margin: 6px 0 0; }
+.pc-first { margin: 6px 0; }
+
+/* Pause the model: rows with a "running" tag, the add row, what runs now as chips. */
+.pc-games { padding-top: 12px; }
+.pc-games .pc-rows { margin: 0; }
+.pc-games .pc-rows li { min-height: 48px; }
+.pc-notice-l { font-size: 12px; }
+.pc-running { margin-top: 12px; padding-top: 4px; }
+.pc-running-head { align-items: center; }
+.pc-running-t { display: flex; flex-direction: column; min-width: 0; margin-right: auto; font-size: 13px; }
+.pc-running-t .when { font-size: 11px; }
+.pc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pc-chip { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; }
+.pc-chip.on { border-color: var(--accent); color: var(--accent-text); }
+button.pc-chip { cursor: pointer; }
+.pc-chip-do { color: var(--accent-text); white-space: pre; }
+@media (pointer: coarse), (max-width: 599px) { .pc-chip, .pc-rowacts .btn, .pc-link { min-height: 44px; } }
+.pc-running-tag { flex: none; }
+.pc-add-game { margin: 12px 0 6px; }
+.pc-add-game .btn { margin: 0; }
+
+/* Testing ground: "So far" beside the settings rows (one column below 1280 px). */
+.tg-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 4px 20px; margin-top: 8px; align-items: start; }
+.tg-grid.tg-solo { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1480px) { .tg-grid { grid-template-columns: minmax(0, 1fr); } }
+.tg-so-far { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.tg-so-far .when { font-weight: 400; font-size: 12px; }
+.tg-stands { list-style: none; margin: 0; padding: 0; }
+.tg-stand { display: grid; grid-template-columns: minmax(80px, 130px) minmax(0, 1fr) 46px; gap: 4px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.tg-stand:first-child { border-top: 0; }
+.tg-name { font-weight: 600; overflow-wrap: anywhere; }
+.tg-pct { text-align: right; font-weight: 600; }
+.tg-strip.tg-none { background: transparent; }
+.tg-line2 { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 11px; }
+.tg-word { display: inline-flex; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--text-2); }
+.tg-warn .tg-word, .tg-bad .tg-word { color: var(--warn-ink); border-color: color-mix(in srgb, var(--warn-ink) 45%, transparent); }
+.tg-bad .tg-word { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.tg-good .tg-word { color: var(--ok); }
+.tg-warnline { grid-column: 1 / -1; align-self: start; justify-self: start; padding: 1px 10px; border: 1px solid color-mix(in srgb, var(--warn-ink) 45%, transparent); border-radius: 999px; color: var(--warn-ink); font-size: 11px; line-height: 1.5; }
+.tg-stand > .st-tip { grid-column: 1 / -1; margin: 0; }
+.tg-scale { margin-left: 140px; margin-right: 56px; }
+.tg-side .st-list { margin: 0; }
+.tg-side .st-row { padding: 8px 0; min-height: 48px; }
+.tg-side .tg-days { max-width: none; margin: 4px 0 8px; }
+.models-page .tg-day { min-height: 44px; border-radius: var(--r-ctl); }
+.tg-earlier > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; padding: 0; color: var(--text-1); }
+.tg-earlier > summary::-webkit-details-marker { display: none; }
+.tg-earlier > summary .when { flex: 1 1 auto; min-width: 0; font-size: 11px; }
+.tg-earlier > summary .st-title { font-weight: 600; }
+.tg-show { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); font-size: 13px; color: var(--accent-text); }
+.tg-earlier[open] .tg-show { background: var(--chip); }
+
+/* Who answers: a grid of cells. */
+.m-agents { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); border: 1px solid var(--line); border-radius: var(--r-small, 8px); overflow: hidden; }
+.m-agent { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 8px 12px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); font-size: 13px; }
+.m-agent .mk-grow { flex: 1 1 auto; min-width: 0; }
+.m-agent b { display: block; font-weight: 600; }
+.m-agent-last { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Cost: the stat strip beside the Claude table; the prices in one line. */
+.m-cost-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 8px; align-items: start; }
+@media (min-width: 900px) { .m-cost-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.m-cost-body .vz-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cost-table { font-size: 13px; }
+.cost-table th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-3); }
+.cost-table th.num, .cost-table td.num { text-align: right; }
+.cost-table td, .cost-table th { padding: 8px; border-bottom: 1px solid var(--line); }
+.cost-table .ok { color: var(--ok); } .cost-table .bad { color: var(--bad); }
+.cost-agents { margin-top: 12px; }
+.cost-agents h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.mk-set { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); }
+.mk-set .btn { margin-left: auto; }
+.md-panel .act-range .act-seg { min-height: 36px; font-size: 12px; }
+@media (pointer: coarse), (max-width: 599px) { .md-panel .act-range .act-seg { min-height: 44px; } }
+/* (13 Dec, after looking) */
+.md-panel .pc-models-head, .md-panel .pc-state { margin: 0; padding: 0; border: 0; }
+.md-panel .md-hh.pc-models-head { margin: 0; }
+.pc-rowacts .btn, .pc-table td { white-space: nowrap; flex: none; }
+/* The name and the fit sentence wrap, so the row's buttons stay in view (13 Dec: Remove was scrolled off at 1440). */
+.pc-table td.pc-c-name, .pc-table td.pc-c-fit { white-space: normal; min-width: 9em; }
+.pc-table { width: 100%; }
+.pc-c-name, .pc-c-fit { white-space: normal; }
+.pc-add-game { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; gap: 8px; }
+.pc-add-game input, .pc-add-game select { flex: none; width: 100%; box-sizing: border-box; }
+@media (max-width: 599px) { .pc-add-game { grid-template-columns: minmax(0, 1fr) auto; } .pc-add-game input { grid-column: 1 / -1; } }
+.md .vz-strip.mw-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px 0 8px; }
+.tg-word { gap: 4px; }
+.tg-warnline { border-radius: 8px; padding: 4px 10px; }
+.tg-side .st-list > .st-row { border-top: 1px solid var(--line); }
+.tg-side .st-list > .st-row:first-child { border-top: 0; }
+.tg-earlier { border-top: 1px solid var(--line); }
+.pc-running-t h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-1); }
+.md-panel .pc-notice { margin: 0; }
+.pc-games > h4 { margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+@media (pointer: coarse), (max-width: 599px) { .tg-show, .mk-set .btn, .md-panel .btn.small { min-height: 44px; } }
+.pc-chip { gap: 4px; }
+.ml-alert .btn { background: transparent; }
+.models-page .tg-day { color: var(--text-2); }

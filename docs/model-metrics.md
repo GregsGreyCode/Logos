@@ -54,7 +54,7 @@ something else, so it is better as a panel than as an alert.
 
 What the Models page's **Overview** shows (13 Dec: charts in `gateway/ui/models-dash.js`, fed by
 `GET /api/v2/models/series?range=1h|24h|7d|30d`, `gateway/model_series.py`; the seven blocks below were its first form, from
-`GET /api/v2/models/stats`, `gateway/model_stats.py`, and only Fixed prompt size is still a block, on Manage). A rate or
+`GET /api/v2/models/stats`, `gateway/model_stats.py`, and only Fixed prompt size and Largest tool descriptions are still drawn from it, as panels on Manage). A rate or
 amount is 0 for a moment the model was there and idle, and null only while it was off, away for a game or loading; lines of
 per-request figures (first word, time in line, write speed, window fill) join across moments with no request but not across
 those stretches. They answer what people who run agents at home usually watch
@@ -94,7 +94,7 @@ counted. Load time is to the nearest look (15 s). Only requests through the guar
 
 An agent's request opens with a prompt that is the same every time: its rules and personality, its memory notes
 (`MEMORY` and `USER PROFILE`), the skills list, and the descriptions of every tool it may call. Only after it does the
-conversation start. The Models page block **Fixed prompt size** on Manage (`gateway/ui/models-week.js`, from
+conversation start. The Models page panel **Fixed prompt size** on Manage (`gateway/ui/models-week.js`: one stacked bar per agent, the length of its window, cut into tool descriptions, rules, skills, memory and personality, the usual conversation hatched and a dashed mark where summarising starts; **Table** shows the split; **Largest tool descriptions** is its own panel; from
 `GET /api/v2/models/stats` › `prompt`) says how big that part is per agent, and so how big a window the household needs.
 A personal agent's first request of a day is about 49,000 tokens with no conversation in it at all: the "49k" was
 almost all fixed prompt, not chat.
