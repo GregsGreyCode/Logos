@@ -832,8 +832,10 @@ class CalendarHost:
         household = self.homes(agents)                  # before the agents without a token yet are left out
         tokens = {n: self.token_for(n) for n in agents}
         agents = {n: a for n, a in agents.items() if tokens[n]}  # joins on its first `up`
-        if not agents:
+        if not agents and not people:
             return False
+        # With no agent up yet it still runs for the people (13 Dec: on a fresh install the Calendar page said "no
+        # calendar for you yet" and the energy budget could not be read until the first `logos-agent up`).
         config = json.dumps(service_config(agents, tokens, people, self._service_password,
                                            self.reader_tokens(people), household,
                                            self.reader_tokens(people, EDITOR), load_extras(self.rt.env, people),

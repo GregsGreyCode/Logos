@@ -218,6 +218,49 @@ def test_phones_outside_the_household_get_no_view_links(tmp_path):
     assert links("gary") == ["view-bela"] and links("bela") == ["view-gary"] and links("sam") == []
 
 
+def test_the_service_runs_for_the_people_before_any_agent_is_up(tmp_path, monkeypatch):
+    """13 Dec, fresh install: `scripts/logos-calendar up` left the agents' service off until the first agent's `up`, so
+    the Calendar page and the energy budget had nothing to read."""
+    started = []
+
+    class Runner:
+        def run(self, argv, *, input=None, text=True):
+            return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        def http(self, url, timeout=3):
+            return b"ok"
+
+        def sleep(self, s):
+            pass
+
+    class RT(FakeRuntime):
+        def __init__(self):
+            self.runner = Runner()
+
+        def run(self, cmd, *, input=None, check=True):
+            if cmd[:3] == ["docker", "run", "-d"]:
+                started.append(cmd)
+            return ""
+
+        def defined(self):
+            return ["household"]
+
+        def load(self, name):
+            return {"name": name, "role": "household", "owners": ["alex"], "calendar": {"enabled": True}}
+
+        def secret(self, name, key):
+            return ""                                        # not up yet: no token
+
+    rt = RT()
+    rt.env = {"XDG_CONFIG_HOME": str(tmp_path), "LOGOS_HOME": str(tmp_path)}
+    host = ch.CalendarHost(rt)
+    monkeypatch.setattr(host, "_service_password", "pw", raising=False)
+    monkeypatch.setattr(host, "bind_address", lambda: "172.17.0.1")
+    monkeypatch.setattr(host, "homes", lambda agents=None: None)
+    assert host._up_service(["alex"]) is True and started
+    assert host._up_service([]) is False                     # no one at all: nothing to serve
+
+
 def test_editor_keys_are_kept_beside_the_reader_keys_and_purged_with_them(tmp_path):
     rt = FakeRuntime()
     rt.env = {"XDG_CONFIG_HOME": str(tmp_path)}
