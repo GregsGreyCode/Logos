@@ -1029,7 +1029,7 @@ export async function calendarView(root, rest, state) {
       lanesOf.set(iso(w), lanes);
     }
     const SHOWN = 3;
-    // An event over several days is one bar per week row (B\u00e9r\u00e9, 30 Nov: no breaks at each day's edge): drawn in the
+    // An event over several days is one bar per week row (B\u00e9la, 30 Nov: no breaks at each day's edge): drawn in the
     // day where it starts that week, as wide as its days there; the days after keep its lane free under it. Rounded
     // only where it really starts and ends, flat where it goes on into the next week; its title once per row.
     const barOf = (e, i, key, col) => {
