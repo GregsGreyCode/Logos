@@ -24,6 +24,9 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   await page.goto(`${BASE}/${GROUP}`); await page.waitForTimeout(2500);
   const input = page.locator('#chat-input');
   const list = page.locator('.mx-mention-list');
+  // 13 Dec: with the agent chip on its own line, Send stays on the box's line (it fell to a line of its own on a phone).
+  const rowOf = (sel) => page.locator(`.composer ${sel}`).first().evaluate((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2));
+  ok(Math.abs(await rowOf('textarea') - await rowOf('.send-btn')) <= 6, `${tag}: Send is on the same line as the message box`);
 
   // @ offers the agents in the room; Enter picks.
   await input.click(); await input.pressSequentially('please @hou', { delay: 20 }); await page.waitForTimeout(200);

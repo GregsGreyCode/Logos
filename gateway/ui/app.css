@@ -1933,6 +1933,8 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .composer .mx-ask .mx-ask-chip { min-height: 44px; }
 @media (max-width: 599px) {
   .composer.has-ask { flex-wrap: wrap; }
+  /* The chip takes the first line; the box shares the second with its buttons (13 Dec: Send fell to a line of its own). */
+  .composer.has-ask textarea { flex: 1 1 0; min-width: 0; }
   .composer .mx-ask { flex-basis: 100%; max-width: none; order: -1; }
   .composer .mx-ask .mx-ask-chip { min-height: 34px; }
 }
