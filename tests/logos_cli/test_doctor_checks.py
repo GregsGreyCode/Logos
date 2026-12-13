@@ -274,12 +274,16 @@ def test_secrets_switched_on_but_real_fails(world):
     assert SECRET not in _all_text(results)
 
 
-def test_secrets_switched_off_real_warns_with_rollout_hint(world):
+def test_secrets_switched_off_real_is_a_note_not_a_warning(world):
+    """13 Dec, fresh install: the secrets whose placeholders are off by default were a WARN telling a stranger to set
+    credential_placeholders. Off is what the agent was built with: OK, with a note."""
     _host_store(world, MATRIX_ACCESS_TOKEN=SECRET, LOGOS_MODEL_KEY=SECRET)
     probe = _probe(MATRIX_ACCESS_TOKEN="placeholder", LOGOS_MODEL_KEY="placeholder",
                    LOGOS_HOUSE_TOKEN="real", LOGOS_MAIL_TOKEN="real")
+    probe["config"]["literal_bearer"] = 2
     (r,) = dc.check_agent_secrets(world.ctx(answers(probe=probe, providers=PROVIDERS)))
-    assert r[0] == dc.WARN and "house, mail" in r[2] and "credential_placeholders" in r[3]
+    assert r[0] == dc.OK and "house, mail" in r[2] and "2 token(s) in config.yaml" in r[2] and r[3] == ""
+    assert SECRET not in _all_text([r])
 
 
 def test_secrets_switched_on_in_local_yaml(world):

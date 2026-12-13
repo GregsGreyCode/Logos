@@ -485,11 +485,12 @@ def check_agent_secrets(ctx: Context) -> List[Result]:
         if on_but_real:
             out.append((FAIL, label, f"still real values in its home although switched to placeholders: "
                         f"{', '.join(on_but_real)}", f"{_up_fix(name)} (docs/secrets.md, Rollout 2)"))
-        if off_real:
-            out.append((WARN, label, f"{summary}; still real (switched off): {', '.join(off_real)}"
-                        + (f"; {literal} literal token(s) in config.yaml" if literal else ""),
-                        f"after checking those services, set credential_placeholders in {_settings_file(ctx, name)}, "
-                        f"then {_up_fix(name)} (docs/secrets.md, Rollout 4)"))
+        if off_real and not (broken or on_but_real):
+            # Placeholders not switched on for these (the default for the ones not yet proven, docs/secrets.md): what
+            # the agent was built with, not a fault, so a note (13 Dec: a fresh install was told to set
+            # credential_placeholders). Their tokens are then written in config.yaml too.
+            out.append((OK, label, f"{summary}; real by choice or default (placeholders off): {', '.join(off_real)}"
+                        + (f"; {literal} token(s) in config.yaml" if literal else "") + " (docs/secrets.md)", ""))
         if not (broken or on_but_real or off_real):
             if literal:
                 out.append((WARN, label, f"{summary}; but {literal} literal token(s) in config.yaml", _up_fix(name)))
