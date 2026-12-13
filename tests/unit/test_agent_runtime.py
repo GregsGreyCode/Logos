@@ -1371,6 +1371,16 @@ network_policies:
         env = next(c[-1] for c in runner.calls if c[:2] == ["docker", "run"] and "cat > /v/.env" in c[-1])
         assert "LOGOS_HOUSE_URL" not in env
 
+    def test_up_warns_too_when_the_households_file_already_left_the_house_out(self, repo, monkeypatch, capsys):
+        # 13 Dec: with a households file the loaded agent already had the house off without HA, so no warning came.
+        (repo / "agents" / "alpha.yaml").write_text((repo / "agents" / "alpha.yaml").read_text()
+                                                    + "house:\n  enabled: true\n")
+        r = rt(repo, FakeRunner())
+        load = r.load
+        monkeypatch.setattr(r, "load", lambda n, settings=True: {**load(n, settings), "house": {"enabled": False}})
+        assert r.up("alpha") == 0
+        assert "alpha starts without the lights and lists tools" in capsys.readouterr().err
+
     def test_up_with_home_assistant_set_up_still_starts_the_house(self, repo, monkeypatch):
         house_host = art._sibling("house_host")
         started = []

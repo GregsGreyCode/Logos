@@ -2378,6 +2378,19 @@ class AgentRuntime:
                     break
                 self.runner.sleep(1)
 
+    def _asks_house(self, name: str) -> bool:
+        """Whether the agent's definition (with its .local.yaml files) asks for the house, before what this machine
+        and its household leave out."""
+        agent: dict = {}
+        path = self.definition_path(name)
+        for f in (path, self.repo / "agents" / f"{name}.local.yaml", path.with_suffix(".local.yaml")):
+            try:
+                if f.exists():
+                    merge(agent, yaml.safe_load(f.read_text()) or {})
+            except (OSError, yaml.YAMLError):
+                continue
+        return bool((agent.get("house") or {}).get("enabled"))
+
     def up(self, name: str, load_model: bool = True, as_built: bool = False) -> int:
         """Create or recreate the sandbox from its definition. 0 when it reaches Ready.
         ``load_model=False`` (``--no-model-load``) leaves the model server alone: the model guard loads the
@@ -2392,7 +2405,9 @@ class AgentRuntime:
                                     f"(scripts/logos-agent start {name}, or Start on its card)")
         agent = self.load(name)
         hh = _sibling("house_host")
-        if hh.uses_house(agent) and not hh.ha_configured(self.env):
+        # Asked for by its definition: the loaded agent already has the house off when Home Assistant is not set up here
+        # (households.addons_of), so that alone never warned (13 Dec, README step 8 promises the warning).
+        if (hh.uses_house(agent) or self._asks_house(name)) and not hh.ha_configured(self.env):
             # Home Assistant is optional (README): an agent whose definition asks for the house starts without its
             # tools, rather than not at all. A settings file that is there but wrong still stops `up` below.
             print(f"warning: house: Home Assistant is not set up on this machine "
