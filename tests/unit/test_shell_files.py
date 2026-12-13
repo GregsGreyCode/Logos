@@ -103,8 +103,11 @@ def test_the_first_screens_scripts_are_read_from_the_imports_not_kept_by_hand(tm
     assert sf.first_modules(ui, bare={"@pkg/thing": "vendor/thing.mjs"})[-1] == "vendor/b.js"
     _fresh()
     assert "vendor/thing.mjs" in sf.first_modules(ui, bare={"@pkg/thing": "vendor/thing.mjs"})
-    # A new import is picked up once the folder is looked at again.
+    # A new import is picked up once the folder is looked at again, even when the edit falls in the same tick of
+    # the file clock as the newest file (13 Dec: it did, now and then, on a busy machine, and the old list stayed).
+    newest = max(os.stat(p).st_mtime_ns for p in ui.rglob("*.*js"))
     (ui / "a.js").write_text("import './later.js';\nexport const a = 1;\n")
+    os.utime(ui / "a.js", ns=(newest, newest))
     sf._CHECKED.clear()
     assert sf.first_modules(ui, bare={"@pkg/thing": "vendor/thing.mjs"}) == ["a.js", "side.js", "later.js", "vendor/thing.mjs"]
 

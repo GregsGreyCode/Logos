@@ -158,7 +158,7 @@ _IMPORT = re.compile(r"""(?:^|[;\n])\s*(?:import|export)\b\s*(?:[^'"`;()]*?\bfro
 _COMMENT = re.compile(r"/\*.*?\*/|(?<![:'\"`\\])//[^\n]*", re.S)
 
 # ui folder -> (signature, list)
-_FIRST: Dict[str, Tuple[Tuple[int, int], List[str]]] = {}
+_FIRST: Dict[str, Tuple[str, List[str]]] = {}
 _CHECKED: Dict[str, float] = {}
 CHECK_S = 5.0            # how often the folder is looked at again for a changed file
 
@@ -205,17 +205,21 @@ def first_modules(ui, entry: str = "app.js", bare: Optional[Dict[str, str]] = No
     if key in _FIRST and now - _CHECKED.get(key, 0) < CHECK_S:
         return _FIRST[key][1]
     _CHECKED[key] = now
-    newest = count = 0
+    # Every script's name, time and size: a file's time moves only on the clock's coarse tick (a few ms, more on a
+    # busy machine), so an edit in the same tick as the newest file left (count, newest time) as it was (13 Dec).
+    import hashlib
+    rows = hashlib.sha256()
     for base, dirs, files in os.walk(ui):
-        dirs[:] = [d for d in dirs if d not in ("fonts", "pkg")]
-        for f in files:
+        dirs[:] = sorted(d for d in dirs if d not in ("fonts", "pkg"))
+        for f in sorted(files):
             if f.endswith((".js", ".mjs")):
-                count += 1
+                full = os.path.join(base, f)
                 try:
-                    newest = max(newest, os.stat(os.path.join(base, f)).st_mtime_ns)
+                    st = os.stat(full)
                 except OSError:
-                    pass
-    sig = (count, newest)
+                    continue
+                rows.update(f"{full}\0{st.st_mtime_ns}\0{st.st_size}\n".encode())
+    sig = rows.hexdigest()
     if key not in _FIRST or _FIRST[key][0] != sig:
         _FIRST[key] = (sig, [m for m in _graph(ui, entry, bare or {}) if m != entry])
     return _FIRST[key][1]
