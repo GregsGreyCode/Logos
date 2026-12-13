@@ -634,7 +634,9 @@ def test_disk(world, monkeypatch):
     assert dc.FAIL in statuses(dc.check_disk(world.ctx()))
 
 
-def test_backup_export(world):
+def test_backup_export(world, monkeypatch):
+    from gateway import backups
+    monkeypatch.setattr(backups, "where", lambda folder, data=None: backups.NETWORK)
     ctx = world.ctx()
     r = dc.check_backup(ctx)
     assert r[0] == dc.WARN and "never succeeded" in r[2]
@@ -648,6 +650,18 @@ def test_backup_export(world):
                         f"{int(NOW - hours * 3600)}\nlogos_backup_export_bytes 10\n")
         r = dc.check_backup(ctx)
         assert r[0] == want and f"{hours} h ago" in r[2]
+    # Fine, but on the same disk as Logos: a WARN that says so and how (13 Dec); late or failing still say that first.
+    seen = []
+    monkeypatch.setattr(backups, "where", lambda folder, data=None: seen.append((folder, data)) or backups.SAME_DISK)
+    prom.write_text(f"logos_backup_export_last_success_timestamp_seconds {int(NOW - 3 * 3600)}\n")
+    r = dc.check_backup(ctx)
+    assert r[0] == dc.WARN and "same disk as Logos" in r[2] and "LOGOS_BACKUP_DIR" in r[3]
+    assert seen == [(share, world.home / ".logos")]
+    prom.write_text(f"logos_backup_export_last_success_timestamp_seconds {int(NOW - 80 * 3600)}\n")
+    assert dc.check_backup(ctx)[0] == dc.FAIL
+    monkeypatch.setattr(backups, "where", lambda folder, data=None: backups.OTHER_DISK)
+    prom.write_text(f"logos_backup_export_last_success_timestamp_seconds {int(NOW - 3 * 3600)}\n")
+    assert dc.check_backup(ctx)[0] == dc.OK
 
 
 # ── running them all ──────────────────────────────────────────────────────

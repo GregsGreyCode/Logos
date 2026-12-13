@@ -11,7 +11,11 @@ docs/backups.md) writes one copy to ``$LOGOS_BACKUP_DIR/latest`` (default ``~/ba
   (gateway/health.py, through ``logos doctor``'s check, logos_cli/doctor_checks.py): ok up to ``LATE_H`` hours since
   the last success, late up to ``FAILED_H``, failed after that or when the last run failed; never when none has
   worked yet;
-- size, how many files and which agents are in it (the manifest), the next run (the timer), the folder.
+- size, how many files and which agents are in it (the manifest), the next run (the timer), the folder;
+- **where the folder is** (:func:`where`): ``network`` (a share), ``other_disk`` (a local disk other than the one
+  ``~/.logos`` is on: a disk failure spares it, the machine dying does not), ``same_disk`` (one disk failure loses
+  Logos and its backup together: the page and ``logos doctor`` warn) or ``unknown``. Read from the folder's device and
+  /proc/self/mountinfo in a thread with a time limit (a dead share must not hang the page), remembered for a while.
 
 The Proxmox machine-backup rows come from the Backups widget (gateway/widgets.py ``fetch_backups``), when Servers is
 set up there.
@@ -27,7 +31,9 @@ import asyncio
 import json
 import logging
 import os
+import re
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
@@ -68,6 +74,158 @@ def folder(env: Optional[Mapping[str, str]] = None) -> Path:
     env = os.environ if env is None else env
     value = str(env.get("LOGOS_BACKUP_DIR") or "").strip()
     return Path(value).expanduser() if value else Path.home() / "backup-export"
+
+
+# ── where the folder is ──────────────────────────────────────────────────────────────────────
+
+NETWORK, OTHER_DISK, SAME_DISK, UNKNOWN = "network", "other_disk", "same_disk", "unknown"
+NETWORK_FS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "sshfs", "fuse.sshfs", "ceph", "fuse.ceph", "glusterfs",
+              "fuse.glusterfs", "afs", "ncpfs", "davfs", "fuse.davfs2", "fuse.rclone", "fuse.s3fs", "lustre", "beegfs"}
+WHERE_TIMEOUT_S = 3.0
+WHERE_KEEP_S = 600                  # remembered this long (the page asks every few seconds while a backup runs)
+
+
+def _unescape(field: str) -> str:
+    """mountinfo writes a space as \\040 (and tab, newline, backslash the same way)."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), field)
+
+
+def parse_mountinfo(text: str) -> List[Dict[str, Any]]:
+    """/proc/self/mountinfo as {dev: (major, minor), point, fstype, source}, in order (a later mount sits on top)."""
+    out = []
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if "-" not in parts or len(parts) < 7:
+            continue
+        dash = parts.index("-")
+        try:
+            major, minor = (int(x) for x in parts[2].split(":"))
+        except ValueError:
+            continue
+        rest = parts[dash + 1:]
+        out.append({"dev": (major, minor), "point": _unescape(parts[4]), "fstype": rest[0] if rest else "",
+                    "source": _unescape(rest[1]) if len(rest) > 1 else ""})
+    return out
+
+
+def _mount_of(path: str, dev: int, mounts: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The mount a path is on: the one with its device (the top one, the longest place), else the longest place."""
+    def under(m):
+        p = m["point"].rstrip("/") or "/"
+        return p == "/" or path == p or path.startswith(p + "/")
+    found = [m for m in mounts if under(m)]
+    same = [m for m in found if m["dev"] == (os.major(dev), os.minor(dev))]
+    pick = same or found
+    if not pick:
+        return None
+    longest = max(len(m["point"]) for m in pick)
+    return [m for m in pick if len(m["point"]) == longest][-1]
+
+
+def _disks(dev: int, source: str, sys_root: Path, stat: Callable[[str], os.stat_result]) -> Optional[frozenset]:
+    """The whole disks a device lives on: a partition is its disk, LVM/RAID/crypt the disks under it. None: can't tell."""
+    major, minor = os.major(dev), os.minor(dev)
+    if major == 0:                                           # btrfs, zfs and the like: no block device of their own
+        if not source.startswith("/dev/"):
+            return None
+        try:
+            rdev = stat(source).st_rdev
+        except OSError:
+            return None
+        major, minor = os.major(rdev), os.minor(rdev)
+        if major == 0:
+            return None
+    node = sys_root / "dev" / "block" / f"{major}:{minor}"
+    if not node.exists():
+        return None
+
+    def down(p: Path, depth: int = 0) -> set:
+        p = p.resolve()
+        slaves = sorted((p / "slaves").iterdir()) if (p / "slaves").is_dir() else []
+        if slaves and depth < 8:
+            return set().union(*(down(s, depth + 1) for s in slaves))
+        return {p.parent.name if (p / "partition").exists() else p.name}
+    try:
+        return frozenset(down(node))
+    except OSError:
+        return None
+
+
+def classify(folder: Path, data: Path, mountinfo: str, stat: Callable[[str], os.stat_result] = os.stat,
+             sys_root: Path = Path("/sys")) -> str:
+    """network, other_disk, same_disk or unknown, for the backup folder against the Logos data (no time limit: see where)."""
+    def near(p: Path) -> Optional[Path]:                     # the folder, or the nearest part of its path that exists
+        p = Path(os.path.realpath(str(p)))
+        for q in (p, *p.parents):
+            try:
+                stat(str(q))
+                return q
+            except OSError:
+                continue
+        return None
+    f, d = near(folder), near(data)
+    if f is None or d is None:
+        return UNKNOWN
+    mounts = parse_mountinfo(mountinfo)
+    fdev, ddev = stat(str(f)).st_dev, stat(str(d)).st_dev
+    fm = _mount_of(str(f), fdev, mounts)
+    if fm is None or fm["fstype"] == "autofs":               # an automount not mounted after all: can't tell
+        return UNKNOWN
+    if fm["fstype"] in NETWORK_FS:
+        return NETWORK
+    if fm["fstype"].startswith("fuse") or fm["fstype"] in ("tmpfs", "ramfs", "overlay"):
+        return UNKNOWN
+    if fdev == ddev:
+        return SAME_DISK
+    dm = _mount_of(str(d), ddev, mounts)
+    fd, dd = _disks(fdev, fm["source"], sys_root, stat), _disks(ddev, (dm or {}).get("source", ""), sys_root, stat)
+    if fd is None or dd is None:
+        return OTHER_DISK if fm["source"] != (dm or {}).get("source") and fm["source"].startswith("/dev/") else UNKNOWN
+    return SAME_DISK if fd & dd else OTHER_DISK
+
+
+_WHERE: Dict[str, Any] = {}         # folder -> (when, answer); "busy" -> a probe that has not come back
+
+
+def where(folder: Path, data: Optional[Path] = None, timeout: float = WHERE_TIMEOUT_S, now: Optional[float] = None,
+          probe: Optional[Callable[[], str]] = None) -> str:
+    """Where the backup folder is (see classify), within ``timeout`` (else unknown), remembered for WHERE_KEEP_S.
+    Never more than one probe at a time: one stuck on a dead share answers unknown until it returns."""
+    now = time.time() if now is None else now
+    key = str(folder)
+    kept = _WHERE.get(key)
+    if kept and now - kept[0] < WHERE_KEEP_S:
+        return kept[1]
+    busy = _WHERE.get("busy")
+    if busy is not None and busy.is_alive():
+        return UNKNOWN
+    data = data or Path.home() / ".logos"
+
+    def run() -> str:
+        if probe:
+            return probe()
+        try:
+            os.stat(folder)                                  # an automount mounts here, if it is one
+        except OSError:
+            pass
+        with open("/proc/self/mountinfo") as fh:
+            return classify(folder, data, fh.read())
+    box: List[str] = []
+
+    def go():
+        try:
+            box.append(run())
+        except Exception as e:                               # never the page's problem
+            logger.info("backups: where the folder is could not be told (%s)", type(e).__name__)
+            box.append(UNKNOWN)
+    t = threading.Thread(target=go, daemon=True, name="backups-where")
+    _WHERE["busy"] = t
+    t.start()
+    t.join(timeout)
+    if not box:
+        return UNKNOWN
+    _WHERE[key] = (now, box[0])
+    return box[0]
 
 
 def read_prom(base: Path) -> Dict[str, Optional[float]]:
@@ -147,7 +305,7 @@ def status(now: Optional[float] = None, env: Optional[Mapping[str, str]] = None,
             "running": bool(unit and unit["running"]),
             "last_ok": last_ok, "age_h": round((now - last_ok) / 3600, 1) if last_ok else None,
             "last_failed": unit["ended"] if failed_run else None,
-            "next_run": next_run(run), "folder": str(base),
+            "next_run": next_run(run), "folder": str(base), "where": where(base),
             "bytes": (manifest or {}).get("bytes") or prom["bytes"], "files": (manifest or {}).get("files"),
             "agents": (manifest or {}).get("agents") or [], "late_h": LATE_H, "failed_h": FAILED_H}
 

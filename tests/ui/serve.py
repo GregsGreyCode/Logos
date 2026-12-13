@@ -1145,11 +1145,15 @@ HEALTH = {'ran_at': _NOW - 3600, 'by': 'schedule', 'rows': _HEALTH_ROWS, 'counts
           'running': False, 'wait_s': 0, 'every_h': 6}
 HEALTH_RUNS = []
 # Settings › Backups (13 Dec): gateway/backups.py's status, made up. GET /api/v2/backups?set=ok|late|failed|never|machines
-# picks which the page sees next (machines: ok with a Proxmox node whose backup failed).
+# picks which the page sees next (machines: ok with a Proxmox node whose backup failed; same_disk, other_disk: ok, with
+# the folder on the machine's own disk or another disk in it; the others are on a network share).
 def _backups(state='ok'):
     d = {'state': 'ok', 'installed': True, 'running': False, 'last_ok': _NOW - 3 * 3600, 'age_h': 3.0, 'last_failed': None,
          'next_run': _NOW + 9 * 3600, 'folder': '/mnt/backup-share', 'bytes': 183_551_101, 'files': 20,
-         'agents': ['bela', 'gary', 'household'], 'late_h': 26, 'failed_h': 50, 'machines': [], 'wait_s': 0}
+         'agents': ['bela', 'gary', 'household'], 'late_h': 26, 'failed_h': 50, 'machines': [], 'wait_s': 0,
+         'where': 'network'}
+    if state == 'same_disk': d.update(where='same_disk', folder='/home/logos/backup-export')
+    if state == 'other_disk': d.update(where='other_disk', folder='/media/usb-backup')
     if state == 'late': d.update(state='late', last_ok=_NOW - 30 * 3600, age_h=30.0)
     if state == 'failed': d.update(state='failed', last_ok=_NOW - 27 * 3600, age_h=27.0, last_failed=_NOW - 3 * 3600)
     if state == 'never': d.update(state='never', last_ok=None, age_h=None, bytes=None, files=None, agents=[])

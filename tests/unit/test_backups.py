@@ -214,3 +214,127 @@ def test_back_up_now_while_the_nightly_one_runs_is_refused(run_app):
     run_app["unit"]["running"] = True
     (code, body), = post(run_app, [("admin", True)])
     assert code == 409 and body["error"] == "running" and run_app["unit"]["started"] == []
+
+
+# ── where the folder is (13 Dec) ─────────────────────────────────────────────────────────────
+
+import os
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+
+def mi(*rows):
+    """mountinfo lines from (major:minor, place, fstype, source)."""
+    return "\n".join(f"{i} 1 {dev} / {point} rw,relatime shared:{i} - {fs} {src} rw"
+                     for i, (dev, point, fs, src) in enumerate(rows, start=20)) + "\n"
+
+
+def fake_stat(devs, rdevs=None):
+    """stat from {place: device}: a path has the device of the longest place it is under; rdevs: block nodes."""
+    rdevs = rdevs or {}
+
+    def stat(path):
+        path = str(path)
+        if path in rdevs:
+            return SimpleNamespace(st_dev=os.makedev(0, 5), st_rdev=rdevs[path])
+        if "missing" in path:
+            raise FileNotFoundError(path)
+        best = max((p for p in devs if path == p or path.startswith(p.rstrip("/") + "/")), key=len)
+        return SimpleNamespace(st_dev=devs[best], st_rdev=0)
+    return stat
+
+
+def sysfs(tmp_path, disks):
+    """/sys/dev/block links: {"8:1": "sda/sda1"} (a partition of sda), {"253:0": ("dm-0", ["sdb1"])} (LVM over sdb1)."""
+    root = tmp_path / "sys"
+    devices = root / "devices" / "block"
+    (root / "dev" / "block").mkdir(parents=True)
+    for majmin, spec in disks.items():
+        if isinstance(spec, tuple):
+            name, under = spec
+            node = devices / name
+            (node / "slaves").mkdir(parents=True)
+            for u in under:
+                (node / "slaves" / u).symlink_to(devices / ("sdb" if u.startswith("sdb") else "sda") / u)
+        else:
+            node = devices / spec
+            node.mkdir(parents=True, exist_ok=True)
+            if "/" in spec:
+                (node / "partition").write_text("1\n")
+        (root / "dev" / "block" / majmin).symlink_to(node)
+    return root
+
+
+DATA = Path("/home/u/.logos")
+
+
+def test_where_a_network_share_even_behind_an_automount(tmp_path):
+    root = mi(("8:1", "/", "ext4", "/dev/sda1"))
+    stat = fake_stat({"/": os.makedev(8, 1), "/mnt/share": os.makedev(0, 177)})
+    # An autofs trigger with the share mounted on top of it (as on a server with systemd automount): the share.
+    text = root + mi(("0:34", "/mnt/share", "autofs", "systemd-1"), ("0:177", "/mnt/share", "nfs4", "nas:/export"))
+    assert b.classify(Path("/mnt/share"), DATA, text, stat) == b.NETWORK
+    assert b.classify(Path("/mnt/share/sub/dir"), DATA, text, stat) == b.NETWORK
+    for fs in ("nfs", "cifs", "smb3", "fuse.sshfs", "9p"):
+        assert b.classify(Path("/mnt/share"), DATA, root + mi(("0:177", "/mnt/share", fs, "x")), stat) == b.NETWORK, fs
+    # The automount not mounted after all (the share is down): can't tell.
+    stat2 = fake_stat({"/": os.makedev(8, 1), "/mnt/share": os.makedev(0, 34)})
+    assert b.classify(Path("/mnt/share"), DATA, root + mi(("0:34", "/mnt/share", "autofs", "systemd-1")), stat2) == b.UNKNOWN
+
+
+def test_where_the_same_disk(tmp_path):
+    text = mi(("8:1", "/", "ext4", "/dev/sda1"))
+    stat = fake_stat({"/": os.makedev(8, 1)})
+    assert b.classify(Path("/home/u/backup-export"), DATA, text, stat) == b.SAME_DISK
+    # A folder not made yet: where it would be.
+    assert b.classify(Path("/home/u/missing/backup"), DATA, text, stat) == b.SAME_DISK
+    # Another partition of the same disk is still the same disk.
+    sys_root = sysfs(tmp_path, {"8:1": "sda/sda1", "8:2": "sda/sda2"})
+    text2 = text + mi(("8:2", "/srv", "ext4", "/dev/sda2"))
+    stat2 = fake_stat({"/": os.makedev(8, 1), "/srv": os.makedev(8, 2)})
+    assert b.classify(Path("/srv/backup"), DATA, text2, stat2, sys_root) == b.SAME_DISK
+
+
+def test_where_another_disk(tmp_path):
+    sys_root = sysfs(tmp_path, {"8:1": "sda/sda1", "8:17": "sdb/sdb1", "253:0": ("dm-0", ["sdb1"])})
+    text = mi(("8:1", "/", "ext4", "/dev/sda1"), ("8:17", "/media/usb", "ext4", "/dev/sdb1"),
+              ("253:0", "/srv/lvm", "xfs", "/dev/mapper/vg-backup"))
+    stat = fake_stat({"/": os.makedev(8, 1), "/media/usb": os.makedev(8, 17), "/srv/lvm": os.makedev(253, 0)})
+    assert b.classify(Path("/media/usb/logos"), DATA, text, stat, sys_root) == b.OTHER_DISK
+    assert b.classify(Path("/srv/lvm/logos"), DATA, text, stat, sys_root) == b.OTHER_DISK      # LVM on the other disk
+    # btrfs (no block device of its own): through its source device.
+    text2 = mi(("0:40", "/", "btrfs", "/dev/sda1"), ("0:41", "/media/usb", "btrfs", "/dev/sdb1"))
+    stat2 = fake_stat({"/": os.makedev(0, 40), "/media/usb": os.makedev(0, 41)},
+                      {"/dev/sda1": os.makedev(8, 1), "/dev/sdb1": os.makedev(8, 17)})
+    assert b.classify(Path("/media/usb/logos"), DATA, text2, stat2, sys_root) == b.OTHER_DISK
+
+
+def test_where_cannot_tell():
+    stat = fake_stat({"/": os.makedev(0, 30), "/mnt/x": os.makedev(0, 31)})
+    text = mi(("0:30", "/", "overlay", "overlay"), ("0:31", "/mnt/x", "fuse.something", "x"))
+    assert b.classify(Path("/mnt/x"), DATA, text, stat) == b.UNKNOWN          # an unknown fuse filesystem
+    assert b.classify(Path("/mnt/x"), DATA, "", stat) == b.UNKNOWN              # no mountinfo
+    assert b.parse_mountinfo("36 25 0:31 / /mnt/a\\040b rw - nfs4 nas:/x rw")[0]["point"] == "/mnt/a b"
+
+
+def test_where_has_a_time_limit_and_remembers(monkeypatch):
+    monkeypatch.setattr(b, "_WHERE", {})
+    gate = threading.Event()
+    hung = lambda: gate.wait(5) and b.NETWORK                                    # noqa: E731
+    assert b.where(Path("/mnt/dead"), timeout=0.05, now=NOW, probe=hung) == b.UNKNOWN
+    # While that probe is stuck, no second one starts: unknown again, at once.
+    called = []
+    assert b.where(Path("/mnt/dead"), timeout=0.05, now=NOW + 1, probe=lambda: called.append(1) or b.NETWORK) == b.UNKNOWN
+    assert not called
+    gate.set()
+    b._WHERE["busy"].join(1)
+    assert b.where(Path("/mnt/dead"), now=NOW + 2, probe=lambda: b.NETWORK) == b.NETWORK
+    assert b.where(Path("/mnt/dead"), now=NOW + 3, probe=lambda: b.SAME_DISK) == b.NETWORK        # remembered
+    assert b.where(Path("/mnt/dead"), now=NOW + 3 + b.WHERE_KEEP_S, probe=lambda: b.SAME_DISK) == b.SAME_DISK
+    assert b.where(Path("/mnt/boom"), now=NOW, probe=lambda: 1 / 0) == b.UNKNOWN                  # a probe that breaks
+
+
+def test_status_says_where(tmp_path, monkeypatch):
+    monkeypatch.setattr(b, "where", lambda folder, data=None: b.SAME_DISK)
+    assert b.status(NOW, {"LOGOS_BACKUP_DIR": str(tmp_path)}, systemd())["where"] == b.SAME_DISK

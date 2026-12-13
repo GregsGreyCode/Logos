@@ -72,7 +72,7 @@ run, the page shows a single row instead: **The checks**, "Could not run (…)",
 | Services | Model guard (`/guard/health`), embedder (`logos-embed`), and where voice is on: speaker voices, speech to text, wake words | not answering | the model server is off |
 | Deploy and backups | `~/.logos/deploy-status.json` | the last deploy failed | finished with problems, or still running (none yet, on a new install, is fine) |
 | | Free disk on `/`, LOGOS_HOME and Docker's disk | under 5% or 2 GB | under 15% |
-| | The nightly backup export's last success (`logos_backup_export.prom` in `LOGOS_BACKUP_DIR`, [backups.md](backups.md)) | over 50 hours ago, or the share does not answer in 5 s | over 26 hours ago, or never ran here |
+| | The nightly backup export's last success (`logos_backup_export.prom` in `LOGOS_BACKUP_DIR`, [backups.md](backups.md)) | over 50 hours ago, or the share does not answer in 5 s | over 26 hours ago, never ran here, or the folder is on the same disk as Logos ([backups.md](backups.md#where-the-backup-goes)) |
 
 ## How it stays read-only
 

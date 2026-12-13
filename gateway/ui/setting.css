@@ -405,6 +405,8 @@ span.st-answer.st-answer { display: inline-flex; }
 .health-fail { color: var(--bad); }
 .health-skip { color: var(--muted, inherit); opacity: .6; }
 .health-row-fail .st-title { color: var(--bad); }
+/* Settings › Backups: fine, but only on this machine's own disk (backups.js): the warning colour, the mark stays green. */
+.backups-only-here .st-short { color: var(--warn-ink); }
 
 /* The app lock (app-lock.js, 5 Dec): the lock screen, and everything else on the page not drawn while it is up. */
 html.app-locked body > :not(.lock-screen) { display: none !important; }

@@ -9,7 +9,7 @@ Logos data is protected in two ways. The first is up to the machine's host; this
 
 ## The nightly export
 
-`scripts/logos-backup-export` writes to `$LOGOS_BACKUP_DIR/latest`. The default is `~/backup-export`; set it in `~/.logos/.env` to a share on a NAS that is copied off-site. It contains:
+`scripts/logos-backup-export` writes to `$LOGOS_BACKUP_DIR/latest`. The default is `~/backup-export`; set it in `~/.logos/.env` to a share on a NAS that is copied off-site (see [Where the backup goes](#where-the-backup-goes)). It contains:
 
 - `calendar.bundle`: the calendars, as a git bundle with their whole history.
 - `calendar-etc.tar.gz`: Radicale's settings and people (bcrypt hashes). The calendar service's password is left out; it is recreated on the next `up`.
@@ -28,10 +28,29 @@ It also writes `logos_backup_export.prom` next to `latest`, for the node_exporte
 
 Installed as a systemd user timer: `infra/systemd/logos-backup-export.{service,timer}`.
 
+## Where the backup goes
+
+The backup folder must be off the disk Logos runs on. The default, `~/backup-export`, is on that disk: if the disk
+fails, Logos and its backup are lost together. Set `LOGOS_BACKUP_DIR=/path/to/folder` in `~/.logos/.env` to a NAS share
+(NFS or SMB, mounted on the machine) or, at least, another disk; or leave the default and copy the folder off the
+machine each night (restic, the NAS's own sync).
+
+| Where the folder is | Settings › Backups | `logos doctor` |
+| --- | --- | --- |
+| a network share (nfs, cifs/smb, sshfs, 9p…) | "On a network share" | PASS |
+| another disk in the machine (a USB disk, say) | "On another disk in this machine": a disk failure spares it, a fire, a theft or the machine dying does not | PASS |
+| the same disk as `~/.logos` | a warning in view, and "Fine · only on this machine" | WARN: "the backup is on the same disk as Logos" |
+| could not tell | nothing | PASS |
+
+Logos tells from the folder's device and `/proc/self/mountinfo` (an automount is mounted first; partitions, LVM and RAID
+count as the disks under them), within a few seconds so a dead share cannot hang the page. The backup still runs and
+the state mark stays as the rule says; there is no alert for it.
+
 ## In the app: Settings › Backups
 
 Whoever manages Logos (the `health` capability) sees the nightly export at a glance in Settings › Backups: whether it is
-fine, late or failing, the last backup and the next run, its size and file count, which agents are in it, and the folder.
+fine, late or failing, the last backup and the next run, its size and file count, which agents are in it, and the folder
+and where it is (a warning when it is on the same disk as Logos: [Where the backup goes](#where-the-backup-goes)).
 With the Servers widget set up, Proxmox's backup runs are listed under Machine backups. Restoring stays on the server
 (below). The page, the Backups widget on Home and the Backups row of Settings › Health all use one rule
 (`gateway/backups.py`):

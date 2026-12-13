@@ -47,6 +47,30 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   await page.keyboard.press('Escape');
   await page.screenshot({ path: `${OUT}/settings-backups-ok-${n}.png`, fullPage: false });
 
+  // Where the folder is: the machine's own disk is a warning in view (the mark stays green); another disk, a share
+  await open('same_disk');
+  const where = page.locator('.backups-where');
+  text = await glance.innerText();
+  ok(await where.getAttribute('data-where') === 'same_disk' && await where.evaluate((e) => e.classList.contains('st-warn')) && await where.isVisible()
+    && /a disk failure loses Logos and its backup together/.test(await where.innerText()), `${n}: same disk: the warning, in view`);
+  ok(/Fine · only on this machine/.test(text) && await page.locator('.backups-state .health-mark[aria-label="Fine"]').count() === 1, `${n}: same disk: "Fine · only on this machine", the mark still fine`);
+  const shortColor = await page.locator('.backups-state .st-short').evaluate((e) => getComputedStyle(e).color);
+  const warnColor = await where.locator('.st-title').evaluate((e) => getComputedStyle(e).color);
+  ok(shortColor === warnColor, `${n}: … in the warning colour (${shortColor})`);
+  await where.locator('.st-info, button[aria-controls]').first().click(); await page.waitForTimeout(400);
+  ok(await page.locator('a[href*="docs/backups.md#where-the-backup-goes"]').count() >= 1
+    && /LOGOS_BACKUP_DIR/.test(await page.locator('body').innerText()), `${n}: ⓘ says how, and links docs/backups.md`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  ok((await where.boundingBox()).width <= w, `${n}: the warning fits the screen`);
+  await page.screenshot({ path: `${OUT}/where-same_disk-${n}.png`, fullPage: false });
+  await open('other_disk');
+  ok(await where.getAttribute('data-where') === 'other_disk' && /On another disk in this machine/.test(await where.innerText())
+    && !(await where.evaluate((e) => e.classList.contains('st-warn'))) && /^Fine$/m.test(await page.locator('.backups-state .st-short').innerText()), `${n}: another disk: a quiet line`);
+  await page.screenshot({ path: `${OUT}/where-other_disk-${n}.png`, fullPage: false });
+  await open('ok');
+  ok(await where.getAttribute('data-where') === 'network' && /On a network share/.test(await where.innerText()) && !/a disk failure/.test(await glance.innerText()), `${n}: a network share: said, no warning`);
+  await page.screenshot({ path: `${OUT}/where-network-${n}.png`, fullPage: false });
+
   // Late, failing, never run
   await open('late');
   text = await glance.innerText();

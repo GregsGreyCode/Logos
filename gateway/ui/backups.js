@@ -1,6 +1,7 @@
 // Settings › Backups (13 Dec; gateway/backups.py): the nightly backup at a glance, for whoever manages Logos. Whether
 // it is fine, late or failing (one rule, the same as the Backups widget and Settings › Health), when it last worked
-// and runs next, its size, which agents are in it and where it is kept; the machine backups (Proxmox) when Servers is
+// and runs next, its size, which agents are in it and where it is kept (a warning in view when the folder is on the
+// machine's own disk: one disk failure would lose Logos and its backup together); the machine backups (Proxmox) when Servers is
 // set up; and that restoring is done on the server (docs/backups.md). A widget's or Health's Backups row opens it.
 // Back up now (stage 2) starts the same run as the timer, at most once every ten minutes, and the page asks again until
 // it ends. Alerts: the Backups widget's own line of Settings › Notifications (Alert, Quiet or Off), the one alert.
@@ -12,6 +13,7 @@ import { levelControl } from './settings.js';
 
 const PATH = '/api/v2/backups';
 const DOCS = 'https://github.com/GregsGreyCode/Logos/blob/main/docs/backups.md#restoring';
+const WHERE_DOCS = 'https://github.com/GregsGreyCode/Logos/blob/main/docs/backups.md#where-the-backup-goes';
 // Each state as Health marks its rows (setting.css .health-mark).
 const MARK = { ok: ['ok', '✓', 'Fine'], late: ['warn', '!', 'Late'], failed: ['fail', '✗', 'Failing'], never: ['warn', '!', 'Not run yet'] };
 
@@ -32,7 +34,7 @@ export function at(ts, now = new Date()) {
 
 // The words for the state: ok and never as they are, late and failed with how long it has been (a warning: in view).
 export function stateWords(d) {
-  if (d.state === 'ok') return 'Fine';
+  if (d.state === 'ok') return d.where === 'same_disk' ? 'Fine · only on this machine' : 'Fine';
   if (d.state === 'never') return d.installed ? 'No backup has finished yet' : 'Not set up on this machine';
   if (d.last_failed) return 'The last run failed';
   return `${d.state === 'late' ? 'Late' : 'Failing'}: none for ${age(d.age_h || 0)}`;
@@ -46,9 +48,26 @@ export function backupsSummary() {
   });
 }
 
+// Where the folder is (gateway/backups.py where): the machine's own disk is a warning, kept in view.
+function whereRow(d) {
+  const how = h('a', { href: WHERE_DOCS, target: '_blank', rel: 'noopener' }, 'Where the backup goes: docs/backups.md');
+  if (d.where === 'same_disk') {
+    return setRow({ title: 'On this machine’s own disk: a disk failure loses Logos and its backup together.',
+      short: 'Point it at another disk or a network share.', cls: 'st-warn backups-where', attrs: { 'data-where': d.where },
+      more: ['Set LOGOS_BACKUP_DIR in ~/.logos/.env to a folder on another disk or a NAS share, or copy this folder off the machine each night (restic, the NAS).', how] });
+  }
+  if (d.where === 'other_disk') {
+    return setRow({ title: 'Where', short: 'On another disk in this machine', cls: 'backups-where', attrs: { 'data-where': d.where },
+      more: ['A disk failure spares it, but not a fire, a theft or the machine itself: a copy off the machine is still worth having.', how] });
+  }
+  if (d.where === 'network') return setRow({ title: 'Where', short: 'On a network share', cls: 'backups-where', attrs: { 'data-where': d.where } });
+  return null;
+}
+
 function glance(d) {
+  const shy = d.state === 'ok' && d.where === 'same_disk';    // works, but only here: the warning colour, not a red mark
   const rows = [
-    setRow({ title: 'Nightly backup', short: stateWords(d), cls: `backups-state health-row-${MARK[d.state] ? MARK[d.state][0] : 'warn'}`,
+    setRow({ title: 'Nightly backup', short: stateWords(d), cls: `backups-state health-row-${MARK[d.state] ? MARK[d.state][0] : 'warn'}${shy ? ' backups-only-here' : ''}`,
       attrs: { 'data-state': d.state }, control: mark(d.state) }),
     setRow({ title: 'Last backup', short: d.last_ok ? `${at(d.last_ok)} · ${age(d.age_h || 0)} ago` : 'None yet', cls: 'backups-last' }),
   ];
@@ -57,6 +76,8 @@ function glance(d) {
   if ((d.agents || []).length) rows.push(setRow({ title: 'Agents included', short: d.agents.join(', '), cls: 'backups-agents' }));
   rows.push(setRow({ title: 'Folder', short: d.folder || '', cls: 'backups-folder',
     more: ['The nightly backup is one copy, replaced each night; keep older copies where it is copied to.'] }));
+  const w = whereRow(d);
+  if (w) rows.push(w);
   return group('At a glance', { label: 'At a glance', cls: 'backups-glance' }, ...rows);
 }
 

@@ -847,6 +847,9 @@ def check_backup(ctx: Context) -> Result:
         return FAIL, label, detail, "systemctl --user status logos-backup-export; journalctl --user -u logos-backup-export"
     if state == backups.LATE:
         return WARN, label, detail, "systemctl --user status logos-backup-export"
+    if backups.where(base, _home(ctx) / ".logos") == backups.SAME_DISK:
+        return WARN, label, f"{detail}; the backup is on the same disk as Logos", \
+            "set LOGOS_BACKUP_DIR in ~/.logos/.env to another disk or a NAS share (docs/backups.md)"
     return OK, label, detail, ""
 
 
