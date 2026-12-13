@@ -2641,7 +2641,7 @@ html.dialog-open { overflow: hidden; }
   .rooms-rail .void-group { position: relative; }
   .rooms-rail .void-group[aria-current="page"]::before { content: ""; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--accent); }
   /* An agent's conversations under its row. */
-  .rail-nest { display: flex; flex-direction: column; margin: -2px 0 2px 46px; padding-left: 10px; border-left: 1px solid var(--line); }
+  .rail-nest { display: flex; flex-direction: column; margin: -2px 0 2px 35px; padding-left: 2px; border-left: 1px solid var(--line); }   /* 13 Dec: the line under the avatar, the rows from it (more room for their times) */
   .rail-nest .conv-link { min-height: 44px; box-sizing: border-box; padding-left: 10px; align-items: center; }
   .rail-nest .mx-new { display: inline-flex; align-items: center; min-height: 44px; padding-left: 10px; font-size: var(--t-sm); text-decoration: none; }
   .rail-nest .mx-new:hover { text-decoration: none; color: var(--ink); }
