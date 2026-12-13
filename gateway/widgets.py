@@ -220,23 +220,13 @@ async def fetch_guests(conf: Mapping[str, Any], session: aiohttp.ClientSession, 
 
 # ── backups: Logos's own export, and Proxmox's backup runs ───────────────────────────────────
 
-BACKUP_LATE = {"logos": 26 * 3600, "proxmox": 8 * 86400}     # older than this is late
+BACKUP_LATE = {"proxmox": 8 * 86400}     # older than this is late (Logos's own: gateway/backups.py's one rule)
 
 
 def logos_export_status() -> Optional[Dict[str, Any]]:
-    """The nightly export (infra/systemd/logos-backup-export.service), from systemd; None if not set up."""
-    import subprocess
-    try:
-        out = subprocess.run(["systemctl", "--user", "show", "logos-backup-export.service", "--timestamp=unix",
-                              "-p", "Result", "-p", "ExecMainStartTimestamp", "-p", "ExecMainExitTimestamp", "-p", "LoadState"],
-                             capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-    v = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
-    if v.get("LoadState") != "loaded":
-        return None
-    ran = v.get("ExecMainExitTimestamp", "").lstrip("@")
-    return {"ran": int(ran) if ran.isdigit() else 0, "ok": v.get("Result") == "success"}
+    """The nightly export's row (gateway/backups.py, the same status as Settings › Backups); None if not set up."""
+    from gateway import backups
+    return backups.widget_row(backups.status())
 
 
 async def fetch_backups(conf: Mapping[str, Any], session: aiohttp.ClientSession, memo: dict) -> dict:
@@ -244,9 +234,7 @@ async def fetch_backups(conf: Mapping[str, Any], session: aiohttp.ClientSession,
     items = []
     own = await asyncio.to_thread(logos_export_status)
     if own is not None:
-        items.append({"name": "Logos export", "ran": own["ran"] or None,
-                      "ok": own["ok"] and bool(own["ran"]) and now - own["ran"] < BACKUP_LATE["logos"],
-                      "detail": "never ran" if not own["ran"] else ("failed" if not own["ok"] else "")})
+        items.append(own)
     px = memo.get("with_conf") or {}                # Servers' setup, when there is one
     if px:
         for node in await proxmox_get(px, session, "/nodes") or []:
@@ -257,7 +245,7 @@ async def fetch_backups(conf: Mapping[str, Any], session: aiohttp.ClientSession,
                 continue
             last = max(done, key=lambda t: t.get("endtime") or 0)
             ok = str(last.get("status")) == "OK"
-            items.append({"name": f"Proxmox · {name}", "ran": int(last.get("endtime") or 0),
+            items.append({"name": f"Proxmox · {name}", "kind": "machine", "ran": int(last.get("endtime") or 0),
                           "ok": ok and now - int(last.get("endtime") or 0) < BACKUP_LATE["proxmox"],
                           "detail": "" if ok else "failed"})
     if not items:
@@ -740,6 +728,8 @@ PROBLEM_KINDS = ("services", "servers", "backups", "downloads", "energy", "netwo
 # backup is noticed though nobody looks. Hourly: a backup runs nightly, and the check only reads.
 BACKGROUND_KINDS = ("backups",)
 BACKGROUND_EVERY = 3600
+# Where a widget's alert opens, when it has a page of its own (else Home, where the widget is).
+PAGES = {"backups": "#/settings/backups"}
 
 
 def problem_widgets(is_admin: bool, path: Optional[Path] = None) -> List[Tuple[str, str]]:
@@ -912,7 +902,7 @@ class Widgets:
             out.append({"id": f"widget-{kid}", "type": "needs", "kind": "widget", "ts": c.get("at") or 0,
                         "title": f"{kind.name}: {data.get('summary', 'needs a look')}",
                         "text": ", ".join(str(i.get("name") or i.get("title") or "") for i in bad)[:200],
-                        "link": "#/home"})
+                        "link": PAGES.get(kid, "#/home")})
         return out
 
 

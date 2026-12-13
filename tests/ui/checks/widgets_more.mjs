@@ -48,6 +48,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     `${n}: Proxmox: each guest, the stopped one dashed`);
   ok((await page.locator('section.w-backups .w-summary').textContent()) === 'Photos to NAS: failed'
     && (await page.locator('section.w-backups .w-row').first().textContent()).includes('Photos to NAS'), `${n}: Backups: the failed one first, and said`);
+  ok(await page.locator('section.w-backups a.w-row[href="#/settings/backups"]').count() === (await page.locator('section.w-backups .w-row').count()),
+    `${n}: Backups: each row opens Settings › Backups`);
   ok(await page.locator('section.w-adblock svg.w-ring').count() === 1 && /23%/.test(await page.locator('section.w-adblock').textContent()), `${n}: Ad blocking: the ring and 23%`);
   ok(/1 h 02 of 1 h 47/.test(await page.locator('section.w-playing').textContent()) && await page.locator('section.w-playing .w-play.paused').count() === 1,
     `${n}: Now playing: how far in, and paused`);

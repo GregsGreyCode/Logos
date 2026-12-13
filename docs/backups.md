@@ -28,6 +28,24 @@ It also writes `logos_backup_export.prom` next to `latest`, for the node_exporte
 
 Installed as a systemd user timer: `infra/systemd/logos-backup-export.{service,timer}`.
 
+## In the app: Settings › Backups
+
+Whoever manages Logos (the `health` capability) sees the nightly export at a glance in Settings › Backups: whether it is
+fine, late or failing, the last backup and the next run, its size and file count, which agents are in it, and the folder.
+With the Servers widget set up, Proxmox's backup runs are listed under Machine backups. Restoring stays on the server
+(below). The page, the Backups widget on Home and the Backups row of Settings › Health all use one rule
+(`gateway/backups.py`):
+
+| Since the last success | State |
+| --- | --- |
+| up to 26 h | ok |
+| 26 to 50 h | late |
+| over 50 h, or the last run failed | failed |
+| none yet | never run |
+
+The last success comes from `logos_backup_export.prom` (it outlives a reboot; systemd's record of the run does not),
+a failed run from systemd. The Backups widget's alert, and a tap on the widget or on Health's Backups row, open the page.
+
 ## Restoring
 
 ```

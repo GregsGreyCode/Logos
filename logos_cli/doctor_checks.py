@@ -37,7 +37,6 @@ CMD_TIMEOUT = 15.0                          # seconds, any one command
 HTTP_TIMEOUT = 3.0                          # seconds, any one health check
 DISK_WARN, DISK_FAIL = 0.15, 0.05           # free share of a disk
 DISK_FAIL_BYTES = 2 * 1024 ** 3
-BACKUP_WARN_H, BACKUP_FAIL_H = 26, 50       # hours since the nightly export last succeeded
 
 
 # ── the only door out: read-only commands ─────────────────────────────────
@@ -842,9 +841,11 @@ def check_backup(ctx: Context) -> Result:
             "install the timer: infra/systemd/logos-backup-export.{service,timer} (docs/backups.md)"
     hours = (ctx.now - ts) / 3600
     detail = f"last success {_when(ts)} ({hours:.0f} h ago)"
-    if hours > BACKUP_FAIL_H:
+    from gateway import backups              # the one rule, as Settings › Backups and the Backups widget have it
+    state = backups.rule(ts, ctx.now)
+    if state in (backups.FAILED, backups.NEVER):
         return FAIL, label, detail, "systemctl --user status logos-backup-export; journalctl --user -u logos-backup-export"
-    if hours > BACKUP_WARN_H:
+    if state == backups.LATE:
         return WARN, label, detail, "systemctl --user status logos-backup-export"
     return OK, label, detail, ""
 

@@ -559,6 +559,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _request_record.register(app, hermes_home / _request_record.FILE)
     from gateway import health as _health                # Settings › Health: logos doctor's checks in plain words
     _health.register(app, hermes_home / _health.FILE)
+    from gateway import backups as _backups              # Settings › Backups: the nightly backup, for whoever manages Logos
+    _backups.register(app)
     from gateway import speaker_voice as _speaker_voice  # Voice V1.2: each agent in its own voice on the speaker
     _speaker_voice.register(app)
     from gateway import speaker_private as _speaker_private  # private requests at the speaker: your own chat with Home

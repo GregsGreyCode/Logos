@@ -20,6 +20,7 @@ import { signInPage, signInSummary } from './signin.js';
 import { quickCommandsPage, quickTitle, quickListHref, QUICK_LIST_HREF } from './quick-commands.js';
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
+import { backupsPage, backupsSummary } from './backups.js';
 import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
 import { shopifyPage, shopifySummary } from './shopify-page.js';
 import { speakerButtonGroup } from './speaker-button.js';
@@ -73,6 +74,7 @@ const SECTIONS = [
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: 'metrics' },
   { id: 'health', name: 'Health', icon: 'pulse', group: 'Logos', admin: 'health' },     // logos doctor's checks, in plain words (4 Dec)
+  { id: 'backups', name: 'Backups', icon: 'archive', group: 'Logos', admin: 'health' },     // the nightly backup at a glance (13 Dec)
   { id: 'account', name: 'Your account', icon: 'user', group: null },
   // In the Agents group (drawn once the agents are known), and linked from People.
   { id: 'sites', name: 'Sites', icon: 'globe', group: null },
@@ -1839,6 +1841,7 @@ function statusOf(id, state) {
     : v(d.account ? 'Connected' : 'Not connected')));
   if (id === 'metrics') return getJSON('/api/v2/metrics').then((d) => v(d.enabled ? 'On' : 'Off'));
   if (id === 'health') return healthSummary();
+  if (id === 'backups') return backupsSummary();
   if (id === 'connectors') return homeConnectorsSummary();
   if (id === 'shopify') return shopifySummary();
   if (id === 'speaker') return getJSON('/api/v2/speaker').then((d) => {
@@ -2112,6 +2115,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'quick') done = quickCommandsPage(body, sub || '', wide);
   else if (id === 'switches') done = switchesPage(body);
   else if (id === 'health') done = healthPage(body);
+  else if (id === 'backups') done = backupsPage(body);
   else if (id === 'connectors') done = homeConnectorsPage(body);
   else if (id === 'shopify') body.replaceChildren(blocks(...shopifyPage()));
   else if (id === 'calendar') done = energyPage(body);

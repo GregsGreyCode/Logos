@@ -5,7 +5,7 @@
 // switched on here.
 import { h, api, getJSON, when, loading, emptyState } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { intro, group, setRow, actionRow, blocks, slot, toggle } from './setting.js';
+import { intro, group, setRow, openRow, actionRow, blocks, slot, toggle } from './setting.js';
 
 const PATH = '/api/v2/health';
 const MARK = { ok: '✓', warn: '!', fail: '✗', skip: '–' };
@@ -26,9 +26,17 @@ function mark(status) {
   return h('span', { class: `health-mark health-${status}`, role: 'img', 'aria-label': WORD[status] || status, title: WORD[status] || status }, MARK[status] || '?');
 }
 
+// Backups opens its own page (Settings › Backups, 13 Dec): its mark sits before the ›.
 export function healthRows(d) {
-  return (d.rows || []).map((r) => setRow({ title: r.title, short: r.text, keep: r.hint ? [r.hint] : [],
-    cls: `health-row health-row-${r.status}`, attrs: { 'data-id': r.id, 'data-status': r.status }, control: mark(r.status) }));
+  return (d.rows || []).map((r) => {
+    const cls = `health-row health-row-${r.status}`, attrs = { 'data-id': r.id, 'data-status': r.status };
+    if (r.id === 'backups') {
+      const row = openRow({ title: r.title, short: r.text, href: '#/settings/backups', cls, attrs });
+      row.querySelector('.st-caret').before(mark(r.status));
+      return row;
+    }
+    return setRow({ title: r.title, short: r.text, keep: r.hint ? [r.hint] : [], cls, attrs, control: mark(r.status) });
+  });
 }
 
 export function healthPage(body) {

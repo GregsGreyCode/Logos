@@ -1121,6 +1121,19 @@ _HEALTH_ROWS = _health.rows_of([
 HEALTH = {'ran_at': _NOW - 3600, 'by': 'schedule', 'rows': _HEALTH_ROWS, 'counts': _health.counts(_HEALTH_ROWS),
           'running': False, 'wait_s': 0, 'every_h': 6}
 HEALTH_RUNS = []
+# Settings › Backups (13 Dec): gateway/backups.py's status, made up. GET /api/v2/backups?set=ok|late|failed|never|machines
+# picks which the page sees next (machines: ok with a Proxmox node whose backup failed).
+def _backups(state='ok'):
+    d = {'state': 'ok', 'installed': True, 'running': False, 'last_ok': _NOW - 3 * 3600, 'age_h': 3.0, 'last_failed': None,
+         'next_run': _NOW + 9 * 3600, 'folder': '/mnt/backup-share', 'bytes': 183_551_101, 'files': 20,
+         'agents': ['bela', 'gary', 'household'], 'late_h': 26, 'failed_h': 50, 'machines': []}
+    if state == 'late': d.update(state='late', last_ok=_NOW - 30 * 3600, age_h=30.0)
+    if state == 'failed': d.update(state='failed', last_ok=_NOW - 27 * 3600, age_h=27.0, last_failed=_NOW - 3 * 3600)
+    if state == 'never': d.update(state='never', last_ok=None, age_h=None, bytes=None, files=None, agents=[])
+    if state == 'machines': d['machines'] = [{'name': 'Proxmox · pve', 'ran': _NOW - 5 * 3600, 'ok': True, 'detail': ''},
+                                             {'name': 'Proxmox · pve2', 'ran': _NOW - 9 * 86400, 'ok': False, 'detail': 'late'}]
+    return d
+BACKUPS = _backups()
 # Settings › Home connectors (7 Dec): as gateway/home_connectors.py view() answers, with made-up titles and spaces.
 def _connectors():
     return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'recent': [
@@ -1904,6 +1917,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 CONNECTORS.update(jellyseerr={'set_up': False, 'problem': '', 'per_day': 10, 'recent': []}, agents=[],
                                   docmost={'set_up': False, 'problem': 'DOCMOST_EMAIL and DOCMOST_PASSWORD are needed', 'offered': []})
             return self.send(200, json.dumps(CONNECTORS).encode(), 'application/json')
+        if p == '/api/v2/backups':
+            m = re.search(r'[?&]set=(\w+)', self.path)
+            if m: BACKUPS.clear(); BACKUPS.update(_backups(m.group(1)))
+            return self.send(200, json.dumps(BACKUPS).encode(), 'application/json')
         if p == '/api/v2/health':
             if 'reset=1' in self.path: HEALTH.update(running=False, wait_s=0, ran_at=_NOW - 3600, by='schedule'); HEALTH_RUNS.clear()
             elif HEALTH['running']: HEALTH.update(running=False, wait_s=55, ran_at=_NOW, by='app')   # the run ends at the next ask

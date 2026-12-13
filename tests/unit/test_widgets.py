@@ -154,7 +154,7 @@ def test_backups_are_looked_at_hourly_without_home_open(tmp_path, monkeypatch):
 
     def export():
         looks.append(t["now"])
-        return {"ran": int(t["now"] - 3600), "ok": False}                   # last night's export failed
+        return {"name": "Logos export", "kind": "logos", "ran": int(t["now"] - 3600), "ok": False, "detail": "failed"}   # last night's export failed
     monkeypatch.setattr(w, "logos_export_status", export)
     ws = w.Widgets(tmp_path / "widgets.json", clock=lambda: t["now"])
 
@@ -279,7 +279,7 @@ def test_proxmox_guests_without_templates(monkeypatch):
 
 def test_backups_late_or_failed_need_you(monkeypatch):
     now = time_now = __import__("time").time()
-    monkeypatch.setattr(w, "logos_export_status", lambda: {"ran": int(now - 3600), "ok": True})
+    monkeypatch.setattr(w, "logos_export_status", lambda: {"name": "Logos export", "kind": "logos", "ran": int(now - 3600), "ok": True, "detail": ""})
 
     async def fake_get(conf, session, path):
         if path == "/nodes":

@@ -94,9 +94,9 @@ function proxmox(d, expand, compact) {
     h('span', { class: 'when' }, g.running ? `CPU ${g.cpu}% · ${g.mem_gb} GB` : `stopped${g.kind === 'container' ? ' · container' : ''}`))))];
 }
 
-// Compact: each backup and whether it is fine; when it ran only for one that is not.
+// Compact: each backup and whether it is fine; when it ran only for one that is not. A tap opens Settings › Backups.
 function backups(d, expand, compact) {
-  return [h('div', { class: 'w-rows' }, ...(d.items || []).map((b) => h('div', { class: `w-row${b.ok ? '' : ' down'}` },
+  return [h('div', { class: 'w-rows' }, ...(d.items || []).map((b) => h('a', { class: `w-row${b.ok ? '' : ' down'}`, href: '#/settings/backups' },
     h('span', { class: 'w-dot', 'aria-hidden': 'true' }), h('span', { class: 'w-name' }, b.name),
     compact && b.ok ? h('span', { class: 'w-meta' }, 'fine')
       : h('span', { class: 'w-meta' }, `${b.ran ? when(b.ran) : ''}${b.detail ? `${b.ran ? ' · ' : ''}${b.detail}` : ''}`))))];

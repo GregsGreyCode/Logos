@@ -1,0 +1,81 @@
+// Settings › Backups (13 Dec; gateway/backups.py, gateway/ui/backups.js): the nightly backup at a glance for whoever
+// manages Logos, in its four states (fine, late, failing, never run), the machine backups only when there are some,
+// the restore line, and the ways in (the Settings list, Health's Backups row), at a phone and a wide desktop size.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+
+for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'wide']]) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
+  const page = await ctx.newPage();
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  const open = async (state) => {
+    await page.goto(`${BASE}/api/v2/backups?set=${state}`);
+    await page.goto(`${BASE}/#/settings`); await page.goto(`${BASE}/#/settings/backups`); await page.waitForTimeout(1500);
+  };
+
+  // The Settings list: Backups under Logos, next to Health, with what it says now
+  await page.goto(`${BASE}/api/v2/backups?set=ok`);
+  await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
+  const link = page.locator('.set-row[href="#/settings/backups"]');
+  ok(await link.count() === 1, `${n}: Settings lists Backups`);
+  ok(/Fine/.test(await link.innerText()), `${n}: its row says "Fine" (${(await link.innerText()).replace(/\n/g, ' | ')})`);
+
+  // Fine
+  await open('ok');
+  const glance = page.locator('section.backups-glance');
+  let text = await glance.innerText();
+  ok(await page.locator('.backups-state').getAttribute('data-state') === 'ok' && /Fine/.test(text), `${n}: fine, with its mark`);
+  ok(/Last backup/.test(text) && /3 h ago/.test(text), `${n}: when the last backup was`);
+  ok(/Next run/.test(text) && /at \d/.test(text) && !/today at \d+ [A-Z]/.test(text) && /Size/.test(text) && /184 MB · 20 files/.test(text), `${n}: next run, size and files`);
+  ok(/bela, gary, household/.test(text), `${n}: which agents are in it`);
+  ok(/\/mnt\/backup-share/.test(text), `${n}: the folder is shown`);
+  ok(await page.locator('.backups-folder input').count() === 0, `${n}: the folder cannot be edited`);
+  ok(await page.locator('section.backups-machines').count() === 0, `${n}: no Machine backups without any`);
+  ok(/Restoring is done on the server/.test(await page.locator('section.backups-restore').innerText()), `${n}: the restore line`);
+  await page.locator('.backups-restore-row .st-info, .backups-restore-row button[aria-controls]').first().click();
+  await page.waitForTimeout(400);
+  ok(await page.locator('a[href*="docs/backups.md"]').count() >= 1, `${n}: ⓘ links to docs/backups.md`);
+  const box = await glance.boundingBox();
+  ok(box && box.width <= w, `${n}: it fits the screen (${box && Math.round(box.width)})`);
+  await page.keyboard.press('Escape');
+  await page.screenshot({ path: `${OUT}/settings-backups-ok-${n}.png`, fullPage: false });
+
+  // Late, failing, never run
+  await open('late');
+  text = await glance.innerText();
+  ok(await page.locator('.backups-state').getAttribute('data-state') === 'late' && /Late: none for 30 h/.test(text), `${n}: late, and for how long`);
+  ok(await page.locator('.backups-state .health-mark[aria-label="Late"]').count() === 1, `${n}: the late mark has a word for screen readers`);
+  await page.screenshot({ path: `${OUT}/settings-backups-late-${n}.png`, fullPage: false });
+  await open('failed');
+  text = await glance.innerText();
+  ok(/The last run failed/.test(text) && await page.locator('.backups-state .health-mark[aria-label="Failing"]').count() === 1, `${n}: failed`);
+  await page.screenshot({ path: `${OUT}/settings-backups-failed-${n}.png`, fullPage: false });
+  await open('never');
+  text = await glance.innerText();
+  ok(/No backup has finished yet/.test(text) && /None yet/.test(text) && !/Size/.test(text), `${n}: never run: no size, no agents`);
+  await page.screenshot({ path: `${OUT}/settings-backups-never-${n}.png`, fullPage: false });
+
+  // Machine backups, when Servers is set up
+  await open('machines');
+  const m = page.locator('section.backups-machines');
+  ok(await m.count() === 1 && /Proxmox · pve2/.test(await m.innerText()) && /late/.test(await m.innerText()), `${n}: Machine backups, the late one said`);
+  await m.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/settings-backups-machines-${n}.png`, fullPage: false });
+
+  // Health's Backups row opens this page
+  await page.goto(`${BASE}/api/v2/health?reset=1`);
+  await page.goto(`${BASE}/#/settings/health`); await page.waitForTimeout(1500);
+  const hb = page.locator('.health-row[data-id="backups"] a[href="#/settings/backups"]');
+  ok(await hb.count() === 1, `${n}: Health's Backups row is a link to the page`);
+  await hb.click(); await page.waitForTimeout(1200);
+  ok(page.url().endsWith('#/settings/backups') && await page.locator('section.backups-glance').count() === 1, `${n}: … and opens it`);
+
+  ok(errs.length === 0, `${n}: no page errors (${errs.join('; ')})`);
+  await ctx.close();
+}
+await browser.close();
