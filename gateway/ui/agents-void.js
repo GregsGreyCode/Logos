@@ -18,7 +18,9 @@ import { onMuteChange, muteOf, muteWords, openMuteMenu, BELL_OFF } from './chat-
 // awake when loaded; thinking while it replies; waiting when it needs you; off when the agent is stopped.
 // These are the words for an agent's state everywhere (UI review, 28 Nov: Routines said "Running" where the Agents screen said
 // "Asleep" for the same agent): "Running" only told that its sandbox was up, which an asleep or awake agent always is.
-export const MOODS = { unplugged: 'Unplugged', asleep: 'Asleep', waking: 'Waking up', awake: 'Awake',
+// Shown as "Idle" and "Ready" (13 Dec, fresh-install test: "Asleep" read as broken); a problem stays "Unplugged" or
+// "Not running".
+export const MOODS = { unplugged: 'Unplugged', asleep: 'Idle', waking: 'Waking up', awake: 'Ready',
   thinking: 'Thinking…', waiting: 'Waiting on you', off: 'Not running' };
 // The mood the agent list alone tells (no Matrix or Noticeboard): off, unplugged, awake or asleep.
 export const baseMood = (a) => (a.running === false ? 'off' : a.model_up === false ? 'unplugged' : a.model_loaded === true ? 'awake' : 'asleep');

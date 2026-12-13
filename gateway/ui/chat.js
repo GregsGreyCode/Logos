@@ -660,7 +660,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     h('section', { class: 'chat', 'aria-label': 'Conversation' },
       h('header', { class: 'chat-head' },
         h('h1', { class: tabs ? null : 'agent-solo' }, agent.display_name), tabs,
-        h('span', { class: `status running ${agent.running ? 'up' : ''}` }, MOODS[baseMood(agent)] || (agent.running ? 'Asleep' : 'Not running')),   // the Agents screen's words
+        h('span', { class: `status running ${agent.running ? 'up' : ''}` }, MOODS[baseMood(agent)] || (agent.running ? MOODS.asleep : MOODS.off)),   // the Agents screen's words
         agent.shared ? h('span', { class: 'status scope' }, 'Shared with the household') : null,
         reopen, viewMenu, convBtn),
       connectNote, modelStatus, log, micNote, form),

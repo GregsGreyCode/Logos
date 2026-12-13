@@ -63,7 +63,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   ok(sheetB && sheetB.x >= 0 && sheetB.y >= 0 && sheetB.y + sheetB.height <= av.y + 4 && await page.locator('#acct-sheet .logout-btn').isVisible(), `${w}: its menu opens above it and works`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
   const st = page.locator('#rooms-rail a.void-group[data-agent="gary"] .void-status');
-  ok(await st.count() === 1 && /Asleep|Awake|Thinking|Waking|Waiting|Not running|Unplugged/.test(await st.getAttribute('aria-label')) && await st.getAttribute('title') === await st.getAttribute('aria-label'), `${w}: the agent's status is a dot with a label (${await st.getAttribute('aria-label')})`);
+  ok(await st.count() === 1 && /Idle|Ready|Thinking|Waking|Waiting|Not running|Unplugged/.test(await st.getAttribute('aria-label')) && await st.getAttribute('title') === await st.getAttribute('aria-label'), `${w}: the agent's status is a dot with a label (${await st.getAttribute('aria-label')})`);
   const minH = await page.locator('.rail-nest .conv-link').evaluateAll((a) => Math.min(...a.map((x) => x.getBoundingClientRect().height)));
   ok(minH >= 43.5, `${w}: the conversations are 44 px high (${minH})`);
   const chatX = (await box(page, 'section.chat')).x;

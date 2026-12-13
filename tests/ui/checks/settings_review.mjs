@@ -56,7 +56,8 @@ for (const phone of [true, false]) {
   await page.goto(`${BASE}/#/settings/tips`); await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(2500);
   const agents = page.locator('section[aria-label="Agents"]');
   const arows = await agents.locator('.set-agent').allTextContents();
-  ok(arows.length === 2 && arows.every((t) => /Asleep|Awake|Unplugged|Not running|Thinking|Waiting on you|Waking up/.test(t)), `${n}: an Agents group, each with its state (${arows.join(' | ')})`);
+  ok(arows.length === 2 && arows.every((t) => /Idle|Ready|Unplugged|Not running|Thinking|Waiting on you|Waking up/.test(t)), `${n}: an Agents group, each with its state (${arows.join(' | ')})`);
+  ok(!arows.some((t) => /Asleep|Awake/.test(t)), `${n}: an idle agent reads "Idle", not "Asleep" (13 Dec)`);
   ok(await agents.locator('a[href="#/agents/gary/settings"]').count() === 1, `${n}: each opens that agent's settings`);
   ok(/14 allowed, 1 denied/.test(await agents.locator('.set-sites').textContent()), `${n}: and Sites, summed up in one row`);
 
