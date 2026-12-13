@@ -361,7 +361,8 @@ There is no one-step installer yet. These are the steps the reference install us
    password and puts you in the Household. If a server was not running at that moment: Settings ›
    Chats & devices offers **Make chat account**, and `scripts/logos-calendar add-person <username>`
    makes the calendar account. A short set-up follows the first sign-in: connect chat there if you
-   like, and skip "The AI computer" when you set the model server by hand in step 8. The Calendar
+   like. "The AI computer" links a PC with a graphics card to run the model; with no such PC yet, or when
+   you set the model server by hand in step 8, press **Later** (Models › Model PC does it any time). The Calendar
    screen works once the first agent is up (step 8).
 8. Tell each agent where your model server is, in an untracked `agents/<name>.local.yaml` (for
    example `agents/household.local.yaml`):
@@ -381,7 +382,8 @@ There is no one-step installer yet. These are the steps the reference install us
    scripts/logos-agent up household
    ```
 
-   Without Home Assistant, it starts without the lights and lists tools, with a warning.
+   The first time takes a few minutes (it builds the images the agent uses); it prints each slow step
+   with the time taken, and ends with `household: Ready`. Without Home Assistant, it starts without the lights and lists tools, with a warning.
 9. Connect your browser to chat: Settings › Chats & devices, on an `https://` address or at
    `localhost` (an SSH tunnel will do: see [What you need](#what-you-need)). The first time, it sets up
    encryption and shows your **recovery key** once: save it. Then open the Household agent in Agents and
