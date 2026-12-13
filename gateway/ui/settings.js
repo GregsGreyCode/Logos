@@ -635,7 +635,7 @@ function matrix(state, redraw, { done = null } = {}) {
   // Not a secure page (plain http to an address other than localhost): the browser gives no Web Crypto, so nothing can be
   // set up, unlocked or re-keyed here (mx.secure).
   function stepInsecure() {
-    box.fill(block('mx-insecure', emptyState({ icon: 'lock', heading: mx.NEEDS_HTTPS.replace(/\.$/, ''), text: `Open Logos at its https address${isAdmin() ? ', or at localhost on the server' : ''}.` })));
+    box.fill(block('mx-insecure', emptyState({ icon: 'lock', heading: mx.NEEDS_HTTPS.replace(/\.$/, ''), text: mx.openHttps(isAdmin()) })));
   }
 
   // The new recovery key, shown once: copied or downloaded, then Done. Logos does not keep it. Already in use: closing

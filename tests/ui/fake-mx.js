@@ -238,7 +238,7 @@ export const hasIdentity = async () => fresh.identity;
 // fake.mxKeyMissing = '1'. setUp finishes it. secure() and its words are the real ones (window.isSecureContext).
 fresh.keyMissing = localStorage.getItem('fake.mxKeyMissing') === '1';
 export const keyMissing = async () => fresh.keyMissing;
-export { secure, NEEDS_HTTPS } from '/ui/mx.js?real';
+export { secure, NEEDS_HTTPS, openHttps } from '/ui/mx.js?real';
 export const setUp = async (password) => { (window.__mx.setUps ||= []).push(password);
   if (window.__mx.setUpFail) { const e = window.__mx.setUpFail; window.__mx.setUpFail = null; throw e; }
   fresh.identity = true; fresh.verified = true; fresh.keyMissing = false;

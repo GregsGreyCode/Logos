@@ -1,6 +1,6 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
 import * as rail from './rail.js';
-import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime, listWhen } from './util.js';
+import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, emptyState as notice, isAdmin, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime, listWhen } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { setChatMine, chatMineFor, generalChatMine } from './appearance.js';
 import * as mx from './mx.js';
@@ -156,14 +156,18 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   const connectNote = null;
   if (agent.matrix_id && !connected && !chatArg) {
     const old = h('div', { class: 'convs' });
+    // Only there when there are any (as in the chat's panel, 10 Dec): on a fresh install it read as the whole page.
+    const oldSection = h('section', { 'aria-label': 'Old web chats', hidden: true }, h('h2', { class: 'label' }, 'Old web chats (read only)'), old);
     root.replaceChildren(h('div', { class: 'page' },
       h('header', {}, h('h1', {}, 'Chat')),
-      h('div', { class: 'connect-card' },
-        h('h2', {}, 'Connect this browser to chat here'),
-        // 13 Dec: over plain http to another address it can never be done here; say so (README, What you need).
-        h('p', {}, window.isSecureContext ? 'Once on each device.' : 'Once on each device, on the https address or at localhost.'),
-        h('a', { href: '#/settings/matrix', class: 'btn' }, 'Settings › Chats & devices')),
-      h('section', { 'aria-label': 'Old web chats' }, h('h2', { class: 'label' }, 'Old web chats (read only)'), old)));
+      // 13 Dec: over plain http to another address it can never be done here; say so, in Settings › Chats & devices' words.
+      mx.secure()
+        ? h('div', { class: 'connect-card' },
+          h('h2', {}, 'Connect this browser to chat here'),
+          h('p', {}, 'Once on each device.'),
+          h('a', { href: '#/settings/matrix', class: 'btn' }, 'Settings › Chats & devices'))
+        : h('div', { class: 'chat-insecure' }, notice({ icon: 'lock', heading: mx.NEEDS_HTTPS.replace(/\.$/, ''), text: mx.openHttps(isAdmin()) })),
+      oldSection));
     getJSON(`/api/v2/agents/${agent.name}/conversations`).then(({ conversations }) => {
       const since = Date.now() / 1000 - 30 * 86400;
       const list = conversations.filter((x) => x.where === 'web' && (x.last_active || 0) >= since);
@@ -174,8 +178,9 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
         if (d !== day) { day = d; rows.push(h('h3', { class: 'sub-label' }, d)); }
         rows.push(h('a', { href: `#/chat/${agent.name}/${x.chat_id}`, class: 'conv-link' }, h('span', { class: 'conv-title' }, x.title)));
       }
-      old.replaceChildren(...(rows.length ? rows : [none('None in the last 30 days.')]));
-    }).catch(() => old.replaceChildren(none('Could not list them just now.')));
+      old.replaceChildren(...rows);
+      oldSection.hidden = !rows.length;
+    }).catch(() => {});
     return restoreMine;
   }
   let showThinking = getPref('thinking', false);

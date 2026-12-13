@@ -476,6 +476,8 @@ export function pushed(room = '') {
 // or localhost (12 Dec: over plain http the first set-up made the identity, then failed to store it under a recovery
 // key, and the page still said "Connected and secure"). Nothing is set up, unlocked or re-keyed without it.
 export const NEEDS_HTTPS = 'Chat encryption needs HTTPS or localhost.';
+// What to do about it, in the same words on Settings › Chats & devices and on an agent's chat (13 Dec).
+export const openHttps = (admin) => `Open Logos at its https address${admin ? ', or at localhost on the server' : ''}.`;
 export const secure = () => !!(window.isSecureContext && globalThis.crypto && globalThis.crypto.subtle);
 function needSecure() { if (!secure()) throw new RecoveryKeyError('insecure', NEEDS_HTTPS); }
 

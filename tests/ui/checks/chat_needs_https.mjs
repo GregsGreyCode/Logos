@@ -53,6 +53,17 @@ const WORDS = 'Chat encryption needs HTTPS or localhost.';
 }
 
 // 2. The screens.
+// A secure page that is not connected still gets the connect card (and no old web chats heading when there are none).
+{
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript(() => { try { localStorage.setItem('fake.mxNew', '1'); } catch (e) { /* about:blank */ } });
+  const page = await ctx.newPage();
+  await page.route('**/api/v2/agents/gary/conversations', (r) => r.fulfill({ json: { conversations: [] } }));
+  await page.goto(`${BASE}/#/chat/gary`);
+  ok(await until(() => page.locator('.connect-card').isVisible()), 'secure: the chat asks to connect this browser');
+  ok(await page.locator('.chat-insecure').count() === 0 && !/old web chats/i.test(await page.locator('body').innerText()), 'secure: no https notice, no empty old web chats');
+  await ctx.close();
+}
 for (const [tag, size] of [['phone', PHONE], ['desktop', DESK]]) {
   for (const [what, store] of [['not connected', { 'fake.mxNew': '1' }], ['connected', {}], ['no identity', { 'fake.mxNoIdentity': '1' }]]) {
     const ctx = await browser.newContext(size);
@@ -70,8 +81,15 @@ for (const [tag, size] of [['phone', PHONE], ['desktop', DESK]]) {
       await page.screenshot({ path: `${out}/chat-needs-https-${tag}.png` });
       // 13 Dec: an agent's chat said only "Connect this browser … Settings › Chats & devices", never why it cannot be here.
       await page.goto(`${BASE}/#/chat/gary`);
-      ok(await until(() => page.locator('.connect-card').isVisible()), `${tag}: the chat asks to connect this browser`);
-      ok(/https address or at localhost/.test(await page.locator('.connect-card').innerText()), `${tag}: and says it needs https or localhost`);
+      // 13 Dec (fresh install): the chat showed a connect card and "Old web chats (read only) · None": now the
+      // Settings page's notice, in the same words, and nothing about old web chats when there are none.
+      ok(await until(() => page.locator('.chat-insecure').isVisible()), `${tag}: the chat says why it cannot be here`);
+      const said = await page.locator('.chat-insecure').innerText();
+      ok(said.includes(WORDS.slice(0, -1)) && said.includes(await page.evaluate(async () => (await import('/ui/mx.js?real')).openHttps(true))),
+        `${tag}: in the Settings page's words (${said.replace(/\s+/g, ' ')})`);
+      ok(await page.locator('.connect-card').count() === 0, `${tag}: no connect card it cannot use`);
+      ok(!/old web chats/i.test(await page.locator('main, #app, body').first().innerText()), `${tag}: nothing about old web chats when there are none`);
+      await page.screenshot({ path: `${out}/chat-needs-https-chat-${tag}.png` });
     }
     ok(errs.length === 0, `${tag}: ${what}: no page errors ${errs.join('|')}`);
     await ctx.close();
