@@ -570,8 +570,16 @@ def test_a_run_is_stopped_on_a_sign_from_the_guard_and_keeps_what_it_finished(tm
     _fake_repo(tmp_path, script, monkeypatch)
     t0 = time.time()
     rows = [{"id": i, "who": "test", "ended": t0 + 5 + i, "status": "dropped", "seconds": 30.0} for i in range(3)]
-    monkeypatch.setattr(script, "guard_rows", lambda guard: rows)
-    lives = []
+    lives, watches = [], []
+    # the requests fail while the brain check runs: the guard's rows say so once the run is there (13 Dec: given
+    # from the first look, a busy machine stopped the run before its output had been read, and "writes" was missing)
+
+    class Kept(tg.Watch):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            watches.append(self)
+    monkeypatch.setattr(tg, "Watch", Kept)
+    monkeypatch.setattr(script, "guard_rows", lambda guard: rows if watches and watches[-1].suite == "brain" else [])
     plan = tg.plan_for(BIG, CUR, 3600, 1, BASE)
     got = script.run_eval(BIG, plan, ["writes", "brain"], "http://127.0.0.1:1/test/v1", "http://127.0.0.1:1/guard/health", lives.append)
     assert time.time() - t0 < 20
