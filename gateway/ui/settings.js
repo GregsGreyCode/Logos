@@ -1272,7 +1272,7 @@ function email(body, sub = '') {
   // What the agent may do with your mail is privacy: it stays in view, shortened; the rest is in the intro's "more".
   body.replaceChildren(blocks({ cls: 'mail-page' },
     intro({ title: 'Email', short: 'Your agent reads your mail to say what needs a reply.',
-      keep: 'It never sends, deletes or moves mail. No other agent sees it.',
+      keep: 'It never sends, deletes or moves mail (it only replaces its own drafts you haven\'t changed). No other agent sees it.',
       more: ['Every email it writes for you is saved in your Drafts (unless you turn that off below), for you to check and send yourself: here (Drafts to send) or in your own mail app. Only you can send.',
       'Private senders (a bank, a doctor) are never shown to it. Disconnecting removes its copy of your mail.'] }), ...box.nodes, msg));
   const step = (n, ...kids) => h('li', { class: 'mail-step' }, h('span', { class: 'mail-n', 'aria-hidden': 'true' }, String(n)), h('div', {}, ...kids));

@@ -20,7 +20,8 @@ false for it, the service is given no token for it, and `scripts/logos-agent up`
 - **A local copy.** Every 5 minutes the service copies the last 90 days of Inbox and Sent of each
   mailbox into `logos-mail-state` (SQLite), and the tools read the copy. No agent can send, delete,
   move or mark mail: Gmail is read with `BODY.PEEK`, Outlook with GET requests only; the one write an
-  agent can cause is a reply draft (E3 step 1, below). Sending is the person's own (E3 step 2).
+  agent can cause is a draft (E3 step 1, below), which may replace only a draft it saved itself and that
+  hasn't been changed since. Sending is the person's own (E3 step 2).
   A busy mailbox's first copy stops at 2,000 (Outlook) or 1,500 (Gmail) messages a folder; each
   sync then copies one more batch of older mail until the 90 days are in, and until then the tools
   say how far back the copy goes.
@@ -144,9 +145,30 @@ Send in their own mail app, or in Settings › Email › Drafts to send (E3 step
   mailbox" for the agent (Settings › Permissions: Suggest or No access); text only, at most 10,000
   characters; at most 20 drafts a day per agent. Each saved draft is noted in `drafts_saved` (who,
   which mailbox, when; never the text).
-- **No way for an agent to send.** There is no tool that sends, deletes or moves, and saving a draft
+- **No way for an agent to send.** There is no tool that sends, deletes or moves (saving a draft can remove
+  only the agent's own earlier draft, below), and saving a draft
   cannot reach a send request (`Outlook._write` refuses any; `tests/unit/test_mail_drafts.py`). The
   one code path that sends is the person's own Send (E3 step 2, below).
+- **Replacing its own draft** (13 Dec 2026, the owner's decision: "only a draft it saved itself"). Asked
+  for changes, the agent saves the whole new draft with `replaces`: the earlier draft's `draft` id, which
+  each save returns and `your_draft` in `mail_thread` repeats. The new draft is saved **first**; then the
+  old one is removed only if all of these hold, else it stays in Drafts and the agent is told why
+  (`replaced: false`) and says so:
+  - the service's own record (`drafts`) says **this agent** saved it, for this person, in **the same
+    mailbox** as the new one (never another agent's, never one the person wrote in Logos);
+  - it still waits there unsent (not being sent, sent, discarded or already replaced);
+  - the mailbox finds it **as it was saved**, so the person has not changed it since. How it stood is
+    noted at saving in `draft_marks` (never its text). Gmail: exactly one message in the `\Drafts`
+    folder with that Message-ID, still marked `X-Logos-Draft: 1`, whose recipients, subject and text
+    hash (`draft_version`) to what was saved. Outlook: the same message id (Graph gives a moved message
+    a new one), still `isDraft`, still in the Drafts folder, its `changeKey` unchanged.
+
+  Gmail removes it by flagging that one UID `\Deleted` and `UID EXPUNGE` of that UID alone (never a
+  plain `EXPUNGE` of the folder; if the expunge fails the flag is taken off again). Outlook deletes that
+  one message. A failure at any step leaves both drafts. The replaced one leaves Drafts to send and the
+  chat's "Open draft" line (state `replaced`). This is the only thing an agent can remove, and only its
+  own draft (`Gmail.remove_saved`, `Outlook.remove_saved`, `Service._replaced`;
+  `tests/unit/test_mail_draft_replace.py`).
 - **The switch.** Settings › Email › Reply drafts: one switch a mailbox, "Let <agent> save drafts
   here" (`drafts` in the login file, `PUT /api/v2/mail/drafts`). **On unless the person turns it off**
   (13 Dec 2026; until then it was off until turned on). Only that PUT writes `drafts`, so a login file

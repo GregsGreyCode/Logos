@@ -30,6 +30,14 @@ APPEND to Drafts with the \\Draft flag and In-Reply-To / References). Only where
 when the household admin lowered the agent's "Save drafts" permission (the agent's ``drafts``:
 ``suggest`` or ``none``), at most DRAFTS_PER_DAY a day. The person sends it themselves.
 
+Replacing its own draft (13 Dec, the owner's decision): asked for changes, the agent saves the new draft with
+``replaces`` (the earlier one's ``draft`` id). The new one is saved first; the old one is then removed only if the
+service's own record says this agent saved it, for this person, in this same mailbox, it still waits unsent, and
+the mailbox finds it in Drafts as it was saved (Gmail: one message with that Message-ID and ``X-Logos-Draft``,
+reading as when saved, removed by UID EXPUNGE of that UID alone; Outlook: the same id, still a draft in Drafts,
+its changeKey unchanged, then that one message deleted). Otherwise it stays and the agent says so. No other way
+for an agent to remove anything.
+
 E3 step 2 (the person sends, 4 Dec): ``POST /drafts`` is for Logos's own screens only, with a token made for one
 person from Logos's own key (``people`` in the config; it never enters a sandbox, and an agent's token is refused
 there). That person sees a draft their agent saved exactly as it is in their Drafts now (read again from the
@@ -536,7 +544,17 @@ class Outlook:
             return ", ".join(a for a in (((r.get("emailAddress") or {}).get("address") or "") for r in people or []) if a)
         return {"to": who("toRecipients"), "cc": who("ccRecipients"),
                 "subject": saved.get("subject") or draft.get("subject") or "",
-                "link": saved.get("webLink") or draft.get("webLink") or "", "ref": str(draft["id"])}
+                "link": saved.get("webLink") or draft.get("webLink") or "", "ref": str(draft["id"]),
+                "mark": self.mark_of(saved)}
+
+    @staticmethod
+    def mark_of(message: Mapping[str, Any]) -> str:
+        """How the draft stood when Logos saved it (13 Dec: an agent may replace its own draft only while it still
+        stands so): Graph's ``changeKey``, which any change to the message moves on; its ``lastModifiedDateTime`` when
+        Graph gave no changeKey; "" when neither (then it is never replaced)."""
+        if message.get("changeKey"):
+            return "ck:" + str(message["changeKey"])
+        return "lm:" + str(message["lastModifiedDateTime"]) if message.get("lastModifiedDateTime") else ""
 
     def new_draft(self, to: List[str], cc: List[str], subject: str, text: str) -> dict:
         """A new email (9 Dec: not a reply to anything) in this mailbox's Drafts. Saved, never sent."""
@@ -552,7 +570,7 @@ class Outlook:
         if status not in (200, 201) or not draft.get("id"):
             raise Refused(f"Outlook did not save the draft ({status}). Write it in the chat instead.")
         return {"to": ", ".join(to), "cc": ", ".join(cc), "subject": draft.get("subject") or one_line(subject, 300),
-                "link": draft.get("webLink") or "", "ref": str(draft["id"])}
+                "link": draft.get("webLink") or "", "ref": str(draft["id"]), "mark": self.mark_of(draft)}
 
     # ── the person's own draft (E3 step 2): read it again, change it, discard it, send it ───────────────
 
@@ -633,6 +651,27 @@ class Outlook:
             raise Refused(READ_ONLY)
         if status not in (200, 202, 204, 404):
             raise Refused(f"Outlook did not delete the draft ({status}).")
+
+    def remove_saved(self, ref: str, mark: str) -> str:
+        """13 Dec: remove a draft an agent saved, which it now replaces, only while it is exactly as it was saved:
+        still a draft, still in the Drafts folder under the same id (Graph gives a moved message a new id), and its
+        changeKey (``mark``, :meth:`mark_of`) unchanged, so the person has not edited it. Returns "" when removed, else
+        why it stays (nothing changed). Only that one message is deleted; nothing is sent."""
+        if not ref or not mark:
+            return "Logos has no record of how it was saved"
+        try:
+            d = self.get(self._draft_url(ref) + "?$select=isDraft,parentFolderId,changeKey,lastModifiedDateTime")
+            folder = str(self.get(GRAPH + "/me/mailFolders/drafts?$select=id").get("id") or "")
+        except Refused:
+            return "it is no longer in Drafts as it was saved (sent, moved or deleted), or Outlook did not answer"
+        if d.get("isDraft") is not True or not folder or str(d.get("parentFolderId") or "") != folder:
+            return "it is no longer in Drafts (sent or moved)"
+        if self.mark_of(d) != mark:
+            return "your person changed it since it was saved"
+        status, _ = self._write("DELETE", self._draft_url(ref), None)
+        if status not in (200, 202, 204):
+            return f"Outlook did not remove it ({status})"
+        return ""
 
     def send_draft(self, ref: str, version: str = "") -> None:
         """Send that draft as it is in the mailbox (``version``: checked by the caller just before; Graph sends its
@@ -887,7 +926,7 @@ class Gmail:
             return {"to": str(msg["To"] or ""), "cc": str(msg["Cc"] or ""), "subject": str(msg["Subject"] or ""),
                     "link": "https://mail.google.com/mail/?authuser="
                             + urllib.parse.quote(self.cfg.get("address") or "") + "#drafts",
-                    "ref": str(msg["Message-ID"] or "")}
+                    "ref": str(msg["Message-ID"] or ""), "mark": self.mark_of(msg.as_bytes())}
         finally:
             try:
                 imap.logout()
@@ -917,7 +956,7 @@ class Gmail:
                 raise Refused("Gmail did not save the draft. Write it in the chat instead.")
             return {"to": str(msg["To"] or ""), "cc": str(msg["Cc"] or ""), "subject": str(msg["Subject"] or ""),
                     "link": "https://mail.google.com/mail/?authuser=" + urllib.parse.quote(own) + "#drafts",
-                    "ref": str(msg["Message-ID"] or "")}
+                    "ref": str(msg["Message-ID"] or ""), "mark": self.mark_of(msg.as_bytes())}
         finally:
             try:
                 imap.logout()
@@ -967,6 +1006,53 @@ class Gmail:
             text = plain(text)
         return {"to": who("To"), "cc": who("Cc"), "bcc": who("Bcc"), "subject": str(msg["Subject"] or ""),
                 "text": str(text).replace("\r\n", "\n").strip()}
+
+    @classmethod
+    def mark_of(cls, raw: bytes) -> str:
+        """How the draft read when Logos saved it (13 Dec: an agent may replace its own draft only while it still reads
+        so): the :func:`draft_version` of its people, subject and text, as Gmail gives the message back."""
+        return "v:" + draft_version(cls._fields(cls._parsed(raw)))
+
+    def remove_saved(self, ref: str, mark: str) -> str:
+        """13 Dec: remove a draft an agent saved, which it now replaces, only while it is exactly as it was saved: one
+        message in the Drafts folder with that very Message-ID, still marked ``X-Logos-Draft: 1``, reading as it did
+        (``mark``, :meth:`mark_of`: the person has not edited it). Then that one UID is flagged \\Deleted and
+        expunged by UID (UIDPLUS), never a plain EXPUNGE of the folder; if the expunge fails the flag is taken off
+        again. Returns "" when removed, else why it stays. Nothing is sent."""
+        mid = str(ref or "").replace('"', "").replace("\\", "").replace("\r", "").replace("\n", "").strip()
+        if not mid or not mark:
+            return "Logos has no record of how it was saved"
+
+        def work(imap) -> str:
+            drafts = self._special(imap, "\\Drafts", '"[Gmail]/Drafts"')
+            status, _ = imap.select(drafts)
+            if status != "OK":
+                return "Gmail did not open Drafts"
+            status, data = imap.uid("SEARCH", None, "HEADER", "Message-ID", f'"{mid}"')
+            uids = (data[0] or b"").split() if status == "OK" and data else []
+            if not uids:
+                return "it is no longer in Drafts (sent, moved or deleted)"
+            if len(uids) != 1:
+                return "more than one message in Drafts carries its Message-ID"
+            uid = uids[0].decode() if isinstance(uids[0], bytes) else str(uids[0])
+            status, parts = imap.uid("FETCH", uid, "(BODY.PEEK[])")
+            raw = next((p[1] for p in parts or [] if isinstance(p, tuple)), b"") if status == "OK" else b""
+            if not raw:
+                return "it is no longer in Drafts (sent, moved or deleted)"
+            msg = self._parsed(raw)
+            if str(msg["Message-ID"] or "").strip() != mid or str(msg["X-Logos-Draft"] or "").strip() != "1":
+                return "the message in Drafts is not the one Logos saved"
+            if self.mark_of(raw) != mark:
+                return "your person changed it since it was saved"
+            status, _ = imap.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
+            if status != "OK":
+                return "Gmail did not remove it"
+            status, _ = imap.uid("EXPUNGE", uid)                 # that one message only
+            if status != "OK":
+                imap.uid("STORE", uid, "-FLAGS", "(\\Deleted)")
+                return "Gmail did not remove it"
+            return ""
+        return self._session(work)
 
     @staticmethod
     def _remove(imap, uid: str) -> None:
@@ -1360,7 +1446,8 @@ DRAFTS_HERE = {
     "on": ("You can never send email. Drafts are on for this inbox: whenever you write a reply, save it with "
            "mail_save_draft straight away (do not show it first and wait to be asked); it waits in their Drafts for "
            "them to check and send themselves (Drafts to send, in Settings › Email in Logos, or their own mail app). "
-           "Say \"I've drafted it\", never that you will send it."),
+           "Say \"I've drafted it\", never that you will send it. Asked for changes to a draft you saved: save "
+           "the whole new one with replaces (your earlier draft's id)."),
     "off": DRAFT_NOTE + " Your person turned saving drafts off for this inbox (Settings › Email).",
     "reconnect": DRAFT_NOTE + (" This inbox was connected read-only: to have drafts saved there, your person "
                                "reconnects it in Settings › Email."),
@@ -1442,6 +1529,9 @@ class Service:
         self.store.execute("""CREATE TABLE IF NOT EXISTS drafts (key TEXT PRIMARY KEY, agent TEXT, person TEXT,
             box TEXT, reply_to TEXT, thread TEXT, ref TEXT, at TEXT, to_addrs TEXT, subject TEXT, state TEXT,
             due REAL, version TEXT, why TEXT, done_at TEXT)""")
+        # 13 Dec: how each draft an agent saved stood when it was saved (``mark``: Gmail, a hash of what it says;
+        # Outlook, its changeKey), so the agent may replace it only while its person has not changed it.
+        self.store.execute("CREATE TABLE IF NOT EXISTS draft_marks (key TEXT PRIMARY KEY, mark TEXT)")
         # A restart while one waited (4 Dec: the wait is minutes now, so a deploy must not drop a send its person
         # believes is on its way). What waits is in the table (key, person, the version shown, when; never its text):
         # one whose time is still ahead is taken up again; one whose time passed while Logos was down is NOT sent
@@ -1876,7 +1966,7 @@ class Service:
                "your_persons_other_recent_emails_to_them": [
                    {"date": s["date"], "subject": s["subject"], "text": new_text(s["body"])[:500]} for s in earlier],
                "how_your_person_writes": style}
-        mine = self._draft_note(r["box"], r["thread"] or "", {x["id"] for x in rows})
+        mine = self._draft_note(r["box"], r["thread"] or "", {x["id"] for x in rows}, agent)
         if mine:
             out["your_draft"] = mine
         if len(parts) > 6 or total > THREAD_BUDGET:
@@ -1913,7 +2003,8 @@ class Service:
             "SELECT 1 FROM messages WHERE box = ? AND (lower(from_addr) = ? OR lower(to_addrs) LIKE ? OR "
             "lower(cc_addrs) LIKE ?) LIMIT 1", (box, a, like, like)))
 
-    def _new_draft(self, agent: str, person: str, to: Any, cc: Any, subject: Any, body: Any, inbox: Any) -> dict:
+    def _new_draft(self, agent: str, person: str, to: Any, cc: Any, subject: Any, body: Any, inbox: Any,
+                   replaces: Any = "") -> dict:
         """A new email, not an answer to one (9 Dec: asked to save a new email, the agent could only offer to put it
         under an unrelated conversation). To the addresses given; saved in Drafts, never sent. Its person sees who it
         goes to before sending, and is asked once more for an address their mailbox has never written to or heard from."""
@@ -1949,11 +2040,7 @@ class Service:
             raise Refused("This kind of mailbox cannot keep drafts from Logos. Write the draft in the chat.")
         saved = client.new_draft(tos, ccs, subj, text)
         self.store.execute("INSERT INTO drafts_saved VALUES (?, ?, ?, ?)", (agent, box, iso(now()), ""))
-        if saved.get("ref"):
-            self.store.execute("INSERT INTO drafts (key, agent, person, box, reply_to, thread, ref, at, to_addrs, subject, "
-                               "state) VALUES (?, ?, ?, ?, '', '', ?, ?, ?, ?, 'saved')",
-                               (secrets.token_hex(8), agent, person, box, saved["ref"], iso(now()),
-                                ", ".join(x for x in (saved.get("to"), saved.get("cc")) if x), saved.get("subject") or ""))
+        key = self._note_draft(agent, person, box, "", "", saved)
         self.log(f"{agent} mail_save_draft: new email saved in {box}")
         first = [a for a in tos + ccs if not self._knows(box, a)]
         out = {"saved": True, "sent": False, "new_email": True, "inbox": self.address(box), "to": saved.get("to") or "",
@@ -1966,7 +2053,7 @@ class Service:
         if saved.get("cc"):
             out["cc"] = saved["cc"]
         self._open_link(out, box)
-        return out
+        return self._replaced(agent, person, box, replaces, key, out)
 
     def _open_link(self, out: dict, box: str) -> dict:
         """The link for the chat (13 Dec): Logos's own GET /mail/open, which sends the person on to that mailbox's
@@ -1993,16 +2080,17 @@ class Service:
         return text
 
     def mail_save_draft(self, agent: str, message_id: Any, body: Any, subject: Any = "", reply_all: Any = False,
-                        to: Any = "", cc: Any = "", inbox: Any = "") -> dict:
+                        to: Any = "", cc: Any = "", inbox: Any = "", replaces: Any = "") -> dict:
         """Save a reply to one email in the Drafts of the mailbox it came to, threaded to it; or, with no email to
-        answer, a new email to ``to``. Never sends."""
+        answer, a new email to ``to``. Never sends. ``replaces`` (13 Dec): the ``draft`` id of a draft this agent
+        saved earlier, removed once the new one is saved, if it is still as it was saved (:meth:`_replaced`)."""
         person = self.person(agent)
         level = self.drafts_level(agent)
         if level != "tell":
             raise Refused("The household's permissions do not let you save drafts in the mailbox."
                           + (" Write the draft in the chat instead." if level == "suggest" else ""))
         if not str(message_id or "").strip():
-            return self._new_draft(agent, person, to, cc, subject, body, inbox)
+            return self._new_draft(agent, person, to, cc, subject, body, inbox, replaces)
         r = self._find(agent, message_id)                 # only its own person's mailboxes
         if r["folder"] == "sent" or (r["from_addr"] or "").lower() in set(self.own(person)):
             # Their own email: answer the newest email they received in that conversation.
@@ -2026,12 +2114,7 @@ class Service:
         saved = client.save_draft(r, text, one_line(subject, 300), reply_all is True or str(reply_all).lower() == "true",
                                   self.own(person))
         self.store.execute("INSERT INTO drafts_saved VALUES (?, ?, ?, ?)", (agent, r["box"], iso(now()), r["id"]))
-        if saved.get("ref"):                               # E3 step 2: its person can open, change and send it in Logos
-            self.store.execute("INSERT INTO drafts (key, agent, person, box, reply_to, thread, ref, at, to_addrs, subject, "
-                               "state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'saved')",
-                               (secrets.token_hex(8), agent, person, r["box"], r["id"], r["thread"] or "", saved["ref"],
-                                iso(now()), ", ".join(x for x in (saved.get("to"), saved.get("cc")) if x),
-                                saved.get("subject") or ""))
+        key = self._note_draft(agent, person, r["box"], r["id"], r["thread"] or "", saved)
         self.log(f"{agent} mail_save_draft: saved in {r['box']}")
         out = {"saved": True, "sent": False, "inbox": self.address(r["box"]), "to": saved.get("to") or "",
                "subject": saved.get("subject") or "",
@@ -2041,21 +2124,92 @@ class Service:
         if saved.get("cc"):
             out["cc"] = saved["cc"]
         self._open_link(out, r["box"])
+        return self._replaced(agent, person, r["box"], replaces, key, out)
+
+    def _note_draft(self, agent: str, person: str, box: str, reply_to: str, thread: str, saved: Mapping[str, Any]) -> str:
+        """The service's record of a draft an agent saved (E3 step 2: its person can open it in Logos; 13 Dec: and how it
+        stood when saved, so the agent may replace it while it still stands so). Its key, "" when the mailbox gave
+        no id for it."""
+        if not saved.get("ref"):
+            return ""
+        key = secrets.token_hex(8)
+        self.store.execute("INSERT INTO drafts (key, agent, person, box, reply_to, thread, ref, at, to_addrs, subject, "
+                           "state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'saved')",
+                           (key, agent, person, box, reply_to, thread, saved["ref"], iso(now()),
+                            ", ".join(x for x in (saved.get("to"), saved.get("cc")) if x), saved.get("subject") or ""))
+        if saved.get("mark"):
+            self.store.execute("INSERT OR REPLACE INTO draft_marks (key, mark) VALUES (?, ?)", (key, saved["mark"]))
+        return key
+
+    def _replaced(self, agent: str, person: str, box: str, replaces: Any, key: str, out: dict) -> dict:
+        """13 Dec (the owner: an agent may replace a draft it saved itself, nothing else). The new draft is already
+        saved; now the old one (``replaces``: the ``draft`` id a save gave) is removed only if all of these hold: the
+        service's own record says this agent saved it, for this person, in this same mailbox; it still waits there
+        unsent ('saved': not being sent, sent, discarded or replaced); and the mailbox finds it in Drafts as it was
+        saved (the client's ``remove_saved``: same id, unchanged since). Anything else keeps it, and the agent is told
+        it stays. Never another draft, never any other email, never a send."""
+        if key:
+            out["draft"] = key
+        old = str(replaces or "").strip()
+        if not old:
+            return out
+        why = ""
+        with self.send_lock:                           # not while its person's Send takes it up
+            rows = self.store.query("SELECT d.*, m.mark AS mark FROM drafts d LEFT JOIN draft_marks m ON m.key = d.key "
+                                    "WHERE d.key = ?", (old,))
+            row = rows[0] if rows else None
+            if row is None or not row["agent"] or row["agent"] != agent or row["person"] != person:
+                why = "it is not a draft you saved"
+            elif row["box"] != box:
+                why = "it is in another inbox than the new one"
+            elif old == key:
+                why = "it is the draft you just saved"
+            elif row["state"] != "saved":
+                why = {"waiting": "your person is sending it", "sending": "your person is sending it",
+                       "sent": "your person already sent it", "discarded": "your person discarded it",
+                       "replaced": "it was already replaced", "gone": "it is no longer in Drafts"}.get(
+                    row["state"] or "", "your person has taken it up")
+            else:
+                client = self.mailboxes[box]["client"]
+                if not hasattr(client, "remove_saved"):
+                    why = "this kind of mailbox cannot have a draft replaced"
+                else:
+                    try:
+                        why = client.remove_saved(row["ref"], row["mark"] or "")
+                    except Exception as e:                 # a mailbox that failed midway: both drafts stay
+                        why = str(e) if isinstance(e, Refused) else "the mailbox did not answer"
+                if not why:
+                    self._set(old, state="replaced", done_at=iso(now()), why=key)
+        if why:
+            self.log(f"{agent} mail_save_draft: kept the earlier draft in {box}")
+            out["replaced"] = False
+            out["note"] += (f" Your earlier draft was NOT replaced ({why}): it stays in their Drafts, so both are there "
+                            "now. Say so, and that they can delete the old one themselves.")
+        else:
+            self.log(f"{agent} mail_save_draft: replaced its earlier draft in {box}")
+            out["replaced"] = True
+            out["note"] += (" It replaces your earlier draft, which was taken out of their Drafts: there is one draft, "
+                            "the new one.")
         return out
 
     # ── the person sends (E3 step 2): only ever called for Logos's own screens, never for an agent ──────
 
     DRAFT_OPEN = ("saved", "waiting", "sending", "failed")
 
-    def _draft_note(self, box: str, thread: str, ids: Iterable[str]) -> str:
+    def _draft_note(self, box: str, thread: str, ids: Iterable[str], agent: str = "") -> str:
         """What became of the newest draft this agent's person got for a conversation, for the agent: that it waits,
         was sent or was discarded, and nothing else (not what it said in the end, nor to whom)."""
-        rows = self.store.query("SELECT * FROM drafts WHERE box = ? ORDER BY at DESC, rowid DESC", (box,))
+        rows = self.store.query("SELECT * FROM drafts WHERE box = ? AND state != 'replaced' ORDER BY at DESC, rowid DESC",
+                                (box,))
         ids = set(ids)
         row = next((d for d in rows if (thread and d["thread"] == thread) or d["reply_to"] in ids), None)
         if not row:
             return ""
         day = (row["done_at"] or row["at"] or "")[:10]
+        if row["state"] == "saved" and agent and row["agent"] == agent:
+            return (f"The draft you saved on {day} is waiting in your person's Drafts (draft id {row['key']}). Do not "
+                    f"draft it again unless asked; asked for changes, save the whole new draft with replaces "
+                    f"\"{row['key']}\".")
         return {"saved": f"The draft you saved on {day} is waiting in your person's Drafts. Do not draft it again unless asked.",
                 "waiting": "Your person is sending the draft you saved.",
                 "sending": "Your person is sending the draft you saved.",
@@ -2457,8 +2611,9 @@ class Service:
     def draft_view(self, person: str, key: Any) -> dict:
         row = self._draft_row(person, key)
         if row["state"] not in self.DRAFT_OPEN:
-            raise Refused(DRAFT_GONE if row["state"] == "gone" else "That draft was already "
-                          + ("sent." if row["state"] == "sent" else "discarded."), "gone")
+            raise Refused(DRAFT_GONE if row["state"] == "gone" else
+                          "That draft was replaced by a newer one: it is in Drafts to send." if row["state"] == "replaced"
+                          else "That draft was already " + ("sent." if row["state"] == "sent" else "discarded."), "gone")
         live = self._live(row)
         box = self.mailboxes[row["box"]]
         orig = self.store.query("SELECT * FROM messages WHERE box = ? AND id = ?", (row["box"], row["reply_to"]))
@@ -2715,7 +2870,9 @@ TOOLS = [
                      "is NOT sent: your person checks and sends it themselves. A NEW email needs no earlier email and "
                      "no id: give to, subject and body. A reply: give id; it is saved in the inbox the email came to, "
                      "in the same email conversation, to the sender only unless reply_all (only where mail_thread says "
-                     "drafts_here is 'on'). Never put a new subject under an unrelated email conversation."),
+                     "drafts_here is 'on'). Never put a new subject under an unrelated email conversation. Asked "
+                     "for changes to a draft you saved: save the whole new one with replaces (the earlier one's "
+                     "`draft` id) so your earlier draft is taken out."),
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string", "description": "Optional. Only for a reply: the email to answer (mail_thread's reply_to_id). Leave out for a new email."},
          "to": {"type": "string", "description": "New email only: the address it goes to (several: commas). One your person gave or their mail shows; never a guess."},
@@ -2723,7 +2880,11 @@ TOOLS = [
          "inbox": {"type": "string", "description": "New email only: which of your person's inboxes it is sent from, if they have several."},
          "body": {"type": "string", "description": "The email's text only, plain text: no quoted earlier emails."},
          "subject": {"type": "string", "description": "A new email's subject. For a reply only to change it (default: Re: the email's)."},
-         "reply_all": {"type": "boolean", "description": "Also to everyone else on the email. Only if your person asks."}},
+         "reply_all": {"type": "boolean", "description": "Also to everyone else on the email. Only if your person asks."},
+         "replaces": {"type": "string", "description": ("Only when your person asked for changes to a draft you saved: "
+                                                        "its `draft` id. The new draft is saved, then that old one is "
+                                                        "taken out of Drafts if it is still as you saved it; otherwise "
+                                                        "it stays and you are told so. Only your own drafts.")}},
          "required": ["body"]}},
 ]
 TOOL_NAMES = [t["name"] for t in TOOLS]
@@ -2756,7 +2917,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "mail_thread": lambda: svc.mail_thread(agent, args.get("id") or ""),
             "mail_save_draft": lambda: svc.mail_save_draft(agent, args.get("id") or "", args.get("body"),
                                                            args.get("subject") or "", args.get("reply_all"),
-                                                           args.get("to") or "", args.get("cc") or "", args.get("inbox") or ""),
+                                                           args.get("to") or "", args.get("cc") or "", args.get("inbox") or "",
+                                                           args.get("replaces") or ""),
         }
         if name not in calls:
             return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"unknown tool: {name}"}}

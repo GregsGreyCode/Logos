@@ -257,7 +257,7 @@ def test_over_rpc(svc):
     assert not r["isError"] and json.loads(r["content"][0]["text"])["saved"] is True
     tool = next(t for t in ms.TOOLS if t["name"] == "mail_save_draft")
     assert tool["inputSchema"]["required"] == ["body"]                 # id for a reply; to and subject for a new email
-    assert set(tool["inputSchema"]["properties"]) == {"id", "body", "subject", "reply_all", "to", "cc", "inbox"}
+    assert set(tool["inputSchema"]["properties"]) == {"id", "body", "subject", "reply_all", "to", "cc", "inbox", "replaces"}
 
 
 # ── a new email (9 Dec: "save the new email into drafts": the agent could only offer an unrelated conversation) ──

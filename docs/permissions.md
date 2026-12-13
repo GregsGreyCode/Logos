@@ -99,7 +99,7 @@ household agent can differ; both are given where they do.
 | Email: Read | Checked (its person's mailboxes only). Household agent: Locked (no token, `up` refuses a `mail:` on it). Off: Setting. Turned off in Settings › Permissions: Checked (the mail service refuses every tool). |
 | Email: Save drafts in the mailbox | Act and tell where its person switched "Let <agent> save drafts here" on for a mailbox that may be written: Told (only its person's mailboxes, the switch: Checked by the mail service; the switch itself: Setting; never sends: Locked; says it saved one: Told). Off, or connected read-only: Suggest, in chat only (Setting). Household agent: Locked. |
 | Email: Send | Suggest, locked (E3 step 2, 4 Dec): the agent prepares a draft, its person presses Send on their own screen. Checked: the mail service's `/drafts` takes only the token of Logos's own screens for that person and refuses every agent token; the draft's version is checked at Send and after the Undo wait. No tool sends: Locked. No access (Locked) for the household agent, an agent without email, or one whose reading or drafting is turned off. |
-| Email: Delete or move | Locked (no tool in the mail service deletes, moves or marks). |
+| Email: Delete or move | Locked (no tool in the mail service deletes, moves or marks; the only exception: a draft the agent saved itself and that hasn't been changed since can be replaced by its new version, docs/mail.md). |
 | Calendar: Own, read | Checked. |
 | Calendar: Own, change | Told: the write is Checked (own calendar only; never changes a repeating series), but "only when asked", "waits for its person's yes" and "says what it did" are Told. |
 | Calendar: Household / Other, read | Checked (own household only). |
@@ -602,7 +602,7 @@ takes a few seconds, and no agent is restarted.
   to one is refused with words that name Settings › Permissions and tell it to say so if asked and not to try
   again. Its instructions (souls/_shared/mail.md, the briefing's email line) are not rewritten: that would
   need the agent recreated.
-- **Not editable.** Send (Suggest, fixed: only the person's own Send sends; docs/mail.md, "The person sends"), and Delete or move (the mail service has no tool for it). Which
+- **Not editable.** Send (Suggest, fixed: only the person's own Send sends; docs/mail.md, "The person sends"), and Delete or move (the mail service has no tool for it; saving a changed draft removes only the agent's own earlier draft, and only if it hasn't been changed since). Which
   mailboxes, and which senders are never copied: the person's own, in Settings › Email. With "Suggestions
   from email" on and its own calendar at Suggest, its drafts always wait (Calendars, below).
 

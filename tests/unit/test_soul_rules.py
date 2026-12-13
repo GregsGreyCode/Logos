@@ -44,5 +44,8 @@ def test_every_email_an_agent_writes_goes_straight_into_drafts():
     assert "save it with `mail_save_draft` at once: never show it in the chat first" in mail
     assert "End with the `open` link exactly as the tool gave it" in mail
     assert "after you showed a draft in the chat" not in mail
-    assert "you cannot change or delete a saved draft" in mail and '"I\'ll send"' in mail
+    assert '"I\'ll send"' in mail
+    # 13 Dec: a change replaces its own earlier draft (``replaces``), and nothing else; refused, the old one stays.
+    assert "with `replaces` set to your earlier draft's `draft` id" in mail and "the old one stays in their Drafts" in mail
+    assert "Never use `replaces` on any other draft or email" in mail
     assert "straight away" in ms.DRAFTS_HERE["on"] and "turned saving drafts off" in ms.DRAFTS_HERE["off"]

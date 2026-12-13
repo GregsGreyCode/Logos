@@ -242,15 +242,17 @@ def _owners(a: Mapping[str, Any]) -> List[str]:
 MAIL_SERVICE = "mail service (gateway/mail_service.py), sandbox rule `mail`"
 NO_SEND = ("No agent can send email: the mail service gives agents no tool for it, and sends only what a person sends "
            "from their own Logos screen (E3 step 2). This can never be raised.")
-NO_DELETE = ("The mail service has no tool or code that lets an agent delete, move or mark email. Nothing an agent does "
-             "can remove or move an email.")
+NO_DELETE = ("The mail service has no tool or code that lets an agent delete, move or mark email. The one thing an agent "
+             "can remove is a draft it saved itself and that hasn't been changed since, when it saves its new version "
+             "(mail_save_draft `replaces`, 13 Dec); nothing else it does can remove or move an email.")
 email = area("email", "Email")
 
 
 NO_HOUSEHOLD_MAIL = "It is shared by everyone in the household, so it never reads anyone's email."
 HOUSEHOLD_MAIL_WHERE = ("no mail token and no `mail` sandbox rule for it (`mail_host.uses_mail`); the mail service refuses "
                         "one marked household; `logos-agent up` stops if a `mail:` is added to it")
-READ_ONLY_LOGINS = part("It can never send, delete, move or mark email.", "locked",
+READ_ONLY_LOGINS = part("It can never send, delete, move or mark email; it only replaces a draft it saved itself and that "
+                        "hasn't been changed since.", "locked",
                         "the mail service has no tool for it (it reads with Outlook Mail.Read and Gmail BODY.PEEK); "
                         "the sandbox rule `mail` lets through its tools only")
 PERSON_SENDS = part("Only its person can send, by pressing Send on their own Logos screen, signed in; exactly the draft "
@@ -363,7 +365,8 @@ def _email_send(g: Agent, f: Facts) -> dict:
 
 @email("delete", "Delete or move")
 def _email_delete(g: Agent, f: Facts) -> dict:
-    return cell("none", "Cannot delete, move or mark email.", MAIL_SERVICE + ": no tool for it", "not built",
+    return cell("none", "Cannot delete, move or mark email (only replaces a draft it saved itself and that hasn't been "
+                "changed since).", MAIL_SERVICE + ": no tool for it", "not built",
                 locked=True, why=NO_DELETE, parts=[READ_ONLY_LOGINS])
 
 
