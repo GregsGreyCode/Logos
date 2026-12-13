@@ -168,7 +168,6 @@ export const ROWS = [
   {"p":"backups","t":"Last backup","g":"At a glance"},
   {"p":"backups","t":"Next run","g":"At a glance"},
   {"p":"backups","t":"Size","g":"At a glance"},
-  {"p":"backups","t":"Agents included","g":"At a glance"},
   {"p":"backups","t":"Folder","g":"At a glance","m":"The nightly backup is one copy, replaced each night; keep older copies where it is copied to."},
   {"p":"backups","t":"Where","g":"At a glance","s":"On a network share"},
   {"p":"backups","t":"Back up now","s":"Runs the nightly backup now."},

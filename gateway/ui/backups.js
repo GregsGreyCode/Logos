@@ -76,7 +76,6 @@ function glance(d) {
   ];
   if (d.next_run) rows.push(setRow({ title: 'Next run', short: at(d.next_run), cls: 'backups-next' }));
   if (d.bytes) rows.push(setRow({ title: 'Size', short: `${size(d.bytes)}${d.files ? ` · ${d.files} files` : ''}`, cls: 'backups-size' }));
-  if ((d.agents || []).length) rows.push(setRow({ title: 'Agents included', short: d.agents.join(', '), cls: 'backups-agents' }));
   rows.push(setRow({ title: 'Folder', short: d.folder || '', cls: 'backups-folder',
     more: ['The nightly backup is one copy, replaced each night; keep older copies where it is copied to.'] }));
   const w = whereRow(d);

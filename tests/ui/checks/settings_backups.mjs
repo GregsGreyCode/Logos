@@ -34,7 +34,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   ok(await page.locator('.backups-state').getAttribute('data-state') === 'ok' && /Fine/.test(text), `${n}: fine, with its mark`);
   ok(/Last backup/.test(text) && /3 h ago/.test(text), `${n}: when the last backup was`);
   ok(/Next run/.test(text) && /at \d/.test(text) && !/today at \d+ [A-Z]/.test(text) && /Size/.test(text) && /184 MB · 20 files/.test(text), `${n}: next run, size and files`);
-  ok(/bela, gary, household/.test(text), `${n}: which agents are in it`);
+  ok(!/Agents included/.test(text), `${n}: agents are listed once, in the Agents section`);
   ok(/\/mnt\/backup-share/.test(text), `${n}: the folder is shown`);
   ok(await page.locator('.backups-folder input').count() === 0, `${n}: the folder cannot be edited`);
   ok(await page.locator('section.backups-machines').count() === 0, `${n}: no Machine backups without any`);
