@@ -237,7 +237,9 @@ def test_test_requests_are_not_cut_during_a_hold_and_the_household_runs_after_re
     status, got = call(port, "DELETE", "/guard/hold")
     assert status == 200 and got == {"ok": True, "released": True, "hold": None}
     assert b"three" in waiting.getresponse().read()                    # released: answered
-    health = call(port)[1]
+    # the guard writes a request's row in "recent" once the reply is sent, so the reply can be read before it is
+    # there (13 Dec, CI): wait for the third row
+    health = until(lambda: len(call(port)[1]["recent"]) >= 3 and call(port)[1]) or call(port)[1]
     assert health["hold"] is None and health["queue"]["held"] is False
     assert [r["who"] for r in health["recent"]] == ["test", "test", "person"]
 
