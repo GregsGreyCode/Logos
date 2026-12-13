@@ -13,6 +13,12 @@ from gateway import model_gateway, model_guard, testing_ground as tg
 from tests.unit.test_model_guard_test_kind import BENCH, Upstream, ask, call, named, until
 from tests.unit.test_model_hold import BIG, CUR, SPOKEN, Clocks, HoldRuntime, _script, alone, guard    # noqa: F401
 
+
+def rows_after(port, n):
+    """The guard's "recent" rows once there are n: a request's row is written just after its reply has gone, so a
+    reply read in full does not mean its row is there yet (13 Dec: CI read the rows a moment too early)."""
+    return until(lambda: len(call(port)[1]["recent"]) >= n and call(port)[1]["recent"]) or call(port)[1]["recent"]
+
 SIDE = {"stream": True, "messages": [{"role": "system", "content": "Say whether this command is safe to run."},
                                      {"role": "user", "content": "ls"}]}          # no "In Logos you are called"
 
@@ -101,7 +107,7 @@ def test_held_an_unnamed_request_for_the_tests_model_runs_and_any_other_waits(gu
     time.sleep(0.4)
     health = call(port)[1]
     assert [w["who"] for w in health["queue"]["line"]] == ["person", "person"]
-    assert [(r["who"], r.get("m")) for r in health["recent"]] == [("test", BIG), ("test", "lm-studio/" + BIG)]
+    assert [(r["who"], r.get("m")) for r in rows_after(port, 2)] == [("test", BIG), ("test", "lm-studio/" + BIG)]
     assert [m for m, _ in asked(port)] == [BIG, "lm-studio/" + BIG]   # passed on as sent
     # the test turns to the household's own model: its side calls pass now, and the candidate's no longer do
     assert hold_on(port, "lm-studio/" + CUR)[1]["hold"]["model"] == CUR
@@ -163,7 +169,7 @@ def test_the_tests_own_door_is_as_before_held_or_not(guard):
     call(port, "DELETE", "/guard/hold")
     assert b"three" in ask(port, side(CUR, "direct 2"), path="/test/v1/chat/completions").getresponse().read()
     assert call(port, "POST", "/test/guard/test-model", {"model": BIG})[1] == {"ok": True, "model": BIG}
-    rows = call(port)[1]["recent"]
+    rows = rows_after(port, 2)
     assert [r["who"] for r in rows] == ["test", "test"] and Upstream.seen[0][0] == "/v1/chat/completions"
     assert Upstream.seen[0][1] == side(CUR, "direct")                 # passed on unchanged
 
@@ -173,7 +179,7 @@ def test_the_tests_own_door_is_as_before_held_or_not(guard):
 def test_giving_way_an_unnamed_request_for_the_candidate_is_the_tests_and_stands_behind_the_household(guard):
     port = guard()
     assert b"three" in ask(port, side(BIG, "before")).getresponse().read()
-    assert call(port)[1]["recent"][-1]["who"] == "person"             # nothing said: a person's, as ever
+    assert rows_after(port, 1)[-1]["who"] == "person"                 # nothing said: a person's, as ever
     assert call(port, "POST", "/guard/test-model", {"model": "lm-studio/" + BIG}) == (200, {"ok": True, "model": BIG})
     assert call(port)[1]["test_model"] == BIG and call(port)[1]["hold"] is None
     Upstream.hold = threading.Event()
@@ -190,7 +196,7 @@ def test_giving_way_an_unnamed_request_for_the_candidate_is_the_tests_and_stands
     for c in (first, theirs, own, mine):
         assert b"three" in c.getresponse().read()
     assert [t for _, t in asked(port)][1:] == ["a long reply", "a message", "logos's own", "side call"]
-    rows = call(port)[1]["recent"]
+    rows = rows_after(port, 5)
     assert [(r["who"], r.get("agent")) for r in rows[1:]] == [("person", "Alex's agent"), ("person", "Robin's agent"),
                                                                 ("person", None), ("test", None)]
     # the classifier (gateway/testing_ground.py Watch): the side call is the test's own, not "the household used the model"
@@ -201,7 +207,7 @@ def test_giving_way_an_unnamed_request_for_the_candidate_is_the_tests_and_stands
     # the household's model again: nothing named, and the same request is a person's
     assert call(port, "POST", "/guard/test-model", {"model": ""}) == (200, {"ok": True, "model": None})
     assert b"three" in ask(port, side(BIG, "after")).getresponse().read()
-    assert call(port)[1]["recent"][-1]["who"] == "person" and call(port)[1]["test_model"] is None
+    assert rows_after(port, 6)[-1]["who"] == "person" and call(port)[1]["test_model"] is None
     assert call(port, "POST", "/guard/test-model", {"model": 7})[0] == 400
     assert call(port, "POST", "/guard/test-model", {})[1]["model"] is None
 
@@ -210,11 +216,11 @@ def test_giving_way_what_the_test_said_ends_by_itself(guard):
     port = guard(test_model_keep=0.4)
     call(port, "POST", "/guard/test-model", {"model": BIG})
     assert b"three" in ask(port, side(BIG)).getresponse().read()
-    assert call(port)[1]["recent"][-1]["who"] == "test"
+    assert rows_after(port, 1)[-1]["who"] == "test"
     time.sleep(0.6)                                                   # the test died without a word
     assert call(port)[1]["test_model"] is None
     assert b"three" in ask(port, side(BIG)).getresponse().read()
-    assert call(port)[1]["recent"][-1]["who"] == "person"
+    assert rows_after(port, 2)[-1]["who"] == "person"
 
 
 # ── scripts/logos-testing-ground ─────────────────────────────────────────────────────────────

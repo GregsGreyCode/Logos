@@ -270,7 +270,7 @@ def test_a_test_request_stops_when_its_caller_hangs_up_while_the_model_reads(gua
     until(lambda: call(guard)[1]["queue"]["running"] == 1 and Upstream.seen)
     c.sock.close()
     assert until(lambda: call(guard)[1]["queue"]["running"] == 0, tries=160)      # the model is free again
-    assert call(guard)[1]["recent"][-1]["status"] == "gone"
+    assert until(lambda: call(guard)[1]["recent"] and call(guard)[1]["recent"][-1]["status"] == "gone")   # its row comes just after
     # a household caller is not watched this way (only the test's, unless GUARD_DROP_GONE=all)
     h = ask(guard, named("Alex", "household"))
     until(lambda: call(guard)[1]["queue"]["running"] == 1)
