@@ -200,7 +200,7 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-all[aria-checked="true"] .em-all-knob { background: var(--accent); }
 .em-all[aria-checked="true"] .em-all-knob::after { transform: translateX(14px); }
 @media (max-width: 899px) { .em-ask.docked .em-all { margin-bottom: 8px; } }
-@media (max-width: 599px) { .em-read.conv:has(> .em-ask.docked:not(.writing) .em-all) { padding-bottom: 116px; } }
+@media (max-width: 599px) { .em-read.conv:has(> .em-ask.docked.open:not(.writing) .em-all) { padding-bottom: 164px; } }
 
 /* Not delivered (10 Dec): the mail system's note is marked, and the bar offers to send the same email again. */
 .em-msg.bounce .em-msg-who, .em-failed-what { color: var(--bad); }
@@ -230,4 +230,46 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 @media (max-width: 899px) {
   .em-refresh { width: 44px; height: 44px; }
   .em-head > .em-mark-read { width: 44px; height: 44px; margin-top: 4px; align-self: flex-start; color: var(--muted); }
+}
+
+/* 12 Dec, the phone's reading view, content first. The tools (back, mark as read, dismiss) are one row; the subject under
+   them is a heading of body size across the whole width; the sender is "name · time"; who else got it is folded to
+   "to me, +2"; pictures and plain text are two pills; the email runs edge to edge; the reply is one button. */
+.em-pill { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: none;
+  color: var(--text-2, var(--muted)); font: inherit; font-size: var(--fs-3, var(--t-xs)); white-space: nowrap; cursor: pointer; }
+.em-pill:hover { background: var(--raised); color: var(--text-1, var(--ink)); }
+.em-msg p.em-frame-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.em-to-sum { display: none; }
+.em-ask-body { display: grid; gap: 8px; min-width: 0; }
+.em-ask-body[hidden] { display: none; }
+@media (max-width: 899px) {
+  .em-head { flex-wrap: nowrap; align-items: center; gap: 0 4px; }
+  .em-head > .em-back { order: 0; }
+  .em-head > .em-mark-read, .em-head > .em-needs { order: 2; margin: 0; align-self: center; }
+  .em-head > .em-head-text { order: 1; flex: 1 1 0; }
+  .em-title { -webkit-line-clamp: 3; padding: 0 4px; font-size: 1rem; font-weight: 600; line-height: 1.35; color: var(--text-1, var(--ink)); }
+  .em-msg-head { padding: 6px 8px 2px; }
+  .em-msg-when { margin-left: 0; color: var(--text-3, var(--muted)); font-size: var(--fs-3, var(--t-xs)); }
+  .em-msg[open] .em-msg-when::before { content: '\00b7\00a0'; }
+  .em-msg p.em-msg-to { margin: 0 8px 4px; font-size: var(--fs-3, var(--t-xs)); color: var(--text-3, var(--muted)); }
+  .em-to-sum { display: inline; min-height: 28px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline dotted; cursor: pointer; }
+  .em-msg-to .em-rest { display: none; }
+  .em-msg-to.open-to .em-rest { display: inline; } .em-msg-to.open-to .em-to-sum { display: none; }
+  .em-msg-to .em-addr { display: none; }
+  .em-msg.show-addr .em-msg-to .em-addr { display: inline; }
+  .em-msg p.em-frame-bar { margin: 4px 8px 6px; }
+  .em-pill { min-height: 36px; }
+  .em-frame { width: calc(100% + 32px); margin: 4px -16px 12px; border: 0; border-radius: 0; }
+  /* Reply: one button; it opens what the bar held before, and closes it again. */
+  .em-reply-open { width: 100%; min-height: 44px; }
+  .em-ask-body > .em-all { justify-self: start; }
+  .em-ask.open:has(.em-all) { position: relative; }
+  .em-ask.open:has(.em-all) .em-reply-open { position: absolute; top: 10px; right: 16px; z-index: 1; }
+  .em-ask.open .em-reply-open { width: auto; min-height: 32px; justify-self: end; padding: 0 8px; border: 0; background: none; color: var(--text-3, var(--muted)); }
+  .em-ask.docked.writing .em-reply-open { display: none; }
+  .em-read.conv:has(> .em-ask.docked.open:not(.writing)) { padding-bottom: 124px; }
+}
+@media (max-width: 899px) {
+  /* The reading font preference (Console amber): the subject reads like the message text. */
+  [data-read="sans"][data-look="amber"] .em-title { font-family: Inter, system-ui, sans-serif; }
 }

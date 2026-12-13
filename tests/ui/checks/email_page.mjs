@@ -148,7 +148,8 @@ for (const [label, opts] of sizes) {
   await page.waitForFunction(() => document.querySelectorAll('.em-item').length === 4);
   // Write the reply yourself.
   await press(page.locator('[data-item="c/aaaa0001:m2"] .em-open'));
-  await page.waitForSelector('.em-own-go');
+  await page.waitForSelector('.em-own-go', { state: 'attached' });
+  if (await page.locator('.em-reply-open').count()) await press(page.locator('.em-reply-open'));       // a phone: Reply opens the controls
   await press(page.locator('.em-own-go'));
   await page.locator('.em-own-text').fill('Yes, I will leave them with you.');
   await press(page.locator('.em-own .em-save'));
@@ -172,6 +173,7 @@ for (const [label, opts] of sizes) {
   if (phone) { await press(page.locator('.em-back')); await page.waitForSelector('.em-item'); }
   await press(page.locator('[data-item="c/aaaa0001:m2"] .em-open'));
   await page.waitForSelector('.em-ask');
+  if (await page.locator('.em-reply-open').count()) await press(page.locator('.em-reply-open'));       // a phone: Reply opens the controls
   await page.locator('.em-how').fill('Yes, Friday morning');
   await press(page.locator('.em-ask-go'));
   await page.waitForFunction(() => location.hash.startsWith('#/chat/gary'));

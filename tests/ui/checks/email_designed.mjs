@@ -49,7 +49,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   ok(/Polyphia in London/.test(await inside.locator('#t').textContent()) && await inside.locator('#buy').getAttribute('href') === 'https://tickets.example/buy', `${label}: its words and its button's link are there`);
   ok(await page.evaluate(() => window.__ran) === undefined, `${label}: a script or an onerror in the email did not run`);
   ok(outside.length === 0, `${label}: nothing was fetched from the sender before being asked (${outside.length})`);
-  ok(/Pictures are off/.test(await page.locator('.em-frame-bar').textContent()) && !(await page.locator('.em-read .em-text').isVisible()), `${label}: it says pictures are off; the plain text is put away`);
+  ok(/Show pictures/.test(await page.locator('.em-frame-bar').textContent()) && !(await page.locator('.em-read .em-text').isVisible()), `${label}: it offers Show pictures; the plain text is put away`);
   const g = await frame.evaluate((f) => ({ h: f.getBoundingClientRect().height, w: f.getBoundingClientRect().width, over: f.contentDocument.documentElement.scrollWidth - f.clientWidth, vw: innerWidth, right: f.getBoundingClientRect().right }));
   ok(g.h >= 60 && g.right <= g.vw + 1 && g.over <= 2, `${label}: the frame is as tall as the email and a 600 px email fits the screen (${Math.round(g.w)}x${Math.round(g.h)}, over ${g.over})`);
   const head = await page.locator('.em-read .em-msg').first().textContent();
@@ -79,7 +79,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   const before = outside.length;
   if (label === 'phone') { await press(page.locator('.em-back')); await page.waitForSelector('.em-item'); }
   await press(page.locator('[data-item="c/aaaa0001:n1"] .em-open')); await page.waitForSelector('.em-read iframe.em-frame'); await page.waitForTimeout(900);
-  ok(outside.length > before && !/Pictures are off/.test(await page.locator('.em-frame-bar').textContent()), `${label}: a sender chosen for always has pictures shown at once`);
+  ok(outside.length > before && !/Show pictures/.test(await page.locator('.em-frame-bar').textContent()), `${label}: a sender chosen for always has pictures shown at once`);
   always = false;
   await page.screenshot({ path: `${process.env.OUT || 'tests/ui/out'}/email_designed_${label}.png` });
   ok(errs.length === 0, `${label}: no page errors ${errs.join('|')}`);

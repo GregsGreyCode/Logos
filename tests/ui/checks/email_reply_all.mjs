@@ -25,7 +25,8 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
     if (path.endsWith('/mail/outbox')) { if (route.request().method() === 'POST') { wrote.push(route.request().postDataJSON()); return route.fulfill({ json: { key: `w${wrote.length}` } }); } return route.fulfill({ json: { drafts: [] } }); }
     return route.fulfill({ json: { agent: 'gary', agent_name: 'Quill', mailboxes: [{ id: 'aaaa0001', kind: 'gmail', address: 'alex@gmail.example', drafts: true, can_draft: true, drafts_state: 'on', can_send: true }] } });
   });
-  const open = async (n) => { await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-item'); await press(page.locator(`[data-item="c/aaaa0001:t${n}"] .em-open`)); await page.waitForSelector('.em-msg[open]'); await page.waitForTimeout(500); };
+  const open = async (n) => { await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-item'); await press(page.locator(`[data-item="c/aaaa0001:t${n}"] .em-open`)); await page.waitForSelector('.em-msg[open]'); await page.waitForTimeout(500);
+    const opener = page.locator('.em-reply-open'); if (await opener.count() && await opener.isVisible()) await press(opener); };       // a phone: Reply opens the controls
   const writeIt = async (text) => { await press(page.locator('.em-own-go')); await page.locator('.em-own-text').fill(text); await press(page.locator('.em-own .em-save')); await page.waitForTimeout(600); };
 
   await open(2);

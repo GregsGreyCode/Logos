@@ -20,9 +20,12 @@ const ago = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? wh
 // from outside allowed: that tells the sender it was opened, so it is the person's choice, each time. Links open in a
 // new tab. "Plain text" goes back to the words.
 const FRAME_CSS = 'html{background:#fff;color:#111;font:15px/1.5 system-ui,sans-serif}body{margin:0;padding:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}a{color:#1a54c4}';
+// Pictures off (12 Dec): a picture that was not allowed would draw the browser's broken-image glyph and its alt text. It is
+// hidden instead (its space kept); a picture that came inside the email (data:) still shows.
+const BLOCKED_CSS = 'img:not([src^="data:"]){visibility:hidden}';
 const frameDoc = (html, pictures) => `<!doctype html><html><head><meta charset="utf-8">`
   + `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:${pictures ? ' https:' : ''}; font-src 'none'; form-action 'none'">`
-  + `<base target="_blank"><style>${FRAME_CSS}</style></head><body>${html}</body></html>`;
+  + `<base target="_blank"><style>${FRAME_CSS}${pictures ? '' : BLOCKED_CSS}</style></head><body>${html}</body></html>`;
 async function designed(m, card, body, more, still) {
   const d = await getJSON(`/api/v2/mail/inbox/${enc(m.id)}/html`).catch(() => null);
   if (!d || !d.designed || !d.html || !still() || !card.isConnected) return;
@@ -37,20 +40,20 @@ async function designed(m, card, body, more, still) {
     frame.style.height = `${Math.min(6000, doc.documentElement.scrollHeight + 2)}px`;
   } catch (e) { /* not ready */ } };
   frame.addEventListener('load', () => { fit(); setTimeout(fit, 400); setTimeout(fit, 1500); });
-  const picBtn = h('button', { type: 'button', class: 'linkish small' }, 'Show pictures');
-  const textBtn = h('button', { type: 'button', class: 'linkish small' }, 'Plain text');
+  const picBtn = h('button', { type: 'button', class: 'em-pill' }, 'Show pictures');
+  const textBtn = h('button', { type: 'button', class: 'em-pill' }, 'Plain text');
   // Always for this sender (9 Dec): kept in Logos for this person, by the sender's address; taken back in one press.
-  const alwaysBtn = h('button', { type: 'button', class: 'linkish small em-pics-always' }, '');
+  const alwaysBtn = h('button', { type: 'button', class: 'em-pill em-pics-always' }, '');
   alwaysBtn.onclick = async () => {
     const want = !always;
     const r = await api(`/api/v2/mail/inbox/${enc(m.id)}/pictures`, { method: 'POST', body: { on: want } }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (!r || r.always !== want) return;
     always = want; if (want) pictures = true; draw();
   };
-  const bar = h('p', { class: 'when em-frame-bar' });
+  const bar = h('p', { class: 'when em-frame-bar' });       // separate pills that wrap whole: no " · " to be left on a line of its own
   const draw = () => {
     alwaysBtn.textContent = always ? 'Stop always showing them' : `Always from ${m.address || 'this sender'}`;
-    const pics = plain || !d.pictures ? [] : pictures ? [alwaysBtn, ' · '] : [h('span', {}, 'Pictures are off. '), picBtn, ' · '];
+    const pics = plain || !d.pictures ? [] : pictures ? [alwaysBtn] : [picBtn];
     bar.replaceChildren(...pics, textBtn);
     textBtn.textContent = plain ? 'As designed' : 'Plain text';
     frame.hidden = plain; body.hidden = !plain; if (more) more.hidden = !plain;
@@ -256,7 +259,14 @@ export function emailView(root, rest) {
         (() => { const me = String(c.inbox || '').toLowerCase(), toMe = !m.mine && !m.cc && String(m.to || '').trim().toLowerCase() === me;
           // On a phone (10 Dec) the sender's address waits behind a press on the name; who else got it still shows.
           const addr = m.mine || m.address === m.from ? '' : m.address, rest = [m.to && !toMe ? `to ${m.to}` : '', m.cc ? `cc ${m.cc}` : ''].filter(Boolean).join(' · ');
-          return addr || rest ? h('p', { class: `when em-msg-to${rest ? '' : ' only-addr'}` }, addr ? h('span', { class: 'em-addr' }, rest ? `${addr} · ` : addr) : null, rest) : null; })(),
+          // On a phone (12 Dec) who else got it is "to me, +2" until pressed; the whole to/cc list is behind that press.
+          const names = (t) => String(t || '').split(',').map((x) => x.trim()).filter(Boolean);
+          const all = [...names(m.to), ...names(m.cc)], first = all[0] || '';
+          const shortName = /@/.test(first) && first.replace(/<.*$/, '').trim().length < first.length && first.replace(/<.*$/, '').replace(/["']/g, '').trim() ? first.replace(/<.*$/, '').replace(/["']/g, '').trim() : first;
+          const sumText = `to ${first.toLowerCase().includes(me) && me ? 'me' : shortName}${all.length > 1 ? `, +${all.length - 1}` : ''}`;
+          const full = h('span', { class: 'em-rest', onclick: (e) => { const p = e.currentTarget.parentNode; p.classList.remove('open-to'); p.querySelector('.em-to-sum')?.setAttribute('aria-expanded', 'false'); } }, rest);
+          const sum = rest && all.length ? h('button', { type: 'button', class: 'em-to-sum', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); e.currentTarget.parentNode.classList.add('open-to'); e.currentTarget.setAttribute('aria-expanded', 'true'); } }, sumText) : null;
+          return addr || rest ? h('p', { class: `when em-msg-to${rest ? '' : ' only-addr'}` }, addr ? h('span', { class: 'em-addr' }, rest ? `${addr} · ` : addr) : null, sum, rest ? full : null) : null; })(),
         body, more, m.attachments ? h('p', { class: 'when em-att' }, m.attachments === 'yes' ? 'Attached files' : `Attached: ${m.attachments}`) : null);
       // The files sent with it (9 Dec): listed when the email is first open, each read from the mailbox when pressed.
       const files = async () => {
@@ -333,12 +343,22 @@ export function emailView(root, rest) {
     }
     else if (!(d.agent && last)) reply = more ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), allBtn, more) : null;
     else {
-      const how = h('input', { type: 'text', class: 'em-how', id: 'em-how', placeholder: phone ? `Tell ${who} what to say` : 'What to say (optional)', maxlength: '300', autocomplete: 'off' });
+      const how = h('input', { type: 'text', class: 'em-how', id: 'em-how', placeholder: phone ? `What should ${who} say?` : 'What to say (optional)', maxlength: '300', autocomplete: 'off' });
       const askIt = (e) => { e.preventDefault();
         handOver(d.agent, `Draft a reply to the email from ${last.from || last.address}: "${c.subject || 'no subject'}".${others.length ? (toAll ? ' Reply to everyone on it (reply all).' : ' Reply to the sender only, not the others on it.') : ''}${how.value.trim() ? ` Say: ${how.value.trim()}` : ''}`);
         location.hash = `#/chat/${d.agent}`; };
-      reply = h('div', { class: 'em-reply em-ask' }, h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`), allBtn,
-        h('form', { class: 'em-ask-row', onsubmit: askIt }, how, inRow ? ownBtn : null, h('button', { type: 'submit', class: 'btn em-ask-go', ...(phone ? { 'aria-label': 'Draft a reply' } : {}) }, phone ? 'Draft' : 'Draft a reply')), more);
+      const askRow = h('form', { class: 'em-ask-row', onsubmit: askIt }, how, inRow ? ownBtn : null, h('button', { type: 'submit', class: 'btn em-ask-go', ...(phone ? { 'aria-label': 'Draft a reply' } : {}) }, phone ? 'Draft' : 'Draft a reply'));
+      const askLabel = h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`);
+      reply = h('div', { class: 'em-reply em-ask' }, askLabel, allBtn, askRow, more);
+      // On a phone (12 Dec) the answer is one Reply button at the foot; it opens the switch, the box, the pencil and Draft,
+      // and the same button closes them. A fresh screen (back, or a draft made) starts closed again.
+      if (phone) {
+        const bodyBox = h('div', { class: 'em-ask-body', id: 'em-ask-body', hidden: '' }, ...[askLabel, allBtn, askRow, more].filter(Boolean));
+        const toggle = h('button', { type: 'button', class: 'btn em-reply-open', 'aria-expanded': 'false', 'aria-controls': 'em-ask-body', onclick: () => {
+          const on = bodyBox.hidden; bodyBox.hidden = !on; reply.classList.toggle('open', on);
+          toggle.setAttribute('aria-expanded', String(on)); toggle.textContent = on ? 'Close' : 'Reply'; if (on) how.focus(); } }, 'Reply');
+        reply.replaceChildren(toggle, bodyBox);
+      }
     }
     // On a phone (10 Dec: four folded emails filled the screen and the one opened was cut off) the earlier emails are
     // one row until pressed, so the newest starts under the subject.
