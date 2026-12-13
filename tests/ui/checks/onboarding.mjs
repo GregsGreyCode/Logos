@@ -16,6 +16,9 @@ const OUT = process.argv[2] || 'out';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 const DESK = { viewport: { width: 1280, height: 800 } };
+// The model PC as the fake server starts it, linked and answering, so a first run has no AI computer step (that step:
+// checks/setup_model.mjs). A check run before this one on the same server can leave it unlinked (models_one_slot, CI).
+await fetch(`${BASE}/__model_pc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reset: true }) });
 
 // A context as this person: `prefs` are all they have saved (null: the stand-in's own, someone who uses Logos already).
 // mxNew: this device is not connected to the chats yet. noAgent: their agent does not exist until arrive() is called.
