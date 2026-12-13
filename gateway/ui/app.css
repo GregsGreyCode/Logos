@@ -2657,6 +2657,10 @@ html.dialog-open { overflow: hidden; }
      switcher's pop for Ctrl+K, under the top of the chat. The bar, ‹ and ▾ come back by themselves where the column is not
      (narrower, hidden by the person, tucked for a side panel). */
   html.rail-shown .chat { position: relative; }
+  /* No header above the conversation (13 Dec): its top line fades into the page instead of being cut at the window's
+     edge. A strip laid over it, not a mask on the log (a mask redraws the whole conversation on every frame of a scroll). */
+  html.rail-shown .chat::before { content: ""; position: absolute; z-index: 5; top: 0; left: 0; right: var(--sb, 12px); height: 40px;
+    pointer-events: none; background: linear-gradient(to bottom, var(--ground) 0, color-mix(in srgb, var(--ground) 70%, transparent) 40%, transparent 100%); }
   html.rail-shown .chat > .chat-head { display: block; min-height: 0; height: 0; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; overflow: visible; backdrop-filter: none; -webkit-backdrop-filter: none; }
   html.rail-shown .chat-head .one-bar { display: block; min-height: 0; height: 0; padding: 0; border: 0; background: none; overflow: visible; }
   html.rail-shown .chat-head .one-bar > :not(.agent-bar-who), html.rail-shown .chat-head .agent-bar-switch, html.rail-shown .chat-head > .mx-crumb,
