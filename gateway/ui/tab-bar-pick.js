@@ -176,12 +176,14 @@ export function openNavEditor(kind, admin) {
 
   reset.addEventListener('click', () => change(K.defaults().filter((t) => screens.includes(t)), () => reset, 'Back to the usual menu'));
   draw();
+  // On a desktop the preview sits beside (the side menu) or above (the bar) the lists: .nav-edit-main holds the lists.
   sheet({ title: K.title, body: [
     h('div', { class: `nav-edit-top nav-edit-top-${kind}` }, top),
-    h('section', { class: 'nav-edit-sec' }, h('h3', { class: 'nav-edit-head' }, K.listName), onList, full),
-    restSec,
-    kind === 'side' && admin ? h('p', { class: 'when' }, 'People, Models and Claude Advisor stay under Manage.') : null,
-    h('div', { class: 'nav-edit-foot' }, reset, note), live].filter(Boolean) });
+    h('div', { class: 'nav-edit-main' },
+      h('section', { class: 'nav-edit-sec nav-edit-on' }, h('h3', { class: 'nav-edit-head' }, K.listName), onList, full),
+      restSec,
+      kind === 'side' && admin ? h('p', { class: 'when nav-edit-manage' }, 'People, Models and Claude Advisor stay under Manage.') : null,
+      h('div', { class: 'nav-edit-foot' }, reset, note), live)].filter(Boolean) });
 }
 
 // A row of Settings › Layout: the menu, small, opening its editor.

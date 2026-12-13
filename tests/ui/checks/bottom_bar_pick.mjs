@@ -124,6 +124,8 @@ async function touchDrag(page, from, to) {
   await page.screenshot({ path: `${out}/side-nav-row-desktop.png` });
   await page.locator('.tab-bar-pick').click(); await page.waitForTimeout(400);
   ok(await page.locator('.pick-panel h2').textContent() === 'Bottom bar' && await page.locator('.pick-panel .bar-prev').isVisible(), 'desktop: the bottom bar editor opens as a dialog');
+  await page.screenshot({ path: `${out}/tab-bar-editor-desktop-after.png` });
+  ok(await page.evaluate(() => { const b = document.querySelector('.pick-panel .pick-body'); return b.scrollHeight <= b.clientHeight + 1; }), 'desktop: the bottom bar editor does not scroll');
   await mouseDrag(page, page.locator('.nav-edit-row[data-id="calendar"] .nav-edit-grip'), page.locator('.nav-edit-row[data-id="chat"]'));
   ok(JSON.stringify(saved.phone_tabs) === '["home","calendar","chat","lists"]', `desktop: a mouse drag reorders the bar (${JSON.stringify(saved.phone_tabs)})`);
   await page.getByRole('button', { name: 'Reset to default' }).click(); await page.waitForTimeout(200);
@@ -133,7 +135,17 @@ async function touchDrag(page, from, to) {
   ok(await page.locator('.pick-panel h2').textContent() === 'Sidebar', 'desktop: the Sidebar editor opens');
   ok(await inSide() === 'home,chat,noticeboard,email,calendar,lists,brain,agents,skills,settings', 'desktop: Home first, Settings last, locked');
   ok(await page.locator('.nav-edit-row.locked').count() === 2, 'desktop: two locked rows');
-  await page.screenshot({ path: `${out}/side-nav-editor-desktop.png` });
+  await page.screenshot({ path: `${out}/side-nav-editor-desktop-after.png` });
+  {
+    // 12 Dec: the editor is two columns on a desktop (the menu left, the list right) and needs no scrolling.
+    const g = await page.evaluate(() => {
+      const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.x, r: b.right, y: b.y, b: b.bottom, w: b.width }; };
+      const body = document.querySelector('.pick-panel .pick-body');
+      return { sh: body.scrollHeight, ch: body.clientHeight, prev: r('.pick-panel .side-prev'), list: r('.pick-panel .nav-edit-list.on'), panel: r('.pick-panel') };
+    });
+    ok(g.sh <= g.ch + 1, `desktop: the Sidebar editor does not scroll (${g.sh} <= ${g.ch})`);
+    ok(g.prev.r <= g.list.x && g.panel.w < 900, `desktop: the menu is left of the list, the dialog ${Math.round(g.panel.w)}px wide`);
+  }
   await mouseDrag(page, page.locator('.nav-edit-row[data-id="lists"] .nav-edit-grip'), page.locator('.nav-edit-row[data-id="chat"]'));
   ok(await side() === 'home,lists,chat,noticeboard,email,calendar,brain,agents,skills,advisor,settings', `desktop: a drag reorders the real side menu (${await side()})`);
   await page.getByRole('button', { name: 'Take Brain out' }).click(); await page.waitForTimeout(200);

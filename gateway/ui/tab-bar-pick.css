@@ -119,3 +119,26 @@
 @media (min-width: 600px) and (max-height: 800px) {
   .nav-links a { min-height: 44px !important; }
 }
+
+/* The editors on a desktop (12 Dec: "looks tragic": a wide dialog with the menu small in a corner and tall rows to scroll).
+   Side menu: the menu on the left (it stays in view), the lists on the right. Bottom bar: the bar across the top, the lists
+   below it side by side. Compact rows, no scrolling for the usual set. A phone's sheet is as it was. */
+.nav-edit-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+@media (min-width: 871px) and (min-height: 501px) {
+  .pick-panel:has(.nav-edit-top-side) { width: min(760px, calc(100vw - 48px)); max-width: none; }
+  .pick-panel:has(.nav-edit-top-bottom) { width: min(700px, calc(100vw - 48px)); max-width: none; }
+  .pick-panel:has(.nav-edit-top) .pick-body { display: grid; gap: 14px 24px; align-content: start; }
+  .pick-body:has(.nav-edit-top-side) { grid-template-columns: 220px minmax(0, 1fr); }
+  .nav-edit-top-side { position: sticky; top: 0; align-self: start; }
+  .nav-edit-top-bottom { margin-bottom: 2px; }
+  .nav-edit-main { gap: 10px; }
+  .nav-edit-main:has(> .nav-edit-sec:not(.nav-edit-on):not([hidden])) .nav-edit-sec:not(.nav-edit-on) { margin-top: 2px; }
+  .nav-edit-top-bottom + .nav-edit-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 24px; align-items: start; }
+  .nav-edit-top-bottom + .nav-edit-main > .nav-edit-foot, .nav-edit-top-bottom + .nav-edit-main > .nav-edit-manage { grid-column: 1 / -1; }
+  .nav-edit-list { padding: 0 8px; }
+  .nav-edit-row { min-height: 44px; gap: 6px; }
+  .nav-edit-row .place-btn.small { min-width: 26px; min-height: 32px; padding: 0 4px; }
+  .nav-edit-act { width: 28px; height: 28px; font-size: 15px; line-height: 1; }
+  .nav-edit-grip { height: 36px; width: 28px; }
+  .nav-edit-list.rest .nav-edit-row { padding-left: 28px; }
+}
