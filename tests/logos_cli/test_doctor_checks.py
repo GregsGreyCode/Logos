@@ -207,6 +207,32 @@ def test_sandbox_absent_and_stopped_are_skipped(world):
     assert "stopped" in results[0][2] and "not set up" in results[1][2]
 
 
+def test_test_agent_down_between_model_tests_is_skipped_not_failed(world):
+    """13 Dec: the testing ground takes `bench` down after a test and keeps its home volume; the doctor said FAIL."""
+    world.agent("bench", "role: test")
+    ctx = world.ctx(answers(volumes=("logos-home-alex", "logos-home-bench"), probe=_probe()))
+    results = dc.check_sandboxes(ctx)
+    assert statuses(results) == [dc.OK, dc.SKIP]
+    assert "up only during a model test" in results[1][2]
+    assert [n for n, _ in ctx.running()] == ["alex"]          # its secrets and fresh start are not checked either
+
+
+def test_test_agent_up_during_a_model_test_is_checked(world):
+    world.agent("bench", "role: test")
+    phases = "NAME PHASE\nalex 2026-11-30 Ready\nbench 2026-11-30 Provisioning\n"
+    results = dc.check_sandboxes(world.ctx(answers(phases=phases, volumes=("logos-home-alex", "logos-home-bench"))))
+    assert statuses(results) == [dc.OK, dc.FAIL] and "Provisioning" in results[1][2]
+
+
+def test_agent_without_a_sandbox_is_skipped_everywhere(world):
+    """`sandbox: false` (the evals' bench-peer): only a noticeboard token in a host volume, never a sandbox."""
+    world.agent("peer", "role: test\nsandbox: false\nnoticeboard: true")
+    ctx = world.ctx(answers(volumes=("logos-home-alex", "logos-home-peer"), probe=_probe()))
+    results = dc.check_sandboxes(ctx)
+    assert statuses(results) == [dc.OK, dc.SKIP] and "no sandbox by design" in results[1][2]
+    assert [n for n, _ in ctx.running()] == ["alex"]
+
+
 def test_openshell_down_fails(world):
     (r,) = dc.check_sandboxes(world.ctx(answers(phases=None)))
     assert r[0] == dc.FAIL and "gateway down" in r[2]

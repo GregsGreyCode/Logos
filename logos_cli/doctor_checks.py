@@ -271,21 +271,31 @@ class Context:
 
     def agents(self) -> List[Tuple[str, Any, str]]:
         """``(name, definition or the error loading it, state)``; state is ``absent`` (never set up on
-        this machine: no home volume), ``stopped`` (stopped on purpose) or ``running``."""
+        this machine: no home volume), ``no-sandbox`` (``sandbox: false``: a noticeboard identity only, such
+        as the evals' bench-peer), ``stopped`` (stopped on purpose), ``test-down`` (a test agent, ``role:
+        test``, whose sandbox is gone: the model testing ground brings it up for a test and takes it down
+        after, keeping its home volume) or ``running``."""
         def read():
             from gateway import agent_runtime
             stopped = agent_runtime.stopped_agents(self.env)
+            phases = self.phases()
             out = []
             for name in self.rt.defined():
                 try:
                     agent: Any = self.rt.load(name)
                 except Exception as exc:
                     agent = exc
+                spec = agent if isinstance(agent, Mapping) else {}
                 home, _ = agent_runtime.volumes(name)
-                if self.rt.runner.run(["docker", "volume", "inspect", home]).returncode != 0:
+                if spec.get("sandbox") is False:
+                    state = "no-sandbox"
+                elif self.rt.runner.run(["docker", "volume", "inspect", home]).returncode != 0:
                     state = "absent"
                 elif name in stopped:
                     state = "stopped"
+                elif (spec.get("role") == "test" and isinstance(phases, Mapping)
+                        and phases.get(name, agent_runtime.MISSING) == agent_runtime.MISSING):
+                    state = "test-down"
                 else:
                     state = "running"
                 out.append((name, agent, state))
@@ -381,6 +391,12 @@ def check_sandboxes(ctx: Context) -> List[Result]:
             continue
         if state == "stopped":
             out.append((SKIP, label, "stopped on purpose", ""))
+            continue
+        if state == "no-sandbox":
+            out.append((SKIP, label, "has no sandbox by design (sandbox: false; a noticeboard identity only)", ""))
+            continue
+        if state == "test-down":
+            out.append((SKIP, label, "test agent: up only during a model test (scripts/logos-testing-ground)", ""))
             continue
         phase = phases.get(name, "Missing")
         if phase != "Ready":
