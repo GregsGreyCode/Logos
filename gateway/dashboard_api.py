@@ -160,6 +160,8 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "alerts": ("who", "private"),
          # Home on a phone (28 Nov): the desktop's widgets in its order ("same"), or a list of its own ("own": widget_phone)
          "phone_layout": ("same", "own"),
+         # The Models dashboard's range (13 Dec): how far back its charts look
+         "models_range": ("1h", "24h", "7d", "30d"),
          # What's new after an update (1 Dec): Settings › Notifications › Show what's new after updates
          "whats_new": ("on", "off"),
          # How far the Calendar's List looks ahead (2 Dec): two weeks, four weeks or three months

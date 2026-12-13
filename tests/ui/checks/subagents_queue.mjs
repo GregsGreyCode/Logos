@@ -20,7 +20,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 900 
   const ctx = await browser.newContext(opts); const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await post({ reset: true }); await post({ set: queue });
-  await page.goto(`${BASE}/#/models`); await page.waitForSelector('.mdq-run');
+  await page.goto(`${BASE}/#/models/live`); await page.waitForSelector('.mdq-run');
   const mq = page.locator('.mdq-section');
   ok(/^Alex › sub-agent · thinking/.test(await mq.locator('.mdq-run .w-name').textContent()), `${label}: the running row says whose sub-agent it is`);
   ok((await mq.locator('.mdq-wait .w-name').allTextContents()).join('|') === 'Sam · a message|Alex › sub-agent', `${label}: in line it stands behind a person's message`);

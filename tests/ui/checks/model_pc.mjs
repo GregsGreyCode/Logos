@@ -20,7 +20,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  const open = async () => { await page.goto('about:blank'); await page.goto(`${BASE}/#/models`); await page.waitForSelector(SEC); await page.waitForTimeout(400); };
+  const open = async () => { await page.goto('about:blank'); await page.goto(`${BASE}/#/models/manage`); await page.waitForSelector(SEC); await page.waitForTimeout(400); };
   const text = () => page.locator(SEC).innerText();
 
   await reset(); await open();
@@ -36,8 +36,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.locator(`${SEC} .card-title .st-info`).click();
   ok(/Logos sends settings, never a command/.test(await text()), `${n}: the ⓘ opens what Logos can do on the PC`);
   await page.locator(`${SEC} .card-title .st-info`).click();
+  await page.goto('about:blank'); await page.goto(`${BASE}/#/models/live`); await page.waitForSelector('section[aria-label^="Local model on"]'); await page.waitForTimeout(400);   // (the model's card is on Live)
   const local = await page.locator('section[aria-label^="Local model on"]').innerText().catch(() => '');
-  ok(/settings under Model PC below/.test(local) && !/Changes to config\.yaml need llama-swap restarted/.test(local), `${n}: the local model card points here, not at config.yaml`);
+  await open();
+  ok(/settings under Model PC/.test(local) && !/Changes to config\.yaml need llama-swap restarted/.test(local), `${n}: the local model card points here, not at config.yaml`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.locator(SEC).screenshot({ path: `${OUT}/model-pc-${n}.png` });
   // 7 Dec (the owner: buttons "at different height", away from what they act on): each next to its part, one height.

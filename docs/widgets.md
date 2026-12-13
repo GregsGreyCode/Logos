@@ -195,37 +195,15 @@ order that the desktop never moves.
   free spot that still comes after the one before it. Heights you set are kept.
 - **Agents today**: each agent opens its chat (`#/chat/<agent>`), by tap, click or Enter; not while arranging.
 
-## The same board on the Models page (8 Dec)
+## The Models page (13 Dec: three pages; the board of 8 Dec is gone)
 
-The Models page's blocks (each local model, The model now, Replies this week, Who answers, Model PC, Testing ground,
-Local vs cloud, and the totals and charts when a paid provider is on) are arranged the same way, so each person sets
-the page up as they want it. The grid itself was taken out of `home.js` into `gateway/ui/board.js` (`freeGrid`: places,
-drag, resize corners, guides, Tidy up, Reset layout, the layout kept per person and re-tidied at another width); Home
-uses it with its own edit bars, sizes and phone list, exactly as before. `arrangeable` in the same file is a whole
-simple board built on it, for a screen whose blocks are only moved and resized (no Compact / Full, nothing added or
-taken off):
+The Models page is three pages, a segmented control in the title's strip: **Overview** (`#/models`, the charts:
+`gateway/ui/models-dash.js`), **Live** (`#/models/live`: each local model's card and The model now) and **Manage**
+(`#/models/manage`, whoever manages Logos only; anyone else who opens it gets Overview: Model PC, Pause the model, Testing
+ground, Who answers, Fixed prompt size, Local vs cloud, and the paid-spend blocks when a paid provider is on).
 
-- **Edit**, top right of the page (Done while arranging, with **Tidy up** and **Reset layout** on a wide screen).
-- **1100 px and up**: the 12-column grid. Drag a block by its handle (shown as the pointer comes over it), resize it by
-  its corner, or use the handle with the keyboard (arrows move, Alt+arrows resize). The others make room.
-- **Narrower** (a phone): a list; each block has its name with **↑** and **↓** while arranging.
-- Kept with the login: `models_grid` (places), `models_grid_width`, `models_order` (the list's order; it follows what
-  was arranged on the grid, reading down then across). The server accepts short plain block names, not a fixed list:
-  a local model's block is named by its address (`server-192-0-2-10-8080`).
-- **Fitted to what a block shows** (8 Dec, `fitPx`; `BLOCK_FIT` in `gateway/ui/models.js`): with nothing arranged, and
-  after **Tidy up**, each block has the width that suits it, in quarters of the board, and its own height, so short
-  blocks sit side by side instead of each taking the whole width.
-- **On a block's edit bar**: **−** and **+** (a quarter narrower or wider), **Fit** (its own height again), **Fold**
-  (one line: its name and what it says now; the line opens it again, **Fold all** does every block) and **Hide** (✕, off
-  the page). As on Home, a block is on the page only once it was added: the page starts with the status words and one
-  line ("Choose blocks", "Add all"), and while arranging a tray lists what can be added ("Add: + name"). Kept with the
-  login: `models_folded`, `models_shown`. While arranging, the whole block picks up, not only its handle.
-- **Edit itself** is in the title's strip at its right, as on Home; on a phone it is a pencil in the top bar beside
-  the title (no row of its own).
-- Shorter blocks on the Models page: Pause the model is a block of its own (`pause`), Loaded with is one line until
-  opened (remembered on the device), the queue's rule is behind its ⓘ with three rows of Lately until more is asked
-  for, and the testing ground shows the last night with earlier ones behind a line.
-  Checked by `tests/ui/checks/models_tidy_fold.mjs`. No block can be made narrower than its content needs (`BLOCK_MIN` in `gateway/ui/models.js`, checked by
-  `tests/ui/checks/models_arrange.mjs`).
-- The page redraws every minute: each block keeps its container, so its place, a drag under way and the queue card's
-  own refresh are not disturbed (no redraw happens while a block is being dragged or resized).
+Live and Manage are a plain grid (`foldBoard` in `gateway/ui/models.js`): nothing is dragged, resized, added or taken off.
+Each block folds to one line (its name and what it says now; the small button in its corner, or the line, opens it
+again), kept with the login as `models_folded`. On Overview the three rows of panels fold the same way (`dash-replies`,
+`dash-gpu`, `dash-use`), and the range (1h, 24h, 7d, 30d) is kept as `models_range`. Checked by
+`tests/ui/checks/models_dash.mjs`. `arrangeable` in `board.js` is still there for other screens.

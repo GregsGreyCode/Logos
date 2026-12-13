@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-look="glass" data-mode="dark">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Charts harness</title>
+<link rel="stylesheet" href="/ui/vendor/fonts/fonts.css">
+<link rel="stylesheet" href="/ui/app.css">
+<link rel="stylesheet" href="/ui/setting.css">
+<link rel="stylesheet" href="/ui/charts.css">
+<link rel="stylesheet" href="/ui/looks/glass.css"><link rel="stylesheet" href="/ui/looks/hud.css"><link rel="stylesheet" href="/ui/looks/warm.css">
+<link rel="stylesheet" href="/ui/looks/paper.css"><link rel="stylesheet" href="/ui/looks/amber.css"><link rel="stylesheet" href="/ui/looks/blueprint.css">
+<link rel="stylesheet" href="/ui/looks/broadsheet.css"><link rel="stylesheet" href="/ui/looks/clay.css"><link rel="stylesheet" href="/ui/looks/pop.css"><link rel="stylesheet" href="/ui/looks/contrast.css">
+<style>
+body { height: auto; padding: 16px 20px 40px; }
+.hgrid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; margin-top: 12px; }
+.hp { grid-column: span 6; min-width: 0; padding: 12px; background: var(--card-bg, var(--surface)); border: var(--card-border, 1px solid var(--line)); border-radius: var(--r-small); }
+.hp.full { grid-column: span 12; } .hp.c4 { grid-column: span 4; }
+.hh { display: flex; align-items: center; justify-content: space-between; min-height: 28px; gap: 8px; }
+.hh h3 { margin: 0; font: 600 13px var(--font-body); } .hh .acts { display: flex; gap: 8px; align-items: center; }
+.hs { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--text-3); min-height: 16px; }
+.hrow { display: flex; gap: 12px; align-items: center; }
+@media (max-width: 700px) { body { padding: 12px; } .hp, .hp.c4 { grid-column: span 12; } }
+</style></head>
+<body>
+<div id="app"></div>
+<script>
+{ const q = new URLSearchParams(location.search), r = document.documentElement;
+  if (q.get('look')) r.dataset.look = q.get('look'); if (q.get('theme')) { r.dataset.theme = q.get('theme'); r.dataset.mode = q.get('theme'); } }
+</script>
+<script type="module">
+import { timeSync, timeChart, bandStrip, sparkline, statTile, statStrip, heatmap, rankedBars, tableView } from '/ui/charts.js';
+import { tip } from '/ui/setting.js';
+// Fixed fake data: 24 h in 5 min steps ending at a fixed time, a quiet night off, a game, a test night.
+const STEP = 300, N = 288, END = 1796000000 - (1796000000 % 300), START = END - N * STEP;
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const T = (i) => START + i * STEP;
+const off = (i) => i >= 150 && i < 205, game = (i) => i >= 130 && i < 138, testn = (i) => i >= 224 && i < 272;
+const mk = (f) => Array.from({ length: N }, (_, i) => f(i));
+const gap = (f) => mk((i) => (off(i) ? null : f(i)));
+const busy = gap((i) => Math.min(80, 8 + rnd() * 40 + (i % 96 > 80 ? 20 : 0)));
+const kinds = ['person', 'speaker', 'scheduled', 'sub'];
+const req = kinds.map((k, j) => mk((i) => (off(i) ? null : Math.round(rnd() * (3 - j * 0.6) * (i % 96 > 60 ? 2 : 1)))));
+const failed = mk((i) => (i === 100 || i === 101 ? 1 : null));
+const p50 = gap(() => 2 + rnd() * 2), p95 = gap((i) => (i === 40 ? 38 : 7 + rnd() * 6));
+const speed = gap(() => 58 + rnd() * 8);
+const fresh = mk(() => 1200 + rnd() * 900), cached = mk(() => 2800 + rnd() * 1500);
+const mem = gap((i) => (i < 20 ? 0 : 14.8 + (rnd() - 0.5) * 0.1));
+const sync = timeSync({ start: START, end: END, step: STEP });
+const bands = [[T(130), T(138), 'game'], [T(150), T(205), 'off'], [T(224), T(272), 'test']];
+const events = [{ t: T(205) + 60, k: 'load', label: 'Example model' }, { t: T(60), k: 'deploy', label: 'abc1234' }];
+const app = document.getElementById('app');
+const panel = (cls, title, chart, sub) => {
+  const t = tip(title, 'About this chart');
+  const acts = document.createElement('div'); acts.className = 'acts'; acts.append(t.btn); if (chart.tableData) acts.append(tableView(chart));
+  const hh = document.createElement('div'); hh.className = 'hh'; const h3 = document.createElement('h3'); h3.textContent = title; hh.append(h3, acts);
+  const p = document.createElement('section'); p.className = `hp ${cls}`; p.dataset.panel = title; p.append(hh);
+  if (sub) { const s = document.createElement('div'); s.className = 'hs'; s.textContent = sub; p.append(s); }
+  p.append(t.more, chart.node); return p;
+};
+const strip = statStrip([
+  statTile({ label: 'State', status: { kind: 'ready', text: 'Ready' }, sub: 'up 3 h 12 min' }),
+  statTile({ label: 'Available', value: '86', unit: '%', delta: { now: 86, prev: 90, abs: true, goodUp: true, unit: ' pts', suffix: 'vs prev. 24 h' }, spark: mk((i) => (off(i) ? 0 : 1)).filter((_, i) => i % 12 === 0) }),
+  statTile({ label: 'Requests', value: '152', delta: { now: 152, prev: 136, goodUp: null, suffix: 'vs prev. 24 h' }, spark: req[0].filter((v) => v != null) }),
+  statTile({ label: 'First word', value: '2.8', unit: 's', delta: 'p95 38 s', spark: p50.filter((_, i) => i % 12 === 0 && !off(i)) }),
+  statTile({ label: 'Write speed', value: '63', unit: 'tok/s', delta: { now: 63, prev: 63, suffix: 'vs prev. 24 h' }, spark: speed.filter((_, i) => i % 12 === 0) }),
+  statTile({ label: 'Prompt cache', value: '75', unit: '%', delta: { now: 75, prev: 72, abs: true, goodUp: true, unit: ' pts', suffix: 'vs prev. 24 h' }, spark: [70, 72, 75, 74, 76] }),
+  statTile({ label: 'Failed', value: '2', tone: 'bad', delta: { now: 2, prev: 5, goodUp: false, suffix: 'vs prev. 24 h' }, spark: [0, 1, 0, 2, 0] }),
+  statTile({ label: 'GPU memory', value: '14.8', unit: '/ 16 GB', delta: '92% in use', meter: 0.925 }),
+]);
+app.append(strip);
+const band = bandStrip(sync, bands, events, { label: 'Availability' });
+const bp = panel('full', 'Availability', band); bp.style.marginTop = '12px'; app.append(bp);
+const grid = document.createElement('div'); grid.className = 'hgrid'; app.append(grid);
+const cReq = timeChart(sync, { label: 'Requests by kind', kind: 'columns', fmt: (v) => String(Math.round(v)), series: [
+  ...kinds.map((k, j) => ({ key: k, name: ['Person', 'Speaker', 'Scheduled', 'Sub-agent'][j], cls: `cat-${j + 1}`, values: req[j] })),
+  { key: 'failed', name: 'Failed', cls: 'bad', as: 'dot', values: failed }] });
+const cWait = timeChart(sync, { label: 'Wait for first word', kind: 'line', fmt: (v) => `${fmtS(v)} s`, series: [
+  { key: 'p50', name: 'p50', cls: 'muted', values: p50 }, { key: 'p95', name: 'p95', cls: 'accent', values: p95 }] });
+const fmtS = (v) => (v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
+const cSpeed = timeChart(sync, { label: 'Write speed', kind: 'line', fmt: (v) => `${Math.round(v)} tok/s`, series: [{ key: 'tps', name: 'Median', cls: 'cat-1', values: speed }], refLines: [{ value: 62, label: '7-day median 62' }] });
+const cPrompt = timeChart(sync, { label: 'Prompt tokens', kind: 'stack', fmt: (v) => `${Math.round(v / 1000 * 10) / 10}K`, series: [
+  { key: 'fresh', name: 'New', cls: 'cat-1', values: fresh }, { key: 'cached', name: 'Cached', cls: 'cat-3', values: cached }] });
+const cBusy = timeChart(sync, { label: 'Model busy', kind: 'area', fmt: (v) => `${Math.round(v)}%`, yMax: 100, series: [{ key: 'busy', name: 'Busy', cls: 'cat-1', values: busy }] });
+const cMem = timeChart(sync, { label: 'GPU memory', kind: 'area', fmt: (v) => `${Math.round(v * 10) / 10} GB`, ceil: { value: 16, label: '16 GB limit' }, series: [{ key: 'mem', name: 'Used', cls: 'cat-3', values: mem }] });
+for (const [c, cls] of [[cReq, ''], [cWait, ''], [cSpeed, ''], [cPrompt, ''], [cBusy, ''], [cMem, '']]) grid.append(panel(cls, c.node.dataset.label, c));
+const heat = heatmap({ label: 'Busy hours', days: ['Mon 7', 'Tue 8', 'Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'Sun 13'], data: Array.from({ length: 7 * 24 }, (_, k) => [Math.floor(k / 24), k % 24, (k % 24 > 7 && k % 24 < 22) ? Math.round(rnd() * 20) : 0, 3]) });
+grid.append(panel('', 'Busy hours', heat));
+const who = rankedBars({ label: 'Who used it', rows: [{ name: 'Finn', value: 64 }, { name: 'Mira', value: 41 }, { name: '<img src=x onerror="window.__xss=1">Household', value: 33 }, { name: 'Other agents', value: 14 }] });
+grid.append(panel('', 'Who used it', who));
+const mini = document.createElement('div'); mini.className = 'hrow'; mini.id = 'sparks'; mini.append(sparkline([1, 3, 2, 5, 4, 6]), sparkline([2, null, null, 3, 1]), sparkline([]));
+app.append(mini);
+window.__charts = { sync, band, cReq, cWait, cSpeed, cPrompt, cBusy, cMem, heat, who, T, N, STEP };
+window.__ready = true;
+</script></body></html>

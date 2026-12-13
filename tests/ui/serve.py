@@ -586,6 +586,94 @@ FAKE['/api/v2/models/local-cost'] = json.loads(r'''{"as_of":"2026-11-28T12:00:00
 # Settings › House speaker: the real list of voices (gateway/tts.py is stdlib only), and a silent three-second sample.
 import importlib.util, io, wave
 _spec = importlib.util.spec_from_file_location('tts', os.path.join(REPO, 'gateway/tts.py')); TTS = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(TTS)
+# 13 Dec: /api/v2/models/series (gateway/model_series.py), the Models dashboard's time series: a household's day made the same
+# way every time, then run through the real builder. Busy 07-09 and 18-22, a game yesterday afternoon, the model off from
+# 20:30 yesterday to 01:03, a load right after, a test night 02:00-06:00 and a deploy at 06:40. "Now" is 10:15 today.
+# ?range=1h|24h|7d|30d, &as=user for a person who is not an admin (sees only Gary's agent by name, no cost, deploys or tests).
+def _series_source():
+    import random, datetime as dt
+    rnd = random.Random(1213)
+    today = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    def at(days_ago, h, m=0): return (today - dt.timedelta(days=days_ago)).replace(hour=h, minute=m).timestamp()
+    now, begin = at(0, 10, 15), at(31, 0)
+    out_of = [(at(1, 15), at(1, 16, 30), 'game'), (at(4, 19), at(4, 20), 'game'), (at(1, 20, 30), at(0, 1, 3), 'off'), (at(0, 1, 3), at(0, 1, 4), 'loading')]
+    out_of.sort()
+    spans, t = [], begin
+    for t0, t1, why in out_of:
+        if t0 > t: spans.append([t, t0, 'ready'])
+        spans.append([t0, t1, why]); t = t1
+    spans.append([t, now, 'ready'])
+    def down(x): return any(a <= x < b and why in ('off', 'game') for a, b, why in out_of)
+    night = (at(0, 2), at(0, 6))
+    weight = {7: 6, 8: 8, 9: 5, 12: 3, 13: 2, 14: 1, 15: 1, 16: 2, 17: 3, 18: 7, 19: 9, 20: 9, 21: 7, 22: 4, 3: 1}
+    rows, tok = [], {}
+    for d in range(31, -1, -1):
+        for h in range(24):
+            t0 = at(d, h)
+            if t0 >= now: break
+            rate = weight.get(h, 1 if 6 <= h <= 23 else 0) * (1.0 if d < 8 else 0.7)
+            for _ in range(int(rate + rnd.random())):
+                t = t0 + rnd.uniform(0, 3600)
+                if t >= now or down(t) or night[0] <= t < night[1]: continue
+                w = rnd.choices(['person', 'speaker', 'scheduled', 'sub'], [55, 15, 25, 5])[0]
+                a = {'person': rnd.choice(['gary', 'gary', 'bela', 'household']), 'speaker': 'household', 'scheduled': rnd.choice(['gary', 'bela', 'household']), 'sub': 'gary'}[w]
+                r = {'t': round(t, 1), 'w': w, 'a': a}
+                roll = rnd.random()
+                if roll < 0.03: r['st'] = rnd.choice(['dropped', 'model_busy', 'error'])
+                else:
+                    c = int(rnd.uniform(40, 700)); f = round(1.0 + rnd.expovariate(1 / 1.6), 1)
+                    p = rnd.randint(9000, 60000) if a != 'gary' or rnd.random() < 0.8 else rnd.randint(95000, 112000)
+                    r.update(f=f, q=round(rnd.expovariate(1 / (rate * 0.8)) if rate > 6 and rnd.random() < 0.5 else 0, 1),
+                             s=round(f + c / rnd.uniform(14, 22), 1), c=c, p=p)
+                    if rnd.random() < 0.4: r['k'] = 1
+                    if roll > 0.99: r['x'] = 1
+                    if d < 8 and rnd.random() < 0.5:
+                        r['tb'] = rnd.sample(['terminal', 'read_file', 'web_search', 'mcp__logos_calendar__list_events', 'mcp__logos_house__turn_on'], 2)
+                        if rnd.random() < 0.1: r['tf'] = r['tb'][:1]
+                    slot = int(t // 300) * 300
+                    cell = tok.setdefault(slot, [0, 0, 0]); cell[0] += int(p * 0.25); cell[1] += int(p * 0.75); cell[2] += c
+                rows.append(r)
+    rows.sort(key=lambda r: r['t'])
+    gpu, gpu_h, hours = [], {}, {}
+    for slot in range(int(begin // 300) * 300, int(now // 300) * 300, 300):
+        busy = min(1.0, weight.get(dt.datetime.fromtimestamp(slot).hour, 1) / 9)
+        if down(slot): pt = [slot, 1.2, 16.0, 41, 22, 0, 20]
+        else: pt = [slot, round(14.3 + 0.5 * busy + 0.02 * rnd.random(), 2), 16.0, int(56 + 10 * busy), int(90 + 150 * busy), int(15 + 60 * busy), 20]
+        hours.setdefault(slot // 3600 * 3600, []).append(pt)
+        if slot >= now - 8 * 86400: gpu.append(pt)
+    for hr, pts in sorted(hours.items()):
+        if hr < now - 8 * 86400:
+            n = len(pts); gpu_h[hr] = [hr, round(sum(p[1] for p in pts) / n, 2), max(p[1] for p in pts), max(p[3] for p in pts), round(sum(p[4] for p in pts) / n), round(sum(p[5] for p in pts) / n), n * 20]
+    gpu_m = [[m, pt[1], 16.0, pt[3], pt[4], pt[5], 4] for m in range(int((now - 3 * 3600) // 60) * 60, int(now // 60) * 60, 60)
+             for pt in [next(p for p in reversed(gpu) if p[0] <= m)]]
+    tok_5, tok_h = [], {}
+    for slot, v in sorted(tok.items()):
+        if slot >= now - 8 * 86400: tok_5.append([slot, *v])
+        else:
+            cell = tok_h.setdefault(slot // 3600 * 3600, [slot // 3600 * 3600, 0, 0, 0])
+            for i in (0, 1, 2): cell[i + 1] += v[i]
+    data = {'rows': rows, 'off': {}, 'seen': {}, 'spans': spans, 'gpu': gpu, 'gpu_h': sorted(gpu_h.values()), 'gpu_m': gpu_m, 'tok': tok_5,
+            'tok_h': sorted(tok_h.values()), 'loads': [{'t': int(at(0, 1, 3)), 'm': 'model-a', 's': 58}, {'t': int(at(3, 3, 10)), 'm': 'model-a', 's': 61}]}
+    deploys = [{'state': 'done', 'finished': dt.datetime.utcfromtimestamp(at(0, 6, 40)).strftime('%Y-%m-%dT%H:%M:%SZ'), 'after': 'abc1234'}]
+    tests = [{'started_at': night[0], 'ended': dt.datetime.fromtimestamp(night[1]).isoformat(timespec='minutes'), 'outcome': 'ran',
+              'verdict': {'summary': 'Model B no faster than model A'}}]
+    return data, now, deploys, tests
+_SERIES_SRC = []
+def series_fake(query):
+    from gateway import model_series
+    if not _SERIES_SRC: _SERIES_SRC.append(_series_source())
+    data, now, deploys, tests = _SERIES_SRC[0]
+    q = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+    rng, admin = q.get('range', '24h'), q.get('as') != 'user'
+    cost = None
+    if admin:
+        lc = FAKE['/api/v2/models/local-cost']
+        cost = (lambda dates: lc['today'] if len(dates) <= 1 else lc['this_month'], 'GBP', lambda ts: '2026-12-01')
+    return model_series.build(data, rng if rng in model_series.RANGES else '24h', now, only=None if admin else {'gary'},
+                              windows={'gary': 118784, 'household': 118784, 'bela': 118784}, admin=admin, cost=cost,
+                              deploys=deploys if admin else (), tests=tests if admin else ())
+FAKE['/api/v2/models/series'] = series_fake('range=24h')
+
 FAKE['/api/v2/speaker'] = {'on': True, 'problem': '', 'voices': [{'id': i, 'name': n, 'accent': a, 'who': w, 'lang': TTS.language(i)} for i, (n, a, w) in TTS.VOICES.items()],
   'agents': [{'name': 'household', 'display_name': 'Household agent', 'shared': True, 'speaks': True, 'voice': TTS.DEFAULT_VOICE, 'default': TTS.DEFAULT_VOICE,
               'voice_fr': 'fr_FR-tom-medium', 'default_fr': 'fr_FR-tom-medium', 'set_by': None},
@@ -1655,6 +1743,10 @@ class H(http.server.BaseHTTPRequestHandler):
         _fresh()
         FAKE['/api/v2/home']['today'] = _home_today()
         p = self.path.split('?')[0]
+        if p == '/__charts':          # 13 Dec: the chart module's own harness page (checks/charts.mjs); ?look=&theme=
+            return self.send(200, open(os.path.join(HERE, 'charts_harness.html'), 'rb').read(), 'text/html')
+        if p == '/api/v2/models/series':
+            return self.send(200, json.dumps(series_fake(self.path.partition('?')[2])).encode(), 'application/json')
         if p == '/api/v2/models/pc':
             code, out = model_pc_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/models/pc/find':

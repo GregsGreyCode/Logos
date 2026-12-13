@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
-const URL = `http://127.0.0.1:${process.env.PORT || 8779}/#/models`;
+const URL = `http://127.0.0.1:${process.env.PORT || 8779}/#/models/manage`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 
 const AGENT = (name, display, prompt, completion) => ({ name, display_name: display, test: false, fallbacks: [], month_usd: 0, limit_usd: 0,

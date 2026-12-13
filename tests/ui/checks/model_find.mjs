@@ -20,7 +20,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   for (const known of [true, false]) {
     const tag = `${n}${known ? '' : ', hardware not known'}`;
     await reset(known ? {} : { hardware: null });
-    await page.goto('about:blank'); await page.goto(`${BASE}/#/models`);
+    await page.goto('about:blank'); await page.goto(`${BASE}/#/models/manage`);
     await page.getByRole('button', { name: 'Download a model' }).first().click();
     const sheet = page.locator('.pc-sheet.pc-pick'); await sheet.waitFor();
     await sheet.locator('.pc-ways [role=tab]', { hasText: 'Search' }).click();

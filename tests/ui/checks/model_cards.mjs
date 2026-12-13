@@ -21,7 +21,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  const open = async () => { await page.goto('about:blank'); await page.goto(`${BASE}/#/models`); await page.waitForSelector(SEC); await page.waitForTimeout(400); };
+  const open = async () => { await page.goto('about:blank'); await page.goto(`${BASE}/#/models/manage`); await page.waitForSelector(SEC); await page.waitForTimeout(400); };
   // A card as { name, labels: [...], facts: { label: value } }, whitespace folded.
   const read = (card) => card.evaluate((el) => {
     const t = (x) => (x ? x.textContent.replace(/\s+/g, ' ').trim() : '');

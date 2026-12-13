@@ -141,6 +141,7 @@ class Ledger:
         self.lock = threading.RLock()
         self.data = self._load()
         self.prev: Optional[dict] = None             # the last reading (memory only: a restart is a gap)
+        self.last_delta: Optional[dict] = None       # the counters' increase at the last look (for model_stats)
         self.dirty = False
         self.saved_at = -math.inf
 
@@ -250,8 +251,10 @@ class Ledger:
     # ── the model PC's looks ──
 
     def sample(self, cur: Mapping[str, Any]) -> None:
-        """One :func:`reading`: integrate power and counters since the previous one."""
+        """One :func:`reading`: integrate power and counters since the previous one. The counters' increase is left in
+        ``last_delta`` (None when there was none) for the Models page's week."""
         with self.lock:
+            self.last_delta = None
             if self.prev is not None and float(cur["at"]) == float(self.prev["at"]):
                 return                                       # the same look again (it is cached 15 s)
             prev, self.prev = self.prev, dict(cur)
@@ -269,10 +272,9 @@ class Ledger:
             moved = False
             a, b = prev.get("counters"), cur.get("counters")
             if a and b and dt <= 3600:
-                delta = {}
-                for k in b:
-                    d = b[k] - a.get(k, 0)
-                    delta[k] = b[k] if d < 0 else d          # llama-server restarted: counted from 0 again
+                from gateway.model_stats import counter_delta
+                delta = counter_delta(a, b)                  # a restarted llama-server is counted from 0 again
+                self.last_delta = delta
                 day["cache"]["processed"] += int(delta["prompt_tokens_total"])
                 day["cache"]["cached"] += int(delta["prompt_tokens_cached_total"])
                 moved = any(v > 0 for v in delta.values())
@@ -446,7 +448,7 @@ def step(ledger: Ledger, runtime: Any, app: Any = None) -> None:
         logger.debug("local cost: guard log not read: %s", exc)
     try:
         from gateway import model_stats
-        model_stats.take(app, lines, snaps, guard_off)
+        model_stats.take(app, lines, snaps, guard_off, getattr(ledger, "last_delta", None) if snaps else None)
     except Exception as exc:                       # never the ledger's problem
         logger.debug("model stats: not taken: %s", exc)
     ledger.maybe_save()

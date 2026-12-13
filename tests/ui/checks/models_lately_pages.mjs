@@ -11,7 +11,7 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 const now = Date.now() / 1000;
 const recent = Array.from({ length: 23 }, (_, i) => ({ agent: 'gary', name: "Gary's agent", kind: 'message', seconds: 5 + i, ended: now - 60 * (i + 1), first_s: 1, waited_s: 0 }));
 await page.route('**/api/v2/models/queue', (r) => r.fulfill({ json: { known: true, off: false, running: [], waiting: [], parked: [], parked_n: 0, recent, slots: 1 } }));
-await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/models`); await page.waitForSelector('.mdq-recent .mdq-done');
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/models/live`); await page.waitForSelector('.mdq-recent .mdq-done');
 const rows = () => page.locator('.mdq-recent .mdq-done').count();
 ok(await rows() === 3 && await page.locator('.mdq-pages .pager').isHidden() && /Show 20 more/.test(await page.locator('.mdq-more').textContent()), 'Lately: three rows, "Show 20 more", no pages yet');
 await page.locator('.mdq-more').click();
@@ -20,7 +20,8 @@ await page.locator('.mdq-pages .pager button[aria-label="Older"]').click(); awai
 ok(await rows() === 3 && /21–23 of 23/.test(await page.locator('.mdq-pages .pager').textContent()) && await page.locator('.mdq-pages .pager button[aria-label="Older"]').isDisabled(), 'Older twice: the last three, Older off');
 await page.locator('.mdq-more').click();
 ok(await rows() === 3 && await page.locator('.mdq-pages .pager').isHidden(), 'Show fewer: three again');
-const sec = page.locator('section[aria-label="Local vs cloud"]');
+await page.goto('about:blank'); await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/models/manage`);   // (Local vs cloud is on Manage)
+const sec = page.locator('section[aria-label="Local vs cloud"]'); await sec.waitFor();
 await sec.scrollIntoViewIfNeeded(); await sec.hover(); await page.waitForTimeout(400);
 const hit = await sec.evaluate((s) => { const f = s.closest('.arr-block').querySelector(':scope > .arr-quick-fold').getBoundingClientRect();
   return [...s.querySelectorAll('.cost-periods button')].some((b) => { const r = b.getBoundingClientRect(); return !(r.right <= f.left || r.left >= f.right || r.bottom <= f.top || r.top >= f.bottom); }); });
@@ -29,7 +30,7 @@ ok(!hit, 'Local vs cloud: the fold button does not touch the period buttons');
 { const phone = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   phone.on('pageerror', (e) => errs.push(e.message));
   await phone.route('**/api/v2/models/queue', (r) => r.fulfill({ json: { known: true, off: false, running: [], waiting: [], parked: [], parked_n: 0, recent: recent.slice(0, 12), slots: 1 } }));
-  await phone.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/models`); await phone.waitForSelector('.mdq-recent .mdq-done');
+  await phone.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/models/live`); await phone.waitForSelector('.mdq-recent .mdq-done');
   await phone.locator('.mdq-more').tap();
   const pg = phone.locator('.mdq-pages .pager');
   await pg.waitFor();

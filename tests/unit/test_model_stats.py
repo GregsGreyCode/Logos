@@ -112,7 +112,11 @@ def test_what_is_older_than_the_week_is_forgotten_and_nothing_kept_is_text(tmp_p
     assert stats.summary()["requests"] == 1
     now[0] += 9 * 86400
     stats.save(force=True)
-    assert stats.summary()["requests"] == 0 and json.loads((tmp_path / "model-stats.json").read_text())["rows"] == []
+    assert stats.summary()["requests"] == 0          # the week no longer shows it; the 31-day rows keep it, without its tools
+    assert json.loads((tmp_path / "model-stats.json").read_text())["rows"] == [{"t": T0 - 10, "w": "person", "a": "gary", "s": 5.0}]
+    now[0] += 23 * 86400
+    stats.save(force=True)
+    assert json.loads((tmp_path / "model-stats.json").read_text())["rows"] == []
     assert set(json.loads(json.dumps({"t": 1, "w": "person", "a": "gary", "s": 5.0, "tb": ["terminal"]}))) <= {"t", "w", "a", "s", "q", "f", "p", "c", "st", "k", "x", "tb", "tf"}
 
 
@@ -234,3 +238,135 @@ def test_the_need_uses_the_largest_floor_and_names_only_visible_agents(stats):
     assert [a["agent"] for a in s["agents"]] == ["gary"] and "agent" not in s["need"] and s["need"]["fixed"] == n["fixed"]
     # Gary's own mark is judged on the largest prompt any kind of his runs with
     assert s["agents"][0]["mark"] == "ok" and s["agents"][0]["room"] == 95027 - s["agents"][0]["fixed"]
+
+
+# ── retention for the dashboard (13 Dec) ──
+
+def _up(state="ready", used=14, temp=60, watts=200, util=50):
+    return {"up": True, "kind": "llama-swap", "models": [{"model": "model-a", "state": state}],
+            "gpus": [{"memory_used_bytes": used * 2 ** 30, "memory_total_bytes": 16 * 2 ** 30,
+                      "temperature_celsius": temp, "power_watts": watts, "util_percent": util}]}
+
+
+_DOWN = {"up": False, "kind": "", "models": [], "gpus": []}
+
+
+def test_rows_are_kept_31_days_and_the_old_ones_lose_their_prompt_fields(tmp_path):
+    now = [T0]
+    stats = ms.Stats(tmp_path / "s.json", clock=lambda: now[0])
+    stats.feed([line(T0 - 20 * 86400, who="person", agent="gary", seconds=5, tools_back=["terminal"], prompt_tokens=100)])
+    stats.feed([line(T0 - 40 * 86400 + 1, who="person", agent="gary", seconds=5)])
+    stats.data["rows"][0].update({"fx": 5, "tk": 6, "tf": ["x"]})
+    stats.data["rows"].append({"t": T0 - 2 * 86400, "w": "person", "s": 1.0, "tb": ["t"], "fx": 1, "tk": 2})
+    now[0] += 86400
+    stats.save(force=True)
+    rows = json.loads((tmp_path / "s.json").read_text())["rows"]
+    assert len(rows) == 2                                    # the 41-day-old one went
+    old, new = rows
+    assert old["s"] == 5.0 and old["p"] == 100 and not {"tb", "tf", "fx", "tk"} & set(old)
+    assert new["tb"] == ["t"] and new["fx"] == 1
+
+
+def test_spans_open_close_and_merge(tmp_path):
+    now = [T0]
+    stats = ms.Stats(tmp_path / "s.json", clock=lambda: now[0])
+    def look(snap, off=None, game=False, step=15):
+        now[0] += step
+        stats.sample([snap], off, game, now[0])
+    look(_up()); look(_up()); look(_up("starting"), False); look(_up(), False)
+    look(_DOWN, True, True); look(_DOWN, True, True); look(_DOWN, True, False)
+    spans = stats.data["spans"]
+    assert [s[2] for s in spans] == ["ready", "loading", "ready", "game", "off"]
+    assert spans[0][1] == spans[1][0] and spans[3][0] < spans[3][1] == spans[4][0]       # closed at the change
+    look(_up(), False, step=30)                              # ready again after the off span
+    look(_up("starting"), False); look(_up(), False)
+    n = len(stats.data["spans"])
+    look(_up("starting"), False, step=60); look(_up(), False)    # loading, then ready again: new spans
+    assert len(stats.data["spans"]) == n + 2
+    gap = len(stats.data["spans"])
+    look(_up(), False, step=600)                             # a long gap: a new span, not an extension
+    assert len(stats.data["spans"]) == gap + 1
+    one = ms.Stats(tmp_path / "t.json", clock=lambda: now[0])
+    one.sample([_up()], None, False, T0); one.sample([_up()], None, False, T0 + 80); one.sample([_up()], None, False, T0 + 160)
+    assert len(one.data["spans"]) == 1 and one.data["spans"][0][1] - one.data["spans"][0][0] == 160
+
+
+def test_gpu_five_minute_points_fold_into_hours_after_eight_days(tmp_path):
+    now = [T0]
+    stats = ms.Stats(tmp_path / "s.json", clock=lambda: now[0])
+    base = (T0 // 3600) * 3600
+    for i, (used, temp, w, ut) in enumerate([(10, 50, 100, 20), (14, 70, 300, 60)]):
+        now[0] = base + i * 300 + 5
+        stats.sample([_up(used=used, temp=temp, watts=w, util=ut)], None, False, now[0])
+    assert len(stats.data["gpu"]) == 2 and stats.data["gpu_h"] == []
+    now[0] = base + 8 * 86400 + 3 * 3600
+    stats.save(force=True)
+    d = json.loads((tmp_path / "s.json").read_text())
+    assert d["gpu"] == [] and d["gpu_m"] == []
+    assert d["gpu_h"] == [[base, 12.0, 14.0, 70.0, 200.0, 40.0, 2]]
+    now[0] = base + 32 * 86400
+    stats.save(force=True)
+    assert json.loads((tmp_path / "s.json").read_text())["gpu_h"] == []
+
+
+def test_one_minute_gpu_points_for_three_hours(tmp_path):
+    now = [T0]
+    stats = ms.Stats(tmp_path / "s.json", clock=lambda: now[0])
+    for i in range(8):
+        now[0] = T0 + i * 15
+        stats.sample([_up(used=10 + i)], None, False, now[0])
+    assert 2 <= len(stats.data["gpu_m"]) <= 3
+    now[0] = T0 + 4 * 3600
+    stats.save(force=True)
+    assert stats.data["gpu_m"] == []
+
+
+def test_token_counters_per_slot_restarts_and_folding(tmp_path):
+    now = [T0]
+    stats = ms.Stats(tmp_path / "s.json", clock=lambda: now[0])
+    c = lambda r, ca, g: {"prompt_tokens_total": r, "prompt_tokens_cached_total": ca, "tokens_predicted_total": g}
+    assert ms.counter_delta(c(100, 40, 10), c(150, 60, 30)) == c(50, 20, 20)
+    assert ms.counter_delta(c(100, 40, 10), c(20, 5, 3)) == c(20, 5, 3)         # restarted: from 0 again
+    slot = (T0 // 300) * 300
+    stats.add_tokens(c(50, 20, 20), slot + 1)
+    stats.add_tokens(c(10, 0, 5), slot + 100)
+    stats.add_tokens(c(0, 0, 0), slot + 200)
+    stats.add_tokens(c(1, 1, 1), slot + 301)
+    assert stats.data["tok"] == [[slot, 60, 20, 25], [slot + 300, 1, 1, 1]]
+    now[0] = slot + 8 * 86400 + 600
+    stats.save(force=True)
+    d = json.loads((tmp_path / "s.json").read_text())
+    assert d["tok"] == [] and d["tok_h"] == [[(slot // 3600) * 3600, 61, 21, 26]]
+
+
+def test_a_file_from_before_these_keys_still_loads(tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"since": T0, "last": [0, 0], "rows": [{"t": T0, "w": "person", "s": 2.0}], "off": {}, "seen": {},
+                             "loads": [], "gpu": [[T0, 1, 16, 50, 100, 10, 1]], "floors": {}}))
+    stats = ms.Stats(f, clock=lambda: T0)
+    for k in ("gpu_h", "gpu_m", "spans", "tok", "tok_h"):
+        assert stats.data[k] == []
+    assert stats.summary()["requests"] == 1
+    stats.save(force=True)
+
+
+def test_40k_rows_save_quickly_and_under_the_size_guard(tmp_path, caplog):
+    stats = ms.Stats(tmp_path / "s.json", clock=lambda: T0)
+    stats.data["rows"] = [{"t": T0 - i * 60, "w": "person", "a": "gary", "q": 0.5, "s": 12.3, "f": 1.2, "p": 5000, "c": 200}
+                          for i in range(ms.ROWS_MAX)]
+    t = time.time()
+    stats.save(force=True)
+    assert time.time() - t < 5
+    size = (tmp_path / "s.json").stat().st_size
+    assert size < ms.MAX_BYTES
+
+
+def test_a_file_over_4_mb_keeps_15_days_of_rows(tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(ms, "MAX_BYTES", 20_000)
+    stats = ms.Stats(tmp_path / "s.json", clock=lambda: T0)
+    stats.data["rows"] = [{"t": T0 - i * 3600, "w": "person", "a": "gary", "s": 12.3, "p": 5000} for i in range(700)]
+    with caplog.at_level("WARNING"):
+        stats.save(force=True)
+    assert "keeping 15 days" in caplog.text
+    rows = json.loads((tmp_path / "s.json").read_text())["rows"]
+    assert 0 < len(rows) <= 15 * 24 + 1 and min(r["t"] for r in rows) >= T0 - 15 * 86400

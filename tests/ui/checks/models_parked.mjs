@@ -20,8 +20,8 @@ try {
     const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
     await post({ reset: true });
     await page.goto(`${BASE}/#/home`); await page.waitForTimeout(500);
-    await page.goto(`${BASE}/#/models`); await page.waitForTimeout(3200);
-    const mq = page.locator('.arr-board .mdq-section');
+    await page.goto(`${BASE}/#/models/live`); await page.waitForTimeout(3200);
+    const mq = page.locator('.m-board .mdq-section');
     ok(await mq.locator('.mdq-parked-head').count() === 0, `${n}: nothing waits: no such section`);
     await post({ set: { off: true, running: [], waiting: [] } }); await page.waitForTimeout(3000);
     ok(/A chat message sent now is answered when it is back; a scheduled job that fails runs again the same day/.test(await mq.innerText()), `${n}: off with nothing parked: what is true of each kind`);
@@ -82,10 +82,9 @@ try {
     ok(/Kept for later \(3\)/.test(compact.text) && /2 messages, 1 scheduled job/.test(compact.text) && compact.rows === 0, `${n}: the small widget says how many, no rows`);
     if (n === 'desktop') {      // folded: the line says how many wait
       await post({ set: PARKED }); await page.waitForTimeout(3000);
-      await page.locator('.m-band .home-edit-link').click(); await page.waitForTimeout(400);
       await page.getByRole('button', { name: 'Fold to one line: The model now' }).click({ force: true }); await page.waitForTimeout(500);
       await page.waitForTimeout(3200);
-      const line = await page.locator('.arr-board > [data-widget="queue"] .arr-fold-row').innerText().catch(() => '');
+      const line = await page.locator('.m-board > [data-widget="queue"] .arr-fold-row').innerText().catch(() => '');
       ok(/3 kept for later/.test(line), `folded: the line says how many wait (${line.replace(/\s+/g, ' ').slice(0, 90)})`);
     }
     ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);

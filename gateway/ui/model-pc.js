@@ -614,6 +614,11 @@ export function modelPcCard(v, repaint, measured = {}) {
   return section;
 }
 
+// Whether the PC's config is written from Logos (the Live page says where to change its settings); false for anyone who may not read it.
+export async function pcLinked() {
+  try { const v = await getJSON(PATH); return !!(v.linked && v.models.length); } catch (e) { return false; }
+}
+
 // The card, or nothing: only whoever manages Logos may read it.
 export async function modelPc(repaint) {
   let v;

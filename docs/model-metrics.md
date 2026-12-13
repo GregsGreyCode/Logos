@@ -52,8 +52,12 @@ something else, so it is better as a panel than as an alert.
 
 ## The week on the Models page (9 Dec 2026)
 
-Seven blocks a person can add to the Models page (Edit › Add): `gateway/ui/models-week.js`, fed by
-`GET /api/v2/models/stats` (`gateway/model_stats.py`). They answer what people who run agents at home usually watch
+What the Models page's **Overview** shows (13 Dec: charts in `gateway/ui/models-dash.js`, fed by
+`GET /api/v2/models/series?range=1h|24h|7d|30d`, `gateway/model_series.py`; the seven blocks below were its first form, from
+`GET /api/v2/models/stats`, `gateway/model_stats.py`, and only Fixed prompt size is still a block, on Manage). A rate or
+amount is 0 for a moment the model was there and idle, and null only while it was off, away for a game or loading; lines of
+per-request figures (first word, time in line, write speed, window fill) join across moments with no request but not across
+those stretches. They answer what people who run agents at home usually watch
 and the page did not show.
 
 | Block | What it says | From |
@@ -75,8 +79,11 @@ A request refused to be done later (11 Dec: the model held for a model test, or 
 docs/model-downtime.md) is logged as `chat_busy` in the same way, and counted among the week's failures as "the
 model was busy or being tested", apart from "the model was off".
 
-Kept in `~/.logos/model-stats.json` (owner-only): a row per request for eight days, seconds off per hour and why, each
-load, and 48 hours of GPU points. It starts on the day it is deployed: nothing earlier is rebuilt. Anyone signed in
+Kept in `~/.logos/model-stats.json` (owner-only): a row per request for 31 days (the
+tools and prompt-size fields of a row only for the last eight), seconds off and watched per hour, each load, the
+model's state as spans (off, game, loading, ready), the GPU as one-minute points for 3 hours, five-minute points for 8
+days and hourly ones for 31 days, and llama-server's token counters (read, cached, generated) per five minutes for 8
+days and per hour for 31. A file over 4 MB is logged and cut to 15 days of rows. It starts on the day it is deployed: nothing earlier is rebuilt. Anyone signed in
 can read the totals; the per-agent parts only name the agents that person may see.
 
 Limits, said plainly: how often an agent *compressed* its conversation is not counted (the guard cannot see it), so
@@ -87,7 +94,7 @@ counted. Load time is to the nearest look (15 s). Only requests through the guar
 
 An agent's request opens with a prompt that is the same every time: its rules and personality, its memory notes
 (`MEMORY` and `USER PROFILE`), the skills list, and the descriptions of every tool it may call. Only after it does the
-conversation start. The Models page block **Fixed prompt size** (`gateway/ui/models-week.js`, from
+conversation start. The Models page block **Fixed prompt size** on Manage (`gateway/ui/models-week.js`, from
 `GET /api/v2/models/stats` › `prompt`) says how big that part is per agent, and so how big a window the household needs.
 A personal agent's first request of a day is about 49,000 tokens with no conversation in it at all: the "49k" was
 almost all fixed prompt, not chat.

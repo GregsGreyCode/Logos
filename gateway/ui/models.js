@@ -1,11 +1,11 @@
 // Models screen: is everything that answers up, who answers each agent right now, and what
 // the paid fallbacks have cost this month. All figures come from the model gateway's records.
 import { h, getJSON, api, none, loading, modelName, ask, formSheet } from './util.js';
-import { modelPc } from './model-pc.js';
+import { modelPc, pcLinked } from './model-pc.js';
 import { testingGround } from './testing-ground.js';
 import { tip } from './setting.js';
 import { queueCard } from './model-queue.js';
-import { arrangeable } from './board.js';
+import { getPref, setPref } from './prefs.js';
 import { weekBlocks } from './models-week.js';
 let pcManaged = false;                 // the model PC's config.yaml is written from Logos (model-pc.js)
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
@@ -283,7 +283,7 @@ function serverBlock(srv, canChange, repaint) {
   }
   if (srv.kind === 'llama-swap') {
     if (pcManaged) {                 // 7 Dec: the settings are kept in Logos; nobody edits config.yaml
-      foot.append(h('p', { class: 'when config-note' }, 'Change its settings under Model PC below.'));
+      foot.append(h('p', { class: 'when config-note' }, 'Change its settings under Model PC, on the Manage page.'));
       return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
     }
     // llama-swap does not say whether it watches its config (4 Dec): the plain rule, behind the ⓘ (docs/llama-swap.md).
@@ -481,46 +481,100 @@ export function holdPlace(root, draw) {
   if (sc) sc.scrollTop += by; else window.scrollBy(0, by);
 }
 
-// The smallest each block may be made on the board, in pixels [width, height]. Looked at one by one on 9 Dec (the
-// owner: "the minimum sizing doesn't work very well"): each was held far wider than what it shows needs (the model at
-// 600, fine at 400). Under these a figure breaks in the middle ("token s/s", "15 9K") or a name in the queue is cut;
-// above them the content only wraps. tests/ui/checks/models_arrange.mjs holds each block at its smallest.
-const BLOCK_MIN = { any: [320, 120], server: [400, 200], queue: [580, 200], speed: [340, 140], who: [280, 140], pc: [340, 160], pause: [320, 160], ground: [320, 160],
-  cost: [720, 200], totals: [420, 140], overtime: [420, 200],
-  week: [340, 200], usage: [300, 160], context: [300, 140], prompt: [320, 160], busy: [380, 200], tools: [320, 160], there: [320, 160], gpu: [300, 200] };
-// The width that suits what each block shows (8 Dec): where it starts, and what Tidy up gives it, in the board's
-// columns (board.js: one to four, by its width). Short blocks sit side by side; none is capped (9 Dec: a block can be
-// made as wide as the page), and every row is filled to the board's edge.
-const BLOCK_FIT = { any: 520, server: 760, queue: 700, speed: 380, who: 380, pc: 640, pause: 520, ground: 520, cost: 860, totals: 520, overtime: 760,
-  week: 560, usage: 460, context: 460, prompt: 560, busy: 560, tools: 460, there: 460, gpu: 760 };
+// Models is three pages (13 Dec, the dashboard redesign): Overview (the charts, models-dash.js), Live (what the model is
+// doing now) and Manage (settings, for whoever manages Logos). Their blocks keep their place in this file's fold board:
+// each can fold to one line (kept with the login as models_folded); nothing is dragged or resized any more.
+const TABS = [['overview', 'Overview', '#/models'], ['live', 'Live', '#/models/live'], ['manage', 'Manage', '#/models/manage']];
+const WIDE = new Set(['queue', 'pc', 'cost', 'totals', 'overtime', 'prompt']);          // blocks that take the page's whole width
 const kindOf = (id) => (id.startsWith('server-') ? 'server' : id);
 
-export async function modelsView(root) {
+// A block folded to one line, with what it says now; the small fold button in its corner and the folded line itself open it again.
+function foldBoard() {
+  const node = h('div', { class: 'm-board' });
+  const blocks = new Map();
+  let folded = new Set(getPref('models_folded', []) || []);
+  const keep = () => setPref('models_folded', [...folded]).catch(() => {});
+  function show(b, id) {
+    const isFolded = folded.has(id);
+    b.el.classList.toggle('arr-folded', isFolded);
+    if (b.inner) b.inner.hidden = isFolded;
+    b.row.hidden = !isFolded;
+    b.quick.hidden = isFolded;
+    b.quick.setAttribute('aria-label', `Fold to one line: ${b.name}`);
+    if (isFolded) b.row.replaceChildren(h('strong', {}, b.name), h('span', { class: 'arr-fold-sum' }, b.summary || ''), h('span', { class: 'arr-fold-open', 'aria-hidden': 'true' }, '⌄'));
+    b.row.setAttribute('aria-label', `Show ${b.name}`);
+  }
+  function fold(id, v) {
+    if (v) folded.add(id); else folded.delete(id);
+    keep();
+    const b = blocks.get(id);
+    if (b) show(b, id);
+  }
+  return {
+    node,
+    set(list) {
+      const now = list.filter((b) => b && b.node);
+      for (const [id, b] of [...blocks]) if (!now.some((g) => g.id === id)) { b.el.remove(); blocks.delete(id); }
+      now.forEach((g, i) => {
+        let b = blocks.get(g.id);
+        if (!b) {
+          b = { el: h('div', { class: `arr-block m-block${WIDE.has(kindOf(g.id)) ? ' wide' : ''}`, 'data-widget': g.id }) };
+          b.row = h('button', { type: 'button', class: 'arr-fold-row', hidden: true, onclick: () => fold(g.id, false) });
+          b.quick = h('button', { type: 'button', class: 'arr-quick-fold', title: 'Fold to one line', onclick: () => fold(g.id, true) }, '⌃');
+          b.el.append(b.row, b.quick);
+          blocks.set(g.id, b);
+        }
+        b.name = g.name; b.summary = g.summary || '';
+        if (b.inner !== g.node) { if (b.inner) b.inner.replaceWith(g.node); else b.el.append(g.node); b.inner = g.node; }
+        if (node.children[i] !== b.el) node.insertBefore(b.el, node.children[i] || null);
+        show(b, g.id);
+      });
+    },
+  };
+}
+
+export async function modelsView(root, rest = []) {
   let alive = true;
   let timer = null;
+  let dash = null;
   const costState = { period: 'today' };
-  const queue = queueCard();            // what has the model now and who waits (8 Dec): kept across repaints, it asks by itself
-  // 8 Dec: the blocks are arranged like Home's widgets (board.js): moved and resized on a wide screen, put in order on a
-  // phone; each person's own. The title, the status and a notice stay at the top. The page itself is kept between
-  // draws, so a place, a drag under way and the queue card's own refresh survive the minute's repaint.
-  const arr = arrangeable({ what: 'Models', prefs: { grid: 'models_grid', width: 'models_grid_width', order: 'models_order', folded: 'models_folded', shown: 'models_shown' },
-    minPx: (id) => BLOCK_MIN[kindOf(id)] || BLOCK_MIN.any, fitPx: (id) => BLOCK_FIT[kindOf(id)] || BLOCK_FIT.any, contentHeight: () => true });
+  const title = () => h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta'));
+  root.replaceChildren(h('div', { class: 'page models-page' }, title(), loading()));
+  let d;
+  try { d = await getJSON('/api/v2/models'); } catch (e) {
+    root.replaceChildren(h('div', { class: 'page models-page' }, title(), h('div', { class: 'notice' }, 'Could not load the model status.')));
+    return null;
+  }
+  if (!alive) return null;
+  const admin = !!d.all_agents;
+  let tab = rest[0] === 'live' ? 'live' : rest[0] === 'manage' ? 'manage' : 'overview';
+  if (tab === 'manage' && !admin) { tab = 'overview'; history.replaceState(history.state, '', '#/models'); }   // Manage is for whoever manages Logos
+  const tabs = h('div', { class: 'act-range m-tabs', role: 'group', 'aria-label': 'Models pages' },
+    TABS.filter(([k]) => k !== 'manage' || admin).map(([k, word, href]) => h('a', { class: `act-seg m-tab${k === tab ? ' on' : ''}`, href, 'data-tab': k,
+      ...(k === tab ? { 'aria-current': 'page' } : {}) }, word)));
   const head = h('header', { class: 'm-head' }), notice = h('div', { class: 'notice', hidden: true });
-  const page = h('div', { class: 'page models-page' }, head, notice, arr.extras, arr.node);
-  root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), loading()));
+  const queue = tab === 'live' ? queueCard() : null;      // what has the model now and who waits (8 Dec): kept across repaints, it asks by itself
+  const board = foldBoard();
+  const page = h('div', { class: `page models-page m-${tab}` }, head, notice);
+  // The names people know ("Gary's agent"), not usernames: the models page's own list, and the agents this person can see.
+  const names = Object.fromEntries((d.agents || []).map((a) => [a.name, a.display_name]));
+  try { const a = await getJSON('/api/v2/agents'); for (const x of [...(a.agents || []), ...(a.others || [])]) if (x.display_name && !names[x.name]) names[x.name] = x.display_name; } catch (e) { /* the usernames, capitalised */ }
 
-  async function paint() {
-    if (arr.busy()) return;               // a block is being dragged or resized: the next minute draws
-    let d;
-    try { d = await getJSON('/api/v2/models'); } catch (e) {
-      root.replaceChildren(h('div', { class: 'page models-page' }, h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')),
-        h('div', { class: 'notice' }, 'Could not load the model status.')));
-      return;
-    }
-    if (!alive) return;
-    const server = d.status.model_server;
+  async function blocksLive(d) {
+    const pc = await pcLinked();
+    pcManaged = pc;
+    const local = await localModel(() => paint());
+    if (!alive) return [];
+    return [...local.blocks, local.blocks.length ? { id: 'queue', name: 'The model now', node: queue.node, summary: queue.summary() } : null];
+  }
+
+  async function blocksManage(d) {
+    const pc = await modelPc(() => paint());
+    if (!alive) return [];
+    pcManaged = pc.linked;
+    const ground = await testingGround(() => paint());     // weekly model tests at night (7 Dec)
+    if (!alive) return [];
     const paidOn = d.paid_providers.length > 0;
-
     const rows = d.agents.map((a) => {
       const last = a.current
         ? `${a.current.kind === 'local' ? 'Local' : a.current.provider} · ${modelName(a.current.model)}, ${ago(a.current.last_call)}`
@@ -542,16 +596,6 @@ export async function modelsView(root) {
         h('td', { class: 'num' }, h('span', { class: a.over ? 'bad strong' : '' }, usd(a.projected_usd)),
           a.over ? h('div', { class: 'bad' }, 'Over the limit: paid answers would stop before month end') : null));
     });
-
-    const pc = d.all_agents ? await modelPc(() => paint()) : { linked: false, node: null };
-    if (!alive) return;
-    pcManaged = pc.linked;
-    const ground = d.all_agents ? await testingGround(() => paint()) : null;     // weekly model tests at night (7 Dec)
-    if (!alive) return;
-    const local = await localModel(() => paint());
-    if (!alive) return;
-    // Without a paid provider "who answers" is a short list: a card beside "Replies this week". With one it has the
-    // spend and the projection, and stays a table across the page.
     // Paid: how the projection is made, behind the ⓘ. Local only: what stays at home, in view (privacy).
     const how = paidOn ? tip('the projection', 'It carries on the last 7 days, hour by hour, since paid answers cluster when the local model is off.') : null;
     const who = paidOn ? h('section', { 'aria-label': 'Agents' },
@@ -563,40 +607,29 @@ export async function modelsView(root) {
     const own = d.agents.filter((a) => !a.test), local_n = own.filter((a) => a.now.kind === 'local').length;
     const whoSummary = !own.length ? 'No agents yet' : local_n === own.length ? `${own.length} agent${own.length === 1 ? '' : 's'}, all on the local model`
       : `${local_n} of ${own.length} on the local model`;
-    // Side by side to start with, as they were: "Replies this week" and the short "Who answers" (no paid provider).
     const sections = [
-      ...local.blocks,
-      local.blocks.length ? { id: 'queue', name: 'The model now', node: queue.node, summary: queue.summary() } : null,
-      // (11 Dec: "Replies this week" is gone: the server's card has its speed and "How replies went" the rest.)
-      paidOn ? null : { id: 'who', name: 'Who answers', node: who, summary: whoSummary },
       { id: 'pc', name: 'Model PC', node: pc.node, summary: pc.summary },
       { id: 'pause', name: 'Pause the model', node: pc.pause, summary: 'For games and other programs on the PC' },
       { id: 'ground', name: 'Testing ground', node: ground, summary: ground ? ground.dataset.summary : '' },
-      paidOn ? { id: 'who', name: 'Who answers', node: who, summary: whoSummary } : null,
+      { id: 'who', name: 'Who answers', node: who, summary: whoSummary },
     ];
-
-    // The week (9 Dec, models-week.js): first word, who used it, windows, busy hours, tools, time lost, the GPU's day.
-    let week = null;
+    let week = null;                                   // the fixed prompt sizes (models-week.js; the rest of the week is on Overview now)
     try { week = await getJSON('/api/v2/models/stats'); } catch (e) { week = null; }
-    if (!alive) return;
-    sections.push(...weekBlocks(week, Object.fromEntries(d.agents.map((a) => [a.name, a.display_name]))));
-
-    if (d.all_agents) {                               // whole-household figures: whoever manages Logos
-      let c = null;
-      try { c = await getJSON('/api/v2/models/local-cost'); } catch (e) { c = null; }
-      if (!alive) return;
-      if (c && c.today) {
-        const slot = h('div', {});
-        const draw = () => slot.replaceChildren(localVsCloud(c, d.agents, costState, draw, async () => {
-          try { c = await getJSON('/api/v2/models/local-cost'); } catch (e) { /* keep the last figures */ }
-          draw();
-        }));
+    if (!alive) return [];
+    sections.push(...weekBlocks(week, names));
+    let c = null;
+    try { c = await getJSON('/api/v2/models/local-cost'); } catch (e) { c = null; }
+    if (!alive) return [];
+    if (c && c.today) {
+      const slot = h('div', {});
+      const draw = () => slot.replaceChildren(localVsCloud(c, d.agents, costState, draw, async () => {
+        try { c = await getJSON('/api/v2/models/local-cost'); } catch (e) { /* keep the last figures */ }
         draw();
-        sections.push({ id: 'cost', name: 'Local vs cloud', node: slot, summary: 'What running at home saves' });
-      }
+      }));
+      draw();
+      sections.push({ id: 'cost', name: 'Local vs cloud', node: slot, summary: 'What running at home saves' });
     }
-
-    if (d.all_agents && d.total) {
+    if (d.total) {
       const requestSeries = [{ key: 'local', label: 'Local (free)', cls: 's1' }, { key: 'paid', label: 'Paid', cls: 's2' }];
       const table = h('div', { class: 'table-box', hidden: true }, h('table', { class: 'plain' },
         h('thead', {}, h('tr', {}, ['Day', 'Local requests', 'Paid requests', 'Spend'].map((t, i) => h('th', { class: i ? 'num' : '' }, t)))),
@@ -631,17 +664,38 @@ export async function modelsView(root) {
               : h('div', { class: 'card' }, h('h2', {}, 'Paid spend per day'), h('p', { class: 'when' }, 'Nothing paid in the last 30 days.'))),
           toggle, table) });
     }
-    if (arr.busy()) return;               // picked up while this was being fetched: its place is not drawn over
+    return sections;
+  }
+
+  // The title's strip: the page's name, the three pages, and the services at a glance.
+  const drawHead = (data) => head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('div', { class: 'm-band' }, tabs, h('section', { 'aria-label': 'Status' }, statusLine(data))));
+
+  async function paint() {
+    let data;
+    try { data = await getJSON('/api/v2/models'); } catch (e) { return; }
+    if (!alive) return;
+    const sections = tab === 'live' ? await blocksLive(data) : await blocksManage(data);
+    if (!alive) return;
     holdPlace(root, () => {
-      // 8 Dec: Edit is in the title's strip, at its right, as on Home; on a phone only a pencil, beside the title in the top bar.
-      head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('div', { class: 'm-band' }, h('section', { 'aria-label': 'Status' }, statusLine(d)), arr.tools));
-      notice.hidden = !d.error; notice.textContent = d.error || '';
+      drawHead(data);
+      notice.hidden = !data.error; notice.textContent = data.error || '';
+      if (!board.node.isConnected) page.append(board.node);
       if (page.parentElement !== root) root.replaceChildren(page);
-      arr.set(sections);
+      board.set(sections);
     });
   }
 
+  if (tab === 'overview') {
+    const { modelsDash } = await import('./models-dash.js');
+    if (!alive) return null;
+    dash = modelsDash({ names, admin, model: d.status.model_server });
+    drawHead(d);
+    page.append(dash.node);
+    root.replaceChildren(page);
+    dash.start();
+    return () => { alive = false; dash.stop(); };
+  }
   await paint();
   timer = setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 60000);
-  return () => { alive = false; clearInterval(timer); queue.stop(); arr.stop(); };
+  return () => { alive = false; clearInterval(timer); if (queue) queue.stop(); };
 }

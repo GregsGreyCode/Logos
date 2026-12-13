@@ -197,8 +197,6 @@
 .models-page .mw-share-fig { font-variant-numeric: tabular-nums; }
 .models-page .mw-shares .m-bar, .models-page .mw-share-under { grid-column: 1 / -1; }
 .models-page .mw-shares.mw-full .m-bar > i { max-width: 100%; }
-.models-page .mw-multiples { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-.models-page .mw-multiples > div { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .models-page .mw .chart { width: 100%; height: auto; display: block; }
 .models-page .mw-line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .models-page .mw-dot { fill: var(--series-1); stroke: var(--surface); stroke-width: 2; }
@@ -295,3 +293,59 @@
 
 /* A heading ending in its (i) (11 Dec): the button's larger tap area reached 8-9px past a heading exactly as wide as its words. */
 .models-page h2:has(> .st-info:last-child) { padding-right: 10px; }
+
+/* The three pages (13 Dec): the title's strip holds Overview | Live | Manage, a segmented control like Activity's range. */
+.m-tabs { flex: none; }
+.m-tab { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; cursor: pointer; font-size: var(--t-sm); }
+.m-tab:hover:not(.on) { color: var(--accent-text); }
+.m-tab:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+@media (max-width: 599px) { .models-page .m-band { display: flex; flex-direction: column; gap: 8px; } .m-tabs { width: 100%; } .m-tab { flex: 1; } }
+/* Live and Manage: blocks in a plain grid, one column on a phone, two on a wide screen; the wide ones take the row. */
+.m-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (min-width: 1100px) { .m-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .m-board > .m-block.wide { grid-column: 1 / -1; } }
+.models-page > .m-board { max-width: none; }
+.m-block { min-width: 0; }
+
+/* Overview: the stat strip, the availability band and the panels (gateway/ui/models-dash.js, charts.js). */
+.models-page.m-overview > .md { max-width: 1680px; }
+.md { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.md-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.md-status { display: flex; align-items: center; min-width: 0; font-size: 14px; color: var(--text-2); }
+.md-status .vz-state { margin-right: 8px; }
+.md-model { color: var(--text-1); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-dotsep { margin: 0 6px; color: var(--text-3); }
+.md-notice { margin: 0; }
+.md-groups { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.md-group > h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.md-fold { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 6px 0 0; border: 0; background: transparent; color: var(--text-2); font: inherit; font-weight: 600; cursor: pointer; }
+.md-fold:hover { color: var(--text-1); }
+.md-fold:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
+.md-chev { display: inline-grid; place-items: center; width: 16px; color: var(--text-3); }
+.md-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.md-grid[hidden], .md-panel[hidden] { display: none; }
+.md-panel { min-width: 0; padding: 12px; background: var(--card-bg, var(--surface)); border: var(--card-border, 1px solid var(--line)); border-radius: var(--r-small, 8px); }
+.md-groups > .md-panel { grid-column: auto; }
+.md-c3 { grid-column: span 3; } .md-c4 { grid-column: span 4; } .md-c6 { grid-column: span 6; } .md-c12 { grid-column: span 12; }
+.md-hh { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.md-hh h3 { margin: 0; min-width: 0; font: 600 13px var(--font-body); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.md-sub { min-height: 16px; font-size: 11px; color: var(--text-3); }
+.md-panel .st-tip { margin: 4px 0 8px; font-size: 12px; max-width: none; }
+.md-band { padding-bottom: 8px; }
+@media (max-width: 1100px) { .md-c3, .md-c4 { grid-column: span 6; } }
+@media (max-width: 899px) { .md-c4 { grid-column: span 12; } }
+@media (max-width: 599px) {
+  .md-c6, .md-c4 { grid-column: span 12; }
+  .md-c3 { grid-column: span 6; }
+  .md-panel { padding: 10px; }
+  .md-range { order: 2; }
+  .md-top { flex-direction: column; align-items: stretch; }
+}
+.md .vz-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 1280px) { .md .vz-strip { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .md .vz-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.models-page .md-group > h2 { margin: 0 0 6px; line-height: 1.2; }
+@media (max-width: 599px) { .md-c3 .md-hh h3 { white-space: normal; line-height: 1.2; } .md-c3 .md-hh { align-items: flex-start; } }
+.md .vz-rank-r { grid-template-columns: minmax(70px, 230px) minmax(0, 1fr) auto; }
+@media (max-width: 599px) { .md .vz-rank-r { grid-template-columns: minmax(60px, 40%) minmax(0, 1fr) auto; } }
+@media (max-width: 599px) { .md .vz-rank-n { white-space: normal; overflow: visible; line-height: 1.25; } }

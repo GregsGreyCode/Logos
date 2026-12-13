@@ -15,9 +15,20 @@ them on:
   line too long). Never any text.
 - **The model PC's looks** (gateway/model_server_metrics.py): what is loaded and in which state, and the GPU.
 
-Kept in ``~/.logos/model-stats.json`` (owner-only): a row per request for :data:`KEEP_DAYS` days (at most
-:data:`ROWS_MAX`), seconds the model was not there per hour and why, each load, and the GPU as five-minute averages
-for :data:`GPU_HOURS` hours. Stdlib only.
+Kept in ``~/.logos/model-stats.json`` (owner-only), for the Models dashboard's 1 h to 30 d ranges (13 Dec):
+
+- ``rows``: a row per request for :data:`ROW_DAYS` days (at most :data:`ROWS_MAX`); the prompt-size fields ``tb tf fx tk``
+  only for the last :data:`KEEP_DAYS` days (the fixed-prompt floors and the tools are shown for a week).
+- ``off`` / ``seen``: seconds the model was not there / watched, per hour, :data:`ROW_DAYS` days.
+- ``loads``: each load, :data:`ROW_DAYS` days.
+- ``spans`` ``[[t0, t1, why]]``, why in off / game / loading / ready: written on a change of state, gaps under 90 s merged.
+- ``gpu_m``: one-minute GPU points, last :data:`GPU_MIN_HOURS` hours. ``gpu``: five-minute points, :data:`GPU_HOURS` hours
+  (8 days). ``gpu_h``: hourly, :data:`ROW_DAYS` days, made from the five-minute points as they age out.
+- ``tok`` ``[[slot, read, cached, gen]]``: llama-server's token counters' increase per five minutes, 8 days; ``tok_h``
+  the same per hour, 31 days.
+
+A saved file over :data:`MAX_BYTES` is logged and its rows cut to :data:`ROWS_SHORT_DAYS` days. Files saved before these
+keys existed load with them empty. Stdlib only.
 """
 from __future__ import annotations
 
@@ -35,10 +46,17 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 logger = logging.getLogger(__name__)
 
 FILE = "model-stats.json"
-KEEP_DAYS = 8                # a week shown, and the day it began
+KEEP_DAYS = 8                # a week shown, and the day it began (floors, tools, the prompt-size fields of a row)
+ROW_DAYS = 31                # request rows, loads, spans, hourly figures
+ROWS_SHORT_DAYS = 15         # rows kept when the file is over MAX_BYTES
+MAX_BYTES = 4 * 1024 * 1024
 ROWS_MAX = 40000
-GPU_HOURS = 48
+GPU_HOURS = 192              # five-minute points: 8 days
 GPU_STEP = 300               # seconds a GPU point covers
+GPU_MIN_HOURS = 3            # one-minute points
+GPU_MIN_STEP = 60
+SPAN_KEYS = ("off", "game", "loading", "ready")
+STRIP = ("tb", "tf", "fx", "tk")
 MAX_GAP = 90.0               # two looks further apart than this: the time between is not counted
 SAVE_EVERY = 60.0
 NEAR = 0.85                  # a prompt this share of the window is "near the limit"
@@ -61,6 +79,16 @@ FAILS = ("model_off", "model_busy", "dropped", "loop_cut", "error", "cut")     #
 def path(env: Optional[Mapping[str, str]] = None) -> Path:
     env = os.environ if env is None else env
     return Path(env.get("LOGOS_HOME") or str(Path(env.get("HOME") or Path.home()) / ".logos")) / FILE
+
+
+def counter_delta(a: Mapping[str, float], b: Mapping[str, float]) -> Dict[str, float]:
+    """The increase of llama-server's counters between two looks; a counter that went down means the server restarted
+    and counts from 0 again."""
+    out = {}
+    for k in b:
+        d = b[k] - a.get(k, 0)
+        out[k] = b[k] if d < 0 else d
+    return out
 
 
 def pct(values: List[float], q: float) -> Optional[float]:
@@ -115,13 +143,15 @@ class Stats:
         try:
             d = json.loads(self.file.read_text())
             if isinstance(d, dict) and isinstance(d.get("rows"), list):
-                for k, empty in (("off", {}), ("seen", {}), ("loads", []), ("gpu", []), ("floors", {})):
+                for k, empty in (("off", {}), ("seen", {}), ("loads", []), ("gpu", []), ("floors", {}), ("gpu_h", []),
+                                 ("gpu_m", []), ("spans", []), ("tok", []), ("tok_h", [])):
                     if not isinstance(d.get(k), type(empty)):
                         d[k] = empty
                 return d
         except (OSError, ValueError):
             pass
-        return {"since": self.clock(), "last": [0, 0], "rows": [], "off": {}, "seen": {}, "loads": [], "gpu": [], "floors": {}}
+        return {"since": self.clock(), "last": [0, 0], "rows": [], "off": {}, "seen": {}, "loads": [], "gpu": [], "floors": {},
+                "gpu_h": [], "gpu_m": [], "spans": [], "tok": [], "tok_h": []}
 
     def save(self, force: bool = False) -> None:
         with self.lock:
@@ -129,6 +159,11 @@ class Stats:
                 return
             self._prune()
             text = json.dumps(self.data, separators=(",", ":"))
+            if len(text) > MAX_BYTES:
+                logger.warning("model stats: %d bytes saved, over %d: keeping %d days of rows", len(text), MAX_BYTES, ROWS_SHORT_DAYS)
+                cut = self.clock() - ROWS_SHORT_DAYS * 86400
+                self.data["rows"] = [r for r in self.data["rows"] if r.get("t", 0) >= cut]
+                text = json.dumps(self.data, separators=(",", ":"))
             self.dirty, self.saved_at = False, self.clock()
         self.file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_suffix(".tmp")
@@ -144,10 +179,20 @@ class Stats:
     def _prune(self) -> None:
         now = self.clock()
         old = now - KEEP_DAYS * 86400
+        long = now - ROW_DAYS * 86400
         d = self.data
-        d["rows"] = [r for r in d["rows"] if r.get("t", 0) >= old][-ROWS_MAX:]
-        d["loads"] = [r for r in d["loads"] if r.get("t", 0) >= old][-500:]
-        d["gpu"] = [g for g in d["gpu"] if g[0] >= now - GPU_HOURS * 3600]
+        d["rows"] = [r for r in d["rows"] if r.get("t", 0) >= long][-ROWS_MAX:]
+        for r in d["rows"]:
+            if r.get("t", 0) < old:
+                for k in STRIP:
+                    r.pop(k, None)
+        d["loads"] = [r for r in d["loads"] if r.get("t", 0) >= long][-500:]
+        self._fold_gpu(now)
+        self._fold_tok(now)
+        d["gpu_m"] = [g for g in d["gpu_m"] if g[0] >= now - GPU_MIN_HOURS * 3600]
+        d["gpu_h"] = [g for g in d["gpu_h"] if g[0] >= long]
+        d["tok_h"] = [g for g in d["tok_h"] if g[0] >= long]
+        d["spans"] = [s for s in d["spans"] if s[1] >= long]
         floors = {}
         for agent, kinds in (d.get("floors") or {}).items():
             left = {kind: {w: smp for w, smp in pair.items() if isinstance(smp, dict) and smp.get("t", 0) >= old}
@@ -156,9 +201,66 @@ class Stats:
             if left:
                 floors[agent] = left
         d["floors"] = floors
-        keep = datetime.fromtimestamp(old).strftime("%Y-%m-%dT%H")
+        keep_long = datetime.fromtimestamp(long).strftime("%Y-%m-%dT%H")
         for k in ("off", "seen"):
-            d[k] = {h: v for h, v in d[k].items() if h >= keep}
+            d[k] = {h: v for h, v in d[k].items() if h >= keep_long}
+
+    def _fold_gpu(self, now: float) -> None:
+        """Five-minute points older than :data:`GPU_HOURS` become part of an hourly one:
+        [hour, avg used GB, max used GB, max temp, avg W, avg util %, looks]."""
+        d = self.data
+        cut = now - GPU_HOURS * 3600
+        gone = [g for g in d["gpu"] if g[0] < cut]
+        if not gone:
+            return
+        d["gpu"] = [g for g in d["gpu"] if g[0] >= cut]
+        hours = {h[0]: h for h in d["gpu_h"]}
+        for g in gone:
+            hour = int(g[0] // 3600) * 3600
+            n = g[6] if len(g) > 6 else 1
+            h = hours.get(hour)
+            if h is None:
+                hours[hour] = [hour, g[1], g[1], g[3], g[4], g[5], n]
+                continue
+            t = h[6] + n
+            h[1], h[4], h[5] = round((h[1] * h[6] + g[1] * n) / t, 2), round((h[4] * h[6] + g[4] * n) / t, 0), \
+                round((h[5] * h[6] + g[5] * n) / t, 0)
+            h[2], h[3], h[6] = max(h[2], g[1]), max(h[3], g[3]), t
+        d["gpu_h"] = sorted(hours.values())
+
+    def _fold_tok(self, now: float) -> None:
+        d = self.data
+        cut = now - GPU_HOURS * 3600
+        gone = [t for t in d["tok"] if t[0] < cut]
+        if not gone:
+            return
+        d["tok"] = [t for t in d["tok"] if t[0] >= cut]
+        hours = {h[0]: h for h in d["tok_h"]}
+        for t in gone:
+            hour = int(t[0] // 3600) * 3600
+            h = hours.setdefault(hour, [hour, 0, 0, 0])
+            for i in (1, 2, 3):
+                h[i] += t[i]
+        d["tok_h"] = sorted(hours.values())
+
+    def add_tokens(self, delta: Optional[Mapping[str, float]], now: Optional[float] = None) -> None:
+        """The increase of llama-server's token counters since the last look (local_cost.step hands it on; a restart of
+        the server is already counted from 0 by :func:`counter_delta`): [slot, read, cached, generated] per five minutes."""
+        if not delta:
+            return
+        now = self.clock() if now is None else now
+        read, cached, gen = (max(0, int(delta.get(k) or 0)) for k in
+                             ("prompt_tokens_total", "prompt_tokens_cached_total", "tokens_predicted_total"))
+        if not (read or cached or gen):
+            return
+        slot = int(now // GPU_STEP) * GPU_STEP
+        with self.lock:
+            t = self.data["tok"]
+            if t and t[-1][0] == slot:
+                t[-1][1:] = [t[-1][1] + read, t[-1][2] + cached, t[-1][3] + gen]
+            else:
+                t.append([slot, read, cached, gen])
+            self.dirty = True
 
     # ── the guard's log ──
 
@@ -372,6 +474,7 @@ class Stats:
             for gone in [k for k in self.loading if k not in models]:
                 self.loading.pop(gone, None)
             cur["models"] = models
+            self._span(now, there, game, models)
             if prev is not None and 0 < now - prev["at"] <= MAX_GAP:
                 dt, hour = now - prev["at"], datetime.fromtimestamp(now).strftime("%Y-%m-%dT%H")
                 self.data["seen"][hour] = round(self.data["seen"].get(hour, 0) + dt, 1)
@@ -394,7 +497,35 @@ class Stats:
                              round((w * n + watts) / (n + 1), 0), round((ut * n + util) / (n + 1), 0), n + 1]
                 else:
                     g.append([slot, round(used, 2), round(total, 1), round(temp, 0), round(watts, 0), round(util, 0), 1])
+                m = self.data["gpu_m"]
+                mslot = int(now // GPU_MIN_STEP) * GPU_MIN_STEP
+                if m and m[-1][0] == mslot:
+                    t, u, tot, te, w, ut, n = m[-1]
+                    m[-1] = [mslot, round((u * n + used) / (n + 1), 2), round(total, 1), round(max(te, temp), 0),
+                             round((w * n + watts) / (n + 1), 0), round((ut * n + util) / (n + 1), 0), n + 1]
+                else:
+                    m.append([mslot, round(used, 2), round(total, 1), round(temp, 0), round(watts, 0), round(util, 0), 1])
                 self.dirty = True
+
+    def _span(self, now: float, there: bool, game: bool, models: Mapping[str, str]) -> None:
+        """The model's state as spans [t0, t1, why]: off, game (the PC is used for a game), loading, ready. A look in the
+        same state extends the last span; a change closes it at this look and opens the next; the same state again
+        after less than :data:`MAX_GAP` seconds is one span. Called with the lock held."""
+        if not there:
+            why = "game" if game else "off"
+        elif any(st != "ready" for st in models.values()):
+            why = "loading"
+        else:
+            why = "ready"
+        spans = self.data["spans"]
+        last = spans[-1] if spans else None
+        if last and last[2] == why and 0 <= now - last[1] < MAX_GAP:
+            last[1] = round(now, 1)
+        else:
+            if last and 0 <= now - last[1] < MAX_GAP:
+                last[1] = round(now, 1)               # the old state lasted to this look
+            spans.append([round(now, 1), round(now, 1), why])
+        self.dirty = True
 
     # ── what the page shows ──
 
@@ -593,7 +724,8 @@ async def household_need(app: Any) -> Optional[dict]:
 
 # ── the dashboard ──
 
-def take(app: Any, lines: List[str], snaps: List[Optional[Mapping[str, Any]]], guard_off: Optional[bool]) -> None:
+def take(app: Any, lines: List[str], snaps: List[Optional[Mapping[str, Any]]], guard_off: Optional[bool],
+         tokens: Optional[Mapping[str, float]] = None) -> None:
     """Called by the Local vs cloud ledger's look (every 15 s) with what it has just read."""
     stats: Optional[Stats] = app.get("model_stats") if app is not None else None
     if stats is None:
@@ -608,6 +740,7 @@ def take(app: Any, lines: List[str], snaps: List[Optional[Mapping[str, Any]]], g
     if lines:
         stats.feed(lines)
     stats.sample(snaps, guard_off, game)
+    stats.add_tokens(tokens)
     stats.maybe_save()
 
 

@@ -625,6 +625,12 @@ def test_the_lists_order_is_validated_by_the_server():
         assert not d._pref_ok("lists_order", bad), bad
 
 
+def test_the_models_dashboard_range_is_validated_by_the_server():
+    from gateway import dashboard_api as d
+    assert all(d._pref_ok("models_range", r) for r in ("1h", "24h", "7d", "30d"))
+    assert not d._pref_ok("models_range", "1y") and not d._pref_ok("models_range", 24)
+
+
 def test_the_phone_layout_and_its_own_list_are_validated_by_the_server():
     from gateway import dashboard_api as d
     assert d._pref_ok("phone_layout", "same") and d._pref_ok("phone_layout", "own")

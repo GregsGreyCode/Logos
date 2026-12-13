@@ -1,0 +1,180 @@
+/* Charts (gateway/ui/charts.js): the Models dashboard's own SVG charts. Colour comes from tokens, in the same place a look
+   keeps its light and dark: dark values by default, light under [data-theme="light"]. Three looks are one scheme only
+   (amber, blueprint and hud are dark; broadsheet is light), whatever the mode says. Text is always --text-1/2/3; status
+   colours (--ok, --bad) only for state and failures, always with a word or a mark. */
+:root {
+  --cat-1: #3987e5; --cat-2: #d95926; --cat-3: #00a888; --cat-4: #d28e05;
+  --viz-muted: var(--text-3);
+  --viz-grid: color-mix(in srgb, var(--text-1) 9%, transparent);
+  --viz-axis: color-mix(in srgb, var(--text-1) 24%, transparent);
+  --viz-wash: 0.07;
+  --viz-off: color-mix(in srgb, var(--text-1) 22%, var(--surface));
+}
+:root[data-theme="light"]:not([data-look="amber"]):not([data-look="blueprint"]):not([data-look="hud"]),
+:root[data-look="broadsheet"] {
+  --cat-1: #2a78d6; --cat-2: #eb6834; --cat-3: #00b894; --cat-4: #f2a600;
+  --viz-wash: 0.08;
+}
+/* Light colours that must read as text-weight marks on white get a darker twin for lines on light grounds. */
+:root[data-look="contrast"] { --cat-1: #0033cc; --cat-2: #b34000; --cat-3: #006644; --cat-4: #7a5a00; --viz-wash: 0.1; --viz-off: #bdbdbd; }
+:root[data-look="contrast"][data-theme="dark"] { --cat-1: #8fb0ff; --cat-2: #ffb366; --cat-3: #5be3a6; --cat-4: #ffd400; --viz-off: #5a5a5a; }
+
+/* series colours: one class per colour name */
+.vz-c-cat-1 { --c: var(--cat-1); } .vz-c-cat-2 { --c: var(--cat-2); } .vz-c-cat-3 { --c: var(--cat-3); } .vz-c-cat-4 { --c: var(--cat-4); }
+.vz-c-muted { --c: var(--viz-muted); } .vz-c-accent { --c: var(--accent); } .vz-c-bad { --c: var(--bad); }
+.vz-c-text { --c: var(--text-2); }
+
+.vz { min-width: 0; font-variant-numeric: tabular-nums; }
+.vz-body { min-width: 0; }
+.vz-loading .vz-body { opacity: 0.5; transition: opacity 0.2s; }
+.vz-loading .vz-plot { pointer-events: none; }
+.vz-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 4px; font-size: 11px; color: var(--text-2); }
+.vz-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.vz-sw { flex: none; overflow: visible; }
+
+.vz-plot { position: relative; min-width: 0; border-radius: var(--r-small, 6px); touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.vz-plot:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.vz-svg { display: block; max-width: 100%; overflow: visible; }
+.vz-svg text { font: 11px/1 var(--font-body); fill: var(--text-3); }
+.vz-tick { font-size: 11px; }
+.vz-note { fill: var(--text-2) !important; }
+.vz-gridline { stroke: var(--viz-grid); stroke-width: 1; }
+.vz-axis { stroke: var(--viz-axis); stroke-width: 1; }
+
+.vz-line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.vz-dot { fill: var(--c); }
+.vz-wash { fill: var(--c); fill-opacity: 0.1; }
+.vz-stackfill { fill-opacity: 0.32; }
+.vz-col { fill: var(--c); }
+.vz-fill { fill: var(--c); }
+.vz-fail { fill: var(--bad); stroke: var(--surface); stroke-width: 1.5; paint-order: stroke; }
+.vz-cdot { fill: var(--c); stroke: var(--surface); stroke-width: 2; }
+.vz-cross { stroke: var(--text-1); stroke-opacity: 0.6; stroke-width: 1; }
+.vz-ceil { stroke: var(--text-2); stroke-opacity: 0.6; stroke-width: 1; }
+.vz-ref { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 4 4; }
+
+/* bands: a wash behind the data; markers: a hairline and a glyph */
+.vz-band { fill: var(--text-1); fill-opacity: var(--viz-wash); }
+.vz-band-off { fill-opacity: calc(var(--viz-wash) * 1.6); }
+.vz-band-test { fill: var(--cat-1); fill-opacity: calc(var(--viz-wash) * 1.5); }
+.vz-hatchfill { pointer-events: none; opacity: 0.7; }
+.vz-hm, .vz-pm { stroke: var(--text-3); stroke-width: 1; fill: none; }
+.vz-pb { fill: var(--surface); } .vz-pf { fill: var(--text-1); } .vz-pd { fill: var(--text-1); }
+.vz-ev { stroke: var(--text-2); stroke-opacity: 0.7; stroke-width: 1; }
+.vz-glyph { fill: var(--text-2); }
+.vz-ev-strip { fill: var(--text-1); stroke: none; }
+.vz-tip-ev { font-size: 11px; color: var(--text-2); margin-bottom: 4px; }
+
+/* availability strip */
+.vz-span { fill: var(--viz-off); stroke: var(--surface); stroke-width: 2; paint-order: stroke; }
+.vz-span-ready { fill: var(--ok); fill-opacity: 0.6; }
+.vz-span-loading { fill: var(--text-3); fill-opacity: 0.6; }
+.vz-span-game { fill: var(--cat-4); }
+.vz-span-off { fill: var(--viz-off); }
+.vz-span-test { fill: var(--cat-1); }
+.vz-bandstrip .vz-legend { margin-bottom: 8px; }
+
+/* the one tooltip */
+.vz-tip { position: fixed; z-index: 60; min-width: 150px; max-width: min(260px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: hidden;
+  padding: 8px 10px; border-radius: var(--r-small, 8px); background: var(--raised); color: var(--text-1); border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); font-size: 12px; line-height: 1.4; pointer-events: none; font-variant-numeric: tabular-nums; }
+.vz-tip.vz-pinned { border-color: var(--accent-text); }
+.vz-tip-t { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 4px; }
+.vz-chip { font-weight: 500; font-size: 11px; color: var(--text-2); background: var(--chip); border-radius: 4px; padding: 1px 6px; }
+.vz-tip-g { margin-top: 2px; }
+.vz-tip-h { color: var(--text-3); font-size: 11px; margin-top: 4px; }
+.vz-tip-r { display: flex; justify-content: space-between; gap: 12px; color: var(--text-2); }
+.vz-tip-r b { color: var(--text-1); font-weight: 500; white-space: nowrap; }
+.vz-tip-n { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.vz-tip-n span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* stat tiles: one bordered strip split by hairlines */
+.vz-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-small, 8px); overflow: hidden; }
+.vz-stat { min-width: 0; padding: 10px 12px; min-height: 64px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+.vz-l { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vz-v { display: flex; align-items: baseline; gap: 0; font-size: 22px; font-weight: 600; line-height: 1.25; white-space: nowrap; color: var(--text-1); }
+.vz-v small { font-size: 12px; font-weight: 400; color: var(--text-2); }
+.vz-v.vz-bad { color: var(--bad); }
+.vz-x { margin-left: 8px; font-size: 13px; font-weight: 400; align-self: center; }
+.vz-sub { font-size: 11px; color: var(--text-3); }
+.vz-d { font-size: 11px; color: var(--text-3); min-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vz-d.vz-good { color: var(--ok); } .vz-d.vz-worse { color: var(--bad); }
+.vz-state { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 8px; align-self: center; flex: none; }
+.vz-state-loading { background: var(--cat-4); } .vz-state-game { background: var(--cat-4); } .vz-state-off { background: var(--viz-off); outline: 1px solid var(--text-3); }
+.vz-spark { display: block; margin-top: 4px; overflow: visible; }
+.vz-spark-line { fill: none; stroke: var(--viz-muted); stroke-width: 1.5; stroke-linejoin: round; }
+.vz-spark-last { fill: none; stroke: var(--accent-text); stroke-width: 5; stroke-linecap: round; }
+.vz-meter { height: 6px; margin-top: 10px; border-radius: 3px; background: color-mix(in srgb, var(--cat-1) 22%, transparent); overflow: hidden; }
+.vz-meter i { display: block; height: 100%; background: var(--cat-1); border-radius: 3px; }
+
+/* heatmap: one hue, five steps of strength; the number is in the tooltip and the table */
+.vz-cell { fill: var(--text-1); fill-opacity: 0.05; }
+.vz-lv-1 { fill: var(--cat-1); fill-opacity: 0.25; } .vz-lv-2 { fill: var(--cat-1); fill-opacity: 0.45; }
+.vz-lv-3 { fill: var(--cat-1); fill-opacity: 0.7; } .vz-lv-4 { fill: var(--cat-1); fill-opacity: 1; }
+.vz-cell-on { stroke: var(--text-1); stroke-width: 1.5; }
+
+/* ranked bars */
+.vz-rank-list { display: flex; flex-direction: column; gap: 12px; padding: 10px 0 4px; }
+.vz-rank-r { display: grid; grid-template-columns: minmax(70px, 140px) 1fr minmax(32px, auto); gap: 10px; align-items: center; font-size: 13px; }
+.vz-rank-n { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vz-rank-tr { display: block; height: 8px; border-radius: 4px; background: var(--viz-grid); }
+.vz-rank-tr i { display: block; height: 100%; border-radius: 4px; background: var(--c); }
+.vz-rank-x { color: var(--text-1); text-align: right; font-weight: 500; }
+.vz-note-line { color: var(--text-3); font-size: 12px; }
+
+/* Table toggle and the table twin */
+.vz-tbtn { border: 1px solid var(--line); background: transparent; color: var(--text-2); border-radius: 6px; padding: 1px 8px; font-size: 11px; min-height: 22px; }
+.vz-tbtn[aria-pressed="true"] { background: var(--chip); color: var(--text-1); }
+.vz-tbl-scroll { max-height: 260px; overflow: auto; border-radius: var(--r-small, 6px); }
+.vz-tbl { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--text-2); }
+.vz-tbl th, .vz-tbl td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.vz-tbl th:first-child, .vz-tbl td:first-child { text-align: left; color: var(--text-1); }
+.vz-tbl thead th { position: sticky; top: 0; background: var(--surface); color: var(--text-3); font-weight: 500; }
+
+@media (max-width: 700px) {
+  .vz-strip { grid-template-columns: 1fr 1fr; }
+  .vz-rank-r { grid-template-columns: minmax(60px, 110px) 1fr auto; }
+}
+@media (prefers-reduced-motion: reduce) { .vz-loading .vz-body { transition: none; } }
+
+/* Contrast look and forced colours: colour is never the only difference. Series differ by dash and texture, bands by
+   hatching, and everything is drawn in the system's own colours where forced. */
+[data-look="contrast"] .vz-c-cat-2 .vz-line, [data-look="contrast"] .vz-line.vz-c-cat-2, [data-look="contrast"] .vz-line.vz-c-muted { stroke-dasharray: 7 4; }
+[data-look="contrast"] .vz-line.vz-c-cat-3 { stroke-dasharray: 2 4; }
+[data-look="contrast"] .vz-line.vz-c-cat-4 { stroke-dasharray: 9 3 2 3; }
+[data-look="contrast"] .vz-line { stroke-width: 2.5; }
+[data-look="contrast"] .vz-col.vz-k-cat-1, [data-look="contrast"] .vz-stackfill.vz-k-cat-1 { fill: url(#vz-pat-1); fill-opacity: 1; }
+[data-look="contrast"] .vz-col.vz-k-cat-2, [data-look="contrast"] .vz-stackfill.vz-k-cat-2 { fill: url(#vz-pat-2); fill-opacity: 1; }
+[data-look="contrast"] .vz-col.vz-k-cat-3, [data-look="contrast"] .vz-stackfill.vz-k-cat-3 { fill: url(#vz-pat-3); fill-opacity: 1; }
+[data-look="contrast"] .vz-col.vz-k-cat-4, [data-look="contrast"] .vz-stackfill.vz-k-cat-4 { fill: url(#vz-pat-4); fill-opacity: 1; }
+[data-look="contrast"] .vz-col, [data-look="contrast"] .vz-stackfill { stroke: var(--text-1); stroke-width: 1; }
+[data-look="contrast"] .vz-svg text { fill: var(--text-2); }
+[data-look="contrast"] .vz-cross { stroke-opacity: 1; stroke-width: 2; }
+[data-look="contrast"] .vz-band { fill-opacity: 0.12; }
+[data-look="contrast"] .vz-band-off, [data-look="contrast"] .vz-band-test { stroke: var(--text-1); stroke-width: 1; stroke-dasharray: 3 3; }
+[data-look="contrast"] .vz-span { stroke: var(--text-1); stroke-width: 1; }
+[data-look="contrast"] .vz-span-ready { fill: var(--surface); fill-opacity: 1; }
+[data-look="contrast"] .vz-span-test { fill: url(#vz-pat-3); }
+[data-look="contrast"] .vz-span-off { fill: url(#vz-pat-2); }
+[data-look="contrast"] .vz-cell { stroke: var(--text-1); stroke-opacity: 0.4; }
+[data-look="contrast"] .vz-lv-1 { fill: url(#vz-pat-3); fill-opacity: 1; } [data-look="contrast"] .vz-lv-2 { fill-opacity: 0.5; }
+[data-look="contrast"] .vz-lv-3 { fill-opacity: 0.75; } [data-look="contrast"] .vz-lv-4 { fill-opacity: 1; }
+[data-look="contrast"] .vz-tip { border: 2px solid var(--text-1); box-shadow: none; }
+@media (forced-colors: active) {
+  .vz-line { stroke: CanvasText; }
+  .vz-line.vz-c-cat-2, .vz-line.vz-c-muted { stroke-dasharray: 7 4; }
+  .vz-line.vz-c-cat-3 { stroke-dasharray: 2 4; }
+  .vz-line.vz-c-cat-4 { stroke-dasharray: 9 3 2 3; }
+  .vz-col, .vz-stackfill, .vz-fill { fill: CanvasText; stroke: CanvasText; }
+  .vz-col.vz-k-cat-2, .vz-stackfill.vz-k-cat-2 { fill: url(#vz-pat-2); } .vz-col.vz-k-cat-3, .vz-stackfill.vz-k-cat-3 { fill: url(#vz-pat-3); }
+  .vz-col.vz-k-cat-4, .vz-stackfill.vz-k-cat-4 { fill: url(#vz-pat-4); }
+  .vz-pf, .vz-pd { fill: CanvasText; } .vz-pb { fill: Canvas; } .vz-pm, .vz-hm { stroke: CanvasText; }
+  .vz-band, .vz-span { fill: GrayText; } .vz-span-ready { fill: Canvas; stroke: CanvasText; }
+  .vz-band-off, .vz-span-off { fill: url(#vz-pat-2); } .vz-band-test, .vz-span-test { fill: url(#vz-pat-3); }
+  .vz-svg text { fill: CanvasText; } .vz-gridline, .vz-axis, .vz-cross, .vz-ev, .vz-ceil, .vz-ref { stroke: CanvasText; }
+  .vz-glyph, .vz-ev-strip, .vz-dot, .vz-cdot, .vz-fail { fill: CanvasText; }
+  .vz-cell { fill: Canvas; stroke: CanvasText; } .vz-lv-1, .vz-lv-2, .vz-lv-3, .vz-lv-4 { fill: Highlight; }
+  .vz-spark-line { stroke: CanvasText; } .vz-spark-last { stroke: Highlight; }
+  .vz-tip { border: 2px solid CanvasText; background: Canvas; color: CanvasText; forced-color-adjust: none; }
+  .vz-rank-tr i { background: CanvasText; } .vz-meter i { background: CanvasText; }
+}

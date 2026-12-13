@@ -21,7 +21,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1600, height: 1000
   const tap = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
   // ── the Models page: the block ──
   await page.route('**/api/v2/me', async (route) => { const r = await route.fetch(); const d = await r.json(); d.prefs.models_shown = IDS; await route.fulfill({ json: d }); });
-  await page.goto(`${BASE}/#/models`); await page.waitForSelector('[data-widget="prompt"]:not(.off)'); await page.waitForTimeout(1500);
+  await page.goto(`${BASE}/#/models/manage`); await page.waitForSelector('[data-widget="prompt"]:not(.off)'); await page.waitForTimeout(1500);
   const block = page.locator('[data-widget="prompt"]');
   const text = async () => (await block.innerText()).replace(/\s+/g, ' ');
   ok(/Minimum window 86k tokens/i.test(await text()) && /comfortable from 100k/i.test(await text()) && /Largest fixed prompt 50,240/i.test(await text()), `${label}: the block says the least window and the comfortable one (${(await text()).slice(0, 120)})`);
@@ -72,7 +72,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await reset({ need: NEED });
-  await page.goto('about:blank'); await page.goto(`${BASE}/#/models`); await page.waitForSelector(SEC); await page.waitForTimeout(500);
+  await page.goto('about:blank'); await page.goto(`${BASE}/#/models/manage`); await page.waitForSelector(SEC); await page.waitForTimeout(500);
   await page.getByRole('button', { name: 'Download a model' }).click();
   const sheet = page.locator('.pc-sheet.pc-pick'); await sheet.waitFor(); await page.waitForTimeout(500);
   const offer = sheet.locator('.pc-pick-out .pc-cards > .pc-card');
@@ -90,7 +90,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   const ctx2 = await browser.newContext(opts);
   const p2 = await ctx2.newPage(); const errs2 = []; p2.on('pageerror', (e) => errs2.push(e.message));
   await reset({ models: [], files: [], need: { ...NEED, window_min: 150000, window_comfortable: 170000 } });
-  await p2.goto(`${BASE}/#/models`); await p2.waitForSelector(SEC); await p2.waitForTimeout(600);
+  await p2.goto(`${BASE}/#/models/manage`); await p2.waitForSelector(SEC); await p2.waitForTimeout(600);
   const first = (await p2.locator(`${SEC} .pc-first`).innerText()).replace(/\s+/g, ' ');
   ok(/too small for these agents \(150k needed\)/.test(first), `${label}: the first offer says when its window is too small (${first})`);
   ok(errs.length === 0 && errs2.length === 0, `${label}: no page errors ${errs.concat(errs2).join('|')}`);
