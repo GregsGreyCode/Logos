@@ -9,6 +9,8 @@
 //   Tabs (13 Dec, brain-tabs.js): on a desktop each page opened from the list is a tab (a link inside a page opens in the
 //   same tab); each tab keeps its page, folds and editor alive while another is in front. Delete goes by the page's ⋯:
 //   the page is kept in the brain's history, listed under Deleted for 30 days, with Restore.
+//   Beside (13 Dec, phase 2): from 1100 px wide, two panes side by side, each with its own tabs, each reading or editing
+//   on its own; a tab goes to the other side by ⋯ › Open beside, Ctrl/⌘+\ or by dragging it; the focused pane's page is the address.
 // Addresses: #/brain/<agent> (the whole brain), #/brain/<agent>/<folder>/ (a folder), #/brain/<agent>/<path>.md (a page;
 // on a desktop always the tab in front, changed in place with history.replaceState: no screen is drawn again).
 import { h, api, getJSON, when, markdown, none, loading, icon, ICONS, noteTitle, focusIfKeyboard, sheet, ask } from './util.js';
@@ -19,7 +21,7 @@ import { createRecorder } from './voice.js';
 import { resolver, sections, itemsIn, folderOf } from './brain-links.js';
 import { buildTree, brainTree, crumbs, folderName, pageTitle, ago, bi } from './brain-tree.js';
 import { openEditor, readPageDraft, dropPageDraft, armTodos, todoLines, toggleTodo, showHistory } from './brain-edit.js';
-import { tabStrip, readTabs, keepTabs, tabsBody, fromServer, victim, navFolded, keepNavFolded, MAX_TABS } from './brain-tabs.js';
+import { tabStrip, readTabs, keepTabs, fromServer, victim, navFolded, keepNavFolded, MAX_TABS } from './brain-tabs.js';
 
 const LONG_PAGE = 1800;            // characters of a page's body above which it opens mostly folded
 const phone = () => window.matchMedia('(max-width: 599px)').matches;
@@ -138,14 +140,30 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   // folds and an editor in it survive switching. A phone has one tab, as one page at a time, and no strip.
   //   { id, path, title, el, back: [paths came from], editor, data, loaded, used (when last in front), gone (deleted),
   //     backlinks (how many pages link here), seq (a newer draw makes an older one stop), scroll }
-  let tabs = [], active = null, clock = 0, ids = 0, booted = false, acted = false, persistTimer = null, toastTimer = null;
+  //   Two panes at most (phase 2): tab.pane is 0 (left) or 1 (right); `tabs` is kept in order, the left pane's first. Each
+  //   pane shows its own tab in front (panes[n].active); `active` is the one in the focused pane (the address's).
+  let tabs = [], active = null, focus = 0, clock = 0, ids = 0, booted = false, acted = false, persistTimer = null, toastTimer = null;
+  const wide = window.matchMedia('(min-width: 1100px)');     // two panes side by side need this much; narrower, one strip
+  const mkPane = (n) => {
+    const box = h('div', { class: 'brain-pages' });
+    const p = { n, box, active: null };
+    p.strip = tabsOn ? tabStrip({ label: n ? 'Open pages, right side' : 'Open pages', onPick: (t) => { acted = true; activate(t); }, onClose: (t) => { acted = true; closeTab(t); },
+      onFold: n ? null : () => foldNav(), drag: dragFor(n) }) : null;
+    p.el = h('div', { class: 'brain-pane', 'data-pane': String(n) }, ...(p.strip ? [p.strip.el] : []), box);
+    return p;
+  };
+  // Dragging a tab: the one being dragged, and where it would go (the right half when there is one pane, the other pane when two)
+  let dragged = null;
+  const dragFor = (n) => ({ can: () => wide.matches, tab: () => dragged, start: (t) => { dragged = t; setTimeout(() => { if (dragged) showDrop(); }, 0); },
+    end: () => { dragged = null; hideDrop(); }, drop: (before) => { const t = dragged; dragged = null; hideDrop(); if (t) moveTab(t, n, before); } });
+  const panes = [mkPane(0), mkPane(1)];
+  const paneArea = h('div', { class: 'brain-panes' }, panes[0].el);
+  const dropZone = h('div', { class: 'bt-drop', hidden: true, 'aria-hidden': 'true' }, h('span', {}, 'Open beside'));
   const wrap = h('div', { class: 'brain' });
   const nav = h('nav', { class: 'brain-nav', 'aria-label': 'Pages' });
-  const pagesBox = h('div', { class: 'brain-pages' });
   const overviewEl = h('article', { class: 'doc bt-overview-page' });
   const toast = h('div', { class: 'bt-toast', role: 'status', 'aria-live': 'polite', hidden: true });
   const conflictsBox = h('div', { class: 'conflicts', hidden: true });
-  const strip = tabsOn ? tabStrip({ onPick: (t) => { acted = true; activate(t); }, onClose: (t) => { acted = true; closeTab(t); }, onFold: () => foldNav() }) : null;
   const setMode = () => {
     wrap.classList.toggle('on-page', !!pagePath);
     wrap.classList.toggle('on-folder', !pagePath);
@@ -157,13 +175,26 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   };
 
   // ── the page list can fold to a slim strip (kept on this device) ─────────────────────────────────────────
-  let folded = tabsOn && navFolded();
-  function foldNav(on = !folded) {
-    folded = on; keepNavFolded(on);
-    wrap.classList.toggle('nav-folded', on);
+  //   Two panes that would each be under 460 px fold the list by themselves (autoFold); › brings it back (navPinned).
+  let folded = tabsOn && navFolded(), autoFold = false, navPinned = false;
+  const effFolded = () => folded || (autoFold && !navPinned);
+  const PANE_MIN = 460, NAV_W = 340;
+  function foldNav(on = !effFolded()) {
+    if (on) { if (navPinned) navPinned = false; else { folded = true; keepNavFolded(true); } }
+    else { folded = false; keepNavFolded(false); if (autoFold) navPinned = true; }
+    wrap.classList.toggle('nav-folded', effFolded());
     drawStrip();
   }
-  wrap.classList.toggle('nav-folded', folded);
+  function fitNav() {
+    if (!tabsOn) return;
+    const want = isSplit() && (brainBody.clientWidth - NAV_W) / 2 < PANE_MIN;
+    if (want === autoFold) return;
+    autoFold = want;
+    if (!want) navPinned = false;
+    wrap.classList.toggle('nav-folded', effFolded());
+    drawStrip();
+  }
+  wrap.classList.toggle('nav-folded', effFolded());
 
   // ── search: page names at once (from the listing), then words inside pages (from the server) ─────────────
   let timer = null;
@@ -443,7 +474,43 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   }
 
   // ── tabs: open, bring to the front, close, keep ────────────────────────────────────────────────────────
-  const drawStrip = () => { if (strip) strip.draw(tabs, active, folded); };
+  const inPane = (n) => tabs.filter((t) => t.pane === n);
+  const hasTwo = () => tabs.some((t) => t.pane === 1);
+  // Side by side only when there are two panes and the window is wide enough; narrower, the two join in one strip
+  function isSplit() { return tabsOn && hasTwo() && wide.matches; }
+  function drawStrip() {
+    if (!tabsOn) return;
+    if (isSplit()) panes.forEach((p) => p.strip.draw(inPane(p.n), p.active, effFolded()));
+    else panes[0].strip.draw(tabs, active, effFolded());
+  }
+  // After tabs come or go or move: no empty left pane, each pane's front tab is one of its own, `active` is the focused pane's
+  function settle() {
+    if (!inPane(0).length && inPane(1).length) { for (const t of tabs) t.pane = 0; panes[0].active = panes[1].active; focus = 0; }
+    tabs.sort((a, b) => a.pane - b.pane);
+    for (const p of panes) { const own = inPane(p.n); if (!(p.active && own.includes(p.active))) p.active = own[0] || null; }
+    if (!panes[focus].active) focus = 0;
+    active = panes[focus].active;
+  }
+  // Each tab's page sits in its pane (all in the left one when joined); the fronts show; a front never drawn yet is drawn
+  function layout() {
+    settle();
+    const split = isSplit();
+    wrap.classList.toggle('split', split);
+    if (split && !panes[1].el.isConnected) paneArea.append(panes[1].el);
+    if (!split && panes[1].el.isConnected) panes[1].el.remove();
+    for (const t of tabs) {
+      const host = panes[split ? t.pane : 0].box;
+      if (t.el.parentNode !== host) host.append(t.el);
+      t.el.hidden = t !== (split ? panes[t.pane].active : active);
+      if (!t.el.hidden && booted && !t.loaded && !t.asked) { t.asked = true; showPage(t); }
+    }
+    panes.forEach((p) => p.el.classList.toggle('focus', split && p.n === focus));
+    fitNav();
+    drawStrip();
+  }
+  const onWide = () => { if (alive) layout(); }, onResize = () => { if (alive) fitNav(); };
+  wide.addEventListener('change', onWide);
+  window.addEventListener('resize', onResize);
   // The address always names the page in front (changed in place: no screen is drawn again, an editor stays open)
   function syncAddress() {
     if (!tabsOn || !booted) return;
@@ -458,15 +525,24 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     const body = waiting; waiting = null;
     if (!body) return;
     memo.tabs.set(agent.name, body);
-    if (JSON.stringify(body) === JSON.stringify(shelf.tabs || tabsBody([], 0))) return;
+    if (JSON.stringify(body) === JSON.stringify(shelf.tabs || EMPTY_TABS)) return;
     api(`${base}/tabs`, { method: 'PUT', body }).then(() => { shelf = { ...shelf, tabs: body.panes[0].length ? body : null }; memo.shelf.set(agent.name, shelf); }).catch(() => {});
+  }
+  // What the login keeps (brain_api.tabs_ok): each pane's pages in order, the one in front of each, the focused pane
+  const EMPTY_TABS = { panes: [[]], active: [0], focus: 0 };
+  function tabsBody() {
+    const keep = tabs.filter((t) => !t.gone);
+    const lists = [0, 1].map((n) => keep.filter((t) => t.pane === n)).filter((l) => l.length);
+    if (!lists.length) return EMPTY_TABS;
+    const front = (n) => panes[n].active;
+    const own = [0, 1].filter((n) => keep.some((t) => t.pane === n));
+    return { panes: lists.map((l) => l.map((t) => t.path)), active: lists.map((l, i) => Math.max(0, l.indexOf(front(own[i])))),
+      focus: Math.max(0, own.indexOf(focus)) };
   }
   function persist() {
     if (!tabsOn || !booted) return;
-    const keep = tabs.filter((t) => !t.gone);
-    const paths = keep.map((t) => t.path);
-    keepTabs(agent.name, paths, Math.max(0, keep.indexOf(active)));
-    waiting = tabsBody(paths, Math.max(0, keep.indexOf(active)));
+    waiting = tabsBody();
+    keepTabs(agent.name, waiting);
     memo.tabs.set(agent.name, waiting);
     clearTimeout(persistTimer);
     persistTimer = setTimeout(sendTabs, 1000);
@@ -474,40 +550,57 @@ export async function brainView(root, [agentArg, ...pathParts]) {
   const leaving = () => sendTabs();
   window.addEventListener('pagehide', leaving);
   function makeTab(path) {
-    const t = { id: ++ids, path, title: titleFor(path), back: [], editor: null, data: null, loaded: false, used: ++clock, gone: null, backlinks: null, seq: 0, scroll: 0 };
+    const t = { id: ++ids, path, pane: 0, asked: false, title: titleFor(path), back: [], editor: null, data: null, loaded: false, used: ++clock, gone: null, backlinks: null, seq: 0, scroll: 0 };
     t.el = h('article', { class: 'doc bt-page', hidden: true, 'data-path': path });
     return t;
   }
-  // Bring a tab to the front (the page is drawn the first time it is)
+  // Where a pane has scrolled to: a pane of its own when side by side, else the page
+  const scrollOf = (n) => (isSplit() ? panes[n].el.scrollTop : window.scrollY);
+  const scrollTo = (n, y) => { if (isSplit()) panes[n].el.scrollTop = y; else window.scrollTo(0, y); };
+  // Bring a tab to the front of its pane, and focus that pane (the page is drawn the first time it is)
   function activate(tab, { keepAt = false } = {}) {
-    if (active && active !== tab) active.scroll = window.scrollY;
-    const was = active;
-    active = tab; tab.used = ++clock;
-    for (const t of tabs) { t.el.hidden = t !== tab; if (t !== tab) t.el.querySelector(':scope > .ask')?.remove(); }
+    const prev = panes[tab.pane].active;
+    if (prev && prev !== tab) prev.scroll = scrollOf(tab.pane);
+    panes[tab.pane].active = tab; focus = tab.pane; active = tab; tab.used = ++clock;
     overviewEl.remove();
+    layout();
+    for (const t of tabs) if (t !== tab) t.el.querySelector(':scope > .ask')?.remove();
     pagePath = tab.path;
     if (!keepAt) at = folderOf(tab.path);
     setMode();
-    if (!tab.loaded) { markOpen(); showPage(tab); } else {
+    if (!tab.loaded) { markOpen(); if (!tab.asked) { tab.asked = true; showPage(tab); } } else {
       moveAsk(tab);
       drawNav();
-      if (was !== tab) requestAnimationFrame(() => window.scrollTo(0, tab.scroll || 0));
+      if (prev !== tab) requestAnimationFrame(() => scrollTo(tab.pane, tab.scroll || 0));
     }
     if (!keepAt) syncAddress();
     drawStrip(); persist();
   }
+  // The pane under the pointer, or a key, takes the focus: its page is the address, the ask box moves to it
+  function focusPane(n) {
+    if (!tabsOn || n === focus || !panes[n].active) return;
+    const old = active;
+    focus = n; active = panes[n].active; active.used = ++clock;
+    panes.forEach((p) => p.el.classList.toggle('focus', isSplit() && p.n === focus));
+    if (old && old !== active) old.el.querySelector(':scope > .ask')?.remove();
+    pagePath = active.path; at = folderOf(active.path);
+    if (active.loaded) moveAsk(active);
+    setMode(); markOpen(); syncAddress(); persist();
+  }
   // No page open: this week's changes
   function showNone() {
     active = null; pagePath = null; setMode();
+    panes[0].active = null; focus = 0;
     for (const t of tabs) t.el.hidden = true;
-    pagesBox.append(overviewEl);
+    layout();
+    panes[0].box.append(overviewEl);
     drawConflicts(); showOverview(); drawNav(); syncAddress(); drawStrip(); persist();
   }
   // Open a page: in its tab if it has one, else in a new tab after the one in front (or, sameTab, in that one with a way back)
   function openTab(path, { background = false, sameTab = false, edit: wantEdit = false } = {}) {
     let t = tabs.find((x) => x.path === path);
     if (t) {
-      if (t.gone) { t.gone = null; t.loaded = false; }
+      if (t.gone) { t.gone = null; t.loaded = false; t.asked = false; }
       if (!background) activate(t);
       if (wantEdit && t.loaded && t.data) edit(t, t.data);
       else if (wantEdit) t.wantEdit = true;
@@ -519,27 +612,29 @@ export async function brainView(root, [agentArg, ...pathParts]) {
       if (wantEdit) active.wantEdit = true;
       return active;
     }
-    if (tabs.length >= MAX_TABS) {
-      const v = victim(tabs, active);
+    const pn = active ? active.pane : 0;
+    if (inPane(pn).length >= MAX_TABS) {
+      const v = victim(inPane(pn), active);
       if (!v) { say('Eight pages are open for editing: close one first.'); return null; }
       closeTab(v);
     }
     t = makeTab(path);
+    t.pane = pn;
     if (background) t.used = Math.max(0, clock - 0.5);
     const i = active ? tabs.indexOf(active) + 1 : tabs.length;
     tabs.splice(i, 0, t);
-    pagesBox.append(t.el);
+    if (!tabsOn) panes[0].box.append(t.el);
     if (wantEdit) t.wantEdit = true;
-    if (background) { drawStrip(); persist(); markOpen(); } else activate(t);
+    if (background) { layout(); persist(); markOpen(); } else activate(t);
     return t;
   }
   // The same tab shows another page (a link inside a page); its ‹ goes back
   function retarget(tab, path, remember) {
     if (remember) tab.back.push(tab.path);
     tab.seq++;
-    Object.assign(tab, { path, title: titleFor(path), data: null, loaded: false, gone: null, backlinks: null, wantEdit: false });
+    Object.assign(tab, { path, title: titleFor(path), data: null, loaded: false, asked: false, gone: null, backlinks: null, wantEdit: false });
     tab.el.setAttribute('data-path', path);
-    if (tab === active) { window.scrollTo(0, 0); activate(tab); } else { drawStrip(); persist(); }
+    if (tab === active) { scrollTo(tab.pane, 0); activate(tab); } else { drawStrip(); persist(); }
   }
   function goBack(tab) {
     let to = null;
@@ -553,30 +648,111 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     tab.seq++;
     const i = tabs.indexOf(tab);
     if (i < 0) return;
+    const p = panes[tab.pane], wasFront = p.active === tab, was = focus;
+    const mates = inPane(tab.pane), k = mates.indexOf(tab);
     tabs.splice(i, 1);
     tab.el.remove();
-    if (active === tab) {
-      const next = tabs[i] || tabs[i - 1] || null;
-      active = null;
-      if (next) activate(next); else showNone();
-    } else { drawStrip(); persist(); markOpen(); }
+    if (wasFront) p.active = mates[k + 1] || mates[k - 1] || null;
+    if (!tabs.length) { showNone(); return; }
+    const before = active;
+    settle();
+    if (active !== before || focus !== was) activate(active); else { layout(); persist(); markOpen(); }
     markOpen();
   }
-  // The tabs as the login keeps them: opened (not drawn) now, the one in front drawn
+  // The tabs as the login keeps them: opened (not drawn) now, the ones in front drawn
   function restoreTabs(saved, front) {
     for (const t of tabs) t.el.remove();
-    tabs = (saved ? saved.paths : []).map(makeTab);
-    for (const t of tabs) pagesBox.append(t.el);
-    if (front == null) return saved ? tabs[saved.active] || tabs[0] || null : null;
+    tabs = [];
+    (saved ? saved.panes : []).forEach((list, n) => list.forEach((path) => { const t = makeTab(path); t.pane = n; tabs.push(t); }));
+    if (saved) saved.panes.forEach((list, n) => { panes[n].active = tabs.filter((t) => t.pane === n)[saved.active[n]] || null; });
+    else panes.forEach((p) => { p.active = null; });
+    focus = saved ? saved.focus : 0;
+    if (!saved || !panes[focus].active) focus = 0;
+    if (front == null) { settle(); return active; }
     let t = tabs.find((x) => x.path === front);
     if (!t) {
       t = makeTab(front);
-      tabs.splice(Math.min(tabs.length, saved ? saved.active + 1 : 0), 0, t);
-      pagesBox.append(t.el);
-      while (tabs.length > MAX_TABS) { const v = tabs.find((x) => x !== t); v.el.remove(); tabs.splice(tabs.indexOf(v), 1); }
+      t.pane = focus;
+      const mates = inPane(focus), at0 = mates.indexOf(panes[focus].active);
+      tabs.splice(mates.length ? tabs.indexOf(mates[Math.min(mates.length - 1, at0 + 1)]) + (at0 + 1 < mates.length ? 0 : 1) : 0, 0, t);
+      while (inPane(focus).length > MAX_TABS) { const v = inPane(focus).find((x) => x !== t); v.el.remove(); tabs.splice(tabs.indexOf(v), 1); }
     }
+    settle();
     return t;
   }
+
+  // ── two panes: a tab goes to the other side (⋯ › Open beside, Ctrl/⌘+\, or dragged) ─────────────────────────────
+  // Why a tab cannot go to the other side now ('' when it can)
+  function besideWhy(tab) {
+    if (!tabsOn || !wide.matches) return 'A window 1100 px wide or more';
+    if (!hasTwo() && inPane(tab.pane).length < 2) return 'Open another page first';
+    return '';
+  }
+  // before: the tab it goes in front of in the other pane (null: at the end)
+  function moveTab(tab, to, before = null) {
+    if (!tabs.includes(tab)) return false;
+    if (tab.pane === to) {                                   // dropped on its own strip: a new place in it
+      if (!before || before.pane !== to) return false;
+      tabs.splice(tabs.indexOf(tab), 1); tabs.splice(tabs.indexOf(before), 0, tab);
+      layout(); persist();
+      return true;
+    }
+    if (besideWhy(tab)) return false;
+    const target = inPane(to).filter((t) => t !== tab);
+    if (target.length >= MAX_TABS) {
+      const v = victim(target, null);
+      if (!v) { say('Eight pages are open for editing there: close one first.'); return false; }
+      closeTab(v);
+    }
+    acted = true;
+    const from = panes[tab.pane];
+    const mates = inPane(tab.pane), k = mates.indexOf(tab);
+    if (from.active === tab) from.active = mates[k + 1] || mates[k - 1] || null;
+    tabs.splice(tabs.indexOf(tab), 1);
+    tab.pane = to;
+    const nb = before && tabs.includes(before) && before.pane === to ? before : null;
+    if (nb) tabs.splice(tabs.indexOf(nb), 0, tab); else tabs.push(tab);
+    tab.scroll = 0;
+    panes[to].active = tab;
+    activate(tab);
+    return true;
+  }
+  const besideKey = () => { if (active) { const why = besideWhy(active); if (why) say(why === 'Open another page first' ? why : 'Two pages side by side need a window 1100 px wide.'); else moveTab(active, active.pane ? 0 : 1); } };
+  function showDrop() {
+    if (!dragged || !wide.matches) return;
+    const split = isSplit();
+    const other = dragged.pane ? 0 : 1;
+    if (!split && besideWhy(dragged)) return;
+    const r = paneArea.getBoundingClientRect(), o = split ? panes[other].el.getBoundingClientRect() : null;
+    const left = split ? o.left - r.left : r.width / 2, width = split ? o.width : r.width / 2;
+    dropZone.firstChild.textContent = split ? 'Move here' : 'Open beside';
+    const room = Math.max(120, Math.min(r.height, window.innerHeight - Math.max(r.top, 0)));
+    Object.assign(dropZone.style, { left: `${left + 8}px`, width: `${width - 16}px`, top: '8px', height: `${room - 16}px` });
+    dropZone.hidden = false;
+  }
+  function hideDrop() { dropZone.hidden = true; dropZone.classList.remove('hot'); }
+  // Over the pages: the zone lights where a drop would go
+  const dropTarget = (e) => {
+    if (!dragged) return null;
+    const r = paneArea.getBoundingClientRect(), x = e.clientX - r.left;
+    if (isSplit()) { const to = x > panes[0].el.offsetWidth ? 1 : 0; return to === dragged.pane ? null : to; }
+    return x > r.width / 2 && !besideWhy(dragged) ? 1 : null;
+  };
+  paneArea.addEventListener('dragover', (e) => {
+    if (!dragged) return;
+    const to = dropTarget(e);
+    dropZone.classList.toggle('hot', to !== null);
+    if (to !== null) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+  });
+  paneArea.addEventListener('drop', (e) => {
+    const to = dropTarget(e);
+    const t = dragged;
+    dragged = null; hideDrop();
+    if (t && to !== null) { e.preventDefault(); moveTab(t, to); }
+  });
+  paneArea.addEventListener('dragleave', (e) => { if (!paneArea.contains(e.relatedTarget)) dropZone.classList.remove('hot'); });
+  paneArea.addEventListener('pointerdown', (e) => { const p = e.target.closest && e.target.closest('.brain-pane'); if (p && isSplit()) focusPane(+p.dataset.pane); }, true);
+  paneArea.addEventListener('focusin', (e) => { const p = e.target.closest && e.target.closest('.brain-pane'); if (p && isSplit()) focusPane(+p.dataset.pane); });
 
   // Links and keys inside the Brain, on a desktop: nothing redraws the screen. From the list a link opens a tab; inside
   // a page it opens in the same tab (a tab being edited is not left: a new tab); Ctrl/⌘-click or middle-click opens a tab
@@ -596,11 +772,17 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     e.preventDefault();
     acted = true;
     if (dest.folder !== undefined) { if (!background) stepInto(dest.folder); return; }
-    const inPage = active && a.closest('.bt-page') === active.el;
-    openTab(dest.page, { background, sameTab: !!inPage && !background && !active.editor, edit: dest.edit });
+    const src = tabs.find((t) => t.el.contains(a));
+    if (src && src !== active && !background) focusPane(src.pane);
+    openTab(dest.page, { background, sameTab: !!src && src === active && !background && !active.editor, edit: dest.edit });
   }
   wrap.addEventListener('click', (e) => { if (e.button === 0 && !e.defaultPrevented && !e.shiftKey && !e.altKey) followLink(e, e.ctrlKey || e.metaKey); });
   wrap.addEventListener('auxclick', (e) => { if (e.button === 1) followLink(e, true); });
+  // Ctrl/⌘+\ : the front tab goes to the other side (anywhere on the screen, as the focus often rests on the page list)
+  const onKey = (e) => {
+    if (alive && tabsOn && (e.ctrlKey || e.metaKey) && !e.altKey && e.key === '\\' && wrap.isConnected) { e.preventDefault(); besideKey(); }
+  };
+  document.addEventListener('keydown', onKey);
   wrap.addEventListener('keydown', (e) => {
     if (e.altKey && e.key === 'ArrowLeft' && active && active.back.length && !/^(INPUT|TEXTAREA)$/.test((e.target.tagName || ''))) { e.preventDefault(); goBack(active); }
   });
@@ -634,7 +816,11 @@ export async function brainView(root, [agentArg, ...pathParts]) {
       const b = h('button', { type: 'button', class: 'bt-menu-item', role: 'menuitem', disabled: !!off, onclick: () => { shut(); fn(); } }, label);
       return off ? h('div', { class: 'bt-menu-row' }, b, h('span', { class: 'bt-menu-why' }, off)) : b;
     };
+    const sideBtn = h('button', { type: 'button', class: 'bt-menu-item bt-beside', role: 'menuitem', onclick: () => { shut(); moveTab(tab, tab.pane ? 0 : 1); } });
+    const sideWhy = h('span', { class: 'bt-side-why' });
+    const side = h('div', { class: 'bt-menu-row', hidden: true }, sideBtn, sideWhy);
     const menu = h('div', { class: 'bt-menu', role: 'menu', hidden: true },
+      ...(tabsOn ? [side] : []),
       item('History', () => showHistory({ agent, base, page: d, restore: (text) => {
         const ed = edit(tab, d);
         if (ed && ed.area) { ed.area.value = text; ed.area.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -645,6 +831,12 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     function shut() { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); document.removeEventListener('keydown', keys, true); }
     btn.addEventListener('click', () => {
       if (!menu.hidden) { shut(); return; }
+      if (tabsOn) {                                   // (what it says depends on the panes now: wide enough, one side or two)
+        const why = besideWhy(tab);
+        side.hidden = !wide.matches;
+        sideBtn.textContent = hasTwo() ? 'Move to the other side' : 'Open beside';
+        sideBtn.disabled = !!why; sideWhy.textContent = why; sideWhy.hidden = !why;
+      }
       menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
       document.addEventListener('click', outside, true); document.addEventListener('keydown', keys, true);
       menu.querySelector('.bt-menu-item:not(:disabled)')?.focus();
@@ -833,7 +1025,7 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     loadDeleted();
     say(`“${noteTitle(entry.title)}” is back.`);
     const t = tab && tabs.includes(tab) ? tab : null;
-    if (t) { t.gone = null; t.loaded = false; if (t === active) activate(t); else drawStrip(); } else openTab(entry.path);
+    if (t) { t.gone = null; t.loaded = false; t.asked = false; if (t === active) activate(t); else drawStrip(); } else openTab(entry.path);
   }
 
   // ── edit a page by hand (phase 2: brain-edit.js) ───────────────────────────────────────────────────────────
@@ -908,12 +1100,13 @@ export async function brainView(root, [agentArg, ...pathParts]) {
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Search the brain', title: 'Search', onclick: () => { foldNav(false); search.focus(); } }, icon(ICONS.search)),
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'New page', title: 'New page', onclick: () => { foldNav(false); nav.querySelector('.brain-new')?.click(); } }, icon(ICONS.plus)));
   nav.append(...(tabsOn ? [slim] : []), searchBox, newPageForm(), results, browse);
+  const brainBody = h('div', { class: 'brain-body' }, nav, h('div', { class: 'brain-col' }, paneArea, dropZone));
   wrap.append(agentBar(agent, 'brain', agents), h('h1', { class: 'visually-hidden' }, `${agent.display_name}: brain`),
-    conflictsBox, h('div', { class: 'brain-body' }, nav, h('div', { class: 'brain-col' }, ...(strip ? [strip.el] : []), pagesBox)), toast);
+    conflictsBox, brainBody, toast);
   root.replaceChildren(wrap);
   if (tabsOn) {                      // the strip from the copy kept on this device, before the login's own arrives
     const local = readTabs(agent.name);
-    if (local) { restoreTabs(local); drawStrip(); }
+    if (local) { restoreTabs(local); layout(); }
   }
   drawNav();
 
@@ -935,18 +1128,19 @@ export async function brainView(root, [agentArg, ...pathParts]) {
       const t = tabs.find((x) => x.path === pagePath) || openTab(pagePath);
       if (t) { if (startEditing) t.wantEdit = true; activate(t); }
     } else if (tabs.length) {
-      const t = (kept && tabs[kept.active]) || tabs[0];
-      activate(t, { keepAt: !!at });
+      activate(active || tabs[0], { keepAt: !!at });
     } else showNone();
     drawStrip();
     loadDeleted();
   } catch (e) {
     if (alive) overviewEl.replaceChildren(h('div', { class: 'notice' }, 'This brain could not be read.'));
-    if (alive) { pagesBox.append(overviewEl); browse.replaceChildren(h('div', { class: 'notice' }, 'This brain could not be read.')); }
+    if (alive) { panes[0].box.append(overviewEl); browse.replaceChildren(h('div', { class: 'notice' }, 'This brain could not be read.')); }
   }
   return () => {
     sendTabs();
     window.removeEventListener('pagehide', leaving);
+    document.removeEventListener('keydown', onKey);
+    window.removeEventListener('resize', onResize); wide.removeEventListener('change', onWide);
     alive = false; clearTimeout(timer); clearTimeout(toastTimer);
     for (const off of offs) off();
     if (askVoice) askVoice.destroy();

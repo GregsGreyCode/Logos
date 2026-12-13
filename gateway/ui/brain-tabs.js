@@ -10,23 +10,31 @@ import { bi } from './brain-tree.js';
 export const MAX_TABS = 8;
 
 // The tabs kept on this device: the instant copy for the first draw, before the login's own arrives.
+// Shape (as the login keeps it, brain_api.tabs_ok): { panes: [[path, ...], [path, ...]?], active: [i, ...], focus }. A page is
+// open once at most, in one pane (the second pane, phase 2, 13 Dec).
 const mem = (agent) => `logos.brain.tabs.${agent}`;
+export const MAX_PANES = 2;
+export function cleanTabs(e) {
+  if (!e || !Array.isArray(e.panes)) return null;
+  const seen = new Set();
+  const panes = [], active = [];
+  e.panes.slice(0, MAX_PANES).forEach((p, n) => {
+    const list = (Array.isArray(p) ? p : []).filter((x) => typeof x === 'string' && !seen.has(x) && seen.add(x)).slice(0, MAX_TABS);
+    if (!list.length) return;
+    panes.push(list);
+    active.push(Math.max(0, Math.min(list.length - 1, +(e.active || [])[n] || 0)));
+  });
+  return panes.length ? { panes, active, focus: Math.max(0, Math.min(panes.length - 1, +e.focus || 0)) } : null;
+}
 export function readTabs(agent) {
-  try {
-    const e = JSON.parse(localStorage.getItem(mem(agent)) || 'null');
-    const pane = e && Array.isArray(e.panes) && Array.isArray(e.panes[0]) ? e.panes[0].filter((p) => typeof p === 'string').slice(0, MAX_TABS) : [];
-    return pane.length ? { paths: pane, active: Math.max(0, Math.min(pane.length - 1, +(e.active || [])[0] || 0)) } : null;
-  } catch (e) { return null; }
+  try { return cleanTabs(JSON.parse(localStorage.getItem(mem(agent)) || 'null')); } catch (e) { return null; }
 }
-export function keepTabs(agent, paths, active) {
-  try { localStorage.setItem(mem(agent), JSON.stringify({ panes: [paths], active: [active], focus: 0 })); } catch (e) { /* memory only */ }
+export function keepTabs(agent, body) {
+  try { localStorage.setItem(mem(agent), JSON.stringify(body)); } catch (e) { /* memory only */ }
 }
-// What the login keeps (brain_api.tabs_ok) from the same lists.
-export const tabsBody = (paths, active) => ({ panes: [paths.slice(0, MAX_TABS)], active: [paths.length ? Math.max(0, active) : 0], focus: 0 });
-export const fromServer = (t) => (t && Array.isArray(t.panes) && Array.isArray(t.panes[0]) && t.panes[0].length
-  ? { paths: t.panes[0].slice(0, MAX_TABS), active: Math.max(0, Math.min(t.panes[0].length - 1, +(t.active || [])[0] || 0)) } : null);
+export const fromServer = cleanTabs;
 
-// The tab to close for a new one: the one used longest ago, never one being edited (null: all are).
+// The tab to close for a new one (give the tabs of one pane): the one used longest ago, never one being edited (null: all are).
 export function victim(tabs, spare = null) {
   const free = tabs.filter((t) => t !== spare && !t.editor);
   return free.length ? free.reduce((a, b) => (a.used <= b.used ? a : b)) : null;
@@ -37,11 +45,24 @@ export const navFolded = () => { try { return localStorage.getItem(FOLD) === 'fo
 export const keepNavFolded = (on) => { try { localStorage.setItem(FOLD, on ? 'folded' : 'open'); } catch (e) { /* fine */ } };
 
 // The strip: the fold button, then a tablist of tabs, each a button (the page) and a ×.
-//   onPick(tab), onClose(tab), onFold(): what the buttons do. draw(tabs, active, folded) redraws it.
-export function tabStrip({ onPick, onClose, onFold }) {
-  const fold = h('button', { type: 'button', class: 'icon-btn bt-fold', onclick: onFold }, '‹');
-  const list = h('div', { class: 'bt-tabs', role: 'tablist', 'aria-label': 'Open pages' });
-  const el = h('div', { class: 'bt-strip' }, fold, list);
+//   onPick(tab), onClose(tab), onFold(): what the buttons do (no onFold: no fold button, as on the second pane's strip).
+//   draw(tabs, active, folded) redraws it. Dragging (phase 2): drag = { can(): may tabs be dragged now, tab(): the tab being
+//   dragged, start(tab), end(), drop(before): a tab dropped on this strip, before that tab (null: at the end) }.
+export function tabStrip({ onPick, onClose, onFold = null, drag = null, label = 'Open pages' }) {
+  const fold = onFold ? h('button', { type: 'button', class: 'icon-btn bt-fold', onclick: onFold }, '‹') : null;
+  const list = h('div', { class: 'bt-tabs', role: 'tablist', 'aria-label': label });
+  const el = h('div', { class: 'bt-strip' }, ...(fold ? [fold] : []), list);
+  if (drag) {
+    el.addEventListener('dragover', (e) => { if (drag.tab()) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drop-here'); } });
+    el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop-here'); });
+    el.addEventListener('drop', (e) => {
+      el.classList.remove('drop-here');
+      if (!drag.tab()) return;
+      e.preventDefault(); e.stopPropagation();
+      const over = e.target.closest && e.target.closest('.bt-tab');
+      drag.drop(over && over.tab !== drag.tab() ? over.tab : null);
+    });
+  }
   list.addEventListener('keydown', (e) => {
     const btns = [...list.querySelectorAll('.bt-tab-main')];
     const i = btns.indexOf(document.activeElement);
@@ -52,14 +73,16 @@ export function tabStrip({ onPick, onClose, onFold }) {
     } else if (e.key === 'Delete') {
       e.preventDefault();
       const t = list.children[i] && list.children[i].tab;
-      if (t) { onClose(t); requestAnimationFrame(() => (list.querySelectorAll('.bt-tab-main')[Math.min(i, btns.length - 2)] || fold).focus()); }
+      if (t) { onClose(t); requestAnimationFrame(() => (list.querySelectorAll('.bt-tab-main')[Math.min(i, btns.length - 2)] || fold || list).focus()); }
     }
   });
   function draw(tabs, active, folded) {
-    fold.textContent = folded ? '›' : '‹';
-    fold.title = folded ? 'Show the page list' : 'Fold the page list';
-    fold.setAttribute('aria-label', folded ? 'Show the page list' : 'Fold the page list');
-    fold.setAttribute('aria-expanded', String(!folded));
+    if (fold) {
+      fold.textContent = folded ? '›' : '‹';
+      fold.title = folded ? 'Show the page list' : 'Fold the page list';
+      fold.setAttribute('aria-label', folded ? 'Show the page list' : 'Fold the page list');
+      fold.setAttribute('aria-expanded', String(!folded));
+    }
     list.replaceChildren(...tabs.map((t) => {
       const on = t === active;
       const main = h('button', { type: 'button', class: 'bt-tab-main', role: 'tab', 'aria-selected': String(on), tabindex: on ? '0' : '-1',
@@ -70,6 +93,11 @@ export function tabStrip({ onPick, onClose, onFold }) {
       const x = h('button', { type: 'button', class: 'bt-tab-x', 'aria-label': `Close ${t.title || t.path}`, title: 'Close', onclick: () => onClose(t) }, '✕');
       const box = h('div', { class: `bt-tab${on ? ' on' : ''}${t.gone ? ' gone' : ''}`, role: 'presentation' }, main, x);
       box.tab = t;
+      if (drag && drag.can()) {
+        box.draggable = true;
+        box.addEventListener('dragstart', (e) => { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', t.path); } catch (er) { /* fine */ } drag.start(t); });
+        box.addEventListener('dragend', () => { el.classList.remove('drop-here'); drag.end(); });
+      }
       box.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); onClose(t); } });
       box.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
       return box;

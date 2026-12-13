@@ -335,10 +335,18 @@ export function openEditor({ agent, base, page, draft = null, mount, linkFor, pa
     document.body.append(root);
     document.documentElement.classList.add('be-open');
   } else {
-    root = h('div', { class: 'be be-desk' },
+    // A narrow pane (a pane beside another, a narrow window) shows Write | Preview, as a phone does, instead of the preview
+    // beside the text: brain.css switches it on with a container query on the pane.
+    const wTab = h('button', { type: 'button', class: 'be-tab', 'aria-pressed': 'true' }, 'Write');
+    const vTab = h('button', { type: 'button', class: 'be-tab', 'aria-pressed': 'false' }, 'Preview');
+    const swap = (v) => { root.dataset.view = v; wTab.setAttribute('aria-pressed', String(v === 'write')); vTab.setAttribute('aria-pressed', String(v === 'preview')); if (v === 'preview') paint(); };
+    wTab.addEventListener('click', () => { swap('write'); area.focus({ preventScroll: true }); });
+    vTab.addEventListener('click', () => swap('preview'));
+    root = h('div', { class: 'be be-desk', 'data-view': 'write' },
       h('div', { class: 'doc-head editing' }, h('h1', {}, noteTitle(page.title)), h('span', { class: 'doc-state' }, 'Editing'), state,
         h('div', { class: 'doc-actions' }, closeBtn)),
       about ? h('p', { class: 'be-about' }, about) : null,
+      h('div', { class: 'be-switch' }, h('div', { class: 'be-tabs', role: 'group', 'aria-label': 'Write or preview' }, wTab, vTab)),
       toolbar,
       h('div', { class: 'edit-split' },
         h('div', {}, h('label', { for: areaId, class: 'label' }, 'Markdown'), area),

@@ -1,4 +1,4 @@
-# Brain: tabs and delete (13 Dec 2026, phase 1)
+# Brain: tabs, two panes and delete (13 Dec 2026, phases 1 and 2)
 
 On a desktop and a tablet (600 px and wider) the pages open in the Brain are tabs over the page column. A phone shows one
 page at a time, as before.
@@ -42,4 +42,23 @@ page at a time, as before.
   `GET …/brain/deleted`, `POST …/brain/restore {path, rev}` (404 when `rev` is not a deletion of `path`, 409 `exists`).
 - The agent's page index is rebuilt a few seconds after a delete or a restore. The agent is not told otherwise.
 
-Phase 2 (two panes side by side) is not built.
+## Two panes side by side (phase 2)
+
+From 1100 px wide the page column can hold two panes, each with its own tab strip, each reading or editing on its own.
+
+- **Open beside:** the page's ⋯ › Open beside, Ctrl/⌘+\ for the tab in front, or drag a tab onto the right half (a dashed
+  area shows while dragging). The tab **moves** to the new right pane; a page is open once at most, in one pane, so one
+  editor per page. With two panes the same item reads "Move to the other side"; dragging a tab onto the other pane's strip
+  (or its page) does the same, and onto its own strip puts it in a new place. A lone tab cannot go beside (the item is off,
+  with the reason).
+- **Focus:** a click or Tab into a pane focuses it (accent line under its strip). The address is the focused pane's page
+  (`history.replaceState`, no `?beside=`); the "ask the agent" box and tree rows follow it; a link opens in the pane it is in.
+- **Close:** the last tab closed in a pane removes it; the page list comes back.
+- **Page list:** when two panes would each be under 460 px the page list folds by itself; › brings it back (the panes
+  shrink), ‹ folds it again.
+- **Under 1100 px** the two strips join in one (left pane's tabs, then the right's) and split again when the window widens.
+  Dragging and Open beside are off there. A phone has no panes.
+- **Narrow pane editor:** a pane under 820 px wide (a container query on the pane) edits with Write | Preview, as a phone
+  does; a wide one keeps the preview beside the text.
+- **Kept** in the same `brain_tabs` pref: `panes` of two lists, `active` and `focus`; nothing new in the backend.
+- Each pane scrolls on its own (side by side).
