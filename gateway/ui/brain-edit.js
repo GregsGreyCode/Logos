@@ -56,13 +56,16 @@ const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st
 // mount: where a desktop shows it (the page's column). linkFor(path): how links render in the preview. pages(): the
 // brain's pages, for the link picker. onClose({ text, version }): the editor is gone (saved, or kept as a draft).
 // Returns { leave() } (leaving the screen: saved, then gone).
-export function openEditor({ agent, base, page, draft = null, mount, linkFor, pages = () => [], onClose = () => {} }) {
+// idSuffix: makes the box's id its own when several pages are kept open at once (tabs). ownLeave: the caller closes the
+// editor itself (a tab is not left when the address changes inside the Brain); else a change of address leaves it.
+export function openEditor({ agent, base, page, draft = null, mount, linkFor, pages = () => [], onClose = () => {}, idSuffix = '', ownLeave = false }) {
   const onPhone = phone();
+  const areaId = `page-text${idSuffix}`;
   let baseText = draft ? draft.base : page.text;       // what the server has, as far as this editor knows
   let baseVersion = draft ? (draft.version || null) : page.version;
   let saving = null, timer = null, retry = null, beat = null, gone = false, sheetOpen = false, lastSaved = 0;
 
-  const area = h('textarea', { id: 'page-text', class: 'editor be-text', spellcheck: 'true', autocapitalize: 'sentences',
+  const area = h('textarea', { id: areaId, class: 'editor be-text', spellcheck: 'true', autocapitalize: 'sentences',
     'aria-label': `${noteTitle(page.title)}: the page's text` });
   area.value = draft ? draft.text : page.text;
   const preview = h('div', { class: 'preview be-preview', 'aria-label': 'Preview' });
@@ -338,7 +341,7 @@ export function openEditor({ agent, base, page, draft = null, mount, linkFor, pa
       about ? h('p', { class: 'be-about' }, about) : null,
       toolbar,
       h('div', { class: 'edit-split' },
-        h('div', {}, h('label', { for: 'page-text', class: 'label' }, 'Markdown'), area),
+        h('div', {}, h('label', { for: areaId, class: 'label' }, 'Markdown'), area),
         h('div', {}, h('div', { class: 'label' }, 'How it will look'), preview)),
       note,
       (() => { const t = tip('Saving', `If ${agent.display_name} changes this page meanwhile, both changes are kept; when you both changed the same lines you pick what to keep.`);
@@ -372,7 +375,7 @@ export function openEditor({ agent, base, page, draft = null, mount, linkFor, pa
   const away = () => leave(false);
   document.addEventListener('visibilitychange', hidden);
   window.addEventListener('online', online);
-  window.addEventListener('hashchange', away);
+  if (!ownLeave) window.addEventListener('hashchange', away);
 
   async function leave(byClose) {
     if (gone) return;

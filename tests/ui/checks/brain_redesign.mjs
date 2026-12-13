@@ -28,7 +28,7 @@ await page.route('**/search?q=*', (r) => r.fulfill({ json: { hits: [
 const q = page.locator('.brain-nav .bt-search-input');
 ok(await page.locator('.bt-search .search-clear').isHidden(), 'search: no ✕ while the box is empty');
 await q.fill('alpha'); await page.waitForTimeout(700);
-const xs = await page.evaluate(() => ['.bt-results', '.brain-body > .doc'].map((s) => document.querySelector(s)?.getBoundingClientRect().x ?? -1));
+const xs = await page.evaluate(() => ['.bt-results', '.brain-pages > .doc'].map((s) => document.querySelector(s)?.getBoundingClientRect().x ?? -1));
 ok(await page.locator('.bt-results').isVisible() && await page.locator('.bt-results .bt-hit', { hasText: 'Beta' }).isVisible() && xs[0] < xs[1], `search: "Found in" in the left column, the page beside it (${xs.map(Math.round).join(' < ')})`);
 ok(await page.locator('.bt-search .search-clear').isVisible(), 'search: an ✕ shows once there are words');
 await page.locator('.bt-search .search-clear').click(); await page.waitForTimeout(300);

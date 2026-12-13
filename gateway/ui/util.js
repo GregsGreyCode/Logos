@@ -523,7 +523,7 @@ export function installed() {
   catch (e) { return false; }
 }
 
-// ``check``: a tick box under the text (off unless ``checked``); the answer is then { checked } instead of true.
+// ``text`` may be a list: one paragraph each. ``check``: a tick box under the text (off unless ``checked``); the answer is then { checked } instead of true.
 export function ask({ title, text = '', yes = 'OK', no = 'Cancel', danger = false, password = '', cls = '', check = '', checked = false }) {
   return new Promise((done) => {
     const pw = password ? h('input', { type: 'password', id: 'ask-pw', autocomplete: 'current-password' }) : null;
@@ -537,7 +537,7 @@ export function ask({ title, text = '', yes = 'OK', no = 'Cancel', danger = fals
       answer = pw ? pw.value : box ? { checked: box.checked } : true;
       d.close();
     } },
-    h('h2', {}, title), text ? h('p', {}, text) : null,
+    h('h2', {}, title), ...[text].flat().filter(Boolean).map((t) => h('p', {}, t)),
     box ? h('label', { class: 'ask-check', for: 'ask-check' }, box, ' ', check) : null,
     pw ? h('label', { for: 'ask-pw', class: 'field-label' }, password) : null, pw ? revealable(pw) : null, msg,
     h('div', { class: 'row' }, h('button', { type: 'submit', class: `btn${danger ? ' danger' : ''}` }, yes),

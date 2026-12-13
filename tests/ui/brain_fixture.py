@@ -93,7 +93,12 @@ def _pages():
 
 
 PAGES = _pages()
-SHELF = {"pins": [], "recent": []}
+SHELF = {"pins": [], "recent": [], "tabs": None}
+# Brain tabs (13 Dec): deleted pages as the real Deleted list gives them (newest first), who has a page open in the editor
+# (a check sets it), and the tab lists saved
+DELETED = []
+BEING_EDITED = {}
+TABS = {"puts": []}
 # Brain phase 2 (5 Dec): saves as the real one does them (brain_merge), each counted, with a history per page
 SAVES = {"puts": [], "editing": [], "history": {}}
 
@@ -127,7 +132,13 @@ def get(path, query, headers):
         if headers.get("If-None-Match") == tag:
             return 304, None, h
         return 200, idx, h
+    if path == base + "/deleted":
+        return 200, {"pages": [{k: v for k, v in d.items() if k != "text"} for d in DELETED]}, {}
     if path == base + "/page":
+        gone = next((d for d in DELETED if d["path"] == query.get("path", "") and query.get("rev") in (d["last_rev"],)), None)
+        if gone:
+            return 200, {"path": gone["path"], "title": gone["title"], "text": gone["text"], "rev": gone["last_rev"],
+                         "version": hashlib.sha256(gone["text"].encode()).hexdigest()}, {}
         p = PAGES.get(query.get("path", ""))
         if not p or p.get("conflict"):
             return 404, {"error": "no_page", "message": "There is no page there."}, {}
@@ -206,11 +217,40 @@ def put(path, body):
         _remember(p["path"], mine, "Gary")
         out.update(version=hashlib.sha256(mine.encode()).hexdigest(), modified=p["modified"])
         return 200, out
+    if path == "/api/v2/agents/gary/brain/tabs":
+        TABS["puts"].append(body)
+        SHELF["tabs"] = body if any(body.get("panes") or []) else None
+        return 200, {"ok": True}
     if path == "/api/v2/agents/gary/brain/pins":
         p = str(body.get("path") or "")
         SHELF["pins"] = [x for x in SHELF["pins"] if x != p] + ([p] if body.get("pinned") else [])
         return 200, {"pins": SHELF["pins"]}
     return None
+
+
+def delete(path, query):
+    """DELETE …/brain/page?path=…[&force=1], answering as brain_api.handle_delete does."""
+    from gateway import brain_reader as b
+    rel = query.get("path", "")
+    if rel in b.KEY_PAGES:
+        return 400, {"error": "key_page", "message": "This is a key page the agent relies on: it cannot be deleted."}
+    if b.is_vault_note(rel):
+        return 400, {"error": "vault_note", "message": "This note belongs to a file in the Vault: delete the file there."}
+    p = PAGES.get(rel)
+    if not p or p.get("conflict"):
+        return 404, {"error": "no_page", "message": "There is no page there."}
+    if BEING_EDITED.get(rel) and query.get("force") != "1":
+        return 409, {"error": "being_edited", "message": f"{BEING_EDITED[rel]} has this page open in the editor.", "who": BEING_EDITED[rel]}
+    n = len(DELETED) + 1
+    entry = {"path": rel, "title": p["title"], "folder": rel.rsplit("/", 1)[0] if "/" in rel else "", "when": int(time.time()), "who": "Gary",
+             "rev": f"d{n:06x}", "last_rev": f"a{n:06x}", "text": p["text"]}
+    del PAGES[rel]
+    BEING_EDITED.pop(rel, None)
+    DELETED.insert(0, entry)
+    entries = (SHELF["tabs"] or {}).get("panes")
+    if entries:
+        SHELF["tabs"]["panes"] = [[x for x in pane if x != rel] for pane in entries]
+    return 200, {"ok": True, "path": rel, "title": p["title"], "rev": entry["rev"], "last_rev": entry["last_rev"]}
 
 
 def _remember_once(path):
@@ -236,14 +276,29 @@ def post(path, body):
         p = PAGES[body["path"]]
         p.update(text=body["text"], modified=int(time.time()))
         return 200, {"ok": True}
+    if path == "/api/v2/agents/gary/brain/restore":
+        gone = next((d for d in DELETED if d["path"] == body.get("path") and d["rev"] == body.get("rev")), None)
+        if not gone:
+            return 404, {"error": "no_page", "message": "That page was not deleted."}
+        if gone["path"] in PAGES:
+            return 409, {"error": "exists", "message": "A page is at that name again.", "path": gone["path"]}
+        PAGES[gone["path"]] = {"path": gone["path"], "title": gone["title"], "modified": int(time.time()), "text": gone["text"]}
+        DELETED.remove(gone)
+        return 200, {"ok": True, "path": gone["path"], "modified": PAGES[gone["path"]]["modified"]}
+    if path == "/api/v2/agents/gary/brain/__being_edited":     # the checks: someone else has a page open
+        BEING_EDITED[body["path"]] = body["who"]
+        return 200, {"ok": True}
+    if path == "/api/v2/agents/gary/brain/__deleted_by_other":  # the checks: the page is deleted elsewhere (another device)
+        return delete(path, {"path": body["path"], "force": "1"})
     if path == "/api/v2/agents/gary/brain/__saves":
-        return 200, {"puts": SAVES["puts"], "editing": SAVES["editing"]}
+        return 200, {"puts": SAVES["puts"], "editing": SAVES["editing"], "tabs": TABS["puts"]}
     return None
 
 
 def reset():
     global PAGES
-    SHELF["pins"], SHELF["recent"] = [], []
+    SHELF["pins"], SHELF["recent"], SHELF["tabs"] = [], [], None
+    DELETED.clear(); BEING_EDITED.clear(); TABS["puts"].clear()
     PAGES.clear()
     PAGES.update(_pages())
     SAVES.update(puts=[], editing=[], history={})

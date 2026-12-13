@@ -134,6 +134,10 @@ ok(nb && db && nb.x + nb.width <= db.x + 1, 'desktop: the tree on the left, the 
 ok(await desk.locator(".brain-nav .bt-list:not(.bt-shelf-list) .bt-row.current .bt-name").innerText() === 'Quotes', 'desktop: the tree is in the page\'s folder, the page highlighted');
 ok(await desk.locator('.doc-tools .btn', { hasText: 'Edit' }).isVisible(), 'desktop: Edit as before');
 await noObsidian(desk, 'desktop page');
+// (13 Dec: the brain's address with tabs open shows the tab that was in front; with none open, this week's changes)
+await desk.goto(`${BASE}/#/brain/gary`); await desk.waitForTimeout(1500);
+ok(await desk.locator('.bt-page:not([hidden])').count() === 1 && await desk.locator('.bt-tab.on').count() === 1, 'desktop: the brain\'s address brings back the tab that was in front');
+await desk.locator('.bt-tab.on .bt-tab-x').click(); await desk.waitForTimeout(600);
 await desk.goto(`${BASE}/#/brain/gary`); await desk.waitForTimeout(1500);
 ok(/Changed this week/i.test(await desk.locator('.doc').innerText()), 'desktop: with no page, the right side has this week\'s changes');
 // keys

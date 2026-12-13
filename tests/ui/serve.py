@@ -2262,7 +2262,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.locked_out(p): return
         code, out = passkeys_api(method, p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
     def do_PATCH(self): return self._pk_change('PATCH')
-    def do_DELETE(self): return self._pk_change('DELETE')
+    def do_DELETE(self):
+        if self.path.startswith('/api/v2/agents/gary/brain/page'):          # Brain tabs (13 Dec): delete a page
+            import urllib.parse as _u
+            code, out = BRAIN.delete(self.path.split('?')[0], {k: v[0] for k, v in _u.parse_qs(self.path.partition('?')[2]).items()})
+            return self.send(code, json.dumps(out).encode(), 'application/json')
+        return self._pk_change('DELETE')
     def do_PUT(self):
         if self.path.split('?')[0] == '/api/v2/shopify':        # 12 Dec: Settings › Shopify; the secret is never answered
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')

@@ -821,3 +821,213 @@ def create_page(runtime: Any, agent: str, folder: str, title: str, who: str = ""
     out = _text(p.stdout)
     stamp = out.strip().splitlines()[0] if out.strip() else ""
     return {"path": path, "modified": int(stamp) if stamp.isdigit() else 0}
+
+
+# ── delete, the Deleted list, restore (Brain tabs, phase 1, 13 Dec) ───────────
+#
+# The brain's own git history is the bin: a delete commits the page as it is (it may hold changes of the agent's
+# not yet committed), then removes it in a commit under the person's name; the Deleted list is the history's deletions
+# of the last DELETED_DAYS days; a restore writes the page back from the commit before the delete. Nothing new for
+# the agent to read, nothing to purge: after the days are over a page is only in the history, as the Vault's are.
+
+DELETED_DAYS = 30
+MAX_DELETED = 100
+EDITING_FRESH = 180                      # seconds: another person's "editing" note newer than this blocks a delete
+VAULT_FOLDER = "files"                   # notes about vault files: the vault digest writes them again
+
+
+class VaultNote(BrainError):
+    """A note about a Vault file: delete the file in the Vault instead."""
+
+
+class NoHistory(BrainError):
+    """A brain without git history cannot restore anything, so nothing is deleted from it."""
+
+
+class Busy(BrainError):
+    """The brain's git was busy for too long: nothing was changed."""
+
+
+class PageExists(BrainError):
+    """A page is at that path again."""
+
+
+class BeingEdited(BrainError):
+    """Another person has the page open in the editor."""
+
+    def __init__(self, who: str):
+        super().__init__(f"{who} has this page open in the editor.")
+        self.who = who
+
+
+def is_vault_note(path: str) -> bool:
+    return path.split("/", 1)[0] == VAULT_FOLDER and "/" in path
+
+
+_GITS = r"""
+cd /v 2>/dev/null || exit 4
+g() { git -c safe.directory='*' -c core.quotePath=false -c user.name="$WHO" -c user.email="$WHO_MAIL" -c commit.gpgsign=false "$@"; }
+a() { git -c safe.directory='*' -c core.quotePath=false -c user.name=agent -c user.email=agent@logos.local -c commit.gpgsign=false "$@"; }
+"""
+_LOCK = r"""
+i=0; while [ -e .git/index.lock ] && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done
+[ ! -e .git/index.lock ] || exit 7
+"""
+_DELETE = _GITS + r"""
+f="/v/$P"
+[ -f "$f" ] && [ ! -L "$f" ] || exit 4
+[ -d .git ] || exit 6
+""" + _LOCK + r"""
+m=".logos-editing/$MARK_NAME"
+if [ "$FORCE" != 1 ] && [ -f "$m" ] && [ $(( $(date +%s) - $(stat -c %Y "$m") )) -lt "$FRESH" ]; then
+  who=$(sed -n 's/.*open in Logos by \(.*\): leave it alone.*/\1/p' "$m" | head -1)
+  if [ -n "$who" ] && [ "$who" != "$WHO" ]; then printf '%s\n' "$who"; exit 8; fi
+fi
+a add -- "$P" >/dev/null 2>&1
+a commit -q -m "Brain update before a delete" -- "$P" >/dev/null 2>&1
+last=$(g rev-parse HEAD 2>/dev/null) || exit 1
+g rm -q -- "$P" >/dev/null 2>&1 || exit 1
+g commit -q -m "$MSG" -- "$P" >/dev/null 2>&1 || { g reset -q HEAD -- "$P" >/dev/null 2>&1; exit 1; }
+rm -f -- ".logos-editing/$MARK_NAME"
+d=$(dirname "$P")
+while [ "$d" != "." ] && [ "$d" != "/" ]; do
+  case " $KEEP " in *" $d "*) break;; esac
+  rmdir -- "/v/$d" 2>/dev/null || break
+  d=$(dirname "$d")
+done
+top="${P%%/*}"                      # git rm took the empty folders: a key folder stays
+case "$P" in */*) case " $KEEP " in *" $top "*) [ -d "/v/$top" ] || { mkdir "/v/$top" && chown 10000:10000 "/v/$top"; };; esac;; esac
+find .git ! -user 10000 -exec chown 10000:10000 {} + 2>/dev/null
+printf '%s\n%s\n' "$(g rev-parse HEAD)" "$last"
+exit 0
+"""
+_RESTORE = _GITS + r"""
+[ -d .git ] || exit 6
+git -c safe.directory='*' -c core.quotePath=false diff-tree --no-commit-id --name-status -r "$REV" 2>/dev/null | grep -qxF "$(printf 'D\t%s' "$P")" || exit 4
+if [ -e "/v/$P" ] || [ -L "/v/$P" ]; then exit 5; fi
+""" + _LOCK + r"""
+mkdir -p "$(dirname "/v/$P")" || exit 1
+git -c safe.directory='*' show "$REV^:$P" > "/v/$P" 2>/dev/null || { rm -f "/v/$P"; exit 1; }
+d="$P"
+while [ "$(dirname "$d")" != "." ]; do d=$(dirname "$d"); chown 10000:10000 "/v/$d"; done
+chown 10000:10000 "/v/$P" && chmod 0644 "/v/$P"
+stat -c %Y "/v/$P"
+""" + _COMMIT + "exit 0\n"
+_DELETED = r"""cd /v 2>/dev/null && [ -d .git ] || exit 0
+git -c safe.directory='*' -c core.quotePath=false log --since="$DAYS days ago" --diff-filter=D --name-only --no-merges \
+  --format='C%x09%H%x09%P%x09%at%x09%an' -- '*.md' 2>/dev/null
+exit 0
+"""
+# The first heading of each page as it was before it went: lines of "<parent> <path>" in, "<parent>\t<heading>" out.
+_HEADINGS = r"""cd /v 2>/dev/null && [ -d .git ] || exit 0
+printf '%s\n' "$LIST" | while IFS="$(printf '\t')" read -r rev path; do
+  [ -n "$rev" ] || continue
+  printf '%s\t%s\n' "$rev" "$(git -c safe.directory='*' -c core.quotePath=false show "$rev:$path" 2>/dev/null | grep -m1 '^# ' | cut -c3-120)"
+done
+exit 0
+"""
+
+
+def _write_run(runtime: Any, agent: str, script: str, env: List[str], what: str) -> Any:
+    vol = volume(agent)
+    if runtime.runner.run(["docker", "volume", "inspect", vol]).returncode != 0:
+        raise BrainError("This agent has no brain yet.")
+    return runtime.runner.run(["docker", "run", "--rm", "--network", "none", "-v", f"{vol}:/v", *env,
+                               "--entrypoint", "sh", HELPER, "-c", script], text=False)
+
+
+def delete_page(runtime: Any, agent: str, path: str, who: str, who_mail: str = "", force: bool = False) -> Dict[str, Any]:
+    """Delete a page: kept in the brain's history, restorable from the Deleted list. Raises :class:`KeyPage`,
+    :class:`VaultNote`, :class:`PageMissing`, :class:`NoHistory`, :class:`Busy` and :class:`BeingEdited` (another
+    person's editor is open on it, unless ``force``). Returns ``{path, title, rev, last_rev}``: the commit that
+    deleted it and the one before, the last version."""
+    path = safe_path(path)
+    if is_key_page(path):
+        raise KeyPage("This is a key page the agent relies on: it cannot be deleted.")
+    if is_vault_note(path):
+        raise VaultNote("This note belongs to a file in the Vault: delete the file there.")
+    who = " ".join((who or "").split())[:80] or "someone"
+    page = read_page(runtime, agent, path)                            # (PageMissing when it is not there)
+    env = ["-e", f"P={path}", "-e", f"WHO={who}", "-e", f"WHO_MAIL={who_mail or 'person@logos.local'}",
+           "-e", f"MSG=Deleted in Logos by {who}: {path}", "-e", f"MARK_NAME={mark_name(path)}",
+           "-e", f"FORCE={'1' if force else '0'}", "-e", f"FRESH={EDITING_FRESH}", "-e", f"KEEP={' '.join(KEY_FOLDERS)}"]
+    p = _write_run(runtime, agent, _DELETE, env, "delete")
+    forget(agent)
+    if p.returncode == 4:
+        raise PageMissing("There is no page there (it may have been moved or deleted).")
+    if p.returncode == 6:
+        raise NoHistory("This brain keeps no history, so a page cannot be deleted from it.")
+    if p.returncode == 7:
+        raise Busy("The brain is busy just now: try again in a moment.")
+    if p.returncode == 8:
+        raise BeingEdited((_text(p.stdout).strip() or "Someone")[:80])
+    revs = [l.strip() for l in _text(p.stdout).splitlines() if l.strip()]
+    if p.returncode != 0 or len(revs) < 2 or not all(_REV.match(r) for r in revs[:2]):
+        raise BrainError("The page could not be deleted.")
+    return {"path": path, "title": page["title"], "rev": revs[0], "last_rev": revs[1]}
+
+
+def parse_deleted(out: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    """``git log --diff-filter=D --name-only`` as ``[{path, rev, last_rev, when, who}]``, newest first, a path once
+    (its latest deletion)."""
+    items: List[Dict[str, Any]] = []
+    seen = set()
+    cur: Optional[Dict[str, Any]] = None
+    for line in out.splitlines():
+        if line.startswith("C\t"):
+            _, rev, parents, at, who = (line.split("\t", 4) + ["", "", "", ""])[:5]
+            first = parents.split(" ")[0] if parents else ""
+            cur = {"rev": rev, "last_rev": first, "when": int(at) if at.isdigit() else 0, "who": who.strip()[:80]} \
+                if _REV.match(rev) and _REV.match(first) else None
+        elif cur and line.strip():
+            try:
+                path = safe_path(line.strip())
+            except BrainError:
+                continue
+            if path in seen:
+                continue
+            seen.add(path)
+            items.append({"path": path, "folder": folder_of(path), **cur})
+    return items[:MAX_DELETED]
+
+
+def deleted_pages(runtime: Any, agent: str) -> Dict[str, Any]:
+    """The pages deleted in the last :data:`DELETED_DAYS` days (by a person here, or by the agent) that are not
+    back, newest first, each with the title it had."""
+    found = parse_deleted(_run(runtime, agent, _DELETED, {"DAYS": str(DELETED_DAYS)}))
+    have = {p["path"] for p in list_index(runtime, agent)["pages"]}
+    found = [d for d in found if d["path"] not in have]
+    heads: Dict[str, str] = {}
+    if found:
+        listing = "\n".join(f"{d['last_rev']}\t{d['path']}" for d in found)
+        for line in _run(runtime, agent, _HEADINGS, {"LIST": listing}).splitlines():
+            rev, _, head = line.partition("\t")
+            heads[rev] = head.strip()
+    for d in found:
+        d["title"] = title_of(d["path"], heads.get(d["last_rev"], ""))
+    return {"pages": found}
+
+
+def restore_page(runtime: Any, agent: str, path: str, rev: str, who: str, who_mail: str = "") -> Dict[str, Any]:
+    """Bring back a deleted page as it was just before the commit ``rev`` (which must be a deletion of ``path``).
+    Raises :class:`PageMissing` when ``rev`` is not one, :class:`PageExists` when a page is at that path again."""
+    path = safe_path(path)
+    if not _REV.match(rev or ""):
+        raise PageMissing("That page was not deleted.")
+    who = " ".join((who or "").split())[:80] or "someone"
+    env = ["-e", f"P={path}", "-e", f"REV={rev}", "-e", f"WHO={who}", "-e", f"WHO_MAIL={who_mail or 'person@logos.local'}",
+           "-e", f"MSG=Restored in Logos by {who}: {path}", "-e", "JOIN=0"]
+    p = _write_run(runtime, agent, _RESTORE, env, "restore")
+    forget(agent)
+    if p.returncode == 4:
+        raise PageMissing("That page was not deleted.")
+    if p.returncode == 5:
+        raise PageExists("A page is at that name again.")
+    if p.returncode == 6:
+        raise NoHistory("This brain keeps no history, so nothing can be restored.")
+    if p.returncode == 7:
+        raise Busy("The brain is busy just now: try again in a moment.")
+    if p.returncode != 0:
+        raise BrainError("The page could not be restored.")
+    lines = [l.strip() for l in _text(p.stdout).splitlines() if l.strip()]
+    return {"path": path, "modified": int(lines[0]) if lines and lines[0].isdigit() else 0}

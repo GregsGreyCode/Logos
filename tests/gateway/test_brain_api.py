@@ -321,17 +321,17 @@ def test_changes_page_backlinks_and_search_answer(api):
 
 
 def test_pins_and_recent_are_kept_per_login(api):
-    assert api("u-gary", "GET", "/api/v2/agents/household/brain/shelf")[1] == {"pins": [], "recent": []}
+    assert api("u-gary", "GET", "/api/v2/agents/household/brain/shelf")[1] == {"pins": [], "recent": [], "tabs": None}
     assert api("u-gary", "PUT", "/api/v2/agents/household/brain/pins", {"path": "README.md", "pinned": True})[1] == {"pins": ["README.md"]}
     api("u-gary", "PUT", "/api/v2/agents/household/brain/pins", {"path": "projects/House/", "pinned": True})
     api("u-gary", "GET", "/api/v2/agents/household/brain/page?path=people/Sam%20Rivers.md")
     api("u-gary", "GET", "/api/v2/agents/household/brain/page?path=README.md")
     api("u-gary", "GET", "/api/v2/agents/household/brain/page?path=people/Sam%20Rivers.md")
     assert api("u-gary", "GET", "/api/v2/agents/household/brain/shelf")[1] == {
-        "pins": ["README.md", "projects/House/"], "recent": ["people/Sam Rivers.md", "README.md"]}
+        "pins": ["README.md", "projects/House/"], "recent": ["people/Sam Rivers.md", "README.md"], "tabs": None}
     # the other member of the household has her own; his brain's are apart from the household's
-    assert api("u-bela", "GET", "/api/v2/agents/household/brain/shelf")[1] == {"pins": [], "recent": []}
-    assert api("u-gary", "GET", "/api/v2/agents/gary/brain/shelf")[1] == {"pins": [], "recent": []}
+    assert api("u-bela", "GET", "/api/v2/agents/household/brain/shelf")[1] == {"pins": [], "recent": [], "tabs": None}
+    assert api("u-gary", "GET", "/api/v2/agents/gary/brain/shelf")[1] == {"pins": [], "recent": [], "tabs": None}
     api("u-gary", "PUT", "/api/v2/agents/household/brain/pins", {"path": "README.md", "pinned": False})
     assert api("u-gary", "GET", "/api/v2/agents/household/brain/shelf")[1]["pins"] == ["projects/House/"]
     # changing an option in Settings keeps them (they are valid prefs)
@@ -612,3 +612,254 @@ def test_a_clash_on_a_crlf_page_can_be_resolved(api, brains):
     status, done, _ = _save(api, {**page, "text": out["theirs_text"], "version": out["version"]},
                             out["theirs_text"].replace("- one (the agent)", "- one (both)"))
     assert status == 200 and "- one (both)" in f.read_text()
+
+
+# ── delete, the Deleted list, restore, tabs (Brain tabs, phase 1, 13 Dec) ──────────────────────────────────────
+
+WORKTOPS = "projects/House/Kitchen refit/Worktops.md"
+TIMELINE = "projects/House/Kitchen refit/Timeline.md"
+B = "/api/v2/agents/gary/brain"
+
+
+def _delete(api, path, who="u-gary", agent="gary", force=False):
+    from urllib.parse import quote
+    return api(who, "DELETE", f"/api/v2/agents/{agent}/brain/page?path={quote(path)}{'&force=1' if force else ''}")
+
+
+def _deleted(api, who="u-gary", agent="gary"):
+    status, out, _ = api(who, "GET", f"/api/v2/agents/{agent}/brain/deleted")
+    assert status == 200
+    return out["pages"]
+
+
+def test_a_delete_is_in_the_history_under_the_persons_name_and_empties_parent_folders(api, brains):
+    root = _with_history(brains)
+    status, out, _ = _delete(api, "projects/Garden shed.md")
+    assert status == 200 and out["ok"] and out["title"] == "Garden shed" and out["path"] == "projects/Garden shed.md"
+    assert not (root / "projects/Garden shed.md").exists()
+    assert _git(root, "log", "-1", "--format=%an|%s").strip() == "Gary|Deleted in Logos by Gary: projects/Garden shed.md"
+    assert _git(root, "rev-parse", "HEAD").strip() == out["rev"] and _git(root, "rev-parse", "HEAD^").strip() == out["last_rev"]
+    assert _git(root, "status", "--porcelain").strip() == ""
+    # the last folder page goes: its empty folders go with it, a key folder stays
+    for p in ("people/Sam Rivers.md",):
+        assert _delete(api, p)[0] == 200
+    assert (root / "people").is_dir()
+    for p in ("projects/House/Kitchen refit/Quotes.md", TIMELINE, WORKTOPS):
+        assert _delete(api, p)[0] == 200
+    assert not (root / "projects/House/Kitchen refit").exists() and (root / "projects/House/Empty folder").is_dir()
+    assert (root / "projects").is_dir()
+
+
+def test_what_the_agent_changed_since_its_last_commit_is_kept_as_the_last_version(api, brains):
+    root = _with_history(brains)
+    (root / WORKTOPS).write_text("Oak, not quartz.\n\nThe agent added this just now.\n")        # not committed yet
+    status, out, _ = _delete(api, WORKTOPS)
+    assert status == 200
+    assert _git(root, "show", f"{out['last_rev']}:{WORKTOPS}") == "Oak, not quartz.\n\nThe agent added this just now.\n"
+    assert _git(root, "log", "-2", "--format=%an|%s").splitlines() == [f"Gary|Deleted in Logos by Gary: {WORKTOPS}", "agent|Brain update before a delete"]
+
+
+@pytest.mark.parametrize("path,error", [("README.md", "key_page"), ("about-me.md", "key_page"), ("files/photo.md", "vault_note")])
+def test_key_pages_and_vault_notes_are_not_deleted(api, brains, path, error):
+    root = brains.roots["gary"]
+    (root / "files").mkdir(exist_ok=True)
+    (root / "files/photo.md").write_text("# Photo\n")
+    (root / "about-me.md").write_text("# About me\n")
+    _with_history(brains)
+    status, out, _ = _delete(api, path)
+    assert status == 400 and out["error"] == error
+    assert (root / path).exists() and _git(root, "log", "--format=%s").strip() == "seed"
+
+
+@pytest.mark.parametrize("path", ["../x.md", ".trash/old.md", "projects/.hidden/x.md", "x.txt", ""])
+def test_a_hidden_or_outside_path_is_refused(api, brains, path):
+    _with_history(brains)
+    assert _delete(api, path)[0] == 400
+
+
+def test_a_missing_page_is_404_and_someone_elses_brain_is_404_even_for_the_admin(api, brains):
+    _with_history(brains)
+    assert _delete(api, "projects/Nothing.md")[0] == 404
+    for who in ("u-bela", "u-admin"):
+        assert _delete(api, "projects/Garden shed.md", who=who)[0] == 404
+        assert api(who, "GET", f"{B}/deleted")[0] == 404
+        assert api(who, "POST", f"{B}/restore", {"path": "x.md", "rev": "abcdef1"})[0] == 404
+        assert api(who, "PUT", f"{B}/tabs", {"panes": [["README.md"]], "active": [0]})[0] == 404
+    assert (brains.roots["gary"] / "projects/Garden shed.md").exists()
+
+
+def test_any_household_member_may_delete_from_the_household_brain(api, brains):
+    root = _with_history(brains, "household")
+    status, out, _ = _delete(api, "projects/Garden shed.md", who="u-bela", agent="household")
+    assert status == 200
+    assert _git(root, "log", "-1", "--format=%an").strip() == "Béla"
+    assert _delete(api, "people/Sam Rivers.md", who="u-gary", agent="household")[0] == 200
+
+
+def test_another_persons_fresh_editing_note_is_a_409_with_their_name_and_force_deletes(api, brains):
+    root = _with_history(brains, "household")
+    assert api("u-bela", "POST", "/api/v2/agents/household/brain/editing", {"path": WORKTOPS, "open": True})[1] == {"ok": True}
+    status, out, _ = _delete(api, WORKTOPS, agent="household")
+    assert status == 409 and out["error"] == "being_edited" and out["who"] == "Béla"
+    assert (root / WORKTOPS).exists()
+    status, out, _ = _delete(api, WORKTOPS, agent="household", force=True)
+    assert status == 200 and not (root / WORKTOPS).exists()
+    assert not [p for p in (root / ".logos-editing").iterdir() if p.suffix == ".txt"]        # the note went with it
+
+
+def test_ones_own_or_an_old_editing_note_does_not_block(api, brains):
+    root = _with_history(brains)
+    api("u-gary", "POST", f"{B}/editing", {"path": WORKTOPS, "open": True})
+    assert _delete(api, WORKTOPS)[0] == 200
+    api("u-gary", "POST", f"{B}/editing", {"path": TIMELINE, "open": True})
+    api("u-bela", "POST", "/api/v2/agents/household/brain/editing", {"path": "projects/Garden shed.md", "open": True})
+    note = next((root / ".logos-editing").glob("*.txt"))
+    note.write_text(f"{TIMELINE}  (open in Logos by Béla: leave it alone, use the inbox)\n")
+    os.utime(note, (time_ago(600), time_ago(600)))
+    assert _delete(api, TIMELINE)[0] == 200
+
+
+def time_ago(seconds):
+    import time
+    return time.time() - seconds
+
+
+def test_a_busy_git_is_503_and_nothing_is_deleted(api, brains):
+    root = _with_history(brains)
+    (root / ".git/index.lock").write_text("")
+    status, out, _ = _delete(api, WORKTOPS)
+    assert status == 503 and out["error"] == "busy"
+    assert (root / WORKTOPS).exists()
+
+
+def test_a_brain_without_history_refuses_a_delete(api, brains):
+    status, out, _ = _delete(api, WORKTOPS)
+    assert status == 400 and out["error"] == "no_history"
+    assert (brains.roots["gary"] / WORKTOPS).exists()
+
+
+def test_the_deleted_list_is_thirty_days_newest_first_and_has_what_the_agent_removed(api, brains):
+    root = _with_history(brains)
+    assert _deleted(api) == []
+    # a deletion older than 30 days (backdated, before the others)
+    env = {**os.environ, "GIT_AUTHOR_DATE": "2026-01-01T10:00:00", "GIT_COMMITTER_DATE": "2026-01-01T10:00:00"}
+    subprocess.run(["git", "rm", "-q", "people/Sam Rivers.md"], cwd=root, check=True, env=env)
+    subprocess.run(["git", "-c", "user.name=Old", "-c", "user.email=o@l", "commit", "-qm", "old"], cwd=root, check=True, env=env)
+    assert _deleted(api) == []
+    _delete(api, WORKTOPS)
+    _delete(api, "projects/Garden shed.md")
+    (root / TIMELINE).unlink()                                    # the agent removes a page and commits it
+    _git(root, "add", "-A"); _git(root, "commit", "-qm", "agent tidy")
+    pages = _deleted(api)
+    assert [p["path"] for p in pages] == [TIMELINE, "projects/Garden shed.md", WORKTOPS]
+    assert [p["who"] for p in pages] == ["agent", "Gary", "Gary"]
+    assert [p["title"] for p in pages] == ["Timeline", "Garden shed", "Worktops"]      # Worktops has no heading: its file name
+    assert pages[1]["folder"] == "projects" and pages[1]["rev"] and pages[1]["last_rev"] and pages[1]["when"] > 0
+    # deleted twice: once, the latest
+    (root / WORKTOPS).write_text("Oak again.\n")
+    _git(root, "add", "-A"); _git(root, "commit", "-qm", "back")
+    b.forget("gary")
+    assert WORKTOPS not in [p["path"] for p in _deleted(api)]                       # it is back: not listed
+    b.forget("gary")
+    assert _delete(api, WORKTOPS)[0] == 200
+    again = [p["path"] for p in _deleted(api)]
+    assert again.count(WORKTOPS) == 1 and again[0] == WORKTOPS
+
+
+def test_restore_brings_back_the_exact_last_text_under_the_persons_name(api, brains):
+    root = _with_history(brains)
+    (root / TIMELINE).write_text("# Timeline\n\nNew since the last commit.\n")
+    status, out, _ = _delete(api, TIMELINE)
+    status, was, _ = api("u-gary", "GET", f"{B}/page?path={TIMELINE}&rev={out['last_rev']}".replace(" ", "%20"))
+    assert status == 200 and was["text"] == "# Timeline\n\nNew since the last commit.\n"
+    _with_history(brains, "household")
+    status, back, _ = api("u-bela", "POST", "/api/v2/agents/household/brain/restore", {"path": TIMELINE, "rev": out["rev"]})
+    assert status == 404                                                                # (another brain: that rev is not its deletion)
+    status, back, _ = api("u-gary", "POST", f"{B}/restore", {"path": TIMELINE, "rev": out["rev"]})
+    assert status == 200 and back["path"] == TIMELINE
+    assert (root / TIMELINE).read_text() == "# Timeline\n\nNew since the last commit.\n"
+    assert _git(root, "log", "-1", "--format=%an|%s").strip() == f"Gary|Restored in Logos by Gary: {TIMELINE}"
+    assert _git(root, "status", "--porcelain").strip() == ""
+    assert TIMELINE not in [p["path"] for p in _deleted(api)]
+    assert TIMELINE in [p["path"] for p in api("u-gary", "GET", B)[1]["pages"]]
+
+
+def test_a_restore_recreates_the_folders_a_delete_removed(api, brains):
+    root = _with_history(brains)
+    for p in ("projects/House/Kitchen refit/Quotes.md", TIMELINE):
+        _delete(api, p)
+    out = _delete(api, WORKTOPS)[1]
+    assert not (root / "projects/House/Kitchen refit").exists()
+    assert api("u-gary", "POST", f"{B}/restore", {"path": WORKTOPS, "rev": out["rev"]})[0] == 200
+    assert (root / WORKTOPS).read_text() == PAGES[WORKTOPS]
+
+
+def test_a_restore_over_a_page_that_is_there_again_is_409_and_a_wrong_rev_is_404(api, brains):
+    root = _with_history(brains)
+    out = _delete(api, WORKTOPS)[1]
+    (root / WORKTOPS).write_text("A new page at the old name.\n")
+    status, body, _ = api("u-gary", "POST", f"{B}/restore", {"path": WORKTOPS, "rev": out["rev"]})
+    assert status == 409 and body["error"] == "exists"
+    assert (root / WORKTOPS).read_text() == "A new page at the old name.\n"
+    other = _delete(api, "projects/Garden shed.md")[1]
+    for rev in (out["last_rev"], other["rev"], "nothex", "abcdef1", ""):                 # not a deletion of THIS path
+        status, body, _ = api("u-gary", "POST", f"{B}/restore", {"path": TIMELINE, "rev": rev})
+        assert status in (404, 400)
+    assert api("u-gary", "POST", f"{B}/restore", {"path": "../x.md", "rev": other["rev"]})[0] == 400
+
+
+def test_delete_and_restore_are_audited_drop_the_listing_and_rebuild_the_agents_index(api, brains):
+    _with_history(brains)
+    api("u-gary", "GET", B)                                               # the listing is kept a moment
+    out = _delete(api, WORKTOPS)[1]
+    assert WORKTOPS not in [p["path"] for p in api("u-gary", "GET", B)[1]["pages"]]
+    assert [n for n, _ in api.runtime.sbx_calls] == ["gary"] and "brain_index.py" in api.runtime.sbx_calls[0][1]
+    api("u-gary", "POST", f"{B}/restore", {"path": WORKTOPS, "rev": out["rev"]})
+    assert WORKTOPS in [p["path"] for p in api("u-gary", "GET", B)[1]["pages"]]
+    assert len(api.runtime.sbx_calls) == 2
+    rows = [(a[1], k.get("target_type"), k.get("target_id")) for a, k in api.db.audit]
+    assert ("brain_page_delete", "brain_page", f"gary:{WORKTOPS}") in rows
+    assert ("brain_page_restore", "brain_page", f"gary:{WORKTOPS}") in rows
+
+
+def test_a_paths_with_odd_characters_survives_a_round_trip(api, brains):
+    root = _with_history(brains)
+    path = "people/Béla's $notes `x`.md"
+    (root / path).write_text("# Béla's notes\n")
+    _git(root, "add", "-A"); _git(root, "commit", "-qm", "odd")
+    out = _delete(api, path)[1]
+    assert not (root / path).exists()
+    assert [p["path"] for p in _deleted(api)] == [path] and _deleted(api)[0]["title"] == "Béla's notes"
+    assert api("u-gary", "POST", f"{B}/restore", {"path": path, "rev": out["rev"]})[0] == 200
+    assert (root / path).read_text() == "# Béla's notes\n"
+
+
+def test_tabs_are_checked_kept_with_the_login_and_come_back_in_the_shelf(api):
+    ok = dashboard_api._pref_ok
+    good = {"gary": {"panes": [["README.md", "projects/Trip.md"]], "active": [1], "focus": 0}}
+    assert ok("brain_tabs", good) and brain_api.tabs_ok(good)
+    assert ok("brain_tabs", {"gary": {"panes": [["a.md"], ["b.md"]], "active": [0, 0], "focus": 1}})
+    assert not ok("brain_tabs", {"gary": {"panes": [["../x.md"]], "active": [0]}})
+    assert not ok("brain_tabs", {"gary": {"panes": [[f"p{i}.md" for i in range(9)]], "active": [0]}})        # more than 8
+    assert not ok("brain_tabs", {"gary": {"panes": [["a.md"], ["b.md"], ["c.md"]], "active": [0, 0, 0]}})    # more than 2 panes
+    assert not ok("brain_tabs", {"gary": {"panes": [["a.md", "a.md"]], "active": [0]}})
+    assert not ok("brain_tabs", {"gary": {"panes": [["a.md"]], "active": [3]}})
+    assert not ok("brain_tabs", {"gary": {"panes": [["a.md"]], "active": [0], "focus": 1}})
+    assert not ok("brain_tabs", {"Gary!": good["gary"]}) and not ok("brain_tabs", [])
+    assert api("u-gary", "GET", f"{B}/shelf")[1]["tabs"] is None
+    status, out, _ = api("u-gary", "PUT", f"{B}/tabs", {"panes": [["README.md", "projects/Trip.md"]], "active": [1], "focus": 0})
+    assert status == 200 and out == {"ok": True}
+    assert api("u-gary", "GET", f"{B}/shelf")[1]["tabs"] == {"panes": [["README.md", "projects/Trip.md"]], "active": [1], "focus": 0}
+    assert api("u-bela", "GET", "/api/v2/agents/household/brain/shelf")[1]["tabs"] is None             # per person
+    for bad in ({"panes": [["../x.md"]], "active": [0]}, {"panes": [[f"p{i}.md" for i in range(9)]], "active": [0]},
+                {"panes": [["a.md"]] * 3, "active": [0, 0, 0]}, {"panes": "x", "active": [0]}):
+        assert api("u-gary", "PUT", f"{B}/tabs", bad)[0] == 400
+    assert api("u-gary", "PUT", f"{B}/tabs", {"panes": [[]], "active": [0]})[0] == 200               # none open: forgotten
+    assert api("u-gary", "GET", f"{B}/shelf")[1]["tabs"] is None
+
+
+def test_deleting_a_page_takes_it_from_the_persons_tabs(api, brains):
+    _with_history(brains)
+    api("u-gary", "PUT", f"{B}/tabs", {"panes": [[WORKTOPS, TIMELINE]], "active": [0]})
+    assert _delete(api, WORKTOPS)[0] == 200
+    assert api("u-gary", "GET", f"{B}/shelf")[1]["tabs"] == {"panes": [[TIMELINE]], "active": [0], "focus": 0}

@@ -88,7 +88,8 @@ const keepSet = (key) => {
 
 // One tree for one agent's brain. `link(path)` and `folderLink(path)` make the addresses; `pinned(path)` says
 // whether a page or folder ("x/") is pinned. Peeks and open groups are remembered on this device.
-export function brainTree({ agent, link, folderLink, pinned = () => false }) {
+// `go(address)`: how a key press moves to a folder (the Brain screen steps in place on a desktop); else the address changes.
+export function brainTree({ agent, link, folderLink, pinned = () => false, go: step = (to) => { location.hash = to; } }) {
   const peeks = keepSet(`${PEEKS}${agent}`);
   const groups = keepSet(`logos.brain.groups.${agent}`);
   const showAll = new Set();
@@ -220,7 +221,7 @@ export function brainTree({ agent, link, folderLink, pinned = () => false }) {
       if (chev && chev.getAttribute('aria-expanded') === 'true') { e.preventDefault(); const p = go.dataset.folder; chev.click(); list.querySelector(`.bt-go[data-folder="${CSS.escape(p)}"]`)?.focus(); }
       else if (row.classList.contains('bt-group') && go.getAttribute('aria-expanded') === 'true') { e.preventDefault(); go.click(); }
       else if (parent) { e.preventDefault(); parent.querySelector(':scope > .bt-go, :scope > .bt-group-head')?.focus(); }
-      else if (at) { e.preventDefault(); location.hash = folderLink(folderOf(at)); }
+      else if (at) { e.preventDefault(); step(folderLink(folderOf(at))); }
     }
   }
 

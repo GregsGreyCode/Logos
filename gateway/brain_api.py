@@ -9,7 +9,11 @@ rest of the brain: the agent's owners only (its own person; the household agent'
 exception for the person who manages Logos. A brain someone may not see answers 404.
 
 Pinned and Recent are kept with the person's login (``user_settings.ui_prefs``: ``brain_pins`` and
-``brain_recent``, ``{agent: [paths]}``), so they follow them from one device to another.
+``brain_recent``, ``{agent: [paths]}``), so they follow them from one device to another. So are the open tabs
+(``brain_tabs``, 13 Dec): ``{agent: {"panes": [[path, ...]], "active": [i], "focus": 0}}``.
+
+Delete (13 Dec): a page can be deleted by whoever may save it, and restored from the Deleted list for 30 days; the
+brain's git history is the bin (``brain_reader.delete_page``).
 """
 
 from __future__ import annotations
@@ -30,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 MAX_PINS = 50
 MAX_RECENT = 12
+MAX_TABS = 8                       # open pages per pane
+MAX_PANES = 2
 INDEX_REFRESH_DELAY = 4.0          # seconds after the last change made here before the agent's page index is rebuilt
 _AGENT_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 
@@ -52,6 +58,52 @@ def shelf_ok(value: Any) -> bool:
     return (isinstance(value, dict) and len(value) <= 40
             and all(isinstance(k, str) and _AGENT_KEY.match(k) and isinstance(v, list) and len(v) <= MAX_PINS
                     and len(set(map(str, v))) == len(v) and all(path_ok(p) for p in v) for k, v in value.items()))
+
+
+def tabs_ok(value: Any) -> bool:
+    """A valid ``brain_tabs`` pref: ``{agent: {"panes": [[path, ...]], "active": [i, ...], "focus": i}}``: at most
+    two panes of at most eight pages each (a page once per pane), one ``active`` index per pane, ``focus`` a pane."""
+    def entry_ok(e: Any) -> bool:
+        if not (isinstance(e, dict) and set(e) <= {"panes", "active", "focus"}):
+            return False
+        panes, active, focus = e.get("panes"), e.get("active"), e.get("focus", 0)
+        if not (isinstance(panes, list) and 1 <= len(panes) <= MAX_PANES and isinstance(active, list) and len(active) == len(panes)):
+            return False
+        if not (isinstance(focus, int) and not isinstance(focus, bool) and 0 <= focus < len(panes)):
+            return False
+        for pane, at in zip(panes, active):
+            if not (isinstance(pane, list) and len(pane) <= MAX_TABS and len(set(map(str, pane))) == len(pane)):
+                return False
+            if not (isinstance(at, int) and not isinstance(at, bool) and (0 <= at < len(pane) or (at == 0 and not pane))):
+                return False
+            for p in pane:
+                if not isinstance(p, str):
+                    return False
+                try:
+                    brain_reader.safe_path(p)
+                except brain_reader.BrainError:
+                    return False
+        return True
+    return (isinstance(value, dict) and len(value) <= 40
+            and all(isinstance(k, str) and _AGENT_KEY.match(k) and entry_ok(v) for k, v in value.items()))
+
+
+def _tabs(user_id: str, agent: str) -> Any:
+    v = _api()._raw_ui(user_id).get("brain_tabs")
+    return v.get(agent) if isinstance(v, dict) and tabs_ok({agent: v.get(agent)}) else None
+
+
+def _save_tabs(user_id: str, agent: str, entry: Any) -> None:
+    api = _api()
+    raw = api._raw_ui(user_id)
+    cur = raw.get("brain_tabs") if isinstance(raw.get("brain_tabs"), dict) else {}
+    cur = {k: v for k, v in cur.items() if isinstance(v, dict)}
+    if entry and any(entry["panes"]):
+        cur[agent] = entry
+    else:
+        cur.pop(agent, None)
+    raw["brain_tabs"] = cur
+    api.auth_db.update_user_settings(user_id, ui_prefs=json.dumps(raw, sort_keys=True))
 
 
 def _shelf(user_id: str, agent: str) -> Dict[str, List[str]]:
@@ -150,9 +202,28 @@ async def handle_backlinks(request: web.Request) -> web.Response:
 
 
 async def handle_shelf(request: web.Request) -> web.Response:
-    """GET /api/v2/agents/{name}/brain/shelf — this person's Pinned and Recent pages in this brain."""
+    """GET /api/v2/agents/{name}/brain/shelf — this person's Pinned and Recent pages in this brain, and their open
+    tabs (``tabs``, null when none were kept)."""
     name, _info, user = await _api()._agent_or_404(request)
-    return web.json_response(await asyncio.to_thread(_shelf, user["id"], name))
+    out = await asyncio.to_thread(_shelf, user["id"], name)
+    out["tabs"] = await asyncio.to_thread(_tabs, user["id"], name)
+    return web.json_response(out)
+
+
+async def handle_tabs(request: web.Request) -> web.Response:
+    """PUT /api/v2/agents/{name}/brain/tabs {"panes": [[path, ...]], "active": [i], "focus": 0} — the pages this
+    person has open as tabs in this brain, kept with their login so another device shows the same (an empty list
+    forgets them)."""
+    name, _info, user = await _api()._agent_or_404(request)
+    try:
+        body = await request.json()
+        entry = {"panes": body.get("panes") or [[]], "active": body.get("active") or [0], "focus": body.get("focus", 0)}
+        if not tabs_ok({name: entry}):
+            raise ValueError
+    except Exception:
+        return web.json_response({"error": "invalid_request", "message": "Those are not tabs of this brain."}, status=400)
+    await asyncio.to_thread(_save_tabs, user["id"], name, entry)
+    return web.json_response({"ok": True})
 
 
 async def handle_pin(request: web.Request) -> web.Response:
@@ -308,6 +379,84 @@ async def handle_history(request: web.Request) -> web.Response:
     return out if isinstance(out, web.Response) else web.json_response(out)
 
 
+async def handle_delete(request: web.Request) -> web.Response:
+    """DELETE /api/v2/agents/{name}/brain/page?path=…[&force=1] — delete a page (restorable for 30 days). Same
+    permission as saving. 400 ``key_page`` / ``vault_note`` / ``no_history``; 404 ``no_page``; 409 ``being_edited``
+    (``who``: another person has it open in the editor; ``force=1`` deletes anyway); 503 ``busy``. The answer has
+    ``rev`` (the deletion) and ``last_rev`` (the page as it was), what a restore and a read of the last version take."""
+    api = _api()
+    name, info, user = await api._agent_or_404(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "brain_unavailable", "message": "The brain could not be reached."}, status=503)
+    who, mail = _who(user)
+    try:
+        out = await asyncio.to_thread(brain_reader.delete_page, runtime, name, request.query.get("path", ""), who, mail,
+                                      request.query.get("force") == "1")
+    except brain_reader.BeingEdited as e:
+        return web.json_response({"error": "being_edited", "message": str(e), "who": e.who}, status=409)
+    except brain_reader.KeyPage as e:
+        return web.json_response({"error": "key_page", "message": str(e)}, status=400)
+    except brain_reader.VaultNote as e:
+        return web.json_response({"error": "vault_note", "message": str(e)}, status=400)
+    except brain_reader.NoHistory as e:
+        return web.json_response({"error": "no_history", "message": str(e)}, status=400)
+    except brain_reader.Busy as e:
+        return web.json_response({"error": "busy", "message": str(e)}, status=503)
+    except brain_reader.PageMissing as e:
+        return web.json_response({"error": "no_page", "message": str(e)}, status=404)
+    except brain_reader.BrainError as e:
+        return web.json_response({"error": "not_deleted", "message": str(e)}, status=400)
+    _audit(user, "brain_page_delete", f"{name}:{out['path']}", request.remote)
+    try:                                    # this person's tab of it goes (others' stay: they see it as deleted)
+        entry = await asyncio.to_thread(_tabs, user["id"], name)
+        if entry:
+            panes = [[p for p in pane if p != out["path"]] for pane in entry["panes"]]
+            active = [min(a, max(0, len(pane) - 1)) for a, pane in zip(entry["active"], panes)]
+            await asyncio.to_thread(_save_tabs, user["id"], name, {"panes": panes, "active": active, "focus": entry["focus"]})
+    except Exception:
+        logger.warning("brain: could not drop a deleted page from the tabs", exc_info=True)
+    schedule_index(request.app, name, info["definition"])
+    return web.json_response({"ok": True, **out})
+
+
+async def handle_deleted(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/brain/deleted — pages deleted in the last 30 days that are not back, newest first:
+    ``{pages: [{path, title, folder, when, who, rev, last_rev}]}``."""
+    _name, _user, out = await _call(request, brain_reader.deleted_pages)
+    return out if isinstance(out, web.Response) else web.json_response(out)
+
+
+async def handle_restore(request: web.Request) -> web.Response:
+    """POST /api/v2/agents/{name}/brain/restore {"path", "rev"} — bring a deleted page back (``rev`` is its
+    deletion, as the Deleted list gives it). 404 when ``rev`` is not a deletion of that path; 409 ``exists`` when a
+    page is at that path again."""
+    api = _api()
+    name, info, user = await api._agent_or_404(request)
+    try:
+        body = await request.json()
+        path, rev = brain_reader.safe_path(str(body["path"])), str(body["rev"])
+    except Exception:
+        return web.json_response({"error": "invalid_request", "message": "That is not a deleted page."}, status=400)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "brain_unavailable", "message": "The brain could not be reached."}, status=503)
+    who, mail = _who(user)
+    try:
+        out = await asyncio.to_thread(brain_reader.restore_page, runtime, name, path, rev, who, mail)
+    except brain_reader.PageExists as e:
+        return web.json_response({"error": "exists", "message": str(e), "path": path}, status=409)
+    except brain_reader.Busy as e:
+        return web.json_response({"error": "busy", "message": str(e)}, status=503)
+    except brain_reader.PageMissing as e:
+        return web.json_response({"error": "no_page", "message": str(e)}, status=404)
+    except brain_reader.BrainError as e:
+        return web.json_response({"error": "not_restored", "message": str(e)}, status=400)
+    _audit(user, "brain_page_restore", f"{name}:{out['path']}", request.remote)
+    schedule_index(request.app, name, info["definition"])
+    return web.json_response({"ok": True, **out})
+
+
 # ── the agent's page index, rebuilt soon after a change made here ──────────────
 
 INDEX_SCRIPT = ("[ -f /opt/data/scripts/brain_index.py ] || exit 0; export HERMES_HOME=/opt/data "
@@ -357,3 +506,7 @@ def register(app: web.Application) -> None:
     app.router.add_post("/api/v2/agents/{name}/brain/page", require_csrf(handle_create))
     app.router.add_post("/api/v2/agents/{name}/brain/editing", require_csrf(handle_editing))
     app.router.add_get("/api/v2/agents/{name}/brain/history", handle_history)
+    app.router.add_delete("/api/v2/agents/{name}/brain/page", require_csrf(handle_delete))
+    app.router.add_get("/api/v2/agents/{name}/brain/deleted", handle_deleted)
+    app.router.add_post("/api/v2/agents/{name}/brain/restore", require_csrf(handle_restore))
+    app.router.add_put("/api/v2/agents/{name}/brain/tabs", require_csrf(handle_tabs))

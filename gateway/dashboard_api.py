@@ -393,6 +393,10 @@ def _pref_ok(key: str, value: Any) -> bool:
         # The Brain's Pinned and Recent pages (4 Dec), per agent: {agent: [path or "folder/"]}; set on the Brain screen
         from gateway.brain_api import shelf_ok
         return shelf_ok(value)
+    if key == "brain_tabs":
+        # The pages open as tabs on the Brain screen (13 Dec), per agent; set on the Brain screen
+        from gateway.brain_api import tabs_ok
+        return tabs_ok(value)
     if key in COLOUR_PREFS:
         return isinstance(value, str) and (value == "" or bool(_HEX.match(value)))
     if key == "onboard_step":
