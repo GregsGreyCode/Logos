@@ -286,7 +286,7 @@
 .m-tag.ok { color: var(--ok); } .m-tag.warn { color: var(--warn-ink); border-color: color-mix(in srgb, var(--warn-ink) 45%, transparent); } .m-tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
 /* The last hour: three small charts one under another beside Working on; side by side when it has a row to itself. */
 .ml-minis { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 700px) and (max-width: 1279px) { .ml-minis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+@media (min-width: 700px) and (max-width: 1279px) { .ml-minis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }   /* four charts: two by two */
 .ml-mini { min-width: 0; }
 .ml-ml { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--text-3); margin-top: 4px; }
 .ml-ml b { color: var(--text-1); font-weight: 600; }

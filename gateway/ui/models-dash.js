@@ -87,7 +87,9 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
 
   // ---- charts ----
   const band = bandStrip(sync, [], [], { label: 'Availability' });
-  const kinds = [['person', 'Person', 'cat-1'], ['speaker', 'Speaker', 'cat-2'], ['scheduled', 'Scheduled', 'cat-3'], ['sub', 'Sub-agent', 'cat-4']];
+  // The model test and the test agents (13 Dec): their own muted column, for admins; every other figure leaves them out.
+  const kinds = [['person', 'Person', 'cat-1'], ['speaker', 'Speaker', 'cat-2'], ['scheduled', 'Scheduled', 'cat-3'], ['sub', 'Sub-agent', 'cat-4'],
+    ...(admin ? [['test', 'Tests', 'muted']] : [])];
   const cReq = timeChart(syncCols, { label: 'Requests by kind', kind: 'columns', fmt: (v) => String(Math.round(v)), series: [
     ...kinds.map(([key, name, cls]) => ({ key, name, cls, values: [] })), { key: 'failed', name: 'Failed', cls: 'bad', as: 'dot', values: [] }] });
   const cWait = timeChart(sync, { label: 'Wait for first word', kind: 'line', bridge: true, fmt: (v) => `${secs(v)} s`, series: [
@@ -109,11 +111,11 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
   const cCost = admin ? rankedBars({ label: 'Local vs cloud', rows: [] }) : null;
 
   const P = {
-    req: panel({ id: 'requests', title: 'Requests by kind', cols: 6, chart: cReq, why: 'Messages the model answered, by what asked; a red mark is a failed one.' }),
+    req: panel({ id: 'requests', title: 'Requests by kind', cols: 6, chart: cReq, why: 'Requests sent to the model, by what asked, including ones refused while it was off; a red mark is a failed one. Tests are their own grey column.' }),
     wait: panel({ id: 'wait', title: 'Wait for first word', cols: 6, chart: cWait, why: 'How long until the first word showed, including time in line: the middle and the slowest 1 in 20.' }),
     line: panel({ id: 'line', title: 'Time in line', cols: 4, chart: cLine, why: 'How long the slowest 1 in 20 waited behind another reply.' }),
-    speed: panel({ id: 'speed', title: 'Write speed', cols: 4, chart: cSpeed, why: 'Words written per second while replying, the median; the dashed line is the median over this range.' }),
-    busy: panel({ id: 'busy', title: 'Model busy', cols: 4, chart: cBusy, why: 'The share of the time the model was answering.' }),
+    speed: panel({ id: 'speed', title: 'Write speed', cols: 4, chart: cSpeed, why: 'Tokens written per second while replying (a token is about three quarters of a word), the median; the dashed line is the median over this range.' }),
+    busy: panel({ id: 'busy', title: 'Model busy', cols: 4, chart: cBusy, why: 'The share of the time the model was answering, tests and benchmarks included: time it was not free for the household.' }),
     prompt: panel({ id: 'prompt', title: 'Prompt tokens', cols: 6, chart: cPrompt, why: 'What was sent to the model: new text, and text it already had in its cache.' }),
     ctx: panel({ id: 'window', title: 'Window fill by agent', cols: 6, why: 'How full each agent\'s window got; older messages are summarised near the dashed line.' }),
     mem: panel({ id: 'gpu-memory', title: 'Memory', cols: 3, chart: cMem, why: 'Memory in use on the graphics card, against what it has.' }),
@@ -121,9 +123,9 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
     temp: panel({ id: 'gpu-temp', title: 'Temperature', cols: 3, chart: cTemp, why: 'The hottest the card got in each step.' }),
     util: panel({ id: 'gpu-busy', title: 'Busy', cols: 3, chart: cUtil, why: 'How hard the graphics card worked, on average.' }),
     heat: panel({ id: 'hours', title: 'Busy hours', cols: 12, chart: heat, why: 'Requests by day and hour; darker is busier.' }),
-    who: panel({ id: 'who', title: 'Who used it', cols: 6, chart: cWho, why: 'The time the model spent answering each agent.' }),
+    who: panel({ id: 'who', title: 'Who used it', cols: 6, chart: cWho, why: 'The time the model spent writing replies for each agent, not counting time in line, and how many replies. Refused and failed requests are not counted here.' }),
     tools: panel({ id: 'tools', title: 'Tools', cols: 6, chart: cTools, why: 'The tools the agents called, and which ones failed.' }),
-    fails: panel({ id: 'failures', title: 'Failures by reason', cols: 6, chart: cFails, why: 'Why replies failed.' }),
+    fails: panel({ id: 'failures', title: 'Failures by reason', cols: 6, chart: cFails, why: 'Why requests failed. While the model is off an agent asks again, so each try is counted.' }),
     cost: admin ? panel({ id: 'cost', title: 'Local vs cloud', cols: 6, chart: cCost, why: 'Electricity at home against what the same tokens would cost on Claude, by whole days.' }) : null,
   };
   P.heat.node.hidden = true;
@@ -192,7 +194,7 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
     bandPanel.setSub(!isNum(sr.available) ? ''
       : short ? `Ready ${Math.round(sr.available)}% of the ${lasted(sr.watched)} on record (of the last ${LAST[range]})`
         : `Ready ${Math.round(sr.available)}% of the last ${LAST[range]}`);
-    cReq.update({ series: { person: rc.person, speaker: rc.speaker, scheduled: rc.scheduled, sub: rc.sub, failed: rc.failed } });
+    cReq.update({ series: { person: rc.person, speaker: rc.speaker, scheduled: rc.scheduled, sub: rc.sub, ...(admin ? { test: rc.test || [] } : {}), failed: rc.failed } });
     cWait.update({ series: { first_p50: S.first_p50, first_p95: S.first_p95 } });
     cLine.update({ series: { wait_p95: S.wait_p95 } });
     const med = median(S.tps_p50);
@@ -216,7 +218,8 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
       }
       heat.update({ days, data: d.heat.filter((c) => idx.has(c[0])).map((c) => [idx.get(c[0]), c[1], c[2], c[3]]) });
     }
-    cWho.update(d.who.map((w) => ({ name: w.other ? 'Other agents' : who(w.agent), value: w.busy_s, text: `${span(w.busy_s)} · ${w.requests}` })));
+    cWho.update(d.who.map((w) => ({ name: w.other ? 'Other agents' : w.test ? 'Tests and benchmarks' : who(w.agent), value: w.busy_s,
+      text: `${span(w.busy_s)} · ${w.requests}`, ...(w.test ? { cls: 'muted' } : {}) })));
     const tools = d.tools || { top: [] };
     cTools.update(tools.known === false ? [] : tools.top.map((x) => ({ name: toolName(x.tool), value: x.used, text: x.failed ? `${x.used} · ${x.failed} failed` : String(x.used) })));
     const f = d.fails || { total: 0, reasons: [] };

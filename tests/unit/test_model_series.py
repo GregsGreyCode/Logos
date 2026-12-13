@@ -341,3 +341,42 @@ def test_watched_is_none_with_nothing_on_record_and_a_half_off_hour_is_no_band()
     h = _hour(s + 7200)
     out = ms.build(data(seen={h: 3600.0}, off={h: {"off": 1700.0}}), "7d", NOW)
     assert out["bands"] == [] and out["stats"]["range"]["watched"] == 3600
+
+
+def unnamed(t, **kw):
+    return {"t": t, "w": "person", **kw}
+
+
+def test_tests_and_benchmarks_stay_out_of_the_household_figures():
+    s = ms.build(data(), "24h", NOW)["start"]
+    rows = [row(s + 100, a="Finn", q=1, f=1, s=10, c=100),
+            row(s + 200, w="test", a="Benchmark agent", q=0, f=0.2, s=5, c=400),     # kept apart since the split
+            row(s + 300, a="Benchmark agent", q=0, f=0.2, s=5, c=400),               # older: a test agent stored as "person"
+            unnamed(s + 400, q=0, f=0.1, s=5, c=400),                                # older: no name, during a test run
+            unnamed(s + 9000, q=2, f=2, s=20, c=100)]                                 # no name, no test running: the household's
+    d = data(rows=rows, split={"tests": s + 1000})
+    out = ms.build(d, "24h", NOW, test_agents={"bench", "Benchmark agent"}, runs=[(s + 350, s + 450)])
+    r = out["stats"]["range"]
+    assert r["requests"] == 2 and r["first_p50"] == ms._med([2.0, 4.0])      # Finn's 2 s and the unnamed 4 s only
+    assert sum(out["series"]["req"]["test"]) == 3 and sum(out["series"]["req"]["person"]) == 2
+    assert out["who"][-1] == {"agent": ms.TESTS, "test": True, "requests": 3, "busy_s": 15.0}
+    busy_s = sum(v or 0 for v in out["series"]["busy_pct"]) * out["step"] / 100
+    assert abs(busy_s - 45.0) < 1                                         # 10 + 20 the household's, 15 the tests': the model was busy
+    # a later row with no name during a run stays the household's: the guard already said whose it was
+    late = data(rows=[unnamed(s + 1500, q=0, f=1, s=1)], split={"tests": s + 1000})
+    assert ms.build(late, "24h", NOW, runs=[(s + 1400, s + 1600)])["stats"]["range"]["requests"] == 1
+
+
+def test_a_person_who_is_not_an_admin_sees_no_tests_and_the_test_column_is_zero():
+    s = ms.build(data(), "24h", NOW)["start"]
+    d = data(rows=[row(s + 100, a="Finn", s=10), row(s + 200, w="test", a="Benchmark agent", s=5)])
+    out = ms.build(d, "24h", NOW, only={"Finn"}, admin=False)
+    assert [w["agent"] for w in out["who"]] == ["Finn"] and sum(out["series"]["req"]["test"]) == 0
+    assert sum(out["req_cols"]["test"]) == 0
+
+
+def test_the_window_fill_matches_an_agent_by_the_name_the_rows_carry():
+    s = ms.build(data(), "24h", NOW)["start"]
+    d = data(rows=[row(s + 100, a="Finn", p=50000, s=10)])
+    out = ms.build(d, "24h", NOW, windows={"greg": 100000, "Finn": 100000})
+    assert out["series"]["ctx"]["Finn"][0] == 50.0

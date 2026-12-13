@@ -17,17 +17,17 @@ the agents they may use by name (the others are one unnamed "Other agents" in ``
 Response::
 
     {range, start, end, step, t:[..],
-     series:{req:{person,speaker,scheduled,sub}, failed, first_p50, first_p95, wait_p95, tps_p50, busy_pct,
+     series:{req:{person,speaker,scheduled,sub,test}, failed,   # test: the model test and the test agents (admins; else 0) first_p50, first_p95, wait_p95, tps_p50, busy_pct,
              prompt_new, prompt_cached, completion, gpu_used, gpu_total, gpu_w, gpu_temp, gpu_util,
              ctx:{agent:[percent of window, ..]}},        # ref line 85; "Other agents" = the largest of the rest
-     req_cols:{step, t, person, speaker, scheduled, sub, failed},
+     req_cols:{step, t, person, speaker, scheduled, sub, test, failed},
      bands:[[t0, t1, "off"|"game"|"loading"|"test"]],   # before the spans began: whole hours, from the hourly sums events:[{t, k:"load"|"deploy"|"test", label}],
      stats:{now:{state, gpu_used, gpu_total}, range:S, prev:S, spark:{key:[24 values]}},
         S = {state?, available, watched, requests, first_p50, first_p95, tps_p50, cache_pct, failed, gpu_used, gpu_total},
         available = percent of the watched time the model was there; watched = seconds of the range anything was known
         of the model (less than the range while the stats file is younger than it): the spans, else the hourly sums.
      heat:[[day "YYYY-MM-DD", hour, n, mean wait s]],     # 7d and 30d only, local time
-     who:[{agent, requests, busy_s, other?}], tools:{known, top:[{tool, used, failed}]},
+     who:[{agent, requests, busy_s, other?, test?}],      # test: one "Tests and benchmarks" line, admins only tools:{known, top:[{tool, used, failed}]},
      fails:{total, reasons:[{reason, label, n}]},
      cost:{range, prev, days, currency}}                    # admin only: local_cost totals for the days the range touches
 
@@ -40,7 +40,7 @@ import bisect
 import logging
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from gateway.model_stats import FAILS, WHO, pct
 
@@ -57,6 +57,9 @@ MIN_TOKENS = 32                     # a reply shorter than this says nothing abo
 REASONS = (("model_off", "the model was off"), ("model_busy", "the model was busy or being tested"),
            ("dropped", "the connection dropped"), ("loop_cut", "went round in circles"), ("cut", "ran out of room"),
            ("error", "the model server refused"))
+KINDS = (*WHO, "test")
+TESTS = "Tests and benchmarks"      # the model test and the test agents, as one line in "Who used it" (admins only)
+RUN_GRACE = 60.0                    # a test's last requests are logged as they end, just after the run's end
 STATE_FRESH = 300.0                 # a span last extended longer ago than this says nothing about "now"
 
 
@@ -68,6 +71,20 @@ def _med(v: List[float]) -> Optional[float]:
 def _p95(v: List[float]) -> Optional[float]:
     r = pct(v, 95)
     return None if r is None else round(r, 2)
+
+
+def _is_test(r: Mapping[str, Any], names: set, runs: Sequence[Tuple[float, float]], split: float) -> bool:
+    """A request of the model test or a test agent. Kept as "test" since ``split``; before it the guard's "test" was
+    stored as "person", so an older row counts as a test's when it names a test agent, or names no agent and came
+    while a test was running (the test's own unnamed calls)."""
+    if r.get("w") == "test":
+        return True
+    a = r.get("a")
+    if a and " ".join(str(a).split()).lower() in names:
+        return True
+    if a or r.get("w") != "person" or r["t"] >= split:
+        return False
+    return any(t0 <= r["t"] <= t1 + RUN_GRACE for t0, t1 in runs)
 
 
 def _failed(r: Mapping[str, Any]) -> bool:
@@ -92,10 +109,17 @@ def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
 class _Data:
     """The saved data of model_stats as sorted, searchable lists (a snapshot: nothing here changes)."""
 
-    def __init__(self, d: Mapping[str, Any], rng: str):
-        self.rows = sorted((r for r in d.get("rows") or [] if isinstance(r, Mapping) and isinstance(r.get("t"), (int, float))
-                            and r.get("w") in WHO), key=lambda r: r["t"])
+    def __init__(self, d: Mapping[str, Any], rng: str, test_agents: Iterable[str] = (),
+                 runs: Sequence[Tuple[float, float]] = ()):
+        rows = sorted((r for r in d.get("rows") or [] if isinstance(r, Mapping) and isinstance(r.get("t"), (int, float))
+                       and r.get("w") in KINDS), key=lambda r: r["t"])
+        names = {" ".join(str(n).split()).lower() for n in test_agents if str(n).strip()}
+        split = float((d.get("split") or {}).get("tests") or 0)
+        is_test = [_is_test(r, names, runs, split) for r in rows]
+        self.rows = [r for r, t in zip(rows, is_test) if not t]        # the household's: every figure about how it was served
+        self.tests = [r for r, t in zip(rows, is_test) if t]          # the model test and the test agents: busy time and counts only
         self.times = [r["t"] for r in self.rows]
+        self.test_times = [r["t"] for r in self.tests]
         self.spans = [s for s in d.get("spans") or [] if len(s) == 3 and s[1] >= s[0]]
         self.off, self.seen = d.get("off") or {}, d.get("seen") or {}
         self.loads = d.get("loads") or []
@@ -122,6 +146,9 @@ class _Data:
 
     def rows_in(self, t0: float, t1: float) -> List[Mapping[str, Any]]:
         return self.rows[bisect.bisect_left(self.times, t0):bisect.bisect_left(self.times, t1)]
+
+    def tests_in(self, t0: float, t1: float) -> List[Mapping[str, Any]]:
+        return self.tests[bisect.bisect_left(self.test_times, t0):bisect.bisect_left(self.test_times, t1)]
 
     def gpu_in(self, t0: float, t1: float) -> List[tuple]:
         return self.gpu[bisect.bisect_left(self.gpu_t, t0):bisect.bisect_left(self.gpu_t, t1)]
@@ -195,15 +222,20 @@ def _buckets(n: int) -> List[list]:
 def build(data: Mapping[str, Any], rng: str, now: float, *, only: Optional[set] = None,
           windows: Optional[Mapping[str, int]] = None, admin: bool = True,
           cost: Optional[Tuple[Callable[[List[str]], dict], str, Callable[[float], str]]] = None,
-          deploys: Sequence[Mapping[str, Any]] = (), tests: Sequence[Mapping[str, Any]] = ()) -> dict:
+          deploys: Sequence[Mapping[str, Any]] = (), tests: Sequence[Mapping[str, Any]] = (),
+          test_agents: Iterable[str] = (), runs: Sequence[Tuple[float, float]] = ()) -> dict:
     """The whole response for one range. ``only``: the agents this person may name (None: all, as for an admin).
     ``cost``: (totals(dates), currency, day_of(ts)) for an admin. ``deploys``: updates.read_history(); ``tests``: the
-    testing ground's history."""
+    testing ground's history (an admin's: its bands and marks). ``test_agents``: the test agents' names and display
+    names; ``runs``: [(start, end)] of the test's runs (for everyone: which older rows were the test's, see _is_test).
+    The model test's and the test agents' requests are left out of every figure about how the household was served;
+    they show only in what they cost the household: the model's busy time, and (admins) a column of their own in the
+    requests and a line in "Who used it"."""
     span_s, step, col = RANGES[rng]
     n = span_s // step
     end = (int(now // step) + 1) * step
     start = end - span_s
-    d = _Data(data, rng)
+    d = _Data(data, rng, test_agents, runs)
     windows = windows or {}
     ts = [start + i * step for i in range(n)]
 
@@ -212,7 +244,7 @@ def build(data: Mapping[str, Any], rng: str, now: float, *, only: Optional[set] 
         return i if 0 <= i < count else -1
 
     rows = d.rows_in(start, end)
-    req = {k: [0] * n for k in WHO}
+    req = {k: [0] * n for k in KINDS}
     failed = [0] * n
     firsts, waits, speeds = _buckets(n), _buckets(n), _buckets(n)
     busy = [0.0] * n
@@ -240,6 +272,17 @@ def build(data: Mapping[str, Any], rng: str, now: float, *, only: Optional[set] 
                     busy[j] += _overlap(lo, hi, start + j * step, start + (j + 1) * step)
             if r["w"] != "sub" and r.get("p") and r.get("a"):
                 ctx_rows.setdefault(r["a"], []).append((i, r["p"]))
+    for r in d.tests_in(start, end):                       # the test's requests: their count (admins) and the model's time
+        i = at(r["t"])
+        if i < 0:
+            continue
+        if admin:
+            req["test"][i] += 1
+        sec = r.get("s") or 0
+        if "st" not in r and sec > 0:
+            lo, hi = r["t"] - sec, r["t"]
+            for j in range(max(0, int((lo - start) // step)), min(n, int((hi - start) // step) + 1)):
+                busy[j] += _overlap(lo, hi, start + j * step, start + (j + 1) * step)
     watched = [sum(_overlap(s[0], s[1], t, t + step) for s in d.spans) for t in ts]
     # Was the model there for most of the point? Then no rate or amount is "no data": an idle point is 0. Inside an off, game or
     # loading stretch (or where nothing is known of it) it stays null, so the chart shows the gap.
@@ -303,13 +346,18 @@ def build(data: Mapping[str, Any], rng: str, now: float, *, only: Optional[set] 
     # the requests in coarser columns
     cstart = (int(start // col)) * col
     cn = int((end - cstart + col - 1) // col)
-    cols = {k: [0] * cn for k in (*WHO, "failed")}
+    cols = {k: [0] * cn for k in (*KINDS, "failed")}
     for r in rows:
         i = at(r["t"], cstart, col, cn)
         if i >= 0:
             cols[r["w"]][i] += 1
             if _failed(r):
                 cols["failed"][i] += 1
+    if admin:
+        for r in d.tests_in(start, end):
+            i = at(r["t"], cstart, col, cn)
+            if i >= 0:
+                cols["test"][i] += 1
     req_cols = {"step": col, "t": [cstart + i * col for i in range(cn)], **cols}
 
     # marks on the time axes
@@ -358,6 +406,11 @@ def build(data: Mapping[str, Any], rng: str, now: float, *, only: Optional[set] 
 
     # who, tools, failures
     out["who"] = _who(rows, only)
+    if admin:
+        done = [r for r in d.tests_in(start, end) if "st" not in r]
+        if done:
+            out["who"].append({"agent": TESTS, "test": True, "requests": len(done),
+                               "busy_s": round(sum(r.get("s", 0) for r in done), 1)})
     used: Dict[str, List[int]] = {}
     for r in rows:
         for k, name_list in ((0, r.get("tb")), (1, r.get("tf"))):
@@ -488,14 +541,36 @@ async def handle_get(request: Any) -> Any:
     runtime = agent_chat.runtime_of(app.get("sandbox_backend"))
 
     def work() -> dict:
+        # The rows name an agent by the name people know it by (its display name: "Finn"), the definitions by its own
+        # ("greg"): the windows, who may see which agent, and the test agents are matched by both.
         windows: Dict[str, int] = {}
+        known: Dict[str, str] = {}
+        test_agents: set = set()
         if runtime is not None:
             for name, definition in dashboard_api._local_definitions(runtime).items():
                 try:
-                    windows[name] = int(runtime.context_for(name, definition, ask=False) or 0)
+                    shown = str(runtime.load(name).get("display_name") or name)
+                except Exception:
+                    shown = name
+                known[name] = shown
+                if definition.get("role") == "test":
+                    test_agents |= {name, shown}
+                try:
+                    windows[name] = windows[shown] = int(runtime.context_for(name, definition, ask=False) or 0)
                 except Exception:
                     continue
+        see = None if only is None else only | {known[n] for n in only if n in known}
         data = _snapshot(stats)
+        try:
+            from gateway import testing_ground
+            history = testing_ground._store(app).history()
+        except Exception:
+            history = []
+        runs = []                       # every run, a "skipped" one too: its checks may still have asked (11 Dec 11:31)
+        for rec in history:
+            t0 = rec.get("started_at")
+            if isinstance(t0, (int, float)):
+                runs.append((float(t0), max(float(t0), _local_iso(rec.get("ended")) or t0 + 60)))
         cost, deploys, tests = None, (), ()
         if admin:
             ledger = app.get("local_cost")
@@ -507,12 +582,9 @@ async def handle_get(request: Any) -> Any:
                 deploys = updates.read_history(200)
             except Exception:
                 deploys = ()
-            try:
-                from gateway import testing_ground
-                tests = testing_ground._store(app).history()
-            except Exception:
-                tests = ()
-        return build(data, rng, time.time(), only=only, windows=windows, admin=admin, cost=cost, deploys=deploys, tests=tests)
+            tests = history
+        return build(data, rng, time.time(), only=see, windows=windows, admin=admin, cost=cost, deploys=deploys, tests=tests,
+                     test_agents=test_agents, runs=runs)
 
     result = await asyncio.to_thread(work)
     if len(cache) > 64:

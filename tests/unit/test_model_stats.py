@@ -370,3 +370,19 @@ def test_a_file_over_4_mb_keeps_15_days_of_rows(tmp_path, caplog, monkeypatch):
     assert "keeping 15 days" in caplog.text
     rows = json.loads((tmp_path / "s.json").read_text())["rows"]
     assert 0 < len(rows) <= 15 * 24 + 1 and min(r["t"] for r in rows) >= T0 - 15 * 86400
+
+
+def test_a_test_request_is_kept_as_a_test_not_a_person(stats):
+    # The guard logs the model test's and the test agents' requests as who "test"; they were stored as "person"
+    # before 13 Dec, so a benchmark ran the household's figures.
+    stats.feed([line(T0 - 60, who="test", agent="Benchmark agent", seconds=4),
+                line(T0 - 50, who="test", seconds=2),
+                line(T0 - 40, who="person", agent="gary", seconds=3)])
+    assert [r["w"] for r in stats.data["rows"]] == ["test", "test", "person"]
+
+
+def test_a_file_from_before_the_split_marks_when_tests_began_to_be_kept_apart(tmp_path):
+    p = tmp_path / "model-stats.json"
+    p.write_text(json.dumps({"rows": [], "since": T0 - 86400}))
+    assert ms.Stats(p, clock=lambda: T0).data["split"] == {"tests": T0}
+    assert ms.Stats(tmp_path / "new.json", clock=lambda: T0).data["split"] == {"tests": 0}
