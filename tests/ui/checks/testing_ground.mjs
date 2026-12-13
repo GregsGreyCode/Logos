@@ -281,9 +281,10 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await nowSheet.waitFor({ state: 'detached' }); await page.waitForTimeout(600);
   last = (await asked()).at(-1);
   ok(last[0] === 'now' && last[1].hours === 2 && last[1].alone === true && !('until' in last[1]), `${n}: started for 2 hours, on its own (${JSON.stringify(last[1])})`);
-  const endAt = new Date((before + 7200) * 1000), hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  // the time as the page writes it in the browser's own locale (CI is en-US: "04:09 AM"; en-GB: "04:09")
+  const endAt = (before + 7200) * 1000, hm = (ms) => page.evaluate((t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), ms);
   const liveRow = (await page.locator(`${SEC} .tg-live`).innerText()).replace(/\s+/g, ' ');
-  ok(new RegExp(`^Testing now Agents wait until (${hm(endAt)}|${hm(new Date(endAt.getTime() + 60000))}) · Model A · Writing to the brain · 4 min · run 1 of 6 Stop$`).test(liveRow), `${n}: the card says the agents wait, until when, and what it is at (${liveRow})`);
+  ok(new RegExp(`^Testing now Agents wait until (${await hm(endAt)}|${await hm(endAt + 60000)}) · Model A · Writing to the brain · 4 min · run 1 of 6 Stop$`).test(liveRow), `${n}: the card says the agents wait, until when, and what it is at (${liveRow})`);
   ok(await page.locator(`${SEC} .tg-now-btn`).count() === 0 && await page.locator(`${SEC} .tg-tonight`).count() === 0, `${n}: nothing else can be started meanwhile`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll while the agents wait`);
   await page.locator(`${SEC} .tg-live`).scrollIntoViewIfNeeded();
