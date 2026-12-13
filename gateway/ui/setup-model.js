@@ -3,7 +3,7 @@
 // answers: get the one line, paste it on the PC, watch the PC appear and the model arrive, then ask the model one real
 // question and see its answer and its speed. The same link, download and files as Models › Model PC (model-pc.js).
 import { h, api, getJSON, isAdmin } from './util.js';
-import { group, setRow, choice } from './setting.js';
+import { group, setRow, choice, intro } from './setting.js';
 import { downloadWords, SYSTEMS, PASTE, firstOffer, ALSO } from './model-pc.js';
 
 const PATH = '/api/v2/models/pc';
@@ -44,7 +44,7 @@ function firstStage(v) {
   return [f.model ? 'Choose one' : 'None yet', `${f.words} ${OTHERS}`];
 }
 
-export function modelStep({ alive, pc }) {
+export function modelStep({ alive, pc, onReady = () => {} }) {
   let v = pc;
   // (a PC with no model yet: the first one is chosen once the PC has said what it has, never here)
   const also = !(v.models || []).length && !(v.downloads || []).length ? h('input', { type: 'checkbox', id: 'sm-also', checked: '' }) : null;
@@ -108,6 +108,7 @@ export function modelStep({ alive, pc }) {
     word(pcRow, st.pc); word(modelRow, st.model);
     pcRow.dataset.state = st.pc[0]; modelRow.dataset.state = st.model[0];
     ask.disabled = !st.ready;
+    onReady(st.ready);
     const f = v.linked && v.heard && !(v.downloads || []).length && !(v.models || []).length ? firstOffer(v) : null;
     offered = (f && f.model) || null;
     fetchIt.hidden = !offered;
@@ -124,7 +125,12 @@ export function modelStep({ alive, pc }) {
   }
   paint();
   setTimeout(look, 4000);
-  return [group('', { label: 'The AI computer', cls: 'sm-group' },
+  // 13 Dec (fresh install): someone with no such PC yet did not know they could go on. One line, the rest behind ⓘ.
+  return [intro({ title: 'The AI computer', short: 'The PC that runs the agents’ AI. No PC yet? This can wait.',
+    more: ['The agents think with a model on a computer of your own with a graphics card (a gaming PC works), '
+      + 'so what they read and write stays at home. Until one answers, messages wait.',
+    'Set it up any time: Models › Model PC.'] }),
+  group('', { label: 'The AI computer', cls: 'sm-group' },
     systemRow, linkRow,
     also ? h('label', { class: 'sm-also when', for: 'sm-also' }, also, ALSO) : null,
     line, h('div', { class: 'sm-copy-row' }, copy, said),

@@ -189,7 +189,7 @@ function yours({ state }) {
   }
   return parts;
 }
-const model = ({ d, alive }) => modelStep({ alive, pc: d.pc });
+const model = ({ d, alive, ready }) => modelStep({ alive, pc: d.pc, onReady: ready });
 const DRAW = { welcome, model, chats, yours, done };
 const titleOf = (step, me) => (step.id === 'welcome' && first(me.display_name) ? `Welcome, ${first(me.display_name)}` : step.name);
 
@@ -233,9 +233,11 @@ export async function setupView(root, [wanted], state) {
   const skipBtn = h('button', { type: 'button', class: 'linkish setup-skip', onclick: skip }, firstRun ? 'Skip for now' : 'Close');
   const back = i > 0 ? h('button', { type: 'button', class: 'btn quiet setup-back', onclick: () => to(i - 1) }, 'Back') : null;
   const next = last ? h('button', { type: 'button', class: 'btn setup-next setup-finish', onclick: () => leave('#/home') }, 'Open Home')
-    : h('button', { type: 'button', class: 'btn setup-next', onclick: () => to(i + 1) }, step.id === 'chats' && !d.connected ? 'Later' : 'Next');
+    : h('button', { type: 'button', class: 'btn setup-next', onclick: () => to(i + 1) }, (step.id === 'chats' && !d.connected) || step.id === 'model' ? 'Later' : 'Next');
   const ctx = { d, state, alive: () => here && page.isConnected, retitle: () => { title.textContent = titleOf(step, state.me); },
-    onward: () => { if (here && page.isConnected && !last) { d.connected = true; to(i + 1); } } };
+    onward: () => { if (here && page.isConnected && !last) { d.connected = true; to(i + 1); } },
+    // The AI computer: "Later" until a model answers, then "Next" (13 Dec).
+    ready: (yes) => { if (!last) next.textContent = yes ? 'Next' : 'Later'; } };
   const body = h('div', { class: `setup-body setup-${step.id}` }, ...DRAW[step.id](ctx));
   page.replaceChildren(h('div', { class: 'setup-col' },
     h('header', { class: 'setup-top' }, h('img', { class: 'logo setup-logo', src: '/static/logo.svg', alt: 'Logos' }), progress, last ? h('span', { class: 'setup-skip' }) : skipBtn),

@@ -45,6 +45,15 @@ for (const [n, viewport] of [['phone', { width: 412, height: 915 }], ['desktop',
   await page.waitForSelector('.setup-next'); await page.locator('.setup-next').click();
   ok(await until(async () => /#\/setup\/model$/.test(page.url()) && /The AI computer/.test(await page.locator('.setup-title').innerText())), `${n}: with no model, the step after Welcome is The AI computer`);
   const g = page.locator('.setup-model');
+  // 13 Dec (fresh install): clear for someone with no such PC yet: one line saying it can wait, the rest behind its
+  // More, and the button says Later until a model answers.
+  const lead = g.locator('.st-intro');
+  ok(/runs the agents’ AI\. No PC yet\? This can wait\./.test(await lead.locator('.st-short').innerText()) && !(await lead.locator('.st-more').isVisible()), `${n}: one line on what it is for and that it can wait`);
+  await lead.locator('.st-more-btn').click();
+  ok(/Models › Model PC/.test(await lead.locator('.st-more').innerText()), `${n}: its More says where to do it later`);
+  await lead.locator('.st-more-btn').click();
+  ok((await page.locator('.setup-next').innerText()).trim() === 'Later', `${n}: and the button says Later while no model answers`);
+  if (n === 'phone') await page.screenshot({ path: `${OUT}/setup-model-later-phone.png` });
   ok(/Not linked\./.test(await g.locator('.sm-pc').innerText()) && /Not yet\./.test(await g.locator('.sm-model').innerText()) && await g.locator('.sm-ask').isDisabled(), `${n}: nothing linked: the PC and the model say so, and Ask waits`);
   await g.locator('.sm-get').click();
   ok(await until(() => g.locator('.sm-line').isVisible()) && /setup\.ps1/.test(await g.locator('.sm-line').inputValue()) && await g.locator('.sm-copy').isVisible(), `${n}: Get the line shows the one line, with Copy`);
@@ -63,6 +72,7 @@ for (const [n, viewport] of [['phone', { width: 412, height: 915 }], ['desktop',
   ok(await g.locator('.sm-ask').isDisabled(), `${n}: Ask still waits for the model`);
   pc.v = { ...none, linked: true, heard: true, running: true, models: [{ id: 'example/model-c' }] }; pc.answers = true;
   ok(await until(async () => /Ready\./.test(await g.locator('.sm-model').innerText()), 9000) && await g.locator('.sm-ask').isEnabled(), `${n}: the model is ready, and can be asked`);
+  ok((await page.locator('.setup-next').innerText()).trim() === 'Next', `${n}: then the button says Next`);
   await g.locator('.sm-ask').click();
   ok(await until(async () => /Hello, everyone at home\./.test(await g.locator('.sm-answer').innerText())) && /3\.4 s · 41 tokens a second/.test(await g.locator('.sm-speed').innerText()), `${n}: one real question: its answer, and its speed`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
