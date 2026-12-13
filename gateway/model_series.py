@@ -28,7 +28,7 @@ Response::
         of the model (less than the range while the stats file is younger than it): the spans, else the hourly sums.
      heat:[[day "YYYY-MM-DD", hour, n, mean wait s]],     # 7d and 30d only, local time
      who:[{agent, requests, busy_s, other?, test?}],      # test: one "Tests and benchmarks" line, admins only tools:{known, top:[{tool, used, failed}]},
-     fails:{total, reasons:[{reason, label, n}]},
+     fails:{total, reasons:[{reason, label, n}], off},     # off: requests refused while the model was off, counted nowhere else
      cost:{range, prev, days, currency}}                    # admin only: local_cost totals for the days the range touches
 
 Stdlib only.
@@ -116,7 +116,12 @@ class _Data:
         names = {" ".join(str(n).split()).lower() for n in test_agents if str(n).strip()}
         split = float((d.get("split") or {}).get("tests") or 0)
         is_test = [_is_test(r, names, runs, split) for r in rows]
-        self.rows = [r for r, t in zip(rows, is_test) if not t]        # the household's: every figure about how it was served
+        house = [r for r, t in zip(rows, is_test) if not t]
+        # The household's, while the model was there: every figure about how it was served. A request refused because
+        # the model was off is kept apart (13 Dec): the time off is Availability's to count, and an agent asks again
+        # while it is off, so counting each try as a request and a failure counted the same hours twice.
+        self.rows = [r for r in house if r.get("st") != "model_off"]
+        self.refused = [r["t"] for r in house if r.get("st") == "model_off"]
         self.tests = [r for r, t in zip(rows, is_test) if t]          # the model test and the test agents: busy time and counts only
         self.times = [r["t"] for r in self.rows]
         self.test_times = [r["t"] for r in self.tests]
@@ -425,7 +430,8 @@ def build(data: Mapping[str, Any], rng: str, now: float, *, only: Optional[set] 
         elif r.get("x"):
             counts["cut"] += 1
     reasons = sorted(({"reason": k, "label": words, "n": counts[k]} for k, words in REASONS if counts.get(k)), key=lambda x: -x["n"])
-    out["fails"] = {"total": sum(counts.values()), "reasons": reasons}
+    refused = bisect.bisect_left(d.refused, end) - bisect.bisect_left(d.refused, start)
+    out["fails"] = {"total": sum(counts.values()), "reasons": reasons, "off": refused}
     if admin and cost is not None:
         totals, currency, day_of = cost
         try:

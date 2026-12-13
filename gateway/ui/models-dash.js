@@ -111,7 +111,7 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
   const cCost = admin ? rankedBars({ label: 'Local vs cloud', rows: [] }) : null;
 
   const P = {
-    req: panel({ id: 'requests', title: 'Requests by kind', cols: 6, chart: cReq, why: 'Requests sent to the model, by what asked, including ones refused while it was off; a red mark is a failed one. Tests are their own grey column.' }),
+    req: panel({ id: 'requests', title: 'Requests by kind', cols: 6, chart: cReq, why: 'Requests sent to the model while it was on, by what asked; a red mark is a failed one. Tests are their own grey column.' }),
     wait: panel({ id: 'wait', title: 'Wait for first word', cols: 6, chart: cWait, why: 'How long until the first word showed, including time in line: the middle and the slowest 1 in 20.' }),
     line: panel({ id: 'line', title: 'Time in line', cols: 4, chart: cLine, why: 'How long the slowest 1 in 20 waited behind another reply.' }),
     speed: panel({ id: 'speed', title: 'Write speed', cols: 4, chart: cSpeed, why: 'Tokens written per second while replying (a token is about three quarters of a word), the median; the dashed line is the median over this range.' }),
@@ -125,7 +125,7 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
     heat: panel({ id: 'hours', title: 'Busy hours', cols: 12, chart: heat, why: 'Requests by day and hour; darker is busier.' }),
     who: panel({ id: 'who', title: 'Who used it', cols: 6, chart: cWho, why: 'The time the model spent writing replies for each agent, not counting time in line, and how many replies. Refused and failed requests are not counted here.' }),
     tools: panel({ id: 'tools', title: 'Tools', cols: 6, chart: cTools, why: 'The tools the agents called, and which ones failed.' }),
-    fails: panel({ id: 'failures', title: 'Failures by reason', cols: 6, chart: cFails, why: 'Why requests failed. While the model is off an agent asks again, so each try is counted.' }),
+    fails: panel({ id: 'failures', title: 'Failures by reason', cols: 6, chart: cFails, why: 'Why requests failed while the model was on. Requests refused while it was off are the grey line, counted only there: the time off is in Availability.' }),
     cost: admin ? panel({ id: 'cost', title: 'Local vs cloud', cols: 6, chart: cCost, why: 'Electricity at home against what the same tokens would cost on Claude, by whole days.' }) : null,
   };
   P.heat.node.hidden = true;
@@ -223,7 +223,8 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
     const tools = d.tools || { top: [] };
     cTools.update(tools.known === false ? [] : tools.top.map((x) => ({ name: toolName(x.tool), value: x.used, text: x.failed ? `${x.used} · ${x.failed} failed` : String(x.used) })));
     const f = d.fails || { total: 0, reasons: [] };
-    cFails.update(f.reasons.map((x) => ({ name: cap(x.label), value: x.n, text: String(x.n), cls: 'bad' })));
+    cFails.update([...f.reasons.map((x) => ({ name: cap(x.label), value: x.n, text: String(x.n), cls: 'bad' })),
+      ...(f.off ? [{ name: 'Refused while the model was off', value: f.off, text: `${f.off} · not counted`, cls: 'muted' }] : [])]);
     P.fails.setSub(`${f.total} failed of ${sr.requests ?? 0}`);
     if (cCost) {
       const c = d.cost && d.cost.range;

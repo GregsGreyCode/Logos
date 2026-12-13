@@ -43,7 +43,7 @@ def test_an_empty_stats_file_is_a_valid_empty_response():
     for k in ("first_p50", "first_p95", "wait_p95", "tps_p50", "busy_pct", "prompt_new", "gpu_used", "gpu_total", "gpu_temp"):
         assert s[k] == [None] * 288
     assert s["ctx"] == {} and out["bands"] == [] and out["events"] == [] and out["heat"] == [] and out["who"] == []
-    assert out["tools"] == {"known": False, "top": []} and out["fails"] == {"total": 0, "reasons": []}
+    assert out["tools"] == {"known": False, "top": []} and out["fails"] == {"total": 0, "reasons": [], "off": 0}
     r = out["stats"]["range"]
     assert (r["requests"], r["failed"], r["available"], r["first_p50"], r["gpu_used"]) == (0, 0, None, None, None)
     assert set(out["stats"]["prev"].values()) == {None}                        # nothing before: no "before" to compare with
@@ -137,12 +137,14 @@ def test_previous_range_and_the_cache_and_failures():
     tok = [[s + 3600, 100, 300, 50], [s - 3600, 300, 100, 5]]
     out = ms.build(data(rows=rows, tok_h=tok), "7d", NOW)
     r, p = out["stats"]["range"], out["stats"]["prev"]
-    assert (r["requests"], r["failed"], r["first_p50"], r["cache_pct"]) == (4, 2, 1.0, 75.0)       # stopped is not a failure
+    # stopped is not a failure; refused while the model was off is neither a request nor a failure (Availability has it)
+    assert (r["requests"], r["failed"], r["first_p50"], r["cache_pct"]) == (3, 1, 1.0, 75.0)
     assert (p["requests"], p["failed"], p["first_p50"], p["cache_pct"]) == (2, 1, 4.0, 25.0)
-    assert out["fails"]["total"] == 2 and {x["reason"] for x in out["fails"]["reasons"]} == {"model_off", "cut"}
+    assert out["fails"]["total"] == 1 and {x["reason"] for x in out["fails"]["reasons"]} == {"cut"} and out["fails"]["off"] == 1
     assert out["fails"]["reasons"][0]["label"]
+    assert sum(out["series"]["req"]["person"]) == 3 and sum(out["req_cols"]["failed"]) == 1
     sp = out["stats"]["spark"]
-    assert all(len(v) == 24 for v in sp.values()) and sum(x or 0 for x in sp["requests"]) == 4 and sp["failed"][0] == 2
+    assert all(len(v) == 24 for v in sp.values()) and sum(x or 0 for x in sp["requests"]) == 3 and sp["failed"][0] == 1
     assert out["series"]["prompt_new"][1] == 100 and out["series"]["prompt_cached"][1] == 300 and out["series"]["completion"][1] == 50
 
 
