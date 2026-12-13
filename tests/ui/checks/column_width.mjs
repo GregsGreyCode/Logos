@@ -22,14 +22,17 @@ const page = await ctx.newPage();
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2500);
 let nav = await box(page, '.nav'), list = await box(page, '.void-groups');
-ok(nav.width === 216 && list.width === 300, `to start with: the menu 216 px, the chats list 300 px (${nav.width}, ${list.width})`);
+const cut = () => page.evaluate(() => [...document.querySelectorAll('.side.pin-wide .conv-title, .chat.void > .void-groups .void-group-name')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth).length);
+const fitted = list.width;
+// The chats list starts at 300 px, or wider so that no chat's name is cut short (13 Dec).
+ok(nav.width === 216 && list.width >= 300 && await cut() === 0, `to start with: the menu 216 px, the chats list 300 px or wide enough for every name (${nav.width}, ${list.width})`);
 let gn = await box(page, '.col-grip.for-nav'), gc = await box(page, '.col-grip.for-chats');
 ok(gn && near(mid(gn), nav.x + nav.width) && near(gn.height, 900), `a grip on the menu's right edge (${gn && mid(gn)})`);
 ok(gc && near(mid(gc), list.x + list.width), `and one on the chats list's (${gc && mid(gc)})`);
 
 await drag(page, '.col-grip.for-nav', 280);
 nav = await box(page, '.nav'); list = await box(page, '.void-groups');
-ok(near(nav.width, 280) && near(list.x, 280) && list.width === 300, `dragged to 280: the menu is 280 wide and the list moves along, still 300 (${nav.width}, ${list.x}, ${list.width})`);
+ok(near(nav.width, 280) && near(list.x, 280) && list.width === fitted, `dragged to 280: the menu is 280 wide and the list moves along, still ${fitted} (${nav.width}, ${list.x}, ${list.width})`);
 await drag(page, '.col-grip.for-chats', 280 + 420);
 list = await box(page, '.void-groups'); const field = await box(page, '.void-field');
 ok(near(list.width, 420) && field.x >= list.x + list.width, `the chats list dragged to 420 wide, the agents still to its right (${list.width})`);
@@ -62,7 +65,7 @@ ok(await page.locator('.col-grip.for-chats').getAttribute('aria-valuenow') === '
 await page.locator('.col-grip.for-chats').dblclick();
 await page.locator('.col-grip.for-nav').dblclick();
 nav = await box(page, '.nav'); side = await box(page, '#chat-side');
-ok(nav.width === 216 && side.width === 300, `a double click on each: back to 216 and 300 (${nav.width}, ${side.width})`);
+ok(nav.width === 216 && side.width >= 300 && await cut() === 0, `a double click on each: back to 216, and the list to 300 or its names' width (${nav.width}, ${side.width})`);
 ok(await page.evaluate(() => localStorage.getItem('logos.col.nav') === null && localStorage.getItem('logos.col.chats') === null), 'and nothing is kept');
 
 // Another page: the menu's grip only.

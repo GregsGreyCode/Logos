@@ -4,8 +4,8 @@
 import { h } from './util.js';
 
 const COLS = [
-  { key: 'nav', prop: '--nav-w', label: 'Menu width', std: 216, min: 168, max: 380, share: 0.3, from: () => 0 },
-  { key: 'chats', prop: '--chats-w', label: 'Chats list width', std: 300, min: 220, max: 560, share: 0.4, from: () => now('nav') },
+  { key: 'nav', prop: '--nav-w', label: 'Menu width', std: 216, css: 216, min: 168, max: 380, share: 0.3, from: () => 0 },
+  { key: 'chats', prop: '--chats-w', label: 'Chats list width', std: 300, css: 300, min: 220, max: 560, share: 0.4, from: () => now('nav') },
   // The side panel on the right (13 Dec, panel.js): measured from the right edge of the window; its standard width depends
   // on the kind of panel (setPanelDefault); never so wide that the chat beside it drops under 520 px.
   { key: 'panel', prop: '--panel-w', label: 'Panel width', std: 480, min: 360, max: 900, share: 0.45, edge: 'right', always: true,
@@ -29,7 +29,7 @@ const now = (key) => widths[key];
 
 function show(col, px) {
   widths[col.key] = fit(col, px);
-  if (widths[col.key] === col.std && !col.always) root.style.removeProperty(col.prop);
+  if (widths[col.key] === col.css && !col.always) root.style.removeProperty(col.prop);   // app.css :root's own width
   else root.style.setProperty(col.prop, `${widths[col.key]}px`);
   window.dispatchEvent(new Event('logos:colwidth'));
   if (col.grip) {
@@ -55,7 +55,7 @@ function grip(col) {
   };
   el.addEventListener('pointerup', done);
   el.addEventListener('pointercancel', done);
-  el.addEventListener('dblclick', () => { show(col, col.std); keep(col, null); });
+  el.addEventListener('dblclick', () => { show(col, col.std); keep(col, null); if (col.key === 'chats') fitChats(); });
   el.addEventListener('keydown', (e) => {
     const dir = col.edge === 'right' ? -1 : 1;      // a right-hand column grows when its edge moves left
     const by = e.key === 'ArrowLeft' ? -STEP * dir : e.key === 'ArrowRight' ? STEP * dir : 0;
@@ -63,6 +63,7 @@ function grip(col) {
     e.preventDefault();
     show(col, by ? widths[col.key] + by : col.std);
     keep(col, widths[col.key] === col.std ? null : widths[col.key]);
+    if (!by && col.key === 'chats') fitChats();
   });
   return el;
 }
@@ -73,6 +74,20 @@ export function setPanelDefault(px) {
   col.std = px; show(col, kept(col) ?? px);
 }
 
+// The chats list starts wide enough that no chat's name is cut short (13 Dec), as far as its share of the window allows;
+// a width chosen by dragging wins. Names only: a last message's preview may still be cut.
+const NAMES = '.side.pin-wide .conv-title, .chat.void > .void-groups .void-group-name';
+function fitChats() {
+  const col = COLS.find((c) => c.key === 'chats');
+  if (kept(col) !== null) return;
+  let more = 0;
+  for (const el of document.querySelectorAll(NAMES)) if (el.offsetParent) more = Math.max(more, el.scrollWidth - el.clientWidth);
+  const want = Math.max(300, widths.chats + (more ? more + 8 : 0));
+  if (want !== col.std) { col.std = want; show(col, want); }
+}
+let fitting = 0;
+const fitSoon = () => { if (!fitting) fitting = requestAnimationFrame(() => { fitting = 0; fitChats(); }); };
+
 export function start() {
   for (const col of COLS) {
     col.grip = grip(col);
@@ -80,4 +95,5 @@ export function start() {
     show(col, kept(col) ?? col.std);
   }
   window.addEventListener('resize', () => { for (const col of COLS) show(col, kept(col) ?? col.std); });
+  new MutationObserver(fitSoon).observe(document.body, { childList: true, subtree: true });
 }

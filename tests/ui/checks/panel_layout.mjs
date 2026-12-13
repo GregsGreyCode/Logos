@@ -20,7 +20,7 @@ for (const width of [1200, 1400, 1920]) {
   await page.goto(BASE + '#/chat/gary'); await page.waitForSelector('.mx-turn'); await page.waitForTimeout(600);
   await page.evaluate(() => fetch('/__panels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"reset":true}' }));
   const ev = await page.evaluate(([d, a, b]) => window.__mx.addEvent(d, { msgtype: 'm.text', body: `Two.\n\n[A](#/buy/${a})\n\n[B](#/buy/${b})` }), [D, id('a'), id('2')]);
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(1600);              // past the chats list's slide away on a smaller screen (1.2 s + 0.48 s)
   const pinned = width >= 1400 && await page.locator('.side.pin-wide').isVisible();
   const chatBefore = await W(page, '.chat');
   const tuckedBefore = await page.evaluate(() => !!document.querySelector('.side.tucked'));
