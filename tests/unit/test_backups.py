@@ -143,3 +143,74 @@ def test_machine_backups_come_from_the_widget_when_servers_is_set_up(app, monkey
     app["widgets"] = FakeWidgets()
     code, body = get(app)
     assert body["machines"] == [{"name": "Proxmox · pve", "ran": NOW, "ok": False, "detail": "failed"}]
+
+
+# ── Back up now ──────────────────────────────────────────────────────────────────────────────
+
+def test_start_asks_systemd_for_the_service_without_waiting():
+    seen = []
+    assert b.start(lambda argv: seen.append(argv) or 0) is None
+    assert seen == [["systemctl", "--user", "start", "--no-block", b.SERVICE]]
+    assert b.start(lambda argv: 1) == "The backup could not start."
+
+
+def test_what_back_up_now_adds():
+    base = {"state": "ok", "running": False, "last_ok": NOW - 20 * H, "last_failed": None}
+    assert b.with_asked(base, None, NOW)["wait_s"] == 0 and "asked" not in b.with_asked(base, None, NOW)
+    s = b.with_asked(base, NOW - 5, NOW)                     # just pressed: running, though systemd may not say so yet
+    assert s["running"] and s["asked"]["result"] == "running" and s["wait_s"] == b.MIN_GAP_S - 5
+    s = b.with_asked({**base, "last_ok": NOW - 60}, NOW - 200, NOW)
+    assert not s["running"] and s["asked"]["result"] == "done" and s["wait_s"] == b.MIN_GAP_S - 200
+    s = b.with_asked({**base, "state": "failed", "last_failed": NOW - 60}, NOW - 200, NOW)
+    assert s["asked"]["result"] == "failed"
+    assert b.with_asked(base, NOW - b.MIN_GAP_S - 1, NOW)["wait_s"] == 0
+
+
+@pytest.fixture
+def run_app(tmp_path, monkeypatch):
+    role = {"role": "admin"}
+    monkeypatch.setattr("gateway.dashboard_api._user", lambda request: {"role": role["role"], "username": "x", "id": "1"})
+    unit = {"running": False, "started": []}
+    monkeypatch.setattr(b, "status", lambda: {"state": "ok", "running": unit["running"],
+                                         "last_ok": __import__("time").time() - 20 * H, "last_failed": None})
+    monkeypatch.setattr(b, "start", lambda: unit["started"].append(1))
+    a = web.Application()
+    b.register(a)
+    a["role"], a["unit"] = role, unit
+    return a
+
+
+def post(app, steps):
+    """(role, csrf header?) per step, in one server: [(status, body)]."""
+    async def run():
+        out = []
+        async with TestClient(TestServer(app)) as c:
+            for role, csrf in steps:
+                app["role"]["role"] = role
+                c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+                r = await c.post("/api/v2/backups/run", headers={"X-CSRF-Token": "t"} if csrf else {})
+                out.append((r.status, await r.json(content_type=None) if r.content_type == "application/json" else None))
+        return out
+    return asyncio.run(run())
+
+
+def test_back_up_now_needs_csrf_an_admin_and_waits_ten_minutes(run_app):
+    got = post(run_app, [("admin", False), ("user", True), ("admin", True), ("admin", True)])
+    assert got[0][0] == 403 and got[1][0] == 403                         # no CSRF token; not an admin
+    assert got[2][0] == 202 and got[2][1]["running"]
+    assert got[3][0] == 409                                               # just started: running already
+    assert run_app["unit"]["started"] == [1]
+
+
+def test_back_up_now_again_within_ten_minutes_is_refused(run_app, monkeypatch):
+    run_app[b.ASKED] = __import__("time").time() - b.STARTING_S - 10      # started 40 s ago, and it has ended
+    monkeypatch.setattr(b, "status", lambda: {"state": "ok", "running": False, "last_ok": __import__("time").time() - 5, "last_failed": None})
+    (code, body), = post(run_app, [("admin", True)])
+    assert code == 429 and body["error"] == "too_soon" and 0 < body["wait_s"] <= b.MIN_GAP_S
+    assert run_app["unit"]["started"] == []
+
+
+def test_back_up_now_while_the_nightly_one_runs_is_refused(run_app):
+    run_app["unit"]["running"] = True
+    (code, body), = post(run_app, [("admin", True)])
+    assert code == 409 and body["error"] == "running" and run_app["unit"]["started"] == []

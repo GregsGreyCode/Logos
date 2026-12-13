@@ -944,7 +944,7 @@ function onScreen() {
 // what it allows, with the reason always in view.
 const LEVEL = { alert: ['Alert', 'In Notifications and on your phone'], quiet: ['Quiet', 'In Notifications only, no phone alert'],
   show: ['Show', 'In Notifications'], off: ['Off', 'Not shown'] };
-function levelControl(name, label, levels, value, onPick) {
+export function levelControl(name, label, levels, value, onPick) {   // Settings › Backups' Alerts row too
   if (levels.length === 2 && levels.includes('show') && levels.includes('off')) {
     return toggle({ id: name, label, checked: value !== 'off', onChange: (on) => onPick(on ? 'show' : 'off') });
   }

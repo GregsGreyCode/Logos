@@ -209,3 +209,18 @@ def test_a_scheduled_run_waits_for_an_update_in_progress(tmp_path):
 def test_a_new_install_has_had_no_update_and_that_is_fine():
     rows = by_id(health.rows_of([{"status": "PASS", "label": "Last deploy", "detail": "none yet: running the version installed"}]))
     assert rows["deploy"] == {"id": "deploy", "title": "Last update", "status": "ok", "text": "None yet"}
+
+
+def test_a_failing_backup_does_not_alert_from_health_too(tmp_path, monkeypatch):
+    """One alert for backups: the Backups widget's (it opens Settings › Backups); Health's alert leaves the row out."""
+    sent = []
+
+    async def alert_admins(app, rows):
+        sent.append([r["id"] for r in rows])
+        return 1
+    monkeypatch.setattr(health, "alert_admins", alert_admins)
+    late = [dict(c) for c in DOCTOR]
+    late[-1].update(status="FAIL", detail="last success 2026-12-01 09:00 (80 h ago)")
+    h = health.Health(tmp_path / "health.json", runner=lambda: health.rows_of(late))
+    asyncio.run(h.run("schedule", app=object()))
+    assert sent == [["agents"]] and h.view()["rows"][0]["status"] == "fail"

@@ -1149,7 +1149,7 @@ HEALTH_RUNS = []
 def _backups(state='ok'):
     d = {'state': 'ok', 'installed': True, 'running': False, 'last_ok': _NOW - 3 * 3600, 'age_h': 3.0, 'last_failed': None,
          'next_run': _NOW + 9 * 3600, 'folder': '/mnt/backup-share', 'bytes': 183_551_101, 'files': 20,
-         'agents': ['bela', 'gary', 'household'], 'late_h': 26, 'failed_h': 50, 'machines': []}
+         'agents': ['bela', 'gary', 'household'], 'late_h': 26, 'failed_h': 50, 'machines': [], 'wait_s': 0}
     if state == 'late': d.update(state='late', last_ok=_NOW - 30 * 3600, age_h=30.0)
     if state == 'failed': d.update(state='failed', last_ok=_NOW - 27 * 3600, age_h=27.0, last_failed=_NOW - 3 * 3600)
     if state == 'never': d.update(state='never', last_ok=None, age_h=None, bytes=None, files=None, agents=[])
@@ -1157,6 +1157,7 @@ def _backups(state='ok'):
                                              {'name': 'Proxmox · pve2', 'ran': _NOW - 9 * 86400, 'ok': False, 'detail': 'late'}]
     return d
 BACKUPS = _backups()
+BACKUPS_NEXT = ['done']        # how a Back up now ends: ?set=failnext makes the next one fail
 # Settings › Home connectors (7 Dec): as gateway/home_connectors.py view() answers, with made-up titles and spaces.
 def _connectors():
     return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'recent': [
@@ -1948,7 +1949,17 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps(CONNECTORS).encode(), 'application/json')
         if p == '/api/v2/backups':
             m = re.search(r'[?&]set=(\w+)', self.path)
-            if m: BACKUPS.clear(); BACKUPS.update(_backups(m.group(1)))
+            if m:
+                BACKUPS_NEXT[0] = 'failed' if m.group(1) == 'failnext' else 'done'
+                BACKUPS.clear(); BACKUPS.update(_backups(m.group(1)))
+            elif BACKUPS.get('running') and BACKUPS.get('asked'):       # a Back up now ends at the next ask but one
+                a = BACKUPS['asked']
+                a['polls'] = a.get('polls', 0) + 1
+                if a['polls'] >= 2:
+                    BACKUPS.update(running=False)
+                    a['result'] = BACKUPS_NEXT[0]
+                    if a['result'] == 'done': BACKUPS.update(state='ok', last_ok=_NOW, age_h=0.0, last_failed=None)
+                    else: BACKUPS.update(state='failed', last_failed=_NOW)
             return self.send(200, json.dumps(BACKUPS).encode(), 'application/json')
         if p == '/api/v2/health':
             if 'reset=1' in self.path: HEALTH.update(running=False, wait_s=0, ran_at=_NOW - 3600, by='schedule'); HEALTH_RUNS.clear()
@@ -2150,6 +2161,11 @@ class H(http.server.BaseHTTPRequestHandler):
             UPDATES_STATE[0] = 'running'; return self.send(200, b'{"started": true}', 'application/json')
         if p == '/api/v2/speaker/private/chat':
             return self.send(200, json.dumps({'room': '!own:test', 'state': 'invited'}).encode(), 'application/json')
+        if p == '/api/v2/backups/run':
+            if BACKUPS.get('running'): return self.send(409, json.dumps({'error': 'running', 'message': 'A backup is running already.'}).encode(), 'application/json')
+            if BACKUPS.get('wait_s'): return self.send(429, json.dumps({'error': 'too_soon', 'wait_s': BACKUPS['wait_s'], 'message': 'Started a moment ago: again in 10 min.'}).encode(), 'application/json')
+            BACKUPS.update(running=True, wait_s=600, asked={'at': _NOW, 'result': 'running'})
+            return self.send(202, b'{"started": true, "running": true}', 'application/json')
         if p == '/api/v2/health/run':
             if HEALTH['running'] or HEALTH['wait_s']: return self.send(429, json.dumps({'error': 'too_soon', 'message': 'Checked a moment ago.'}).encode(), 'application/json')
             HEALTH_RUNS.append(1); HEALTH['running'] = True

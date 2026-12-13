@@ -1,6 +1,7 @@
 // Settings › Backups (13 Dec; gateway/backups.py, gateway/ui/backups.js): the nightly backup at a glance for whoever
 // manages Logos, in its four states (fine, late, failing, never run), the machine backups only when there are some,
-// the restore line, and the ways in (the Settings list, Health's Backups row), at a phone and a wide desktop size.
+// the restore line, and the ways in (the Settings list, Health's Backups row), at a phone and a wide desktop size. Back up
+// now (running, then done or failed, then a ten-minute wait) and the Alerts row (the Backups widget's line).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -16,6 +17,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   const open = async (state) => {
     await page.goto(`${BASE}/api/v2/backups?set=${state}`);
     await page.goto(`${BASE}/#/settings`); await page.goto(`${BASE}/#/settings/backups`); await page.waitForTimeout(1500);
+    await page.locator('.backups-state').waitFor({ timeout: 8000 }).catch(() => {});
   };
 
   // The Settings list: Backups under Logos, next to Health, with what it says now
@@ -63,9 +65,42 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   // Machine backups, when Servers is set up
   await open('machines');
   const m = page.locator('section.backups-machines');
+  await m.waitFor({ timeout: 8000 }).catch(() => {});        // a busy machine (checks run six at a time)
   ok(await m.count() === 1 && /Proxmox · pve2/.test(await m.innerText()) && /late/.test(await m.innerText()), `${n}: Machine backups, the late one said`);
   await m.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/settings-backups-machines-${n}.png`, fullPage: false });
+
+  // Back up now: running, then done, then waits ten minutes
+  const puts = [];
+  page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/me/prefs')) puts.push(r.postData() || ''); });
+  await open('ok');
+  const btn = page.locator('.backups-run-btn'), runRow = page.locator('.backups-run');
+  ok(await btn.isVisible() && await btn.isEnabled() && await runRow.getAttribute('data-state') === 'ready', `${n}: Back up now can be pressed`);
+  await btn.click(); await page.waitForTimeout(600);
+  ok(await btn.isDisabled() && /Running/.test(await runRow.innerText()) && /Backing up/.test(await page.locator('.backups-msg').innerText()),
+    `${n}: while it runs: the button waits, "Backing up…"`);
+  await page.screenshot({ path: `${OUT}/settings-backups-running-${n}.png`, fullPage: false });
+  await page.waitForTimeout(6500);
+  ok(/Done: backed up today at/.test(await page.locator('.backups-msg').innerText()), `${n}: then "Done", with when (${await page.locator('.backups-msg').innerText()})`);
+  ok(await btn.isDisabled() && /again in 10 min/.test(await runRow.innerText()) && await runRow.getAttribute('data-state') === 'waiting',
+    `${n}: and Back up now waits ten minutes`);
+  await open('failnext');
+  await page.locator('.backups-run-btn').click(); await page.waitForTimeout(7000);
+  ok(/The backup failed/.test(await page.locator('.backups-msg').innerText()) && /The last run failed/.test(await glance.innerText()), `${n}: a run that fails says so`);
+  await open('never');
+  ok(await page.locator('.backups-run-btn').isVisible(), `${n}: never run: Back up now is offered`);
+
+  // Alerts: the Backups widget's own line
+  await open('ok');
+  const aRow = page.locator('.backups-alert-row');
+  ok(await aRow.count() === 1, `${n}: an Alerts row`);
+  if (await aRow.locator('select.st-select').count()) await aRow.locator('select.st-select').selectOption('alert');   // a pointer: a list
+  else { await aRow.locator('.st-pick').click(); await page.waitForTimeout(400); await page.locator('.pick-panel .st-option:has(input[value="alert"])').click(); }
+  await page.waitForTimeout(600);
+  ok(puts.some((p) => /"widget:backups":"alert"/.test(p)), `${n}: choosing Alert saves the Backups widget's line`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  await aRow.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/settings-backups-alerts-${n}.png`, fullPage: false });
 
   // Health's Backups row opens this page
   await page.goto(`${BASE}/api/v2/health?reset=1`);

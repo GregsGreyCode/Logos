@@ -46,6 +46,13 @@ With the Servers widget set up, Proxmox's backup runs are listed under Machine b
 The last success comes from `logos_backup_export.prom` (it outlives a reboot; systemd's record of the run does not),
 a failed run from systemd. The Backups widget's alert, and a tap on the widget or on Health's Backups row, open the page.
 
+**Back up now** starts the same service the timer does (`systemctl --user start --no-block logos-backup-export.service`),
+at most once every ten minutes and never while one runs; the page follows it until it is done or has failed. It replaces
+`latest` like the nightly run (one copy, no dated history).
+
+**One alert**: the Backups widget's (Settings › Notifications › Homelab alerts › Backups, or the Alerts row on the
+page; Quiet until switched to Alert). Health's own alert leaves the Backups row out, so a failing backup alerts once.
+
 ## Restoring
 
 ```

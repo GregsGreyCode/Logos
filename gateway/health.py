@@ -28,7 +28,8 @@ The last result is kept in ``~/.logos/health.json`` (``LOGOS_HOME``): the rows a
 
 **A phone alert when a row turns red** (off by default): Settings › Health › "Tell me when something fails", which is
 the Notifications kind ``health`` (gateway/notify_prefs.py: Quiet, so no alert, until switched to Alert). Only a row that was not failing
-the time before alerts, once; the alert names the row ("Backups: failing"), nothing more.
+the time before alerts, once; the alert names the row ("Disk: failing"), nothing more. Backups is left out (``OWN_ALERT``):
+its alert is the Backups widget's, which opens Settings › Backups.
 """
 from __future__ import annotations
 
@@ -78,6 +79,8 @@ ROWS: Tuple[Tuple[str, str], ...] = (
     ("host", "The server"),
 )
 TITLES = dict(ROWS)
+# Rows with an alert of their own, left out of Health's: Backups is the Backups widget's (Settings › Backups), one alert.
+OWN_ALERT = ("backups",)
 HINT = "For the details, run logos doctor on the server."
 
 
@@ -352,7 +355,7 @@ class Health:
                     logger.warning("health: the result could not be kept (%s)", type(e).__name__)
                 c = counts(rows)
                 logger.info("health: checked (%s): %d ok, %d warn, %d fail", by, c[OK], c[WARN], c[FAIL])
-                new = newly_failing(list(before) + list(kept), rows)
+                new = [r for r in newly_failing(list(before) + list(kept), rows) if r.get("id") not in OWN_ALERT]
                 if new and app is not None:
                     await alert_admins(app, new)
                 return data

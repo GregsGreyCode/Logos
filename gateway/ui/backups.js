@@ -2,9 +2,13 @@
 // it is fine, late or failing (one rule, the same as the Backups widget and Settings › Health), when it last worked
 // and runs next, its size, which agents are in it and where it is kept; the machine backups (Proxmox) when Servers is
 // set up; and that restoring is done on the server (docs/backups.md). A widget's or Health's Backups row opens it.
-import { h, getJSON, clockTime, loading, emptyState } from './util.js';
-import { group, setRow, blocks, slot } from './setting.js';
+// Back up now (stage 2) starts the same run as the timer, at most once every ten minutes, and the page asks again until
+// it ends. Alerts: the Backups widget's own line of Settings › Notifications (Alert, Quiet or Off), the one alert.
+import { h, api, getJSON, clockTime, loading, emptyState } from './util.js';
+import { getPref, setPref } from './prefs.js';
+import { group, setRow, actionRow, blocks, slot } from './setting.js';
 import { holdPlace } from './models.js';
+import { levelControl } from './settings.js';
 
 const PATH = '/api/v2/backups';
 const DOCS = 'https://github.com/GregsGreyCode/Logos/blob/main/docs/backups.md#restoring';
@@ -70,18 +74,70 @@ function restore() {
       more: [h('a', { href: DOCS, target: '_blank', rel: 'noopener' }, 'How to restore: docs/backups.md')] }));
 }
 
+// The Backups widget's line of Settings › Notifications (homelab › widget:backups), as a row here; none when that
+// line is not offered (the household has no homelab widgets).
+function alertsGroup() {
+  const note = h('p', { class: 'when appearance-note', role: 'status' });
+  const g = slot();
+  getJSON('/api/v2/notifications/settings').then((d) => {
+    const line = (d.groups || []).flatMap((x) => x.widgets || []).find((x) => x.widget === 'backups');
+    if (!line) return;
+    const save = async (v) => {
+      const ok = await setPref('notify_levels', { ...(getPref('notify_levels', {}) || {}), [line.id]: v });
+      note.textContent = ok ? 'Saved: it follows you to your other devices.' : 'That could not be saved just now.';
+    };
+    g.fill(group('Alerts', { label: 'Alerts', cls: 'backups-alerts', after: note },
+      setRow({ title: 'A backup fails or is late', short: 'A phone alert that opens this page.', cls: 'backups-alert-row',
+        control: levelControl('backups-alert', 'Backups alert', line.levels, line.level, save) })));
+  }).catch(() => {});
+  return g;
+}
+
 export function backupsPage(body) {
-  let alive = true;
+  let alive = true, timer = null, seen = null;
   const page = slot(loading('rows', 5));
-  body.replaceChildren(blocks({ cls: 'backups-page' }, ...page.nodes));
+  const extra = slot();
+  const msg = h('p', { class: 'when backups-msg', role: 'status' });
+  const runBtn = actionRow({ title: 'Back up now', short: 'Runs the nightly backup now.', label: 'Back up now', cls: 'backups-run', btnCls: 'backups-run-btn',
+    onClick: () => run() });
+  runBtn.hidden = true;
+  const alerts = alertsGroup();
+  body.replaceChildren(blocks({ cls: 'backups-page' }, ...page.nodes,
+    group('', { label: 'Back up now', cls: 'backups-foot', after: msg }, runBtn), ...extra.nodes, ...alerts.nodes));
 
   function draw(d) {
     if (!alive) return;
-    holdPlace(body, () => page.fill(glance(d), machines(d), restore()));
+    holdPlace(body, () => { page.fill(glance(d)); extra.fill(machines(d), restore()); });
+    runBtn.hidden = !d.installed;
+    const running = !!d.running;
+    runBtn.button.disabled = running || d.wait_s > 0;
+    runBtn.querySelector('.st-short').textContent = running ? 'Running: a few minutes.'
+      : d.wait_s > 0 ? `Started a moment ago: again in ${Math.max(1, Math.round(d.wait_s / 60))} min.` : 'Runs the nightly backup now.';
+    runBtn.dataset.state = running ? 'running' : d.wait_s > 0 ? 'waiting' : 'ready';
+    const asked = d.asked || null;
+    if (asked && asked.result === 'done') msg.textContent = `Done: backed up ${at(d.last_ok)}.`;
+    else if (asked && asked.result === 'failed') msg.textContent = 'The backup failed. The server’s log says why.';
+    else if (running && seen === 'asked') msg.textContent = 'Backing up…';
+    clearTimeout(timer);
+    if (running) timer = setTimeout(load, 3000);
+    else if (d.wait_s > 0) timer = setTimeout(load, Math.min(d.wait_s, 60) * 1000 + 200);
   }
-  getJSON(PATH).then(draw, () => {
-    if (!alive) return;
-    page.fill(group('', { label: 'Backups' }, emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can see this', action: { admin: true } })));
-  });
-  return () => { alive = false; };
+  function load() {
+    return getJSON(PATH).then(draw, () => {
+      if (!alive) return;
+      page.fill(group('', { label: 'Backups' }, emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can see this', action: { admin: true } })));
+      runBtn.hidden = true;
+    });
+  }
+  async function run() {
+    msg.textContent = '';
+    runBtn.button.disabled = true;
+    const r = await api(`${PATH}/run`, { method: 'POST' }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    if (!r || (!r.ok && r.status !== 409)) msg.textContent = out.message || 'The backup could not start just now.';
+    else { seen = 'asked'; msg.textContent = 'Backing up…'; }
+    load();
+  }
+  load();
+  return () => { alive = false; clearTimeout(timer); };
 }

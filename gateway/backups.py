@@ -16,6 +16,9 @@ docs/backups.md) writes one copy to ``$LOGOS_BACKUP_DIR/latest`` (default ``~/ba
 The Proxmox machine-backup rows come from the Backups widget (gateway/widgets.py ``fetch_backups``), when Servers is
 set up there.
 
+**Back up now** (stage 2): starts the same service the timer does (``systemctl --user start --no-block``), for whoever
+manages Logos, at most once every ``MIN_GAP_S`` and never while one runs; the page asks again until it ends.
+
 Restoring is done on the server (docs/backups.md, "Restoring"); the page only says so.
 """
 from __future__ import annotations
@@ -39,6 +42,9 @@ PROM = "logos_backup_export.prom"
 LATE_H, FAILED_H = 26, 50           # hours since the last success: late after the first, failed after the second
 OK, LATE, FAILED, NEVER = "ok", "late", "failed", "never"
 WORDS = {LATE: "late", FAILED: "failed", NEVER: "never ran"}       # the widget's word for a backup that is not ok
+
+MIN_GAP_S = 600                     # Back up now: at most once every ten minutes
+STARTING_S = 30                     # just started: running, though systemd may not say so yet
 
 Runner = Callable[[List[str]], str]
 
@@ -155,6 +161,30 @@ def widget_row(s: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
             "detail": "" if ok else WORDS[s["state"]]}
 
 
+def start(run: Callable[[List[str]], int] = None) -> Optional[str]:
+    """Start the export now, as the timer would. An error in words, or None."""
+    run = run or (lambda argv: subprocess.run(argv, capture_output=True, timeout=20).returncode)
+    try:
+        rc = run(["systemctl", "--user", "start", "--no-block", SERVICE])
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"The backup could not start: {type(e).__name__}"
+    return None if rc == 0 else "The backup could not start."
+
+
+def with_asked(s: Dict[str, Any], asked: Optional[float], now: float) -> Dict[str, Any]:
+    """What Back up now adds: when it was last pressed, whether that run has ended and how, and the wait before the next."""
+    out = dict(s)
+    if asked:
+        ended_ok = bool(s.get("last_ok") and s["last_ok"] >= asked)
+        ended_bad = bool(s.get("last_failed") and s["last_failed"] >= asked)
+        if not (ended_ok or ended_bad) and now - asked < STARTING_S:
+            out["running"] = True
+        out["asked"] = {"at": asked, "result": "done" if ended_ok else "failed" if ended_bad else
+                        ("running" if out["running"] else "")}
+    out["wait_s"] = max(0, int(asked + MIN_GAP_S - now)) if asked else 0
+    return out
+
+
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────
 
 async def machine_backups(app: Any) -> List[Dict[str, Any]]:
@@ -176,10 +206,35 @@ async def machine_backups(app: Any) -> List[Dict[str, Any]]:
 async def handle_get(request: Any) -> Any:
     """GET /api/v2/backups — the nightly backup's status, and the machine backups when there are any."""
     from aiohttp import web
-    out = await asyncio.to_thread(status)
+    out = with_asked(await asyncio.to_thread(status), request.app.get(ASKED), time.time())
     out["machines"] = await machine_backups(request.app)
     return web.json_response(out)
 
 
+ASKED = "backups_asked"             # app key: when Back up now last started a run
+
+
+@rbac.require_admin("health")
+async def handle_run(request: Any) -> Any:
+    """POST /api/v2/backups/run — Back up now: 202 started; 409 while one runs; 429 within ten minutes of the last."""
+    from aiohttp import web
+    now = time.time()
+    s = with_asked(await asyncio.to_thread(status), request.app.get(ASKED), now)
+    if s["running"]:
+        return web.json_response({"error": "running", "message": "A backup is running already."}, status=409)
+    if s["wait_s"] > 0:
+        return web.json_response({"error": "too_soon", "wait_s": s["wait_s"],
+                                  "message": f"Started a moment ago: again in {max(1, round(s['wait_s'] / 60))} min."}, status=429)
+    err = await asyncio.to_thread(start)
+    if err:
+        logger.warning("backups: %s", err)
+        return web.json_response({"error": "not_started", "message": err}, status=502)
+    request.app[ASKED] = now
+    logger.info("backups: started from the app")
+    return web.json_response({"started": True, "running": True}, status=202)
+
+
 def register(app: Any) -> None:
+    from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/backups", handle_get)
+    app.router.add_post("/api/v2/backups/run", require_csrf(handle_run))
