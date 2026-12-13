@@ -5,6 +5,7 @@ llama-server (two shell scripts), and talks over HTTP to a server here that answ
 ``gateway.model_pc.sync``. So both sides of the call are exercised together: linking, a model's settings applied
 to config.yaml, a download that stops for a named program and goes on where it stopped, a game Steam started,
 Look now, a restart, and the watcher updating itself. No network beyond 127.0.0.1, no graphics card."""
+import fcntl
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -195,16 +197,33 @@ def stop(p):
     p.wait(5)
 
 
+# The watcher reads every program on the computer (as it must: a game is any program of that name), so two running
+# at once, on two test workers or two test runs, saw each other's "ExampleGame" and Steam game and paused for them
+# (13 Dec: the model was not back after the test's own game closed). One watcher test runs at a time on a computer.
+ONE_AT_A_TIME = Path(tempfile.gettempdir()) / "logos-test-linux-watcher.lock"
+
+
 @pytest.fixture
 def pair(tmp_path):
-    logos = Logos(tmp_path)
-    pc = Pc(tmp_path, logos)
-    try:
-        yield logos, pc
-    finally:
-        pc.close(); logos.close()
-        if os.environ.get("SHOW_WATCH_LOG"):
-            print(pc.log())
+    with open(ONE_AT_A_TIME, "a") as lock:
+        signal.alarm(0)                     # conftest's 30 s per test: counted from its turn, not from the wait for it
+        end = time.time() + 300
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                assert time.time() < end, f"another watcher test held {ONE_AT_A_TIME} for 5 minutes"
+                time.sleep(0.1)
+        signal.alarm(30)
+        logos = Logos(tmp_path)
+        pc = Pc(tmp_path, logos)
+        try:
+            yield logos, pc
+        finally:
+            pc.close(); logos.close()
+            if os.environ.get("SHOW_WATCH_LOG"):
+                print(pc.log())
 
 
 def test_the_file_says_its_version_when_asked_and_starts_nothing():
@@ -215,6 +234,9 @@ def test_the_file_says_its_version_when_asked_and_starts_nothing():
 
 def test_the_watcher_links_applies_downloads_pauses_and_updates_itself(pair, monkeypatch):
     logos, pc = pair
+    # Ten steps of a real watcher, each several of its passes and each waited for with until(): 14 s on a quiet
+    # machine, 27 s on one at load 29 (13 Dec), so conftest's 30 s for any test ran out on the last step. 90 s here.
+    signal.alarm(90)
     models = str(pc.dir / "models")
 
     # Linked: its first call says what it is, where its models go, which llama.cpp build it runs and the files it has.
