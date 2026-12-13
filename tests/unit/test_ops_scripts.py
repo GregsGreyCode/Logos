@@ -73,12 +73,23 @@ def test_testing_ground_cap_stops_a_silent_suite_and_its_children(tmp_path, monk
     monkeypatch.setattr(tg_script, "POLL_S", 0.2)
     monkeypatch.setattr(tg_script, "STOP_GRACE_S", 2)
     pid_file = tmp_path / "child.pid"
-    # a suite that prints nothing for a long time, with a child of its own (the sandbox exec)
-    _fake_eval(tmp_path, "import subprocess, sys, time\n"
+    # a suite that prints nothing for a long time, with a child of its own (the sandbox exec); its pid written whole
+    _fake_eval(tmp_path, "import os, subprocess, sys, time\n"
                          "print('running noticeboard ...', flush=True)\n"
                          "p = subprocess.Popen(['sleep', '60'])\n"
-                         f"open({str(pid_file)!r}, 'w').write(str(p.pid))\n"
+                         f"open({str(pid_file) + '.new'!r}, 'w').write(str(p.pid))\n"
+                         f"os.replace({str(pid_file) + '.new'!r}, {str(pid_file)!r})\n"
                          "time.sleep(60)\n")
+    # The run's 1 s counts from when the suite has its child (13 Dec: on a busy machine Python's start and the
+    # Popen took longer than 1 s, and the suite was stopped with its pid file opened but not yet written).
+
+    class FromTheChild(tg_script.tg.Watch):
+        def check(self, t):
+            if not pid_file.exists():
+                self.started = t
+                return None
+            return super().check(t)
+    monkeypatch.setattr(tg_script.tg, "Watch", FromTheChild)
     started = time.time()
     got = tg_script.run_eval("cand")
     assert got["path"] is None and got["stopped"]["outcome"] == "out_of_time"
