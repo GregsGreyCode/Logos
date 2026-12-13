@@ -39,7 +39,22 @@ for (const size of ['desktop', 'phone']) {
   if (size === 'phone') ok(cols === 2, `phone: the stat strip has two columns (${cols})`); else ok(cols === 8, `desktop: the stat strip is one row of eight (${cols})`);
   ok(await page.locator('.vz-bandstrip .vz-span').count() >= 3, `${size}: the availability band has its spans`);
   ok(await page.locator('.vz-bandstrip .vz-ev-strip').count() >= 1, `${size}: the band has markers`);
-  ok(await page.locator('[data-panel="requests"] .vz-ev, [data-panel="wait"] .vz-ev').count() >= 2, `${size}: the markers are drawn on the charts too`);
+  // 13 Dec: events are ticks under the charts' time axis; one is drawn through the charts only when the pointer is near it.
+  const keyWords = await page.locator('.vz-bandstrip .vz-legend').innerText();
+  ok(/Model load/.test(keyWords) && /Test run/.test(keyWords) && /Update/.test(keyWords) && await page.locator('.vz-bandstrip .vz-legend .vz-glyph').count() === 3, `${size}: the band's key names each kind of event by its shape (${keyWords.replace(/\s+/g, ' ')})`);
+  ok(await page.locator('[data-panel="requests"] .vz-ev-tick, [data-panel="wait"] .vz-ev-tick').count() >= 2 && await page.locator('.vz-chart .vz-ev, .vz-chart .vz-glyph').count() === 0, `${size}: on the charts, events are ticks on the time axis, no lines across them`);
+  if (size === 'desktop') {
+    const at = await page.evaluate(() => { const r = document.querySelector('[data-panel="wait"] .vz-ev-tick').getBoundingClientRect(); return { x: r.left + r.width / 2 + 3, y: r.top - 30 }; });
+    await page.mouse.move(at.x, at.y); await page.waitForTimeout(200);
+    const lit = await page.locator('.vz-chart .vz-cursor .vz-ev').count(), charts = await page.locator('.vz-chart').count();
+    const tip = await page.locator('.vz-tip-ev').innerText().catch(() => '');
+    // (Requests by kind has its own, wider time steps and its own cursor.)
+    ok(lit >= 6 && lit === charts - 1, `desktop: near an event, its line is drawn through every chart on the same time steps (${lit} of ${charts})`);
+    ok(/·\s*\d\d:\d\d/.test(tip), `desktop: and the reading names it, with its time ("${tip}")`);
+    await page.mouse.move(at.x + 120, at.y); await page.waitForTimeout(200);
+    ok(await page.locator('.vz-chart .vz-cursor .vz-ev').count() === 0 && await page.locator('.vz-tip-ev').count() === 0, 'desktop: away from it, no event line and no event in the reading');
+    await page.mouse.move(5, 5); await page.waitForTimeout(150);
+  }
   ok(await page.locator('.md-panel').count() >= 15 && await page.locator('[data-panel="cost"]').count() === 1, `${size}: the panels, with Local vs cloud for an admin`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${size}: no sideways scroll`);
   const whoText = await page.locator('[data-panel="who"]').innerText();

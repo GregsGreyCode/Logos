@@ -46,6 +46,10 @@ const clock = (t) => { const d = new Date(t * 1000); return `${pad(d.getHours())
 const dayWord = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric' });
 const BAND_WORDS = { ready: 'Ready', loading: 'Loading', game: 'Game', off: 'AI computer off', test: 'Test night' };
 const EVENT_WORDS = { load: 'Model load', deploy: 'Update', test: 'Test run' };
+const EVENT_KINDS = ['load', 'test', 'deploy'];
+// An event's glyph, its top at (x, y): ▼ a model load, ■ a test run, ◆ an update.
+const glyphD = (k, x, y) => (k === 'deploy' ? `M${x},${y}l3.5,3.5l-3.5,3.5l-3.5,-3.5z` : k === 'test' ? `M${x - 3},${y}h6v6h-6z` : `M${x},${y + 6.5}l3.5,-6.5h-7z`);
+const EVENT_NEAR_PX = 10;
 
 // Round y limits: 0, half, top read as plain numbers.
 function niceMax(v) {
@@ -111,7 +115,7 @@ function swatch(cls, shape = 'box') {
 export function timeSync({ start, end, step, onHover = null, fmtTime = null } = {}) {
   defs();
   const s = {
-    start, end, step, L: 30, charts: new Set(), bands: [], events: [], cursor: null, pinned: false, by: '',
+    start, end, step, L: 30, charts: new Set(), bands: [], events: [], cursor: null, pinned: false, by: '', hot: null,
     n: () => Math.max(1, Math.round((s.end - s.start) / s.step)),
     time: (i) => s.start + i * s.step,
     x: (t, L, pw) => L + ((t - s.start) / (s.end - s.start)) * pw,
@@ -125,16 +129,26 @@ export function timeSync({ start, end, step, onHover = null, fmtTime = null } = 
     set(i, o = {}) {
       if (i == null) {
         if (s.cursor == null && !s.pinned) return;
-        s.cursor = null; s.pinned = false; s.by = '';
+        s.cursor = null; s.pinned = false; s.by = ''; s.hot = null;
         for (const c of s.charts) c.setCursor(null);
         tipHide(); if (onHover) onHover(null, null);
         return;
       }
       s.cursor = clamp(i, 0, s.n() - 1); s.by = o.by || s.by;
-      for (const c of s.charts) c.setCursor(s.cursor);
       const src = o.chart || [...s.charts][0];
       const r = src.plot.getBoundingClientRect();
       const x = o.clientX != null ? o.clientX : r.left + src.xAt(s.cursor);
+      // The event nearest the pointer, if it is within a few pixels (13 Dec: events are not drawn across the charts
+      // until the pointer is near one; then that one alone is, on every chart, and the reading names it).
+      const g = src.geo ? src.geo() : null;
+      s.hot = null;
+      if (g && g.pw > 0) {
+        const perPx = (s.end - s.start) / g.pw, t = s.start + (x - r.left - g.L) * perPx;
+        const tol = Math.max(EVENT_NEAR_PX * perPx, s.step / 2);
+        let best = tol;
+        for (const ev of s.events) { const d = Math.abs(ev.t - t); if (ev.t >= s.start && ev.t <= s.end && d <= best) { best = d; s.hot = ev; } }
+      }
+      for (const c of s.charts) c.setCursor(s.cursor);
       tipShow(tipContent(s.cursor), x, r, s.pinned);
       if (onHover) onHover(s.cursor, s.time(s.cursor));
     },
@@ -144,8 +158,10 @@ export function timeSync({ start, end, step, onHover = null, fmtTime = null } = 
     const t0 = s.time(i), mid = t0 + s.step / 2;
     const band = s.bands.find((b) => b[0] <= mid && mid < b[1]);
     const box = h('div', {}, h('div', { class: 'vz-tip-t' }, h('span', {}, s.stamp(t0)), band ? h('span', { class: 'vz-chip' }, BAND_WORDS[band[2]] || String(band[2])) : null));
-    for (const ev of s.events.filter((e) => e.t >= t0 && e.t < t0 + s.step)) {
-      box.append(h('div', { class: 'vz-tip-ev' }, `${EVENT_WORDS[ev.k] || 'Event'} ${clock(ev.t)}`, ev.label ? ` · ${ev.label}` : ''));
+    if (s.hot) {
+      const ev = s.hot;
+      box.append(h('div', { class: 'vz-tip-ev' }, S('svg', { class: 'vz-sw', width: 10, height: 10, 'aria-hidden': 'true' }, S('path', { d: glyphD(ev.k, 5, 1.5), class: `vz-glyph vz-ev-${ev.k}` })),
+        h('span', {}, `${ev.k === 'test' && ev.label ? `Test run: ${ev.label}` : ev.label || EVENT_WORDS[ev.k] || 'Event'} · ${clock(ev.t)}`)));
     }
     for (const c of s.charts) {
       const g = c.at && c.at(i);
@@ -377,14 +393,12 @@ export function timeChart(sync, opts) {
     };
     if (ceil) refLine(ceil, 'vz-ceil');
     for (const r of refs) refLine(r, 'vz-ref');
-    // event markers: a 1 px hairline and a glyph
+    // events: a short tick under the time axis; the one near the pointer is drawn through the plot (setCursor)
     const gE = S('g', { class: 'vz-events' }); svg.append(gE);
     for (const ev of sync.events) {
       if (ev.t < sync.start || ev.t > sync.end) continue;
       const ex = r1(x(ev.t)) + 0.5;
-      gE.append(S('line', { x1: ex, x2: ex, y1: T, y2: T + ph, class: `vz-ev vz-ev-${ev.k}` }));
-      const g = ev.k === 'deploy' ? `M${ex},${T}l3.5,3.5l-3.5,3.5l-3.5,-3.5z` : ev.k === 'test' ? `M${ex - 3},${T}h6v6h-6z` : `M${ex},${T + 6.5}l3.5,-6.5h-7z`;
-      gE.append(S('path', { d: g, class: `vz-glyph vz-ev-${ev.k}` }));
+      gE.append(S('line', { x1: ex, x2: ex, y1: T + ph + 1, y2: T + ph + 5, class: `vz-ev-tick vz-ev-${ev.k}` }));
     }
     const none = !bars().some((s) => (s.values || []).some(isNum));
     if (none) svg.append(S('text', { x: L + pw / 2, y: T + ph / 2 + 4, 'text-anchor': 'middle', class: 'vz-note' }, 'No data'));
@@ -400,6 +414,12 @@ export function timeChart(sync, opts) {
     if (i == null) { cursorG.setAttribute('hidden', ''); plot.classList.remove('vz-has-cursor'); return; }
     cursorG.removeAttribute('hidden'); plot.classList.add('vz-has-cursor');
     const { L, pw, T, ph, n } = geo; const ex = r1(L + (i + 0.5) * (pw / n)) + 0.5;
+    const hot = sync.hot;
+    if (hot) {
+      const hx = r1(sync.x(hot.t, L, pw)) + 0.5;
+      cursorG.append(S('line', { x1: hx, x2: hx, y1: T, y2: T + ph + 5, class: `vz-ev vz-ev-${hot.k}` }));
+      cursorG.append(S('path', { d: glyphD(hot.k, hx, T), class: `vz-glyph vz-ev-${hot.k}` }));
+    }
     cursorG.append(S('line', { x1: ex, x2: ex, y1: T, y2: T + ph, class: 'vz-cross' }));
     if (o.kind === 'line' || o.kind === 'area') for (const s of bars()) {
       const v = val(s, i); if (v == null) continue;
@@ -412,6 +432,7 @@ export function timeChart(sync, opts) {
     node, plot,
     draw,
     setCursor,
+    geo: () => geo,
     xAt: (i) => geo.L + (i + 0.5) * (geo.pw / geo.n),
     at(i) {
       const rows = [];
@@ -494,28 +515,29 @@ export function bandStrip(sync, spans = [], events = [], { label = 'Availability
   }
   function draw() {
     const W = Math.round(plot.clientWidth); if (!W) return;
-    const H = 14, B = 20, pw = W, L = 0, n = sync.n();
-    geo = { L, pw, n };
-    svg.setAttribute('width', W); svg.setAttribute('height', H + B); svg.replaceChildren();
+    const evIn = ev.filter((e) => e.t >= sync.start && e.t <= sync.end);
+    const G = evIn.length ? 10 : 0, H = 14, B = 20, pw = W, L = 0, n = sync.n();   // G: room above the strip for the events' glyphs
+    geo = { L, pw, n, G };
+    svg.setAttribute('width', W); svg.setAttribute('height', G + H + B); svg.replaceChildren();
     const x = (t) => sync.x(t, L, pw), all = filled(), used = new Set();
-    const g = S('g', { class: 'vz-spans' }); svg.append(g);
+    const g = S('g', { class: 'vz-spans', transform: `translate(0 ${G})` }); svg.append(g);
     for (const b of all) {
       const a = x(b[0]), z = x(b[1]); used.add(b[2]);
       g.append(S('rect', { x: r1(a), y: 0, width: Math.max(1, r1(z - a)), height: H, rx: 2, class: `vz-span vz-span-${b[2]}` }));
       if (b[2] === 'game') g.append(S('rect', { x: r1(a), y: 0, width: Math.max(1, r1(z - a)), height: H, rx: 2, class: 'vz-hatchfill', fill: 'url(#vz-hatch)' }));
     }
-    for (const e of ev) {
-      if (e.t < sync.start || e.t > sync.end) continue;
+    for (const e of evIn) {
       const ex = r1(x(e.t)); g.append(S('rect', { x: ex - 1, y: -1, width: 2, height: H + 2, class: `vz-ev-strip vz-ev-${e.k}` }));
+      g.append(S('path', { d: glyphD(e.k, ex, -G), class: `vz-glyph vz-ev-${e.k}` }));
     }
     const tk = timeTicks(sync.start, sync.end, Math.max(2, Math.floor(pw / 62)));
     for (const t of tk.ticks) {
       const lab = tk.st >= 86400 ? dayWord(t) : clock(t), w = lab.length * 6.2, lx = clamp(x(t) - w / 2, 0, W - w - 1);
-      svg.append(S('text', { x: r1(lx), y: H + B - 5, class: 'vz-tick' }, lab));
+      svg.append(S('text', { x: r1(lx), y: G + H + B - 5, class: 'vz-tick' }, lab));
     }
-    cursorG = S('g', { class: 'vz-cursor', hidden: true }); svg.append(cursorG);
+    cursorG = S('g', { class: 'vz-cursor', hidden: true, transform: `translate(0 ${G})` }); svg.append(cursorG);
     legend.replaceChildren(...KINDS.filter((k) => used.has(k)).map((k) => h('span', {}, S('svg', { class: 'vz-sw', width: 12, height: 10, 'aria-hidden': 'true' }, S('rect', { y: 1, width: 12, height: 8, rx: 2, class: `vz-span vz-span-${k}` })), BAND_WORDS[k])),
-      ...(ev.length ? [h('span', {}, S('svg', { class: 'vz-sw', width: 12, height: 10, 'aria-hidden': 'true' }, S('rect', { x: 5, width: 2, height: 10, class: 'vz-ev-strip' })), 'Model load')] : []));
+      ...EVENT_KINDS.filter((k) => evIn.some((e) => e.k === k)).map((k) => h('span', {}, S('svg', { class: 'vz-sw', width: 10, height: 10, 'aria-hidden': 'true' }, S('path', { d: glyphD(k, 5, 1.5), class: `vz-glyph vz-ev-${k}` })), EVENT_WORDS[k])));
     const total = all.reduce((a, b) => a + b[1] - b[0], 0) || 1;
     const share = (k) => Math.round((all.filter((b) => b[2] === k).reduce((a, b) => a + b[1] - b[0], 0) / total) * 100);
     plot.setAttribute('aria-label', `${label}: ready ${share('ready')}% of the time, off ${share('off')}%, game ${share('game')}%`);
@@ -530,6 +552,7 @@ export function bandStrip(sync, spans = [], events = [], { label = 'Availability
       const ex = r1(geo.L + (i + 0.5) * (geo.pw / geo.n)) + 0.5;
       cursorG.append(S('line', { x1: ex, x2: ex, y1: -2, y2: 16, class: 'vz-cross' }));
     },
+    geo: () => geo,
     xAt: (i) => geo.L + (i + 0.5) * (geo.pw / geo.n),
     at: () => null,
     update(data) {

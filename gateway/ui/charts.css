@@ -54,16 +54,19 @@
 .vz-ref { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 4 4; }
 
 /* bands: a wash behind the data; markers: a hairline and a glyph */
-.vz-band { fill: var(--text-1); fill-opacity: var(--viz-wash); }
-.vz-band-off { fill-opacity: calc(var(--viz-wash) * 1.6); }
-.vz-band-test { fill: var(--cat-1); fill-opacity: calc(var(--viz-wash) * 1.5); }
+/* The bands behind a chart are a light wash (13 Dec); the Availability strip has them at full strength. */
+.vz-band { fill: var(--text-1); fill-opacity: calc(var(--viz-wash) * 0.6); }
+.vz-band-off { fill-opacity: var(--viz-wash); }
+.vz-band-test { fill: var(--cat-1); fill-opacity: var(--viz-wash); }
 .vz-hatchfill { pointer-events: none; opacity: 0.7; }
+.vz-bands .vz-hatchfill { opacity: 0.25; }
+.vz-ev-tick { stroke: var(--text-2); stroke-width: 1.5; }
 .vz-hm, .vz-pm { stroke: var(--text-3); stroke-width: 1; fill: none; }
 .vz-pb { fill: var(--surface); } .vz-pf { fill: var(--text-1); } .vz-pd { fill: var(--text-1); }
 .vz-ev { stroke: var(--text-2); stroke-opacity: 0.7; stroke-width: 1; }
 .vz-glyph { fill: var(--text-2); }
 .vz-ev-strip { fill: var(--text-1); stroke: none; }
-.vz-tip-ev { font-size: 11px; color: var(--text-2); margin-bottom: 4px; }
+.vz-tip-ev { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-1); margin-bottom: 6px; }
 
 /* availability strip */
 .vz-span { fill: var(--viz-off); stroke: var(--surface); stroke-width: 2; paint-order: stroke; }
