@@ -75,7 +75,7 @@ for (const phone of [true, false]) {
     ok(box && Math.abs(box.y + box.height - 915) < 4, `${n}: a sheet from the bottom`);
   } else {
     const box = await sheet.boundingBox();
-    ok(box && box.y > 20 && box.width <= 560, `${n}: a dialog in the middle`);
+    ok(box && box.y > 20 && box.width <= 640, `${n}: a dialog in the middle`);
   }
   await page.screenshot({ path: `${OUT}/speaker-picker-${n}.png` });
   await tap(sheet.locator('.voice-row', { hasText: 'Ryan' }).locator('.voice-play')); await page.waitForTimeout(700);

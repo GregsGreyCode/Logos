@@ -3893,6 +3893,15 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .form-sheet { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr);
   grid-template-areas: "grip grip grip" "cancel title save" "body body body"; gap: 12px 8px; }
 .ask-panel.form-sheet { overflow: hidden; max-height: min(86vh, 760px, calc(100% - 8px)); }
+/* A desktop (13 Dec: "popups have so much space and never open fully without the need for a scroll wheel"): a
+   pop-up is as tall as its content up to the window less 24 px above and below, and a little wider for a label beside
+   its choice; it scrolls only when the window is shorter than what it holds. */
+@media (min-width: 871px) and (min-height: 501px) {
+  .pick-panel, .ask-panel.form-sheet, .ask-panel.cal-types-panel, .ask-panel.wn-panel { max-height: calc(100dvh - 48px); }
+  .ask-layer.kb-open .ask-panel { max-height: calc(100% - 8px); }
+  .pick-panel { max-width: 640px; }
+  .pick-panel .cal-settings { max-height: none; overflow: visible; }   /* the pop-up's body scrolls, not a box inside it */
+}
 .form-sheet > .dialog-grip { grid-area: grip; }
 .fs-head, .fs-actions { display: contents; }
 .fs-head h2 { grid-area: title; align-self: center; text-align: center; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
