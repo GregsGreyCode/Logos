@@ -271,8 +271,10 @@ rebuilt the rest for one household, phone first.
 - A Linux host (a VM is fine) with Docker Engine 28 or later, systemd and Python 3.11 or later.
 - A machine with a GPU for the model, and a model that can see images if you want to send
   photos ([docs/llama-swap.md](docs/llama-swap.md)).
-  - The model server must give the agents a window of **at least 64k tokens** (65,536): an agent's
-    first turn alone is about 35,000 tokens (its instructions and 68 tools).
+  - The model server must give the agents a window of **at least 80k tokens** (81,920, `-c 81920` on
+    llama.cpp): hermes needs a context of 64,000, and the reply needs room beside it. An agent's first turn
+    alone is about 35,000 tokens (its instructions and 68 tools). `scripts/logos-agent up` stops when an
+    agent's context would be under 64,000; a reply that fails says why in `scripts/logos-agent logs <name>`.
   - A model on the CPU only cannot serve the agents: on a 4-vCPU VM, reading that first prompt took 9
     to 15 minutes and the requests timed out (600 to 900 seconds).
 - HTTPS for the dashboard and Matrix, for example with [Tailscale](https://tailscale.com).

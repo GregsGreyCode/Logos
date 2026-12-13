@@ -89,9 +89,15 @@ model:
   `http://<host>:<its --port>/v1`, and `default` is the id it lists (start it with `--alias` to choose
   one, for example `--alias local-model`). Logos cannot load or swap anything there, so `up` prints a
   one-line note and goes on. It cannot read the window either, so set `context_length` yourself: the
-  `-c` it was started with, less about 16,384 tokens for the reply.
-- The agents need a window of at least 64k tokens (65,536): an agent's first turn is about 35,000
-  tokens before anyone has said anything. See "What you need" in the README.
+  `-c` it was started with less about 16,384 tokens for the reply, and **never under 64,000** (hermes
+  refuses a smaller one, and every message then fails). So start it with `-c 81920` or more: 81,920 less
+  16,384 is 65,536.
+- The agents need a context of at least 64,000 tokens, so a window of at least 80k (81,920) once the reply's
+  room is kept beside it: an agent's first turn is about 35,000 tokens before anyone has said anything. `up`
+  stops with "its context is … under the 64,000 hermes needs" when it would be smaller. See "What you need"
+  in the README.
+- A chat reply that fails says why in the agent's own log: `scripts/logos-agent logs <name>` (its last
+  100 lines; `--errors` for the errors only).
 
 ### How Logos uses it
 

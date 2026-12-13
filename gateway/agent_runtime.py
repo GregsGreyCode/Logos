@@ -55,6 +55,9 @@ MEMORY_CHAR_LIMIT = 6000             # hermes default is 2,200; raised so the br
 # 10-15k of conversation before every chat was summarised (11 Dec); the owner chose 0.8. gateway/model_fit.py COMPRESS_AT
 # repeats the number (that module is stdlib-only); a test keeps them equal.
 COMPRESS_AT = 0.8
+# hermes refuses an agent whose context is under this ("below the minimum 64,000 required by Hermes Agent"), and every
+# message then fails (13 Dec: plain llama.cpp at -c 65536 less the reply room gave 49,152). `up` stops before that.
+HERMES_MIN_CONTEXT = 64_000
 RESET_PLUGIN = "hermes-session-reset-policy"
 # What a sub-agent may use (hermes ``delegation.*``): two at a time, three in one turn, each at most half the
 # parent's model calls, stopped after ten minutes with no progress; one level only, no orchestrating children.
@@ -177,6 +180,19 @@ def briefing_prompt(jobs_dir: Path, agent: Mapping[str, Any]) -> str:
         person = str((agent.get("calendar") or {}).get("person") or "")
         text = text.rstrip() + "\n" + BRIEFING_SPOKEN.replace("{person}", person)
     return text
+
+
+def context_problem(name: str, context: Any) -> str:
+    """Why ``up`` must not start an agent with this context length (hermes would refuse every message), or ""."""
+    try:
+        ctx = int(context or 0)
+    except (TypeError, ValueError):
+        ctx = 0
+    if ctx >= HERMES_MIN_CONTEXT:
+        return ""
+    return (f"{name}: its context is {ctx:,} tokens, under the {HERMES_MIN_CONTEXT:,} hermes needs, so every message "
+            f"would fail. Give the model a window of at least 81,920 tokens (-c 81920 or more on llama.cpp), and set "
+            f"model.context_length to 64,000 or more if Logos cannot read the window (docs/llama-swap.md)")
 
 
 def changes_jobs(agent: Mapping[str, Any], slot: int = 0) -> list:
@@ -1480,6 +1496,19 @@ class AgentRuntime:
         p = self.runner.run(self.exec_argv(name, ["sh", "-c", script]), input=input)
         return ANSI.sub("", p.stdout + p.stderr)
 
+    def logs(self, name: str, lines: int = 100, errors: bool = False) -> str:
+        """The end of the agent's hermes log (``logs/agent.log`` in its home volume; ``errors``: ``logs/errors.log``),
+        read from the volume, so it works whether or not the sandbox runs. What a failed chat reply points to."""
+        home, _brain = volumes(name)
+        if self.runner.run(["docker", "volume", "inspect", home]).returncode != 0:
+            raise AgentRuntimeError(f"{name} has no home volume yet (scripts/logos-agent up {name} makes it)")
+        rel = "logs/errors.log" if errors else "logs/agent.log"
+        p = self.runner.run(["docker", "run", "--rm", "-v", f"{home}:/v:ro", HELPER,
+                             "tail", "-n", str(max(1, int(lines))), f"/v/{rel}"])
+        if p.returncode != 0:
+            raise AgentRuntimeError(f"{name}: no {rel} yet (the agent has not run)")
+        return p.stdout
+
     def exec(self, name: str, rest: Sequence[str]) -> int:
         """Run a command inside the sandbox on this process's stdio."""
         return self.runner.call(self.exec_argv(name, rest))
@@ -2378,6 +2407,11 @@ class AgentRuntime:
         if (agent.get("telegram") or {}).get("enabled"):
             raise AgentRuntimeError(f"{name}: Telegram is no longer supported; people talk to agents "
                                     "on Matrix. Remove the telegram section from the definition.")
+        # Set or read from the model server, and checked before anything is changed (hermes refuses too small a one).
+        agent["model"]["context_length"] = self.context_for(name, agent, ask=load_model)
+        small = context_problem(name, agent["model"]["context_length"])
+        if small:
+            raise AgentRuntimeError(small)
         # F13: the policy must be proven inside the boundary before anything is changed.
         print(f"policy: {self.prove(name, agent)} ({BOUNDARY})")
         # Its speaker conversations start afresh: a session keeps the instructions it began with (4 Dec).
@@ -2408,7 +2442,6 @@ class AgentRuntime:
         mh = _sibling("mail_host")
         ah = _sibling("advisor_host")
         alh = _sibling("alerts_host")
-        agent["model"]["context_length"] = self.context_for(name, agent, ask=load_model)
         pt = _sibling("permission_table")
         role = "household" if agent.get("role") == "household" else "person"
         shape = pt.shape(pt.sandbox_levels(self.env, name, as_built), role)

@@ -466,7 +466,7 @@ async def _handle_chat(request: web.Request) -> web.StreamResponse:
             return resp
         async for payload in _agent_chat.stream_run(
             client, message, session_id=hermes_session,
-            model=_agent_config.get("model") or "", on_started=_remember,
+            model=_agent_config.get("model") or "", on_started=_remember, agent=agent_name,
         ):
             await resp.write(_agent_chat.sse(payload))
     except ConnectionResetError:

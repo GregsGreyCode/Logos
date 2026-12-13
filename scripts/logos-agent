@@ -15,6 +15,9 @@ Usage:
                                       until started again
   scripts/logos-agent start <name>    start a stopped agent (recreated if it has no sandbox)
   scripts/logos-agent status [name]   show sandbox phase
+  scripts/logos-agent logs <name> [-n N] [--errors]
+                                      the last N lines (100) of the agent's own log (hermes's agent.log,
+                                      or errors.log only); where a chat reply that failed says why
   scripts/logos-agent exec <name> -- <cmd...>   run a command inside the sandbox
   scripts/logos-agent policy <name>   print the path of the policy the sandbox is created with
   scripts/logos-agent revive          recreate agents left in Error by a restart of this machine
@@ -82,6 +85,16 @@ def main(argv):
             print(f"revive: {', '.join(done) if done else 'nothing to do'}"); return 0
         if cmd == "policy" and name:
             print(rt.policy_path(name, rt.load(name))); return 0
+        if cmd == "logs" and name:
+            rest, lines, errors = argv[3:], 100, False
+            while rest:
+                if rest[0] == "--errors":
+                    errors, rest = True, rest[1:]
+                elif rest[0] == "-n" and len(rest) > 1 and rest[1].isdigit():
+                    lines, rest = int(rest[1]), rest[2:]
+                else:
+                    print(__doc__); return 2
+            sys.stdout.write(rt.logs(name, lines, errors)); return 0
         if cmd == "exec" and name and "--" in argv:
             return rt.exec(name, argv[argv.index("--") + 1:])
     except art.AgentRuntimeError as e:

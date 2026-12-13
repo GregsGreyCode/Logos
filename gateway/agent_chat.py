@@ -42,9 +42,10 @@ def session_id_for(user_id: str, chat_id: str) -> str:
 class TurnState:
     """What one turn has produced so far (needed to build ``done``)."""
 
-    def __init__(self, model: str = "") -> None:
+    def __init__(self, model: str = "", agent: str = "") -> None:
         self.started = time.monotonic()
         self.model = model
+        self.agent = agent
         self.streamed_text = False
         self.tools: List[str] = []
         self._anon_calls = 0
@@ -111,8 +112,17 @@ def translate(ev: HermesEvent, state: TurnState) -> List[Dict[str, Any]]:
         if why:
             return [busy_event(why)]
         return [{"type": "error", "error_type": t, "error_title": "Something went wrong and the agent couldn't finish. Try sending it again.",
-                 "content": ev.error or "The run ended without a reply."}]
+                 "content": where_logged(ev.error or "The run ended without a reply.", state.agent)}]
     return []
+
+
+def where_logged(text: str, agent: str = "") -> str:
+    """A failure's text with where to read why: hermes says "hermes logs", a command inside the sandbox nobody runs;
+    on the Logos machine it is ``scripts/logos-agent logs <name>`` (13 Dec: the gateway log had nothing)."""
+    cmd = f"scripts/logos-agent logs {agent or '<agent>'}"
+    if re.search(r"hermes logs?\b", text or ""):
+        return re.sub(r"`?hermes logs?\b`?", cmd, re.sub(r"\bgateway log\b", "agent's log", text))
+    return f"{text} Why: {cmd} on the Logos machine." if agent else text
 
 
 def sse(payload: Mapping[str, Any]) -> bytes:
@@ -126,10 +136,11 @@ async def stream_run(
     session_id: str,
     model: str = "",
     on_started: Any = None,
+    agent: str = "",
 ) -> AsyncIterator[Dict[str, Any]]:
     """Run one turn and yield dashboard events. Never raises for hermes failures:
-    they become a final ``error`` event."""
-    state = TurnState(model=model)
+    they become a final ``error`` event. ``agent``: its name, to say where its log is read."""
+    state = TurnState(model=model, agent=agent)
     try:
         run_id = await client.start_run(message, session_id=session_id)
     except HermesError as e:
