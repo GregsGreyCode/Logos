@@ -21,9 +21,11 @@ Response::
              prompt_new, prompt_cached, completion, gpu_used, gpu_total, gpu_w, gpu_temp, gpu_util,
              ctx:{agent:[percent of window, ..]}},        # ref line 85; "Other agents" = the largest of the rest
      req_cols:{step, t, person, speaker, scheduled, sub, failed},
-     bands:[[t0, t1, "off"|"game"|"loading"|"test"]], events:[{t, k:"load"|"deploy"|"test", label}],
+     bands:[[t0, t1, "off"|"game"|"loading"|"test"]],   # before the spans began: whole hours, from the hourly sums events:[{t, k:"load"|"deploy"|"test", label}],
      stats:{now:{state, gpu_used, gpu_total}, range:S, prev:S, spark:{key:[24 values]}},
-        S = {state?, available, requests, first_p50, first_p95, tps_p50, cache_pct, failed, gpu_used, gpu_total},
+        S = {state?, available, watched, requests, first_p50, first_p95, tps_p50, cache_pct, failed, gpu_used, gpu_total},
+        available = percent of the watched time the model was there; watched = seconds of the range anything was known
+        of the model (less than the range while the stats file is younger than it): the spans, else the hourly sums.
      heat:[[day "YYYY-MM-DD", hour, n, mean wait s]],     # 7d and 30d only, local time
      who:[{agent, requests, busy_s, other?}], tools:{known, top:[{tool, used, failed}]},
      fails:{total, reasons:[{reason, label, n}]},
@@ -127,18 +129,34 @@ class _Data:
     def tok_in(self, t0: float, t1: float) -> List[tuple]:
         return self.tok[bisect.bisect_left(self.tok_t, t0):bisect.bisect_left(self.tok_t, t1)]
 
-    def available(self, t0: float, t1: float) -> Optional[float]:
-        """Share of the watched time the model was there (not off, not away for a game): from the spans, else the hourly sums."""
-        watched = sum(_overlap(s[0], s[1], t0, t1) for s in self.spans)
-        if watched > 0:
-            lost = sum(_overlap(s[0], s[1], t0, t1) for s in self.spans if s[2] in ("off", "game"))
-            return round(100 * (1 - lost / watched), 1)
-        first, last = (datetime.fromtimestamp(x).strftime("%Y-%m-%dT%H") for x in (t0, max(t0, t1 - 1)))
-        seen = sum(v for h, v in self.seen.items() if first <= h <= last)
-        if seen <= 0:
+    def spans_from(self) -> Optional[float]:
+        """Start of the hour the spans begin in (local time, as the hourly sums are keyed): the hourly sums count
+        before it, the spans from it on. None when there are no spans."""
+        if not self.spans:
             return None
-        lost = sum(float(v.get("off") or 0) + float(v.get("game") or 0) for h, v in self.off.items() if first <= h <= last)
-        return round(100 * (1 - lost / seen), 1)
+        first = min(s[0] for s in self.spans)
+        return datetime.fromtimestamp(first).replace(minute=0, second=0, microsecond=0).timestamp()
+
+    def watch(self, t0: float, t1: float) -> Tuple[float, float]:
+        """(watched s, lost s) in [t0, t1): lost = off, or away for a game. The spans where they were kept; the hourly
+        sums for the hours before them, so a range that reaches back past the first span still counts those hours
+        (the spans only started being written on 13 Dec, the hourly sums before that)."""
+        watched = sum(_overlap(s[0], s[1], t0, t1) for s in self.spans)
+        lost = sum(_overlap(s[0], s[1], t0, t1) for s in self.spans if s[2] in ("off", "game"))
+        cut = self.spans_from()
+        end = t1 if cut is None else min(t1, cut)
+        if end > t0:
+            first, last = (datetime.fromtimestamp(x).strftime("%Y-%m-%dT%H") for x in (t0, max(t0, end - 1)))
+            watched += sum(v for h, v in self.seen.items() if first <= h <= last)
+            lost += sum(float(v.get("off") or 0) + float(v.get("game") or 0) for h, v in self.off.items() if first <= h <= last)
+        return watched, lost
+
+    def available(self, t0: float, t1: float) -> Optional[float]:
+        """Share of the watched time the model was there (not off, not away for a game); None if nothing was watched."""
+        watched, lost = self.watch(t0, t1)
+        if watched <= 0:
+            return None
+        return round(100 * (1 - min(lost, watched) / watched), 1)
 
     def covered(self, t0: float, t1: float) -> bool:
         return bool(self.rows_in(t0, t1) or self.gpu_in(t0, t1) or any(_overlap(s[0], s[1], t0, t1) for s in self.spans)
@@ -147,7 +165,7 @@ class _Data:
     def window(self, t0: float, t1: float, strict: bool) -> Dict[str, Any]:
         """The stat strip's figures for [t0, t1). ``strict``: nothing was kept for it -> everything None (a "before" with no data)."""
         if strict and not self.covered(t0, t1):
-            return {k: None for k in ("available", "requests", "first_p50", "first_p95", "tps_p50", "cache_pct", "failed",
+            return {k: None for k in ("available", "watched", "requests", "first_p50", "first_p95", "tps_p50", "cache_pct", "failed",
                                       "gpu_used", "gpu_total")}
         rows = self.rows_in(t0, t1)
         firsts = [x for x in map(_first, rows) if x is not None]
@@ -157,7 +175,8 @@ class _Data:
         gp = self.gpu_in(t0, t1)
         n = sum(p[6] for p in gp)
         total = [p[2] for p in gp if p[2]]
-        return {"available": self.available(t0, t1), "requests": len(rows), "first_p50": _med(firsts), "first_p95": _p95(firsts),
+        watched, _ = self.watch(t0, t1)
+        return {"available": self.available(t0, t1), "watched": round(watched) or None, "requests": len(rows), "first_p50": _med(firsts), "first_p95": _p95(firsts),
                 "tps_p50": _med(speeds), "cache_pct": round(100 * cached / (cached + read), 1) if cached + read > 0 else None,
                 "failed": sum(1 for r in rows if _failed(r)),
                 "gpu_used": round(sum(p[1] * p[6] for p in gp) / n, 2) if n else None,
@@ -296,6 +315,7 @@ def build(data: Mapping[str, Any], rng: str, now: float, *, only: Optional[set] 
     # marks on the time axes
     bands: List[list] = [[round(max(s[0], start), 1), round(min(s[1], end), 1), s[2]] for s in d.spans
                          if s[2] != "ready" and s[1] > start and s[0] < end and s[1] > s[0]]
+    bands = _hour_bands(d, start, end) + bands
     events: List[dict] = []
     for l in d.loads:
         if isinstance(l, Mapping) and start <= l.get("t", 0) < end:
@@ -367,6 +387,32 @@ def build(data: Mapping[str, Any], rng: str, now: float, *, only: Optional[set] 
             out["cost"] = {"range": totals(mine), "prev": totals(before), "days": len(mine), "currency": currency}
         except Exception as exc:
             logger.debug("model series: cost not read: %s", exc)
+    return out
+
+
+def _hour_bands(d: "_Data", start: float, end: float) -> List[list]:
+    """Bands for the hours before the spans began, from the hourly sums: an hour off (or away for a game) for at least
+    half the time it was watched is a band for the whole hour; touching hours of the same kind are one band."""
+    cut = d.spans_from()
+    out: List[list] = []
+    for h in sorted(d.off):
+        try:
+            t0 = datetime.strptime(h, "%Y-%m-%dT%H").timestamp()
+        except ValueError:
+            continue
+        t1 = t0 + 3600
+        if t1 <= start or t0 >= end or (cut is not None and t1 > cut):
+            continue
+        v, seen = d.off[h] or {}, float(d.seen.get(h) or 0)
+        off, game = float(v.get("off") or 0), float(v.get("game") or 0)
+        if seen <= 0 or off + game < seen / 2:
+            continue
+        why = "game" if game > off else "off"
+        a, b = max(t0, start), min(t1, end)
+        if out and out[-1][2] == why and out[-1][1] >= a:
+            out[-1][1] = round(b, 1)
+        else:
+            out.append([round(a, 1), round(b, 1), why])
     return out
 
 

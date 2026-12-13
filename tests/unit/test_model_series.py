@@ -292,3 +292,52 @@ def test_a_rate_is_zero_when_the_model_was_there_and_idle_and_null_only_while_it
     assert s["prompt_new"][1] == 100                                                                  # a counted one stays
     assert s["busy_pct"][35] is None and s["prompt_cached"][35] is None                              # off: no data
     assert s["busy_pct"][50] == 0.0
+
+
+def _hour(t):
+    return __import__("datetime").datetime.fromtimestamp(t).strftime("%Y-%m-%dT%H")
+
+
+def _hour_start(t):
+    return __import__("datetime").datetime.fromtimestamp(t).replace(minute=0, second=0, microsecond=0).timestamp()
+
+
+def test_availability_counts_the_hourly_sums_before_the_spans_began():
+    # The spans only started a few hours ago; the days before are in the hourly sums. A week must count both,
+    # not just the few hours of spans (that read "Ready 100% of the last 7 days" after 3 nights off).
+    out = ms.build(data(), "7d", NOW)
+    s = out["start"]
+    cut = _hour_start(NOW - 4 * 3600)
+    seen, off = {}, {}
+    for i in range(48):                                       # two days of hourly sums, 6 h of them off
+        t = s + 3600 * (i + 2)
+        seen[_hour(t)] = 3600.0
+        if 20 <= i < 26:
+            off[_hour(t)] = {"off": 3600.0}
+    spans = [[cut + 60, NOW, "ready"]]
+    out = ms.build(data(spans=spans, seen=seen, off=off), "7d", NOW)
+    r = out["stats"]["range"]
+    watched = 48 * 3600 + (NOW - cut - 60)
+    assert r["watched"] == round(watched)
+    assert r["available"] == round(100 * (1 - 6 * 3600 / watched), 1)
+    # those six hours are one "off" band, the spans add none (all ready)
+    assert out["bands"] == [[s + 3600 * 22, s + 3600 * 28, "off"]]
+
+
+def test_the_hourly_sums_never_double_count_the_hours_the_spans_cover():
+    out = ms.build(data(), "24h", NOW)
+    cut = _hour_start(NOW - 3 * 3600)
+    h = _hour(cut + 10)                                        # the hourly sum of the hour the spans begin in
+    spans = [[cut + 600, NOW, "ready"]]
+    out = ms.build(data(spans=spans, seen={h: 3600.0}, off={h: {"off": 3600.0}}), "24h", NOW)
+    assert out["stats"]["range"]["available"] == 100.0        # that hour is the spans' to tell, not the sums'
+    assert out["bands"] == []
+
+
+def test_watched_is_none_with_nothing_on_record_and_a_half_off_hour_is_no_band():
+    out = ms.build(data(), "7d", NOW)
+    assert out["stats"]["range"]["watched"] is None
+    s = out["start"]
+    h = _hour(s + 7200)
+    out = ms.build(data(seen={h: 3600.0}, off={h: {"off": 1700.0}}), "7d", NOW)
+    assert out["bands"] == [] and out["stats"]["range"]["watched"] == 3600

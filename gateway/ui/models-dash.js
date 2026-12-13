@@ -11,6 +11,9 @@ import { panel as box, group } from './models-ui.js';
 
 const RANGES = [['1h', '1h'], ['24h', '24h'], ['7d', '7d'], ['30d', '30d']];
 const LAST = { '1h': 'hour', '24h': '24 h', '7d': '7 days', '30d': '30 days' };
+const SECS = { '1h': 3600, '24h': 86400, '7d': 7 * 86400, '30d': 30 * 86400 };
+// How long something was known of the model, in plain words (the Availability line, when that is less than the range)
+const lasted = (s) => (s >= 36 * 3600 ? `${Math.round(s / 8640) / 10} days` : s >= 90 * 60 ? `${Math.round(s / 3600)} h` : `${Math.max(1, Math.round(s / 60))} min`);
 const STATE = { ready: 'Ready', loading: 'Loading', game: 'Game', off: 'Off' };
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const secs = (v) => (v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
@@ -183,7 +186,12 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
     stats(d);
     const sr = d.stats.range;
     band.node.dataset.label = 'Availability';
-    bandPanel.setSub(isNum(sr.available) ? `Ready ${Math.round(sr.available)}% of the last ${LAST[range]}` : '');
+    // Says how much was watched when it is less than the range (a young stats file), so 100% of a few hours
+    // never reads as 100% of the week.
+    const short = isNum(sr.watched) && sr.watched < 0.9 * SECS[range];
+    bandPanel.setSub(!isNum(sr.available) ? ''
+      : short ? `Ready ${Math.round(sr.available)}% of the ${lasted(sr.watched)} on record (of the last ${LAST[range]})`
+        : `Ready ${Math.round(sr.available)}% of the last ${LAST[range]}`);
     cReq.update({ series: { person: rc.person, speaker: rc.speaker, scheduled: rc.scheduled, sub: rc.sub, failed: rc.failed } });
     cWait.update({ series: { first_p50: S.first_p50, first_p95: S.first_p95 } });
     cLine.update({ series: { wait_p95: S.wait_p95 } });
