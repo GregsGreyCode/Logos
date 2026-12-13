@@ -5,18 +5,6 @@
 .models-page > :not(.m-head) { width: 100%; max-width: 1240px; }            /* (the title's strip still runs edge to edge) */
 /* 8 Dec: the board of blocks uses the whole width, as Home's does: a wider window has room for more blocks side by side. */
 .models-page > .arr-host, .models-page > .arr-tools { max-width: none; }
-.models-page .status-line > summary { padding: 6px 0; }
-/* A computer: the status sits in the title's strip, at its right; Details drops a small panel under it */
-@media (min-width: 600px) {
-  .models-page .m-head { position: relative; }
-  .models-page .m-head > .m-band { position: absolute; top: -32px; right: 56px; height: 68px; display: flex; align-items: center; gap: 18px; }
-  .models-page .status-line > summary { padding: 0; border-bottom: 0; }
-  /* While arranging (8 Dec: as on Home), the title's strip with Done stays at the top as the page scrolls. */
-  /* (its status and Done sit 32px above the head itself, in the strip: the head stops that far down, its ground drawn up over the gap) */
-  .models-page > .m-head:has(.home-edit-link.done) { position: sticky; top: 32px; z-index: 6; background: var(--ground); box-shadow: 0 -36px 0 var(--ground); }
-  .models-page .status-line[open] > p { position: absolute; z-index: 5; top: 58px; right: 0; width: 340px; margin: 0; padding: 12px 14px;
-    border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); }
-}
 .models-page .card > .label { margin-bottom: -6px; }                       /* the small word over a card's own title */
 .models-page .card h2 { font-size: 18px; }
 .models-page .m-heroes, .models-page .m-cols { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
@@ -133,17 +121,7 @@
 .arr-act { min-height: 26px; min-width: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--ground); color: inherit; font: inherit; font-size: var(--t-sm); cursor: pointer; }
 .arr-act:hover { border-color: var(--accent); }
 .arr-bar.arr-list .arr-act { min-height: 40px; min-width: 40px; }
-.models-page .m-band .arr-tools { flex: none; min-height: 0; }
 .models-page > .arr-hidden { max-width: none; }
-/* A phone: the title is in the top bar, and Edit is a pencil beside it there (8 Dec: as a pill under the status it cost
-   a whole row). While arranging, Done and its tools are a row of the page. */
-@media (max-width: 599px) {
-  .models-page .m-band .arr-tools:has(> .home-edit-link:not(.done)) { display: contents; }
-  .models-page .m-band .home-edit-link:not(.done) { position: fixed; z-index: 21; right: 58px; top: calc(env(safe-area-inset-top) + (var(--topbar-h) - 40px) / 2);
-    width: 40px; height: 40px; min-width: 40px; padding: 0; border-color: transparent; background: none; }
-  .models-page .m-band .home-edit-link:not(.done) .home-edit-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .models-page .m-band .arr-tools { justify-content: flex-end; flex-wrap: wrap; row-gap: 8px; margin-top: 8px; }
-}
 .arr-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .arr-hidden[hidden] { display: none; }
 /* The local model's "Loaded with" closed: the figures take the card's whole width. */
@@ -299,7 +277,6 @@
 .m-tab { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; cursor: pointer; font-size: var(--t-sm); }
 .m-tab:hover:not(.on) { color: var(--accent-text); }
 .m-tab:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
-@media (max-width: 599px) { .models-page .m-band { display: flex; flex-direction: column; gap: 8px; } .m-tabs { width: 100%; } .m-tab { flex: 1; } }
 /* Live and Manage: blocks in a plain grid, one column on a phone, two on a wide screen; the wide ones take the row. */
 .m-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
 @media (min-width: 1100px) { .m-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .m-board > .m-block.wide { grid-column: 1 / -1; } }
@@ -309,11 +286,6 @@
 /* Overview: the stat strip, the availability band and the panels (gateway/ui/models-dash.js, charts.js). */
 .models-page.m-overview > .md { max-width: 1680px; }
 .md { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.md-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.md-status { display: flex; align-items: center; min-width: 0; font-size: 14px; color: var(--text-2); }
-.md-status .vz-state { margin-right: 8px; }
-.md-model { color: var(--text-1); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.md-dotsep { margin: 0 6px; color: var(--text-3); }
 .md-notice { margin: 0; }
 .md-groups { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .md-group > h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
@@ -338,8 +310,6 @@
   .md-c6, .md-c4 { grid-column: span 12; }
   .md-c3 { grid-column: span 6; }
   .md-panel { padding: 10px; }
-  .md-range { order: 2; }
-  .md-top { flex-direction: column; align-items: stretch; }
 }
 .md .vz-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (min-width: 1280px) { .md .vz-strip { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
@@ -349,3 +319,40 @@
 .md .vz-rank-r { grid-template-columns: minmax(70px, 230px) minmax(0, 1fr) auto; }
 @media (max-width: 599px) { .md .vz-rank-r { grid-template-columns: minmax(60px, 40%) minmax(0, 1fr) auto; } }
 @media (max-width: 599px) { .md .vz-rank-n { white-space: normal; overflow: visible; line-height: 1.25; } }
+
+/* The header (13 Dec): the app's title band (Models + Beta, one health chip at its right; the band already keeps 76px clear of the
+   account button), then a tool row: the pages at the left, the range (Overview) or the Live mark at the right. A phone has no
+   band: the tabs take the row, and the chip and the right-hand item share the line under them. */
+.models-page > .m-tools { max-width: 1680px; margin-top: -8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.m-tools > .m-tabs .act-seg { min-height: 38px; }
+.m-tools-r { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+.m-head > h1 { display: flex; align-items: center; min-width: 0; }
+.m-health { position: relative; flex: none; margin-left: auto; }
+.m-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--text-2); font-size: 13px; white-space: nowrap; cursor: pointer; list-style: none; }
+.m-chip::-webkit-details-marker { display: none; }
+.m-chip:hover { border-color: var(--text-3); }
+.m-chip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.m-chip b { font-weight: 500; color: var(--text-1); }
+.m-chip i { color: var(--text-3); font-style: normal; font-size: 11px; }
+.m-health[open] .m-chip i { display: inline-block; transform: rotate(180deg); }
+.m-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.m-dot.warn { background: var(--warn-ink); } .m-dot.bad { background: var(--bad); }
+.m-health > p { position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; width: min(340px, calc(100vw - 24px)); margin: 0; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); line-height: 20px; }
+.m-live { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.m-live .m-dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
+.m-tools > .m-health { display: none; }
+@media (max-width: 599px) {
+  .m-head > .m-health { display: none; }
+  .m-tools > .m-health { display: block; order: 1; margin-left: 0; }
+  .m-tools > .m-health > p { left: 0; right: auto; }
+  .m-tools > .m-tabs { order: 0; flex: 1 1 100%; display: flex; }
+  .m-tools > .m-tabs .act-seg { flex: 1; min-height: 44px; }
+  .m-tools-r { order: 2; flex: 1 1 0; }
+  .m-tools .m-chip > span { display: none; }
+  .m-tools .md-range { flex: 1 1 auto; }
+  .m-tools .md-range .act-seg { min-height: 44px; padding: 0 8px; }
+}
+/* (13 Dec) beside the slim rail the band is under 800px wide: the chip keeps its short form there, "All up", as on a phone. */
+@media (max-width: 899px) { .m-chip > span { display: none; } }

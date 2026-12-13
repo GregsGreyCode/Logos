@@ -68,19 +68,15 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
   const sync = timeSync({ start: 0, end: 1, step: 1 });
   const syncCols = timeSync({ start: 0, end: 1, step: 1 });
 
-  // ---- the top: the model and its state, the range ----
-  const dot = h('span', { class: 'vz-state vz-state-off', 'aria-hidden': 'true' });
-  const state = h('span', {}, '…');
+  // ---- the range picker: models.js puts it in the tool row (13 Dec); the model's name is the State tile's sub-line ----
   const loaded = model && model.loaded && model.loaded[0] ? modelName(model.loaded[0].model) : 'No model loaded';
-  const status = h('div', { class: 'md-status', role: 'status' }, dot, h('span', { class: 'md-model' }, loaded), h('span', { class: 'md-dotsep', 'aria-hidden': 'true' }, '·'), state);
   const seg = h('div', { class: 'act-range md-range', role: 'group', 'aria-label': 'How far back' },
     RANGES.map(([k, word]) => h('button', { type: 'button', class: `act-seg${k === range ? ' on' : ''}`, 'data-range': k, 'aria-pressed': String(k === range),
       onclick: () => pick(k) }, word)));
-  const top = h('div', { class: 'md-top' }, status, seg);
 
   // ---- the stat strip ----
   const T = {
-    state: statTile({ label: 'State', status: { kind: 'off', text: '…' } }),
+    state: statTile({ label: 'State', status: { kind: 'off', text: '…' }, sub: loaded }),
     available: statTile({ label: 'Available', value: '–' }),
     requests: statTile({ label: 'Requests', value: '–' }),
     first: statTile({ label: 'First word', value: '–' }),
@@ -159,7 +155,7 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
     P.heat.node,
     group('dash-use', 'Use and cost', [P.who, P.tools, P.fails, P.cost]));
   const notice = h('p', { class: 'md-notice when', role: 'status', hidden: true });
-  const node = h('div', { class: 'md' }, top, notice, strip, bandPanel.node, grid);
+  const node = h('div', { class: 'md' }, notice, strip, bandPanel.node, grid);
 
   // ---- feeding it ----
   const everything = [band, cReq, cWait, cLine, cSpeed, cBusy, cPrompt, cMem, cPower, cTemp, cUtil, heat, cWho, cTools, cFails, ...(cCost ? [cCost] : [])];
@@ -182,8 +178,6 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
     T.gpu.update(isNum(used) && isNum(total) && total > 0
       ? { value: String(Math.round(used * 10) / 10), unit: `/ ${Math.round(total * 10) / 10} GB`, delta: `${Math.round((used / total) * 100)}% in use`, meter: used / total }
       : { value: '–', unit: '', delta: null, meter: null });
-    dot.className = `vz-state vz-state-${st || 'off'}`;
-    state.textContent = st ? STATE[st] : 'Unknown';
   }
   function windows(d) {
     const ctx = d.series.ctx || {}, keys = Object.keys(ctx);
@@ -289,5 +283,6 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
       sync.destroy(); syncCols.destroy();
     },
     get data() { return data; },
+    range: seg,
   };
 }

@@ -32,7 +32,7 @@ for (const size of ['desktop', 'phone']) {
   const { ctx, page, errs } = await open(size, '#/models');
   const tabs = await page.$$eval('.m-tabs .m-tab', (a) => a.map((x) => [x.textContent, x.getAttribute('href'), x.classList.contains('on')]));
   ok(tabs.map((t) => t[0]).join() === 'Overview,Live,Manage' && tabs[0][2] && tabs[1][1] === '#/models/live' && tabs[2][1] === '#/models/manage', `${size}: tabs Overview | Live | Manage, Overview on (${JSON.stringify(tabs.map((t) => t[0]))})`);
-  ok(await page.locator('.md-status').innerText().then((t) => /Ready/.test(t) && /·/.test(t)), `${size}: the model and its state`);
+  ok(await page.locator('.vz-stat').first().innerText().then((t) => /Ready/.test(t) && /Qwen/.test(t)) && await page.locator('.md-status, .md-top').count() === 0, `${size}: the model's name and its state are the State tile (no row of their own; 13 Dec header)`);
   ok(await page.locator('.md-range .act-seg.on').innerText() === '24h', `${size}: 24 h is the default range`);
   ok(await page.locator('.vz-strip .vz-stat').count() === 8, `${size}: eight stats`);
   const cols = await page.$eval('.vz-strip', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length);

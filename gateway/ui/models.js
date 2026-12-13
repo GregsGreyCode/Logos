@@ -101,19 +101,17 @@ function columns(days, series, { money = false, label }) {
   return h('div', { class: 'chart-box' }, legend, h('div', { class: 'chart-wrap' }, root, tip));
 }
 
-// The whole status as one line of dots beside the page's title; it opens to the details (P4 on a phone; 7 Dec: on a
-// computer too, where two tiles used to repeat what the model's own card says).
-function statusLine(d) {
-  const server = d.status.model_server;
-  const down = d.status.services.filter((s) => !s.up), all = d.status.services.length;
-  const item = (up, text) => h('span', { class: 'status-item' }, h('span', { class: `status ${up ? 'up' : 'down'}` }), text);
-  const items = [
-    server ? item(server.up, server.up ? 'Model server' : 'Model server off') : null,
-    ...down.map((s) => item(false, `${s.name} down`)),
-    down.length ? h('span', { class: 'status-item when' }, `${all - down.length} of ${all} services up`) : item(true, `All ${all} services up`)];
-  return h('details', { class: 'status-line' },
-    h('summary', {}, items, h('span', { class: 'status-more' }, 'Details')),
-    h('p', { class: 'when' }, d.status.services.map((s) => `${s.name}: ${s.up ? 'up' : `down (${s.what})`}`).join(' · ')));
+// One health chip in the title band (13 Dec): the worst thing first, the details in a popover under it. Built twice, since
+// a phone has no band and shows it on the tool row instead (CSS hides the one that is not in use).
+function healthChip(d) {
+  const server = d.status.model_server, svc = d.status.services;
+  const down = svc.filter((s) => !s.up), n = svc.length;
+  const bad = (server && !server.up) || down.length > 0;
+  const word = server && !server.up ? 'Model server off' : down.length ? `${down.length} down` : 'All up';
+  const more = bad ? `${n - down.length} of ${n} services up` : `${server ? 'model server, ' : ''}${n} service${n === 1 ? '' : 's'}`;
+  return h('details', { class: 'm-health' },
+    h('summary', { class: 'm-chip' }, h('span', { class: `m-dot${bad ? ' bad' : ''}`, 'aria-hidden': 'true' }), h('b', {}, word), h('span', {}, `· ${more}`), h('i', { 'aria-hidden': 'true' }, '▾')),
+    h('p', { class: 'when' }, svc.map((s) => `${s.name}: ${s.up ? 'up' : `down (${s.what})`}`).join(' · ')));
 }
 
 // 7 Dec, the page laid out with intent: figures to read at a glance are large, with what explains them small beneath;
@@ -553,10 +551,10 @@ export async function modelsView(root, rest = []) {
   const tabs = h('div', { class: 'act-range m-tabs', role: 'group', 'aria-label': 'Models pages' },
     TABS.filter(([k]) => k !== 'manage' || admin).map(([k, word, href]) => h('a', { class: `act-seg m-tab${k === tab ? ' on' : ''}`, href, 'data-tab': k,
       ...(k === tab ? { 'aria-current': 'page' } : {}) }, word)));
-  const head = h('header', { class: 'm-head' }), notice = h('div', { class: 'notice', hidden: true });
+  const head = h('header', { class: 'page-band m-head' }), tools = h('div', { class: 'm-tools' }), notice = h('div', { class: 'notice', hidden: true });
   const queue = tab === 'live' ? queueCard() : null;      // what has the model now and who waits (8 Dec): kept across repaints, it asks by itself
   const board = foldBoard();
-  const page = h('div', { class: `page models-page m-${tab}` }, head, notice);
+  const page = h('div', { class: `page models-page m-${tab}` }, head, tools, notice);
   // The names people know ("Gary's agent"), not usernames: the models page's own list, and the agents this person can see.
   const names = Object.fromEntries((d.agents || []).map((a) => [a.name, a.display_name]));
   try { const a = await getJSON('/api/v2/agents'); for (const x of [...(a.agents || []), ...(a.others || [])]) if (x.display_name && !names[x.name]) names[x.name] = x.display_name; } catch (e) { /* the usernames, capitalised */ }
@@ -670,13 +668,21 @@ export async function modelsView(root, rest = []) {
     return sections;
   }
 
-  // The title's strip: the page's name, the three pages, and the services at a glance.
-  const drawHead = (data) => head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), h('div', { class: 'm-band' }, tabs, h('section', { 'aria-label': 'Status' }, statusLine(data))));
+  // The title band holds the name and the health chip; the tool row under it, the pages and (right) the range or the Live mark.
+  let seenAt = Date.now(), liveTimer = null;
+  const liveText = () => { const n = Math.round((Date.now() - seenAt) / 1000); return `Live · ${n < 5 ? 'just now' : `${n} s ago`}`; };
+  const liveMark = h('span', { class: 'm-live', role: 'status', 'aria-live': 'polite' }), liveWords = h('span', {}, liveText());
+  liveMark.append(h('span', { class: 'm-dot', 'aria-hidden': 'true' }), liveWords);
+  const drawHead = (data) => {
+    head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), healthChip(data));
+    tools.replaceChildren(tabs, healthChip(data), h('div', { class: 'm-tools-r' }, tab === 'overview' ? dash && dash.range : tab === 'live' ? liveMark : null));
+  };
 
   async function paint() {
     let data;
     try { data = await getJSON('/api/v2/models'); } catch (e) { return; }
     if (!alive) return;
+    seenAt = Date.now(); liveWords.textContent = liveText();
     const sections = tab === 'live' ? await blocksLive(data) : await blocksManage(data);
     if (!alive) return;
     holdPlace(root, () => {
@@ -699,6 +705,7 @@ export async function modelsView(root, rest = []) {
     return () => { alive = false; dash.stop(); };
   }
   await paint();
+  if (tab === 'live') liveTimer = setInterval(() => { liveWords.textContent = liveText(); }, 15000);
   timer = setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 60000);
-  return () => { alive = false; clearInterval(timer); if (queue) queue.stop(); };
+  return () => { alive = false; clearInterval(timer); clearInterval(liveTimer); if (queue) queue.stop(); };
 }
