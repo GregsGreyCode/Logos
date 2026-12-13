@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import tarfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -876,3 +877,29 @@ def test_what_names_the_other_chat_server_is_taken_out_of_the_conversations(tmp_
     # An agent with no chat here: every room and every person of a chat server goes.
     dropped, now, _ = put_back("")
     assert dropped == 5 and {sid for sid, r in now.items() if r[1] is not None} == {"web"}
+
+
+def test_the_sweep_leaves_a_folder_something_is_about_to_be_put_in(tmp_path):
+    """13 Dec, on CI: the sweep that runs as Logos starts took Ann's new, still empty folder between the send making it
+    and the file being opened in it, and the send failed with a 500. A folder just made or used stays; one empty
+    and unused for a while goes."""
+    env = {"HOME": str(tmp_path), "LOGOS_PEOPLE_DIR": str(tmp_path / "people")}
+    _uid, part = ai.begin_upload(env, "annie")
+    ai.sweep(env)
+    part.write_bytes(b"the file")                                       # the folder is still there to write in
+    part.unlink()
+    old = time.time() - ai.FOLDER_GRACE_S - 60
+    os.utime(part.parent, (old, old))
+    ai.begin_upload(env, "annie")                                       # an old empty folder found again is used again
+    ai.sweep(env)
+    assert part.parent.is_dir()
+    os.utime(part.parent, (old, old))
+    ai.sweep(env)
+    assert not part.parent.exists()
+    d = ai.copies_folder(env) / "annie"
+    d.mkdir(parents=True)
+    ai.sweep(env)
+    assert d.is_dir()
+    os.utime(d, (old, old))
+    ai.sweep(env)
+    assert not d.exists()

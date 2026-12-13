@@ -3,6 +3,7 @@ manages Logos, nobody else; the file goes to the disk as it arrives; every refus
 page can act on; the passphrase is in no log; and an agent with things of its own is only touched when told twice."""
 import asyncio
 import json
+import logging
 import threading
 import types
 
@@ -101,6 +102,8 @@ def run(world, steps):
         request["current_user"] = {"sub": world.who["id"], "role": world.who["role"]}
         return await handler(request)
 
+    server_log = _Lines()
+
     async def go():
         app = web.Application(middlewares=[signed_in], client_max_size=1024)    # a small limit: the file must not be held to it
         app["sandbox_backend"] = object()
@@ -109,7 +112,7 @@ def run(world, steps):
         async with TestClient(TestServer(app)) as c:
             c.session.cookie_jar.update_cookies({"csrf_token": "t"})
 
-            async def call(user, method, path, body=None, csrf=True, data=None):
+            async def call(user, method, path, body=None, csrf=True, data=None, plain_ok=False):
                 world.who = user
                 headers = {"X-CSRF-Token": "t"} if csrf else {}
                 if data is not None:
@@ -118,17 +121,40 @@ def run(world, steps):
                     r = await c.request(method, path, json=body, headers=headers)
                 raw = await r.read()
                 try:
-                    out = json.loads(raw)
-                except ValueError:
-                    out = raw
-                return r, out
+                    return r, json.loads(raw)
+                except ValueError:                                          # every route answers JSON: say what came
+                    if plain_ok:                                            # aiohttp's own answer to a path no route has
+                        return r, raw
+                    logs = "\n".join(server_log.lines[-40:]) or "(nothing logged)"
+                    raise AssertionError(f"{method} {path} as {user['username']}: {r.status} {r.content_type}, "
+                                         f"not JSON: {raw[:2000]!r}\nserver log:\n{logs}") from None
 
             async def settle(username):
                 task = (app.get("import_jobs") or {}).get(username, {}).get("task")
                 if task:
                     await task
             return await steps(call, settle)
-    return asyncio.run(go())
+    root = logging.getLogger()
+    root.addHandler(server_log)
+    try:
+        return asyncio.run(go())
+    finally:
+        root.removeHandler(server_log)
+
+
+class _Lines(logging.Handler):
+    """What the server logged during :func:`run` (with tracebacks), to show beside an answer that was not JSON."""
+
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        self.lines = []
+
+    def emit(self, record):
+        try:
+            self.lines.append(self.format(record))
+        except Exception:
+            pass
 
 
 def test_who_may_bring_a_file_into_whose_agent(world):
@@ -339,7 +365,7 @@ def test_a_copy_is_deleted_by_its_person_or_whoever_manages_logos(world):
         r, out = await call(GARY, "DELETE", f"/api/v2/people/gary/imports/copies/{COPY}")
         assert r.status == 404                                              # a copy is its person's, by its id alone never
         for bad in ("..%2F..%2Fx", "0123456789abcdef", ".", f"..%2Fann%2F{COPY}"):
-            r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{bad}")
+            r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{bad}", plain_ok=True)
             assert r.status == 404, bad
         assert d.is_dir() and d2.is_dir() and world.audit == []
         r, out = await call(ANN, "DELETE", f"/api/v2/people/ann/imports/copies/{COPY}")
