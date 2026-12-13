@@ -250,7 +250,7 @@
 }
 
 /* Something is down (13 Dec): one short row under the tool row on every tab, nothing when all is up. */
-.models-page > .m-down { max-width: 1680px; display: flex; align-items: center; gap: 10px; min-height: 44px; box-sizing: border-box; margin-top: -8px; padding: 6px 12px;
+.models-page > .m-down { max-width: 1680px; display: flex; align-items: center; gap: 10px; min-height: 44px; box-sizing: border-box; margin-top: 0; padding: 6px 12px;
   border-radius: var(--r-small, 8px); background: var(--warn-bg); color: var(--warn-ink); border: 1px solid color-mix(in srgb, var(--warn-ink) 35%, transparent); font-size: 13px; }
 .m-down[hidden] { display: none; }
 .m-down b { font-weight: 600; }

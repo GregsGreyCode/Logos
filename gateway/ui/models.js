@@ -166,7 +166,8 @@ export async function modelsView(root, rest = []) {
   // Who is down, in few words: the model server first, then the services.
   function drawDown(data) {
     const st = data && data.status, server = st && st.model_server;
-    const names_ = [...(server && !server.up ? ['Model server'] : []), ...((st && st.services) || []).filter((s) => !s.up).map((s) => s.name)];
+    // (On Live the server's own alert says why it is off, a game or a test: not said twice, 13 Dec.)
+    const names_ = [...(server && !server.up && tab !== 'live' ? ['Model server'] : []), ...((st && st.services) || []).filter((s) => !s.up).map((s) => s.name)];
     down.hidden = !names_.length;
     if (!names_.length) { down.replaceChildren(); return; }
     const words = names_.length === 1 ? `${names_[0]} is ${names_[0] === 'Model server' ? 'off' : 'down'}` : names_.length === 2 ? `${names_[0]} and ${names_[1]} are down` : `${names_.length} services are down`;
