@@ -684,8 +684,85 @@ def as_l4(policy: Mapping[str, Any]) -> dict:
     return out
 
 
+def step_label(cmd: Sequence[str]) -> str:
+    """Words for a command that is taking a while (:class:`Progress`): image builds and pulls, the sandbox, the proof."""
+    cmd = [str(c) for c in cmd]
+    tag = next((cmd[i + 1] for i, c in enumerate(cmd[:-1]) if c == "-t"), "")
+    if cmd[:2] == ["docker", "build"]:
+        return f"building image {tag}".rstrip()
+    if cmd[:2] == ["docker", "pull"] and len(cmd) > 2:
+        return f"pulling image {cmd[2]}"
+    if cmd[:2] == ["docker", "run"]:
+        return f"starting {next((cmd[i + 1] for i, c in enumerate(cmd[:-1]) if c == '--name'), 'a container')}"
+    if cmd[:3] == ["openshell", "sandbox", "create"]:
+        return "creating the sandbox (the first time pulls its image)"
+    if cmd[:1] == ["openshell-prover"]:
+        return "proving the policy"
+    return " ".join(cmd[:3])
+
+
+class Progress:
+    """12 Dec (fresh install): `scripts/logos-agent up` was silent for minutes while images were built and the sandbox
+    started. When on (the CLI only; the gateway's restarts stay quiet), a command still running after ``first``
+    seconds is named, again every ``every`` seconds, with the time since `up` began; and its end once named."""
+
+    def __init__(self, on: bool = False, first: float = 5.0, every: float = 30.0, clock=time.monotonic):
+        self.on, self.first, self.every, self.clock = on, first, every, clock
+        self.t0 = clock()
+
+    def begin(self) -> None:
+        self.t0 = self.clock()
+
+    def total(self) -> str:
+        return _secs(self.clock() - self.t0)
+
+    def say(self, line: str) -> None:
+        if self.on:
+            print(f"{line} [{self.total()}]", flush=True)
+
+    def watch(self, label: str):
+        """A context manager around one slow call."""
+        return _Watch(self, label)
+
+
+def _secs(s: float) -> str:
+    s = int(s)
+    return f"{s // 60}m{s % 60:02d}s" if s >= 60 else f"{s}s"
+
+
+class _Watch:
+    def __init__(self, progress: Progress, label: str):
+        self.p, self.label, self.said = progress, label, False
+        self.stop = threading.Event()
+        self.thread: Optional[threading.Thread] = None
+
+    def _run(self) -> None:
+        wait = self.p.first
+        while not self.stop.wait(wait):
+            self.said = True
+            self.p.say(f"  ... {self.label} ({_secs(self.p.clock() - self.start)} so far)")
+            wait = self.p.every
+
+    def __enter__(self):
+        self.start = self.p.clock()
+        if self.p.on:
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        if self.thread:
+            self.thread.join()
+        if self.said:
+            self.p.say(f"  {self.label}: done in {_secs(self.p.clock() - self.start)}")
+        return False
+
+
 class AgentRuntime:
     """Operations on agents, with the repo root and all side effects injected."""
+
+    progress = Progress()        # off; `scripts/logos-agent up` and `start` give theirs one that is on
 
     def __init__(self, repo: Union[str, Path, None] = None, runner: Optional[Runner] = None,
                  env: Optional[Mapping[str, str]] = None):
@@ -697,7 +774,8 @@ class AgentRuntime:
     # ── plumbing ─────────────────────────────────────────────────────────
 
     def run(self, cmd, *, input=None, check=True) -> str:
-        p = self.runner.run(cmd, input=input)
+        with self.progress.watch(step_label(cmd)):
+            p = self.runner.run(cmd, input=input)
         if check and p.returncode != 0:
             raise AgentRuntimeError(
                 f"command failed: {' '.join(cmd[:4])} ...\n{ANSI.sub('', p.stderr or p.stdout)[-800:]}")
@@ -2259,7 +2337,8 @@ class AgentRuntime:
             path.write_text(f"# For openshell-prover only (MCP as plain host:port). Do not use or commit.\n"
                             + yaml.safe_dump(as_l4(doc), sort_keys=False))
             files.append(path)
-        p = self.runner.run(["openshell-prover", "check", "-o", "json", "--boundary", str(files[1]), str(files[0])])
+        with self.progress.watch("proving the policy"):
+            p = self.runner.run(["openshell-prover", "check", "-o", "json", "--boundary", str(files[1]), str(files[0])])
         try:
             found = json.loads(_text(p.stdout))
         except ValueError:
@@ -2432,6 +2511,7 @@ class AgentRuntime:
             # F12: deploys, model switches, settings and secret changes never restart a stopped agent.
             raise AgentRuntimeError(f"{name} was stopped on purpose; start it first "
                                     f"(scripts/logos-agent start {name}, or Start on its card)")
+        self.progress.begin()
         agent = self.load(name)
         hh = _sibling("house_host")
         # Asked for by its definition: the loaded agent already has the house off when Home Assistant is not set up here
@@ -2457,6 +2537,7 @@ class AgentRuntime:
         if small:
             raise AgentRuntimeError(small)
         # F13: the policy must be proven inside the boundary before anything is changed.
+        self.progress.say(f"{name}: checking the policy")
         print(f"policy: {self.prove(name, agent)} ({BOUNDARY})")
         # Its speaker conversations start afresh: a session keeps the instructions it began with (4 Dec).
         _sibling("voice_converse").note_up(name)
@@ -2522,6 +2603,7 @@ class AgentRuntime:
                                     "Shorten the rules, or give the agent a larger context (the limit is one character "
                                     "for each token of it, and at least SOUL_MAX_CHARS).")
         self.put(home, "SOUL.md", soul)
+        self.progress.say("services: building or starting what the agent uses (the first time builds images)")
         if nb.uses_noticeboard(agent):
             try:
                 if nb.NoticeboardHost(self).up():
@@ -2617,14 +2699,21 @@ class AgentRuntime:
             print("secrets: placeholders for " + ", ".join(placeholders))
         self.down(name)
         self.drop_providers(name, keep=placeholders)
+        self.progress.say(f"sandbox: creating {name}")
         self.run(self.create_argv(name, agent, placeholders))
+        self.progress.say(f"sandbox: waiting for {name} to be Ready")
+        seen, last = "", self.progress.clock()
         for _ in range(60):
             ph = self.phase(name)
             if ph in ("Ready", "Error"):
                 break
+            if ph != seen or self.progress.clock() - last >= self.progress.every:
+                self.progress.say(f"  ... {name}: {ph or 'no phase yet'}")
+                seen, last = ph, self.progress.clock()
             self.runner.sleep(2)
         print(f"{name}: {ph}")
         if ph == "Ready":
+            self.progress.say("jobs: installing")
             self.ensure_jobs(name, agent, home, shape["jobs"])
             _sibling("agent_settings").note_applied(self.env, name)     # E6: "saved, not in use yet" ends
             moved = pt.note_built(self.env, name, role, as_built)

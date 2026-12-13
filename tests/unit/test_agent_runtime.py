@@ -1941,3 +1941,31 @@ def test_the_soul_limit_follows_the_agents_context():
     assert soul_max_chars(262_144) == 262_144
     assert soul_max_chars(65_536) == SOUL_MAX_CHARS == 80_000
     assert soul_max_chars(0) == soul_max_chars(None) == soul_max_chars("x") == SOUL_MAX_CHARS
+
+
+class TestProgress:
+    """12 Dec fresh install: `up` was silent for minutes. A slow command is named, with the time, and its end."""
+
+    def test_a_slow_command_is_named_and_its_end_said(self, capsys):
+        p = art.Progress(on=True, first=0.05, every=10)
+        with p.watch(art.step_label(["docker", "build", "-q", "-t", "logos-voice:1", "dir"])):
+            time.sleep(0.3)
+        out = capsys.readouterr().out
+        assert "... building image logos-voice:1 (0s so far) [0s]" in out
+        assert "building image logos-voice:1: done in 0s" in out
+
+    def test_a_quick_command_and_the_gateway_stay_quiet(self, capsys):
+        with art.Progress(on=True, first=5).watch("quick"):
+            pass
+        with art.Progress(on=False, first=0.01).watch("gateway"):
+            time.sleep(0.1)
+        art.Progress(on=False).say("nothing")
+        assert capsys.readouterr().out == ""
+        assert AgentRuntime.progress.on is False
+
+    def test_labels(self):
+        assert art.step_label(["docker", "pull", "img:2"]) == "pulling image img:2"
+        assert art.step_label(["docker", "run", "-d", "--name", "logos-tts", "img"]) == "starting logos-tts"
+        assert art.step_label(["openshell", "sandbox", "create", "--name", "x"]).startswith("creating the sandbox")
+        assert art.step_label(["git", "status", "-s", "x"]) == "git status -s"
+        assert art._secs(95) == "1m35s"

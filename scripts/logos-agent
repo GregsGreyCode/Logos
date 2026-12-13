@@ -60,6 +60,9 @@ def main(argv):
     art = _runtime_module()
     rt = art.AgentRuntime(REPO)
     cmd, name = argv[1], (argv[2] if len(argv) > 2 else None)
+    if cmd in ("up", "start") and hasattr(art, "Progress"):
+        rt.progress = art.Progress(on=True)      # say what a slow step is doing (12 Dec: minutes of silence)
+    cmd, name = argv[1], (argv[2] if len(argv) > 2 else None)
     try:
         if cmd == "up" and name:
             extra = argv[3:]
