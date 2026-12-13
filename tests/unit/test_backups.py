@@ -338,3 +338,122 @@ def test_where_has_a_time_limit_and_remembers(monkeypatch):
 def test_status_says_where(tmp_path, monkeypatch):
     monkeypatch.setattr(b, "where", lambda folder, data=None: b.SAME_DISK)
     assert b.status(NOW, {"LOGOS_BACKUP_DIR": str(tmp_path)}, systemd())["where"] == b.SAME_DISK
+
+
+# ── Agents (stage 3): GET /api/v2/backups/agents ────────────────────────────────────────────────
+
+def _manifest(tmp_path, **extra):
+    latest = tmp_path / "latest"
+    latest.mkdir(parents=True, exist_ok=True)
+    files = {n: {"bytes": 10, "sha256": "x"} for n in ("brain-alex.bundle", "agent-alex.tar.gz", "state-alex.db.gz",
+                                                        "brain-household.bundle", "kept-removed-dan.tar")}
+    m = {"finished": "2027-01-15T08:00:00Z", "agents": ["alex", "household"], "files": files,
+         "kept": [{"file": "kept-removed-dan.tar", "person": "dan", "agent": "dan", "why": "removed", "made": NOW - 2 * 86400,
+                   "kept_until": NOW + 28 * 86400, "in_backup": True, "bytes": 10}]}
+    m.update(extra)
+    (latest / "manifest.json").write_text(json.dumps(m))
+    return tmp_path
+
+
+def test_the_manifest_names_its_files_and_kept_copies(tmp_path):
+    m = b.read_manifest(_manifest(tmp_path))
+    assert "kept-removed-dan.tar" in m["names"] and m["kept"][0]["person"] == "dan"
+    assert b.parts_of("alex", m["names"]) == ["brain", "memories", "conversations"]
+    # an older manifest, without kept copies
+    m = b.read_manifest(_manifest(tmp_path, kept=None))
+    assert m["kept"] == []
+
+
+def _overview(tmp_path, me="greg", may_people=True, import_on=True):
+    people = [{"username": "alex", "display_name": "Alex", "agent": "alex"}, {"username": "bo", "display_name": "Bo", "agent": "bo"}]
+    removed = [{"username": "dan", "display_name": "Dan", "agent": "dan", "removed_at": NOW - 2 * 86400, "delete_after": NOW + 28 * 86400}]
+    exports = {"alex": [{"id": "a" * 16, "created": NOW - 86400, "expires": NOW + 6 * 86400},
+                        {"id": "b" * 16, "created": NOW - 3 * 86400, "expires": NOW + 4 * 86400}], "bo": []}
+    copies = {"bo": [{"id": "c" * 16, "made": NOW - 3600, "delete_after": NOW + 30 * 86400, "bytes": 5, "why": "import"}]}
+    out = b.agents_overview(b.read_manifest(_manifest(tmp_path)), people, removed, exports, copies,
+                            {"username": me}, may_people, import_on, NOW)
+    return {r["display_name"]: r for r in out["agents"]}
+
+
+def test_one_row_per_persons_agent_with_what_the_backup_has(tmp_path):
+    rows = _overview(tmp_path)
+    assert list(rows) == ["Alex", "Bo", "Dan", "household"]           # the removed after, the household's agent last
+    alex, bo, dan, house = rows["Alex"], rows["Bo"], rows["Dan"], rows["household"]
+    assert alex["parts"] == ["brain", "memories", "conversations"] and alex["kept"] == []
+    assert alex["exports"] == {"count": 2, "newest": NOW - 86400, "oldest": NOW - 3 * 86400, "expires": NOW + 4 * 86400}
+    assert bo["parts"] == [] and bo["exports"] == {"count": 0}        # made since the last backup
+    assert bo["kept"] == [{"why": "import", "made": NOW - 3600, "kept_until": NOW + 30 * 86400, "bytes": 5, "in_backup": False}]
+    assert bo["put_back"] == "copies"
+    assert dan["removed"] and dan["parts"] == [] and dan["kept"][0]["in_backup"] and dan["put_back"] == "people"
+    assert house["username"] is None and house["parts"] == ["brain"] and not house["open"]
+
+
+def test_who_may_open_what_is_not_widened(tmp_path):
+    # Without the people capability: their own row opens, nobody else's, and no Restore
+    rows = _overview(tmp_path, me="bo", may_people=False)
+    assert rows["Bo"]["open"] and rows["Bo"]["self"] and rows["Bo"]["put_back"] == "copies"
+    assert not rows["Alex"]["open"] and rows["Dan"]["put_back"] is None
+    # Bringing in switched off: the kept copies are listed, Put back is not offered (its sheet answers no)
+    assert _overview(tmp_path, import_on=False)["Bo"]["put_back"] is None
+
+
+def test_gather_reads_where_logos_keeps_them(tmp_path, monkeypatch):
+    from gateway import agent_export as ax
+    from gateway import agent_import as ai
+    from gateway.people import Graveyard
+    people = tmp_path / "people"
+    env = {"LOGOS_PEOPLE_DIR": str(people), "LOGOS_BACKUP_DIR": str(_manifest(tmp_path / "bk"))}
+    g = Graveyard(env)
+    g.write("dan", "meta.json", json.dumps({"username": "dan", "display_name": "Dan", "agent": "dan",
+                                            "removed_at": NOW - 2 * 86400, "delete_after": NOW + 28 * 86400}).encode())
+    c = ai.copies_folder(env) / "bo" / ("c" * 16)
+    c.mkdir(parents=True)
+    (c / "meta.json").write_text(json.dumps({"id": "c" * 16, "made": NOW - 3600, "delete_after": NOW + 86400, "complete": True}))
+    d = ax.folder(env) / "alex"
+    d.mkdir(parents=True)
+    (d / f"{'a' * 16}{ax.SUFFIX}").write_bytes(b"x")
+    (d / f"{'a' * 16}.json").write_text(json.dumps({"id": "a" * 16, "created": NOW - 86400, "expires": NOW + 86400}))
+
+    class DB:
+        def list_users(self, limit=0):
+            return [{"username": "alex", "display_name": "Alex", "status": "active"},
+                    {"username": "bo", "display_name": "Bo", "status": "active"}], 2
+
+        def get_user_by_username(self, u):
+            return {"username": u, "display_name": u.title()}
+
+    class RT:
+        def __init__(self):
+            self.env = env
+
+    monkeypatch.setattr(ax.Exporter, "agent_of", lambda self, u: u)
+    out = b.gather_agents(env, RT(), DB(), {"username": "alex"}, True, True, NOW)
+    rows = {r["display_name"]: r for r in out["agents"]}
+    assert rows["Alex"]["exports"]["count"] == 1 and rows["Alex"]["parts"] == ["brain", "memories", "conversations"]
+    assert rows["Bo"]["kept"][0]["why"] == "import" and rows["Dan"]["removed"] and rows["Dan"]["kept"][0]["in_backup"]
+    assert out["export_keep_days"] == ax.KEEP_DAYS and out["kept_days"] == ai.KEEP_DAYS
+
+
+@pytest.fixture
+def agents_app(monkeypatch):
+    role = {"role": "admin"}
+    monkeypatch.setattr("gateway.dashboard_api._user", lambda request: {"role": role["role"], "username": "x", "id": "1"})
+    a = web.Application()
+    b.register(a)
+    a["role"] = role
+    a["backups_agents_factory"] = lambda me, may_people, import_on: {"agents": [], "may_people": may_people}
+    return a
+
+
+def test_the_agents_list_is_for_whoever_manages_logos(agents_app):
+    async def run():
+        out = []
+        async with TestClient(TestServer(agents_app)) as c:
+            for role in ("user", "admin"):
+                agents_app["role"]["role"] = role
+                r = await c.get("/api/v2/backups/agents")
+                out.append((r.status, await r.json()))
+        return out
+    (code, body), (code2, body2) = asyncio.run(run())
+    assert code == 403 and body["error"] == "forbidden"
+    assert code2 == 200 and body2 == {"agents": [], "may_people": True}

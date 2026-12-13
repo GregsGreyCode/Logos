@@ -1163,6 +1163,29 @@ def _backups(state='ok'):
                                              {'name': 'Proxmox · pve2', 'ran': _NOW - 9 * 86400, 'ok': False, 'detail': 'late'}]
     return d
 BACKUPS = _backups()
+# Settings › Backups › Agents (13 Dec, stage 3): gateway/backups.py agents_overview, made up. GET /api/v2/backups/agents?set=
+# none (each agent in the backup, nothing else), copies (Dan removed, in the backup; a copy of Béla's from before an import,
+# made since), exports (Ann has a file made yesterday), all (copies and exports) picks what the page sees next.
+_ALL_PARTS = ['brain', 'memories', 'files', 'conversations']
+def _bk_row(u, name, **kw):
+    r = {'username': u, 'display_name': name, 'agent': u, 'removed': False, 'parts': _ALL_PARTS, 'exports': {'count': 0}, 'kept': [],
+         'open': True, 'self': u == 'gary', 'put_back': None, 'in_backup_kept': 0}
+    r.update(kw); return r
+def _backups_agents(state='all'):
+    rows = {'ann': _bk_row('ann', 'Ann', parts=['brain', 'memories', 'conversations']), 'bela': _bk_row('bela', 'Béla'), 'gary': _bk_row('gary', 'Gary')}
+    if state in ('exports', 'all'):
+        rows['ann']['exports'] = {'count': 1, 'newest': _NOW - 86400, 'oldest': _NOW - 86400, 'expires': _NOW + 6 * 86400}
+    if state in ('copies', 'all'):
+        rows['bela'].update(kept=[{'why': 'import', 'made': _NOW - 3600, 'kept_until': _NOW + 30 * 86400 - 3600, 'bytes': 52428800, 'in_backup': False}], put_back='copies')
+        rows['dan'] = _bk_row('dan', 'Dan', parts=[], removed=True, put_back='people', in_backup_kept=1,
+                              kept=[{'why': 'removed', 'made': _NOW - 2 * 86400, 'kept_until': _NOW + 28 * 86400, 'in_backup': True}])
+    out = [rows[k] for k in ('ann', 'bela', 'gary')] + ([rows['dan']] if 'dan' in rows else [])
+    out.append({'username': None, 'display_name': 'household', 'agent': 'household', 'removed': False, 'parts': _ALL_PARTS, 'exports': {'count': 0},
+                'kept': [], 'open': False, 'self': False, 'put_back': None, 'in_backup_kept': 0})
+    return {'finished': _NOW - 3 * 3600, 'agents': out, 'export_keep_days': 7, 'kept_days': 30}
+BACKUPS_AGENTS = _backups_agents()
+# Kept copies of an agent (agent_import_api.py), for the sheet the Agents rows open: Béla's one.
+IMPORT_COPIES = {'bela': [{'id': 'cccccccccccccccc', 'made': _NOW - 3600, 'delete_after': _NOW + 30 * 86400 - 3600, 'bytes': 52428800, 'why': 'import'}]}
 BACKUPS_NEXT = ['done']        # how a Back up now ends: ?set=failnext makes the next one fail
 # Settings › Home connectors (7 Dec): as gateway/home_connectors.py view() answers, with made-up titles and spaces.
 def _connectors():
@@ -1895,7 +1918,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/__exports': return self.send(200, json.dumps({'posted': EXPORTS['posted'], 'deleted': EXPORTS['deleted']}).encode(), 'application/json')
         if re.fullmatch(r'/api/v2/people/[a-z-]+/imports', p):      # 10 Dec (agent_import_api.py): whoever has an agent to export can bring a file in
             who = p.split('/')[4]; can = who in EXPORTS and who not in ('posted', 'deleted')
-            return self.send(200, json.dumps({'username': who, 'can': can, 'why_not': None if can else 'They have no agent of their own here.', 'keep_days': 30, 'max_bytes': 10 ** 11, 'upload': None, 'job': None, 'copies': []}).encode(), 'application/json')
+            return self.send(200, json.dumps({'username': who, 'can': can, 'why_not': None if can else 'They have no agent of their own here.', 'keep_days': 30, 'max_bytes': 10 ** 11, 'upload': None, 'job': None, 'copies': IMPORT_COPIES.get(who, [])}).encode(), 'application/json')
         if re.fullmatch(r'/api/v2/people/[a-z-]+/exports(/.*)?', p):
             code, out = exports_api('GET', p, {}) or (404, {'error': 'not_found'})
             if isinstance(out, bytes):
@@ -1953,6 +1976,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 CONNECTORS.update(jellyseerr={'set_up': False, 'problem': '', 'per_day': 10, 'recent': []}, agents=[],
                                   docmost={'set_up': False, 'problem': 'DOCMOST_EMAIL and DOCMOST_PASSWORD are needed', 'offered': []})
             return self.send(200, json.dumps(CONNECTORS).encode(), 'application/json')
+        if p == '/api/v2/backups/agents':
+            m = re.search(r'[?&]set=(\w+)', self.path)
+            if m: BACKUPS_AGENTS.clear(); BACKUPS_AGENTS.update(_backups_agents(m.group(1)))
+            return self.send(200, json.dumps(BACKUPS_AGENTS).encode(), 'application/json')
         if p == '/api/v2/backups':
             m = re.search(r'[?&]set=(\w+)', self.path)
             if m:

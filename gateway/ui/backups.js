@@ -5,9 +5,12 @@
 // set up; and that restoring is done on the server (docs/backups.md). A widget's or Health's Backups row opens it.
 // Back up now (stage 2) starts the same run as the timer, at most once every ten minutes, and the page asks again until
 // it ends. Alerts: the Backups widget's own line of Settings › Notifications (Alert, Quiet or Off), the one alert.
-import { h, api, getJSON, clockTime, loading, emptyState } from './util.js';
+// Agents (stage 3, GET /api/v2/backups/agents): a row per person's agent, opening a small sheet with what of it last
+// night's backup has, their finished exports (the export sheet) and the copies kept of it (whose Put back is on their
+// page, or in the sheet of kept copies): only the screens that exist, and only as far as whoever looks may use them.
+import { h, api, getJSON, clockTime, loading, emptyState, sheet } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { group, setRow, actionRow, blocks, slot } from './setting.js';
+import { group, setRow, actionRow, openRow, valueButton, blocks, slot } from './setting.js';
 import { holdPlace } from './models.js';
 import { levelControl } from './settings.js';
 
@@ -89,6 +92,70 @@ function machines(d) {
       cls: 'backups-machine', attrs: { 'data-ok': String(!!m.ok) }, control: mark(m.ok ? 'ok' : 'failed') })));
 }
 
+// ── Agents ──
+const WHY = { removed: 'Removed', import: 'Before an import', 'put back': 'Before a copy was put back' };
+const day = (t) => new Date(t * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' });
+const ago = (t, now = Date.now() / 1000) => { const d = Math.floor((now - t) / 86400); return d < 1 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export function partsWords(r) {
+  const parts = r.parts || [];          // brain, memories, files, conversations: the words as they are
+  if (!parts.length) return '';
+  return cap(parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]);
+}
+
+// The person's line: in the backup or not, then exports and kept copies when there are any.
+export function agentLine(r) {
+  const bits = [r.removed ? 'Removed' : (r.parts || []).length ? 'In the backup' : 'Not in the backup yet'];
+  if ((r.exports || {}).count) bits.push(plural(r.exports.count, 'export'));
+  const kept = (r.kept || []).filter((k) => k.why !== 'removed');
+  if (r.removed && (r.kept || [])[0]) bits.push(`kept until ${day(r.kept[0].kept_until)}`);
+  if (kept.length) bits.push(plural(kept.length, 'kept copy', 'kept copies'));
+  return bits.join(' · ');
+}
+
+function agentSheet(r) {
+  const whose = r.self ? 'Your agent' : `${r.display_name}’s agent`;
+  let close = null;
+  const go = (fn) => () => { if (close) close(); fn(); };
+  const rows = [setRow({ title: 'Last backup', short: partsWords(r) || 'Not in it', cls: 'bk-agent-parts' })];
+  const ex = r.exports || {};
+  if (ex.count || (r.open && !r.removed)) {
+    const short = ex.count ? `Newest made ${ago(ex.newest)} · the first goes ${day(ex.expires)}` : 'None now';
+    rows.push(setRow({ title: 'Exports', short, cls: 'bk-agent-exports',
+      more: ['Not in the nightly backup: each lasts a week and holds mail sign-ins.'],
+      control: r.open ? valueButton({ value: String(ex.count || 0), label: 'Exports', cls: 'bk-exports-open', onOpen: go(async () => {
+        const { exportSheet } = await import('./agent-export.js');
+        exportSheet({ username: r.username, name: r.display_name, self: !!r.self });
+      }) }) : null }));
+  }
+  for (const k of r.kept || []) {
+    const where = k.in_backup ? 'in the backup' : 'not in the backup yet';
+    let control = null;
+    if (k.why === 'removed' && r.put_back === 'people') {
+      control = valueButton({ value: 'Restore', label: 'Restore', cls: 'bk-kept-open', onOpen: go(() => { location.hash = `#/people/${encodeURIComponent(r.username)}`; }) });
+    } else if (k.why !== 'removed' && r.put_back === 'copies') {
+      control = valueButton({ value: 'Put back', label: 'Put back', cls: 'bk-kept-open', onOpen: go(async () => {
+        const { copiesSheet } = await import('./agent-import.js');
+        copiesSheet({ username: r.username, title: r.self ? 'Kept copies of your agent' : `Kept copies of ${r.display_name}’s agent` });
+      }) });
+    }
+    rows.push(setRow({ title: WHY[k.why] || 'Kept copy', short: `Kept until ${day(k.kept_until)} · ${where}`,
+      cls: 'bk-agent-kept', attrs: { 'data-in-backup': String(!!k.in_backup) }, control }));
+  }
+  close = sheet({ title: whose, body: h('div', { class: 'bk-agent-sheet stack' }, group('', { label: whose }, ...rows)) });
+}
+
+function agentsGroup(d) {
+  const list = d.agents || [];
+  if (!list.length) return null;
+  return group('Agents', { label: 'Agents', cls: 'backups-agents-list' },
+    ...list.map((r) => (r.username
+      ? openRow({ title: r.display_name, short: agentLine(r), cls: 'bk-agent', attrs: { 'data-user': r.username }, onOpen: () => agentSheet(r) })
+      : setRow({ title: r.display_name, short: (r.parts || []).length ? 'In the backup' : 'Not in the backup yet', cls: 'bk-agent bk-agent-shared', attrs: { 'data-agent': r.agent } }))));
+}
+
 function restore() {
   return group('Restoring', { label: 'Restoring', cls: 'backups-restore' },
     setRow({ title: 'Restoring', short: 'Restoring is done on the server.', cls: 'backups-restore-row',
@@ -123,8 +190,18 @@ export function backupsPage(body) {
     onClick: () => run() });
   runBtn.hidden = true;
   const alerts = alertsGroup();
+  const agents = slot();
   body.replaceChildren(blocks({ cls: 'backups-page' }, ...page.nodes,
-    group('', { label: 'Back up now', cls: 'backups-foot', after: msg }, runBtn), ...extra.nodes, ...alerts.nodes));
+    group('', { label: 'Back up now', cls: 'backups-foot', after: msg }, runBtn), ...agents.nodes, ...extra.nodes, ...alerts.nodes));
+  let agentsSeen = null;
+  function loadAgents() {
+    getJSON(`${PATH}/agents`).then((d) => {
+      const key = JSON.stringify(d);
+      if (!alive || key === agentsSeen) return;
+      agentsSeen = key;
+      holdPlace(body, () => agents.fill(agentsGroup(d)));
+    }).catch(() => {});
+  }
 
   function draw(d) {
     if (!alive) return;
@@ -135,6 +212,7 @@ export function backupsPage(body) {
     runBtn.querySelector('.st-short').textContent = running ? 'Running: a few minutes.'
       : d.wait_s > 0 ? `Started a moment ago: again in ${Math.max(1, Math.round(d.wait_s / 60))} min.` : 'Runs the nightly backup now.';
     runBtn.dataset.state = running ? 'running' : d.wait_s > 0 ? 'waiting' : 'ready';
+    if (!running) loadAgents();           // again once a run has ended: what it took
     const asked = d.asked || null;
     if (asked && asked.result === 'done') msg.textContent = `Done: backed up ${at(d.last_ok)}.`;
     else if (asked && asked.result === 'failed') msg.textContent = 'The backup failed. The server’s log says why.';

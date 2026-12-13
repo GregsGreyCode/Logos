@@ -22,7 +22,21 @@ Logos data is protected in two ways. The first is up to the machine's host; this
 - `lists.tar.gz`: each person's personal lists (the `logos-lists` volume, [house.md](house.md#personal-lists)). Restore into that volume, owned by uid 1000.
 - `people-agents.tar.gz`: the definitions of agents added from People › Add a person, kept outside the repo ([people.md](people.md)).
 - `repo-agents.tar.gz`: the agent definitions in `agents/` that are kept on this machine only: every `*.local.yaml`, and a household's own agents that are not in the repo.
-- `manifest.json`: when it ran, plus each file's size and sha256.
+- `kept-removed-<name>.tar`: the copy Logos keeps for 30 days of someone removed from People: their agent's two volumes,
+  its definition and their calendar login ([people.md](people.md#removing-someone)), so a restore stays possible after
+  losing the machine. In the folder as Logos keeps it (`graveyard/<name>/`).
+- `kept-import-<name>-<id>.tar`: a copy of someone's agent as it was before an import or a put back, kept 30 days
+  ([agent-export.md](agent-export.md#the-copies-kept)): the only way back from an import that went wrong. As Logos
+  keeps it (`import-copies/<name>/<id>/`).
+- `manifest.json`: when it ran, each file's size and sha256, and under `kept` each kept copy: `file`, `person`, `agent`,
+  `why` (`removed`, `import` or `put back`), `made`, `kept_until`, `in_backup`, `bytes`.
+
+Each kept copy is checked before it goes in, against what was recorded when it was made (a removed person's: each
+file's sha256; an import copy's: each file's size and its tars read through). One that fails is left out, with
+`in_backup: false` and the reason in `problem` (and on the service's log), and the backup still succeeds. One deleted
+while the backup runs (Put back, Delete, its 30 days) is simply not in it. Finished agent exports are **not** in the
+backup: they last a week, and each holds the person's mail sign-ins
+([agent-export.md](agent-export.md#where-the-file-is-and-for-how-long)).
 
 It also writes `logos_backup_export.prom` next to `latest`, for the node_exporter textfile collector. The alert fires on `logos_backup_export_last_success_timestamp_seconds`.
 
@@ -51,6 +65,15 @@ the state mark stays as the rule says; there is no alert for it.
 Whoever manages Logos (the `health` capability) sees the nightly export at a glance in Settings › Backups: whether it is
 fine, late or failing, the last backup and the next run, its size and file count, which agents are in it, and the folder
 and where it is (a warning when it is on the same disk as Logos: [Where the backup goes](#where-the-backup-goes)).
+
+**Agents** lists each person's agent (and, without a sheet, each other agent in the backup, such as a household's):
+"In the backup", or "Removed · kept until …", then how many exports and kept copies. A row opens a small sheet: what of
+the agent the last backup has (brain, memories, files, conversations), its exports (the export sheet, as People and
+Your account open it; behind ⓘ, why they are not in the backup) and each kept copy (why, kept until, in the backup or
+not yet), with Restore (the person's page in People) or Put back (the sheet of kept copies). It is read from
+`GET /api/v2/backups/agents` (`health`, 403 otherwise; `gateway/backups.py` `agents_overview`): the export sheet and
+Put back are offered only to whoever may use them there (the person themselves, or the `people` capability; Put back
+only while bringing agents in is switched on), and those screens check again.
 With the Servers widget set up, Proxmox's backup runs are listed under Machine backups. Restoring stays on the server
 (below). The page, the Backups widget on Home and the Backups row of Settings › Health all use one rule
 (`gateway/backups.py`):
@@ -86,6 +109,24 @@ docker run --rm -v logos-matrix:/m -v "$PWD":/in alpine:3 tar -xzf /in/matrix.ta
 ```
 
 Remove any `state.db-wal` and `state.db-shm` next to a restored `state.db` before starting the agent.
+
+### A kept copy
+
+Each `kept-*.tar` unpacks where Logos keeps it, under the people folder (`~/.logos/people`, or `LOGOS_PEOPLE_DIR`),
+with its owner-only modes:
+
+```
+tar -xf kept-removed-alex.tar -C ~/.logos/people                  # graveyard/alex/
+tar -xf kept-import-alex-0123456789abcdef.tar -C ~/.logos/people   # import-copies/alex/0123456789abcdef/
+```
+
+Then put it back from the app: someone removed with **Restore** on their page in People (their account must still be
+there, suspended: restore `auth.db` from the same backup first if the machine was lost); a copy from before an import
+with **Put back** in the sheet of kept copies (Settings › Your account › Kept copies, or Settings › Backups › Agents).
+Both are deleted after `kept_until` (the hourly clean-up): past it, raise `delete_after` in its `meta.json` first,
+or put it back by hand: a removed person's `home.tar.gz` and `brain.tar.gz` into `logos-home-<name>` and
+`logos-brain-<name>`, `definition.yaml` as `~/.logos/people/agents/<name>.yaml`; an import copy as in
+[agent-export.md](agent-export.md#putting-the-agent-back-by-hand).
 
 ### Tested on 20 Nov 2026
 

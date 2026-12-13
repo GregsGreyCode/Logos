@@ -23,6 +23,12 @@ set up there.
 **Back up now** (stage 2): starts the same service the timer does (``systemctl --user start --no-block``), for whoever
 manages Logos, at most once every ``MIN_GAP_S`` and never while one runs; the page asks again until it ends.
 
+**Agents** (stage 3, :func:`agents_overview`, ``GET /api/v2/backups/agents``): one row per person's agent: what of it the
+last backup has (from the manifest's file names), their finished exports (gateway/agent_export.py: a week, never in the
+backup: they carry mail sign-ins) and the 30-day copies kept of it (someone removed, gateway/people.py; before an import
+or a put back, gateway/agent_import.py), each with whether the backup has it (the manifest's ``kept``). Read only: the
+rows open the existing screens, as far as whoever asks may use them there.
+
 Restoring is done on the server (docs/backups.md, "Restoring"); the page only says so.
 """
 from __future__ import annotations
@@ -256,9 +262,11 @@ def read_manifest(base: Path) -> Optional[Dict[str, Any]]:
         finished = calendar.timegm(time.strptime(str(m.get("finished") or ""), "%Y-%m-%dT%H:%M:%SZ"))
     except ValueError:
         pass
+    kept = [k for k in (m.get("kept") or []) if isinstance(k, dict) and isinstance(k.get("person"), str)]
     return {"finished": finished, "agents": sorted(str(a) for a in (m.get("agents") or []) if isinstance(a, str)),
             "files": len(files) + 1,                         # and manifest.json itself
-            "bytes": sum(int(f.get("bytes") or 0) for f in files.values() if isinstance(f, dict))}
+            "bytes": sum(int(f.get("bytes") or 0) for f in files.values() if isinstance(f, dict)),
+            "names": sorted(str(n) for n in files), "kept": kept}
 
 
 def _run(argv: List[str]) -> str:
@@ -343,6 +351,136 @@ def with_asked(s: Dict[str, Any], asked: Optional[float], now: float) -> Dict[st
     return out
 
 
+# ── Agents (stage 3): each person's agent and what of it the backup has ─────────────────────
+
+#: The files of an agent in the export (scripts/logos-backup-export), as the page names them.
+PARTS = (("brain", "brain-{}.bundle"), ("memories", "agent-{}.tar.gz"), ("files", "vault-{}.tar"),
+         ("conversations", "state-{}.db.gz"))
+
+
+def parts_of(agent: str, names: Any) -> List[str]:
+    names = set(names or ())
+    return [part for part, f in PARTS if f.format(agent) in names]
+
+
+def _kept_in(manifest_kept: List[Mapping[str, Any]], person: str, why: str, made: Any, copy_id: Any) -> bool:
+    for k in manifest_kept:
+        if k.get("person") != person or not k.get("in_backup"):
+            continue
+        if why == "removed" and k.get("why") == "removed" and k.get("made") == made:
+            return True
+        if why != "removed" and copy_id and k.get("id") == copy_id:
+            return True
+    return False
+
+
+def agents_overview(manifest: Optional[Mapping[str, Any]], people: List[Mapping[str, Any]], removed: List[Mapping[str, Any]],
+                    exports: Mapping[str, List[Mapping[str, Any]]], copies: Mapping[str, List[Mapping[str, Any]]],
+                    me: Mapping[str, Any], may_people: bool, import_on: bool, now: float) -> Dict[str, Any]:
+    """One row per person's agent: what of it last night's backup has, their finished exports, and the copies kept of it
+    (why, until when, whether the backup has them). ``people``: [{username, display_name, agent}] with an agent of their
+    own; ``removed``: the graveyard's records; ``exports`` and ``copies``: by username. Then a row for each other agent
+    the backup has (a household's). ``open``: whoever asks may open their export sheet and kept copies (whoever manages
+    people, or it is their own); ``put_back``: where Put back is for them (``people``: their page; ``copies``: the sheet
+    of kept copies), when they may."""
+    manifest = manifest or {}
+    names, mkept = manifest.get("names") or [], manifest.get("kept") or []
+    in_backup = set(manifest.get("agents") or [])
+    rows: Dict[str, Dict[str, Any]] = {}
+
+    def row(username: str, display: str, agent: Optional[str]) -> Dict[str, Any]:
+        r = rows.get(username)
+        if r is None:
+            r = rows[username] = {"username": username, "display_name": display or username, "agent": agent,
+                                  "removed": False, "parts": [], "exports": {"count": 0}, "kept": [],
+                                  "open": bool(may_people or username == me.get("username")),
+                                  "self": username == me.get("username")}
+        if agent and not r["agent"]:
+            r["agent"] = agent
+        return r
+
+    for p in people:
+        row(str(p["username"]), str(p.get("display_name") or ""), p.get("agent"))
+    for g in removed:
+        r = row(str(g["username"]), str(g.get("display_name") or ""), g.get("agent"))
+        r["removed"] = True
+        r["kept"].append({"why": "removed", "made": g.get("removed_at"), "kept_until": g.get("delete_after"),
+                          "in_backup": _kept_in(mkept, r["username"], "removed", g.get("removed_at"), None)})
+    for username, list_ in copies.items():
+        r = row(username, "", None)
+        for c in list_:
+            r["kept"].append({"why": c.get("why") or "import", "made": c.get("made"), "kept_until": c.get("delete_after"),
+                              "bytes": c.get("bytes"), "in_backup": _kept_in(mkept, username, "import", c.get("made"), c.get("id"))})
+    for username, list_ in exports.items():
+        if not list_:
+            continue
+        r = row(username, "", None)
+        made = [float(e.get("created") or 0) for e in list_]
+        r["exports"] = {"count": len(list_), "newest": max(made), "oldest": min(made),
+                        "expires": min(float(e.get("expires") or 0) for e in list_)}
+    for r in rows.values():
+        agent = r["agent"]
+        r["parts"] = parts_of(agent, names) if agent and agent in in_backup else []
+        r["kept"].sort(key=lambda k: -(k.get("made") or 0))
+        r["in_backup_kept"] = sum(1 for k in mkept if k.get("person") == r["username"] and k.get("in_backup"))
+        if r["removed"] and may_people:
+            r["put_back"] = "people"
+        elif any(k["why"] != "removed" for k in r["kept"]) and r["open"] and import_on:
+            r["put_back"] = "copies"
+        else:
+            r["put_back"] = None
+    out = sorted(rows.values(), key=lambda r: (r["removed"], r["display_name"].lower()))
+    mine = {r["agent"] for r in out if r["agent"]}
+    for agent in sorted(in_backup - mine):
+        out.append({"username": None, "display_name": agent, "agent": agent, "removed": False,
+                    "parts": parts_of(agent, names), "exports": {"count": 0}, "kept": [], "open": False, "self": False,
+                    "put_back": None, "in_backup_kept": 0})
+    return {"finished": manifest.get("finished"), "agents": out}
+
+
+def gather_agents(env: Mapping[str, str], rt: Any, db: Any, me: Mapping[str, Any], may_people: bool,
+                  import_on: bool, now: Optional[float] = None) -> Dict[str, Any]:
+    """The inputs of :func:`agents_overview`, read from where Logos keeps them (blocking: from a thread)."""
+    from gateway import agent_export as ax
+    from gateway import agent_import as ai
+    from gateway.people import Graveyard
+    now = time.time() if now is None else now
+    people: List[Dict[str, Any]] = []
+    if rt is not None:
+        ex = ax.Exporter(rt, db)
+        try:
+            users = db.list_users(limit=10000)[0]
+        except Exception as e:
+            logger.info("backups: the people could not be listed (%s)", type(e).__name__)
+            users = []
+        for u in users:
+            if u.get("status") != "active" or not ax.NAME_RE.match(u.get("username") or ""):
+                continue
+            agent = ex.agent_of(u["username"])
+            if agent:
+                people.append({"username": u["username"], "display_name": u.get("display_name") or u["username"], "agent": agent})
+    names = {p["username"]: p["display_name"] for p in people}
+    removed = Graveyard(env).list()
+
+    def folders(root: Path) -> List[str]:
+        try:
+            return sorted(p.name for p in root.iterdir() if p.is_dir() and ax.NAME_RE.match(p.name))
+        except OSError:
+            return []
+    exports = {u: ax.exports(env, u) for u in folders(ax.folder(env))}
+    copies = {u: ai.copies(env, u) for u in folders(ai.copies_folder(env))}
+    for u in list(exports) + list(copies):
+        if u not in names and rt is not None:
+            got = db.get_user_by_username(u) or {}
+            names[u] = got.get("display_name") or u
+    out = agents_overview(read_manifest(folder(env)), people, removed, exports, copies, me, may_people, import_on, now)
+    for r in out["agents"]:
+        if r["username"] and r["display_name"] == r["username"] and names.get(r["username"]):
+            r["display_name"] = names[r["username"]]
+    out["export_keep_days"], out["kept_days"] = ax.KEEP_DAYS, ai.KEEP_DAYS
+    return out
+
+
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────
 
 async def machine_backups(app: Any) -> List[Dict[str, Any]]:
@@ -373,6 +511,25 @@ ASKED = "backups_asked"             # app key: when Back up now last started a r
 
 
 @rbac.require_admin("health")
+async def handle_agents(request: Any) -> Any:
+    """GET /api/v2/backups/agents — each person's agent: what of it the backup has, their exports, the copies kept.
+    Read only. Who may open the export sheet or Put back is not widened: ``open`` and ``put_back`` say what the asker
+    may do there (gateway/agent_export_api.py's rule), and those screens check again."""
+    from aiohttp import web
+    from gateway import people_api
+    import gateway.auth.db as auth_db
+    me = people_api._me(request)
+    may_people = rbac.is_admin(me, "people")
+    import_on = os.environ.get("LOGOS_AGENT_IMPORT") == "1"
+    if request.app.get("backups_agents_factory"):            # tests
+        return web.json_response(request.app["backups_agents_factory"](me, may_people, import_on))
+    rt = people_api._runtime(request.app)
+    env = rt.env if rt is not None else os.environ
+    out = await asyncio.to_thread(gather_agents, env, rt, auth_db, me, may_people, import_on)
+    return web.json_response(out)
+
+
+@rbac.require_admin("health")
 async def handle_run(request: Any) -> Any:
     """POST /api/v2/backups/run — Back up now: 202 started; 409 while one runs; 429 within ten minutes of the last."""
     from aiohttp import web
@@ -395,4 +552,5 @@ async def handle_run(request: Any) -> Any:
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/backups", handle_get)
+    app.router.add_get("/api/v2/backups/agents", handle_agents)
     app.router.add_post("/api/v2/backups/run", require_csrf(handle_run))

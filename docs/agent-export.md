@@ -199,7 +199,8 @@ A file that was sent and not brought in is deleted after a day; one that was bro
   `<people dir>/import-copies/<username>/<id>/` (`brain.tar.gz`, `home.tar`, with their lists file and the choices of
   the agent's settings page; `meta.json` says when, by whom, and what file), then read back. 0600 in 0700 folders,
   like a removed person's copy, and with this install's secrets in it like that one, so only this Logos can use it.
-  **Kept 30 days**, then deleted (checked each hour). If the copy cannot be made, nothing is brought in.
+  **Kept 30 days**, then deleted (checked each hour), and in the nightly backup meanwhile
+  ([backups.md](backups.md#a-kept-copy)). If the copy cannot be made, nothing is brought in.
 - **If a part fails, everything goes back.** The volumes are emptied and unpacked from the copy, what was added to
   their calendars, lists, mailboxes, voice profile and the agent's name is taken out again, the agent is started,
   and the answer says that nothing was brought in. Only if that putting back fails too is the copy kept, and named

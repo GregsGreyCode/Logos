@@ -23,7 +23,13 @@ offsite, so losing the site costs at most a day of them:
                              outside the repo because they name people (docs/people.md)
   repo-agents.tar.gz         the agent definitions in agents/ kept on this machine only (*.local.yaml, a
                              household's own agents that are not in the repo)
-  manifest.json              when it ran, and the size and sha256 of every file
+  kept-removed-<name>.tar    the 30-day copy kept of someone removed (their agent's two volumes, definition and
+                             calendar login: gateway/people.py, the graveyard), as it is kept
+  kept-import-<name>-<id>.tar  a 30-day copy of someone's agent as it was before an import or a put back
+                             (gateway/agent_import.py). Each is checked against what was recorded when it was made
+                             before it goes in, and listed under "kept" in the manifest (whose, why, kept until).
+                             Finished agent exports are left out: they last a week and carry mail sign-ins.
+  manifest.json              when it ran, the size and sha256 of every file, and the kept copies
 
 Everything else stays covered by the nightly VM backup only.
 
@@ -33,13 +39,16 @@ Usage:  scripts/logos-backup-export [--dir DIR]
   node_exporter textfile collector (last success time and size). Exit status 0 = success.
 
 Restore a bundle:  git clone calendar.bundle collections
+Put a kept copy back where Logos keeps it:  tar -xf kept-removed-alex.tar -C ~/.logos/people   (docs/backups.md)
 """
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -48,7 +57,10 @@ SQLITE_HELPER = "python:3.12-alpine"  # has Python's sqlite3, for consistent cop
 MATRIX = "logos-matrix"
 AUTH_DB = Path.home() / ".logos" / "auth.db"
 REPO = Path(__file__).resolve().parent.parent
-PEOPLE_AGENTS = Path(os.environ.get("LOGOS_PEOPLE_DIR") or Path.home() / ".logos" / "people") / "agents"
+PEOPLE = Path(os.environ.get("LOGOS_PEOPLE_DIR") or Path.home() / ".logos" / "people")
+PEOPLE_AGENTS = PEOPLE / "agents"
+NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")      # gateway/people.py NAME_RE
+COPY_ID_RE = re.compile(r"^[0-9a-f]{16}$")         # gateway/agent_export.py ID_RE
 
 # Copies a live SQLite database with SQLite's own backup API (safe while hermes writes to it),
 # then gzips it. argv: source destination.
@@ -117,6 +129,99 @@ def sha256_file(f: Path) -> str:
     return h.hexdigest()
 
 
+# ── the kept copies (13 Dec) ─────────────────────────────────────────────────────────────────
+# What Logos keeps for 30 days so an agent can be had back: someone removed (<people>/graveyard/<name>/, gateway/people.py)
+# and an agent as it was before an import or a put back (<people>/import-copies/<name>/<id>/, gateway/agent_import.py).
+# Each goes in whole, as one tar whose paths start at the people folder, so `tar -xf <file> -C ~/.logos/people` puts it
+# back where Logos finds it. Each is checked first against what was recorded when it was made (the graveyard's sha256 of
+# each file; an import copy's sizes and its tars read through); one that fails is left out and said, never the backup's
+# failure. The gateway may delete one while this runs (Put back, Delete, its 30 days): then it is simply not in.
+
+class Unfit(Exception):
+    pass
+
+
+def _check_removed(d: Path, meta: dict) -> None:
+    for name, rec in (meta.get("files") or {}).items():
+        f = d / name
+        if not f.is_file():
+            raise Unfit(f"{name} is missing")
+        if rec.get("sha256") and sha256_file(f) != rec["sha256"]:
+            raise Unfit(f"{name} does not match its checksum")
+
+
+def _check_import(d: Path, meta: dict) -> None:
+    for name, rec in (meta.get("files") or {}).items():
+        f = d / name
+        if not f.is_file():
+            raise Unfit(f"{name} is missing")
+        if rec.get("bytes") is not None and f.stat().st_size != rec["bytes"]:
+            raise Unfit(f"{name} is not the size it was")
+        try:
+            with tarfile.open(f, mode="r|*") as t:
+                count = sum(1 for _ in t)
+        except (tarfile.TarError, OSError, EOFError):
+            raise Unfit(f"{name} does not read back")
+        if rec.get("entries") is not None and count != rec["entries"]:
+            raise Unfit(f"{name} does not hold what it did")
+
+
+def kept_copies(people: Path) -> list:
+    """[(entry for the manifest, its folder, its path in the tar)], oldest first; what is not a whole copy is skipped."""
+    out = []
+    grave = people / "graveyard"
+    for d in sorted(grave.iterdir()) if grave.is_dir() else []:
+        meta = _json(d / "meta.json") if d.is_dir() and NAME_RE.match(d.name) else None
+        if not meta:
+            continue
+        out.append(({"file": f"kept-removed-{d.name}.tar", "person": d.name, "agent": meta.get("agent"),
+                     "why": "removed", "made": meta.get("removed_at"), "kept_until": meta.get("delete_after"),
+                     "check": _check_removed, "meta": meta}, d, f"graveyard/{d.name}"))
+    copies = people / "import-copies"
+    for p in sorted(copies.iterdir()) if copies.is_dir() else []:
+        if not (p.is_dir() and NAME_RE.match(p.name)):
+            continue
+        for d in sorted(p.iterdir()):
+            meta = _json(d / "meta.json") if d.is_dir() and COPY_ID_RE.match(d.name) else None
+            if not meta or not meta.get("complete"):
+                continue
+            out.append(({"file": f"kept-import-{p.name}-{d.name}.tar", "person": p.name, "agent": meta.get("agent"),
+                         "id": d.name, "why": meta.get("why") or "import", "made": meta.get("made"),
+                         "kept_until": meta.get("delete_after"), "check": _check_import, "meta": meta},
+                        d, f"import-copies/{p.name}/{d.name}"))
+    return sorted(out, key=lambda x: x[0].get("made") or 0)
+
+
+def _json(path: Path):
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def export_kept(out: Path, people: Path = None) -> list:
+    """Each kept copy as out/<file>, checked first: the manifest's "kept" entries (in_backup false, and why, when not)."""
+    entries = []
+    for entry, d, arc in kept_copies(people or PEOPLE):
+        check, meta = entry.pop("check"), entry.pop("meta")
+        dest = out / entry["file"]
+        try:
+            check(d, meta)
+            with tarfile.open(dest, "w") as t:          # plain: what is in it is compressed already, or photos
+                t.add(d, arcname=arc)
+            entry.update(in_backup=True, bytes=dest.stat().st_size)
+        except (Unfit, OSError, tarfile.TarError) as e:
+            dest.unlink(missing_ok=True)
+            if not d.exists():
+                continue                                # put back or deleted meanwhile: nothing to keep
+            why = str(e) if isinstance(e, Unfit) else f"it could not be read ({type(e).__name__})"
+            entry.update(in_backup=False, problem=why)
+            print(f"backup export: kept copy {entry['file']} left out: {why}", file=sys.stderr)
+        entries.append(entry)
+    return entries
+
+
 def export(out: Path) -> dict:
     names, agents = volumes()
     mounts, script = [], ["set -e", "cd /out", "G='git -c safe.directory=*'"]
@@ -163,6 +268,7 @@ def export(out: Path) -> dict:
         with tarfile.open(out / "repo-agents.tar.gz", "w:gz") as t:
             for f in local:
                 t.add(f, arcname=f"agents/{f.name}")
+    kept = export_kept(out)
     # E7 (docs/secrets.md): the Matrix database holds every account's sessions and auth.db the
     # dashboard's: owner-only, like everything else here.
     for f in out.iterdir():
@@ -172,7 +278,7 @@ def export(out: Path) -> dict:
         files[f.name] = {"bytes": f.stat().st_size, "sha256": sha256_file(f)}
     if not files:
         raise RuntimeError("nothing was exported")
-    return {"finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "agents": agents, "files": files}
+    return {"finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "agents": agents, "files": files, "kept": kept}
 
 
 def main(argv):
@@ -212,8 +318,10 @@ def main(argv):
         "# TYPE logos_backup_export_bytes gauge\n"
         f"logos_backup_export_bytes {size}\n")
     prom.with_suffix(".tmp").rename(prom)
+    kept = [k for k in manifest.get("kept", []) if k.get("in_backup")]
     print(f"backup export: {len(manifest['files'])} files, {size / 1e6:.1f} MB in {base / 'latest'} "
-          f"(agents: {', '.join(manifest['agents'])})")
+          f"(agents: {', '.join(manifest['agents'])}; kept copies: {len(kept)}, "
+          f"{sum(k['bytes'] for k in kept) / 1e6:.1f} MB)")
     return 0
 
 

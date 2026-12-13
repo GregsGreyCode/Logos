@@ -98,3 +98,77 @@ def test_testing_ground_cap_stops_a_silent_suite_and_its_children(tmp_path, monk
     while not gone() and time.time() < deadline:
         time.sleep(0.05)
     assert gone()
+
+
+def _kept_people(tmp_path):
+    """A removed person's graveyard and a copy from before an import, as gateway/people.py and agent_import.py make them."""
+    import io
+    import json
+    import tarfile
+    people = tmp_path / "people"
+
+    def tgz(name):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            data = f"in {name}".encode()
+            info = tarfile.TarInfo("./note.md")
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+        return buf.getvalue()
+    g = people / "graveyard" / "dan"
+    g.mkdir(parents=True)
+    files = {}
+    for f in ("home.tar.gz", "brain.tar.gz"):
+        (g / f).write_bytes(tgz(f))
+        files[f] = {"bytes": (g / f).stat().st_size, "sha256": hashlib.sha256((g / f).read_bytes()).hexdigest()}
+    (g / "meta.json").write_text(json.dumps({"username": "dan", "agent": "dan", "removed_at": 100, "delete_after": 200, "files": files}))
+    c = people / "import-copies" / "bo" / ("c" * 16)
+    c.mkdir(parents=True)
+    (c / "brain.tar.gz").write_bytes(tgz("brain"))
+    with tarfile.open(c / "home.tar", "w") as t:
+        t.add(c / "brain.tar.gz", arcname="./x")
+    (c / "meta.json").write_text(json.dumps({"id": "c" * 16, "agent": "bo", "made": 150, "delete_after": 300, "why": "import",
+                                             "complete": True, "files": {"brain.tar.gz": {"bytes": (c / "brain.tar.gz").stat().st_size, "entries": 1},
+                                                                         "home.tar": {"bytes": (c / "home.tar").stat().st_size, "entries": 1}}}))
+    (people / "import-copies" / "bo" / ".gone-dddddddddddddddd").mkdir()            # set aside for deleting: not a copy
+    return people
+
+
+def test_backup_takes_the_kept_copies_checked(tmp_path):
+    import tarfile
+    backup = _script("logos-backup-export")
+    people = _kept_people(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    kept = backup.export_kept(out, people)
+    assert [k["file"] for k in kept] == ["kept-removed-dan.tar", f"kept-import-bo-{'c' * 16}.tar"]
+    dan, bo = kept
+    assert dan == {"file": "kept-removed-dan.tar", "person": "dan", "agent": "dan", "why": "removed", "made": 100,
+                   "kept_until": 200, "in_backup": True, "bytes": (out / "kept-removed-dan.tar").stat().st_size}
+    assert bo["why"] == "import" and bo["id"] == "c" * 16 and bo["kept_until"] == 300 and bo["in_backup"]
+    # Unpacked into the people folder, each is where Logos keeps it
+    back = tmp_path / "back"
+    for k in kept:
+        with tarfile.open(out / k["file"]) as t:
+            t.extractall(back)
+    assert (back / "graveyard" / "dan" / "meta.json").is_file() and (back / "graveyard" / "dan" / "brain.tar.gz").is_file()
+    assert (back / "import-copies" / "bo" / ("c" * 16) / "home.tar").is_file()
+
+
+def test_a_kept_copy_that_fails_its_check_is_left_out_not_the_backup(tmp_path, capsys):
+    backup = _script("logos-backup-export")
+    people = _kept_people(tmp_path)
+    (people / "graveyard" / "dan" / "brain.tar.gz").write_bytes(b"changed")
+    (people / "import-copies" / "bo" / ("c" * 16) / "home.tar").write_bytes(b"cut")
+    out = tmp_path / "out"
+    out.mkdir()
+    dan, bo = backup.export_kept(out, people)
+    assert not dan["in_backup"] and "checksum" in dan["problem"]
+    assert not bo["in_backup"] and "size" in bo["problem"]
+    assert not list(out.iterdir())
+    assert "left out" in capsys.readouterr().err
+
+
+def test_no_kept_copies_no_entries(tmp_path):
+    backup = _script("logos-backup-export")
+    assert backup.export_kept(tmp_path, tmp_path / "nobody") == []

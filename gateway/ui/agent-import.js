@@ -174,7 +174,7 @@ export function importRow(state, { fresh = false, username = null, name = '', on
 const moment = (t) => new Date(t * 1000).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const WHY = { import: 'Before an import', 'put back': 'Before a copy was put back' };
 
-function copiesSheet({ username, title, onClose }) {
+export function copiesSheet({ username, title, onClose }) {
   const base = `/api/v2/people/${encodeURIComponent(username)}/imports`;
   const body = h('div', { class: 'ai-body ai-copies stack' }, h('p', { class: 'when' }, 'Loading…'));
   const note = h('p', { class: 'when ai-note', role: 'status' });

@@ -189,4 +189,4 @@ signing the whole household out). Rows it left in the log still read "reset all 
 
 ## Backups
 
-The nightly export (`scripts/logos-backup-export`) has their brains and memories like everyone's (it finds agents by their volumes) and the definitions as `people-agents.tar.gz`. The graveyard is covered by the VM backup only.
+The nightly export (`scripts/logos-backup-export`) has their brains and memories like everyone's (it finds agents by their volumes) and the definitions as `people-agents.tar.gz`. Since 13 Dec it also has the graveyard: each removed person's 30-day copy as `kept-removed-<name>.tar`, checked against its recorded checksums first, so a removal can still be undone after losing the machine ([backups.md](backups.md#a-kept-copy)). Settings › Backups › Agents shows, per person, whether last night's backup has it.
