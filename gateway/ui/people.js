@@ -50,14 +50,19 @@ function personRow(p, line, attention = false) {
 
 // The link to hand over, shown once (the server keeps only its hash).
 // ``page``: invite (an invitation) or reset (a new password, 4 Dec).
-function linkBox(token, expires, page = 'invite') {
-  const url = `${location.origin}/${page}#${token}`;
+// ``address``: the install's own address (LOGOS_PUBLIC_URL, docs/people.md), else this page's; a localhost one (an SSH
+// tunnel, 13 Dec) works only on this machine, so it says so.
+const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
+function linkBox(token, expires, page = 'invite', address = '') {
+  const url = `${address || location.origin}/${page}#${token}`;
+  const local = !address && LOCAL.test(location.hostname);
   const input = h('input', { type: 'text', readonly: true, value: url, class: 'invite-link',
     'aria-label': page === 'reset' ? 'Password reset link' : 'Invitation link', onfocus: (e) => e.target.select() });
   const note = h('span', { class: 'when' });
   return h('div', { class: 'invite-box', role: 'status' },
     h('p', {}, h('strong', {}, 'Send them this link privately.'), ' It works once, until ', day(expires), ', and is shown only now.'),
     input,
+    local ? h('p', { class: 'warn invite-local' }, 'A localhost address works only on this machine: swap in the address they open Logos on (docs/people.md).') : null,
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: async () => {
       try { await navigator.clipboard.writeText(url); note.textContent = 'Copied.'; } catch (e) { input.select(); note.textContent = 'Select it and copy.'; }
     } }, 'Copy the link'), note));
@@ -168,7 +173,7 @@ export async function peopleView(root, [who], state) {
         const r = await api('/api/v2/people', { method: 'POST', body });
         const res = await r.json().catch(() => ({}));
         if (!r.ok) return res.message || 'Could not add them.';
-        made.replaceChildren(h('p', { class: 'when people-made-note', role: 'status' }, `${body.display_name} is invited.`), linkBox(res.token, res.expires_at));
+        made.replaceChildren(h('p', { class: 'when people-made-note', role: 'status' }, `${body.display_name} is invited.`), linkBox(res.token, res.expires_at, 'invite', res.address));
         load();
         return true;
       } }).close;
@@ -233,7 +238,7 @@ async function personView(root, username, state) {
   const enc = encodeURIComponent(username);
   // A link just made (a new invitation, or a password reset): shown once, kept across the page's reloads until it is left.
   let made = null, said = '';
-  const madeBox = (kind) => (made && made.kind === kind ? linkBox(made.token, made.expires_at, kind) : '');
+  const madeBox = (kind) => (made && made.kind === kind ? linkBox(made.token, made.expires_at, kind, made.address) : '');
 
   function roleChips(p) {
     const chips = [];

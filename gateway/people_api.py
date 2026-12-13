@@ -51,6 +51,22 @@ def _me(request: web.Request) -> Dict[str, str]:
     return _user(request)
 
 
+PUBLIC_URL_ENV = "LOGOS_PUBLIC_URL"
+
+
+def public_address(env: Optional[Mapping[str, str]] = None) -> str:
+    """The address people open Logos on, for the links handed to them (13 Dec: an invitation made through an SSH tunnel
+    was http://localhost:18091/invite#…): ``LOGOS_PUBLIC_URL``, else the first https address in
+    ``LOGOS_PASSKEY_ORIGINS``; "" when neither says (the page then uses its own address, and warns about a local one)."""
+    env = os.environ if env is None else env
+    found = [str(env.get(PUBLIC_URL_ENV) or "").strip()]
+    found += [o.strip() for o in str(env.get("LOGOS_PASSKEY_ORIGINS") or "").split(",") if o.strip().startswith("https://")]
+    for url in found:
+        if url.startswith(("https://", "http://")) and "#" not in url and "?" not in url and " " not in url:
+            return url.rstrip("/")
+    return ""
+
+
 def _refuse(message: str, status: int = 400, error: str = "refused") -> web.Response:
     return web.json_response({"error": error, "message": message}, status=status)
 
@@ -291,7 +307,8 @@ async def handle_invite(request: web.Request) -> web.Response:
     auth_db.create_invite(user["id"], pp.hash_token(token), request["current_user"].get("sub"), expires, options)
     auth_db.set_people_setup(username, [])
     _audit(request, "person_invited", user, username=username, display_name=display, options=options, expires_at=expires)
-    return web.json_response({"username": username, "token": token, "expires_at": expires, "options": options}, status=201)
+    return web.json_response({"username": username, "token": token, "expires_at": expires, "options": options,
+                              "address": public_address()}, status=201)
 
 
 def _target(username: str) -> dict:
@@ -313,7 +330,7 @@ async def handle_renew(request: web.Request) -> web.Response:
     auth_db.create_invite(user["id"], pp.hash_token(token), request["current_user"].get("sub"), expires,
                           old.get("options") or {})
     _audit(request, "invite_renewed", user, username=user["username"], expires_at=expires)
-    return web.json_response({"username": user["username"], "token": token, "expires_at": expires})
+    return web.json_response({"username": user["username"], "token": token, "expires_at": expires, "address": public_address()})
 
 
 async def handle_cancel(request: web.Request) -> web.Response:
@@ -784,7 +801,7 @@ async def handle_password_reset(request: web.Request) -> web.Response:
     _audit(request, "password_reset_link", user, username=user["username"], expires_at=expires,
            passkeys_kept=auth_db.count_passkeys(user["id"]))
     await account_notices.tell(request.app, user["username"], me, "password_reset", env=_env_of(request))
-    return web.json_response({"username": user["username"], "token": token, "expires_at": expires})
+    return web.json_response({"username": user["username"], "token": token, "expires_at": expires, "address": public_address()})
 
 
 RESET_GONE = ("This link cannot be used: it was used already, it expired, or a newer one was made. Ask whoever manages "

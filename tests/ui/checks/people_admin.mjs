@@ -54,6 +54,8 @@ ok(await page.locator('.people-form').count() === 0, 'the sheet closes once they
 const made = page.locator('.people-made');
 const link = await made.locator('.invite-link').inputValue().catch(() => '');
 ok(link === `${BASE}/invite#TESTTOKEN-not-a-secret`, `the link to send them, secret after # (${link})`);
+// 13 Dec: made at a local address (an SSH tunnel) with no address of the install's own, it says the link works only here.
+ok(await made.locator('.invite-local').isVisible() && /works only on this machine/.test(await made.locator('.invite-local').textContent()), 'a localhost link says it works only on this machine');
 ok(/Ella Martin is invited/.test(await made.textContent()) && /shown only now/.test(await made.locator('.invite-box').textContent()), 'with who it is for, and that it is shown only once');
 ok(await fits(page), 'nothing is wider than the phone');
 await page.screenshot({ path: `${OUT}/people-phone.png`, fullPage: true });
@@ -95,12 +97,19 @@ await sw.tap(); await page.waitForTimeout(800);
 ok((await page.locator('section[aria-label="Role and sign-in"] .pp-switch').getAttribute('aria-checked')) === 'true'
   && await page.locator('.pp-chip', { hasText: 'Household admin' }).count() === 1, 'household admin: on, and a chip');
 await page.locator('section[aria-label="Role and sign-in"] .pp-switch').tap(); await page.waitForTimeout(800);
+// The install's own address (LOGOS_PUBLIC_URL), when the server gives one, is what the link starts with; no warning.
+await page.route('**/password-reset', async (r) => {
+  if (r.request().method() !== 'POST') return r.continue();
+  const res = await r.fetch();
+  return r.fulfill({ response: res, json: { ...(await res.json()), address: 'https://logos.example.org' } });
+});
 const resetBtn = page.locator('section[aria-label="Role and sign-in"]').getByRole('button', { name: 'Reset password' });
 await resetBtn.tap(); await page.waitForTimeout(200);
 ok(/signed out now/.test(await page.locator('section[aria-label="Role and sign-in"] .pp-act button.btn').textContent()), 'a reset asks a second press');
 await page.locator('section[aria-label="Role and sign-in"] .pp-act button.btn').tap(); await page.waitForTimeout(900);
 const resetLink = await page.locator('section[aria-label="Role and sign-in"] .invite-link').inputValue().catch(() => '');
-ok(resetLink === `${BASE}/reset#RESETTOKEN-not-a-secret`, `the reset link to send them (${resetLink})`);
+ok(resetLink === 'https://logos.example.org/reset#RESETTOKEN-not-a-secret', `the reset link starts with the install's own address (${resetLink})`);
+ok(await page.locator('section[aria-label="Role and sign-in"] .invite-local').count() === 0, 'and has no localhost warning');
 ok(/A link works until/.test(await page.locator('section[aria-label="Role and sign-in"]').textContent()), 'and that a link is open');
 const rm = page.locator('section[aria-label="Remove"]');
 ok(/30 days/.test(await rm.textContent()), 'removing says what is kept, and for how long');

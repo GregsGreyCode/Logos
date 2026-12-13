@@ -16,6 +16,11 @@ Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `
    *pending* state (it cannot sign in) and shows a link **once**: `https://<logos>/invite#<secret>`. Send it to them privately.
    It works once, for 1 to 14 days (7 by default). A lost link: open their page and make a new one (the old one stops working),
    or cancel the invitation.
+   The link starts with the install's own address: `LOGOS_PUBLIC_URL` in `~/.logos/.env` (for example
+   `https://logos.example.org`), else the first `https://` address in `LOGOS_PASSKEY_ORIGINS`. Without either it is the
+   address of the page you made it on; made through an SSH tunnel that is `http://localhost:…`, which works only on this
+   machine, so the page says so: send them the address they open Logos on, with the `/invite#…` part kept. The same goes
+   for a password reset link.
 2. **They open the link and choose a password** (at least 10 characters). Their account becomes active and they are signed in.
    The same password makes their chat account (`@<username>:<server>`) and their calendar account, while they wait; it is
    not kept anywhere else. If one of those fails, the rest still happens and their page says what failed.

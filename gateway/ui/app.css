@@ -3476,6 +3476,7 @@ h1 .beta-tag { font-size: 11px; margin-left: 12px; }
 .invite-box { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 14px; border-radius: var(--r-ctl);
   background: var(--accent-soft); overflow-wrap: anywhere; }
 .invite-box .invite-link { font-family: var(--font-mono); font-size: 13px; }
+.invite-box .invite-local { margin: 0; color: var(--warn-ink); }
 
 /* A person's page as tables (4 Dec, "more tables like the permissions"): the header card, then a table a section, in Who can
    see what's style (rows ruled, a small uppercase head); on a phone each row stacks as label · value. */
