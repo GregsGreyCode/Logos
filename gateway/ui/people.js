@@ -225,15 +225,33 @@ async function personView(root, username, state) {
   const title = h('h1', {}, '');
   const isAdmin = can('people');
   const section = (label, ...children) => h('section', { class: 'card pp-section', 'aria-label': label }, h('h2', {}, label), ...children);
+  // The button last pressed on the page (a dialog's Yes is outside it, so the one that opened the dialog stays it).
+  let pressed = null;
+  body.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b) pressed = b; }, true);
+  // While it works (13 Dec, fresh install: a slow action showed nothing but "Working…" far below): the pressed button
+  // turns busy, as a sheet's Save does, and its section's buttons wait.
   const act = async (path, opts, note, after) => {
+    const where = note.closest('section');
+    const btn = pressed && pressed.isConnected && where && where.contains(pressed) ? pressed : null;
+    const held = where ? [...where.querySelectorAll('button')].filter((b) => !b.disabled) : [];
+    for (const b of held) b.disabled = true;
+    if (btn) btn.setAttribute('aria-busy', 'true');
     note.textContent = 'Working…';
-    const r = await api(path, opts);
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { note.textContent = d.message || 'That did not work.'; return null; }
-    note.textContent = '';
-    if (after) after(d);
-    load();
-    return d;
+    try {
+      const r = await api(path, opts);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { note.textContent = d.message || 'That did not work.'; return null; }
+      note.textContent = '';
+      if (after) after(d);
+      load();
+      return d;
+    } catch (e) {
+      note.textContent = 'That did not work.';
+      return null;
+    } finally {
+      for (const b of held) b.disabled = false;
+      if (btn) btn.removeAttribute('aria-busy');
+    }
   };
   const enc = encodeURIComponent(username);
   // A link just made (a new invitation, or a password reset): shown once, kept across the page's reloads until it is left.

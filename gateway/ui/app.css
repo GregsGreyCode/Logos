@@ -298,6 +298,13 @@ table.plain td { vertical-align: top; }
   border: 2px solid var(--line); border-top-color: var(--accent-text); animation: upd-spin 0.9s linear infinite; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .upd-spin { animation: none; border-color: var(--accent-text); } }
+/* A button whose action is under way (aria-busy: a sheet's Save, People's actions): disabled, with the same spinner
+   before its words, so a slow step never looks like nothing happened (13 Dec, fresh install). */
+button[aria-busy="true"] { cursor: progress; }
+button[aria-busy="true"]::before { content: ''; display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.45em;
+  vertical-align: -0.12em; border-radius: 50%; box-sizing: border-box; border: 2px solid currentColor;
+  border-top-color: transparent; animation: upd-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { button[aria-busy="true"]::before { animation: none; border-top-color: currentColor; opacity: .6; } }
 .upd-tick { display: grid; place-items: center; color: var(--ok); }
 .upd .upd-row { cursor: default; }
 .upd .upd-row:hover { background: none; }
