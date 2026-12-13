@@ -736,6 +736,29 @@ def _speaker_tests_fake():
             'results': {'switches': res, 'requests': 40, 'first': 29, 'days': 7}, 'clips': 3}
 SPEAKER_TESTS = _speaker_tests_fake()
 FAKE['/api/v2/speaker/tests'] = SPEAKER_TESTS
+# 13 Dec: wake word test mode (gateway/wake_test_mode.py) and the kept recordings (gateway/speaker_clips.py). POST
+# /__speaker_listen {"mode": off|on|empty|down|unset} sets the scene: off (rows waiting for the switch), on with what it
+# heard, on with nothing heard yet, on with the container not answering, or no wake words here.
+def _speaker_listen_fake(mode='off'):
+    now = datetime.datetime.now().timestamp()
+    rows = [{'t': now - 20, 'at': '', 's': 1.4, 'loud': -11.8, 'room': -48.0, 'heard': 'hey juno what time is it',
+             'spotter': ['Hey Juno'], 'second': ['Hey Juno'], 'wake': 'Hey Juno', 'wake_by': 'spotter'},
+            {'t': now - 75, 'at': '', 's': 0.7, 'loud': -24.0, 'room': -47.0, 'heard': 'you know',
+             'spotter': [], 'second': ['Juno'], 'wake': None, 'wake_by': None},
+            {'t': now - 140, 'at': '', 's': 2.9, 'loud': -18.5, 'room': -46.0, 'heard': None,
+             'spotter': [], 'second': [], 'wake': None, 'wake_by': None}]
+    clips = [{'id': 'w-101500-120', 'source': 'wake', 't': now - 3600, 'seconds': 2.0, 'heard': 'juno turn the', 'phrase': None, 'how': 'spotter'},
+             {'id': 'w-100200-040', 'source': 'wake', 't': now - 4400, 'seconds': 2.0, 'heard': 'you know', 'phrase': 'Juno', 'how': 'second check turned it down'},
+             {'id': 's-095000-300', 'source': 'stt', 't': now - 7000, 'seconds': 3.4, 'heard': None, 'phrase': None, 'how': None}]
+    return {'mode': mode, 'rows': rows, 'clips': clips, 'until': now + 1800 if mode in ('on', 'empty', 'down') else 0}
+SPEAKER_LISTEN = _speaker_listen_fake()
+def speaker_listen_state(rows=True):
+    L = SPEAKER_LISTEN
+    on = L['mode'] in ('on', 'empty', 'down') and L['until'] > datetime.datetime.now().timestamp()
+    sw = [r for r in SPEAKER_TESTS['switches'] if r['kind'] in ('switch', 'timed')]
+    return {'speaker': True, 'set_up': L['mode'] != 'unset', 'on': on, 'until': L['until'] if on else 0, 'minutes': 30,
+            'rows': L['rows'] if on and rows and L['mode'] == 'on' else [], 'problem': 'The wake word service did not answer, so what it heard cannot be shown.' if on and L['mode'] == 'down' else '',
+            'switches_on': sum(1 for r in sw if r.get('on')), 'switches': len(sw)}
 # Settings › Quick commands (3 Dec): the household's commands with their phrases (a misheard one too), what the speaker
 # heard and did not understand, made by the real library (gateway/fast_home.py, stdlib only) in a scratch folder, so
 # the shapes are the server's. checks/quick_commands_edit.mjs starts from these.
@@ -1844,6 +1867,12 @@ class H(http.server.BaseHTTPRequestHandler):
                     'warnings': ['Ships from abroad']}).encode(), 'application/json')
             return self.send(200, _tiny_png(int(m.group(4))), 'image/png')
         if p == '/api/v2/speaker/sample': return self.send(200, SAMPLE, 'audio/wav')
+        if p == '/api/v2/speaker/tests/test-mode':
+            return self.send(200, json.dumps(speaker_listen_state('rows=0' not in self.path)).encode(), 'application/json')
+        if p == '/api/v2/speaker/tests/clips':
+            return self.send(200, json.dumps({'clips': SPEAKER_LISTEN['clips'], 'problem': ''}).encode(), 'application/json')
+        if re.fullmatch(r'/api/v2/speaker/tests/clips/[ws]-\d{6}-\d{3}/audio', p):
+            return self.send(200, SAMPLE, 'audio/wav')
         if p == '/api/v2/house/switches': return self.send(200, json.dumps(switches_state()).encode(), 'application/json')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
         if p == '/reset': return self.send(200, open(os.path.join(REPO, 'gateway/html/reset.html'), 'rb').read(), 'text/html')
@@ -2039,9 +2068,18 @@ class H(http.server.BaseHTTPRequestHandler):
             import time as _t
             FAKE['/api/v2/notifications']['seen_until'] = _t.time(); FAKE['/api/v2/notifications']['read_ids'] = []
             return self.send(200, json.dumps({'seen_until': FAKE['/api/v2/notifications']['seen_until'], 'read_ids': []}).encode(), 'application/json')
+        if p == '/api/v2/speaker/tests/test-mode':             # 13 Dec: wake word test mode
+            if SPEAKER_LISTEN['mode'] == 'unset': return self.send(409, b'{"error": "not_set_up", "message": "The speaker\'s wake words are not set up."}', 'application/json')
+            on = body.get('on') is True
+            SPEAKER_LISTEN.update(mode='on' if on else 'off', until=datetime.datetime.now().timestamp() + 1800 if on else 0)
+            return self.send(200, json.dumps(speaker_listen_state()).encode(), 'application/json')
+        if p == '/__speaker_listen':
+            SPEAKER_LISTEN.clear(); SPEAKER_LISTEN.update(_speaker_listen_fake(body.get('mode', 'off'))); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/speaker/tests/clips/delete':          # Settings › Speaker › Tests (7 Dec)
+            SPEAKER_LISTEN['clips'] = []
             SPEAKER_TESTS['clips'] = 0; return self.send(200, json.dumps(SPEAKER_TESTS).encode(), 'application/json')
         if p == '/__speaker_tests':
+            SPEAKER_LISTEN.clear(); SPEAKER_LISTEN.update(_speaker_listen_fake())
             SPEAKER_TESTS.clear(); SPEAKER_TESTS.update(_speaker_tests_fake()); return self.send(200, b'{}', 'application/json')
         if p == '/__understood':
             UNDERSTOOD.update(wordings=_understood_seed(), many=False, rivers=[], asked=[]); return self.send(200, b'{}', 'application/json')
@@ -2159,6 +2197,11 @@ class H(http.server.BaseHTTPRequestHandler):
                     a['spaces'] = [s for s in a['spaces'] if s['id'] != m.group(2)]
                     return self.send(200, b'{"ok": true}', 'application/json')
             return self.send(404, b'{"error": "not_found"}', 'application/json')
+        if method == 'DELETE' and re.fullmatch(r'/api/v2/speaker/tests/clips/[ws]-\d{6}-\d{3}', p):     # 13 Dec: one recording
+            cid = p.rsplit('/', 1)[1]
+            if not any(c['id'] == cid for c in SPEAKER_LISTEN['clips']): return self.send(404, b'{"error": "not_found", "message": "That recording is no longer kept."}', 'application/json')
+            SPEAKER_LISTEN['clips'] = [c for c in SPEAKER_LISTEN['clips'] if c['id'] != cid]; SPEAKER_TESTS['clips'] = len(SPEAKER_LISTEN['clips'])
+            return self.send(200, json.dumps({'clips': SPEAKER_LISTEN['clips'], 'problem': ''}).encode(), 'application/json')
         if method == 'DELETE' and p.startswith('/api/v2/understood/'):
             code, out = understood_api('DELETE', p, body, self._und_hid()); return self.send(code, json.dumps(out).encode(), 'application/json')
         if not p.startswith('/auth/passkeys/'): return self.send_error(501, 'Unsupported method')      # as before these two existed

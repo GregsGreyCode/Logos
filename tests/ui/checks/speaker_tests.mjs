@@ -25,7 +25,7 @@ for (const phone of [true, false]) {
   await link.scrollIntoViewIfNeeded(); await tap(link.locator('a')); await page.waitForTimeout(1500);
   ok(/#\/settings\/speaker\/tests$/.test(page.url()), `${n}: it opens Speaker › Tests (${page.url()})`);
   const heads = await page.locator('.speaker-tests-page .st-group > h2').allTextContents();
-  ok(JSON.stringify(heads) === JSON.stringify(['Results', 'Waking', 'Hearing', 'Understanding', 'Answering']), `${n}: Results, then the four groups (${heads})`);
+  ok(JSON.stringify(heads) === JSON.stringify(['Results', 'Waking', 'Hearing', 'Understanding', 'Answering', 'Listening tests']), `${n}: Results, then the four groups (${heads})`);
   ok(phone ? (await page.locator('.subpage-title, header h1').first().textContent()).includes('Speaker tests')
     : (await page.locator('.set-crumb-page').textContent()) === 'Speaker › Tests', `${n}: its title says where it is`);
   const wake = page.locator('[data-test="wake_at_once"]');
@@ -73,7 +73,8 @@ for (const phone of [true, false]) {
   await tap(cap.locator('.switch-track')); await page.waitForTimeout(600);
   // the time as the browser's own language writes it (CI's is en-US: "03:25 AM")
   ok(/^On until \d\d:\d\d(\s?[AP]M)? · 3 kept$/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: turned on, it says until when`);
-  await tap(page.locator('.speaker-test-clips button')); await page.waitForTimeout(600);
+  await tap(page.locator('.speaker-test-clips button')); await page.waitForTimeout(400);
+  await tap(page.locator('button[type="submit"].danger').last()); await page.waitForTimeout(600);
   ok(await page.locator('.speaker-test-clips').count() === 0 && /0 kept/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: Delete deletes them`);
   const fits = await page.evaluate(() => [...document.querySelectorAll('.speaker-tests-page .st-row')].every((r) => r.getBoundingClientRect().right <= innerWidth + 0.5));
   ok(fits, `${n}: every row fits the screen`);

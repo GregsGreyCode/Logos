@@ -904,7 +904,10 @@ def test_every_household_route_is_tested_with_its_household(app):
                    "GET /api/v2/people": "handler",
                    "GET /api/v2/people/{username}": "route", "PUT /api/v2/people/{username}/household-admin": "route",
                    "GET /api/v2/speaker/tests": "route", "PUT /api/v2/speaker/tests": "route",     # 7 Dec
-                   "POST /api/v2/speaker/tests/clips/delete": "route"}
+                   "POST /api/v2/speaker/tests/clips/delete": "route",
+                   "GET /api/v2/speaker/tests/test-mode": "route", "POST /api/v2/speaker/tests/test-mode": "route",   # 13 Dec
+                   "GET /api/v2/speaker/tests/clips": "route", "GET /api/v2/speaker/tests/clips/{id}/audio": "route",
+                   "DELETE /api/v2/speaker/tests/clips/{id}": "route"}
 
 
 def test_every_logos_route_refuses_a_household_admin(app, two, monkeypatch):

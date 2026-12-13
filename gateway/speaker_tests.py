@@ -604,3 +604,11 @@ def register(app: Any) -> None:
     app.router.add_get("/api/v2/speaker/tests", handle_get)
     app.router.add_put("/api/v2/speaker/tests", handle_put)
     app.router.add_post("/api/v2/speaker/tests/clips/delete", handle_delete_clips)
+    # 13 Dec: wake word test mode (gateway/wake_test_mode.py) and the kept recordings to listen to (gateway/speaker_clips.py).
+    from gateway import speaker_clips, wake_test_mode
+    from gateway.auth.middleware import require_csrf
+    app.router.add_get(wake_test_mode.PATH, _guarded(wake_test_mode.get))
+    app.router.add_post(wake_test_mode.PATH, require_csrf(_guarded(wake_test_mode.post)))
+    app.router.add_get("/api/v2/speaker/tests/clips", _guarded(speaker_clips.get_list))
+    app.router.add_get("/api/v2/speaker/tests/clips/{id}/audio", _guarded(speaker_clips.get_audio))
+    app.router.add_delete("/api/v2/speaker/tests/clips/{id}", require_csrf(_guarded(speaker_clips.delete_one)))

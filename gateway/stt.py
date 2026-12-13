@@ -1124,6 +1124,60 @@ def clip_count(folder: str = CLIPS_DIR) -> int:
         return 0
 
 
+def clip_list(folder: str = CLIPS_DIR) -> list:
+    """The kept clips, newest first (13 Dec, to listen to on Settings › Speaker › Tests): each clip's id (its stem),
+    when (epoch s) and what was measured in it. Never words: there were none."""
+    out = []
+    try:
+        names = sorted((n for n in os.listdir(folder) if n.endswith(".wav")), reverse=True)
+    except OSError:
+        return out
+    for n in names:
+        stem = n[:-4]
+        try:
+            t = os.stat(os.path.join(folder, n)).st_mtime
+        except OSError:
+            continue
+        try:
+            with open(os.path.join(folder, stem + ".json")) as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            meta = {}
+        meta = meta if isinstance(meta, dict) else {}
+        out.append({**{k: v for k, v in meta.items() if isinstance(v, (int, float, str, bool, type(None)))}, "id": stem, "t": t})
+    return out
+
+
+def clip_stem(stem: str) -> bool:
+    """A kept clip's id as keep_clip makes it ("143005-120"), nothing else (no path)."""
+    import re
+    return bool(re.fullmatch(r"\d{6}-\d{3}", stem or ""))
+
+
+def clip_audio(stem: str, folder: str = CLIPS_DIR) -> Optional[bytes]:
+    if not clip_stem(stem):
+        return None
+    try:
+        with open(os.path.join(folder, stem + ".wav"), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def drop_clip(stem: str, folder: str = CLIPS_DIR) -> int:
+    """One kept clip deleted; 1 when it was there."""
+    if not clip_stem(stem):
+        return 0
+    gone = 0
+    for ext in (".wav", ".json"):
+        try:
+            os.remove(os.path.join(folder, stem + ext))
+            gone += ext == ".wav"
+        except OSError:
+            pass
+    return gone
+
+
 def drop_clips(folder: str = CLIPS_DIR) -> int:
     """Every kept clip deleted; how many there were."""
     gone = 0
@@ -1191,6 +1245,18 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                 return
             if url.path == "/clips":                      # speaker test "unclear_capture" (7 Dec): how many kept
                 return self._send(200, {"count": clip_count()})
+            if url.path == "/clips/list":                 # 13 Dec: to listen to on Settings › Speaker › Tests
+                return self._send(200, {"clips": clip_list()})
+            if url.path == "/clips/audio":
+                audio = clip_audio((parse_qs(url.query).get("id") or [""])[0])
+                if audio is None:
+                    return self._send(404, {"error": "not kept"})
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(audio)))
+                self.end_headers()
+                self.wfile.write(audio)
+                return
             if url.path == "/cohort":
                 channel = (parse_qs(url.query).get("channel") or [""])[0]
                 if channel and channel != "speaker":
@@ -1203,7 +1269,8 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
             if route == "/clips/delete":                  # speaker test "unclear_capture": its clips, deleted now
                 if not self._allowed():
                     return
-                return self._send(200, {"deleted": drop_clips()})
+                one = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]     # 13 Dec: just this one
+                return self._send(200, {"deleted": drop_clip(one) if one else drop_clips()})
             if route not in ("/embed", "/words", "/learn") or (route == "/words" and household is None):
                 return self._send(404, {"error": "not found"})
             if not self._allowed():

@@ -819,7 +819,13 @@ level. Wordings learnt before then are not changed: remove those in Routines.
 request as a .wav with its measurements (seconds, speech, trim; never words, there were none) in the
 container's memory (`docker cp logos-stt:/tmp/clips .`), and the wake word service keeps each wake its
 second check turned down, with what speech-to-text heard in it, in its state folder (`clips/`). At
-most 20 each; deleted when the time is up, when it is turned off, or with Delete on the page.
+most 20 each; deleted when the time is up, when it is turned off, or with Delete all on the page.
+Since 13 Dec each one is a row under **Listening tests** on the same page (when, what was heard in it,
+which name and how it was heard; "Unclear speech" for speech-to-text's), opening a sheet with Play and
+Delete. The audio is served to that page only (`GET /api/v2/speaker/tests/clips/<id>/audio`, the Tests
+page's permission, `voice_tuning`), straight from where it is kept: the wake service's folder, or
+speech-to-text's door on 127.0.0.1 (`/clips/list`, `/clips/audio`, `/clips/delete?id=`). Nothing is
+copied, and nothing is kept longer.
 
 
 Every exchange at the speaker also shows in the agent's chat: its main Matrix room (`home_room`, where
@@ -1998,9 +2004,16 @@ speaker -> Home Assistant (speech-to-text: logos-stt, Parakeet) -> /api/v2/voice
   **Test mode** keeps nothing on disk either: while `test.json` in the wake state folder has a future
   `until`, no name wakes anything and each stretch of sound (how long, how loud, the words
   speech-to-text heard in it, which spotter heard which name) is kept in the container's memory only,
-  the last 200 at most. Read them with `docker exec logos-wake python /app/wake.py --test-log` (a
-  listener on 127.0.0.1 inside the container, not published). They are forgotten when test mode is
-  switched off or its `until` passes, and when the container restarts. A `test.jsonl` left by older
+  the last 200 at most. **Settings › Speaker › Tests › Listening tests** switches it on for 30
+  minutes (Stop ends it early) and lists what it heard, newest first, every 5 seconds while it is on:
+  when, how long, how loud against the room, the words, and which name each spotter heard (or what
+  would have woken). Only whoever may open that page sees it (`voice_tuning`), and the dashboard's log
+  says only that test mode went on or off. The page writes `test.json` (`{"until"}`, owner-only; a
+  `gain` or `fixed` set there by hand is kept) and reads the rows on each request with `docker exec
+  logos-wake python /app/wake.py --test-log` (a listener on 127.0.0.1 inside the container, not
+  published), which also works by hand; the dashboard keeps nothing of them. When the container does
+  not answer, the page says so. They are forgotten when test mode is switched off or its `until`
+  passes, and when the container restarts. A `test.jsonl` left by older
   versions is deleted when the wake words or the dashboard start.
 - **Who is listened for.** An agent whose "Answers at the speaker" is at No access in Settings ›
   Permissions has its names taken out of `names.json`. A name set in the agent's settings ("Name at

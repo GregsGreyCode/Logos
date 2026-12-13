@@ -3,6 +3,7 @@
 import { h, getJSON, api, none, loading, modelName, ask, formSheet } from './util.js';
 import { modelPc, pcLinked } from './model-pc.js';
 import { testingGround } from './testing-ground.js';
+import { speakerTestsCard } from './speaker-tests.js';
 import { tip } from './setting.js';
 import { queueCard } from './model-queue.js';
 import { getPref, setPref } from './prefs.js';
@@ -573,6 +574,7 @@ export async function modelsView(root, rest = []) {
     if (!alive) return [];
     pcManaged = pc.linked;
     const ground = await testingGround(() => paint());     // weekly model tests at night (7 Dec)
+    const speaker = await speakerTestsCard();              // 13 Dec: the way into Speaker › Tests, for who may open it
     if (!alive) return [];
     const paidOn = d.paid_providers.length > 0;
     const rows = d.agents.map((a) => {
@@ -611,6 +613,7 @@ export async function modelsView(root, rest = []) {
       { id: 'pc', name: 'Model PC', node: pc.node, summary: pc.summary },
       { id: 'pause', name: 'Pause the model', node: pc.pause, summary: 'For games and other programs on the PC' },
       { id: 'ground', name: 'Testing ground', node: ground, summary: ground ? ground.dataset.summary : '' },
+      speaker ? { id: 'speaker', name: 'Speaker', node: speaker, summary: speaker.dataset.summary } : null,
       { id: 'who', name: 'Who answers', node: who, summary: whoSummary },
     ];
     let week = null;                                   // the fixed prompt sizes (models-week.js; the rest of the week is on Overview now)

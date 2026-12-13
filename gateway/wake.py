@@ -878,7 +878,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
             first = sorted({h[1] for h in hits if h[2] == "first"})
             willing = sorted({h[1] for h in hits if h[2] == "willing"})
             by_words = [pid for pid in willing if words and heard_name(words, self.listen[pid]["phrase"])]
-            row = {"at": time.strftime("%H:%M:%S"), "s": cut["s"], "loud": cut["loud"], "room": cut["room"],
+            row = {"at": time.strftime("%H:%M:%S"), "t": round(time.time(), 1), "s": cut["s"], "loud": cut["loud"], "room": cut["room"],
                    "raise": bool(self.gain.on), "fixed": self.gain.fixed, "heard": words, "first": first, "willing": willing,
                    "wake": (first or by_words or [None])[0]}
             if test_mode(test_path):          # the test may have ended while speech-to-text answered

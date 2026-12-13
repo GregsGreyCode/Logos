@@ -928,6 +928,11 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .vl-heard s { color: var(--muted); }
 .vl-actions { flex-wrap: wrap; gap: 6px; }
 .vl-audio { display: none; }
+/* Settings › Speaker › Tests, listening tests (13 Dec): a problem reading what was heard stays in view; the recording's player is the Play button */
+.st-kept-audio { display: none; }
+.st-kept-heard { overflow-wrap: anywhere; }
+.st-row.st-warn .st-title { color: var(--warn-ink); font-weight: 500; }
+.st-listen-heard .st-title { overflow-wrap: anywhere; }
 .vl-play { min-width: 44px; }
 .vl-misheard { display: inline-block; margin: 2px 0 0 6px; padding: 1px 8px; font-size: 0.85em; }
 .vl-words h3 { margin-top: 16px; }
