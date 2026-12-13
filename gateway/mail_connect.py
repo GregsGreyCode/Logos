@@ -260,7 +260,7 @@ async def handle_get(request: web.Request) -> web.Response:
         "mailboxes": [{"id": b["id"], "kind": b.get("kind"), "address": b.get("address"),
                        "exclude": b.get("exclude") or [], "health": health.get(b["id"]),
                        # E3 step 1: the switch, and whether the login may save drafts (else: reconnect)
-                       "drafts": b.get("drafts") is True, "can_draft": mail_host.may_write(b),
+                       "drafts": mail_host.drafts_on(b), "can_draft": mail_host.may_write(b),
                        "drafts_state": mail_host.drafts_state(b),
                        # E3 step 2: whether you can send a draft from Logos with this login (else: reconnect)
                        "can_send": mail_host.may_send(b)} for b in have],
@@ -439,7 +439,7 @@ async def handle_drafts(request: web.Request) -> web.Response:
     await asyncio.to_thread(save_box, env, person, box)
     await _restart(request, box["id"], False)
     logger.info("mail: %s turned reply drafts %s for a mailbox", person, "on" if b["on"] else "off")
-    return web.json_response({"id": box["id"], "drafts": box["drafts"], "can_draft": mail_host.may_write(box),
+    return web.json_response({"id": box["id"], "drafts": mail_host.drafts_on(box), "can_draft": mail_host.may_write(box),
                               "drafts_state": mail_host.drafts_state(box),
                               "needs_reconnect": bool(b["on"]) and not mail_host.may_write(box)})
 
@@ -686,6 +686,22 @@ async def handle_outbox_undo(request: web.Request) -> web.Response:
     return await _drafts_call(request, "undo", key=request.match_info["key"])
 
 
+async def handle_open(request: web.Request) -> web.Response:
+    """GET /mail/open?box=<id>: the link an agent gives after saving a draft (13 Dec). Sends the signed-in person on to
+    that mailbox's mail app for their device (gateway/mail_host.py app_link): the Gmail or Outlook app on a phone, the
+    web page elsewhere. Only their own mailboxes: any other id is "not found", the same as one that does not exist."""
+    person = _user(request)["username"]
+    bid = str(request.query.get("box") or "")
+    box = await asyncio.to_thread(mail_host.box_of, _env(request), person, bid) if mail_host.BOX_ID.match(bid) else None
+    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    if not box:
+        return web.Response(status=404, text="This mailbox is not one of yours, or it is no longer connected.",
+                            headers=headers)
+    target = mail_host.app_link(str(box.get("kind") or ""), str(box.get("address") or ""),
+                                request.headers.get("User-Agent", ""))
+    return web.Response(status=302, headers={**headers, "Location": target})
+
+
 @rbac.require_admin("outlook_app", who=lambda r: _user(r))
 async def handle_outlook_app(request: web.Request) -> web.Response:
     """PUT /api/v2/mail/outlook-app {client_id}: the Logos app registration, once, by whoever manages Logos."""
@@ -704,6 +720,7 @@ async def handle_outlook_app(request: web.Request) -> web.Response:
 def register(app: web.Application) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/mail", handle_get)
+    app.router.add_get("/mail/open", handle_open)
     app.router.add_post("/api/v2/mail/gmail", require_csrf(handle_gmail))
     app.router.add_post("/api/v2/mail/outlook", require_csrf(handle_outlook))
     app.router.add_post("/api/v2/mail/exclude", require_csrf(handle_exclude))

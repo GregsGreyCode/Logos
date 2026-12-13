@@ -141,7 +141,7 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
         reader = next((str(a.get("display_name") or n) for n, a in defs.items()
                        if mail_host.uses_mail(a) and mail_host.person_of(a) == username), "")
         out["email"] = {"mailboxes": len(boxes), "kinds": sorted({str(b.get("kind") or "") for b in boxes} - {""}),
-                        "drafts": sum(1 for b in boxes if b.get("drafts") is True), "agent": reader}
+                        "drafts": sum(1 for b in boxes if mail_host.drafts_on(b)), "agent": reader}
     except Exception as e:
         logger.info("visibility: the mailboxes could not be read (%s)", type(e).__name__)
     # Your voice print: whether there is one, and its state (voice_id.py; everyone signed in sees names and states).

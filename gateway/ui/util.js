@@ -561,6 +561,11 @@ function webLink(href, label) {
 // A link to a Settings page, as an agent hands one on ("[Settings › Spotify](#/settings/spotify)", gateway/agent_setup.py
 // PAGES; a test holds the two together). Only these pages, written exactly so: any other "#" address stays plain words.
 export const SETTINGS_LINK = /^#\/settings\/(spotify|email|calendar|notifications|voice|signin)$/;
+// The link an agent gives after saving a draft in your mailbox (13 Dec, gateway/mail_connect.py handle_open): Logos
+// sends you on to your mail app (the Gmail or Outlook app on a phone, the web page elsewhere). Only exactly this shape.
+// A phone opens it in place, so Chrome may hand it to the app; elsewhere in a new tab, like any web page.
+export const MAIL_OPEN_LINK = /^\/mail\/open\?box=[0-9a-f]{8}$/;
+const onPhone = () => /Android|iPhone|iPad|iPod/.test(navigator.userAgent || '');
 // A restaurant booking link as Logos's own web reader builds it (gateway/web_service.py table_link): a restaurant's page
 // on OpenTable with the party and time in its address. Only exactly this shape gets the Book card; the time and the
 // number shown come from the address itself, never from the words the model put on the link.
@@ -1083,6 +1088,7 @@ function inline(text, opts = {}) {
       else if (table) out.push(tableCard(href, mm[1], table));
       else if (WEB.test(href)) out.push(webLink(href, image ? `${words} (picture)` : inline(words, opts)));
       else if (!image && SETTINGS_LINK.test(href)) out.push(h('a', { href, class: 'md-settings' }, words));
+      else if (!image && MAIL_OPEN_LINK.test(href)) out.push(h('a', { href, class: 'md-mail-open', ...(onPhone() ? {} : { target: '_blank', rel: 'noopener' }) }, words));
       else if (!image && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') && opts.link) {
         let target = href;
         try { target = decodeURIComponent(href); } catch (e) { /* as written */ }

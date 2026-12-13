@@ -119,7 +119,7 @@ def test_connect_gmail_then_status_never_returns_the_password(client):
     assert s == 200 and out == {"connected": True, "inbox": 42, "id": bid} and restarts == [(bid, False)]
     s, out = call(app, "GET", "/m")
     assert out["mailboxes"] == [{"id": bid, "kind": "gmail", "address": "g@x.example", "exclude": [], "health": None,
-                                 "drafts": False, "can_draft": True, "drafts_state": "off", "can_send": True}]
+                                 "drafts": True, "can_draft": True, "drafts_state": "on", "can_send": True}]
     assert "abcdefghijklmnop" not in str(out)
 
 
@@ -214,17 +214,21 @@ def test_status_has_the_calendar_switch_once_mail_is_connected(client, monkeypat
 
 
 def test_the_drafts_switch_and_a_read_only_outlook_sign_in(client):
-    """E3 step 1: drafts are off until the person turns them on, per mailbox. An Outlook sign-in from before 4 Dec has
-    no Mail.ReadWrite: turning drafts on there says to reconnect, and the switch stays on through the reconnect."""
+    """E3 step 1: one switch per mailbox; 13 Dec: on unless the person turned it off (a login file without ``drafts`` is
+    a switch never touched). An Outlook sign-in from before 4 Dec has no Mail.ReadWrite: it says to reconnect, and the
+    switch stays on through the reconnect. A person's own off is kept as off."""
     from gateway import mail_host
     app, env, who, restarts = client
     gm = call(app, "POST", "/m/gmail", {"address": "g@x.example", "app_password": "abcdefghijklmnop"})[1]["id"]
     ol = mc.save_box(env, "gary", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c",
                                    "refresh_token": "r"})["id"]
     by = {b["id"]: b for b in call(app, "GET", "/m")[1]["mailboxes"]}
-    assert (by[gm]["drafts"], by[gm]["can_draft"]) == (False, True)
-    assert (by[ol]["drafts"], by[ol]["can_draft"], by[ol]["drafts_state"]) == (False, False, "off")
+    assert (by[gm]["drafts"], by[gm]["can_draft"], by[gm]["drafts_state"]) == (True, True, "on")
+    assert (by[ol]["drafts"], by[ol]["can_draft"], by[ol]["drafts_state"]) == (True, False, "reconnect")
     assert call(app, "PUT", "/m/drafts", {"box": gm, "on": "yes"})[0] == 400
+    s, out = call(app, "PUT", "/m/drafts", {"box": gm, "on": False})              # the person's own off: kept
+    assert out["drafts"] is False and out["drafts_state"] == "off" and mail_host.box_of(env, "gary", gm)["drafts"] is False
+    assert call(app, "GET", "/m")[1]["mailboxes"][0]["drafts_state"] == "off"
     s, out = call(app, "PUT", "/m/drafts", {"box": gm, "on": True})
     assert s == 200 and out["drafts_state"] == "on" and not out["needs_reconnect"] and restarts[-1] == (gm, False)
     s, out = call(app, "PUT", "/m/drafts", {"box": ol, "on": True})
@@ -441,3 +445,55 @@ def test_drafts_to_send_is_quiet_by_default_and_a_reply_not_sent_alerts():
     assert {"mail_drafts", "mail_not_sent"} <= set(nw.WATCHED)
     assert np.level({}, "mail_drafts") == np.QUIET and np.level({"notify_levels": {"mail_drafts": np.OFF}}, "mail_drafts") == np.OFF
     assert np.level({"notify_levels": {"mail_drafts": "loud"}}, "mail_drafts") == np.QUIET
+
+
+ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+
+def test_the_mail_app_link_per_device():
+    """13 Dec: Gmail opens the Gmail app on a phone too (it always went to the web page), the same way as Outlook."""
+    from urllib.parse import unquote
+    from gateway import mail_host as mh
+    a = mh.app_link("gmail", "g@x.example", ANDROID)
+    assert a.startswith("intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;") and a.endswith(";end")
+    assert "S.browser_fallback_url=" in a and unquote(a.split("S.browser_fallback_url=")[1][:-4]) == \
+        "https://mail.google.com/mail/?authuser=g%40x.example#drafts"
+    assert mh.app_link("gmail", "g@x.example", IPHONE) == "googlegmail://"
+    assert mh.app_link("gmail", "g@x.example", DESKTOP) == "https://mail.google.com/mail/?authuser=g%40x.example#drafts"
+    o = mh.app_link("outlook", "g@hotmail.example", ANDROID)
+    assert o.startswith("intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;")
+    assert "outlook.live.com%2Fmail%2F0%2Fdrafts" in o and "hotmail" not in o
+    assert mh.app_link("outlook", "g@hotmail.example", IPHONE) == "ms-outlook://emails"
+    assert mh.app_link("outlook", "g@hotmail.example", DESKTOP) == "https://outlook.live.com/mail/0/drafts"
+    assert mh.app_link("outlook", "", "") == "https://outlook.live.com/mail/0/drafts"
+
+
+def test_mail_open_sends_only_the_owner_on_to_their_own_mail_app(client):
+    """GET /mail/open?box=<id>, the agent's chat link: a redirect by device for the signed-in person's own mailbox;
+    anyone else's (or no such id) is the same 404, which names nothing."""
+    _, env, who, _ = client
+    gm = mc.save_box(env, "gary", {"kind": "gmail", "address": "g@x.example", "app_password": "a" * 16})["id"]
+    ol = mc.save_box(env, "gary", {"kind": "outlook", "address": "g@hotmail.example", "client_id": "c",
+                                   "refresh_token": "r"})["id"]
+
+    def get(path, ua):
+        async def go():
+            app = web.Application()
+            app.router.add_get("/mail/open", mc.handle_open)
+            async with TestClient(TestServer(app)) as c:
+                r = await c.get(path, headers={"User-Agent": ua}, allow_redirects=False)
+                return r.status, r.headers.get("Location", ""), await r.text(), r.headers.get("Cache-Control")
+        return asyncio.run(go())
+
+    s, loc, _, cache = get(f"/mail/open?box={gm}", ANDROID)
+    assert s == 302 and "package=com.google.android.gm" in loc and cache == "no-store"
+    assert get(f"/mail/open?box={gm}", IPHONE)[1] == "googlegmail://"
+    assert get(f"/mail/open?box={gm}", DESKTOP)[1].startswith("https://mail.google.com/mail/?authuser=")
+    assert get(f"/mail/open?box={ol}", ANDROID)[1].startswith("intent://emails#Intent;scheme=ms-outlook;")
+    assert get(f"/mail/open?box={ol}", DESKTOP)[1] == "https://outlook.live.com/mail/0/drafts"
+    who["username"] = "robin"                                          # someone else: not theirs
+    for path in (f"/mail/open?box={gm}", "/mail/open?box=ffffffff", "/mail/open?box=../gary", "/mail/open"):
+        s, loc, text, _ = get(path, DESKTOP)
+        assert s == 404 and loc == "" and "example" not in text and gm not in text

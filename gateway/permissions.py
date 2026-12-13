@@ -326,11 +326,11 @@ def _email_draft(g: Agent, f: Facts) -> dict:
                f"in chat only: reconnect {waiting} mailbox{'es' if waiting > 1 else ''} to allow drafts" if waiting else
                "in chat only")
         parts = [chat] if lowered == "suggest" else [
-            chat, part("Saves drafts only where its person turns on \"Let <agent> save drafts here\".", "setting", DRAFT_SWITCH)]
+            chat, part("Saves drafts in a mailbox unless its person turns off \"Let <agent> save drafts here\".", "setting", DRAFT_SWITCH)]
         return cell("suggest", "Writes a reply in the chat for its person to copy into their own mail app; Logos keeps "
                     "and sends nothing.", MAIL_SERVICE + " (the reply's facts) and the mail rules (souls/_shared/mail.md)",
                     src, note=why, parts=parts)
-    return cell("tell", "Saves the replies it writes in its person's Drafts (threaded to the email), then says so; its "
+    return cell("tell", "Saves every email it writes in its person's Drafts straight away (a reply threaded to the email), then says so; its "
                 "person checks and sends them. Never sends, and never in anyone else's mailbox.",
                 MAIL_SERVICE + " (`mail_save_draft`: its own token, its person's mailboxes, at most "
                 "20 a day)", src,

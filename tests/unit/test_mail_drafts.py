@@ -127,7 +127,7 @@ def test_outlook_draft_is_a_threaded_reply_saved_never_sent(svc):
     out = svc.mail_save_draft("alex", f"{G}:o:2", "Hi,\nYes, both passports. <b>Thanks</b>\nAlex")
     assert out["saved"] is True and out["sent"] is False and "NOT sent" in out["note"]
     assert out["inbox"] == "alex@hotmail.example" and out["to"] == "clerk@council.example"
-    assert out["open"].startswith("https://outlook.live.com/")
+    assert out["open"] == f"[Open Outlook](/mail/open?box={G})"         # Logos's own link: it opens the app on a phone
     graph = [(m, u, b) for m, u, h, b in svc.http.calls if not u.endswith("/token")]
     assert [m for m, _, _ in graph] == ["POST", "PATCH"]
     assert graph[0][1].endswith("/me/messages/2/createReply")           # a reply to that email: same conversation
@@ -171,7 +171,13 @@ def test_gmail_draft_is_appended_to_drafts_threaded_and_flagged(svc):
     assert m["Cc"] == "sam@example.com, ana@example.com"                 # everyone else, never Robin herself
     assert m["Subject"] == "Re: Repas Noël" and m["X-Logos-Draft"] == "1"
     assert "Oui pour le 24" in m.get_payload(decode=True).decode() and "x" != m.get_payload(decode=True).decode().strip()
-    assert out["open"].endswith("#drafts") and out["sent"] is False
+    assert out["sent"] is False
+    # 13 Dec: not Gmail's web page (a phone opened the browser): Logos's own link, which opens the Gmail app on a
+    # phone; no address in it. The note names the Drafts folder and asks for the link at the end.
+    assert out["open"] == f"[Open Gmail](/mail/open?box={B})" and "@" not in out["open"]
+    assert "Drafts folder of robin@gmail.example" in out["note"] and "`open` link exactly as given" in out["note"]
+    new = svc.mail_save_draft("robin", "", "Bonjour", to="lea@example.fr", subject="Noël")
+    assert new["open"] == f"[Open Gmail](/mail/open?box={B})" and "Drafts folder of" in new["note"]
 
 
 def test_gmail_answers_the_sender_only_by_default(svc):
@@ -199,7 +205,7 @@ def test_the_switch_off_refuses(svc):
     with pytest.raises(ms.Refused, match="has not let you save drafts in alex@hotmail.example"):
         svc.mail_save_draft("alex", f"{G}:o:2", "Hello")
     assert svc.drafts_state("alex", G) == "off"
-    assert "Saving drafts in this inbox is off" in svc.mail_thread("alex", f"{G}:o:2")["note"]
+    assert "turned saving drafts off for this inbox" in svc.mail_thread("alex", f"{G}:o:2")["note"]
     assert not [u for _, u, _, _ in svc.http.calls if "graph" in u]
 
 
@@ -308,18 +314,22 @@ def test_no_agent_has_a_way_to_send():
 
 
 def test_build_reads_the_switch_and_the_scope(tmp_path):
+    B2 = "bbbb0002"
     cfg = {"agents": {"alex": {"token": "t", "person": "alex"}},
            "mailboxes": {G: {"kind": "outlook", "person": "alex", "address": "g@hotmail.example", "client_id": "c",
                              "refresh_token": "r", "drafts": True},
                          G2: {"kind": "outlook", "person": "alex", "address": "h@hotmail.example", "client_id": "c",
                               "refresh_token": "r", "scope": "https://graph.microsoft.com/Mail.ReadWrite"},
                          B: {"kind": "gmail", "person": "alex", "address": "g@gmail.example", "app_password": "x",
-                             "drafts": True}}}
+                             "drafts": True},
+                         B2: {"kind": "gmail", "person": "alex", "address": "h@gmail.example", "app_password": "x",
+                              "drafts": False}}}
     s = ms.build(cfg, str(tmp_path))
     assert (s.mailboxes[G]["drafts"], s.mailboxes[G]["write"]) == (True, False)       # connected before 4 Dec
-    assert (s.mailboxes[G2]["drafts"], s.mailboxes[G2]["write"]) == (False, True)
+    # 13 Dec: a switch never touched (no "drafts") is on; only the person's own off is off.
+    assert (s.mailboxes[G2]["drafts"], s.mailboxes[G2]["write"]) == (True, True)
     assert (s.mailboxes[B]["drafts"], s.mailboxes[B]["write"]) == (True, True)
-    assert [s.drafts_state("alex", b) for b in (G, G2, B)] == ["reconnect", "off", "on"]
+    assert [s.drafts_state("alex", b) for b in (G, G2, B, B2)] == ["reconnect", "on", "on", "off"]
 
 
 def test_the_persons_email_page_lists_conversations_and_opens_one_with_its_draft(svc):

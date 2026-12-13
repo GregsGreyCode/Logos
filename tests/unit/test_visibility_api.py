@@ -91,7 +91,7 @@ def test_a_member_gets_only_their_own_facts(api):
     assert [a["name"] for a in d["agents"]] == ["bob", "household"]            # never Ann's own agent
     assert next(a for a in d["agents"] if a["name"] == "bob")["own"] is True
     assert next(a for a in d["agents"] if a["name"] == "household")["shared_with"] == ["Ann"]
-    assert d["email"] == {"mailboxes": 2, "kinds": ["gmail", "outlook"], "drafts": 0, "agent": "Bob's agent"}
+    assert d["email"] == {"mailboxes": 2, "kinds": ["gmail", "outlook"], "drafts": 2, "agent": "Bob's agent"}
     assert d["voice"] == {"enrolled": False, "state": None}
     assert d["advisor"] == {"on": False} and d["alerts"] == {"private": True}
     assert d["calendar"]["mine"] == [{"name": "Football", "shared_with": [], "agents_too": []}]

@@ -35,3 +35,14 @@ def test_brain_filing_rules():
 def test_nightly_tidy_never_merges_a_possible_relative():
     tidy = read("infra/agent-jobs/consolidate.md")
     assert "do NOT merge" in tidy and "topics/open-questions.md" in tidy and "Also known as:" in tidy
+
+
+def test_every_email_an_agent_writes_goes_straight_into_drafts():
+    """13 Dec: no "shown in the chat first, saved if asked": every email it writes is saved in Drafts at once (drafts
+    are on unless the person turned them off), it says which Drafts folder and ends with the link to the mail app."""
+    mail = " ".join(read("souls/_shared/mail.md").split())
+    assert "save it with `mail_save_draft` at once: never show it in the chat first" in mail
+    assert "End with the `open` link exactly as the tool gave it" in mail
+    assert "after you showed a draft in the chat" not in mail
+    assert "you cannot change or delete a saved draft" in mail and '"I\'ll send"' in mail
+    assert "straight away" in ms.DRAFTS_HERE["on"] and "turned saving drafts off" in ms.DRAFTS_HERE["off"]

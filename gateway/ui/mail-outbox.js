@@ -9,15 +9,26 @@ import { group, openRow, actionRow, setRow } from './setting.js';
 const errOf = async (r) => { const d = r ? await r.json().catch(() => ({})) : {}; return { text: d.message || (r ? 'That did not work.' : 'Logos did not answer.'), code: d.code || '', more: d }; };
 const call = (path, method = 'GET', body = null) => api(`/api/v2/mail/outbox${path}`, body ? { method, body } : { method }).catch(() => null);
 const saved = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? when(t / 1000).toLowerCase() : ''; };
-// The mail app with your drafts (10 Dec), for a draft Logos does not send itself. On an Android phone the Outlook app
-// (the web page if it is not installed), on an iPhone the Outlook app; otherwise, and for Gmail, the mailbox's web page.
+// The mail app with your drafts (10 Dec; Gmail too, 13 Dec), for a draft Logos does not send itself. One table for
+// every kind of mailbox: on an Android phone the app (its web page when the app is not installed), on an iPhone the
+// app, otherwise the web page. Gmail's app is opened at its inbox: neither app can be told to open Drafts or one
+// account. The same rules on the server, for the link an agent gives in the chat: gateway/mail_host.py app_link.
+const APPS = {
+  outlook: { name: 'Outlook', web: () => 'https://outlook.live.com/mail/0/drafts',
+    android: (web) => `intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;S.browser_fallback_url=${encodeURIComponent(web)};end`,
+    ios: () => 'ms-outlook://emails' },
+  gmail: { name: 'Gmail', web: (inbox) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(inbox || '')}#drafts`,
+    android: (web) => `intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(web)};end`,
+    ios: () => 'googlegmail://' },
+};
+export function mailAppHref(kind, inbox, ua = navigator.userAgent || '') {
+  const app = APPS[kind] || APPS.gmail;
+  const web = app.web(inbox);
+  return /Android/.test(ua) ? app.android(web) : /iPhone|iPad|iPod/.test(ua) ? app.ios(web) : web;
+}
 export function mailAppLink(kind, inbox) {
-  const outlook = kind === 'outlook', ua = navigator.userAgent || '';
-  const web = outlook ? 'https://outlook.live.com/mail/0/drafts' : `https://mail.google.com/mail/?authuser=${encodeURIComponent(inbox || '')}#drafts`;
-  const href = !outlook ? web
-    : /Android/.test(ua) ? `intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;S.browser_fallback_url=${encodeURIComponent(web)};end`
-      : /iPhone|iPad/.test(ua) ? 'ms-outlook://emails' : web;
-  return h('a', { class: 'btn mail-draft-open-app', href, target: '_blank', rel: 'noopener' }, outlook ? 'Open Outlook' : kind === 'gmail' ? 'Open Gmail' : 'Open your mail app');
+  const app = APPS[kind];
+  return h('a', { class: 'btn mail-draft-open-app', href: mailAppHref(kind, inbox), target: '_blank', rel: 'noopener' }, app ? `Open ${app.name}` : 'Open your mail app');
 }
 
 // When a waiting draft leaves, as a time of day (24 h): "14:32".

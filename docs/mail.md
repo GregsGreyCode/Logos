@@ -99,9 +99,11 @@ decision (reply, no reply, ask) and the points a good draft covers.
 
 ## Saving drafts in the mailbox (E3 step 1, 4 Dec 2026)
 
-When a reply is wanted and the person allows it for that mailbox, the agent saves its draft in the
-mailbox's own **Drafts** with `mail_save_draft`, as a reply in the same conversation, and tells the
-person it is there to check and send themselves. **The agent still sends nothing**: the person presses
+Every email the agent writes, a reply or a new email, is saved straight away in the mailbox's own
+**Drafts** with `mail_save_draft` (13 Dec 2026: no "shown in the chat first, saved if asked"), unless the
+person turned that off for the mailbox or the household admin lowered it; a reply goes in the same
+conversation. The agent tells the person it is there to check and send themselves, and ends with a link
+that opens the mail app (below). **The agent still sends nothing**: the person presses
 Send in their own mail app, or in Settings › Email › Drafts to send (E3 step 2, below).
 
 - **A new email (9 Dec 2026)**: asked to write to someone about something no email is about, the agent could only
@@ -116,12 +118,24 @@ Send in their own mail app, or in Settings › Email › Drafts to send (E3 step
   - Outlook.com: Microsoft Graph `POST /me/messages/{id}/createReply` (or `createReplyAll`), which
     threads it; then `PATCH /me/messages/{draft}` sets its body to the agent's text alone (plain text
     made into simple HTML) and, if asked, the subject. It asks for an `X-Logos-Draft: 1` header (a
-    header only; if Graph will not take it on a reply, the draft is saved without). The answer
-    carries Outlook's link to open the draft.
+    header only; if Graph will not take it on a reply, the draft is saved without).
   - Gmail (IMAP, app password): the original's headers are read again (`BODY.PEEK`, nothing marked
     read), then an RFC 822 reply is APPENDed to the folder Gmail marks `\Drafts`, with the `\Draft`
     flag, `In-Reply-To` / `References` (Gmail threads it with the original), `Re:` subject and
-    `X-Logos-Draft: 1`. The answer links to Gmail's Drafts.
+    `X-Logos-Draft: 1`.
+- **The link in the chat (13 Dec 2026)**: the tool answers `open`, a Markdown link to Logos's own
+  `GET /mail/open?box=<mailbox id>` (no address in it), and its note asks the agent to say which inbox's
+  Drafts folder and to end with that link. Opened, Logos checks the mailbox is the signed-in person's own
+  (anything else: 404, the same as an id that does not exist) and redirects by device (`mail_host.app_link`,
+  the same rules as the Open Gmail / Open Outlook button, `mail-outbox.js` `mailAppHref`):
+  - Android: Gmail `intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;…`,
+    Outlook `intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;…`, each with
+    `S.browser_fallback_url` = the web page, which Chrome opens when the app is not installed.
+  - iPhone / iPad: `googlegmail://`, `ms-outlook://emails` (no fallback).
+  - Anything else: the web page (Gmail's Drafts for that account; Outlook's Drafts folder).
+  Neither app can be opened at its Drafts folder or at one account from a link: on a phone the app opens at
+  its inbox, and the agent's words say which Drafts folder. The chat shows the link without the ↗ and, on a
+  phone, opens it in place (so Chrome can hand it to the app); elsewhere in a new tab.
 - **To whom**: the sender only (Reply-To first). `reply_all` adds everyone else on the email in Cc,
   never the person; there is no free To or Cc: the agent cannot address a draft to anyone else.
 - **Rules the service enforces**: only the agent's own person's mailboxes (the same token and
@@ -134,8 +148,11 @@ Send in their own mail app, or in Settings › Email › Drafts to send (E3 step
   cannot reach a send request (`Outlook._write` refuses any; `tests/unit/test_mail_drafts.py`). The
   one code path that sends is the person's own Send (E3 step 2, below).
 - **The switch.** Settings › Email › Reply drafts: one switch a mailbox, "Let <agent> save drafts
-  here" (`drafts: true` in the login file, `PUT /api/v2/mail/drafts`). **Off until the person turns it
-  on.** Changing it restarts the mail service only (a few seconds); the agents keep running.
+  here" (`drafts` in the login file, `PUT /api/v2/mail/drafts`). **On unless the person turns it off**
+  (13 Dec 2026; until then it was off until turned on). Only that PUT writes `drafts`, so a login file
+  without it is a switch never touched, which counts as on (`mail_host.drafts_on`); `false` is the person's
+  own off and stays off. An Outlook mailbox connected read-only is therefore `reconnect` until it is signed in
+  again, and the agent says once how. Changing it restarts the mail service only (a few seconds); the agents keep running.
   `mail_thread` gives the agent `drafts_here`: `on`, `off`, `reconnect` (switched on, connected
   read-only), or the table's `suggest` / `none`; it drafts in the chat unless `on`.
 - **Write permission.** Outlook sign-ins made from 4 Dec ask for `Mail.Read` and `Mail.ReadWrite`

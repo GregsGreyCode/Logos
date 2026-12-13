@@ -114,7 +114,11 @@ def test_the_permissions_table_lowers_drafts_for_the_service():
     assert mh.drafts_state({"kind": "gmail", "drafts": True}) == "on"
     assert mh.drafts_state({"kind": "outlook", "drafts": True}) == "reconnect"
     assert mh.drafts_state({"kind": "outlook", "drafts": True, "scope": "Mail.ReadWrite"}) == "on"
-    assert mh.drafts_state({"kind": "outlook", "scope": "Mail.ReadWrite"}) == "off"
+    # 13 Dec: never touched (no ``drafts``) is on; only the person's own ``false`` is off.
+    assert mh.drafts_state({"kind": "outlook", "scope": "Mail.ReadWrite"}) == "on"
+    assert mh.drafts_state({"kind": "gmail"}) == "on" and mh.drafts_state({"kind": "outlook"}) == "reconnect"
+    assert mh.drafts_state({"kind": "gmail", "drafts": False}) == "off"
+    assert mh.drafts_state({"kind": "outlook", "drafts": False, "scope": "Mail.ReadWrite"}) == "off"
 
 
 def test_up_gives_the_household_agent_no_mail_token(tmp_path):

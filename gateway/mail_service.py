@@ -1357,10 +1357,11 @@ READ_ONLY = ("This mailbox was connected read-only: reconnect it in Settings ›
              "(Write the draft in the chat for now.)")
 # What mail_thread says about drafts for the inbox the conversation is in (``drafts_here``).
 DRAFTS_HERE = {
-    "on": ("You can never send email. Drafts are on for this inbox: when your person wants a reply, save it with "
-           "mail_save_draft; it waits in their Drafts for them to check and send themselves (Drafts to send, in "
-           "Settings › Email in Logos, or their own mail app). Say \"I've drafted it\", never that you will send it."),
-    "off": DRAFT_NOTE + " Saving drafts in this inbox is off (your person can turn it on in Settings › Email).",
+    "on": ("You can never send email. Drafts are on for this inbox: whenever you write a reply, save it with "
+           "mail_save_draft straight away (do not show it first and wait to be asked); it waits in their Drafts for "
+           "them to check and send themselves (Drafts to send, in Settings › Email in Logos, or their own mail app). "
+           "Say \"I've drafted it\", never that you will send it."),
+    "off": DRAFT_NOTE + " Your person turned saving drafts off for this inbox (Settings › Email).",
     "reconnect": DRAFT_NOTE + (" This inbox was connected read-only: to have drafts saved there, your person "
                                "reconnects it in Settings › Email."),
     "suggest": DRAFT_NOTE + " The household's permissions do not let you save drafts in the mailbox.",
@@ -1958,14 +1959,23 @@ class Service:
         out = {"saved": True, "sent": False, "new_email": True, "inbox": self.address(box), "to": saved.get("to") or "",
                "subject": saved.get("subject") or "",
                "note": ("Saved in your person's Drafts as a new email, NOT sent. Tell them who it is to and from which "
-                        "inbox, and: \"I've drafted it. It's in Drafts to send in Logos (Settings › Email): open it in your "
-                        "mail app and send it when you're happy\". Only they can send it. Never say it was sent or that you will send it."
+                        "inbox, and: \"I've drafted it. It's in your Drafts: open it in your mail app and send it when you're "
+                        "happy\". Only they can send it. Never say it was sent or that you will send it."
                         + (f" Their mailbox has never written to or heard from {', '.join(first)}: say so, and ask "
                            "them to check the address." if first else ""))}
         if saved.get("cc"):
             out["cc"] = saved["cc"]
-        if saved.get("link"):
-            out["open"] = saved["link"]
+        self._open_link(out, box)
+        return out
+
+    def _open_link(self, out: dict, box: str) -> dict:
+        """The link for the chat (13 Dec): Logos's own GET /mail/open, which sends the person on to that mailbox's
+        mail app on their phone (the web page elsewhere). Only the mailbox's id is in it, never its address."""
+        kind = self.mailboxes.get(box, {}).get("kind") or ""
+        name = {"gmail": "Gmail", "outlook": "Outlook"}.get(kind, "your mail app")
+        out["open"] = f"[Open {name}](/mail/open?box={box})"
+        out["note"] += (f" Say it is in the Drafts folder of {self.address(box)}, and end your message with the `open` "
+                        f"link exactly as given: it opens {name} on their phone.")
         return out
 
     def _draft_text(self, agent: str, body: Any) -> str:
@@ -2025,14 +2035,12 @@ class Service:
         self.log(f"{agent} mail_save_draft: saved in {r['box']}")
         out = {"saved": True, "sent": False, "inbox": self.address(r["box"]), "to": saved.get("to") or "",
                "subject": saved.get("subject") or "",
-               "note": ("Saved in your person's Drafts, NOT sent. Tell them: \"I've drafted it. It's in Drafts to "
-                        "send in Logos (Settings › Email): open it in your mail app and send it when you're happy\" (in the Drafts of "
-                        f"{self.address(r['box'])}). Only they can send it. Never say it "
+               "note": ("Saved in your person's Drafts, NOT sent. Tell them: \"I've drafted it. It's in your Drafts: "
+                        "open it in your mail app and send it when you're happy\". Only they can send it. Never say it "
                         "was sent or that you will send it.")}
         if saved.get("cc"):
             out["cc"] = saved["cc"]
-        if saved.get("link"):
-            out["open"] = saved["link"]
+        self._open_link(out, r["box"])
         return out
 
     # ── the person sends (E3 step 2): only ever called for Logos's own screens, never for an agent ──────
@@ -2928,8 +2936,9 @@ def build(config: dict, state_dir: str) -> Service:
         mailboxes[bid] = {"client": client, "person": box["person"], "kind": box["kind"],
                           "address": box.get("address", ""), "exclude": box.get("exclude") or [],
                           "carried_over": bool(box.get("carried_over")),
-                          # E3 step 1: its person's switch, and whether its login may save drafts
-                          "drafts": box.get("drafts") is True, "write": may_write(box),
+                          # E3 step 1: its person's switch (13 Dec: on unless they turned it off, as
+                          # gateway/mail_host.py drafts_on), and whether its login may save drafts
+                          "drafts": box.get("drafts") is not False, "write": may_write(box),
                           "send": may_send(box)}                    # E3 step 2: after its person's Send only
     return Service(store, config.get("agents") or {}, mailboxes, log=lambda m: print(m, flush=True),
                    people=config.get("people") or {})

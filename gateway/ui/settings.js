@@ -1273,7 +1273,7 @@ function email(body, sub = '') {
   body.replaceChildren(blocks({ cls: 'mail-page' },
     intro({ title: 'Email', short: 'Your agent reads your mail to say what needs a reply.',
       keep: 'It never sends, deletes or moves mail. No other agent sees it.',
-      more: ['If you let it (Reply drafts, below), a reply it writes for you waits in your Drafts for you to check and send yourself: here (Drafts to send) or in your own mail app. Only you can send.',
+      more: ['Every email it writes for you is saved in your Drafts (unless you turn that off below), for you to check and send yourself: here (Drafts to send) or in your own mail app. Only you can send.',
       'Private senders (a bank, a doctor) are never shown to it. Disconnecting removes its copy of your mail.'] }), ...box.nodes, msg));
   const step = (n, ...kids) => h('li', { class: 'mail-step' }, h('span', { class: 'mail-n', 'aria-hidden': 'true' }, String(n)), h('div', {}, ...kids));
   const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -1356,12 +1356,12 @@ function email(body, sub = '') {
     }
   }
 
-  // E3 step 1 (4 Dec): "Let <agent> save drafts here", one switch a mailbox, off until you turn it on. A reply your agent
-  // writes then waits in that mailbox's Drafts for you to send; it never sends. An Outlook mailbox connected before
+  // E3 step 1 (4 Dec): "Let <agent> save drafts here", one switch a mailbox; on unless you turn it off (13 Dec: every
+  // email your agent writes is saved in Drafts straight away, gateway/mail_host.py drafts_on). What it writes waits in that mailbox's Drafts for you to send; it never sends. An Outlook mailbox connected before
   // 4 Dec was connected read-only: a Reconnect button in view, and turning the switch on starts the reconnect.
   function draftsGroup(d, boxes) {
     const who = d.agent_name || 'your agent';
-    const words = { on: 'On: replies it writes wait in your Drafts.', off: 'Off: drafts stay in the chat.',
+    const words = { on: 'On: every email it writes waits in your Drafts.', off: 'Off: drafts stay in the chat.',
       reconnect: 'Connected read-only: reconnect to allow drafts.' };
     const rows = [];
     for (const m of boxes) {
@@ -1378,7 +1378,7 @@ function email(body, sub = '') {
       }
     }
     // (11 Dec: "Wait before sending" is gone: nothing is sent from Logos; the pref mail_send_wait is kept, unused, for the day it is.)
-    return group('Reply drafts', { cls: 'mail-drafts-group', note: `Let ${who} save drafts here, for you to check and send. It never sends.` }, ...rows);
+    return group('Reply drafts', { cls: 'mail-drafts-group', note: `${who} saves what it writes in your Drafts, for you to check and send. It never sends.` }, ...rows);
   }
   async function setDrafts(d, m, on, sw) {
     sw.input.disabled = true; msg.textContent = 'Saving…';

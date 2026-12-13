@@ -148,6 +148,41 @@ def box_of(env: Mapping[str, str], person: str, box_id: str) -> Optional[dict]:
     return next((b for b in boxes_of(env, person) if b["id"] == box_id), None)
 
 
+# ── the mail app (13 Dec) ─────────────────────────────────────────────────────────────────────
+
+# Where a person's draft is, in their own mail app: the same rules as gateway/ui/mail-outbox.js mailAppHref. On an
+# Android phone an intent for the app (Chrome opens the web page when the app is not installed: browser_fallback_url),
+# on an iPhone the app's own scheme, anywhere else the web page. Gmail's app opens at its inbox: it cannot be told to
+# open Drafts, nor which account. The agent's chat link is GET /mail/open?box=<id> (gateway/mail_connect.py), which
+# answers with this, so the address never appears in a chat.
+def _web(kind: str, address: str) -> str:
+    from urllib.parse import quote
+    if kind == "outlook":
+        return "https://outlook.live.com/mail/0/drafts"
+    return "https://mail.google.com/mail/?authuser=" + quote(address or "", safe="") + "#drafts"
+
+
+_ANDROID = {"outlook": "intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;"
+                       "S.browser_fallback_url={web};end",
+            "gmail": "intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;"
+                     "S.browser_fallback_url={web};end"}
+_IOS = {"outlook": "ms-outlook://emails", "gmail": "googlegmail://"}
+APP_NAME = {"outlook": "Outlook", "gmail": "Gmail"}
+
+
+def app_link(kind: str, address: str, user_agent: str) -> str:
+    """The address that opens ``kind``'s mail app (or its web page) on the device that sent ``user_agent``."""
+    from urllib.parse import quote
+    kind = kind if kind in _IOS else "gmail"
+    web = _web(kind, address)
+    ua = user_agent or ""
+    if "Android" in ua:
+        return _ANDROID[kind].format(web=quote(web, safe=""))
+    if re.search(r"iPhone|iPad|iPod", ua):
+        return _IOS[kind]
+    return web
+
+
 def same_mailbox(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     return (a.get("kind") == b.get("kind") and bool(a.get("address"))
             and str(a.get("address")).lower() == str(b.get("address") or "").lower())
@@ -234,10 +269,16 @@ def people_tokens(env: Mapping[str, str], boxes: Mapping[str, dict]) -> Dict[str
     return out
 
 
+def drafts_on(box: Mapping[str, Any]) -> bool:
+    """The person's switch "Let <agent> save drafts here". On unless they turned it off (13 Dec: every email an agent
+    writes is saved in Drafts straight away). Only ``PUT /api/v2/mail/drafts`` writes ``drafts``, so a login file
+    without it is one whose person never touched the switch: on; ``false`` is their own off, and stays off."""
+    return box.get("drafts") is not False
+
+
 def drafts_state(box: Mapping[str, Any]) -> str:
-    """``on`` (the person let their agent save drafts here and the login may), ``reconnect`` (let, but connected
-    read-only) or ``off``."""
-    if box.get("drafts") is not True:
+    """``on`` (the person's switch is on and the login may), ``reconnect`` (on, but connected read-only) or ``off``."""
+    if not drafts_on(box):
         return "off"
     return "on" if may_write(box) else "reconnect"
 
