@@ -320,8 +320,8 @@ def test_visibility(world):
     assert seen["Their own calendar"] == ["Gary: read and change"]
     assert not any("read only" in w for s in v["seen_by"] for w in s["who"])
     # Walls: Gary in another household, or in none, does not see it.
-    assert pp.visibility("ann", agents, {}, {"ann": "household", "gary": "rivers"})["seen_by"][1]["who"] == ["No one else"]
-    assert pp.visibility("ann", agents, {}, {"gary": "household"})["seen_by"][1]["who"] == ["No one else"]
+    assert pp.visibility("ann", agents, {}, {"ann": "household", "gary": "rivers"})["seen_by"][1]["who"] == ["ann only, not shared"]  # names unknown here: the username
+    assert pp.visibility("ann", agents, {}, {"gary": "household"})["seen_by"][1]["who"] == ["ann only, not shared"]  # names unknown here: the username
     assert pp.visibility("ann", agents, {"gary": "Gary"}, None)["seen_by"][1]["who"] == ["Gary: read and change"]
     assert any("email" in r.lower() for r in v["reach"])
     g = pp.visibility("gary", agents, {"ann": "Ann", "gary": "Gary"})
