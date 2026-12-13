@@ -375,7 +375,7 @@ def render_guard(g: GuardLog) -> str:
         _metric(out, "logos_model_guard_log_up", "gauge", "1 when Logos could read the model guard's log.", [({}, int(g.read_ok))])
     _metric(out, "logos_model_requests_total", "counter", "Model requests through the guard by who asked and how they ended (ok, loop_cut, model_off, dropped, error).",
             [({"who": w, "outcome": o}, n) for (w, o), n in sorted(g.requests.items())])
-    _metric(out, "logos_model_loop_cuts_total", "counter", "Replies the guard cut because their thinking went round in circles.",
+    _metric(out, "logos_model_loop_cuts_total", "counter", "Replies the guard cut because their thinking or a tool call went round in circles.",
             [({"who": w}, n) for w, n in sorted(g.loop_cuts.items())])
     _metric(out, "logos_model_prompt_tokens_total", "counter", "Prompt tokens the model server reported, by who asked.",
             [({"who": w}, n) for (w, k), n in sorted(g.tokens.items()) if k == "prompt_tokens"])

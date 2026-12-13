@@ -136,7 +136,7 @@ queues chat requests (`Gate` in `gateway/model_guard.py`):
 - **Never stuck.** One request always runs alone, however large. After 300 s in the queue the
   first in line may go in beside another only if the server has a free slot of its own; with one
   slot it keeps its place (the server would only queue it, out of order). A reply that loops is cut
-  (`LoopWatch`), and every reply ends by Bifrost's 900 s. When the model server is known to be off,
+  (`LoopWatch`: its thinking or a tool call's arguments), and every reply ends by Bifrost's 900 s. When the model server is known to be off,
   requests skip the queue and get the "AI computer is off" answer at once. The "context full" retry
   stays as a backstop.
 - **Who is waiting.** `/guard/health` shows `queue.line`: who is in line (speaker, person,

@@ -1498,6 +1498,16 @@ LOOP_EVERY = 2000
 LOOP_RATIO = 8.0
 LOOP_MEMORY = 600.0
 LOOP_TEMPERATURE = 0.3       # added on a retry after a cut (from 0.6 when the request sets none), at most 1.0
+# Tool-call arguments are watched too (13 Dec: a model wrote one line into a memory call's old_text for 243 s,
+# 75,641 characters). Arguments are often structured and alike by nature, so the bar is much higher than
+# for thinking: over the newest LOOP_WINDOW characters of one tool call's arguments, a file, an email or a
+# doc scores 2 to 4, a markdown table 5, a JSON list of similar events 9 to 11, and even a list of objects
+# identical but for their id 30 to 35; one line written again and again scores over 100. A cut needs
+# TOOL_LOOP_RATIO, or the newest LOOP_WINDOW characters being one piece of text repeated word for word at
+# least TOOL_LOOP_REPEATS times (a loop with a long period compresses less; real arguments never repeat
+# 3,000 tokens verbatim).
+TOOL_LOOP_RATIO = 50.0
+TOOL_LOOP_REPEATS = 3
 
 
 def compress_ratio(text: str) -> float:
@@ -1505,13 +1515,35 @@ def compress_ratio(text: str) -> float:
     return len(raw) / max(1, len(zlib.compress(raw, 6)))
 
 
-class LoopWatch:
-    """Reads a streamed chat reply (server-sent events) and says when its text has become a loop."""
+def repeats_itself(text: str, times: int = TOOL_LOOP_REPEATS, probe: int = 64) -> bool:
+    """True when the whole of text is one piece repeated word for word, at least `times` times."""
+    if len(text) < probe * times:
+        return False
+    tail, end = text[-probe:], len(text) - probe
+    for _ in range(8):                   # the nearest few earlier copies of the tail give the candidate periods
+        at = text.rfind(tail, 0, end + probe - 1)
+        if at < 0:
+            return False
+        period = len(text) - probe - at
+        if period * times > len(text):
+            return False
+        if text[period:] == text[:-period]:
+            return True
+        end = at
+    return False
 
-    def __init__(self, window: int = LOOP_WINDOW, every: int = LOOP_EVERY, ratio: float = LOOP_RATIO):
-        self.window, self.every, self.ratio = window, every, ratio
+
+class LoopWatch:
+    """Reads a streamed chat reply (server-sent events) and says when its thinking, or a tool call's
+    arguments, have become a loop."""
+
+    def __init__(self, window: int = LOOP_WINDOW, every: int = LOOP_EVERY, ratio: float = LOOP_RATIO,
+                 tool_ratio: float = TOOL_LOOP_RATIO):
+        self.window, self.every, self.ratio, self.tool_ratio = window, every, ratio, tool_ratio
         self.pending, self.text, self.chars, self.next, self.worst = b"", "", 0, window, 0.0
         self.answer = 0                  # answer characters so far (counted, never scored)
+        self.args = {}                   # tool call index -> [newest arguments text, characters, next check]
+        self.tool_chars, self.tool_worst, self.why = 0, 0.0, ""
 
     def feed(self, chunk: bytes) -> bool:
         self.pending += chunk
@@ -1533,12 +1565,32 @@ class LoopWatch:
                         self.chars += len(piece)
                 if isinstance(delta.get("content"), str):
                     self.answer += len(delta["content"])
+                for call in delta.get("tool_calls") or []:
+                    piece = ((call or {}).get("function") or {}).get("arguments") if isinstance(call, dict) else None
+                    if isinstance(piece, str) and piece:
+                        a = self.args.setdefault(call.get("index", 0), ["", 0, self.window])
+                        a[0] = (a[0] + piece)[-self.window:]
+                        a[1] += len(piece)
+                        self.tool_chars += len(piece)
+        if self.tool_ratio > 0:
+            for a in self.args.values():
+                if a[1] < a[2]:
+                    continue
+                a[2] = a[1] + self.every
+                score = compress_ratio(a[0])
+                self.tool_worst = max(self.tool_worst, score)
+                if score >= self.tool_ratio or repeats_itself(a[0]):
+                    self.why = "tool"
+                    return True
         if self.chars < self.next:
             return False
         self.next = self.chars + self.every
         score = compress_ratio(self.text)
         self.worst = max(self.worst, score)
-        return score >= self.ratio
+        if score >= self.ratio:
+            self.why = "thinking"
+            return True
+        return False
 
 
 def body_key(body: bytes) -> str:
@@ -2205,6 +2257,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     # No closing chunk: the caller sees a dropped stream and asks again.
                     looped[getattr(self, "_key", "")] = time.monotonic()
                     self.close_connection = True
+                    if watch.why == "tool":
+                        print(f"reply cut: a tool call's arguments went round in circles (x{watch.tool_worst:.1f} "
+                              f"over the last {loop_window} characters, {watch.tool_chars} streamed)", flush=True)
+                        return {"status": "loop_cut", "loop_ratio": round(watch.tool_worst, 1),
+                                "chars": watch.tool_chars, "loop_in": "tool_args"}
                     print(f"reply cut: its thinking went round in circles (x{watch.worst:.1f} over the last "
                           f"{loop_window} characters, {watch.chars} streamed)", flush=True)
                     return {"status": "loop_cut", "loop_ratio": round(watch.worst, 1), "chars": watch.chars}

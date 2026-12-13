@@ -771,6 +771,116 @@ def test_a_repetitive_answer_is_not_watched():
     assert not any(w.feed(ev) for _ in range(400))
 
 
+# ── F33 for tool-call arguments (13 Dec: one line written into a memory call's old_text for 243 s) ──
+
+def _tool_events(args: str, index: int = 0, piece: int = 40) -> list:
+    """A tool call streamed as LM Studio / llama.cpp do: the name first, then the arguments in small pieces."""
+    head = {"choices": [{"delta": {"tool_calls": [{"index": index, "id": "call_1", "type": "function",
+                                                   "function": {"name": "memory", "arguments": ""}}]}}]}
+    evs = [b"data: " + json.dumps(head).encode() + b"\n\n"]
+    for i in range(0, len(args), piece):
+        d = {"choices": [{"delta": {"tool_calls": [{"index": index, "function": {"arguments": args[i:i + piece]}}]}}]}
+        evs.append(b"data: " + json.dumps(d).encode() + b"\n\n")
+    return evs
+
+
+def _watched(args: str, **kw):
+    w = model_guard.LoopWatch()
+    for ev in _tool_events(args, **kw):
+        if w.feed(ev):
+            return w
+    return None
+
+
+def _args(**kw) -> str:
+    return json.dumps(kw)[:-1]          # streamed arguments, still open: the model has not finished them
+
+
+def test_a_line_written_again_and_again_into_a_tool_call_is_cut():
+    loop = _args(action="replace", target="memory",
+                 old_text="## Family\n- Birthday: 3 June, not 2 June.\n" + "- Birthday: 3 June, not 2 June.\n" * 3000)
+    w = _watched(loop)
+    assert w is not None and w.why == "tool" and w.tool_worst >= model_guard.TOOL_LOOP_RATIO
+    assert w.tool_chars < 20000                       # cut within a few thousand tokens, not after 75,000 characters
+
+
+def test_a_long_period_loop_in_tool_arguments_is_cut_by_its_verbatim_repeats():
+    import random
+    rnd = random.Random(3)
+    block = " ".join(rnd.choice("tiles kitchen rent bins train budget dentist milk".split()) for _ in range(400))
+    w = _watched(_args(content=(block + "\n") * 30))
+    assert w is not None and w.why == "tool" and w.tool_worst < model_guard.TOOL_LOOP_RATIO
+
+
+def test_a_loop_in_a_second_tool_call_is_cut_too():
+    w = model_guard.LoopWatch()
+    fine = _tool_events(_args(path="notes.md", content="".join(THINK[:40])), index=0)
+    loop = _tool_events(_args(old_text="- Birthday: 3 June, not 2 June.\n" * 3000), index=1)
+    assert not any(w.feed(ev) for ev in fine)
+    assert any(w.feed(ev) for ev in loop)
+
+
+def test_long_tool_arguments_that_do_not_loop_pass():
+    import random
+    rnd = random.Random(1)
+    source = open(model_guard.__file__, encoding="utf-8").read()
+    events = [{"id": f"evt-{rnd.randint(1000, 99999)}", "title": rnd.choice(["Dentist", "Bins", "Rent", "Lunch"]),
+               "start": f"2026-12-{rnd.randint(1, 28):02d}T{rnd.randint(7, 20):02d}:00:00",
+               "calendar": rnd.choice(["Household", "Other"]), "all_day": False} for _ in range(500)]
+    table = "| Date | Item | Amount | Category |\n|---|---|---|---|\n" + "".join(
+        f"| 2026-{rnd.randint(1, 12):02d}-{rnd.randint(1, 28):02d} | {rnd.choice(['milk', 'eggs', 'rent', 'gas'])} "
+        f"| {rnd.randint(1, 900)}.{rnd.randint(0, 99):02d} | {rnd.choice(['food', 'home', 'travel'])} |\n"
+        for _ in range(800))
+    alike = [{"id": i, "done": False, "calendar": "Household", "colour": "yellow", "all_day": False,
+              "reminder": None, "notes": ""} for i in range(800)]
+    for args in (_args(path="gateway/model_guard.py", content=source),            # a long file write
+                 _args(to="someone@example.org", subject="Plans", body="".join(THINK)),   # a long email body
+                 json.dumps({"events": events}), json.dumps({"events": events}, indent=2),   # a JSON list
+                 _args(content=table),                                            # a markdown table
+                 _args(content="".join(f"- [ ] Item {i}\n" for i in range(3000))),  # a numbered checklist
+                 json.dumps({"items": alike}, indent=2)):                         # objects alike but for an id
+        assert len(args) > 2 * model_guard.LOOP_WINDOW
+        assert _watched(args) is None, args[:80]
+
+
+def test_repeats_itself_wants_the_whole_window_repeated():
+    assert model_guard.repeats_itself("abcdefgh" * 400)
+    assert not model_guard.repeats_itself("".join(THINK)[-12000:])
+    assert not model_guard.repeats_itself("intro text that is not part of it " * 3 + "x" * 50 + "loop " * 10)
+    assert not model_guard.repeats_itself("".join(f"line {i}\n" for i in range(2000)))
+
+
+def test_a_tool_call_loop_is_cut_through_the_guard_and_logged():
+    class Caller(Thinker):
+        def do_POST(self):
+            Thinker.bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            try:
+                for ev in _tool_events(_args(old_text="- Birthday: 3 June, not 2 June.\n" * 3000)) + [b"data: [DONE]\n\n"]:
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(ev), ev)); self.wfile.flush()
+                self.wfile.write(b"0\r\n\r\n")
+            except OSError:
+                pass
+
+    Thinker.bodies, logs = [], []
+    up = serve(Caller); g = guard_on(up, logs)
+    req = {"model": "qwen/q", "stream": True, "messages": [{"role": "user", "content": "fix the birthday"}]}
+    try:
+        for _ in range(2):
+            with pytest.raises(http.client.IncompleteRead):
+                chat(g.server_address[1], req)
+        time.sleep(0.2)
+        line = json.loads(logs[-1])
+        assert line["status"] == "loop_cut" and line["loop_in"] == "tool_args"
+        assert line["loop_ratio"] >= model_guard.TOOL_LOOP_RATIO
+        assert [b.get("temperature") for b in Thinker.bodies] == [None, 0.9]   # asked again a little warmer
+    finally:
+        g.shutdown(); up.shutdown()
+
+
 def test_health_shows_each_streaming_reply_as_numbers_only():
     Thinker.pieces, Thinker.bodies, Thinker.delay, logs = THINK[:30], [], 0.05, []
     up = serve(Thinker); g = guard_on(up, logs)

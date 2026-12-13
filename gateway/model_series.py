@@ -53,7 +53,7 @@ CTX_AGENTS = 4                      # agents named in the window-fill chart; the
 OTHER = "Other agents"
 MIN_TOKENS = 32                     # a reply shorter than this says nothing about the write speed
 REASONS = (("model_off", "the model was off"), ("model_busy", "the model was busy or being tested"),
-           ("dropped", "the connection dropped"), ("loop_cut", "thinking went in circles"), ("cut", "ran out of room"),
+           ("dropped", "the connection dropped"), ("loop_cut", "went round in circles"), ("cut", "ran out of room"),
            ("error", "the model server refused"))
 STATE_FRESH = 300.0                 # a span last extended longer ago than this says nothing about "now"
 

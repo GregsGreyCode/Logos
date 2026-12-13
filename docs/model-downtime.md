@@ -137,6 +137,12 @@ household's scheduled jobs were dropped this way after waiting over an hour behi
     that same request on with a little more temperature (+0.3) so it does not loop the same way.
     Answers are not watched: hermes's own check covers them. Each chat log line has `loop_ratio`,
     and a cut logs `"status": "loop_cut"`.
+  - Tool-call arguments are watched the same way, per tool call (13 Dec: a model wrote one line
+    into a memory call for four minutes). Arguments are alike by nature, so the bar is higher: a cut
+    needs a score of 50 or more over the newest 12,000 characters, or those characters being one
+    piece repeated word for word at least 3 times. Files, emails and docs score 2 to 4, tables 5,
+    JSON lists 9 to 11, objects identical but for an id about 35; one line written over and over
+    scores over 100. Same retry, a little warmer; the log line adds `"loop_in": "tool_args"`.
   - `/guard/health` lists the replies streaming now (`live`: seconds, thinking and answer
     characters, loop score; numbers only). The chat's "is thinking" line reads it through
     `GET /api/v2/models/progress`: after a minute it shows the time since your message and how far
