@@ -1,5 +1,5 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
-import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime } from './util.js';
+import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime, listWhen } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { setChatMine, chatMineFor, generalChatMine } from './appearance.js';
 import * as mx from './mx.js';
@@ -295,7 +295,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
         type: 'button', 'aria-current': String(c.chat_id === chatId || c.id === chatId),
         onclick: () => { closeSide(false); location.hash = `#/chat/${agent.name}/${c.chat_id || c.id}`; },
         title: `${c.title} · ${WHERE[c.where] || c.where}`,
-      }, h('span', { class: 'conv-title' }, c.title), h('span', { class: 'when' }, when(c.last_active)))));
+      }, h('span', { class: 'conv-title' }, c.title), h('span', { class: 'when' }, listWhen(c.last_active)))));
       if (!shown.length) convs.replaceChildren(none('Nothing yet.'));
       return conversations;
     } catch (e) {

@@ -358,6 +358,14 @@ export function when(ts) {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
+// A list's time (chats lists, 13 Dec): the time today, else just the date ("12 Dec"), so it never crowds the name.
+export function listWhen(ts) {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  if (d.toDateString() === new Date().toDateString()) return clockTime(ts);
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
 // A daily note's title is its date: shown as "Notes of 21 Nov" everywhere (Brain, Notifications).
 export const noteTitle = (t) => (/^\d{4}-\d{2}-\d{2}$/.test(String(t))
   ? `Notes of ${new Date(`${t}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : t);

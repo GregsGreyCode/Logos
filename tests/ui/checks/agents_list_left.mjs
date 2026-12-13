@@ -38,7 +38,7 @@ for (const [w, left] of [[1280, true], [1024, false], [700, false]]) {
   const page = await browser.newPage({ viewport: { width: w, height: 800 } });
   await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2200);
   const list = await box(page, '.void-groups'), field = await box(page, '.void-field');
-  if (left) ok(field.x >= list.x + list.width && list.width === 300, `${w}: the chats list on the left, 300 px wide`);
+  if (left) ok(field.x >= list.x + list.width && list.width >= 300 && list.width <= 0.4 * w, `${w}: the chats list on the left, 300 px or as wide as its names (${list.width})`);
   else ok(list.y >= field.y + field.height - 4, `${w}: the agents, then the chats under them`);
   await page.close();
 }

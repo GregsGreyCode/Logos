@@ -7,7 +7,7 @@
 import { createRecorder } from './voice.js';
 import { handOver } from './home.js';
 import { handFiles, filesOf } from './file-drop.js';
-import { h, getJSON, icon, ICONS, when, loading, reveal, focusIfKeyboard } from './util.js';
+import { h, getJSON, icon, ICONS, loading, reveal, focusIfKeyboard, listWhen } from './util.js';
 import { pager, pageOf, clampPage } from './pager.js';
 import * as mx from './mx.js';
 import { mutedMark, muteOnHold, onMuteChange, muteOf, muteWords, openMuteMenu, BELL_OFF } from './chat-mute.js';
@@ -341,7 +341,6 @@ export async function voidView(root, agents, others = []) {
   const convView = { filter: 'all', query: '', page: 0 };
   root.replaceChildren(h('section', { class: 'chat void', 'aria-label': 'Your agents' },
     h('header', { class: 'page-band void-band' }, h('h1', {}, 'Agents')), ask, field, convBox, dock));
-  const short = (ms) => when(ms / 1000);
   // F36 part 2 (22 Nov): start a group from here, and answer an invitation to one.
   // A sheet over the screen (22 Nov: inside the page it squeezed the agents to a sliver on a phone).
   const form = h('div', { class: 'void-newgroup', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New group' });
@@ -448,7 +447,7 @@ export async function voidView(root, agents, others = []) {
           h('span', { class: 'void-group-body' },
             // A muted chat: the bell with a line through it after its name; hold it (right click) to mute or unmute.
             h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name), mutedMark(r.roomId),
-              h('span', { class: 'when' }, r.ts ? short(r.ts) : ''),
+              h('span', { class: 'when' }, r.ts ? listWhen(r.ts / 1000) : ''),
               r.unread ? h('span', { class: 'void-unread', 'aria-label': `${r.unread} unread` }, String(r.unread)) : null),
             h('span', { class: 'void-group-last' }, r.conv ? h('span', { class: 'void-conv' }, `${r.conv} · `) : null,
               r.text ? `${r.kind === 'group' && r.who ? `${r.who}: ` : r.who === 'You' ? 'You: ' : ''}${r.text}` : 'Nothing said yet')));
