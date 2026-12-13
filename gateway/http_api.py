@@ -182,7 +182,7 @@ async def _handle_app(request: web.Request) -> web.Response:
     """GET / — the v2 dashboard (gateway/html/app.html plus the modules under gateway/ui/)."""
     from gateway.auth.db import is_setup_completed
     if not is_setup_completed():
-        raise web.HTTPFound("/login")
+        raise web.HTTPFound("/setup")
     html = _app_html()
     if on_calendar_host(request.headers.get("Host", "")):    # the Calendar app's own host: "/" is that app
         html = calendar_host_entry_html(html)
@@ -216,6 +216,11 @@ async def _handle_calendar_slash(request: web.Request) -> web.Response:
 
 
 async def _handle_login_page(request: web.Request) -> web.Response:
+    from gateway.auth.db import is_setup_completed
+    if not is_setup_completed():
+        # Nobody can sign in before setup has made the first account (13 Dec: a fresh install's README address landed
+        # here with no hint): the setup page, with its token when one was given.
+        raise web.HTTPFound("/setup" + (f"?{request.query_string}" if request.query_string else ""))
     html = _read_html("login.html").replace("__VERSION_LABEL__", _VERSION_LABEL)
     if on_calendar_host(request.headers.get("Host", "")):    # the Calendar app's own host: its sign-in, its manifest
         html = calendar_host_login_html(html)
@@ -783,7 +788,7 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
     _setup_token = _setup_handlers.ensure_setup_token(hermes_home)
     if _setup_token:
         logger.warning("Setup is not finished. Open /setup?token=%s on this server's address "
-                       "(or run: logos gateway setup-link).", _setup_token)
+                       "(or run: venv/bin/logos gateway setup-link).", _setup_token)
 
     # Zombie-dispatch sweep (a v1 leftover: nothing creates dispatch rows any more, so this finds none).
     # Any dispatch row still at status='running'

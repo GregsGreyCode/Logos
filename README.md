@@ -201,7 +201,7 @@ repository, so the speaker cannot be set up from this repository alone.
 
 - **Updates.** An admin presses Update now in Settings; only what changed restarts, and it can go
   back. What's new lists what changed, day by day.
-- **Health.** Settings › Health runs the same checks as `logos doctor`, every six hours, and
+- **Health.** Settings › Health runs the same checks as `venv/bin/logos doctor`, every six hours, and
   puts a check that starts failing in Notifications.
 - **What failed and why.** The Activity screen counts the requests that were not done, grouped by
   reason, against the period before. It asks no model and keeps none of what was said.
@@ -311,7 +311,7 @@ There is no one-step installer yet. These are the steps the reference install us
    logos doctor --host-only
    ```
 
-5. Write the gateway's settings, readable only by you (`logos doctor` fails otherwise; other settings
+5. Write the gateway's settings, readable only by you (`venv/bin/logos doctor` fails otherwise; other settings
    are in [.env.example](.env.example)), then install and start the gateway as a systemd user
    service. Run these from the top of the repository, wherever you cloned it:
 
@@ -330,7 +330,7 @@ There is no one-step installer yet. These are the steps the reference install us
      the limits (each OpenShell sandbox uses many):
 
      ```shell
-     printf 'fs.inotify.max_user_instances=8192\nfs.inotify.max_user_watches=524288\n' | sudo tee -a /etc/sysctl.d/99-openshell.conf
+     printf 'fs.inotify.max_user_instances=8192\nfs.inotify.max_user_watches=1048576\n' | sudo tee -a /etc/sysctl.d/99-openshell.conf
      sudo sysctl --system
      ```
 
@@ -349,7 +349,8 @@ There is no one-step installer yet. These are the steps the reference install us
 
    ([docs/calendar.md](docs/calendar.md) has the rest: DAVx5 on phones). The scripts in `scripts/`
    use the repository's `venv` by themselves; there is no need to activate it.
-7. Create the admin account: open `http://localhost:8091` on the host. From another machine, run
+7. Create the admin account: open `http://localhost:8091` on the host (or through the SSH tunnel); until
+   there is an account it opens the setup page. From another machine, run
    `venv/bin/logos gateway setup-link` on the host and open the one-time link it shows. The page
    shows the **username** it makes from your name (for example "Alex Admin" becomes `alex-admin`);
    Settings › Your account shows it too. Setup makes your chat and calendar accounts with the same
@@ -382,7 +383,7 @@ There is no one-step installer yet. These are the steps the reference install us
     their own agent, chat and calendar. Setup gives you no agent of your own; to have one, write it
     from [agents/examples/person.yaml](agents/examples/person.yaml) (its header says where to copy it and
     what to change), then run `scripts/logos-agent up <your username>`.
-11. Check everything with `logos doctor` ([docs/doctor.md](docs/doctor.md)): sandboxes and their
+11. Check everything with `venv/bin/logos doctor` ([docs/doctor.md](docs/doctor.md)): sandboxes and their
     policies, secrets, services, deploy, disk and backup. It only reads, so it is safe at any time.
 
 To update, run `scripts/logos-deploy` or use the **Updates** screen: it moves to the newest

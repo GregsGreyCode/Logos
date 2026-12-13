@@ -312,7 +312,7 @@ async def handle_setup_complete(request: web.Request) -> web.Response:
         return web.json_response(
             {"error": "setup_token_required",
              "detail": "Open the setup link printed when the server started "
-                       "(or run `logos gateway setup-link` on the server)."}, status=403)
+                       "(or run `venv/bin/logos gateway setup-link` on the server)."}, status=403)
 
     try:
         admin_user, second_user = complete_setup(body, body.get("second"))
