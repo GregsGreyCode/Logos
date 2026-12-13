@@ -40,7 +40,7 @@ ok((await hash()) === '#/chat/gary', `Brain › Chat opens the agent's chat (${a
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/brain/gary`); await page.waitForTimeout(1800);
 await page.locator('.brain > .agent-bar .agent-menu > summary').click(); await page.waitForTimeout(300);
 await page.locator('.brain > .agent-bar .agent-menu-list a', { hasText: 'Routines' }).click(); await page.waitForTimeout(1500);
-ok((await hash()) === '#/agents?agent=gary' && await page.locator('.rc-chip[aria-pressed=true]').textContent() === "Gary's agent", `Brain › Routines opens Routines filtered to the agent (${await hash()})`);
+ok((await hash()) === '#/agents?agent=gary' && await page.locator('.rc-whose').evaluate((s) => s.selectedOptions[0].textContent) === "Gary's agent", `Brain › Routines opens Routines filtered to the agent (${await hash()})`);
 // Phone: the bottom bar and the account sheet.
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 const ph = await ctx.newPage();
