@@ -538,6 +538,10 @@ def test_model_guard(world):
     ok = {GUARD: json.dumps({"ok": True, "model_server_off": False, "queue": {"waiting": [1, 2]}}).encode()}
     r = dc.check_model_guard(world.ctx(up, ok))
     assert r[0] == dc.OK and "2 waiting" in r[2]
+    # as the guard really answers: a count, with the line beside it
+    real = {GUARD: json.dumps({"ok": True, "model_server_off": False, "queue": {"running": 1, "waiting": 2, "line": [{}, {}]}}).encode()}
+    r = dc.check_model_guard(world.ctx(up, real))
+    assert r[0] == dc.OK and "2 waiting" in r[2]
 
 
 def test_embedder(world):

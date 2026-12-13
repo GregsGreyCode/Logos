@@ -677,7 +677,9 @@ def check_model_guard(ctx: Context) -> Result:
         return WARN, label, "up, but the model server is off" + (f" since {_when(float(since))}" if since else ""), \
             "start the model server (llama-swap) on the model machine"
     queue = (body or {}).get("queue") if isinstance(body, dict) else None
-    waiting = len((queue or {}).get("waiting") or []) if isinstance(queue, dict) else 0
+    # The guard says how many wait as a number (13 Dec: a list was assumed, and doctor broke whenever one waited).
+    w = queue.get("waiting") if isinstance(queue, dict) else 0
+    waiting = len(w) if isinstance(w, list) else w if isinstance(w, int) else 0
     return OK, label, "up; model server answering" + (f"; {waiting} waiting" if waiting else ""), ""
 
 

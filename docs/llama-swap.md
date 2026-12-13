@@ -78,6 +78,7 @@ model:
   provider: lmstudio                    # keep this: it is Logos's name for any local model server
   base_url: http://192.0.2.10:8080/v1   # llama-swap's address, with /v1
   default: qwen/qwen3.6-35b-a3b         # exactly an id the server lists at GET /v1/models
+  # context_length: 65536               # plain llama.cpp only (below)
 ```
 
 - `provider` stays `lmstudio` whatever the server is: LM Studio, llama-swap or plain llama.cpp. It
@@ -91,7 +92,8 @@ model:
   one-line note and goes on. It cannot read the window either, so set `context_length` yourself: the
   `-c` it was started with less about 16,384 tokens for the reply, and **never under 64,000** (hermes
   refuses a smaller one, and every message then fails). So start it with `-c 81920` or more: 81,920 less
-  16,384 is 65,536.
+  16,384 is 65,536. The model must have been trained for that length: llama.cpp caps `-c` at it without
+  an error, so check `n_ctx` at `/v1/models`.
 - The agents need a context of at least 64,000 tokens, so a window of at least 80k (81,920) once the reply's
   room is kept beside it: an agent's first turn is about 35,000 tokens before anyone has said anything. `up`
   stops with "its context is … under the 64,000 hermes needs" when it would be smaller. See "What you need"

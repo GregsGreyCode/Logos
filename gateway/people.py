@@ -493,7 +493,7 @@ class People:
         if options.get("calendar"):
             try:
                 self.calendar().add_person(username, display_name, password=password)
-                step(steps, "calendar", "ok", "Their own calendar and Household, with the same password")
+                step(steps, "calendar", "ok", "Own calendar and Household, with the same password")
             except Exception as e:
                 step(steps, "calendar", "failed", _plain(e))
         else:

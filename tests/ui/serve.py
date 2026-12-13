@@ -816,7 +816,7 @@ PEOPLE = {
     'last_login': (_NOW - 60) * 1000, 'state': 'active', 'busy': None, 'email': 'ann@example.org', 'removable': True, 'not_removable_because': None,
     'steps': [{'id': 'account', 'label': 'Account', 'state': 'ok', 'detail': 'Signed in for the first time'},
               {'id': 'chat', 'label': 'Chat account (the Logos chat)', 'state': 'ok', 'detail': '@ann:test, with the same password'},
-              {'id': 'calendar', 'label': 'Calendar', 'state': 'ok', 'detail': 'Their own calendar and Household, with the same password'},
+              {'id': 'calendar', 'label': 'Calendar', 'state': 'ok', 'detail': 'Own calendar and Household, with the same password'},
               {'id': 'agent', 'label': 'Their agent', 'state': 'ok', 'detail': 'Running'},
               {'id': 'household', 'label': 'Household agent', 'state': 'failed', 'detail': 'It did not come back; see Agents'}],
     'visibility': {'own_agent': 'ann', 'uses': [{'name': 'ann', 'display_name': "Ann's agent", 'shared_with': [], 'household': False},

@@ -275,8 +275,10 @@ rebuilt the rest for one household, phone first.
     llama.cpp): hermes needs a context of 64,000, and the reply needs room beside it. An agent's first turn
     alone is about 35,000 tokens (its instructions and 68 tools). `scripts/logos-agent up` stops when an
     agent's context would be under 64,000; a reply that fails says why in `scripts/logos-agent logs <name>`.
-  - A model on the CPU only cannot serve the agents: on a 4-vCPU VM, reading that first prompt took 9
-    to 15 minutes and the requests timed out (600 to 900 seconds).
+  - The model itself must support that window: llama.cpp silently caps `-c` at the length the model was
+    trained for (check `n_ctx` at `/v1/models`).
+  - A model on the CPU only is far too slow for use: on a 4-vCPU VM a tiny model took about 25 minutes
+    to read that first prompt. Enough to try an install, not to live with.
 - HTTPS for the dashboard and Matrix, for example with [Tailscale](https://tailscale.com).
   Chat needs it: its encryption runs in the browser, which allows that only on an `https://`
   address or at `localhost` (over plain `http://` to another address, Settings › Chats & devices
@@ -356,7 +358,9 @@ There is no one-step installer yet. These are the steps the reference install us
    Settings › Your account shows it too. Setup makes your chat and calendar accounts with the same
    password and puts you in the Household. If a server was not running at that moment: Settings ›
    Chats & devices offers **Make chat account**, and `scripts/logos-calendar add-person <username>`
-   makes the calendar account.
+   makes the calendar account. A short set-up follows the first sign-in: connect chat there if you
+   like, and skip "The AI computer" when you set the model server by hand in step 8. The Calendar
+   screen works once the first agent is up (step 8).
 8. Tell each agent where your model server is, in an untracked `agents/<name>.local.yaml` (for
    example `agents/household.local.yaml`):
 
@@ -365,6 +369,7 @@ There is no one-step installer yet. These are the steps the reference install us
      provider: lmstudio                    # keep: Logos's name for any local model server
      base_url: http://192.0.2.10:8080/v1   # llama-swap, LM Studio or llama.cpp, with /v1
      default: qwen/qwen3.6-35b-a3b         # exactly an id the server lists at /v1/models
+     # context_length: 65536               # plain llama.cpp only: Logos cannot read its window
    ```
 
    [docs/llama-swap.md](docs/llama-swap.md) says more, for plain llama.cpp too. Then start the
