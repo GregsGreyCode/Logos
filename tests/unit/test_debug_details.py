@@ -144,8 +144,14 @@ def test_the_guard_numbers_a_turn_and_keeps_it_with_each_finished_request(tmp_pa
         h = settled(6)
         assert h["turns"]["Alex"]["requests"] == 1 and h["turns"]["Alex"]["started"] > started and h["recent"][5]["step"] == 1
         # what is kept over a restart has the turn too, and nothing that was said
+        # (the file is written just after the row shows in health: wait for it, as settled() does for the rows)
+        for _ in range(60):
+            if len(model_guard.load_recent(str(tmp_path))) == 6:
+                break
+            time.sleep(0.05)
         kept = (tmp_path / model_guard.RECENT_FILE).read_text()
-        assert SECRET not in kept and [r.get("step") for r in model_guard.load_recent(str(tmp_path))] == [1, 2, None, None, None, 1]
+        assert SECRET not in kept
+        assert [r.get("step") for r in model_guard.load_recent(str(tmp_path))] == [1, 2, None, None, None, 1]
         # the summary the chat shows, from these very rows
         t2, t1 = model_server.turn_summaries([r for r in h["recent"] if r.get("agent") == "Alex"])
         assert (t1["requests"], t1["tools"]) == (3, [{"name": "search_web", "n": 1}])

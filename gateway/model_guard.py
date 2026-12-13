@@ -266,10 +266,13 @@ def keep_recent(folder: str, recent: list) -> None:
     if not folder:
         return
     try:
+        # A temporary file of this thread's own: two requests ending at once each write a whole file (one shared
+        # name let them write into each other's, and the next start read a broken file as no rows at all).
         path = os.path.join(folder, RECENT_FILE)
-        with open(path + ".tmp", "w", encoding="utf-8") as f:
+        tmp = f"{path}.{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(recent[-RECENT:], f)
-        os.replace(path + ".tmp", path)
+        os.replace(tmp, path)
     except OSError:
         pass
 
