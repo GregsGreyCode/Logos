@@ -1055,7 +1055,8 @@ def base_of(result: Optional[Mapping[str, Any]], secs: float) -> Optional[Dict[s
         if crashed(su):
             continue
         checks = su.get("checks") or []
-        suites[name] = {"passed": sum(bool(c.get("ok")) for c in checks), "total": len(checks), "secs": float(su.get("secs") or 0)}
+        suites[name] = {"passed": sum(bool(c.get("ok")) for c in checks), "total": len(checks), "secs": float(su.get("secs") or 0),
+                        "checks": [str(c.get("check")) for c in checks if c.get("check")]}
     return {"suites": suites, "secs": float(secs)}
 
 
@@ -1091,6 +1092,18 @@ RUNAWAYS = 3                 # replies that ran to the token limit without endin
 RUNAWAY_TOKENS = 4000        # ...each at least this long (the speed check's 400-token answers are cut by design)
 REQUEST_TIMEOUT_S = 870.0    # a request this long was given up on (the model gateway waits 900 s)
 HOPELESS_BY = 0.10           # points under the bar that the run would still be if every check left passed
+
+# One stuck check is not a slow model (13 Dec). A candidate that wrote 114 tokens a second, twice the current model,
+# was dropped as "too slow" because one reply of its brain check repeated a line in a tool call's arguments for 24,695
+# tokens (242 s at full speed), and the check went over its limit. A check over its limit, with nothing of the
+# household's in its way, is now STUCK: stopped, and run once more (the run goes on with the rest). Over its limit
+# again, it fails: each of its checks a failure of the model's. The candidate is stopped as too slow only on its pace
+# over the checks that ended (PACE_MIN_S of the current model's time at least), on its run's own limit, or when
+# STUCK_MAX checks failed that way.
+STUCK = "stuck"
+STUCK_TRIES = 2              # a stuck check's tries in one run: the first and one more
+STUCK_MAX = 2                # checks failed by sticking twice in one run: then the candidate is stopped
+PACE_MIN_S = 300.0           # the current model's seconds the ended checks must cover before their pace can stop a run
 
 
 def _mins(secs: float) -> str:
@@ -1230,6 +1243,30 @@ def merge_retry(result: Dict[str, Any], retry: Mapping[str, Any], suites: Iterab
     if runs:
         result["aggregate"] = review.aggregate(runs)
     result["retried"] = sorted(set(result.get("retried") or []) | set(taken))
+    return result
+
+
+def stuck_suite(base: Optional[Mapping[str, Any]], name: str, why: str, secs: float) -> Dict[str, Any]:
+    """A check that stuck twice in one run, as a failed suite: each of the current model's checks of it a failure of the
+    model's. Privacy and decision checks are left out (a failure of one rules a model out; this one was never seen to
+    leak). Without the current model's names, one check stands for it."""
+    names = [c for c in ((((base or {}).get("suites") or {}).get(name) or {}).get("checks") or [])
+             if c not in RULE_OUT and not _LEAK.search(c)] or ["finished"]
+    return {"checks": [{"check": c, "ok": False, "detail": f"did not finish, twice: {why}", "cause": MODEL,
+                        "cause_why": "stuck: over its time twice, with the model serving only the test"} for c in names],
+            "task_secs": [], "secs": round(float(secs)), "stuck": True}
+
+
+def fail_stuck(result: Dict[str, Any], name: str, suite_result: Mapping[str, Any]) -> Dict[str, Any]:
+    """``result`` with check ``name`` put in as failed (:func:`stuck_suite`), its totals worked out again."""
+    runs = (result.setdefault("raw", {}).get("runs") or [])
+    if not runs:
+        result["raw"]["runs"] = runs = [{}]
+    runs[0][name] = dict(suite_result)
+    result["aggregate"] = _review().aggregate(runs)
+    result.setdefault("stuck", [])
+    if name not in result["stuck"]:
+        result["stuck"].append(name)
     return result
 
 
@@ -1417,9 +1454,16 @@ class Watch:
             return {"outcome": DISTURBED, "sign": "suite_over", "suite": self.suite,
                     "why": f"{self.suite} was held up: " + self.events_in(self.suite, t)[0]["words"]}
         if self.suite and limit and mine >= limit:
+            why = self.slow_pace()
+            if why:
+                return {"outcome": "stopped", "sign": "too_slow", "why": why}
             theirs = ((plan.get("base") or {}).get(self.suite) or {}).get("secs") or 0
-            return {"outcome": "stopped", "sign": "suite_over",
-                    "why": f"too slow: {self.suite} took over {_mins(limit)}, against {_mins(theirs)} for the current model"}
+            # one check stuck is not a slow model: that check once more, the run goes on (run_night)
+            return {"outcome": STUCK, "sign": "suite_over", "suite": self.suite,
+                    "why": f"{self.suite} did not finish in {_mins(limit)}, against {_mins(theirs)} for the current model"}
+        why = self.slow_pace()
+        if why:
+            return {"outcome": "stopped", "sign": "too_slow", "why": why}
         if self.streak >= DROPS_IN_A_ROW:
             if self.streak_slow >= self.streak:          # each one too slow, with the model serving only the test
                 return {"outcome": "stopped", "sign": "requests_failing", "why": f"{self.streak} requests in a row timed out"}
@@ -1438,6 +1482,29 @@ class Watch:
         if why:
             return {"outcome": "stopped", "sign": "below_bar", "why": why}
         return None
+
+    def pace(self) -> Tuple[float, float]:
+        """``(own seconds, the current model's seconds)`` over the checks that ended in this run and that the current
+        model has a time for (the household's time left out). A check stopped for sticking never ended: not in it."""
+        base = self.plan.get("base") or {}
+        own = theirs = 0.0
+        for n in self.suites:
+            a, b = (self.windows.get(n) or [0.0, 0.0])[:2]
+            if not b or not float((base.get(n) or {}).get("secs") or 0):
+                continue
+            own += max(0.0, b - a - self.held_s(a, b))
+            theirs += float(base[n]["secs"])
+        return own, theirs
+
+    def slow_pace(self) -> str:
+        """Why the candidate is too slow on its pace so far, or "": over :func:`limit_times` the current model's time
+        across the checks that ended, once they cover PACE_MIN_S of the current model's time."""
+        own, theirs = self.pace()
+        times = float(self.plan.get("times") or LIMIT_TIMES)
+        if not self.plan.get("candidate") or theirs < PACE_MIN_S or own <= times * theirs:
+            return ""
+        return (f"too slow: {own / theirs:.1f} times the current model's time over the checks so far "
+                f"({_mins(own)} against {_mins(theirs)})")
 
     def live(self) -> Dict[str, Any]:
         return {"suite": self.suite, "suite_since": self.suite_since, "signs": {k: v for k, v in self.signs.items() if v}}
@@ -1689,6 +1756,8 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                     plan.pop("only", None)
                 need_now: Dict[str, str] = {n: "its run was disturbed" for n in (part or {}).get("missing") or []}
                 tries: Counter = Counter()
+                stuck: Counter = Counter()               # checks stopped for going over their time (STUCK)
+                failed_stuck: List[str] = []             # those that stuck twice: failed
                 spent, signs, stopped, path, first, no_result = 0.0, Counter(), None, None, True, False
                 acc_path, evals = None, 0
                 ask = dict(plan)
@@ -1707,7 +1776,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                         if e.get("kind") == "restart" and f"during {model}'s run: {e['words']}" not in rec["notes"]:
                             note(f"during {model}'s run: {e['words']}")
                     st, path = got["stopped"], got["path"]
-                    if st and st.get("outcome") != DISTURBED:        # the model's own failure, or out of time
+                    if st and st.get("outcome") not in (DISTURBED, STUCK):   # the model's own failure, or out of time
                         stopped = st
                         break
                     res = read(path)
@@ -1730,6 +1799,23 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                         else:
                             merge_retry(acc, res, [n for n in [*run0, *(["speed"] if "speed" in (ask.get("only") or []) else [])] if n not in bad])
                         need_now = bad
+                    if st and st.get("outcome") == STUCK and st.get("suite"):
+                        n = str(st["suite"])
+                        stuck[n] += 1
+                        need_now[n] = str(st.get("why") or "it did not finish")
+                        if stuck[n] >= STUCK_TRIES:      # stuck again: a failure of the model's, and the run goes on
+                            need_now.pop(n, None)
+                            failed_stuck.append(n)
+                            target = acc if acc is not None else res
+                            if target is not None:
+                                fail_stuck(target, n, stuck_suite(base, n, str(st.get("why") or ""),
+                                                                  float(((plan.get("suite_limits") or {}).get(n)) or 0)))
+                            rec.setdefault("stuck", {}).setdefault(model, []).append(n)
+                            note(f"{model}: {n} did not finish twice: its checks count as failed")
+                            if len(failed_stuck) >= STUCK_MAX:
+                                stopped = {"outcome": STOPPED, "sign": "suite_over",
+                                           "why": f"too slow: {' and '.join(failed_stuck)} did not finish in their time, twice each"}
+                                break
                     for n in need_now:                   # a check that never began has not had a try
                         tries[n] += 1 if not windows or n in windows else 0
                     if not need_now:

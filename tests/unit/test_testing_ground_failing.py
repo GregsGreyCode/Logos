@@ -162,7 +162,8 @@ def test_the_current_models_run_leaves_half_the_night_to_the_candidates():
 
 def test_the_yardstick_is_the_current_models_own_run():
     r = result(CUR, [{"writes": suite(9, secs=600), "noticeboard": {"checks": [chk("suite_ran", False, "KeyError")], "secs": 5}}])
-    assert tg.base_of(r, 3000) == {"suites": {"writes": {"passed": 9, "total": 10, "secs": 600.0}}, "secs": 3000.0}
+    assert tg.base_of(r, 3000) == {"suites": {"writes": {"passed": 9, "total": 10, "secs": 600.0,
+                                                         "checks": [f"c{i}" for i in range(10)]}}, "secs": 3000.0}
     assert tg.base_of({}, 10) is None
 
 
@@ -186,12 +187,14 @@ def test_a_run_over_its_limit_is_too_slow_or_out_of_time():
     assert cur.check(3599.0) is None and cur.check(3600.0)["outcome"] == "out_of_time"
 
 
-def test_a_check_over_its_limit_stops_the_candidate():
+def test_a_check_over_its_limit_is_stuck_and_tried_once_more():
     w = watch()
     w.suite_started("writes", 1000.0)
     assert w.check(1000.0 + 1799) is None
     got = w.check(1000.0 + 1800)
-    assert got["sign"] == "suite_over" and got["why"] == "too slow: writes took over 30 minutes, against 10 minutes for the current model"
+    # 13 Dec: one check over its time is not a slow model; the night runs that check once more (run_night)
+    assert got == {"outcome": "stuck", "sign": "suite_over", "suite": "writes",
+                   "why": "writes did not finish in 30 minutes, against 10 minutes for the current model"}
     w.suite_done({"name": "writes", "secs": 1800, "checks": suite(9)["checks"]}, 2800.0)
     assert w.suite == "" and w.check(2900.0) is None
     w.suite_started("mail", 2900.0)                            # a check the current model has no time for: the run's limit only

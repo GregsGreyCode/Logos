@@ -171,7 +171,8 @@ times as fast (1.7 times the time) a candidate is already under the bar; a house
 fast" lower gets 1.5 divided by it.
 
 **Signs while a run goes** (`testing_ground.Watch`; the candidate is stopped, the current model only ever by
-its time): 3 requests in a row timed out; a check or the run over its limit; raw tool-call text in 3 answers;
+its time): 3 requests in a row timed out; the run over its limit, or its pace over the checks so far (a check over
+its own limit is run once more, below); raw tool-call text in 3 answers;
 3 replies of 4,000 tokens or more that ran to the token limit; or the checks so far so low that with every
 check still to come passed the run would end 10 points under the bar. The eval is told to stop (SIGTERM) and
 saves what it finished; that part run is kept (`partial`) and never counted.
@@ -204,6 +205,24 @@ Now, for a candidate as for the current model:
   and the run then counts as one whole run (`completed`). Any restart seen during a
 run is noted with the night. `scripts/logos-deploy` refuses to deploy while a test runs (`--during-test`
 deploys anyway).
+
+**One stuck check is not a slow model (13 Dec 2026).** On 13 Dec a candidate that wrote 114 tokens a second (the
+current model: 60) and passed writes at 3.5 s a reply was dropped as "too slow: brain took over 5 minutes, against
+1 minute for the current model". The bench agent's own log showed why: in one brain check (a correction to a saved
+fact) the model's `memory` tool call came back with an error, and its second try wrote the same line into the call's
+arguments over and over, 24,695 tokens in 242 s, at full speed; its third try was running when the check hit its
+limit. One runaway reply, not a slow model. (The guard's loop watch reads only the thinking, so it did not cut it.)
+Now, with nothing of the household's in its way:
+
+- A check over its limit is **stuck** (`STUCK`): it is stopped, the test's requests are dropped, and that check is
+  run **once more** together with the checks the run had not come to.
+- Stuck again (`STUCK_TRIES`), it **fails**: each of the current model's checks of it is put down as a failure of the
+  model's ("did not finish, twice"), privacy and decision checks left out (only a real leak rules a model out); the
+  run goes on and counts. The night's record lists it under `stuck`, the result file under `stuck`.
+- **Too slow** is judged on **pace**: the candidate's own time over the checks that ended, against the current
+  model's for the same checks, once those cover 5 minutes of the current model's time (`PACE_MIN_S`); over the
+  run's `times` (3 at the defaults) it is stopped ("too slow: 3.1 times the current model's time over the checks so
+  far"). Also stopped: two checks that stuck twice each (`STUCK_MAX`), and as before the run's own limit.
 
 **Each model's outcome** for the night (`models`), said in words in the verdict, on the card and in
 Notifications: compared; skipped at screening (why); dropped (stopped early: after how long, and why);

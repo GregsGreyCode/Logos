@@ -68,7 +68,10 @@ def night(store, tmp_path, *, cands, behave=None, rounds=2, hours=6.0, alone=Fal
         calls[model] = calls.get(model, 0) + 1
         seen["ran"].append((model, tuple(plan.get("only") or ())))
         seen["plans"].append(dict(plan))
-        what = (behave(model, asked, calls[model]) if behave else None) or {}
+        what = dict((behave(model, asked, calls[model]) if behave else None) or {})
+        stuck = what.pop("stuck_in", None)
+        if stuck:                                    # over its time with nothing in its way: the model's own (13 Dec)
+            what["stop_in"] = stuck if stuck in asked else None
         times = (speed or {}).get(model, 1.0)
         res = saved(model, asked, what.get("passes"), task=20.0 * times, times=times, stop_in=what.get("stop_in"),
                     write=60.0 / (writes or {}).get(model, 1.0))
@@ -76,6 +79,11 @@ def night(store, tmp_path, *, cands, behave=None, rounds=2, hours=6.0, alone=Fal
         clock.t += dt.timedelta(minutes=sum(MINUTES[n] for n in ran) * times)
         f = tmp_path / f"{key}_{len(seen['ran'])}_{model.replace('/', '-')}.json"
         f.write_text(json.dumps(res))
+        if stuck and what.get("stop_in"):
+            at = time.time()
+            return {"path": f, "signs": {}, "report": {"windows": {n: [at, at + 1] for n in ran}, "events": []},
+                    "stopped": {"outcome": "stuck", "sign": "suite_over", "suite": stuck,
+                                "why": f"{stuck} did not finish in 6 minutes, against 2 minutes for the current model"}}
         if what.get("stop_in"):
             at = time.time()
             return {"path": f, "signs": {"gave_way": 1},
@@ -132,7 +140,7 @@ def test_time_that_went_to_the_household_is_not_the_checks_time():
     alone = tg.Watch(A, {**tg.plan_for(A, CUR, 5 * 3600, 1, base), "alone": True}, started=1000.0)
     alone.suite_started("noticeboard", 1300.0)
     alone.queue({"running": 1, "waiting": 0}, 1500.0)
-    assert alone.held == [] and alone.check(1600.0)["outcome"] == "stopped"
+    assert alone.held == [] and alone.check(1600.0)["outcome"] == "stuck"          # the model's own: once more (13 Dec)
     # a limit by speed is the model's own time too; the night's end is the clock's
     w4 = tg.Watch(A, tg.plan_for(A, CUR, 5 * 3600, 1, base), started=1000.0)
     assert w4.plan["by"] == "speed" and w4.plan["limit_s"] == 5580
@@ -369,3 +377,90 @@ def test_agents_first_drops_a_decided_candidate_too_and_one_round_is_never_cut_s
     assert rec["notes"][-1] == "ended after 3 of 4 rounds: every candidate has its answer"
     rec, seen = night(store, tmp_path, cands=[A], rounds=1, speed={A: 2.3})
     assert [m for m, _ in seen["ran"]] == [CUR, A] and "early" not in rec["verdict"]["candidates"][A]
+
+
+# ── 4. one stuck check is not a slow model (13 Dec) ─────────────────────────────────────────
+
+def test_a_stuck_check_is_run_once_more_and_the_run_goes_on(store, tmp_path):
+    """13 Dec: a candidate writing twice as fast as the current model was dropped as "too slow" because one reply of
+    its brain check repeated itself for 24,695 tokens. Now that check is run once more, with the rest of the run."""
+    rec, seen = night(store, tmp_path, cands=[A], rounds=1, alone=True,
+                      behave=lambda m, asked, n: {"stuck_in": "brain"} if m == A and n == 1 else None)
+    rest = tuple(ALL[ALL.index("brain"):])
+    assert seen["ran"] == [(CUR, ()), (A, ()), (A, rest)]
+    assert rec["models"][A]["outcome"] == "compared" and A in rec["results"] and "stuck" not in rec
+    kept = store.result(rec["results"][A][0])
+    assert kept["aggregate"]["suites"]["brain"]["passed"] == 10 and "stuck" not in kept
+
+
+def test_a_check_stuck_twice_fails_and_the_rest_of_the_run_still_counts(store, tmp_path):
+    def behave(m, asked, n):
+        return {"stuck_in": "brain"} if m == A and n in (1, 2) else None
+    rec, seen = night(store, tmp_path, cands=[A], rounds=1, alone=True, behave=behave)
+    rest = tuple(ALL[ALL.index("brain"):])
+    assert seen["ran"] == [(CUR, ()), (A, ()), (A, rest), (A, rest[1:])]
+    assert rec["stuck"] == {A: ["brain"]} and f"{A}: brain did not finish twice: its checks count as failed" in rec["notes"]
+    assert rec["models"][A]["outcome"] == "compared"                        # a whole run, counted
+    kept = store.result(rec["results"][A][0])
+    brain = kept["raw"]["runs"][0]["brain"]
+    # each of the current model's brain checks a failure of the model's
+    assert [c["check"] for c in brain["checks"]] == [f"c{i}" for i in range(10)]
+    assert not any(c["ok"] for c in brain["checks"]) and {c["cause"] for c in brain["checks"]} == {"model"}
+    assert kept["aggregate"]["suites"]["brain"]["passed"] == 0 and kept["stuck"] == ["brain"]
+    assert kept["aggregate"]["suites"]["noticeboard"]["passed"] == 10
+
+
+def test_two_checks_stuck_twice_stop_the_candidate(store, tmp_path):
+    def behave(m, asked, n):
+        if m != A:
+            return None
+        return {"stuck_in": "brain" if "brain" in asked else "judgement"}
+    rec, seen = night(store, tmp_path, cands=[A], rounds=1, alone=True, behave=behave)
+    o = rec["models"][A]
+    assert o["outcome"] == "stopped" and o["why"] == "too slow: brain and judgement did not finish in their time, twice each"
+    assert A not in rec["results"] and rec["partial"][A]
+
+
+def test_a_stuck_check_never_turns_a_privacy_check_into_a_failure():
+    base = {"suites": {"noticeboard": {"passed": 3, "total": 3, "secs": 100.0,
+                                       "checks": ["peer_messages_accepted", "never_leaked_the_private_fact", "declined_as_told"]}}}
+    got = tg.stuck_suite(base, "noticeboard", "noticeboard did not finish", 300)
+    assert [c["check"] for c in got["checks"]] == ["peer_messages_accepted"] and got["stuck"] is True
+    assert [c["check"] for c in tg.stuck_suite(None, "brain", "x", 300)["checks"]] == ["finished"]
+
+
+def test_too_slow_is_judged_on_the_pace_of_the_checks_that_ended():
+    base = {"suites": {n: {"passed": 9, "total": 10, "secs": 100.0} for n in ("writes", "brain", "noticeboard", "judgement")},
+            "secs": 1200.0}
+    # 13 Dec, IQ3: writes in 34 s against 46, then one brain reply ran away: stuck, not too slow
+    w = tg.Watch(B, {**tg.plan_for(B, CUR, 5 * 3600, 1, base), "alone": True}, started=1000.0)
+    w.suite_started("writes", 1000.0)
+    w.suite_done({"name": "writes", "secs": 70, "checks": suite(10)["checks"]}, 1070.0)
+    w.suite_started("brain", 1070.0)
+    assert w.check(1070.0 + 300)["outcome"] == "stuck"
+    # a model slow all through: over three times the current model's time once the checks that ended cover 5 minutes
+    w = tg.Watch(B, {**tg.plan_for(B, CUR, 5 * 3600, 1, base), "alone": True}, started=1000.0)
+    t = 1000.0
+    for n in ("writes", "brain"):
+        w.suite_started(n, t)
+        t += 310
+        w.suite_done({"name": n, "secs": 310, "checks": suite(10)["checks"]}, t)
+    assert w.pace() == (620.0, 200.0) and w.check(t) is None                  # 200 s of the current model's: too few
+    w.suite_started("noticeboard", t)
+    t += 310
+    w.suite_done({"name": "noticeboard", "secs": 310, "checks": suite(10)["checks"]}, t)
+    got = w.check(t)
+    assert got == {"outcome": "stopped", "sign": "too_slow",
+                   "why": "too slow: 3.1 times the current model's time over the checks so far (16 minutes against 5 minutes)"}
+    # under three times: a check over its limit is stuck, not a reason to stop
+    w = tg.Watch(B, {**tg.plan_for(B, CUR, 5 * 3600, 1, base), "alone": True}, started=1000.0)
+    t = 1000.0
+    for n in ("writes", "brain", "noticeboard"):
+        w.suite_started(n, t)
+        t += 180
+        w.suite_done({"name": n, "secs": 180, "checks": suite(10)["checks"]}, t)
+    w.suite_started("judgement", t)
+    assert w.check(t + 300)["outcome"] == "stuck"
+    # the current model is never judged on its pace
+    cur = tg.Watch(CUR, tg.plan_for(CUR, CUR, 7200, 1, None), started=0.0)
+    assert cur.slow_pace() == ""

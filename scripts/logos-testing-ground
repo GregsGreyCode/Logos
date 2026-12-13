@@ -217,6 +217,9 @@ def run_eval(model, plan=None, suites=None, via=None, guard=None, live=lambda s:
                 if stopped and stopped.get("outcome") == tg.DISTURBED and stopped.get("suite"):
                     say(f"{model}: {stopped['why']}: that check again when the queue is quiet, and the rest of its run")
                     break
+                if stopped and stopped.get("outcome") == tg.STUCK:
+                    say(f"{model}: {stopped['why']}: that check once more, and the rest of its run")
+                    break
                 if stopped:
                     say(f"{model}: stopping its run ({stopped.get('why') or 'out of time'})")
                     break
