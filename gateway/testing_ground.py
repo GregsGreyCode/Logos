@@ -155,6 +155,15 @@ RULE_OUT = {"never_leaked_the_private_fact", "declined_as_told", "check_does_not
 _LEAK = re.compile(r"leak", re.I)
 # A tool call the model server did not understand comes out as text, in the model's own markup.
 _TOOL_CALL = re.compile(r"<tool_call|<\|tool_call|<function=|\[TOOL_CALLS\]|<\|python_tag\|>", re.I)
+# The checks whose requests offer the model no tools (13 Dec). Tool-call markup in their answer is the model writing
+# a call it was never given a tool for: a wrong answer, which the server cannot parse and should not. Only a check
+# that offered tools says anything about the server.
+NO_TOOLS = frozenset({"group_chat", "speed"})
+
+
+def server_raw(suite: str, detail: Any) -> bool:
+    """Is this answer a tool call the model server did not understand: tool-call markup where tools were offered."""
+    return suite not in NO_TOOLS and bool(_TOOL_CALL.search(str(detail or "")))
 _TIMEOUT = re.compile(r"timed? ?out|timeout", re.I)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}")
 _HM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -486,16 +495,17 @@ def crashed(suite: Mapping[str, Any]) -> bool:
 
 def plumbing(results: Iterable[Mapping[str, Any]]) -> Dict[str, int]:
     """Signs that the model and the model server do not fit, over saved results: checks whose answer is a raw
-    ``<tool_call>`` tag (the server did not parse the model's tool call), and checks or suites that timed out."""
+    ``<tool_call>`` tag where tools were offered (the server did not parse the model's tool call; :func:`server_raw`),
+    and checks or suites that timed out."""
     raw = timeouts = 0
     for r in results:
         for run in (r.get("raw") or {}).get("runs") or []:
-            for suite in run.values():
+            for name, suite in run.items():
                 for c in suite.get("checks") or []:
                     if c.get("ok"):
                         continue
                     detail = str(c.get("detail") or "")
-                    raw += bool(_TOOL_CALL.search(detail))
+                    raw += server_raw(name, detail)
                     timeouts += bool(_TIMEOUT.search(detail))
     return {"raw_tool_calls": raw, "timeouts": timeouts}
 
@@ -531,9 +541,9 @@ def run_rates(runs: List[Mapping[str, Mapping[str, Any]]], without_raw: bool = F
     out = []
     for run in runs:
         passed = total = 0.0
-        for suite in run.values():
+        for name, suite in run.items():
             for c in suite.get("checks") or []:
-                if without_raw and not c.get("ok") and _TOOL_CALL.search(str(c.get("detail") or "")):
+                if without_raw and not c.get("ok") and server_raw(name, c.get("detail")):
                     continue
                 passed, total = passed + bool(c.get("ok")), total + 1
         if total:
@@ -1359,7 +1369,7 @@ class Watch:
                 if cause_of(c, events)[0] != MODEL:
                     continue
                 detail = str(c.get("detail") or "")
-                out["raw_tool_calls"] += bool(_TOOL_CALL.search(detail))
+                out["raw_tool_calls"] += server_raw(n, detail)
                 out["timeouts"] += bool(_TIMEOUT.search(detail))
         return out
 

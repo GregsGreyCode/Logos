@@ -242,6 +242,17 @@ def test_a_tool_call_the_server_did_not_understand_is_the_servers_not_the_models
     assert any("without them 100%" in w and "server needs fixing" in w for w in c["why"])
 
 
+def test_tool_markup_where_no_tools_were_offered_is_the_models_wrong_answer():
+    # 13 Dec: in group_chat (no tools offered) a model wrote "<tool_call>" for a tool it was never given. The server
+    # cannot parse that and should not: it is a failed check, not "the server needs fixing".
+    raw = chk("c_tool", False, "<tool_call>\n<function=execute_code>")
+    cur = [result(CUR, [{"group_chat": suite(17, 20)}] * 3)]
+    cand = [result(CAND, [{"group_chat": suite(17, 20, extra=[raw])}] * 3)]
+    v = tg.verdict({CUR: cur, CAND: cand}, CUR, [CAND])
+    assert v["models"][CAND]["plumbing"]["raw_tool_calls"] == 0
+    assert not any("server needs fixing" in w for w in v["candidates"][CAND]["why"])
+
+
 def test_earlier_nights_on_the_same_build_are_pooled(store, tmp_path):
     def kept(model, name):
         f = tmp_path / name

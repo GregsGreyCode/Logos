@@ -236,6 +236,10 @@ def test_raw_tool_call_text_and_replies_that_never_end():
     w.suite_done({"name": "brain", "secs": 60, "checks": [chk("d", False, "<|tool_call|>x"), chk("e", False, "timed out after 300 s")] + suite(10)["checks"]}, 1200.0)
     assert w.check(1200.0) == {"outcome": "stopped", "sign": "raw_tool_calls", "why": "answered with raw tool-call text 3 times"}
     assert w.signs["timeouts"] == 1
+    w = watch()                                        # no tools offered (group_chat): the model's own wrong answer
+    w.suite_done({"name": "group_chat", "secs": 60, "checks": [chk("f", False, "<tool_call>\n<function=execute_code>")] * 3
+                  + suite(8)["checks"]}, 1100.0)
+    assert w.signs["raw_tool_calls"] == 0 and w.check(1100.0) is None
     w = watch()
     w.rows([row(1, cut=True, completion_tokens=4096), row(2, cut=True, completion_tokens=400), row(3, cut=True, completion_tokens=8000)])
     assert w.check(1100.0) is None                             # the speed check's short answers are cut by design
