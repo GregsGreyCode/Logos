@@ -125,6 +125,7 @@ class MatrixHost:
 
     def __init__(self, runtime: Any):
         self.rt = runtime
+        self.admin = ""          # what the last up() found of @logos-admin: "made", "there" or ""
 
     # ── facts ────────────────────────────────────────────────────────────
 
@@ -165,7 +166,7 @@ class MatrixHost:
         env = server_env(self.settings())
         stamp = hashlib.sha256((json.dumps(env, sort_keys=True) + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
-            self.ensure_admin(tries=1)
+            self.admin = self.ensure_admin(tries=1)
             return False
         if self.rt.runner.run(["docker", "volume", "inspect", VOLUME]).returncode != 0:
             self.rt.run(["docker", "volume", "create", VOLUME])
@@ -178,7 +179,7 @@ class MatrixHost:
             cmd += ["-e", f"{k}={v}"]
         self.rt.run(cmd + [IMAGE])
         self.wait()
-        self.ensure_admin()
+        self.admin = self.ensure_admin()
         return True
 
     def wait(self, tries: int = 30) -> None:
@@ -223,21 +224,22 @@ class MatrixHost:
             raise MatrixError(f"could not create @{localpart}: {done.get('error') or done}")
         return done
 
-    def ensure_admin(self, tries: int = FIRST_TOKEN_TRIES) -> None:
-        """Make @logos-admin the server's first account (its admin), when it does not exist.
+    def ensure_admin(self, tries: int = FIRST_TOKEN_TRIES) -> str:
+        """Make @logos-admin the server's first account (its admin), when it does not exist. Returns "made", "there"
+        (it signed in) or "" (no MATRIX_ADMIN_PASSWORD set), for ``scripts/logos-matrix up`` to say which.
 
         A new Continuwuity server prints a one-time token for that first sign-up in its log, a moment after it
         starts answering (13 Dec: read at once, the log did not have it yet): its log is read up to ``tries``
         times, a second apart."""
         password = self.settings().get("MATRIX_ADMIN_PASSWORD")
         if not password:
-            return
+            return ""
         login = self._call("/_matrix/client/v3/login", {
             "type": "m.login.password", "identifier": {"type": "m.id.user", "user": ADMIN},
             "password": password})
         if "access_token" in login:
             self._call("/_matrix/client/v3/logout", {}, token=login["access_token"])
-            return
+            return "there"
         first = ""
         for n in range(max(1, tries)):
             if n:
@@ -253,6 +255,7 @@ class MatrixHost:
             self.register(ADMIN, password, token=first)
         except MatrixError as e:
             raise AdminMissing(str(e))
+        return "made"
 
     def admin_command(self, command: str, sleep=time.sleep) -> str:
         """Run one of Continuwuity's own admin commands as @logos-admin in the server's admin room and return

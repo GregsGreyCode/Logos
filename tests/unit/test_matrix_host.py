@@ -283,6 +283,7 @@ def test_a_fresh_server_waits_for_its_first_user_token(tmp_path, monkeypatch):
     monkeypatch.setattr(host, "bind_address", lambda: "172.17.0.1")
     assert host.up() is True
     assert server.admin and server.reads == 4 and server.slept == 3
+    assert host.admin == "made"
 
 
 def test_an_already_running_server_still_gets_its_admin(tmp_path, monkeypatch):
@@ -294,6 +295,7 @@ def test_an_already_running_server_still_gets_its_admin(tmp_path, monkeypatch):
     assert server.admin
     server.reads = 0
     assert host.up() is False and server.reads == 0            # there now: signing in is all it takes
+    assert host.admin == "there"
 
 
 def test_no_token_ever_is_a_missing_admin_not_a_crash(tmp_path):
@@ -322,3 +324,27 @@ def test_an_agent_starts_when_only_the_admin_is_missing(monkeypatch, capsys):
     art.AgentRuntime._matrix_env(rt, {"name": "dev", "matrix": {"enabled": True}}, cur, "logos-home-dev")
     assert cur["MATRIX_ACCESS_TOKEN"] == "at"
     assert "no admin" in capsys.readouterr().err
+
+
+def test_logos_matrix_up_says_whether_the_admin_was_made(monkeypatch, capsys):
+    """12 Dec fresh install: `scripts/logos-matrix up` made the admin account without saying so. Name only, no password."""
+    import importlib.machinery, importlib.util
+    path = Path(__file__).resolve().parents[2] / "scripts" / "logos-matrix"
+    loader = importlib.machinery.SourceFileLoader("logos_matrix_cli", str(path))
+    spec = importlib.util.spec_from_loader("logos_matrix_cli", loader)
+    cli = importlib.util.module_from_spec(spec)
+    loader.exec_module(cli)
+    for state, started, line in (("made", True, "Admin account made: @logos-admin"),
+                                 ("there", False, "Admin account already there: @logos-admin")):
+        class Host:
+            def __init__(self, rt):
+                self.admin = ""
+
+            def up(self):
+                self.admin = state
+                return started
+        monkeypatch.setattr("gateway.matrix_host.MatrixHost", Host)
+        monkeypatch.setattr("gateway.agent_runtime.AgentRuntime", lambda repo: None)
+        assert cli.up() == 0
+        out = capsys.readouterr().out
+        assert line in out and "pw" not in out

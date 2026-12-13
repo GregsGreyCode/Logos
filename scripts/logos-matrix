@@ -81,9 +81,10 @@ def household_levels(apply: bool) -> int:
 
 def up() -> int:
     from gateway.agent_runtime import AgentRuntime
-    from gateway.matrix_host import AdminMissing, MatrixError, MatrixHost
+    from gateway.matrix_host import ADMIN, AdminMissing, MatrixError, MatrixHost
+    host = MatrixHost(AgentRuntime(REPO))
     try:
-        started = MatrixHost(AgentRuntime(REPO)).up()
+        started = host.up()
     except AdminMissing as e:
         print(f"Matrix server running, but without its admin account: {e}")
         return 1
@@ -91,6 +92,12 @@ def up() -> int:
         print(f"Not started: {e}")
         return 1
     print("Matrix server started." if started else "Matrix server already running, settings unchanged.")
+    # Only the account's name, never its password (that stays in matrix.env).
+    admin = getattr(host, "admin", "")
+    if admin == "made":
+        print(f"Admin account made: @{ADMIN}")
+    elif admin == "there":
+        print(f"Admin account already there: @{ADMIN}")
     return 0
 
 
