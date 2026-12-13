@@ -10,6 +10,7 @@ import sqlite3
 import struct
 import subprocess
 import tarfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -433,5 +434,23 @@ def test_finished_exports_are_listed_deleted_and_swept_after_a_week(world):
     assert ax.file_of(world.env, "ann", "../../etc/passwd") is None and not ax.delete(world.env, "ann", "../x")
     with pytest.raises(ax.ExportError):
         ax.exports(world.env, "../ann")
-    ax.sweep(world.env, world.clock["now"])
+    ax.sweep(world.env, time.time())                                    # emptied just now: kept a while
+    assert d.is_dir()
+    ax.sweep(world.env, time.time() + ax.FOLDER_GRACE_S + 1)            # empty and unused past the grace: goes
     assert not d.exists()
+
+
+def test_the_sweep_leaves_a_folder_an_export_is_about_to_be_made_in(world, monkeypatch):
+    """The same race as the import's (13 Dec): the start-up or hourly sweep ran between an export making Ann's
+    (new, still empty) folder and making its work folder in it, took the folder, and the export failed. Here the
+    sweep runs at exactly that moment: just after the folder is made and given its mode."""
+    d = ax.folder(world.env) / "ann"
+    chmod, swept = os.chmod, []
+
+    def chmod_then_sweep(path, mode, *a, **kw):
+        chmod(path, mode, *a, **kw)
+        if Path(path) == d and not swept:
+            swept.append(ax.sweep(world.env))                           # as the sweep does: now = the real time
+    monkeypatch.setattr(os, "chmod", chmod_then_sweep)
+    meta = world.ex.build("ann", PASS)
+    assert swept == [0] and ax.file_of(world.env, "ann", meta["id"]) is not None

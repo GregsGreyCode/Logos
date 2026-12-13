@@ -41,7 +41,6 @@ import re
 import secrets
 import shutil
 import tarfile
-import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
@@ -103,11 +102,7 @@ def copies_folder(env: Mapping[str, str]) -> Path:
     return people_dir(env) / "import-copies"
 
 
-# A person's folder is made (or found) just before something is put in it, and the sweep takes the empty ones away:
-# 13 Dec, a sweep run between the two took the folder from under a file being sent (the send failed with a 500). So
-# making one marks it as just used, under this lock, and the sweep takes only a folder empty and unused for a while.
-_FOLDERS = threading.Lock()
-FOLDER_GRACE_S = 600
+FOLDER_GRACE_S = ax.FOLDER_GRACE_S                  # how long an empty person's folder is kept (shared with exports)
 
 
 def _dir(root: Path, username: str, make: bool = False) -> Path:
@@ -115,22 +110,10 @@ def _dir(root: Path, username: str, make: bool = False) -> Path:
         raise Refused("not a username")
     d = root / username
     if make:
-        with _FOLDERS:
-            d.mkdir(parents=True, exist_ok=True, mode=0o700)
-            os.utime(d)
+        ax.make_folder(d)
         for p in (root.parent, root, d):
             os.chmod(p, 0o700)
     return d
-
-
-def _drop_if_unused(d: Path, now: float) -> None:
-    """Take away a person's folder that is empty and has not been used for :data:`FOLDER_GRACE_S`."""
-    with _FOLDERS:
-        try:
-            if not any(d.iterdir()) and now - d.stat().st_mtime > FOLDER_GRACE_S:
-                d.rmdir()
-        except OSError:
-            pass
 
 
 def _write(path: Path, data: Any) -> None:
@@ -256,7 +239,7 @@ def sweep(env: Mapping[str, str], now: Optional[float] = None) -> int:
                 if now > after:
                     shutil.rmtree(c, ignore_errors=True)
                     gone += 1 if meta.get("complete") else 0
-            _drop_if_unused(d, now)
+            ax.drop_if_unused(d, now)
     except OSError:
         pass
     try:
@@ -268,7 +251,7 @@ def sweep(env: Mapping[str, str], now: Optional[float] = None) -> int:
                     shutil.rmtree(p, ignore_errors=True)
                 elif p.is_file():
                     p.unlink()
-            _drop_if_unused(d, now)
+            ax.drop_if_unused(d, now)
     except OSError:
         pass
     return gone

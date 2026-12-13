@@ -222,4 +222,6 @@ def test_a_listing_drops_the_exports_of_more_than_a_week_ago(world):
         row = json.loads(meta.read_text())
         row["created"] = time.time() - 8 * 86400
         meta.write_text(json.dumps(row))
-        assert ax.sweep(world.env) == 1 and not (d / "ann").exists()
+        assert ax.sweep(world.env) == 1 and (d / "ann").is_dir()            # emptied just now: kept a while
+        ax.sweep(world.env, time.time() + ax.FOLDER_GRACE_S + 1)
+        assert not (d / "ann").exists()                                     # empty and unused past the grace: gone

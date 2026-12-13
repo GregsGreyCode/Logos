@@ -49,6 +49,7 @@ import secrets
 import shutil
 import struct
 import tarfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
@@ -409,12 +410,37 @@ def folder(env: Mapping[str, str]) -> Path:
     return people_dir(env) / "exports"
 
 
+# A person's folder (exports here, imports and import copies in agent_import) is made or found just before something
+# is put in it, and the sweeps take the empty ones away: 13 Dec, a sweep run between the two took the folder from
+# under a file being sent (the send failed with a 500). So making one marks it as just used, under this lock, and a
+# sweep takes only a folder empty and unused for a while.
+_FOLDERS = threading.Lock()
+FOLDER_GRACE_S = 600
+
+
+def make_folder(d: Path) -> None:
+    """Make (or find) a person's folder and mark it as just used, so no sweep takes it before it is written in."""
+    with _FOLDERS:
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.utime(d)
+
+
+def drop_if_unused(d: Path, now: float) -> None:
+    """Take away a person's folder that is empty and has not been used for :data:`FOLDER_GRACE_S`."""
+    with _FOLDERS:
+        try:
+            if not any(d.iterdir()) and now - d.stat().st_mtime > FOLDER_GRACE_S:
+                d.rmdir()
+        except OSError:
+            pass
+
+
 def _dir(env: Mapping[str, str], username: str, make: bool = False) -> Path:
     if not NAME_RE.match(username or ""):
         raise ExportError("not a username")
     d = folder(env) / username
     if make:
-        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        make_folder(d)
         os.chmod(folder(env), 0o700)
         os.chmod(d, 0o700)
     return d
@@ -482,10 +508,9 @@ def sweep(env: Mapping[str, str], now: Optional[float] = None) -> int:
                         gone += 1
                 elif p.is_file() and p.name.endswith(SUFFIX) and not (d / f"{p.name[:-len(SUFFIX)]}.json").exists() and age > 86400:
                     p.unlink()                      # a file with nothing beside it to say what it is
-            if not any(d.iterdir()):
-                d.rmdir()
         except OSError:
             continue
+        drop_if_unused(d, now)
     return gone
 
 
