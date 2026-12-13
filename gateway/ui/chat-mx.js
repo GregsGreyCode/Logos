@@ -8,7 +8,7 @@
 // conversation. Its title is that first message; threads quiet for 30 days leave the list (21 Nov).
 // On a phone the conversations are chips above the chat (K2 chosen).
 import { chatDrafts } from './mail-outbox.js';
-import { reveal, h, api, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends, ask, aiNow, testingWords, clockTime } from './util.js';
+import { reveal, h, api, compareSix, offerSections, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends, ask, aiNow, testingWords, clockTime } from './util.js';
 import * as mx from './mx.js';
 import * as identity from './agent-identity.js';
 import { clearRoom, viewingRoom } from './push.js';
@@ -1239,10 +1239,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const bubble = h('div', { class: `msg ${mine ? 'user' : 'assistant'}${mine || fromAgent ? '' : ' person'}`, 'data-ev': ev.getId() || '' }, ...body);
     // Two or more offers in one message (a phone, or a window too narrow for the panel beside): "Compare" under the cards.
     if (panels && fromAgent && ev.getId() && !ev.getId().startsWith('~')) {
-      const cards = [...bubble.querySelectorAll('.md-offer[data-offer]')];
-      const ids = [...new Set(cards.map((b) => b.dataset.offer))];
-      if (ids.length > 1) cards[cards.length - 1].after(h('button', { type: 'button', class: 'md-compare-link',
-        onclick: (e) => { e.stopPropagation(); panels.openCompare(ev.getId(), ids); } }, 'Compare'));
+      // One link per section of a reply in sections (util.offerSections), else one for the reply; at most 6 offers each.
+      const all = [...bubble.querySelectorAll('.md-offer[data-offer]')];
+      const parts = offerSections(bubble);
+      const sets = parts.some((cs) => new Set(cs.map((b) => b.dataset.offer)).size > 1) ? parts : [all];
+      for (const cards of sets) {
+        const ids = compareSix([...new Set(cards.map((b) => b.dataset.offer))]);
+        if (ids.length > 1) cards[cards.length - 1].after(h('button', { type: 'button', class: 'md-compare-link',
+          onclick: (e) => { e.stopPropagation(); panels.openCompare(ev.getId(), ids); } }, 'Compare'));
+      }
     }
     if (fromAgent && chatAsPage()) {            // code to copy, a wide table free to scroll on its own
       for (const pre of bubble.querySelectorAll('pre')) {

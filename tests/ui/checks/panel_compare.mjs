@@ -113,5 +113,20 @@ await page.waitForTimeout(500);
 ok(await page.locator('.pc-col').count() === 3, 'Restore goes back to a version (the column is back)');
 await page.locator('.panel-x').click();
 ok(await page.locator('.panel-col').count() === 0 && await page.evaluate(() => !localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('logos.panel.')) || 'x')), '✕ closes the column and it stays closed');
+// A reply in sections (13 Dec: a 12-offer reply fell back to the popup, as a Compare holds at most 6): a tap compares
+// the card's own section; a long list compares the 6 around the card tapped.
+const sec = (cs) => cs.map((c) => `- **Item ${c}**\n\n  [${c}](#/buy/${id(c)})`).join('\n\n');
+const ev2 = await add(`**Brooches:**\n\n${sec(['a', 'b'])}\n\n**Earrings:**\n\n${sec(['c', 'd', 'e', '2', '3'])}\n\nAll current.`);
+await page.waitForTimeout(1500);
+await page.locator(`.msg[data-ev="${ev2}"] .md-offer[data-offer="${id('c')}"] .md-offer-main`).click();
+await page.waitForSelector('.panel-col .pc-col'); await page.waitForTimeout(600);
+ok(await page.locator('.pc-col').count() === 5 && await page.locator('.ask-panel[role=dialog]').count() === 0, `a tap in the second section compares that section (${await page.locator('.pc-col').count()})`);
+await page.locator('.panel-x').click();
+const ev3 = await add(`Seven:\n\n${sec(['a', 'b', 'c', 'd', 'e', '2', '3'])}`);
+await page.waitForTimeout(1500);
+await page.locator(`.msg[data-ev="${ev3}"] .md-offer[data-offer="${id('3')}"] .md-offer-main`).click();
+await page.waitForSelector('.panel-col .pc-col'); await page.waitForTimeout(600);
+ok(await page.locator('.pc-col').count() === 6 && await page.locator('.ask-panel[role=dialog]').count() === 0, `seven cards: a Compare of 6, no popup (${await page.locator('.pc-col').count()})`);
+await page.locator('.panel-x').click();
 ok(errs.length === 0, `no page errors ${errs.slice(0, 2)}`);
 await browser.close();

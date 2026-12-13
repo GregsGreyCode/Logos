@@ -723,9 +723,34 @@ export async function offerOpen(e, a, id, body = null, say = null) {
 }
 
 function offersOf(box, id) {
-  const root = box.closest('.msg') || box.parentElement;
-  const ids = [...new Set([...(root ? root.querySelectorAll('.md-offer[data-offer]') : [])].filter((b) => b.querySelector('.md-offer-main')).map((b) => b.dataset.offer))];
-  return ids.includes(id) ? ids : [id];
+  const msg = box.closest('.msg') || box.parentElement;
+  const filled = (cards) => [...new Set(cards.filter((b) => b.querySelector('.md-offer-main')).map((b) => b.dataset.offer))];
+  // A reply in sections ("Earrings:", then its cards; "Brooches:", then its cards) compares the tapped card's own section (13 Dec).
+  const mine = msg ? offerSections(msg).find((cs) => cs.includes(box)) : null;
+  const all = msg ? [...msg.querySelectorAll('.md-offer[data-offer]')] : [];
+  const ids = mine && filled(mine).length > 1 ? filled(mine) : filled(all);
+  if (!ids.includes(id)) return [id];
+  return compareSix(ids, id);
+}
+// The offer cards of a message, by section: a heading, or a paragraph that is only bold text ("**Earrings:**"),
+// starts a new one. One section when the reply has none.
+export function offerSections(msg) {
+  const head = (el) => /^H[1-6]$/.test(el.tagName) || (el.tagName === 'P' && el.children.length === 1
+    && el.firstElementChild.tagName === 'STRONG' && el.textContent.trim() === el.firstElementChild.textContent.trim());
+  const out = [];
+  let cur = [];
+  for (const el of msg.children) {
+    if (head(el)) { if (cur.length) out.push(cur); cur = []; continue; }
+    cur.push(...(el.matches('.md-offer[data-offer]') ? [el] : el.querySelectorAll('.md-offer[data-offer]')));
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+// A Compare holds at most 6 offers (panel_kinds.py): the 6 around the one tapped, in the reply's order.
+export function compareSix(ids, id = ids[0]) {
+  if (ids.length <= 6) return ids;
+  const at = Math.max(0, Math.min(ids.indexOf(id) - 2, ids.length - 6));
+  return ids.slice(at, at + 6);
 }
 const smooth = () => (stillMotion() ? 'auto' : 'smooth');
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));

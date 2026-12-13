@@ -284,7 +284,7 @@ export function createPanels({ root, beside = null, dropBeside }) {
   }
 
   async function makeCompare(eventId, ids) {
-    const r = await api('/api/v2/panels', { method: 'POST', body: { room: ctx.room, thread: ctx.thread, kind: 'compare', from_event: eventId, offers: ids } });
+    const r = await api('/api/v2/panels', { method: 'POST', body: { room: ctx.room, thread: ctx.thread, kind: 'compare', from_event: `${eventId}#${ids[0]}`, offers: ids } });   // a reply in sections: one Compare per section (13 Dec)
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !PANEL_ID.test(j.id || '')) throw new Error(j.error || `HTTP ${r.status}`);
     return j.id;
