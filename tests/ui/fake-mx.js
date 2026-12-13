@@ -58,6 +58,9 @@ if (localStorage.getItem('fake.agentInvites') === '1') {
     rooms.push(r);
   }
 }
+// The household agent's own chat with Gary (13 Dec, checks/agents_rail.mjs): localStorage 'fake.hhDm' = '1', its one message old, so
+// the Agents section's fixed order (the API's) differs from an order by recency.
+if (localStorage.getItem('fake.hhDm') === '1') rooms.push(mkRoom('!hhown:test', '', [ME, HH], [new Ev('!hhown:test', 'm.room.message', { msgtype: 'm.text', body: 'Morning summary is ready.' }, HH, 60 * 24 * 3)]));
 const emit = (name, ...a) => (handlers.get(name) || []).forEach((f) => f(...a));
 window.__mx = { sent: [], stateFails: localStorage.getItem('fake.stateFails') === '1' };
 window.__mx.emit = emit;                  // checks send the library's other events by name (chat_keeps_bubbles: a local echo, a decrypted message)

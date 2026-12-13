@@ -1,7 +1,6 @@
 // One right-hand slot, and a chat that stays readable (13 Dec, docs/panels.md): with a panel open the chat column is never under
 // 520 px (1200, 1400 and 1920 wide, the chats list pinned from 1400 and tucked while it would not fit), the panel is not
-// wider than 45% of the window, a panel opens by itself when the chat is opened again, and a chat beside (from 1800) and a panel
-// never share the slot: opening one takes the other away.
+// wider than 45% of the window, and a panel opens by itself when the chat is opened again.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -40,19 +39,6 @@ for (const width of [1200, 1400, 1920]) {
   const chatAfter = await W(page, '.chat');
   ok(Math.abs(chatAfter - chatBefore) <= 2, `${width}: closing the panel gives the chat its width back (${chatBefore} / ${chatAfter})`);
   if (pinned) ok(await page.locator('#rooms-rail').isVisible(), `${width}: and the chats column comes back`);
-  if (width === 1920) {
-    // one slot: a chat beside takes the panel's place, and a panel takes the chat beside's
-    await page.locator(`.msg[data-ev="${ev}"] .md-offer-main`).first().click(); await page.waitForSelector('.panel-col .pc-col');
-    await page.evaluate(() => { location.hash = '#/chat/gary?beside=household'; }); await page.waitForTimeout(1200);
-    ok(await page.locator('.chat-pane.beside').count() === 1 && await page.locator('.panel-col').count() === 0, '1920: opening a chat beside closes the panel');
-    await page.waitForSelector(`.msg[data-ev="${ev}"] .md-offer-main`).catch(() => {});
-    await page.locator('.chat-pane.first .log').evaluate((l) => l.scrollTo(0, l.scrollHeight));
-    const card = page.locator(`.chat-pane.first .msg[data-ev="${ev}"] .md-offer-main`).first();
-    if (await card.count()) {
-      await card.click(); await page.waitForSelector('.panel-col .pc-col', { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(500);
-      ok(await page.locator('.panel-col .pc-col').count() === 2 && await page.locator('.chat-pane.beside').count() === 0 && !/beside=/.test(page.url()), '1920: opening a panel takes the chat beside away, in one address change');
-    } else ok(true, '1920: (the message is not in the first chat of this fixture)');
-  }
   await ctx.close();
 }
 ok(err.length === 0, `no page errors ${err.slice(0, 2)}`);

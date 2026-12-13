@@ -22,10 +22,12 @@ await page.screenshot({ path: `${OUT}/received.png`, clip: { x: 0, y: 500, width
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await page.waitForTimeout(2500);
 await page.evaluate(() => window.__mx.addMine('!dm:test', 'something I just wrote', null)); await page.waitForTimeout(600);
 const names = await page.locator('.void-group.with-pic .void-group-name').allTextContents();
-ok(names[0] === 'Household Group' && await page.locator('.void-group.with-pic').first().evaluate((e) => e.classList.contains('unread')),
-  `the chat with a reply you have not seen is first, though another was written in later (${names.join(', ')})`);
-ok(await page.locator('.void-group.with-pic').first().locator('.void-dot').count() === 1, 'with a dot on its picture');
-ok(await page.locator('.void-group.with-pic').nth(1).locator('.void-dot').count() === 0, 'and none on the one with nothing new');
+// 13 Dec: Agents (fixed order) come first and Groups below by latest activity; a chat with a reply you have not seen is marked, not moved.
+const hg = page.locator('.void-group.with-pic', { hasText: 'Household Group' });
+ok(names[0] === "Gary's agent" && names.includes('Household Group') && await hg.evaluate((e) => e.classList.contains('unread')),
+  `the agent is first in its own section; the group with a reply you have not seen is marked (${names.join(', ')})`);
+ok(await hg.locator('.void-dot').count() === 1, 'with a dot on its picture');
+ok(await page.locator('.void-group.with-pic').first().locator('.void-dot').count() === 0, 'and none on the one with nothing new');
 // the picture of an agent's chat and of a group line up: their text starts at the same place
 const starts = await page.locator('.void-group.with-pic').evaluateAll((els) => els.map((e) => Math.round(e.querySelector('.void-group-body').getBoundingClientRect().left)));
 ok(new Set(starts).size === 1, `every chat's text starts at the same place (${starts.join(', ')})`);

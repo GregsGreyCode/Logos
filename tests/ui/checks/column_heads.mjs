@@ -1,5 +1,5 @@
-// Column heads (28 Nov: "the alignment sucks"): on a desktop the chats list's head is on the same row as the
-// chat's head (and the Agents page's), one line under both, with "Chats" and "+ New" in it (from 1100 px the column in the app shell, 13 Dec: "+ New group").
+// Column heads (13 Dec): the chats column has two section heads (Agents, Groups), 44 px each, and no "Chats" head; the chat's own
+// Chats panel (slim menu, where the column is not) keeps its head.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -8,20 +8,23 @@ const out = process.argv[2] || '.';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}/`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const bottom = (page, s) => page.evaluate((s) => { const e = [...document.querySelectorAll(s)].find((x) => x.offsetParent); return e ? Math.round(e.getBoundingClientRect().bottom) : null; }, s);
-for (const w of [1440, 1920]) {
-  const page = await (await browser.newContext({ viewport: { width: w, height: 900 } })).newPage();
+// 13 Dec: the column in the app shell has no head of its own any more (two sections: Agents, Groups) and a chat has no top bar
+// while it shows. The chat's own Chats panel, where the column is not (the slim menu, 600-1099 px), keeps its head.
+{
+  const page = await (await browser.newContext({ viewport: { width: 1024, height: 800 } })).newPage();
   await page.goto(`${BASE}#/chat/gary`); await page.waitForTimeout(2500);
-  const [col, head] = [await bottom(page, '#rooms-rail .col-head'), await bottom(page, 'section.chat .chat-head')];
-  ok(col != null && head != null && Math.abs(col - head) <= 1, `${w} chat: the chats list's head ends where the chat's does (${col} / ${head})`);
-  const words = await page.locator('#rooms-rail .col-head').innerText().catch(() => '');
-  ok(/Chats/i.test(words) && words.includes('+ New'), `${w} chat: "Chats" and "+ New" in it (${JSON.stringify(words)})`);
-  const mid = await page.evaluate(() => [...document.querySelectorAll('#rooms-rail .col-head > *')].map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }));
-  ok(mid.length === 2 && Math.abs(mid[0] - mid[1]) <= 2, `${w} chat: "Chats" and "+ New" on one line (${mid.map(Math.round)})`);
-  await page.screenshot({ path: `${out}/wide/column-heads-chat-${w}.png` });
-  await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2500);
-  const [vcol, band] = [await bottom(page, '.void-groups .col-head'), await bottom(page, '.chat.void > .void-band')];
-  ok(vcol != null && band != null && Math.abs(vcol - band) <= 1, `${w} agents: the chats list's head ends where the page's does (${vcol} / ${band})`);
-  await page.screenshot({ path: `${out}/wide/column-heads-agents-${w}.png` });
+  await page.locator('.chat-head .agent-menu > summary').click(); await page.locator('.chat-head .agent-tab-chats').click(); await page.waitForTimeout(900);
+  const words = await page.locator('#chat-side .col-head').innerText().catch(() => '');
+  ok(/Chats/i.test(words) && words.includes('+ New'), `1024 chat: "Chats" and "+ New chat" in it (${JSON.stringify(words)})`);
   await page.context().close();
+}
+for (const w of [1440, 1920]) {
+  const on = await (await browser.newContext({ viewport: { width: w, height: 900 } })).newPage();
+  await on.goto(`${BASE}#/chat/gary`); await on.waitForTimeout(2500);
+  ok(await on.locator('#rooms-rail .col-head').count() === 0 && await on.locator('#rooms-rail .void-sec-head').count() === 2, `${w} chat: the column has section heads (Agents, Groups), no "Chats" head`);
+  const heads = await on.evaluate(() => [...document.querySelectorAll('#rooms-rail .void-sec-head')].map((e) => { const r = e.getBoundingClientRect(); return [e.querySelector('.void-sec-title').textContent, r.height]; }));
+  ok(heads.every(([, hh]) => hh >= 43.5), `${w} chat: each section head is a 44 px row (${JSON.stringify(heads)})`);
+  await on.screenshot({ path: `${out}/wide/column-heads-chat-${w}.png` });
+  await on.context().close();
 }
 await browser.close();

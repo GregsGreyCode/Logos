@@ -72,6 +72,30 @@ ok(await page.locator('.panel-col').count() === 0, 'and opens nothing');
 const asked = await page.evaluate(() => fetch('/__panels').then((r) => r.json()));
 ok(!asked.asked.some((a) => /Short|\.\./.test(JSON.stringify(a))), 'nothing outside the id shape is fetched');
 
+// ── 1920: the chats column stays with the panel, so the chat's top bar is gone and its side panel's button is on its row (13 Dec)
+page = await open(1920, 1000);
+await post(page, { reset: true }); await make(page, 'a', 'Kettles');
+const pb = page.locator('#rooms-rail .rail-panel-btn');
+ok(await pb.isHidden(), '1920: no side-panel button while the chat has no panel');
+await chip(page, { id: pid('a'), title: 'Kettles' });
+await page.waitForSelector(`.panel[data-panel="${pid('a')}"] .pc-col`, { timeout: 5000 }).catch(() => {});
+const ab = await pb.boundingBox(), mb = await page.locator('#rooms-rail .rail-acts details.agent-menu > summary').boundingBox();
+ok(await pb.isVisible() && await pb.getAttribute('aria-pressed') === 'true' && ab.width >= 43.5 && ab.height >= 43.5 && ab.x + ab.width <= mb.x && Math.abs(ab.y - mb.y) <= 2, '1920: with a panel open the row has its button, next to the ⋯, 44 px, pressed');
+await page.screenshot({ path: `${OUT}/wide/panel-chip-rail-1920.png` });
+await pb.click(); await page.waitForTimeout(400);
+ok(await page.locator('.panel-col').count() === 0 && await pb.isVisible() && await pb.getAttribute('aria-pressed') === 'false', '1920: the button closes the panel and stays (the chat has one)');
+await pb.click(); await page.waitForSelector(`.panel[data-panel="${pid('a')}"] .pc-col`, { timeout: 5000 }).catch(() => {});
+ok(await page.locator('.panel-col').count() === 1 && await pb.getAttribute('aria-pressed') === 'true', '1920: and opens it again');
+
+// ── 1280 with a panel: the column is tucked for it and the bar is back
+page = await open(1280, 900);
+await post(page, { reset: true }); await make(page, 'a', 'Kettles');
+await chip(page, { id: pid('a'), title: 'Kettles' });
+await page.waitForSelector(`.panel[data-panel="${pid('a')}"] .pc-col`, { timeout: 5000 }).catch(() => {});
+await page.waitForTimeout(500);
+ok(await page.locator('#rooms-rail').isHidden() && await page.locator('.chat-head .agent-menu:visible').count() === 1, '1280: the panel needs the room: the column is tucked and the bar is back');
+await page.screenshot({ path: `${OUT}/wide/panel-chip-rail-1280.png` });
+
 // ── a phone: the chip is there, a tap opens the sheet, nothing opens by itself
 page = await open(390, 844, true);
 await post(page, { reset: true }); await make(page, 'a', 'Kettles');

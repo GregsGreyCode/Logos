@@ -388,18 +388,15 @@ const PLACE = { chat: (n) => `#/chat/${n}`, brain: (n) => `#/brain/${n}`, files:
 // group (its picture and who is in it in the name; no views). `tools` are the screen's own buttons, just before the pill.
 // In a chat Ctrl+K (⌘K) opens the switcher (23 Nov); arrows and Enter move and pick, Escape closes.
 // No logo beside the name (28 Nov); the group keeps its picture.
-// `beside(href)`: on a very wide screen a button opens the same list to pick a chat to open beside this one (28 Nov).
-// With two chats on screen Ctrl+K goes to the one you are in (hotkeyHere).
 // `chats` (an agent's chat): { open(), toggle() } for its Chats list. Chat in the view pill is then the one control for it
 // (30 Nov: "Chat and Chats should be one button"): from the pill, Chat shows or hides the list; no ≡ beside it.
-export function agentBar(agent, active, agents = [], { group = null, tools = [], hotkey = false, beside = null, chats = null, back = true } = {}) {
+export function agentBar(agent, active, agents = [], { group = null, tools = [], hotkey = false, chats = null, back = true } = {}) {
   const here = group ? group.link : null;
   const go = PLACE[active] || PLACE.chat;
   const list = h('div', { class: 'switch-list', role: 'listbox', 'aria-label': 'Switch agent or group' });
   const search = agents.length > 5 ? h('input', { type: 'search', class: 'switch-search', placeholder: 'Find an agent…', 'aria-label': 'Find an agent', autocomplete: 'off' }) : null;
-  const besideHead = beside ? h('p', { class: 'switch-beside-head', hidden: true }, 'Open beside this chat') : null;
   const pop = h('div', { class: `switch-pop agent-bar-pop${group ? ' group-pop' : ''}`, hidden: true },
-    besideHead, search, list, h('a', { href: '#/chat', class: 'switch-all' }, 'All agents and chats'));
+    search, list, h('a', { href: '#/chat', class: 'switch-all' }, 'All agents and chats'));
   const items = agents.map((a) => {
     const on = !group && a.name === agent.name;
     return h('a', { href: go(a.name), class: `switch-item${on ? ' on' : ''}`, role: 'option', 'aria-selected': String(on), 'data-agent': a.name },
@@ -432,26 +429,19 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
       const mk = el.querySelector('.agent-mark'); if (mk) mk.className = mk.className.replace(/mood-\w+/, `mood-${md}`);
     }
   };
-  let besideMode = false;
-  const open = (forBeside = false) => {
+  const open = () => {
     if (!groupsShown) addGroups();
-    besideMode = !!(forBeside && beside);
-    pop.classList.toggle('beside-mode', besideMode);
-    if (besideHead) besideHead.hidden = !besideMode;
-    if (besideBtn) besideBtn.setAttribute('aria-expanded', String(besideMode));
     pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); bar.classList.add('open');
     if (search) { search.value = ''; filter(); search.focus(); } else (items.find((el) => el.classList.contains('on')) || items[0])?.focus();
     freshen();
   };
   const close = (refocus) => {
     if (pop.hidden) return;
-    pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); besideBtn?.setAttribute('aria-expanded', 'false'); bar.classList.remove('open');
-    if (refocus) (besideMode ? besideBtn : btn).focus();
+    pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); bar.classList.remove('open');
+    // With the bar hidden by the chats column (13 Dec) the name is not on screen: focus goes back to the message box.
+    if (refocus) { if (btn.offsetParent) btn.focus(); else document.getElementById('chat-input')?.focus(); }
   };
-  btn.addEventListener('click', () => (pop.hidden || besideMode ? open() : close(true)));
-  const besideBtn = beside ? h('button', { type: 'button', class: 'bar-beside', 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
-    'aria-label': 'Open a chat beside this one', title: 'Open a chat beside this one',
-    onclick: () => (!pop.hidden && besideMode ? close(true) : open(true)) }, icon(ICONS.beside)) : null;
+  btn.addEventListener('click', () => (pop.hidden ? open() : close(true)));
   search?.addEventListener('input', filter);
   pop.addEventListener('keydown', (e) => {
     const vis = shown(), i = vis.indexOf(document.activeElement);
@@ -463,16 +453,14 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
   pop.addEventListener('click', (e) => {
     const a = e.target.closest('a');
     if (!a) return;
-    // Picking for the chat beside: it opens there; this chat stays.
-    if (besideMode && a.classList.contains('switch-item')) { e.preventDefault(); close(false); beside(a.getAttribute('href')); return; }
     close(false);
   });
-  const outside = (e) => { if (!bar.isConnected) { document.removeEventListener('pointerdown', outside, true); return; } if (!who.contains(e.target) && !besideBtn?.contains(e.target)) close(false); };
+  const outside = (e) => { if (!bar.isConnected) { document.removeEventListener('pointerdown', outside, true); return; } if (!who.contains(e.target)) close(false); };
   document.addEventListener('pointerdown', outside, true);
   if (hotkey) {
     const key = (e) => {
       if (!bar.isConnected) { document.removeEventListener('keydown', key); return; }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && hotkeyHere(bar)) { e.preventDefault(); pop.hidden ? open() : close(true); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); pop.hidden ? open() : close(true); }
     };
     document.addEventListener('keydown', key);
   }
@@ -481,10 +469,32 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
   // The view pill.
   const menu = viewPill(agent, active, chats);
   const bar = h('nav', { class: `agent-bar one-bar${group ? ' group-bar' : ''}${hotkey ? ' has-hotkey' : ''}`, 'aria-label': group ? 'Group' : agent.display_name },
-    back ? h('a', { href: '#/chat', class: 'agent-back', 'aria-label': 'All agents and chats', title: 'All agents and chats' }, '‹') : null,   // the chat beside has ✕ instead (13 Dec)
-    who, ...tools.filter(Boolean), besideBtn, menu);
+    back ? h('a', { href: '#/chat', class: 'agent-back', 'aria-label': 'All agents and chats', title: 'All agents and chats' }, '‹') : null,
+    who, ...tools.filter(Boolean), menu);
   bar.viewMenu = menu;                                          // chat-mx.js puts the chat's mute in it (setMute)
   return bar;
+}
+function wireMute(menu, summary) {
+  // The chat's bell lives here (5 Dec): once the chat's room is known, a last item under a thin line mutes this chat or
+  // says how it is muted, and opens the same menu the bell did (chat-mute.js). Returns what stops it listening.
+  menu.setMute = (roomId) => {
+    menu.querySelector('.agent-menu-mute')?.remove();
+    if (!roomId) return () => {};
+    const words = h('span', { class: 'agent-mute-words' });
+    const bell = h('span', { class: 'agent-mute-icon', 'aria-hidden': 'true' });
+    const item = h('button', { type: 'button', class: 'agent-tab agent-menu-mute', role: 'menuitem', 'aria-haspopup': 'menu' }, bell, words);
+    const draw = () => {
+      const m = muteOf(roomId);
+      bell.replaceChildren(icon(m ? BELL_OFF : ICONS.bell));
+      words.textContent = m ? `${muteWords(m)}: change or unmute` : 'Mute this chat';
+    };
+    item.addEventListener('click', (e) => { e.preventDefault(); menu.open = false; openMuteMenu(summary, roomId); });
+    draw();
+    menu.querySelector('.agent-menu-list').append(item);
+    const stop = onMuteChange((r) => { if (r === roomId) draw(); });
+    const timer = setInterval(draw, 60000);                       // a timed mute that ends while the chat is open
+    return () => { stop(); clearInterval(timer); };
+  };
 }
 const DOTS = ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'];
 // The view pill on its own (2 Dec: in a conversation other than the main one the header had a ≡ button of its own
@@ -528,26 +538,7 @@ export function viewPill(agent, active, chats = null) {
       item('settings', `#/agents/${agent.name}/settings`)));
   menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
   menu.addEventListener('toggle', syncChats);
-  // The chat's bell lives here (5 Dec): once the chat's room is known, a last item under a thin line mutes this chat or
-  // says how it is muted, and opens the same menu the bell did (chat-mute.js). Returns what stops it listening.
-  menu.setMute = (roomId) => {
-    menu.querySelector('.agent-menu-mute')?.remove();
-    if (!roomId) return () => {};
-    const words = h('span', { class: 'agent-mute-words' });
-    const bell = h('span', { class: 'agent-mute-icon', 'aria-hidden': 'true' });
-    const item = h('button', { type: 'button', class: 'agent-tab agent-menu-mute', role: 'menuitem', 'aria-haspopup': 'menu' }, bell, words);
-    const draw = () => {
-      const m = muteOf(roomId);
-      bell.replaceChildren(icon(m ? BELL_OFF : ICONS.bell));
-      words.textContent = m ? `${muteWords(m)}: change or unmute` : 'Mute this chat';
-    };
-    item.addEventListener('click', (e) => { e.preventDefault(); menu.open = false; openMuteMenu(summary, roomId); });
-    draw();
-    menu.querySelector('.agent-menu-list').append(item);
-    const stop = onMuteChange((r) => { if (r === roomId) draw(); });
-    const timer = setInterval(draw, 60000);                       // a timed mute that ends while the chat is open
-    return () => { stop(); clearInterval(timer); };
-  };
+  wireMute(menu, summary);
   const shut = (e) => {
     if (!menu.isConnected) { document.removeEventListener('pointerdown', shut, true); return; }
     if (menu.open && !menu.contains(e.target)) menu.open = false;
@@ -555,13 +546,21 @@ export function viewPill(agent, active, chats = null) {
   document.addEventListener('pointerdown', shut, true);
   return menu;
 }
-
-// Two chats side by side (28 Nov): each is a .chat-pane; the one you last clicked or typed in has .pane-active.
-// Ctrl+K belongs to that one while it is on screen, else to the first on screen. A bar outside any pane always takes it.
-function hotkeyHere(bar) {
-  const pane = bar.closest('.chat-pane');
-  if (!pane) return true;
-  const shown = [...document.querySelectorAll('.chat-pane')].filter((p) => p.querySelector('section.chat')?.offsetParent);
-  const owner = shown.find((p) => p.classList.contains('pane-active')) || shown[0];
-  return owner === pane;
+// A group's ⋯ menu (13 Dec): a group has no views, so no pill in its bar; while the chats column shows it the bar is gone and
+// the menu sits on the group's row: Members (its panel), its notifications, and Hide chats. `members()` shows or hides the panel.
+export function groupPill({ members, chats }) {
+  const summary = h('summary', { class: 'agent-tab on agent-menu-dots', title: 'Group menu', 'aria-label': 'Group menu' }, icon(DOTS));
+  const hide = chats ? h('button', { type: 'button', class: 'agent-tab agent-tab-chats', role: 'menuitem' }, 'Chat', h('span', { class: 'agent-tab-hint' }, 'Hide chats')) : null;
+  const item = h('button', { type: 'button', class: 'agent-tab agent-menu-members', role: 'menuitem' }, icon(ICONS.people), 'Members');
+  const menu = h('details', { class: 'agent-menu group-menu' }, summary,
+    h('div', { class: 'agent-menu-list', role: 'menu' }, item, ...(hide ? [hide] : [])));
+  item.addEventListener('click', () => { menu.open = false; members(); });
+  if (hide) hide.addEventListener('click', () => { menu.open = false; chats.toggle(); });
+  wireMute(menu, summary);
+  const shut = (e) => {
+    if (menu.isConnected && menu.open && !menu.contains(e.target)) menu.open = false;      // not on a page until the column shows
+  };
+  document.addEventListener('pointerdown', shut, true);
+  menu.stop = () => document.removeEventListener('pointerdown', shut, true);
+  return menu;
 }

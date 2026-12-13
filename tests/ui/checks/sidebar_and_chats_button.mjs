@@ -16,14 +16,16 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(3000);
 // Chat in the view pill shows or hides the chats (30 Nov: one control; no icon of its own beside it).
-const pill = page.locator('.chat-head .agent-menu > summary');
-const viaPill = async () => { await pill.click(); await page.waitForTimeout(200); await page.locator('.chat-head .agent-tab-chats').click(); await page.waitForTimeout(600); };
+// 13 Dec: while the column shows the chat's ⋯ is on its row (no bar); with the column hidden it is in the bar again.
+let where = '#rooms-rail .rail-acts';
+const pill = page.locator('#rooms-rail .rail-acts .agent-menu > summary, .chat-head .agent-menu > summary');
+const viaPill = async () => { await pill.first().click(); await page.waitForTimeout(200); await page.locator(`${where} .agent-tab-chats`).click(); await page.waitForTimeout(600); where = where === '#rooms-rail .rail-acts' ? '.chat-head' : '#rooms-rail .rail-acts'; };
 ok(await page.locator('.chat-head .side-reopen').count() === 0, 'a chat: no separate chats icon in its header');
-await pill.click(); await page.waitForTimeout(200);
-const item = page.locator('.chat-head .agent-tab-chats');
+await pill.first().click(); await page.waitForTimeout(200);
+const item = page.locator('.rail-acts .agent-tab-chats');
 ok(await item.isVisible() && (await item.getAttribute('aria-label')) === 'Chat: hide your chats' && (await item.getAttribute('aria-expanded')) === 'true', 'Chat in the pill says it hides the open list');
 await page.screenshot({ path: process.argv[2] + '/desk/chat-pill-open.png', clip: { x: 700, y: 0, width: 740, height: 360 } });
-await pill.click(); await page.waitForTimeout(200);
+await pill.first().click(); await page.waitForTimeout(200);
 // From 1100 px the chats column stays open on the left (28 Nov; the app shell's since 13 Dec): Chat hides it and brings it back.
 ok(await page.locator('#rooms-rail').isVisible(), 'at 1440 the chats column is open');
 await viaPill();

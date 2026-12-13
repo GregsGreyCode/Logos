@@ -9,11 +9,9 @@ Every column is drawn from Logos's own record of its offer, as the chat's card i
 
 - **Wide screen** (1200 px wide and more than 500 tall): a column to the right of the chat. 640 px for Compare, at least
   360, at most 45% of the window and never so wide that the chat falls under 520 px. A grip on its left edge resizes it
-  (kept in this browser, `logos.col.panel`; double click or Home puts it back). Where the pinned chats list would leave the
+  (kept in this browser, `logos.col.panel`; double click or Home puts it back). Where the chats column would leave the
   chat under 520 px it is tucked while the panel is open (not remembered).
 - **Narrower or short**: a full-screen sheet. Back, Escape and the ✕ close it.
-- **One right-hand slot**: opening a panel closes a chat beside it (from 1800 px; one address change), and opening a
-  chat beside closes the panel.
 - Opening or closing keeps the chat's place: the last message in view stays put.
 
 ## What is kept, and where
@@ -64,7 +62,7 @@ chat (`chat-mx.js` `panelChip`) trusts the field only when the sender is one of 
 kind ("Comparison"), the title from Logos, `›`, and "Updated hh:mm" when `v` is above 1. A tap opens the panel (docked from
 1200 px, else the sheet).
 
-**Auto-open.** Only on a docked layout (1200 px and 501 px tall, no chat beside). A chip opens its panel by itself when it
+**Auto-open.** Only on a docked layout (1200 px and 501 px tall). A chip opens its panel by itself when it
 is the newest chip in the view, was not there at the page's first draw, and is under two minutes old. A phone, a narrow
 window, an old chip and a chip already there when the chat was opened never do.
 

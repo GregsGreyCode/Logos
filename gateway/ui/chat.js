@@ -1,6 +1,6 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
 import * as rail from './rail.js';
-import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime, listWhen, besidePath } from './util.js';
+import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime, listWhen } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { setChatMine, chatMineFor, generalChatMine } from './appearance.js';
 import * as mx from './mx.js';
@@ -647,7 +647,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     // and Chats in the header shows or hides it.
     const sideTop = h('div', { class: 'side-top' });
     const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList };
-    const done = await twoPanes(root, agent, agents, state, bits, threadId, groupId);
+    const done = await mountChat(root, agent, agents, state, bits, threadId, groupId);
     return () => { alive = false; restoreMine(); done(); document.removeEventListener('keydown', onKey); };
   }
 
@@ -694,63 +694,17 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   return () => { alive = false; restoreMine(); stopRecording(); working('chat', false); document.removeEventListener('keydown', onKey); };
 }
 
-// ── Two chats side by side (28 Nov) ──────────────────────────────────────────────────────────
-// From 1800 px wide, "Open beside" in a chat's header (the switcher's list) opens a second chat to the right: a full chat of
-// its own (its header, messages and box), e.g. an agent beside the Household Group. The address keeps both:
-// #/chat/<agent>[/group/<room>|/thread/<id>]?beside=<agent>[/group/<room>|/thread/<id>], so a reload keeps them. Narrower,
-// the second one hides (app.css) and the first stays. Each is chat-mx's matrixChat, mounted into its own .chat-pane.
 // The message a notification opens the chat at: #/chat/…?event=<Matrix event id> (an id, never its words).
 export function jumpEvent() {
   const v = new URLSearchParams(location.hash.split('?')[1] || '').get('event');
   return v && /^\$\S{1,254}$/.test(v) ? v : null;
 }
-export { besidePath };
-const pathOf = (href) => String(href || '').split('?')[0].replace(/^#\/chat\/?/, '');
-const plainClick = (e) => !e.defaultPrevented && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey;
 
-async function twoPanes(root, agent, agents, state, bits, threadId, groupId) {
-  const here = pathOf(location.hash);
-  const beside = besidePath();
-  const to = (first, second) => `#/chat/${first}${second && second !== first ? `?beside=${second}` : ''}`;
-  // The side panel (panel.js) and a chat beside share the one right-hand slot: opening one closes the other.
-  const panels = createPanels({ root, beside: !!beside, dropBeside: () => { location.hash = to(here, null); } });
+// One chat, with the side panel's place (panel.js) beside it. (A second chat beside the first, from 1800 px, was taken out
+// on 13 Dec: the chats column is the way to another chat; app.js drops a stale ?beside= from the address.)
+async function mountChat(root, agent, agents, state, bits, threadId, groupId) {
+  const panels = createPanels({ root });
   bits.panels = panels;
-  bits.openBeside = (href) => { const p = pathOf(href); if (p) { panels.close(); location.hash = to(here, p); } };
-  const one = h('div', { class: 'chat-pane first pane-active' });
-  const panes = [one];
-  // The chat you last clicked or typed in is the one Ctrl+K switches (agents-void.js hotkeyHere).
-  const mark = (p) => () => { for (const x of panes) x.classList.toggle('pane-active', x === p); };
-  one.addEventListener('focusin', mark(one)); one.addEventListener('pointerdown', mark(one));
-  // A chat link in the first chat keeps the one beside it.
-  one.addEventListener('click', (e) => {
-    const a = e.target.closest('a[href^="#/chat/"]');
-    if (!a || !beside || !plainClick(e)) return;
-    e.preventDefault(); location.hash = to(pathOf(a.getAttribute('href')), beside);
-  });
-  if (!beside) {
-    root.replaceChildren(one);
-    const d = await matrixChat(one, agent, agents, state, bits, threadId, groupId);
-    return () => { d(); panels.destroy(); };
-  }
-  const [bName, kind, arg] = beside.split('/');
-  const bAgent = agents.find((a) => a.name === bName) || agent;
-  const two = h('div', { class: 'chat-pane beside' });
-  panes.push(two);
-  two.addEventListener('focusin', mark(two)); two.addEventListener('pointerdown', mark(two));
-  const close = h('button', { type: 'button', class: 'pane-close', 'aria-label': 'Close this chat', title: 'Close this chat',
-    onclick: () => { location.hash = to(here, null); } }, icon(ICONS.close));
-  // A chat link inside the second chat changes only it; its ‹ (all chats) closes it.
-  two.addEventListener('click', (e) => {
-    const a = e.target.closest('a[href^="#/chat"]');
-    if (!a || !plainClick(e)) return;
-    e.preventDefault(); location.hash = to(here, pathOf(a.getAttribute('href')) || null);
-  });
-  const twoBits = { pane: 'beside', side: h('aside', { class: 'side', hidden: true }), sideScrim: null, reopen: null, convBtn: null,
-    sideTop: null, viewMenu: null, others: bits.others, extraTools: [close],
-    go: (hash) => { location.hash = to(here, pathOf(hash) || null); } };
-  root.replaceChildren(one, two);
-  const [d1, d2] = await Promise.all([
-    matrixChat(one, agent, agents, state, bits, threadId, groupId),
-    matrixChat(two, bAgent, agents, state, twoBits, kind === 'thread' ? decodeURIComponent(arg) : null, kind === 'group' ? decodeURIComponent(arg) : null)]);
-  return () => { d1(); d2(); panels.destroy(); };
+  const done = await matrixChat(root, agent, agents, state, bits, threadId, groupId);
+  return () => { done(); panels.destroy(); };
 }

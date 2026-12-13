@@ -258,6 +258,12 @@ async function route() {
   if (!step) { step = Date.now(); try { history.replaceState({ ...(history.state || {}), logosStep: step }, ''); } catch (e) { /* no history */ } }
   const back = wentBack || (stepAt > 0 && step < stepAt); wentBack = false; stepAt = step;
   shownHash = location.hash;
+  // The second chat beside a chat is gone (13 Dec): an old link's ?beside=… is dropped and the first chat opens.
+  if (/[?&]beside=/.test(location.hash)) {
+    const [p, qs] = location.hash.split('?'), q = new URLSearchParams(qs); q.delete('beside');
+    history.replaceState(history.state, '', `${location.pathname}${location.search}${p}${q.toString() ? `?${q}` : ''}`);
+    shownHash = location.hash;
+  }
   rail.sync(location.hash);              // the chats column (13 Dec): kept across chats, outside the view below
   // Updates now lives in Settings (ST1); old links still work.
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
@@ -276,7 +282,6 @@ async function route() {
   // Routines is one page for every agent (7 Dec): an agent's old Routines page is that page, filtered to the agent.
   const oldRoutines = location.hash.match(/^#\/agents\/([^/?]+)(?:\/routines)?\/?(?:\?.*)?$/);
   if (oldRoutines) history.replaceState(history.state, '', `#/agents?agent=${oldRoutines[1]}`);
-  // A chat's ?beside=… (the second chat beside it on a wide screen, 28 Nov) is not part of the path.
   const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
   const mine = ++visit;
   dropSheet();

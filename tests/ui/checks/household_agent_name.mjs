@@ -48,7 +48,9 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
 
   // The chat's group panel: its members by name.
   await open(`#/chat/household/group/${encodeURIComponent('!group:test')}`, 2500);
-  await page.locator(tag === 'desktop' ? '.chat-head .side-reopen' : '.chat-head .conv-btn').first().click(); await page.waitForTimeout(700);
+  if (tag === 'desktop') { await page.locator('#rooms-rail .rail-acts details.agent-menu > summary').click(); await page.locator('.rail-acts .agent-menu-members').click(); }   // Members is in the group's ⋯ on its row (13 Dec)
+  else await page.locator('.chat-head .conv-btn').first().click();
+  await page.waitForTimeout(700);
   const side = await page.locator('#chat-side').innerText().catch(() => '');
   ok(side.includes(NAME) && stray(side) === 0, `${tag}: the group's panel lists ${NAME}, never "Household agent"`);
 

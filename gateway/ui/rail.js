@@ -3,20 +3,21 @@
 // redrawn, does not fade in again and keeps its scroll place when you go from one chat to another. The open chat's
 // row is lit, and the open agent's conversations sit under its row (nest, chat-mx.js). Under 1100 px, with no Matrix in
 // this browser, or hidden by the person (⋯ › Chat · Hide chats), there is no column and each screen is as it was.
-import { h, getJSON, besidePath } from './util.js';
+import { h, getJSON } from './util.js';
 
 const html = document.documentElement;
 const BIG = window.matchMedia('(min-width: 1100px)');
 const KEY = 'logos.rail', OLD_KEY = 'logos.side.wide';
 let want = null;                              // the conversations asked for before their row is drawn
 let aside = null, list = null, agentsKept = null, stamp = 0, ready = Promise.resolve(), nestEl = null, nestRoom = '', last = false;
+let actsEl = null, actsRoom = '', wantActs = null;     // the open chat's ⋯ and panel buttons, on its lit row
 
 // The chat's "closed" choice used to be the pinned column's (logos.side.wide); it is this one's now.
 try { if (localStorage.getItem(OLD_KEY) === 'closed') localStorage.setItem(KEY, 'hidden'); localStorage.removeItem(OLD_KEY); } catch (e) { /* private window */ }
 const kept = () => { try { return localStorage.getItem(KEY) === 'hidden'; } catch (e) { return false; } };
 html.classList.toggle('rail-hidden', kept());
 
-// `#/chat/gary/thread/x` is the row of `#/chat/gary`; a group is its own row; the Agents page and `?beside=` none.
+// `#/chat/gary/thread/x` is the row of `#/chat/gary`; a group is its own row; the Agents page none.
 export function roomPathOf(hash) {
   const m = String(hash).split('?')[0].match(/^#\/chat\/([^/]+)(\/group\/[^/]+)?/);
   return m && m[1] !== 'room' ? `#/chat/${m[1]}${m[2] || ''}` : null;
@@ -37,6 +38,8 @@ BIG.addEventListener('change', () => { sync(location.hash); tell(); });
 
 const rowOf = (path) => (list && path ? list.rowOf(path) : null);
 function place() {                            // the nest goes right after its agent's row, whenever the list is drawn again
+  if (wantActs && !actsRoom && rowOf(wantActs.room)) { hang(wantActs.room, wantActs.nodes); }
+  else if (actsEl && actsRoom) { const r = rowOf(actsRoom); if (r) r.append(actsEl); else actsEl.remove(); }
   if (want && !nestRoom && rowOf(want.room)) { nest(want.room, want.nodes); return; }
   if (!nestEl || !nestRoom) return;
   const row = rowOf(nestRoom);
@@ -56,6 +59,33 @@ export function nest(roomPath, nodes) {
 }
 export function unnest() { want = null; if (nestEl) { nestEl.remove(); nestEl.replaceChildren(); } nestRoom = ''; }
 
+// The open chat's own buttons (its ⋯ menu, the side panel's button) on its lit row, since the chat has no top bar while the
+// column shows (13 Dec). The chat lends the nodes and takes them back (chat-mx.js placeActs). False: no column.
+export function hang(roomPath, nodes) {
+  if (!list || !shown()) return false;
+  if (!rowOf(roomPath)) { wantActs = { room: roomPath, nodes }; return true; }
+  wantActs = null;
+  if (!actsEl) { actsEl = h('div', { class: 'rail-acts' }); actsEl.addEventListener('toggle', onMenu, true); }
+  actsRoom = roomPath;
+  actsEl.replaceChildren(...nodes);
+  place();
+  return true;
+}
+export function unhang() { wantActs = null; if (actsEl) { actsEl.remove(); actsEl.replaceChildren(); } actsRoom = ''; }
+// A menu opened from the column pops out beside its button, fixed to the window (the column scrolls and would cut it short).
+function onMenu(e) {
+  const d = e.target;
+  if (!d.matches?.('details.agent-menu') || !d.open) return;
+  const lst = d.querySelector('.agent-menu-list'), b = d.getBoundingClientRect();
+  if (!lst) return;
+  lst.style.cssText = 'position:fixed;right:auto;bottom:auto;top:0;left:0';
+  const r = lst.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
+  const left = Math.min(Math.max(8, b.left), W - r.width - 8), top = b.bottom + r.height + 8 > H ? Math.max(8, b.top - r.height - 6) : b.bottom + 6;
+  lst.style.left = `${left}px`; lst.style.top = `${top}px`;
+  const got = lst.getBoundingClientRect();                  // an ancestor's filter can make "fixed" relative to itself: correct by the difference
+  if (Math.abs(got.left - left) > 1 || Math.abs(got.top - top) > 1) { lst.style.left = `${left - (got.left - left)}px`; lst.style.top = `${top - (got.top - top)}px`; }
+}
+
 // Only when the lit row is off screen (owner rule: the view moves only to point attention).
 function lookAtLit() {
   const row = aside && aside.querySelector('a.void-group[aria-current="page"]');
@@ -72,7 +102,7 @@ async function build(agents) {
   if (list) return;
   const { roomsList } = await import('./rooms-list.js');
   if (list) return;
-  list = roomsList(agents, { pageSize: Infinity, onDraw: place });
+  list = roomsList(agents, { pageSize: Infinity, onDraw: place, headLink: true });
   aside.append(list.el);
   subscribe();
 }
@@ -91,7 +121,7 @@ function setOn(on) {
   html.classList.toggle('rail-on', on);
   if (aside) aside.hidden = !on;
   if (list) list.setActive(on);
-  if (!on) unnest();
+  if (!on) { unnest(); unhang(); }
 }
 
 // Called by route() for every hash change, before the old screen is cleaned up and the new one drawn.
@@ -101,6 +131,8 @@ export function sync(hash) {
   const mine = ++stamp, room = roomPathOf(hash);
   const chat = /^#\/chat(\/|$|\?)/.test(hash);
   if (want && want.room !== room) want = null;
+  if (wantActs && wantActs.room !== room) wantActs = null;
+  if (actsEl && actsRoom && actsRoom !== room) unhang();
   if (nestEl && nestRoom && nestRoom !== room) unnest();   // another room: its conversations are not this one's
   if (!chat || !BIG.matches) { setOn(false); ready = Promise.resolve(); return; }   // under 1100 px the pages keep their own lists
   ready = (async () => {
@@ -111,17 +143,7 @@ export function sync(hash) {
     await build(agents);
     if (mine !== stamp) return;
     setOn(true);
-    list.setHere(room);
+    list.setHere(room || (/^#\/chat\/?(\?|$)/.test(hash) ? '#/chat' : null));
     requestAnimationFrame(lookAtLit);
   })();
 }
-
-// A plain click on a row keeps the chat beside the first one (#/chat/<row>?beside=…, 28 Nov).
-document.addEventListener('click', (e) => {
-  const a = e.target.closest?.('#rooms-rail a.void-group[href^="#/chat/"]');
-  const beside = a && besidePath();
-  if (!beside || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const to = a.getAttribute('href').split('?')[0];
-  e.preventDefault();
-  location.hash = `${to}${to.replace(/^#\/chat\//, '') === beside ? '' : `?beside=${beside}`}`;
-});

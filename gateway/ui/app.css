@@ -2652,14 +2652,41 @@ html.dialog-open { overflow: hidden; }
   .rail-nest .conv-link[aria-current="true"], .rail-nest .conv-link.current { color: var(--accent-text); box-shadow: inset 2px 0 0 var(--accent); }
   /* Where the column is, the chat's own chats panel is not (its conversations are under the agent's row). */
   html.rail-shown .side.chats-side { display: none; }
-  /* No ‹ and no ▾ while the column is on screen (13 Dec): the name is a heading (a click or Ctrl+K still opens the switcher), the
-     column is the way to another chat, and "Main conversation" in a thread's crumb is the lit row under the agent. They come
-     back by themselves where the column is not (narrower, hidden, tucked for a panel). The chat beside keeps its ▾. */
-  html.rail-shown .chat-pane:not(.beside) .one-bar .agent-back, html.rail-shown .chat-pane:not(.beside) .switch-caret,
-  html.rail-shown .chat-pane:not(.beside) .switch-all, html.rail-shown .chat-pane:not(.beside) .mx-crumb-rest { display: none; }
-  html.rail-shown .chat-pane:not(.beside) .one-bar .agent-bar-switch { cursor: default; padding-right: 8px; }
-  html.rail-shown .chat-pane:not(.beside) .one-bar .agent-bar-switch:hover { background: transparent; border-color: transparent; }
-  html.rail-shown .chat-pane:not(.beside) .one-bar.open .agent-bar-switch { background: transparent; border-color: transparent; }
+  /* No top bar on a chat while the column is on screen (13 Dec, the owner): the lit row says whose chat it is, its ⋯ (menu, side
+     panel) is on the row, Members is in a group's ⋯, the account initial is at the foot of the side menu. What stays is the
+     switcher's pop for Ctrl+K, under the top of the chat. The bar, ‹ and ▾ come back by themselves where the column is not
+     (narrower, hidden by the person, tucked for a side panel). */
+  html.rail-shown .chat { position: relative; }
+  html.rail-shown .chat > .chat-head { display: block; min-height: 0; height: 0; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; overflow: visible; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  html.rail-shown .chat-head .one-bar { display: block; min-height: 0; height: 0; padding: 0; border: 0; background: none; overflow: visible; }
+  html.rail-shown .chat-head .one-bar > :not(.agent-bar-who), html.rail-shown .chat-head .agent-bar-switch, html.rail-shown .chat-head > .mx-crumb,
+  html.rail-shown .chat-head > .chat-mute-slot { display: none; }
+  html.rail-shown .chat-head .agent-bar-who { position: static; display: block; }
+  html.rail-shown .chat-head .switch-pop { position: absolute; z-index: 40; top: 56px; left: max(16px, calc(50% - 190px)); right: auto; transform: none; width: min(380px, calc(100% - 32px)); }
+  html.rail-shown .chat-head .switch-all { display: none; }
+  html.rail-shown .chat-head > h1 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* The account initial moves to the foot of the side menu (the menu keeps working: it opens above it). */
+  html.rail-shown .acct-corner { top: auto; bottom: 12px; left: 14px; right: auto; width: 44px; height: 44px; }
+  html.rail-shown .nav { padding-bottom: 68px; }
+  html.rail-shown #acct-sheet:not([hidden]) { top: auto; bottom: 64px; left: 12px; right: auto; }
+  html.rail-shown #acct-sheet .sheet-who, html.rail-shown #acct-sheet .sheet-row { flex-direction: row; text-align: left; }
+  html.rail-shown #acct-sheet .sheet-row .icon { margin-left: 0; margin-right: 12px; }
+  /* The open chat's ⋯ (and its side panel's button) on its lit row, 44 px round; its row leaves them room. */
+  .rail-acts { position: absolute; z-index: 2; right: 6px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; }
+  .rail-acts:empty { display: none; }
+  .void-item:has(> .rail-acts:not(:empty)) > a.void-group { padding-right: 58px; }
+  .void-item:has(> .rail-acts .rail-panel-btn:not([hidden])) > a.void-group { padding-right: 104px; }
+  .void-item:has(> .rail-acts) > a.void-group .when, .void-item:has(> .rail-acts) > a.void-group .void-unread { display: none; }
+  .rail-btn, .rail-acts .agent-menu > summary.agent-tab.agent-menu-dots { display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px;
+    padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .rail-btn[hidden] { display: none; }
+  .rail-btn:hover, .rail-btn[aria-pressed="true"], .rail-acts .agent-menu[open] > summary.agent-menu-dots { background: var(--accent-soft); color: var(--accent-text); }
+  .rail-btn .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-acts .agent-menu-list .agent-tab { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--ink); background: none; text-decoration: none; }
+  .rail-acts .agent-menu-list .agent-tab.on { background: var(--accent-soft); color: var(--accent-text); }
+  .rail-acts .agent-menu-list .agent-tab.agent-menu-mute, .rail-acts .agent-menu-list .agent-tab.agent-menu-members { gap: 10px; width: 100%; border: 0; font: inherit; font-size: 15px; font-weight: 500; text-align: left; white-space: nowrap; cursor: pointer; }
+  .rail-acts .agent-menu-list .agent-tab.agent-menu-mute { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; }
+  .rail-acts .agent-menu-list .agent-menu-members .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
   /* Rows flatter than the phone's cards (the lit one is the one open). */
   .rooms-rail .void-group:not(.invite) { border-color: transparent; background: transparent; }
   .rooms-rail .void-group:not(.invite):hover { background: var(--chip); }
@@ -2712,6 +2739,30 @@ html.dialog-open { overflow: hidden; }
 .void-filter-n { font-size: var(--t-xs); opacity: .8; }
 .void-search { flex: 1 1 180px; min-width: 0; min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px;
   background: var(--ground); color: var(--ink); font: inherit; font-size: var(--t-sm); }
+/* The chats list in two sections (13 Dec): Agents (fixed order, compact rows) and Groups (latest first, + New group in its head). */
+.void-sec { display: flex; flex-direction: column; gap: 6px; }
+.void-sec + .void-sec { margin-top: 10px; }
+.void-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.void-sec-title { margin: 0; }
+.void-sec-link { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: none; }
+.void-sec-link:hover { color: var(--ink); }
+.void-sec-link[aria-current="page"] { color: var(--accent-text); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
+.void-sec-head .void-new { display: inline-flex; align-items: center; min-height: 44px; }
+.void-item { display: block; position: relative; }
+.void-group.compact { padding-top: 6px; padding-bottom: 6px; }
+.void-count { display: inline-flex; align-items: center; flex: none; gap: 3px; font-size: var(--t-xs); color: var(--muted); }
+.void-count .icon { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.void-status { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--raised, var(--surface)); background: var(--muted); }
+.void-status.mood-awake, .void-status.mood-thinking, .void-status.mood-waking { background: var(--ok); }
+.void-status.mood-thinking, .void-status.mood-waking { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 40%, transparent); }
+.void-status.mood-waiting { background: var(--warn-ink); }
+.void-status.mood-off, .void-status.mood-unplugged { background: var(--bad); }
+.void-tools .void-unread-toggle { min-height: 44px; }
+.void-tools .chip { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent;
+  color: var(--muted); font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.void-tools .chip.on { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.void-tools .void-search { min-height: 44px; }
+.void-tools .void-filter-n { opacity: 1; }
 .void-group.with-pic { flex-direction: row; align-items: center; gap: 12px; }
 .void-group.with-pic > .agent-mark, .void-avatar { flex: none; }
 .void-group.with-pic > .agent-mark .mark-label { display: none; }
@@ -4081,21 +4132,6 @@ a.skill-row:hover strong { text-decoration: underline; }
 @media (min-width: 1400px) {
   .chat { --col: 1000px; }
 }
-/* Two chats side by side from 1800 px (chat.js twoPanes): each pane is a whole chat; narrower, the second one hides. */
-.chat-pane { display: contents; }
-.chat-pane.beside > .side { display: none !important; }
-.chat-pane.beside > .chat { border-left: 1px solid var(--line); }
-.bar-beside { display: none; }
-.bar-beside, .pane-close { flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;
-  border: 1px solid var(--line); border-radius: var(--r-small); background: transparent; color: var(--muted); cursor: pointer; }
-.pane-close { display: inline-flex; }
-.bar-beside:hover, .pane-close:hover, .bar-beside[aria-expanded="true"] { color: var(--ink); background: var(--chip); }
-.bar-beside .icon, .pane-close .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.switch-beside-head { margin: 4px 10px 8px; font-size: var(--t-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.switch-beside-head[hidden] { display: none; }
-.beside-mode .switch-all { display: none; }
-@media (min-width: 1800px) { .bar-beside { display: inline-flex; } }
-@media (max-width: 1799px) { .chat-pane.beside { display: none; } }
 
 /* Replies and tap-to-react (28 Nov). */
 .msg.tappable { cursor: pointer; }

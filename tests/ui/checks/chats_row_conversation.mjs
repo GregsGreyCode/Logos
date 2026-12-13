@@ -12,16 +12,17 @@ const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMo
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(BASE + '#/chat/gary'); await page.waitForTimeout(2500);
 const row = () => page.locator('.void-groups a.void-group[data-kind="agent"]').first();
-const read = async () => ({ href: await row().getAttribute('href'), last: (await row().locator('.void-group-last').innerText()).trim(),
-  conv: await row().locator('.void-conv').count() ? (await row().locator('.void-conv').innerText()).trim() : '', dot: await row().locator('.void-dot').count() });
+// 13 Dec: an agent's row is compact (picture, name, unread count): no last line and no conversation name; the row still
+// opens the conversation with something new in it.
+const read = async () => ({ href: await row().getAttribute('href'), last: await row().locator('.void-group-last').count(), conv: await row().locator('.void-conv').count(), dot: await row().locator('.void-dot').count() });
 await page.goto(BASE + '#/chat'); await page.waitForTimeout(2000);
 let r = await read();
-ok(r.href === '#/chat/gary' && !r.conv, `nothing but the main conversation: the row opens it and names none (${JSON.stringify(r)})`);
+ok(r.href === '#/chat/gary' && !r.conv && !r.last, `nothing but the main conversation: the row opens it (${JSON.stringify(r)})`);
 await page.goto(BASE + '#/chat/gary'); await page.waitForTimeout(1500);
 const id = await page.evaluate(() => window.__mx.addThread('!dm:test', 'Email', 'Parcel on Thursday at 16:34.')); await page.waitForTimeout(700);
 await page.goto(BASE + '#/chat'); await page.waitForTimeout(2000);
 r = await read();
-ok(r.conv === 'Email ·' && /^Email · Parcel on Thursday/.test(r.last), `the newest message, with the conversation it is in (${r.last})`);
+ok(r.last === 0 && r.conv === 0, `the compact row has no last line (${JSON.stringify(r)})`);
 ok(r.dot === 1 && r.href === `#/chat/gary/thread/${encodeURIComponent(id)}`, `not seen yet: the dot, and the row opens that conversation (${r.href})`);
 await page.screenshot({ path: `${process.argv[2]}/chats-row-conversation.png` });
 await row().tap(); await page.waitForTimeout(1500);
@@ -29,6 +30,6 @@ ok(await page.locator('.mx-topics .mx-chip.on .chip-text').innerText() === 'Emai
 await page.waitForTimeout(900);
 await page.goto(BASE + '#/chat'); await page.waitForTimeout(2000);
 r = await read();
-ok(r.conv === 'Email ·' && r.href === '#/chat/gary', `seen: still named, and the row opens the main conversation again (${JSON.stringify(r)})`);
+ok(r.href === '#/chat/gary', `seen: the row opens the main conversation again (${JSON.stringify(r)})`);
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

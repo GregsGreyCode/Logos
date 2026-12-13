@@ -98,12 +98,18 @@ A group is a Matrix room you share with at least one of your agents and someone 
 Household Group. Logos adds no group mechanism of its own; the dashboard just shows the rooms that
 already exist.
 
-- **Where:** the Chats list under the floating agents holds each agent's chat and each group,
-  newest first, with its last message and an unread count (22 Nov). A group opens at
+- **Where:** the chats list holds each agent's chat and each group in two sections (13 Dec): **Agents**
+  (yours, in a fixed order, compact rows with an unread count and a status dot) and **Groups** (latest
+  first, with the last message, the member count and an unread count; invitations first, **+ New group**
+  in its heading). Unread (a toggle) and the search filter both. From 1100 px it is a column left of every
+  Agents screen and a chat has no top bar: the lit row carries the chat's ⋯ menu (and the side panel's
+  button), a group's ⋯ has **Members**, the account initial is at the foot of the side menu, and the
+  **Agents** heading goes to the Agents page. Hidden by ⋯ › Hide chats, narrower than 1100 px, or tucked for
+  a side panel, the top bar is back. Ctrl+K still opens the agent and group switcher. (22 Nov, 13 Dec) A group opens at
   `#/chat/<agent>/group/<room id>`, where the agent is the first of yours in the room. Notifications
   for a group message name the group and link to it.
 - **What is different from an agent's chat:**
-  - The header shows the group's name and who is in it.
+  - The header shows the group's name and who is in it (with the chats column showing there is no header: the row names it).
   - Each run of someone else's messages starts with their name.
   - Threads show inline, and a scheduled post's thread start is a small label.
   - There are no conversation chips, and no archive of old web chats.

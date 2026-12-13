@@ -12,6 +12,8 @@ await page.evaluate((h) => { location.hash = h; }, href); await page.waitForTime
 const back = page.locator('.chat-head .agent-back');
 // 13 Dec: with the chats column on screen (from 1100 px) the column is the way to another chat: no ‹ (and no ▾); they are back where it is not.
 ok(!(await back.isVisible()) && !(await page.locator('.chat-head .switch-caret').isVisible()), 'desktop: the chats column is there, so no ‹ and no ▾ in the chat header');
+// The bar itself (the column hidden by the person, as it is under 1100 px): the rest of this check is about it.
+await page.evaluate(() => localStorage.setItem('logos.rail', 'hidden')); await page.reload(); await page.waitForTimeout(2500);
 await page.setViewportSize({ width: 1024, height: 800 }); await page.waitForTimeout(800);
 const bb = await back.boundingBox();
 ok(await back.isVisible() && bb.width >= 43.5 && bb.height >= 43.5, 'slim menu: a back button in the chat header, a 44 px target');

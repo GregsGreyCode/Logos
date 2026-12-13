@@ -34,6 +34,7 @@ for (const [label, vp] of [['phone', { viewport: { width: 412, height: 915 }, is
   const page = await browser.newPage(vp);
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.route('**/api/v2/me/prefs', (r) => r.fulfill({ json: {} }));
+  if (label === 'desktop') await page.addInitScript(() => { try { localStorage.setItem('logos.rail', 'hidden'); } catch (e) { /* about:blank */ } });   // the bar's ⋯ and bell (13 Dec: with the chats column showing they are on the row)
   await page.goto(`${base}/#/chat/gary`); await page.waitForTimeout(2500);
   // 5 Dec: unmuted, the header has the ⋯ menu button and no bell (muting is in that menu); muted, the struck-through
   // bell shows beside it. Both are measured the same way: ⋯ is three strokes, and so is the struck-through bell.

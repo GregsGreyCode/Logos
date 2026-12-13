@@ -36,7 +36,7 @@ ok(await page.locator('.agent-look .mine-tile[aria-checked="true"]').getAttribut
 
 await to('#/chat/gary', '.mx-turn');
 ok(await mine() === 'pill', 'chat with that agent: its own look');
-await to('#/chat/household', '.mx-turn, .chat-head');
+await to('#/chat/household', '.mx-turn, section.chat .composer');
 ok(await mine() === 'quiet', "chat with another agent: the general look, not the first agent's");
 await to('#/chat/gary', '.mx-turn');
 ok(await mine() === 'pill', 'back to the first: its own again');

@@ -2,8 +2,8 @@
 // the chat. Phase 1 has one kind, Compare (panel-compare.js). On a wide screen it is a column to the right of the chat; on a
 // narrower one, or a short one, a full-screen sheet. The chat's address does not hold it (every address change redraws the
 // screen): which panel is open is kept in this browser, per chat (logos.panel.<room>|<thread>); a link may carry
-// ?panel=pn_… once, which is read and taken out of the address. Only one thing sits to the right of a chat: opening a panel
-// closes a chat beside it, and opening one beside closes the panel.
+// ?panel=pn_… once, which is read and taken out of the address. (The second chat beside a chat, which shared the right-hand slot,
+// was taken out on 13 Dec.)
 import { h, api, getJSON, icon, ICONS, dialog, ask, when } from './util.js';
 import { compareView, applyOps, KIND_ICON } from './panel-compare.js';
 import { setPanelDefault } from './column-width.js';
@@ -19,7 +19,6 @@ const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private window */ } },
 };
-const FOCUS = 'logos.panel.focus';
 
 // ── one panel on screen ──────────────────────────────────────────────────────────────────────
 function panelView(host, id, { focus = null, close }) {
@@ -207,10 +206,12 @@ function panelView(host, id, { focus = null, close }) {
 }
 
 // ── where panels live for one chat screen ─────────────────────────────────────────────────────
-export function createPanels({ root, beside = null, dropBeside }) {
+export function createPanels({ root }) {
   const html = document.documentElement;
   const dock = window.matchMedia(DOCK);
   let ctx = null, open = null, col = null, sheet = null, gone = false;
+  const heard = [];                                    // the chat's panel button follows what is open (onChange)
+  const changed = () => { for (const f of heard) f(); };
   const resize = () => fit();
   const onDockChange = () => { if (open) { const id = open.id; closeView(false); openId(id, {}); } else fit(); };
   window.addEventListener('logos:colwidth', resize);
@@ -258,6 +259,7 @@ export function createPanels({ root, beside = null, dropBeside }) {
     if (col) { const c = col; col = null; keepPlace(() => { c.remove(); html.classList.remove('panel-open', 'panel-tuck'); }); }
     o.destroy();
     if (forget && ctx) store.set(key(ctx.room, ctx.thread), null);
+    changed();
   }
   function openId(id, { focus = null } = {}) {
     if (gone || !ctx || !PANEL_ID.test(id)) return;
@@ -276,11 +278,12 @@ export function createPanels({ root, beside = null, dropBeside }) {
       });
     } else {
       let view = null;
-      const s = dialog({ label: 'Panel', cls: 'panel-sheet', beforeClose: () => (view ? view.flush() : true), onClose: () => { if (view) view.destroy(); if (open === view) open = null; sheet = null; } });
+      const s = dialog({ label: 'Panel', cls: 'panel-sheet', beforeClose: () => (view ? view.flush() : true), onClose: () => { if (view) view.destroy(); if (open === view) open = null; sheet = null; changed(); } });
       view = panelView({ ctx }, id, { focus, close: () => s.attempt() });
       s.panel.append(view.el);
       sheet = s.close; open = view;
     }
+    changed();
   }
 
   async function makeCompare(eventId, ids) {
@@ -289,17 +292,7 @@ export function createPanels({ root, beside = null, dropBeside }) {
     if (!r.ok || !PANEL_ID.test(j.id || '')) throw new Error(j.error || `HTTP ${r.status}`);
     return j.id;
   }
-  // The other half of the one right-hand slot: with a chat beside, opening a panel takes it away in one address change;
-  // the panel is opened by the screen that appears (it is kept before the change, the column to put in view with it).
-  const open1 = (id, focus) => {
-    if (dock.matches && beside) {
-      store.set(key(ctx.room, ctx.thread), id);
-      if (focus) { try { sessionStorage.setItem(FOCUS, focus); } catch (e) { /* none */ } }
-      dropBeside();
-      return;
-    }
-    openId(id, { focus });
-  };
+  const open1 = (id, focus) => openId(id, { focus });
 
   return {
     // chat-mx has found the chat's room: a panel kept for it opens by itself on a wide screen
@@ -313,12 +306,9 @@ export function createPanels({ root, beside = null, dropBeside }) {
         const rest = q.toString();
         history.replaceState(history.state, '', `${location.pathname}${location.search}${path}${rest ? `?${rest}` : ''}`);
       }
-      let focus = null;
-      try { focus = sessionStorage.getItem(FOCUS); sessionStorage.removeItem(FOCUS); } catch (e) { /* none */ }
-      if (link && PANEL_ID.test(link)) { open1(link, focus); return; }
+      if (link && PANEL_ID.test(link)) { open1(link, null); return; }
       const kept = store.get(key(ctx.room, ctx.thread));
-      if (beside) { if (kept) store.set(key(ctx.room, ctx.thread), null); return; }       // one right-hand slot: the chat beside has it
-      if (kept && dock.matches && PANEL_ID.test(kept)) openId(kept, { focus });
+      if (kept && dock.matches && PANEL_ID.test(kept)) openId(kept, {});
     },
     // A tap on one of two or more cards in a message (a wide screen): the person's Compare, with that column in view.
     fromOffers(eventId, ids, id) {
@@ -328,12 +318,12 @@ export function createPanels({ root, beside = null, dropBeside }) {
       });
       return true;
     },
-    // A chip the agent posted (13 Dec): a tap opens its panel (the beside chat, if any, is dropped as for any panel).
+    // A chip the agent posted (13 Dec): a tap opens its panel.
     openChip(id) { if (ctx && PANEL_ID.test(id)) open1(id, null); },
-    // A chip that has just arrived (chat-mx decides which): on a wide screen only, never over a chat beside, never on a
+    // A chip that has just arrived (chat-mx decides which): on a wide screen only, never on a
     // phone or a narrow window; the same panel already open is left as it is. True when it opened.
     autoOpen(id) {
-      if (!ctx || beside || !dock.matches || !PANEL_ID.test(id) || (open && open.id === id)) return false;
+      if (!ctx || !dock.matches || !PANEL_ID.test(id) || (open && open.id === id)) return false;
       openId(id, {});
       return true;
     },
@@ -345,6 +335,7 @@ export function createPanels({ root, beside = null, dropBeside }) {
       });
     },
     close: () => closeView(true),
+    onChange: (f) => { heard.push(f); },
     isOpen: () => !!open,
     destroy() {
       gone = true;

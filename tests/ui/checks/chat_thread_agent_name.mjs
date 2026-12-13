@@ -12,6 +12,7 @@ for (const [name, viewport, mobile] of [['desktop', { width: 1440, height: 900 }
   const ctx = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.addInitScript(() => { try { localStorage.setItem('logos.rail', 'hidden'); } catch (e) { /* about:blank */ } });   // the thread's header (13 Dec: with the chats column showing there is none: agents_rail)
   await page.goto(BASE + '#/chat/gary'); await page.waitForTimeout(2500);
   const agent = (await page.locator('.chat-head h1').first().textContent()).trim();   // the main conversation's (hidden) heading: the agent's name
   ok(agent.length > 0, `${name}: the main conversation names its agent ("${agent}")`);

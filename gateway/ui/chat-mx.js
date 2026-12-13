@@ -16,7 +16,7 @@ import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } 
 import { stepsView, jumpEvent } from './chat.js';
 import { takeAskFull, takeDraft } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
-import { agentBar, mark, viewPill } from './agents-void.js';
+import { agentBar, mark, viewPill, groupPill } from './agents-void.js';
 import { getPref } from './prefs.js';
 import * as rail from './rail.js';
 import { chatAsPage } from './appearance.js';
@@ -291,7 +291,7 @@ export function conversationsOf(c, agents) {
       rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}${sum.open ? `/thread/${encodeURIComponent(sum.open)}` : ''}`, roomId: room.roomId, ...sum });
     }
   }
-  for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, roomId: g.room.roomId, ...summary(g.room) });
+  for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, roomId: g.room.roomId, members: g.room.getJoinedMemberCount?.() || 0, ...summary(g.room) });
   // A chat with a reply you have not seen comes first, the newest reply on top; then the rest by their last message
   // (23 Nov: "most recently responded to and not checked").
   for (const r of rows) r.fresh = !!(r.unread || r.fresh);
@@ -328,9 +328,6 @@ export function backGestures(el, back) {
   return () => { el.removeEventListener('touchstart', onStart); el.removeEventListener('touchmove', onMove); el.removeEventListener('touchend', onEnd); };
 }
 
-// Mounted twice on a very wide screen (28 Nov): sideBits.pane === 'beside' is the second chat, to the right. It has no
-// chats panel of its own, takes no question from Home, leaves the page's own classes and focus alone, and moves only
-// itself (sideBits.go: a link inside it changes the ?beside= part of the address).
 // A room's messages still on their way. The library keeps them apart only with pendingEventOrdering "detached"; with
 // the default ("chronological", how mx.js makes the client) they are in the timeline and getPendingEvents throws (12 Dec:
 // on a real server that error, every 10 s and inside Send's own error handling, left a failed send saying nothing).
@@ -339,9 +336,8 @@ export function pendingOf(room) {
 }
 
 export async function matrixChat(root, agent, agents, state, sideBits, threadId = null, groupId = null) {
-  const isBeside = sideBits.pane === 'beside';
   const go = sideBits.go || ((hash) => { location.hash = hash; });
-  const inputId = isBeside ? 'chat-input-2' : 'chat-input';
+  const inputId = 'chat-input';
   const group = groupId || null;
   if (group) threadId = null;               // a group is one conversation (hermes: one session per room)
   const isNew = threadId === 'new';
@@ -692,17 +688,19 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const pillChats = !group && !threadId && sideBits.chats ? sideBits.chats : null;
   // The chat's bell (1 Dec): shown while this chat is muted (5 Dec: muting itself is in the ⋯ menu); filled in once the room is known.
   const muteSlot = h('span', { class: 'chat-mute-slot' });
-  const tools = pillChats ? [muteSlot, sideBits.viewMenu, ...(sideBits.extraTools || [])]
-    : [muteSlot, sideBits.reopen, sideBits.viewMenu, sideBits.convBtn, ...(sideBits.extraTools || [])];
-  const beside = sideBits.openBeside || null;
+  const tools = pillChats ? [muteSlot, sideBits.viewMenu]
+    : [muteSlot, sideBits.reopen, sideBits.viewMenu, sideBits.convBtn];
   // A thread (any conversation but the main one) has the main one's "Chat ▾" pill at the right end, after the bell, where
   // it had a ≡ beside the title (2 Dec: the bell and "a DIFFERENT hamburger-style menu button sit glued right after
   // the title"). Chat in it does what ≡ did: shows or hides the Chats list. On a phone too (5 Dec: there a thread had a
   // bell where the main conversation has ⋯, so the two tops differed); the phone's ☰ Chats chip stays as well.
   const threadPill = threadId && !group && sideBits.chats ? viewPill(agent, 'chat', sideBits.chats) : null;
+  // A group has no ⋯ menu in its bar; while the chats column shows (no bar then) it has one on its row.
+  const groupMenu = group ? groupPill({ members: () => sideBits.reopen?.click(), chats: sideBits.chats }) : null;
+  if (groupMenu) off.push(() => groupMenu.stop());
   const headBar = threadId ? null : group
-    ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true, beside, back: !isBeside })
-    : agentBar(agent, 'chat', mxAgents, { tools, hotkey: true, beside, chats: pillChats, back: !isBeside });
+    ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true })
+    : agentBar(agent, 'chat', mxAgents, { tools, hotkey: true, chats: pillChats });
   const pageTitle = h('h1', { class: 'visually-hidden' }, agent.display_name);
   // While the agent works, its mark in the header and the one in the thinking row pulse together (28 Nov): one
   // class on the chat starts both, and both animations are given the same start time so they stay in step.
@@ -735,21 +733,21 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         // The one agent bar (UI review, 28 Nov); inside a thread, its title with a way back.
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, threadAgent, convTitle) : pageTitle,
         ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
-          ...(sideBits.extraTools || []), threadPill])),
+          threadPill])),
       group ? null : chipsRow, log, thinkingRow, note, setupLine, idLine, draftsLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
   // Phone (21 Nov): in a conversation the chat's own header replaces the Logos bar, and you go
   // back to all your agents by swiping right, by pinching (zooming out to the floating agents), or by
   // tapping the agent's mark.
-  if (!isBeside) {
+  {
     document.documentElement.classList.add('in-conv');
     off.push(() => document.documentElement.classList.remove('in-conv'));
     off.push(backGestures(root.querySelector('section.chat'), () => { location.hash = '#/chat'; }));
   }
   // Once per browser, on a touch screen: say the gestures exist.
   try {
-    if (!isBeside && matchMedia('(pointer: coarse)').matches && !localStorage.getItem('logos.tip.back')) {
+    if (matchMedia('(pointer: coarse)').matches && !localStorage.getItem('logos.tip.back')) {
       localStorage.setItem('logos.tip.back', '1');
       const tip = h('div', { class: 'gesture-tip', role: 'status' }, 'Tip: swipe right or pinch to see all your agents');
       log.before(tip);
@@ -820,8 +818,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // shows while it is muted (a tap opens the menu), and the menu is in the group's panel (≡) and the Chats list.
     // An agent's chat (5 Dec): muting is in the ⋯ menu at the right end, and the header shows the struck-through bell
     // only while the chat is muted, as a group's does; a thread the same, at every size.
-    const pill = headBar ? headBar.viewMenu : threadPill;
-    const inMenu = !group && !!(pill && pill.setMute);
+    const pill = group ? groupMenu : headBar ? headBar.viewMenu : threadPill;
+    const inMenu = !!(pill && pill.setMute);
     const bell = muteButton(room.roomId, { onlyWhenMuted: !!group || inMenu });
     if (inMenu) off.push(pill.setMute(room.roomId));
     muteSlot.replaceChildren(bell.el); off.push(bell.stop, closeMuteMenu);
@@ -836,13 +834,29 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const inRoom = () => allAgents.filter((a) => ['join', 'invite'].includes(room?.getMember(a.matrix_id)?.membership));
   const nameOf = (id) => room?.getMember(id)?.name || allAgents.find((a) => a.matrix_id === id)?.display_name || id;
   // The side panel (panel.js; the first chat only): found once the room is. A panel's "changed by" is "agent" or a username.
-  const panels = isBeside ? null : sideBits.panels || null;
+  const panels = sideBits.panels || null;
   const attachPanels = () => {
     if (!panels || !room) return;
     const named = (who) => { const m = room.getMembers?.().find((x) => x.userId.startsWith(`@${who}:`)); return m?.name || who.charAt(0).toUpperCase() + who.slice(1); };
     panels.attach({ room: room.roomId, thread: threadId && threadId !== 'new' ? threadId : '', agent, group: !!group, nameOf: named });
   };
   attachPanels();
+  // While the chats column shows there is no top bar (13 Dec): the chat's ⋯ menu and its side panel's button sit on its lit
+  // row in the column (rail.js hang), and go back to the bar when the column goes (narrower, hidden, tucked for a panel).
+  const menuNode = group ? groupMenu : headBar ? headBar.viewMenu : threadPill;
+  const menuHome = menuNode && menuNode.parentNode;
+  let latestPanel = null;                                  // the newest panel chip in the chat (autoOpenChip)
+  const panelBtn = panels ? h('button', { type: 'button', class: 'rail-btn rail-panel-btn', title: 'Side panel', 'aria-label': 'Side panel', 'aria-pressed': 'false', hidden: true,
+    onclick: () => { if (panels.isOpen()) panels.close(); else if (latestPanel) panels.openChip(latestPanel); } }, icon(KIND_ICON)) : null;
+  const syncPanelBtn = () => { if (!panelBtn) return; panelBtn.hidden = !(latestPanel || panels.isOpen()); panelBtn.setAttribute('aria-pressed', String(panels.isOpen())); };
+  if (panels) { panels.onChange(syncPanelBtn); syncPanelBtn(); }
+  const placeActs = () => {
+    if (rail.shown() && rail.hang(main, [panelBtn, menuNode].filter(Boolean))) return;
+    rail.unhang();
+    if (menuNode && menuHome && menuNode.parentNode !== menuHome) menuHome.append(menuNode);
+  };
+  placeActs();
+  window.addEventListener('logos:rail', placeActs); off.push(() => window.removeEventListener('logos:rail', placeActs));
   if (group && (!room || room.getMyMembership() !== 'join')) {
     log.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'Not in this group'),
       h('p', {}, 'You are not in this group any more, or it has not reached this browser yet.')));
@@ -1160,6 +1174,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const fresh = chips.filter((ev) => chipsKnown && !chipsKnown.has(ev.getId()));
     chipsKnown = new Set([...(chipsKnown || []), ...chips.map((ev) => ev.getId())]);
     const last = chips[chips.length - 1];
+    latestPanel = last ? panelChip(last, edits.get(last.getId())).id : null; syncPanelBtn();
     if (last && fresh.includes(last) && Date.now() - last.getTs() < PANEL_FRESH) panels.autoOpen(panelChip(last, edits.get(last.getId())).id);
   }
   // Each question's state in one pass over the events, the last word winning (11 Dec: asked of every message in turn
@@ -1676,8 +1691,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   let pinned = true;
   // Opened at one message (#/chat/…?event=<id>: a tapped phone alert or Notifications item, 4 Dec): the chat goes
   // back through the room until that message is in it (jumpTo), shows it in the middle, lit for 2 s, and holds it there
-  // while anything arrives or grows (no jump to the bottom) until the person scrolls, taps or writes. Not in a chat beside.
-  const jumpId = isBeside ? null : jumpEvent();
+  // while anything arrives or grows (no jump to the bottom) until the person scrolls, taps or writes.
+  const jumpId = jumpEvent();
   let holding = null, flashUntil = 0;
   const heldEl = () => (holding ? log.querySelector(`[data-ev="${CSS.escape(holding)}"], [data-evs~="${CSS.escape(holding)}"]`) : null);
   const centreHeld = () => {
@@ -2303,7 +2318,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // again when the column comes or goes (a narrower window, hidden, tucked for a side panel).
     const newChat = h('a', { href: `${main}/thread/new`, class: 'linkish mx-new', 'aria-label': 'New chat', title: 'New chat' }, '+ New chat');
     const placeList = () => {
-      if (!isBeside && rail.shown() && rail.nest(main, [convList, newChat, archiveFold])) { sideBits.side.replaceChildren(sideBits.sideTop || ''); return; }
+      if (rail.shown() && rail.nest(main, [convList, newChat, archiveFold])) { sideBits.side.replaceChildren(sideBits.sideTop || ''); return; }
       sideBits.side.replaceChildren(sideBits.sideTop || '',
         h('div', { class: 'col-head' }, h('h2', { class: 'label' }, 'Chats'), newChat),
         convList,
@@ -2357,7 +2372,6 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   if (chatBox) off.push(dropZone(chatBox, addFiles));
   if (chatBox) chatBox.classList.toggle('with-people', !!group);      // people's chats keep bubbles (chat-page.css)
   input.addEventListener('paste', (e) => { const pasted = filesOf(e); if (pasted.length) { e.preventDefault(); addFiles(pasted); } });
-  if (isBeside) return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };
   const asked = group ? null : takeAskFull(agent.name);       // a question asked on Home (spoken or typed)
   if (asked) sendText(asked.text, asked.voice);
   const dropped = group ? [] : takeFiles(agent.name);         // files dropped on this agent elsewhere (the Agents screen)
