@@ -66,7 +66,13 @@ for (const [tag, size] of [['phone', PHONE], ['desktop', DESK]]) {
     ok(await page.locator('#mx-pass, #mx-key, .mx-this, .mx-setup, .mx-make').count() === 0,
       `${tag}: ${what}: no form, and not "Connected and secure"`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), `${tag}: ${what}: fits`);
-    if (what === 'not connected') await page.screenshot({ path: `${out}/chat-needs-https-${tag}.png` });
+    if (what === 'not connected') {
+      await page.screenshot({ path: `${out}/chat-needs-https-${tag}.png` });
+      // 13 Dec: an agent's chat said only "Connect this browser … Settings › Chats & devices", never why it cannot be here.
+      await page.goto(`${BASE}/#/chat/gary`);
+      ok(await until(() => page.locator('.connect-card').isVisible()), `${tag}: the chat asks to connect this browser`);
+      ok(/https address or at localhost/.test(await page.locator('.connect-card').innerText()), `${tag}: and says it needs https or localhost`);
+    }
     ok(errs.length === 0, `${tag}: ${what}: no page errors ${errs.join('|')}`);
     await ctx.close();
   }
