@@ -751,7 +751,14 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       localStorage.setItem('logos.tip.back', '1');
       const tip = h('div', { class: 'gesture-tip', role: 'status' }, 'Tip: swipe right or pinch to see all your agents');
       log.before(tip);
-      setTimeout(() => tip.classList.add('gone'), 5000); setTimeout(() => tip.remove(), 5600);
+      setTimeout(() => tip.classList.add('gone'), 5000);
+      // Where the tip is in the flow (above the list), the list grows upward as it goes: a chat scrolled up keeps its
+      // place (13 Dec: the messages jumped 53 px); one at the bottom stays at the bottom by itself.
+      setTimeout(() => {
+        const top = log.getBoundingClientRect().top, atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+        tip.remove();
+        if (!atEnd) log.scrollTop += log.getBoundingClientRect().top - top;
+      }, 5600);
     }
   } catch (e) { /* no storage: no tip */ }
 
