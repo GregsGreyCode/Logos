@@ -1,6 +1,6 @@
 // Agent conversations in pages (30 Nov): the newest 50, the next 50 when you scroll near the end ("Loading…", then
-// "That's everything"); on a desktop the column scrolls on its own, on a phone the log's page. A refresh adds what is new
-// at the top without losing the pages loaded or where you are. "Today" and the column's heading look alike.
+// "That's everything"), on its own page (13 Dec: no longer a column beside Notifications on a desktop). A refresh adds
+// what is new at the top without losing the pages loaded or where you are.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -31,26 +31,21 @@ async function open(opts, hash) {
   return { ctx, page, s, errs };
 }
 
-// A desktop: the column.
+// A desktop: the log's own page (13 Dec: no longer a column beside Notifications), with the page's scroll.
 {
-  const { ctx, page, s, errs } = await open({ viewport: { width: 1440, height: 900 } }, '#/noticeboard');
-  const col = page.locator('.nb-log-col'), rows = col.locator('.nb-log-row');
-  // "Today" and "Agent conversations": one heading style
-  const look = (l) => l.evaluate((e) => { const c = getComputedStyle(e); return [c.fontFamily, c.fontSize, c.fontWeight, c.textTransform, c.letterSpacing].join('|'); });
-  const today = await look(page.locator('.feed-days section').first().locator('h2.label')), title = await look(col.locator('.nb-col-title'));
-  ok(today === title, `desk: "Today" and "Agent conversations" in the same type (${today} / ${title})`);
-  const fixed = await col.evaluate((e) => ({ oy: getComputedStyle(e).overflowY, h: Math.round(e.getBoundingClientRect().height), top: Math.round(e.getBoundingClientRect().top), sh: e.scrollHeight, ch: e.clientHeight }));
-  ok(fixed.oy === 'auto' && fixed.top + fixed.h <= 900 + 1 && fixed.h > 600 && fixed.sh > fixed.ch, `desk: the column has the window's height less the title and scrolls on its own (${JSON.stringify(fixed)})`);
+  const { ctx, page, s, errs } = await open({ viewport: { width: 1440, height: 900 } }, '#/noticeboard/log');
+  const rows = page.locator('.nb-log-row'), col = page.locator('.nb-log');
+  const end = () => page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
   ok(await rows.count() === 50 && s.asked.some((q) => q === '?limit=50'), `desk: the newest 50 first (${await rows.count()})`);
   ok(await col.locator('.nb-log-foot').isHidden(), 'desk: nothing said at the end while there is more');
-  await col.evaluate((e) => { e.scrollTop = e.scrollHeight; }); await page.waitForTimeout(1200);
+  await end(); await page.waitForTimeout(1200);
   ok(await rows.count() === 100 && s.asked.some((q) => /before=81&limit=50/.test(q)), `desk: near the end, the next 50 (${await rows.count()}; ${s.asked.filter((q) => q.includes('before'))})`);
-  await col.evaluate((e) => { e.scrollTop = e.scrollHeight; }); await page.waitForTimeout(1200);
+  await end(); await page.waitForTimeout(1200);
   ok(await rows.count() === 130, `desk: and the last ones (${await rows.count()})`);
   ok((await col.locator('.nb-log-foot').textContent()) === 'That’s everything' && await col.locator('.nb-log-foot').isVisible(), 'desk: "That’s everything" at the end');
   // Somewhere in the middle; a new one arrives: it goes on top, the pages stay and so does what you are looking at.
-  await col.evaluate((e) => { e.scrollTop = e.scrollHeight / 2; }); await page.waitForTimeout(400);
-  const mark = await col.evaluate((e) => { const r = [...e.querySelectorAll('.nb-log-row')].find((x) => x.getBoundingClientRect().top > e.getBoundingClientRect().top + 40);
+  await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight / 2)); await page.waitForTimeout(400);
+  const mark = await col.evaluate((e) => { const r = [...e.querySelectorAll('.nb-log-row')].find((x) => x.getBoundingClientRect().top > 120);
     return { text: r.querySelector('.card-text').textContent, y: Math.round(r.getBoundingClientRect().top) }; });
   s.log.unshift(msg(131));
   await page.waitForTimeout(LIVE);

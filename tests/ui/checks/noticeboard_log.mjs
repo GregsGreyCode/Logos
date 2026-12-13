@@ -1,4 +1,5 @@
-// Agent conversations (30 Nov; was "Between the agents"): from Notifications, a page with everything your agents sent or received,
+// Agent conversations (30 Nov; was "Between the agents"): from Settings › Notifications (13 Dec: no longer on the
+// Notifications page, which shows only notifications; a request waiting on you stays there, under Needs you), a page with everything your agents sent or received,
 // newest first: who to whom, the kind, how it ended (Replied too) and the answer. A long text is one line until clicked;
 // chips show one agent's messages only.
 import { createRequire } from 'module';
@@ -39,36 +40,27 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   await req.getByRole('button', { name: 'Send answer' }).click(); await page.waitForTimeout(600);
   const said = await req.locator('.result').textContent();
   ok(said.startsWith('Sent. Sam') && said.includes('within about 10 minutes'), `${tag}: answering says when it will be seen (${said})`);
-  const link = page.locator('.nb-log-link');
-  if (mobile) {
-    // A phone: a link to its own page, named Agent conversations; no column.
-    ok(await link.isVisible() && (await link.textContent()).trim() === 'Agent conversations ›', `${tag}: Notifications links to Agent conversations`);
-    ok(!(await page.locator('.nb-log-col').count()), `${tag}: no column beside the list`);
-    await page.screenshot({ path: `${process.argv[2]}/nb-notifications-${tag}.png` });
-    await link.click(); await page.waitForTimeout(1200);
-  } else {
-    // A desktop: the whole log in a column right of the notifications, both seen at once; the link is not needed.
-    const col = page.locator('.nb-log-col');
-    ok(await col.isVisible(), `${tag}: Agent conversations in a column beside the notifications`);
-    ok(!(await link.isVisible()), `${tag}: no link to it then`);
-    ok((await col.locator('.nb-col-title').textContent()) === 'Agent conversations', `${tag}: the column is headed Agent conversations`);
-    const main = await page.locator('.nb-main').boundingBox(), side = await col.boundingBox();
-    ok(side.x >= main.x + main.width + 16 && Math.abs(side.y - main.y) < 40 && side.y < hgt / 2, `${tag}: side by side, at the top (${Math.round(main.x)}+${Math.round(main.width)} | ${Math.round(side.x)}, y ${Math.round(main.y)}/${Math.round(side.y)})`);
-    ok(await col.locator('.nb-log-row').count() === 6, `${tag}: every message in the column`);
-    const colWaits = await col.locator('.nb-wait').allTextContents();
-    ok(colWaits.length === 1 && colWaits[0] === WAIT, `${tag}: the column says when a request will be seen too`);
-    ok(await col.evaluate((e) => getComputedStyle(e).overflowY === 'auto' && e.getBoundingClientRect().bottom <= innerHeight + 1), `${tag}: the column scrolls on its own`);
-    ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}: no sideways scroll with the column`);
-    await page.screenshot({ path: `${process.argv[2]}/nb-notifications-${tag}.png` });
-    // a narrower desktop (the slim menu): the link again, no column
-    await page.setViewportSize({ width: 1000, height: hgt }); await page.waitForTimeout(400);
-    ok(!(await col.count()) && await link.isVisible(), `${tag}: at 1000 px the link, not the column`);
-    await page.setViewportSize({ width: w, height: hgt }); await page.waitForTimeout(600);
-    ok(await page.locator('.nb-log-col').isVisible(), `${tag}: the column comes back when wide again`);
-    // its own page still opens directly
-    await page.goto(`${base}/#/noticeboard/log`); await page.waitForTimeout(1500);
-    ok((await page.locator('.subpage-head h1').textContent()) === 'Agent conversations', `${tag}: its own page is called Agent conversations`);
+  // Only notifications (13 Dec): no Agent conversations here, no column, no link; the request waiting on you still is.
+  answered = false; await page.goto(`${base}/#/noticeboard`); await page.waitForTimeout(1500);
+  ok(await page.locator('.card.req').count() === 1 && (await page.locator('.card.req').textContent()).includes('Saturday dinner'), `${tag}: a request waiting on you shows in Notifications`);
+  ok(!(await page.locator('.nb-log-col, .nb-log-link, .nb-log-row').count()), `${tag}: no Agent conversations on Notifications`);
+  ok(!(await page.locator('.notifications').evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('.feed-item').forEach((x) => x.remove()); return c.textContent; })).includes('Agent conversations'), `${tag}: not named there either (only as a settled message's source)`);
+  if (!mobile) {
+    const [inner, mainW] = await page.locator('.notifications').evaluate((e) => { const c = getComputedStyle(e);
+      return [e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), e.querySelector('.nb-main').getBoundingClientRect().width]; });
+    ok(mainW >= inner - 2, `${tag}: the list has the page's whole width (${Math.round(mainW)} of ${Math.round(inner)})`);
   }
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}: no sideways scroll on Notifications`);
+  await page.screenshot({ path: `${process.argv[2]}/nb-notifications-${tag}.png` });
+  // Its one way in: Settings › Notifications, at the top of the Agent conversations group (its switches under it).
+  await page.goto(`${base}/#/settings/notifications`); await page.waitForTimeout(1500);
+  const sec = page.locator('section[aria-label="Agent conversations"]');
+  const feedLink = sec.locator('.convo-feed a');
+  ok(await feedLink.isVisible() && (await sec.locator('.st-row').first().getAttribute('class')).includes('convo-feed'), `${tag}: Settings › Notifications opens the conversations, first in its group`);
+  ok(await sec.locator('.notify-kind').count() === 4, `${tag}: the switches stay under it`);
+  await sec.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.argv[2]}/nb-settings-${tag}.png` });
+  await feedLink.click(); await page.waitForTimeout(1500);
+  ok((await page.locator('.subpage-head h1').textContent()) === 'Agent conversations', `${tag}: its own page is called Agent conversations`);
   ok(await page.evaluate(() => location.hash) === '#/noticeboard/log', `${tag}: the log has its own address`);
   const rows = page.locator('.nb-log-row');
   ok(await rows.count() === 6, `${tag}: every message (${await rows.count()})`);
@@ -106,20 +98,18 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   await page.locator('.nb-filters .chip', { hasText: 'All' }).click(); await page.waitForTimeout(200);
   ok(await rows.count() === 6, `${tag}: All shows everything again`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}: no sideways scroll`);
-  if (mobile) {
-    await page.locator('.topbar-back').click(); await page.waitForTimeout(800);
-    ok(await page.evaluate(() => location.hash) === '#/noticeboard', 'phone: the back arrow goes to Notifications');
-  }
+  await page.locator(mobile ? '.topbar-back' : '.subpage-back').first().click(); await page.waitForTimeout(800);
+  ok(await page.evaluate(() => location.hash) === '#/settings/notifications', `${tag}: back goes to Settings › Notifications`);
   ok(errs.length === 0, `${tag}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
-// A short list and an empty log: both start right under the title, no stretched gap above them.
+// A short list: right under the title, no stretched gap above it.
 {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(`${base}/#/noticeboard`); await page.waitForTimeout(2000);
   const band = await page.locator('.notifications > .page-band').boundingBox();
-  const main = await page.locator('.nb-main').boundingBox(), col = await page.locator('.nb-log-col').boundingBox();
-  ok(main.y - (band.y + band.height) < 50 && Math.abs(col.y - main.y) < 2, `desk, a short list: both right under the title (${Math.round(main.y)}, ${Math.round(col.y)})`);
+  const main = await page.locator('.nb-main').boundingBox();
+  ok(main.y - (band.y + band.height) < 50, `desk, a short list: right under the title (${Math.round(main.y)})`);
   await page.close();
 }
 await browser.close();

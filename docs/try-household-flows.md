@@ -12,7 +12,7 @@ side by side and check back once.
 
 1. **Alex**, in a chat with *Alex's agent*: "Ask the household agent when the bins go out this week."
    - Alex's agent says it has asked and when it will be seen ("within about 10 minutes").
-2. **Alex**, dashboard › Notifications › Agent conversations: the question is there, marked
+2. **Alex**, dashboard › Settings › Notifications › Agent conversations › All conversations: the question is there, marked
    **Waiting on Household agent**, not "Waiting on you".
 3. **Sam**, dashboard › Notifications: the question is **not** there at all (not waiting, not in the log).
 4. Within 10 minutes:

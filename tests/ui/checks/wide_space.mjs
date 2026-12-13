@@ -109,8 +109,9 @@ for (const [w, h] of [[1920, 1080], [1366, 768]]) {
     await page.screenshot({ path: `${OUT}/space-${name}-${w}.png`, fullPage: true });
     const tag = `${name} ${w}x${h}`;
     ok(!m.sideways, `${tag}: nothing spills sideways`);
-    // Notifications: its right-hand column is "No agent conversations yet" in the fake data, a short line in a wide column.
-    const [minCover, maxBand] = name === 'noticeboard' ? [60, 35] : [70, 25];
+    // Notifications: one list across the width (13 Dec: no Agent conversations column beside it); a row's time sits at
+    // its right end, so the fake data's short lines leave a wide gap before it.
+    const [minCover, maxBand] = name === 'noticeboard' ? [70, 50] : [70, 25];
     ok(m.cover >= minCover && m.bandPct <= maxBand, `${tag}: it uses its width (content covers ${m.cover}%, widest empty band ${m.bandPct}%)`);
     for (const c of m.cols) {
       const bs = c.cs.map((x) => x.bottom), lo = Math.min(...bs), hi = Math.max(...bs);

@@ -56,6 +56,7 @@ export const ROWS = [
   {"p":"notifications","t":"Logos health","c":"health","g":"Logos and home","s":"A check in Settings › Health starts failing.","m":"A check in Settings › Health (the AI computer, the disk, the agents) starts failing: a phone alert, once per check, when it turns red. Quiet: no alert (the page still shows it)."},
   {"p":"notifications","t":"Logos updates","g":"Logos and home","s":"A new version of Logos is ready to install."},
   {"p":"notifications","t":"Model PC watcher","g":"Other kinds","s":"The model PC's watcher stops reporting, or reports again.","m":"The watcher on the model PC stops reporting while the model server still answers, so a game would not pause the model; and when it reports again."},
+  {"p":"notifications","t":"All conversations","g":"Agent conversations","s":"What your agents tell and ask each other"},
   {"p":"notifications","t":"Things agents tell each other","g":"Agent conversations","s":"News one agent passes to another; no answer expected."},
   {"p":"notifications","t":"Questions","g":"Agent conversations","s":"One agent asks another, or its person, something."},
   {"p":"notifications","t":"Reminders","g":"Agent conversations","s":"One agent asks another to remind its person of something."},

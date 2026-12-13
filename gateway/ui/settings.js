@@ -966,7 +966,9 @@ const KIND_GROUPS = [
 ];
 function kindSections(settingsP, focus) {
   const kinds = slot(group('Kinds of notification', { cls: 'notify-kinds-group', list: h('div', { class: 'notify-kinds' }, loading('rows', 4)) }));
-  const convos = h('div', { class: 'notify-kinds' }, loading('rows', 2));
+  // The feed itself (13 Dec: no longer on Notifications): opened from here, at the top of its switches.
+  const feed = openRow({ title: 'All conversations', short: 'What your agents tell and ask each other', href: '#/noticeboard/log', cls: 'convo-feed' });
+  const convos = h('div', { class: 'notify-kinds' }, feed, loading('rows', 2));
   const note = savedNote(), cNote = savedNote();
   settingsP.then((d) => {
     const levels = {};
@@ -991,14 +993,14 @@ function kindSections(settingsP, focus) {
     kinds.fill(sets.map(([title, gs], i) => group(title, { label: `Kinds of notification: ${title}`, cls: 'notify-kinds-group',
       after: i === sets.length - 1 ? note : null }, ...gs.flatMap(rowsOf))));
     const off = new Set((d.conversations || []).filter((c) => c.level === 'off').map((c) => c.id));
-    convos.replaceChildren(...(d.conversations || []).map((c) => kindRow(c, levelControl(`convo-${c.id}`, c.name, ['show', 'off'], c.level,
+    convos.replaceChildren(feed, ...(d.conversations || []).map((c) => kindRow(c, levelControl(`convo-${c.id}`, c.name, ['show', 'off'], c.level,
       (v) => { if (v === 'off') off.add(c.id); else off.delete(c.id); say(cNote, setPref('conversations_off', [...off])); }))));
     // From a widget's Alerts… link in Home › Edit: #/settings/notifications/<widget>, its line in view.
     const target = focus && kinds.held.map((g) => g.querySelector(`[data-widget="${CSS.escape(focus)}"]`)).find(Boolean);
     if (target) requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('notify-focus', 'st-focus'); });
   }).catch(() => {
     kinds.fill(group('Kinds of notification', { cls: 'notify-kinds-group' }, setRow({ title: 'Kinds of notification', short: 'These choices could not be loaded just now.' })));
-    convos.replaceChildren();
+    convos.replaceChildren(feed);
   });
   return [
     ...kinds.nodes,

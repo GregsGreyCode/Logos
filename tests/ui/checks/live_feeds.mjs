@@ -1,4 +1,4 @@
-// Live feeds (30 Nov): Notifications and Agent conversations refresh on their own (every 10 s while seen, paused
+// Live feeds (30 Nov): Notifications and Agent conversations (its own page since 13 Dec) refresh on their own (every 10 s while seen, paused
 // while the tab is hidden, at once when it is back). Only what arrived since fades in; open rows stay open.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -28,28 +28,19 @@ async function open(opts, hash) {
 }
 const arrive = (s) => s.log.unshift(msg(13, 5, 'household', 'gary', 'Movie night on Friday?', 'replied', 'Sounds good'));
 
-// A desktop: the list and the column both refresh; only the new rows fade in; open rows stay open.
+// A desktop, Notifications: the list refreshes; only the new rows fade in; open rows stay open.
 {
   const { ctx, page, s, errs } = await open({ viewport: { width: 1440, height: 900 } }, '#/noticeboard');
-  const colRows = page.locator('.nb-log-col .nb-log-row');
-  ok(await colRows.count() === 3, `desk: three conversations to start (${await colRows.count()})`);
+  const rows = page.locator('.feed-days .feed-item');
   ok(await page.locator('.nb-arrived').count() === 0, 'desk: nothing marked as arrived on the first drawing');
-  await colRows.first().locator('.req-toggle').click();
   const feedRow = page.locator('.feed-days .feed-item', { hasText: 'Saturday dinner' });
   await feedRow.click(); await page.waitForTimeout(200);
   ok(await feedRow.getAttribute('aria-expanded') === 'true', 'desk: a notification opened');
-  // Nothing new: nothing redrawn (the open rows are the same elements).
-  await page.evaluate(() => { document.querySelector('.nb-log-col .nb-log-row').dataset.mark = '1'; });
-  await page.waitForTimeout(LIVE);
-  ok(await page.locator('.nb-log-col .nb-log-row[data-mark="1"]').count() === 1, 'desk: with nothing new, nothing is redrawn');
+  const n = await rows.count();
   arrive(s);
   await page.waitForTimeout(LIVE);
-  ok(await colRows.count() === 4, `desk: the column shows the new conversation without a pull (${await colRows.count()})`);
-  const arrived = await colRows.evaluateAll((rs) => rs.map((r) => r.classList.contains('fade-up') && r.classList.contains('nb-arrived')));
-  ok(JSON.stringify(arrived) === JSON.stringify([true, false, false, false]), `desk: only the new conversation fades in (${arrived})`);
-  const feedNew = await page.locator('.feed-days .feed-item').evaluateAll((rs) => rs.filter((r) => r.classList.contains('nb-arrived')).map((r) => r.textContent));
-  ok(feedNew.length === 1 && feedNew[0].includes('Movie night'), `desk: and only the new notification (${feedNew.length})`);
-  ok(await page.locator('.nb-log-col .nb-log-row', { hasText: 'Saturday dinner' }).getAttribute('class').then((c) => c.includes('open')), 'desk: the open conversation is still open');
+  const feedNew = await rows.evaluateAll((rs) => rs.filter((r) => r.classList.contains('nb-arrived')).map((r) => r.textContent));
+  ok(await rows.count() === n + 1 && feedNew.length === 1 && feedNew[0].includes('Movie night'), `desk: the new notification without a pull, and only it fades in (${feedNew.length})`);
   ok(await page.locator('.feed-days .feed-item', { hasText: 'Saturday dinner' }).getAttribute('aria-expanded') === 'true', 'desk: the open notification is still open');
   // A hidden tab asks for nothing; back on it, it refreshes at once.
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
@@ -60,6 +51,24 @@ const arrive = (s) => s.log.unshift(msg(13, 5, 'household', 'gary', 'Movie night
   await page.waitForTimeout(800);
   ok(s.calls > before, 'desk: back on the tab, it refreshes at once');
   ok(errs.length === 0, `desk: no page errors ${errs.join(' | ')}`);
+  await ctx.close();
+}
+
+// A desktop, Agent conversations: only the new conversation fades in; an open one stays open.
+{
+  const { ctx, page, s, errs } = await open({ viewport: { width: 1440, height: 900 } }, '#/noticeboard/log');
+  const rows = page.locator('.nb-log-row');
+  ok(await rows.count() === 3, `desk log: three conversations to start (${await rows.count()})`);
+  await rows.first().locator('.req-toggle').click();
+  await page.evaluate(() => { document.querySelector('.nb-log-row').dataset.mark = '1'; });
+  await page.waitForTimeout(LIVE);
+  ok(await page.locator('.nb-log-row[data-mark="1"]').count() === 1, 'desk log: with nothing new, nothing is redrawn');
+  arrive(s);
+  await page.waitForTimeout(LIVE);
+  const arrived = await rows.evaluateAll((rs) => rs.map((r) => r.classList.contains('fade-up') && r.classList.contains('nb-arrived')));
+  ok(JSON.stringify(arrived) === JSON.stringify([true, false, false, false]), `desk log: only the new conversation fades in (${arrived})`);
+  ok(await page.locator('.nb-log-row', { hasText: 'Saturday dinner' }).getAttribute('class').then((c) => c.includes('open')), 'desk log: the open conversation is still open');
+  ok(errs.length === 0, `desk log: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }
 
@@ -78,10 +87,10 @@ const arrive = (s) => s.log.unshift(msg(13, 5, 'household', 'gary', 'Movie night
 
 // Reduced motion: it still refreshes, nothing fades.
 {
-  const { ctx, page, s } = await open({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, '#/noticeboard');
+  const { ctx, page, s } = await open({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, '#/noticeboard/log');
   arrive(s);
   await page.waitForTimeout(LIVE);
-  ok(await page.locator('.nb-log-col .nb-log-row').count() === 4, 'reduced motion: refreshed');
+  ok(await page.locator('.nb-log-row').count() === 4, 'reduced motion: refreshed');
   ok(await page.locator('.nb-arrived, .feed-item.fade-up, .nb-log-row.fade-up').count() === 0, 'reduced motion: nothing fades in');
   await ctx.close();
 }

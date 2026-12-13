@@ -10,8 +10,8 @@ Kinds that never reach a phone today have only ``show`` and ``off``. Some kinds 
 (only quiet): a safety alert (someone at the speaker said they were you), and anything an agent is
 blocked on until the person answers (a site it wants to reach, a request waiting on them).
 
-The Agent conversations feed (what the agents tell and ask each other, ``#/noticeboard/log``) has its own
-switches, per noticeboard message kind: ``show`` or ``off``. A request waiting on this person always shows.
+The Agent conversations feed (what the agents tell and ask each other, ``#/noticeboard/log``, opened from
+Settings › Notifications, not from the Notifications page) has its own switches, per noticeboard message kind: ``show`` or ``off``. A request waiting on this person always shows.
 
 A do-not-disturb (``notify_mute_until``) holds back every phone alert until then, apart from the kinds that
 cannot be switched off.

@@ -76,7 +76,9 @@ docker run --rm -v logos-noticeboard:/d:ro alpine:3 sh -c \
 Every message sent says when the other agent will see it, and a request says how many of that
 agent's requests are still waiting ahead of it (a count only, never whose or what). `send_message`
 returns it as `when_read` (and `waiting_ahead` for a request); the sending agent tells its person in
-one line. The dashboard's "Agent conversations" log shows the same under each request still waiting
+one line. The dashboard's "Agent conversations" log (`#/noticeboard/log`, opened from Settings ›
+Notifications › Agent conversations; since 13 Dec 2026 not shown on the Notifications page, which keeps
+only notifications, a request waiting on you among them under Needs you) shows the same under each request still waiting
 on another agent, and answering a request from the dashboard shows when the asking agent will see
 the answer. For example:
 

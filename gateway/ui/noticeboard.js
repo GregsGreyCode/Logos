@@ -424,19 +424,18 @@ export const typing = (box) => { const a = document.activeElement;
   return (!!a && box.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName))
     || [...box.querySelectorAll('textarea, input[type="text"]')].some((el) => el.value.trim()); };
 
-// The log's chips and days, shared by its own page and the column beside Notifications on a desktop (30 Nov).
-// In pages (30 Nov): the newest 50, and the next 50 when you scroll near the end (`scroller`: the column, or the
-// page itself on the log's own page); "Loading…" meanwhile, "That's everything" at the end. A refresh only adds what is
+// The log's chips and days, on its own page (13 Dec: no longer a column beside Notifications).
+// In pages (30 Nov): the newest 50, and the next 50 when you scroll near the end of the page; "Loading…" meanwhile, "That's everything" at the end. A refresh only adds what is
 // new at the top and updates what changed; the pages already loaded and where you are stay put.
 const LOG_PAGE = 50, NEAR_END = 300;
-function logList(scroller = null) {
+function logList() {
   let filter = null, log = null, shown = false, drawn = '', more = false, fetching = false, top = null;
   const opens = new Set();
   const chips = h('div', { class: 'void-filters nb-filters', role: 'group', 'aria-label': 'Show one agent' });
   const list = h('div', { class: 'feed-days' }, loading('rows', 6));
   const foot = h('p', { class: 'when nb-log-foot', role: 'status', hidden: true });
   const error = h('div', { class: 'notice', hidden: true });
-  const box = () => scroller || document.scrollingElement;
+  const box = () => document.scrollingElement;
   function draw(arrived = new Set()) {
     // An agent chip for each agent in the log, yours first
     const agents = new Map();
@@ -517,11 +516,10 @@ function logList(scroller = null) {
   }
   function nearEnd() {
     if (!list.isConnected || fetching || !more) return;
-    const sc = box(), end = scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
-      : document.scrollingElement.scrollHeight - window.scrollY - window.innerHeight;
+    const sc = box(), end = sc.scrollHeight - window.scrollY - window.innerHeight;
     if (end < NEAR_END || sc.scrollHeight <= sc.clientHeight) older();
   }
-  const target = scroller || window;
+  const target = window;
   const onScroll = () => nearEnd();
   target.addEventListener('scroll', onScroll, { passive: true });
   const kept = peek('nb-log');
@@ -529,23 +527,14 @@ function logList(scroller = null) {
   return { nodes: [error, chips, list, foot], load, drop: () => target.removeEventListener('scroll', onScroll) };
 }
 async function logView(root, state) {
-  const head = subpage({ title: 'Agent conversations', back: '#/noticeboard', backLabel: 'Notifications' });
+  // Opened from Settings › Notifications (13 Dec), and goes back there.
+  const head = subpage({ title: 'Agent conversations', back: '#/settings/notifications', backLabel: 'Notification settings' });
   const log = logList();
   root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head, ...log.nodes));
   if (state) state.refresh = log.load;                    // pulling down (app.js)
   await log.load();
   const stop = live(log.load);
   return () => { stop(); log.drop(); };
-}
-
-// A desktop: the whole log in a column right of the notifications, scrolling on its own (30 Nov). A phone keeps the link.
-const LOG_BESIDE = '(min-width: 1100px)';
-function logColumn() {
-  const el = h('aside', { class: 'nb-log nb-log-col', 'aria-label': 'Agent conversations' });
-  const log = logList(el);
-  // Headed as the list's own sections are (30 Nov: "Today" and "Agent conversations" alike).
-  el.append(h('h2', { class: 'label nb-col-title' }, 'Agent conversations'), ...log.nodes);
-  return { el, load: log.load, drop: log.drop };
 }
 
 // Notifications' "⋯" (30 Nov): Mark all read and Notification settings in a small menu, at the right end of the
@@ -651,9 +640,8 @@ export async function noticeboardView(root, rest, state) {
   const page = h('div', { class: 'page notifications' },
     // A title like every screen's on a desktop (23 Nov); the phone's top bar names it.
     h('header', { class: 'page-band' }, h('h1', {}, 'Notifications')),
-    // Agent conversations: their own page on a phone (the link), a column on the right on a desktop (30 Nov).
-    h('div', { class: 'nb-main' }, error, h('div', { class: 'feed-head' }, caught,
-      h('a', { class: 'linkish nb-log-link', href: '#/noticeboard/log' }, 'Agent conversations ›')), waitSec, days));
+    // Only notifications (13 Dec): Agent conversations opens from Settings › Notifications; a request waiting on you shows here, under Needs you.
+    h('div', { class: 'nb-main' }, error, h('div', { class: 'feed-head' }, caught), waitSec, days));
   root.replaceChildren(page);
   // ⋯: at the right of the top bar on a phone; on a wider screen at the right end of the first day's heading row ("Today"),
   // put back there each time the list is drawn (30 Nov: not at the end of the title band, where the column covered
@@ -670,22 +658,14 @@ export async function noticeboardView(root, rest, state) {
   afterDraw = () => placeMore(false);
   placeMore();
   phone.addEventListener('change', placeMore);
-  const wide = matchMedia(LOG_BESIDE);
-  let col = null;
-  const place = () => {
-    if (wide.matches && !col) { col = logColumn(); page.append(col.el); page.classList.add('with-log'); col.load(); }
-    else if (!wide.matches && col) { col.el.remove(); col.drop(); col = null; page.classList.remove('with-log'); }
-  };
-  place();
-  wide.addEventListener('change', place);
-  if (state) state.refresh = () => Promise.all([load(), col && col.load()]);     // pulling down (app.js)
+  if (state) state.refresh = load;                       // pulling down (app.js)
   const kept = peek('feed');
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);
   await load();
-  const stop = live(() => { load(); if (col) col.load(); });
+  const stop = live(load);
   // Looking at Notifications takes away the phone notifications that lead here (1 Dec), now and on coming back.
   const clearPhone = () => { if (document.visibilityState === 'visible') import('./push.js').then((p) => p.clearLinked('#/noticeboard')).catch(() => {}); };
   clearPhone();
   document.addEventListener('visibilitychange', clearPhone);
-  return () => { alive = false; stop(); document.removeEventListener('visibilitychange', clearPhone); if (col) col.drop(); wide.removeEventListener('change', place); phone.removeEventListener('change', placeMore); more.drop(); };
+  return () => { alive = false; stop(); document.removeEventListener('visibilitychange', clearPhone); phone.removeEventListener('change', placeMore); more.drop(); };
 }
