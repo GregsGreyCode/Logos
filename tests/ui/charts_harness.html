@@ -84,7 +84,7 @@ const cMem = timeChart(sync, { label: 'GPU memory', kind: 'area', fmt: (v) => `$
 for (const [c, cls] of [[cReq, ''], [cWait, ''], [cSpeed, ''], [cPrompt, ''], [cBusy, ''], [cMem, '']]) grid.append(panel(cls, c.node.dataset.label, c));
 const heat = heatmap({ label: 'Busy hours', days: ['Mon 7', 'Tue 8', 'Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'Sun 13'], data: Array.from({ length: 7 * 24 }, (_, k) => [Math.floor(k / 24), k % 24, (k % 24 > 7 && k % 24 < 22) ? Math.round(rnd() * 20) : 0, 3]) });
 grid.append(panel('', 'Busy hours', heat));
-const who = rankedBars({ label: 'Who used it', rows: [{ name: 'Finn', value: 64 }, { name: 'Mira', value: 41 }, { name: '<img src=x onerror="window.__xss=1">Household', value: 33 }, { name: 'Other agents', value: 14 }] });
+const who = rankedBars({ label: 'Who used it', rows: [{ name: 'Juno', value: 64 }, { name: 'Luna', value: 41 }, { name: '<img src=x onerror="window.__xss=1">Household', value: 33 }, { name: 'Other agents', value: 14 }] });
 grid.append(panel('', 'Who used it', who));
 const mini = document.createElement('div'); mini.className = 'hrow'; mini.id = 'sparks'; mini.append(sparkline([1, 3, 2, 5, 4, 6]), sparkline([2, null, null, 3, 1]), sparkline([]));
 app.append(mini);

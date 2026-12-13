@@ -315,17 +315,17 @@ def test_an_alarm(tmp_path):
 
 def test_the_agents_tools(tmp_path):
     t, clock = svc(tmp_path)
-    got = t.agent_op({"action": "set", "duration": "40 minutes", "label": "bread"}, "finn", "h", "sam")
+    got = t.agent_op({"action": "set", "duration": "40 minutes", "label": "bread"}, "juno", "h", "sam")
     assert got["done"] and got["said"] == "Bread timer, 40 minutes, starting now."
-    assert t.store.live("h")[0].who == "sam" and t.store.live("h")[0].agent == "finn"
-    assert t.agent_op({"action": "set", "seconds": 0}, "finn", "h", "sam")["done"] is False
-    t.agent_op({"action": "set", "seconds": 60}, "finn", "h", "sam")
-    listed = t.agent_op({"action": "list"}, "finn", "h", "sam")
+    assert t.store.live("h")[0].who == "sam" and t.store.live("h")[0].agent == "juno"
+    assert t.agent_op({"action": "set", "seconds": 0}, "juno", "h", "sam")["done"] is False
+    t.agent_op({"action": "set", "seconds": 60}, "juno", "h", "sam")
+    listed = t.agent_op({"action": "list"}, "juno", "h", "sam")
     assert [x["label"] for x in listed["timers"]] == ["", "bread"]
-    assert t.agent_op({"action": "cancel"}, "finn", "h", "sam")["done"] is False          # two: which?
-    assert t.agent_op({"action": "cancel", "label": "bread"}, "finn", "h", "sam")["done"]
-    assert t.agent_op({"action": "set", "at": "07:30"}, "finn", "h", "sam")["said"] == "Alarm set for 7:30 AM tomorrow."
-    assert t.agent_op({"action": "cancel", "all": True}, "finn", "h", "sam")["done"] and t.store.live("h") == []
+    assert t.agent_op({"action": "cancel"}, "juno", "h", "sam")["done"] is False          # two: which?
+    assert t.agent_op({"action": "cancel", "label": "bread"}, "juno", "h", "sam")["done"]
+    assert t.agent_op({"action": "set", "at": "07:30"}, "juno", "h", "sam")["said"] == "Alarm set for 7:30 AM tomorrow."
+    assert t.agent_op({"action": "cancel", "all": True}, "juno", "h", "sam")["done"] and t.store.live("h") == []
 
 
 def test_notifications_while_ringing(tmp_path):
@@ -348,8 +348,8 @@ def test_no_household_is_not_one_shared_household(tmp_path):
     assert [x["label"] for x in t.listing("", "alex")["timers"]] == []
     assert [x["label"] for x in t.listing("", "sam")["timers"]] == ["pills"]
     assert t.mine(pills.id, "", "alex") is None and t.mine(pills.id, "", "sam") is not None
-    assert t.agent_op({"action": "cancel", "all": True}, "finn", "", "alex")["done"] is False
-    assert t.agent_op({"action": "list"}, "finn", "", "")["timers"] == []
+    assert t.agent_op({"action": "cancel", "all": True}, "juno", "", "alex")["done"] is False
+    assert t.agent_op({"action": "list"}, "juno", "", "")["timers"] == []
     assert t.store.live("", "sam") == [pills]
     for _ in range(tm.MAX_TIMERS - 1):
         t.start(60, "", "", who="sam")

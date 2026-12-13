@@ -761,7 +761,7 @@ network_policies:
         env = r.env_file(plain, "logos-home-alpha")
         assert "LOGOS_SPEAKER_SAY_TOKEN" not in env and "LOGOS_SPEAKER_SAY_URL" not in env
         assert "speaker_say" not in yaml.safe_load(r.policy_path("alpha", plain).read_text())["network_policies"]
-        on = {**plain, "speaker_name": "Finn"}
+        on = {**plain, "speaker_name": "Juno"}
         env = _env(r.env_file(on, "logos-home-alpha"))
         from gateway import speaker_say
         assert speaker_say.valid("alpha", env["LOGOS_SPEAKER_SAY_TOKEN"], r.env)

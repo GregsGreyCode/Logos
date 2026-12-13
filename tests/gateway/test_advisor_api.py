@@ -29,10 +29,10 @@ def api(monkeypatch):
     def fake_call(host, token, method, path, body=None):
         calls.append((method, path, body, token))
         if method == "GET":
-            return 200, {"pending": [{"id": "r2", "agent": "finn", "question": "SECRET-Q2", "estimate_max_usd": 0.4}],
-                         "history": [{"id": "r1", "agent": "finn", "kind": "writing", "question": "SECRET-Q1",
+            return 200, {"pending": [{"id": "r2", "agent": "juno", "question": "SECRET-Q2", "estimate_max_usd": 0.4}],
+                         "history": [{"id": "r1", "agent": "juno", "kind": "writing", "question": "SECRET-Q1",
                                       "answer": "SECRET-A1", "note": "SECRET-N1", "status": "answered", "cost": 0.25},
-                                     {"id": "r0", "agent": "finn", "question": "SECRET-Q0", "status": "declined",
+                                     {"id": "r0", "agent": "juno", "question": "SECRET-Q0", "status": "declined",
                                       "cost": 0}],
                          "budget": {"spent_usd": 0.25, "limit_usd": 5}, "key": True,
                          "budget_requests": [{"reason": "a trip"}], "budget_log": []}
@@ -66,7 +66,7 @@ def test_each_person_sees_their_own_and_the_admin_only_figures_of_others(api):
     assert "SECRET-Q1" in str(body) and "SECRET-A1" in str(body)                # your own: everything
     status, body = go("u-gary", "GET", "/api/v2/advisor?person=bela")          # the admin: figures only (4 Dec)
     assert status == 200 and body["can_approve"] is False and body["figures_only"] is True
-    assert "SECRET" not in str(body) and "finn" not in str(body)
+    assert "SECRET" not in str(body) and "juno" not in str(body)
     assert body["pending"] == [] and body["history"] == [] and body["waiting"] == 1
     assert body["counts"] == {"answered": 1, "declined": 1} and body["cost_usd"] == 0.25
     assert body["budget"] == {"spent_usd": 0.25, "limit_usd": 5} and body["budget_requests"] == [{"reason": "a trip"}]

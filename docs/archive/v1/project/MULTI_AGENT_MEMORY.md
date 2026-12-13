@@ -8,7 +8,7 @@
 ## Problem
 
 Today each user can only run **one agent instance**. The instance name is derived
-deterministically from the username (`safe_k8s_name(requester)` → `hermes-greg`),
+deterministically from the username (`safe_k8s_name(requester)` → `hermes-gary`),
 so spawning a second agent for the same user returns "already exists".
 
 Users want to run multiple specialised agents simultaneously — a researcher, a
@@ -53,18 +53,18 @@ The spawn flow needs an **instance label** provided by the user (or auto-generat
 
 **API change** — `POST /instances`:
 ```
-Current:  { "requester": "greg", "soul_slug": "researcher", ... }
-Proposed: { "requester": "greg", "instance_label": "deep-research", "soul_slug": "researcher", ... }
+Current:  { "requester": "gary", "soul_slug": "researcher", ... }
+Proposed: { "requester": "gary", "instance_label": "deep-research", "soul_slug": "researcher", ... }
 ```
 
 Name derivation changes from:
 ```python
-name = safe_k8s_name(requester)                          # hermes-greg
+name = safe_k8s_name(requester)                          # hermes-gary
 ```
 to:
 ```python
 label = body.get("instance_label") or soul_slug           # fallback to soul name
-name = safe_k8s_name(f"{requester}-{label}")              # hermes-greg-deep-research
+name = safe_k8s_name(f"{requester}-{label}")              # hermes-gary-deep-research
 ```
 
 **UI change**: Add an "Instance name" text field to the spawn dialog (Step 2),
@@ -94,7 +94,7 @@ env["HERMES_HOME"] = str(instance_home)
 
 This gives each agent:
 ```
-~/.hermes/instances/hermes-greg-researcher/
+~/.hermes/instances/hermes-gary-researcher/
   ├── memories/
   │   ├── MEMORY.md      # agent's notes
   │   └── USER.md        # what it knows about the user

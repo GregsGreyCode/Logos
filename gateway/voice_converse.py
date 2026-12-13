@@ -1556,7 +1556,7 @@ async def handle_converse(request: "Any") -> "Any":
             chains[device] = (followups, time.monotonic())
         return web.json_response({"speech": speaker_voice.said(request.app, agent, quick.reply),
                                   "conversation_id": session_id, "agent": agent, "continue": quick.ask})
-    # Music (8 Dec; gateway/speaker_music.py): "play some jazz", "play my playlist Sunday on Béré's Spotify" start
+    # Music (8 Dec; gateway/speaker_music.py): "play some jazz", "play my playlist Sunday on Béla's Spotify" start
     # on the household's music speaker from the speaker's own Spotify (their voice, or the name said; "Whose
     # Spotify?" is asked when neither tells), without the agent. After the quick commands: "put on the lamp" is theirs.
     if not routine["ask"]:
@@ -1569,7 +1569,7 @@ async def handle_converse(request: "Any") -> "Any":
             logger.info("voice: %s by %s via %s in %.2fs", tune.intent, agent, device[:12], took)
             learned("ok", tune.reply, tune.intent)
             record("quick", "ok", handler="quick_command", asked=tune.ask, said=bool(tune.reply))
-            if tune.ask:                                # "Whose Spotify: Greg's or Béré's?": the answer is heard
+            if tune.ask:                                # "Whose Spotify: Gary's or Béla's?": the answer is heard
                 chains[device] = (followups, time.monotonic())
                 _asked_last[device] = time.monotonic()
             return web.json_response({"speech": speaker_voice.said(request.app, agent, tune.reply) if tune.reply else "",

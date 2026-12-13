@@ -151,7 +151,7 @@ def test_history_keeps_versions_restores_and_resets(repo, env):
 # ── chat settings and the model ──────────────────────────────────────────────────────────────
 
 def test_display_and_speaker_names():
-    assert S.check_display_name("  Finn's   agent ") == "Finn's agent"
+    assert S.check_display_name("  Juno's   agent ") == "Juno's agent"
     for bad in ("", "x" * 41, "<script>", "a\x00b"):
         with pytest.raises(S.Invalid):
             S.check_display_name(bad)
@@ -539,11 +539,11 @@ def test_a_change_by_someone_else_tells_the_agents_people_and_is_logged(client, 
 
 def test_agent_change_words_name_the_kind_never_the_text():
     from gateway import permission_notices as pn
-    out = pn.agent_change("finn", "Finn", ["gary", "Bela", "sam"], {"username": "sam", "display_name": "Sam"},
+    out = pn.agent_change("juno", "Juno", ["gary", "Bela", "sam"], {"username": "sam", "display_name": "Sam"},
                           ["soul", "model", "display_name"])
     assert sorted(out) == ["bela", "gary"]
-    assert out["gary"]["title"] == "Sam changed your agent Finn's instructions, model and name"
-    assert pn.agent_change("finn", "Finn", ["gary"], {"username": "sam"}, action="stop")["gary"]["title"] == "sam stopped your agent Finn"
+    assert out["gary"]["title"] == "Sam changed your agent Juno's instructions, model and name"
+    assert pn.agent_change("juno", "Juno", ["gary"], {"username": "sam"}, action="stop")["gary"]["title"] == "sam stopped your agent Juno"
 
 
 # ── C6: "Calendar events from email", from Settings › Email ─────────────────────

@@ -287,7 +287,7 @@ def test_a_voice_unlike_the_print_is_held_back():
 
 
 def test_a_guest_who_got_in_first_is_taken_out_again():
-    """A guest said "Hey Finn" before its person did: let in while starting, then out once the person's own
+    """A guest said "Hey Juno" before its person did: let in while starting, then out once the person's own
     samples are the majority; their self-tests become "held back", and the guest stays out."""
     p, rng, base = enrolled(seed=1, n=8)
     p.calibrate_speaker(cohort(seed=7))

@@ -17,7 +17,7 @@ from gateway import presence, speaker_say as ss, speaker_voice as sv, tts
 
 REPO = Path(__file__).resolve().parents[2]
 HOME_VOICE = "en_GB-northern_english_male-medium"
-FINN = {"name": "gary", "speaker_voice": "en_GB-alan-medium", "speaker_name": "Finn", "owners": ["gary"],
+JUNO = {"name": "gary", "speaker_voice": "en_GB-alan-medium", "speaker_name": "Juno", "owners": ["gary"],
         "timezone": "Europe/London"}
 HOUSEHOLD = {"name": "household", "role": "household", "speaker_voice": HOME_VOICE, "owners": ["gary", "bela"]}
 DAY = datetime(2026, 11, 27, 18, 30)
@@ -32,7 +32,7 @@ def env(tmp_path, monkeypatch):
     (tmp_path / ".local/state/logos/speaker").mkdir(parents=True)
     e = {"HOME": str(tmp_path)}
     monkeypatch.setattr(sv, "_choices", lambda: {})
-    monkeypatch.setattr(sv, "_definition", lambda app, agent: {"gary": FINN, "household": HOUSEHOLD}.get(agent, {}))
+    monkeypatch.setattr(sv, "_definition", lambda app, agent: {"gary": JUNO, "household": HOUSEHOLD}.get(agent, {}))
     sv._cache.clear(), sv._said.clear()
     presence._cache.clear()
     yield e
@@ -62,7 +62,7 @@ def say(app, agent, definition, text, env, private=False, person=None, now=DAY):
 def test_a_reminder_is_said_in_the_agents_own_voice(env, caplog):
     speaker = Speaker()
     caplog.set_level(logging.INFO, logger="gateway.speaker_say")
-    out = say(app_with(speaker), "gary", FINN, "Gary, it's time to call the plumber.", env)
+    out = say(app_with(speaker), "gary", JUNO, "Gary, it's time to call the plumber.", env)
     assert out == {"spoken": True}
     entity, message, chime = speaker.said[0]
     assert entity == "assist_satellite.test_speaker_assist_satellite" and chime is True
@@ -82,11 +82,11 @@ def test_french_is_said_in_the_french_voice(env):
 
 def test_nothing_is_said_in_quiet_hours(env):
     speaker = Speaker()
-    out = say(app_with(speaker), "gary", FINN, "The bins go out tonight.", env, now=NIGHT)
+    out = say(app_with(speaker), "gary", JUNO, "The bins go out tonight.", env, now=NIGHT)
     assert out["spoken"] is False and out["reason"] == "quiet_hours" and "chat" in out["tell"]
     assert "22:00 to 08:00" in out["tell"] and speaker.said == []
-    assert say(app_with(speaker), "gary", FINN, "x y", env, now=datetime(2026, 11, 28, 7, 59))["reason"] == "quiet_hours"
-    assert say(app_with(speaker), "gary", FINN, "x y", env, now=datetime(2026, 11, 28, 8, 0))["spoken"] is True
+    assert say(app_with(speaker), "gary", JUNO, "x y", env, now=datetime(2026, 11, 28, 7, 59))["reason"] == "quiet_hours"
+    assert say(app_with(speaker), "gary", JUNO, "x y", env, now=datetime(2026, 11, 28, 8, 0))["spoken"] is True
 
 
 def test_quiet_hours_can_be_changed_or_switched_off(env):
@@ -116,10 +116,10 @@ def test_private_only_while_that_persons_phone_is_home(env, monkeypatch):
         return home.get(user, False)
     monkeypatch.setattr(presence, "at_home", at_home)
     text = "Gary, your dentist is at four."
-    out = say(app_with(speaker), "gary", FINN, text, env, private=True)        # Finn's person: Gary
+    out = say(app_with(speaker), "gary", JUNO, text, env, private=True)        # Juno's person: Gary
     assert out["reason"] == "private_away" and "phone is not at home" in out["tell"] and speaker.said == []
     home["gary"] = True
-    assert say(app_with(speaker), "gary", FINN, text, env, private=True)["spoken"] is True
+    assert say(app_with(speaker), "gary", JUNO, text, env, private=True)["spoken"] is True
     # the household agent has two people: it must say whose
     assert say(app_with(speaker), "household", HOUSEHOLD, text, env, private=True)["reason"] == "private_no_person"
     assert say(app_with(speaker), "household", HOUSEHOLD, text, env, private=True, person="bela")["reason"] == "private_away"
@@ -128,52 +128,52 @@ def test_private_only_while_that_persons_phone_is_home(env, monkeypatch):
 
 
 def test_private_with_no_presence_set_up_is_away(env):
-    out = say(app_with(Speaker()), "gary", FINN, "Gary, your dentist is at four.", env, private=True)
+    out = say(app_with(Speaker()), "gary", JUNO, "Gary, your dentist is at four.", env, private=True)
     assert out["reason"] == "private_away"
 
 
 def test_short_only(env):
     speaker = Speaker()
-    out = say(app_with(speaker), "gary", FINN, "Word " * 80, env)
+    out = say(app_with(speaker), "gary", JUNO, "Word " * 80, env)
     assert out["reason"] == "too_long" and str(ss.MAX_CHARS) in out["tell"] and speaker.said == []
-    assert say(app_with(speaker), "gary", FINN, "**Dinner** is *ready* 🍝", env)["spoken"] is True
+    assert say(app_with(speaker), "gary", JUNO, "**Dinner** is *ready* 🍝", env)["spoken"] is True
     assert tts.unmark(speaker.said[0][1])[0] == "Dinner is ready."             # as heard: no Markdown or emoji
-    assert say(app_with(speaker), "gary", FINN, "  ", env)["reason"] == "empty"
+    assert say(app_with(speaker), "gary", JUNO, "  ", env)["reason"] == "empty"
 
 
 def test_not_too_often(env):
     t = [1000.0]
     speaker = Speaker()
     app = app_with(speaker, clock=lambda: t[0])
-    assert say(app, "gary", FINN, "One.", env)["spoken"] is True
+    assert say(app, "gary", JUNO, "One.", env)["spoken"] is True
     t[0] += 10
     assert say(app, "household", HOUSEHOLD, "Two.", env)["reason"] == "busy"   # the speaker just spoke
     for _ in range(ss.PER_HOUR - 1):
         t[0] += ss.GAP_S + 1
-        assert say(app, "gary", FINN, "Again.", env)["spoken"] is True
+        assert say(app, "gary", JUNO, "Again.", env)["spoken"] is True
     t[0] += ss.GAP_S + 1
-    out = say(app, "gary", FINN, "Once more.", env)
+    out = say(app, "gary", JUNO, "Once more.", env)
     assert out["reason"] == "rate_limited" and "last hour" in out["tell"]
     assert say(app, "household", HOUSEHOLD, "Mine.", env)["spoken"] is True    # per agent
     t[0] += 3600
-    assert say(app, "gary", FINN, "Later.", env)["spoken"] is True
+    assert say(app, "gary", JUNO, "Later.", env)["spoken"] is True
     assert len(speaker.said) == ss.PER_HOUR + 2
 
 
 def test_only_agents_on_the_speaker_and_only_where_it_is_set_up(env):
     speaker = Speaker()
     assert say(app_with(speaker), "bela", {"name": "bela"}, "Hi.", env)["reason"] == "not_on_speaker"
-    assert say(app_with(speaker), "gary", {**FINN, "speaker_say": False}, "Hi.", env)["reason"] == "not_on_speaker"
-    assert ss.speaks({"speaker_name": "Finn"}) and not ss.speaks({"voice": True})
+    assert say(app_with(speaker), "gary", {**JUNO, "speaker_say": False}, "Hi.", env)["reason"] == "not_on_speaker"
+    assert ss.speaks({"speaker_name": "Juno"}) and not ss.speaks({"voice": True})
     (Path(env["HOME"]) / ".config/logos/speaker").write_text("TTS_BIND=192.0.2.20\n")
-    assert say(app_with(speaker), "gary", FINN, "Hi.", env)["reason"] == "off"
+    assert say(app_with(speaker), "gary", JUNO, "Hi.", env)["reason"] == "off"
     (Path(env["HOME"]) / ".config/logos/speaker").write_text("ANNOUNCE_ENTITY=light.kitchen\n")
-    assert say(app_with(speaker), "gary", FINN, "Hi.", env)["reason"] == "off"   # only a speaker entity
+    assert say(app_with(speaker), "gary", JUNO, "Hi.", env)["reason"] == "off"   # only a speaker entity
     assert speaker.said == []
 
 
 def test_home_assistant_failing_is_told_not_raised(env):
-    out = say(app_with(Speaker(fail="answer 500")), "gary", FINN, "Hi there.", env)
+    out = say(app_with(Speaker(fail="answer 500")), "gary", JUNO, "Hi there.", env)
     assert out["reason"] == "failed" and "answer 500" in out["tell"] and "do not retry" in out["tell"]
 
 

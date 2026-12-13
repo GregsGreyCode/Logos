@@ -801,7 +801,7 @@ M10 never landed, and the scope expanded beyond just memory/session once we had 
 
 **Goal.** Preserve the `/setup` → "Connect to existing server" flow (`/api/setup/set-remote` + launcher `_read_connect_url` / `_run_tray_client_mode`) so that in the future one person can host a Logos instance and 2–5 trusted users (friends, family, small team) connect and each own their private agents + chat history. Not multi-tenancy-at-scale — just "bookmark my URL + I create their user in Admin → Users."
 
-**Why this exists.** Came out of a 2026-04-21 discussion about whether the remote-setup branch was dead weight. Conclusion: it *is* dead weight today (Greg is the only user), but Logos already has enough RBAC bones (per-user auth, `agents.creator_id + shared`, per-user chat isolation, soul `user_accessible` gate, per-user `cost_log`) that flipping on multi-user requires a focused audit pass rather than a re-architecture. Cheaper to keep the plumbing than to re-build it later.
+**Why this exists.** Came out of a 2026-04-21 discussion about whether the remote-setup branch was dead weight. Conclusion: it *is* dead weight today (the owner is the only user), but Logos already has enough RBAC bones (per-user auth, `agents.creator_id + shared`, per-user chat isolation, soul `user_accessible` gate, per-user `cost_log`) that flipping on multi-user requires a focused audit pass rather than a re-architecture. Cheaper to keep the plumbing than to re-build it later.
 
 **What already works (no code changes needed).**
 - Users table + per-user auth (JWT + bcrypt), admin creates users via Admin → Users → + New User

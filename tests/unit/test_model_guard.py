@@ -992,7 +992,7 @@ def test_agent_of_reads_only_the_name_the_instructions_give():
     def body(soul):
         return json.dumps({"model": "m", "messages": [{"role": "system", "content": soul}, {"role": "user", "content": "x"}]}).encode()
     assert model_guard.agent_of(body("# General\n\n## Your name\n\nIn Logos you are called **Dev agent**: in the chat.")) == "Dev agent"
-    assert model_guard.agent_of(body('In Logos you are called **Béré’s "own" agent**: in the chat.')) == 'Béré’s "own" agent'
+    assert model_guard.agent_of(body('In Logos you are called **Béla’s "own" agent**: in the chat.')) == 'Béla’s "own" agent'
     assert model_guard.agent_of(body("You are a peer assistant.")) == ""
     assert model_guard.agent_of(b"") == ""
 

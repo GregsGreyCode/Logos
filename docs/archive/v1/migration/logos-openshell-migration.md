@@ -8,7 +8,7 @@
 > shipped architecture; this file remains as the original planning record.
 
 **Version 1.0 | April 2026**
-**Author:** Greg (GregsGreyCode)
+**Author:** the owner
 **Repo:** github.com/GregsGreyCode/Logos
 
 | | |

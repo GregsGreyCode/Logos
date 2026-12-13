@@ -14,7 +14,7 @@
 3. **Agents tab: world dominant, CRUD slides out.** Tamagotchi-aligned.
 4. **Approvals are a user concern**, not admin-only. Must be accessible in-chat. Tied to the Policy (P) pill — bubbled into M2.
 5. **Multi-user polish: HEAVY.** Era-4 residue is first-class audit work. Bubbled into M4.
-6. **Pass 3 format: punch list Greg executes.** Each item is scoped to files with priority + risk.
+6. **Pass 3 format: punch list the owner executes.** Each item is scoped to files with priority + risk.
 
 ---
 
@@ -180,7 +180,7 @@ Dev debt from prior architectural eras. Delete or document explicitly as legacy.
 
 ---
 
-## Questions pass 3 answers from evidence (no Greg input needed)
+## Questions pass 3 answers from evidence (no owner input needed)
 
 ### Does the 5-tab navbar cleanly map to the 8 domains + STAMP?
 Mostly yes, with one forced fit:

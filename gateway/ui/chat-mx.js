@@ -1407,7 +1407,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (changed) keep(`chat.titles.${room.roomId}`, keptTitles);
     return list;
   }
-  // ── Which conversations hold something you have not seen (9 Dec: "if i'm up to date with mira in my main chat but
+  // ── Which conversations hold something you have not seen (9 Dec: "if i'm up to date with luna in my main chat but
   // if i've got unread messages in my daily question conversation, i would like it visible ... a little notification
   // icon next to the conversation title in the chats column"). Matrix's own read mark is one for the whole chat, and
   // opening any conversation moves it past everything, so it cannot say which conversation was read. Logos keeps

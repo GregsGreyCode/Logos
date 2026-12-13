@@ -251,7 +251,7 @@ def test_name_near_miss(env):
     for heard in ("Alexis", "Alex said the thing", "Alexander", "Elixir", "Alec", "lexus"):
         assert not wake.heard_name(heard, "Alexa", near=True), heard
     assert wake.heard_name("Alexa", "Alexa", near=False)
-    assert not wake.near_bare("Fin", "Finn")                         # a short name is never taken from a near miss
+    assert not wake.near_bare("Fin", "Juno")                         # a short name is never taken from a near miss
 
 
 def test_turn_guess(env):

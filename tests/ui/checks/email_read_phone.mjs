@@ -25,7 +25,7 @@ const step = async (opts, label, looks) => {
     if (/\/files$/.test(u.pathname)) return route.fulfill({ json: { files: [] } });
     if (/\/mail\/inbox\/.+/.test(u.pathname)) return route.fulfill({ json: { id: conv.id, subject: SUBJECT, inbox: 'alex@gmail.example', draft: '', can_write: true, messages: [M] } });
     if (u.pathname.endsWith('/mail/outbox')) return route.fulfill({ json: { drafts: [] } });
-    return route.fulfill({ json: { agent: 'gary', agent_name: 'Finn', mailboxes: [{ id: 'aaaa0001', kind: 'gmail', address: 'alex@gmail.example', drafts: true, can_draft: true, drafts_state: 'on', can_send: true }] } });
+    return route.fulfill({ json: { agent: 'gary', agent_name: 'Juno', mailboxes: [{ id: 'aaaa0001', kind: 'gmail', address: 'alex@gmail.example', drafts: true, can_draft: true, drafts_state: 'on', can_send: true }] } });
   });
   const press = (loc) => (opts.hasTouch ? loc.tap() : loc.click());
   const look = (l, m) => page.evaluate(([a, b]) => { const d = document.documentElement.dataset; d.look = a; d.mode = b; d.theme = b; d.read = 'sans'; }, [l, m]);
@@ -76,7 +76,7 @@ const step = async (opts, label, looks) => {
   // (13 Dec: a canvas measure of the font passed here and failed on CI's Chrome, the screenshot the same pixels).
   const how = page.locator('.em-how'), fit = await how.evaluate((e) => {
     e.value = e.placeholder; const r = { need: e.scrollWidth, room: e.clientWidth }; e.value = ''; return r; }), fits = fit.need <= fit.room;
-  ok(await how.isVisible() && await page.locator('.em-ask-go').isVisible() && await page.locator('.em-own-go').isVisible() && await page.locator('.em-all').isVisible() && /Finn/.test(await how.getAttribute('placeholder')) && fits, `Reply opens the switch, the box, the pencil and Draft; the hint is whole ("${await how.getAttribute('placeholder')}", ${fit.need} of ${fit.room} px)`);
+  ok(await how.isVisible() && await page.locator('.em-ask-go').isVisible() && await page.locator('.em-own-go').isVisible() && await page.locator('.em-all').isVisible() && /Juno/.test(await how.getAttribute('placeholder')) && fits, `Reply opens the switch, the box, the pencil and Draft; the hint is whole ("${await how.getAttribute('placeholder')}", ${fit.need} of ${fit.room} px)`);
   await shot('email_read_phone_amber_open');
   await press(open); await page.waitForTimeout(250);
   ok(await how.isHidden(), 'the same button closes it again');

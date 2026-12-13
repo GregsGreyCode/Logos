@@ -687,7 +687,7 @@ def test_the_name_however_parakeet_writes_it_and_its_last_appearance():
     assert stt.find_name(words(("Hey", 0.0), ("Juno", 0.2), ("lights", 0.5)), "Hey Juno", 9.0) == 1
     assert stt.find_name(words(("June", 0.0), ("lights", 0.5)), "Hey Juno", 9.0) is None     # short: no near miss
     assert stt.find_name(words(("Zoé", 0.0), ("allume", 0.3)), "Zoe", 9.0) == 0
-    assert stt.find_name(words(("Fin", 0.0), ("on", 0.3)), "Finn", 9.0) == 0
+    assert stt.find_name(words(("Junno", 0.0), ("on", 0.3)), "Juno", 9.0) == 0
 
 
 def noise(seconds, seed, db=-20):

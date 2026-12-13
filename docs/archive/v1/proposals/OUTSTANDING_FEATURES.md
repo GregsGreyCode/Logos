@@ -135,7 +135,7 @@ Added cross-platform file locking to `gateway/executors/docker.py` to prevent ra
 
 ### Multi-instance agent support
 **Source:** `docs/project/MULTI_AGENT_MEMORY.md` Phase 1
-Users can now spawn multiple named agent instances. Each instance gets an `instance_label` (defaults to soul slug), producing unique k8s names like `hermes-greg-researcher`. Per-user instance limit of 5. Each agent has isolated storage via per-instance `HERMES_HOME`.
+Users can now spawn multiple named agent instances. Each instance gets an `instance_label` (defaults to soul slug), producing unique k8s names like `hermes-gary-researcher`. Per-user instance limit of 5. Each agent has isolated storage via per-instance `HERMES_HOME`.
 
 ### Per-agent knowledge base (RAG)
 **Source:** `docs/project/MULTI_AGENT_MEMORY.md` Phase 2

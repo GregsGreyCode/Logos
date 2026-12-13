@@ -67,7 +67,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(await page.inputValue('#cal-f-to') === '01:30', `${n}: late, it ends after midnight (${await page.inputValue('#cal-f-to')})`);
   await close();
 
-  // 0b. Mira's layout (2 Dec): placeholders, no labels; repeat words from the day; an alert off unless switched on.
+  // 0b. Luna's layout (2 Dec): placeholders, no labels; repeat words from the day; an alert off unless switched on.
   await dayAdd(); await page.waitForTimeout(300);
   ok(await page.getAttribute('#cal-f-title', 'placeholder') === 'Title' && await page.getAttribute('#cal-f-where', 'placeholder') === 'Location'
     && await page.getAttribute('#cal-f-notes', 'placeholder') === 'Notes' && !(await page.isVisible('label[for=cal-f-title] span')),

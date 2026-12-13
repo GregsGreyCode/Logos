@@ -92,7 +92,7 @@ Tests: `tests/unit/test_agent_setup.py`, `tests/ui/checks/settings_link_from_age
 | "play my playlist Sunday", "play my road trip playlist" | your own playlist, by name |
 | "play my liked songs", "joue mes titres likés" | your liked songs (the last 50) |
 | "play some music", "play Spotify" | goes on with what you had, else your liked songs |
-| "… on Béré's Spotify", "… sur le Spotify de Greg" | from that person's account |
+| "… on Béla's Spotify", "… sur le Spotify de Gary" | from that person's account |
 | "pause", "stop", "resume", "next", "previous" | the music (when the speaker that heard it plays nothing itself) |
 | "play", "play more music", "more music", "put the music back on" | what is paused goes on; with nothing paused, music is started (10 Dec: these went to the agent) |
 | "turn the music up", "music volume 40", "baisse la musique" | the music's volume ("volume up" alone is still the speaker that heard you) |
@@ -137,15 +137,15 @@ nobody connected: a line and a link to Settings › Spotify. It is not put on an
 
 ## Whose Spotify
 
-1. **The one named**: "… on Béré's Spotify". Someone of this household who has connected; the name as the speech
+1. **The one named**: "… on Béla's Spotify". Someone of this household who has connected; the name as the speech
    to text spelt it is matched by how close it is.
 2. **Else the one who spoke**, told from their voice (the voice print, [voice.md](voice.md)).
 3. **Else**, the voice not recognised: the only account connected in the household; with several, Logos asks
-   **"Whose Spotify: Greg's or Béré's?"** and listens for the answer ("never mind" drops it).
+   **"Whose Spotify: Gary's or Béla's?"** and listens for the answer ("never mind" drops it).
 
 Someone recognised whose own account is not connected is told so ("Your Spotify isn't connected, Sam"); nobody
 else's is used unasked. With more than one account connected in the household the answer always says whose it is:
-"Playing Kind of Blue by Miles Davis, on Greg's Spotify." Pause, next, stop and the volume need no name: they go to
+"Playing Kind of Blue by Miles Davis, on Gary's Spotify." Pause, next, stop and the volume need no name: they go to
 whichever connected account is playing.
 
 Anyone in the household may name another's account. A personal agent still answers only its own people; the

@@ -4,7 +4,7 @@ import logging
 import pytest
 
 from gateway import echo_wake, speaker_music as sm, spotify
-from tests.unit.test_speaker_music import BERE, GREG, Fake, env  # noqa: F401 - env is a fixture
+from tests.unit.test_speaker_music import BELA, GARY, Fake, env  # noqa: F401 - env is a fixture
 
 STATES = [
     {"entity_id": "light.kitchen", "attributes": {"friendly_name": "Kitchen Echo"}},
@@ -65,7 +65,7 @@ def setup(env, listed_after=None, ha=None):
 
 
 def play(env, listing, waker):
-    return sm.play(env, sm.Ask("play", "jazz"), GREG, spotify.player(env, None), False, "en", listing, waker)
+    return sm.play(env, sm.Ask("play", "jazz"), GARY, spotify.player(env, None), False, "en", listing, waker)
 
 
 def test_not_listed_with_an_entity_wakes_once_then_plays_on_the_new_id(env):
@@ -105,7 +105,7 @@ def test_already_listed_never_calls_home_assistant(env):
     spotify.set_player(env, None, "Kitchen Echo", "old")
     f, ha = Fake(), Ha()
     f.devices = [{"id": "d9", "name": "Kitchen Echo", "type": "Speaker", "is_active": False}]
-    got = sm.play(env, sm.Ask("play", "jazz"), GREG, spotify.player(env, None), False, "en", f,
+    got = sm.play(env, sm.Ask("play", "jazz"), GARY, spotify.player(env, None), False, "en", f,
                   lambda *a: echo_wake.wake(*a, ha=ha))
     assert got.intent == "music_play" and ha.calls == []
 

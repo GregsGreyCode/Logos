@@ -136,7 +136,7 @@ def clean_phrases(rows: Iterable) -> List[dict]:
 
 
 def keyword_lines(phrases: Sequence[Mapping], encode) -> List[str]:
-    """sherpa-onnx keyword lines, ``▁HE Y ▁F IN N :1.0 #0.25 @hey_finn``. ``encode`` turns a spelled
+    """sherpa-onnx keyword lines, ``▁HE Y ▁F IN N :1.0 #0.25 @hey_juno``. ``encode`` turns a spelled
     phrase into word pieces (sentencepiece, in the container). A phrase it cannot spell is left out."""
     lines = []
     for p in phrases:
@@ -155,34 +155,34 @@ def wanted(names: Optional[Sequence[str]], phrases: Sequence[Mapping]) -> List[M
 
 
 def name_words(phrase: str) -> List[str]:
-    """The words of a wake phrase that are the name ("Hey Finn" -> ["finn"])."""
+    """The words of a wake phrase that are the name ("Hey Juno" -> ["juno"])."""
     words = spell(phrase).split()
     return [w.lower() for w in words if w not in FILLERS] or [w.lower() for w in words]
 
 
 def sound(word: str) -> str:
     """A word as it sounds, roughly, so speech-to-text's spelling does not matter: "ph" as "f", doubled
-    letters as one, a final "ng" as "n". ("th" as "f" let "thing" in ordinary talk wake Finn, 28 Nov.)"""
+    letters as one, a final "ng" as "n". ("th" as "f" let "thing" in ordinary talk wake a name like "Fin", 28 Nov.)"""
     w = re.sub(r"ph", "f", word.lower())
     w = re.sub(r"(.)\1+", r"\1", w)
     return w[:-1] if w.endswith("ng") else w
 
 
-CALLS = {"hey", "hi", "hay", "ey", "eh", "ok", "okay", "oi", "hello"}   # what is heard before a name in "Hey Finn"
+CALLS = {"hey", "hi", "hay", "ey", "eh", "ok", "okay", "oi", "hello"}   # what is heard before a name in "Hey Juno"
 
 
 def says_name(text: str, phrase: str) -> bool:
     """Whether the words speech-to-text heard have the wake phrase's name in them, allowing for spelling
-    ("Fin", "Finn's"). Each word of the name must match a heard word (or two heard words run together)."""
+    ("Jun", "Juno's"). Each word of the name must match a heard word (or two heard words run together)."""
     import difflib
     heard = [w.strip("'").lower() for w in spell(text).split() if w.strip("'")]
     heard = [w[:-2] if w.endswith("'s") else w for w in heard]
     pairs = [sound(h) for h in heard + [a + b for a, b in zip(heard, heard[1:])]]
-    def like(n: str, h: str) -> bool:     # alike, and starting the same way ("in" is not "Finn"), or holding it ("Afin")
+    def like(n: str, h: str) -> bool:     # alike, and starting the same way ("no" is not "Juno"), or holding it ("Ajuno")
         return (h[:1] == n[:1] or n in h) and difflib.SequenceMatcher(None, n, h).ratio() >= NAME_LIKE
     names = name_words(phrase)
     if len(spell(phrase).split()) > len(names):
-        # "Hey Finn": the name must come straight after a call ("hey", "hi"…), or be run into it ("Afin"), so
+        # "Hey Juno": the name must come straight after a call ("hey", "hi"…), or be run into it ("Ajuno"), so
         # "a fine day" or "the thing is" in a conversation is not a name (28 Nov: it woke during a chat).
         first = sound(names[0])
         for i, w in enumerate(heard):
@@ -197,15 +197,15 @@ def says_name(text: str, phrase: str) -> bool:
 
 
 def bare(phrase: str) -> bool:
-    """A name on its own ("Finn"), no call before it ("Hey Finn")."""
+    """A name on its own ("Juno"), no call before it ("Hey Juno")."""
     words = spell(phrase).split()
     return bool(words) and len(words) == len(name_words(phrase))
 
 
 def second_check(p: Mapping) -> bool:
     """Whether a phrase the first spotter was not sure of may still wake through the second check. A phrase with a
-    call ("Hey Finn"): always. A bare name: only when names.json marks it (``"check": true``, set by
-    gateway/wake_host.py for a name that is long and no ordinary word, like "Alexa"); "Finn" or "Home" said in a
+    call ("Hey Juno"): always. A bare name: only when names.json marks it (``"check": true``, set by
+    gateway/wake_host.py for a name that is long and no ordinary word, like "Alexa"); "Juno" or "Home" said in a
     conversation must not wake anything (28 Nov), so those wake only when the first spotter is sure."""
     return not bare(p["phrase"]) or p.get("check") is True
 
@@ -580,7 +580,7 @@ def pcm_to_float(audio: bytes) -> "array.array":
 
 
 class Gain:
-    """Raises quiet speech before the spotter hears it (28 Nov: "Hey Finn" from across the room was missed).
+    """Raises quiet speech before the spotter hears it (28 Nov: "Hey Juno" from across the room was missed).
 
     Off by default since 3 Dec (``WAKE_GAIN=1`` in ~/.config/logos/speaker turns it on): the Voice PE's audio chip
     applies its own automatic gain before the audio leaves the speaker, so this was a second one on top. Off, it
@@ -1064,7 +1064,7 @@ def make_handler(spotter: Spotter, heard_path: str, quiet_path: str = "", events
                     if sure or p is None or time.monotonic() < self.lquiet_until:
                         continue
                     if not second_check(p):
-                        continue              # a bare name like "Finn" wakes only when the first spotter is sure
+                        continue              # a bare name like "Juno" wakes only when the first spotter is sure
                     if testing:               # the stretch's own words decide, in _report
                         self.hits.append((self.samples / rate, pid, "willing"))
                         continue

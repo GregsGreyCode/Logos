@@ -8,7 +8,7 @@ from gateway import agent_music as am, speaker_music as sm, spotify
 
 ALEX, ROBIN, SAM = sm.Person("alex", "Alex"), sm.Person("robin", "Robin"), sm.Person("sam", "Sam")
 HOME = {"name": "household", "role": "household"}
-FINN = {"name": "finn", "owners": ["alex"]}
+JUNO = {"name": "juno", "owners": ["alex"]}
 CID = "0123456789abcdef0123456789abcdef"
 
 
@@ -62,7 +62,7 @@ def test_the_household_agent_plays_only_when_it_is_clear_whose_spotify(world):
 
 
 def test_a_persons_own_agent_uses_its_persons_spotify(world):
-    assert world.ask(FINN, action="play", what="jazz")["done"] is True
+    assert world.ask(JUNO, action="play", what="jazz")["done"] is True
     assert world.played == [("jazz", "", "", "alex", "Echo Studio", True)]
 
 

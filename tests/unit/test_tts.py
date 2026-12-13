@@ -41,7 +41,7 @@ def test_key_ignores_case_spaces_and_punctuation():
 
 def test_words_an_agent_just_said_take_its_voice():
     state = {"default": HOME, "said": [
-        {"key": tts.key("Lights off."), "agent": "finn", "voice": "en_US-ryan-medium", "until": 1000},
+        {"key": tts.key("Lights off."), "agent": "juno", "voice": "en_US-ryan-medium", "until": 1000},
         {"key": tts.key("Lights off."), "agent": "household", "voice": "en_GB-alba-medium", "until": 1000},
     ]}
     # the latest wins; whatever voice Home Assistant's pipeline names
@@ -94,12 +94,12 @@ def test_two_agents_saying_the_same_words_are_two_entries_in_home_assistants_cac
 
     def ha_key(message, language="en", options="-", engine="tts.logos"):
         return f"{hashlib.sha1(bytes(message, 'utf-8')).hexdigest()}_{language}_{options}_{engine}".lower()
-    finn, home = tts.mark("Done.", "en_GB-alan-medium"), tts.mark("Done.", HOME)
-    assert ha_key(finn) != ha_key(home) and ha_key(finn) == ha_key(tts.mark("Done.", "en_GB-alan-medium"))
+    juno, home = tts.mark("Done.", "en_GB-alan-medium"), tts.mark("Done.", HOME)
+    assert ha_key(juno) != ha_key(home) and ha_key(juno) == ha_key(tts.mark("Done.", "en_GB-alan-medium"))
 
 
 def test_a_mark_wins_over_the_hash_and_over_the_pipelines_voice():
-    # Home said "Done." a moment ago; Finn's "Done." arrives marked with his voice.
+    # Home said "Done." a moment ago; Juno's "Done." arrives marked with his voice.
     state = {"default": HOME, "said": [
         {"key": tts.key("Done."), "agent": "household", "voice": HOME, "until": 1000},
         {"key": tts.key("Done."), "agent": "gary", "voice": "en_GB-alan-medium", "until": 1000}]}
@@ -204,7 +204,7 @@ def gw(monkeypatch, tmp_path):
     sv._said.clear(), sv._cache.clear(), sv._samples.clear()
     choices = {}
     monkeypatch.setattr(sv, "_choices", lambda: choices)
-    runtime = Defs({"household": {"speaker_voice": HOME}, "finn": {"speaker_voice": "en_US-ryan-medium"}, "bare": {}})
+    runtime = Defs({"household": {"speaker_voice": HOME}, "juno": {"speaker_voice": "en_US-ryan-medium"}, "bare": {}})
     app = {"sandbox_backend": types.SimpleNamespace(runtime=runtime)}
     env = {"HOME": str(tmp_path)}
     yield app, env, choices, tmp_path
@@ -213,19 +213,19 @@ def gw(monkeypatch, tmp_path):
 
 def test_voice_is_the_choice_else_the_definition_else_homes(gw):
     app, _, choices, _ = gw
-    assert sv.voice_of(app, "finn") == "en_US-ryan-medium"
+    assert sv.voice_of(app, "juno") == "en_US-ryan-medium"
     assert sv.voice_of(app, "bare") == HOME
-    choices["finn"] = {"voice": "en_GB-alan-medium"}
+    choices["juno"] = {"voice": "en_GB-alan-medium"}
     sv._cache.clear()
-    assert sv.voice_of(app, "finn") == "en_GB-alan-medium"
-    choices["finn"] = {"voice": "gone-voice"}
+    assert sv.voice_of(app, "juno") == "en_GB-alan-medium"
+    choices["juno"] = {"voice": "gone-voice"}
     sv._cache.clear()
-    assert sv.voice_of(app, "finn") == "en_US-ryan-medium"
+    assert sv.voice_of(app, "juno") == "en_US-ryan-medium"
 
 
 def test_said_writes_hashes_not_words_where_the_speaker_is_set_up(gw):
     app, env, _, home = gw
-    sv.said(app, "finn", "The bins go out tonight.", env)        # not set up here: nothing written, no error
+    sv.said(app, "juno", "The bins go out tonight.", env)        # not set up here: nothing written, no error
     folder = tts_host.state_dir(env)
     assert not folder.exists()
     folder.mkdir(parents=True)
@@ -235,7 +235,7 @@ def test_said_writes_hashes_not_words_where_the_speaker_is_set_up(gw):
     assert data["default"] == HOME
     # what the container then does with it
     assert tts.choose("its ten past four", "en_US-amy-medium", data) == (HOME, "household")
-    assert tts.choose("The bins go out tonight", "en_US-amy-medium", data) == ("en_US-ryan-medium", "finn")
+    assert tts.choose("The bins go out tonight", "en_US-amy-medium", data) == ("en_US-ryan-medium", "juno")
 
 
 def test_said_never_breaks_the_answer(gw, monkeypatch):
@@ -246,22 +246,22 @@ def test_said_never_breaks_the_answer(gw, monkeypatch):
 
 def test_said_hands_back_the_words_marked_with_the_voice(gw):
     app, env, choices, _ = gw
-    assert tts.unmark(sv.said(app, "finn", "Done.", env)) == ("Done.", "en_US-ryan-medium")
+    assert tts.unmark(sv.said(app, "juno", "Done.", env)) == ("Done.", "en_US-ryan-medium")
     assert tts.unmark(sv.said(app, "household", "Done.", env)) == ("Done.", HOME)
 
 
 def test_french_words_take_the_agents_french_voice(gw):
     app, env, choices, _ = gw
     # no choice: a French voice like the English one (Ryan is a man: Tom)
-    assert tts.unmark(sv.said(app, "finn", "C'est fait, la lumière est éteinte.", env))[1] == "fr_FR-tom-medium"
-    assert sv.voice_of(app, "finn") == "en_US-ryan-medium"
-    choices["finn"] = {"voice": "en_GB-alba-medium", "voice_fr": None}
+    assert tts.unmark(sv.said(app, "juno", "C'est fait, la lumière est éteinte.", env))[1] == "fr_FR-tom-medium"
+    assert sv.voice_of(app, "juno") == "en_US-ryan-medium"
+    choices["juno"] = {"voice": "en_GB-alba-medium", "voice_fr": None}
     sv._cache.clear()
-    assert sv.voice_of(app, "finn", "fr") == "fr_FR-siwis-medium"   # Alba is a woman: Siwis
-    choices["finn"] = {"voice": None, "voice_fr": "fr_FR-upmc_jessica-medium"}
+    assert sv.voice_of(app, "juno", "fr") == "fr_FR-siwis-medium"   # Alba is a woman: Siwis
+    choices["juno"] = {"voice": None, "voice_fr": "fr_FR-upmc_jessica-medium"}
     sv._cache.clear()
-    assert sv.voice_of(app, "finn", "fr") == "fr_FR-upmc_jessica-medium"
-    assert sv.voice_of(app, "finn", "en") == "en_US-ryan-medium"
+    assert sv.voice_of(app, "juno", "fr") == "fr_FR-upmc_jessica-medium"
+    assert sv.voice_of(app, "juno", "en") == "en_US-ryan-medium"
     # speaker_voice_fr in the definition, and a French id is never taken as the English voice
     app["sandbox_backend"].runtime.defs["bare"] = {"speaker_voice": "fr_FR-tom-medium",
                                                    "speaker_voice_fr": "fr_FR-upmc_pierre-medium"}
@@ -447,14 +447,14 @@ def test_languages_are_those_with_a_voice_and_each_can_be_switched_off(api):
 
 def test_a_language_switched_off_is_answered_in_the_main_one(gw):
     app, env, choices, _ = gw
-    choices["finn"] = {"langs_off": ["fr"]}
-    assert sv.answer_language("finn", "fr") == "en"
-    assert tts.unmark(sv.said(app, "finn", "C'est fait, la lumière est éteinte.", env))[1] == "en_US-ryan-medium"
-    choices["finn"] = {"langs_off": ["en"]}
+    choices["juno"] = {"langs_off": ["fr"]}
+    assert sv.answer_language("juno", "fr") == "en"
+    assert tts.unmark(sv.said(app, "juno", "C'est fait, la lumière est éteinte.", env))[1] == "en_US-ryan-medium"
+    choices["juno"] = {"langs_off": ["en"]}
     sv._cache.clear()
-    assert sv.answer_language("finn", "en") == "fr" and sv.answer_language("finn", "fr") == "fr"
-    choices["finn"] = {"langs_off": ["en", "fr"]}                       # never none: the first installed one
-    assert sv.languages_of("finn") == ["en"]
+    assert sv.answer_language("juno", "en") == "fr" and sv.answer_language("juno", "fr") == "fr"
+    choices["juno"] = {"langs_off": ["en", "fr"]}                       # never none: the first installed one
+    assert sv.languages_of("juno") == ["en"]
 
 
 def test_the_speaker_says_which_language_to_answer_in():
@@ -467,13 +467,13 @@ def test_the_speaker_says_which_language_to_answer_in():
 def test_languages_are_kept_with_the_voices(tmp_path):
     import gateway.auth.db as auth_db
     auth_db.init_db(tmp_path)
-    auth_db.set_agent_languages("finn", ["fr"], "gary")
-    assert auth_db.get_agent_voices()["finn"]["langs_off"] == ["fr"]
-    auth_db.set_agent_voice("finn", "en_GB-alan-medium", "gary")
-    auth_db.set_agent_languages("finn", [], "gary")
-    assert auth_db.get_agent_voices()["finn"] == {"voice": "en_GB-alan-medium", "voice_fr": None, "set_by": "gary", "langs_off": []}
-    auth_db.set_agent_voice("finn", "", "gary")
-    assert "finn" not in auth_db.get_agent_voices()
+    auth_db.set_agent_languages("juno", ["fr"], "gary")
+    assert auth_db.get_agent_voices()["juno"]["langs_off"] == ["fr"]
+    auth_db.set_agent_voice("juno", "en_GB-alan-medium", "gary")
+    auth_db.set_agent_languages("juno", [], "gary")
+    assert auth_db.get_agent_voices()["juno"] == {"voice": "en_GB-alan-medium", "voice_fr": None, "set_by": "gary", "langs_off": []}
+    auth_db.set_agent_voice("juno", "", "gary")
+    assert "juno" not in auth_db.get_agent_voices()
 
 
 def test_each_voice_says_its_sample_in_its_own_language(api, monkeypatch):

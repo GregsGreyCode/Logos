@@ -676,7 +676,7 @@ def test_old_and_past_drafts_are_put_away(dsvc):
     assert [d["title"] for d in dsvc.list_drafts("gary")["drafts"]] == ["Soon"]
 
 
-# ── Repeating events an agent makes (Mira's request, 1 Dec; Gary: create only) ─────────────────────────────────────
+# ── Repeating events an agent makes (Luna's request, 1 Dec; Gary: create only) ─────────────────────────────────────
 
 def test_an_agent_can_add_a_repeating_event(svc):
     added = svc.add_event("gary", "personal", "Pilates", "2026-12-07 18:00", repeat="weekly", days=["thursday", "Monday"],

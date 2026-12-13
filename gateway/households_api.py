@@ -90,7 +90,7 @@ def person_household(w: Optional[hh.Where], username: Any) -> Optional[str]:
 
 def _people() -> Dict[str, str]:
     """``{username: display name}`` of everyone who can sign in (or is invited). Usernames in lowercase, as the
-    households file and every map of who is where has them (7 Dec: an account kept as "Greg" was never found, so
+    households file and every map of who is where has them (7 Dec: an account kept as "Gary" was never found, so
     it could not be moved or made a household admin, and was shown outside every household)."""
     users, _ = auth_db.list_users(page=1, limit=1000)
     return {str(u["username"]).lower(): (u.get("display_name") or u["username"]) for u in users

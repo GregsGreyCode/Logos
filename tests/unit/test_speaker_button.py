@@ -19,10 +19,10 @@ from gateway import wake_host
 from tests.unit.test_fast_home import HOUSEHOLD, FakeLinks, fast
 from tests.unit.test_timers import svc
 
-FINN = {"name": "gary", "display_name": "Finn", "owners": ["sam"], "speaker_name": "Finn", "speaker_voice": "x"}
+JUNO = {"name": "gary", "display_name": "Juno", "owners": ["sam"], "speaker_name": "Juno", "speaker_voice": "x"}
 QUIET = {"name": "notes", "display_name": "Notes", "owners": ["sam"]}                 # no voice: not on the speaker
 AWAY = {"name": "household-rivers", "role": "household", "household_id": "rivers", "speaker_voice": "y"}
-AGENTS = {"household": {**HOUSEHOLD, "display_name": "Home", "speaker_name": "Home"}, "gary": FINN, "notes": QUIET,
+AGENTS = {"household": {**HOUSEHOLD, "display_name": "Home", "speaker_name": "Home"}, "gary": JUNO, "notes": QUIET,
           "household-rivers": AWAY}
 
 
@@ -58,7 +58,7 @@ def test_the_choices_and_the_defaults(tmp_path):
                {"key": "x", "phrase": "x", "source": "blocked", "does": "goes to the agent"}]
     opts = sb.options(AGENTS, "household", env, phrases, lambda: ["sam"])
     assert [o["value"] for o in opts["hold"]] == ["household", "gary", "nothing"]          # Home first; not Notes, not Rivers
-    assert opts["hold"][0]["label"] == "Talk to Home" and opts["hold"][1]["label"] == "Talk to Finn"
+    assert opts["hold"][0]["label"] == "Talk to Home" and opts["hold"][1]["label"] == "Talk to Juno"
     assert [o["value"] for o in opts["double"]] == ["nothing", "stop_timers", "quick:darkness lounge"]
     assert sb.chosen({}, opts) == {"hold": "household", "double": "nothing"}
     assert sb.chosen({"hold": "gary", "double": "stop_timers"}, opts) == {"hold": "gary", "double": "stop_timers"}
@@ -73,7 +73,7 @@ def test_hold_leaves_out_an_agent_not_allowed_to_answer_at_the_speaker(tmp_path)
     pt.save(env, "household", {"agents": {"gary": {"speaker.answers": "none"}}, "log": []})
     opts = sb.options(AGENTS, "household", env, [], lambda: ["sam"])
     assert [o["value"] for o in opts["hold"]] == ["household", "nothing"]
-    assert sb.turned_off(AGENTS, "household", env, lambda: ["sam"]) == ["Finn"]
+    assert sb.turned_off(AGENTS, "household", env, lambda: ["sam"]) == ["Juno"]
     assert sb.chosen({"hold": "gary"}, opts)["hold"] == "household"          # a saved choice since turned off: the default
 
 

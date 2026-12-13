@@ -318,16 +318,16 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
 
 
 def test_a_person_is_named_by_their_login_never_their_agents_own_name(monkeypatch):
-    # 2 Dec: the agents are called Finn and Mira now; the calendar and "who goes" say Gary and Béla.
+    # 2 Dec: the agents are called Juno and Luna now; the calendar and "who goes" say Gary and Béla.
     import gateway.auth.db as auth_db
     named = {"bela": {"display_name": "Béla"}}
     monkeypatch.setattr(auth_db, "_DB_PATH", Path("/nowhere/auth.db"))
     monkeypatch.setattr(auth_db, "get_user_by_username", lambda u: named.get(u))
-    agents = {"bela": {"display_name": "Mira", "calendar": {"person": "bela"}},
-              "gary": {"display_name": "Finn", "calendar": {"person": "gary"}},
+    agents = {"bela": {"display_name": "Luna", "calendar": {"person": "bela"}},
+              "gary": {"display_name": "Juno", "calendar": {"person": "gary"}},
               "sam": {"display_name": "Sam's agent", "calendar": {"person": "sam"}}}
     assert ch.person_label("bela", agents) == "Béla"
-    assert ch.person_label("gary", agents) == "Gary"          # no login name: the username, never "Finn"
+    assert ch.person_label("gary", agents) == "Gary"          # no login name: the username, never "Juno"
     assert ch.person_label("sam", agents) == "Sam"
 
 
@@ -339,7 +339,7 @@ def test_without_the_gateway_the_login_name_is_read_from_the_auth_db(monkeypatch
     with sqlite3.connect(tmp_path / "auth.db") as c:
         c.execute("CREATE TABLE users (username TEXT, display_name TEXT)")
         c.execute("INSERT INTO users VALUES ('bela', 'Béla')")
-    assert ch.person_label("bela", {"bela": {"display_name": "Mira", "calendar": {"person": "bela"}}}) == "Béla"
+    assert ch.person_label("bela", {"bela": {"display_name": "Luna", "calendar": {"person": "bela"}}}) == "Béla"
 
 
 EXTRA_AGENTS = {"alex": {"display_name": "Alex's agent", "calendar": {"enabled": True, "person": "alex"}},

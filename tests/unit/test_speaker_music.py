@@ -18,7 +18,7 @@ from gateway import speaker_music as sm, spotify
     ("play my playlist Sunday morning", "sunday morning", "mine", "", ""),
     ("play my road trip playlist", "road trip", "mine", "", ""),
     ("play something by Nina Simone", "nina simone", "artist", "", ""),
-    ("play jazz on Bere's Spotify", "jazz", "", "", "bere"),
+    ("play jazz on Bela's Spotify", "jazz", "", "", "bela"),
     ("play jazz on my Spotify", "jazz", "", "", ""),
     ("play Daft Punk on Spotify", "daft punk", "", "", ""),
     ("could you play some Radiohead please", "radiohead", "", "", ""),
@@ -27,7 +27,7 @@ from gateway import speaker_music as sm, spotify
     ("mets du jazz", "jazz", "", "", ""),
     ("joue l'album Discovery de Daft Punk", "discovery", "album", "daft punk", ""),
     ("joue Clair de lune", "clair de lune", "", "", ""),
-    ("mets la playlist Dimanche sur le Spotify de Greg", "dimanche", "playlist", "", "greg"),
+    ("mets la playlist Dimanche sur le Spotify de Gary", "dimanche", "playlist", "", "gary"),
     ("je veux écouter du Stromae", "stromae", "", "", ""),
 ])
 def test_what_to_play_is_understood(text, what, form, by, whose):
@@ -39,7 +39,7 @@ def test_what_to_play_is_understood(text, what, form, by, whose):
 @pytest.mark.parametrize("text, form", [
     ("play some music", "any"), ("play music", "any"), ("play something", "any"), ("mets de la musique", "any"),
     ("play Spotify", "any"), ("play my liked songs", "liked"), ("joue mes titres likés", "liked"),
-    ("play my music on Greg's Spotify", "liked"),
+    ("play my music on Gary's Spotify", "liked"),
 ])
 def test_music_with_nothing_named(text, form):
     ask = sm.match(text)
@@ -68,66 +68,66 @@ def test_what_is_playing_and_its_volume(text, kind, level):
 
 # ── whose Spotify ────────────────────────────────────────────────────────────────────────────
 
-GREG, BERE, SAM = sm.Person("greg", "Greg"), sm.Person("bere", "Béré"), sm.Person("sam", "Sam")
+GARY, BELA, SAM = sm.Person("gary", "Gary"), sm.Person("bela", "Béla"), sm.Person("sam", "Sam")
 
 
 def test_the_one_who_spoke_plays_from_their_own():
-    p, instead = sm.choose(sm.Ask("play", "jazz"), "bere", [GREG, BERE], [GREG, BERE], "en")
-    assert p == BERE and instead is None
+    p, instead = sm.choose(sm.Ask("play", "jazz"), "bela", [GARY, BELA], [GARY, BELA], "en")
+    assert p == BELA and instead is None
 
 
 def test_a_name_said_wins_over_the_voice_however_it_was_spelt():
-    for heard in ("bere", "berry", "beray"):
-        p, instead = sm.choose(sm.Ask("play", "jazz", whose=heard), "greg", [GREG, BERE], [GREG, BERE], "en")
-        assert p == BERE and instead is None, heard
+    for heard in ("bela", "bella", "bayla"):
+        p, instead = sm.choose(sm.Ask("play", "jazz", whose=heard), "gary", [GARY, BELA], [GARY, BELA], "en")
+        assert p == BELA and instead is None, heard
 
 
 def test_a_name_nobody_here_has_is_said_and_nothing_plays():
-    p, instead = sm.choose(sm.Ask("play", "jazz", whose="olivia"), "greg", [GREG, BERE], [GREG, BERE], "en")
+    p, instead = sm.choose(sm.Ask("play", "jazz", whose="olivia"), "gary", [GARY, BELA], [GARY, BELA], "en")
     assert p is None and instead.intent == "music_whose_unknown" and not instead.ask
 
 
 def test_a_voice_not_recognised_is_asked_whose_when_two_are_connected():
-    p, instead = sm.choose(sm.Ask("play", "jazz"), "", [GREG, BERE], [GREG, BERE], "en")
-    assert p is None and instead.ask and instead.reply == "Whose Spotify: Greg’s or Béré’s?"
-    _, fr = sm.choose(sm.Ask("play", "jazz"), "", [GREG, BERE], [GREG, BERE], "fr")
-    assert fr.reply == "Quel Spotify : celui de Greg ou celui de Béré ?"
+    p, instead = sm.choose(sm.Ask("play", "jazz"), "", [GARY, BELA], [GARY, BELA], "en")
+    assert p is None and instead.ask and instead.reply == "Whose Spotify: Gary’s or Béla’s?"
+    _, fr = sm.choose(sm.Ask("play", "jazz"), "", [GARY, BELA], [GARY, BELA], "fr")
+    assert fr.reply == "Quel Spotify : celui de Gary ou celui de Béla ?"
 
 
 def test_a_voice_not_recognised_uses_the_only_account_there_is():
-    p, instead = sm.choose(sm.Ask("play", "jazz"), "", [GREG], [GREG, BERE], "en")
-    assert p == GREG and instead is None
+    p, instead = sm.choose(sm.Ask("play", "jazz"), "", [GARY], [GARY, BELA], "en")
+    assert p == GARY and instead is None
 
 
 def test_someone_recognised_but_not_connected_is_told_and_no_other_account_is_used():
-    p, instead = sm.choose(sm.Ask("play", "jazz"), "sam", [GREG, BERE], [GREG, BERE, SAM], "en")
+    p, instead = sm.choose(sm.Ask("play", "jazz"), "sam", [GARY, BELA], [GARY, BELA, SAM], "en")
     assert p is None and instead.intent == "music_not_connected" and "Sam" in instead.reply
 
 
 def test_nobody_connected_is_said():
-    p, instead = sm.choose(sm.Ask("play", "jazz"), "greg", [], [GREG], "en")
+    p, instead = sm.choose(sm.Ask("play", "jazz"), "gary", [], [GARY], "en")
     assert p is None and instead.intent == "music_nobody"
 
 
 def test_the_answer_to_whose():
     ask = sm.Ask("play", "jazz")
-    for heard, want in (("Greg's", GREG), ("Berry", BERE), ("on Greg's Spotify", GREG), ("celui de Béré", BERE)):
-        sm._pending["spk"] = (100.0, ask, [GREG, BERE])
+    for heard, want in (("Gary's", GARY), ("Bella", BELA), ("on Gary's Spotify", GARY), ("celui de Béla", BELA)):
+        sm._pending["spk"] = (100.0, ask, [GARY, BELA])
         assert sm.answer_whose("spk", heard, now=105.0) == (ask, want, True), heard
-    sm._pending["spk"] = (100.0, ask, [GREG, BERE])
+    sm._pending["spk"] = (100.0, ask, [GARY, BELA])
     assert sm.answer_whose("spk", "never mind", now=105.0) == (ask, None, True)
-    sm._pending["spk"] = (100.0, ask, [GREG, BERE])
+    sm._pending["spk"] = (100.0, ask, [GARY, BELA])
     assert sm.answer_whose("spk", "what time is it", now=105.0) == (None, None, False)
     assert "spk" not in sm._pending                      # asked once: anything else drops the question
-    sm._pending["spk"] = (100.0, ask, [GREG, BERE])
-    assert sm.answer_whose("spk", "Greg", now=100.0 + sm.ASK_KEEP_S + 1) == (None, None, False)
+    sm._pending["spk"] = (100.0, ask, [GARY, BELA])
+    assert sm.answer_whose("spk", "Gary", now=100.0 + sm.ASK_KEEP_S + 1) == (None, None, False)
 
 
 def test_what_is_said_names_the_account_only_when_there_are_several():
     found = {"title": "Kind of Blue", "by": "Miles Davis", "kind": "album"}
     assert sm.said_playing(found, None, "en") == "Playing Kind of Blue by Miles Davis."
-    assert sm.said_playing(found, GREG, "en") == "Playing Kind of Blue by Miles Davis, on Greg’s Spotify."
-    assert sm.said_playing(found, BERE, "fr") == "Je lance Kind of Blue de Miles Davis, sur le Spotify de Béré."
+    assert sm.said_playing(found, GARY, "en") == "Playing Kind of Blue by Miles Davis, on Gary’s Spotify."
+    assert sm.said_playing(found, BELA, "fr") == "Je lance Kind of Blue de Miles Davis, sur le Spotify de Béla."
     assert sm.said_playing({"title": "Sunday", "kind": "playlist"}, None, "en") == "Playing the playlist Sunday."
 
 
@@ -160,7 +160,7 @@ class Fake:
                                     "refresh_token": "rt-new" if f["grant_type"] == "authorization_code" else ""}).encode()
         path = u.path[len("/v1"):]
         if path == "/me":
-            return 200, json.dumps({"id": "u1", "display_name": "Greg P", "product": "premium" if self.premium else "free"}).encode()
+            return 200, json.dumps({"id": "u1", "display_name": "Gary P", "product": "premium" if self.premium else "free"}).encode()
         if path == "/me/player/devices":
             return 200, json.dumps({"devices": self.devices}).encode()
         if path == "/me/player" and method == "GET":
@@ -187,7 +187,7 @@ class Fake:
 def env(tmp_path):
     e = {"XDG_CONFIG_HOME": str(tmp_path), "HOME": str(tmp_path)}
     spotify.set_app_id(e, "0123456789abcdef0123456789abcdef")
-    for u in ("greg", "bere"):
+    for u in ("gary", "bela"):
         spotify._write(spotify._login_file(e, u), {"refresh_token": "rt-" + u, "access_token": "at-" + u,
                                                    "expires": 9e12, "name": u.capitalize(), "premium": True})
     spotify.set_player(e, None, "Echo Studio", "d1")
@@ -196,46 +196,46 @@ def env(tmp_path):
 
 def test_it_plays_on_the_households_speaker_from_that_persons_account(env):
     f = Fake()
-    got = sm.play(env, sm.Ask("play", "kind of blue", by="miles davis"), BERE, spotify.player(env, None), True, "en", f)
-    assert got.reply == "Playing So What by Miles Davis, on Béré’s Spotify." and got.intent == "music_play"
+    got = sm.play(env, sm.Ask("play", "kind of blue", by="miles davis"), BELA, spotify.player(env, None), True, "en", f)
+    assert got.reply == "Playing So What by Miles Davis, on Béla’s Spotify." and got.intent == "music_play"
     (_, _, q, body, auth), = f.did("PUT", "/me/player/play")
-    assert q == {"device_id": "d1"} and body == {"uris": ["spotify:track:t1"]} and auth == "Bearer at-bere"
+    assert q == {"device_id": "d1"} and body == {"uris": ["spotify:track:t1"]} and auth == "Bearer at-bela"
 
 
 def test_a_name_that_is_exactly_an_artist_or_an_album_plays_that(env):
     f = Fake()
-    assert sm.play(env, sm.Ask("play", "miles davis"), GREG, spotify.player(env, None), False, "en", f).reply == "Playing Miles Davis."
+    assert sm.play(env, sm.Ask("play", "miles davis"), GARY, spotify.player(env, None), False, "en", f).reply == "Playing Miles Davis."
     assert f.did("PUT", "/me/player/play")[-1][3] == {"context_uri": "spotify:artist:a1"}
-    assert sm.play(env, sm.Ask("play", "kind of blue"), GREG, spotify.player(env, None), False, "en", f).reply \
+    assert sm.play(env, sm.Ask("play", "kind of blue"), GARY, spotify.player(env, None), False, "en", f).reply \
         == "Playing Kind of Blue by Miles Davis."
     assert f.did("PUT", "/me/player/play")[-1][3] == {"context_uri": "spotify:album:b1"}
 
 
 def test_a_kind_of_music_plays_a_playlist_of_it_and_their_own_playlist_wins(env):
     f = Fake()
-    assert sm.play(env, sm.Ask("play", "jazz"), GREG, spotify.player(env, None), False, "en", f).reply \
+    assert sm.play(env, sm.Ask("play", "jazz"), GARY, spotify.player(env, None), False, "en", f).reply \
         == "Playing the playlist Jazz Classics."
-    assert sm.play(env, sm.Ask("play", "sunday morning"), GREG, spotify.player(env, None), False, "en", f).reply \
+    assert sm.play(env, sm.Ask("play", "sunday morning"), GARY, spotify.player(env, None), False, "en", f).reply \
         == "Playing the playlist Sunday Morning."
     assert f.did("PUT", "/me/player/play")[-1][3] == {"context_uri": "spotify:playlist:own1"}
-    assert sm.play(env, sm.Ask("play", "sunday", form="mine"), GREG, spotify.player(env, None), False, "en", f).intent == "music_play"
-    assert sm.play(env, sm.Ask("play", "no such list", form="mine"), GREG, spotify.player(env, None), False, "en", f).intent \
+    assert sm.play(env, sm.Ask("play", "sunday", form="mine"), GARY, spotify.player(env, None), False, "en", f).intent == "music_play"
+    assert sm.play(env, sm.Ask("play", "no such list", form="mine"), GARY, spotify.player(env, None), False, "en", f).intent \
         == "music_not_found"
 
 
 def test_liked_songs_and_music_with_nothing_named(env):
     f = Fake()
-    assert sm.play(env, sm.Ask("play", form="liked"), GREG, spotify.player(env, None), False, "en", f).reply == "Playing your liked songs."
+    assert sm.play(env, sm.Ask("play", form="liked"), GARY, spotify.player(env, None), False, "en", f).reply == "Playing your liked songs."
     assert f.did("PUT", "/me/player/play")[-1][3] == {"uris": ["spotify:track:l1", "spotify:track:l2"]}
     f.player = {"is_playing": False, "device": {"id": "d1", "name": "Echo Studio"}, "item": {"name": "So What", "artists": []}}
-    assert sm.play(env, sm.Ask("play", form="any"), GREG, spotify.player(env, None), False, "en", f).reply == "Playing music."
+    assert sm.play(env, sm.Ask("play", form="any"), GARY, spotify.player(env, None), False, "en", f).reply == "Playing music."
     assert f.did("PUT", "/me/player/play")[-1][3] is None            # goes on with what was there
 
 
 def test_a_speaker_spotify_no_longer_lists_is_tried_by_its_kept_id_and_said_when_it_does_not_wake(env):
     f = Fake()
     f.devices = []
-    got = sm.play(env, sm.Ask("play", "jazz"), GREG, spotify.player(env, None), False, "en", f)
+    got = sm.play(env, sm.Ask("play", "jazz"), GARY, spotify.player(env, None), False, "en", f)
     assert got.intent == "music_no_device" and "Echo Studio" in got.reply
     assert f.did("PUT", "/me/player/play")[-1][2] == {"device_id": "d1"}
 
@@ -243,29 +243,29 @@ def test_a_speaker_spotify_no_longer_lists_is_tried_by_its_kept_id_and_said_when
 def test_not_premium_and_a_login_that_ended_are_said(env):
     f = Fake()
     f.premium = False
-    assert sm.play(env, sm.Ask("play", "jazz"), GREG, spotify.player(env, None), False, "en", f).intent == "music_premium"
-    login = spotify.login(env, "greg")
+    assert sm.play(env, sm.Ask("play", "jazz"), GARY, spotify.player(env, None), False, "en", f).intent == "music_premium"
+    login = spotify.login(env, "gary")
     login.update(refresh_token="dead", expires=0)
-    spotify._write(spotify._login_file(env, "greg"), login)
-    got = sm.play(env, sm.Ask("play", "jazz"), GREG, spotify.player(env, None), True, "en", Fake())
-    assert got.intent == "music_sign_in" and got.reply.startswith("Greg’s Spotify needs connecting again")
-    assert spotify.stale(env, "greg")
+    spotify._write(spotify._login_file(env, "gary"), login)
+    got = sm.play(env, sm.Ask("play", "jazz"), GARY, spotify.player(env, None), True, "en", Fake())
+    assert got.intent == "music_sign_in" and got.reply.startswith("Gary’s Spotify needs connecting again")
+    assert spotify.stale(env, "gary")
 
 
 def test_pause_next_and_the_volume_go_to_the_account_that_is_playing(env):
     f = Fake()
-    assert not sm.control(env, None, [GREG, BERE], "music_pause", "en", http=f).handled      # nothing plays: not ours
-    assert not sm.control(env, None, [GREG, BERE], "whats_playing", "en", http=f).handled    # a question for the agent
-    assert sm.control(env, None, [GREG, BERE], "volume_up", "en", http=f).reply == "Nothing is playing."
+    assert not sm.control(env, None, [GARY, BELA], "music_pause", "en", http=f).handled      # nothing plays: not ours
+    assert not sm.control(env, None, [GARY, BELA], "whats_playing", "en", http=f).handled    # a question for the agent
+    assert sm.control(env, None, [GARY, BELA], "volume_up", "en", http=f).reply == "Nothing is playing."
     f.player = {"is_playing": True, "device": {"id": "d1", "name": "Echo Studio", "volume_percent": 40},
                 "item": {"name": "So What", "artists": [{"name": "Miles Davis"}]}}
-    assert sm.control(env, None, [GREG, BERE], "music_pause", "en", http=f).intent == "music_pause"
+    assert sm.control(env, None, [GARY, BELA], "music_pause", "en", http=f).intent == "music_pause"
     assert len(f.did("PUT", "/me/player/pause")) == 1
-    assert sm.control(env, None, [GREG], "music_next", "en", http=f).handled and f.did("POST", "/me/player/next")
-    assert sm.control(env, None, [GREG], "whats_playing", "en", http=f).reply == "That's So What by Miles Davis."
-    assert sm.control(env, None, [GREG], "volume_up", "en", http=f).reply == "Music at 50%."
+    assert sm.control(env, None, [GARY], "music_next", "en", http=f).handled and f.did("POST", "/me/player/next")
+    assert sm.control(env, None, [GARY], "whats_playing", "en", http=f).reply == "That's So What by Miles Davis."
+    assert sm.control(env, None, [GARY], "volume_up", "en", http=f).reply == "Music at 50%."
     assert f.did("PUT", "/me/player/volume")[-1][2] == {"volume_percent": "50", "device_id": "d1"}
-    assert sm.control(env, None, [GREG], "volume_set", "fr", level=20, http=f).reply == "Musique à 20 %."
+    assert sm.control(env, None, [GARY], "volume_set", "fr", level=20, http=f).reply == "Musique à 20 %."
 
 
 # ── signing in ───────────────────────────────────────────────────────────────────────────────
@@ -276,21 +276,21 @@ def test_sign_in_keeps_a_login_only_for_whoever_started_it(tmp_path):
         spotify.set_app_id(e, "not-an-id")
     spotify.set_app_id(e, "0123456789ABCDEF0123456789abcdef")
     cid = spotify.app_id(e)
-    url = spotify.start(cid, "greg", "https://logos.example/api/v2/spotify/callback", now=1000.0)
+    url = spotify.start(cid, "gary", "https://logos.example/api/v2/spotify/callback", now=1000.0)
     q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
     assert q["client_id"] == cid and q["code_challenge_method"] == "S256" and "user-modify-playback-state" in q["scope"]
     with pytest.raises(spotify.Refused):                 # someone else's browser came back with it
-        spotify.finish(e, cid, q["state"], "code1", "bere", http=Fake(), now=1001.0)
-    url = spotify.start(cid, "greg", "https://logos.example/api/v2/spotify/callback", now=1000.0)
+        spotify.finish(e, cid, q["state"], "code1", "bela", http=Fake(), now=1001.0)
+    url = spotify.start(cid, "gary", "https://logos.example/api/v2/spotify/callback", now=1000.0)
     state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))["state"]
     f = Fake()
-    assert spotify.finish(e, cid, state, "code1", "greg", http=f, now=1001.0) == {"name": "Greg P", "premium": True, "since": 1001}
+    assert spotify.finish(e, cid, state, "code1", "gary", http=f, now=1001.0) == {"name": "Gary P", "premium": True, "since": 1001}
     assert f.calls[0][1] == "/api/token"
-    path = spotify._login_file(e, "greg")
-    assert path.stat().st_mode & 0o777 == 0o600 and spotify.connected(e, "greg") and not spotify.connected(e, "bere")
+    path = spotify._login_file(e, "gary")
+    assert path.stat().st_mode & 0o777 == 0o600 and spotify.connected(e, "gary") and not spotify.connected(e, "bela")
     with pytest.raises(spotify.Refused):                 # a state is used once
-        spotify.finish(e, cid, state, "code1", "greg", http=Fake(), now=1002.0)
-    assert spotify.disconnect(e, "greg") and spotify.account(e, "greg") is None
+        spotify.finish(e, cid, state, "code1", "gary", http=Fake(), now=1002.0)
+    assert spotify.disconnect(e, "gary") and spotify.account(e, "gary") is None
     assert spotify.login(e, "../app") == {} and spotify.login(e, "app") == {}
 
 
@@ -307,36 +307,36 @@ def run(coro):
 
 @pytest.fixture
 def house(env, monkeypatch):
-    monkeypatch.setattr(sm, "household", lambda rt, agent, definition: (None, [GREG, BERE, SAM]))
+    monkeypatch.setattr(sm, "household", lambda rt, agent, definition: (None, [GARY, BELA, SAM]))
     sm._pending.clear()
     return env
 
 
 def test_at_the_speaker_by_voice_by_name_and_by_asking(house):
     f, rt = Fake(), Rt(house)
-    got = run(sm.at_speaker(None, rt, "household", {}, "play some jazz", "spk", "bere", "en", f))
-    assert got.reply == "Playing the playlist Jazz Classics, on Béré’s Spotify."
-    got = run(sm.at_speaker(None, rt, "household", {}, "play some jazz on Greg's Spotify", "spk", "bere", "en", f))
-    assert got.reply.endswith("on Greg’s Spotify.") and f.calls[-1][4] == "Bearer at-greg"
+    got = run(sm.at_speaker(None, rt, "household", {}, "play some jazz", "spk", "bela", "en", f))
+    assert got.reply == "Playing the playlist Jazz Classics, on Béla’s Spotify."
+    got = run(sm.at_speaker(None, rt, "household", {}, "play some jazz on Gary's Spotify", "spk", "bela", "en", f))
+    assert got.reply.endswith("on Gary’s Spotify.") and f.calls[-1][4] == "Bearer at-gary"
     got = run(sm.at_speaker(None, rt, "household", {}, "play some jazz", "spk", "", "en", f))
     assert got.ask and got.intent == "music_whose" and not f.did("PUT", "/me/player/play")[2:]
-    got = run(sm.at_speaker(None, rt, "household", {}, "Berry's", "spk", "", "en", f))
-    assert got.reply == "Playing the playlist Jazz Classics, on Béré’s Spotify." and f.calls[-1][4] == "Bearer at-bere"
+    got = run(sm.at_speaker(None, rt, "household", {}, "Bella's", "spk", "", "en", f))
+    assert got.reply == "Playing the playlist Jazz Classics, on Béla’s Spotify." and f.calls[-1][4] == "Bearer at-bela"
     got = run(sm.at_speaker(None, rt, "household", {}, "play some jazz", "spk", "sam", "en", f))
     assert got.intent == "music_not_connected"
-    assert not run(sm.at_speaker(None, rt, "household", {}, "what's the weather", "spk", "greg", "en", f)).handled
+    assert not run(sm.at_speaker(None, rt, "household", {}, "what's the weather", "spk", "gary", "en", f)).handled
 
 
 def test_at_the_speaker_with_nothing_set_up(tmp_path, monkeypatch):
     e = {"XDG_CONFIG_HOME": str(tmp_path), "HOME": str(tmp_path)}
-    monkeypatch.setattr(sm, "household", lambda rt, agent, definition: (None, [GREG]))
-    got = run(sm.at_speaker(None, Rt(e), "household", {}, "play some jazz", "spk", "greg", "en", Fake()))
+    monkeypatch.setattr(sm, "household", lambda rt, agent, definition: (None, [GARY]))
+    got = run(sm.at_speaker(None, Rt(e), "household", {}, "play some jazz", "spk", "gary", "en", Fake()))
     assert got.intent == "music_not_set_up"
-    assert not run(sm.at_speaker(None, Rt(e), "household", {}, "what's playing", "spk", "greg", "en", Fake())).handled
+    assert not run(sm.at_speaker(None, Rt(e), "household", {}, "what's playing", "spk", "gary", "en", Fake())).handled
     spotify.set_app_id(e, "0123456789abcdef0123456789abcdef")
-    assert run(sm.at_speaker(None, Rt(e), "household", {}, "play some jazz", "spk", "greg", "en", Fake())).intent == "music_nobody"
-    spotify._write(spotify._login_file(e, "greg"), {"refresh_token": "rt", "access_token": "at", "expires": 9e12})
-    assert run(sm.at_speaker(None, Rt(e), "household", {}, "play some jazz", "spk", "greg", "en", Fake())).intent == "music_no_speaker"
+    assert run(sm.at_speaker(None, Rt(e), "household", {}, "play some jazz", "spk", "gary", "en", Fake())).intent == "music_nobody"
+    spotify._write(spotify._login_file(e, "gary"), {"refresh_token": "rt", "access_token": "at", "expires": 9e12})
+    assert run(sm.at_speaker(None, Rt(e), "household", {}, "play some jazz", "spk", "gary", "en", Fake())).intent == "music_no_speaker"
 
 
 def test_a_stop_with_nothing_on_the_speaker_itself_pauses_the_spotify_music(house):

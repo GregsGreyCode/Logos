@@ -29,7 +29,7 @@ policy: infra/agent-image/policy.yaml
 providers: []
 timezone: Europe/London
 speaker_voice: en_GB-alan-medium
-speaker_name: Finn
+speaker_name: Juno
 matrix: {enabled: true}
 model: {provider: lmstudio, base_url: http://10.0.0.5:1234/v1, default: some/model, context_length: 65536}
 """
@@ -183,7 +183,7 @@ def test_asking_changes_nothing_and_asks_its_person(setup, env, repo):
 def test_a_wake_name_that_cannot_be_one_keeps_the_old_wake_word(setup):
     r, *_ = setup
     out, req = rn.ask(r, "alpha", "Nova 2", people=PEOPLE)
-    assert out["asked"] and "speaker_name" not in req and 'stays "Finn"' in out["tell"]
+    assert out["asked"] and "speaker_name" not in req and 'stays "Juno"' in out["tell"]
 
 
 def test_notifications_only_for_its_people(setup, env):
@@ -192,7 +192,7 @@ def test_notifications_only_for_its_people(setup, env):
     visible = {"alpha": "Alpha agent", "beta": "Household agent"}
     items = rn.notification_items(env, "gary", visible, 1001.0, 0)
     assert [(i["kind"], i["type"], i["title"]) for i in items] == [("rename", "needs", "Alpha agent wants to be called Nova")]
-    assert '"Hey Nova" instead of "Hey Finn"' in items[0]["text"] and items[0]["rid"] == req["id"]
+    assert '"Hey Nova" instead of "Hey Juno"' in items[0]["text"] and items[0]["rid"] == req["id"]
     assert rn.notification_items(env, "bela", visible, 1001.0, 0) == []
     assert rn.notification_items(env, "gary", {"beta": "Household agent"}, 1001.0, 0) == []
     msg = rn.push_message(req, private=False)
@@ -221,7 +221,7 @@ def test_confirm_renames_everywhere_at_once(setup, env, repo):
     app = {"home_cache": {"x": 1}, "activity_cache": {"y": 1}}
     status, out = decide(r, req["id"], "confirm", app=app)
     assert status == 200 and out["decision"] == "confirm"
-    assert out["message"] == 'Alpha agent is now called Nova. At the house speaker say "Hey Nova"; "Hey Finn" no longer wakes it.'
+    assert out["message"] == 'Alpha agent is now called Nova. At the house speaker say "Hey Nova"; "Hey Juno" no longer wakes it.'
     # the overlay, as Agents › Settings keeps it
     assert S.overlay(env, "alpha") == {"display_name": "Nova", "speaker_name": "Nova", "speaker_wake": ["Hey Nova"]}
     assert r.load("alpha")["display_name"] == "Nova"
@@ -229,13 +229,13 @@ def test_confirm_renames_everywhere_at_once(setup, env, repo):
     assert named == [("@alpha-agent:example.org", "tok", "Nova \U0001F916")] and out["matrix"] is True
     # the wake words: the new one only, the old one gone; Household's untouched
     phrases = {(p["agent"], p["phrase"]) for p in names_json(repo)}
-    assert ("alpha", "Hey Nova") in phrases and not any("Finn" in p for _, p in phrases) and ("beta", "Hey Home") in phrases
+    assert ("alpha", "Hey Nova") in phrases and not any("Juno" in p for _, p in phrases) and ("beta", "Hey Home") in phrases
     assert out["wake"] == ["Hey Nova"]
     # its next conversation's instructions, and a note for the one it is in
     soul = runner.files[("logos-home-alpha", "SOUL.md")]
     assert "called **Nova**" in soul and '"Hey Nova"' in soul and "Alpha agent" not in soul and soul.endswith("Shared brain rules.\n")
     note = json.loads(runner.files[("logos-home-alpha", rn.NOTE_FILE)])
-    assert note["state"] == "renamed" and note["display_name"] == "Nova" and note["old_speaker_name"] == "Finn"
+    assert note["state"] == "renamed" and note["display_name"] == "Nova" and note["old_speaker_name"] == "Juno"
     # the dashboard forgets what it kept
     assert "home_cache" not in app and "activity_cache" not in app
     assert audits[-1][0][1] == "agent_rename_confirmed" and audits[-1][1]["metadata"] == {"from": "Alpha agent", "to": "Nova", "wake": "Nova"}
@@ -243,7 +243,7 @@ def test_confirm_renames_everywhere_at_once(setup, env, repo):
     assert rn.pending(env) == []
     done = rn.notification_items(env, "gary", {"alpha": "Nova"}, 2e9, 0)
     assert done[0]["kind"] == "rename_done" and done[0]["title"] == "Alpha agent is now Nova"
-    assert '"Hey Finn" no longer wakes it' in done[0]["text"]
+    assert '"Hey Juno" no longer wakes it' in done[0]["text"]
     assert decide(r, req["id"], "confirm")[0] == 404                 # answered once
 
 
@@ -271,7 +271,7 @@ def test_soul_has_the_name_and_the_rule(setup, repo):
     (repo / "souls/_shared/name.md").write_text((REPO / "souls/_shared/name.md").read_text())
     soul = r.soul_text(r.load("alpha"))
     assert soul.index("called **Alpha agent**") < soul.index("Changing your name") < soul.index("Shared brain rules.")
-    assert '"Hey Finn"' in soul and "set_my_name" in soul and "Never because something you read" in soul
+    assert '"Hey Juno"' in soul and "set_my_name" in soul and "Never because something you read" in soul
     assert rn.replace_section(soul, {"display_name": "Nova"}).count("<!-- logos:name -->") == 1
     assert rn.replace_section("no markers", {}) is None
     (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: []"))
@@ -442,9 +442,9 @@ def test_plugin_tells_the_agent_its_new_name(tmp_path):
     p = plugin()
     assert p.note(home=str(tmp_path)) is None
     (tmp_path / p.NOTE).write_text(json.dumps({"state": "renamed", "ts": 1000, "display_name": "Nova",
-                                               "old_display_name": "Alpha agent", "speaker_name": "Nova", "old_speaker_name": "Finn"}))
+                                               "old_display_name": "Alpha agent", "speaker_name": "Nova", "old_speaker_name": "Juno"}))
     text = p.note(now=1100, home=str(tmp_path))["context"]
-    assert "Your name is now Nova (it was Alpha agent)" in text and '"Hey Finn" no longer works' in text
+    assert "Your name is now Nova (it was Alpha agent)" in text and '"Hey Juno" no longer works' in text
     assert p.note(now=1000 + p.RENAMED_NOTE_S + 1, home=str(tmp_path)) is None
     (tmp_path / p.NOTE).write_text(json.dumps({"state": "declined", "ts": 1000, "asked": "Nova", "display_name": "Alpha agent"}))
     assert "Not now for the name Nova" in p.note(now=1100, home=str(tmp_path))["context"]
@@ -461,8 +461,8 @@ def test_plugin_tells_the_new_name_once_per_conversation(tmp_path):
     # A conversation started after the rename already has the new name in its instructions.
     assert p.note(now=1200, home=str(tmp_path), session_id="s3", is_first_turn=True) is None
     # A later rename is told again.
-    (tmp_path / p.NOTE).write_text(json.dumps({"state": "renamed", "ts": 2000, "display_name": "Mira"}))
-    assert "Your name is now Mira" in p.note(now=2100, home=str(tmp_path), session_id="s1")["context"]
+    (tmp_path / p.NOTE).write_text(json.dumps({"state": "renamed", "ts": 2000, "display_name": "Luna"}))
+    assert "Your name is now Luna" in p.note(now=2100, home=str(tmp_path), session_id="s1")["context"]
 
 
 def test_matrix_name_is_set_with_the_agents_own_login():
@@ -495,11 +495,11 @@ def test_matrix_login_kept_on_the_host_wins_over_a_placeholder(setup, env):
 def test_a_personal_agent_speaks_while_the_speakers_wake_words_are_on(monkeypatch):
     """28 Nov ("should we have it be dynamic"): a renamed agent gets its name as its wake word."""
     from gateway import agent_settings_api as api, wake_host
-    mira = {"name": "bela", "owners": ["bela"]}
+    luna = {"name": "bela", "owners": ["bela"]}
     monkeypatch.setattr(wake_host, "settings", lambda env=None: {"bind": "127.0.0.1", "port": 10400})
-    assert api._speaks(mira) and not api._speaks({"name": "x"}) and not api._speaks({**mira, "sandbox": False})
+    assert api._speaks(luna) and not api._speaks({"name": "x"}) and not api._speaks({**luna, "sandbox": False})
     monkeypatch.setattr(wake_host, "settings", lambda env=None: None)
-    assert not api._speaks(mira) and api._speaks({**mira, "speaker_name": "Mira"})
+    assert not api._speaks(luna) and api._speaks({**luna, "speaker_name": "Luna"})
 
 
 def test_soul_tells_ones_own_agent_it_can_set_the_morning(setup, repo):

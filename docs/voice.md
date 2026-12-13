@@ -811,7 +811,7 @@ then on, as for every quick command.
   least used go first). They are in Routines › When you say ("learned from a retry"), each with
   **Remove** on its command's page; Undo straight after also forgets it.
 
-The agent's own learning was fixed on the same day: a wake word in front ("Hey Finn, turn on the
+The agent's own learning was fixed on the same day: a wake word in front ("Hey Juno, turn on the
 kitchen") is left out of what is learnt, and "turn up" or "a bit brighter" is never learnt as a fixed
 level. Wordings learnt before then are not changed: remove those in Routines.
 
@@ -2020,24 +2020,24 @@ Building, flashing and going back to the official firmware are in that repo's RE
 
 Through the Wyoming protocol as Home Assistant speaks it (`scripts/wake-bench.py` in
 `logos-voice-pe`), with the shipped names and thresholds. Speech: the twelve Piper voices of
-`logos-tts` saying "Hey Finn, what time is it?", "Finn, turn the kitchen lights off." and "Hey
+`logos-tts` saying "Hey Juno, what time is it?", "Juno, turn the kitchen lights off." and "Hey
 Home, what's on tomorrow?", clean, in room noise at 10 dB SNR, and 20 dB quieter.
 
 | | clean | noise | quiet |
 | --- | --- | --- | --- |
-| "Hey Finn" | 10/12 | 8/12 | 10/12 |
-| "Finn" | 9/12 | 5/12 | 7/12 |
+| "Hey Juno" | 10/12 | 8/12 | 10/12 |
+| "Juno" | 9/12 | 5/12 | 7/12 |
 | "Hey Home" | 10/12 | 8/12 | 9/12 |
 
 - **Misses** are mostly a few voices (Piper's `joe`, `alba`, `amy` miss most of them): synthetic
   voices, so a real person at the speaker will differ either way. Lowering the threshold from
-  0.25 to 0.1 caught "Hey Home" more often (20 to 27 of 36) and changed nothing for "Finn"; a
+  0.25 to 0.1 caught "Hey Home" more often (20 to 27 of 36) and changed nothing for "Juno"; a
   stronger boost (2) lost more than it gained, and adding the spelling "Fin" only added false wakes.
 - **False wakes:** 2 in 27.6 minutes of ordinary speech (25 minutes of LibriVox readings, five
   readers, plus Piper reading 60 everyday sentences full of "home", "fine", "Finland", "hey"):
-  "Hey Home" once in Joyce's *Eveline* and "Finn" once, about 4 an hour of continuous talk. The
+  "Hey Home" once in Joyce's *Eveline* and "Juno" once, about 4 an hour of continuous talk. The
   bare "Home" woke 5 times in the same speech, which is why Home has only "Hey Home". A false wake
-  costs a question to Home or Finn that nobody asked; the speaker's light shows it.
+  costs a question to Home or Juno that nobody asked; the speaker's light shows it.
 - **Latency:** the detection arrives 0.39 s (median; 0.65 s p90) after the end of the name, in
   real time. (8 Dec: Home Assistant does *not* keep the audio from before the detection for speech-to-text, as this
   said; a question said straight after the name lost its start. See "A command said straight after the name".)

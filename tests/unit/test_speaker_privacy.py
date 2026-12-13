@@ -12,7 +12,7 @@ from gateway import voice_timing as vt
 from tests.unit.test_voice_converse import FakeClient, FakeLinks, ev
 from tests.unit.test_voice_speed import _app, _post, _speak
 
-PERSONAL = {"name": "finn", "owners": ["alex"], "calendar": {"person": "alex"}}
+PERSONAL = {"name": "juno", "owners": ["alex"], "calendar": {"person": "alex"}}
 HOUSEHOLD = {"name": "household", "role": "household"}
 
 
@@ -158,19 +158,19 @@ def test_turns_tell_whether_a_speaker_sessions_latest_turn_was_held():
     now = [1000.0]
     turns = sp.Turns(clock=lambda: now[0])
     w = sp.Watch(PERSONAL, private_ok=False)
-    turns.start("finn", "voice-finn-pe1-20261203", w)
-    assert turns.held("finn", "voice-finn-pe1-20261203") is False
+    turns.start("juno", "voice-juno-pe1-20261203", w)
+    assert turns.held("juno", "voice-juno-pe1-20261203") is False
     w.see("mcp_mail_mail_read")
-    assert turns.held("finn", "voice-finn-pe1-20261203") is True                 # seen live, as the tool ran
-    assert turns.held("mira", "voice-finn-pe1-20261203") is False                # only that agent's own
-    assert turns.held("finn", "voice-finn-pe2-20261203") is False
-    turns.start("finn", "voice-finn-pe1-20261203", sp.Watch(PERSONAL, private_ok=False))
-    assert turns.held("finn", "voice-finn-pe1-20261203") is False                # the next turn starts afresh
-    turns.start("finn", "voice-finn-pe2-20261203", sp.Watch(PERSONAL, private_ok=True))
+    assert turns.held("juno", "voice-juno-pe1-20261203") is True                 # seen live, as the tool ran
+    assert turns.held("luna", "voice-juno-pe1-20261203") is False                # only that agent's own
+    assert turns.held("juno", "voice-juno-pe2-20261203") is False
+    turns.start("juno", "voice-juno-pe1-20261203", sp.Watch(PERSONAL, private_ok=False))
+    assert turns.held("juno", "voice-juno-pe1-20261203") is False                # the next turn starts afresh
+    turns.start("juno", "voice-juno-pe2-20261203", sp.Watch(PERSONAL, private_ok=True))
     now[0] += sp.Turns.KEEP_S + 1
-    assert turns.held("finn", "voice-finn-pe1-20261203") is False                # forgotten after a while
-    turns.start("finn", "x", w)
-    assert set(turns._turns) == {("finn", "x")}
+    assert turns.held("juno", "voice-juno-pe1-20261203") is False                # forgotten after a while
+    turns.start("juno", "x", w)
+    assert set(turns._turns) == {("juno", "x")}
 
 
 def _turn_of(links):
@@ -216,8 +216,8 @@ def test_the_plugin_asks_on_the_fast_home_door(monkeypatch):
     monkeypatch.setattr(api, "valid", lambda agent, tok, env=None: tok == "good")
     held = sp.Watch(PERSONAL, private_ok=False)
     held.see("mcp_mail_mail_read")
-    sp.TURNS.start("finn", "voice-finn-pe1-20261203", held)
-    sp.TURNS.start("finn", "voice-finn-pe2-20261203", sp.Watch(PERSONAL, private_ok=False))
+    sp.TURNS.start("juno", "voice-juno-pe1-20261203", held)
+    sp.TURNS.start("juno", "voice-juno-pe2-20261203", sp.Watch(PERSONAL, private_ok=False))
 
     async def run():
         app = web.Application()
@@ -225,11 +225,11 @@ def test_the_plugin_asks_on_the_fast_home_door(monkeypatch):
         api.register(app)
         out = []
         async with TestClient(TestServer(app)) as c:
-            for body, token in (({"session_id": "voice-finn-pe1-20261203"}, "good"),
-                                ({"session_id": "voice-finn-pe2-20261203"}, "good"),
+            for body, token in (({"session_id": "voice-juno-pe1-20261203"}, "good"),
+                                ({"session_id": "voice-juno-pe2-20261203"}, "good"),
                                 ({}, "good"),
-                                ({"session_id": "voice-finn-pe1-20261203"}, "bad")):
-                r = await c.post(api.PATH, json={"agent": "finn", "op": "speaker_held", **body},
+                                ({"session_id": "voice-juno-pe1-20261203"}, "bad")):
+                r = await c.post(api.PATH, json={"agent": "juno", "op": "speaker_held", **body},
                                  headers={"Authorization": f"Bearer {token}"})
                 out.append((r.status, await r.json()))
         return out

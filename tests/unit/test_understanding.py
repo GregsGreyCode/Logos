@@ -76,7 +76,7 @@ class House:
 def fast(tmp_path, house=None):
     house = house or House()
     f = api.FastHome({"HOME": str(tmp_path)}, caller=house, words=lambda: [], clock=Clock())
-    f.definition = lambda agent: {**HOUSEHOLD, "speaker_name": "Finn"}
+    f.definition = lambda agent: {**HOUSEHOLD, "speaker_name": "Juno"}
     return f, house
 
 
@@ -415,7 +415,7 @@ def test_a_wake_word_in_front_is_left_out(tmp_path, switches):
     switches("turn_guess", False)
     f, _ = fast(tmp_path)
     f.attempt("household", "turn on balcony", "speaker:pe1")
-    assert f.learn_from_retry("household", "Hey Finn, tunnel balcony", "speaker:pe1") == "tunnel balcony"
+    assert f.learn_from_retry("household", "Hey Juno, tunnel balcony", "speaker:pe1") == "tunnel balcony"
 
 
 def test_at_most_so_many_are_kept(tmp_path, switches, monkeypatch):
@@ -468,8 +468,8 @@ def test_at_the_speaker_a_retry_is_learnt_and_its_next_use_is_recorded_so(speake
     switches("clipped_names", False)
     f, house = fast(tmp_path)
     links = FakeLinks(down=True)                          # the agent cannot help: the first one goes wrong
-    links.runtime.load = lambda name: {**HOUSEHOLD, "speaker_name": "Finn"}
-    out, records = _speak(f, links, ["Hey Finn, turn off balk.", "Hey Finn, turn off the balcony.", "Hey Finn, turn off balk."],
+    links.runtime.load = lambda name: {**HOUSEHOLD, "speaker_name": "Juno"}
+    out, records = _speak(f, links, ["Hey Juno, turn off balk.", "Hey Juno, turn off the balcony.", "Hey Juno, turn off balk."],
                           tmp_path / "records.jsonl")
     assert tts.unmark(out[1]["speech"])[0] == "Done: balcony light off."
     assert tts.unmark(out[2]["speech"])[0] == "Done: balcony light off."
@@ -546,12 +546,12 @@ def test_how_it_was_understood_is_kept_on_the_logos_stage_only():
 # ── the learner's fixes ──────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text, names, out", [
-    ("Hey Finn, turn on the kitchen", ["Finn"], "turn on the kitchen"),
-    ("Hey Finn, turn on the kitchen", [], "turn on the kitchen"),         # a greeting and a name set off by a comma
+    ("Hey Juno, turn on the kitchen", ["Juno"], "turn on the kitchen"),
+    ("Hey Juno, turn on the kitchen", [], "turn on the kitchen"),         # a greeting and a name set off by a comma
     ("Alexa, turn on the kitchen", [], "turn on the kitchen"),
     ("alexa turn on the kitchen", [], "turn on the kitchen"),
-    ("Finn turn on the kitchen", ["Finn"], "turn on the kitchen"),
-    ("turn on the kitchen", ["Finn"], "turn on the kitchen"),
+    ("Juno turn on the kitchen", ["Juno"], "turn on the kitchen"),
+    ("turn on the kitchen", ["Juno"], "turn on the kitchen"),
     ("Hi, turn on the kitchen", [], "Hi, turn on the kitchen"),
     ("Alexa", [], "Alexa"),
 ])
@@ -562,7 +562,7 @@ def test_the_wake_word_comes_off(text, names, out):
 def test_the_learner_leaves_the_wake_word_out_and_never_learns_a_step_as_a_level(tmp_path):
     f, _ = fast(tmp_path)
     call = {"targets": ["Lounge"], "on": True, "brightness": 40}
-    q = f.offer("household", "Hey Finn, make the lounge cosy", call, "session:s1")
+    q = f.offer("household", "Hey Juno, make the lounge cosy", call, "session:s1")
     assert q == "Want me to remember “make the lounge cosy” for the lounge lights?"
     assert f.offer("household", "turn up the kitchen", {"targets": ["Kitchen"], "on": True, "brightness": 50}, "session:s2") == ""
     assert f.offer("household", "kitchen up a bit", {"targets": ["Kitchen"], "on": True, "brightness": 50}, "session:s3") == ""

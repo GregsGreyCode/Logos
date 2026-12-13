@@ -30,7 +30,7 @@ async function open(mob, admin) {
     clips: [
       { id: 'a1b2c3d4e5f60718', at: now - 300, heard: 'turn of the kitchen lights', said: null, agent: 'household', wake: 'name', outcome: 'ok', signals: ['repeated'], seconds: 1.8, misheard: true },
       { id: 'b1b2c3d4e5f60718', at: now - 4000, heard: 'add milk to the shopping list', said: null, agent: 'household', wake: 'recheck', outcome: 'ok', signals: [], seconds: 2.4, misheard: false },
-      { id: 'c1b2c3d4e5f60718', at: now - 90000, heard: 'call zoey', said: 'call Zoé', agent: 'finn', wake: 'followup', outcome: 'ok', signals: [], seconds: 1.2, misheard: true }] };
+      { id: 'c1b2c3d4e5f60718', at: now - 90000, heard: 'call zoey', said: 'call Zoé', agent: 'juno', wake: 'followup', outcome: 'ok', signals: [], seconds: 1.2, misheard: true }] };
   page.on('pageerror', (e) => st.errs.push(e.message));
   await page.route('**/api/v2/voiceprint', (r) => r.fulfill({ json: { on: true, enrolled: true, summary: SUMMARY, seconds: 25, need: 6, admin,
     rules: { samples: 50, days: 3, window: 50, rate: 0.99, off: 0.95 }, prompt: 'Read this aloud.' } }));
@@ -58,10 +58,10 @@ async function open(mob, admin) {
   });
   await page.route('**/api/v2/voice-learn/words/*', (r) => { st.removedWord += 1; return r.fulfill({ json: { ok: true } }); });
   await page.route('**/api/v2/voice-learn/wake', (r) => r.fulfill(admin ? { json: { phrases: [
-    { id: 'hey_finn', phrase: 'Hey Finn', agent: 'finn', base: 0.1, threshold: 0.08, boost: 1, lowest: 0.07, highest: 0.25, max_boost: 2, why: 'missed',
+    { id: 'hey_juno', phrase: 'Hey Juno', agent: 'juno', base: 0.1, threshold: 0.08, boost: 1, lowest: 0.07, highest: 0.25, max_boost: 2, why: 'missed',
       wakes: 31, misses: 4, false: 0, maybes: 6, recent: [{ kind: 'retry', at: now - 7200, loud: -38.2, room: -61, gain: 12 }, { kind: 'words', at: now - 90000 }] },
-    { id: 'finn', phrase: 'Finn', agent: 'finn', base: 0.25, threshold: 0.25, boost: 1, lowest: 0.17, highest: 0.4, max_boost: 2, why: null,
-      wakes: 3, misses: 0, false: 1, maybes: 0, recent: [{ kind: 'false', at: now - 3600 }] }] } } : { json: { admin: false, phrases: [{ phrase: 'Hey Finn', agent: 'finn' }] } }));
+    { id: 'juno', phrase: 'Juno', agent: 'juno', base: 0.25, threshold: 0.25, boost: 1, lowest: 0.17, highest: 0.4, max_boost: 2, why: null,
+      wakes: 3, misses: 0, false: 1, maybes: 0, recent: [{ kind: 'false', at: now - 3600 }] }] } } : { json: { admin: false, phrases: [{ phrase: 'Hey Juno', agent: 'juno' }] } }));
   await page.route('**/api/v2/voice-learn/wake/reset', (r) => { st.reset += 1; return r.fulfill({ json: { ok: true } }); });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/voice`); await page.waitForTimeout(2500);
   await tab(page, 'Learning');
@@ -137,7 +137,7 @@ st.on = true; await page.reload(); await page.waitForTimeout(2500);
 await tab(page, 'Wake words');
 const wk = page.locator('section[aria-label="Wake word sensitivity"]');
 const wt = await wk.textContent();
-ok(await wk.isVisible() && /Hey Finn/.test(wt) && /0\.08 \(set 0\.10\)/.test(wt) && /limits 0\.07–0\.25/.test(wt) && /4 missed/.test(wt), `an admin sees each name's strictness and limits (${wt.slice(0, 200)})`);
+ok(await wk.isVisible() && /Hey Juno/.test(wt) && /0\.08 \(set 0\.10\)/.test(wt) && /limits 0\.07–0\.25/.test(wt) && /4 missed/.test(wt), `an admin sees each name's strictness and limits (${wt.slice(0, 200)})`);
 ok(/said again · loudest -38 dBFS, room -61 dBFS, raised 12 dB/.test(wt) && /false wake/.test(wt), 'and the recent misses, as levels only');
 await tab(page, 'Learning');
 await page.locator('section[aria-label="Help the speaker learn"]').evaluate((e) => e.scrollIntoView({ block: 'start' }));

@@ -258,7 +258,7 @@ def test_wake_events_are_numbers_only_capped_and_owner_only(tmp_path, monkeypatc
     path = str(tmp_path / "events.json")
     monkeypatch.setattr(wake, "KEEP_EVENTS", 3)
     for i in range(5):
-        wake.note_event(path, {"kind": "maybe", "id": "hey_finn", "loud": -40.0}, now=1000.0 + i)
+        wake.note_event(path, {"kind": "maybe", "id": "hey_juno", "loud": -40.0}, now=1000.0 + i)
     rows = wake.read_json(path)["events"]
     assert len(rows) == 3 and set(rows[0]) == {"kind", "id", "loud", "at"}
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
@@ -266,7 +266,7 @@ def test_wake_events_are_numbers_only_capped_and_owner_only(tmp_path, monkeypatc
     assert len(wake.read_json(path)["events"]) == 1                      # a month on, the old ones are gone
 
 
-def _ev(kind, day, pid="hey_finn"):
+def _ev(kind, day, pid="hey_juno"):
     return {"kind": kind, "id": pid, "at": 1_750_000_000 + day * 86400}
 
 
@@ -307,16 +307,16 @@ def test_tuning_stays_within_hard_bounds():
 def test_tune_takes_one_step_a_day_and_apply_clamps_an_edited_file(env):
     folder = wt._dir(env)
     folder.mkdir(parents=True)
-    phrases = [{"phrase": "Hey Finn", "agent": "finn", "threshold": 0.10}]
+    phrases = [{"phrase": "Hey Juno", "agent": "juno", "threshold": 0.10}]
     now = 1_750_000_000 + 10 * 86400
     for d in range(3):
-        wt.record("words", "hey_finn", env, now=now - d * 86400 - 60)
+        wt.record("words", "hey_juno", env, now=now - d * 86400 - 60)
     steps = wt.tune(phrases, env, now=now)
     assert [s["threshold"] for s in steps] == [0.08]
     assert wt.tune(phrases, env, now=now + 3600) == []                    # once a day at most, and the evidence is used up
     assert wt.apply(phrases, env)[0]["threshold"] == 0.08
     import json
-    (folder / wt.TUNING_FILE).write_text(json.dumps({"phrases": {"hey_finn": {"threshold": 0.001, "boost": 9}}}))
+    (folder / wt.TUNING_FILE).write_text(json.dumps({"phrases": {"hey_juno": {"threshold": 0.001, "boost": 9}}}))
     got = wt.apply(phrases, env)[0]
     assert got["threshold"] == wt.bounds(0.10, False)[0] and got["boost"] == wt.MAX_BOOST
     st = wt.status(phrases, env, now=now)[0]
@@ -325,17 +325,17 @@ def test_tune_takes_one_step_a_day_and_apply_clamps_an_edited_file(env):
 
 def test_wake_misses_seen_in_the_words_and_false_wakes(env):
     wt._dir(env).mkdir(parents=True)
-    phrases = [{"phrase": "Hey Finn", "agent": "finn", "threshold": 0.1}, {"phrase": "Hey Home", "agent": "household", "threshold": 0.1}]
-    assert vl.wake_signals("Hey Finn, what's on today?", phrases, None, False, env=env) == [("words", "hey_finn")]
-    assert vl.wake_signals("Hey Finn, what's on today?", phrases, None, True, env=env) == []        # a follow-up
-    assert vl.wake_signals("Hey Finn what's on", phrases, {"id": "hey_home", "agent": "household"}, False, env=env) \
-        == [("words", "hey_finn")]
-    assert vl.wake_signals("Hey Finn what's on", phrases, {"id": "hey_finn", "agent": "finn"}, False, env=env) == []
-    assert vl.wake_signals("what's on, finn", phrases, None, False, env=env) == []                  # not at the start
+    phrases = [{"phrase": "Hey Juno", "agent": "juno", "threshold": 0.1}, {"phrase": "Hey Home", "agent": "household", "threshold": 0.1}]
+    assert vl.wake_signals("Hey Juno, what's on today?", phrases, None, False, env=env) == [("words", "hey_juno")]
+    assert vl.wake_signals("Hey Juno, what's on today?", phrases, None, True, env=env) == []        # a follow-up
+    assert vl.wake_signals("Hey Juno what's on", phrases, {"id": "hey_home", "agent": "household"}, False, env=env) \
+        == [("words", "hey_juno")]
+    assert vl.wake_signals("Hey Juno what's on", phrases, {"id": "hey_juno", "agent": "juno"}, False, env=env) == []
+    assert vl.wake_signals("what's on, juno", phrases, None, False, env=env) == []                  # not at the start
     assert vl.wake_signals("[nothing heard]", [], {"id": "hey_home", "agent": "household"}, False, env=env) == [("false", "hey_home")]
     assert vl.wake_signals("I'm not talking to you", phrases, {"id": "hey_home", "agent": "household"}, False, env=env) \
         == [("false", "hey_home")]
-    assert wt.misses_since(0, env) == {"hey_finn": 2}
+    assert wt.misses_since(0, env) == {"hey_juno": 2}
 
 
 # ── the speech-to-text container holds audio only while asked, once, briefly ────────────────

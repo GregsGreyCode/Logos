@@ -1,4 +1,4 @@
-// A conversation with something you have not seen says so (9 Dec: "if i'm up to date with mira in my main chat but if
+// A conversation with something you have not seen says so (9 Dec: "if i'm up to date with luna in my main chat but if
 // i've got unread messages in my daily question conversation, i would like it visible ... a little notification icon next
 // to the conversation title in the chats column"). A dot after the title, in the Chats column on a desktop and on the
 // phone's chips: for a reply from the agent in a conversation you are not in, and for Main when you are in another one.

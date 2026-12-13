@@ -154,7 +154,7 @@ fully scriptable (Tier 2) is the thing that unblocks everything else.
 - [ ] Decide: single compose or split (firecrawl + searxng separate)
 - [ ] Clone Firecrawl repo to `knowledge-repos/firecrawl` to pin the
       container versions we use
-- [ ] Confirm with Greg: which LLM route should `/extract` use by
+- [ ] Confirm with the owner: which LLM route should `/extract` use by
       default?
 - [ ] Write the compose file; test up/down locally
 - [ ] Wire the `SEARXNG_URL` env through services.py + policies.py

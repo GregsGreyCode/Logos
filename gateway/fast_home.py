@@ -298,7 +298,7 @@ def sounds_like_name(heard: Sequence[str], name: Sequence[str]) -> bool:
     return sound_key(said) == sound_key("".join(name))
 
 
-# ── the wake word in front of words to learn (7 Dec: "Hey Finn, turn on the kitchen" was learnt with the name) ─────
+# ── the wake word in front of words to learn (7 Dec: "Hey Juno, turn on the kitchen" was learnt with the name) ─────
 
 #: The speaker's own wake words, whatever the agents are called.
 WAKE_WORDS = ("alexa", "hey jarvis", "ok nabu", "okay nabu", "hey nabu", "hey mycroft")
@@ -306,8 +306,8 @@ _WAKE_GREETING = r"(?:hey|hay|hi|hiya|hello|ok|okay|oi)"
 
 
 def strip_wake(text: Any, names: Iterable[str] = ()) -> str:
-    """``text`` without a wake word or an agent's name at its very start ("Alexa, …", "Hey Finn, turn on the kitchen"
-    -> "turn on the kitchen"), nor a greeting and one word set off by a comma ("Hey Finn, …"). Unchanged otherwise."""
+    """``text`` without a wake word or an agent's name at its very start ("Alexa, …", "Hey Juno, turn on the kitchen"
+    -> "turn on the kitchen"), nor a greeting and one word set off by a comma ("Hey Juno, …"). Unchanged otherwise."""
     t = " ".join(str(text or "").split())
     cands = sorted({" ".join(str(n).split()) for n in (*names, *WAKE_WORDS) if str(n or "").strip()}, key=len, reverse=True)
     for n in cands:
@@ -1267,7 +1267,7 @@ class Library:
               allow_blocked: bool = False) -> Optional[str]:
         """Remember a phrase -> call: added to the command that does exactly that already, else a new command.
         A correction (``allow_blocked``) replaces whatever the phrase did. A wake word in front ("Alexa, …", "Hey
-        Finn, …") is never part of it (7 Dec)."""
+        Juno, …") is never part of it (7 Dec)."""
         text = strip_wake(text)
         key = skeleton(text)
         if not key or len(key.split()) > MAX_WORDS or reply_like(text) or (self.blocked(key) and not allow_blocked):

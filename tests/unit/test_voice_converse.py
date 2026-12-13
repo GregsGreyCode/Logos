@@ -370,15 +370,15 @@ def test_a_misheard_name_in_front_is_taken_off_too():
     """2 Dec: "turn on the kitchen" went to the model (off at the time) instead of being a quick command; the
     wake word, heard as "Hi Home" / "Hey Holm" / "A home.", was left in front of it."""
     from gateway.voice_converse import without_wake
-    home, finn = {"name": "household", "speaker_name": "Home"}, {"name": "alex", "speaker_name": "Finn"}
+    home, juno = {"name": "household", "speaker_name": "Home"}, {"name": "alex", "speaker_name": "Juno"}
     for said in ("Hey Home, turn on the kitchen.", "Hi Home, turn on the kitchen.", "Okay Home turn on the kitchen",
                  "Hey Holm, turn on the kitchen.", "A home. Turn on the kitchen.", "Hey hum, turn on the kitchen."):
         assert without_wake(said, "household", home).lower().rstrip(".") == "turn on the kitchen", said
-    assert without_wake("Hey fun, kitchen on", "alex", finn) == "kitchen on"
-    for said in ("Hey Mira, turn on the kitchen", "Hi Hannah, turn on the kitchen", "Hey, what's on today",
+    assert without_wake("Hey june, kitchen on", "alex", juno) == "kitchen on"
+    for said in ("Hey Luna, turn on the kitchen", "Hi Hannah, turn on the kitchen", "Hey, what's on today",
                  "Hello there, turn on the kitchen"):
         assert without_wake(said, "household", home) == said, said
-    assert without_wake("Hey Fred, kitchen on", "alex", finn) == "Hey Fred, kitchen on"
+    assert without_wake("Hey Fred, kitchen on", "alex", juno) == "Hey Fred, kitchen on"
 
 
 # ── a turn the agent could not take goes in its chat (3 Dec) ────────────────────────────

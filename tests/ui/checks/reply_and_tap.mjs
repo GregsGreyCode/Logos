@@ -31,7 +31,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   }
   await page.locator('.mx-reply-x').click(); await page.waitForTimeout(200);
   ok(await bar.isHidden(), `${tag}: ✕ drops the reply`);
-  // Enter sends with a real keyboard; on a phone it makes a new line and only Send sends (1 Dec, via Mira).
+  // Enter sends with a real keyboard; on a phone it makes a new line and only Send sends (1 Dec, via Luna).
   const box = page.locator('.composer textarea').first();
   const sendIt = () => (tag === 'phone' ? page.locator('form.composer .send-btn').first().tap() : box.press('Enter'));
   if (tag === 'phone') {

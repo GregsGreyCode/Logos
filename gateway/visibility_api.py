@@ -114,7 +114,7 @@ def gather(runtime: Any, me: Mapping[str, str], names: Mapping[str, str], admins
             if homes is None:
                 out["household"] = {"name": "", "others": sorted(who(u) for u in names if u != username), "walls": False}
             elif homes.get(username.lower()):
-                # Who is where is kept in lowercase (7 Dec: an account kept as "Greg" was told it was in no
+                # Who is where is kept in lowercase (7 Dec: an account kept as "Gary" was told it was in no
                 # household, behind the walls).
                 low = {str(u).lower(): d for u, d in names.items()}
                 hid = homes[username.lower()]

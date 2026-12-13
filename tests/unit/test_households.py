@@ -502,7 +502,7 @@ def test_add_ons_change_nothing_without_the_file_and_switch_parts_off_with_it(ap
     hfile.write_text(yaml.safe_dump({**yaml.safe_load(hfile.read_text()), "house": house, "speaker_name": "Home",
                                      "speaker_wake": ["Hey Home"]}))
     gfile = repo / "gary.yaml"
-    gfile.write_text(yaml.safe_dump({**yaml.safe_load(gfile.read_text()), "house": house, "speaker_name": "Finn",
+    gfile.write_text(yaml.safe_dump({**yaml.safe_load(gfile.read_text()), "house": house, "speaker_name": "Juno",
                                      "mail": {"enabled": True, "person": "gary", "calendar": True}}))
     before = {n: rt.load(n) for n in ("household", "gary")}
     assert before["household"]["house"]["enabled"] and before["gary"]["mail"]["enabled"]

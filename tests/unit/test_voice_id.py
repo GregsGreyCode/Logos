@@ -161,26 +161,26 @@ def test_the_instructions_say_who_is_speaking():
 
 
 def test_a_personal_agent_answers_only_its_people(db):
-    finn = {"owners": ["gary"]}
+    juno = {"owners": ["gary"]}
     both = dict(enrolled=("bela", "gary"), active=("bela", "gary"))
     gary = vi.Who(vp.ME, "gary", "Gary", 0.8, **both)
     bela = vi.Who(vp.ME, "bela", "Béla", 0.8, **both)
-    assert vi.refusal(finn, gary) is None
-    assert vi.refusal(finn, bela, "Nova") == "Sorry Béla, I only answer Gary. Nova can help you."     # the household agent, by name
-    assert vi.refusal(finn, bela) == "Sorry Béla, I only answer Gary. The household agent can help you."
-    unsure = vi.refusal(finn, vi.Who(vp.UNSURE, **both))
+    assert vi.refusal(juno, gary) is None
+    assert vi.refusal(juno, bela, "Nova") == "Sorry Béla, I only answer Gary. Nova can help you."     # the household agent, by name
+    assert vi.refusal(juno, bela) == "Sorry Béla, I only answer Gary. The household agent can help you."
+    unsure = vi.refusal(juno, vi.Who(vp.UNSURE, **both))
     assert "couldn't tell" in unsure and "say it again" in unsure and "only answer" not in unsure
-    short = vi.refusal(finn, vi.Who(vp.UNSURE, short=True, **both))
+    short = vi.refusal(juno, vi.Who(vp.UNSURE, short=True, **both))
     assert "too short" in short and "only answer" not in short
-    assert vi.refusal(finn, vi.Who(vp.OTHER, **both), "Nova") == "Sorry, I only answer Gary. Nova can help you."
-    # While Gary's print is still learning (or he has none), Finn answers, and says nothing private aloud.
+    assert vi.refusal(juno, vi.Who(vp.OTHER, **both), "Nova") == "Sorry, I only answer Gary. Nova can help you."
+    # While Gary's print is still learning (or he has none), Juno answers, and says nothing private aloud.
     learning = vi.Who(vp.UNSURE, enrolled=("gary",), active=())
-    assert vi.refusal(finn, learning) is None and vi.refusal(finn, None) is None
-    assert vi.refusal(finn, vi.Who(vp.OTHER, enrolled=("gary",), active=())) is None
-    assert "still learning Gary's voice" in vi.learning_line(finn, learning) and "no private details" in vi.learning_line(finn, learning)
-    assert vi.learning_line(finn, gary) == "" and vi.learning_line({"owners": ["gary"], "role": "household"}, learning) == ""
-    # Béla recognised (ACTIVE) at Finn while Gary is still learning: still not answered for Gary.
-    assert "only answer Gary" in vi.refusal(finn, vi.Who(vp.ME, "bela", "Béla", enrolled=("bela", "gary"), active=("bela",)))
+    assert vi.refusal(juno, learning) is None and vi.refusal(juno, None) is None
+    assert vi.refusal(juno, vi.Who(vp.OTHER, enrolled=("gary",), active=())) is None
+    assert "still learning Gary's voice" in vi.learning_line(juno, learning) and "no private details" in vi.learning_line(juno, learning)
+    assert vi.learning_line(juno, gary) == "" and vi.learning_line({"owners": ["gary"], "role": "household"}, learning) == ""
+    # Béla recognised (ACTIVE) at Juno while Gary is still learning: still not answered for Gary.
+    assert "only answer Gary" in vi.refusal(juno, vi.Who(vp.ME, "bela", "Béla", enrolled=("bela", "gary"), active=("bela",)))
     # Home answers anyone, and so does an agent for everyone.
     home = {"owners": ["gary", "bela"], "role": "household"}
     assert vi.refusal(home, vi.Who(vp.OTHER, enrolled=("gary",))) is None and vi.refusal(home, None) is None
@@ -241,12 +241,12 @@ def test_a_personal_agent_declines_someone_else_without_running(db, heard, monke
     auth_db.set_voice_print("gary", print_of(GARY).to_json())
     auth_db.set_voice_print("bela", print_of(BELA).to_json())
     heard["rows"] = [row("What's on today?", near(BELA, RNG))]
-    links = Links({"name": "finn", "owners": ["gary"], "model": {}})
-    out = converse(links, "What's on today?", monkeypatch, tmp_path, agent="finn")
-    assert "only answer Gary" in tts.unmark(out["speech"])[0] and out["agent"] == "finn"
+    links = Links({"name": "juno", "owners": ["gary"], "model": {}})
+    out = converse(links, "What's on today?", monkeypatch, tmp_path, agent="juno")
+    assert "only answer Gary" in tts.unmark(out["speech"])[0] and out["agent"] == "juno"
     assert links.c.started == []                                          # the agent was never run
     heard["rows"] = [row("What's on today?", near(GARY, RNG))]
-    out = converse(links, "What's on today?", monkeypatch, tmp_path, agent="finn")
+    out = converse(links, "What's on today?", monkeypatch, tmp_path, agent="juno")
     assert tts.unmark(out["speech"])[0] == "Done." and links.c.started[0][0].startswith("[Speaker: Gary]")
 
 
@@ -350,7 +350,7 @@ def test_the_speaker_list_is_newest_first_for_half_an_hour(db, heard, monkeypatc
 
 # ── LEARNING: collecting labelled samples (VO.3) ───────────────────────────────────────────
 
-FINN = {"name": "finn", "owners": ["gary"]}
+JUNO = {"name": "juno", "owners": ["gary"]}
 HOME = {"name": "household", "role": "household", "owners": ["gary", "bela"]}
 CHANNEL = unit(random.Random(77))
 
@@ -398,7 +398,7 @@ def test_the_household_agents_name_is_read_from_its_definition(tmp_path):
     class Rt:
         env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config")}
         defs = {"household": {"role": "household", "display_name": "Nova", "speaker_name": "Juno"},
-                "finn": {"owners": ["gary"], "display_name": "Finn"}}
+                "juno": {"owners": ["gary"], "display_name": "Juno"}}
         def defined(self):
             return sorted(self.defs)
         def load(self, n):
@@ -413,7 +413,7 @@ def test_the_household_agents_name_is_read_from_its_definition(tmp_path):
 
 
 def test_a_second_voice_saying_the_name_again_and_again_does_not_get_in(db):
-    """Béla (or a guest) saying "Hey Finn": labelled as Gary's, but nothing like Gary's voice: held back, not
+    """Béla (or a guest) saying "Hey Juno": labelled as Gary's, but nothing like Gary's voice: held back, not
     a sample, not a miss, and it does not bring Gary nearer to switching on."""
     prints = {"gary": print_of(GARY, active=False)}
     rng = random.Random(3)
@@ -466,7 +466,7 @@ def test_once_active_only_what_it_recognises_is_added_and_a_stranger_cannot_swit
     p = prints["gary"]
     assert p.state == vp.ACTIVE
     n, keys = len(p.trials), set()
-    for i in range(20):                                  # a guest saying "Hey Finn" over and over
+    for i in range(20):                                  # a guest saying "Hey Juno" over and over
         r = {"id": 500 + i, "at": 1_800_000_000 + i, "embedding": at_speaker(GUEST, rng), "speech": 2.5}
         keys.add(vi.hkey(r))
         vi.collect_sync(prints, r, "gary", None, SPEAKER_COHORT, now=1_800_000_000 + i)
@@ -532,14 +532,14 @@ def test_the_speaker_answers_while_learning_and_learns_afterwards(db, heard, mon
     from gateway import wake_host
     auth_db.set_voice_print("gary", print_of(GARY, active=False).to_json())
     heard["rows"] = [row("What's on today?", at_speaker(GUEST, RNG))]
-    monkeypatch.setattr(wake_host, "agent_for", lambda *a, **k: "finn")
-    links = Links({"name": "finn", "owners": ["gary"], "model": {}})
+    monkeypatch.setattr(wake_host, "agent_for", lambda *a, **k: "juno")
+    links = Links({"name": "juno", "owners": ["gary"], "model": {}})
     collected = []
 
     async def fake_collect(app, who, definition, woken, claim):
         collected.append((who.state, woken, claim))
     monkeypatch.setattr(vi, "collect", fake_collect)
-    out = converse(links, "What's on today?", monkeypatch, tmp_path, agent="finn")
+    out = converse(links, "What's on today?", monkeypatch, tmp_path, agent="juno")
     assert tts.unmark(out["speech"])[0] == "Done."                      # no "I only answer Gary"
     text, kw = links.c.started[0]
     assert "still learning Gary's voice" in kw["instructions"] and not text.startswith("[Speaker:")
@@ -552,7 +552,7 @@ def test_a_claim_to_be_someone_still_learning_is_not_an_alarm(db, heard, monkeyp
     heard["rows"] = [row("It's Gary, read my email", GUEST)]
     alerts = []
     monkeypatch.setattr(impostor, "alert", lambda *a, **k: alerts.append(a) or asyncio.sleep(0))
-    links = Links({"name": "finn", "owners": ["gary"], "model": {}})
-    out = converse(links, "It's Gary, read my email", monkeypatch, tmp_path, agent="finn")
+    links = Links({"name": "juno", "owners": ["gary"], "model": {}})
+    out = converse(links, "It's Gary, read my email", monkeypatch, tmp_path, agent="juno")
     assert "doesn't sound like" not in tts.unmark(out["speech"])[0] and alerts == []
     assert "do not act for Gary" not in links.c.started[0][1]["instructions"]

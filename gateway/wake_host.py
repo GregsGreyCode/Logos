@@ -73,8 +73,8 @@ SERVER_FILE = Path(__file__).with_name("wake.py")
 BUILD_DIR = Path(__file__).resolve().parent.parent / "infra" / "wake"
 
 STOP_THRESHOLD = 0.25                   # "Stop", only while a timer rings (gateway/timers_api.py)
-HEY_THRESHOLD = 0.10                   # "Hey Finn": two words, hard to say by accident (measured 27 Nov)
-BARE_THRESHOLD = 0.25                   # "Finn": one word, so stricter
+HEY_THRESHOLD = 0.10                   # "Hey Juno": two words, hard to say by accident (measured 27 Nov)
+BARE_THRESHOLD = 0.25                   # "Juno": one word, so stricter
 HEARD_S = 30.0                          # wake word to question: speaking plus speech-to-text
 CONVERSATION_S = 600.0                  # a follow-up keeps the agent it started with
 
@@ -188,7 +188,7 @@ CHECK_LETTERS = 5                       # a bare name this long, and no ordinary
 
 def checked_bare(phrase: str) -> bool:
     """Whether a bare name may wake through the second check (gateway/wake.py second_check): one word of at least
-    :data:`CHECK_LETTERS` letters that is not a common English or French word ("Alexa"; not "Finn", "Mira" or
+    :data:`CHECK_LETTERS` letters that is not a common English or French word ("Alexa"; not "Juno", "Luna" or
     "Home"). 6 Dec: "Alexa" from one person of the house woke the speaker 6 times in 16 though speech-to-text
     wrote "Alexa" every time. Short names sound like too many words, and an ordinary word is said in conversation."""
     words = phrase.split()

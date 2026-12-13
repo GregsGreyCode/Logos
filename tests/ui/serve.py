@@ -163,7 +163,7 @@ except ImportError:                 # this server runs on the standard library: 
     import types as _types
     sys.modules['aiohttp'] = _types.ModuleType('aiohttp')
 _PERM_AGENTS = {
-  'gary': {'display_name': "Gary's agent", 'owners': ['gary'], 'noticeboard': True, 'speaker_name': 'Finn', 'speaker_voice': 'en_GB-alan-medium',
+  'gary': {'display_name': "Gary's agent", 'owners': ['gary'], 'noticeboard': True, 'speaker_name': 'Juno', 'speaker_voice': 'en_GB-alan-medium',
            'calendar': {'enabled': True, 'person': 'gary'}, 'mail': {'enabled': True, 'person': 'gary', 'calendar': True},
            'house': {'enabled': True, 'domains': ['light', 'scene', 'todo', 'switch', 'vacuum']}, 'web': {'enabled': True},
            'advisor': {'enabled': True, 'person': 'gary'}, 'model': {'provider': 'lmstudio', 'default': 'qwen/qwen3.6-35b-a3b', 'gateway': True}},

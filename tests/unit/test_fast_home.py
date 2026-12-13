@@ -468,7 +468,7 @@ def test_a_reply_or_a_phrase_leaning_on_the_conversation_is_never_learnt_or_repl
     lib.save()
     assert lib.lookup("Yes") is None and not f.attempt("household", "Yes", "c").handled
     assert fh.learnable("brighter in the lounge", ["Lounge"]) and not fh.learnable("brighter please", ["Lounge"])
-    # A learnt phrase is the agent's own: Home's words do nothing in Finn's chat (1 Dec).
+    # A learnt phrase is the agent's own: Home's words do nothing in Juno's chat (1 Dec).
     assert f.attempt("household", "make it dark in the lounge", "c").handled
     assert not f.attempt("gary", "make it dark in the lounge", "d").handled
 

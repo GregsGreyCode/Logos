@@ -1065,7 +1065,7 @@ class FastHome:
         ``set_lights`` (lights only), an ``activate_scene`` or (3 Dec) one ``add_items``/``remove_items`` on a household
         list, its ``tool`` named in it (a call without one is a ``set_lights``, as older plugins send)."""
         definition = definition if definition is not None else self.definition(agent)
-        # 7 Dec: never with the wake word in front ("Hey Finn, turn on the kitchen" was learnt so).
+        # 7 Dec: never with the wake word in front ("Hey Juno, turn on the kitchen" was learnt so).
         phrase = fh.strip_wake(" ".join(str(phrase or "").split()), wake_names(agent, definition))
         if not phrase or len(phrase) > 120 or not uses_fast_home(definition) or not isinstance(call, Mapping):
             return None

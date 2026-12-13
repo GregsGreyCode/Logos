@@ -1,5 +1,5 @@
-// A message you send stays in the chat (1 Dec: a message to Mira went from the screen as it was sent and came back
-// only after a refresh; the server had it and Mira answered). Here the library loses it from the room's timeline after
+// A message you send stays in the chat (1 Dec: a message to Luna went from the screen as it was sent and came back
+// only after a refresh; the server had it and Luna answered). Here the library loses it from the room's timeline after
 // the send: the chat still shows it, once, in its place, and tells the server (resynced=own-lost-…).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

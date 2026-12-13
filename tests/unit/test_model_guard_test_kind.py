@@ -287,6 +287,6 @@ def test_the_tool_a_test_reply_calls_is_named_and_checked_against_those_offered(
 
 
 def test_the_guard_is_told_the_test_agents_names():
-    agents = {"alex": {"name": "alex", "display_name": "Finn"}, "bench": {"name": "bench", "display_name": BENCH, "role": "test"},
+    agents = {"alex": {"name": "alex", "display_name": "Juno"}, "bench": {"name": "bench", "display_name": BENCH, "role": "test"},
               "probe": {"name": "probe", "role": "test"}}
     assert model_gateway.test_names(agents) == [BENCH, "probe"]

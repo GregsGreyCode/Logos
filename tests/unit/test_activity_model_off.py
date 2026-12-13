@@ -11,10 +11,10 @@ class _Req:
 
 
 def _run(monkeypatch, up, held=None):
-    monkeypatch.setattr(d, "_user", lambda r: {"username": "greg"})
+    monkeypatch.setattr(d, "_user", lambda r: {"username": "gary"})
 
     async def visible(r, u):
-        return {"greg": {"definition": {}}}
+        return {"gary": {"definition": {}}}
 
     async def server_up(r, definition):
         return up

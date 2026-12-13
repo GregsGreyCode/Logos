@@ -56,11 +56,11 @@ def test_only_the_part_before_details_is_read_out():
 
 
 def test_the_wake_name_is_taken_off_the_words():
-    finn = {"speaker_name": "Finn"}
-    assert vc.without_wake("Hey Finn, what's on today?", "gary", finn) == "what's on today?"
-    assert vc.without_wake("hey finn what's on", "gary", finn) == "what's on"
-    assert vc.without_wake("Finn. Add milk", "gary", finn) == "Add milk"
-    assert vc.without_wake("Finnish lessons tomorrow?", "gary", finn) == "Finnish lessons tomorrow?"
-    assert vc.without_wake("Hey Finn", "gary", finn) == "Hey Finn"          # nothing else said: keep it
+    juno = {"speaker_name": "Juno"}
+    assert vc.without_wake("Hey Juno, what's on today?", "gary", juno) == "what's on today?"
+    assert vc.without_wake("hey juno what's on", "gary", juno) == "what's on"
+    assert vc.without_wake("Juno. Add milk", "gary", juno) == "Add milk"
+    assert vc.without_wake("Junior lessons tomorrow?", "gary", juno) == "Junior lessons tomorrow?"
+    assert vc.without_wake("Hey Juno", "gary", juno) == "Hey Juno"          # nothing else said: keep it
     assert vc.without_wake("Hey Home, lights off", "household", {"speaker_name": "Home", "speaker_wake": ["Hey Home"]}) == "lights off"
     assert vc.without_wake("What's on?", "household", {}) == "What's on?"

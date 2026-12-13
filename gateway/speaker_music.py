@@ -7,13 +7,13 @@ up", "what's playing" are for that music too. Spotify itself is gateway/spotify.
 
 **Whose Spotify.** Each person connects their own account. Which one plays:
 
-1. the one named: "… on Béré's Spotify", "… sur le Spotify de Greg" (someone of this household, connected);
+1. the one named: "… on Béla's Spotify", "… sur le Spotify de Gary" (someone of this household, connected);
 2. else the speaker's, told from their voice (gateway/voice_id.py), when theirs is connected;
 3. else, the voice not recognised: the only account connected here, or, with several, the question "Whose
-   Spotify: Greg's or Béré's?", and the answer is listened for.
+   Spotify: Gary's or Béla's?", and the answer is listened for.
 
 A recognised person whose own account is not connected is told so; nobody else's is used unasked. With more than
-one account connected here the answer always says whose it is: "Playing Kind of Blue by Miles Davis, on Greg's
+one account connected here the answer always says whose it is: "Playing Kind of Blue by Miles Davis, on Gary's
 Spotify."
 
 Pause, next, previous, stop and the music's volume need no name: they go to whichever connected account is
@@ -183,7 +183,7 @@ def match(text: Any) -> Optional[Ask]:
 @dataclass
 class Person:
     username: str
-    name: str                # as shown and said: "Greg"
+    name: str                # as shown and said: "Gary"
 
 
 def _close(heard: str, name: str) -> float:
@@ -261,7 +261,7 @@ def _say(key: str, lang: str, **kw: str) -> str:
 
 
 def said_playing(found: Mapping[str, Any], whose: Optional[Person], lang: str) -> str:
-    """"Playing Kind of Blue by Miles Davis, on Greg's Spotify." ``whose``: None when only one account is here."""
+    """"Playing Kind of Blue by Miles Davis, on Gary's Spotify." ``whose``: None when only one account is here."""
     title, by, kind = str(found.get("title") or ""), str(found.get("by") or ""), found.get("kind")
     fr = lang == "fr"
     if kind == "liked":
