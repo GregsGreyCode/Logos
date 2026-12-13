@@ -14,7 +14,8 @@ ok(days.length >= 2 && new Set(days.map((d) => d.x)).size === 1, `1920×1080: th
 ok(days.every((d, i) => i === 0 || d.y > days[i - 1].y), 'each day sits under the one before');
 const need = await p1.locator('.notifications section[aria-label="Needs you"]').boundingBox();
 ok(Math.abs(need.width - days[0].w) < 4, `Needs you and the days share one width (${Math.round(need.width)} and ${days[0].w}px)`);
-ok(days[0].w <= 1000 && days[0].w >= 700, `a comfortable width, not the whole screen (${days[0].w}px)`);
+// 13 Dec: with the Agent conversations column gone, the list takes the page's width (wide-space review, wide_space.mjs).
+ok(days[0].w >= 1500, `the list uses the page's width (${days[0].w}px)`);
 await p1.close();
 
 // the sign's Set up… and ✕: within its width, on its top edge like every widget's (3 Dec), on screen
