@@ -828,7 +828,7 @@ def notification(store: Store) -> Optional[Dict[str, Any]]:
         return None
     return {"id": f"model_switch:{p['id']}", "kind": "model_switch", "type": "needs", "ts": float(p.get("made_at") or 0),
             "title": p.get("title") or "Switch the agents' model?", "text": str(p.get("summary") or "")[:240],
-            "link": "#/models"}
+            "link": "#/models/manage?at=ground"}
 
 
 NOTICE_DAYS = 7
@@ -847,7 +847,7 @@ def night_notice(store: Store, now: Optional[float] = None) -> Optional[Dict[str
     if not failed or (time.time() if now is None else now) - ts > NOTICE_DAYS * 86400:
         return None
     return {"id": f"model_test:{rec.get('night')}:{rec.get('id')}", "kind": "model_test", "type": "update", "ts": ts,
-            "title": "The model test compared nothing", "text": outcome_words(rec)[:240], "link": "#/models"}
+            "title": "The model test compared nothing", "text": outcome_words(rec)[:240], "link": "#/models/manage?at=ground"}
 
 
 def decide(store: Store, action: str, by: str, now: float) -> Dict[str, Any]:

@@ -138,7 +138,7 @@ def notifications_for(username: str, now: Optional[float] = None, env: Optional[
         out.append({"id": a["id"], "kind": "speaker_claim", "type": "problem", "ts": a["ts"], "agent": a.get("agent"),
                     "title": "Someone at the house speaker said they were you",
                     "text": f"Their voice was not yours, so {a.get('who') or 'the agent'} treated them as a guest.",
-                    "link": "#/settings"})
+                    "link": "#/settings/voice"})
     return out
 
 
@@ -153,7 +153,7 @@ async def alert(app: Any, username: str, agent: str, shown_agent: str) -> None:
         from gateway import push
         message = {"title": "Someone at the house speaker said they were you",
                    "body": f"Their voice was not yours, so {shown_agent} treated them as a guest.",
-                   "link": "#/notifications", "room": "speaker-claim"}
+                   "link": "#/noticeboard", "room": "speaker-claim"}
         await push.send_to(app, username, "speaker", message)        # never Off; Quiet is the person's choice
     except Exception as e:  # an alert must never break the speaker
         logger.warning("speaker claim: phone alert failed: %s", type(e).__name__)

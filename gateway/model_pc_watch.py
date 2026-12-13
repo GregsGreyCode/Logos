@@ -100,7 +100,7 @@ async def check_once(app: Any, now: Optional[float] = None) -> int:
         for username in await asyncio.to_thread(admin_usernames):
             try:
                 sent += await push.send_to(app, username, GROUP, {
-                    "title": "Model PC", "body": text, "link": "#/models", "tag": "logos-model-pc"})
+                    "title": "Model PC", "body": text, "link": "#/models/manage?at=pc", "tag": "logos-model-pc"})
             except Exception as e:
                 logger.info("model PC watch: an alert was not sent (%s)", type(e).__name__)
     if now_told != told:

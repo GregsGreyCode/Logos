@@ -355,7 +355,7 @@ def test_only_a_winning_night_proposes_and_admins_are_told(store):
     assert p["title"] == f"Switch the agents to {CAND}?" and p["state"] == "open"
     assert store.history()[-1]["proposal"] == p["id"] and store.history()[-1]["build_changed"] is True
     n = tg.notification(store)
-    assert n["type"] == "needs" and n["kind"] == "model_switch" and n["link"] == "#/models"
+    assert n["type"] == "needs" and n["kind"] == "model_switch" and n["link"] == "#/models/manage?at=ground"
 
 
 def test_approving_makes_the_candidate_current_and_declining_keeps_testing(store):

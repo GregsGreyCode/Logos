@@ -463,3 +463,9 @@ button.pc-chip { cursor: pointer; }
 .pc-chip { gap: 4px; }
 .ml-alert .btn { background: transparent; }
 .models-page .tg-day { color: var(--text-2); }
+
+/* A notification pointed at this panel (#/models/manage?at=<panel>): flashed once, as the Panel's columns are (panel.css). */
+.md-panel { scroll-margin-top: 72px; }
+.md-panel.at-flash { animation: at-flash 2.2s ease; }
+@keyframes at-flash { 0%, 65% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .md-panel.at-flash { animation: none; box-shadow: 0 0 0 3px var(--accent); } }

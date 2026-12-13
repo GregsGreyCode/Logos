@@ -194,6 +194,30 @@ export async function modelsView(root, rest = []) {
       if (shown) shown.replaceWith(manage); else page.append(manage);
       shown = manage;
     });
+    pointAt();
+  }
+
+  // A notification that points at one panel (#/models/manage?at=ground): once, after the first draw, that panel is brought
+  // into view and flashed (its row opened for now if it was folded, nothing kept). An id the page does not have does nothing.
+  let pointed = false;
+  function pointAt() {
+    if (pointed) return;
+    pointed = true;
+    const at = new URLSearchParams(location.hash.split('?')[1] || '').get('at');
+    const el = at && shown ? [...shown.querySelectorAll('[data-panel]')].find((e) => e.dataset.panel === at) : null;
+    if (!el) return;
+    const grid = el.closest('.md-grid');
+    if (grid && grid.hidden) {
+      grid.hidden = false;
+      const btn = grid.previousElementSibling && grid.previousElementSibling.querySelector('.md-fold');
+      if (btn) { btn.setAttribute('aria-expanded', 'true'); const chev = btn.querySelector('.md-chev'); if (chev) chev.textContent = '⌄'; }
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!alive) return;
+      el.scrollIntoView({ block: 'start', behavior: 'auto' });
+      el.classList.remove('at-flash'); void el.offsetWidth; el.classList.add('at-flash');
+      setTimeout(() => el.classList.remove('at-flash'), 2200);
+    }));
   }
 
   drawDown(d);

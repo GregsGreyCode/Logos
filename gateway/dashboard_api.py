@@ -3148,7 +3148,7 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
         if states and not (st and st.running) and a["definition"].get("role") != "test":   # as the agent list says
             items.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
                           "title": f"{a['definition'].get('display_name') or name} is not running",
-                          "text": "It cannot answer or run its jobs. The Household Admin can start it again.", "link": f"#/agents/{name}"})
+                          "text": "It cannot answer or run its jobs. The Household Admin can start it again.", "link": f"#/agents/{name}/settings"})
     events = ai_events(request.app)
     for e in events:
         if e["ts"] >= since:
