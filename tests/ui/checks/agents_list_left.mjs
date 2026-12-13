@@ -15,20 +15,22 @@ for (const [w, hgt] of [[1440, 900], [1920, 1080]]) {
   const page = await (await browser.newContext({ viewport: { width: w, height: hgt } })).newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2500);
-  const list = await box(page, '.void-groups'), field = await box(page, '.void-field'), nav = await box(page, '.nav');
+  // From 1100 px the column is the app shell's (rail.js, 13 Dec): one element on every Agents screen, so going into a chat it
+  // does not move, nor is it drawn again.
+  const list = await box(page, '#rooms-rail'), field = await box(page, '.void-field'), nav = await box(page, '.nav');
   ok(near(list.x, nav.x + nav.width) && list.y < 2 && near(list.height, hgt), `${w}: the chats list is a full-height column at the left, by the menu (${Math.round(list.x)}, ${Math.round(list.width)} wide)`);
   ok(field.x >= list.x + list.width, `${w}: the agents float to its right`);
   await page.screenshot({ path: `${out}/wide/agents-list-left-${w}.png` });
-  // Into Gary's agent's chat from the list: its own chats list is pinned in the same place.
-  await page.locator('.void-groups a.void-group', { hasText: "Gary's agent" }).click(); await page.waitForTimeout(2500);
+  await page.evaluate(() => { document.getElementById('rooms-rail').dataset.t = 'x'; });
+  // Into Gary's agent's chat from the list: the same column, in the same place.
+  await page.locator('#rooms-rail a.void-group', { hasText: "Gary's agent" }).click(); await page.waitForTimeout(2500);
   ok(/#\/chat\/gary/.test(page.url()), `${w}: a row opens its chat (${page.url().split('#')[1]})`);
-  const side = await box(page, '#chat-side');
-  ok(side && near(side.x, list.x) && near(side.width, list.width), `${w}: the chat's list has the same left edge and width (${side && Math.round(side.x)}/${Math.round(list.x)}, ${side && Math.round(side.width)}/${Math.round(list.width)}): it does not move`);
-  const bg = await page.evaluate(() => getComputedStyle(document.querySelector('#chat-side')).backgroundColor);
+  const side = await box(page, '#rooms-rail');
+  ok(side && near(side.x, list.x) && near(side.width, list.width) && await page.evaluate(() => document.getElementById('rooms-rail').dataset.t === 'x'),
+    `${w}: it is the same column, same left edge and width (${side && Math.round(side.x)}/${Math.round(list.x)}, ${side && Math.round(side.width)}/${Math.round(list.width)}): it does not move`);
   await page.goBack(); await page.waitForTimeout(2000);
-  const back = await box(page, '.void-groups');
+  const back = await box(page, '#rooms-rail');
   ok(near(back.x, list.x) && near(back.width, list.width), `${w}: back on Agents, the list is where it was`);
-  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.void-groups')).backgroundColor) === bg, `${w}: and looks the same as the chat's (${bg})`);
   ok(errs.length === 0, `${w}: no page errors ${errs.join('|')}`);
   await page.context().close();
 }
@@ -37,7 +39,7 @@ for (const [w, hgt] of [[1440, 900], [1920, 1080]]) {
 for (const [w, left] of [[1280, true], [1024, false], [700, false]]) {
   const page = await browser.newPage({ viewport: { width: w, height: 800 } });
   await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2200);
-  const list = await box(page, '.void-groups'), field = await box(page, '.void-field');
+  const list = await box(page, left ? '#rooms-rail' : '.void-groups'), field = await box(page, '.void-field');
   if (left) ok(field.x >= list.x + list.width && list.width >= 300 && list.width <= 0.4 * w, `${w}: the chats list on the left, 300 px or as wide as its names (${list.width})`);
   else ok(list.y >= field.y + field.height - 4, `${w}: the agents, then the chats under them`);
   await page.close();

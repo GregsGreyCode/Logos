@@ -849,6 +849,8 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .side-hide .icon, .side-reopen .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2;
   stroke-linecap: round; stroke-linejoin: round; }
 .side-reopen { display: none; }
+.chat-head .side-reopen.members-btn { min-height: 44px; padding: 0 14px; gap: 6px; }
+.side-reopen .members-word { font-size: var(--t-sm); font-weight: 600; }
 @media (min-width: 600px) {
   .side.tucked { display: none; }
   .side-reopen { display: inline-flex; width: auto; height: auto; margin-left: auto; }
@@ -2611,7 +2613,7 @@ html.dialog-open { overflow: hidden; }
 
 }
 /* Agents with the full side menu (28 Nov: "chats list on the left"): the chats list is a column on the left, at the
-   same edge and width as the one pinned in a chat from 1400 px (.side.pin-wide), so going into a chat it does not move;
+   the same column (rail.js) in every chat;
    the agents float to its right, under the title. Narrower (the slim menu, 600-1099 px) they stay stacked: agents, then chats. */
 @media (min-width: 1100px) {
   .chat.void { display: grid; grid-template-columns: var(--chats-w) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 0; }
@@ -2621,7 +2623,44 @@ html.dialog-open { overflow: hidden; }
     height: 100vh; height: 100dvh; max-height: none; overflow-y: auto; box-sizing: border-box; margin: 0; padding: 20px;
     background: var(--raised); border-right: 1px solid var(--line); }
   .chat.void > .void-ask, .chat.void > .void-how { left: var(--chats-w); }
+  /* The chats column in the app shell (13 Dec, rail.js): the same list on every Agents screen, outside the view that is drawn
+     again, so it stays put and keeps its place. The Agents page then has only the floating agents (rail-fed). */
+  html.rail-on:not(.rail-hidden):not(.panel-tuck) .rooms-rail:not([hidden]) { display: flex; flex-direction: column; flex: 0 0 var(--chats-w); width: var(--chats-w); min-width: 0;
+    position: sticky; top: 0; align-self: flex-start; height: 100vh; height: 100dvh; overflow-y: auto; box-sizing: border-box; padding: 20px;
+    background: var(--raised); border-right: 1px solid var(--line); }
+  html.rail-hidden .rooms-rail, html.panel-tuck .rooms-rail { display: none !important; }
+  .rooms-rail > .void-groups { position: static; display: flex; flex-direction: column; gap: 6px; max-height: none; overflow: visible; width: 100%;
+    max-width: none; margin: 0; padding: 0; box-sizing: border-box; }
+  .rooms-rail > .void-groups > .col-head { box-sizing: border-box; height: var(--col-head-h, 68px); flex: none; margin: -20px -20px 8px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); }
+  .chat.void.rail-fed { grid-template-columns: minmax(0, 1fr); }
+  .chat.void.rail-fed > .void-band, .chat.void.rail-fed > .void-field { grid-column: 1; }
+  .chat.void.rail-fed > .void-ask, .chat.void.rail-fed > .void-how { left: 0; }
+  /* The open chat's row is lit: a tinted ground and a bar at its edge (not colour alone). */
+  .rooms-rail .void-group { position: relative; }
+  .rooms-rail .void-group[aria-current="page"]::before { content: ""; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--accent); }
+  /* An agent's conversations under its row. */
+  .rail-nest { display: flex; flex-direction: column; margin: -2px 0 2px 46px; padding-left: 10px; border-left: 1px solid var(--line); }
+  .rail-nest .conv-link { min-height: 44px; box-sizing: border-box; padding-left: 10px; align-items: center; }
+  .rail-nest .mx-new { display: inline-flex; align-items: center; min-height: 44px; padding-left: 10px; font-size: var(--t-sm); text-decoration: none; }
+  .rail-nest .mx-new:hover { text-decoration: none; color: var(--ink); }
+  .rail-nest .conv-link[aria-current="true"], .rail-nest .conv-link.current { color: var(--accent-text); box-shadow: inset 2px 0 0 var(--accent); }
+  /* Where the column is, the chat's own chats panel is not (its conversations are under the agent's row). */
+  html.rail-shown .side.chats-side { display: none; }
+  /* No ‹ and no ▾ while the column is on screen (13 Dec): the name is a heading (a click or Ctrl+K still opens the switcher), the
+     column is the way to another chat, and "Main conversation" in a thread's crumb is the lit row under the agent. They come
+     back by themselves where the column is not (narrower, hidden, tucked for a panel). The chat beside keeps its ▾. */
+  html.rail-shown .chat-pane:not(.beside) .one-bar .agent-back, html.rail-shown .chat-pane:not(.beside) .switch-caret,
+  html.rail-shown .chat-pane:not(.beside) .switch-all, html.rail-shown .chat-pane:not(.beside) .mx-crumb-rest { display: none; }
+  html.rail-shown .chat-pane:not(.beside) .one-bar .agent-bar-switch { cursor: default; padding-right: 8px; }
+  html.rail-shown .chat-pane:not(.beside) .one-bar .agent-bar-switch:hover { background: transparent; border-color: transparent; }
+  html.rail-shown .chat-pane:not(.beside) .one-bar.open .agent-bar-switch { background: transparent; border-color: transparent; }
+  /* Rows flatter than the phone's cards (the lit one is the one open). */
+  .rooms-rail .void-group:not(.invite) { border-color: transparent; background: transparent; }
+  .rooms-rail .void-group:not(.invite):hover { background: var(--chip); }
+  .rooms-rail .void-group[aria-current="page"] { background: var(--accent-soft); border-color: transparent; }
 }
+@media (max-width: 1099px) { .rooms-rail { display: none !important; } }
 @media (min-width: 1600px) {
   .chat .log, .chat .composer { padding-left: max(24px, calc((100% - 920px) / 2)); padding-right: max(24px, calc((100% - 920px) / 2)); }
   .chat .mx-thinking { padding-left: calc(max(24px, calc((100% - 920px) / 2)) + 30px); }
@@ -3856,7 +3895,7 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .chat-head.with-bar { flex-wrap: nowrap; padding: 0; gap: 0; min-height: 0; border-bottom: 0; background: transparent; }
 @media (min-width: 600px) {
   .agent-bar.one-bar { min-height: 68px; padding: 0 24px 0 16px; background: var(--surface); border-bottom: 1px solid var(--line); z-index: 35; }
-  .one-bar .agent-back { width: 36px; min-height: 40px; font-size: 30px; }
+  .one-bar .agent-back { width: 44px; min-height: 44px; font-size: 30px; }
   .one-bar .agent-back:hover { background: var(--chip, var(--raised)); }
   .one-bar .agent-bar-switch { padding: 4px 12px 4px 8px; }
   .one-bar .agent-bar-switch > .mark-name, .one-bar .group-title .mark-name { font-size: 20px; line-height: 24px; }
@@ -4036,8 +4075,6 @@ a.skill-row:hover strong { text-decoration: underline; }
 }
 @media (min-width: 1400px) {
   .chat { --col: 1000px; }
-  /* The chats list stays open as a column on the left (chat.js pinWide); ≡ hides it, remembered on this device. */
-  .side.pin-wide { order: -1; flex: 0 0 var(--chats-w); box-sizing: border-box; height: 100vh; overflow-y: auto; border-left: 0; border-right: 1px solid var(--line); }
 }
 /* Two chats side by side from 1800 px (chat.js twoPanes): each pane is a whole chat; narrower, the second one hides. */
 .chat-pane { display: contents; }
@@ -4287,13 +4324,13 @@ a.skill-row:hover strong { text-decoration: underline; }
   text-decoration: none; padding: 0; margin: 0; }
 .col-head .mx-new:hover, .col-head .void-new:hover { text-decoration: none; color: var(--ink); }
 @media (min-width: 600px) {
-  .side.pin-wide > .col-head, .chat.void > .void-groups > .col-head { box-sizing: border-box; height: var(--col-head-h, 68px); flex: none;
+  .side.chats-side > .col-head, .chat.void > .void-groups > .col-head { box-sizing: border-box; height: var(--col-head-h, 68px); flex: none;
     margin: -20px -20px 8px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
     border-bottom: 1px solid var(--line); }
 }
 /* Between the phone and the wide desktop the column opens on the right, under the page's own corner (the ⋯ and your
    initial): "+ New chat" sat beneath them (9 Dec, about 1000 px wide). The column starts below the page's head. */
-@media (min-width: 600px) and (max-width: 1099px) { .side.pin-wide:not(.tucked) { top: var(--col-head-h, 68px); border-top: 1px solid var(--line); } }
+@media (min-width: 600px) and (max-width: 1099px) { .side.chats-side:not(.tucked) { top: var(--col-head-h, 68px); border-top: 1px solid var(--line); } }
 
 /* ── The phone laid out like a photo-sharing app (29 Nov) ───────────────────────────────────
    The tab bar is icons only (each keeps its name as aria-label and title); the one you are on is
@@ -4575,10 +4612,7 @@ html.in-setup .col-grip { display: none !important; }
 body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 @media (min-width: 1100px) {
   .col-grip.for-nav { display: block; left: var(--nav-w); }
-  body:has(.chat.void > .void-groups) .col-grip.for-chats { display: block; left: calc(var(--nav-w) + var(--chats-w)); }
-}
-@media (min-width: 1400px) {
-  body:has(.chat-pane:not(.beside) > .side.pin-wide:not(.tucked)) .col-grip.for-chats { display: block; left: calc(var(--nav-w) + var(--chats-w)); }
+  html.rail-shown .col-grip.for-chats, body:has(.chat.void > .void-groups) .col-grip.for-chats { display: block; left: calc(var(--nav-w) + var(--chats-w)); }
 }
 
 /* Settings › Speaker › Guide (10 Dec): the steps to a house speaker, numbered. */

@@ -10,7 +10,12 @@ await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await pa
 const href = await page.locator('.void-field .agent-mark[data-href]').first().getAttribute('data-href');
 await page.evaluate((h) => { location.hash = h; }, href); await page.waitForTimeout(2500);
 const back = page.locator('.chat-head .agent-back');
-ok(await back.isVisible(), 'desktop: a back button in the chat header');
+// 13 Dec: with the chats column on screen (from 1100 px) the column is the way to another chat: no ‹ (and no ▾); they are back where it is not.
+ok(!(await back.isVisible()) && !(await page.locator('.chat-head .switch-caret').isVisible()), 'desktop: the chats column is there, so no ‹ and no ▾ in the chat header');
+await page.setViewportSize({ width: 1024, height: 800 }); await page.waitForTimeout(800);
+const bb = await back.boundingBox();
+ok(await back.isVisible() && bb.width >= 43.5 && bb.height >= 43.5, 'slim menu: a back button in the chat header, a 44 px target');
+await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(800);
 await page.locator('.chat-head .agent-menu > summary').click();
 const items = await page.locator('.chat-head .agent-menu-list > .agent-tab').evaluateAll((els) => els.map((e) => e.firstChild.textContent));
 // 5 Dec: then Mute this chat, last (its first child is the bell, so it reads as '' here).

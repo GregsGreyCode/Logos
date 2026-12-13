@@ -7,7 +7,7 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   const page = await browser.newPage({ viewport: { width: w, height: hgt } });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await page.waitForTimeout(2500);
   const marks = await page.$$eval('.void-field .agent-mark', (els) => els.map((e) => { const r = e.getBoundingClientRect(); const l = e.querySelector('.mark-label'); return { bottom: r.bottom, top: r.top, label: l ? getComputedStyle(l).opacity : '-' }; }));
-  const conv = await page.locator('.void-groups').boundingBox();
+  const conv = await page.locator(w >= 1100 ? '#rooms-rail' : '.void-groups').boundingBox();   // from 1100 px the column is the app shell's (rail.js, 13 Dec)
   if (w >= 1100) {
     // With the full side menu the chats are a column on the left (28 Nov; agents_list_left.mjs), the agents beside it.
     const left = await page.$$eval('.void-field .agent-mark', (els) => Math.min(...els.map((e) => e.getBoundingClientRect().left)));
@@ -26,7 +26,7 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await page.waitForTimeout(2500);
   const onAgents = Object.fromEntries(await page.$$eval('.void-field .agent-mark', (els) => els.map((e) => [e.dataset.agent, e.querySelector('.mark-label > span').textContent])));
-  const band = await page.locator('.void-band > h1').boundingBox(), list = await page.locator('.void-groups').boundingBox();
+  const band = await page.locator('.void-band > h1').boundingBox(), list = await page.locator('#rooms-rail').boundingBox();
   ok(band && band.x - (list.x + list.width) <= 44, `the Agents title sits on the left of its column like every screen's (${band && Math.round(band.x - list.x - list.width)}px in)`);
   // (7 Dec: Routines no longer lists the agents with their states: one page for all, filtered by name; nothing to compare.)
   ok(Object.keys(onAgents).length >= 2, `the Agents screen names its agents (${Object.keys(onAgents)})`);

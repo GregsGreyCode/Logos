@@ -24,11 +24,11 @@ const item = page.locator('.chat-head .agent-tab-chats');
 ok(await item.isVisible() && (await item.getAttribute('aria-label')) === 'Chat: hide your chats' && (await item.getAttribute('aria-expanded')) === 'true', 'Chat in the pill says it hides the open list');
 await page.screenshot({ path: process.argv[2] + '/desk/chat-pill-open.png', clip: { x: 700, y: 0, width: 740, height: 360 } });
 await pill.click(); await page.waitForTimeout(200);
-// From 1400 px the panel stays open on the left (28 Nov): Chat hides it and brings it back.
-ok(await page.locator('#chat-side').isVisible(), 'at 1440 the panel is open');
+// From 1100 px the chats column stays open on the left (28 Nov; the app shell's since 13 Dec): Chat hides it and brings it back.
+ok(await page.locator('#rooms-rail').isVisible(), 'at 1440 the chats column is open');
 await viaPill();
-ok(!(await page.locator('#chat-side').isVisible()), 'Chat hides it');
+ok(!(await page.locator('#rooms-rail').isVisible()), 'Chat hides it');
 await viaPill();
-ok(await page.locator('#chat-side').isVisible(), 'which opens the panel');
+ok(await page.locator('#rooms-rail').isVisible(), 'which opens the column');
 await page.screenshot({ path: process.argv[2] + '/desk/b2-chat.png' });
 await browser.close();

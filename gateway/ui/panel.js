@@ -243,10 +243,10 @@ export function createPanels({ root, beside = null, dropBeside }) {
     if (!col) { html.classList.remove('panel-tuck'); return; }
     const panelW = col.getBoundingClientRect().width || 480;
     const navW = (document.querySelector('.nav') || { getBoundingClientRect: () => ({ width: 0 }) }).getBoundingClientRect().width;
-    const side = root.querySelector('.side.pin-wide');
     const chatsW = parseInt(getComputedStyle(html).getPropertyValue('--chats-w'), 10) || 300;
     const wasTucked = html.classList.contains('panel-tuck');
-    const chatsOn = !!side && !side.classList.contains('tucked') && window.innerWidth >= 1400 && (wasTucked ? true : getComputedStyle(side).display !== 'none');
+    // The chats column (rail.js) is on from 1100 px unless the person hid it (13 Dec: it was the chat's pinned list from 1400).
+    const chatsOn = html.classList.contains('rail-on') && !html.classList.contains('rail-hidden') && window.innerWidth >= 1100;
     const tuck = chatsOn && window.innerWidth - navW - chatsW - panelW < 520;
     if (tuck !== wasTucked) keepPlace(() => html.classList.toggle('panel-tuck', tuck));
   }

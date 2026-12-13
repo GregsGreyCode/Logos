@@ -23,6 +23,7 @@ import * as push from './push.js';
 import * as reach from './reach.js';
 import * as appLock from './app-lock.js';     // before the first request: a locked session is met by the lock screen
 import { start as startColumnWidths } from './column-width.js';
+import * as rail from './rail.js';
 startColumnWidths();                              // the menu's and the chats list's chosen widths, before anything is drawn
 
 
@@ -257,6 +258,7 @@ async function route() {
   if (!step) { step = Date.now(); try { history.replaceState({ ...(history.state || {}), logosStep: step }, ''); } catch (e) { /* no history */ } }
   const back = wentBack || (stepAt > 0 && step < stepAt); wentBack = false; stepAt = step;
   shownHash = location.hash;
+  rail.sync(location.hash);              // the chats column (13 Dec): kept across chats, outside the view below
   // Updates now lives in Settings (ST1); old links still work.
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
   // Settings › Households is part of the Household page (10 Dec); old links still work.

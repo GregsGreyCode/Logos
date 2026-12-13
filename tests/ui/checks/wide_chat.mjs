@@ -22,12 +22,10 @@ for (const w of [1280, 1440, 1920, 2560]) {
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${BASE}#/chat/gary`); await page.waitForTimeout(2500);
   await page.evaluate(() => { document.querySelector('.mx-thinking').hidden = false; });
-  const side = await page.locator('#chat-side').isVisible();
-  if (w < 1400) ok(!side, `${w}px: the chats list is not pinned (it slides away as before)`);
-  else {
-    const s = await page.locator('#chat-side').boundingBox(), c = await page.locator('section.chat').boundingBox();
-    ok(side && s.x + s.width <= c.x + 1, `${w}px: the chats list stays open, on the left of the chat`);
-  }
+  // From 1100 px the chats list is the column in the app shell (rail.js, 13 Dec), at every one of these widths.
+  const side = await page.locator('#rooms-rail').isVisible();
+  const s = await page.locator('#rooms-rail').boundingBox(), c = await page.locator('section.chat').boundingBox();
+  ok(side && s.x + s.width <= c.x + 1, `${w}px: the chats list stays open, on the left of the chat`);
   if (w === 1280) { await page.context().close(); continue; }
   const [e] = await edges(page);
   ok(near(e.agent, e.think) && near(e.agent, e.box), `${w}px: messages, thinking line and message box start at one edge (${e.agent} / ${e.think} / ${e.box})`);
@@ -40,11 +38,11 @@ for (const w of [1280, 1440, 1920, 2560]) {
     const viaPill = async () => { await page.locator('.chat-head .agent-menu > summary').click(); await page.waitForTimeout(200);
       await page.locator('.chat-head .agent-tab-chats').click(); await page.waitForTimeout(600); };
     await viaPill();
-    ok(!(await page.locator('#chat-side').isVisible()), '1440px: Chat in the pill hides the chats list');
+    ok(!(await page.locator('#rooms-rail').isVisible()), '1440px: Chat in the pill hides the chats list');
     await page.reload(); await page.waitForTimeout(2500);
-    ok(!(await page.locator('#chat-side').isVisible()), '1440px: still hidden after a reload (remembered here)');
+    ok(!(await page.locator('#rooms-rail').isVisible()), '1440px: still hidden after a reload (remembered here)');
     await viaPill();
-    ok(await page.locator('#chat-side').isVisible(), '1440px: and shows it again');
+    ok(await page.locator('#rooms-rail').isVisible(), '1440px: and shows it again');
     ok(await page.locator('.bar-beside').isHidden(), '1440px: no "Open beside" (too narrow for two chats)');
   }
   if (w === 1920) {

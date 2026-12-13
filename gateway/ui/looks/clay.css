@@ -64,7 +64,7 @@
 /* Bars without rules (colour only: heights stay so columns line up) */
 [data-look="clay"] .nav > .brand-row, [data-look="clay"] .col-head, [data-look="clay"] .page > header > h1, [data-look="clay"] .page > h1,
 [data-look="clay"] .page.home > .home-head, [data-look="clay"] .page > header.subpage-head, [data-look="clay"] .page > header.rc-head,
-[data-look="clay"] .chat.void > .void-groups > .col-head, [data-look="clay"] .side.pin-wide > .col-head, [data-look="clay"] .agent-bar.one-bar,
+[data-look="clay"] .chat.void > .void-groups > .col-head, [data-look="clay"] .side.chats-side > .col-head, [data-look="clay"] .rooms-rail .void-groups > .col-head, [data-look="clay"] .agent-bar.one-bar,
 [data-look="clay"] .topbar, [data-look="clay"] .chat-head, [data-look="clay"] .page > header.page-band, [data-look="clay"] .chat.void > .void-band
   { border-bottom-color: transparent; }
 [data-look="clay"] .topbar, [data-look="clay"] .chat-head, [data-look="clay"] .page > header.page-band, [data-look="clay"] .chat.void > .void-band { background: var(--ground); }

@@ -1,5 +1,6 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
-import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime, listWhen } from './util.js';
+import * as rail from './rail.js';
+import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime, listWhen, besidePath } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { setChatMine, chatMineFor, generalChatMine } from './appearance.js';
 import * as mx from './mx.js';
@@ -557,46 +558,34 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   // A labelled button in the header (23 Nov: the thin tab at the screen's edge went unnoticed).
   // Chats toggles the panel and stays where it is, lit while the panel is open (23 Nov: it vanished
   // when the panel opened).
-  const reopen = h('button', { type: 'button', class: 'btn quiet small side-reopen', title: 'Show or hide your chats', 'aria-label': 'Show or hide your chats',
-    'aria-controls': 'chat-side', 'aria-pressed': 'true', onclick: () => tuck(!side.classList.contains('tucked')) }, listIcon());   // "Chats", not Conversations (23 Nov)
+  // A group's panel is its members, not the chats (13 Dec: the list icon read as the missing chats list): a people icon and its name.
+  const reopen = h('button', { type: 'button', class: `btn quiet small side-reopen${groupId ? ' members-btn' : ''}`,
+    title: groupId ? 'Members' : 'Show or hide your chats', 'aria-label': groupId ? 'Members' : 'Show or hide your chats',
+    'aria-controls': 'chat-side', 'aria-pressed': 'true', onclick: () => tuck(!side.classList.contains('tucked')) },
+  ...(groupId ? [icon(ICONS.people), h('span', { class: 'members-word' }, 'Members')] : [listIcon()]));   // "Chats", not Conversations (23 Nov)
   // It shows for a moment when Chat opens, then slides away to its tab, so you know where it is.
   // Reopen it and it stays (remembered) until you hide it again.
   const wide = () => window.matchMedia('(min-width: 600px)').matches;
   const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // From 1400 px wide the chats list stays open as a column on the left of the chat (28 Nov), unless you closed it
-  // with ≡ on this device. Not a group's panel (its members): that one still opens when asked.
-  const pinWide = !groupId;
-  const bigQuery = window.matchMedia('(min-width: 1400px)');
-  const pinnedNow = () => pinWide && bigQuery.matches;
-  const WIDE_KEY = 'logos.side.wide';
-  const wideClosed = () => { try { return localStorage.getItem(WIDE_KEY) === 'closed'; } catch (e) { return false; } };
-  if (pinWide) side.classList.add('pin-wide');
+  // From 1100 px the chats list is the column in the app shell (rail.js); this panel is then not on screen. Where there is no
+  // column (narrower, hidden by the person, tucked for a side panel) it is the slide panel as it always was (13 Dec).
+  if (!groupId) side.classList.add('chats-side');
   function slideAway(focusTab) {
     if (side.classList.contains('tucked')) return;
     const done = () => { side.classList.remove('sliding'); side.style.marginRight = ''; side.classList.add('tucked');
       reopen.classList.add('shown'); reopen.setAttribute('aria-pressed', 'false'); if (focusTab) reopen.focus(); };
-    if (!wide() || still() || pinnedNow()) return done();
+    if (!wide() || still() || rail.shown()) return done();
     side.style.marginRight = `-${side.offsetWidth}px`;
     side.classList.add('sliding');
     setTimeout(done, 480);
   }
   const untuck = () => { side.classList.remove('tucked'); reopen.classList.remove('shown'); reopen.setAttribute('aria-pressed', 'true'); };
   const tuck = (hide) => {
-    // Pinned on a big screen, ≡ shows or hides the column and this device remembers it; the panel setting is for smaller ones.
-    if (pinnedNow()) { try { if (hide) localStorage.setItem(WIDE_KEY, 'closed'); else localStorage.removeItem(WIDE_KEY); } catch (e) { /* this visit only */ } }
-    else setPref('panel', hide ? 'slide' : 'open');
+    setPref('panel', hide ? 'slide' : 'open');
     if (hide) return slideAway(true);
     untuck();
   };
-  if (pinnedNow()) { if (wideClosed()) slideAway(false); }
-  else if (getPref('panel', 'slide') !== 'open') setTimeout(() => { if (alive && side.isConnected && !side.contains(document.activeElement) && !pinnedNow()) slideAway(false); }, 1200);
-  // The window made wider or narrower across 1400 px: the column comes or goes as it would have on opening.
-  const onBig = () => {
-    if (!alive || !pinWide) return;
-    if (pinnedNow()) { if (wideClosed()) slideAway(false); else untuck(); }
-    else if (getPref('panel', 'slide') !== 'open') slideAway(false);
-  };
-  bigQuery.addEventListener('change', onBig);
+  if (getPref('panel', 'slide') !== 'open') setTimeout(() => { if (alive && side.isConnected && !side.contains(document.activeElement)) slideAway(false); }, 1200);
   const sideScrim = h('div', { class: 'chat-scrim', hidden: true });
   const convBtn = h('button', { type: 'button', class: 'conv-btn', 'aria-label': 'Chats and view settings',
     'aria-controls': 'chat-side', 'aria-expanded': 'false' }, listIcon());
@@ -615,9 +604,12 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   sideScrim.addEventListener('click', () => closeSide());
   const onKey = (e) => { if (e.key === 'Escape') closeSide(); };
   // The Chats list for the view pill's Chat (agents-void.js agentBar): tucked or not on a desktop, the panel on a phone.
+  // From 1100 px with the chats column (rail.js) the pill shows or hides that column (13 Dec).
+  // Tucked for a side panel it is the chat's own panel again (the pill shows or hides that).
+  const railOn = () => window.matchMedia('(min-width: 1100px)').matches && document.documentElement.classList.contains('rail-on') && !document.documentElement.classList.contains('panel-tuck');
   const chatsList = {
-    open: () => (wide() ? !side.classList.contains('tucked') : side.classList.contains('open')),
-    toggle: () => { if (wide()) tuck(!side.classList.contains('tucked')); else convBtn.click(); },
+    open: () => (railOn() ? !document.documentElement.classList.contains('rail-hidden') : wide() ? !side.classList.contains('tucked') : side.classList.contains('open')),
+    toggle: () => { if (railOn()) rail.setHidden(!document.documentElement.classList.contains('rail-hidden')); else if (wide()) tuck(!side.classList.contains('tucked')); else convBtn.click(); },
   };
   document.addEventListener('keydown', onKey);
 
@@ -656,7 +648,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     const sideTop = h('div', { class: 'side-top' });
     const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList };
     const done = await twoPanes(root, agent, agents, state, bits, threadId, groupId);
-    return () => { alive = false; restoreMine(); done(); bigQuery.removeEventListener('change', onBig); document.removeEventListener('keydown', onKey); };
+    return () => { alive = false; restoreMine(); done(); document.removeEventListener('keydown', onKey); };
   }
 
   root.replaceChildren(
@@ -712,10 +704,7 @@ export function jumpEvent() {
   const v = new URLSearchParams(location.hash.split('?')[1] || '').get('event');
   return v && /^\$\S{1,254}$/.test(v) ? v : null;
 }
-export function besidePath() {
-  const v = new URLSearchParams(location.hash.split('?')[1] || '').get('beside');
-  return v && /^[\w-]+(\/(group|thread)\/[^/]+)?$/.test(v) ? v : null;
-}
+export { besidePath };
 const pathOf = (href) => String(href || '').split('?')[0].replace(/^#\/chat\/?/, '');
 const plainClick = (e) => !e.defaultPrevented && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey;
 

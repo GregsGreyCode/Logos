@@ -50,7 +50,7 @@
 @media (min-width: 600px) {
   [data-look="broadsheet"] .nav > .brand-row, [data-look="broadsheet"] .col-head, [data-look="broadsheet"] .page > header > h1, [data-look="broadsheet"] .page > h1,
   [data-look="broadsheet"] .page.home > .home-head, [data-look="broadsheet"] .page > header.subpage-head, [data-look="broadsheet"] .page > header.rc-head,
-  [data-look="broadsheet"] .chat.void > .void-groups > .col-head, [data-look="broadsheet"] .side.pin-wide > .col-head,
+  [data-look="broadsheet"] .chat.void > .void-groups > .col-head, [data-look="broadsheet"] .side.chats-side > .col-head, [data-look="broadsheet"] .rooms-rail .void-groups > .col-head,
   [data-look="broadsheet"] .agent-bar.one-bar { border-bottom: 3px double var(--ink); }
   [data-look="broadsheet"] .chat-head.with-bar { border-bottom: 0; }
   [data-look="broadsheet"] .topbar, [data-look="broadsheet"] .chat-head, [data-look="broadsheet"] .page > header.page-band,

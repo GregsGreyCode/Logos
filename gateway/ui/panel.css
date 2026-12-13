@@ -4,7 +4,7 @@
 .panel-col { flex: 0 0 var(--panel-w, 480px); width: var(--panel-w, 480px); box-sizing: border-box; height: 100vh; display: flex; flex-direction: column;
   min-width: 0; border-left: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .main:has(> .panel-col) { flex-wrap: nowrap; }
-html.panel-tuck .side.pin-wide, html.panel-tuck .col-grip.for-chats { display: none !important; }
+html.panel-tuck .rooms-rail, html.panel-tuck .col-grip.for-chats { display: none !important; }
 .col-grip.for-panel { display: none; margin-left: 0; }
 @media (min-width: 1200px) and (min-height: 501px) {
   body:has(.panel-col) .col-grip.for-panel { display: block; left: auto; right: calc(var(--panel-w, 480px) - 4px); }

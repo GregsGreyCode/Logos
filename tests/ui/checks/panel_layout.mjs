@@ -21,7 +21,7 @@ for (const width of [1200, 1400, 1920]) {
   await page.evaluate(() => fetch('/__panels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"reset":true}' }));
   const ev = await page.evaluate(([d, a, b]) => window.__mx.addEvent(d, { msgtype: 'm.text', body: `Two.\n\n[A](#/buy/${a})\n\n[B](#/buy/${b})` }), [D, id('a'), id('2')]);
   await page.waitForTimeout(1600);              // past the chats list's slide away on a smaller screen (1.2 s + 0.48 s)
-  const pinned = width >= 1400 && await page.locator('.side.pin-wide').isVisible();
+  const pinned = width >= 1100 && await page.locator('#rooms-rail').isVisible();   // the chats column (rail.js, 13 Dec): on from 1100 px
   const chatBefore = await W(page, '.chat');
   const tuckedBefore = await page.evaluate(() => !!document.querySelector('.side.tucked'));
   await page.locator(`.msg[data-ev="${ev}"] .md-offer-main`).first().click();
@@ -32,15 +32,14 @@ for (const width of [1200, 1400, 1920]) {
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('.panel-col, .chat')].every((e) => e.getBoundingClientRect().right <= innerWidth + 1));
   ok(fits, `${width}: nothing is pushed off the right edge`);
   const tucked = await page.evaluate(() => document.documentElement.classList.contains('panel-tuck'));
-  if (width === 1400) ok(pinned && tucked && await page.locator('.side.pin-wide').isHidden(), '1400: the pinned chats list is tucked while the panel needs the room');
-  if (width === 1920) ok(pinned && !tucked && await page.locator('.side.pin-wide').isVisible(), '1920: the chats list stays where it was');
-  if (width === 1200) ok(await page.locator('.side.pin-wide').count() === 0 || await page.locator('.side.pin-wide').isHidden(), '1200: no pinned chats list to make room for');
+  if (width <= 1400) ok(pinned && tucked && await page.locator('#rooms-rail').isHidden(), `${width}: the chats column is tucked while the panel needs the room`);
+  if (width === 1920) ok(pinned && !tucked && await page.locator('#rooms-rail').isVisible(), '1920: the chats column stays where it was');
   ok(await page.evaluate((was) => !!document.querySelector('.side.tucked') === was, tuckedBefore), `${width}: the tucking is not remembered`);
   await page.screenshot({ path: `${OUT}/panel_layout_${width}.png` });
   await page.locator('.panel-x').click(); await page.waitForTimeout(400);
   const chatAfter = await W(page, '.chat');
   ok(Math.abs(chatAfter - chatBefore) <= 2, `${width}: closing the panel gives the chat its width back (${chatBefore} / ${chatAfter})`);
-  if (pinned) ok(await page.locator('.side.pin-wide').isVisible(), `${width}: and the chats list comes back`);
+  if (pinned) ok(await page.locator('#rooms-rail').isVisible(), `${width}: and the chats column comes back`);
   if (width === 1920) {
     // one slot: a chat beside takes the panel's place, and a panel takes the chat beside's
     await page.locator(`.msg[data-ev="${ev}"] .md-offer-main`).first().click(); await page.waitForSelector('.panel-col .pc-col');

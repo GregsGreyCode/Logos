@@ -1362,3 +1362,10 @@ export function formSheet({ title, body, save = 'Save', cancel = 'Cancel', onSav
   if (focus) setTimeout(() => { if (focus.isConnected) focus.focus(); }, 0);
   return { close: d.close, panel: d.panel, msg, save: saveBtn, refresh, reset: () => { first = snap(); refresh(); } };
 }
+
+// The second chat beside the first on a wide screen (28 Nov, chat.js twoPanes): the address's ?beside=<agent>[/group|thread/<id>].
+// Here (13 Dec) so the chats column (rail.js) can keep it without loading the chat.
+export function besidePath() {
+  const v = new URLSearchParams(location.hash.split('?')[1] || '').get('beside');
+  return v && /^[\w-]+(\/(group|thread)\/[^/]+)?$/.test(v) ? v : null;
+}

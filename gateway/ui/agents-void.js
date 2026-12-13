@@ -5,12 +5,13 @@
 // header: the current one with its name, the others small, one click to switch. Names show when you point
 // at a mark, or always (Settings; always on a phone). Motion follows Settings: Full, Calm or Still.
 import { createRecorder } from './voice.js';
+import { roomsList } from './rooms-list.js';
+import * as rail from './rail.js';
 import { handOver } from './home.js';
 import { handFiles, filesOf } from './file-drop.js';
-import { h, getJSON, icon, ICONS, loading, reveal, focusIfKeyboard, listWhen } from './util.js';
-import { pager, pageOf, clampPage } from './pager.js';
+import { h, getJSON, icon, ICONS } from './util.js';
 import * as mx from './mx.js';
-import { mutedMark, muteOnHold, onMuteChange, muteOf, muteWords, openMuteMenu, BELL_OFF } from './chat-mute.js';
+import { onMuteChange, muteOf, muteWords, openMuteMenu, BELL_OFF } from './chat-mute.js';
 
 // Moods (21 Nov): unplugged when the AI computer (the model server) is off; asleep when it is on but the
 // agent's model is not loaded; waking while it loads (words that suit the Motion setting, rotating);
@@ -331,141 +332,28 @@ export async function voidView(root, agents, others = []) {
   field.addEventListener('contextmenu', (e) => { if (e.target.closest('.agent-mark')) e.preventDefault(); });
   field.addEventListener('dragstart', (e) => e.preventDefault());
 
-  // Conversations (22 Nov): under the agents, each agent's chat and each group (F36), newest first,
-  // with its last message and an unread count, so more groups and agents only add rows.
-  const convBox = h('nav', { class: 'void-groups', 'aria-label': 'Chats' }, loading('cards', 2));
-  let convShown = false;
-  const autoJoined = new Set();         // own agents' rooms asked to join once this view (showConvs)
-  // The chats list for more rooms and agents (23 Nov): each with its picture, filters, a search once
-  // there are many, and eight to a page (pager.js, 11 Dec: it was "Show more"). Kept across the 15-second refresh.
-  const convView = { filter: 'all', query: '', page: 0 };
-  root.replaceChildren(h('section', { class: 'chat void', 'aria-label': 'Your agents' },
-    h('header', { class: 'page-band void-band' }, h('h1', {}, 'Agents')), ask, field, convBox, dock));
-  // F36 part 2 (22 Nov): start a group from here, and answer an invitation to one.
-  // A sheet over the screen (22 Nov: inside the page it squeezed the agents to a sliver on a phone).
-  const form = h('div', { class: 'void-newgroup', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New group' });
-  const scrim = h('div', { class: 'void-scrim', onclick: () => closeForm() });
-  const sheet = h('div', { class: 'void-sheet', hidden: true }, scrim, form);
-  document.body.append(sheet);
-  const onKey = (e) => { if (e.key === 'Escape' && !sheet.hidden) closeForm(); };
-  document.addEventListener('keydown', onKey);
-  function closeForm() { sheet.hidden = true; document.documentElement.classList.remove('sheet-open'); }
-  async function openForm() {
-    const c = await mx.get();
-    const me = c.getUserId();
-    const server = me.split(':').slice(1).join(':');
-    const people = ((await getJSON('/api/v2/me/people').catch(() => ({ people: [] }))).people || []).filter((p) => !p.is_you);
-    const name = h('input', { id: 'ng-name', type: 'text', placeholder: 'e.g. Holiday planning', maxlength: '60', autocomplete: 'off' });
-    const tick = (id, label, sub, checked) => h('label', { class: 'ng-pick' },
-      h('input', { type: 'checkbox', value: id, checked: checked ? '' : null }), h('span', {}, label, sub ? h('small', { class: 'when' }, ` ${sub}`) : null));
-    const peopleBox = h('div', { class: 'ng-picks' }, ...people.map((p) => tick(`@${p.username}:${server}`, p.display_name, '', false)));
-    const agentBox = h('div', { class: 'ng-picks' }, ...agents.filter((a) => a.matrix_id).map((a) =>
-      tick(a.matrix_id, a.display_name, a.shared ? '' : '· answers only you', !!a.shared)));
-    const msg = h('p', { class: 'when', role: 'status' });
-    const go = h('button', { type: 'submit', class: 'btn' }, 'Create group');
-    const picked = (box) => [...box.querySelectorAll('input:checked')].map((i) => i.value);
-    form.replaceChildren(h('form', { class: 'settings-form', onsubmit: async (e) => {
-      e.preventDefault();
-      const ppl = picked(peopleBox), bots = picked(agentBox), title = name.value.trim();
-      if (!title) { msg.textContent = 'Give the group a name.'; name.focus(); return; }
-      if (!bots.length) { msg.textContent = 'Pick at least one agent: a group is people and agents together.'; return; }
-      go.disabled = true; msg.textContent = 'Creating the group…';
-      try {
-        const r = await c.createRoom({ name: title, preset: 'private_chat', invite: [...ppl, ...bots],
-          initial_state: [{ type: 'm.room.encryption', state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } }] });
-        for (let i = 0; i < 50 && !c.getRoom(r.room_id); i++) await new Promise((ok) => setTimeout(ok, 200));
-        const agent = agents.find((a) => a.matrix_id === bots[0]);
-        location.hash = `#/chat/${agent.name}/group/${encodeURIComponent(r.room_id)}`;
-      } catch (err) { msg.textContent = `The group could not be created: ${err.message}`; go.disabled = false; }
-    } },
-    h('h2', { class: 'label' }, 'New group'),
-    h('label', { for: 'ng-name', class: 'field-label' }, 'Name'), name,
-    people.length ? h('p', { class: 'field-label' }, 'People') : null, people.length ? peopleBox : null,
-    h('p', { class: 'field-label' }, 'Agents'), agentBox,
-    h('p', { class: 'when' }, 'Agents answer when someone asks them with @.'),
-    h('div', { class: 'row' }, go, h('button', { type: 'button', class: 'btn quiet', onclick: () => closeForm() }, 'Cancel')), msg));
-    sheet.hidden = false;
-    document.documentElement.classList.add('sheet-open');
-    form.scrollTop = 0;
-    focusIfKeyboard(name);              // a phone keeps its keyboard down until the box is tapped
-  }
-  const newBtn = h('button', { type: 'button', class: 'linkish void-new', onclick: () => openForm() }, '+ New group');
-
-  const showConvs = async () => {
-    try {
-      const [{ conversationsOf }, c] = await Promise.all([import('./chat-mx.js'), mx.get()]);
-      const list = conversationsOf(c, agents);
-      // Invitations to groups waiting for you: Join or Decline (agents accept theirs by themselves).
-      // Your own agent's chat with you (its home room, made by People › Add a person) is joined by itself: docs/people.md
-      // says it is in your chats (13 Dec: it waited as "sam-agent" with Join). Every other invitation waits for you.
-      const ownRooms = new Set(agents.filter((a) => !a.shared && a.home_room).map((a) => a.home_room));
-      const all = c.getRooms().filter((r) => r.getMyMembership() === 'invite');
-      for (const r of all.filter((x) => ownRooms.has(x.roomId) && !autoJoined.has(x.roomId))) {
-        autoJoined.add(r.roomId);
-        c.joinRoom(r.roomId).then(() => setTimeout(showConvs, 800)).catch(() => autoJoined.delete(r.roomId));
-      }
-      const invites = all.filter((r) => !ownRooms.has(r.roomId));
-      if (!alive) return;
-      const invitedBy = (r) => r.getMember(c.getUserId())?.events?.member?.getSender?.() || '';
-      const byAgent = (r) => agents.find((a) => a.matrix_id && a.matrix_id === invitedBy(r));
-      const inviter = (r) => { const by = invitedBy(r); return by ? (byAgent(r)?.display_name || r.getMember(by)?.name || by) : ''; };
-      // A chat an agent invites you to has no name of its own: the agent's name, never its account ("sam-agent").
-      const named = (r) => r.currentState?.getStateEvents?.('m.room.name', '')?.getContent?.()?.name;
-      const inviteName = (r) => named(r) || byAgent(r)?.display_name || r.name || 'A group';
-      if (!convShown) { convShown = true; reveal(convBox); }
-      const FILTERS = [['all', 'All'], ['agents', 'Agents'], ['groups', 'Groups'], ['unread', 'Unread']];
-      const counts = { all: list.length, agents: list.filter((r) => r.kind === 'agent').length,
-        groups: list.filter((r) => r.kind === 'group').length, unread: list.filter((r) => r.fresh).length };
-      const q = convView.query.trim().toLowerCase();
-      const matching = list.filter((r) => (convView.filter === 'all' || (convView.filter === 'agents' && r.kind === 'agent')
-        || (convView.filter === 'groups' && r.kind === 'group') || (convView.filter === 'unread' && r.fresh))
-        && (!q || `${r.name} ${r.text || ''}`.toLowerCase().includes(q)));
-      const SHOWN = 8;
-      convView.page = clampPage(convView.page, matching.length, SHOWN);
-      const visible = pageOf(matching, convView.page, SHOWN);
-      const chips = list.length > 3 ? h('div', { class: 'void-filters', role: 'tablist', 'aria-label': 'Show' },
-        FILTERS.filter(([k]) => k === 'all' || counts[k]).map(([k, label]) => h('button', { type: 'button', role: 'tab', class: `chip${convView.filter === k ? ' on' : ''}`,
-          'aria-selected': String(convView.filter === k), onclick: () => { convView.filter = k; convView.page = 0; showConvs(); } },
-        label, k !== 'all' ? h('span', { class: 'void-filter-n' }, String(counts[k])) : null))) : null;
-      let search = null;
-      if (list.length > 6) {
-        search = h('input', { type: 'search', class: 'void-search', placeholder: 'Find a chat…', 'aria-label': 'Find a chat', autocomplete: 'off', value: convView.query });
-        search.addEventListener('input', () => { convView.query = search.value; convView.page = 0; const at = search.selectionStart; showConvs().then(() => { const s2 = convBox.querySelector('.void-search'); if (s2) { s2.focus(); s2.setSelectionRange(at, at); } }); });
-      }
-      const picture = (r) => (r.kind === 'agent' ? mark(r.agent, { size: 'tiny' })
-        : groupAvatar(r.agent));
-      convBox.replaceChildren(h('div', { class: 'void-convs-head col-head' }, h('h2', { class: 'label' }, 'Chats'), newBtn),
-        ...(chips || search ? [h('div', { class: 'void-tools' }, chips, search)] : []),
-        ...invites.map((r) => h('div', { class: 'void-group invite' },
-          h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, inviteName(r)), h('span', { class: 'void-unread' }, 'Invited')),
-          h('span', { class: 'void-group-last' }, inviter(r) ? `${inviter(r)} invited you` : 'You are invited'),
-          h('span', { class: 'row void-invite-actions' },
-            h('button', { type: 'button', class: 'btn small', onclick: async (e) => { e.target.disabled = true; try { await c.joinRoom(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(showConvs, 800); } }, 'Join'),
-            h('button', { type: 'button', class: 'btn quiet small', onclick: async (e) => { e.target.disabled = true; try { await c.leave(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(showConvs, 800); } }, 'Decline')))),
-        ...visible.map((r) => { const row = h('a', { href: r.link, class: `void-group with-pic${r.fresh ? ' unread' : ''}`, 'data-kind': r.kind, 'data-room': r.roomId || '' },
-          h('span', { class: 'void-pic' }, picture(r), r.fresh ? h('span', { class: 'void-dot', role: r.unread ? null : 'img', 'aria-label': r.unread ? null : 'New messages', 'aria-hidden': r.unread ? 'true' : null }) : null),
-          h('span', { class: 'void-group-body' },
-            // A muted chat: the bell with a line through it after its name; hold it (right click) to mute or unmute.
-            h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name), mutedMark(r.roomId),
-              h('span', { class: 'when' }, r.ts ? listWhen(r.ts / 1000) : ''),
-              r.unread ? h('span', { class: 'void-unread', 'aria-label': `${r.unread} unread` }, String(r.unread)) : null),
-            h('span', { class: 'void-group-last' }, r.conv ? h('span', { class: 'void-conv' }, `${r.conv} · `) : null,
-              r.text ? `${r.kind === 'group' && r.who ? `${r.who}: ` : r.who === 'You' ? 'You: ' : ''}${r.text}` : 'Nothing said yet')));
-          muteOnHold(row, r.roomId); return row; }),
-        ...(!matching.length && list.length ? [h('p', { class: 'none' }, q ? 'No chat matches.' : 'Nothing here.')] : []),
-        pager({ total: matching.length, size: SHOWN, page: convView.page, label: 'Chats', top: () => convBox, onPage: (to) => { convView.page = to; return showConvs(); } }));
-      convBox.hidden = false;
-    } catch (e) { convBox.hidden = true; /* no Matrix in this browser: no list to show */ }
+  // Conversations (22 Nov): under the agents, the chats list (rooms-list.js, 13 Dec). From 1100 px the column in the app
+  // shell (rail.js) is that list, so this page has none of its own; it has one when the column is not there (a narrower
+  // window, hidden by the person, no Matrix) and follows the column coming and going.
+  await rail.whenReady();
+  let list = null;
+  const section = h('section', { class: 'chat void', 'aria-label': 'Your agents' },
+    h('header', { class: 'page-band void-band' }, h('h1', {}, 'Agents')), ask, field, dock);
+  const ownList = () => {
+    const want = !rail.shown();
+    if (want && !list) { list = roomsList(agents, { pageSize: 8 }); field.after(list.el); }
+    if (!want && list) { list.destroy(); list.el.remove(); list = null; }
+    section.classList.toggle('rail-fed', !want);
   };
-  showConvs();
-  const muteOff = onMuteChange(() => showConvs());
-  const convTimer = setInterval(() => { if (document.visibilityState === 'visible') showConvs(); }, 15000);
+  root.replaceChildren(section);
+  ownList();
+  window.addEventListener('logos:rail', ownList);
   draw(lastMoods);
   const tick = async () => { const m = await moods(agents); if (alive) draw(m); };
   await tick();
   const t = setInterval(tick, 8000);
-  return () => { alive = false; clearInterval(t); clearInterval(convTimer); muteOff(); sheet.remove(); document.removeEventListener('keydown', onKey); for (const r of Object.values(recorders)) r.destroy();
-    document.documentElement.classList.remove('sheet-open'); if (g) finish(); };
+  return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
+    if (g) finish(); };
 }
 
 
@@ -504,7 +392,7 @@ const PLACE = { chat: (n) => `#/chat/${n}`, brain: (n) => `#/brain/${n}`, files:
 // With two chats on screen Ctrl+K goes to the one you are in (hotkeyHere).
 // `chats` (an agent's chat): { open(), toggle() } for its Chats list. Chat in the view pill is then the one control for it
 // (30 Nov: "Chat and Chats should be one button"): from the pill, Chat shows or hides the list; no ≡ beside it.
-export function agentBar(agent, active, agents = [], { group = null, tools = [], hotkey = false, beside = null, chats = null } = {}) {
+export function agentBar(agent, active, agents = [], { group = null, tools = [], hotkey = false, beside = null, chats = null, back = true } = {}) {
   const here = group ? group.link : null;
   const go = PLACE[active] || PLACE.chat;
   const list = h('div', { class: 'switch-list', role: 'listbox', 'aria-label': 'Switch agent or group' });
@@ -593,7 +481,7 @@ export function agentBar(agent, active, agents = [], { group = null, tools = [],
   // The view pill.
   const menu = viewPill(agent, active, chats);
   const bar = h('nav', { class: `agent-bar one-bar${group ? ' group-bar' : ''}${hotkey ? ' has-hotkey' : ''}`, 'aria-label': group ? 'Group' : agent.display_name },
-    h('a', { href: '#/chat', class: 'agent-back', 'aria-label': 'All agents and chats', title: 'All agents and chats' }, '‹'),
+    back ? h('a', { href: '#/chat', class: 'agent-back', 'aria-label': 'All agents and chats', title: 'All agents and chats' }, '‹') : null,   // the chat beside has ✕ instead (13 Dec)
     who, ...tools.filter(Boolean), besideBtn, menu);
   bar.viewMenu = menu;                                          // chat-mx.js puts the chat's mute in it (setMute)
   return bar;

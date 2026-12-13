@@ -36,7 +36,7 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   ok(pb.l - title.r > 100, `${tag}: the menu button is at the right, not next to the title (gap ${Math.round(pb.l - title.r)} px)`);
   ok(Math.abs(pb.r - mainPill.r) <= 2 && Math.abs((pb.r - pb.l) - (mainPill.r - mainPill.l)) <= 1, `${tag}: the same button where the main conversation has it`);
   // Chat in the thread's pill shows or hides the Chats list, as ≡ did.
-  const shown = () => page.evaluate(() => { const s = document.getElementById('chat-side');
+  const shown = () => page.evaluate(() => { const s = document.getElementById(innerWidth >= 1100 ? 'rooms-rail' : 'chat-side');   // the column from 1100 px (13 Dec)
     return !s.classList.contains('tucked') && getComputedStyle(s).display !== 'none' && s.getBoundingClientRect().width > 0; });
   const toggle = async () => { await pill.click(); await page.waitForTimeout(250); await page.locator('.chat-head .agent-tab-chats').click(); await page.waitForTimeout(700); };
   const before = await shown();
@@ -47,25 +47,17 @@ for (const [w, hgt] of [[1440, 900], [1024, 768]]) {
   if (w === 1440) {
     await page.goto(BASE + '#/chat/gary/thread/new'); await page.waitForTimeout(2500);
     await page.screenshot({ path: `${process.argv[2]}/desk/chat-header-thread-${tag}.png` });
-    // "+ New" on the CHATS line, as "+ New group" on Agents; under the pointer too, as it is right after a click.
-    const lab = await box(page, '.side .col-head .label');
-    const nw = page.locator('.side .col-head .mx-new');
+    // The column's head says "+ New group" (rail.js, 13 Dec); the agent's "+ New chat" is at the end of its conversations under its row.
+    const nw = page.locator('.rail-nest .mx-new');
     await nw.hover();
-    const nb = await box(page, '.side .col-head .mx-new');
+    const nb = await box(page, '.rail-nest .mx-new');
     const deco = await nw.evaluate((el) => getComputedStyle(el).textDecorationLine);
-    ok(Math.abs(nb.cy - lab.cy) <= 2, `${tag}: "+ New" centred on the CHATS line (${(nb.cy - lab.cy).toFixed(1)} px)`);
-    ok(deco === 'none', `${tag}: "+ New" not underlined, even under the pointer (${deco})`);
-    const colEnd = (sel) => page.locator(sel).first().evaluate((el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
-    const colR = await colEnd('.side .col-head');
-    await page.mouse.move(700, 500);
-    const nStyle = await style(page, '.side .col-head .mx-new');
+    ok(nb.b - nb.t >= 43.5, `${tag}: "+ New chat" under the agent's conversations is 44 px high (${Math.round(nb.b - nb.t)})`);
+    ok(deco === 'none', `${tag}: "+ New chat" not underlined, even under the pointer (${deco})`);
     await page.goto(BASE + '#/chat'); await page.waitForTimeout(2500);
     const gl = await box(page, '.col-head .label');
     const gb = await box(page, '.col-head .void-new');
-    const gColR = await colEnd('.col-head');
-    ok(Math.abs(gb.cy - gl.cy) <= 2, `${tag}: "+ New group" centred on its CHATS line too`);
-    ok(Math.abs((colR - nb.r) - (gColR - gb.r)) <= 1, `${tag}: "+ New" and "+ New group" the same distance from the right`);
-    ok(nStyle === await style(page, '.col-head .void-new'), `${tag}: "+ New" in the same size, weight and colour as "+ New group" (${nStyle})`);
+    ok(Math.abs(gb.cy - gl.cy) <= 2, `${tag}: "+ New group" centred on its CHATS line`);
   }
   ok(errs.length === 0, `${tag}: no page errors ${errs.join(' | ')}`);
   await ctx.close();

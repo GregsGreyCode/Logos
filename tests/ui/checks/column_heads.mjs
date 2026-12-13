@@ -1,5 +1,5 @@
 // Column heads (28 Nov: "the alignment sucks"): on a desktop the chats list's head is on the same row as the
-// chat's head (and the Agents page's), one line under both, with "Chats" and "+ New" in it.
+// chat's head (and the Agents page's), one line under both, with "Chats" and "+ New" in it (from 1100 px the column in the app shell, 13 Dec: "+ New group").
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -11,11 +11,11 @@ const bottom = (page, s) => page.evaluate((s) => { const e = [...document.queryS
 for (const w of [1440, 1920]) {
   const page = await (await browser.newContext({ viewport: { width: w, height: 900 } })).newPage();
   await page.goto(`${BASE}#/chat/gary`); await page.waitForTimeout(2500);
-  const [col, head] = [await bottom(page, '#chat-side .col-head'), await bottom(page, 'section.chat .chat-head')];
+  const [col, head] = [await bottom(page, '#rooms-rail .col-head'), await bottom(page, 'section.chat .chat-head')];
   ok(col != null && head != null && Math.abs(col - head) <= 1, `${w} chat: the chats list's head ends where the chat's does (${col} / ${head})`);
-  const words = await page.locator('#chat-side .col-head').innerText().catch(() => '');
+  const words = await page.locator('#rooms-rail .col-head').innerText().catch(() => '');
   ok(/Chats/i.test(words) && words.includes('+ New'), `${w} chat: "Chats" and "+ New" in it (${JSON.stringify(words)})`);
-  const mid = await page.evaluate(() => [...document.querySelectorAll('#chat-side .col-head > *')].map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }));
+  const mid = await page.evaluate(() => [...document.querySelectorAll('#rooms-rail .col-head > *')].map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }));
   ok(mid.length === 2 && Math.abs(mid[0] - mid[1]) <= 2, `${w} chat: "Chats" and "+ New" on one line (${mid.map(Math.round)})`);
   await page.screenshot({ path: `${out}/wide/column-heads-chat-${w}.png` });
   await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2500);

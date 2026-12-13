@@ -123,5 +123,5 @@
 @media (min-width: 600px) {
   [data-look="pop"] .nav > .brand-row, [data-look="pop"] .col-head, [data-look="pop"] .page > header > h1, [data-look="pop"] .page > h1,
   [data-look="pop"] .page.home > .home-head, [data-look="pop"] .page > header.subpage-head, [data-look="pop"] .page > header.rc-head,
-  [data-look="pop"] .chat.void > .void-groups > .col-head, [data-look="pop"] .side.pin-wide > .col-head { border-bottom-width: 2px; }
+  [data-look="pop"] .chat.void > .void-groups > .col-head, [data-look="pop"] .side.chats-side > .col-head, [data-look="pop"] .rooms-rail .void-groups > .col-head { border-bottom-width: 2px; }
 }

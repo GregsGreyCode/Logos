@@ -18,6 +18,7 @@ import { takeAskFull, takeDraft } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark, viewPill } from './agents-void.js';
 import { getPref } from './prefs.js';
+import * as rail from './rail.js';
 import { chatAsPage } from './appearance.js';
 import { keepDraft } from './drafts.js';
 import { peek, keep } from './cache.js';
@@ -364,7 +365,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // In any conversation but the main one the agent's name stays on screen (an agent's request, 3 Dec: "they know which
   // agent they're talking to"): first in the way back on a wide screen, a small line over the title on a phone.
   const crumb = threadId ? h('a', { href: main, class: 'mx-crumb', 'aria-label': `Main conversation with ${agent.display_name}` },
-    h('span', { class: 'mx-crumb-agent' }, agent.display_name), ' · Main conversation ›') : null;
+    h('span', { class: 'mx-crumb-agent' }, agent.display_name), h('span', { class: 'mx-crumb-rest' }, ' · Main conversation ›')) : null;
   const threadAgent = threadId ? h('span', { class: 'mx-thread-agent' }, agent.display_name) : null;
   const convTitle = h('span', { class: 'mx-conv-title' }, isNew ? 'New chat' : '');
   const chipsRow = h('div', { class: 'mx-chips phone-only', role: 'tablist', 'aria-label': 'Chats' });
@@ -700,8 +701,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // bell where the main conversation has ⋯, so the two tops differed); the phone's ☰ Chats chip stays as well.
   const threadPill = threadId && !group && sideBits.chats ? viewPill(agent, 'chat', sideBits.chats) : null;
   const headBar = threadId ? null : group
-    ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true, beside })
-    : agentBar(agent, 'chat', mxAgents, { tools, hotkey: true, beside, chats: pillChats });
+    ? agentBar(agent, null, mxAgents, { group: { link: main, title: groupTitle, who: groupWho }, tools, hotkey: true, beside, back: !isBeside })
+    : agentBar(agent, 'chat', mxAgents, { tools, hotkey: true, beside, chats: pillChats, back: !isBeside });
   const pageTitle = h('h1', { class: 'visually-hidden' }, agent.display_name);
   // While the agent works, its mark in the header and the one in the thinking row pulse together (28 Nov): one
   // class on the chat starts both, and both animations are given the same start time so they stay in step.
@@ -2296,13 +2297,21 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         h('button', { type: 'button', class: 'btn quiet small group-mute', 'aria-haspopup': 'menu',
           onclick: (e) => openMuteMenu(e.currentTarget, room.roomId) }, icon(ICONS.bell), ' Notifications for this group…'),
         leaveBtn));
-  } else sideBits.side.replaceChildren(sideBits.sideTop || '',
-    // The column's head lines up with the chat's (28 Nov: "the alignment sucks"): "Chats" and "+ New" on the
-    // row the chat's name is on, the same line under both.
-    h('div', { class: 'col-head' }, h('h2', { class: 'label' }, 'Chats'),
-      h('a', { href: `${main}/thread/new`, class: 'linkish mx-new', 'aria-label': 'New chat', title: 'New chat' }, '+ New chat')),
-    convList,
-    ...(sideBits.toggles || []), archiveFold);
+  } else {
+    // Where the conversations list goes (13 Dec): from 1100 px under this agent's row in the chats column (rail.js); else in the
+    // chat's own panel, headed Chats (the column's head lines up with the chat's, 28 Nov: "the alignment sucks"). Placed
+    // again when the column comes or goes (a narrower window, hidden, tucked for a side panel).
+    const newChat = h('a', { href: `${main}/thread/new`, class: 'linkish mx-new', 'aria-label': 'New chat', title: 'New chat' }, '+ New chat');
+    const placeList = () => {
+      if (!isBeside && rail.shown() && rail.nest(main, [convList, newChat, archiveFold])) { sideBits.side.replaceChildren(sideBits.sideTop || ''); return; }
+      sideBits.side.replaceChildren(sideBits.sideTop || '',
+        h('div', { class: 'col-head' }, h('h2', { class: 'label' }, 'Chats'), newChat),
+        convList,
+        ...(sideBits.toggles || []), archiveFold);
+    };
+    placeList();
+    window.addEventListener('logos:rail', placeList); off.push(() => window.removeEventListener('logos:rail', placeList));
+  }
   if (!group) getJSON(`/api/v2/agents/${agent.name}/conversations`).then(({ conversations }) => {
     const since = Date.now() / 1000 - ARCHIVE_DAYS * 86400;
     const old = conversations.filter((x) => x.where === 'web' && (x.last_active || 0) >= since);
