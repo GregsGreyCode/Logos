@@ -112,6 +112,14 @@ class MatrixError(Exception):
     pass
 
 
+class AdminMissing(MatrixError):
+    """The server runs, but @logos-admin (only needed for a password reset or removing someone) could not be made."""
+
+
+#: How long a fresh server is given to print its first-user token (seconds, one read each).
+FIRST_TOKEN_TRIES = 15
+
+
 class MatrixHost:
     """``runtime`` is an :class:`~gateway.agent_runtime.AgentRuntime`."""
 
@@ -151,10 +159,13 @@ class MatrixHost:
     # ── lifecycle ────────────────────────────────────────────────────────
 
     def up(self) -> bool:
-        """Start (or restart, when its settings changed) the server. True when (re)started."""
+        """Start (or restart, when its settings changed) the server. True when (re)started. Either way @logos-admin
+        is made when it does not exist yet (13 Dec: a first start that missed the first-user token left the server
+        running without it, and every later ``up`` returned before looking); :class:`AdminMissing` when it cannot be."""
         env = server_env(self.settings())
         stamp = hashlib.sha256((json.dumps(env, sort_keys=True) + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
+            self.ensure_admin(tries=1)
             return False
         if self.rt.runner.run(["docker", "volume", "inspect", VOLUME]).returncode != 0:
             self.rt.run(["docker", "volume", "create", VOLUME])
@@ -212,10 +223,12 @@ class MatrixHost:
             raise MatrixError(f"could not create @{localpart}: {done.get('error') or done}")
         return done
 
-    def ensure_admin(self) -> None:
+    def ensure_admin(self, tries: int = FIRST_TOKEN_TRIES) -> None:
         """Make @logos-admin the server's first account (its admin), when it does not exist.
 
-        A new Continuwuity server prints a one-time token for that first sign-up in its log."""
+        A new Continuwuity server prints a one-time token for that first sign-up in its log, a moment after it
+        starts answering (13 Dec: read at once, the log did not have it yet): its log is read up to ``tries``
+        times, a second apart."""
         password = self.settings().get("MATRIX_ADMIN_PASSWORD")
         if not password:
             return
@@ -225,12 +238,21 @@ class MatrixHost:
         if "access_token" in login:
             self._call("/_matrix/client/v3/logout", {}, token=login["access_token"])
             return
-        p = self.rt.runner.run(["docker", "logs", CONTAINER])
-        logs = (p.stdout or "") + (p.stderr or "")
-        first = first_user_token(logs)
+        first = ""
+        for n in range(max(1, tries)):
+            if n:
+                self.rt.runner.sleep(1)
+            p = self.rt.runner.run(["docker", "logs", CONTAINER])
+            first = first_user_token((p.stdout or "") + (p.stderr or ""))
+            if first:
+                break
         if not first:
-            raise MatrixError(f"@{ADMIN} cannot sign in and the server offers no first-user token")
-        self.register(ADMIN, password, token=first)
+            raise AdminMissing(f"@{ADMIN} cannot sign in and the server offers no first-user token "
+                               f"(docs/matrix.md, \"The admin account\")")
+        try:
+            self.register(ADMIN, password, token=first)
+        except MatrixError as e:
+            raise AdminMissing(str(e))
 
     def admin_command(self, command: str, sleep=time.sleep) -> str:
         """Run one of Continuwuity's own admin commands as @logos-admin in the server's admin room and return

@@ -46,6 +46,13 @@ scripts/logos-matrix up
 
 It keeps running after that: Docker starts it again when the machine restarts.
 
+**The admin account.** Every `up` (this one, and an agent's) checks that `@logos-admin` can sign in and
+makes it when it does not exist, with the first-user token a new server prints in its log a moment after it
+starts (Logos waits up to 15 seconds for it). If it says "@logos-admin cannot sign in and the server offers no
+first-user token", the server already has accounts and `MATRIX_ADMIN_PASSWORD` is not that account's
+password: put the right one back in `matrix.env`. Agents still start without it; only password resets and
+removing someone need it.
+
 - To reach it from other Matrix apps over Tailscale, once per machine:
 
   ```

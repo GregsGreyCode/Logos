@@ -219,3 +219,106 @@ def test_a_failed_reset_says_so_and_bad_names_are_refused(monkeypatch):
     for bad in ("", "Bela Smith", "logos-admin", "../x"):
         with pytest.raises(MatrixError):
             host.reset_password(bad, sleep=lambda s: None)
+
+
+class FreshServer:
+    """A server that answers before its first-user token is in its log (13 Dec, third clean install)."""
+
+    def __init__(self, token_after: int = 3, running: bool = False, admin: bool = False):
+        self.reads, self.token_after, self.slept = 0, token_after, 0
+        self.is_running, self.admin, self.started = running, admin, 0
+
+    def run(self, argv, *, input=None, text=True):
+        out = ""
+        if argv[:2] == ["docker", "logs"]:
+            self.reads += 1
+            out = "INFO using the registration token FirstTok . Pick" if self.reads >= self.token_after else "INFO starting"
+        elif argv[:2] == ["docker", "ps"]:
+            out = mh.CONTAINER if self.is_running else ""
+        elif argv[:2] == ["docker", "run"]:
+            self.started += 1
+            self.is_running = True
+        return type("P", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+
+    def http(self, url, *, data=None, headers=None, timeout=10, method=None):
+        body = json.loads(data) if data else None
+        if url.endswith("/login"):
+            if self.admin:
+                return json.dumps({"access_token": "adm"}).encode()
+            raise urllib.error.HTTPError(url, 403, "", {}, io.BytesIO(b'{"errcode": "M_FORBIDDEN"}'))
+        if url.endswith("/register"):
+            if "auth" not in body:
+                raise urllib.error.HTTPError(url, 401, "", {}, io.BytesIO(b'{"session": "s"}'))
+            assert body["auth"]["token"] == "FirstTok" and body["username"] == mh.ADMIN
+            self.admin = True
+            return json.dumps({"access_token": "adm", "user_id": "@logos-admin:x"}).encode()
+        return b"{}"
+
+    def sleep(self, s):
+        self.slept += s
+
+
+class AdminRuntime(Runtime):
+    def __init__(self, tmp_path, server):
+        super().__init__(tmp_path)
+        Path(self.env["LOGOS_MATRIX_ENV"]).write_text(
+            "".join(f"{k}={v}\n" for k, v in {**SETTINGS, "MATRIX_ADMIN_PASSWORD": "pw"}.items()))
+        self.runner = server
+
+    def run(self, cmd, *, input=None, check=True):
+        return self.runner.run(cmd).stdout
+
+
+def _stamp(host):
+    import hashlib
+    env = mh.server_env(host.settings())
+    return hashlib.sha256((json.dumps(env, sort_keys=True) + mh.IMAGE).encode()).hexdigest()[:16]
+
+
+def test_a_fresh_server_waits_for_its_first_user_token(tmp_path, monkeypatch):
+    """The token appears a moment after the server answers: read again, a second apart, then @logos-admin is made."""
+    server = FreshServer(token_after=4)
+    host = mh.MatrixHost(AdminRuntime(tmp_path, server))
+    monkeypatch.setattr(host, "_label", lambda: "")
+    monkeypatch.setattr(host, "bind_address", lambda: "172.17.0.1")
+    assert host.up() is True
+    assert server.admin and server.reads == 4 and server.slept == 3
+
+
+def test_an_already_running_server_still_gets_its_admin(tmp_path, monkeypatch):
+    """13 Dec: the second `up` found the server running with the same settings and returned without making the admin."""
+    server = FreshServer(token_after=1, running=True)
+    host = mh.MatrixHost(AdminRuntime(tmp_path, server))
+    monkeypatch.setattr(host, "_label", lambda: _stamp(host))
+    assert host.up() is False and server.started == 0
+    assert server.admin
+    server.reads = 0
+    assert host.up() is False and server.reads == 0            # there now: signing in is all it takes
+
+
+def test_no_token_ever_is_a_missing_admin_not_a_crash(tmp_path):
+    server = FreshServer(token_after=99)
+    host = mh.MatrixHost(AdminRuntime(tmp_path, server))
+    with pytest.raises(mh.AdminMissing, match="no first-user token"):
+        host.ensure_admin()
+    assert server.reads == mh.FIRST_TOKEN_TRIES
+    assert issubclass(mh.AdminMissing, mh.MatrixError)
+
+
+def test_an_agent_starts_when_only_the_admin_is_missing(monkeypatch, capsys):
+    from gateway import agent_runtime as art
+
+    def up(s):
+        raise mh.AdminMissing("no admin")
+    host = type("Host", (), {"up": up, "url": lambda s: "http://172.17.0.1:6167",
+                             "agent_login": lambda s, n, cur: {"MATRIX_ACCESS_TOKEN": "at", "MATRIX_USER_ID": "@dev-agent:x"},
+                             "set_display_name": lambda s, uid, tok, name: False})
+    fake = type("M", (), {"MatrixHost": lambda rt: host(), "MatrixError": mh.MatrixError, "AdminMissing": mh.AdminMissing,
+                          "agent_display_name": staticmethod(mh.agent_display_name)})
+    monkeypatch.setattr(art, "_sibling", lambda name: fake)
+    rt = type("RT", (), {"MATRIX_EXPORTED": art.AgentRuntime.MATRIX_EXPORTED,
+                         "MATRIX_RECOVERY_FILE": art.AgentRuntime.MATRIX_RECOVERY_FILE, "get": lambda s, v, r: ""})()
+    cur = {}
+    art.AgentRuntime._matrix_env(rt, {"name": "dev", "matrix": {"enabled": True}}, cur, "logos-home-dev")
+    assert cur["MATRIX_ACCESS_TOKEN"] == "at"
+    assert "no admin" in capsys.readouterr().err

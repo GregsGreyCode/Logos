@@ -1187,8 +1187,12 @@ class AgentRuntime:
         mh = _sibling("matrix_host")
         host = mh.MatrixHost(self)
         try:
-            if host.up():
-                print("matrix: server started")
+            try:
+                if host.up():
+                    print("matrix: server started")
+            except mh.AdminMissing as e:
+                # The agents' own accounts need no admin (only a password reset or removing someone does): carry on.
+                print(f"warning: matrix: {e}", file=sys.stderr)
             stored = {k[len("LOGOS_"):]: v for k, v in cur.items() if k.startswith("LOGOS_MATRIX_")}
             login = host.agent_login(agent["name"], stored)
         except (mh.MatrixError, TimeoutError, OSError) as e:

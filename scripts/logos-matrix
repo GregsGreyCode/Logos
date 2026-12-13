@@ -81,9 +81,12 @@ def household_levels(apply: bool) -> int:
 
 def up() -> int:
     from gateway.agent_runtime import AgentRuntime
-    from gateway.matrix_host import MatrixError, MatrixHost
+    from gateway.matrix_host import AdminMissing, MatrixError, MatrixHost
     try:
         started = MatrixHost(AgentRuntime(REPO)).up()
+    except AdminMissing as e:
+        print(f"Matrix server running, but without its admin account: {e}")
+        return 1
     except (MatrixError, TimeoutError, OSError) as e:
         print(f"Not started: {e}")
         return 1
