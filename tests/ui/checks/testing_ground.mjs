@@ -4,6 +4,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
@@ -11,6 +12,11 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const reset = (set = {}) => fetch(`${BASE}/__testing_ground`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ set }) });
 const asked = async () => (await fetch(`${BASE}/__testing_ground`)).json();
 const SEC = 'section[aria-label="Testing ground"]';
+// 13 Dec: what an action does is waited for, not a fixed pause (on a busy machine the save, the answer and the
+// redraw came after the pause, a different step failing each run). sees(fn): fn comes true within 8 s.
+const sees = async (fn) => !!(await until(fn));
+// The last call the fake server took, once it is one that pred accepts (else the last one, for the message).
+const lastWhere = async (pred) => (await until(async () => { const l = (await asked()).at(-1); return l && pred(l) && l; })) || (await asked()).at(-1);
 
 for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'desktop']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
@@ -18,6 +24,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const open = async () => { await page.goto('about:blank'); await page.goto(`${BASE}/#/models/manage`); await page.waitForSelector(SEC); await page.waitForTimeout(400); };
   const text = () => page.locator(SEC).innerText();
+  const textWhen = async (re) => (await until(async () => { const x = await text(); return re.test(x) && x; })) || await text();
 
   // Off by default, nothing picked; the last nights.
   await reset(); await open();
@@ -49,8 +56,8 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   // the nights themselves are behind one line
   const earlier = page.locator('.tg-earlier');
   ok(!/Model A: 91% · 65 tokens/.test(t) && /Earlier nights\s*2 nights · last Mon 30 Nov, 01:00/.test(await earlier.locator('summary').innerText()), `${n}: the nights are behind one line`);
-  await earlier.locator('summary').click(); await page.waitForTimeout(200);
-  t = await text();
+  await earlier.locator('summary').click();
+  t = await textWhen(/Model A: 91% · 65 tokens/);
   ok(/Model A: 91% · 65 tokens\/s · 12\.5 s a reply/.test(t), `${n}: a night's score and speed per model`);
   ok(/Model B: 85% · 55 tokens\/s · 14 s a reply · tool calls not understood: 3 · timeouts: 1/.test(t), `${n}: the candidate's plumbing signs`);
   ok(/Keep the current model\. .*filing 68% vs 95%/.test(t) && /not counted: noticeboard \(crashed 2 times\)/.test(t), `${n}: the verdict, crashed suites named`);
@@ -83,40 +90,44 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await sheet.screenshot({ path: `${OUT}/testing-ground-sheet-${n}.png` });
   await sheet.locator('input[value="example/model-b"]').check();
   await sheet.getByRole('button', { name: 'Save' }).click();
-  await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
-  let last = (await asked()).at(-1);
+  await sheet.waitFor({ state: 'detached' });
+  let last = await lastWhere((l) => l[0] === 'put');
   ok(last[0] === 'put' && JSON.stringify(last[1].candidates) === '["example/model-b"]' && last[1].on === false, `${n}: the candidate saved, still off`);
-  ok(/Candidates\s*Model B/.test(await text()), `${n}: the candidate shows`);
-  await page.locator(`${SEC} .switch`).click(); await page.waitForTimeout(600);
-  t = await text();
-  ok((await asked()).at(-1)[1].on === true && /\bOn\b/.test(t) && /Next: Mon 14 Dec, 01:00, against Model A/.test(t), `${n}: turned on, the next night shown`);
+  ok(await sees(async () => /Candidates\s*Model B/.test(await text())), `${n}: the candidate shows`);
+  await page.locator(`${SEC} .switch`).click();
+  t = await textWhen(/Next: Mon 14 Dec/);
+  ok((await lastWhere((l) => l[1].on === true))[1].on === true && /\bOn\b/.test(t) && /Next: Mon 14 Dec, 01:00, against Model A/.test(t), `${n}: turned on, the next night shown`);
 
   // 11 Dec: the days on the row: tap to set or unset a night, saved at once; the last one off turns the switch off.
   const sw = page.locator(`${SEC} .tg-night-row [role="switch"]`);
-  const tap = async (name) => { await days.filter({ hasText: name }).click(); await page.waitForTimeout(350); };
+  // a tap's save is answered before the next step: a later step's route (the failed save) must not catch it
+  const tap = async (name) => {
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/v2/models/testing-ground') && r.request().method() === 'PUT', { timeout: 10000 });
+    await days.filter({ hasText: name }).click(); await answered;
+  };
   const put = async () => (await asked()).at(-1)[1];
   await days.first().scrollIntoViewIfNeeded();
   const topOf = () => days.first().evaluate((e) => e.getBoundingClientRect().top);
   const yRow = await topOf();
   await tap('Wed');
-  ok(await pressed() === 'Wed,Sun' && JSON.stringify((await put()).nights) === '[2,6]' && (await put()).on === true && (await put()).candidates.length === 1, `${n}: Wednesday added and saved at once (${await pressed()})`);
+  ok(await sees(async () => await pressed() === 'Wed,Sun' && JSON.stringify((await put()).nights) === '[2,6]' && (await put()).on === true && (await put()).candidates.length === 1), `${n}: Wednesday added and saved at once (${await pressed()})`);
   ok(Math.abs(await topOf() - yRow) < 1, `${n}: the page stays where it was`);
   ok(await days.first().evaluate((e) => e.getAttribute('aria-pressed') === 'false') && await page.locator(`${SEC} .tg-days`).evaluate((e) => !e.classList.contains('off')), `${n}: not dimmed while on`);
   await tap('Sun');
-  ok(await pressed() === 'Wed' && JSON.stringify((await put()).nights) === '[2]' && (await put()).on === true, `${n}: Sunday removed`);
+  ok(await sees(async () => await pressed() === 'Wed' && JSON.stringify((await put()).nights) === '[2]' && (await put()).on === true), `${n}: Sunday removed`);
   await tap('Wed');
-  ok(await pressed() === 'Wed' && (await put()).on === false && JSON.stringify((await put()).nights) === '[2]' && !(await sw.isChecked()), `${n}: the last night off turns the switch off and keeps it (${JSON.stringify(await put())})`);
-  ok(/\bOff\b/.test(await page.locator(`${SEC} .md-hh .status`).innerText()) && !(await page.locator(`${SEC} .tg-next`).isVisible()), `${n}: and the card says Off`);
+  ok(await sees(async () => await pressed() === 'Wed' && (await put()).on === false && JSON.stringify((await put()).nights) === '[2]' && !(await sw.isChecked())), `${n}: the last night off turns the switch off and keeps it (${JSON.stringify(await put())})`);
+  ok(await sees(async () => /\bOff\b/.test(await page.locator(`${SEC} .md-hh .status`).innerText()) && !(await page.locator(`${SEC} .tg-next`).isVisible())), `${n}: and the card says Off`);
   await tap('Fri');
-  ok(await pressed() === 'Wed,Fri' && (await put()).on === true && JSON.stringify((await put()).nights) === '[2,4]' && await sw.isChecked(), `${n}: a day tapped while off turns it on with that day set`);
-  ok(/Next: Mon 14 Dec, 01:00/.test(await text()), `${n}: the next night shown again`);
+  ok(await sees(async () => await pressed() === 'Wed,Fri' && (await put()).on === true && JSON.stringify((await put()).nights) === '[2,4]' && await sw.isChecked()), `${n}: a day tapped while off turns it on with that day set`);
+  ok(await sees(async () => /Next: Mon 14 Dec, 01:00/.test(await text())), `${n}: the next night shown again`);
   // a failed save puts it back, with the page's own error
   await page.route('**/api/v2/models/testing-ground', (r) => r.request().method() === 'PUT' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"That did not save just now."}' }) : r.fallback());
   await tap('Sat');
-  ok(await pressed() === 'Wed,Fri' && /That did not save just now/.test(await text()), `${n}: a failed save is put back, and said`);
+  ok(await sees(async () => await pressed() === 'Wed,Fri' && /That did not save just now/.test(await text())), `${n}: a failed save is put back, and said`);
   await page.unroute('**/api/v2/models/testing-ground');
   await tap('Fri'); await tap('Sun');
-  ok(await pressed() === 'Wed,Sun' && JSON.stringify((await put()).nights) === '[2,6]', `${n}: back to Wednesday and Sunday`);
+  ok(await sees(async () => await pressed() === 'Wed,Sun' && JSON.stringify((await put()).nights) === '[2,6]'), `${n}: back to Wednesday and Sunday`);
   await page.locator(`${SEC} .tg-night-row`).screenshot({ path: `${OUT}/testing-ground-row-on-${n}.png` });
 
   // 9 Dec: "far more configuration possibilities": nights, the checks, the bar, and one night on its own.
@@ -139,17 +150,17 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${n}: the sheet fits its width`);
   await sheet.screenshot({ path: `${OUT}/testing-ground-settings-${n}.png` });
   await sheet.getByRole('button', { name: 'Save' }).click();
-  await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
-  last = (await asked()).at(-1);
+  await sheet.waitFor({ state: 'detached' });
+  last = await lastWhere((l) => l[0] === 'put' && l[1].suites.length === 10);
   ok(last[0] === 'put' && JSON.stringify(last[1].nights) === '[2,6]' && last[1].alone === false && last[1].suites.length === 10 && !last[1].suites.includes('mail')
     && last[1].faster === 1.2 && last[1].better_by === 5 && last[1].as_good === 95 && last[1].on === true, `${n}: nights, checks and the bar are saved (${JSON.stringify(last[1].nights)}, ${last[1].suites.length} checks)`);
-  ok(/10 of 11 checks · as good \(95%\) and 1\.2x as fast, or 5 points better/.test(await text()), `${n}: and shown`);
-  ok(/01:00 to 06:00 · 2 rounds · agents first/.test(await text()) && await pressed() === 'Wed,Sun', `${n}: the row says agents first; the sheet's save kept the nights`);
-  await page.locator(`${SEC} .tg-tonight`).click(); await page.waitForTimeout(500);
-  ok((await asked()).at(-1)[0] === 'tonight' && (await asked()).at(-1)[1].on === true && /Set: starts 01:00/.test(await page.locator(`${SEC} .tg-tonight`).getAttribute('title')), `${n}: Test tonight sets one night on its own`);
-  ok(await page.locator(`${SEC} .tg-tonight`).innerText() === 'Cancel', `${n}: and can be cancelled`);
-  await page.locator(`${SEC} .tg-tonight`).click(); await page.waitForTimeout(500);
-  ok((await asked()).at(-1)[1].on === false && /Once, from 01:00/.test(await page.locator(`${SEC} .tg-tonight`).getAttribute('title')), `${n}: cancelled`);
+  ok(await sees(async () => /10 of 11 checks · as good \(95%\) and 1\.2x as fast, or 5 points better/.test(await text())), `${n}: and shown`);
+  ok(await sees(async () => /01:00 to 06:00 · 2 rounds · agents first/.test(await text()) && await pressed() === 'Wed,Sun'), `${n}: the row says agents first; the sheet's save kept the nights`);
+  await page.locator(`${SEC} .tg-tonight`).click();
+  ok(await sees(async () => (await asked()).at(-1)[0] === 'tonight' && (await asked()).at(-1)[1].on === true && /Set: starts 01:00/.test(await page.locator(`${SEC} .tg-tonight`).getAttribute('title'))), `${n}: Test tonight sets one night on its own`);
+  ok(await sees(async () => await page.locator(`${SEC} .tg-tonight`).innerText() === 'Cancel'), `${n}: and can be cancelled`);
+  await page.locator(`${SEC} .tg-tonight`).click();
+  ok(await sees(async () => (await asked()).at(-1)[1].on === false && /Once, from 01:00/.test(await page.locator(`${SEC} .tg-tonight`).getAttribute('title'))), `${n}: cancelled`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: still no sideways scroll`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-on-${n}.png` });
 
@@ -163,16 +174,16 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with a proposal`);
   await page.locator(SEC).screenshot({ path: `${OUT}/testing-ground-proposal-${n}.png` });
   await page.locator(SEC).getByRole('button', { name: 'Approve' }).click();
-  ok(/Each agent restarts when it is idle/.test(await page.locator('.ask-panel').last().innerText()), `${n}: approving says what happens`);
-  await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(600);
-  t = await text();
-  ok(JSON.stringify((await asked()).at(-1)) === '["approve"]' && /The agents now use Model B/.test(t), `${n}: approved in one action`);
+  ok(await sees(async () => /Each agent restarts when it is idle/.test(await page.locator('.ask-panel').last().innerText({ timeout: 1000 }))), `${n}: approving says what happens`);
+  await page.locator('.ask-panel button[type=submit]').click();
+  t = await textWhen(/The agents now use Model B[\s\S]*Pick the next/);
+  ok(JSON.stringify(await lastWhere((l) => l[0] === 'approve')) === '["approve"]' && /The agents now use Model B/.test(t), `${n}: approved in one action`);
   ok(/bela: waiting until idle/.test(t) && /Pick the next/.test(t) && /\bOff\b/.test(t), `${n}: after the switch: the agents' progress, pick the next or leave it off`);
 
   // Decline keeps the current model.
   await reset({ proposal: true }); await open();
-  await page.locator(SEC).getByRole('button', { name: 'Decline' }).click(); await page.waitForTimeout(500);
-  ok(JSON.stringify((await asked()).at(-1)) === '["decline"]' && !/Switch the agents to/.test(await text()), `${n}: declined`);
+  await page.locator(SEC).getByRole('button', { name: 'Decline' }).click();
+  ok(await sees(async () => JSON.stringify((await asked()).at(-1)) === '["decline"]' && !/Switch the agents to/.test(await text())), `${n}: declined`);
 
   // 11 Dec: telling that a model is failing. While a night runs the card says which model, which check, for how long
   // and the signs so far; each model of a night has a plain outcome; the candidates are tested in the order set.
@@ -194,8 +205,9 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(/Testing now\s*Model B · Filing · 12 min · run 3 of 8 · timeouts 2/.test(t), `${n}: while it runs: the model, the check, how long, the signs so far`);
   ok(await page.locator(`${SEC} .md-hh .status`).innerText() === 'Testing now' && await page.locator(`${SEC} .tg-tonight`).count() === 0, `${n}: the card says it is testing`);
   // the nights that compared still say where each model stands; last night's failures are in the night's own row
-  await page.locator('.tg-earlier summary').click(); await page.waitForTimeout(200);
-  const night1 = (await page.locator(`${SEC} .tg-night`).first().innerText()).replace(/\s+/g, ' ');
+  await page.locator('.tg-earlier summary').click();
+  const night1 = (await until(async () => { const x = (await page.locator(`${SEC} .tg-night`).first().innerText()).replace(/\s+/g, ' '); return /Model C: disturbed/.test(x) && x; }))
+    || (await page.locator(`${SEC} .tg-night`).first().innerText()).replace(/\s+/g, ' ');
   ok(/No comparison tonight\. Model A: nothing to compare it with Model A Low: skipped at screening: too slow: writes 3 tokens a second against 24 Model B: dropped after 6 min: 3 requests in a row timed out or were dropped Model C: disturbed: needs a clean run: the model gateway restarted/.test(night1), `${n}: each model's outcome in the night's row (${night1})`);
   ok(!/Not enough results/.test(night1) && !(await page.locator(`${SEC} .tg-night`).first().locator('.tg-outcome, .tg-verdict').allInnerTexts()).some((x) => /example\/model/.test(x)), `${n}: in plain words, by the models' names`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll while testing`);
@@ -249,10 +261,10 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${n}: the sheet still fits its width`);
   await sheet.screenshot({ path: `${OUT}/testing-ground-order-${n}.png` });
   await sheet.getByRole('button', { name: 'Save' }).click();
-  await sheet.waitFor({ state: 'detached' }); await page.waitForTimeout(500);
-  last = (await asked()).at(-1);
+  await sheet.waitFor({ state: 'detached' });
+  last = await lastWhere((l) => l[0] === 'put');
   ok(last[0] === 'put' && JSON.stringify(last[1].candidates) === '["example/model-c","example/model-a-low","example/model-b"]', `${n}: the order is saved (${JSON.stringify(last[1].candidates)})`);
-  ok(/Candidates\s*Model C, Model A Low, Model B/.test(await text()), `${n}: and shown`);
+  ok(await sees(async () => /Candidates\s*Model C, Model A Low, Model B/.test(await text())), `${n}: and shown`);
 
   // 11 Dec, "Test now, on its own": one action beside Test tonight opens a small sheet: for how long, and whether the
   // agents wait (the test has the model to itself) or go first. While the agents wait the card says until when, with Stop.
@@ -283,12 +295,12 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await pickIn('tg-hours', '2');
   const before = Date.now() / 1000;
   await nowSheet.getByRole('button', { name: 'Start' }).click();
-  await nowSheet.waitFor({ state: 'detached' }); await page.waitForTimeout(600);
-  last = (await asked()).at(-1);
+  await nowSheet.waitFor({ state: 'detached' });
+  last = await lastWhere((l) => l[0] === 'now');
   ok(last[0] === 'now' && last[1].hours === 2 && last[1].alone === true && !('until' in last[1]), `${n}: started for 2 hours, on its own (${JSON.stringify(last[1])})`);
   // the time as the page writes it in the browser's own locale (CI is en-US: "04:09 AM"; en-GB: "04:09")
   const endAt = (before + 7200) * 1000, hm = (ms) => page.evaluate((t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), ms);
-  const liveRow = (await page.locator(`${SEC} .tg-live`).innerText()).replace(/\s+/g, ' ');
+  const liveRow = (await until(async () => { const x = (await page.locator(`${SEC} .tg-live`).innerText({ timeout: 1000 })).replace(/\s+/g, ' '); return /Stop$/.test(x) && x; })) || '';
   ok(new RegExp(`^Testing now Agents wait until (${await hm(endAt)}|${await hm(endAt + 60000)}) · Model A · Writing to the brain · 4 min · run 1 of 6 Stop$`).test(liveRow), `${n}: the card says the agents wait, until when, and what it is at (${liveRow})`);
   ok(await page.locator(`${SEC} .tg-now-btn`).count() === 0 && await page.locator(`${SEC} .tg-tonight`).count() === 0, `${n}: nothing else can be started meanwhile`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll while the agents wait`);
@@ -299,9 +311,9 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await page.locator(`${SEC} .tg-stop`).scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
   const yBefore = await cardTop();
   await page.locator(`${SEC} .tg-stop`).click();
-  ok(/Stop the test\?/.test(await page.locator('.ask-panel').last().innerText()), `${n}: Stop asks first`);
-  await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(700);
-  ok(JSON.stringify((await asked()).at(-1)) === '["stop"]' && await page.locator(`${SEC} .tg-live`).count() === 0 && await page.locator(`${SEC} .tg-now-btn`).count() === 1, `${n}: stopped: the row goes, Test now is back`);
+  ok(await sees(async () => /Stop the test\?/.test(await page.locator('.ask-panel').last().innerText({ timeout: 1000 }))), `${n}: Stop asks first`);
+  await page.locator('.ask-panel button[type=submit]').click();
+  ok(await sees(async () => JSON.stringify((await asked()).at(-1)) === '["stop"]' && await page.locator(`${SEC} .tg-live`).count() === 0 && await page.locator(`${SEC} .tg-now-btn`).count() === 1), `${n}: stopped: the row goes, Test now is back`);
   const yAfter = await cardTop();                    // (the card itself is one row taller again: no more than that)
   ok(Math.abs(yAfter - yBefore) < 80, `${n}: the page kept its place (${Math.round(yBefore)} to ${Math.round(yAfter)})`);
   // until a time, agents first: today's way, started now
@@ -313,15 +325,15 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await pickIn('tg-agents', 'first');
   await nowSheet.screenshot({ path: `${OUT}/testing-ground-now-until-${n}.png` });
   await nowSheet.getByRole('button', { name: 'Start' }).click();
-  await nowSheet.waitFor({ state: 'detached' }); await page.waitForTimeout(600);
-  last = (await asked()).at(-1);
+  await nowSheet.waitFor({ state: 'detached' });
+  last = await lastWhere((l) => l[0] === 'now');
   ok(last[0] === 'now' && last[1].until === '14:30' && last[1].alone === false && !('hours' in last[1]), `${n}: until 14:30, agents first (${JSON.stringify(last[1])})`);
-  const row2 = (await page.locator(`${SEC} .tg-live`).innerText()).replace(/\s+/g, ' ');
+  const row2 = (await until(async () => { const x = (await page.locator(`${SEC} .tg-live`).innerText({ timeout: 1000 })).replace(/\s+/g, ' '); return /Stop$/.test(x) && x; })) || '';
   ok(/^Testing now Model A · Writing to the brain/.test(row2) && !/Agents wait/.test(row2) && /Stop$/.test(row2), `${n}: agents first: no word of waiting, and it can be stopped too (${row2})`);
   // a run on its own is marked in the record
   await reset({ history: [{ ...failed, alone: true }, ...base.history] }); await open();
-  await page.locator('.tg-earlier summary').click(); await page.waitForTimeout(200);
-  ok(/On its own: the agents waited/.test(await page.locator(`${SEC} .tg-night`).first().innerText()), `${n}: a night on its own says so in its row`);
+  await page.locator('.tg-earlier summary').click();
+  ok(await sees(async () => /On its own: the agents waited/.test(await page.locator(`${SEC} .tg-night`).first().innerText())), `${n}: a night on its own says so in its row`);
   // without a candidate there is nothing to test
   await reset(); await open();
   ok(await page.locator(`${SEC} .tg-now-btn`).isDisabled(), `${n}: no candidate: Test now is off`);
