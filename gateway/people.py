@@ -549,7 +549,7 @@ class People:
             step(steps, "room", "running")
             self.save(username, steps)
             try:
-                room = self._agent_room(username, mxid)
+                room = self._agent_room(username, mxid, agent)
                 agent.setdefault("matrix", {})["home_room"] = room
                 write_definition(self.rt, agent)
                 step(steps, "room", "ok", "It is in their chats in Logos; reminders and briefings go there")
@@ -579,11 +579,19 @@ class People:
             hh.move(data, username, hid)
             hh.write(self.rt.env, data)
 
-    def _agent_room(self, username: str, person_mxid: str) -> str:
+    def _agent_room(self, username: str, person_mxid: str, agent: Optional[Mapping[str, Any]] = None) -> str:
         """Give the agent its chat account before its first start (so the room can be its home room from
-        the first start), then make a direct chat with the person, from the agent's side."""
+        the first start), with its name (13 Dec: the invitation showed "sam-agent", named only at its first start),
+        then make a direct chat with the person, from the agent's side."""
         login = self.agent_login(username)
-        return self.matrix().direct_room(login["LOGOS_MATRIX_ACCESS_TOKEN"], login["LOGOS_MATRIX_USER_ID"], person_mxid)
+        mx = self.matrix()
+        if agent:
+            try:
+                from gateway.matrix_host import agent_display_name
+                mx.set_display_name(login["LOGOS_MATRIX_USER_ID"], login["LOGOS_MATRIX_ACCESS_TOKEN"], agent_display_name(agent))
+            except Exception as e:                       # a name is cosmetic: its first start sets it anyway
+                logger.info("people: %s's agent was not named before its chat was made: %s", username, _plain(e))
+        return mx.direct_room(login["LOGOS_MATRIX_ACCESS_TOKEN"], login["LOGOS_MATRIX_USER_ID"], person_mxid)
 
     def agent_login(self, username: str) -> Dict[str, str]:
         """The agent's chat login (``LOGOS_MATRIX_*``): the one it has, else a new account, kept as every agent's

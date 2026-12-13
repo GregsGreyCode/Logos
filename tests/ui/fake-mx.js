@@ -47,6 +47,15 @@ const gev = [
 const dev = [new Ev(D, 'm.room.message', { msgtype: 'm.text', body: 'hi' }, ME, 5), new Ev(D, 'm.room.message', { msgtype: 'm.text', body: 'Your dentist moved to Thursday at 10:30; I updated the calendar.' }, GA, 4)];
 dev.push(new Ev(D, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: dev[0].id, key: '✅' } }, GA, 3));
 const rooms = [mkRoom(D, '', [ME, GA], dev), mkRoom(G, 'Household Group', [ME, BELA, HH], gev), mkRoom('!inv:test', 'Holiday planning', [BELA, HH], [], 'invite')];
+// Invitations from agents (13 Dec, checks/agent_invites.mjs): localStorage 'fake.agentInvites' = '1' adds Gary's own agent's
+// chat with him (its home room, unnamed) and an unnamed chat the household agent invited him to.
+if (localStorage.getItem('fake.agentInvites') === '1') {
+  for (const [id, by] of [['!own:test', GA], ['!hhdm:test', HH]]) {
+    const r = mkRoom(id, by.slice(1, by.indexOf(':')), [by, ME], [], 'invite');
+    const me = r.getMember(ME); me.membership = 'invite'; me.events = { member: { getSender: () => by } };
+    rooms.push(r);
+  }
+}
 const emit = (name, ...a) => (handlers.get(name) || []).forEach((f) => f(...a));
 window.__mx = { sent: [], stateFails: localStorage.getItem('fake.stateFails') === '1' };
 window.__mx.emit = emit;                  // checks send the library's other events by name (chat_keeps_bubbles: a local echo, a decrypted message)

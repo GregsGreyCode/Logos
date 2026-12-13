@@ -141,6 +141,10 @@ class Matrix:
         self.rooms.append((token, creator, invitee))
         return "!dm:home.test"
 
+    def set_display_name(self, user_id, token, name):
+        (self.__dict__.setdefault("named", [])).append((user_id, name, len(self.rooms)))
+        return True
+
     def deactivate(self, local, sleep=None):
         self.closed.append(local)
         return "done"
@@ -260,7 +264,9 @@ def test_the_new_agent_is_defined_outside_the_repo_and_joins_the_household(world
     # Accounts made with the password they chose; the agent's chat account made before its first start.
     assert world["mx"].people == {"ann": "a long password"} and world["cal"].people == {"ann": "a long password"}
     assert world["mx"].rooms == [("tok-ann", "@ann-agent:home.test", "@ann:home.test")]
-    env = rt.runner.vols["logos-home-ann"][".env"].decode()
+    # 13 Dec: named before the chat is made, so its invitation shows the agent's name, not "ann-agent".
+    assert world["mx"].named == [("@ann-agent:home.test", "Ann's agent \U0001F916", 0)]
+    env =rt.runner.vols["logos-home-ann"][".env"].decode()
     # E7: the agent's chat login secrets are kept on the host, never in its home volume.
     assert "LOGOS_MATRIX_ACCESS_TOKEN" not in env and "LOGOS_MATRIX_USER_ID=@ann-agent:home.test" in env
     from gateway import agent_secrets

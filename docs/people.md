@@ -28,8 +28,9 @@ Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `
    the look, alerts, layout.
 3. **In the background** (a minute or two):
    - their agent's definition is written from the template (below), outside the repo;
-   - the agent gets its chat account, and a direct chat with the person, encrypted, is made from the agent's side: it shows
-     in their chats in Logos. It is the agent's home room, where reminders and briefings go;
+   - the agent gets its chat account, named as it will be in the chats, and a direct chat with the person, encrypted, is
+     made from the agent's side: their Logos chat joins it by itself (no Join to press) and it shows in their chats. It is
+     the agent's home room, where reminders and briefings go;
    - the agent is started (`up`, without loading a model on the model server). The new agent needs its own key in the
      model gateway (Bifrost, the `logos-models` container), which reads its keys only when it starts, so the model
      gateway restarts once: a reply being written at that moment, for anyone, is cut off and has to be asked again.

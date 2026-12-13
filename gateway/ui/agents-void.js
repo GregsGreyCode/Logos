@@ -335,6 +335,7 @@ export async function voidView(root, agents, others = []) {
   // with its last message and an unread count, so more groups and agents only add rows.
   const convBox = h('nav', { class: 'void-groups', 'aria-label': 'Chats' }, loading('cards', 2));
   let convShown = false;
+  const autoJoined = new Set();         // own agents' rooms asked to join once this view (showConvs)
   // The chats list for more rooms and agents (23 Nov): each with its picture, filters, a search once
   // there are many, and eight to a page (pager.js, 11 Dec: it was "Show more"). Kept across the 15-second refresh.
   const convView = { filter: 'all', query: '', page: 0 };
@@ -396,9 +397,22 @@ export async function voidView(root, agents, others = []) {
       const [{ conversationsOf }, c] = await Promise.all([import('./chat-mx.js'), mx.get()]);
       const list = conversationsOf(c, agents);
       // Invitations to groups waiting for you: Join or Decline (agents accept theirs by themselves).
-      const invites = c.getRooms().filter((r) => r.getMyMembership() === 'invite');
+      // Your own agent's chat with you (its home room, made by People › Add a person) is joined by itself: docs/people.md
+      // says it is in your chats (13 Dec: it waited as "sam-agent" with Join). Every other invitation waits for you.
+      const ownRooms = new Set(agents.filter((a) => !a.shared && a.home_room).map((a) => a.home_room));
+      const all = c.getRooms().filter((r) => r.getMyMembership() === 'invite');
+      for (const r of all.filter((x) => ownRooms.has(x.roomId) && !autoJoined.has(x.roomId))) {
+        autoJoined.add(r.roomId);
+        c.joinRoom(r.roomId).then(() => setTimeout(showConvs, 800)).catch(() => autoJoined.delete(r.roomId));
+      }
+      const invites = all.filter((r) => !ownRooms.has(r.roomId));
       if (!alive) return;
-      const inviter = (r) => { const m = r.getMember(c.getUserId()); const by = m?.events?.member?.getSender?.(); return by ? (r.getMember(by)?.name || by) : ''; };
+      const invitedBy = (r) => r.getMember(c.getUserId())?.events?.member?.getSender?.() || '';
+      const byAgent = (r) => agents.find((a) => a.matrix_id && a.matrix_id === invitedBy(r));
+      const inviter = (r) => { const by = invitedBy(r); return by ? (byAgent(r)?.display_name || r.getMember(by)?.name || by) : ''; };
+      // A chat an agent invites you to has no name of its own: the agent's name, never its account ("sam-agent").
+      const named = (r) => r.currentState?.getStateEvents?.('m.room.name', '')?.getContent?.()?.name;
+      const inviteName = (r) => named(r) || byAgent(r)?.display_name || r.name || 'A group';
       if (!convShown) { convShown = true; reveal(convBox); }
       const FILTERS = [['all', 'All'], ['agents', 'Agents'], ['groups', 'Groups'], ['unread', 'Unread']];
       const counts = { all: list.length, agents: list.filter((r) => r.kind === 'agent').length,
@@ -424,7 +438,7 @@ export async function voidView(root, agents, others = []) {
       convBox.replaceChildren(h('div', { class: 'void-convs-head col-head' }, h('h2', { class: 'label' }, 'Chats'), newBtn),
         ...(chips || search ? [h('div', { class: 'void-tools' }, chips, search)] : []),
         ...invites.map((r) => h('div', { class: 'void-group invite' },
-          h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name || 'A group'), h('span', { class: 'void-unread' }, 'Invited')),
+          h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, inviteName(r)), h('span', { class: 'void-unread' }, 'Invited')),
           h('span', { class: 'void-group-last' }, inviter(r) ? `${inviter(r)} invited you` : 'You are invited'),
           h('span', { class: 'row void-invite-actions' },
             h('button', { type: 'button', class: 'btn small', onclick: async (e) => { e.target.disabled = true; try { await c.joinRoom(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(showConvs, 800); } }, 'Join'),

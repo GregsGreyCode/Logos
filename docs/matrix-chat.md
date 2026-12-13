@@ -126,7 +126,9 @@ already exist.
   least one agent). It creates an encrypted room and invites them. An agent joins by itself when
   someone allowed to use it invites it (hermes `_on_invite`). A private agent therefore joins only
   when its owner adds it, and in a group it still answers only its owner. People see the invitation
-  at the top of their Chats, with Join and Decline.
+  at the top of their Chats, with Join and Decline (an unnamed chat an agent invites them to is named by the
+  agent). Their own agent's chat with them (its `home_room`, made by People › Add a person) is joined by
+  itself.
 - **Remove someone** (4 Dec): the group's panel (≡) has **Remove** beside each member you have the Matrix power to
   remove: your power level is at least the room's `kick` level (50 unless the room says otherwise) and above theirs
   (`mayRemove` in `chat-mx.js`; the library's own member levels, room creators included). It asks first; an invited
