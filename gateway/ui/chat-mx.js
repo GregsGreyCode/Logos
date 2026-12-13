@@ -2359,7 +2359,18 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (was && !was.atEnd && Date.now() - was.at < LEFT_KEEP && lastNow && lastNow.getId() === was.last) {
       pinned = false;
       const put = () => { log.scrollTop = Math.max(0, log.scrollHeight - log.clientHeight - was.fromEnd); };
-      put(); requestAnimationFrame(put);
+      // The list can settle a few frames after it is drawn (13 Dec: 104 px shorter on the third frame, so the place
+      // came back that far off): put it back while the height still changes, for half a second, until the person scrolls.
+      let moved = false;
+      const mine = () => { moved = true; };
+      for (const ev of ['wheel', 'touchstart', 'keydown', 'pointerdown']) log.addEventListener(ev, mine, { once: true, passive: true });
+      const until = performance.now() + 500;
+      const keep = () => {
+        if (moved || !log.isConnected) return;
+        put();
+        if (performance.now() < until) requestAnimationFrame(keep);
+      };
+      keep();
     }
   }
   off.unshift(() => {                        // first of the clean-up, while the list is still on the page

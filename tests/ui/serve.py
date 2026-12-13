@@ -2075,10 +2075,10 @@ class H(http.server.BaseHTTPRequestHandler):
             q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))
             for k in ('running', 'waiting'): q[k] = [r for r in q[k] if r.get('id') != body.get('id')]
             return self.send(200, json.dumps({'stopped': True, **q}).encode(), 'application/json')
-        if p == '/__status':                                    # 13 Dec: {down: ['Voice', 'Model server']} marks those down; {} puts all up (Models: the down row, Live's Services)
+        if p == '/__status':                                    # 13 Dec: {down: ['Voice'], server_off: true} marks those down; {} puts all up (Models: the down row, Live's Services)
             st = FAKE['/api/v2/models']['status']; names = body.get('down') or []
             for x in st['services']: x['up'] = x['name'] not in names
-            st['model_server']['up'] = 'Model server' not in names
+            st['model_server']['up'] = not body.get('server_off')
             return self.send(200, b'{}', 'application/json')
         if p == '/__queue':                                     # what was stopped; {reset: true} puts the queue back
             if body.get('reset'): FAKE['/api/v2/models/queue'] = json.loads(_QUEUE_START); QUEUE_STOPPED.clear()
