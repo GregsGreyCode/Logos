@@ -87,6 +87,14 @@ def stages(rec):
     return [(s["stage"], s["outcome"]) for s in rec["path"]]
 
 
+@pytest.fixture
+def read_in_time(monkeypatch):
+    """The watcher's file is read within the request's budget. On the PC model_ready gives that read 0.1 s and
+    says "off" when it is late (as it should); a busy test machine took longer (13 Dec, CI: "the AI computer is off"
+    where a game was named), so the tests that are about the game give it time."""
+    monkeypatch.setattr(model_ready, "BUDGET_S", 10.0)
+
+
 def pc(home, **said):
     """The AI computer's watcher, linked and heard from just now."""
     path = model_pc.config_path()
@@ -195,7 +203,7 @@ def test_the_agent_answered(home):
     assert rr.detail(rec, "Home") == "Answered by Home"
 
 
-def test_the_model_is_off_because_a_game_is_running(home, monkeypatch, tmp_path):
+def test_the_model_is_off_because_a_game_is_running(home, monkeypatch, tmp_path, read_in_time):
     """The real case of 6 Dec: a scene the quick commands did not know, the agent's model stopped for a game."""
     pc(home, running=False, game="a-game.exe")
     client = tvc.FakeClient([])
@@ -241,7 +249,7 @@ def test_the_guard_says_off_and_it_is_said_at_once(home, monkeypatch):
     assert said == vc.model_off_line("en", "model_off", "Home") and rec["reason"] == "model_off"
 
 
-def test_the_model_off_line_in_french(home):
+def test_the_model_off_line_in_french(home, read_in_time):
     pc(home, running=False, game="a-game.exe")
     said, _, (rec,) = say(home, Links(tvc.FakeClient([]), model=LOCAL), "Mets la lumière de la cuisine en mode soirée")
     assert said == ("Je n'ai pas pu le faire moi-même, et l'ordinateur de l'IA est occupé par un jeu : Home ne peut pas "
@@ -504,7 +512,7 @@ def test_a_chat_message_leaves_a_record_and_logos_marks_what_it_answered(home, t
     assert SECRET not in text and "hall" not in text and "gary" not in text and "!r" not in text
 
 
-def test_a_chat_message_handed_over_while_the_model_is_off_waits(home, tmp_path, monkeypatch):
+def test_a_chat_message_handed_over_while_the_model_is_off_waits(home, tmp_path, monkeypatch, read_in_time):
     pc(home, running=False, game="a-game.exe")
     f, _ = tfh.fast(tmp_path, definitions={"household": {**tfh.HOUSEHOLD, "model": LOCAL}})
     _, store = door(f, home, monkeypatch, {"agent": "household", "op": "try", "text": "what is for dinner?", "chat_id": "!r"})
