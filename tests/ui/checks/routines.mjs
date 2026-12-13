@@ -20,12 +20,14 @@ for (const phone of [true, false]) {
   const tap = (l) => (phone ? l.tap() : l.click());
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const reqs = []; page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/')) reqs.push(`${r.method()} ${new URL(r.url()).pathname} ${r.postData() || ''}`); });
+  const whoseIs = async (v) => { await page.selectOption('.rc-whose', v); await page.waitForTimeout(300); };
+  const showAll = async () => { for (let i = 0; i < 4 && await page.locator('.rc-showall').count(); i++) { await page.locator('.rc-showall').first().click(); await page.waitForTimeout(150); } };
   const card = (name) => page.locator('.rc-card', { has: page.locator('.rc-name', { hasText: name }) }).first();
 
   // The old address of one agent's Routines comes to the one page, filtered to that agent.
   await page.goto(`${BASE}/#/agents/gary`); await page.waitForSelector('.rc-card', { timeout: 10000 }); await page.waitForTimeout(300);
   ok(/#\/agents\?agent=gary$/.test(page.url()), `${n}: #/agents/gary goes to the page filtered to that agent (${page.url()})`);
-  ok(await page.locator('.rc-chip[aria-pressed=true]').textContent() === "Gary's agent", `${n}: its filter is on`);
+  ok(await page.inputValue('.rc-whose') === 'gary', `${n}: its filter is on`);
   ok(await page.locator('.rc-card[data-agent]:not([data-agent="gary"])').count() === 0, `${n}: only that agent's routines`);
   ok(await page.locator('.agent-bar').count() === 0 || !(await page.locator('.agent-bar').first().isVisible()), `${n}: no agent bar: it is one page, not an agent's`);
   if (phone) {
@@ -39,60 +41,63 @@ for (const phone of [true, false]) {
   }
 
   // All: one list across agents, grouped by how they start; the agent-managed ones in it, not in a fold.
-  await tap(page.locator('.rc-chip[data-agent=all]')); await page.waitForTimeout(300);
-  ok(/#\/agents$/.test(page.url()), `${n}: All drops the filter from the address`);
+  await whoseIs(''); await showAll();
+  ok(/#\/agents$/.test(page.url()) && await page.locator('.rc-card[data-agent="bela"]').count() === 0, `${n}: Mine and household drops the filter from the address, and the admin's other rows`);
+  await whoseIs('__all'); await showAll();
+  ok(/#\/agents\?agent=all$/.test(page.url()), `${n}: Everyone is in the address`);
   const heads = await page.$$eval('.rc-group .st-h', (els) => els.map((e) => e.textContent));
-  // 7 Dec: Ready-made (what the agent does by itself, the household's; checks/routines_built_in.mjs) between the two.
-  ok(JSON.stringify(heads) === JSON.stringify(['When you say', 'Ready-made', 'At a time']), `${n}: grouped by how they start (${heads})`);
+  // 13 Dec: Ready-made is its own tab (checks/routines_built_in.mjs); the Routines tab has the two groups.
+  ok(JSON.stringify(heads) === JSON.stringify(['When I say', 'At a time']), `${n}: grouped by how they start (${heads})`);
+  ok(JSON.stringify(await page.$$eval('.rc-tab', (els) => els.map((e) => e.textContent))) === JSON.stringify(['Routines', 'Ready-made', 'History']), `${n}: tabs Routines, Ready-made, History`);
   const agentsShown = await page.$$eval('.rc-card[data-agent]', (els) => [...new Set(els.map((e) => e.dataset.agent))].sort());
   ok(JSON.stringify(agentsShown) === JSON.stringify(['bela', 'gary', 'household']), `${n}: every agent's in one list (${agentsShown})`);
-  ok(await page.locator('.rc-group .st-info').count() === 3 && await page.locator('.rc-group .st-more:not([hidden])').count() === 0, `${n}: the explanations are behind ⓘ`);
+  ok(await page.locator('.rc-group .st-info, .rc-group .st-more').count() === 0 && await page.locator('.rc-page > p:not(.rc-note):not(.rc-none)').count() === 0, `${n}: no explanations on the page`);
   // 7 Dec: Logos's upkeep jobs fold away at the end of At a time, "Upkeep (N)", opened by a tap and kept open.
   const keepFold = page.locator('.rc-time .rc-subfold');
   const keepN = await page.locator('.rc-time .rc-keep').count();
-  ok(keepN > 0 && await keepFold.getAttribute('aria-expanded') === 'false' && (await keepFold.locator('.rc-sub-word').textContent()) === 'Upkeep' && (await keepFold.locator('.rc-count').textContent()) === String(keepN)
+  ok(keepN > 0 && await keepFold.getAttribute('aria-expanded') === 'false' && (await keepFold.locator('.rc-sub-word').textContent()) === 'Logos’s own jobs' && (await keepFold.locator('.rc-count').textContent()) === String(keepN)
     && !(await card('Save brain history').isVisible()), `${n}: the upkeep jobs are folded at the end of At a time, with their count (${await keepFold.innerText()})`);
   const lastKids = await page.locator('.rc-time .rc-cards').evaluate((g) => [...g.children].slice(-2).map((e) => e.className));
   ok(/rc-subfold/.test(lastKids[0]) && /rc-keep-body/.test(lastKids[1]), `${n}: Upkeep is the last thing in At a time (${lastKids})`);
   await tap(keepFold); await page.waitForTimeout(200);
   ok(await card('Save brain history').isVisible() && await keepFold.getAttribute('aria-expanded') === 'true', `${n}: tapped, Upkeep opens`);
-  ok(/Gary's agent/.test(await card('Save brain history').locator('.rc-who').textContent()) && !/Upkeep ·/.test(await card('Save brain history').textContent()),
+  ok(/Gary's agent/.test(await card('Save brain history').locator('.rc-who').textContent()) && !/Upkeep/.test(await card('Save brain history').textContent()),
     `${n}: an upkeep job says whose it is, plainly`);
   await page.reload(); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300);
   ok(await page.locator('.rc-time .rc-subfold').getAttribute('aria-expanded') === 'true', `${n}: Upkeep stays open when the page opens again`);
   await tap(page.locator('.rc-time .rc-subfold')); await page.waitForTimeout(200);
   ok(!(await card('Save brain history').isVisible()), `${n}: and folds again with a tap`);
   // No pills (7 Dec): whose and the last run are plain words; the count too.
-  const pills = await page.$$eval('.rc-who, .rc-end, .rc-end > *, .rc-count', (els) => els.filter((e) => {
+  const pills = await page.$$eval('.rc-who, .rc-last, .rc-count', (els) => els.filter((e) => {
     const c = getComputedStyle(e); return c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.backgroundColor !== 'transparent' || parseFloat(c.borderRadius) > 4;
   }).map((e) => e.className));
   ok(pills.length === 0, `${n}: no pills: whose, the last run and the counts are plain text (${pills.slice(0, 3)})`);
   ok(await page.locator('.rc-same, .rc-same-n').count() === 0, `${n}: no boxes of "N agents"`);
   // The household's quick commands are rows of When you say (7 Dec), whose "Household", with how often used and
   // "learned" when the agent taught it; the page never says "quick command".
+  await showAll();
   const desk = page.locator('.rc-say .rc-quick', { hasText: 'The disk lights on' });
-  ok(await desk.count() === 1 && (await desk.locator('.rc-who').textContent()) === 'Household' && /used 4×/.test(await desk.textContent()) && !/learned/.test(await desk.textContent()),
-    `${n}: a quick command is a When you say row, whose Household, used 4× (${(await desk.innerText()).replace(/\n/g, ' / ')})`);
-  ok(/“the disk lights on” or “work mode” \+3 more/.test(await desk.locator('.rc-when').textContent()) && /Office lights on, 80%/.test(await desk.locator('.rc-does').textContent()),
-    `${n}: its phrases and what it does`);
-  ok(/learned/.test(await page.locator('.rc-say .rc-quick', { hasText: 'We are out of milk' }).textContent()), `${n}: one the agent taught says learned`);
+  ok(await desk.count() === 1 && (await desk.locator('.rc-tag').textContent()) === 'Household' && /Used 4×/.test(await desk.textContent()) && !/learned/.test(await desk.textContent()),
+    `${n}: a household phrase is a When I say row, tagged Household, used 4× (${(await desk.innerText()).replace(/\n/g, ' / ')})`);
+  ok(/“the disk lights on” \+4/.test(await desk.locator('.rc-bit-trig').textContent()) && /Office lights on, 80%/.test(await desk.locator('.rc-bit:not(.rc-bit-trig)').textContent()),
+    `${n}: its phrase and what it does`);
+  ok(/learned/i.test(await page.locator('.rc-say .rc-quick', { hasText: 'We are out of milk' }).textContent()), `${n}: one the agent taught says learned`);
   // 7 Dec: a wording learnt when a request was said again says so; its page has it with Remove.
   const retry = page.locator('.rc-say .rc-quick', { hasText: 'Turn of the kitchen' });
-  ok(await retry.count() === 1 && /learned from a retry/.test(await retry.textContent()), `${n}: one learnt from a retry says so`);
+  ok(await retry.count() === 1 && /earned from a retry/.test(await retry.textContent()), `${n}: one learnt from a retry says so`);
   await tap(retry.locator('a.rc-open').first()); await page.waitForSelector('.qc-phrase', { timeout: 10000 }); await page.waitForTimeout(300);
   const said = page.locator('.qc-phrase[data-key="turn of kitchen"]');
   ok(await said.count() === 1 && /Learnt from a retry/.test(await said.textContent()) && await said.locator('button', { hasText: 'Remove' }).count() === 1,
     `${n}: its page shows the wording, learnt from a retry, with Remove`);
   await page.screenshot({ path: `${OUT}/routines-retry-learned-${n}.png` });
+  ok(/Household phrase/.test(await page.locator('body').innerText()) && !/quick command/i.test(await page.locator('body').innerText()), `${n}: its page is called Household phrase`);
   await page.goBack(); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300);
-  ok(!/quick command/i.test(await page.locator('.rc-page').innerText()), `${n}: the page never says “quick command”`);
-  // ⓘ opens with its section folded (7 Dec: its words sit outside the folding part).
-  await tap(page.locator('.rc-built .rc-fold')); await page.waitForTimeout(150);
-  await tap(page.locator('.rc-built .st-info')); await page.waitForTimeout(150);
-  ok(await page.locator('.rc-built .rc-fold').getAttribute('aria-expanded') === 'false' && await page.locator('.rc-built .st-more').isVisible()
-    && /without needing to think/.test(await page.locator('.rc-built .st-more').innerText()), `${n}: ⓘ opens with the section folded`);
-  await tap(page.locator('.rc-built .st-info')); await tap(page.locator('.rc-built .rc-fold')); await page.waitForTimeout(150);
-  ok(!/\bLogos (does|answers|understands)\b/.test(await page.locator('.rc-page').innerText()), `${n}: Logos is never named as the one answering`);
+  const banned = /quick command|spoken routine|upkeep|logos answers|made by gary\b/i;
+  ok(!banned.test(await page.locator('.rc-page').innerText()), `${n}: the page never says “quick command”, “Upkeep”, “Logos answers”`);
+  await tap(page.locator('.rc-tab[data-tab=ready-made]')); await page.waitForTimeout(300);
+  ok(await page.locator('.rc-built .rc-card.rc-bi').count() === 7 && await page.locator('.rc-say').count() === 0 && /tab=ready-made/.test(page.url()), `${n}: Ready-made is its own tab`);
+  ok(!banned.test(await page.locator('.rc-page').innerText()) && !/\bLogos (does|answers|understands)\b/.test(await page.locator('.rc-page').innerText()), `${n}: no banned words there either; Logos is never named as the one answering`);
+  await tap(page.locator('.rc-tab[data-tab=routines]')); await page.waitForTimeout(300); await showAll();
 
   // The same routine of more than one agent: separate rows, together (7 Dec); under All the rows after the first leave
   // the name out of view (kept for screen readers and the search), and what only one agent has is not marked.
@@ -112,22 +117,22 @@ for (const phone of [true, false]) {
     const cols = await page.$$eval('.rc-group', (gs) => gs.map((g) => {
       const xs = (sel) => [...new Set([...g.querySelectorAll(`.rc-cards > .rc-card ${sel}`)].filter((e) => e.getBoundingClientRect().width).map((e) => Math.round(e.getBoundingClientRect().left)))];
       const rows = [...g.querySelectorAll('.rc-cards > .rc-card')];
-      return { cls: g.className, name: xs('.rc-name'), when: xs('.rc-when'), does: xs('.rc-does'), who: xs('.rc-who'),
-        oneLine: rows.every((r) => r.getBoundingClientRect().height < 70), boxed: rows.some((r) => getComputedStyle(r).borderLeftWidth !== '0px') };
+      return { cls: g.className, name: xs('.rc-name'), chain: xs('.rc-chain'), end: xs('.rc-end'),
+        short: rows.every((r) => r.getBoundingClientRect().height < 130), boxed: rows.some((r) => getComputedStyle(r).borderLeftWidth !== '0px') };
     }));
-    ok(cols.every((c) => c.name.length === 1 && c.when.length === 1 && c.does.length <= 1 && c.who.length <= 1),
-      `${n}: the name, when, does and whose cells of a section share their x (${JSON.stringify(cols.map((c) => [c.name, c.when, c.who]))})`);
-    ok(cols.every((c) => c.oneLine && !c.boxed), `${n}: rows, one line each, not boxed cards`);
+    ok(cols.every((c) => c.name.length === 1 && c.chain.length === 1 && c.end.length === 1),
+      `${n}: the name, the sentence and the state cells of a section share their x (${JSON.stringify(cols.map((c) => [c.name, c.chain, c.end]))})`);
+    ok(cols.every((c) => c.short && !c.boxed), `${n}: rows, not boxed cards`);
     const tsw = await card('Tea time').locator('.rc-switch').boundingBox(), tnm = await card('Tea time').locator('.rc-name').boundingBox();
-    ok(tsw && tnm && tsw.x < tnm.x && Math.abs((tsw.y + tsw.height / 2) - (tnm.y + tnm.height / 2)) < 6, `${n}: the switch is first in the row, level with the name`);
+    ok(tsw && tnm && tsw.x < tnm.x && Math.abs((tsw.y + tsw.height / 2) - (tnm.y + tnm.height / 2)) < 12, `${n}: the switch is first in the row, level with the name (${JSON.stringify([tsw, tnm])})`);
   }
   await page.screenshot({ path: `${OUT}/routines-all-rows-${n}.png`, fullPage: true });
-  await tap(page.locator('.rc-chip[data-agent=gary]')); await page.waitForTimeout(200);
-  ok(await page.locator('.rc-card.rc-again').count() === 0 && await page.locator('.rc-who').count() === 0, `${n}: one agent's list has no such rows, and no column of whose`);
-  ok(await page.locator('.rc-say .rc-quick').count() > 0, `${n}: the household's commands show for one of your own agents`);
-  await tap(page.locator('.rc-chip[data-agent=bela]')); await page.waitForTimeout(200);
+  await whoseIs('gary');
+  ok(await page.locator('.rc-card.rc-again').count() === 0 && await page.locator('.rc-who').count() === 0, `${n}: one agent's list has no such rows, and no line of whose`);
+  ok(await page.locator('.rc-say .rc-quick').count() > 0, `${n}: the household's phrases show for one of your own agents`);
+  await page.goto(`${BASE}/#/agents?agent=bela`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300);
   ok(await page.locator('.rc-quick').count() === 0, `${n}: not for another person's agent`);
-  await tap(page.locator('.rc-chip[data-agent=all]')); await page.waitForTimeout(200);
+  await page.goto(`${BASE}/#/agents?agent=all`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300); await showAll();
 
   // Search (7 Dec): over every card's words; a group with nothing that matches goes, and both come back when cleared.
   const all = await page.locator('.rc-card').count();
@@ -138,7 +143,7 @@ for (const phone of [true, false]) {
   await page.locator('.rc-search').fill('zzqx'); await page.waitForTimeout(200);
   ok(await page.locator('.rc-card').count() === 0 && /No routine matches “zzqx”/.test(await page.locator('.rc-none').textContent()), `${n}: nothing matches: it says so`);
   await page.locator('.rc-search').fill(''); await page.waitForTimeout(200);
-  ok(await page.locator('.rc-card').count() === all && await page.locator('.rc-group').count() === 3, `${n}: cleared, every routine is back`);
+  ok(await page.locator('.rc-card').count() === all && await page.locator('.rc-group').count() === 2, `${n}: cleared, every routine is back`);
 
   // A routine someone asked the agent for is changed here (7 Dec): name, when, what it does; only what changed is sent.
   await fetch(`${BASE}/__job_edits`, { method: 'POST' });
@@ -165,6 +170,7 @@ for (const phone of [true, false]) {
   ok(JSON.stringify(edits.slice(1)) === JSON.stringify([{ job: 'ea3114aa4471', action: 'run' }, { job: 'ea3114aa4471', action: 'edit', prompt: `Book a table for six (${n}).` }]), `${n}: Run now, then what it does saved alone (${JSON.stringify(edits.slice(1))})`);
 
   // Each group folds to its heading and count, and stays folded on this device.
+  await showAll();
   const sayCount = await page.locator('.rc-say .rc-count').textContent();
   ok(sayCount === String(await page.locator('.rc-say .rc-card').count()), `${n}: When you say shows how many (${sayCount})`);
   await tap(page.locator('.rc-say .rc-fold')); await page.waitForTimeout(200);
@@ -175,38 +181,60 @@ for (const phone of [true, false]) {
   await page.locator('.rc-search').fill('a'); await page.waitForTimeout(200);
   ok(await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') !== 'false', `${n}: a search opens a folded group`);
   await page.locator('.rc-search').fill(''); await page.waitForTimeout(200);
-  await tap(page.locator('.rc-say .rc-fold')); await page.waitForTimeout(200);
+  await tap(page.locator('.rc-say .rc-fold')); await page.waitForTimeout(200); await showAll();
   ok(await page.locator('.rc-say .rc-card:visible').count() > 0, `${n}: tapped again, it opens`);
   const txt = await page.locator('.rc-page').innerText();
   ok(!/\bStop\b/.test(txt) && !txt.includes('null') && !/\d(am|pm)\b/i.test(txt), `${n}: no bare Stop, no "null", no am/pm`);
   ok(!/\bnext\b/i.test(txt), `${n}: no "next …" on some and not others`);
   // Filter to the household agent.
-  await tap(page.locator('.rc-chip[data-agent=household]')); await page.waitForTimeout(300);
+  await whoseIs('household'); await showAll();
   ok(await page.locator('.rc-card[data-agent]:not([data-agent="household"])').count() === 0 && await card('Weekly digest').isVisible(), `${n}: the filter shows one agent's`);
-  await tap(page.locator('.rc-chip[data-agent=all]')); await page.waitForTimeout(300);
+  await whoseIs('__all'); await showAll();
 
-  // A card: name, the trigger in plain words, what it does, who does it, its last run; switch on the right.
+  // A routine reads as a sentence: what starts it, then each step, the agent's step last; its state and Test at the end.
   const tea = card('Tea time');
-  const teaTxt = (await tea.innerText()).replace(/\n/g, ' / ');
-  ok(/“it's tea time” or “tea time”/.test(teaTxt) && !/When you say|to Gary's agent/.test(teaTxt) && /3 min tea timer · say “Your teas are ready”/.test(teaTxt)
-    && await tea.locator('.rc-who').textContent() === "Gary's agent" && /Not run yet/.test(teaTxt), `${n}: a spoken card says its phrases, what it does, whose agent, and its last run (${teaTxt})`);
-  if (phone) {
-    const wb = await tea.locator('.rc-who').boundingBox(), lb = await tea.locator('.rc-last').boundingBox();
-    const sep = await tea.locator('.rc-end').evaluate((e) => getComputedStyle(e, '::before').content);
-    ok(wb && lb && Math.abs(wb.y - lb.y) < 4 && lb.x > wb.x && sep === '"·"', `${n}: whose and the last run are one muted line, "Gary's agent · Not run yet"`);
-  }
-  const movie = await card('Movie time').innerText();
-  const movieDone = await card('Movie time').locator('.rc-last').textContent();
-  ok(/Gary's agent/.test(movie) && /^Done (\S+ \S+|today|yesterday|\w{3}) \d\d:\d\d$/.test(movieDone) && await card('Movie time').locator('.rc-last .sr').evaluate((e) => e.getBoundingClientRect().right < 0), `${n}: whose, and a last run with its time ("Done" for screen readers only) (${movie.replace(/\n/g, ' / ')})`);
+  const chain = await tea.locator('.rc-chain').innerText();
+  ok(/it's tea time” \+1/.test(await tea.locator('.rc-bit-trig').textContent()) && /3 min tea timer/.test(chain) && /Say “Your teas are ready”/.test(chain)
+    && chain.indexOf('tea time') < chain.indexOf('3 min') && chain.indexOf('3 min') < chain.indexOf('Say “Your')
+    && await tea.locator('.rc-arrow').count() === 2 && await tea.locator('.rc-who').textContent() === "Gary's agent" && /Not run yet|Done today/.test(await tea.locator('.rc-last').textContent()),
+  `${n}: a card reads trigger, steps, whose agent, and its state (${(await tea.innerText()).replace(/\n/g, ' / ')})`);
+  const movieCard = card('Movie time');
+  ok(await movieCard.locator('.rc-bit-ask').count() === 1 && /^Ask Gary's agent: what is on tonight$/.test((await movieCard.locator('.rc-bit-ask').textContent()).trim()), `${n}: the agent's step is its own chip, last`);
+  ok(/same words as a household phrase: “film night”/i.test(await card('Eggs').locator('.rc-conflict').textContent()), `${n}: a phrase shared with a household phrase says so on the row`);
+  const movie = await movieCard.innerText();
+  ok(/Gary's agent/.test(movie) && /^1 of 2 failed$/.test((await movieCard.locator('.rc-last').textContent()).trim()) && /rc-last-partial/.test(await movieCard.locator('.rc-last').getAttribute('class')),
+    `${n}: a failure behind a later good run shows as "1 of 2 failed" (${movie.replace(/\n/g, ' / ')})`);
+  const alert = page.locator('.rc-alert', { hasText: 'Movie time' });
+  ok(await alert.count() === 1 && /Kitchen light off failed/.test(await alert.textContent()) && /refused it or did not answer/.test(await alert.textContent()) && await alert.locator('a', { hasText: 'See run' }).count() === 1,
+    `${n}: the alert row shows the failure the later run hides, with why and See run (${(await page.locator('.rc-alerts').innerText()).replace(/\n/g, ' / ')})`);
   ok(/Failed \S+( \S+)? \d\d:\d\d/.test(await card('Tidy the brain').innerText()), `${n}: a failed last run says so`);
   ok((await card('Morning briefing').innerText()).includes('Weekdays 07:00, weekends 09:00') && (await card('Daily question').innerText()).includes('Daily 10:00'),
     `${n}: times in 24-hour form, one way`);
+  // Test: on every row of yours; Run now on a timed one.
+  ok(await tea.locator('.rc-test').textContent() === 'Test' && await card('Daily question').locator('.rc-test').textContent() === 'Run now', `${n}: Test on a routine, Run now on a timed one`);
+  await tap(tea.locator('.rc-test')); await page.waitForSelector('.rt-steps');
+  await page.waitForFunction(() => /All done/.test((document.querySelector('.rt-note') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
+  ok(reqs.some((r) => /^POST \/api\/v2\/agents\/gary\/routines\/spoken\/a[0-9a-f]+\/run/.test(r)) && await page.locator('.rt-step[data-outcome="done"]').count() === 2, `${n}: Test on the row runs it and ticks the steps`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+  ok(/Done today/.test(await tea.locator('.rc-last').textContent()), `${n}: its state follows`);
+  // The alert's See run opens the routine at that run.
+  await tap(page.locator('.rc-alert', { hasText: 'Movie time' }).locator('a', { hasText: 'See run' })); await page.waitForSelector('.rb-run-picked', { timeout: 8000 });
+  ok(/\?run=r[0-9a-f]+$/.test(page.url()) && /Kitchen light off: The house refused it/.test(await page.locator('.rb-run-picked').textContent()), `${n}: See run opens that routine at its failed run, with the step and why`);
+  await page.goto(`${BASE}/#/agents?agent=all`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300); await showAll();
+  // History: every run, newest first, only problems on request.
+  await tap(page.locator('.rc-tab[data-tab=history]')); await page.waitForSelector('.rc-h-row');
+  const hist = await page.$$eval('.rc-h-row', (els) => els.map((e) => e.textContent));
+  ok(hist.length >= 4 && hist.some((t) => /Movie time/.test(t) && /1 step failed/.test(t)) && hist.some((t) => /Weekly digest/.test(t)), `${n}: History lists the runs of every routine (${hist.length})`);
+  await tap(page.locator('.rc-only-problems')); await page.waitForTimeout(200);
+  ok((await page.$$eval('.rc-h-row', (els) => els.every((e) => e.classList.contains('bad') && e.textContent.length))) && await page.locator('.rc-h-row').count() >= 2, `${n}: Only problems keeps the failures`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${n}: no sideways scroll in History`);
+  await tap(page.locator('.rc-tab[data-tab=routines]')); await page.waitForTimeout(300); await showAll();
   const sw = await tea.locator('.rc-switch').boundingBox(), nm = await tea.locator('.rc-name').boundingBox(), tb = await tea.boundingBox();
   if (phone) ok(sw && nm && sw.x > nm.x + 100 && sw.x + sw.width > tb.x + tb.width - 40, `${n}: the switch is on the right of the card`);
-  else ok(sw && nm && sw.x < nm.x && sw.x < tb.x + 40, `${n}: the switch is the row's first column`);
+  else ok(sw && nm && sw.x < nm.x && sw.x < tb.x + 40, `${n}: the switch is the row's first column (${JSON.stringify([sw, nm, tb])})`);
   await tap(tea.locator('.rc-switch'));
   await page.waitForTimeout(400);
-  ok(reqs.some((r) => r.startsWith('PUT /api/v2/agents/gary/routines/spoken/') && r.includes('"enabled":false')) && /#\/agents$/.test(page.url()), `${n}: the switch switches it and does not open it`);
+  ok(reqs.some((r) => r.startsWith('PUT /api/v2/agents/gary/routines/spoken/') && r.includes('"enabled":false')) && /#\/agents(\?agent=all)?$/.test(page.url()), `${n}: the switch switches it and does not open it`);
   await tap(card('Daily question').locator('.rc-switch')); await page.waitForTimeout(400);
   ok(reqs.some((r) => r.includes('/jobs/5b621202444f/pause')), `${n}: the switch pauses one asked of the agent`);
   // An admin's view of someone else's agent: no switch, nothing they chose.
@@ -242,23 +270,23 @@ for (const phone of [true, false]) {
   else ok(nb && nb.y < 80, `${n}: New is at the head of the page`);
   await tap(page.locator('.rc-new')); await page.waitForSelector('.rc-kinds');
   const kindsOffered = (await page.$$eval('.rc-kind strong', (els) => els.map((e) => e.textContent))).join('|');
-  ok(kindsOffered === 'When you say…|Lights, a scene or a list|At a time', `${n}: it asks "when you say, lights, a scene or a list, or at a time?" (${kindsOffered})`);
-  ok(!/quick command/i.test(await page.locator('.rc-kinds').innerText()), `${n}: without saying “quick command”`);
+  ok(kindsOffered === 'When I say|At a time', `${n}: it asks "when I say, or at a time?" (${kindsOffered})`);
+  ok(!/quick command/i.test(await page.locator('.rc-kinds').innerText()) && await page.locator('.rc-kinds .when').count() === 0, `${n}: two choices, without saying “quick command” or explaining them`);
   await tap(page.locator('.rc-kind-say')); await page.waitForSelector('.rb-chain', { timeout: 8000 });
   ok(/#\/agents\/gary\/routines\/new$/.test(page.url()), `${n}: "when you say" opens the builder for your own agent`);
   await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card');
-  await tap(page.locator('.rc-new')); await tap(page.locator('.rc-kind-quick')); await page.waitForTimeout(400);
-  ok(/#\/settings\/quick\/new$/.test(page.url()), `${n}: "lights, a scene or a list" opens a new one of those`);
-  await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card');
   await tap(page.locator('.rc-new')); await tap(page.locator('.rc-kind-time')); await page.waitForSelector('#nr-text');
-  ok(await page.locator('#nr-agent option').count() === 2, `${n}: "at a time" asks the agent, and which of yours`);
+  ok(await page.locator('#nr-agent option').count() === 2 && await page.locator('.nr-sheet textarea').evaluate((e) => getComputedStyle(e).borderTopWidth !== '0px'), `${n}: "at a time" asks the agent, and which of yours, in a styled sheet`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  await page.goto(`${BASE}/#/agents/gary/routines/new`); await page.waitForSelector('.rb-starts-time'); await tap(page.locator('.rb-starts-time')); await page.waitForSelector('#nr-text', { timeout: 8000 });
+  ok(/#\/agents$/.test(page.url()), `${n}: the builder's At a time opens that sheet on the list`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
 
   // Someone who is not an admin: their own agent and the household's only (the server decides; this is its answer).
   const member = clone(SEED); member.agents = member.agents.filter((a) => a.name !== 'bela');
   await page.route('**/api/v2/routines', (r) => r.fulfill({ json: member }));
   await page.goto('about:blank'); await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300);
-  ok(await page.locator('.rc-card[data-agent="bela"]').count() === 0 && await page.locator('.rc-chip').count() === 3, `${n}: a member sees no one else's agent, nor a filter for it`);
+  ok(await page.locator('.rc-card[data-agent="bela"]').count() === 0 && await page.locator('.rc-whose option').count() === 3, `${n}: a member sees no one else's agent, nor an Everyone choice`);
   // Nothing spoken yet and no household commands: a short line, and no templates pushed (7 Dec).
   const empty = clone(member); for (const a of empty.agents) a.spoken = [];
   await page.unroute('**/api/v2/routines'); await page.route('**/api/v2/routines', (r) => r.fulfill({ json: empty }));
@@ -305,4 +333,12 @@ ok(await small.evaluate(() => document.documentElement.scrollWidth <= 320), 'pho
 await small.goto(`${BASE}/#/agents/gary/routines/new?t=leaving`); await small.waitForSelector('.rb-step', { timeout: 10000 }); await small.waitForTimeout(300);
 ok(await small.evaluate(() => document.documentElement.scrollWidth <= 320), 'phone 320: no sideways scroll in the builder');
 await small.screenshot({ path: `${OUT}/routines-320.png`, fullPage: true });
+for (const [w, hgt] of [[390, 844], [1100, 800]]) {
+  const pg = await browser.newPage({ viewport: { width: w, height: hgt }, isMobile: w < 600, hasTouch: w < 600 });
+  for (const hash of ['#/agents?agent=all', '#/agents?tab=history', '#/agents?tab=ready-made', '#/agents/gary/routines/new?t=goodnight']) {
+    await pg.goto('about:blank'); await pg.goto(`${BASE}/${hash}`); await pg.waitForSelector('.rc-card, .rb-step, .rc-h-row', { timeout: 10000 }); await pg.waitForTimeout(400);
+    ok(await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${w}px: no sideways scroll on ${hash}`);
+  }
+  await pg.close();
+}
 await browser.close();

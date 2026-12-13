@@ -90,6 +90,7 @@ class Result:
     note: str = ""                  # what the agent's chat session is told
     ask_agent: str = ""             # the routine's last step is the agent's: this request goes on to it
     handover: str = ""              # ... with this, for the agent (the chat)
+    run: str = ""                   # the run's id in the routine's record ("" when it could not be kept)
 
     def as_dict(self) -> Dict[str, Any]:
         return {"handled": self.handled, "reply": self.reply, "intent": self.intent, "note": self.note,
@@ -520,11 +521,12 @@ async def _run(app: Any, steps: List[Mapping[str, Any]], ctx: Mapping[str, Any],
 
 
 async def start(app: Any, agent: str, definition: Mapping[str, Any], a: Mapping[str, Any], heard: str, *,
-                where: str = "", who: str = "", lang: str = "en", chat: str = "") -> Result:
-    """Run routine ``a`` from its first step; the answer to the phrase that started it."""
+                where: str = "", who: str = "", lang: str = "en", chat: str = "", test: bool = False) -> Result:
+    """Run routine ``a`` from its first step; the answer to the phrase that started it. ``test``: started from the
+    Routines page (kept as such in its record)."""
     household = await asyncio.to_thread(timers_api.household_for_agent, app, definition)
     where = where if _DEVICE.match(where or "") else ""
-    rid = await asyncio.to_thread(store(app, agent).run_start, a["id"], "speaker" if where else "chat",
+    rid = await asyncio.to_thread(store(app, agent).run_start, a["id"], "test" if test else "speaker" if where else "chat",
                                   str(a["trigger"].get("kind") or ""), list(a["steps"]))
     ctx = {"routine": a["id"], "name": a["name"], "chat": chat if _ROOM.match(chat or "") else "", "run": rid, "at": 0}
     ran = await _run(app, list(a["steps"]), ctx, agent=agent, household=household, who=who, where=where,
@@ -536,12 +538,12 @@ async def start(app: Any, agent: str, definition: Mapping[str, Any], a: Mapping[
     short = " ".join(heard.split())[:200]
     if ran.ask:
         did = f"Logos did its other steps just now and answered “{said}”." if said else ""
-        return Result(False, said, "routine", ask_agent=ran.ask,
+        return Result(False, said, "routine", ask_agent=ran.ask, run=rid,
                       handover=ASK_NOTE.format(heard=short, name=a["name"], did=did, ask=ran.ask))
     reply = said or "Done."
     if ran.parked:
-        return Result(True, reply, "routine", note=NOTE_PARKED.format(name=a["name"]))
-    return Result(True, reply, "routine", note=NOTE.format(
+        return Result(True, reply, "routine", note=NOTE_PARKED.format(name=a["name"]), run=rid)
+    return Result(True, reply, "routine", run=rid, note=NOTE.format(
         name=a["name"], who=f"{who} " if who else "They ", heard=short, reply=reply))
 
 
@@ -628,10 +630,11 @@ async def in_chat(app: Any, agent: str, text: str, chat_id: str, who: str) -> Re
 
 # ── what else a phrase means ─────────────────────────────────────────────────────────────────
 
-def warnings(app: Any, agent: str, a: Mapping[str, Any], definition: Optional[Mapping[str, Any]] = None) -> List[str]:
-    """Blocking. For the page and the agent: a phrase of ``a`` that is also a quick command. The routine is what
-    happens (it is looked at first); the warning says what no longer does."""
-    out: List[str] = []
+def clashes(app: Any, agent: str, a: Mapping[str, Any], definition: Optional[Mapping[str, Any]] = None) -> List[Dict[str, str]]:
+    """Blocking. For the page and the agent: each phrase of ``a`` that is also one of the household's own phrases
+    (a command for lights, a scene or a list) or sounds like one. The routine is what happens (it is looked at first);
+    each is ``{phrase, other, kind, warning}``: what the other does, and the sentence for the builder."""
+    out: List[Dict[str, str]] = []
     fast = app.get("fast_home")
     lib = None
     try:
@@ -646,18 +649,29 @@ def warnings(app: Any, agent: str, a: Mapping[str, Any], definition: Optional[Ma
         q = str(p).rstrip(".!?")
         hit = lib.lookup(p) if lib is not None else None
         if hit is not None:
-            out.append(f"“{q}” is also a quick command ({hit[1].get('does') or 'a quick command'}). "
-                       "This routine is done instead.")
+            other = str(hit[1].get("does") or "")
+            out.append({"phrase": q, "other": other, "kind": "household",
+                        "warning": f"Same words as a household phrase: “{q}”{f' ({other})' if other else ''}. "
+                                   "This routine is done instead."})
         elif ql.parse(p) is not None:
-            out.append(f"“{q}” is also how a list is changed. This routine is done instead.")
+            out.append({"phrase": q, "other": "", "kind": "list",
+                        "warning": f"Same words as changing a list: “{q}”. This routine is done instead."})
         elif fh.homeish(p):
-            out.append(f"“{q}” sounds like a light command. This routine is done instead of it.")
+            out.append({"phrase": q, "other": "", "kind": "lights",
+                        "warning": f"“{q}” sounds like a light command. This routine is done instead of it."})
     return out
+
+
+def warnings(app: Any, agent: str, a: Mapping[str, Any], definition: Optional[Mapping[str, Any]] = None) -> List[str]:
+    """Blocking. :func:`clashes`, as the sentences for the builder and for the agent."""
+    return [c["warning"] for c in clashes(app, agent, a, definition)]
 
 
 def _view(app: Any, agent: str, a: Mapping[str, Any], definition: Optional[Mapping[str, Any]] = None,
           runs: bool = False) -> Dict[str, Any]:
-    out = {**ro.view(a, agent_name(agent, definition)), "warnings": warnings(app, agent, a, definition)}
+    found = clashes(app, agent, a, definition)
+    out = {**ro.view(a, agent_name(agent, definition)), "warnings": [c["warning"] for c in found],
+           "clashes": [{k: c[k] for k in ("phrase", "other", "kind")} for c in found]}
     if runs:
         out["runs"] = store(app, agent).runs(a["id"])
     return out
@@ -878,6 +892,7 @@ async def handle_delete(request: Any) -> Any:
 # ── every routine this person may see, for the one Routines page (7 Dec) ──────────────────────
 
 ALL_PATH = "/api/v2/routines"
+RECENT = 3                                        # runs of each routine the list carries, for its state
 #: The jobs behind each built-in routine (gateway/agent_runtime.py ROUTINE_JOBS): its last run is theirs.
 BUILT_IN_JOBS = {"briefing": ("morning-briefing", "morning-briefing-weekend"), "digest": ("weekly-digest",),
                  "changes": ("changes-daily", "changes-week")}
@@ -942,7 +957,9 @@ def _spoken(app: Any, name: str, definition: Mapping[str, Any], yours: bool) -> 
     except Exception as e:                       # a name the settings folder refuses, a file that cannot be read
         logger.info("routines: %s's could not be listed (%s)", name, type(e).__name__)
         return []
-    return [{**{k: v for k, v in r.items() if k != "runs"}, "last": (r.get("runs") or [None])[0]} for r in rows]
+    # ``recent``: the last RECENT runs, for the row's state (a failure behind a later good run still shows); yours only.
+    return [{**{k: v for k, v in r.items() if k != "runs"}, "last": (r.get("runs") or [None])[0],
+             **({"recent": (r.get("runs") or [])[:RECENT]} if yours else {})} for r in rows]
 
 
 async def handle_all(request: Any) -> Any:
@@ -974,6 +991,54 @@ async def handle_all(request: Any) -> Any:
     return web.json_response({"agents": list(agents)})
 
 
+_tests: set = set()                               # the agent's step of a test run, held until it ends
+
+
+async def _test_ask(app: Any, agent: str, row: Mapping[str, Any]) -> None:
+    """The agent's step of a test run, done as a waiting step is (routine_waits.run_one). Never raises."""
+    outcome = "failed"
+    try:
+        outcome = await routine_waits.run_one(app, row)
+        if outcome not in ("done", "skipped"):            # run_one leaves the record for a step it will try again
+            why = "the model was not free just now" if outcome == "off" else "the agent could not do it"
+            await asyncio.to_thread(store(app, agent).run_step, row["routine"], row["run"], int(row["step"]), "failed", why)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        logger.warning("routines: %s: the agent's step of a test failed (%s)", agent, type(e).__name__)
+        await asyncio.to_thread(store(app, agent).run_step, row["routine"], row["run"], int(row["step"]), "failed", "it did not work")
+
+
+async def handle_run(request: Any) -> Any:
+    """POST …/routines/spoken/<id>/run — Test: the routine is run now, as if its first phrase was said in this
+    person's chat (the same ``start`` as a spoken one), and kept in its record as ``test``. The agent's step, if it has
+    one, is done in a conversation of its own and its answer posted in the chat (routine_waits.run_one)."""
+    from aiohttp import web
+    import secrets
+    import time
+    name, user, definition = await _mine(request, change=True)
+    aid = request.match_info["id"]
+    a = await asyncio.to_thread(lambda: next((x for x in store(request.app, name).all() if x["id"] == aid), None))
+    if a is None:
+        return _refused("That routine is no longer there.", 404)
+    if not a.get("enabled", True):
+        return _refused("It is off. Turn it on to test it.")
+    who = str(user.get("display_name") or user.get("username") or "")
+    heard = ((a.get("trigger") or {}).get("phrases") or [a["name"]])[0]
+    out = await start(request.app, name, definition, a, heard, who=who, test=True)
+    _audit(user, "routine_tested", name, request)
+    if out.ask_agent:
+        row = {"id": "t" + secrets.token_hex(4), "agent": name, "routine": a["id"], "run": out.run, "step": len(a["steps"]) - 1,
+               "name": a["name"], "ask": out.ask_agent, "handover": out.handover, "chat": "", "where": "chat", "who": who,
+               "lang": "en", "at": time.time(), "test": True}
+        task = asyncio.ensure_future(_test_ask(request.app, name, row))
+        _tests.add(task)
+        task.add_done_callback(_tests.discard)
+    elif out.reply and out.reply != "Done.":
+        await asyncio.to_thread(_post, request.app, name, f"Test of “{a['name']}”: {out.reply}", "")
+    return web.json_response({"reply": out.reply, "run": out.run, "asked": bool(out.ask_agent)})
+
+
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     routine_waits.register(app)
@@ -981,5 +1046,6 @@ def register(app: Any) -> None:
     app.router.add_get(PATH, handle_list)
     app.router.add_get(PATH + "/options", handle_options)
     app.router.add_post(PATH, require_csrf(handle_create))
+    app.router.add_post(PATH + "/{id}/run", require_csrf(handle_run))
     app.router.add_put(PATH + "/{id}", require_csrf(handle_change))
     app.router.add_delete(PATH + "/{id}", require_csrf(handle_delete))

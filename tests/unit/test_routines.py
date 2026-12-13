@@ -377,8 +377,11 @@ def test_a_phrase_that_is_also_a_quick_command_starts_the_routine_and_the_page_w
     a = api.store(app, "household").create({"trigger": {"kind": "phrase", "phrases": ["cosy time", "kitchen lights party"]},
                                             "steps": [{"kind": "say", "text": "Cosy it is."}]}, GARY)
     warned = api.warnings(app, "household", a, HOUSEHOLD)
-    assert len(warned) == 2 and "“cosy time” is also a quick command" in warned[0] and "done instead" in warned[0]
-    assert "sounds like a light command" in warned[1]
+    assert len(warned) == 2 and "Same words as a household phrase: “cosy time”" in warned[0] and "done instead" in warned[0]
+    assert "quick command" not in warned[0] and "sounds like a light command" in warned[1]
+    found = api.clashes(app, "household", a, HOUSEHOLD)                  # the same, for the row on the list (4: B4)
+    assert [(c["phrase"], c["kind"]) for c in found] == [("cosy time", "household"), ("kitchen lights party", "lights")]
+    assert found[0]["other"] and [c["warning"] for c in found] == warned
     (one,) = _speak({"fast_home": f, "timers": t}, FakeLinks(down=True), "cosy time")
     assert tts.unmark(one["speech"])[0] == "Cosy it is." and f.recent.get("household") is None      # no light was switched
 
@@ -440,6 +443,83 @@ def test_people_read_make_change_and_delete_with_the_routines_access_rule(tmp_pa
     assert clash[0] == 409 and "already a timer command" in clash[1]["message"]
     assert gone == 404 and other == 404 and not_json == 409 and stranger == [404, 404]
     assert deleted["routines"] == [] and twice == 404
+
+
+def test_the_test_button_runs_a_routine_as_a_test_and_hands_the_agents_step_on(tmp_path, monkeypatch):
+    """B1 to B3 of the Routines redesign: POST …/spoken/<id>/run keeps a run with where "test", answers what was said,
+    hands the agent's last step to routine_waits.run_one; the list carries the last three runs of each routine."""
+    import gateway.dashboard_api as dash
+    from gateway import routine_waits
+    app0, t, f, clock, said = _app(tmp_path, monkeypatch)
+    who = {"u": {"id": "u1", "username": "Gary", "display_name": "Gary", "role": "admin"}}
+    monkeypatch.setattr(dash, "_user", lambda r: who["u"])
+
+    async def visible(request, username):
+        return {"household": {"owners": ["gary"], "definition": HOUSEHOLD}} if username.lower() == "gary" else {}
+    monkeypatch.setattr(dash, "_visible_agents", visible)
+    handed = []
+
+    async def run_one(app, row):
+        handed.append(dict(row))
+        api.store(app, "household").run_step(row["routine"], row["run"], row["step"], "done", "at 10:00")
+        return "done"
+    monkeypatch.setattr(routine_waits, "run_one", run_one)
+    url = api.PATH.format(name="household")
+
+    async def go():
+        app = web.Application()
+        app["fast_home"], app["timers"] = f, t
+        app["routine_free"] = lambda: (True, "")
+        api.register(app)
+        async with TestClient(TestServer(app)) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            hd = {"X-CSRF-Token": "t"}
+            plain = await (await c.post(url, json={"name": "Hello", "trigger": {"kind": "phrase", "phrases": ["say hello please"]},
+                                                   "steps": [{"kind": "say", "text": "Hello there"}]}, headers=hd)).json()
+            asking = await (await c.post(url, json={"name": "Ask", "trigger": {"kind": "phrase", "phrases": ["ask away"]},
+                                                    "steps": [{"kind": "say", "text": "One moment"},
+                                                              {"kind": "ask_agent", "text": "what is on tonight"}]}, headers=hd)).json()
+            off = await (await c.post(url, json={"name": "Off", "enabled": False, "trigger": {"kind": "phrase", "phrases": ["off one"]},
+                                                 "steps": [{"kind": "say", "text": "x"}]}, headers=hd)).json()
+            no_csrf = (await c.post(f"{url}/{plain['id']}/run")).status
+            ran = await c.post(f"{url}/{plain['id']}/run", headers=hd)
+            ran_body = await ran.json()
+            ask_ran = await (await c.post(f"{url}/{asking['id']}/run", headers=hd)).json()
+            await asyncio.sleep(0.05)
+            refused = await c.post(f"{url}/{off['id']}/run", headers=hd)
+            gone = (await c.post(f"{url}/a0000000000/run", headers=hd)).status
+            other = (await c.post(api.PATH.format(name="someone-elses") + "/a0000000000/run", headers=hd)).status
+            who["u"] = {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"}        # not its household admin
+            member = (await c.post(f"{url}/{plain['id']}/run", headers=hd)).status
+            return plain, asking, no_csrf, (ran.status, ran_body), ask_ran, (refused.status, await refused.json()), gone, other, member
+    plain, asking, no_csrf, (status, body), ask_ran, refused, gone, other, member = asyncio.run(go())
+    assert no_csrf == 403 and member == 403 and gone == 404 and other == 404
+    assert status == 200 and body["reply"] == "Hello there" and body["asked"] is False and body["run"].startswith("r")
+    runs = api.store(app0, "household").runs(plain["id"])
+    assert [(r["id"], r["where"]) for r in runs] == [(body["run"], "test")]
+    assert runs[0]["steps"][0]["outcome"] == "done"
+    # the agent's step: handed through run_one, once, in a conversation of its own, marked as a test
+    assert ask_ran["asked"] is True and ask_ran["reply"] == "One moment"
+    (row,) = handed
+    assert row["ask"] == "what is on tonight" and row["step"] == 1 and row["run"] == ask_ran["run"] and row["test"] is True
+    assert row["agent"] == "household" and row["routine"] == asking["id"]
+    (kept,) = api.store(app0, "household").runs(asking["id"])
+    assert kept["where"] == "test" and [s["outcome"] for s in kept["steps"]] == ["done", "done"]
+    assert refused[0] == 409 and "Turn it on" in refused[1]["message"]
+
+
+def test_the_list_carries_the_last_three_runs_of_each_of_yours_and_not_of_someone_elses(tmp_path, monkeypatch):
+    st = store(tmp_path, "gary-agent")
+    a = st.create(TEA, GARY)
+    for i in range(5):
+        rid = st.run_start(a["id"], "chat", "phrase", a["steps"])
+        st.run_step(a["id"], rid, 0, "failed" if i == 2 else "done", "the house did not answer" if i == 2 else "")
+    monkeypatch.setattr(api, "store", lambda app, agent: st)              # one store, as the page would read it
+    (one,) = api._spoken({}, "gary-agent", HOUSEHOLD, True)
+    (theirs,) = api._spoken({}, "gary-agent", HOUSEHOLD, False)
+    assert len(one["recent"]) == api.RECENT == 3 and one["recent"][0] == one["last"]
+    assert [r["steps"][0]["outcome"] for r in one["recent"]] == ["done", "done", "failed"]
+    assert "recent" not in theirs and theirs["last"]["id"] == one["last"]["id"]
 
 
 # ── the agent's tools ────────────────────────────────────────────────────────────────────────

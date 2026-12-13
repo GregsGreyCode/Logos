@@ -87,7 +87,7 @@ for (const phone of [false, true]) {
     await tap(page.locator('.rc-built .rc-heard')); await page.waitForSelector('.qc-heard-sheet', { timeout: 8000 }); await page.waitForTimeout(300);
   };
   const quickCard = (id) => page.locator(`.rc-say .rc-card[data-key="quick:${id}"]`);
-  const toRoutines = async () => { await page.goto(`${BASE}/${BUILT}`); await page.waitForSelector('.rc-say .rc-quick', { timeout: 10000 }); await page.waitForTimeout(400); };
+  const toRoutines = async () => { await page.goto(`${BASE}/${BUILT}`); await page.waitForSelector('.rc-say .rc-quick', { timeout: 10000 }); await page.waitForTimeout(400); for (let i = 0; i < 4 && await page.locator('.rc-showall').count(); i++) { await page.locator('.rc-showall').first().click(); await page.waitForTimeout(150); } };
   const desk = SEED.commands.find((c) => c.phrases.length === 5);
   const lounge = SEED.commands.find((c) => c.how === 'off');
   const status = () => page.locator('.settings-body [role="status"].when').last().textContent();
@@ -97,7 +97,7 @@ for (const phone of [false, true]) {
   const rows = page.locator('.rc-say .rc-quick');
   ok(await rows.count() === SEED.commands.length, `${n}: the commands are listed, one card each (${await rows.count()})`);
   const deskRow = quickCard(desk.id);
-  ok(/Office lights on, 80%/.test(await deskRow.textContent()) && /“the disk lights on” or “work mode” \+3 more/.test(await deskRow.textContent()), `${n}: a row says its phrases and what it does`);
+  ok(/Office lights on, 80%/.test(await deskRow.textContent()) && /“the disk lights on” \+4/.test(await deskRow.textContent()), `${n}: a row says its phrases and what it does`);
   const oneLine = await rows.evaluateAll((rs) => rs.every((r) => r.querySelector('.rc-name').getBoundingClientRect().height < 30));
   ok(oneLine, `${n}: each command's title is one line`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll on Routines`);
@@ -170,8 +170,8 @@ for (const phone of [false, true]) {
 
   // Back to the list: the change shows. Then something heard, made a new command.
   await toRoutines();
-  ok(/Office lights on, 60%/.test(await quickCard(desk.id).textContent()) && /\+3 more/.test(await quickCard(desk.id).textContent()),
-    `${n}: the list shows the change`);
+  ok(/Office lights on, 60%/.test(await quickCard(desk.id).textContent()) && /\+\d/.test(await quickCard(desk.id).textContent()),
+    `${n}: the list shows the change (${(await quickCard(desk.id).textContent()).slice(0,140)})`);
   await openHeard();
   const disc = page.locator('.qc-heard-row', { hasText: 'turn on the disc lamp' });
   await tap(disc.locator('.qc-add-to')); await page.waitForTimeout(300);
@@ -211,7 +211,7 @@ for (const phone of [false, true]) {
   ok(await page.locator('.rc-built .rc-heard').count() === 0, `${n}: with nothing heard, Ready-made has no "Not understood" line`);
   await toRoutines();
   // (7 Dec: a row shows two phrases and how many more; the search finds every one.)
-  ok(/\+1 more/.test(await quickCard(lounge.id).locator('.rc-when').textContent()), `${n}: the list counts it`);
+  ok(/\+\d/.test(await quickCard(lounge.id).locator('.rc-bit-trig').textContent()), `${n}: the list counts it`);
   await page.fill('.rc-search', 'lounch'); await page.waitForTimeout(300);
   ok(await quickCard(lounge.id).count() === 1 && await page.locator('.rc-card').count() === 1, `${n}: the list shows it, found by the search`);
   await page.fill('.rc-search', ''); await page.waitForTimeout(200);

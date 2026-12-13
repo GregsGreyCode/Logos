@@ -34,6 +34,12 @@ for (const phone of [true, false]) {
     const req = r.request(), id = new URL(req.url()).pathname.replace(API, '').replace(/^\//, ''), body = req.postData() ? JSON.parse(req.postData()) : null;
     if (req.method() === 'GET') return r.fulfill({ json: id === 'options' ? HOUSE : state });
     calls.push([req.method(), id, body]);
+    if (req.method() === 'POST' && id.endsWith('/run')) {          // Test: a run kept as a test, every step done
+      const a = state.routines.find((x) => x.id === id.replace('/run', ''));
+      const run = { id: 'rtest0001', at: Date.now() / 1000, where: 'test', trigger: 'phrase', steps: a.steps.map((st) => ({ kind: st.kind, by: 'logos', outcome: st.kind === 'ask_agent' ? 'handed' : 'done', reason: '' })) };
+      a.runs = [run, ...(a.runs || [])];
+      return r.fulfill({ json: { reply: 'Done.', run: run.id, asked: a.steps.some((st) => st.kind === 'ask_agent') } });
+    }
     const why = body && body.steps ? refusal(body.steps) : '';
     if (why) return r.fulfill({ status: 409, json: { error: 'refused', message: why } });
     if (req.method() === 'POST') return r.fulfill({ json: { ...state, id: 'anew0000001' } });
@@ -49,10 +55,17 @@ for (const phone of [true, false]) {
   // A new one: its title, the phrase first and typed in place, Save off until it could be made.
   await fresh('#/agents/gary/routines/new');
   const title = phone ? await page.locator('#screen-name').textContent() : await page.locator('.subpage-head h1').textContent();
-  ok(title === 'New spoken routine', `${n}: a title saying what is made (${title})`);
+  ok(title === 'New routine', `${n}: a title saying what is made (${title})`);
+  ok(/Pick what starts it\./.test(await page.locator('.rb-reads').textContent()), `${n}: Reads as starts with "Pick what starts it."`);
   ok(await save.isVisible() && await save.isDisabled(), `${n}: Save is ${phone ? 'in the top bar' : 'at the head of the page'}, off while empty`);
   const order = await page.$$eval('.rb-body .rb-h, .rb-body .rb-label', (els) => els.map((e) => e.textContent));
-  ok(order.indexOf('When I say') < order.indexOf('Then') && order.indexOf('Then') < order.indexOf('Name (optional)'), `${n}: reads as a sentence: when I say, then, the name last (${order})`);
+  ok(order.indexOf('Say it to') >= 0 && order.indexOf('Say it to') < order.indexOf('Then'), `${n}: who hears it first, then the steps (${order})`);
+  ok(await page.evaluate(() => { const q = (s) => document.querySelector(s); return !!(q('#rb-name').compareDocumentPosition(q('.rb-who')) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(q('.rb-who').compareDocumentPosition(q('.rb-chain')) & Node.DOCUMENT_POSITION_FOLLOWING); }),
+    `${n}: the name is the title, above who and when, above the steps`);
+  ok(await page.locator('.rb-starts-say[aria-pressed=true]').count() === 1 && await page.locator('.rb-starts-time').count() === 1, `${n}: When I say / At a time`);
+  const kindsOf = async () => { await tap(page.locator('.rb-add-step')); await page.waitForSelector('.rb-kind'); };
+  const closeSheet = async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(250); };
+  const addKind = async (k) => { await kindsOf(); await tap(page.locator(`.rb-kind-${k}`)); await page.waitForTimeout(200); };
   await page.fill('.rb-phrase', 'nap time');
   ok(await save.isDisabled(), `${n}: a phrase alone cannot be saved`);
   await tap(page.locator('.rb-add-phrase'));
@@ -60,26 +73,36 @@ for (const phone of [true, false]) {
   await page.locator('.rb-phrase').nth(1).fill('nap');
   ok(await page.locator('.rb-trigger .st-info').count() === 1 && !(await page.locator('.rb-trigger').innerText()).includes('Misheard'), `${n}: misheard wordings are behind ⓘ`);
   // The step buttons are the step kinds.
-  const kinds = await page.$$eval('.rb-kind', (els) => els.map((e) => e.textContent.replace('+ ', '')));
-  ok(kinds.join('|') === "Timer|Wait|Say|Scene|Lights|List|Ask Gary's agent", `${n}: the step kinds are the buttons (${kinds})`);
-  await tap(page.locator('.rb-kind-wait'));
+  await kindsOf();
+  const kinds = await page.$$eval('.rb-kind strong', (els) => els.map((e) => e.textContent));
+  ok(kinds.join('|') === "Lights|Scene|Say something|Add to a list|Timer|Wait|Ask Gary's agent", `${n}: the step kinds are in a sheet (${kinds})`);
+  ok(await page.locator('.rb-kind:disabled').count() === 0, `${n}: with no steps yet every kind may be added`);
+  await tap(page.locator('.rb-kind-wait')); await page.waitForTimeout(200);
   await page.fill('.rb-step-wait .rb-num', '3'); await page.selectOption('.rb-step-wait .rb-unit', '60');
-  await tap(page.locator('.rb-kind-say'));
+  await addKind('say');
   ok(await save.isDisabled() && await page.evaluate(() => document.activeElement.classList.contains('rb-text')), `${n}: a Say step waits for its words, typed where it is`);
   await page.locator('.rb-step-say .rb-text').fill('Wake up');
   ok(await save.isEnabled(), `${n}: Save is on once there is a phrase and a step`);
-  ok(/When you say “nap time” or “nap”: wait 3 minutes, then say “Wake up”/.test(await page.locator('.rb-reads').textContent()), `${n}: what it will do, as a sentence`);
-  // Asking the agent: not after a wait, with why behind ⓘ.
-  ok(await page.locator('.rb-kind-ask_agent').isDisabled(), `${n}: asking the agent is greyed after a wait`);
-  await tap(page.locator('.rb-add .st-info'));
-  ok(/not after a timer or a wait/.test(await page.locator('.rb-add .st-more').innerText()), `${n}: and ⓘ says why`);
+  ok(/When you say “nap time” or “nap” to Gary's agent: wait 3 minutes, then say “Wake up”/.test(await page.locator('.rb-reads').textContent()), `${n}: what it will do, as a sentence`);
+  await page.locator('.rb-step-say .rb-text').fill('Wake up now');
+  ok(/then say “Wake up now”/.test(await page.locator('.rb-reads').textContent()), `${n}: Reads as follows what is typed`);
+  await page.locator('.rb-step-say .rb-text').fill('Wake up');
+  // Asking the agent: not after a wait, and the reason is printed in the sheet, in view.
+  await kindsOf();
+  ok(await page.locator('.rb-kind-ask_agent').isDisabled() && /Not after a timer or a wait/.test(await page.locator('.rb-kind-ask_agent .rb-kind-why').innerText()), `${n}: asking the agent is greyed after a wait, with the reason in view`);
+  if (!phone) await page.screenshot({ path: `${OUT}/routines-said-picker-${n}.png` });
+  await closeSheet();
   await page.screenshot({ path: `${OUT}/routines-said-new-${n}.png`, fullPage: true });
   await tap(page.locator('.rb-step-wait .rb-remove'));
+  await kindsOf();
   ok(await page.locator('.rb-kind-ask_agent').isEnabled(), `${n}: without the wait it may ask the agent`);
-  await tap(page.locator('.rb-kind-ask_agent'));
+  await tap(page.locator('.rb-kind-ask_agent')); await page.waitForTimeout(200);
+  ok(/Always last/.test(await page.locator('.rb-step-ask_agent').innerText()), `${n}: the agent's step says it is always last`);
   await page.locator('.rb-step-ask_agent .rb-text').fill('what is the weather');
-  ok(await page.locator('.rb-kind-wait').isDisabled() && await page.locator('.rb-kind-timer').isDisabled() && await page.locator('.rb-kind-ask_agent').isDisabled(), `${n}: then no timer, no wait, no second ask`);
-  await tap(page.locator('.rb-kind-say'));
+  await kindsOf();
+  ok(await page.locator('.rb-kind-wait').isDisabled() && await page.locator('.rb-kind-timer').isDisabled() && await page.locator('.rb-kind-ask_agent').isDisabled()
+    && /Not after asking/.test(await page.locator('.rb-kind-wait .rb-kind-why').innerText()), `${n}: then no timer, no wait, no second ask, each with its reason`);
+  await tap(page.locator('.rb-kind-say')); await page.waitForTimeout(200);
   const kindsNow = await page.$$eval('.rb-step', (els) => els.map((e) => e.className.match(/rb-step-(\w+)/g).pop()));
   ok(kindsNow.join() === 'rb-step-say,rb-step-say,rb-step-ask_agent', `${n}: a step added after goes before the agent's, which stays last (${kindsNow})`);
   ok(await page.locator('.rb-step-ask_agent .rb-up').isDisabled() && await page.locator('.rb-step[data-step="1"] .rb-down').isDisabled(), `${n}: nothing moves past the agent's step`);
@@ -117,7 +140,21 @@ for (const phone of [true, false]) {
   const [tea] = SEED.routines;
   await fresh(`#/agents/gary/routines/${tea.id}`);
   ok((phone ? await page.locator('#screen-name').textContent() : await page.locator('.subpage-head h1').textContent()) === 'Tea time' && await save.isDisabled(), `${n}: its name is the title; Save off until something changes`);
-  ok(await page.locator('.rb-template').count() === 0 && await page.locator('.rb-runs').count() === 1 && await page.locator('.rb-delete').count() === 1, `${n}: no templates; its last runs and Delete`);
+  ok(await page.locator('.rb-template').count() === 0 && await page.locator('.rb-history').count() === 1 && await page.locator('.rb-delete').count() === 1, `${n}: no templates; its History and Delete`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${n}: no sideways scroll in the builder`);
+  // Test: off while there are changes ("Save first" in view), then runs it and shows the steps as a checklist.
+  const testBtn = page.locator(phone ? '.rb-test-foot .rb-test' : '.rb-head-actions .rb-test');
+  ok(await testBtn.isEnabled(), `${n}: Test is on for a saved routine with nothing changed`);
+  await page.locator('.rb-step-say .rb-text').fill('Tea is nearly ready');
+  ok(await testBtn.isDisabled() && /Save first/.test(await page.locator('.rb-test-why:visible').first().textContent()), `${n}: with a change, Test is off and says "Save first"`);
+  await page.locator('.rb-step-say .rb-text').fill(tea.steps[1].text);
+  ok(await testBtn.isEnabled(), `${n}: back as it was, Test is on again`);
+  await tap(testBtn); await page.waitForSelector('.rt-steps');
+  await page.waitForFunction(() => document.querySelectorAll('.rt-step[data-outcome="done"]').length === 2, null, { timeout: 8000 }).catch(() => {});
+  ok(sent((m, id) => m === 'POST' && id === `${tea.id}/run`) && await page.locator('.rt-step[data-outcome="done"]').count() === 2 && /All done/.test(await page.locator('.rt-note').textContent()), `${n}: Test runs it and ticks each step`);
+  await page.screenshot({ path: `${OUT}/routines-said-test-${n}.png` });
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+  ok(await page.locator('.rb-run').first().textContent().then((t) => /test from this page/.test(t)), `${n}: the test run is at the top of History`);
   await page.locator('.rb-step-say .rb-text').fill('see http://example.org');
   await tap(save); await page.waitForTimeout(400);
   ok(/no links/.test(await page.locator('.rb-msg').textContent()), `${n}: what Logos refuses is said in its words`);

@@ -625,7 +625,7 @@ class Store:
     def run_start(self, aid: str, where: str, trigger: str, steps: List[Mapping[str, Any]]) -> str:
         """A run begins: every step "not reached" until it is. Returns the run's id ("" when it could not be kept)."""
         rid = "r" + secrets.token_hex(4)
-        run = {"id": rid, "at": self.clock(), "where": where if where in ("speaker", "chat") else "",
+        run = {"id": rid, "at": self.clock(), "where": where if where in ("speaker", "chat", "test") else "",
                "trigger": trigger if trigger in TRIGGERS else "",
                "steps": [{"kind": str(s.get("kind")), "by": step_by(s), "outcome": "not reached", "reason": ""} for s in steps]}
         try:

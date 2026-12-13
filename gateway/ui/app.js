@@ -282,6 +282,8 @@ async function route() {
   // Routines is one page for every agent (7 Dec): an agent's old Routines page is that page, filtered to the agent.
   const oldRoutines = location.hash.match(/^#\/agents\/([^/?]+)(?:\/routines)?\/?(?:\?.*)?$/);
   if (oldRoutines) history.replaceState(history.state, '', `#/agents?agent=${oldRoutines[1]}`);
+  // #/routines is the Routines page's own name (13 Dec); #/agents is what it has always been called.
+  if (/^#\/routines(\/?\?|\/?$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/routines', '#/agents').replace('#/agents/', '#/agents'));
   const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
   const mine = ++visit;
   dropSheet();

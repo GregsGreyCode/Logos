@@ -94,7 +94,7 @@ for (const phone of [false, true]) {
   // Back: Routines, the other household still picked.
   await tap(page.locator(phone ? '.topbar .topbar-back' : '.qc-back')); await page.waitForSelector('.rc-household-pick', { timeout: 8000 });
   ok(await until(async () => await page.inputValue('.rc-household-pick') === 'rivers' && await row('riv1').count() === 1), `${n}: back in Routines, the household still picked`);
-  ok(/porch lamp at night/.test(await row('riv1').textContent()), `${n}: and its row shows the new phrase`);
+  ok(/\+1/.test(await row('riv1').textContent()), `${n}: and its row counts the new phrase`);
 
   // New command from this, from that household's Not understood.
   await page.goto(`${BASE}/#/agents?section=ready-made`); await page.waitForSelector('.rc-built .rc-heard', { timeout: 10000 });

@@ -56,11 +56,15 @@ export function quickItems(u) {
     const learned = c.agent && ['learned', 'corrected'].includes(c.source);
     // 7 Dec: a wording learnt when a request was said again (speaker test learn_from_retries); Remove is on its page.
     const retry = c.phrases.some((p) => p.source === 'retry');
+    // "Office lights on, 80%"; a scene or a list says which: "Relax in the lounge · scene".
+    const does = `${cap(c.what)}${/^(on|off)\b/.test(c.how) ? ' ' : ' · '}${c.how}`;
     return { key: `quick:${c.id}`, agent: null, name: cap(c.phrases[0].phrase),
       when: ps.slice(0, 2).join(' or ') + (ps.length > 2 ? ` +${ps.length - 2} more` : ''),
-      // "Office lights on, 80%"; a scene or a list says which: "Relax in the lounge · scene".
-      does: `${cap(c.what)}${/^(on|off)\b/.test(c.how) ? ' ' : ' · '}${c.how}`,
-      who: hh, last: null, on: null, cls: 'rc-quick', href: quickCommandHref(c.id, (u.households || []).length > 1 ? u.household : ''),
+      does,
+      // As a row of the sentence shape (routines-home.js): the phrase, one step, tagged as the household's.
+      trigger: { glyph: 'mic', text: `${ps[0]}${ps.length > 1 ? ` +${ps.length - 1}` : ''}` },
+      steps: [{ glyph: /scene/.test(c.how) ? 'scene' : /list/.test(c.how) ? 'list_add' : 'lights', text: does }], tag: hh,
+      who: 'Any household agent', last: null, on: null, cls: 'rc-quick', href: quickCommandHref(c.id, (u.households || []).length > 1 ? u.household : ''),
       note: [c.uses ? `used ${c.uses.toLocaleString()}×` : '', retry ? 'learned from a retry' : learned ? 'learned' : ''].filter(Boolean).join(' · '),
       words: c.phrases.map((p) => p.phrase).join(' ') };
   });

@@ -40,7 +40,7 @@ async function send(method, path, payload) {
 
 // The title of a command's page, for the phone's top bar.
 export function quickTitle(sub) {
-  return sub === 'new' ? 'New quick command' : 'Quick command';
+  return sub === 'new' ? 'New household phrase' : 'Household phrase';
 }
 
 // A command's own page, or a new one (#/settings/quick/<id>, /new). #/settings/quick alone goes to Routines (app.js).
@@ -194,7 +194,7 @@ function commandPage(body, id, wide) {
   Promise.all([getJSON(at()), getJSON(at('/house')).catch(() => ({ targets: [], reachable: false }))]).then(([d, hs]) => {
     data = d; house = hs;
     if (alive) draw();
-  }).catch(() => box.replaceChildren(h('p', { class: 'none' }, 'Quick commands could not be loaded just now.')));
+  }).catch(() => box.replaceChildren(h('p', { class: 'none' }, 'Household phrases could not be loaded just now.')));
 
   // What it does now: the saved command's, or the draft's.
   function now() {

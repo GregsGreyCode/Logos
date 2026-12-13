@@ -226,8 +226,9 @@ async def run_one(app: Any, row: Mapping[str, Any]) -> str:
                 return "off"
     except Exception as e:
         logger.info("routine waits: the model was not woken (%s)", type(e).__name__)
-    told = str(row.get("handover") or "") + " " + LATE_NOTE.format(
-        at=_clock(float(row["at"])), now=time.strftime("%H:%M on %A"))
+    test = bool(row.get("test"))              # started from the Routines page: not late, and the chat line says so
+    told = str(row.get("handover") or "") + ("" if test else " " + LATE_NOTE.format(
+        at=_clock(float(row["at"])), now=time.strftime("%H:%M on %A")))
     store.set(row["id"], state="handing")                  # before the agent is called: a restart must not do it twice
     outcome, tools, answer = "failed", 0, ""
     try:
@@ -244,8 +245,8 @@ async def run_one(app: Any, row: Mapping[str, Any]) -> str:
         logger.info("routine waits: %s's run did not finish (%s)", agent, type(e).__name__)
     now = _clock(time.time())
     if outcome == "done":
-        await _end(app, store, row, "done", f"at {now}, when the model was free",
-                   f"Routine “{name}”, its last step, done at {now} (it waited for the model):\n{answer[:1200]}")
+        await _end(app, store, row, "done", f"at {now}" if test else f"at {now}, when the model was free",
+                   f"Routine “{name}”, its last step, done at {now}{'' if test else ' (it waited for the model)'}:\n{answer[:1200]}")
         return "done"
     if tools:
         await _end(app, store, row, "failed", "stopped part way; not tried again so nothing is done twice",

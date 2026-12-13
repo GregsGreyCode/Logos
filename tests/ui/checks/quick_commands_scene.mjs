@@ -50,7 +50,7 @@ for (const phone of [false, true]) {
   const listCmd = SEED.commands.find((c) => c.action === 'list_add');
 
   // The list (7 Dec: in Routines › When you say): a scene command and a list command, one card each like the others.
-  await page.goto(`${BASE}/#/agents?section=said`); await page.waitForSelector('.rc-say .rc-quick', { timeout: 10000 }); await page.waitForTimeout(400);
+  await page.goto(`${BASE}/#/agents?section=said`); await page.waitForSelector('.rc-say .rc-quick', { timeout: 10000 }); await page.waitForTimeout(400); for (let i = 0; i < 4 && await page.locator('.rc-showall').count(); i++) { await page.locator('.rc-showall').first().click(); await page.waitForTimeout(150); }
   ok(/Relax in the lounge · scene/.test(await page.locator(`.rc-card[data-key="quick:${scene.id}"]`).textContent()), `${n}: a scene command says which scene`);
   ok(/Milk on the shopping list · list/.test(await page.locator(`.rc-card[data-key="quick:${listCmd.id}"]`).textContent()), `${n}: a list command says what it adds`);
   await page.screenshot({ path: `${OUT}/quick-scene-list-${n}.png`, fullPage: phone });

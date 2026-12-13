@@ -23,11 +23,11 @@ jobs: [job('a1', 'mail-calendar', 'Look for dates in new email', '5,20,35,50 * *
 await page.route('**/api/v2/routines', (r) => r.fulfill({ json: { agents: [gary] } }));
 await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card', { timeout: 10000 }); await page.waitForTimeout(300);
 const card = (name) => page.locator('.rc-card', { has: page.locator('.rc-name', { hasText: name }) }).first();
-const sum = await card('Morning briefing').locator('.rc-when').textContent();
+const sum = await card('Morning briefing').locator('.rc-bit-trig').textContent();
 ok(sum === 'Weekdays 07:00 (sent 07:03), weekends 09:00 (sent 09:03)', `a moved briefing says when it is sent (${sum})`);
-const dig = await card('Weekly digest').locator('.rc-when').textContent();
+const dig = await card('Weekly digest').locator('.rc-bit-trig').textContent();
 ok(dig === 'Sundays 18:20', `the digest at its slot's time (${dig})`);
-const when = async (label) => card(label).locator('.rc-when').textContent();
+const when = async (label) => card(label).locator('.rc-bit-trig').textContent();
 ok(await when('dates in new email') === 'Every 15 minutes, from :05', `own minutes in words (${await when('dates in new email')})`);
 ok(await when('Read the noticeboard') === 'Every 10 minutes', 'every 10 minutes');
 ok(await when('brain index') === 'Hourly at :50', 'hourly at its minute');
@@ -37,7 +37,7 @@ await card('Morning briefing').locator('.rc-open').tap(); await page.waitForSele
 const tf = page.locator('.form-sheet input[type=time]').first();
 await tf.fill('06:30'); await tf.dispatchEvent('input');
 await page.locator('.form-sheet .fs-save').tap(); await page.waitForTimeout(500);
-const after = await card('Morning briefing').locator('.rc-when').textContent();
+const after = await card('Morning briefing').locator('.rc-bit-trig').textContent();
 ok(after.startsWith('Weekdays 06:30, weekends 09:00 (sent 09:03)'), `a changed time drops its note (${after})`);
 await page.screenshot({ path: process.argv[2] + '/routine_slots.png' });
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);

@@ -150,3 +150,17 @@ def test_the_scanner_sees_what_is_shown():
     got = [(w, line) for line, before, text in strings(src) if shown(before, text)
            for w in WORDS if w.lower() in text.lower()]
     assert got == [("model guard", 2), ("sandbox", 5)]
+
+
+# The Routines page and its builder (13 Dec 2026, docs/routines.md): words that name the layers underneath, not the thing.
+ROUTINES_FILES = ["routines.js", "routines-home.js", "built-in.js", "quick-commands.js"]
+ROUTINES_WORDS = ["quick command", "spoken routine", "Upkeep", "Logos answers"]
+
+
+def test_the_routines_page_does_not_name_its_layers():
+    bad = []
+    for name in ROUTINES_FILES:
+        for line, before, text in strings((UI / name).read_text(encoding="utf-8")):
+            if shown(before, text):
+                bad += [f"{name}:{line}: {w!r} in {text.strip()[:80]!r}" for w in ROUTINES_WORDS if w.lower() in text.lower()]
+    assert not bad, "\n".join(bad)

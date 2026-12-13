@@ -11,8 +11,8 @@ const heads = await page.$$eval('.tree-head', (els) => els.map((e) => { const l 
 ok(heads.every((d) => d <= 3), `each + level with its heading (${heads.map(Math.round)})`);
 await page.screenshot({ path: process.argv[2] + '/desk/b2-brain.png' });
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/agents`); await page.waitForTimeout(2000);
-// (7 Dec: one page for every agent; whose routines is a row of chips, in line with the list under it.)
-const chips = await page.locator('.rc-filter').boundingBox(), list = await page.locator('.rc-lists').boundingBox();
-ok(chips && list && Math.abs(chips.x - list.x) <= 2 && chips.height <= 56, `routines: the agent filter is one row of small chips, in line with the list (${chips && Math.round(chips.height)} px tall)`);
+// (13 Dec: the page has tabs and one Whose select, in line with the list under it.)
+const tabs = await page.locator('.rc-tabs').boundingBox(), list = await page.locator('.rc-lists').boundingBox();
+ok(tabs && list && Math.abs(tabs.x - list.x) <= 2 && tabs.height <= 56, `routines: the tabs are one row, in line with the list (${tabs && Math.round(tabs.height)} px tall)`);
 await page.screenshot({ path: process.argv[2] + '/desk/b2-routines.png' });
 await browser.close();

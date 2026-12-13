@@ -885,7 +885,8 @@ def _routines():
         r2 = st.run_start(movie['id'], 'chat', 'phrase', movie['steps'])
         for i, o in enumerate(('done', 'done', 'handed')): st.run_step(movie['id'], r2, i, o)
         rows = [{**_ro.view(tea, who), 'warnings': [], 'runs': []},
-                {**_ro.view(eggs, who), 'warnings': ['“film night” is also a quick command (Relax in the lounge · scene). This routine is done instead.'], 'runs': []},
+                {**_ro.view(eggs, who), 'warnings': ['Same words as a household phrase: “film night” (Relax in the lounge · scene). This routine is done instead.'],
+                 'clashes': [{'phrase': 'film night', 'other': 'Relax in the lounge · scene', 'kind': 'household'}], 'runs': []},
                 {**_ro.view(movie, who), 'warnings': [], 'runs': st.runs(movie['id'])}]
     listing = {'routines': rows, 'agent': who, 'kinds': {'triggers': sorted(_ro.TRIGGERS), 'steps': sorted(_ro.STEPS)},
                'limits': {'routines': _ro.MAX_ROUTINES, 'phrases': _ro.MAX_PHRASES, 'steps': _ro.MAX_STEPS, 'name': _ro.MAX_NAME, 'phrase': _ro.MAX_PHRASE, 'say': _ro.MAX_SAY,
@@ -1437,7 +1438,7 @@ for _job in (EXTRA.get('/api/v2/agents/gary/status') or {}).get('jobs', []):
 def routines_home():
     _st = EXTRA.get('/api/v2/agents/gary/status') or {}
     _rt = EXTRA.get('/api/v2/agents/gary/routines') or {}
-    spoken = lambda rows: [{**{k: v for k, v in r.items() if k != 'runs'}, 'last': (r.get('runs') or [None])[0]} for r in rows]
+    spoken = lambda rows: [{**{k: v for k, v in r.items() if k != 'runs'}, 'last': (r.get('runs') or [None])[0], 'recent': (r.get('runs') or [])[:3]} for r in rows]
     J = lambda i, name, label, sched, ok=True, active=True, managed=True: {'id': i, 'name': name, 'label': label, 'schedule': sched, 'managed': managed,
          'active': active, 'next_run': None, 'last_run': f'{d}T03:00:10' if ok is not None else None, 'last_ok': ok}
     return {'agents': [
@@ -1455,6 +1456,21 @@ def routines_home():
          'timed': {'built_in': {'digest': {'enabled': True, 'day': 0, 'time': '18:30'}}, 'paused': [],
                    'jobs': [J('h1', 'weekly-digest', 'Weekly digest', '30 18 * * 0'), J('h2', 'noticeboard-check', 'Read the noticeboard', '*/10 * * * *', ok=False)]},
          'spoken': []}]}
+# Test on a routine (13 Dec), as POST …/routines/spoken/<id>/run answers: a run is kept at the top of its runs, where "test",
+# every step done and the agent's step handed on (the page then shows it done); the routine named "Tea time" says what it said.
+TEST_RUNS = []
+def routine_test(aid):
+    import time as _t
+    rows = FAKE['/api/v2/agents/gary/routines/spoken']['routines']
+    a = next((r for r in rows if r['id'] == aid), None)
+    if a is None: return 404, {'error': 'refused', 'message': 'That routine is no longer there.'}
+    if not a.get('enabled', True): return 409, {'error': 'refused', 'message': 'It is off. Turn it on to test it.'}
+    TEST_RUNS.append(aid)
+    rid = 'r%08x' % (0x70000000 + len(TEST_RUNS))
+    steps = [{'kind': s['kind'], 'by': s.get('by', 'logos'), 'outcome': 'handed' if s['kind'] == 'ask_agent' else 'done', 'reason': ''} for s in a['steps']]
+    a['runs'] = ([{'id': rid, 'at': _t.time(), 'where': 'test', 'trigger': 'phrase', 'steps': steps}] + (a.get('runs') or []))[:20]
+    said = [s['text'] for s in a['steps'] if s['kind'] == 'say']
+    return 200, {'reply': ' '.join(said) or 'Done.', 'run': rid, 'asked': any(s['kind'] == 'ask_agent' for s in a['steps'])}
 # A routine someone asked the agent for, as GET /api/v2/agents/<agent>/jobs/<id> answers (7 Dec: changed on the
 # Routines page). What was sent to change one is kept in JOB_EDITS (GET /__job_edits); POST /__job_edits starts again.
 JOB_PROMPTS = {'5b621202444f': 'Ask Gary one question a day, to get to know him better.',
@@ -2097,7 +2113,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if body.get('password') == 'wrong': return self.send(403, json.dumps({'error': 'wrong_password', 'message': 'That is not your Logos password.'}).encode(), 'application/json')
             CHAT_ACCOUNT['made'].append({'pw': body.get('password')})
             return self.send(201, json.dumps({'matrix_id': '@gary:test', 'exists': True}).encode(), 'application/json')
-        if p == '/__job_edits': JOB_EDITS.clear(); JOB_PLACES.clear(); JOB_PLACES.update(_job_places()); return self.send(200, b'{}', 'application/json')
+        if p == '/__job_edits': TEST_RUNS.clear(); JOB_EDITS.clear(); JOB_PLACES.clear(); JOB_PLACES.update(_job_places()); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/models/queue/stop':                   # 8 Dec: Stop on a running or waiting request
             q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))
             for k in ('running', 'waiting'): q[k] = [r for r in q[k] if r.get('id') != body.get('id')]
@@ -2139,6 +2155,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if m:
             JOB_EDITS.append({'job': m.group(1), 'action': 'place', **body})
             code, out = job_place(m.group(1), body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        m = re.match(r'^/api/v2/agents/gary/routines/spoken/(a[0-9a-f]+)/run$', p)       # Test (13 Dec): a run kept as where "test"
+        if m:
+            code, out = routine_test(m.group(1)); return self.send(code, json.dumps(out).encode(), 'application/json')
         m = re.match(r'^/api/v2/agents/gary/jobs/([0-9a-f]+)/(edit|run|pause|resume|remove)$', p)
         if m:
             JOB_EDITS.append({'job': m.group(1), 'action': m.group(2), **body})

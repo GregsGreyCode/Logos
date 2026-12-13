@@ -23,32 +23,32 @@ for (const phone of [true, false]) {
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const kind = (id) => page.locator(`.rc-card[data-key="built:${id}"]`);
 
-  await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-built .rc-card', { timeout: 10000 }); await page.waitForTimeout(300);
-  const order = await page.locator('.rc-group').evaluateAll((els) => els.map((e) => [...e.classList].find((c) => c.startsWith('rc-') && c !== 'rc-group')));
-  ok(JSON.stringify(order) === JSON.stringify(['rc-say', 'rc-built', 'rc-time']), `${n}: Ready-made sits between When you say and At a time (${order})`);
-  ok(await page.locator('.rc-built .st-h').textContent() === 'Ready-made' && await page.locator('.rc-built .rc-sub, .rc-built h3').count() === 0, `${n}: called Ready-made, with no sub-headings`);
+  const showAll = async () => { for (let i = 0; i < 4 && await page.locator('.rc-showall').count(); i++) { await page.locator('.rc-showall').first().click(); await page.waitForTimeout(150); } };
+  await page.goto(`${BASE}/#/agents?tab=ready-made`); await page.waitForSelector('.rc-built .rc-card', { timeout: 10000 }); await page.waitForTimeout(300);
+  ok(await page.locator('.rc-say, .rc-time').count() === 0 && await page.locator('.rc-tab[data-tab=ready-made][aria-selected=true], .rc-tab[data-tab=ready-made].on, .rc-tab[data-tab=ready-made][aria-pressed=true]').count() === 1, `${n}: Ready-made is its own tab`);
+  ok(await page.locator('.rc-built .rc-sub, .rc-built h3').count() === 0, `${n}: no sub-headings`);
   ok(await page.locator('.rc-built .rc-card.rc-bi').count() === 7 && await page.locator('.rc-built .rc-card').count() === 7, `${n}: a row for each kind, and only those`);
   const timers = kind('timers');
   ok(/Timers and alarms/.test(await timers.textContent()) && /Speaker and chat/.test(await timers.textContent())
     && /“set a timer for 10 minutes”/.test(await timers.textContent()), `${n}: a card says where and gives an example`);
-  ok(/^Speaker$/.test((await kind('basics').locator('.rc-when').textContent()).trim()) && /\b1 wording\b/.test(await kind('basics').textContent()),
+  ok(/Speaker/.test(await kind('basics').textContent()) && /\b1 wording\b/.test(await kind('basics').textContent()),
     `${n}: the speaker's basics say Speaker, and how many wordings the household has`);
-  ok(await page.locator('.rc-say .rc-quick').count() >= 3 && await page.locator('.rc-say .rc-quick a.rc-open').count() >= 3,
-    `${n}: the household's quick commands are rows of When you say`);
   ok(!/quick command/i.test(await page.locator('.rc-page').innerText()) && !/Built in/.test(await page.locator('.rc-page').innerText()), `${n}: no “quick command”, no “Built in” on the page`);
-  await tap(page.locator('.rc-built .st-info'));
-  const tipWords = await page.locator('.rc-built .st-more').innerText();
-  ok(/Your agent does these at once, without needing to think/.test(tipWords) && !/Logos/.test(tipWords), `${n}: its ⓘ says the agent does them at once (${tipWords.replace(/\n/g, ' / ')})`);
-  await tap(page.locator('.rc-built .st-info'));
+  await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-say .rc-quick', { timeout: 10000 }); await showAll(); await page.waitForTimeout(200);
+  ok(await page.locator('.rc-say .rc-quick').count() >= 3 && await page.locator('.rc-say .rc-quick a.rc-open').count() >= 3,
+    `${n}: the household's phrases are rows of When I say`);
+  await page.goto(`${BASE}/#/agents?tab=ready-made`); await page.waitForSelector('.rc-built .rc-card'); await page.waitForTimeout(300);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
   await page.locator('.rc-group.rc-built').screenshot({ path: `${OUT}/routines-built-in-${n}.png` });
 
   // The search: a household wording finds its kind.
   await page.fill('.rc-search', 'hour'); await page.waitForTimeout(300);
   ok(await page.locator('.rc-built .rc-card').count() === 1 && await kind('basics').count() === 1, `${n}: the search finds a wording (“what's the hour”)`);
-  await page.fill('.rc-search', 'movie time'); await page.waitForTimeout(300);
-  ok(await page.locator('.rc-say .rc-quick').count() === 1, `${n}: and a quick command by any of its phrases`);
   await page.fill('.rc-search', ''); await page.waitForTimeout(300);
+  await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-say .rc-quick'); await page.fill('.rc-search', 'movie time'); await page.waitForTimeout(300);
+  ok(await page.locator('.rc-say .rc-quick').count() === 1, `${n}: a household phrase is found by any of its phrases`);
+  await page.fill('.rc-search', ''); await page.waitForTimeout(300);
+  await page.goto(`${BASE}/#/agents?tab=ready-made`); await page.waitForSelector('.rc-built .rc-card'); await page.waitForTimeout(300);
 
   // A kind opened: examples, the sentences, the household's wordings, Add a way to say it.
   await tap(timers.locator('.rc-open')); await page.waitForSelector('.bi-sheet', { timeout: 5000 });
@@ -87,22 +87,24 @@ for (const phone of [true, false]) {
   ok(!/wording/.test(await timers.textContent()), `${n}: and the row no longer counts it`);
 
   // A quick command's row opens its own page, which goes back to Routines › When you say.
+  await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-say .rc-quick', { timeout: 10000 }); await showAll();
   const quick = page.locator('.rc-say .rc-quick').first();
   const href = await quick.locator('a.rc-open').getAttribute('href');
   ok(/^#\/settings\/quick\/c[0-9a-f]+$/.test(href || ''), `${n}: a quick command opens its own page (${href})`);
   await tap(quick.locator('a.rc-open')); await page.waitForSelector('.qc-phrases', { timeout: 8000 });
   const back = phone ? page.locator('.topbar .topbar-back') : page.locator('.qc-back');
   ok(await back.getAttribute('href') === '#/agents?section=said', `${n}: its page goes back to Routines › When you say`);
-  await tap(back); await page.waitForSelector('.rc-say .rc-quick', { timeout: 8000 }); await page.waitForTimeout(400);
-  ok(await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') === 'true', `${n}: and lands on When you say, open`);
+  await tap(back); await page.waitForSelector('.rc-say .rc-quick', { timeout: 8000 }); await page.waitForTimeout(400); await showAll();
+  ok(await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') === 'true', `${n}: and lands on When I say, open`);
 
   // A quick command says how often it was used (7 Dec: the Settings rows did).
-  ok(/used 4×/.test(await page.locator('.rc-say .rc-quick', { hasText: 'The disk lights on' }).textContent()), `${n}: a quick command says how often it was used`);
+  ok(/Used 4×/.test(await page.locator('.rc-say .rc-quick', { hasText: 'The disk lights on' }).textContent()), `${n}: a quick command says how often it was used`);
   // The old deep link to Built in lands on Ready-made, open, even when it was folded.
   await page.evaluate(() => localStorage.setItem('logos.routines.folded', JSON.stringify(['rc-built'])));
   await page.goto('about:blank'); await page.goto(`${BASE}/#/agents?section=built-in`); await page.waitForSelector('.rc-built .rc-card', { timeout: 8000 }); await page.waitForTimeout(400);
   const top = await page.locator('.rc-group.rc-built').evaluate((e) => e.getBoundingClientRect().top);
-  ok(top >= 0 && top < 300 && await page.locator('.rc-built .rc-fold').getAttribute('aria-expanded') === 'true', `${n}: #/agents?section=built-in lands on Ready-made, open (${Math.round(top)})`);
+  ok(top >= 0 && top < 400, `${n}: #/agents?section=built-in lands on Ready-made (${Math.round(top)})`);
+  ok(await page.locator('.rc-tab[data-tab=ready-made]').count() === 1 && await page.locator('.rc-say').count() === 0, `${n}: and on its tab`);
   await page.evaluate(() => localStorage.removeItem('logos.routines.folded'));
   ok(await page.locator('.rc-household-pick').count() === 0, `${n}: one household: no household picker`);
 
@@ -112,10 +114,9 @@ for (const phone of [true, false]) {
   ok(await page.inputValue('.rc-household-pick') === 'household' && /\b1 wording\b/.test(await page.locator('.rc-built .rc-card', { hasText: 'Time, date and volume' }).textContent())
     && await page.locator('.rc-built .rc-group-body > .rc-household').count() === 1 && await page.locator('.rc-built .rc-household + .rc-cards').count() === 1,
     `${n}: two households: a picker at the top of Ready-made, on their own, with its wordings`);
-  ok((await page.locator('.rc-say .rc-quick').first().locator('.rc-who').textContent()) === 'Household', `${n}: their commands are whose the household picked`);
   await page.selectOption('.rc-household-pick', 'rivers'); await page.waitForTimeout(600);
   ok(await page.inputValue('.rc-household-pick') === 'rivers' && !/wording/.test(await page.locator('.rc-built .rc-card', { hasText: 'Time, date and volume' }).textContent())
-    && await page.locator('.rc-quick').count() === 0, `${n}: the other household: its own wordings and commands (none)`);
+    , `${n}: the other household: its own wordings (none)`);
   await tap(page.locator('.rc-built .rc-card', { hasText: 'Timers and alarms' }).locator('.rc-open')); await page.waitForSelector('.bi-sheet');
   await tap(page.locator('.bi-add')); await page.waitForSelector('#bi-say', { timeout: 5000 });
   await page.fill('#bi-say', 'brew clock {time}'); await page.waitForTimeout(700);

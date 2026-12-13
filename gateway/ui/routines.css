@@ -1,4 +1,5 @@
 /* Routines (7 Dec): one page for every routine (routines-home.js) and the builder of a spoken one (routines.js).
+   13 Dec: each routine one sentence (what starts it, the steps, the agent's step last), tabs, an alert row, History.
    Phone first (360-412 px): cards; on a wide screen, rows in columns. */
 
 /* ── the page ── */
@@ -11,15 +12,21 @@
 }
 .rc-new { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .rc-new .icon { display: block; width: 18px; height: 18px; stroke-width: 2.2; }
-.rc-filter { display: flex; flex-wrap: wrap; gap: 6px; }
-.rc-filter[hidden] { display: none; }
+/* Routines / Ready-made / History, as the Models page's segments. */
+.rc-tabs { align-self: flex-start; max-width: 100%; }
+.rc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.rc-whose-box { display: inline-flex; }
+.rc-whose-box[hidden] { display: none; }
+.rc-whose { min-height: 44px; max-width: 100%; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--chip); color: var(--ink); font: inherit; }
 .rc-note:empty { display: none; }
 .rc-lists { display: flex; flex-direction: column; gap: 22px; min-width: 0; container: rclists / inline-size; }
 .rc-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-group-head { display: flex; align-items: center; gap: 8px; }
-.rc-group-head .st-h { margin: 0; }
+.rc-group-head .st-h { margin: 0; font-size: var(--t-sm); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.rc-group-glyph { display: inline-flex; color: var(--muted); }
+.rc-group-glyph .icon { width: 14px; height: 14px; }
 /* Search (7 Dec): over every card's words. Each group folds to its heading and count. */
-.rc-search { width: 100%; max-width: 420px; box-sizing: border-box; min-height: 44px; padding: 0 16px; border-radius: var(--r-pill);
+.rc-search { flex: 1 1 220px; width: 100%; max-width: 420px; box-sizing: border-box; min-height: 44px; padding: 0 16px; border-radius: var(--r-pill);
   border: 1px solid var(--line); background: var(--chip); color: var(--ink); font: inherit; }
 .rc-search[hidden] { display: none; }
 .rc-none { margin: 0; }
@@ -31,20 +38,29 @@
 .rc-count { font-size: var(--t-xs); color: var(--muted); }
 .rc-count::before { content: '('; }
 .rc-count::after { content: ')'; }
-.rc-fold .icon, .rc-subfold .icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform .15s ease; }
-.rc-fold[aria-expanded="false"] .icon, .rc-subfold[aria-expanded="false"] .icon { transform: none; }
+.rc-fold > .icon, .rc-subfold > .icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform .15s ease; }
+.rc-fold[aria-expanded="false"] > .icon, .rc-subfold[aria-expanded="false"] > .icon { transform: none; }
 .rc-cards { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-empty { display: flex; flex-direction: column; gap: 8px; margin: 0; }
 .rc-empty p { margin: 0; }
-/* At a time's Upkeep fold (7 Dec). */
+.rc-showall { align-self: center; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--t-sm); cursor: pointer; }
+/* Logos's own jobs, folded at the end of At a time (7 Dec). */
 .rc-subfold { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none;
   color: var(--muted); font: inherit; font-size: var(--t-sm); font-weight: 600; cursor: pointer; }
 .rc-subfold:hover { color: var(--ink); }
 .rc-keep-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-keep-body[hidden] { display: none; }
 
-/* A card (a phone): what it is and does on the left (the whole of it opens it), its switch on the right, apart from the
-   place a tap opens it; whose and the last run one muted line under it. */
+/* The alert row: a failure in the last three runs, even when a later run went well. */
+.rc-alerts { display: flex; flex-direction: column; gap: 6px; }
+.rc-alert { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgb(255 155 155 / .08); border: 1px solid rgb(255 155 155 / .3); font-size: var(--t-sm); }
+.rc-alert-bang { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--bad); color: #2a0b0b; font-weight: 800; font-size: 12px; }
+.rc-alert-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-alert-run { flex: none; margin-left: 0; text-decoration: none; display: inline-flex; align-items: center; }
+.rc-alert-more { align-self: flex-start; padding: 4px 0; }
+
+/* A card (a phone): the name and switch on the first line, then what starts it and the steps as a short chain, then the
+   state and Test on one muted line. The whole of it opens it, except the switch and Test. */
 .rc-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 14px 16px; }
 .rc-open { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; text-decoration: none; cursor: pointer; }
@@ -53,13 +69,16 @@
 .rc-card:has(.rc-open:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .rc-switch { position: relative; z-index: 1; margin-top: 2px; grid-column: 2; grid-row: 1; }
 .rc-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.rc-who { color: var(--muted); font-size: var(--t-xs); font-weight: 400; }
+.rc-who-block { display: flex; flex-direction: column; min-width: 0; }
 .rc-when { color: var(--ink); font-size: var(--t-sm); overflow-wrap: anywhere; }
 .rc-does { color: var(--muted); font-size: var(--t-sm); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .rc-meta { display: flex; flex-wrap: wrap; margin-top: 3px; font-size: var(--t-xs); color: var(--muted); }
 .rc-who + .rc-end::before, .rc-end > * + *::before { content: '·'; margin: 0 6px; color: var(--muted); }
 .rc-last::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
 .rc-last-done::before { background: var(--ok); }
-.rc-last-waiting::before { background: var(--warn-ink); }
+.rc-last-waiting::before, .rc-last-partial::before { background: var(--warn-ink); }
+.rc-last-partial { color: var(--warn-ink); }
 .rc-last-failed { color: var(--bad); }
 .rc-last-failed::before { background: var(--bad); }
 .rc-saved { color: var(--muted); }
@@ -68,23 +87,59 @@
 .rc-card.rc-keep .rc-name { font-weight: 500; }
 .rc-card.rc-paused .rc-does { white-space: normal; }
 .rc-card.rc-unnamed .rc-name { font-weight: 500; font-style: italic; }
+.rc-tag { grid-column: 1; align-self: center; justify-self: start; padding: 2px 8px; border-radius: 10px; background: var(--chip); border: 1px solid var(--line); color: var(--muted); font-size: 11px; white-space: nowrap; }
 
-/* A wide list (7 Dec, "listing it out on desktop looks awful with all these pills"): one row per routine in one grid
-   per section, so the columns line up: switch, name, when, what it does (one line), whose agent, last run. Each row is
-   a subgrid of it; the opener inside the row too, so the whole row still opens it. */
+/* The sentence: what starts it, an arrow, each step; the agent's step is outlined. */
+.rc-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; }
+.rc-bit { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 11px; border-radius: 14px; background: var(--chip); border: 1px solid var(--line);
+  font-size: var(--t-sm); color: var(--ink); min-width: 0; max-width: 100%; }
+.rc-bit .icon { flex: none; width: 14px; height: 14px; opacity: .85; }
+.rc-bit-text { overflow-wrap: anywhere; }
+.rc-bit-trig { background: var(--accent-soft); border-color: rgb(124 140 255 / .35); color: var(--accent-text); }
+.rc-bit-ask { border-style: dashed; border-color: rgb(124 140 255 / .55); }
+.rc-arrow { color: var(--muted); font-size: var(--t-sm); }
+.rc-conflict { flex-basis: 100%; font-size: var(--t-xs); color: var(--warn-ink); }
+.rc-end { display: flex; align-items: center; gap: 0; font-size: var(--t-xs); color: var(--muted); }
+.rc-sent .rc-end { position: relative; z-index: 1; grid-column: 1 / -1; justify-content: space-between; gap: 10px; }
+.rc-sent .rc-last { pointer-events: none; font-size: var(--t-sm); }
+.rc-sent .rc-end > *::before { content: none; }
+.rc-sent .rc-last::before { content: ''; }
+.rc-sent .rc-test { margin-left: auto; min-height: 32px; }
+.rc-sent .rc-test[disabled] { opacity: .5; }
+/* A phone: the chain is a short vertical line of its steps. */
+@media (max-width: 599px) {
+  .rc-sent .rc-chain { flex-direction: column; align-items: stretch; gap: 3px; padding-left: 14px; border-left: 2px solid var(--line); margin-left: 4px; }
+  .rc-sent .rc-arrow { display: none; }
+  .rc-sent .rc-bit { background: none; border: 0; padding: 0; min-height: 0; border-radius: 0; font-size: var(--t-sm); position: relative; }
+  .rc-sent .rc-bit::before { content: ''; position: absolute; left: -20px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--surface); border: 1px solid var(--muted); }
+  .rc-sent .rc-bit-trig::before { background: var(--accent); border-color: var(--accent); }
+  .rc-sent .rc-bit-ask .rc-bit-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rc-sent .rc-bit-ask { overflow: hidden; display: flex; }
+  .rc-sent .rc-bit-trig { background: none; }
+  .rc-sent .rc-tag { grid-column: 1 / -1; grid-row: auto; }
+}
+
+/* A wide list: one row per routine in one grid per section, so the columns line up: switch, name, the sentence, state
+   and Test. Each row is a subgrid of it; the opener inside the row too, so the whole row still opens it. */
 @container rclists (min-width: 760px) {
   .rc-cards { display: grid; column-gap: 20px; row-gap: 0; align-items: center;
     grid-template-columns: [sw] auto [name] fit-content(15rem) [when] fit-content(18rem) [does] minmax(0, 1fr) [who] fit-content(11rem) [end] fit-content(12rem); }
-  .rc-cards.rc-one { grid-template-columns: [sw] auto [name] fit-content(15rem) [when] fit-content(18rem) [does] minmax(0, 1fr) [end] fit-content(12rem); }
+  .rc-cards.rc-rows { grid-template-columns: [sw] auto [name] fit-content(14rem) [chain] minmax(0, 1fr) [end] fit-content(17rem); }
   .rc-cards.rc-bi-list { grid-template-columns: [name] fit-content(15rem) [when] fit-content(14rem) [does] minmax(0, 1fr) [end] fit-content(12rem); }
   .rc-card.card, .rc-card.card.rc-keep { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: inherit; align-items: center;
-    min-height: 44px; padding: 4px 10px; box-sizing: border-box; background: none; border: 0; border-radius: 6px; box-shadow: none; }
+    min-height: 44px; padding: 8px 10px; box-sizing: border-box; background: none; border: 0; border-radius: 6px; box-shadow: none; }
   .rc-card + .rc-card { border-top: 1px solid var(--line); }        /* lines between rows only */
   .rc-card.card:hover { background: var(--chip); }
   .rc-card.rc-again { border-top-color: transparent; }               /* the same routine of another agent: one block */
   .rc-again .rc-name { color: transparent; user-select: none; }
-  .rc-switch { grid-column: sw; grid-row: 1; margin: 0; }
+  .rc-switch, .rc-tag { grid-column: sw; grid-row: 1; margin: 0; }
   .rc-open { grid-column: name / -1; grid-row: 1; display: grid; grid-template-columns: subgrid; column-gap: inherit; align-items: center; }
+  .rc-sent .rc-open { grid-column: name / end; }
+  .rc-sent .rc-chain { margin-top: 0; }
+  .rc-sent .rc-end { grid-column: end; grid-row: 1; justify-content: flex-end; }
+  .rc-sent .rc-who-block { grid-column: name; }
+  .rc-sent .rc-chain { grid-column: chain; }
+  /* Ready-made rows keep their plain columns. */
   .rc-meta { display: contents; }
   .rc-name { grid-column: name; grid-row: 1; }
   .rc-when { grid-column: when; grid-row: 1; }
@@ -93,25 +148,47 @@
   .rc-who { grid-column: who; grid-row: 1; }
   .rc-end { grid-column: end; grid-row: 1; }
   .rc-who, .rc-end { font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rc-sent .rc-who { grid-column: auto; font-size: var(--t-xs); }
+  .rc-sent .rc-end { overflow: visible; }
   .rc-who + .rc-end::before { content: none; }
   .rc-subfold { grid-column: 1 / -1; justify-self: start; padding-left: 10px; margin-top: 4px; }
   .rc-keep-body { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: inherit; }
   .rc-keep-body[hidden] { display: none; }
 }
 
-/* New routine: at a time, or when you say? */
-.rc-kinds { display: flex; flex-direction: column; gap: 10px; }
-.rc-kind { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface);
+/* History: every run, newest first. */
+.rc-history { display: flex; flex-direction: column; gap: 10px; }
+.rc-history-tools { display: flex; gap: 8px; }
+.rc-h-list { display: flex; flex-direction: column; }
+.rc-h-row { display: grid; grid-template-columns: 9.5em minmax(0, 12em) minmax(0, 1fr); gap: 4px 14px; align-items: baseline; min-height: 44px; padding: 8px 6px;
+  border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.rc-h-row:hover { background: var(--chip); }
+.rc-h-at { color: var(--muted); font-size: var(--t-sm); white-space: nowrap; }
+.rc-h-name { font-weight: 600; overflow-wrap: anywhere; }
+.rc-h-what { color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.rc-h-row.bad .rc-h-at, .rc-h-row.bad .rc-h-what { color: var(--bad); }
+@media (max-width: 599px) { .rc-h-row { grid-template-columns: minmax(0, 1fr); gap: 0; } .rc-h-name { order: -1; } }
+
+/* New routine: when I say, or at a time? */
+.rc-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rc-kind { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface);
   color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .rc-kind:hover, .rc-kind:focus-visible { border-color: var(--accent-text); }
+.rc-kind-glyph .icon { width: 18px; height: 18px; color: var(--accent-text); }
 
 /* New routine at a time: room to write */
-.nr-panel textarea { width: 100%; box-sizing: border-box; }
-@media (min-width: 761px) { .ask-panel.nr-panel { width: min(600px, calc(100vw - 48px)); max-width: none; } .nr-panel textarea { min-height: 96px; } }
+.nr-sheet .fs-body { display: flex; flex-direction: column; gap: 8px; }
+.nr-sheet textarea, .nr-sheet select { width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+  background: var(--ground); color: var(--ink); font: inherit; }
+.nr-sheet select { min-height: 44px; }
+.nr-sheet textarea { min-height: 96px; resize: vertical; line-height: 1.45; }
+@media (min-width: 761px) { .form-sheet.nr-sheet { width: min(600px, calc(100vw - 48px)); max-width: none; } }
 
 @media (max-width: 599px) {
   .rc-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }     /* the top bar says it */
   .rc-head { min-height: 0; }
+  .rc-tabs { align-self: stretch; }
+  .rc-tabs .act-seg { flex: 1; min-height: var(--ctl); }
   /* New routine: a round button over the bottom corner, as the Calendar's Add (the side follows Settings › Layout). */
   .rc-new { position: fixed; z-index: 15; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
     width: 56px; height: 56px; min-height: 56px; padding: 0; border-radius: 50%; justify-content: center; box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
@@ -121,13 +198,14 @@
   /* Held, it comes loose and goes where it is dragged, as the Calendar's (add-move.js sets left/top). */
   .rc-new { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
   .rc-new.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }
-  .rc-search { max-width: none; }
+  .rc-search { max-width: none; flex: 1 1 100%; }
+  .rc-whose-box, .rc-whose { width: 100%; }
   .rc-page { padding-bottom: 88px; }                      /* the last card scrolls out from under it */
 }
 
 /* ── the builder ── */
 .rb-page { display: flex; flex-direction: column; gap: 14px; }
-.rb-head-actions { display: flex; gap: 8px; flex: none; }
+.rb-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .rb-head-actions .btn { min-height: var(--ctl-sm); }
 .topbar-save { flex: none; margin-left: auto; }
 .topbar-save:disabled { opacity: .45; }
@@ -135,20 +213,51 @@
 .in-builder .topbar-bell { display: none; }
 .rb-msg:empty { display: none; }
 .rb-msg { margin: 0; color: var(--accent-text); }
-.rb-body { display: flex; flex-direction: column; gap: 16px; }
 .rb-label { font-size: var(--t-sm); color: var(--muted); }
 .rb-h { margin: 0; font: 600 var(--t-lg)/1.2 var(--font-display); }
-.rb-templates { display: flex; flex-direction: column; gap: 6px; }
-.rb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.rb-chips .act-chip { text-decoration: none; color: inherit; }
-
-/* The chain: "When I say" and the steps, joined by a line, as the sentence it makes. */
-.rb-chain { position: relative; display: flex; flex-direction: column; gap: 10px; padding-left: 16px; border-left: 2px solid var(--line); margin-left: 6px; }
-.rb-node { position: relative; }
-.rb-trigger { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--accent-text); border-radius: var(--r-card); background: var(--accent-soft); }
-.rb-trigger::before, .rb-then::before { content: ''; position: absolute; left: -24px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent-text); }
-.rb-then { position: relative; padding-top: 4px; }
-.rb-then::before { top: 9px; background: var(--muted); }
+.rb-test:disabled { opacity: .5; }
+.rb-test-why:empty { display: none; }
+.rb-test-why { font-size: var(--t-xs); }
+/* Two columns on a computer: the builder, and Reads as above History at its side. A phone has one, Reads as first and
+   pinned under the title. */
+.rb-body { display: flex; flex-direction: column; gap: 14px; }
+.rb-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.rb-card { padding: 14px 16px; border: var(--card-border, 1px solid var(--line)); border-radius: var(--r-card); background: var(--card-bg, var(--surface)); }
+.rb-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.rb-reads-card { position: sticky; top: calc(var(--topbar-h) + 4px); z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; background: var(--surface); }
+.rb-reads { margin: 0; font-size: var(--t-md, 14px); line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.rb-q { color: var(--accent-text); }
+@media (min-width: 761px) {
+  .rb-page > :not(.subpage-head) { width: 100%; max-width: 1060px; }
+  .rb-head-actions { margin-left: auto; }
+  .rb-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; gap: 14px 24px; }
+  .rb-body { grid-template-rows: auto auto auto 1fr; }
+  .rb-main { grid-column: 1; grid-row: 1 / span 4; }
+  .rb-reads-card { grid-column: 2; grid-row: 1; top: 12px; padding: 14px 16px; }
+  .rb-reads { font-size: 15px; }
+  .rb-history { grid-column: 2; grid-row: 2; }
+  .rb-end { grid-column: 2; grid-row: 3; }
+  .rb-test-foot { display: none; }
+}
+@media (max-width: 760px) { .rb-reads-card { margin: 0 -2px; } .rb-head-actions .rb-test, .rb-head-actions .rb-test-why { display: none; } }
+@media (min-width: 600px) and (max-width: 760px) { .rb-head-actions { margin-left: auto; } }
+/* The name, as the title, with On beside it. */
+.rb-namebar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rb-title-input { flex: 1 1 12em; min-width: 0; min-height: var(--ctl); padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink);
+  font: 600 var(--t-lg)/1.2 var(--font-display); box-sizing: border-box; }
+.rb-on { display: inline-flex; align-items: center; gap: 8px; }
+.rb-on-note:empty { display: none; }
+/* Who hears it, and what starts it. */
+.rb-who { display: flex; flex-direction: column; gap: 12px; }
+.rb-say-to { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rb-agent-name { font-weight: 600; }
+.rb-starts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rb-starts { display: flex; align-items: center; gap: 8px; min-height: var(--ctl); padding: 0 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--chip); color: var(--ink);
+  font: inherit; font-weight: 600; cursor: pointer; }
+.rb-starts .icon { width: 16px; height: 16px; }
+.rb-starts.on { background: var(--accent-soft); border-color: rgb(124 140 255 / .5); color: var(--accent-text); }
+.rb-starts:disabled { opacity: .5; cursor: default; }
+.rb-trigger { display: flex; flex-direction: column; gap: 8px; }
 .rb-phrase-row { display: flex; gap: 6px; align-items: center; }
 .rb-phrase, .rb-text, .rb-num, .rb-unit, .rb-select { min-height: var(--ctl); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
   background: var(--surface); color: var(--ink); font: inherit; box-sizing: border-box; min-width: 0; }
@@ -159,14 +268,21 @@
 .rb-add-phrase:disabled { color: var(--muted); cursor: default; }
 .rb-x { flex: none; width: 40px; height: 40px; }
 .rb-x .icon, .rb-tool .icon { display: block; width: 18px; height: 18px; }
+/* Then: numbered cards on a line. */
+.rb-chain { position: relative; display: flex; flex-direction: column; gap: 10px; padding-left: 16px; border-left: 2px solid var(--line); margin-left: 12px; }
+.rb-node { position: relative; }
+.rb-then { position: relative; padding-top: 4px; }
+.rb-then::before { content: ''; position: absolute; left: -23px; top: 9px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
 .rb-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .rb-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 4px; padding: 10px 6px 10px 14px; border: 1px solid var(--line);
   border-radius: var(--r-card); background: var(--surface); }
-.rb-dot { position: absolute; left: -29px; top: 12px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+.rb-dragging { z-index: 3; box-shadow: 0 8px 24px rgb(0 0 0 / .4); opacity: .95; }
+.rb-dot { position: absolute; left: -30px; top: 12px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
   background: var(--chip); color: var(--ink); font-size: var(--t-xs); font-weight: 600; border: 2px solid var(--ground); }
 .rb-step-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.rb-step-kind { font-size: var(--t-sm); font-weight: 600; }
-.rb-who { font-weight: 400; color: var(--muted); }
+.rb-step-kind { display: flex; align-items: center; gap: 6px; font-size: var(--t-sm); font-weight: 600; }
+.rb-step-kind .icon { width: 14px; height: 14px; opacity: .85; }
+.rb-rule { font-size: var(--t-xs); color: var(--accent-text); }
 .rb-by-agent { border-color: var(--accent-text); }
 .rb-edit { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .rb-len { display: flex; gap: 6px; }
@@ -175,31 +291,57 @@
   border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .rb-pick-empty { border-style: dashed; border-color: var(--accent-text); color: var(--accent-text); }
 .rb-chev { color: var(--muted); }
-.rb-tools { display: flex; flex-direction: column; align-items: center; }
+.rb-tools { display: grid; grid-template-columns: repeat(2, 32px); align-content: start; align-items: center; }
 .rb-tool { width: 36px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; border-radius: 8px; }
 .rb-tool:disabled { opacity: .3; cursor: default; }
 .rb-tool:not(:disabled):hover { color: var(--ink); background: var(--chip); }
+.rb-grip { display: none; cursor: grab; touch-action: none; }
+@media (hover: hover) and (pointer: fine) { .rb-grip { display: inline-flex; align-items: center; justify-content: center; } }
 .rb-none { margin: 0; }
-.rb-add { display: flex; flex-direction: column; gap: 8px; }
-.rb-add-head { display: flex; align-items: center; gap: 8px; }
-.rb-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
-.rb-kind { min-height: var(--ctl-sm); padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
-  font: inherit; font-size: var(--t-sm); cursor: pointer; }
-.rb-kind:not(:disabled):hover { border-color: var(--accent-text); color: var(--accent-text); }
-.rb-kind:disabled { opacity: .4; cursor: default; }
-.rb-reads { margin: 0; padding: 10px 14px; border-radius: var(--r-card); background: var(--chip); color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.rb-add-step { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--ctl-sm); padding: 0 16px; border-radius: 19px; border: 1px dashed rgb(124 140 255 / .5);
+  background: none; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; }
+/* The sheet of kinds: the reason one cannot be added is printed under its name. */
+.rb-pick-h { margin: 8px 0 6px; font-size: var(--t-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.rb-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rb-kind { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--chip); color: var(--ink);
+  font: inherit; text-align: left; cursor: pointer; }
+.rb-kind .icon { flex: none; width: 16px; height: 16px; }
+.rb-kind-text { display: flex; flex-direction: column; min-width: 0; }
+.rb-kind-why { font-size: var(--t-xs); color: var(--muted); font-weight: 400; }
+.rb-kind:not(:disabled):hover, .rb-kind:not(:disabled):focus-visible { border-color: var(--accent-text); }
+.rb-kind:disabled { opacity: .7; cursor: default; }
+.rb-kind:disabled strong { color: var(--muted); }
 .rb-field { display: flex; flex-direction: column; gap: 6px; }
-.rb-on-row { display: flex; align-items: center; gap: 10px; }
-.rb-on-row .when { flex: 1; }
+.rb-test-foot { display: flex; align-items: center; gap: 10px; }
+.rb-test-foot .rb-test { flex: 1; }
+/* History: a block for each run; a failed one is open, a good one is a line. */
 .rb-runs { display: flex; flex-direction: column; gap: 8px; }
-.rb-run-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.rb-run { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-sm); }
+.rb-run-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rb-run { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); font-size: var(--t-sm); }
+.rb-run strong { font-weight: 600; }
 .rb-run-bad strong { color: var(--bad); }
+.rb-run-picked { background: var(--accent-soft); border-radius: 8px; padding-left: 8px; padding-right: 8px; }
+.rb-run-step { display: flex; gap: 8px; overflow-wrap: anywhere; }
+.rb-run-glyph { flex: none; width: 1.2em; text-align: center; }
+.rb-s-done .rb-run-glyph { color: var(--ok); }
+.rb-s-failed .rb-run-glyph, .rb-s-skipped .rb-run-glyph { color: var(--bad); }
+.rb-run-fold > summary { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; }
+.rb-run-fold > summary::-webkit-details-marker { display: none; }
+.rb-run-ok { color: var(--ok); }
 .rb-end { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ro-targets { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 0; }
 .ro-target { display: flex; align-items: center; gap: 6px; }
-@media (min-width: 761px) { .rb-page > :not(.subpage-head) { width: 100%; max-width: 720px; } .rb-head-actions { margin-left: auto; } }
-@media (max-width: 599px) { .rb-page { padding-bottom: 32px; } }
+@media (max-width: 599px) { .rb-page { padding-bottom: calc(var(--tabbar-h) + 32px); } .rb-kinds { grid-template-columns: 1fr; } }
+
+/* Test: the steps as a checklist that fills in. */
+.rt-steps { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rt-step { display: flex; gap: 10px; overflow-wrap: anywhere; }
+.rt-glyph { flex: none; width: 1.2em; text-align: center; color: var(--muted); }
+.rt-step[data-outcome="done"] .rt-glyph { color: var(--ok); }
+.rt-bad { color: var(--bad); }
+.rt-bad .rt-glyph { color: var(--bad); }
+.rt-said { margin: 0 0 8px; padding: 8px 12px; border-radius: var(--r-ctl); background: var(--chip); }
+.rt-said[hidden] { display: none; }
 
 /* A routine someone asked the agent for, changed in a sheet (7 Dec, routines-home.js editJob). */
 .rj-sheet .fs-body { display: flex; flex-direction: column; gap: 8px; }

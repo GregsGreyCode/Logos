@@ -23,7 +23,7 @@ for (const phone of [true, false]) {
   await page.route('**/api/v2/routines', async (route) => {
     const res = await route.fetch(); const body = await res.json();
     for (const a of body.agents) for (const r of a.spoken || []) {
-      if (r.name === 'Movie time') r.last = parked(r.steps);
+      if (r.name === 'Movie time') { r.last = parked(r.steps); r.recent = [r.last]; }
     }
     await route.fulfill({ response: res, json: body });
   });
@@ -38,14 +38,14 @@ for (const phone of [true, false]) {
   await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card', { timeout: 10000 }); await page.waitForTimeout(300);
   const last = card.locator('.rc-last');
   const text = (await last.textContent()).trim();
-  ok(/^Waits for the model \S+( \S+)? \d\d:\d\d$|^Waits for the model (today|yesterday) \d\d:\d\d$/.test(text) || /^Waits for the model /.test(text), `${n}: the card says it waits (${text})`);
+  ok(/^Waits for the model/.test(text), `${n}: the card says it waits (${text})`);
   ok(/rc-last-waiting/.test(await last.getAttribute('class')), `${n}: with its own mark`);
   ok(await noSideways(), `${n}: no sideways scroll on the list`);
   await page.screenshot({ path: `${OUT}/routines-waiting-${n}-list.png` });
 
-  await tap(card.locator('.rc-open')); await page.waitForSelector('.rb-runs', { timeout: 8000 });
-  const first = (await page.locator('.rb-run').first().locator('.when').textContent()).trim();
-  ok(/3 Ask: waits for the model, the model was being tested$/.test(first), `${n}: Last runs says what it waits for (${first})`);
+  await tap(card.locator('.rc-open')); await page.waitForSelector('.rb-history .rb-run', { timeout: 8000 });
+  const first = (await page.locator('.rb-run').first().innerText()).replace(/\s+/g, ' ').trim();
+  ok(/waits for the model \(the model was being tested\)/.test(first), `${n}: History says what it waits for (${first})`);
   ok(!(await page.locator('.rb-run').first().getAttribute('class')).includes('rb-run-bad'), `${n}: a wait is not shown as a failure`);
   ok(await noSideways(), `${n}: no sideways scroll on its page`);
   await page.screenshot({ path: `${OUT}/routines-waiting-${n}-page.png` });

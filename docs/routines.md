@@ -12,12 +12,16 @@ A third group, **Ready-made** (7 Dec; called Built in until then), between the t
 itself and the household's own wordings of it: [Ready-made](#ready-made) below. The household's quick commands are
 rows of **When you say**, whose "Household".
 
-**The page (7 Dec)**: one Routines page lists every routine you may see, across agents, with a search over every
-row's words and each group folding to its heading and count. On a wide screen each group is one list of rows in
-columns (switch, name, when, what it does, whose agent, last run); on a phone, cards, with whose and the last run on
-one muted line. Logos's upkeep jobs fold away under **Upkeep (N)** at the end of At a time, opened by a tap and kept
-open or closed on the device. The page does not say "quick command" or name Logos as the one answering. On a phone its round + moves where you hold and
-drag it, as the Calendar's (`gateway/ui/add-move.js`). A routine you asked the agent for opens in a sheet that changes
+**The page (13 Dec)**: **Routines / Ready-made / History** tabs, and one **Whose** select (mine and the household's, each
+of your agents, and for a manager Everyone). Each routine, of either start, is one sentence-shaped row: what starts it
+(a chip), each step (chips), the agent's step last ("Ask Gary's agent: ..."), then its state, worked out from its last
+three runs ("Done today 07:03", "1 of 2 failed", "Waits for the model"), and **Test** (**Run now** for a timed one).
+A failure that a later good run hides stays in the **alert row** above the list (up to three, "See run" opens the routine
+at that run). **History** lists every kept run of every routine, newest first, with an Only problems switch.
+**Ready-made** is its own tab. The page does not say "quick command" (the household's are "household phrases"), "Upkeep"
+(Logos's own jobs fold away at the end of At a time) or name Logos as the one answering. On a phone its round + moves where you hold and
+drag it, as the Calendar's (`gateway/ui/add-move.js`); "+" offers **When I say** or **At a time**.
+A routine you asked the agent for opens in a sheet that changes
 its name, when (every day, weekdays, weekends, a day of the week, or once, at a time) and what it does (the agent's
 own instruction), with Run now, Pause and Delete:
 
@@ -119,12 +123,13 @@ warning under such a phrase, and the agent is told to pass it on. A phrase that 
 or a no, "undo", or something the speaker answers itself is refused, because it would never reach a routine. A
 phrase starts one routine only.
 
-## Last runs
+## History
 
-Each time one starts, a small record is kept: when, where (the speaker or the chat), what started it, and for each
+Each time one starts, a small record is kept: when, where (the speaker, the chat, or a **test**), what started it, and for each
 step its kind, who did it and what became of it (`done`, `skipped`, `failed`, `started` for a timer still running,
 `waiting`, `handed` to the agent, `parked` until the model is free, `not reached`), with a fixed reason when it was not done. The last 20 per routine
-are shown on its page under **Last runs**. Outcomes only: no phrase, no line, no name of who said it.
+are kept and shown on its page under **History**, failed runs open and good ones folded to "All N steps" (the routines list carries the last three
+for the state on each row). Outcomes only: no phrase, no line, no name of who said it.
 
     {"id": "r1a2b3c4d", "at": 1765000000.0, "where": "speaker", "trigger": "phrase",
      "steps": [{"kind": "scene", "by": "logos", "outcome": "done", "reason": ""},
@@ -138,9 +143,13 @@ The shape is meant to grow into a wider record of "what handled this request, an
 
 ## Making and changing one
 
+**Test**: `POST /api/v2/agents/{name}/routines/spoken/{id}/run` runs a routine you may change now, as if it were said (an off
+routine is refused, 409). Its steps run as they would; the agent's step is handed to the agent (`routine_waits.run_one`), and
+a "say" step's line is posted to the chat. The run is kept with where `test`; the answer is `{reply, run, asked}`.
+
 - **On the page**: Agents › (agent) › Routines › When you say. Each is one row that reads as a sentence, with a
   switch. Its own page renames it, adds and removes phrases, adds, changes, moves up or down and removes steps
-  (scenes, rooms and lights, and lists are picked from what the house has), shows its last runs, and deletes it.
+  (scenes, rooms and lights, and lists are picked from what the house has), shows its History, **Test**s it (below), and deletes it.
   "New routine" there makes one by hand. ("+ New routine" at the top of the page still asks the agent for one at a
   time, as before.)
 - **By asking the agent**: "when I say movie time, set the cinema scene and turn off the kitchen lights". The
