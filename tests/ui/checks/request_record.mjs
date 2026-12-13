@@ -85,9 +85,14 @@ try {
   ok(size < bodySize, `the mark is smaller than the message (${size}px under ${bodySize}px)`);
   ok(await turn('what I found about ferries').locator('.mx-by-logos').count() === 0, "the agent's own reply is not marked");
   ok(await turn('my own words').locator('.mx-by-logos').count() === 0, "a person's message is never marked");
-  ok(await turn('Done: study lights off.').locator('.mx-speaker-label').innerText() === 'Heard at the house speaker · done by Logos',
-    'a speaker exchange Logos did itself says so in its label');
-  ok(await turn('Two this afternoon.').locator('.mx-speaker-label').innerText() === 'Heard at the house speaker', "the agent's own speaker answer keeps its label");
+  // (12 Dec, chat clarity: the label no longer says "done by Logos"; a result line under the words heard does, as in
+  // speaker_chat.mjs)
+  const lights = turn('Done: study lights off.'), ferries = turn('Two this afternoon.');
+  ok(await lights.locator('.mx-speaker-label').innerText() === 'Heard at the house speaker'
+    && await lights.locator('.mx-outcome[data-outcome="done"]').count() === 1 && (await lights.locator('.mx-outcome').innerText()).trim() === 'Done',
+    'a speaker exchange Logos did itself has its "Done" result line');
+  ok(await ferries.locator('.mx-speaker-label').innerText() === 'Heard at the house speaker' && await ferries.locator('.mx-outcome').count() === 0,
+    "the agent's own speaker answer keeps its label, with no result line");
   await turn('Timer set: 10 minutes.').screenshot({ path: `${out}/request-record-chat.png` });
 } finally {
   await fetch(`${base}/__timeline/plain`).catch(() => {});
