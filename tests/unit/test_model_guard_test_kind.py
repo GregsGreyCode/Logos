@@ -185,6 +185,9 @@ def test_the_test_agents_requests_and_the_test_door_are_the_tests(guard):
     first = ask(guard, named("Alex")).getresponse()
     first.read1(100)
     by_name = ask(guard, named(BENCH))
+    # in line before the next is sent: each request has a thread of its own in the guard, so the one sent second
+    # could take its place first (13 Dec: 'direct' was passed on before 'hello')
+    assert until(lambda: call(guard)[1]["queue"]["test_waiting"] == 1)
     by_door = ask(guard, {"model": "example/model-b", "messages": [{"role": "user", "content": "direct"}]}, "/test/v1/chat/completions")
     line = until(lambda: len(call(guard)[1]["queue"]["line"]) == 2 and call(guard)[1]["queue"]["line"])
     assert [r["who"] for r in line] == ["test", "test"] and call(guard)[1]["queue"]["test_waiting"] == 2
