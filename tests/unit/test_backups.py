@@ -364,7 +364,7 @@ def test_the_manifest_names_its_files_and_kept_copies(tmp_path):
     assert m["kept"] == []
 
 
-def _overview(tmp_path, me="greg", may_people=True, import_on=True):
+def _overview(tmp_path, me="pat", may_people=True, import_on=True):
     people = [{"username": "alex", "display_name": "Alex", "agent": "alex"}, {"username": "bo", "display_name": "Bo", "agent": "bo"}]
     removed = [{"username": "dan", "display_name": "Dan", "agent": "dan", "removed_at": NOW - 2 * 86400, "delete_after": NOW + 28 * 86400}]
     exports = {"alex": [{"id": "a" * 16, "created": NOW - 86400, "expires": NOW + 6 * 86400},
