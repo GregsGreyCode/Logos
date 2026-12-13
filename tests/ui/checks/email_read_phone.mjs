@@ -72,8 +72,11 @@ const step = async (opts, label, looks) => {
   await press(open); await page.waitForTimeout(250);
   const cl = await box('.em-reply-open'), al = await box('.em-all');
   ok(Math.abs((cl.t + cl.b) / 2 - (al.t + al.b) / 2) < 20 && cl.r > W - 40 && cl.l > al.r, 'Close is on the Reply-all row, at the right');
-  const how = page.locator('.em-how'), fits = await how.evaluate((e) => { const c = document.createElement('canvas').getContext('2d'); const s = getComputedStyle(e); c.font = `${s.fontSize} ${s.fontFamily}`; return c.measureText(e.placeholder).width <= e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight); });
-  ok(await how.isVisible() && await page.locator('.em-ask-go').isVisible() && await page.locator('.em-own-go').isVisible() && await page.locator('.em-all').isVisible() && /Finn/.test(await how.getAttribute('placeholder')) && fits, `Reply opens the switch, the box, the pencil and Draft; the hint is whole ("${await how.getAttribute('placeholder')}")`);
+  // Whether the hint is whole, as the box itself draws it: the hint put in as the text, its width beside the room
+  // (13 Dec: a canvas measure of the font passed here and failed on CI's Chrome, the screenshot the same pixels).
+  const how = page.locator('.em-how'), fit = await how.evaluate((e) => {
+    e.value = e.placeholder; const r = { need: e.scrollWidth, room: e.clientWidth }; e.value = ''; return r; }), fits = fit.need <= fit.room;
+  ok(await how.isVisible() && await page.locator('.em-ask-go').isVisible() && await page.locator('.em-own-go').isVisible() && await page.locator('.em-all').isVisible() && /Finn/.test(await how.getAttribute('placeholder')) && fits, `Reply opens the switch, the box, the pencil and Draft; the hint is whole ("${await how.getAttribute('placeholder')}", ${fit.need} of ${fit.room} px)`);
   await shot('email_read_phone_amber_open');
   await press(open); await page.waitForTimeout(250);
   ok(await how.isHidden(), 'the same button closes it again');
