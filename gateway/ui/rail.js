@@ -75,7 +75,11 @@ export function unhang() { wantActs = null; if (actsEl) { actsEl.remove(); actsE
 // A menu opened from the column pops out beside its button, fixed to the window (the column scrolls and would cut it short).
 function onMenu(e) {
   const d = e.target;
-  if (!d.matches?.('details.agent-menu') || !d.open) return;
+  if (!d.matches?.('details.agent-menu')) return;
+  // The column's frosted blur makes it the frame a "fixed" menu is drawn in, and the column cuts it at its edge
+  // (13 Dec: the ⋯ menu was cut by the chat): no blur while a menu is open, so the window is the frame.
+  if (aside) aside.classList.toggle('rail-menu-open', !!(actsEl && actsEl.querySelector('details.agent-menu[open]')));
+  if (!d.open) return;
   const lst = d.querySelector('.agent-menu-list'), b = d.getBoundingClientRect();
   if (!lst) return;
   lst.style.cssText = 'position:fixed;right:auto;bottom:auto;top:0;left:0';

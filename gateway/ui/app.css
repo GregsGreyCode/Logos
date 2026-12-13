@@ -2683,8 +2683,9 @@ html.dialog-open { overflow: hidden; }
   html.rail-shown #acct-sheet .sheet-who, html.rail-shown #acct-sheet .sheet-row { flex-direction: row; text-align: left; }
   html.rail-shown #acct-sheet .sheet-row .icon { margin-left: 0; margin-right: 12px; }
   /* The open chat's ⋯ (and its side panel's button) on its lit row, 44 px round; its row leaves them room. */
-  .rail-acts { position: absolute; z-index: 2; right: 6px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; }
+  .rail-acts { position: absolute; z-index: 2; right: 6px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
   .rail-acts:empty { display: none; }
+  .rooms-rail.rail-menu-open { z-index: 30; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }   /* sticky: its own layer, under the chat unless raised */
   .void-item:has(> .rail-acts:not(:empty)) > a.void-group { padding-right: 58px; }
   .void-item:has(> .rail-acts .rail-panel-btn:not([hidden])) > a.void-group { padding-right: 104px; }
   .void-item:has(> .rail-acts) > a.void-group .when, .void-item:has(> .rail-acts) > a.void-group .void-unread { display: none; }

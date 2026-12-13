@@ -56,6 +56,16 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   ok(dots && dots.width >= 43.5 && dots.height >= 43.5 && dots.x > litRow.x + litRow.width - 70 && dots.y >= litRow.y && dots.y + dots.height <= litRow.y + litRow.height + 1, `${w}: the ⋯ is on the lit row, 44 px`);
   ok(await page.locator('#rooms-rail .rail-acts .agent-tab-chats').count() === 1 && await page.locator('.chat-head .agent-menu').count() === 0, `${w}: the chat's menu (with Hide chats) moved to the row`);
   ok(await page.locator('#rooms-rail .rail-panel-btn:visible').count() === 0, `${w}: no side-panel button while the chat has no panel`);
+  // 13 Dec: the menu opened from the row is whole and on top of the chat (it was cut at the column's edge, under the chat).
+  await page.locator('#rooms-rail .rail-acts details.agent-menu > summary').click(); await page.waitForTimeout(250);
+  const seen = await page.evaluate(() => {
+    const l = document.querySelector('#rooms-rail .rail-acts .agent-menu-list'); if (!l) return 'no menu';
+    const r = l.getBoundingClientRect(), bad = [];
+    for (const [fx, fy] of [[0.15, 0.1], [0.85, 0.1], [0.15, 0.9], [0.85, 0.9], [0.5, 0.5]]) { const e = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy); if (!e || !l.contains(e)) bad.push(`${fx},${fy}: ${e ? e.className : 'nothing'}`); }
+    return bad.join('; ');
+  });
+  ok(seen === '', `${w}: the row's ⋯ menu is whole, above the chat${seen ? ` (${seen})` : ''}`);
+  await page.evaluate(() => { document.querySelector('#rooms-rail .rail-acts details.agent-menu').open = false; }); await page.waitForTimeout(150);
   const av = await box(page, '#acct-btn-desk'); const navB = await box(page, '.nav');
   ok(av && av.x >= navB.x && av.x + av.width <= navB.x + navB.width && av.y + av.height > hgt - 70 && av.y > hgt / 2, `${w}: the account initial is at the foot of the side menu`);
   await page.locator('#acct-btn-desk').click(); await page.waitForTimeout(250);

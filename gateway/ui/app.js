@@ -62,6 +62,7 @@ function laterStyles() {
   return stylesIn;
 }
 const root = document.getElementById('view');
+let shownName = '';                // the screen on the page now (for a chat → chat switch, below)
 let slideNext = null;               // 'left' or 'right': the next screen slides in (swipeTabs, below)
 let cleanup = null;
 
@@ -286,6 +287,11 @@ async function route() {
   if (/^#\/routines(\/?\?|\/?$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/routines', '#/agents').replace('#/agents/', '#/agents'));
   const [, name = 'home', ...rest] = location.hash.split('?')[0].split('/');
   const mine = ++visit;
+  // One chat to another with the chats column beside it (13 Dec: "when you click another thread it refreshes in a
+  // really ugly way, it should only be the chat that changes"): the old chat stays as it is, where it is, until the
+  // new one has its messages, then gives way to it: no blank screen, no fade, nothing else moves.
+  const chatToChat = name === 'chat' && shownName === 'chat' && !!rest[0] && !slideNext && document.documentElement.classList.contains('rail-shown');
+  shownName = name;
   dropSheet();
   tips.hide();
   leaveSubpage();                        // a sub-page's back arrow leaves the top bar with it
@@ -337,7 +343,26 @@ async function route() {
     };
     requestAnimationFrame(go);
   }
-  root.replaceChildren(box);
+  let held = [];
+  if (chatToChat && root.firstElementChild) {
+    box.className = 'view-box';
+    held = [...root.firstElementChild.children].map((el) => [el, el.getBoundingClientRect()]).filter(([, r]) => r.width && r.height).map(([el, r]) => {
+      Object.assign(el.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0', zIndex: '6', pointerEvents: 'none' });
+      el.setAttribute('aria-hidden', 'true'); el.inert = true;
+      return el;
+    });
+  }
+  if (held.length) box.style.visibility = 'hidden';      // laid out and measured, but not seen through the old one
+  root.replaceChildren(box, ...held);
+  if (held.length) {
+    const t0 = performance.now();
+    const give = () => {
+      const log = box.querySelector('.log');
+      if (mine !== visit || (log && !log.querySelector(':scope > .loading')) || performance.now() - t0 > 1200) { held.forEach((el) => el.remove()); box.style.visibility = ''; return; }
+      requestAnimationFrame(give);
+    };
+    requestAnimationFrame(give);
+  }
   window.scrollTo(0, 0);                 // every screen starts at its top (Back puts it where it was, below)
   const was = back && name !== 'chat' ? placeOf.get(location.hash) || 0 : 0;
   progress(true);
