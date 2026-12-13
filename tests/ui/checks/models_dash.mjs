@@ -103,8 +103,8 @@ for (const size of ['desktop', 'phone']) {
 
 { // routes
   const { ctx, page } = await open('desktop', '#/models/live');
-  ok(await page.locator('.m-tab.on').innerText() === 'Live' && await page.locator('[data-widget="queue"]').count() === 1 && await page.locator('section[aria-label^="Local model on"]').count() >= 1, 'live: the queue and the model card');
-  ok(await page.locator('.md').count() === 0 && await page.locator('[data-widget="pc"]').count() === 0, 'live: nothing of Overview or Manage');
+  ok(await page.locator('.m-tab.on').innerText() === 'Live' && await page.locator('[data-panel="now"]').count() === 1 && await page.locator('.ml-loaded-box').count() >= 1, 'live: Working on and the loaded model');
+  ok(await page.locator('.md:not(.ml)').count() === 0 && await page.locator('[data-widget="pc"]').count() === 0, 'live: nothing of Overview or Manage');
   await page.evaluate(() => { location.hash = '#/models/manage'; }); await page.waitForSelector('[data-widget="pc"]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(800);
   ok(await page.locator('.m-tab.on').innerText() === 'Manage' && await page.locator('[data-widget="ground"]').count() === 1 && await page.locator('[data-widget="pause"]').count() === 1 && await page.locator('[data-widget="who"]').count() === 1, 'manage: Model PC, Pause, Testing ground, Who answers');
   ok(await page.locator('.board-edit, .home-edit-link, .widget-handle, .arr-tools').count() === 0, 'manage: nothing to drag or resize');

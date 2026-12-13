@@ -1,14 +1,12 @@
 // Models screen: is everything that answers up, who answers each agent right now, and what
 // the paid fallbacks have cost this month. All figures come from the model gateway's records.
-import { h, getJSON, api, none, loading, modelName, ask, formSheet } from './util.js';
+import { h, getJSON, api, none, loading, modelName, formSheet } from './util.js';
 import { modelPc, pcLinked } from './model-pc.js';
 import { testingGround } from './testing-ground.js';
 import { speakerTestsCard } from './speaker-tests.js';
 import { tip } from './setting.js';
-import { queueCard } from './model-queue.js';
 import { getPref, setPref } from './prefs.js';
 import { weekBlocks } from './models-week.js';
-let pcManaged = false;                 // the model PC's config.yaml is written from Logos (model-pc.js)
 const PROVIDER_NAMES = { anthropic: 'Claude Advisor (Anthropic)', openrouter: 'OpenRouter', openai: 'OpenAI' };
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -101,19 +99,6 @@ function columns(days, series, { money = false, label }) {
   return h('div', { class: 'chart-box' }, legend, h('div', { class: 'chart-wrap' }, root, tip));
 }
 
-// One health chip in the title band (13 Dec): the worst thing first, the details in a popover under it. Built twice, since
-// a phone has no band and shows it on the tool row instead (CSS hides the one that is not in use).
-function healthChip(d) {
-  const server = d.status.model_server, svc = d.status.services;
-  const down = svc.filter((s) => !s.up), n = svc.length;
-  const bad = (server && !server.up) || down.length > 0;
-  const word = server && !server.up ? 'Model server off' : down.length ? `${down.length} down` : 'All up';
-  const more = bad ? `${n - down.length} of ${n} services up` : `${server ? 'model server, ' : ''}${n} service${n === 1 ? '' : 's'}`;
-  return h('details', { class: 'm-health' },
-    h('summary', { class: 'm-chip' }, h('span', { class: `m-dot${bad ? ' bad' : ''}`, 'aria-hidden': 'true' }), h('b', {}, word), h('span', {}, `· ${more}`), h('i', { 'aria-hidden': 'true' }, '▾')),
-    h('p', { class: 'when' }, svc.map((s) => `${s.name}: ${s.up ? 'up' : `down (${s.what})`}`).join(' · ')));
-}
-
 // 7 Dec, the page laid out with intent: figures to read at a glance are large, with what explains them small beneath;
 // settings are a quiet list beside them. The first part of a value ("14.8 of 16.0 GB · 61 °C") is the figure, the rest
 // and the note go under it. The words and their order are as they were in the plain list: the " · " between them is
@@ -127,174 +112,10 @@ function stats(rows, cls = '') {
       under ? h('span', { class: 'm-sep' }, ' · ') : null, under ? h('span', { class: 'm-sub' }, under) : null));
   }));
 }
-const roomy = () => window.matchMedia('(min-width: 900px)').matches;
-
 function meter(used, limit) {
   const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
   return h('div', { class: 'meter', role: 'img', 'aria-label': `${usd(used)} of ${usd(limit)} used` },
     h('div', { class: `meter-fill ${pct >= 100 ? 'full' : ''}`, style: `width:${pct}%` }));
-}
-
-// ── The local model (llama-swap or LM Studio): what is loaded, checks, the queue, speed, app-only settings ──
-
-const yes = (v) => (v === true ? 'On' : v === false ? 'Off' : '—');
-const post = async (action, body) => {
-  const r = await api(`/api/v2/models/local/${action}`, { method: 'POST', body });
-  return { ok: r.ok, body: await r.json().catch(() => ({})) };
-};
-
-// The GPU this server has: shown, and editable by an admin (it drives the checks and the advice).
-function gpuLine(srv, canChange, repaint) {
-  const hw = srv.hardware || {};
-  const text = hw.vram_gb ? `GPU: ${hw.gpu || 'unnamed'} · ${hw.vram_gb} GB` : 'GPU: not told yet';
-  if (!canChange) return h('p', { class: 'when' }, text);
-  // A form sheet (util.js; 3 Dec): Cancel and Save always in view.
-  const open = () => {
-    const gpu = h('input', { id: 'gpu-name', type: 'text', value: hw.gpu || '', placeholder: 'e.g. RTX 4080 Super', maxlength: 80 });
-    const vram = h('input', { id: 'gpu-vram', type: 'number', value: hw.vram_gb || '', min: 0, max: 1024, step: 1, placeholder: 'GB', inputmode: 'numeric' });
-    formSheet({ title: 'This PC\'s GPU', cls: 'gpu-sheet', focus: gpu,
-      body: h('div', { class: 'st-form' }, h('label', { for: 'gpu-name', class: 'field-label' }, 'GPU name'), gpu,
-        h('label', { for: 'gpu-vram', class: 'field-label' }, 'GPU memory in GB'), vram,
-        h('p', { class: 'when' }, 'The checks and advice follow from it.')),
-      onSave: async () => {
-        const r = await post('hardware', { server: srv.server, gpu: gpu.value, vram_gb: Number(vram.value || 0) });
-        if (!r.ok) return r.body.error || 'Could not save.';
-        repaint();
-        return true;
-      } });
-  };
-  const edit = h('button', { type: 'button', class: hw.vram_gb ? 'linkish' : 'btn ghost', onclick: open }, hw.vram_gb ? 'Change' : 'Tell Logos');
-  return h('div', {}, h('p', { class: 'when' }, text, ' ', edit));
-}
-
-// llama-swap's live numbers (model_server_metrics.live): the GPU, speed, the prompt cache, the queue.
-const pct = (r) => `${Math.round(r * 100)} %`;
-function liveRows(lv) {
-  if (!lv) return [];
-  const rows = [];
-  const g = lv.gpu;
-  if (g && (g.memory_total_bytes || g.temperature_celsius != null)) {
-    const gb = (b) => (b / 2 ** 30).toFixed(1);
-    rows.push(['GPU now', [g.memory_total_bytes ? `${gb(g.memory_used_bytes || 0)} of ${gb(g.memory_total_bytes)} GB` : null,
-      g.temperature_celsius != null ? `${Math.round(g.temperature_celsius)} °C` : null,
-      g.util_percent != null ? `${Math.round(g.util_percent)} % busy` : null].filter(Boolean).join(' · '), g.name || '',
-      g.memory_total_bytes ? (g.memory_used_bytes || 0) / g.memory_total_bytes : null]);
-  }
-  if (lv.metrics_on === false) {
-    rows.push(['Speed', 'Not reported', 'add --metrics in config.yaml']);
-  } else if (lv.metrics_on) {
-    const n = (v) => (v == null ? '—' : count(Math.round(v)));
-    rows.push(['Speed', `writes ${n(lv.generation_tokens_per_s)} tokens/s · reads ${n(lv.prompt_tokens_per_s)}`, 'averages since the model started']);
-    if (lv.prompt_cache_hit_ratio != null) rows.push(['Prompt cache', `${pct(lv.prompt_cache_hit_ratio)} reused`, 'of the prompt tokens', lv.prompt_cache_hit_ratio]);
-    if (lv.kv_cache_usage_ratio != null) rows.push(['KV cache in use', pct(lv.kv_cache_usage_ratio), '', lv.kv_cache_usage_ratio]);
-    rows.push(['Working on', `${lv.requests_processing} now · ${lv.requests_deferred} waiting`, 'on the model PC']);
-  }
-  return rows;
-}
-
-// The context each agent gets from this window (local_models.auto_context), and the one it runs with
-// until it is started again when they differ (4 Dec: one slot gives each agent nearly the whole window).
-function contextRows(list) {
-  return (list || []).map((c) => [`Context: ${c.agent}`, `${count(c.gets)} tokens`,
-    c.fixed ? 'a size picked in Agents › Settings'
-      : c.restart ? `runs with ${count(c.runs)} until restarted` : '']);
-}
-
-const LOADED_KEY = 'logos.models.loaded-open';
-const loadedOpen = () => { try { return localStorage.getItem(LOADED_KEY) === '1'; } catch (e) { return false; } };
-const keepLoadedOpen = (v) => { try { localStorage.setItem(LOADED_KEY, v ? '1' : '0'); } catch (e) { /* private mode */ } };
-
-function serverBlock(srv, canChange, repaint) {
-  // P5: the server's address and GPU sit in the model card's own heading, and the checks, the
-  // reload button and, on LM Studio, "Settings only the LM Studio app can change" at its foot.
-  const where = h('div', { class: 'card-where' }, h('span', { class: 'when' }, srv.server), gpuLine(srv, canChange, repaint));
-  const parts = [];
-  if (!srv.up) {
-    // 7 Dec: a card like the others (the bare notice sat against the next card), with the reason in plain words
-    parts.push(h('div', { class: 'm-heroes' }, h('div', { class: 'card m-hero' },
-      h('p', { class: 'label' }, 'Local model'),
-      h('div', { class: 'card-title' }, h('h2', {}, srv.title || 'Not answering'), h('span', { class: 'status down' }, 'Off')),
-      where, h('p', { class: 'when', title: srv.error_kind || '' }, srv.error || 'The model server is off, or that PC is busy.'))));
-    return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
-  }
-  const cards = [];
-  for (const m of srv.loaded) {
-    const ours = srv.want[m.key];
-    for (const i of m.instances) {
-      const rows = [
-        ['Window', `${count(i.context_length)} tokens`, !(m.contexts || []).length && ours ? `agents use up to ${count(ours.uses)} each; Logos loads ${count(ours.load)}` : ''],
-        ['Parallel slots', i.parallel ?? '—', i.parallel === 1 ? 'one reply at a time' : 'they split the one window'],
-        ...contextRows(m.contexts),
-        ['Flash attention', yes(i.flash_attention), ''],
-        ['KV cache on GPU', yes(i.offload_kv_cache_to_gpu), ''],
-        ...(srv.kind === 'llama-swap' ? [
-          ['KV cache', String(i.kv_cache_type || 'f16').toUpperCase(), ''],
-          ['Experts on the CPU', i.n_cpu_moe === 'all' ? 'all layers' : i.n_cpu_moe ? `${i.n_cpu_moe} layers` : 'none', ''],
-        ] : [['Experts', i.num_experts ?? '—', '']]),
-        ['File', `${m.size_gb} GB · ${m.quantization}`, m.params],
-      ];
-      const live = liveRows(m.live);
-      const unload = canChange && !ours ? h('button', { type: 'button', class: 'btn ghost', onclick: async (ev) => {
-        if (!await ask({ title: `Unload ${m.key}?`, text: 'No agent uses it.', yes: 'Unload' })) return;
-        ev.target.disabled = true;
-        const r = await post('unload', { server: srv.server, instance: i.id });
-        ev.target.textContent = r.ok ? 'Unloaded' : 'Could not unload';
-      } }, 'Unload') : null;
-      // What it is doing now, large, beside how it was loaded, small. On a phone the settings fold away under the figures.
-      const list = h('dl', { class: 'facts' }, rows.flatMap(([k, v, note]) => [h('dt', {}, k),
-        h('dd', {}, String(v), note ? h('span', { class: 'when' }, ` · ${note}`) : null)]));
-      // 8 Dec: how it was loaded is one line until it is opened, on every screen (the card was mostly this table);
-      // opened or closed is remembered on this device, across the minute's redraw.
-      const loadedWith = !live.length
-        ? h('div', { class: 'm-loaded' }, h('h3', { class: 'label' }, 'Loaded with'), list)
-        : h('details', { class: 'm-loaded', open: loadedOpen() ? '' : null, ontoggle: (e) => keepLoadedOpen(e.currentTarget.open) }, h('summary', {}, h('span', { class: 'label' }, 'Loaded with'),
-          h('span', { class: 'when' }, ` ${count(i.context_length)}-token window · ${i.parallel === 1 ? 'one reply at a time' : `${i.parallel ?? '—'} slots`} · ${m.quantization || ''}`)), list);
-      cards.push(h('div', { class: 'card m-hero' },
-        h('p', { class: 'label' }, 'Local model'),
-        h('div', { class: 'card-title' }, h('h2', { title: m.name }, modelName(m.name)),
-          h('span', { class: `status ${ours ? 'up' : 'down'}` }, ours ? `Used by ${ours.agents.join(', ')}` : 'Not used by any agent')),
-        cards.length ? null : where,
-        h('div', { class: `m-hero-body${live.length ? '' : ' solo'}` }, live.length ? h('div', { class: 'm-hero-main' }, stats(live)) : null, loadedWith),
-        unload));
-    }
-  }
-  if (!srv.loaded.length) cards.push(h('div', { class: 'card m-hero' }, h('p', { class: 'label' }, 'Local model'), h('h2', {}, 'Nothing loaded'), where,
-    h('p', { class: 'when' }, 'The first message loads the agents\' model, which takes about a minute.')));
-  parts.push(h('div', { class: 'm-heroes' }, cards));
-  const foot = h('div', { class: 'card-foot' });
-  (cards[0].querySelector('.m-hero-main') || cards[0]).append(foot);      // under the figures, beside the settings
-  foot.append(h('ul', { class: 'checks' }, (srv.checks || []).map((c) => h('li', { class: `check ${c.level}` },
-    h('span', { class: 'check-mark', 'aria-hidden': 'true' }, c.level === 'warn' ? '!' : c.level === 'ok' ? '✓' : 'i'),
-    h('span', { class: 'visually-hidden' }, c.level === 'warn' ? 'Problem: ' : c.level === 'ok' ? 'Fine: ' : 'Note: '), c.text))));
-  if (canChange && Object.keys(srv.want).length) {
-    const status = h('p', { class: 'when', role: 'status' });
-    foot.append(h('div', { class: 'actions' },
-      h('button', { type: 'button', class: 'btn', onclick: async (ev) => {
-        const swap = srv.kind === 'llama-swap';
-        if (!await ask({ title: swap ? 'Restart the agents\' model?' : 'Reload the agents\' model?',
-          text: swap ? 'The agents cannot answer for a few seconds.' : 'The agents cannot answer for about a minute.', yes: swap ? 'Restart' : 'Reload' })) return;
-        ev.target.disabled = true; status.textContent = swap ? 'Restarting…' : 'Reloading… this takes about a minute.';
-        const r = await post('reload', { server: srv.server });
-        status.textContent = !r.ok ? (r.body.error || 'Could not reload.')
-          : swap ? 'Restarted.' : `Reloaded with a ${count(r.body.config?.context_length)}-token window.`;
-        ev.target.disabled = false;
-      } }, srv.kind === 'llama-swap' ? 'Restart the model' : 'Reload with Logos settings'), status));
-  }
-  if (srv.kind === 'llama-swap') {
-    if (pcManaged) {                 // 7 Dec: the settings are kept in Logos; nobody edits config.yaml
-      foot.append(h('p', { class: 'when config-note' }, 'Change its settings under Model PC, on the Manage page.'));
-      return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
-    }
-    // llama-swap does not say whether it watches its config (4 Dec): the plain rule, behind the ⓘ (docs/llama-swap.md).
-    const about = tip('config.yaml', 'Changes to config.yaml need llama-swap restarted: "Restart the model" reloads the settings llama-swap already read, unless it runs with -watch-config.');
-    foot.append(h('p', { class: 'when config-note' }, 'Its settings are in config.yaml on that PC. ', about.btn), about.more);
-    return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
-  }
-  foot.append(h('details', { class: 'lms-only' }, h('summary', {}, 'Settings only the LM Studio app can change'),
-    h('p', { class: 'when' }, 'On that PC: My Models, the gear next to the model.'),
-    h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Setting', 'Set it to', 'Why'].map((t) => h('th', {}, t)))),
-      h('tbody', {}, (srv.advice || []).map((a) => h('tr', {}, h('td', {}, a.setting), h('td', {}, h('strong', {}, a.value)), h('td', {}, a.why)))))));
-  return h('section', { 'aria-label': `Local model on ${srv.server}` }, parts);
 }
 
 // "Who answers" without a paid provider (11 Dec, rebuilt as the rest of Logos is: a row each, the answer at the right,
@@ -312,28 +133,6 @@ function whoAnswers(agents) {
   return h('section', { 'aria-label': 'Agents' }, h('div', { class: 'card' },
     h('h2', { class: 'm-card-head' }, 'Who answers ', how.btn), how.more,
     own.length ? h('ul', { class: 'm-agents' }, own.map(row)) : none('No agents yet.')));
-}
-
-async function localModel(repaint) {
-  let d;
-  try { d = await getJSON('/api/v2/models/local'); } catch (e) {
-    return { blocks: [{ id: 'local', name: 'Local model', node: h('section', { 'aria-label': 'Local model' }, h('div', { class: 'card m-hero' }, h('p', { class: 'label' }, 'Local model'),
-      h('p', { class: 'when' }, 'Could not read the local model servers.'))) }], speed: null };
-  }
-  if (!d.servers || !d.servers.length) return { blocks: [], speed: null };
-  const s = d.speed;
-  const figs = [];
-  if (s && s.alone.replies) figs.push(['On its own', `${s.alone.median_tokens_per_s ?? '—'} tokens/s`, `${s.alone.median_seconds} s per reply · median of ${s.alone.replies}`]);
-  if (s && s.shared.replies) figs.push(['Sharing the GPU', `${s.shared.median_tokens_per_s ?? '—'} tokens/s`, `${s.shared.median_seconds} s per reply · ${s.shared.replies} replies`]);
-  if (s && (s.alone.replies || s.shared.replies)) figs.push(['Waited in the queue', `${s.queued} ${s.queued === 1 ? 'time' : 'times'}`, `longest ${Math.round(s.longest_wait_s)} s`]);
-  // The queue itself (what runs now, who is in line) is its own card since 8 Dec: model-queue.js.
-  const speed = h('section', { 'aria-label': 'Replies this week' }, h('div', { class: 'card' }, h('h2', {}, 'Replies this week'),
-    figs.length ? stats(figs) : none('No replies recorded yet.')));
-  // Each server is a block of the page's board (8 Dec), named by its address so its place stays its own.
-  return { blocks: d.servers.map((srv) => ({ id: `server-${String(srv.server).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`.slice(0, 80),
-    name: `Local model on ${srv.server}`, node: serverBlock(srv, d.can_change, repaint),
-    summary: !srv.up ? 'Off' : (srv.loaded || []).map((m) => modelName(m.name)).join(', ') || 'Nothing loaded' })), speed,
-    speedSummary: figs.length ? `${figs[0][1]} ${figs[0][0].toLowerCase()}` : 'No replies yet' };
 }
 
 // ── Local vs cloud (28 Nov): the electricity the model PC used, against what Claude would have cost ──
@@ -552,25 +351,17 @@ export async function modelsView(root, rest = []) {
     TABS.filter(([k]) => k !== 'manage' || admin).map(([k, word, href]) => h('a', { class: `act-seg m-tab${k === tab ? ' on' : ''}`, href, 'data-tab': k,
       ...(k === tab ? { 'aria-current': 'page' } : {}) }, word)));
   const head = h('header', { class: 'page-band m-head' }), tools = h('div', { class: 'm-tools' }), notice = h('div', { class: 'notice', hidden: true });
-  const queue = tab === 'live' ? queueCard() : null;      // what has the model now and who waits (8 Dec): kept across repaints, it asks by itself
+  const down = h('div', { class: 'm-down', role: 'status', hidden: true });      // 13 Dec: shown on every tab, only while something is down
+  let live = null;
   const board = foldBoard();
-  const page = h('div', { class: `page models-page m-${tab}` }, head, tools, notice);
+  const page = h('div', { class: `page models-page m-${tab}` }, head, tools, down, notice);
   // The names people know ("Gary's agent"), not usernames: the models page's own list, and the agents this person can see.
   const names = Object.fromEntries((d.agents || []).map((a) => [a.name, a.display_name]));
   try { const a = await getJSON('/api/v2/agents'); for (const x of [...(a.agents || []), ...(a.others || [])]) if (x.display_name && !names[x.name]) names[x.name] = x.display_name; } catch (e) { /* the usernames, capitalised */ }
 
-  async function blocksLive(d) {
-    const pc = await pcLinked();
-    pcManaged = pc;
-    const local = await localModel(() => paint());
-    if (!alive) return [];
-    return [...local.blocks, local.blocks.length ? { id: 'queue', name: 'The model now', node: queue.node, summary: queue.summary() } : null];
-  }
-
   async function blocksManage(d) {
     const pc = await modelPc(() => paint());
     if (!alive) return [];
-    pcManaged = pc.linked;
     const ground = await testingGround(() => paint());     // weekly model tests at night (7 Dec)
     const speaker = await speakerTestsCard();              // 13 Dec: the way into Speaker › Tests, for who may open it
     if (!alive) return [];
@@ -668,25 +459,44 @@ export async function modelsView(root, rest = []) {
     return sections;
   }
 
-  // The title band holds the name and the health chip; the tool row under it, the pages and (right) the range or the Live mark.
+  // The title band holds the name and the Beta tag; the tool row under it, the pages and (right) the range or the Live mark.
+  // 13 Dec: no health chip. What is down shows as one short row under the tool row on every tab (below), and Live has the
+  // Services tile and panel (models-live.js).
   let seenAt = Date.now(), liveTimer = null;
-  const liveText = () => { const n = Math.round((Date.now() - seenAt) / 1000); return `Live · ${n < 5 ? 'just now' : `${n} s ago`}`; };
+  const liveText = () => { const n = Math.round((Date.now() - seenAt) / 1000); return n >= 60 ? `Live · last update ${Math.round(n / 60)} min ago` : `Live · ${n < 5 ? 'just now' : `${n} s ago`}`; };
   const liveMark = h('span', { class: 'm-live', role: 'status', 'aria-live': 'polite' }), liveWords = h('span', {}, liveText());
   liveMark.append(h('span', { class: 'm-dot', 'aria-hidden': 'true' }), liveWords);
-  const drawHead = (data) => {
-    head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')), healthChip(data));
-    tools.replaceChildren(tabs, healthChip(data), h('div', { class: 'm-tools-r' }, tab === 'overview' ? dash && dash.range : tab === 'live' ? liveMark : null));
+  const seen = (t) => { seenAt = t || Date.now(); liveWords.textContent = liveText(); };
+  const drawHead = () => {
+    head.replaceChildren(h('h1', {}, 'Models', h('span', { class: 'beta-tag' }, 'Beta')));
+    tools.replaceChildren(tabs, h('div', { class: 'm-tools-r' }, tab === 'overview' ? dash && dash.range : tab === 'live' ? liveMark : null));
   };
+  // Who is down, in few words: the model server first, then the services.
+  function drawDown(data) {
+    const st = data && data.status, server = st && st.model_server;
+    const names_ = [...(server && !server.up ? ['Model server'] : []), ...((st && st.services) || []).filter((s) => !s.up).map((s) => s.name)];
+    down.hidden = !names_.length;
+    if (!names_.length) { down.replaceChildren(); return; }
+    const words = names_.length === 1 ? `${names_[0]} is ${names_[0] === 'Model server' ? 'off' : 'down'}` : names_.length === 2 ? `${names_[0]} and ${names_[1]} are down` : `${names_.length} services are down`;
+    down.replaceChildren(h('span', { class: 'm-dot bad', 'aria-hidden': 'true' }), h('b', {}, words), ...(tab === 'live' ? [] : [h('a', { class: 'm-down-go', href: '#/models/live' }, 'See Live')]));
+  }
+  // The status is asked every 30 s on Live (its Services tile) and every minute elsewhere, not while the page is hidden.
+  async function pollStatus() {
+    if (document.visibilityState !== 'visible') return;
+    let data; try { data = await getJSON('/api/v2/models'); } catch (e) { return; }
+    if (!alive) return;
+    drawDown(data); if (live) live.setStatus(data);
+  }
 
   async function paint() {
     let data;
     try { data = await getJSON('/api/v2/models'); } catch (e) { return; }
     if (!alive) return;
-    seenAt = Date.now(); liveWords.textContent = liveText();
-    const sections = tab === 'live' ? await blocksLive(data) : await blocksManage(data);
+    const sections = await blocksManage(data);
     if (!alive) return;
     holdPlace(root, () => {
-      drawHead(data);
+      drawHead();
+      drawDown(data);
       notice.hidden = !data.error; notice.textContent = data.error || '';
       if (!board.node.isConnected) page.append(board.node);
       if (page.parentElement !== root) root.replaceChildren(page);
@@ -694,18 +504,33 @@ export async function modelsView(root, rest = []) {
     });
   }
 
+  drawDown(d);
   if (tab === 'overview') {
     const { modelsDash } = await import('./models-dash.js');
     if (!alive) return null;
     dash = modelsDash({ names, admin, model: d.status.model_server });
-    drawHead(d);
+    drawHead();
     page.append(dash.node);
     root.replaceChildren(page);
     dash.start();
-    return () => { alive = false; dash.stop(); };
+    timer = setInterval(pollStatus, 60000);
+    return () => { alive = false; clearInterval(timer); dash.stop(); };
+  }
+  if (tab === 'live') {
+    const { liveDash } = await import('./models-live.js');
+    const managed = await pcLinked();
+    if (!alive) return null;
+    live = liveDash({ names, admin, pcManaged: managed, onSeen: seen });
+    drawHead();
+    page.append(live.node);
+    root.replaceChildren(page);
+    live.setStatus(d);
+    live.start();
+    liveTimer = setInterval(() => { liveWords.textContent = liveText(); }, 15000);
+    timer = setInterval(pollStatus, 30000);
+    return () => { alive = false; clearInterval(timer); clearInterval(liveTimer); live.stop(); };
   }
   await paint();
-  if (tab === 'live') liveTimer = setInterval(() => { liveWords.textContent = liveText(); }, 15000);
   timer = setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 60000);
-  return () => { alive = false; clearInterval(timer); clearInterval(liveTimer); if (queue) queue.stop(); };
+  return () => { alive = false; clearInterval(timer); };
 }

@@ -93,6 +93,10 @@
 .vz-stat { min-width: 0; padding: 10px 12px; min-height: 64px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
 .vz-l { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vz-v { display: flex; align-items: baseline; gap: 0; font-size: 22px; font-weight: 600; line-height: 1.25; white-space: nowrap; color: var(--text-1); }
+/* A state word is wider than a number ("Answering" in a monospace look ran into the next tile at 1440, 13 Dec): a size
+   down, and never past its own tile. */
+.vz-v:has(.vz-state) { font-size: 18px; min-width: 0; }
+.vz-v:has(.vz-state) > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .vz-v small { font-size: 12px; font-weight: 400; color: var(--text-2); }
 .vz-v.vz-bad { color: var(--bad); }
 .vz-x { margin-left: 8px; font-size: 13px; font-weight: 400; align-self: center; }

@@ -21,7 +21,7 @@ try {
     await post({ reset: true });
     await page.goto(`${BASE}/#/home`); await page.waitForTimeout(500);
     await page.goto(`${BASE}/#/models/live`); await page.waitForTimeout(3200);
-    const mq = page.locator('.m-board .mdq-section');
+    const mq = page.locator('[data-panel="now"]');
     ok(await mq.locator('.mdq-parked-head').count() === 0, `${n}: nothing waits: no such section`);
     await post({ set: { off: true, running: [], waiting: [] } }); await page.waitForTimeout(3000);
     ok(/A chat message sent now is answered when it is back; a scheduled job that fails runs again the same day/.test(await mq.innerText()), `${n}: off with nothing parked: what is true of each kind`);
@@ -80,12 +80,9 @@ try {
       return { text: box.textContent, rows: box.querySelectorAll('.mdq-park').length };
     }, PARKED);
     ok(/Kept for later \(3\)/.test(compact.text) && /2 messages, 1 scheduled job/.test(compact.text) && compact.rows === 0, `${n}: the small widget says how many, no rows`);
-    if (n === 'desktop') {      // folded: the line says how many wait
+    if (n === 'desktop') {      // the panel's sub-line follows the queue: how many are kept for later
       await post({ set: PARKED }); await page.waitForTimeout(3000);
-      await page.getByRole('button', { name: 'Fold to one line: The model now' }).click({ force: true }); await page.waitForTimeout(500);
-      await page.waitForTimeout(3200);
-      const line = await page.locator('.m-board > [data-widget="queue"] .arr-fold-row').innerText().catch(() => '');
-      ok(/3 kept for later/.test(line), `folded: the line says how many wait (${line.replace(/\s+/g, ' ').slice(0, 90)})`);
+      ok(/3 kept for later/.test(await page.locator('[data-panel="now"] .md-sub-i').innerText()), 'the panel line says how many wait');
     }
     ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
     await ctx.close();

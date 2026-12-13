@@ -16,20 +16,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(URL); await page.waitForTimeout(2000);
-  const f = await page.evaluate(() => {
-    const out = {};
-    for (const dt of document.querySelectorAll('section[aria-label^="Local model on"] dl.facts dt')) out[dt.textContent] = dt.nextElementSibling.textContent;
-    return out;
-  });
-  const warn = await page.locator('section[aria-label^="Local model on"] li.check.warn').allTextContents();
-  ok(warn.some((t) => t.includes('The model PC still runs 3 slots: set --parallel 1 in config.yaml and Restart the model')), `${n}: the 3-slot warning (${warn.join(' | ')})`);
-  ok(/^3 · they split the one window/.test(f['Parallel slots'] || ''), `${n}: the slots, with what they do (${f['Parallel slots']})`);
-  ok(f['Context: gary'] === '101,376 tokens', `${n}: an agent's context (${f['Context: gary']})`);
-  ok(/^101,376 tokens · runs with 118,784 until restarted$/.test(f['Context: household'] || ''), `${n}: one still on another number says it waits for a restart (${f['Context: household']})`);
+  await page.waitForSelector('.ml-alert');
+  const f = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.ml .m-fact')].map((e) => [e.querySelector('.l').textContent, e.innerText.replace(/\s+/g, ' ')])));
+  const warn = await page.locator('.ml-alert').allTextContents();
+  ok(warn.some((t) => t.includes('The model PC still runs 3 slots: set --parallel 1 in config.yaml and Restart the model')), `${n}: the 3-slot warning, an alert row (${warn.join(' | ')})`);
+  ok(await page.locator('.ml-alert .btn', { hasText: 'Restart the model' }).count() === 1, `${n}: its action is Restart the model`);
+  ok(/3 split the window · want 1/.test(f['Slots'] || ''), `${n}: the slots, with what they do (${f['Slots']})`);
+  ok(/101,376 tokens/.test(f["Gary's agent"] || ''), `${n}: an agent's context (${f["Gary's agent"]})`);
+  ok(/101,376 tokens runs 118,784 until restarted$/.test(f['Household agent'] || ''), `${n}: one still on another number says it waits for a restart (${f['Household agent']})`);
   let body = await page.evaluate(() => document.body.innerText);
   // 8 Dec: the queue is its own card (model-queue.js): what has the model, who waits, what held it lately.
-  const mq = page.locator('section[aria-label="The model now"]');
-  ok(/the house speaker first, then messages in order, scheduled jobs and sub-agents last/.test(await mq.textContent()), `${n}: the queue card gives the order`);
+  const mq = page.locator('[data-panel="now"] .mdq-section');
+  ok(/the house speaker first, then messages in order, scheduled jobs and sub-agents last/.test(await page.locator('[data-panel="now"]').textContent()), `${n}: the queue panel gives the order (behind its ⓘ)`);
   ok(/Household · a scheduled job · reading the conversation · about 35k tokens to read/.test(await mq.locator('.mdq-run').textContent()) && /95 s|2 min/.test(await mq.locator('.mdq-run .w-meta').textContent()),
     `${n}: what has the model now: whose, what kind, what it is at and for how long`);
   const line = await mq.locator('.mdq-wait').allTextContents();
@@ -51,12 +49,12 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(JSON.stringify((await post({})).stopped) === '[7]', `${n}: the request's id is sent`);
   ok(await mq.locator('.mdq-run').count() === 0 && /Idle/.test(await mq.textContent()) && await mq.locator('.mdq-wait').count() === 2, `${n}: and it is gone from the card`);
   await post({ reset: true });
-  ok(/Its settings are in config\.yaml on that PC/.test(body) && !/Changes to config\.yaml need llama-swap restarted/.test(body), `${n}: one line on where the settings are; the restart rule folded away`);
-  await page.locator('section[aria-label^="Local model on"] .config-note .st-info').click();
+  ok(/config\.yaml/.test(f['Settings'] || '') && !/Changes to config\.yaml need llama-swap restarted/.test(body), `${n}: one cell on where the settings are; the restart rule folded away`);
+  await page.locator('.ml-loaded-box .m-fact .st-info').click();
   body = await page.evaluate(() => document.body.innerText);
   ok(/Changes to config\.yaml need llama-swap restarted/.test(body), `${n}: the ⓘ gives the config.yaml note`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
-  await page.locator('section[aria-label^="Local model on"] .card').first().screenshot({ path: `${OUT}/models-one-slot-${n}.png` });
+  await page.locator('.ml-loaded-box').first().screenshot({ path: `${OUT}/models-one-slot-${n}.png` });
   ok(!errs.length, `${n}: no page errors ${errs.join('; ')}`);
   await ctx.close();
 }

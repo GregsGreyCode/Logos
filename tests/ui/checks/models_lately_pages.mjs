@@ -26,7 +26,7 @@ await sec.scrollIntoViewIfNeeded(); await sec.hover(); await page.waitForTimeout
 const hit = await sec.evaluate((s) => { const f = s.closest('.arr-block').querySelector(':scope > .arr-quick-fold').getBoundingClientRect();
   return [...s.querySelectorAll('.cost-periods button')].some((b) => { const r = b.getBoundingClientRect(); return !(r.right <= f.left || r.left >= f.right || r.bottom <= f.top || r.top >= f.bottom); }); });
 ok(!hit, 'Local vs cloud: the fold button does not touch the period buttons');
-// A phone (11 Dec, from a photo of it: the pager sat at the left under "Show fewer"): centred in the card.
+// A phone (11 Dec, from a photo of it: the pager sat at the left under "Show fewer"): centred in the panel.
 { const phone = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   phone.on('pageerror', (e) => errs.push(e.message));
   await phone.route('**/api/v2/models/queue', (r) => r.fulfill({ json: { known: true, off: false, running: [], waiting: [], parked: [], parked_n: 0, recent: recent.slice(0, 12), slots: 1 } }));
@@ -34,8 +34,8 @@ ok(!hit, 'Local vs cloud: the fold button does not touch the period buttons');
   await phone.locator('.mdq-more').tap();
   const pg = phone.locator('.mdq-pages .pager');
   await pg.waitFor();
-  const off = await pg.evaluate((p) => { const s = p.querySelector('.pager-status').getBoundingClientRect(), b = p.closest('.card').getBoundingClientRect(); return Math.abs((s.left + s.right) / 2 - (b.left + b.right) / 2); });
-  ok(/1–10 of 12/.test(await pg.textContent()) && off <= 2, `phone: "1–10 of 12" centred in the card (${off.toFixed(1)} px off)`);
+  const off = await pg.evaluate((p) => { const s = p.querySelector('.pager-status').getBoundingClientRect(), b = p.closest('.md-panel').getBoundingClientRect(); return Math.abs((s.left + s.right) / 2 - (b.left + b.right) / 2); });
+  ok(/1–10 of 12/.test(await pg.textContent()) && off <= 2, `phone: "1–10 of 12" centred in the panel (${off.toFixed(1)} px off)`);
   await pg.scrollIntoViewIfNeeded(); await phone.waitForTimeout(3000);          // (over a refresh of the queue: the pager stays)
   ok(await pg.isVisible() && /1–10 of 12/.test(await pg.textContent()), 'phone: it stays through the queue being asked again');
   await phone.screenshot({ path: `${process.argv[2] || 'out'}/models-lately-pager-phone.png` });

@@ -137,13 +137,16 @@ export function pipeline() {
 }
 
 // The Models page's card: asks every few seconds while the page shows. Returns { node, stop }.
-export function queueCard() {
+export const QUEUE_WHY = 'One reply at a time: the house speaker first, then messages in order, scheduled jobs and sub-agents last. A long reply holds the others until it ends.';
+// bare (13 Dec, the Live tab): only the picture, rows and pager, for a panel that has its own title, ⓘ and sub-line; onData(d) is told each answer.
+export function queueCard({ bare = false, onData = null } = {}) {
   const body = h('div', { class: 'mdq' }, h('p', { class: 'when' }, 'Loading…'));
   const pipe = pipeline();
   // 8 Dec: the rule is behind the ⓘ, and "Lately" is three rows until more is asked for (the card is short).
-  const about = tip('the queue', 'One reply at a time: the house speaker first, then messages in order, scheduled jobs and sub-agents last. A long reply holds the others until it ends.');
+  const about = bare ? null : tip('the queue', QUEUE_WHY);
   const more = h('button', { type: 'button', class: 'linkish small mdq-more', hidden: true });
-  const node = h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, h('div', { class: 'card' }, h('h2', {}, 'The model now ', about.btn), about.more, pipe.node, body, more));
+  const node = bare ? h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, pipe.node, body, more)
+    : h('section', { 'aria-label': 'The model now', class: 'mdq-section' }, h('div', { class: 'card' }, h('h2', {}, 'The model now ', about.btn), about.more, pipe.node, body, more));
   // "Show more" (9 Dec): all that was kept, ten to a page, with older and newer.
   const PAGE = 10;
   let page = 0;
@@ -191,7 +194,7 @@ export function queueCard() {
       try { d = await getJSON('/api/v2/models/queue'); } catch (e) { d = null; }
       if (!alive) return;
       if (d && d.known && Date.now() - keptAt > 20000) { keptAt = Date.now(); keep(KEY, d); }
-      if (!document.querySelector('.ask-panel')) show(d);      // not under an open "Stop this request?"
+      if (!document.querySelector('.ask-panel')) { show(d); if (onData) onData(d); }      // not under an open "Stop this request?"
     }
     timer = setTimeout(look, 2500);
   }

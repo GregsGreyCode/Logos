@@ -19,6 +19,7 @@ WORDS = ["config.yaml", "~/.config", "llama-swap", "hermes", "Bifrost", "model g
 # Admin pages whose whole purpose is that system may name what the owner must recognise and act on.
 ALLOWED: Dict[str, Set[str]] = {
     "models.js": {"llama-swap", "config.yaml"},     # Models: the model server the owner runs, and its settings file
+    "models-live.js": {"llama-swap", "config.yaml"},     # Models › Live: the same server and file, named in the ⓘ notes (moved from models.js, 13 Dec)
     "model-pc.js": {"llama-swap", "config.yaml"},   # Models › Model PC: what the PC runs, and what it uses until linked
 }
 

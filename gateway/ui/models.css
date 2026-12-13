@@ -326,33 +326,91 @@
 .models-page > .m-tools { max-width: 1680px; margin-top: -8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .m-tools > .m-tabs .act-seg { min-height: 38px; }
 .m-tools-r { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+.models-page > .m-head { align-self: stretch; }                      /* (13 Dec) one child now: the band was shrinking to the title and centring */
 .m-head > h1 { display: flex; align-items: center; min-width: 0; }
-.m-health { position: relative; flex: none; margin-left: auto; }
-.m-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px;
-  color: var(--text-2); font-size: 13px; white-space: nowrap; cursor: pointer; list-style: none; }
-.m-chip::-webkit-details-marker { display: none; }
-.m-chip:hover { border-color: var(--text-3); }
-.m-chip:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.m-chip b { font-weight: 500; color: var(--text-1); }
-.m-chip i { color: var(--text-3); font-style: normal; font-size: 11px; }
-.m-health[open] .m-chip i { display: inline-block; transform: rotate(180deg); }
 .m-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .m-dot.warn { background: var(--warn-ink); } .m-dot.bad { background: var(--bad); }
-.m-health > p { position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; width: min(340px, calc(100vw - 24px)); margin: 0; padding: 12px 14px;
-  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); line-height: 20px; }
 .m-live { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .m-live .m-dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
-.m-tools > .m-health { display: none; }
 @media (max-width: 599px) {
-  .m-head > .m-health { display: none; }
-  .m-tools > .m-health { display: block; order: 1; margin-left: 0; }
-  .m-tools > .m-health > p { left: 0; right: auto; }
   .m-tools > .m-tabs { order: 0; flex: 1 1 100%; display: flex; }
   .m-tools > .m-tabs .act-seg { flex: 1; min-height: 44px; }
-  .m-tools-r { order: 2; flex: 1 1 0; }
-  .m-tools .m-chip > span { display: none; }
+  .m-tools-r { order: 2; flex: 1 1 100%; margin-left: 0; justify-content: flex-start; }
   .m-tools .md-range { flex: 1 1 auto; }
   .m-tools .md-range .act-seg { min-height: 44px; padding: 0 8px; }
 }
-/* (13 Dec) beside the slim rail the band is under 800px wide: the chip keeps its short form there, "All up", as on a phone. */
-@media (max-width: 899px) { .m-chip > span { display: none; } }
+
+/* Something is down (13 Dec): one short row under the tool row on every tab, nothing when all is up. */
+.models-page > .m-down { max-width: 1680px; display: flex; align-items: center; gap: 10px; min-height: 44px; box-sizing: border-box; margin-top: -8px; padding: 6px 12px;
+  border-radius: var(--r-small, 8px); background: var(--warn-bg); color: var(--warn-ink); border: 1px solid color-mix(in srgb, var(--warn-ink) 35%, transparent); font-size: 13px; }
+.m-down[hidden] { display: none; }
+.m-down b { font-weight: 600; }
+.m-down-go { margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; color: var(--accent-text); text-decoration: none; white-space: nowrap; }
+.m-down-go:hover { text-decoration: underline; }
+
+/* Live (13 Dec, models-live.js): alert rows, the stat strip, Working on beside Last hour, the loaded model's facts, Services. */
+.models-page.m-live > .md { max-width: 1680px; }
+.ml-alerts { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ml-alerts:empty { display: none; }
+.ml-alert { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px 6px 12px; border-radius: var(--r-small, 8px); background: var(--warn-bg); color: var(--warn-ink);
+  border: 1px solid color-mix(in srgb, var(--warn-ink) 35%, transparent); box-sizing: border-box; min-width: 0; }
+.ml-alert.bad { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.ml-bang { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid currentColor; font: 700 13px var(--font-body); }
+.ml-txt { flex: 1 1 auto; min-width: 0; white-space: normal; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.ml-txt b { font-weight: 600; }
+.ml-alert .btn { display: inline-flex; align-items: center; flex: none; margin: 0; min-height: 36px; color: var(--warn-ink); border-color: color-mix(in srgb, currentColor 50%, transparent); white-space: nowrap; }
+.ml-alert.bad .btn { color: var(--bad); }
+.ml-alertbox > .st-tip { margin: 4px 0 0; font-size: 12px; max-width: none; }
+.ml .md-hh h3 { display: flex; align-items: baseline; min-width: 0; }
+.md-sub-i { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.md-sub-i:empty { display: none; }
+.md-c5 { grid-column: span 5; } .md-c7 { grid-column: span 7; } .md-c8 { grid-column: span 8; }
+.ml-now, .ml-hour { grid-column: span 12; }
+@media (min-width: 1280px) { .ml-now { grid-column: span 8; } .ml-hour { grid-column: span 4; } }
+.ml-loaded { grid-column: span 12; display: grid; gap: 12px; min-width: 0; }
+.ml-loaded:empty { display: none; }
+.ml .mdp { margin: 8px 0 10px; }
+.ml .md-hh { flex-wrap: wrap; row-gap: 6px; }
+.ml .md-acts { flex-wrap: wrap; justify-content: flex-end; }
+.ml .md-acts .btn { min-height: 36px; margin: 0; }
+@media (pointer: coarse), (max-width: 599px) { .ml .md-acts .btn, .ml-alert .btn { min-height: 44px; } }
+.ml .md-acts .btn.small, .ml-alert .btn.small { padding: 0 14px; }
+.m-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; color: var(--text-2); border: 1px solid var(--line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-tag.ok { color: var(--ok); } .m-tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+/* The last hour: three small charts one under another beside Working on; side by side when it has a row to itself. */
+.ml-minis { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 700px) and (max-width: 1279px) { .ml-minis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+.ml-mini { min-width: 0; }
+.ml-ml { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--text-3); margin-top: 4px; }
+.ml-ml b { color: var(--text-1); font-weight: 600; }
+/* Facts: a fixed grid of label / figure / note, ruled like the stat strip. */
+.m-facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--r-small, 8px); overflow: hidden; margin-top: 8px; }
+.m-fact { padding: 8px 12px; min-height: 58px; min-width: 0; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+.m-fact .l { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-fact .v { font-size: 15px; font-weight: 600; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.m-fact .v small { font-size: 11px; font-weight: 400; color: var(--text-2); }
+.m-fact .n { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-fact .n a, .m-fact .n .linkish { color: var(--accent-text); text-decoration: none; }
+.m-fact .n .linkish { padding: 0; min-height: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.m-fact .n .st-info { vertical-align: middle; }
+.m-fact.warn .v { color: var(--warn-ink); }
+@media (max-width: 1100px) { .m-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 599px) { .m-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ml-loaded-box .lms-only { margin-top: 8px; }
+.ml-loaded-box .lms-only > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--text-2); font-size: 13px; }
+.ml-table { min-width: 0; width: 100%; }
+.ml .table-box { overflow-x: auto; }
+/* Services: a grid of cells, the model server first. */
+.ml-svcs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-top: 8px; border: 1px solid var(--line); border-radius: var(--r-small, 8px); overflow: hidden; }
+.ml-svc { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 6px 12px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); font-size: 13px; }
+.ml-svc-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.ml-svc-t b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-svc-t span { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-svc-s { flex: none; font-size: 12px; color: var(--text-3); }
+.ml-svc.down .ml-svc-s, .ml-svc.down b { color: var(--bad); }
+/* (13 Dec) a phone: the panel's title takes its own line, the tag and buttons wrap under it, inside the panel. */
+@media (max-width: 599px) {
+  .ml .md-hh h3 { flex: 1 1 100%; }
+  .ml .md-acts { flex: 1 1 100%; justify-content: flex-start; }
+  .ml .md-hh > .md-acts > .st-info { margin-left: auto; order: 9; }
+}

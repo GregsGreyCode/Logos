@@ -348,7 +348,9 @@ FAKE['/api/v2/me/energy'] = {'on': True, 'checkin': False, 'rules': _EN_RULES, '
 _SWAP_MODEL = 'qwen/qwen3.6-35b-a3b'
 FAKE['/api/v2/models'] = {'month': 'November', 'paid_providers': [], 'agents': [], 'all_agents': True, 'total': None,
   'status': {'model_server': {'up': True, 'ready': True, 'loaded': [{'model': _SWAP_MODEL, 'context': 135168}], 'wanted': [_SWAP_MODEL]},
-             'services': [{'name': 'Model gateway', 'up': True, 'what': ''}, {'name': 'Model guard', 'up': True, 'what': ''}], 'sandboxes': {}}}
+             'services': [{'name': 'Model gateway', 'up': True, 'what': 'passes every model call on, enforces limits'}, {'name': 'Model guard', 'up': True, 'what': 'refuses at once when the model server is off'},
+                          {'name': 'Voice', 'up': True, 'what': 'voice notes to text'}, {'name': 'Noticeboard', 'up': True, 'what': 'messages between agents'},
+                          {'name': 'Dashboard', 'up': True, 'what': 'this page and web chat'}], 'sandboxes': {}}}
 # 4 Dec: one reply at a time; the PC still reports 3 slots (the warning), two in line, each agent's context.
 # 8 Dec: what has the model now, who waits and what held it lately (gateway/ui/model-queue.js); POST /__queue sets it.
 FAKE['/api/v2/models/queue'] = {'known': True, 'off': False, 'one_at_a_time': True, 'names': True, 'can_stop': True,
@@ -2073,6 +2075,11 @@ class H(http.server.BaseHTTPRequestHandler):
             q = FAKE['/api/v2/models/queue']; QUEUE_STOPPED.append(body.get('id'))
             for k in ('running', 'waiting'): q[k] = [r for r in q[k] if r.get('id') != body.get('id')]
             return self.send(200, json.dumps({'stopped': True, **q}).encode(), 'application/json')
+        if p == '/__status':                                    # 13 Dec: {down: ['Voice', 'Model server']} marks those down; {} puts all up (Models: the down row, Live's Services)
+            st = FAKE['/api/v2/models']['status']; names = body.get('down') or []
+            for x in st['services']: x['up'] = x['name'] not in names
+            st['model_server']['up'] = 'Model server' not in names
+            return self.send(200, b'{}', 'application/json')
         if p == '/__queue':                                     # what was stopped; {reset: true} puts the queue back
             if body.get('reset'): FAKE['/api/v2/models/queue'] = json.loads(_QUEUE_START); QUEUE_STOPPED.clear()
             if isinstance(body.get('set'), dict): FAKE['/api/v2/models/queue'].update(body['set'])      # e.g. what waits for the AI computer
