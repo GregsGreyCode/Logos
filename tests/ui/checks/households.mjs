@@ -167,6 +167,12 @@ for (const phone of [true, false]) {
   s.broken = '';
   await page.reload(); await page.waitForSelector('.hh-card', { timeout: 10000 });
   ok(await page.locator('.hh-broken').count() === 0 && await page.locator('.hh-add').isVisible(), `${n}: mended, the page is as before`);
+  // 13 Dec, clean install: the first household on a Logos without Home Assistant says that, not "another household".
+  Object.assign(s.households[0], { addons: { ...s.households[0].addons, house: false }, blocked: { house: 'Home Assistant is not set up on this Logos: docs/house.md.' } });
+  await page.reload(); await page.waitForSelector('.hh-card', { timeout: 10000 }); await page.waitForTimeout(300);
+  const noHa = await first.locator('.hh-addon[data-addon="house"]').textContent();
+  ok(/not set up on this Logos/.test(noHa) && !/another household/.test(noHa), `${n}: the first household without Home Assistant says it is not set up`);
+  delete s.households[0].blocked; s.households[0].addons.house = true;
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();
 }

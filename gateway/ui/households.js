@@ -77,7 +77,9 @@ export function householdsPart({ peopleRows, onData = () => {} }) {
     return (data.addons || []).map((a) => {
       const why = x.blocked ? x.blocked[a.id] : (!x.first && a.first_only);
       const blocked = why && !x.addons[a.id] ? why : '';
-      const short = blocked ? a.first_only : a.id === 'lists' && x.addons.lists && LISTS[x.lists_mode] ? h('span', { class: 'hh-lists-mode' }, LISTS[x.lists_mode]) : '';
+      // The reason this household has (13 Dec: the first household without Home Assistant read "not possible yet for
+      // another household"): the server's own, else the general one.
+      const short = blocked ? blocked : a.id === 'lists' && x.addons.lists && LISTS[x.lists_mode] ? h('span', { class: 'hh-lists-mode' }, LISTS[x.lists_mode]) : '';
       const sw = toggle({ id: `hh-${x.id}-${a.id}`, label: `${a.label} for ${x.name}`, checked: !!x.addons[a.id], disabled: !!blocked,
         onChange: async (on, e) => {
           e.target.disabled = true;
