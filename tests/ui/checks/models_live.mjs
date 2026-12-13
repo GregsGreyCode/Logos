@@ -55,7 +55,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   // Last hour: three charts, each drawn
   const minis = await page.evaluate(() => [...document.querySelectorAll('.ml-mini')].map((m) => ({ label: m.querySelector('.ml-ml span').textContent, now: m.querySelector('.ml-ml b').textContent,
     paths: [...m.querySelectorAll('svg path')].filter((p) => (p.getAttribute('d') || '').length > 8).length })));
-  ok(minis.length === 3 && minis.every((m) => m.paths >= 1 && m.now && m.now !== '–'), `${n}: Last hour draws three series with their newest value (${minis.map((m) => `${m.label}=${m.now}`).join(', ')})`);
+  ok(minis.length === 4 && minis.every((m) => m.paths >= 1 && m.now && m.now !== '–'), `${n}: Last hour draws four series with their newest value (${minis.map((m) => `${m.label}=${m.now}`).join(', ')})`);
   const out = await page.evaluate(() => [...document.querySelectorAll('.ml .md-panel *')].filter((e) => { const b = e.getBoundingClientRect(), p = e.closest('.md-panel').getBoundingClientRect(); return b.width > 0 && !e.closest('.mdp, .vz-plot, svg') && b.right > p.right + 1; }).map((e) => e.className || e.tagName).slice(0, 4));
   ok(await noScroll(page) && !out.length, `${n}: no sideways scroll, nothing past its panel (${out.join(' | ')})`);
   const btnH = await page.evaluate(() => [...document.querySelectorAll('.ml .md-acts .btn, .ml-alert .btn, .m-down-go')].map((b) => b.getBoundingClientRect().height));

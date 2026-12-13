@@ -1,6 +1,6 @@
 // The Models page's Live tab (13 Dec, chunks 2 and 3 of the Models plan): the model right now. Built once and updated in place
 // (tiles, charts and the queue redraw themselves; nothing repaints the page, so the reader's place stays). Reads
-// GET /api/v2/models/local (the loaded model, the PC's numbers), /api/v2/models/series?range=1h (the three small charts and two
+// GET /api/v2/models/local (the loaded model, the PC's numbers), /api/v2/models/series?range=1h (the four small charts and two
 // sparks) and the queue (model-queue.js, every 2.5 s), every 15 s while the page is visible. Services come from models.js
 // (setStatus). Names, reasons and addresses from the server only ever become text.
 import { h, getJSON, api, modelName, ask, formSheet } from './util.js';
@@ -64,7 +64,7 @@ export function liveDash({ names = {}, admin = false, pcManaged = false, onSeen 
     if (ring.length > 60) ring.shift();
   }
 
-  // ---- Last hour: three small charts on one time axis ----
+  // ---- Last hour: four small charts on one time axis (the fourth, 13 Dec: it filled the space beside Working on) ----
   const mini = (label, key, kind, cls, fmt, yMax) => {
     const c = timeChart(sync, { label, kind, height: 64, yMax, bridge: true, fmt, legend: false, series: [{ key, name: label, cls, values: [] }] });
     const now = h('b', {});
@@ -73,7 +73,13 @@ export function liveDash({ names = {}, admin = false, pcManaged = false, onSeen 
   const secs = (v) => `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} s`;
   const M = [mini('Model busy', 'busy_pct', 'area', 'cat-1', (v) => `${Math.round(v)}%`, 100),
     mini('Write speed', 'tps_p50', 'line', 'cat-3', (v) => `${Math.round(v)} tok/s`),
-    mini('Wait for first word (p95)', 'first_p95', 'line', 'cat-2', secs)];
+    mini('Wait for first word (p95)', 'first_p95', 'line', 'cat-2', secs),
+    mini('Requests a minute', 'req_household', 'columns', 'cat-4', (v) => String(Math.round(v)))];
+  // The household's requests a minute: every kind but the model test's and the test agents' (as on Overview)
+  const household = (req) => {
+    const kinds = ['person', 'speaker', 'scheduled', 'sub'].map((k) => (req && req[k]) || []);
+    return (kinds[0] || []).map((_, i) => kinds.reduce((n, v) => n + (v[i] || 0), 0));
+  };
   const hourBox = box({ id: 'hour', title: 'Last hour', cols: 4, cls: 'ml-hour', why: 'The same figures as Overview at 1h, drawn again every 15 seconds.', body: [h('div', { class: 'ml-minis' }, ...M.map((m) => m.node))] });
 
   // ---- Loaded model(s), one panel each; Services ----
@@ -235,7 +241,7 @@ export function liveDash({ names = {}, admin = false, pcManaged = false, onSeen 
   async function loadSeries() {
     const d = await getJSON('/api/v2/models/series?range=1h');
     if (!alive) return;
-    ser = { S: d.series || {} };
+    ser = { S: { ...(d.series || {}), req_household: household((d.series || {}).req) } };
     if (sync.start !== d.start || sync.end !== d.end || sync.step !== d.step) sync.setRange({ start: d.start, end: d.end, step: d.step });
     if (sync.pinned) return;
     for (const m of M) { m.c.update({ series: { [m.key]: ser.S[m.key] || [] } }); const v = last(ser.S[m.key]); m.now.textContent = isNum(v) ? m.fmt(v) : '–'; }

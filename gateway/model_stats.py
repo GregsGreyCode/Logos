@@ -19,6 +19,8 @@ Kept in ``~/.logos/model-stats.json`` (owner-only), for the Models dashboard's 1
 
 - ``rows``: a row per request for :data:`ROW_DAYS` days (at most :data:`ROWS_MAX`); the prompt-size fields ``tb tf fx tk``
   only for the last :data:`KEEP_DAYS` days (the fixed-prompt floors and the tools are shown for a week).
+  A row's ``w`` is person, speaker, scheduled, sub, or test (the model test and the test agents). ``split.tests``: when
+  the file first kept "test" apart; before it, a test's request was stored as "person" (model_series sorts those out).
 - ``off`` / ``seen``: seconds the model was not there / watched, per hour, :data:`ROW_DAYS` days.
 - ``loads``: each load, :data:`ROW_DAYS` days.
 - ``spans`` ``[[t0, t1, why]]``, why in off / game / loading / ready: written on a change of state, gaps under 90 s merged.
@@ -147,11 +149,13 @@ class Stats:
                                  ("gpu_m", []), ("spans", []), ("tok", []), ("tok_h", [])):
                     if not isinstance(d.get(k), type(empty)):
                         d[k] = empty
+                if not isinstance(d.get("split"), dict):
+                    d["split"] = {"tests": self.clock()}   # rows before this stored a test's request as "person"
                 return d
         except (OSError, ValueError):
             pass
         return {"since": self.clock(), "last": [0, 0], "rows": [], "off": {}, "seen": {}, "loads": [], "gpu": [], "floors": {},
-                "gpu_h": [], "gpu_m": [], "spans": [], "tok": [], "tok_h": []}
+                "gpu_h": [], "gpu_m": [], "spans": [], "tok": [], "tok_h": [], "split": {"tests": 0}}
 
     def save(self, force: bool = False) -> None:
         with self.lock:
@@ -286,7 +290,9 @@ class Stats:
                     continue
                 if not isinstance(r, dict) or r.get("event") not in ("chat", "chat_off", "chat_busy"):
                     continue
-                who = r.get("who") if r.get("who") in WHO else "person"
+                # "test": the model test and the test agents (the guard's TEST kind). Kept apart so the household's
+                # figures are the household's; before 13 Dec they were stored as "person" (see ``split``).
+                who = r.get("who") if r.get("who") in WHO or r.get("who") == "test" else "person"
                 row: Dict[str, Any] = {"t": stamp[0], "w": who}
                 if isinstance(r.get("agent"), str) and r["agent"]:
                     row["a"] = r["agent"][:40]

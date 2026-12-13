@@ -43,7 +43,7 @@ def test_an_empty_stats_file_is_a_valid_empty_response():
     for k in ("first_p50", "first_p95", "wait_p95", "tps_p50", "busy_pct", "prompt_new", "gpu_used", "gpu_total", "gpu_temp"):
         assert s[k] == [None] * 288
     assert s["ctx"] == {} and out["bands"] == [] and out["events"] == [] and out["heat"] == [] and out["who"] == []
-    assert out["tools"] == {"known": False, "top": []} and out["fails"] == {"total": 0, "reasons": []}
+    assert out["tools"] == {"known": False, "top": []} and out["fails"] == {"total": 0, "reasons": [], "off": 0}
     r = out["stats"]["range"]
     assert (r["requests"], r["failed"], r["available"], r["first_p50"], r["gpu_used"]) == (0, 0, None, None, None)
     assert set(out["stats"]["prev"].values()) == {None}                        # nothing before: no "before" to compare with
@@ -137,12 +137,14 @@ def test_previous_range_and_the_cache_and_failures():
     tok = [[s + 3600, 100, 300, 50], [s - 3600, 300, 100, 5]]
     out = ms.build(data(rows=rows, tok_h=tok), "7d", NOW)
     r, p = out["stats"]["range"], out["stats"]["prev"]
-    assert (r["requests"], r["failed"], r["first_p50"], r["cache_pct"]) == (4, 2, 1.0, 75.0)       # stopped is not a failure
+    # stopped is not a failure; refused while the model was off is neither a request nor a failure (Availability has it)
+    assert (r["requests"], r["failed"], r["first_p50"], r["cache_pct"]) == (3, 1, 1.0, 75.0)
     assert (p["requests"], p["failed"], p["first_p50"], p["cache_pct"]) == (2, 1, 4.0, 25.0)
-    assert out["fails"]["total"] == 2 and {x["reason"] for x in out["fails"]["reasons"]} == {"model_off", "cut"}
+    assert out["fails"]["total"] == 1 and {x["reason"] for x in out["fails"]["reasons"]} == {"cut"} and out["fails"]["off"] == 1
     assert out["fails"]["reasons"][0]["label"]
+    assert sum(out["series"]["req"]["person"]) == 3 and sum(out["req_cols"]["failed"]) == 1
     sp = out["stats"]["spark"]
-    assert all(len(v) == 24 for v in sp.values()) and sum(x or 0 for x in sp["requests"]) == 4 and sp["failed"][0] == 2
+    assert all(len(v) == 24 for v in sp.values()) and sum(x or 0 for x in sp["requests"]) == 3 and sp["failed"][0] == 1
     assert out["series"]["prompt_new"][1] == 100 and out["series"]["prompt_cached"][1] == 300 and out["series"]["completion"][1] == 50
 
 
@@ -292,3 +294,91 @@ def test_a_rate_is_zero_when_the_model_was_there_and_idle_and_null_only_while_it
     assert s["prompt_new"][1] == 100                                                                  # a counted one stays
     assert s["busy_pct"][35] is None and s["prompt_cached"][35] is None                              # off: no data
     assert s["busy_pct"][50] == 0.0
+
+
+def _hour(t):
+    return __import__("datetime").datetime.fromtimestamp(t).strftime("%Y-%m-%dT%H")
+
+
+def _hour_start(t):
+    return __import__("datetime").datetime.fromtimestamp(t).replace(minute=0, second=0, microsecond=0).timestamp()
+
+
+def test_availability_counts_the_hourly_sums_before_the_spans_began():
+    # The spans only started a few hours ago; the days before are in the hourly sums. A week must count both,
+    # not just the few hours of spans (that read "Ready 100% of the last 7 days" after 3 nights off).
+    out = ms.build(data(), "7d", NOW)
+    s = out["start"]
+    cut = _hour_start(NOW - 4 * 3600)
+    seen, off = {}, {}
+    for i in range(48):                                       # two days of hourly sums, 6 h of them off
+        t = s + 3600 * (i + 2)
+        seen[_hour(t)] = 3600.0
+        if 20 <= i < 26:
+            off[_hour(t)] = {"off": 3600.0}
+    spans = [[cut + 60, NOW, "ready"]]
+    out = ms.build(data(spans=spans, seen=seen, off=off), "7d", NOW)
+    r = out["stats"]["range"]
+    watched = 48 * 3600 + (NOW - cut - 60)
+    assert r["watched"] == round(watched)
+    assert r["available"] == round(100 * (1 - 6 * 3600 / watched), 1)
+    # those six hours are one "off" band, the spans add none (all ready)
+    assert out["bands"] == [[s + 3600 * 22, s + 3600 * 28, "off"]]
+
+
+def test_the_hourly_sums_never_double_count_the_hours_the_spans_cover():
+    out = ms.build(data(), "24h", NOW)
+    cut = _hour_start(NOW - 3 * 3600)
+    h = _hour(cut + 10)                                        # the hourly sum of the hour the spans begin in
+    spans = [[cut + 600, NOW, "ready"]]
+    out = ms.build(data(spans=spans, seen={h: 3600.0}, off={h: {"off": 3600.0}}), "24h", NOW)
+    assert out["stats"]["range"]["available"] == 100.0        # that hour is the spans' to tell, not the sums'
+    assert out["bands"] == []
+
+
+def test_watched_is_none_with_nothing_on_record_and_a_half_off_hour_is_no_band():
+    out = ms.build(data(), "7d", NOW)
+    assert out["stats"]["range"]["watched"] is None
+    s = out["start"]
+    h = _hour(s + 7200)
+    out = ms.build(data(seen={h: 3600.0}, off={h: {"off": 1700.0}}), "7d", NOW)
+    assert out["bands"] == [] and out["stats"]["range"]["watched"] == 3600
+
+
+def unnamed(t, **kw):
+    return {"t": t, "w": "person", **kw}
+
+
+def test_tests_and_benchmarks_stay_out_of_the_household_figures():
+    s = ms.build(data(), "24h", NOW)["start"]
+    rows = [row(s + 100, a="Finn", q=1, f=1, s=10, c=100),
+            row(s + 200, w="test", a="Benchmark agent", q=0, f=0.2, s=5, c=400),     # kept apart since the split
+            row(s + 300, a="Benchmark agent", q=0, f=0.2, s=5, c=400),               # older: a test agent stored as "person"
+            unnamed(s + 400, q=0, f=0.1, s=5, c=400),                                # older: no name, during a test run
+            unnamed(s + 9000, q=2, f=2, s=20, c=100)]                                 # no name, no test running: the household's
+    d = data(rows=rows, split={"tests": s + 1000})
+    out = ms.build(d, "24h", NOW, test_agents={"bench", "Benchmark agent"}, runs=[(s + 350, s + 450)])
+    r = out["stats"]["range"]
+    assert r["requests"] == 2 and r["first_p50"] == ms._med([2.0, 4.0])      # Finn's 2 s and the unnamed 4 s only
+    assert sum(out["series"]["req"]["test"]) == 3 and sum(out["series"]["req"]["person"]) == 2
+    assert out["who"][-1] == {"agent": ms.TESTS, "test": True, "requests": 3, "busy_s": 15.0}
+    busy_s = sum(v or 0 for v in out["series"]["busy_pct"]) * out["step"] / 100
+    assert abs(busy_s - 45.0) < 1                                         # 10 + 20 the household's, 15 the tests': the model was busy
+    # a later row with no name during a run stays the household's: the guard already said whose it was
+    late = data(rows=[unnamed(s + 1500, q=0, f=1, s=1)], split={"tests": s + 1000})
+    assert ms.build(late, "24h", NOW, runs=[(s + 1400, s + 1600)])["stats"]["range"]["requests"] == 1
+
+
+def test_a_person_who_is_not_an_admin_sees_no_tests_and_the_test_column_is_zero():
+    s = ms.build(data(), "24h", NOW)["start"]
+    d = data(rows=[row(s + 100, a="Finn", s=10), row(s + 200, w="test", a="Benchmark agent", s=5)])
+    out = ms.build(d, "24h", NOW, only={"Finn"}, admin=False)
+    assert [w["agent"] for w in out["who"]] == ["Finn"] and sum(out["series"]["req"]["test"]) == 0
+    assert sum(out["req_cols"]["test"]) == 0
+
+
+def test_the_window_fill_matches_an_agent_by_the_name_the_rows_carry():
+    s = ms.build(data(), "24h", NOW)["start"]
+    d = data(rows=[row(s + 100, a="Finn", p=50000, s=10)])
+    out = ms.build(d, "24h", NOW, windows={"greg": 100000, "Finn": 100000})
+    assert out["series"]["ctx"]["Finn"][0] == 50.0
