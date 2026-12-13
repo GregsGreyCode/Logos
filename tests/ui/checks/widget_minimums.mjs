@@ -7,7 +7,14 @@
 // The minimums in gateway/ui/home-grid.js (MIN) must be at least these: this fails when a widget no longer fits its own.
 //   MEASURE=1 node tests/ui/checks/widget_minimums.mjs out   prints the measured table (to copy into home-grid.js)
 import { createRequire } from 'module';
-import { routeAll, ALL } from '../widget-fixtures.mjs';
+// Next measured on the same line at any hour (13 Dec: at 14:30 the stand-in's "15:00 Call Jo" came before "Dinner with
+// Jo" 40 minutes on, a shorter line, and Next measured 180 px; late in the evening it was a minute away or tomorrow's).
+// The page's clock stands still at now, before 23:00 so 40 minutes on is still today (AT=HH:MM tries another hour), the
+// widgets' stand-in data is from that moment too, Dinner with Jo is 40 minutes on and anything else timed today after it.
+const real = new Date(), at = process.env.AT ? process.env.AT.split(':').map(Number) : [real.getHours(), real.getMinutes()];
+const pinned = new Date(real.getFullYear(), real.getMonth(), real.getDate(), Math.min(at[0], 22), at[0] > 22 ? 59 : at[1]);
+globalThis.FIXTURE_NOW = +pinned / 1000;
+const { routeAll, ALL } = await import('../widget-fixtures.mjs');
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const G = await import(new URL('../../../gateway/ui/home-grid.js', import.meta.url));
@@ -33,6 +40,20 @@ for (const size of ['compact', 'full']) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await routeAll(page, { prefs: { widget_sizes: Object.fromEntries(ALL.map((id) => [id, size])) } });
+  await page.clock.setFixedTime(pinned);
+  const ymd = (t) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  const hm = (t) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  const dinner = new Date(+pinned + 40 * 60000), later = new Date(+dinner + 10 * 60000), after = new Date(+later + 30 * 60000);
+  await page.route('**/api/v2/home', async (r) => { const d = await (await r.fetch()).json(), was = d.today.date, day = ymd(pinned);
+    const events = d.today.events.map((e) => {
+      const start = String(e.start).replace(was, day);
+      if (e.title === 'Dinner with Jo') return { ...e, start: `${day} ${hm(dinner)}` };
+      const t = start.slice(11, 16);
+      if (!e.all_day && start.startsWith(day) && t > hm(pinned) && t <= hm(dinner))
+        return { ...e, start: `${day} ${hm(later)}`, ...(e.end ? { end: `${day} ${hm(after)}` } : {}) };
+      return { ...e, start };
+    });
+    d.today = { ...d.today, date: day, events }; await r.fulfill({ json: d }); });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(1500);
   // Measured once every widget has drawn what it shows, not after a fixed pause: on a busy runner Lists (two calls, the
   // live lists then the copy) was still its loading tiles and measured 170 px ("lists full: ... measured 170×194").

@@ -1,7 +1,7 @@
 // Stand-in data for every Home widget at once (F49 stage 2): the homelab kinds with the numbers the other checks use, two
 // weather places and the shared lists. Used by checks that need every widget on Home (widget_minimums, widget_sizes).
 // Not a check itself: it lives outside checks/.
-const now = Date.now() / 1000;
+const now = globalThis.FIXTURE_NOW || Date.now() / 1000;    // a check that stops the page's clock sets FIXTURE_NOW first
 const kind = (id, name, extra = {}) => ({ id, name, who: 'home', refresh: 60, set_up: true, can_set_up: true, fields: [], ...extra });
 export const KINDS = { widgets: [kind('services', 'Services'), kind('servers', 'Servers'), kind('proxmox', 'Proxmox', { uses: 'servers' }),
   kind('backups', 'Backups'), kind('adblock', 'Ad blocking'), kind('playing', 'Jellyfin and Plex'), kind('downloads', 'Downloads'),
@@ -33,7 +33,7 @@ export const DATA = {
   energy: { state: 'ok', summary: 'Home Assistant', at: now, power_w: 412, energy_kwh: 6.8, cost: 1.71,
     ups: { battery: 100, status: 'Online', on_battery: false, minutes: 52 } },
   network: { state: 'ok', summary: 'Speedtest Tracker', at: now, down: 512, up: 96, ping: 9, tested: '2026-11-23 07:00:00' },
-  cameras: { state: 'ok', summary: '2 cameras', at: now, items: [{ name: 'front_door', label: 'person', at: Math.max(now - 3600, new Date().setHours(0, 1, 0, 0) / 1000) }, { name: 'hallway', label: '', at: null }] },
+  cameras: { state: 'ok', summary: '2 cameras', at: now, items: [{ name: 'front_door', label: 'person', at: Math.max(now - 3600, new Date(now * 1000).setHours(0, 1, 0, 0) / 1000) }, { name: 'hallway', label: '', at: null }] },
   queue: { state: 'ok', summary: '1 waiting', at: now, known: true, off: false, one_at_a_time: true, names: true, can_stop: true,
     running: [{ id: 7, who: 'scheduled', agent: 'Household', seconds: 95, phase: 'reading', est_tokens: 34700 }],
     waiting: [{ id: 8, who: 'person', agent: "Gary's agent", seconds: 40, est_tokens: 35000 }],
