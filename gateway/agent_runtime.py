@@ -119,6 +119,7 @@ ALL_LOCAL = "all.local.yaml"            # untracked overrides for every agent
 # Sessions opened with `openshell sandbox exec` do not inherit the image ENV, so hermes CLI calls
 # must be told where the agent's home is.
 HERMES = "export HERMES_HOME=/opt/data; hermes"
+CRON_CREATE = re.compile(re.escape(HERMES) + r" cron create --name (\S+)")
 # hermes' own Python, for the one helper that uses its job store (carry_monitor_state.py: save, restore, origin).
 HERMES_PY = "export HERMES_HOME=/opt/data; /opt/hermes/.venv/bin/python /opt/data/scripts/carry_monitor_state.py"
 # _config_version marks the file as current for the pinned hermes (v0.23.1 = 53); without it
@@ -1470,6 +1471,12 @@ class AgentRuntime:
         return ["openshell", "sandbox", "exec", "--name", name, "--no-tty", "--", *rest]
 
     def sbx(self, name: str, script: str, input: Optional[str] = None) -> str:
+        # While ensure_jobs puts the managed jobs back, a job's old copies go just before its new one is made.
+        replacing = (getattr(self, "_replacing", None) or {}).get(name)
+        made = CRON_CREATE.match(script) if replacing is not None else None
+        if made:
+            for jid in replacing.pop(made.group(1), []):
+                self.runner.run(self.exec_argv(name, ["sh", "-c", f"{HERMES} cron remove {jid}"]))
         p = self.runner.run(self.exec_argv(name, ["sh", "-c", script]), input=input)
         return ANSI.sub("", p.stdout + p.stderr)
 
@@ -1710,8 +1717,31 @@ class AgentRuntime:
             return
         # Keep what the monitor jobs last saw, or each re-created job wakes the model once for nothing.
         self.sbx(name, f"{HERMES_PY} save")
-        for jid in [i for n, i in self.job_ids(name).items() if n in MANAGED_JOBS]:
+        # Each job is replaced one at a time, its old copies removed just before it is made again (13 Dec: all were
+        # removed first, so for the minute the rest took the agent had only some of its jobs, and an `up` stopped
+        # half-way, a gateway restart in the middle of People's restart of the household agent, left it so).
+        old: dict = {}
+        for job, jid in self.named_jobs(name):
+            if job in MANAGED_JOBS:
+                old.setdefault(job, []).append(jid)
+        self._replacing = {**(getattr(self, "_replacing", None) or {}), name: old}
+        try:
+            self._make_jobs(name, agent, paused)
+        finally:
+            left = self._replacing.pop(name, {})
+        for jid in [i for ids in left.values() for i in ids]:      # managed jobs this agent no longer has
             self.sbx(name, f"{HERMES} cron remove {jid}")
+        self.sbx(name, f"{HERMES_PY} restore")
+        # A job that speaks in the person's own chat gets that chat as its origin, so hermes writes what it sent into
+        # that conversation and the agent knows what a reply is about (4 Dec; carry_monitor_state.py says why).
+        self.sbx(name, f"{HERMES_PY} origin")
+        have = self.job_ids(name)
+        print("jobs: " + ", ".join(sorted(have)) if have else "warning: no cron jobs registered")
+        if paused:
+            print("jobs paused in Settings › Permissions: " + ", ".join(sorted(paused)))
+
+    def _make_jobs(self, name: str, agent: Mapping[str, Any], paused: Sequence[str] = ()) -> None:
+        """Every managed job of :meth:`ensure_jobs`, made (each replacing its old copies, see :meth:`sbx`)."""
         tz = agent.get("timezone", "UTC")
         con = agent.get("consolidation") or {}
         # Jobs that use the model run at this agent's own minutes (gateway/agent_slots.py), so the agents' routines
@@ -1774,14 +1804,6 @@ class AgentRuntime:
         if "lists-mirror" not in paused:
             self.install_permission_job(name, agent, "lists-mirror")
         self.install_changes(name, agent, tz)
-        self.sbx(name, f"{HERMES_PY} restore")
-        # A job that speaks in the person's own chat gets that chat as its origin, so hermes writes what it sent into
-        # that conversation and the agent knows what a reply is about (4 Dec; carry_monitor_state.py says why).
-        self.sbx(name, f"{HERMES_PY} origin")
-        have = self.job_ids(name)
-        print("jobs: " + ", ".join(sorted(have)) if have else "warning: no cron jobs registered")
-        if paused:
-            print("jobs paused in Settings › Permissions: " + ", ".join(sorted(paused)))
 
     # ── sandbox lifecycle ────────────────────────────────────────────────
 

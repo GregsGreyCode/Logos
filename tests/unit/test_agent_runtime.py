@@ -1744,6 +1744,39 @@ def test_routine_jobs_are_put_back_one_at_a_time_per_agent(repo, monkeypatch):
     assert most[0] == 1
 
 
+def test_up_replaces_each_managed_job_just_before_making_it_again(repo, monkeypatch):
+    """13 Dec (clean install): every managed job was removed first and the rest made over a minute or more, so a look
+    in between (or an `up` stopped half-way: a gateway restart during People's restart of the household agent) found
+    only some. Now a job's old copies go just before it is made again; one the agent no longer has goes at the end."""
+    listing = ("Scheduled jobs:\n"
+               "  aaaaaaaaaaaa [active]\n    Name:      brain-commit\n"
+               "  bbbbbbbbbbbb [active]\n    Name:      consolidate\n"
+               "  cccccccccccc [active]\n    Name:      consolidate\n"           # twice, left by a fault
+               "  dddddddddddd [active]\n    Name:      changes-logos\n"         # retired: removed, never made
+               "  eeeeeeeeeeee [active]\n    Name:      daily-question\n")       # someone's own: left alone
+
+    class Runner(FakeRunner):
+        def run(self, argv, *, input=None, text=True):
+            if list(argv)[:3] == ["openshell", "sandbox", "exec"] and "cron list" in argv[-1]:
+                self.calls.append(list(argv)); self.inputs.append(input)
+                return Completed(0, listing, "")
+            if list(argv)[:3] == ["openshell", "sandbox", "exec"] and "/health" in argv[-1]:
+                return Completed(0, "200", "")
+            return super().run(argv, input=input, text=text)
+    runner = Runner(listing=LISTING)
+    r = rt(repo, runner)
+    r.ensure_jobs("gary", {"timezone": "UTC", "model": {"provider": "lmstudio"}}, "logos-home-gary")
+    steps = [c[-1] for c in runner.calls if c[:3] == ["openshell", "sandbox", "exec"]
+             and ("cron remove" in c[-1] or "cron create" in c[-1])]
+    short = [("rm " + s.split()[-1]) if "cron remove" in s else ("mk " + s.split("--name ")[1].split()[0]) for s in steps]
+    assert short[:2] == ["rm aaaaaaaaaaaa", "mk brain-commit"]
+    i = short.index("mk consolidate")
+    assert short[i - 2:i] == ["rm bbbbbbbbbbbb", "rm cccccccccccc"]
+    assert short[-1] == "rm dddddddddddd" and "rm eeeeeeeeeeee" not in short
+    assert short.count("rm aaaaaaaaaaaa") == 1
+    assert r._replacing == {}                      # nothing left over for a later call
+
+
 class TestStopStart:
     """F12 (30 Nov): stop an agent without deleting it; it stays stopped until started."""
 
