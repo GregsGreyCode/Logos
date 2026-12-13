@@ -133,6 +133,12 @@ def panels_api(method, path, query, body):
 def panels_control(body):
     if body.get('reset'): PANELS.update(by_id={}, n=0, can_delete=True, asked=[])
     if 'delete_right' in body: PANELS['can_delete'] = bool(body['delete_right'])
+    mk = body.get('make')       # 13 Dec: a panel the agent made (agent_panels): {id, title, offers, room?}; its chip is posted by the check
+    if mk:
+        import time as _t
+        data = {'offers': [{'id': i} for i in mk['offers']]}; now = _t.time()
+        PANELS['by_id'][mk['id']] = {'id': mk['id'], 'room': mk.get('room', '!dm:test'), 'thread': '', 'kind': 'compare', 'title': mk.get('title', 'Compare'), 'v': 1, 'data': data, 'by': 'agent',
+            'updated_at': now, 'from_event': None, 'versions': [{'v': 1, 'data': data, 'by': 'agent', 'at': now, 'what': 'Compared %d offers' % len(mk['offers'])}], 'touch': {}}
     ae = body.get('agent_edit')
     if ae: _panel_ops(PANELS['by_id'][ae['id']], ae['ops'], 'agent', ae.get('what') or 'Changed a note')
     return {'asked': PANELS['asked'], 'panels': [{k: v for k, v in p.items() if k not in ('versions', 'touch')} for p in PANELS['by_id'].values()]}

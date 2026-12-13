@@ -593,6 +593,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _homelab_gate.register(app)
     from gateway import agent_prefs as _agent_prefs      # a person's own agent reads and sets their morning
     _agent_prefs.register(app)
+    from gateway import agent_panels as _agent_panels    # an agent shows and reads a side panel (13 Dec)
+    _agent_panels.register(app)
     from gateway import parked_work as _parked_work      # every agent says what it parked until the AI computer is back
     _parked_work.register(app)
     from gateway import skills_library as _skills_library  # the Skills screen; the agents' shared skills library

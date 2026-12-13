@@ -530,3 +530,25 @@ def test_the_sandbox_of_ones_own_agent_reaches_the_three_prefs_paths(repo, env, 
     assert rule["rules"] == [{"allow": {"method": "POST", "path": p}} for p in (ap.PATH, ap.CAL_PATH, su.PATH)]
     (repo / "agents" / "alpha.yaml").write_text(ALPHA.replace("owners: [gary]", "owners: [gary, sam]"))
     assert "agent_prefs" not in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]
+
+
+def test_panels_are_for_a_sandboxed_agent_with_the_web_tools(repo, env, setup):
+    # gateway/agent_panels.py (13 Dec): the soul rule, the plugin and the sandbox's one path only with the web tools
+    from gateway import agent_panels as pa, agent_runtime as ar
+    r, *_ = setup
+    (repo / "souls/_shared").mkdir(parents=True, exist_ok=True)
+    for f in ("panels.md", "shopping.md", "web.md"):
+        (repo / "souls/_shared" / f).write_text((REPO / "souls/_shared" / f).read_text())
+    (repo / "infra/agent-image").mkdir(parents=True, exist_ok=True)
+    (repo / "infra/agent-image/policy.yaml").write_text((REPO / "infra/agent-image/policy.yaml").read_text())
+    import yaml
+    plain = r.load("alpha")
+    assert not ar.panels(plain) and "panel_show" not in r.soul_text(plain)
+    assert "agent_panels" not in yaml.safe_load(r.policy_path("alpha", plain).read_text())["network_policies"]
+    (repo / "agents" / "alpha.yaml").write_text(ALPHA + "web: {enabled: true}\n")
+    web = r.load("alpha")
+    assert ar.panels(web) and "panel_show" in r.soul_text(web) and "panel_show" in r.soul_text(web).split("Finding things to buy")[1]
+    rule = yaml.safe_load(r.policy_path("alpha", web).read_text())["network_policies"]["agent_panels"]["endpoints"][0]
+    assert rule["rules"] == [{"allow": {"method": "POST", "path": pa.PATH}}]
+    assert not ar.panels({**web, "sandbox": False})
+    assert pa.token_for("alpha", key=b"k") != pa.token_for("beta", key=b"k")

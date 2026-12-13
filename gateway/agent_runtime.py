@@ -94,11 +94,14 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
-                 "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm")
+                 "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel")
 # After reading the web, an action with outside effect waits for the person's yes (10 Dec; docs/web-reader.md "After
 # reading the web"). One of LOGOS_PLUGINS, so its files are always in the agent's home; it is enabled only for an agent
 # with the web tools whose definition or Settings page does not say ``web_confirm: false`` (:func:`web_confirm`).
 WEB_CONFIRM_PLUGIN = "logos-web-confirm"
+# 13 Dec: side panels (gateway/agent_panels.py, docs/panels.md): also always in the agent's home, enabled only for an agent in a
+# sandbox with the web tools (where the offers it compares come from).
+PANEL_PLUGIN = "logos-panel"
 PARKED_HELPER = "logos_parked.py"   # infra/agent-plugins/logos_parked.py: an agent tells Logos what it parked
 NOTE_HELPER = "logos_note.py"       # infra/agent-plugins/logos_note.py, imported by the plugins above
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
@@ -565,6 +568,11 @@ def busy_input_mode(agent: Mapping[str, Any]) -> str:
     return mode
 
 
+def panels(agent: Mapping[str, Any]) -> bool:
+    """Whether the agent shows and reads side panels (infra/agent-plugins/logos-panel): a sandboxed agent with the web tools."""
+    return _sibling("agent_panels").uses_panels(agent, bool(_sibling("web_host").uses_web(agent)))
+
+
 def web_confirm(agent: Mapping[str, Any]) -> bool:
     """Whether this agent's actions with outside effect wait for a yes once a turn has read the web
     (infra/agent-plugins/logos-web-confirm): every agent with the web tools, unless ``web_confirm: false``."""
@@ -1028,7 +1036,8 @@ class AgentRuntime:
         cfg.setdefault("plugins", {"enabled": []})["enabled"].extend(
             p for p in LOGOS_PLUGINS if p not in (shape.get("plugins") or ())
             # only with the web tools, and not when switched off (web_confirm)
-            and (p != WEB_CONFIRM_PLUGIN or (web_confirm(agent) and bool(web_token))))
+            and (p != WEB_CONFIRM_PLUGIN or (web_confirm(agent) and bool(web_token)))
+            and (p != PANEL_PLUGIN or panels(agent)))
         reset = agent.get("session_reset")
         if reset and str(reset.get("mode", "none")) != "none":
             # hermes no longer resets conversations on a timer; the catalog plugin RESET_PLUGIN (baked into the
@@ -1149,6 +1158,8 @@ class AgentRuntime:
                 text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/tables.md").read_text()   # restaurant booking links
             if (self.repo / "souls/_shared/shopping.md").exists():
                 text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/shopping.md").read_text()   # things to buy (Shopify)
+            if panels(agent) and (self.repo / "souls/_shared/panels.md").exists():
+                text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/panels.md").read_text()     # side panels (13 Dec)
         hh = _sibling("house_host")
         if hh.uses_house(agent):
             text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/house.md").read_text()
@@ -1269,6 +1280,10 @@ class AgentRuntime:
         """Where a person's own agent reads and sets their morning (gateway/agent_prefs.py): the dashboard."""
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_prefs").PATH)
 
+    def panels_url(self) -> str:
+        """Where an agent shows and reads a side panel (gateway/agent_panels.py): the dashboard."""
+        return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_panels").PATH)
+
     def connectors_of(self, agent: Mapping[str, Any]) -> list:
         """The connectors this agent gets tools for: those with a config on this machine, when it may use them
         (the household agent with the gate, a person's own agent). [] for anyone else, or when none is set up."""
@@ -1370,6 +1385,15 @@ class AgentRuntime:
         else:
             cur.pop(ap.TOKEN_ENV, None)
             cur.pop(ap.URL_ENV, None)
+        ag = _sibling("agent_panels")
+        if panels(agent):
+            # Side panels (13 Dec): the agent shows a Compare beside the chat (gateway/agent_panels.py).
+            cur[ag.TOKEN_ENV] = ag.token_for(agent["name"], key=at.key(self.env))
+            cur[ag.URL_ENV] = self.panels_url()
+            cur["LOGOS_AGENT_NAME"] = agent["name"]
+        else:
+            cur.pop(ag.TOKEN_ENV, None)
+            cur.pop(ag.URL_ENV, None)
         hg = _sibling("homelab_gate")
         connectors = self.connectors_of(agent)
         if hg.uses_gate(agent) or connectors:
@@ -2022,6 +2046,11 @@ class AgentRuntime:
                                                                ("POST", _sibling("agent_setup").PATH)])
         else:
             rules.pop("agent_prefs", None)
+        ag = _sibling("agent_panels")
+        if panels(agent) and "agent_panels" in rules:            # showing and reading a side panel: that one path only
+            point("agent_panels", self.panels_url(), rest_rules=[("POST", ag.PATH)])
+        else:
+            rules.pop("agent_panels", None)
         hg = _sibling("homelab_gate")
         # F27: the homelab gate, that one path only. A person's own agent has the rule too once a connector is
         # set up here: the same one path, where the gate lets it call the connectors and nothing else.

@@ -45,6 +45,8 @@ const gev = [
   new Ev(G, 'm.room.message', { msgtype: 'm.text', body: 'Reminder: the green bin goes out tonight, and the recycling too.' }, HH, 3),
 ];
 const dev = [new Ev(D, 'm.room.message', { msgtype: 'm.text', body: 'hi' }, ME, 5), new Ev(D, 'm.room.message', { msgtype: 'm.text', body: 'Your dentist moved to Thursday at 10:30; I updated the calendar.' }, GA, 4)];
+// A chip already in the DM when the page is drawn (checks/panel_chip.mjs): localStorage 'fake.chip' = a panel id; it is 30 seconds old.
+try { const c = localStorage.getItem('fake.chip'); if (c) dev.push(new Ev(D, 'm.room.message', { msgtype: 'm.notice', body: 'Comparison: Older', 'org.logos.panel': { id: c, kind: 'compare', v: 1 } }, GA, 0.5)); } catch (e) {}
 dev.push(new Ev(D, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: dev[0].id, key: '✅' } }, GA, 3));
 const rooms = [mkRoom(D, '', [ME, GA], dev), mkRoom(G, 'Household Group', [ME, BELA, HH], gev), mkRoom('!inv:test', 'Holiday planning', [BELA, HH], [], 'invite')];
 // Invitations from agents (13 Dec, checks/agent_invites.mjs): localStorage 'fake.agentInvites' = '1' adds Gary's own agent's
@@ -62,6 +64,9 @@ window.__mx.emit = emit;                  // checks send the library's other eve
 // Tests may add more group chats before the page draws: localStorage 'fake.groups' = N.
 try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0; i < k; i++) { const id = `!g${i}:test`; rooms.push(mkRoom(id, `Group ${i + 1}${i % 3 === 0 ? ' trip' : ''}`, [ME, BELA, HH], [new Ev(id, 'm.room.message', { msgtype: 'm.text', body: `Plan number ${i + 1}` }, BELA, 60 + i)])); } } catch (e) {}
 window.__mx.addEvent = (roomId, content, sender, ago = 0) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', content, sender || GA, ago); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
+// The chip an agent's logos-panel plugin leaves for a panel (13 Dec, checks/panel_chip.mjs): a notice with org.logos.panel.
+// `ago` in minutes; `sender` defaults to the agent (anyone else's chip must be ignored).
+window.__mx.addChip = (roomId, f, sender, ago = 0) => window.__mx.addEvent(roomId, { msgtype: 'm.notice', body: `Comparison: ${f.title || 'Kettles'}`, 'org.logos.panel': { id: f.id, kind: f.kind || 'compare', v: f.v || 1 } }, sender, ago);
 // An edit of an earlier message (Matrix m.replace), as an agent that writes its answer into the chat as it comes sends
 // one every second or two (docs/streaming.md, checks/stream_answer.mjs): the whole text so far, "* " before the fallback.
 // "extra": fields beside the words, in the edit and in its new content (the web confirmation's "done", checks/web_confirm.mjs).

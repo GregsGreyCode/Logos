@@ -99,6 +99,11 @@ class Panels:
             return self._row(db.execute("select * from panels where room=? and from_event=? and gone=0",
                                         (room, from_event)).fetchone())
 
+    def made_since(self, agent: str, since: float) -> int:
+        """How many panels this agent made since ``since`` (hidden ones count: deleting one does not give the day back)."""
+        with self._db() as db:
+            return db.execute("select count(*) from panels where agent=? and made_at>=? and made_by=?", (agent, since, agent)).fetchone()[0]
+
     def versions(self, pid: str) -> List[Dict[str, Any]]:
         with self._db() as db:
             rows = db.execute("select v, by, at, what from panel_versions where panel_id=? order by v desc", (pid,)).fetchall()

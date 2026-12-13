@@ -24,6 +24,7 @@ import { peek, keep } from './cache.js';
 import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
 import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
 import { dropZone, takeFiles, filesOf } from './file-drop.js';
+import { KIND_ICON } from './panel-compare.js';
 
 const ARCHIVE_DAYS = 30;
 // Where each conversation was left, for this page's life (9 Dec: opened the first time, a conversation shows its end;
@@ -1118,6 +1119,48 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const a = agentIds.has(ev.getSender()) && ev.getType() === 'm.room.message' ? ev.getContent()[CONFIRM_KEY]?.ask : null;
     return a && typeof a.id === 'string' && a.id && typeof a.what === 'string' && a.what ? a : null;
   };
+  // ── A side panel the agent made (logos-panel plugin, docs/panels.md): a small notice with org.logos.panel: { id, kind, v }
+  // beside its words, which only the plugin can send. Drawn as a chip that opens the panel; trusted only from an agent and
+  // only with an id of the shape Logos makes (nothing else is ever fetched or opened). The title is Logos's own, fetched.
+  const PANEL_KEY = 'org.logos.panel', PANEL_ID = /^pn_[0-9a-f]{24}$/, PANEL_FRESH = 2 * 60000;
+  const PANEL_LABEL = { compare: 'Comparison' };
+  const panelChip = (ev, content) => {
+    if (!agentIds.has(ev.getSender()) || ev.getType() !== 'm.room.message') return null;
+    const f = (content || ev.getContent() || {})[PANEL_KEY];
+    return f && typeof f.id === 'string' && PANEL_ID.test(f.id) && typeof f.kind === 'string' ? { id: f.id, kind: f.kind, v: Number.isInteger(f.v) && f.v > 0 ? f.v : 1 } : null;
+  };
+  const panelInfo = new Map();                         // id -> { title, at } as Logos last said
+  function panelChipEl(ev, f, content) {
+    const label = PANEL_LABEL[f.kind] || 'Panel';
+    const title = h('span', { class: 'mx-panel-chip-title' }, String(content.body || '').replace(/^[^:]{1,20}: /, '').slice(0, 80));
+    const upd = h('span', { class: 'mx-panel-chip-upd' });
+    const paint = () => {
+      const i = panelInfo.get(f.id);
+      if (i && i.title) title.textContent = i.title;
+      upd.textContent = f.v > 1 ? `Updated ${clockTime((i && i.at) || ev.getTs() / 1000)}` : '';
+    };
+    const b = h('button', { type: 'button', class: 'mx-panel-chip', 'data-panel': f.id, 'aria-label': `${label}: open the panel`, onclick: () => panels.openChip(f.id) },
+      h('span', { class: 'mx-panel-chip-ico', 'aria-hidden': 'true' }, icon(KIND_ICON)),
+      h('span', { class: 'mx-panel-chip-text' }, h('span', { class: 'mx-panel-chip-kind' }, label), title, upd),
+      h('span', { class: 'mx-panel-chip-go', 'aria-hidden': 'true' }, '›'));
+    paint();
+    const have = panelInfo.get(f.id);
+    if (!have || have.v !== f.v) {
+      getJSON(`/api/v2/panels/${f.id}`).then((j) => { panelInfo.set(f.id, { title: String(j.title || ''), at: j.updated_at || 0, v: f.v }); paint(); }).catch(() => {});
+    }
+    return b;
+  }
+  // A chip that arrived while the page was open, is the newest, and is under two minutes old opens its panel by itself on a
+  // wide screen (panels.autoOpen refuses a phone). The first draw only learns which chips were already there.
+  let chipsKnown = null;
+  function autoOpenChip(shown, edits) {
+    if (!panels) return;
+    const chips = shown.filter((ev) => ev.getId() && !ev.getId().startsWith('~') && panelChip(ev, edits.get(ev.getId())));
+    const fresh = chips.filter((ev) => chipsKnown && !chipsKnown.has(ev.getId()));
+    chipsKnown = new Set([...(chipsKnown || []), ...chips.map((ev) => ev.getId())]);
+    const last = chips[chips.length - 1];
+    if (last && fresh.includes(last) && Date.now() - last.getTs() < PANEL_FRESH) panels.autoOpen(panelChip(last, edits.get(last.getId())).id);
+  }
   // Each question's state in one pass over the events, the last word winning (11 Dec: asked of every message in turn
   // it read the whole room once per question; draw() works it out once and bubbleFor / the keys look it up).
   let confirmStates = null;
@@ -1202,6 +1245,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       heardText = sp.heard;
     } else if (confirmAsk(ev)) {
       body = [confirmCard(ev, confirmAsk(ev))];
+    } else if (panels && panelChip(ev, content)) {
+      body = [panelChipEl(ev, panelChip(ev, content), content)];
     } else if (echo !== null && (kind === 'm.text' || kind === 'm.notice')) {
       // The agent's echo of a voice note (hermes, "Show what it heard": 🎙️ "…"): what it heard, each word can be fixed.
       heardText = echo;
@@ -1781,6 +1826,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (isNew) { drawn = null; log.replaceChildren(none('A new chat.')); return; }
     if (threadId) { const t = rootOf(threadId); convTitle.textContent = readable(t) ? titleOf(t) : keptTitles[threadId] || 'Conversation'; }
     latestShown = shown[shown.length - 1] || null;
+    autoOpenChip(shown, edits);
     debugSums = sumsFor(shown);
     const d = { edits, reactions, inMain };
     confirmStates = confirmStatesOf(events);

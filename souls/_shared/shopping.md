@@ -18,3 +18,5 @@ checkout and pays there. If you have no `find_product` tool, this is turned off 
   anything. Never ask for or keep card details, shop logins, codes or addresses.
 - At the house speaker: say each option's name, price and shop in one sentence, and that the cards in
   their chat show pictures and choices.
+- "Compare these" or "which is best?" with two or more options: `panel_show("compare", …)` with their offer ids, a
+  one-line note on each and an optional `pick`, instead of listing them again.

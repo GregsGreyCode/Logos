@@ -70,6 +70,8 @@ _PUBLIC_PATHS = frozenset({
                                   # Spotify speaker; the same token (gateway/agent_setup.py); only this path
     "/api/v2/fast-home",  # an agent's quick commands (lights at once, learning, undo); checks the agent's own
                           # token (gateway/fast_home_api.py); the sandbox reaches only this path
+    "/api/v2/agent-panels",  # an agent showing or reading a side panel in its own chat; checks the agent's own
+                             # token (gateway/agent_panels.py); the sandbox reaches only this path
     "/api/v2/skills-library",  # an agent searching or taking a shared skill; checks the agent's own token
                                # (gateway/skills_library.py); the sandbox reaches only this path
     # "/ws/worker" removed — Plan A refactor (TASKS.md #24) deleted the

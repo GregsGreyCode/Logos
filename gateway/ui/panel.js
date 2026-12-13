@@ -328,6 +328,15 @@ export function createPanels({ root, beside = null, dropBeside }) {
       });
       return true;
     },
+    // A chip the agent posted (13 Dec): a tap opens its panel (the beside chat, if any, is dropped as for any panel).
+    openChip(id) { if (ctx && PANEL_ID.test(id)) open1(id, null); },
+    // A chip that has just arrived (chat-mx decides which): on a wide screen only, never over a chat beside, never on a
+    // phone or a narrow window; the same panel already open is left as it is. True when it opened.
+    autoOpen(id) {
+      if (!ctx || beside || !dock.matches || !PANEL_ID.test(id) || (open && open.id === id)) return false;
+      openId(id, {});
+      return true;
+    },
     // The phone's "Compare" link under the cards (also a narrow desktop): the sheet.
     openCompare(eventId, ids, id = null) {
       if (!ctx || !eventId) return;

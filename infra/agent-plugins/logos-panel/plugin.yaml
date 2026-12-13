@@ -1,0 +1,15 @@
+name: logos-panel
+label: The agent shows a side panel beside the chat (a comparison of offers)
+kind: standalone
+version: 1.0.0
+description: >
+  Two tools, panel_show and panel_read. panel_show("compare", title, data) puts a comparison of the agent's own
+  shop offers (their ids, a short note on each, an optional pick) beside the chat, where the person can read and
+  edit it; the plugin then posts a small chip in the chat, from the agent's account, that opens it. panel_read
+  reads one of this chat's panels back. The room and conversation come from hermes's session, never from the
+  model. Logos (gateway/agent_panels.py) holds the panel and checks every offer.
+author: Logos
+provides_tools:
+  - panel_show
+  - panel_read
+provides_hooks: [post_tool_call]
