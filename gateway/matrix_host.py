@@ -382,6 +382,14 @@ class MatrixHost:
         """One state event's content in a room (never its messages), as this login sees it."""
         return self._call(self._state_path(room, event_type, state_key), token=token)
 
+    def joined_members(self, token: str, room: str) -> List[str]:
+        """The Matrix IDs now joined to a room, as this login sees it (it must be in the room itself). Raises MatrixError
+        when the server refuses."""
+        out = self._call(f"/_matrix/client/v3/rooms/{urllib.parse.quote(room, safe='')}/joined_members", token=token)
+        if out.get("errcode") or not isinstance(out.get("joined"), dict):
+            raise MatrixError(f"could not read the room's members ({out.get('errcode') or 'no answer'})")
+        return sorted(out["joined"])
+
     def create_event(self, token: str, room: str) -> dict:
         """The room's m.room.create state event whole (its ``sender`` made the room; ``content`` its version)."""
         out = self._call(self._state_path(room, "m.room.create", "") + "?format=event", token=token)

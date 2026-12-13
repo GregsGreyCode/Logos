@@ -44,6 +44,99 @@ CHAT_ACCOUNT = {'made': [], 'asked': 0}
 SHOP_OPEN = []        # 13 Dec: what the sheet's Buy and See it sent to /open (last one read at /__shop_open)
 SHOPIFY = {'saved': False, 'api_key': '', 'profile': '', 'state': 'none', 'next': 'connected', 'test': 'Connected', 'posts': []}
 
+# Side panels (13 Dec, gateway/panels_api.py): in memory, enough of the real rules for the checks: a Compare made from a
+# message (one per room and message), edits with {v, ops} (op/set/del/title as gateway/panel_kinds.py), a stale v that
+# touches the same offer answers 409 with the current copy, versions, restore and delete. POST /__panels: {reset: true},
+# {agent_edit: {id, ops}} (an edit made by the agent), {delete_right: false} (a member who may not delete), {gone: id}.
+PANELS = {'by_id': {}, 'n': 0, 'can_delete': True, 'asked': []}
+def _panel_view(pn, full=True):
+    out = {'id': pn['id'], 'kind': pn['kind'], 'title': pn['title'], 'v': pn['v'], 'updated_at': pn['updated_at'], 'by': pn['by']}
+    if full: out.update(data=pn['data'], can_delete=PANELS['can_delete'])
+    return out
+def _panel_ops(pn, ops, by, what=None):
+    import time
+    data = json.loads(json.dumps(pn['data'])); title = pn['title']; touched = set()
+    for op in ops:
+        k = op.get('op')
+        if k == 'set':
+            o = next((x for x in data['offers'] if x['id'] == op.get('id')), None)
+            if not o: return 400, {'error': 'that offer is not in the comparison'}
+            if 'note' in op:
+                if op['note']: o['note'] = op['note']
+                else: o.pop('note', None)
+            if 'pick' in op:
+                for x in data['offers']: x.pop('pick', None)
+                if op['pick']: o['pick'] = True
+                touched.add('pick')
+            touched.add(op['id'])
+        elif k == 'del':
+            data['offers'] = [x for x in data['offers'] if x['id'] != op.get('id')]
+            touched.update({op['id'], 'pick'})
+        elif k == 'title': title = op.get('title', ''); touched.add('title')
+        else: return 400, {'error': 'that edit is not allowed here'}
+    if not data['offers']: return 400, {'error': 'a comparison holds 1 to 6 offers'}
+    pn['v'] += 1; pn['data'] = data; pn['title'] = title; pn['by'] = by; pn['updated_at'] = time.time()
+    pn['versions'].append({'v': pn['v'], 'data': data, 'by': by, 'at': pn['updated_at'], 'what': what or 'Changed a note'})
+    pn['touch'][pn['v']] = touched
+    return 200, None
+def panels_api(method, path, query, body):
+    import time as _t
+    m = re.fullmatch(r'/api/v2/panels(?:/(pn_[0-9a-f]{24}))?(?:/(versions|restore))?', path)
+    if not m: return 404, {'error': 'not_found'}
+    pid, sub = m.group(1), m.group(2)
+    PANELS['asked'].append([method, path, query, body])
+    if not pid:
+        if method == 'GET':
+            q = dict(x.split('=', 1) for x in query.split('&') if '=' in x)
+            from urllib.parse import unquote
+            return 200, [_panel_view(p, False) for p in PANELS['by_id'].values() if not p.get('gone') and p['room'] == unquote(q.get('room', '')) and p['thread'] == unquote(q.get('thread', ''))]
+        ids = body.get('offers') or []
+        if body.get('kind') != 'compare' or not (2 <= len(ids) <= 6) or not all(re.fullmatch(r'of_([a-f2-3])\1{23}', str(i)) for i in ids):
+            return 404 if ids and not all(re.fullmatch(r'of_([a-f2-3])\1{23}', str(i)) for i in ids) else 400, {'error': 'not_found'}
+        for p in PANELS['by_id'].values():
+            if p['room'] == body.get('room') and p['from_event'] == body.get('from_event') and body.get('from_event'): return 200, _panel_view(p)
+        PANELS['n'] += 1; pid = 'pn_%024x' % PANELS['n']; now = _t.time()
+        data = {'offers': [{'id': i} for i in ids]}
+        PANELS['by_id'][pid] = {'id': pid, 'room': body.get('room'), 'thread': body.get('thread') or '', 'kind': 'compare', 'title': body.get('title') or 'Compare', 'v': 1,
+            'data': data, 'by': 'gary', 'updated_at': now, 'from_event': body.get('from_event'),
+            'versions': [{'v': 1, 'data': data, 'by': 'gary', 'at': now, 'what': 'Compared %d offers' % len(ids)}], 'touch': {}}
+        return 200, _panel_view(PANELS['by_id'][pid])
+    pn = PANELS['by_id'].get(pid)
+    if not pn or pn.get('gone'): return 404, {'error': 'not_found'}
+    if method == 'GET' and sub == 'versions':
+        return 200, [{'v': x['v'], 'at': x['at'], 'by': x['by'], 'what': x['what']} for x in reversed(pn['versions'])]
+    if method == 'GET':
+        q = dict(x.split('=', 1) for x in query.split('&') if '=' in x)
+        if q.get('v') and int(q['v']) == pn['v']: return 200, {'same': True}
+        return 200, _panel_view(pn)
+    if method == 'POST' and sub == 'restore':
+        old = next((x for x in pn['versions'] if x['v'] == body.get('v')), None)
+        if not old: return 404, {'error': 'not_found'}
+        pn['v'] += 1; pn['data'] = json.loads(json.dumps(old['data'])); pn['by'] = 'gary'; pn['updated_at'] = _t.time()
+        pn['versions'].append({'v': pn['v'], 'data': pn['data'], 'by': pn['by'], 'at': pn['updated_at'], 'what': 'Restored version %d' % old['v']})
+        pn['touch'][pn['v']] = {'*'}
+        return 200, {'v': pn['v'], 'data': pn['data'], 'title': pn['title']}
+    if method == 'PATCH':
+        base, ops = body.get('v'), body.get('ops') or []
+        if base != pn['v']:
+            mine = set()
+            for o in ops: mine |= {o.get('id')} | ({'pick'} if 'pick' in o or o.get('op') == 'del' else set()) | ({'title'} if o.get('op') == 'title' else set())
+            theirs = set().union(*[pn['touch'].get(v, set()) for v in range(base + 1, pn['v'] + 1)]) if isinstance(base, int) else {'*'}
+            clash = (mine & theirs) | (mine if '*' in theirs else set())
+            if clash: return 409, {'error': 'conflict', 'conflict': sorted(c for c in clash if c), 'v': pn['v'], 'data': pn['data']}
+        code, err = _panel_ops(pn, ops, 'gary')
+        return (code, err) if err else (200, {'v': pn['v'], 'data': pn['data'], 'title': pn['title']})
+    if method == 'DELETE':
+        if not PANELS['can_delete']: return 403, {'error': 'forbidden'}
+        pn['gone'] = True; return 200, {'ok': True}
+    return 405, {'error': 'method'}
+def panels_control(body):
+    if body.get('reset'): PANELS.update(by_id={}, n=0, can_delete=True, asked=[])
+    if 'delete_right' in body: PANELS['can_delete'] = bool(body['delete_right'])
+    ae = body.get('agent_edit')
+    if ae: _panel_ops(PANELS['by_id'][ae['id']], ae['ops'], 'agent', ae.get('what') or 'Changed a note')
+    return {'asked': PANELS['asked'], 'panels': [{k: v for k, v in p.items() if k not in ('versions', 'touch')} for p in PANELS['by_id'].values()]}
+
 FAKE = {
   '/api/v2/me': {'username': 'gary', 'display_name': 'Gary', 'role': 'admin', 'admins': ['Gary'], 'matrix_id': '@gary:test', 'look': 'default', 'prefs': {'models_shown': ['server-192-0-2-10-8080', 'queue', 'speed', 'who', 'pc', 'pause', 'ground', 'cost', 'totals', 'overtime'], 'widgets': ['weather', 'next', 'messages', 'coming', 'lights', 'lists'], 'tips_seen': ['home', 'home.phone', 'home.2', 'agents', 'agents.more', 'agents.2', 'chat', 'chat.phone', 'chat.more', 'chat.2', 'group', 'notifications', 'notifications.2', 'routines', 'calendar', 'calendar.phone', 'calendar.desktop', 'lists', 'brain', 'brainPage', 'vault', 'settings', 'settings.phone', 'settings.desktop'], 'lists_open': ['personal/Video games', 'shared/Shopping list', 'shared/To do']}, 'agent_colours': {'gary': '#6d74ff', 'household': '#5fd49a', 'bela': '#a35bd6'}, 'version': {'commit': 'abc1234', 'date': 1795392000}},
   '/api/v2/home': {'me': 'gary', 'agent': {'name': 'gary', 'display_name': "Gary's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
@@ -1603,6 +1696,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'reset=1' in self.path: SHOPIFY.update(saved=False, api_key='', profile='', state='none', posts=[])
             return self.send(200, json.dumps(SHOPIFY).encode(), 'application/json')
         if p == '/api/v2/shopify': return self.send(200, json.dumps({k: v for k, v in SHOPIFY.items() if k not in ('posts', 'next', 'test')}).encode(), 'application/json')
+        if p == '/__panels': return self.send(200, json.dumps(panels_control({})).encode(), 'application/json')
+        if p.startswith('/api/v2/panels'):
+            code, out = panels_api('GET', p, self.path.partition('?')[2], {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__shop_open': return self.send(200, json.dumps(SHOP_OPEN[-1] if SHOP_OPEN else {}).encode(), 'application/json')
         if p.startswith('/api/v2/shop/offers/'):      # 12 Dec (gateway/shop_api.py): the Buy card's record of an offer
             m = re.fullmatch(r'/api/v2/shop/offers/(of_([a-f2-3])\2{23})(/detail|/img/(\d))?', p)
@@ -1790,6 +1886,9 @@ class H(http.server.BaseHTTPRequestHandler):
             ROOM_LEVELS.update(asked=0, applied=[]); return self.send(200, b'{}', 'application/json')
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if p == '/__panels': return self.send(200, json.dumps(panels_control(body)).encode(), 'application/json')
+        if p.startswith('/api/v2/panels'):
+            code, out = panels_api('POST', p, '', body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/shopify/test':
             SHOPIFY['posts'].append({'test': True, **{k: ('<secret>' if k == 'client_secret' and v else v) for k, v in body.items()}})
             return self.send(200, json.dumps({'state': 'connected', 'message': SHOPIFY['test']}).encode(), 'application/json')
@@ -1927,6 +2026,8 @@ class H(http.server.BaseHTTPRequestHandler):
     def _pk_change(self, method):
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}
+        if p.startswith('/api/v2/panels'):
+            code, out = panels_api(method, p, '', body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if method == 'DELETE' and re.fullmatch(r'/api/v2/people/[a-z-]+/exports/[0-9a-f]{16}', p):
             code, out = exports_api('DELETE', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/shopify' and method == 'DELETE':

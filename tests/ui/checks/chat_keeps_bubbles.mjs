@@ -68,7 +68,8 @@ const newId = await page.evaluate(() => window.__mx.addMine('!dm:test', 'One mor
 await page.waitForTimeout(500);
 let ch = await changed(page), c1 = await count(page);
 ok(ch.fresh.includes(newId), 'a new message: its bubble is on the page');
-ok(subset(ch.fresh, [newId, prevLast]), `a new message: only it (and the one before it) is built (${ch.fresh.join(',')})`);
+// A new day's divider may come with a message sent just after midnight (12 Dec: the check ran at 00:20).
+ok(subset(ch.fresh, [newId, prevLast, 'mx-event day']), `a new message: only it (and the one before it) is built (${ch.fresh.join(',')})`);
 ok(subset(await gone(page), [prevLast]), 'a new message: no other bubble was taken away');
 ok(c1.full === c0.full && c1.patched > c0.patched, `a new message is a patch, not a full draw (full ${c0.full}->${c1.full}, patched ${c0.patched}->${c1.patched})`);
 
@@ -262,7 +263,7 @@ const pPrev = await lastMsgId(pp);
 const pNew = await pp.evaluate(() => window.__mx.addMine('!dm:test', 'From the phone'));
 await pp.waitForTimeout(500);
 ch = await changed(pp);
-ok(ch.fresh.includes(pNew) && subset(ch.fresh, [pNew, pPrev]) && subset(await gone(pp), [pPrev]), `phone, a new message: only it is built (${ch.fresh.join(',')})`);
+ok(ch.fresh.includes(pNew) && subset(ch.fresh, [pNew, pPrev, 'mx-event day']) && subset(await gone(pp), [pPrev]), `phone, a new message: only it is built (${ch.fresh.join(',')})`);
 await mark2(pp);
 await reactTo(pp, D, pseed[0]); await pp.waitForTimeout(500);
 ch = await changed(pp);

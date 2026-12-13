@@ -641,7 +641,7 @@ export function shopImage(src, alt, cls, size) {
 
 // What the card shows is kept for a minute, so a redraw of the chat shows it at once and asks nothing.
 const CARDS = new Map();
-function cardFor(id) {
+export function cardFor(id) {
   const c = CARDS.get(id);
   if (c && Date.now() - c.at < 60000) return c;
   const p = getJSON('/api/v2/shop/offers/' + id);
@@ -651,8 +651,8 @@ function cardFor(id) {
   p.catch(() => { if (CARDS.get(id) === entry) CARDS.delete(id); });
   return entry;
 }
-const imgUrl = (id, n, w) => `/api/v2/shop/offers/${id}/img/${n}?w=${w}`;
-function offerFill(box, id, o) {
+export const imgUrl = (id, n, w) => `/api/v2/shop/offers/${id}/img/${n}?w=${w}`;
+function offerFill(box, id, o, opts = {}) {
   if (o.expired) return box.replaceChildren(offerLine('md-offer-line', 'This offer has expired. Ask again.'));
   const kids = [h('div', { class: 'md-offer-name' }, o.name + (o.variant && !o.name.toLowerCase().includes(o.variant.trim().toLowerCase()) ? ` · ${o.variant}` : ''))];
   const price = o.stale && o.checked ? `${o.price} at ${o.checked}` : o.price;
@@ -663,7 +663,9 @@ function offerFill(box, id, o) {
   if (o.warning) kids.push(offerLine('md-offer-warn', o.warning));
   if (!o.available) kids.push(offerLine('md-offer-gone', 'Sold out now'));
   else if (o.held) kids.push(offerLine('md-offer-held', o.held));
-  const open = () => offerSheet(id, offersOf(box, id));        // a tap here is not a tap on the message (that opens its actions)
+  // A tap here is not a tap on the message (that opens its actions). opts.onOffers(ids, id) (the side panel, 13 Dec) may take
+  // a tap on one of two or more cards, and answers true when it has; otherwise the sheet opens as before.
+  const open = () => { const ids = offersOf(box, id); if (!(opts.onOffers && ids.length > 1 && opts.onOffers(ids, id))) offerSheet(id, ids); };
   const main = h('div', { class: `md-offer-main${o.thumb ? '' : ' nopic'}`, role: 'button', tabindex: '0', 'aria-haspopup': 'dialog',
     onclick: (e) => { e.stopPropagation(); open(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } } },
     o.thumb ? shopImage(imgUrl(id, o.image || 0, 160), '', 'md-offer-pic', 64) : null,
@@ -694,7 +696,7 @@ function warmCard(box, id) {
 // of its own inside the app, so a plain link to /shop/go reloaded Logos instead of reaching the shop. `body` says which
 // choice and where ({variant, to}). If the browser blocks the new tab, the button holds the address and a second tap opens it.
 // `say` shows an error; without it the button is replaced by the line.
-async function offerOpen(e, a, id, body = null, say = null) {
+export async function offerOpen(e, a, id, body = null, say = null) {
   e.preventDefault();
   const go = (url) => window.open(url, '_blank', 'noopener,noreferrer');
   if (a.dataset.shop) return go(a.dataset.shop);
@@ -1013,11 +1015,11 @@ function fillSheet(body, id, d) {
         offerLine('md-offer-note', "You check and pay on the shop's page.")].filter(Boolean)),
       h('div', { class: 'shop-actions' }, msg, buy, see)));
 }
-function offerCard(id) {
+function offerCard(id, opts = {}) {
   const box = h('div', { class: 'md-offer', 'data-offer': id }, offerLine('md-offer-line', 'Checking price…'));
   const c = cardFor(id);
-  if (c.o) { offerFill(box, id, c.o); return box; }          // shown before the first paint: a redraw does not flash
-  c.p.then((o) => offerFill(box, id, o)).catch((e) => {
+  if (c.o) { offerFill(box, id, c.o, opts); return box; }          // shown before the first paint: a redraw does not flash
+  c.p.then((o) => offerFill(box, id, o, opts)).catch((e) => {
     box.replaceChildren(offerLine('md-offer-line', e && e.status === 404 ? 'This offer has expired. Ask again.' : 'Could not check this offer.'));
   });
   return box;
@@ -1044,7 +1046,7 @@ function inline(text, opts = {}) {
       const href = mm[2];
       const table = !image && tableOf(href);
       const offerId = !image && (href.match(OFFER_LINK) || [])[1];
-      if (offerId) out.push(offerCard(offerId));
+      if (offerId) out.push(offerCard(offerId, opts));
       else if (table) out.push(tableCard(href, mm[1], table));
       else if (WEB.test(href)) out.push(webLink(href, image ? `${words} (picture)` : inline(words, opts)));
       else if (!image && SETTINGS_LINK.test(href)) out.push(h('a', { href, class: 'md-settings' }, words));

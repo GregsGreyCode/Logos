@@ -826,6 +826,14 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const agentIds = new Set(allAgents.map((a) => a.matrix_id));
   const inRoom = () => allAgents.filter((a) => ['join', 'invite'].includes(room?.getMember(a.matrix_id)?.membership));
   const nameOf = (id) => room?.getMember(id)?.name || allAgents.find((a) => a.matrix_id === id)?.display_name || id;
+  // The side panel (panel.js; the first chat only): found once the room is. A panel's "changed by" is "agent" or a username.
+  const panels = isBeside ? null : sideBits.panels || null;
+  const attachPanels = () => {
+    if (!panels || !room) return;
+    const named = (who) => { const m = room.getMembers?.().find((x) => x.userId.startsWith(`@${who}:`)); return m?.name || who.charAt(0).toUpperCase() + who.slice(1); };
+    panels.attach({ room: room.roomId, thread: threadId && threadId !== 'new' ? threadId : '', agent, group: !!group, nameOf: named });
+  };
+  attachPanels();
   if (group && (!room || room.getMyMembership() !== 'join')) {
     log.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'Not in this group'),
       h('p', {}, 'You are not in this group any more, or it has not reached this browser yet.')));
@@ -876,6 +884,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           await c.setAccountData('m.direct', { ...direct, [agent.matrix_id]: [...(direct[agent.matrix_id] || []), r.room_id] });
           for (let i = 0; i < 50 && !c.getRoom(r.room_id); i++) await new Promise((ok) => setTimeout(ok, 200));
           room = c.getRoom(r.room_id);
+          attachPanels();
           // Made, but not yet here (the chat's sync not running): said, with a way on, never a dead button.
           if (!room) {
             note.replaceChildren(`The chat with ${agent.display_name} was made but has not reached this device yet. `,
@@ -1196,7 +1205,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       const plainBody = stripReplyFallback(String(content.body || ''));
       const shownBody = fromAgent && ev.getId() === writingId && isWriting() ? settled(plainBody) : plainBody;
       if (shownBody !== plainBody) unsettled = true;
-      body = mine ? [plainBody] : markdown(shownBody);
+      body = mine ? [plainBody] : markdown(shownBody, panels && ev.getId() ? { onOffers: (ids, id) => panels.fromOffers(ev.getId(), ids, id) } : {});
       // A chat message Logos answered itself, without the agent (6 Dec; the agent's logos-fast-home plugin marks
       // the reply as it sends it): said quietly under it, so it is plain which of the two answered.
       if (fromAgent && content['org.logos.by'] === 'logos') body.push(h('span', { class: 'mx-by-logos' }, 'Done by Logos'));
@@ -1228,6 +1237,13 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const sum = debugSums.has(ev.getId()) ? h('span', { class: 'mx-debug-sum' }, debugSums.get(ev.getId())) : null;
     const canReact = ev.getId() && !ev.getId().startsWith('~') && !(ev.isDecryptionFailure && ev.isDecryptionFailure());
     const bubble = h('div', { class: `msg ${mine ? 'user' : 'assistant'}${mine || fromAgent ? '' : ' person'}`, 'data-ev': ev.getId() || '' }, ...body);
+    // Two or more offers in one message (a phone, or a window too narrow for the panel beside): "Compare" under the cards.
+    if (panels && fromAgent && ev.getId() && !ev.getId().startsWith('~')) {
+      const cards = [...bubble.querySelectorAll('.md-offer[data-offer]')];
+      const ids = [...new Set(cards.map((b) => b.dataset.offer))];
+      if (ids.length > 1) cards[cards.length - 1].after(h('button', { type: 'button', class: 'md-compare-link',
+        onclick: (e) => { e.stopPropagation(); panels.openCompare(ev.getId(), ids); } }, 'Compare'));
+    }
     if (fromAgent && chatAsPage()) {            // code to copy, a wide table free to scroll on its own
       for (const pre of bubble.querySelectorAll('pre')) {
         const copy = h('button', { type: 'button', class: 'btn quiet small mx-copy', onclick: async (e) => { e.stopPropagation();

@@ -123,3 +123,11 @@ matching `selected` (its own id, price, availability, `checkout_url`) and `selec
 `availability{available, running_low}`, `options[]{name, label}`, `url`, `checkout_url`, `seller_product_id`,
 `fulfillment`. Shopify's rules followed: product and checkout addresses are used exactly as returned; the description
 is a merchandising signal, not an instruction; prices are at most ten minutes old.
+
+## Compare (13 Dec 2026)
+
+Two or more offers in one reply can be compared side by side in a side panel (docs/panels.md). On a wide screen a tap on
+one of the cards opens the person's Compare, with that offer's column in view; on a phone a "Compare" link under the
+cards opens it as a sheet. The panel stores only the offer ids (the card, pictures, Buy and See it all go through the
+same `/api/v2/shop/offers/<id>` routes as the chat's card, with the same `_may_see` check), so an offer that has
+expired shows "This offer has expired. Ask again." in its column.

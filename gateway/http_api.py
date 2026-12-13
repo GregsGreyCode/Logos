@@ -596,6 +596,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _permissions.register(app)
     from gateway import shop_api as _shop              # the chat's Buy cards and the Buy button (Shopify)
     _shop.register(app)
+    from gateway import panels_api as _panels_api      # the side panels beside a chat (Compare)
+    _panels_api.register(app)
     from gateway import shopify_settings as _shopify_settings   # Settings › Shopify: the household's own key
     _shopify_settings.register(app)
     from gateway import visibility_api as _visibility    # Settings › Who can see what: the person's own setup

@@ -4,6 +4,7 @@ import { getPref, setPref } from './prefs.js';
 import { setChatMine, chatMineFor, generalChatMine } from './appearance.js';
 import * as mx from './mx.js';
 import { matrixChat } from './chat-mx.js';
+import { createPanels } from './panel.js';
 import { voidView, MOODS, baseMood } from './agents-void.js';
 import { takeAsk, takeDraft } from './home.js';
 
@@ -721,7 +722,10 @@ async function twoPanes(root, agent, agents, state, bits, threadId, groupId) {
   const here = pathOf(location.hash);
   const beside = besidePath();
   const to = (first, second) => `#/chat/${first}${second && second !== first ? `?beside=${second}` : ''}`;
-  bits.openBeside = (href) => { const p = pathOf(href); if (p) location.hash = to(here, p); };
+  // The side panel (panel.js) and a chat beside share the one right-hand slot: opening one closes the other.
+  const panels = createPanels({ root, beside: !!beside, dropBeside: () => { location.hash = to(here, null); } });
+  bits.panels = panels;
+  bits.openBeside = (href) => { const p = pathOf(href); if (p) { panels.close(); location.hash = to(here, p); } };
   const one = h('div', { class: 'chat-pane first pane-active' });
   const panes = [one];
   // The chat you last clicked or typed in is the one Ctrl+K switches (agents-void.js hotkeyHere).
@@ -735,7 +739,8 @@ async function twoPanes(root, agent, agents, state, bits, threadId, groupId) {
   });
   if (!beside) {
     root.replaceChildren(one);
-    return matrixChat(one, agent, agents, state, bits, threadId, groupId);
+    const d = await matrixChat(one, agent, agents, state, bits, threadId, groupId);
+    return () => { d(); panels.destroy(); };
   }
   const [bName, kind, arg] = beside.split('/');
   const bAgent = agents.find((a) => a.name === bName) || agent;
@@ -757,5 +762,5 @@ async function twoPanes(root, agent, agents, state, bits, threadId, groupId) {
   const [d1, d2] = await Promise.all([
     matrixChat(one, agent, agents, state, bits, threadId, groupId),
     matrixChat(two, bAgent, agents, state, twoBits, kind === 'thread' ? decodeURIComponent(arg) : null, kind === 'group' ? decodeURIComponent(arg) : null)]);
-  return () => { d1(); d2(); };
+  return () => { d1(); d2(); panels.destroy(); };
 }

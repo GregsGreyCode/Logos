@@ -12,7 +12,8 @@ const D = '!dm:test';
 const id = (c) => 'of_' + c.repeat(24);
 const md = (words, href) => `Here are two options.\n\n[${words}](${href})\n\nThe shop's checkout shows the final price.`;
 
-for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]]) {
+// The desktop is 1100 wide: too narrow for the side panel, so a card of several opens its popup (from 1200 it opens the Compare: panel_compare.mjs).
+for (const [label, opts] of [['desktop', { viewport: { width: 1100, height: 900 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]]) {
   const ctx = await browser.newContext(opts); const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(BASE + '#/chat/gary'); await page.waitForSelector('.mx-turn'); await page.waitForTimeout(600);

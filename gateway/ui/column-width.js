@@ -6,6 +6,10 @@ import { h } from './util.js';
 const COLS = [
   { key: 'nav', prop: '--nav-w', label: 'Menu width', std: 216, min: 168, max: 380, share: 0.3, from: () => 0 },
   { key: 'chats', prop: '--chats-w', label: 'Chats list width', std: 300, min: 220, max: 560, share: 0.4, from: () => now('nav') },
+  // The side panel on the right (13 Dec, panel.js): measured from the right edge of the window; its standard width depends
+  // on the kind of panel (setPanelDefault); never so wide that the chat beside it drops under 520 px.
+  { key: 'panel', prop: '--panel-w', label: 'Panel width', std: 480, min: 360, max: 900, share: 0.45, edge: 'right', always: true,
+    cap: () => window.innerWidth - ((document.querySelector('.nav') || { getBoundingClientRect: () => ({ width: 0 }) }).getBoundingClientRect().width) - 520 },
 ];
 const STORE = (key) => `logos.col.${key}`;
 const STEP = 16;
@@ -19,14 +23,15 @@ function keep(col, px) {
   try { if (px === null) localStorage.removeItem(STORE(col.key)); else localStorage.setItem(STORE(col.key), String(px)); } catch (e) { /* private window */ }
 }
 // No wider than its share of the window, so a width chosen on a big screen still leaves the page room on a smaller one.
-const top = (col) => Math.max(col.min, Math.min(col.max, Math.floor(window.innerWidth * col.share)));
+const top = (col) => Math.max(col.min, Math.min(col.max, Math.floor(window.innerWidth * col.share), col.cap ? col.cap() : Infinity));
 const fit = (col, px) => Math.round(Math.max(col.min, Math.min(top(col), px)));
 const now = (key) => widths[key];
 
 function show(col, px) {
   widths[col.key] = fit(col, px);
-  if (widths[col.key] === col.std) root.style.removeProperty(col.prop);
+  if (widths[col.key] === col.std && !col.always) root.style.removeProperty(col.prop);
   else root.style.setProperty(col.prop, `${widths[col.key]}px`);
+  window.dispatchEvent(new Event('logos:colwidth'));
   if (col.grip) {
     col.grip.setAttribute('aria-valuenow', String(widths[col.key]));
     col.grip.setAttribute('aria-valuemax', String(top(col)));
@@ -42,7 +47,7 @@ function grip(col) {
     dragging = true; el.setPointerCapture(e.pointerId);
     el.classList.add('dragging'); document.body.classList.add('col-resizing'); e.preventDefault();
   });
-  el.addEventListener('pointermove', (e) => { if (dragging) show(col, e.clientX - col.from()); });
+  el.addEventListener('pointermove', (e) => { if (dragging) show(col, col.edge === 'right' ? window.innerWidth - e.clientX : e.clientX - col.from()); });
   const done = () => {
     if (!dragging) return;
     dragging = false; el.classList.remove('dragging'); document.body.classList.remove('col-resizing');
@@ -52,13 +57,20 @@ function grip(col) {
   el.addEventListener('pointercancel', done);
   el.addEventListener('dblclick', () => { show(col, col.std); keep(col, null); });
   el.addEventListener('keydown', (e) => {
-    const by = e.key === 'ArrowLeft' ? -STEP : e.key === 'ArrowRight' ? STEP : 0;
+    const dir = col.edge === 'right' ? -1 : 1;      // a right-hand column grows when its edge moves left
+    const by = e.key === 'ArrowLeft' ? -STEP * dir : e.key === 'ArrowRight' ? STEP * dir : 0;
     if (!by && e.key !== 'Home') return;
     e.preventDefault();
     show(col, by ? widths[col.key] + by : col.std);
     keep(col, widths[col.key] === col.std ? null : widths[col.key]);
   });
   return el;
+}
+
+// The standard width for the kind of panel now open; a width chosen by dragging (kept) wins.
+export function setPanelDefault(px) {
+  const col = COLS.find((c) => c.key === 'panel');
+  col.std = px; show(col, kept(col) ?? px);
 }
 
 export function start() {

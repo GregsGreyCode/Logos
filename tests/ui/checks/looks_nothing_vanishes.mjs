@@ -27,12 +27,19 @@ const ALLOW = [
 ];
 const allowed = (route, key, look) => ALLOW.some((a) => a.route.test(route) && a.key.test(key) && (!a.looks || a.looks.includes(look)));
 
+// The side panel (13 Dec): a Compare opened by its link (a column on a desktop, a full-screen sheet on a phone); made by the
+// fake server for the chat's first offers below, before the routes are visited.
+const PANEL_ROUTE = 'chat/gary?panel=pn_000000000000000000000001';
 const MAIN = ['home', 'chat', 'chat/gary', 'calendar/month', 'calendar/list', 'lists', 'brain/gary', 'brain/gary/projects/House/',
   'brain/gary/projects/House/Kitchen%20refit/Quotes.md', 'noticeboard', 'noticeboard/log', 'agents',
-  'agents/gary', 'agents/gary/settings', 'agents/gary/activity', 'agents/household/vault', 'people', 'settings', 'skills', 'skills/home', 'skills/wanted'];
+  'agents/gary', 'agents/gary/settings', 'agents/gary/activity', 'agents/household/vault', 'people', 'settings', 'skills', 'skills/home', 'skills/wanted',
+  PANEL_ROUTE];
 const EXTRA_SETTINGS = ['settings/notifications/services', 'settings/quick/new', 'settings/permissions#open'];
 // Something to do on a screen before it is read: Permissions with an area opened.
-const PREP = { 'settings/permissions#open': async (page) => { await page.locator('.perm-fold').first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300); } };
+const PREP = { [PANEL_ROUTE]: async (page) => {    // visit() pressed Escape, which closed the phone's sheet: open it again
+    if (await page.locator('.panel .pc-col').count()) return;
+    await page.evaluate((r) => { location.hash = `#/${r}&again=1`; }, PANEL_ROUTE); await page.waitForSelector('.panel .pc-col', { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(900); },
+  'settings/permissions#open': async (page) => { await page.locator('.perm-fold').first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300); } };
 
 // Shown whole, without scrolling anything, in glass dark and every other look (5 Dec): the calendar's Event types button
 // sat at the end of the calendars' sideways row, past a phone's edge under the fade once four names were a little long,
@@ -151,6 +158,8 @@ async function runViewport(vpName, viewport) {
   const errs = []; page.on('pageerror', (e) => errs.push(`${at}: ${e.message}`));
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
   await page.addStyleTag({ content: STILL });
+  await page.evaluate(() => fetch('/api/v2/panels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    room: '!dm:test', thread: '', kind: 'compare', from_event: '$looks', offers: ['of_' + 'a'.repeat(24), 'of_' + '2'.repeat(24)] }) }));
   // Every Settings page from the Settings list (desktop: the side list; the phone's list is the same links).
   const fromList = await page.$$eval('a[href^="#/settings/"], a[href^="#/agents/"][href$="/settings"]', (as) => [...new Set(as.map((a) => a.getAttribute('href').slice(2)))]);
   const settings = fromList.filter((r) => r.startsWith('settings/'));
