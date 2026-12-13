@@ -68,7 +68,9 @@ Each agent is set up in `agents/<name>.yaml`:
 matrix: {enabled: true, e2ee: required, allowed_users: []}
 ```
 
-Put the people allowed to chat with it in the untracked `agents/<name>.local.yaml` as `@name:example.org`.
+Who may chat with it is filled in by Logos: a person's own agent allows its person, and the household agent
+its household's people (the first admin at setup, People › Add a person, Settings › Households). List someone
+in the untracked `agents/<name>.local.yaml` (as `@name:example.org`) only for an agent you set up by hand.
 
 On its first `up`, the agent gets its own account, `@<name>-agent`. Its login is kept in the agent's home volume.
 
@@ -86,7 +88,7 @@ Use People › Add a person ([people.md](people.md)): it makes their chat accoun
 
 1. Create their account with a temporary password. Use `MatrixHost.register` (or a Matrix app's sign-up with the registration token).
 2. They install Tailscale (for use away from home), sign in to Logos, connect the browser in Settings › Chats & devices, and change the password.
-3. Add them to the agent's `allowed_users` and run `scripts/logos-agent up <name>`.
+3. For an agent set up by hand, add them to its `allowed_users` and run `scripts/logos-agent up <name>`.
 4. They start a chat with `@<name>-agent:example.org`. The agent joins by itself.
 
 ## The household room
