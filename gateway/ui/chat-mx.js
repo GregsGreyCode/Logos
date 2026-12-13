@@ -2235,7 +2235,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // Last in the panel, folded, and only there when there are any (10 Dec: "can archive chats be either collapsed by
   // default or more usefully placed"): the heading stood open under the conversations, mostly over "None".
   const archive = h('div', { class: 'convs' });
-  const archiveSum = h('summary', { class: 'label' }, 'Old web chats');
+  // 13 Dec: a row like the others, in words that say what they are (the chats from before the switch-over, read only).
+  const archiveN = h('span', { class: 'conv-archive-n' });
+  const archiveSum = h('summary', {}, h('span', {}, 'Earlier chats, read only'), archiveN);
   const archiveFold = h('details', { class: 'conv-archive', hidden: true }, archiveSum, archive);
   if (group) {
     // The group's panel (≡): who is in it, invite someone (a person of the household or an agent), leave the group.
@@ -2332,7 +2334,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const old = conversations.filter((x) => x.where === 'web' && (x.last_active || 0) >= since);
     archive.replaceChildren(...old.map((x) => h('a', { href: `#/chat/${agent.name}/${x.chat_id}`, class: 'conv-link' },
       h('span', { class: 'conv-title' }, x.title), h('span', { class: 'when' }, when(x.last_active)))));
-    archiveSum.textContent = `Old web chats (${old.length})`;
+    archiveN.textContent = String(old.length);
     archiveFold.hidden = !old.length;
   }).catch(() => {});
 

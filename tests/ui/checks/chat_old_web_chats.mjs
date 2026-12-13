@@ -17,7 +17,7 @@ for (const [tag, old] of [['some', [{ chat_id: 'w1', title: 'Boiler quote', wher
   const fold = page.locator('#chat-side .conv-archive');
   if (tag === 'none') ok(!(await fold.isVisible()) && !/web chats|Archive/.test(await page.locator('#chat-side').innerText()), 'none: nothing about old web chats in the panel');
   else {
-    ok(await fold.isVisible() && !(await fold.evaluate((d) => d.open)) && (await fold.locator('summary').textContent()).trim() === 'Old web chats (2)', `some: folded, with how many of the last 30 days (${await fold.locator('summary').innerText()})`);
+    ok(await fold.isVisible() && !(await fold.evaluate((d) => d.open)) && (await fold.locator('summary').textContent()).replace(/\s+/g, ' ').trim() === 'Earlier chats, read only2', `some: folded, with how many of the last 30 days (${await fold.locator('summary').innerText()})`);
     ok(await fold.evaluate((d) => d === d.parentElement.lastElementChild), 'some: last in the panel');
     ok(!(await fold.locator('.conv-link').first().isVisible()), 'some: the chats themselves are not shown until it is opened');
     await fold.locator('summary').tap(); await page.waitForTimeout(300);

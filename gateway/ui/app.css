@@ -707,6 +707,11 @@ details.card summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .conv-archive > summary::-webkit-details-marker { display: none; }
 .conv-archive > summary::after { content: '▸'; margin-left: auto; color: var(--muted); }
 .conv-archive[open] > summary::after { content: '▾'; }
+.conv-archive > summary { color: var(--muted); font-size: var(--t-sm); }
+.conv-archive-n { margin-left: auto; color: var(--muted); }
+.conv-archive-n + * { margin-left: 0; }
+.conv-archive > summary:has(.conv-archive-n)::after { margin-left: 8px; }
+.rail-nest .conv-archive > summary { padding-left: 10px; padding-right: 4px; }
 
 /* Brain: one background behind the page; the ask box is a ruled section, not a box in a box */
 .tree, .side { background: transparent; }
