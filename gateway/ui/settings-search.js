@@ -104,6 +104,9 @@ export function reveal(root) {
     // A line under another (a Home widget under its kind of notification): the one under that.
     const head = (r) => { let x = r.previousElementSibling; while (x && x.classList.contains('st-sub')) x = x.previousElementSibling; return x; };
     const row = (under && rows.find((r) => r.classList.contains('st-sub') && head(r) && textOf(head(r)) === under)) || rows[0];
+    // A row behind a "More …" fold: open the fold first (13 Dec).
+    const fold = row && row.closest('.st-fold-body');
+    if (fold && fold.hidden && fold.previousElementSibling) fold.previousElementSibling.click();
     if (!row || !row.getClientRects().length) { if (Date.now() < end) setTimeout(look, 150); return; }
     row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     row.classList.remove('st-found');

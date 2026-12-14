@@ -115,7 +115,7 @@ function audit() {
   const kind = (c) => {
     if (c.closest('.st-form, .empty-state, ' + PICTURES + ', ' + ASIDE)) return 'form';
     if (c.matches('.st-info, .st-more-btn, .st-open, .st-open *, .st-back, .st-search input, .st-tabs > .st-tab') || c.closest('.agent-bar')) return 'row';      // the row's own, a search, the way back
-    if (c.matches('.pager > .pager-btn')) return 'row';              // the two arrows under a list that grows (pager.js, 11 Dec): the list's own, not a setting
+    if (c.matches('.pager > .pager-btn, button.st-fold')) return 'row';              // the two arrows under a list that grows (pager.js, 11 Dec): the list's own, not a setting
     const ctl = c.closest('.st-control');
     if (!ctl) return null;
     if (c.closest('label.switch')) return 'switch';
@@ -277,7 +277,8 @@ for (const [W, H] of [[1920, 1080], [2560, 1440]]) {
     ok(a.gaps.length <= 1, `${name}: the same space between its blocks (${JSON.stringify(a.gaps)})`);
     ok(a.wide <= 0, `${name}: no sideways scrolling (${a.wide})`);
     // Who can see what (4 Dec): no side panel; its table takes the width and opens each answer in place.
-    if (href !== '#/settings/privacy') ok(a.panel && a.panel.width >= 200 && a.panel.left >= a.right, `${name}: the side panel beside the blocks (${JSON.stringify(a.panel)}, blocks end at ${a.right})`);
+    // 13 Dec: the panel shows only after an ⓘ press, so there is no idle panel and no empty third column.
+    if (href !== '#/settings/privacy') ok(!a.panel, `${name}: no idle side panel (${JSON.stringify(a.panel)})`);
     ok(errs.length === 0, `${name}: no errors${errs.length ? `: ${errs[0]}` : ''}`);
     await ctx.close();
   }

@@ -116,6 +116,8 @@ export function intro({ short = '', keep = [], more = null, title = '' }) {
   const btn = h('button', { type: 'button', class: 'st-more-btn', 'aria-expanded': 'false', 'aria-controls': moreEl.id }, 'More ›');
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
+    const panel = row.closest('.st-scope') && row.closest('.st-scope').stPanel;
+    if (panel && panel.on()) { panel.show(row, true); return; }        // a desktop: the side panel
     const open = moreEl.hidden;
     moreEl.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
@@ -228,45 +230,56 @@ export function sidePanel(scope, layout) {
     return r && scope.contains(r) ? r : null;
   };
   const strip = (n) => { const c = n.cloneNode(true); if (c.removeAttribute) c.removeAttribute('id'); for (const x of c.querySelectorAll ? c.querySelectorAll('[id]') : []) x.removeAttribute('id'); return c; };
-  const idle = () => panel.replaceChildren(h('p', { class: 'when st-panel-idle' }, 'Point at a setting, or move to it with Tab, to read more about it here.'));
+  // Shown only after an ⓘ press (13 Dec): never an idle panel, and no third column while it is empty.
+  function hide() {
+    current = null;
+    for (const r of scope.querySelectorAll('.st-row.st-current')) r.classList.remove('st-current');
+    for (const b of scope.querySelectorAll('.st-info[aria-expanded="true"], .st-more-btn[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
+    panel.replaceChildren(); layout.classList.remove('st-panel-open');
+  }
   function show(row, force = false) {
-    if (!mq.matches || !row || (row === current && !force && panel.childNodes.length)) return;
+    if (!mq.matches || !row) return;
+    if (row === current && force && layout.classList.contains('st-panel-open')) { hide(); return; }     // ⓘ again closes it
     const more = row.querySelector(':scope > .st-more');
     if (!more) return;
+    hide();
     current = row;
-    for (const r of scope.querySelectorAll('.st-row.st-current')) r.classList.remove('st-current');
-    for (const b of scope.querySelectorAll('.st-info[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
     row.classList.add('st-current');
-    const info = row.querySelector(':scope > .st-main .st-info');
+    const info = row.querySelector(':scope > .st-main .st-info, :scope > .st-main .st-more-btn');
     if (info) info.setAttribute('aria-expanded', 'true');
     const title = more.dataset.title || row.dataset.stTitle || '';
     panel.replaceChildren(...(title ? [h('h2', { class: 'st-panel-title' }, title)] : []), ...[...more.childNodes].map(strip));
-  }
-  function start() {
-    if (current && current.isConnected) return;
-    current = null;
-    const first = scope.querySelector('.st-intro') || [...scope.querySelectorAll('.st-row')].find((r) => r.querySelector(':scope > .st-more'));
-    if (first && first.querySelector(':scope > .st-more')) show(first, true); else idle();
+    layout.classList.add('st-panel-open');
   }
   const flip = () => {
     if (!layout.isConnected && panel.isConnected === false && started) { mq.removeEventListener('change', flip); return; }      // the page has gone
-    layout.classList.toggle('st-panel-on', mq.matches); if (mq.matches) start();
+    layout.classList.toggle('st-panel-on', mq.matches); if (!mq.matches) hide();
   };
   let started = false;
   queueMicrotask(() => { started = true; });
-  let chosen = false;                  // pointed at or focused: from then on the panel follows the person
-  scope.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch' && rowOf(e.target)) { chosen = true; show(rowOf(e.target)); } });
-  scope.addEventListener('focusin', (e) => { if (rowOf(e.target)) { chosen = true; show(rowOf(e.target)); } });
-  // A page that draws its intro late (it waits for an answer) shows that intro first, until the person moves.
-  new MutationObserver(() => {
-    const first = scope.querySelector('.st-intro');
-    if (!current || !current.isConnected || (!chosen && first && current !== first && first.querySelector(':scope > .st-more'))) { current = null; start(); }
-  }).observe(scope, { childList: true, subtree: true });
+  // The panel closes when its row goes from the page (a redraw).
+  new MutationObserver(() => { if (current && !current.isConnected) hide(); }).observe(scope, { childList: true, subtree: true });
   mq.addEventListener('change', flip);
   scope.classList.add('st-scope');
-  scope.stPanel = { on: () => mq.matches, show };
+  scope.stPanel = { on: () => mq.matches, show, hide };
   flip();
   return panel;
+}
+
+// A fold (13 Dec, density): one quiet button that opens what is behind it; the rarer things start closed. `key`: this
+// device remembers how it was left.
+export function foldMore(label, kids, { key = '' } = {}) {
+  const body = h('div', { class: 'st-fold-body', hidden: true }, ...[kids].flat().filter(Boolean));
+  const btn = h('button', { type: 'button', class: 'btn quiet st-fold', 'aria-expanded': 'false' }, `${label} ›`);
+  const set = (open, keep) => {
+    body.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = `${label} ${open ? '‹' : '›'}`;
+    if (key && keep) { try { localStorage.setItem(key, open ? '1' : ''); } catch (e) { /* this visit only */ } }
+  };
+  btn.addEventListener('click', () => set(body.hidden, true));
+  if (key) { try { if (localStorage.getItem(key) === '1') set(true, false); } catch (e) { /* closed */ } }
+  return { btn, body, open: () => { if (body.hidden) set(true, false); } };
 }
 
 // On or off: a switch. Returns the <label class="switch">; its checkbox is .input.

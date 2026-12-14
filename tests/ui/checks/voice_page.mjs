@@ -138,9 +138,9 @@ for (const size of ['phone', 'desktop']) {
 {
   const { ctx, page, errs } = await open('desktop', 'learning');
   ok(await page.locator('.st-tabs').isVisible(), 'desktop: the tabs');
-  ok(/How it works/.test(await page.locator('.st-panel').textContent()), 'desktop: the side panel shows How it works first');
-  await page.locator('.vp-quality .st-main').hover(); await page.waitForTimeout(150);
-  ok(/0\.81 to 0\.93/.test(await page.locator('.st-panel').textContent()), 'desktop: pointing at a row shows its words instead');
+  ok(!(await page.locator('.st-panel').isVisible()), 'desktop: no side panel until an ⓘ is pressed');
+  await page.locator('.vp-quality .st-info').click(); await page.waitForTimeout(150);
+  ok(/0\.81 to 0\.93/.test(await page.locator('.st-panel').textContent()), 'desktop: pressing a row\'s ⓘ shows its words in the panel');
   await page.getByRole('button', { name: 'How it works ›' }).click(); await page.waitForTimeout(300);
   ok(/switches on with 50 recordings/.test(await page.locator('.st-panel').textContent()) && await page.locator('.pick-panel').count() === 0, 'desktop: How it works › shows it in the side panel again');
   await tab(page, 'Learning').click(); await page.waitForTimeout(300);

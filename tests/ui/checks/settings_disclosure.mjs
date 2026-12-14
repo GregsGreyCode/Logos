@@ -44,6 +44,8 @@ async function open(mob, p) {
   await page.waitForFunction(() => document.querySelectorAll('.st-row').length > 0, null, { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(p === 'notifications' ? 3500 : 1500);
   if (p === 'notifications') await page.waitForFunction(() => document.querySelectorAll('.notify-kind').length > 8, null, { timeout: 15000 }).catch(() => {});
+  await page.evaluate(() => document.querySelectorAll('button.st-fold[aria-expanded="false"]').forEach((b) => b.click()));     // the kinds behind "More kinds" (13 Dec)
+  await page.waitForTimeout(150);
   return { ctx, page, errs };
 }
 
@@ -80,27 +82,24 @@ for (const p of PAGES) {
   ok(rows.every((r) => r.shorts <= 1), `desktop ${p}: every row has at most one short line`);
   ok(rows.every((r) => !r.moreShown), `desktop ${p}: no long explanation open in the page itself`);
   const withMore = rows.filter((r) => r.moreId);
-  ok(await page.locator('.st-panel').isVisible(), `desktop ${p}: a side panel beside the page`);
-  let hovered = 0, focused = 0, described = 0;
+  // 13 Dec (density): the panel is not there until an ⓘ is pressed, and is not drawn idle.
+  ok(!(await page.locator('.st-panel').isVisible()) && !(await page.locator('.st-panel-idle').count()), `desktop ${p}: no side panel, and no idle hint, until an ⓘ is pressed`);
+  let shown = 0, described = 0;
   for (const r of withMore) {
-    const head = page.locator(`.st-row[data-ix="${r.ix}"] > .st-main`);
-    await head.hover(); await page.waitForTimeout(60);
+    const info = page.locator(`.st-row[data-ix="${r.ix}"] > .st-main :is(.st-info, .st-more-btn)`).first();
+    await info.click(); await page.waitForTimeout(60);
     const panel = (await page.locator('.st-panel').textContent()).replace(/\s+/g, ' ');
-    if (panel.includes(r.moreText.replace(/\s+/g, ' ').slice(0, 40))) hovered += 1;
+    if (await page.locator('.st-panel').isVisible() && panel.includes(r.moreText.replace(/\s+/g, ' ').slice(0, 40))) shown += 1;
     if (r.controls.length && r.controls.every((d) => d.split(' ').includes(r.moreId))) described += 1;
     else if (!r.controls.length) described += 1;
   }
-  ok(hovered === withMore.length, `desktop ${p}: pointing at a row shows its explanation in the side panel (${hovered} of ${withMore.length})`);
+  ok(shown === withMore.length, `desktop ${p}: pressing a row's ⓘ shows its explanation in the side panel (${shown} of ${withMore.length})`);
   ok(described === withMore.length, `desktop ${p}: each row's controls are described by its explanation (aria-describedby; ${described} of ${withMore.length})`);
-  // The keyboard: focusing a row's control (or its ⓘ) shows that row's words, wherever the pointer is.
-  await page.mouse.move(2, 2);
-  for (const r of withMore) {
-    const target = page.locator(`.st-row[data-ix="${r.ix}"] > .st-main :is(.st-info, .st-more-btn)`).first();
-    await target.focus(); await page.waitForTimeout(40);
-    const panel = (await page.locator('.st-panel').textContent()).replace(/\s+/g, ' ');
-    if (panel.includes(r.moreText.replace(/\s+/g, ' ').slice(0, 40))) focused += 1;
+  if (withMore.length) {
+    const last = page.locator(`.st-row[data-ix="${withMore[withMore.length - 1].ix}"] > .st-main :is(.st-info, .st-more-btn)`).first();
+    await last.click(); await page.waitForTimeout(60);
+    ok(!(await page.locator('.st-panel').isVisible()), `desktop ${p}: pressing the same ⓘ again closes it`);
   }
-  ok(focused === withMore.length, `desktop ${p}: focusing a row shows its explanation too (${focused} of ${withMore.length})`);
   const text = await keptText(page);
   for (const re of KEEP[p] || []) ok(re.test(text), `desktop ${p}: always in view: ${re.source}`);
   if (p === 'voice') ok(await page.getByRole('button', { name: 'Delete my voice print' }).isVisible(), 'desktop voice: Delete my voice print in view');

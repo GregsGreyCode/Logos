@@ -89,3 +89,33 @@ the how-to and the action button. It stays in view; its explanation does not. Fi
 label, figure and short note (`fact`), 5 columns wide, 3 below 1100 px, 2 on a phone. A verdict that explains itself (a test result,
 "no real difference") is a tag with the sentence behind its ⓘ; a verdict that warns (cannot be judged yet, ruled out) keeps its short
 line in view.
+
+## Density (13 Dec)
+
+Rules for how much a screen shows at once, from the density review. They apply to new and changed code; older screens move over
+as they are touched.
+
+**Tokens** (`app.css`, `:root`)
+
+- Spacing: `--s-1` 4, `--s-2` 8, `--s-3` 12, `--s-4` 16, `--s-5` 24, `--s-6` 32 px. Between sections `--s-5`; row padding `--s-3`
+  (`--s-2` on a phone). No other padding or gap values in new CSS.
+- Type: `--t-xs` 12, `--t-sm` 13, `--t-md` 14, `--t-lg` 16, `--t-xl` 24 and `--t-display` 28 (big figures). Literal px font sizes are not used in new CSS.
+- One row type: `--row-title` (16 px) over `--row-sub` (13 px). At most two sizes in a row.
+
+**Rules**
+
+- **One secondary line per row.** Drop it when it repeats the title, the colour dot or the section. A line that must stay (a warning,
+  privacy) replaces the short line, it does not add to it.
+- **Chips are choices you tap** (a filter, a quick reply). Steps, "can change", "Household", "Done" are not chips. Status is a plain
+  coloured word, and only when it needs action ("Failed last time"). Mark the exception, not the norm: a lock on what cannot change,
+  nothing on what can. At most one badge per row.
+- **Section headings are sentence case**, in ink, `--t-md` 600, with no counts ("When I say", not "WHEN I SAY (9)"). No heading over a
+  group of one row. (The hud, amber, blueprint and paper looks keep their own caps by design.)
+- **One level of card.** Inside a card use dividers. A list of days or rows is one surface with headings, not a card each.
+- **One chart open.** A page opens with one chart; the rest, and the comparison tiles, sit behind "More charts and figures" (a
+  `foldMore`, remembered on the device). Failures are drawn in red on the same bars.
+- **No idle explanations.** The Settings side panel shows only after an ⓘ is pressed, never an idle hint. Legends sit behind ⓘ in
+  plain words. An ⓘ goes where the title is unclear, not on every row.
+- **Rarer things start folded.** "Always on" kinds are one line with ⓘ; "More kinds" holds the rest. Filters sit behind one Filters
+  button on every width.
+- **Who sees what.** Token counts, disk and window sizes are for whoever manages Logos only.

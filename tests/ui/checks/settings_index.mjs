@@ -135,6 +135,8 @@ for (const [size, mob] of [['desktop', false], ['phone', true]]) {
     const { ctx, page, errs } = await open(mob);
     await page.goto(`${BASE}/${href}`);
     await settle(page);
+    await page.evaluate(() => document.querySelectorAll('button.st-fold[aria-expanded="false"]').forEach((b) => b.click()));      // rows behind a "More …" fold are in the index too
+    await page.waitForTimeout(150);
     const got = await page.evaluate(read);
     const p = href.startsWith('#/agents/') ? 'agent' : href.split('/')[2];
     if (!got) { ok(false, `${size} ${href}: drawn`); await ctx.close(); continue; }

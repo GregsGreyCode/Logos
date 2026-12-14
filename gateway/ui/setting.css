@@ -50,10 +50,10 @@
 .st-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: 6px; }
 /* the side panel (a desktop that can point, 1100 px and wider) */
 .st-panel { display: none; }
-.st-panel-on .st-more { display: none; }
+.st-panel-on .st-more:not(.st-tip) { display: none; }
 @media (min-width: 1100px) and (hover: hover) {
-  .settings-layout.st-panel-on { grid-template-columns: 290px minmax(0, 1fr) 240px; gap: 24px; }
-  .st-panel-on .st-panel { display: block; position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; padding: 16px 18px;
+  .settings-layout.st-panel-on.st-panel-open { grid-template-columns: 290px minmax(0, 1fr) 240px; gap: 24px; }
+  .st-panel-open .st-panel { display: block; position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; padding: 16px 18px;
     border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--muted); line-height: 1.5; font-size: 14px; }
   .st-panel-title { margin: 0 0 8px; font-size: 15px; font-weight: 600; color: var(--ink); }
   .st-panel p { margin: 0 0 8px; }
@@ -138,7 +138,7 @@ span.st-answer.st-answer { display: inline-flex; }
 .settings-body > .st-group, .settings-body > section > .st-group, .settings-cards > .st-group { margin: 0; }
 .st-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .st-group + .st-group { margin-top: 0; }
-.st-h { margin: 0 0 2px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.st-h { margin: 0 0 2px; font-size: var(--t-md); font-weight: 600; line-height: 20px; color: var(--text-1); }
 .st-list > .st-row { padding: var(--st-row-pad) 0; min-height: var(--st-row-min); justify-content: center; box-sizing: border-box; }
 .st-list > .st-row.st-sub { min-height: 0; }
 .st-list > .st-row > .st-main { min-height: 36px; }
@@ -214,7 +214,7 @@ span.st-answer.st-answer { display: inline-flex; }
 [data-look="hud"] .upd .upd-status { background: none; border: 0; }
 .upd .upd-top.ok, .upd .upd-top.bad { color: var(--ink); }      /* the dot says how it went, not the words */
 /* agent settings page */
-.agent-settings .settings-cards { gap: 28px; }
+.agent-settings .settings-cards { gap: var(--s-5); }
 .agent-settings .st-intro { margin-top: 4px; }
 .soul-editor { padding-top: 4px; }
 .soul-editor[hidden] { display: none; }
@@ -237,7 +237,7 @@ span.st-answer.st-answer { display: inline-flex; }
 .st-pick-open .st-pick-value { flex: 1 1 auto; min-width: 0; text-align: left; }
 .st-group > [role="status"]:empty, .st-group > .appearance-note:empty { display: none; }
 /* the same space between groups on every page */
-.settings-body, .settings-cards { gap: 28px; }
+.settings-body, .settings-cards { gap: var(--s-5); }
 /* A desktop-only first row hidden on a phone: the next row is the first one seen, so no line over it. */
 @media (max-width: 599px) { .st-list > .st-row.wide-only:first-child + .st-row { border-top: 0; } }
 /* A Settings search result opened here: the row lights up for a moment. */
@@ -475,17 +475,20 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 @media (max-width: 899px) { .activity-top { grid-template-columns: minmax(0, 1fr); } }
 .act-figs, .act-now { border: 1px solid var(--line); border-radius: var(--r-card, 14px); background: var(--surface); padding: 12px 14px; min-width: 0; }
 .act-figs-head, .act-now-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.act-figs-h { margin: 0; font-size: var(--t-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.act-figs-h { margin: 0; font-size: var(--t-md); font-weight: 600; color: var(--text-1); }
 .act-figs-row { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 8px; }
 .act-fig { display: flex; flex-direction: column; min-width: 0; }
 .act-fig-n { font-size: 22px; line-height: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .act-fig-l { font-size: var(--t-xs); color: var(--muted); }
 .act-fig.bad .act-fig-n { color: var(--bad); }
-.act-now-words { margin: 0 0 0 auto; font-size: var(--t-sm); color: var(--muted); }
-.act-now.busy .act-now-words { color: var(--ink); }
-.act-now .mdp { margin-top: 10px; }
-.activity-top .st-tip { margin: 6px 0 0; }
-@media (max-width: 599px) { .act-now:not(.busy) .mdp { display: none; } }
+.act-now-line { display: flex; align-items: center; gap: var(--s-2); }
+.act-now { display: flex; align-items: center; gap: var(--s-2); margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--t-md); }
+.act-now-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.act-now.busy { color: var(--ink); }
+.act-now.busy .act-now-dot { background: var(--warn-ink); }
+.act-now-words { margin: 0; }
+.act-figs.activity-today .act-figs-row { margin: 0; gap: var(--s-2) var(--s-5); }
+.act-figs.activity-today .act-fig-n { font-size: var(--t-display); line-height: 32px; }
 
 /* A dropdown's open list in the look's own shape and colours (11 Dec), where the browser can draw it (Chrome and Edge
    135 on; elsewhere it stays the system's list). */
@@ -535,3 +538,9 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 }
 /* A choice's words are not cut: the dropdown is as wide as its longest, up to its row */
 .agent-model .st-select { width: auto; min-width: 13em; max-width: 100%; }
+/* "More …" folds (density, 13 Dec): one quiet button, what is behind it starts closed */
+.st-fold { align-self: flex-start; margin: var(--s-3) 0; min-height: var(--ctl); }
+.st-fold-body { display: flex; flex-direction: column; gap: var(--s-5); }
+.notify-always-row { margin: var(--s-3) 0; }
+/* A phone: tighter rows (density, 13 Dec); every control keeps its 44 px target */
+@media (max-width: 599px) { .settings-body, .agent-settings .settings-cards { --st-row-pad: var(--s-2); --st-row-min: 52px; } }
