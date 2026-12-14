@@ -94,7 +94,8 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag",
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
-                 "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel")
+                 "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel",
+                 "logos-buy-cards")
 # After reading the web, an action with outside effect waits for the person's yes (10 Dec; docs/web-reader.md "After
 # reading the web"). One of LOGOS_PLUGINS, so its files are always in the agent's home; it is enabled only for an agent
 # with the web tools whose definition or Settings page does not say ``web_confirm: false`` (:func:`web_confirm`).
@@ -102,6 +103,9 @@ WEB_CONFIRM_PLUGIN = "logos-web-confirm"
 # 13 Dec: side panels (gateway/agent_panels.py, docs/panels.md): also always in the agent's home, enabled only for an agent in a
 # sandbox with the web tools (where the offers it compares come from).
 PANEL_PLUGIN = "logos-panel"
+# The options a product search found reach the chat as cards even when the model left their links out (14 Dec;
+# infra/agent-plugins/logos-buy-cards). Only for an agent with the web tools (find_product is one of them).
+BUY_CARDS_PLUGIN = "logos-buy-cards"
 PARKED_HELPER = "logos_parked.py"   # infra/agent-plugins/logos_parked.py: an agent tells Logos what it parked
 NOTE_HELPER = "logos_note.py"       # infra/agent-plugins/logos_note.py, imported by the plugins above
 MANAGED_JOBS = ("brain-commit", "brain-index", "vault-digest", "consolidate", "noticeboard-check", "noticeboard-urgent",
@@ -1115,7 +1119,8 @@ class AgentRuntime:
             p for p in LOGOS_PLUGINS if p not in (shape.get("plugins") or ())
             # only with the web tools, and not when switched off (web_confirm)
             and (p != WEB_CONFIRM_PLUGIN or (web_confirm(agent) and bool(web_token)))
-            and (p != PANEL_PLUGIN or panels(agent)))
+            and (p != PANEL_PLUGIN or panels(agent))
+            and (p != BUY_CARDS_PLUGIN or bool(_sibling("web_host").uses_web(agent))))
         reset = agent.get("session_reset")
         if reset and str(reset.get("mode", "none")) != "none":
             # hermes no longer resets conversations on a timer; the catalog plugin RESET_PLUGIN (baked into the

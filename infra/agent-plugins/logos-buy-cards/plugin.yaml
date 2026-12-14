@@ -1,0 +1,13 @@
+name: logos-buy-cards
+label: The options a product search found always reach the chat as cards
+kind: standalone
+version: 1.0.0
+description: >
+  find_product (the web reader) returns up to three options, each with a Buy link the chat turns into a card. On
+  14 Dec a model wrote about the options in words and left every link out, so no cards were shown. When a turn's
+  answer has none of the links its searches returned, they are added under it, one per line, as the reader gave them.
+  An answer that kept some of them is left as it is (the model chose).
+author: Logos
+provides_hooks:
+  - post_tool_call
+  - transform_llm_output

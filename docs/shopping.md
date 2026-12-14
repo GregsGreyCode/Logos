@@ -62,6 +62,14 @@ each person's own agent, never the household agent. Settings › Permissions ›
 - `read_page` refuses shop cart, buy and checkout paths.
 - **The log** says how many options were found, never the query, an address or a token.
 
+### When the model leaves the links out (14 Dec 2026)
+
+The tool asks the model to put each option's `markdown` line in its answer as given; only those `#/buy/of_…` links
+become cards. A model once searched nine times and kept none of them, describing the options in words, so no card was
+shown. The agent plugin `logos-buy-cards` (infra/agent-plugins, enabled for agents with the web tools) remembers the
+lines a turn's searches returned and, when the turn's answer has none of them, adds them under it, one per line. An
+answer that kept some is left alone.
+
 ## Two routes to Shopify
 
 - **Anonymous Shop MCP** (`https://mcp.shop.com/`): no key. Limited per IP. Shopify says not to use unauthenticated

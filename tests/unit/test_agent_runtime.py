@@ -257,7 +257,7 @@ def repo(tmp_path):
     at_plugin.mkdir(parents=True)
     (at_plugin / "__init__.py").write_text("def register(ctx):\n    pass\n")
     (at_plugin / "plugin.yaml").write_text("name: logos-alert-text\n")
-    for extra in ("logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel"):
+    for extra in ("logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel", "logos-buy-cards"):
         d = tmp_path / "infra" / "agent-plugins" / extra
         d.mkdir(parents=True)
         (d / "__init__.py").write_text("def register(ctx):\n    pass\n")
@@ -1336,7 +1336,7 @@ network_policies:
             "plugins/logos-speaker-say/__init__.py", "plugins/logos-speaker-say/plugin.yaml",
             "plugins/logos-rename/__init__.py", "plugins/logos-rename/plugin.yaml",
             "plugins/logos-household-words/__init__.py", "plugins/logos-household-words/plugin.yaml", "plugins/logos-prefs/__init__.py", "plugins/logos-prefs/plugin.yaml", "plugins/logos-homelab/__init__.py", "plugins/logos-homelab/plugin.yaml", "plugins/logos-skills-library/__init__.py", "plugins/logos-skills-library/plugin.yaml", "plugins/logos-fast-home/__init__.py", "plugins/logos-fast-home/plugin.yaml", "plugins/logos-steer-guard/__init__.py", "plugins/logos-steer-guard/plugin.yaml", "plugins/logos-reply-mention/__init__.py", "plugins/logos-reply-mention/plugin.yaml", "plugins/logos-job-where/__init__.py", "plugins/logos-job-where/plugin.yaml", "plugins/logos-thread-memory/__init__.py", "plugins/logos-thread-memory/plugin.yaml",
-            "plugins/logos-web-confirm/__init__.py", "plugins/logos-web-confirm/plugin.yaml", "plugins/logos-panel/__init__.py", "plugins/logos-panel/plugin.yaml", "SOUL.md"]
+            "plugins/logos-web-confirm/__init__.py", "plugins/logos-web-confirm/plugin.yaml", "plugins/logos-panel/__init__.py", "plugins/logos-panel/plugin.yaml", "plugins/logos-buy-cards/__init__.py", "plugins/logos-buy-cards/plugin.yaml", "SOUL.md"]
         out = capsys.readouterr().out
         assert "alpha: Ready" in out
         assert "jobs: brain-commit, consolidate" in out
