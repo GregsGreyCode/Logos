@@ -478,3 +478,49 @@ def test_a_file_is_kept_under_the_name_logos_gives_and_never_under_a_path(tmp_pa
                            {"file": "mmproj-F16.gguf", "got": 0, "state": "refused"}, {"file": "mmproj-F32.gguf", "got": 0, "state": "refused"}]
     assert sorted(p.name for p in models.iterdir()) == ["mmproj-Example-9B-BF16.gguf"] and not (tmp_path / "llama" / "outside.gguf").exists()
     assert w.hardware_sent == 0.0                                                       # the free space is told again
+
+
+# ── a model in several files (linux.5, 14 Dec) ──────────────────────────────
+
+def test_a_split_models_parts_are_fetched_from_their_folder_kept_side_by_side_and_done_only_at_their_size(tmp_path, monkeypatch):
+    """Unsloth keeps each of a model's parts in a folder of its project ("UD-IQ3_XXS/x-00001-of-00002.gguf"). Every part
+    is fetched from there and kept in models/ under its own name, so llama-server finds the second beside the first.
+    The free space is counted for the parts together, and a file of another size is never 'done'."""
+    import threading as th
+    w = _module(monkeypatch, tmp_path)
+    models = tmp_path / "llama" / "models"; models.mkdir(parents=True)
+    urls = []
+
+    class Fetch:                                         # stands in for the download: the whole file at once
+        def __init__(self, url, part, size):
+            self.url, self.part, self.size, self.error, self.stop = url, part, size, None, th.Event()
+
+        def start(self):
+            urls.append(self.url)
+            Path(self.part).write_bytes(b"x" * self.size)
+
+        def is_alive(self):
+            return False
+
+    monkeypatch.setattr(w, "Fetch", Fetch)
+    want = [{"repo": "example/Model-E-GGUF", "file": "UD-Q3/Model-E-UD-Q3-00001-of-00002.gguf", "size": 3000},
+            {"repo": "example/Model-E-GGUF", "file": "UD-Q3/Model-E-UD-Q3-00002-of-00002.gguf", "size": 2000},
+            {"repo": "example/Model-E-GGUF", "file": "../Model-E-UD-Q3-00002-of-00002.gguf", "size": 2000},
+            {"repo": "example/Model-E-GGUF", "file": "a/b/c/Model-E.gguf", "size": 10}]
+    # Room for each part alone, not for both: the second waits.
+    free = 3000 + w.RESERVE + 1000
+    monkeypatch.setattr(w.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10 ** 12, 10 ** 12 - free, free))
+    w.sync_downloads(want, "")
+    assert urls == [f"{w.HF}/example/Model-E-GGUF/resolve/main/UD-Q3/Model-E-UD-Q3-00001-of-00002.gguf"]
+    assert [d["state"] for d in w.downloads] == ["downloading", "no room", "refused", "refused"]
+    free = 10 ** 11
+    w.sync_downloads(want, "")                           # the first is whole now: named; the second starts
+    assert urls[-1].endswith("/resolve/main/UD-Q3/Model-E-UD-Q3-00002-of-00002.gguf") and len(urls) == 2
+    w.sync_downloads(want, "")
+    assert w.downloads[:2] == [{"file": "Model-E-UD-Q3-00001-of-00002.gguf", "got": 3000, "state": "done"},
+                               {"file": "Model-E-UD-Q3-00002-of-00002.gguf", "got": 2000, "state": "done"}]
+    assert sorted(p.name for p in models.iterdir()) == ["Model-E-UD-Q3-00001-of-00002.gguf", "Model-E-UD-Q3-00002-of-00002.gguf"]
+    # A file there under that name with another size is not the one asked for.
+    (models / "Model-E-UD-Q3-00002-of-00002.gguf").write_bytes(b"x" * 1999)
+    w.sync_downloads(want[:2], "")
+    assert w.downloads[1] == {"file": "Model-E-UD-Q3-00002-of-00002.gguf", "got": 1999, "state": "wrong size"}

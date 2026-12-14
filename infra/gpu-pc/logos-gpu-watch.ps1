@@ -37,6 +37,10 @@
 # watch-alive.txt; a copy that finds the mutex held and that file older than 3 minutes ends the stuck watcher
 # and takes its place ("replaced a stuck watcher"). Every WMI call has a 15 second limit, and a pass that took
 # over 30 seconds is logged with the step that took longest ("slow pass").
+# Models in several files (version 12): Logos may name a file in a folder of its project ("UD-IQ3_XXS/x-00001-of-00002.gguf");
+# it is kept in C:\llama\models under its own name without the folder, so a split model's parts are side by side and
+# llama-server, given the first, finds the rest. A file is done only when it has the size Logos gave; another size is
+# "wrong size". The free space is counted for all the downloads at once, not one by one.
 # Logos handles a gap by itself: messages wait and are answered when the model is back
 # (docs/model-downtime.md).
 #
@@ -66,7 +70,7 @@
 #   schtasks /Run /TN "Logos GPU watch"
 # (while Logos serves another version, the watcher then updates itself again, an hour after its last try).
 
-$Version  = '11'                           # told to Logos, so the Models page can say the script is old
+$Version  = '12'                           # told to Logos, so the Models page can say the script is old
 $Dir      = 'C:\llama'                       # llama-swap.exe, llama-server.exe and config.yaml
 $Listen   = '0.0.0.0:8080'
 $QuietFor = 120                              # seconds with no game before the model comes back
@@ -358,22 +362,29 @@ function Sync-Downloads($wanted, $pausedFor) {
     # and the file gets its name when it has its full size. What is here is told to Logos on the next call.
     # While $pausedFor names a game, none is started and each not yet whole is reported 'paused'.
     $report = @(); $keep = @()
+    $ahead = [long]0                                             # what the downloads before this one still need (version 12)
     foreach ($w in @($wanted)) {
         if (-not $w) { continue }
         $repo = [string]$w.repo; $file = [string]$w.file; $size = 0
         try { $size = [long]$w.size } catch { }
+        # A file may be in one or two folders of the project (version 12): each a plain name, never . or ..
+        $leaf = ($file -split '/')[-1]
         if (($repo -notmatch '^[A-Za-z0-9][A-Za-z0-9._\-]{0,95}/[A-Za-z0-9][A-Za-z0-9._\-]{0,95}$') -or
-            ($file -notmatch '^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') -or ($size -le 0)) {
-            if ($file -match '^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') { $report += @{ file = $file; got = 0; state = 'refused' } }
+            ($file -notmatch '^([A-Za-z0-9][A-Za-z0-9._\-]{0,95}/){0,2}[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') -or ($size -le 0)) {
+            if ($leaf -match '^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') { $report += @{ file = $leaf; got = 0; state = 'refused' } }
             continue
         }
         # Kept under another name when Logos gives one ("as", version 8): many projects call their picture part
-        # just "mmproj-BF16.gguf". The address is still made from the project's own file name.
-        $kept = $file
+        # just "mmproj-BF16.gguf". The address is still made from the project's own file name (with its folder).
+        $kept = $leaf
         if ($w.as) { $kept = [string]$w.as }
         if ($kept -notmatch '^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$') { $report += @{ file = $file; got = 0; state = 'refused' }; continue }
         $dest = Join-Path $ModelsDir $kept; $part = "$dest.part"; $keep += $part
-        if (Test-Path $dest) { $report += @{ file = $kept; got = (Get-Item $dest).Length; state = 'done' }; continue }
+        if (Test-Path $dest) {
+            $have = (Get-Item $dest).Length; $done = 'done'
+            if ($have -ne $size) { $done = 'wrong size' }       # not the file Logos asked for: left for a person to look at
+            $report += @{ file = $kept; got = $have; state = $done }; continue
+        }
         New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null
         $got = 0
         if (Test-Path $part) { $got = (Get-Item $part).Length }
@@ -392,13 +403,16 @@ function Sync-Downloads($wanted, $pausedFor) {
                 $state = 'wrong size'                            # not the file Logos expected: left for a person to look at
             } elseif ($pausedFor) {
                 $state = 'paused'                                # a game runs: started again after it
-            } elseif ((Get-Item $Dir).PSDrive.Free -lt ($size - $got + 2GB)) {
+            } elseif ((Get-Item $Dir).PSDrive.Free -lt ($ahead + $size - $got + 2GB)) {
                 $state = 'no room'
             } else {
                 Start-Process curl.exe -WindowStyle Hidden -ArgumentList '-L', '--fail', '--silent', '--retry', '5',
                     '-C', '-', '-o', $part, "https://huggingface.co/$repo/resolve/main/$file"
                 Say "downloading $file ($([Math]::Round($got / 1GB, 1)) of $([Math]::Round($size / 1GB, 1)) GB here)"
+                $ahead += $size - $got
             }
+        } elseif ($got -lt $size) {
+            $ahead += $size - $got                               # one fetching now takes its room as it goes
         }
         $report += @{ file = $kept; got = $got; state = $state }
     }

@@ -49,6 +49,11 @@
 # AppId=...); while one is there, the largest program under it that is not a known helper is counted as a
 # game, by its name. Written from how Steam for Linux starts games, and not tried on a computer with Steam.
 #
+# Models in several files (version linux.5, 14 Dec): Logos may name a file in a folder of its project
+# ("UD-IQ3_XXS/x-00001-of-00002.gguf"); it is kept in models/ under its own name without the folder, so a split
+# model's parts are side by side and llama-server, given the first, finds the rest. A file is done only when it has
+# the size Logos gave; another size is 'wrong size'. The free space is counted for all the downloads at once.
+#
 # Keeping this file current. Logos's answer names the version of the watcher it serves and that file's
 # sha256. When the version is not this one, this script fetches the file from the same Logos, checks it
 # against the hash, that it is the watcher, that it says the version named and that Python can run it, keeps
@@ -74,7 +79,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = 'linux.4'                    # told to Logos, so the Models page can say the script is old
+VERSION = 'linux.5'                    # told to Logos, so the Models page can say the script is old
 LISTEN = '0.0.0.0:8080'
 QUIET_FOR = 120                        # seconds with nothing to pause for before the model comes back
 EVERY = 10                             # seconds between two looks
@@ -606,31 +611,36 @@ def sync_downloads(wanted, paused):
     has its full size. While `paused` names a program, none is started and each not yet whole is 'paused'."""
     global downloads, files_at, hardware_sent
     report, keep = [], set()
+    ahead = 0                                            # what the downloads before this one still need (linux.5)
     file_rule = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$')
+    # A file may be in one or two folders of the project (linux.5): each a plain name, never . or ..
+    path_rule = re.compile(r'^(?:[A-Za-z0-9][A-Za-z0-9._\-]{0,95}/){0,2}[A-Za-z0-9][A-Za-z0-9._\-]{0,150}\.gguf$')
     for w in wanted if isinstance(wanted, list) else []:
         if not isinstance(w, dict):
             continue
         repo, name = str(w.get('repo') or ''), str(w.get('file') or '')
+        leaf = name.rsplit('/', 1)[-1]
         try:
             size = int(w.get('size') or 0)
         except (TypeError, ValueError):
             size = 0
         if not re.match(r'^[A-Za-z0-9][A-Za-z0-9._\-]{0,95}/[A-Za-z0-9][A-Za-z0-9._\-]{0,95}$', repo) \
-                or not file_rule.match(name) or size <= 0:
-            if file_rule.match(name):
-                report.append({'file': name, 'got': 0, 'state': 'refused'})
+                or not path_rule.match(name) or size <= 0:
+            if file_rule.match(leaf):
+                report.append({'file': leaf, 'got': 0, 'state': 'refused'})
             continue
         # Kept under another name when Logos gives one ("as", version linux.2): many projects call their
         # picture part just "mmproj-BF16.gguf". The address is still made from the project's own file name.
-        kept = str(w.get('as') or name)
+        kept = str(w.get('as') or leaf)
         if not file_rule.match(kept):
-            report.append({'file': name, 'got': 0, 'state': 'refused'})
+            report.append({'file': leaf, 'got': 0, 'state': 'refused'})
             continue
         dest = os.path.join(MODELS_DIR, kept)
         part = dest + '.part'
         keep.add(part)
         if os.path.exists(dest):
-            report.append({'file': kept, 'got': os.path.getsize(dest), 'state': 'done'})
+            have = os.path.getsize(dest)                 # another size: not the file Logos asked for (linux.5)
+            report.append({'file': kept, 'got': have, 'state': 'done' if have == size else 'wrong size'})
             continue
         os.makedirs(MODELS_DIR, exist_ok=True)
         got = os.path.getsize(part) if os.path.exists(part) else 0
@@ -652,12 +662,15 @@ def sync_downloads(wanted, paused):
                 state = 'wrong size'                     # not the file Logos expected: left for a person to look at
             elif paused:
                 state = 'paused'
-            elif shutil.disk_usage(DIR).free < size - got + RESERVE:
+            elif shutil.disk_usage(DIR).free < ahead + size - got + RESERVE:
                 state = 'no room'
             elif not (fetch and getattr(fetch, 'failed_at', 0) and time.time() - fetch.failed_at < RETRY_AFTER):
                 fetches[part] = Fetch('%s/%s/resolve/main/%s' % (HF, repo, name), part, size)
                 fetches[part].start()
                 say('downloading %s (%.1f of %.1f GB here)' % (name, got / 2 ** 30, size / 2 ** 30))
+                ahead += size - got
+        elif got < size:
+            ahead += size - got                          # one fetching now takes its room as it goes
         report.append({'file': kept, 'got': got, 'state': state})
     # A download Logos no longer asks for is stopped; what it fetched stays, so asking again goes on from there.
     for part, fetch in list(fetches.items()):

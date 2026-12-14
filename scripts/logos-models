@@ -241,8 +241,12 @@ def pc(args):
                 print(f"largest programs on the PC {ago // 60} min ago: " + ", ".join(v["running_now"]))
             return 0
         elif args[:1] == ["files"] and len(args) == 1:
+            # A model in several files is one line (14 Dec): its first part, the size of all, and how many parts.
             for f in mp.view()["files"]:
-                print(f"{f['size'] / 2**30:6.1f} GB  {f['path']}")
+                parts = ""
+                if f.get("parts"):
+                    parts = f"  ({f['parts']} parts" + (f", {f['missing']} missing" if f.get("missing") else "") + ")"
+                print(f"{f['size'] / 2**30:6.1f} GB  {f['path']}{parts}")
             return 0
         elif args:
             print(__doc__); return 2

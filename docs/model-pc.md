@@ -44,6 +44,20 @@ already on the list keeps its settings. Logos never sends an address: the watche
 huggingface.co, a project and file name it checks itself. A download pauses while a game runs (watcher 5, below):
 the card says "Paused while <game> runs", and it goes on from where it stopped two minutes after the game closes.
 
+**A model in several files** (14 Dec, watcher 12 / linux.5). Some models come split, as Unsloth's Qwen4 does
+(`UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf` and `...-00002-of-00002.gguf`, in a folder of the
+project). The entry's `model` is then `{"parts": [{"file", "size"}, ...]}`, in order (`model_parts`, `model_size`
+in `gateway/model_pc.py`). The PC is asked for every part like any other file; the watcher fetches each from its
+folder on huggingface.co and keeps it in the models folder under its own name without the folder, so the parts are
+side by side. The card's progress is of all the parts (and the picture part) together. A file counts as there only
+when it has the size the entry gives: one of another size is "wrong size", on the PC and in Logos, and the model is
+added only when every part is whole. It is added with the first part as its model file; llama-server is given that
+one and loads the rest itself (llama.cpp finds `-0000N-of-0000M.gguf` beside it). The free space is counted for all
+the downloads at once. The PC's file list (`scripts/logos-models pc files`, the Models page's file picker, the size
+of a model on the list) shows a split model once, by its first part, with the size of all its parts and how many
+there are ("(2 parts)", "(3 parts, 1 missing)"). A watcher before 12 / linux.5 skips a file in a folder and updates
+itself first.
+
 ## Choosing a model (11 Dec)
 
 The owner, of the first download sheet: "A search is not good enough", "the text under the model name is so rough
@@ -176,8 +190,10 @@ the one the entry was made for, check **Experts kept on the CPU** after the down
 **To add one:**
 
 1. Find the project on huggingface.co and read `https://huggingface.co/api/models/<project>?blobs=true`: take the
-   file name and `size` of the model file (one file, not one "-00001-of-0000N"), and of its picture part
-   (`mmproj-…`) when it has one. Never type a size from the page: the watcher checks the download against it.
+   file name (with its folder, when it is in one) and `size` of the model file, and of its picture part
+   (`mmproj-…`) when it has one. A model in several files ("-00001-of-0000N") is `"model": {"parts": [...]}`, every
+   part with its own name and size, in order. Never type a size from the page: the watcher checks the download
+   against it.
 2. Read the file's header for `block_count`, `attention.head_count_kv`, `attention.key_length` and
    `attention.value_length` (the first megabytes of the file; llama.cpp's `gguf_dump.py` prints them):
    `kv` = layers × heads × (key + value), `layers` = `block_count` for a dense model.
@@ -193,7 +209,10 @@ the one the entry was made for, check **Experts kept on the CPU** after the down
 ground: `scripts/logos-models pc download <id>` asks the PC for one and it is added with its settings, but it is not
 on the shelf and never the first model offered. The first: `qwen/qwen4-35b-a3b-iq3`, `bartowski/Qwen4-35B-A3B-GGUF`
 IQ3_XXS (28 GB, of which an 11 GB table that stays in memory), with the experts of 14 layers on the CPU on a 16 GB
-card. Unsloth's Qwen4 files all come in two parts, which the PC cannot fetch yet.
+card. The second (14 Dec): `qwen/qwen4-35b-a3b-ud-iq3`, `unsloth/Qwen4-35B-A3B-GGUF` UD-IQ3_XXS in two files (17.2 GB,
+and 11.5 GB that is the per_layer_token_embd table alone), with the experts of 18 layers on the CPU: Unsloth's
+experts are smaller in the first 24 layers than after, so 18 leave about the same on the card (10.4 GiB of weights)
+as bartowski's 14. Its chat template is Unsloth's own, not the one of the two files above.
 
 ### The first model (11 Dec)
 
@@ -342,7 +361,8 @@ Version 5 (7 Dec) adds games by process name and pauses downloads during a game 
 version 4 updates itself to it. Version 6 counts Riot's folder as a games folder; version 7 also reports which
 running programs it counts as games (`running_games`, "Games" below). Version 8 (11 Dec) reports what the
 machine has ("What the PC reports" below) and keeps a downloaded file under the name Logos gives for it (`as`);
-the Linux watcher does the same from `linux.2`. A PC on 7 or `linux.1` updates itself to them.
+the Linux watcher does the same from `linux.2`. A PC on 7 or `linux.1` updates itself to them. Version 12 and
+`linux.5` (14 Dec) fetch a model in several files ("A model in several files" above).
 
 Why this gives Logos nothing new on the PC: Logos already decides what the watcher is, by serving the file the
 setup command installs. The answer still carries settings and never script text; the only file that can arrive

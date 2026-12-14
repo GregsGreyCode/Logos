@@ -276,10 +276,10 @@ def test_when_every_file_is_there_the_model_is_added_with_logoss_own_paths(tmp_p
     p = _linked(tmp_path)
     model_pc.ask_download(QWEN, p)
     c = model_pc.CATALOGUE[QWEN]
-    before = model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": 1, "state": "done"}]}, p)
+    before = model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": c["model"]["size"], "state": "done"}]}, p)
     assert before["models"] == [] and before["downloads"]             # one of two files: still asked for
-    after = model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": 1, "state": "done"},
-                                         {"file": c["mmproj"]["file"], "got": 1, "state": "done"}]}, p)
+    after = model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": c["model"]["size"], "state": "done"},
+                                         {"file": c["mmproj"]["file"], "got": c["mmproj"]["size"], "state": "done"}]}, p)
     assert after["downloads"] == []
     (m,) = after["models"]
     assert m["id"] == QWEN and m["model"] == "C:\\llama\\models\\" + c["model"]["file"]
@@ -292,7 +292,7 @@ def test_a_model_already_on_the_list_keeps_its_settings(tmp_path):
     model_pc.put_model({"id": QWEN, "model": "C:\\models\\mine.gguf", "window": 8192}, p)
     model_pc.ask_download(QWEN, p)
     c = model_pc.CATALOGUE[QWEN]
-    after = model_pc.sync({"downloads": [{"file": c[k]["file"], "got": 1, "state": "done"} for k in ("model", "mmproj")]}, p)
+    after = model_pc.sync({"downloads": [{"file": c[k]["file"], "got": c[k]["size"], "state": "done"} for k in ("model", "mmproj")]}, p)
     assert after["downloads"] == [] and after["models"][0]["model"] == "C:\\models\\mine.gguf"
     assert model_pc.view(p)["catalogue"][0]["have"] is True
 
@@ -330,7 +330,7 @@ def test_the_served_watchers_version_is_read_from_its_version_line(tmp_path):
     assert model_pc.watcher_version("    if ($x) { $Version = '9' }\n") == ""        # only the line that sets it
     assert model_pc.watcher_version("$Version = 'x; calc'\n") == "" and model_pc.watcher_version("") == ""
     served = model_pc.served_watcher()
-    assert served == {"version": "11", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
+    assert served == {"version": "12", "sha256": hashlib.sha256(WATCH.read_bytes()).hexdigest()}
     f = tmp_path / "w.ps1"
     f.write_bytes(b"# w\r\n$Version = '7'\r\n")
     assert model_pc.served_watcher(f) == {"version": "7", "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
@@ -564,7 +564,7 @@ def test_a_download_waiting_for_a_game_says_paused_and_which_game(tmp_path):
     d = model_pc.view(p)["downloads"][0]
     assert d["state"] == "paused" and d["game"] == "ExampleShooter" and d["got"] == 9
     # One file whole while the other waits: still paused; a problem still wins.
-    model_pc.sync({"paused_for": "ExampleShooter", "downloads": [{"file": c["model"]["file"], "got": 1, "state": "done"},
+    model_pc.sync({"paused_for": "ExampleShooter", "downloads": [{"file": c["model"]["file"], "got": c["model"]["size"], "state": "done"},
                                                                  {"file": c["mmproj"]["file"], "got": 0, "state": "paused"}]}, p)
     assert model_pc.view(p)["downloads"][0]["state"] == "paused"
     model_pc.sync({"downloads": [{"file": c["model"]["file"], "got": 0, "state": "no room"},
@@ -599,7 +599,7 @@ def test_the_api_keeps_the_games_and_asks_the_pc_to_look(tmp_path, monkeypatch):
 def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos():
     """The PowerShell side is not run here (no PowerShell on the server): these hold version 5 to its promises."""
     ps = WATCH.read_text()
-    assert re.search(r"^\$Version\s*=\s*'11'", ps, re.M)
+    assert re.search(r"^\$Version\s*=\s*'12'", ps, re.M)
     find = ps.split("function Find-Games {")[1].split("\n}\n")[0]
     assert "function Find-Game { Find-Games | Select-Object -First 1 }" in ps                  # one rule for both
     assert "$script:Games" in find and "$script:NeverGames" in find and "$GameDirs" in find and "$Extra" in find   # added to, not instead of
@@ -630,9 +630,9 @@ def test_the_watcher_pauses_downloads_for_a_game_and_uses_the_games_from_logos()
     assert not re.search(r"C:\\Users\\(?!<you>)[A-Za-z]", ps)                               # public repo: no real profile
 
 
-def test_the_served_watcher_is_version_11_with_its_own_sha():
+def test_the_served_watcher_is_version_12_with_its_own_sha():
     served = model_pc.served_watcher()
-    assert served["version"] == "11" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
+    assert served["version"] == "12" and served["sha256"] == hashlib.sha256(WATCH.read_bytes()).hexdigest()
 
 
 def test_riot_games_count_as_games_and_its_launchers_never_do():
@@ -806,7 +806,7 @@ def test_on_a_linux_pc_a_finished_download_is_added_with_paths_in_its_models_fol
     model_pc.new_token(p, "linux")
     model_pc.ask_download(QWEN, p)
     c = model_pc.CATALOGUE[QWEN]
-    done = [{"file": c[k]["file"], "got": 1, "state": "done"} for k in ("model", "mmproj")]
+    done = [{"file": c[k]["file"], "got": c[k]["size"], "state": "done"} for k in ("model", "mmproj")]
     # No folder named (or one Logos would not take): nothing is added, and it is still asked for.
     for folder in (None, "/home/alex/$(id)/models", "C:\\llama\\models"):
         waiting = model_pc.sync({"watcher": "linux.1", "downloads": done, "models_dir": folder}, p)
@@ -829,7 +829,7 @@ def test_a_windows_pc_still_gets_its_fixed_folder_whatever_it_names(tmp_path):
     model_pc.ask_download(QWEN, p)
     c = model_pc.CATALOGUE[QWEN]
     after = model_pc.sync({"watcher": "7", "models_dir": "/home/alex/llama/models",
-                           "downloads": [{"file": c[k]["file"], "got": 1, "state": "done"} for k in ("model", "mmproj")]}, p)
+                           "downloads": [{"file": c[k]["file"], "got": c[k]["size"], "state": "done"} for k in ("model", "mmproj")]}, p)
     assert after["models"][0]["model"] == "C:\\llama\\models\\" + c["model"]["file"]
 
 
@@ -914,7 +914,7 @@ def test_both_watchers_read_the_hardware_and_say_it_rarely():
     for leak in ("SerialNumber", "USERNAME", "MACAddress", "IPAddress", "Win32_BIOS", "ComputerName"):
         assert leak not in hw
     py = (REPO / "infra/gpu-pc/logos-gpu-watch.py").read_text()
-    assert model_pc.watcher_version(py) == "linux.4"
+    assert model_pc.watcher_version(py) == "linux.5"
     assert "mem_info_vram_total" in py and "/proc" in py and "os.statvfs" in py and "HARDWARE_EVERY = 3600" in py
 
 
@@ -923,9 +923,9 @@ def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
     assert len(model_pc.CATALOGUE) <= 10                                              # a shelf, not a catalogue: few
     for mid, c in {**model_pc.CATALOGUE, **model_pc.TRIALS}.items():                  # and the candidates on trial alike
         assert c["tier"] in model_pc.TIERS and set(c["for"]) <= set(model_pc.PURPOSES) and c["quant"] and c["kv"] > 0, mid
-        assert c["quant"] in c["model"]["file"] and len(c["note"]) <= 140, mid
+        assert c["quant"] in model_pc.model_parts(c)[0]["file"] and len(c["note"]) <= 140, mid
         s = c["settings"]
-        size, picture = c["model"]["size"], c.get("mmproj", {}).get("size", 0)
+        size, picture = model_pc.model_size(c), c.get("mmproj", {}).get("size", 0)
         if c["tier"] == 0:                                                            # no graphics card: 16 GB of memory holds it
             assert model_fit.rate(size, picture, s["window"], card(0, 16), kv=c["kv"])["code"] == "cpu", mid
         else:
@@ -936,9 +936,16 @@ def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
             assert bool(fit.get("well")) == bool(c.get("partly")), (mid, fit)
         assert (s["n_cpu_moe"] is None) == bool(c.get("layers")), mid                 # dense: layers known; experts: their own split
         assert bool(c.get("partly")) <= (s["n_cpu_moe"] is not None), mid             # only a mixture of experts is meant to run partly
-        for part in ("model", "mmproj"):
-            if c.get(part):
-                assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.gguf", model_pc._saved(c[part])), mid
+        for f in model_pc.entry_files(c):
+            assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.gguf", model_pc._saved(f)) and f["size"] > 0, mid
+        # A model in several files: its parts in order, "<name>-0000N-of-0000M.gguf" with one name, kept under their
+        # own names (llama.cpp finds the rest from the first only by those).
+        parts = model_pc.model_parts(c)
+        if len(parts) > 1:
+            names = [model_pc._saved(f) for f in parts]
+            stem = re.sub(r"-00001-of-\d{5}\.gguf$", "", names[0])
+            assert names == [f"{stem}-{i:05d}-of-{len(parts):05d}.gguf" for i in range(1, len(parts) + 1)], mid
+            assert not any(f.get("as") for f in parts) and len({f["file"].rpartition("/")[0] for f in parts}) == 1, mid
     # Two projects' picture parts are never one file on the PC: the same name only for the same file.
     kept = {}
     for c in {**model_pc.CATALOGUE, **model_pc.TRIALS}.values():
@@ -1191,10 +1198,81 @@ def test_a_candidate_on_trial_can_be_downloaded_but_is_not_on_the_shelf_nor_offe
     model_pc.ask_download(trial, p)
     assert [d["id"] for d in model_pc.view(p)["downloads"]] == [trial]
     after = model_pc.sync({"watcher": "8", "hardware": CARD16,
-                           "downloads": [{"file": c[k]["file"], "got": 1, "state": "done"} for k in ("model", "mmproj")]}, p)
+                           "downloads": [{"file": c[k]["file"], "got": c[k]["size"], "state": "done"} for k in ("model", "mmproj")]}, p)
     (m,) = after["models"]
     assert m["id"] == trial and m["model"] == "C:\\llama\\models\\Qwen4-35B-A3B-IQ3_XXS.gguf" and after["downloads"] == []
     assert (m["window"], m["n_cpu_moe"], m["kv_cache"]) == (135168, 14, "q8_0")
+
+
+SPLIT = "qwen/qwen4-35b-a3b-ud-iq3"
+
+
+def test_a_model_in_several_files_is_asked_for_part_by_part_and_added_from_its_first_when_all_are_whole(tmp_path):
+    """14 Dec: Unsloth's Qwen4 comes in two files, each in a folder of the project. The PC is asked for every part
+    (and the picture part), the progress is of all of them together, and the model is added only when each part is
+    there with its full size, with llama-server given the first part (llama.cpp loads the rest from beside it)."""
+    c = model_pc.TRIALS[SPLIT]
+    parts = model_pc.model_parts(c)
+    assert len(parts) == 2 and SPLIT not in model_pc.CATALOGUE
+    p = tmp_path / "pc.json"
+    model_pc.new_token(p, "windows")
+    model_pc.ask_download(SPLIT, p)
+    want = model_pc.sync({"watcher": "12", "hardware": CARD16}, p)["downloads"]
+    assert want == [{"repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", "size": 17_214_963_808},
+                    {"repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf", "size": 11_520_258_240},
+                    {"repo": "unsloth/Qwen4-35B-A3B-GGUF", "file": "mmproj-BF16.gguf", "size": 902_822_144, "as": "mmproj-unsloth-Qwen4-35B-A3B-BF16.gguf"}]
+    first, second = (model_pc._saved(f) for f in parts)
+    pic = model_pc._saved(c["mmproj"])
+    assert (first, second) == ("Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", "Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf")
+
+    def report(*files):
+        return model_pc.sync({"watcher": "12", "hardware": CARD16, "downloads": [{"file": f, "got": g, "state": st} for f, g, st in files]}, p)
+
+    # The first part whole and the second on its way: the progress counts both, and it is not a model yet.
+    after = report((first, parts[0]["size"], "done"), (second, 5 * G, "downloading"), (pic, c["mmproj"]["size"], "done"))
+    (d,) = model_pc.view(p)["downloads"]
+    assert after["models"] == [] and d["state"] == "downloading"
+    assert (d["got"], d["size"]) == (parts[0]["size"] + 5 * G + c["mmproj"]["size"], model_pc.model_size(c) + c["mmproj"]["size"])
+    # Every part said done, but one of another size: not the file asked for, and not added.
+    after = report((first, parts[0]["size"], "done"), (second, parts[1]["size"] - 1, "done"), (pic, c["mmproj"]["size"], "done"))
+    assert after["models"] == [] and model_pc.view(p)["downloads"][0]["state"] == "wrong size"
+    # All whole: added from the first part, with the trial's own split of the experts, and no longer asked for.
+    after = report((first, parts[0]["size"], "done"), (second, parts[1]["size"], "done"), (pic, c["mmproj"]["size"], "done"))
+    (m,) = after["models"]
+    assert m["id"] == SPLIT and m["model"] == "C:\\llama\\models\\" + first and after["downloads"] == []
+    assert m["mmproj"] == "C:\\llama\\models\\" + pic
+    assert (m["window"], m["n_cpu_moe"], m["kv_cache"], m["gpu_layers"]) == (135168, 18, "q8_0", 99)
+
+
+def test_a_split_models_parts_are_one_row_in_the_pcs_files_with_the_size_of_all(tmp_path):
+    a = "C:\\llama\\models\\Model-E-UD-Q3-0000{}-of-00002.gguf"
+    files = [{"path": a.format(1), "size": 3 * G}, {"path": a.format(2), "size": 2 * G},
+             {"path": "C:\\llama\\models\\Lonely-00002-of-00003.gguf", "size": G},      # a later part without its first
+             {"path": "C:\\llama\\models\\Half-00001-of-00003.gguf", "size": G},          # one of its two others missing
+             {"path": "C:\\llama\\models\\Half-00003-of-00003.gguf", "size": G},
+             {"path": "C:\\llama\\models\\Whole.gguf", "size": 4 * G}]
+    rows = model_pc.group_parts(files)
+    assert rows == [{"path": a.format(1), "size": 5 * G, "parts": 2, "missing": 0},
+                    {"path": "C:\\llama\\models\\Half-00001-of-00003.gguf", "size": 2 * G, "parts": 3, "missing": 1},
+                    {"path": "C:\\llama\\models\\Whole.gguf", "size": 4 * G},
+                    {"path": "C:\\llama\\models\\Lonely-00002-of-00003.gguf", "size": G}]
+    # The view and the facts of a model on the list go by the whole model, not its first part.
+    p = tmp_path / "pc.json"
+    model_pc.new_token(p, "windows")
+    model_pc.put_model({"id": "example/e", "model": a.format(1), "n_cpu_moe": 10}, p)
+    model_pc.sync({"watcher": "12", "hardware": CARD16, "files": files}, p)
+    v = model_pc.view(p)
+    assert v["files"] == rows and v["facts"]["example/e"]["size"] == 5 * G
+
+
+def test_the_watcher_fetches_a_part_from_its_folder_and_keeps_it_under_its_own_name():
+    ps = WATCH.read_text()
+    sync = ps.split("function Sync-Downloads")[1].split("\n}\n")[0]
+    assert "$leaf = ($file -split '/')[-1]" in sync and "$kept = $leaf" in sync
+    assert "'^([A-Za-z0-9][A-Za-z0-9._\\-]{0,95}/){0,2}[A-Za-z0-9][A-Za-z0-9._\\-]{0,150}\\.gguf$'" in sync
+    assert "https://huggingface.co/$repo/resolve/main/$file" in sync                     # the address keeps the folder
+    assert "if ($have -ne $size) { $done = 'wrong size' }" in sync                       # done only at its size
+    assert "PSDrive.Free -lt ($ahead + $size - $got + 2GB)" in sync                      # room for the parts together
 
 
 def test_two_cards_are_rated_by_the_larger_one(tmp_path):

@@ -91,3 +91,22 @@ def test_anyway_overrides_for_the_explicit_command_only(monkeypatch, capsys):
                                        "(--anyway loads it regardless)\n")
     assert models.pc_hold(["--anyway"]) is True
     assert "loading anyway" in capsys.readouterr().out
+
+
+def test_pc_files_shows_a_split_model_as_one_line(monkeypatch, capsys):
+    """14 Dec: `pc files` names a model in several files once, by its first part, with the size of all its parts."""
+    models = _script("logos-models")
+    G = 2 ** 30
+    rows = model_pc.group_parts([{"path": "C:\\llama\\models\\M-00001-of-00002.gguf", "size": 3 * G},
+                                 {"path": "C:\\llama\\models\\M-00002-of-00002.gguf", "size": 2 * G},
+                                 {"path": "C:\\llama\\models\\H-00001-of-00003.gguf", "size": G},
+                                 {"path": "C:\\llama\\models\\W.gguf", "size": 4 * G}])
+
+    class Pc:
+        def view(self):
+            return {"files": rows}
+    monkeypatch.setattr(models, "_load", lambda name: Pc())
+    assert models.pc(["files"]) == 0
+    assert capsys.readouterr().out == ("   5.0 GB  C:\\llama\\models\\M-00001-of-00002.gguf  (2 parts)\n"
+                                       "   1.0 GB  C:\\llama\\models\\H-00001-of-00003.gguf  (3 parts, 2 missing)\n"
+                                       "   4.0 GB  C:\\llama\\models\\W.gguf\n")

@@ -207,8 +207,56 @@ CATALOGUE: Dict[str, Dict[str, Any]] = {
 
 
 def _saved(part: Mapping[str, Any]) -> str:
-    """The name a catalogue file has on the PC: its own, or the one it is kept as (``as``)."""
-    return str(part.get("as") or part["file"])
+    """The name a catalogue file has on the PC: its own (without the project's folder, 14 Dec), or the one it is kept
+    as (``as``)."""
+    return str(part.get("as") or str(part["file"]).rsplit("/", 1)[-1])
+
+
+# A model split over several files (14 Dec, the owner could not try Unsloth's Qwen4: every one of its files comes in
+# two). Its entry's ``model`` is {"parts": [{"file", "size"}, ...]}, in order, each named "<name>-0000N-of-0000M.gguf"
+# and kept in one folder on the PC under those names: llama-server is given the first and loads the rest itself.
+_SPLIT = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
+
+
+def model_parts(c: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """A catalogue entry's model files: the one file, or its parts in order (the first is the one llama-server gets)."""
+    m = c["model"]
+    return [dict(p) for p in m["parts"]] if m.get("parts") else [dict(m)]
+
+
+def model_size(c: Mapping[str, Any]) -> int:
+    """The size of the model itself, all its parts together (without the picture part)."""
+    return sum(int(p["size"]) for p in model_parts(c))
+
+
+def entry_files(c: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """Every file the PC fetches for an entry: the model's parts, then its picture part."""
+    return model_parts(c) + ([dict(c["mmproj"])] if c.get("mmproj") else [])
+
+
+def group_parts(files: Any) -> List[Dict[str, Any]]:
+    """The .gguf files the PC reported, a split model's later parts folded into its first: that row has the size of
+    all of them, ``parts`` (how many the model is in) and ``missing`` (how many of those the PC did not list). A later
+    part without its first stays a row of its own. What is not split is as it was."""
+    rows, later = [], {}
+    for f in files or []:
+        if not isinstance(f, Mapping):
+            continue
+        path = str(f.get("path") or "")
+        m = _SPLIT.search(path)
+        if m and int(m.group(1)) > 1:
+            later.setdefault((path[:m.start()].lower(), m.group(2)), []).append(dict(f))
+        else:
+            rows.append(dict(f))
+    for row in rows:
+        path = str(row.get("path") or "")
+        m = _SPLIT.search(path)
+        if m and int(m.group(2)) > 1:
+            more = later.pop((path[:m.start()].lower(), m.group(2)), [])
+            row["size"] = int(row.get("size") or 0) + sum(int(x.get("size") or 0) for x in more)
+            row["parts"] = int(m.group(2))
+            row["missing"] = max(0, int(m.group(2)) - 1 - len({str(x.get("path")).lower() for x in more}))
+    return rows + [x for more in later.values() for x in more]
 DOWNLOAD_STATES = ("downloading", "paused", "done", "no room", "wrong size", "refused")
 
 # Games by process name (7 Dec, the owner: "we should be able to update what games for it to recognise by name").
@@ -401,7 +449,8 @@ MAX_FOUND = 30                         # models found on huggingface.co and aske
 # never offered first, until the testing ground has shown it is worth offering.
 TRIALS: Dict[str, Dict[str, Any]] = {
     # A smaller Qwen4 (14 Dec, the owner: try one in the testing ground). No Unsloth one comes in one file (each keeps
-    # its 11 GB table apart, "-00002-of-00002"), which the PC cannot fetch yet; bartowski's IQ3_XXS does, and has the
+    # its 11 GB table apart, "-00002-of-00002"), which the PC could not fetch then (it can since watcher 12 / linux.5,
+    # the entry below); bartowski's IQ3_XXS does, and has the
     # very chat template of the Q4_K_M above. 10.7 GiB of its 26 GiB is that table (per_layer_token_embd), which
     # llama.cpp keeps in memory like the token table; the experts are 12.7 GiB over 41 layers. With those of 14 layers
     # on the CPU the card holds about 10.4 GiB of it, as the Qwen3.6 IQ3_XXS above does with 4 (10.9 GiB).
@@ -414,6 +463,24 @@ TRIALS: Dict[str, Dict[str, Any]] = {
         "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 14, "kv_cache": "q8_0",
                      "thinking": "default"},
         "tier": 16, "partly": True, "for": ("everyday",), "quant": "IQ3_XXS", "kv": 41_984,
+    },
+    # Unsloth's own IQ3_XXS of it (14 Dec), in two files: the first holds all but the 10.7 GiB per_layer_token_embd
+    # table, which is the second alone and stays in memory like the one above. Its experts are 13.6 GiB and not even
+    # over the layers (0.30 GiB each in layers 0-23, up to 0.42 after), and llama.cpp keeps those of the first N on the
+    # CPU: with 18 the card holds 10.4 GiB of weights (16.0 GiB less the token table, 0.3, and those experts, 5.4), as
+    # the entry above meant to (its 14 leave 10.2 GiB there) and less than Qwen3.6's IQ3_XXS with 4 (10.9 GiB).
+    "qwen/qwen4-35b-a3b-ud-iq3": {
+        "name": "Qwen4 35B A3B, smaller (Unsloth)", "note": "UD-IQ3_XXS, 29 GB in two files: Unsloth's own smaller "
+                                                            "Qwen4. On trial in the testing ground.",
+        "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+        "model": {"parts": [{"file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", "size": 17_214_963_808},
+                            {"file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf", "size": 11_520_258_240}]},
+        # Its picture part has the very name lmstudio-community's has once kept ("mmproj-Qwen4-35B-A3B-BF16.gguf"), and
+        # another size: so the project's name is in it.
+        "mmproj": {"file": "mmproj-BF16.gguf", "size": 902_822_144, "as": "mmproj-unsloth-Qwen4-35B-A3B-BF16.gguf"},
+        "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 18, "kv_cache": "q8_0",
+                     "thinking": "default"},
+        "tier": 16, "partly": True, "for": ("everyday",), "quant": "UD-IQ3_XXS", "kv": 41_984,
     },
 }
 
@@ -467,12 +534,12 @@ def _wanted_files(ids: Any, cat: Optional[Mapping[str, Any]] = None) -> List[Dic
     cat = CATALOGUE if cat is None else cat
     for mid in ids or []:
         c = cat.get(mid)
-        for part in ("model", "mmproj"):
-            if c and c.get(part):
-                # ``as``: the name to keep it under, for a watcher that knows of it (8, linux.2); an older one
-                # keeps the file under its own name and updates itself within minutes.
-                out.append({"repo": c["repo"], "file": c[part]["file"], "size": c[part]["size"],
-                            **({"as": c[part]["as"]} if c[part].get("as") else {})})
+        # ``as``: the name to keep it under, for a watcher that knows of it (8, linux.2); an older one keeps the file
+        # under its own name and updates itself within minutes. A file in a folder of the project ("UD-IQ3_XXS/...",
+        # 14 Dec) is kept under its own name without the folder, by watchers from 12 / linux.5 (an older one skips it
+        # and updates itself first).
+        for f in entry_files(c) if c else []:
+            out.append({"repo": c["repo"], "file": f["file"], "size": f["size"], **({"as": f["as"]} if f.get("as") else {})})
     return out
 
 
@@ -499,14 +566,23 @@ def cancel_download(model_id: str, path: Optional[Path] = None) -> None:
 def _download_view(model_id: str, reported: Mapping[str, Any], paused_for: str = "",
                    cat: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     c = (CATALOGUE if cat is None else cat)[model_id]
-    parts = [c[p] for p in ("model", "mmproj") if c.get(p)]
+    parts = entry_files(c)                         # every part of a split model: the progress is of all of them
     got = sum(min(int((reported.get(_saved(f)) or {}).get("got") or 0), f["size"]) for f in parts)
-    states = [str((reported.get(_saved(f)) or {}).get("state") or "") for f in parts]
+    states = [_file_state(reported.get(_saved(f)), f) for f in parts]
     problem = next((st for st in states if st in ("no room", "wrong size", "refused")), "")
     state = problem or ("done" if states and all(st == "done" for st in states) else
                         "paused" if "paused" in states else "downloading" if any(states) else "asked")
     return {"id": model_id, "name": c["name"], "got": got, "size": sum(f["size"] for f in parts), "state": state,
             **({"game": paused_for} if state == "paused" else {})}
+
+
+def _file_state(reported: Optional[Mapping[str, Any]], f: Mapping[str, Any]) -> str:
+    """What the PC said of one file; "done" only with the size the catalogue gives for it (14 Dec): a file of that
+    name and another size is not the one asked for."""
+    state = str((reported or {}).get("state") or "")
+    if state == "done" and int((reported or {}).get("got") or 0) != int(f["size"]):
+        return "wrong size"
+    return state
 
 
 def config_path(env: Optional[Mapping[str, str]] = None) -> Path:
@@ -805,16 +881,17 @@ def _finish_downloads(conf: Dict[str, Any], report: Mapping[str, Any], path: Opt
     the watcher downloads into and the catalogue's file names), never a file path the PC reported. For a Linux PC
     that folder is in someone's home, so it is the one its watcher names (``models_dir``, checked by ``_linux_dir``
     and again by ``clean``); until it has named one, nothing is finished."""
-    done = {d["file"] for d in report.get("downloads") or [] if d.get("state") == "done"}
+    reported = {d["file"]: d for d in report.get("downloads") or []}
     os_name, folder = pc_os(conf, report), str(report.get("models_dir") or "")
     if os_name == "linux" and not folder:
         return conf
     for mid in list(conf.get("downloads") or []):
         c = catalogue(conf).get(mid)
-        if c and not all(_saved(c[p]) in done for p in ("model", "mmproj") if c.get(p)):
+        # Every file, each part of a split model too, there and of its full size.
+        if c and not all(_file_state(reported.get(_saved(f)), f) == "done" for f in entry_files(c)):
             continue
         if c and not any(m.get("id") == mid for m in conf.get("models") or []):
-            put_model({"id": mid, "model": _download_path(os_name, folder, _saved(c["model"])),
+            put_model({"id": mid, "model": _download_path(os_name, folder, _saved(model_parts(c)[0])),
                        "mmproj": _download_path(os_name, folder, _saved(c["mmproj"])) if c.get("mmproj") else "",
                        **settings_for(c, model_fit.hardware(report.get("hardware")))}, path)
         conf = load(path)
@@ -857,13 +934,13 @@ def _first_download(conf: Dict[str, Any], report: Mapping[str, Any], path: Optio
 def _here(conf: Mapping[str, Any], seen: Mapping[str, Any]) -> List[int]:
     """The sizes of the model files the PC's own list names, as the PC reported them: what is known to run there."""
     named = {str(m.get("model") or "").lower() for m in conf.get("models") or []}
-    return sorted(int(f.get("size") or 0) for f in seen.get("files") or [] if str(f.get("path") or "").lower() in named)
+    return sorted(int(f.get("size") or 0) for f in group_parts(seen.get("files")) if str(f.get("path") or "").lower() in named)
 
 
 def model_facts(conf: Mapping[str, Any], seen: Mapping[str, Any], need: Optional[Mapping[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
     """For each model on the PC's list: the size of its files as the PC reported them (None when it did not list
     them) and how it fits the machine with the window it has (gateway/model_fit.py)."""
-    sizes = {str(f.get("path") or "").lower(): int(f.get("size") or 0) for f in seen.get("files") or [] if isinstance(f, Mapping)}
+    sizes = {str(f.get("path") or "").lower(): int(f.get("size") or 0) for f in group_parts(seen.get("files"))}
     hw, cat, out = model_fit.hardware(seen.get("hardware")), catalogue(conf), {}
     for m in conf.get("models") or []:
         size = sizes.get(str(m.get("model") or "").lower())
@@ -885,7 +962,7 @@ def settings_for(c: Mapping[str, Any], hw: Optional[Mapping[str, Any]]) -> Dict[
     an overflow. A mixture of experts keeps the catalogue's own split (``n_cpu_moe``), except on a card that has
     room for all of it (11 Dec: a 32 or 48 GB card): there none of its experts stay on the processor."""
     s = dict(c.get("settings") or {})
-    layers, size = c.get("layers"), int(c["model"]["size"])
+    layers, size = c.get("layers"), model_size(c)
     picture = int(c["mmproj"]["size"]) if c.get("mmproj") else 0
     fit = model_fit.rate(size, picture, int(s.get("window") or 0), hw, kv_cache=str(s.get("kv_cache") or "q8_0"), kv=c.get("kv"))
     if s.get("n_cpu_moe") is not None:
@@ -903,7 +980,7 @@ def settings_for(c: Mapping[str, Any], hw: Optional[Mapping[str, Any]]) -> Dict[
 def shelf_entry(mid: str, c: Mapping[str, Any], conf: Mapping[str, Any], seen: Mapping[str, Any],
                 need: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One model on offer, with the facts its card shows and how it fits this PC with the window it is added with."""
-    size = int(c["model"]["size"])
+    size = model_size(c)
     picture = int(c["mmproj"]["size"]) if c.get("mmproj") else 0
     s = c.get("settings") or {}
     fit = model_fit.rate(size, picture, int(s.get("window") or 0), model_fit.hardware(seen.get("hardware")),
@@ -966,7 +1043,7 @@ def view(path: Optional[Path] = None, now: Optional[float] = None, need: Optiona
             "heard": heard, "seen_at": seen.get("at"),
             "applied": bool(seen) and (not has_models or seen.get("applied") == rev) and int(seen.get("restart") or 0) >= restart,
             "running": bool(seen.get("running")), "game": seen.get("game") or "", "error": seen.get("error") or "",
-            "files": seen.get("files") or [], "watcher": seen.get("watcher") or "",
+            "files": group_parts(seen.get("files")), "watcher": seen.get("watcher") or "",
             "watcher_served": served, "watcher_state": _watcher_state(seen, served, heard, now),
             "watcher_error": seen.get("update_error") or "",
             "notify": conf.get("notify") is not False, "notice_error": seen.get("notice_error") or "",

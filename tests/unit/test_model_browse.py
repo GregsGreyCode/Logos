@@ -67,7 +67,7 @@ def test_a_found_model_is_asked_of_the_pc_and_becomes_a_model_when_its_files_are
     v = pc.view(path)
     assert [(d["id"], d["size"], d["state"]) for d in v["downloads"]] == [(mid, 3_400_000_000, "asked")]
     # Both files there: it is a model, with the first model's settings, and no longer asked for.
-    report = {"downloads": [{"file": "Tiny-4B-Q4_K_M.gguf", "state": "done"}, {"file": "mmproj-Tiny-4B-BF16.gguf", "state": "done"}]}
+    report = {"downloads": [{"file": "Tiny-4B-Q4_K_M.gguf", "got": 2_500_000_000, "state": "done"}, {"file": "mmproj-Tiny-4B-BF16.gguf", "got": 900_000_000, "state": "done"}]}
     pc._finish_downloads(conf, report, path)
     conf = pc.load(path)
     new = next(m for m in conf["models"] if m["id"] == mid)
@@ -186,9 +186,9 @@ def test_a_picture_part_with_a_name_every_project_uses_is_kept_under_one_of_its_
     conf = pc.load(path)
     assert pc._wanted_files(conf["downloads"], pc.catalogue(conf))[1] == {
         "repo": "unsloth/Tiny-4B-GGUF", "file": "mmproj-BF16.gguf", "size": 900_000_000, "as": "mmproj-Tiny-4B-BF16.gguf"}
-    pc._finish_downloads(conf, {"downloads": [{"file": "Tiny-4B-Q4_K_M.gguf", "state": "done"}, {"file": "mmproj-BF16.gguf", "state": "done"}]}, path)
+    pc._finish_downloads(conf, {"downloads": [{"file": "Tiny-4B-Q4_K_M.gguf", "got": 2_500_000_000, "state": "done"}, {"file": "mmproj-BF16.gguf", "got": 900_000_000, "state": "done"}]}, path)
     assert pc.load(path)["downloads"] == [mid]                                            # under the shared name: not finished
-    pc._finish_downloads(conf, {"downloads": [{"file": "Tiny-4B-Q4_K_M.gguf", "state": "done"}, {"file": "mmproj-Tiny-4B-BF16.gguf", "state": "done"}]}, path)
+    pc._finish_downloads(conf, {"downloads": [{"file": "Tiny-4B-Q4_K_M.gguf", "got": 2_500_000_000, "state": "done"}, {"file": "mmproj-Tiny-4B-BF16.gguf", "got": 900_000_000, "state": "done"}]}, path)
     assert next(m for m in pc.load(path)["models"] if m["id"] == mid)["mmproj"] == "C:\\llama\\models\\mmproj-Tiny-4B-BF16.gguf"
 
 
