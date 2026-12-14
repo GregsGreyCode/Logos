@@ -14,6 +14,11 @@ page.on('pageerror', (e) => errs.push(e.message));
 const puts = []; page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/me/prefs')) puts.push(JSON.parse(r.postData())); });
 await page.goto(URL); await page.waitForTimeout(2000);
 ok((await page.locator('#screen-name').textContent()) === 'Notifications', 'the page is called Notifications');
+{
+  // 13 Dec (density): the longest Settings page on a phone, about 2,200 px at most with the fake data (it was 3,527).
+  const tall = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, ...[...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight)));
+  ok(tall < 2250, `phone: Settings › Notifications scrolls ${tall} px (under 2,250)`);
+}
 const kinds = page.locator('.settings-body');           // the kinds, in a few groups (3 Dec)
 ok(await page.locator('.notify-kinds-group').count() >= 3 && await page.locator('.notify-kinds-group').first().isVisible(), 'the kinds of notification, in a few groups');
 const names = await kinds.locator('.notify-kind .st-title').allTextContents();
@@ -50,6 +55,9 @@ ok(atText.includes('never alerts your phone (you were there)') && atText.include
 const atOpts = await pick(atSpeaker, 'Off');
 ok(JSON.stringify(atOpts) === '["Alert","Quiet","Off"]', `Alert / Quiet / Off (${atOpts})`);
 ok(puts.some((p) => p.notify_levels && p.notify_levels.speaker_chat === 'off' && p.notify_levels.agent_messages === 'quiet'), 'Off is saved, the earlier choice kept');
+// The kinds that cannot be turned off, and the rarer ones, are behind "More kinds" (13 Dec); one "Always on" line names them.
+ok(/requests/.test(await page.locator('.notify-always-row').innerText()) && !(await kinds.locator('.notify-kind[data-kind="speaker"]').isVisible()), 'the always-on kinds are one line, their rows folded');
+await page.locator('.st-fold', { hasText: 'More kinds' }).tap(); await page.waitForTimeout(300);
 const speaker = kinds.locator('.notify-kind[data-kind="speaker"]');
 const spOpts = await pick(speaker, 'Quiet');
 ok(JSON.stringify(spOpts) === '["Alert","Quiet"]', `a safety alert offers no Off (${spOpts})`);
@@ -100,10 +108,11 @@ ok(await page.locator('.set-row[href="#/settings/notifications"]', { hasText: 'N
 const row = page.locator('.notify-kind[data-kind="agent_messages"]');
 const [a, b] = await Promise.all([row.locator('.st-text').boundingBox(), row.locator('select.st-select').boundingBox()]);
 ok(b.x > a.x + a.width - 1 && Math.abs(a.y - b.y) < 40, 'desktop: a dropdown beside each kind ("Title …… [Alert ▾]")');
-const widths = await page.$$eval('.notify-kind select.st-select', (els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().width)))]);
+const widths = await page.$$eval('.notify-kind select.st-select:not(.st-fold-body *)', (els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().width)))]);
 ok(widths.length === 1, `desktop: every dropdown the same width (${widths})`);
 await row.locator('select').selectOption('quiet'); await page.waitForTimeout(400);
 ok(await row.locator('select').inputValue() === 'quiet', 'desktop: choosing in the dropdown saves at once');
+await page.locator('.st-fold', { hasText: 'More kinds' }).click(); await page.waitForTimeout(200);
 ok(JSON.stringify(await page.locator('.notify-kind[data-kind="requests"] select option').allTextContents()) === '["Alert","Quiet"]'
   && await page.locator('.notify-kind[data-kind="requests"] .st-keep').isVisible(), 'desktop: a locked kind offers only what it allows, the reason in view');
 await page.locator('.settings-body').screenshot({ path: process.argv[2] + '/notification-muting-desk.png' });

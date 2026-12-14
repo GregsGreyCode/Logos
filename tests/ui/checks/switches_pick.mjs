@@ -80,7 +80,7 @@ for (const phone of [true, false]) {
   await page.waitForTimeout(400);
   const fold = page.locator('.perm-fold[data-fold="devices"]');
   if (await fold.getAttribute('aria-expanded') !== 'true') { await tap(fold); await page.waitForTimeout(250); }
-  ok(await fold.locator('.perm-can-tag').count() === 1, `${n}: Switches & devices says "can change"`);
+  ok(await fold.locator('.perm-can-tag, .perm-lock').count() === 0, `${n}: Switches & devices has no chip and no lock (it can change)`);
   const sel = phone ? '.perm-value[data-ability="devices.switches"]' : '.perm-cell[data-agent="gary"][data-ability="devices.switches"]';
   const cell = page.locator(sel).first();
   ok(await cell.evaluate((e) => e.classList.contains('perm-can')), `${n}: the Switches and plugs cell can be changed`);

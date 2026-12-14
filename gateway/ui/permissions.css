@@ -78,7 +78,8 @@
 .perm-fold[aria-expanded="true"] .perm-caret { transform: rotate(90deg); }
 .perm-area { border-bottom: 1px solid var(--line); }
 .perm-area-body { padding-bottom: 10px; }
-.perm-can-tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--accent-text, var(--accent)); }
+.perm-lock { display: inline-flex; color: var(--muted); }
+.perm-lock .icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .perm-cell.perm-can { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .perm-cell.perm-can:hover { border-style: solid; }
 .perm-can-mark { display: inline-flex; color: var(--accent-text, var(--accent)); }

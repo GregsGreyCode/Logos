@@ -36,6 +36,8 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
   ok(await page.locator('[data-ability="email.read"]').first().isVisible(), `${tag}: with Email open, at Read`);
   // Its kind in Settings › Notifications: Alert by default, Quiet allowed, no Off, and why.
   await page.goto(`${base}/#/settings/notifications`); await page.waitForTimeout(2000);
+  ok(/your agents/.test(await page.locator('.notify-always-row').innerText()), `${tag}: it is in the one "Always on" line`);
+  await page.locator('.st-fold', { hasText: 'More kinds' }).click(); await page.waitForTimeout(200);
   const kind = page.locator('.notify-kind[data-kind="permissions"]');
   ok(await kind.count() === 1 && (await kind.locator('.st-title').textContent()) === 'Changes to your agents', `${tag}: listed with the other kinds`);
   ok((await kind.innerText()).includes('Cannot be turned off') && await kind.locator('.st-keep').isVisible(), `${tag}: cannot be turned off, and says why`);

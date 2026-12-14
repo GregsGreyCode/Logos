@@ -20,7 +20,7 @@
 // in the side panel beside the page (a sheet where there is none). A phone: one agent at a time (a switch at the top),
 // its abilities as rows, each with its level and mark, opening the same details in a sheet.
 import { h, api, getJSON, loading, emptyState, sheet, formSheet, icon, ICONS, shortName, when, ask } from './util.js';
-import { setRow, intro, group, valueButton, blocks, block, slot, choice } from './setting.js';
+import { setRow, tip, intro, group, valueButton, blocks, block, slot, choice } from './setting.js';
 
 const PATH = '/api/v2/permissions';
 const WIDE = '(min-width: 820px)';
@@ -235,6 +235,7 @@ function details(ctx, area, ab, agent, cell) {
   if (panel) {
     panel.replaceChildren(h('h2', { class: 'st-panel-title' }, title),
       h('div', { class: 'perm-details' }, ...detailLines(d, area, ab, agent, cell, { change: () => editSheet(ctx, area, ab, agent, cell, false) })));
+    panel.closest('.settings-layout').classList.add('st-panel-open');
     return;
   }
   if (canEdit(d, cell)) { editSheet(ctx, area, ab, agent, cell, true); return; }
@@ -290,7 +291,7 @@ function areaBlock(ctx, area, agents, inner) {
   const can = d.editable && area.abilities.some((ab) => agents.some((a) => canEdit(d, ab.cells[a.name])));
   const btn = h('button', { type: 'button', class: 'st-open perm-fold', 'aria-expanded': String(open), 'aria-controls': bodyId, 'data-fold': area.id },
     h('span', { class: 'st-text' }, h('span', { class: 'st-head' }, h('strong', { class: 'st-title' }, area.name),
-      can ? h('span', { class: 'perm-can-tag' }, 'can change') : ''),
+      d.editable && !can ? h('span', { class: 'perm-lock', title: 'Fixed', 'aria-label': 'Fixed' }, icon(ICONS.lock)) : ''),
     h('span', { class: 'when perm-sum' }, summary(d, area, agents))),
     h('span', { class: 'st-caret perm-caret', 'aria-hidden': 'true' }, '›'));
   btn.addEventListener('click', () => {
@@ -325,7 +326,6 @@ function grids(ctx) {
               'aria-label': `${a.display_name}, ${area.name} ${ab.name}: ${cellWords(d, cell)}`,
               'aria-haspopup': 'dialog', 'data-agent': a.name, 'data-ability': ab.id, 'data-strength': cell.strength },
             h('span', { class: 'perm-level-name' }, levelName(d, cell)), strMark(d, cell.strength),
-            can ? h('span', { class: 'perm-can-mark', title: 'Can be changed', 'aria-hidden': 'true' }, icon(ICONS.pencil)) : '',
             cell.note ? h('span', { class: 'perm-note' }, cell.note) : '', waitMark(cell));
             btn.addEventListener('click', () => {
               for (const c of document.querySelectorAll('.perm-cell.perm-current')) c.classList.remove('perm-current');
@@ -376,10 +376,8 @@ function key(ctx) {
   const { d } = ctx;
   const shown = () => (matchMedia(WIDE).matches ? d.agents : d.agents.filter((a) => a.name === picked));
   const chips = h('div', { class: 'st-tabs perm-filters', role: 'tablist', 'aria-label': 'Show' }, ...FILTERS.map((f) => {
-    const n = f.id === 'all' ? null : d.areas.reduce((t, ar) => t + ar.abilities.reduce((u, ab) =>
-      u + d.agents.filter((a) => ab.cells[a.name].strength === f.id).length, 0), 0);
     const b = h('button', { type: 'button', role: 'tab', class: 'st-tab', 'aria-selected': String(only === f.id), tabindex: only === f.id ? '0' : '-1', 'data-filter': f.id },
-      f.name, n != null ? h('span', { class: 'perm-filter-n' }, String(n)) : '');
+      f.name);
     b.addEventListener('click', () => {
       only = f.id;
       if (f.id !== 'all') {
@@ -393,7 +391,8 @@ function key(ctx) {
   }));
   const legend = h('ul', { class: 'perm-legend', 'aria-label': 'How strongly a rule holds, hardest first' },
     ...(d.strengths || []).map((s) => h('li', {}, strMark(d, s.id, { words: true }), h('span', { class: 'when' }, s.short))));
-  return block('perm-key', h('h2', { class: 'st-h' }, 'How strongly it holds'), legend, arrows(chips));
+  const how = tip('How strongly it holds', legend);
+  return block('perm-key', h('h2', { class: 'st-h' }, 'How strongly it holds', how.btn), how.more, arrows(chips));
 }
 
 // The last changes made here (your household’s admin, or whoever manages Logos): who, when, from what to what.
@@ -459,9 +458,9 @@ const scaleMore = (d) => [
   h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part.'),
   h('p', {}, 'A lowered agent is refused at once, and its routines stop. Where the tools it is shown must catch up, that waits for its next restart (Restart now, at the top, or any other restart). Lowering an agent never takes anything from its person. Nothing here gives an agent more than its definition does.'),
 ];
-const keepLine = (d) => (d.editable ? 'You can lower the cells marked “can change”; the others are fixed.'
+const keepLine = (d) => (d.editable ? 'You can lower some cells; a lock marks the fixed ones.'
   : d.table ? 'Read only until this household’s permissions can be read again.'
-  : d.admin ?'Read only: nothing here can be changed yet.' : 'Read only: your household’s admin can lower the cells marked “can change”.');
+  : d.admin ?'Read only: nothing here can be changed yet.' : 'Read only: your household’s admin can lower some cells.');
 
 // The element that scrolls the page around ``el``: the nearest scrolling ancestor, else the document.
 function scrollerOf(el) {

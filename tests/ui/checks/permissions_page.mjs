@@ -80,6 +80,10 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   ok(/Told: Only an instruction/.test(await cell('gary', 'calendar.own_write').locator('.perm-str').getAttribute('title')), `${w}: with a tooltip`);
   const legend = (await page.locator('.perm-key .perm-legend').innerText()).replace(/\s+/g, ' ');
   ok(['Locked', 'Checked', 'Setting', 'Told'].every((x) => legend.includes(x)), `${w}: a key to the marks`);
+  ok(await page.locator('.perm-key .perm-legend').isHidden() && !/sandbox|token/i.test(legend), `${w}: the key is behind the heading's ⓘ, in plain words (13 Dec)`);
+  await page.locator('.perm-key .st-info').click();
+  ok(await page.locator('.perm-key .perm-legend').isVisible(), `${w}: ⓘ opens the key`);
+  ok(await page.locator('.perm-can-tag').count() === 0 && await page.locator('.perm-filters .perm-filter-n').count() === 0, `${w}: no "can change" chip, no counts on the filter tabs`);
   // The filter: only the cells told to the AI.
   const rowsAll = await page.locator('.perm-grid tbody tr').count();
   await page.locator('.perm-filters [data-filter="told"]').click();

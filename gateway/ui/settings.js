@@ -34,7 +34,7 @@ import { outboxGroup } from './mail-outbox.js';
 import { energyPage, energySummary } from './energy.js';
 import { whatsNewPage, returnRoute as whatsNewBack, sinceOf } from './whats-new.js';
 import * as notices from './notices.js';
-import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot, overrule, answer } from './setting.js';
+import { setRow, intro, sidePanel, toggle, choice, group, actionRow, button, openRow, valueButton, blocks, block, slot, overrule, answer, foldMore } from './setting.js';
 import { entries as searchEntries, search as searchRows, open as openFound, reveal } from './settings-search.js';
 import { pager, pageOf, clampPage } from './pager.js';
 
@@ -142,7 +142,7 @@ export function agentColourRow(a, note, title = a.display_name) {
 // Your own messages beside a page-style answer (9 Dec): the choice, and a small picture of the one chosen.
 // With an agent (its Agent settings page) the choice is that agent's alone, over the general one: "Same as the others"
 // takes it away (the pref chat_mine_for, {agent: style}). Without one it is the general choice, for every agent.
-export function yourMessages(note, short = 'In a chat with an agent.', agent = null) {
+export function yourMessages(note, short = 'In a chat with an agent.', agent = null, { inSheet = false } = {}) {
   const SAME = 'same';
   const own = () => (getPref('chat_mine_for', {}) || {})[agent];
   const current = () => (agent ? (own() || SAME) : getPref('chat_mine', 'heading'));
@@ -157,7 +157,9 @@ export function yourMessages(note, short = 'In a chat with an agent.', agent = n
     if (v === SAME) delete map[agent]; else map[agent] = v;
     return setPref('chat_mine_for', map);
   };
-  const pick = (v) => { setChatMine(agent ? shownStyle(v) : v); mineShow.dataset.mine = shownStyle(v); mark(v); say(note, save(v)); };
+  let valueBtn = null;
+  const pick = (v) => { setChatMine(agent ? shownStyle(v) : v); mineShow.dataset.mine = shownStyle(v); mark(v); say(note, save(v));
+    if (valueBtn) valueBtn.setValue((options.find((o) => o.value === v) || {}).label || v); };
   // In the phone's list each option shows how it looks, so nothing has to be chosen to be seen (10 Dec).
   const sample = (v) => () => h('span', { class: 'mine-preview mine-sample', 'data-mine': shownStyle(v) }, h('span', { class: 'mp-q' }, 'Which boiler quote?'), h('span', { class: 'mp-a short' }));
   const options = [...(agent ? [{ value: SAME, label: 'Same as the others', short: 'As in Settings › Appearance' }] : []),
@@ -168,6 +170,19 @@ export function yourMessages(note, short = 'In a chat with an agent.', agent = n
         { value: 'rule', label: 'Rule', short: 'A line under it, full width' }, { value: 'band', label: 'Band', short: 'A band across the page' },
         { value: 'quote', label: 'Quote', short: 'Grey italics, a line beside it' }, { value: 'label', label: 'Label', short: 'Bold, under "You"' },
         { value: 'bubble', label: 'Bubble', short: 'A box on the right' }].map((o) => ({ ...o, sample: sample(o.value) }));
+  // 13 Dec (density): one row with the style's name; the gallery opens from it.
+  if (inSheet) {
+    const grid = () => {
+      tiles = h('div', { class: 'mine-grid st-picker', role: 'radiogroup', 'aria-label': 'Your messages, as they look' },
+        options.map((o) => h('button', { type: 'button', class: 'mine-tile', role: 'radio', 'data-value': o.value, title: o.short,
+          onclick: () => pick(o.value) }, o.sample(), h('span', { class: 'mine-tile-name' }, o.label))));
+      mark(current());
+      return tiles;
+    };
+    valueBtn = valueButton({ value: (options.find((o) => o.value === current()) || {}).label || current(), label: 'Your messages',
+      onOpen: () => sheet({ title: 'Your messages', body: h('div', { class: 'mine-sheet' }, grid(), note) }) });
+    return [setRow({ title: 'Your messages', short, cls: 'chat-mine-row', control: valueBtn })];
+  }
   const control = choice({ name: 'chat-mine', id: 'set-chat-mine', label: 'Your messages', value: current(), onPick: pick, options });
   const row = setRow({ title: 'Your messages', short, cls: 'chat-mine-row', control });
   // 11 Dec (the owner: the choices "don't appear very conveniently on desktop vs mobile"): with a mouse every style is
@@ -950,9 +965,10 @@ export function levelControl(name, label, levels, value, onPick) {   // Settings
   }
   return choice({ name, label, value, onPick, options: levels.map((v) => ({ value: v, label: LEVEL[v][0], short: LEVEL[v][1] })) });
 }
+const SELF_EVIDENT = new Set(['timers', 'birthdays', 'brain', 'updates', 'mail_drafts', 'calendar_alerts', 'health']);   // the title says it all
 function kindRow(k, control, cls = '', attrs = {}) {
-  const short = k.short || k.text || '';
-  return setRow({ title: k.name, short, more: short !== (k.text || '') ? k.text : null, control, cls: `notify-kind${cls}`, attrs: { 'data-kind': k.id, ...attrs },
+  const short = SELF_EVIDENT.has(k.id) ? '' : (k.short || '');           // a kind with no line of its own: its words sit behind ⓘ, the title says it
+  return setRow({ title: k.name, short, more: short !== (k.text || '') ? (k.text || k.short) : null, control, cls: `notify-kind${cls}`, attrs: { 'data-kind': k.id, ...attrs },
     keep: k.locked ? `Cannot be turned off: ${k.locked.charAt(0).toLowerCase()}${k.locked.slice(1)}` : [] });
 }
 // The kinds in a few groups of their own (3 Dec: a wide screen sets them side by side), in the server's order
@@ -968,7 +984,10 @@ function kindSections(settingsP, focus) {
   const kinds = slot(group('Kinds of notification', { cls: 'notify-kinds-group', list: h('div', { class: 'notify-kinds' }, loading('rows', 4)) }));
   // The feed itself (13 Dec: no longer on Notifications): opened from here, at the top of its switches.
   const feed = openRow({ title: 'All conversations', short: 'What your agents tell and ask each other', href: '#/noticeboard/log', cls: 'convo-feed' });
+  const always = h('div', { class: 'notify-always' });
+  const rare = h('div', { class: 'notify-rare' });
   const convos = h('div', { class: 'notify-kinds' }, feed, loading('rows', 2));
+  const more = foldMore('More kinds', rare);
   const note = savedNote(), cNote = savedNote();
   settingsP.then((d) => {
     const levels = {};
@@ -987,26 +1006,33 @@ function kindSections(settingsP, focus) {
     };
     const all = d.groups || [];
     const placed = new Set(KIND_GROUPS.flatMap(([, ids]) => ids));
-    const sets = [...KIND_GROUPS.map(([title, ids]) => [title, all.filter((g) => ids.includes(g.id))]), ['Other kinds', all.filter((g) => !placed.has(g.id))]]
-      .filter(([, gs]) => gs.length);
+    const locked = all.filter((g) => g.locked);
+    // Kinds that cannot be turned off are one "Always on" line; their Alert or Quiet choice sits under More kinds.
+    if (locked.length) {
+      const NAMED = { people_messages: 'Messages from people', requests: 'requests', network: 'sites', speaker: 'the speaker', permissions: 'your agents', account: 'your account' };
+      always.replaceChildren(group('', { label: 'Always on', cls: 'notify-kinds-group' }, setRow({ title: 'Always on', cls: 'notify-always-row',
+        short: locked.map((g) => NAMED[g.id] || g.name).join(', '),
+        more: locked.map((g) => `${g.name}: ${g.locked}`) })));
+    }
+    const sets = KIND_GROUPS.map(([title, ids]) => [title, all.filter((g) => ids.includes(g.id) && !g.locked)]).filter(([, gs]) => gs.length);
+    const other = all.filter((g) => !placed.has(g.id) && !g.locked);
     // "Saved" under the last of them.
     kinds.fill(sets.map(([title, gs], i) => group(title, { label: `Kinds of notification: ${title}`, cls: 'notify-kinds-group',
       after: i === sets.length - 1 ? note : null }, ...gs.flatMap(rowsOf))));
+    rare.replaceChildren(...(locked.length ? [group('Always on', { label: 'Kinds of notification: always on', cls: 'notify-kinds-group' }, ...locked.flatMap(rowsOf))] : []),
+      ...(other.length ? [group('Other kinds', { label: 'Kinds of notification: other kinds', cls: 'notify-kinds-group' }, ...other.flatMap(rowsOf))] : []),
+      group('Agent conversations', { label: 'Agent conversations', list: convos, after: cNote, note: 'A request waiting on you always shows.' }));
     const off = new Set((d.conversations || []).filter((c) => c.level === 'off').map((c) => c.id));
     convos.replaceChildren(feed, ...(d.conversations || []).map((c) => kindRow(c, levelControl(`convo-${c.id}`, c.name, ['show', 'off'], c.level,
       (v) => { if (v === 'off') off.add(c.id); else off.delete(c.id); say(cNote, setPref('conversations_off', [...off])); }))));
     // From a widget's Alerts… link in Home › Edit: #/settings/notifications/<widget>, its line in view.
-    const target = focus && kinds.held.map((g) => g.querySelector(`[data-widget="${CSS.escape(focus)}"]`)).find(Boolean);
-    if (target) requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('notify-focus', 'st-focus'); });
+    const target = focus && (kinds.held.concat([rare]).map((g) => g.querySelector(`[data-widget="${CSS.escape(focus)}"]`)).find(Boolean));
+    if (target) { if (rare.contains(target)) more.open(); requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('notify-focus', 'st-focus'); }); }
   }).catch(() => {
     kinds.fill(group('Kinds of notification', { cls: 'notify-kinds-group' }, setRow({ title: 'Kinds of notification', short: 'These choices could not be loaded just now.' })));
     convos.replaceChildren(feed);
   });
-  return [
-    ...kinds.nodes,
-    // A request waiting on you is safety: it stays in view.
-    group('Agent conversations', { label: 'Agent conversations', list: convos, after: cNote, note: 'A request waiting on you always shows.' }),
-  ];
+  return [...kinds.nodes, always, more.btn, more.body];
 }
 
 // Do not disturb: no phone alerts for an hour, or until tomorrow morning. Safety alerts, and an agent waiting on

@@ -43,14 +43,14 @@ await reset();
 {
   const { ctx, page, errs } = await open(false);
   await goto(page);
-  ok(/You can lower the cells marked “can change”; the others are fixed/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
-  ok(await page.locator('.perm-fold[data-fold="calendar"] .perm-can-tag').count() === 1 && await page.locator('.perm-fold[data-fold="devices"] .perm-can-tag').count() === 1,
-    'desktop: the Calendar header says "can change", and Switches & devices since its switches cell can (4 Dec)');
+  ok(/You can lower some cells; a lock marks the fixed ones/.test(await page.locator('.st-intro').innerText()), 'desktop: the top note says what can be changed');
+  ok(await page.locator('.perm-can-tag').count() === 0 && await page.locator('.perm-fold[data-fold="calendar"] .perm-lock').count() === 0 && await page.locator('.perm-fold[data-fold="devices"] .perm-lock').count() === 0
+    && await page.locator('.perm-fold .perm-lock').count() >= 1, 'desktop: no chip on an area that can change (Calendar, Switches & devices); a lock on the fixed ones (13 Dec)');
   await openArea(page, 'calendar');
   await openArea(page, 'devices');
   const cell = (a, ab) => page.locator(`.perm-cell[data-agent="${a}"][data-ability="${ab}"]`);
-  ok(await cell('gary', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-can')) && await cell('gary', 'calendar.own_write').locator('.perm-can-mark').count() === 1,
-    'desktop: an editable cell is marked');
+  ok(await cell('gary', 'calendar.own_write').evaluate((e) => e.classList.contains('perm-can')) && await cell('gary', 'calendar.own_write').locator('.perm-can-mark').count() === 0,
+    'desktop: an editable cell is marked by its dashed edge, no pencil');
   ok(/can be changed/.test(await cell('gary', 'calendar.own_write').getAttribute('aria-label')), 'desktop: and says so to a screen reader');
   ok(!(await cell('gary', 'devices.never').evaluate((e) => e.classList.contains('perm-can'))) && !(await cell('gary', 'calendar.people_write').evaluate((e) => e.classList.contains('perm-can'))),
     'desktop: cells of other areas, and the fixed ones, are not');
@@ -110,7 +110,7 @@ await reset();
     'desktop: one Undo puts both back');
   // Lights & scenes (4 Dec): Lights takes No access, Read or Act and tell; lights that may not be switched take the
   // scenes and the quick commands with them, and one Undo puts all three back.
-  ok(await page.locator('.perm-fold[data-fold="lights"] .perm-can-tag').count() === 1, 'desktop: the Lights & scenes header says "can change"');
+  ok(await page.locator('.perm-fold[data-fold="lights"] .perm-can-tag, .perm-fold[data-fold="lights"] .perm-lock').count() === 0, 'desktop: the Lights & scenes header has no chip and no lock (it can change)');
   await openArea(page, 'lights');
   await openArea(page, 'devices');
   ok(await cell('gary', 'lights.lights').evaluate((e) => e.classList.contains('perm-can'))
@@ -138,7 +138,7 @@ await reset();
   ok((await cell('gary', 'lights.lights').innerText()).startsWith('Act and tell') && (await cell('gary', 'lights.scenes').innerText()).startsWith('Act and tell')
     && (await cell('gary', 'lights.quick').innerText()).startsWith('Act and tell'), 'desktop: one Undo puts all three back');
   // Lists (4 Dec): each kind of list on its own, No access, Read or Act and tell; nothing else goes with it.
-  ok(await page.locator('.perm-fold[data-fold="lists"] .perm-can-tag').count() === 1, 'desktop: the Lists header says "can change"');
+  ok(await page.locator('.perm-fold[data-fold="lists"] .perm-can-tag, .perm-fold[data-fold="lists"] .perm-lock').count() === 0, 'desktop: the Lists header has no chip and no lock (it can change)');
   await openArea(page, 'lists');
   ok(await cell('gary', 'lists.household').evaluate((e) => e.classList.contains('perm-can'))
     && await cell('gary', 'lists.personal').evaluate((e) => e.classList.contains('perm-can'))
@@ -168,7 +168,7 @@ await reset();
   await page.waitForTimeout(600);
   ok((await cell('gary', 'lists.household').innerText()).startsWith('Act and tell'), 'desktop: Undo puts it back');
   // Speaker (4 Dec): answering, speaking up and private things aloud, each on or off; "Speaks to guests" stays as it is.
-  ok(await page.locator('.perm-fold[data-fold="speaker"] .perm-can-tag').count() === 1, 'desktop: the Speaker header says "can change"');
+  ok(await page.locator('.perm-fold[data-fold="speaker"] .perm-can-tag, .perm-fold[data-fold="speaker"] .perm-lock').count() === 0, 'desktop: the Speaker header has no chip and no lock (it can change)');
   await openArea(page, 'speaker');
   ok(await cell('gary', 'speaker.answers').evaluate((e) => e.classList.contains('perm-can'))
     && await cell('gary', 'speaker.say').evaluate((e) => e.classList.contains('perm-can'))
@@ -564,7 +564,7 @@ for (const phone of [false, true]) {
     ok(cols === "Sam's agent", `household admin ${n}: only his household's agents (${cols})`);
     ok(await page.locator('#perm-area-calendar .perm-can').count() > 0, `household admin ${n}: the cells he may lower are marked`);
   }
-  ok(/You can lower the cells marked “can change”/.test(await page.locator('.st-intro').innerText()), `household admin ${n}: the top note says he can change them`);
+  ok(/You can lower some cells/.test(await page.locator('.st-intro').innerText()), `household admin ${n}: the top note says he can change them`);
   await page.screenshot({ path: `${OUT}/permissions-household-admin-${n}.png` });
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1200);
   ok(await page.locator('a.set-row[href="#/settings/households"]').count() === 0 && await page.locator('a.set-row[href="#/settings/updates"]').count() === 0,

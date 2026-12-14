@@ -50,9 +50,8 @@ LEVEL_IDS = [lv["id"] for lv in LEVELS]
 # How strongly a cell holds, hardest first (3 Dec): which rules are real and which are only words to the AI. A cell is
 # made of parts (what it promises, piece by piece), each with its own strength; the cell has its weakest part's.
 STRENGTHS = [
-    {"id": "locked", "name": "Locked", "short": "Impossible: the sandbox's network rule or the code leaves no way to do "
-                                                "anything else."},
-    {"id": "checked", "name": "Checked", "short": "A Logos service checks the agent's own token and refuses anything else."},
+    {"id": "locked", "name": "Locked", "short": "Impossible: nothing in Logos leaves a way to do anything else."},
+    {"id": "checked", "name": "Checked", "short": "A Logos service checks who is asking and refuses anything else."},
     {"id": "setting", "name": "Setting", "short": "Holds because of the agent's settings: changing a setting changes it."},
     {"id": "told", "name": "Told", "short": "Only an instruction to the AI: nothing checks it."},
 ]
