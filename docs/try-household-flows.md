@@ -37,8 +37,9 @@ side by side and check back once.
 1. **Sam**, in a chat with *Sam's agent*: "Ask the household agent to add dinner with the neighbours on
    Saturday at 19:00 to the household calendar."
    - It should send a *shared change* to the household agent (not change the calendar itself).
-2. **Sam**, Notifications: it shows as **Waiting on Household agent**, not on Sam.
-3. **Alex**, Notifications: it shows under **Waiting on you**, with Accept and Decline.
+2. **Sam**, Settings › Notifications › Agent conversations › All conversations: it shows as **Waiting on
+   Household agent**, not on Sam. Sam's Notifications has nothing of it.
+3. **Alex**, Notifications: it shows under **Needs you**, with Accept and Decline.
    - Within 10 minutes the household agent also mentions it in the group chat and waits for a yes. Its
      check does not accept it by itself.
 4. **Alex** taps **Accept** on the dashboard. The card says the household agent is doing it now.
@@ -53,6 +54,8 @@ side by side and check back once.
    - The event is in the **Household** calendar on both phones (Calendar screen).
    - **Sam** hears from *Sam's agent* that it was accepted and what was done.
    - Both people's Agent conversations show it as accepted, with the household agent's words.
+   - Both people's Notifications show the change itself ("Household calendar: … added", asked by Sam's
+     agent), opening the calendar. Nothing else of the agents' exchange is there.
 6. Optional, the other way: propose a second change and have Alex **Decline** it. Sam's agent says
    "Alex declined." and nothing changes in the calendar.
 

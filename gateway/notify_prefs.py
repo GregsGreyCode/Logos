@@ -12,6 +12,8 @@ blocked on until the person answers (a site it wants to reach, a request waiting
 
 The Agent conversations feed (what the agents tell and ask each other, ``#/noticeboard/log``, opened from
 Settings › Notifications, not from the Notifications page) has its own switches, per noticeboard message kind: ``show`` or ``off``. A request waiting on this person always shows.
+Agents talking among themselves never reaches Notifications or a phone (14 Dec); the one exception is a shared change
+that was made, shown in Notifications as the change itself, so the Shared changes switch governs that too.
 
 A do-not-disturb (``notify_mute_until``) holds back every phone alert until then, apart from the kinds that
 cannot be switched off.
@@ -167,12 +169,16 @@ FEED_KIND = {
 }
 
 # The Agent conversations feed: the noticeboard's message kinds (gateway/noticeboard.py KINDS). Answers are
-# shown on the request they answer, so they follow it.
+# shown on the request they answer, so they follow it. Since 14 Dec agents' messages to each other are not in
+# Notifications, so these govern the log alone, apart from Shared changes (below).
 CONVERSATIONS: List[Dict[str, str]] = [
     {"id": "fyi", "name": "Things agents tell each other", "text": "News one agent passes to another; no answer expected."},
     {"id": "question", "name": "Questions", "text": "One agent asks another, or its person, something."},
     {"id": "reminder", "name": "Reminders", "text": "One agent asks another to remind its person of something."},
-    {"id": "shared_change", "name": "Shared changes", "text": "An agent asks to change something in the household brain."},
+    # The only kind that also reaches Notifications (14 Dec): a shared change that was made, shown as the change.
+    {"id": "shared_change", "name": "Shared changes", "short": "An agent asks to change something shared.",
+     "text": "An agent asks to change the household calendar, a shared list or the household brain. Once made, the "
+             "change also shows in Notifications. Off: in neither."},
 ]
 CONVERSATION_KINDS = tuple(c["id"] for c in CONVERSATIONS)
 

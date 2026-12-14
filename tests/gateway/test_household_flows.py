@@ -456,6 +456,7 @@ def test_an_accepted_shared_change_is_made_by_the_household_agent_and_answered(h
         page = h.go(uid, "GET", "/api/v2/noticeboard")[1]
         item = next(m for m in page["log"] if m["id"] == cid)
         assert item["status"] == "accepted" and item["answer"].startswith("Added") and page["waiting"] == []
+        assert item["answered_at"] >= item["ts"]          # when it was made: its time in Notifications (notify.js sharedChange)
     assert auth_db.noticeboard_runs([cid]) == {}                       # answered: the record of the run is gone
 
 

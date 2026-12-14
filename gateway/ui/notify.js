@@ -3,7 +3,8 @@
 //     and back on, and its other kinds (requests, sites, timers, calendar suggestions, birthdays, widget problems…),
 //     and when you last looked (seen_until, kept with your login);
 //   * from the Advisor: questions waiting for your yes, and budget asks;
-//   * from the noticeboard: what the agents asked each other, and how it ended;
+//   * from the noticeboard: a shared change an agent asked for that was made (14 Dec: as the change itself; what the agents
+//     only asked and told each other stays in Agent conversations, never here);
 //   * from Matrix, in this browser: your agents' messages you have not read yet (briefings, replies,
 //     reminders), so the count clears when you read them here or in another Matrix app.
 // "New" is anything after the last time you opened Notifications; an unread message stays new until read.
@@ -12,7 +13,7 @@
 //   needs    something for you to do: a request, an Advisor question or budget ask, two copies of a page;
 //   problem  something wrong right now: the AI computer off, an agent not running;
 //   message  your agent wrote to you and you have not read it;
-//   update   what happened: brain changes, what the agents asked each other, an outage that is over.
+//   update   what happened: brain changes, a shared change that was made, an outage that is over.
 // Only the first three count on the bell; updates are there when you look.
 export const TYPES = { needs: 'Needs you', problem: 'Problem', message: 'Message', update: 'Update' };
 // The AI computer being off is not something to do (23 Nov: his PC is often off on purpose): it shows
@@ -21,7 +22,6 @@ export const TYPES = { needs: 'Needs you', problem: 'Problem', message: 'Message
 export const urgent = (i) => i.type === 'needs' || (i.type === 'problem' && i.kind !== 'ai');
 import { getJSON, api, noteTitle } from './util.js';
 import * as mx from './mx.js';
-import { outcome } from './noticeboard.js';
 
 const DAYS = 7;
 const CRON_ROOT = /^Hermes\s+[—–-]\s+\S+\s*$/;
@@ -111,6 +111,36 @@ export function outages(items) {
   return out;
 }
 
+// A shared change that was made (14 Dec). Notifications shows what is for the person and what changed in their household,
+// never agents talking among themselves: of the noticeboard, only a shared_change request its agent answered "accepted"
+// (it answers so once the change is made, docs/noticeboard.md; "declined" when it could not) is shown, as the change
+// itself ("Household calendar: bin days added"), with who asked under it, opening where the change is: the household
+// calendar, the shared lists or the household brain, as the request or its answer names them, else its entry in the log.
+// Questions, reminders, news, replies, declines and expired requests stay in Agent conversations only.
+const PLACES = [
+  { re: /\bcalendars?\b/i, name: 'Household calendar', link: () => '#/calendar', go: 'Open the calendar' },
+  { re: /\blists?\b/i, name: 'Shared list', link: () => '#/lists', go: 'Open the lists' },
+  { re: /\bbrain\b/i, name: 'Household brain', link: (m) => `#/brain/${encodeURIComponent(m.to)}`, go: 'Open the brain' },
+];
+const PAST = { add: 'added', put: 'added', remove: 'removed', delete: 'deleted', move: 'moved', change: 'changed', update: 'updated',
+  rename: 'renamed', set: 'set', mark: 'marked', cancel: 'cancelled', create: 'created' };
+const WHERE = /\s+(?:to|in|into|on|onto|from|off)\s+(?:the\s+|our\s+)?(?:household|shared|family|house)?\s*(?:'s\s+)?(?:[a-z-]+\s+)?(?:calendar|list|brain)\b/i;
+export function changeWords(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim().replace(/^[^:]{1,40}\b(?:proposes|asks|suggests|wants)\b[^:]{0,20}:\s*/i, '').replace(/^(?:please|could you|can you)\s+/i, '').replace(/[.!?]+$/, '');
+  const short = t.replace(WHERE, '').replace(/\s+(?:please)$/i, '').trim();
+  const m = short.match(/^([a-z]+)\s+(.+)$/i);
+  if (m && PAST[m[1].toLowerCase()]) return `${m[2].replace(/^the\s+/i, '')} ${PAST[m[1].toLowerCase()]}`;
+  return short || t;
+}
+export function sharedChange(m) {
+  if (!m || m.kind !== 'shared_change' || m.status !== 'accepted') return null;
+  const place = PLACES.find((p) => p.re.test(m.text || '')) || PLACES.find((p) => p.re.test(m.answer || ''));
+  return { id: `nb:${m.id}`, kind: 'shared', type: 'update', ts: m.answered_at || m.ts || 0,      // when it was made
+    title: `${place ? place.name : 'Household'}: ${changeWords(m.text)}`,
+    text: [`Asked by ${m.from_name}`, m.answer].filter(Boolean).join(' · '),
+    link: place ? place.link(m) : `#/noticeboard/log?m=${m.id}`, go: place ? place.go : 'Open the log' };
+}
+
 // Everything for the feed, newest first, each marked new or not.
 export async function feed() {
   const [server, nb, agents, adv, people] = await Promise.all([
@@ -132,17 +162,14 @@ export async function feed() {
   const seen = Number(server.seen_until || 0);
   const read = new Set(server.read_ids || []);
   const since = Date.now() / 1000 - DAYS * 86400;
-  const between = (nb.log || []).filter((m) => (m.ts || 0) >= since && m.status !== 'open').map((m) => {
-    const [label, tone] = outcome(m);
-    return { id: `nb:${m.id}`, kind: 'agents', type: 'update', ts: m.ts, title: `${m.from_name} → ${m.to_name}`, text: m.text,
-      outcome: label.split(':')[0], tone, link: '#/noticeboard/log' };      // its log (30 Nov)
-  });
+  // Agents talking among themselves is not a notification (14 Dec): only a shared change that was made shows, as the change.
+  const changes = (nb.log || []).map(sharedChange).filter((i) => i && i.ts >= since);
   // Settings › Notifications (30 Nov): the server leaves out the kinds switched off; these are read here.
   // An exchange at the house speaker posted in the chat follows its own line, At the house speaker (2 Dec).
   const hidden = new Set(server.hidden || []);
   const chats = hidden.has('agent_messages') && hidden.has('speaker_chat') ? []
     : (await unreadFromAgents(agents).catch(() => [])).filter((i) => !hidden.has(i.speaker ? 'speaker_chat' : 'agent_messages'));
-  const items = [...advisor, ...chats, ...brainByDay(outages(server.items || [])), ...between].sort((a, b) => b.ts - a.ts)
+  const items = [...advisor, ...chats, ...brainByDay(outages(server.items || [])), ...changes].sort((a, b) => b.ts - a.ts)
     // Mark all read (8 Dec) holds for unread chat messages too: before, an unread one stayed new whatever was marked.
     .map((i) => ({ ...i, fresh: !read.has(i.id) && i.ts > seen }));
   return { items, waiting: nb.waiting || [], seen, read };

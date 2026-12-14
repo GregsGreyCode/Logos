@@ -1,4 +1,4 @@
-// Noticeboard screen: what the agents asked each other, and the requests waiting on you.
+// Noticeboard screen: Notifications (what needs you, and what happened), and the Agent conversations log.
 import { h, icon, ICONS, api, getJSON, when, none, loading, reveal, subpage } from './util.js';
 import { peek, keep } from './cache.js';
 import { keepDraft } from './drafts.js';
@@ -319,7 +319,7 @@ const dayWord = (ts) => {
   const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400000);
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long' });
 };
-const KIND_LABEL = { network: 'Network', network_done: 'Network', rename: 'Agent', rename_done: 'Agent', homelab: 'Homelab', homelab_done: 'Homelab', widget: 'Home widget', chat: 'Message', brain: 'Brain', ai: 'AI computer', agents: 'Agent conversations', advisor: 'Claude Advisor',
+const KIND_LABEL = { network: 'Network', network_done: 'Network', rename: 'Agent', rename_done: 'Agent', homelab: 'Homelab', homelab_done: 'Homelab', widget: 'Home widget', chat: 'Message', brain: 'Brain', ai: 'AI computer', advisor: 'Claude Advisor',
   budget: 'Claude Advisor', conflict: 'Brain', agent_down: 'Agent', permissions: 'Permissions' };
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function feedRow(i, TYPES, onOpen, opens = null) {
@@ -333,8 +333,8 @@ function feedRow(i, TYPES, onOpen, opens = null) {
   const detail = i.text || '';
   const second = [i.outcome, source && source !== i.title ? source : '', detail].filter(Boolean).join(' · ');
   // A tap opens it in place (the whole text, and a way to go to it) and marks it read (22 Nov).
-  const go = i.link ? h('a', { href: i.link, class: 'btn small feed-go' }, i.kind === 'chat' ? 'Open the chat' : i.kind === 'brain' ? 'Open the page'
-    : i.kind === 'agents' ? 'Open the log' : i.kind === 'logos-update' ? 'Update' : 'Open') : null;
+  const go = i.link ? h('a', { href: i.link, class: 'btn small feed-go' }, i.go || (i.kind === 'chat' ? 'Open the chat' : i.kind === 'brain' ? 'Open the page'
+    : i.kind === 'logos-update' ? 'Update' : 'Open')) : null;
   const row = h('div', { class: `feed-item type-${type} kind-${i.kind}${i.fresh ? ' fresh' : ''}${i.kind === 'ai' ? (i.up ? ' up' : ' down') : ''}`,
     role: 'button', tabindex: '0', 'aria-expanded': 'false' },
     h('span', { class: 'feed-dot', 'aria-hidden': 'true' }),
@@ -374,7 +374,7 @@ function logRow(m, opens = null) {
     h('span', { class: 'req-kind' }, KIND[m.kind] || m.kind),
     h('span', { class: 'when' }, `${hhmm(m.ts)}${m.urgent ? ' · urgent' : ''}`),
     h('span', { class: 'req-chev', 'aria-hidden': 'true' }, '›'));
-  const el = h('div', { class: 'card req nb-log-row' }, toggle,
+  const el = h('div', { class: 'card req nb-log-row', 'data-id': String(m.id) }, toggle,
     h('div', { class: 'card-text' }, m.text),
     h('div', { class: 'nb-outcome' }, h('span', { class: `nb-status ${tone}` }, status),
       m.answer ? h('span', { class: 'nb-answer' }, m.answer) : null,
@@ -428,9 +428,10 @@ export const typing = (box) => { const a = document.activeElement;
 // In pages (30 Nov): the newest 50, and the next 50 when you scroll near the end of the page; "Loading…" meanwhile, "That's everything" at the end. A refresh only adds what is
 // new at the top and updates what changed; the pages already loaded and where you are stay put.
 const LOG_PAGE = 50, NEAR_END = 300;
-function logList() {
+// ?m=<id> (14 Dec: a shared change in Notifications whose place is not known opens its request here): that row open, in view, once.
+function logList(focus = null) {
   let filter = null, log = null, shown = false, drawn = '', more = false, fetching = false, top = null;
-  const opens = new Set();
+  const opens = new Set(focus ? [focus] : []);
   const chips = h('div', { class: 'void-filters nb-filters', role: 'group', 'aria-label': 'Show one agent' });
   const list = h('div', { class: 'feed-days' }, loading('rows', 6));
   const foot = h('p', { class: 'when nb-log-foot', role: 'status', hidden: true });
@@ -466,6 +467,8 @@ function logList() {
       h('h2', { class: 'label' }, d), h('div', { class: 'cards' }, ...ms.map(row))))
       : [none('No agent conversations yet.')]));
     if (arrived.size && at > 0) sc.scrollTop = at + (sc.scrollHeight - tall);
+    const target = focus && list.querySelector(`.nb-log-row[data-id="${focus}"]`);
+    if (target) { focus = null; requestAnimationFrame(() => target.scrollIntoView({ block: 'center' })); }
     foot.hidden = !log.length || (more && !fetching);
     foot.textContent = fetching ? 'Loading…' : 'That’s everything';
   }
@@ -529,7 +532,8 @@ function logList() {
 async function logView(root, state) {
   // Opened from Settings › Notifications (13 Dec), and goes back there.
   const head = subpage({ title: 'Agent conversations', back: '#/settings/notifications', backLabel: 'Notification settings' });
-  const log = logList();
+  const focus = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('m')) || null;
+  const log = logList(focus);
   root.replaceChildren(h('div', { class: 'page notifications nb-log' }, head, ...log.nodes));
   if (state) state.refresh = log.load;                    // pulling down (app.js)
   await log.load();

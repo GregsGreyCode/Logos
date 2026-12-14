@@ -60,7 +60,7 @@ export const ROWS = [
   {"p":"notifications","t":"Things agents tell each other","g":"Agent conversations","s":"News one agent passes to another; no answer expected."},
   {"p":"notifications","t":"Questions","g":"Agent conversations","s":"One agent asks another, or its person, something."},
   {"p":"notifications","t":"Reminders","g":"Agent conversations","s":"One agent asks another to remind its person of something."},
-  {"p":"notifications","t":"Shared changes","g":"Agent conversations","s":"An agent asks to change something in the household brain."},
+  {"p":"notifications","t":"Shared changes","g":"Agent conversations","s":"An agent asks to change something shared.","m":"An agent asks to change the household calendar, a shared list or the household brain. Once made, the change also shows in Notifications. Off: in neither."},
   {"p":"signin","t":"Lock Logos on this device","g":"App lock","s":"Asks for your PIN code when you open Logos.","m":"Logos shows nothing of yours on this device until it is unlocked. It is for a phone left on a table or lent to someone, not a second password. Notifications still arrive and show their text as now. “Use password instead” on the lock screen always works."},
   {"p":"signin","t":"PIN code","g":"App lock","s":"4 to 8 digits, to open Logos when it is locked."},
   {"p":"signin","t":"Password","g":"Password","s":"For Logos; your chat password is separate."},

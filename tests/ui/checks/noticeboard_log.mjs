@@ -44,7 +44,9 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   answered = false; await page.goto(`${base}/#/noticeboard`); await page.waitForTimeout(1500);
   ok(await page.locator('.card.req').count() === 1 && (await page.locator('.card.req').textContent()).includes('Saturday dinner'), `${tag}: a request waiting on you shows in Notifications`);
   ok(!(await page.locator('.nb-log-col, .nb-log-link, .nb-log-row').count()), `${tag}: no Agent conversations on Notifications`);
-  ok(!(await page.locator('.notifications').evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('.feed-item').forEach((x) => x.remove()); return c.textContent; })).includes('Agent conversations'), `${tag}: not named there either (only as a settled message's source)`);
+  // 14 Dec: nor their messages, as rows (notifications_no_chatter.mjs); the shared change accepted shows as the change.
+  ok(!(await page.locator('.notifications').textContent()).includes('Agent conversations'), `${tag}: not named there either`);
+  ok(!(await page.locator('.notifications').textContent()).includes('→'), `${tag}: no agent-to-agent rows`);
   if (!mobile) {
     const [inner, mainW] = await page.locator('.notifications').evaluate((e) => { const c = getComputedStyle(e);
       return [e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), e.querySelector('.nb-main').getBoundingClientRect().width]; });

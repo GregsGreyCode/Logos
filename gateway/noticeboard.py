@@ -469,9 +469,10 @@ class Board:
                         "status": self.status_of(r, now)}
                 if r["kind"] in REQUEST_KINDS:
                     item["expires_at"] = r["ts"] + DAY
-                    ans = self.db.execute("SELECT text FROM messages WHERE kind = 'answer' AND reply_to = ?",
+                    ans = self.db.execute("SELECT text, ts FROM messages WHERE kind = 'answer' AND reply_to = ?",
                                           (r["id"],)).fetchone()
                     item["answer"] = ans["text"] if ans else None
+                    item["answered_at"] = ans["ts"] if ans else None      # when a shared change was made (Notifications)
                 if item["status"] in ("open", "waiting"):
                     # When the other agent will see it (and, for a request, how many wait ahead: a count only).
                     item["wait"] = self._wait(r["recipient"], now, urgent=bool(r["urgent"]),

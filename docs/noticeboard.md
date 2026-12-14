@@ -98,6 +98,31 @@ to the noticeboard in its config. It never promises a time it cannot keep:
 
 The noticeboard learns that an agent is looking from its sandbox's `/pending` poll.
 
+## In Notifications: only what changed (14 Dec 2026)
+
+Notifications shows what is for the person and what changed in their household, never agents talking
+among themselves. Of the noticeboard it shows only:
+
+- **a request waiting on the person**, under Needs you, with its answers (as before);
+- **a shared change that was made**: a `shared_change` request whose answer is `accepted`. The household
+  agent answers so only once it has made the change (`delegation_prompt`; it answers `declined` when it
+  could not), so accepted means done. It is shown as the change itself, for example "Household calendar:
+  bin days added", with "Asked by Alex's agent" and the agent's answer on the line under it, at the time
+  of the answer (`answered_at` in the history). It opens where the change is, as the request or its answer
+  names it: the calendar, the lists or the household brain; otherwise its entry in Agent conversations
+  (`#/noticeboard/log?m=<id>`, opened and in view). The words come from the request
+  (`gateway/ui/notify.js` `sharedChange`, `changeWords`).
+
+Everything else (FYIs, questions, reminders, replies, declined or expired requests, and a shared change
+not made) is in Agent conversations only. A reminder that was accepted is not a shared change: it reaches
+its person as a message from their agent when it is due. None of it is ever a phone alert: the
+noticeboard has no push of its own, the notifications watch (`gateway/notify_watch.py`) alerts only for
+the server's own kinds, and agents do not talk to each other over Matrix.
+
+The switches in Settings › Notifications › Agent conversations now govern that log; **Shared changes**
+also governs the change rows in Notifications (off: in neither). A request waiting on the person always
+shows.
+
 ## Answering from the dashboard: "Being done" (1 Dec 2026)
 
 A request waiting on a person shows on the dashboard with its answers. A decline, a reply in the person's own
