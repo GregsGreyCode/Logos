@@ -12,6 +12,22 @@ A third group, **Ready-made** (7 Dec; called Built in until then), between the t
 itself and the household's own wordings of it: [Ready-made](#ready-made) below. The household's quick commands are
 rows of **When you say**, whose "Household".
 
+**14 Dec, phase A (the review of that day; `gateway/ui/routines-home.js`, `routines.css`)**, decided with the owner:
+
+- **No banner for failures.** The **History** tab carries an amber count; tapping it opens History on *Only problems*. The count
+  and the filter read the same list (`historyEvents`), so they agree. The count is of what that filter shows (kept runs and
+  timed jobs that failed), not of routines, and ignores the search. A failing row keeps its own short word ("1 of 3 failed",
+  "Failed 22:26"). Only "<agent> is stopped, so its routines do not run" stays a banner, since nothing runs then.
+- **No folds for When I say and At a time.** Side by side as two cards on a computer (once the page is 720 px wide),
+  stacked on a phone, each heading with its count, every row shown (no "Show all"); the remembered fold is gone. Only
+  **Logos's own jobs** folds; its label shows "· N failed" and it opens by itself when one did.
+- **Tabs, search and Whose share one row** on a computer; on a phone search and Whose share one row under the tabs.
+- **New routine is Lists' New list**: a `btn small` at the end of the page band (the round + on a phone, movable), and it goes
+  straight to the builder, whose When I say / At a time choice replaces the sheet that asked the same question.
+- **One word for failure: "failed"** ("Failed 22:26", "1 of 3 failed", "2 failed" on the fold, History "failed"). History says
+  "at a time" and "in chat", not "timed" and "chat".
+- **A routine's own page has one Test**: the header's on a computer, the one at the foot on a phone.
+
 **The page (13 Dec)**: **Routines / Ready-made / History** tabs, and one **Whose** select (mine and the household's, each
 of your agents, and for a manager Everyone). Each routine, of either start, is one sentence-shaped row: what starts it
 (a chip), each step (chips), the agent's step last ("Ask Gary's agent: ..."), then its state, worked out from its last

@@ -28,6 +28,9 @@
 // 13 Dec (the redesign in docs/routines.md): tabs Routines / Ready-made / History; one Whose select in place of the chips;
 // every routine of every kind one sentence (what starts it, the steps, the agent's step last), its state from the last
 // three runs, Test (Run now for a timed one); an alert row for failures a later good run hides; History of every run.
+// 14 Dec (phase A of the review in docs/routines.md): the problems banner became a count on the History tab; When I say and
+// At a time are two plain cards (side by side on a computer) with counts, no folds, every row; only Logos's own jobs fold;
+// New routine is Lists' button and goes straight to the builder; "failed" is the one word for it.
 // 10 Dec: "Posts in" on each job that says something in its person's chat (in the sheet a tap opens): the main chat, a
 // conversation of that chat by its title, or a new one with a title. It was asked of the agent before. Changed at
 // once (POST …/jobs/<id>/place), for an agent with one person's chat; docs/agent-jobs.md "Where a job speaks".
@@ -159,7 +162,6 @@ const agentPath = (a) => `/api/v2/agents/${encodeURIComponent(a.name)}`;
 const TABS = [['routines', 'Routines'], ['ready-made', 'Ready-made'], ['history', 'History']];
 const ALL = '__all';                                  // Whose: everyone's, as an admin sees them
 const PHONE = '(max-width: 599px)';
-const FIRST = 5;                                      // a phone shows this many of a group, then "Show all"
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const KIND_WORD = { timer: 'Timer', wait: 'Wait', say: 'Say', scene: 'Scene', lights: 'Lights', list_add: 'List', ask_agent: 'Ask' };
 
@@ -170,7 +172,6 @@ export async function routinesHome(root) {
   let only = wantsTime ? '' : query().get('agent') === 'all' ? ALL : query().get('agent') || '';
   let tab = TABS.some(([k]) => k === query().get('tab')) ? query().get('tab') : 'routines';
   let onlyProblems = false;
-  const expanded = new Set();                          // groups a phone has opened to all of them
   const note = h('p', { class: 'when rc-note', role: 'status' });
   const say = (t) => { note.textContent = t; };
   // The card just saved says so for a few seconds, where you are (the line above may be scrolled away; 7 Dec).
@@ -182,10 +183,10 @@ export async function routinesHome(root) {
   };
   // One New routine: at the head of the page on a computer; on a phone a round button over the bottom corner, in
   // reach of the thumb, as the Calendar's Add (calendar.css).
-  const newBtn = h('button', { type: 'button', class: 'btn rc-new', 'aria-label': 'New routine', title: 'New routine' },
-    icon(ICONS.plus), h('span', { class: 'rc-new-word' }, 'New routine'));
+  // 14 Dec: the Lists page's button (btn small, the page band's end; the round + on a phone), and straight to the builder.
+  const newBtn = h('button', { type: 'button', class: 'btn small rc-new', 'aria-label': 'New routine' }, icon(ICONS.plus), h('span', { class: 'rc-new-word' }, 'New routine'));
   const stillAdd = movableAdd(newBtn, 'routines');               // before the click below, so the release after a hold opens nothing
-  newBtn.addEventListener('click', () => chooseKind());
+  newBtn.addEventListener('click', () => newRoutine());
   // Routines / Ready-made / History, as the Models page's segments; where you are is kept in the address.
   const tabBar = h('div', { class: 'act-range rc-tabs', role: 'group', 'aria-label': 'Show' });
   const whose = h('select', { class: 'rc-whose', 'aria-label': 'Whose routines',
@@ -209,9 +210,16 @@ export async function routinesHome(root) {
   // #/agents?section=…: that section open and in view, once (built-in is Ready-made's older name).
   let toSection = { said: 'said', 'ready-made': 'built', 'built-in': 'built' }[query().get('section')] || '';
   if (toSection === 'built') tab = 'ready-made';
+  // As Lists: in the band on a computer; on a phone the band is clipped away, so the round + sits in the page (fixed).
+  const band = h('header', { class: 'page-band' }, h('h1', {}, 'Routines'));
+  const phoneMq = matchMedia(PHONE);
+  const placeNew = () => { if (phoneMq.matches) (band.parentNode || document.body).append(newBtn); else band.append(newBtn); };
+  phoneMq.addEventListener('change', placeNew);
   root.replaceChildren(h('div', { class: 'page rc-page' },
-    h('header', { class: 'rc-head' }, h('h1', {}, 'Routines'), newBtn), tabBar, h('div', { class: 'rc-tools' }, search, whoseBox), note, list));
-  const done = () => { alive = false; stillAdd(); };
+    band,
+    h('div', { class: 'rc-bar' }, tabBar, h('div', { class: 'rc-tools' }, search, whoseBox)), note, list));
+  placeNew();
+  const done = () => { alive = false; phoneMq.removeEventListener('change', placeNew); stillAdd(); };
 
   try { data = await getJSON('/api/v2/routines'); } catch (e) {
     list.replaceChildren(h('div', { class: 'notice' }, 'Routines could not be loaded just now.'));
@@ -262,7 +270,7 @@ export async function routinesHome(root) {
       opener.append(h('span', { class: 'rc-who-block' }, h('span', { class: 'rc-name' }, it.name), who),
         h('span', { class: 'rc-line' }, sentenceOf(it)));
       const flag = l && (l.state === 'failed' || l.state === 'partial')
-        ? h('span', { class: `rc-flag rc-last-${l.state}`, title: l.why || null }, l.state === 'failed' ? 'Failed last time' : 'Failed lately') : null;
+        ? h('span', { class: `rc-flag rc-last-${l.state}`, title: l.why || null }, statusWords(l)) : null;
       el = h('article', attrs, opener, h('span', { class: 'rc-end' }, flag, saved));
     } else {
       // Ready-made: what it does and says, in plain columns.
@@ -341,7 +349,7 @@ export async function routinesHome(root) {
   }
 
   // A job's last run, as the row and the alert say it: no reason is kept for a job here (its sheet has the rest).
-  const jobAlert = (name, last, open) => (last && last.state === 'failed' ? { at: last.at, name, text: `Did not run well ${dayTime(last.at)}.`, open } : null);
+  const jobAlert = (name, last, open) => (last && last.state === 'failed' ? { at: last.at, name, text: `Failed ${dayTime(last.at)}.`, open } : null);
   // Run now (a job's Test): in the next minute, the answer in its chat.
   const runNow = (a, id) => async () => {
     const r = await api(`${agentPath(a)}/jobs/${id}/run`, { method: 'POST' }).catch(() => null);
@@ -602,15 +610,13 @@ export async function routinesHome(root) {
     } });
   }
 
-  // ── New routine: when I say, or at a time? ──
-  function chooseKind() {
+  // ── New routine ──
+  // 14 Dec: straight to the builder, whose When I say / At a time choice at the top is the question the sheet used to ask
+  // (At a time there goes to newTimed below, by ?new=time).
+  function newRoutine() {
     const own = hearer();
     if (!mine.length) { info('New routine', ['You have no agent of your own to make one for.']); return; }
-    const pick = (cls, title, glyph, fn) => h('button', { type: 'button', class: `rc-kind ${cls}`, onclick: () => { close(); fn(); } },
-      h('span', { class: 'rc-kind-glyph', 'aria-hidden': 'true' }, stepIcon(glyph)), h('strong', {}, title));
-    const close = sheet({ title: 'New routine', body: [h('div', { class: 'rc-kinds' },
-      own ? pick('rc-kind-say', 'When I say', 'mic', () => { location.hash = builderHref(own.name); }) : null,
-      pick('rc-kind-time', 'At a time', 'clock', () => newTimed()))] });
+    if (own) location.hash = builderHref(own.name); else newTimed();
   }
   // At a time (22 Nov): say or type what and when; the agent sets it up (it understands "every other Friday at 6" better
   // than a form would), in its chat, and the new one appears here.
@@ -678,15 +684,14 @@ export async function routinesHome(root) {
   // Every word a card shows, to search in.
   const matches = (it) => !words || [it.name, it.when, it.does, it.who, it.last ? lastWords(it.last) : '', it.note || '', it.words || '']
     .join(' ').toLowerCase().includes(words);
-  const FOLD_KEY = 'logos.routines.folded';
-  const folded = () => { try { const v = JSON.parse(localStorage.getItem(FOLD_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
-  const setFolded = (cls, shut) => {
-    const now = folded().filter((c) => c !== cls).concat(shut ? [cls] : []);
-    try { localStorage.setItem(FOLD_KEY, JSON.stringify(now)); } catch (e) { /* kept for this visit only */ }
-  };
-  function drawTabs() {
+  // 14 Dec: the problems History's "Only problems" shows, counted for its tab. Both read historyEvents(), so they agree.
+  function drawTabs(problems) {
     tabBar.replaceChildren(...TABS.map(([k, word]) => h('button', { type: 'button', class: `act-seg rc-tab${tab === k ? ' on' : ''}`, 'aria-pressed': String(tab === k), 'data-tab': k,
-      onclick: () => { tab = k; sync(); draw(); } }, word)));
+      onclick: () => {
+        // History with something wrong opens on the problems; a search would hide some of them.
+        if (k === 'history' && tab !== 'history' && problems) { onlyProblems = true; words = ''; search.value = ''; }
+        tab = k; sync(); draw();
+      } }, word, k === 'history' && problems ? h('span', { class: 'rc-tab-count', 'aria-label': `${plural(problems, 'problem')}` }, String(problems)) : null)));
   }
   // Whose: Mine and household, each of yours, and (an admin) everyone's. Not drawn when there is nothing to choose.
   function drawWhose() {
@@ -696,44 +701,31 @@ export async function routinesHome(root) {
       ...yours.map((a) => h('option', { value: a.name }, a.display_name)), ...(others ? [h('option', { value: ALL }, 'Everyone (admin view)')] : []));
     whose.value = only;
   }
-  // A section's rows: one grid, so the columns line up (routines.css); a phone shows the first few, then "Show all".
-  const grid = (cls, kids, key, extra = []) => {
-    const rows = kids.flat().filter(Boolean);
-    const cut = key && !words && !expanded.has(key) && window.matchMedia(PHONE).matches && rows.length > FIRST + 1;
-    return h('div', { class: `rc-cards ${cls}` }, ...(cut ? rows.slice(0, FIRST) : rows),
-      cut ? h('button', { type: 'button', class: 'rc-showall', onclick: () => { expanded.add(key); draw(); } }, `Show all ${rows.length}`) : null, ...extra);
-  };
+  // A section's rows: one grid, so the columns line up (routines.css). 14 Dec: every row, no "Show all" on a phone.
+  const grid = (cls, kids, extra = []) => h('div', { class: `rc-cards ${cls}` }, ...kids.flat().filter(Boolean), ...extra);
   // Logos's own jobs (7 Dec): folded at the end of At a time, opened with a tap; open stays open on this device. A
-  // search opens it.
+  // search opens it. 14 Dec: its label says how many had a problem, and it opens by itself when one did.
   const KEEP_KEY = 'logos.routines.upkeep';
   function ownJobs(items) {
     if (!items.length) return [];
-    const shut = !words && localStorage.getItem(KEEP_KEY) !== 'open';
+    const bad = items.filter((it) => it.last && it.last.state === 'failed').length;
+    const shut = !words && !bad && localStorage.getItem(KEEP_KEY) !== 'open';
     const body = h('div', { class: 'rc-keep-body', id: 'rc-keep-body', hidden: shut || null }, ...items.map(card));
     const fold = h('button', { type: 'button', class: 'rc-subfold', 'aria-expanded': String(!shut), 'aria-controls': 'rc-keep-body',
       onclick: () => {
         const open = body.hidden;
         body.hidden = !open;
         fold.setAttribute('aria-expanded', String(open));
-        if (!words) { try { localStorage.setItem(KEEP_KEY, open ? 'open' : ''); } catch (e) { /* this visit only */ } }
+        if (!words && !bad) { try { localStorage.setItem(KEEP_KEY, open ? 'open' : ''); } catch (e) { /* this visit only */ } }
       } },
-    icon(ICONS.chevron), h('span', { class: 'rc-sub-word' }, 'Logos’s own jobs'), h('span', { class: 'rc-count' }, String(items.length)));
+    icon(ICONS.chevron), h('span', { class: 'rc-sub-word' }, 'Logos’s own jobs'), h('span', { class: 'rc-count' }, String(items.length)),
+    bad ? h('span', { class: 'rc-keep-bad' }, `· ${bad} failed`) : null);
     return [fold, body];
   }
-  // A group folds to its heading and count (kept on this device); while searching it is open, and gone if nothing in it
-  // matches. `rows`: what is under the heading (a grid, or the empty line).
-  function section(cls, title, glyph, count, rows, { open = false } = {}) {
-    const closed = !words && !open && folded().includes(cls);
-    const body = h('div', { class: 'rc-group-body', id: `${cls}-body`, hidden: closed || null }, rows);
-    const fold = h('button', { type: 'button', class: 'rc-fold', 'aria-expanded': String(!closed), 'aria-controls': `${cls}-body`,
-      onclick: () => {
-        const open = body.hidden;
-        body.hidden = !open;
-        fold.setAttribute('aria-expanded', String(open));
-        if (!words) setFolded(cls, !open);
-      } },
-    h('h2', { class: 'st-h' }, title), icon(ICONS.chevron));
-    return h('section', { class: `rc-group ${cls}`, 'aria-label': title }, h('div', { class: 'rc-group-head' }, fold), body);
+  // A group: its heading and count, then every row (14 Dec: no fold). `rows`: a grid, or the empty line.
+  function section(cls, title, count, rows) {
+    return h('section', { class: `rc-group ${cls}`, 'aria-label': title },
+      h('div', { class: 'rc-group-head' }, h('h2', { class: 'st-h' }, title), h('span', { class: 'rc-count' }, String(count))), h('div', { class: 'rc-group-body', id: `${cls}-body` }, rows));
   }
   // The household's phrases and Ready-made need the speaker's lists: heard and not understood, left to the agent.
   const speakerCtx = () => {
@@ -776,15 +768,6 @@ export async function routinesHome(root) {
     return h('label', { class: 'routine-field rc-household' }, h('span', { class: 'when' }, 'Household'), sel);
   }
 
-  // One warning line (13 Dec: three stacked banners became one): how many routines had a problem lately, and See them,
-  // which is History filtered to problems. Not hidden by a search: a failure is not a thing to look for.
-  function alerts(items) {
-    const n = new Set(items.filter((it) => it.alert).map((it) => it.key)).size;
-    if (!n) return null;
-    return h('div', { class: 'notice rc-alerts', role: 'alert' }, h('span', { class: 'rc-alert-text' }, `${n === 1 ? '1 routine' : `${n} routines`} had a problem lately`),
-      h('button', { type: 'button', class: 'linkish rc-alert-more', onclick: () => { tab = 'history'; onlyProblems = true; sync(); draw(); } }, 'See them'));
-  }
-
   // ── History: every run of every routine you see, newest first (what the last runs kept; a job's last run) ──
   function runWords(run, n) {
     const out = run.steps || [];
@@ -794,20 +777,24 @@ export async function routinesHome(root) {
     return `all ${plural(out.length, 'step')} done`;
   }
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
-  function historyView(items) {
+  // Every kept run of the routines given, newest first; `bad` is what "Only problems" shows and the tab counts.
+  function historyEvents(items) {
     const ev = [];
     for (const it of items) {
       if (it.runs) {
         for (const run of it.runs) {
           const s = runState([run]);
-          ev.push({ at: new Date((run.at || 0) * 1000), it, bad: s.state === 'failed', words: runWords(run), where: { speaker: 'speaker', chat: 'chat', test: 'test' }[run.where] || '',
+          ev.push({ at: new Date((run.at || 0) * 1000), it, bad: s.state === 'failed', words: runWords(run), where: { speaker: 'at the speaker', chat: 'in chat', test: 'test' }[run.where] || '',
             href: it.href ? it.href.replace(/(\?.*)?$/, `?run=${encodeURIComponent(run.id)}`) : '', open: it.href ? null : it.open });
         }
       } else if (it.last && it.last.at && ['done', 'failed'].includes(it.last.state)) {
-        ev.push({ at: it.last.at, it, bad: it.last.state === 'failed', words: it.last.state === 'failed' ? 'did not run well' : 'done', where: 'timed', href: '', open: it.open });
+        ev.push({ at: it.last.at, it, bad: it.last.state === 'failed', words: it.last.state === 'failed' ? 'failed' : 'done', where: 'at a time', href: '', open: it.open });
       }
     }
-    ev.sort((x, y) => y.at - x.at);
+    return ev.sort((x, y) => y.at - x.at);
+  }
+  function historyView(items) {
+    const ev = historyEvents(items);
     const shownEv = ev.filter((e) => !onlyProblems || e.bad);
     const toggleBtn = h('button', { type: 'button', class: `act-chip rc-only-problems${onlyProblems ? ' on' : ''}`, 'aria-pressed': String(onlyProblems),
       onclick: () => { onlyProblems = !onlyProblems; draw(); } }, 'Only problems');
@@ -825,7 +812,6 @@ export async function routinesHome(root) {
   }
 
   function draw() {
-    drawTabs();
     drawWhose();
     const shown = shownAgents();
     // The household's phrases with the routines: under Mine and household, Everyone, and for one of your own agents
@@ -833,6 +819,8 @@ export async function routinesHome(root) {
     const quickShown = !only || only === ALL || agents.some((a) => a.name === only && a.yours);
     const saidAll = [...together(shown.flatMap(spokenItems)), ...(quickShown ? quickItems(built) : [])];
     const timedAll = shown.flatMap(timedItems);
+    // The History tab's count: what its Only problems shows, whatever is typed in the search.
+    drawTabs(historyEvents([...saidAll, ...timedAll]).filter((e) => e.bad).length);
     const said = saidAll.filter(matches);
     const ownSaid = said.filter((it) => !it.tag), houseSaid = said.filter((it) => it.tag);     // the household's own phrases are a section, not a tag on every row
     // Built in ones of the agent's own first; the rest as they come (built-in times, then ones asked for, then paused);
@@ -863,11 +851,13 @@ export async function routinesHome(root) {
         list.replaceChildren(h('p', { class: 'when rc-none' }, `No routine matches “${search.value.trim()}”.`));
         return;
       }
-      list.replaceChildren(...[...notices, householdPick(), alerts([...saidAll, ...timedAll]), words && !said.length ? null :
-        section('rc-say', 'When I say', 'mic', said.length, said.length ? [ownSaid.length ? grid('rc-rows', ownSaid.map(card), 'rc-say') : null,
-          houseSaid.length ? h('div', { class: 'rc-household-sec' }, h('h3', { class: 'rc-sub-h' }, 'Household’s'), grid('rc-rows', houseSaid.map(card), 'rc-house')) : null] : none(), { open: toSection === 'said' }),
-      words && !timed.length && !keep.length ? null : section('rc-time', 'At a time', 'clock', timed.length + keep.length,
-        timed.length || keep.length ? grid('rc-rows', [timed.map(card)], 'rc-time', ownJobs(keep)) : none())].filter(Boolean));
+      // Two cards side by side on a computer, stacked on a phone (routines.css).
+      const cols = [words && !said.length ? null :
+        section('rc-say', 'When I say', said.length, said.length ? [ownSaid.length ? grid('rc-rows', ownSaid.map(card)) : null,
+          houseSaid.length ? h('div', { class: 'rc-household-sec' }, h('h3', { class: 'rc-sub-h' }, 'Household’s'), grid('rc-rows', houseSaid.map(card))) : null] : none()),
+      words && !timed.length && !keep.length ? null : section('rc-time', 'At a time', timed.length + keep.length,
+        timed.length || keep.length ? grid('rc-rows', [timed.map(card)], ownJobs(keep)) : none())].filter(Boolean);
+      list.replaceChildren(...[...notices, householdPick(), h('div', { class: 'rc-cols' }, ...cols)].filter(Boolean));
     }
   }
   async function reload() {
@@ -877,8 +867,6 @@ export async function routinesHome(root) {
   // Back from the builder after Save (8 Dec): that routine's card says "Saved", its group open and the card in view.
   const fresh = takeSaved();
   if (fresh) {
-    if (folded().includes('rc-say')) setFolded('rc-say', false);
-    expanded.add('rc-say'); expanded.add('rc-time');
     tab = 'routines';
     markSaved(fresh);
     const el = [...list.querySelectorAll('.rc-card')].find((c) => c.dataset.key === fresh);

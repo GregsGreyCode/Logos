@@ -4,24 +4,30 @@
 
 /* ── the page ── */
 .rc-page { display: flex; flex-direction: column; gap: 14px; }
-/* The title band, as every page's (app.css P1), with New routine at its end on a computer. */
-.page > header.rc-head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
-@media (min-width: 600px) {
-  .page > header.rc-head { margin: -32px -40px 0; padding: 0 76px 0 40px; min-height: 68px; border-bottom: 1px solid var(--line); }
-  .page > header.rc-head > h1 { margin: 0; padding: 0; border: 0; min-height: 0; background: none; }
-}
-.rc-new { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.rc-new .icon { display: block; width: 18px; height: 18px; stroke-width: 2.2; }
+/* 14 Dec: the title band is the page's own (.page-band, app.css), New routine its end, as Lists' New list: btn small, the
+   round + on a phone below. */
+.rc-new { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
+.rc-new .icon { width: 16px; height: 16px; }
 /* Routines / Ready-made / History, as the Models page's segments. */
 .rc-tabs { align-self: flex-start; max-width: 100%; }
-.rc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.rc-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.rc-tools { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+/* The History tab's count: amber, the banner's warn colours (14 Dec). */
+.rc-tab-count { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--warn-bg, rgb(245 158 11 / .18)); color: var(--warn-ink);
+  border: 1px solid var(--warn-ink); font-size: var(--t-xs); font-weight: 600; line-height: 16px; text-align: center; }
 .rc-whose-box { display: inline-flex; }
 .rc-whose-box[hidden] { display: none; }
 .rc-whose { min-height: 44px; max-width: 100%; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--chip); color: var(--ink); font: inherit; }
 .rc-note:empty { display: none; }
+.rc-cols { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+/* Two cards side by side once the page has room (14 Dec); stacked below that, every row shown. */
+@container rclists (min-width: 720px) {
+  .rc-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .rc-cols > .rc-group { padding: 14px 20px 8px; border: var(--card-border, 1px solid var(--line)); border-radius: var(--r-card); background: var(--card-bg, var(--surface)); }
+}
 .rc-lists { display: flex; flex-direction: column; gap: 22px; min-width: 0; container: rclists / inline-size; }
 .rc-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.rc-group-head { display: flex; align-items: center; gap: 8px; }
+.rc-group-head { display: flex; align-items: baseline; gap: 8px; }
 .rc-group-head .st-h { margin: 0; }
 .rc-sub-h { margin: var(--s-4) 0 0; font-size: var(--t-md); font-weight: 600; color: var(--text-1); }
 /* Search (7 Dec): over every card's words. Each group folds to its heading and count. */
@@ -31,29 +37,22 @@
 .rc-none { margin: 0; }
 .rc-group-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-group-body[hidden] { display: none; }
-.rc-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit;
-  font: inherit; cursor: pointer; }
 /* The count as plain words, "(4)" (7 Dec: no pills). */
 .rc-count { font-size: var(--t-xs); color: var(--muted); }
 .rc-count::before { content: '('; }
 .rc-count::after { content: ')'; }
-.rc-fold > .icon, .rc-subfold > .icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform .15s ease; }
-.rc-fold[aria-expanded="false"] > .icon, .rc-subfold[aria-expanded="false"] > .icon { transform: none; }
+.rc-subfold > .icon { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); transition: transform .15s ease; }
+.rc-subfold[aria-expanded="false"] > .icon { transform: none; }
 .rc-cards { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-empty { display: flex; flex-direction: column; gap: 8px; margin: 0; }
 .rc-empty p { margin: 0; }
-.rc-showall { align-self: center; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--t-sm); cursor: pointer; }
 /* Logos's own jobs, folded at the end of At a time (7 Dec). */
 .rc-subfold { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none;
   color: var(--muted); font: inherit; font-size: var(--t-sm); font-weight: 600; cursor: pointer; }
 .rc-subfold:hover { color: var(--ink); }
+.rc-keep-bad { color: var(--warn-ink); }
 .rc-keep-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-keep-body[hidden] { display: none; }
-
-/* One warning line: how many routines had a problem lately, and See them (History, problems only). */
-.rc-alerts { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
-.rc-alert-text { min-width: 0; overflow-wrap: anywhere; }
-.rc-alert-more { flex: none; min-height: 44px; color: inherit; font-weight: 600; text-decoration: underline; }
 
 /* A card (a phone): the name and switch on the first line, then what starts it and the steps as a short chain, then the
    state and Test on one muted line. The whole of it opens it, except the switch and Test. */
@@ -142,13 +141,6 @@
 .rc-h-row.bad .rc-h-at, .rc-h-row.bad .rc-h-what { color: var(--bad); }
 @media (max-width: 599px) { .rc-h-row { grid-template-columns: minmax(0, 1fr); gap: 0; } .rc-h-name { order: -1; } }
 
-/* New routine: when I say, or at a time? */
-.rc-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.rc-kind { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface);
-  color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.rc-kind:hover, .rc-kind:focus-visible { border-color: var(--accent-text); }
-.rc-kind-glyph .icon { width: 18px; height: 18px; color: var(--accent-text); }
-
 /* New routine at a time: room to write */
 .nr-sheet .fs-body { display: flex; flex-direction: column; gap: 8px; }
 .nr-sheet textarea, .nr-sheet select { width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
@@ -158,21 +150,22 @@
 @media (min-width: 761px) { .form-sheet.nr-sheet { width: min(600px, calc(100vw - 48px)); max-width: none; } }
 
 @media (max-width: 599px) {
-  .rc-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }     /* the top bar says it */
-  .rc-head { min-height: 0; }
   .rc-tabs { align-self: stretch; }
   .rc-tabs .act-seg { flex: 1; min-height: var(--ctl); }
   /* New routine: a round button over the bottom corner, as the Calendar's Add (the side follows Settings › Layout). */
-  .rc-new { position: fixed; z-index: 15; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
-    width: 56px; height: 56px; min-height: 56px; padding: 0; border-radius: 50%; justify-content: center; box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
-  .rc-new .icon { width: 26px; height: 26px; }
+  .rc-page .btn.small.rc-new { position: fixed; z-index: 15; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
+    width: 56px; height: 56px; min-height: 56px; padding: 0; margin: 0; border: 0; border-radius: 50%; justify-content: center; gap: 0; opacity: 1; box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
+  .rc-page .btn.small.rc-new .icon { display: block; stroke-width: 2.2; width: 26px; height: 26px; }
   .rc-new-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  html.handles-left .rc-new { right: auto; left: 16px; }
+  html.handles-left .rc-page .btn.small.rc-new { right: auto; left: 16px; }
   /* Held, it comes loose and goes where it is dragged, as the Calendar's (add-move.js sets left/top). */
-  .rc-new { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-  .rc-new.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }
-  .rc-search { max-width: none; flex: 1 1 100%; }
-  .rc-whose-box, .rc-whose { width: 100%; }
+  .rc-page .btn.small.rc-new { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .rc-page .btn.small.rc-new.moving { transform: scale(1.12); box-shadow: 0 10px 28px rgb(0 0 0 / .5); opacity: .92; transition: transform .12s ease; cursor: grabbing; }
+  .rc-bar { flex-direction: column; align-items: stretch; }
+  .rc-tools { justify-content: stretch; }
+  .rc-search { max-width: none; flex: 1 1 0; min-width: 0; }
+  .rc-whose-box { flex: 0 1 46%; min-width: 0; }
+  .rc-whose { width: 100%; }
   .rc-page { padding-bottom: 88px; }                      /* the last card scrolls out from under it */
 }
 
@@ -210,7 +203,7 @@
   .rb-reads { font-size: 15px; }
   .rb-history { grid-column: 2; grid-row: 2; }
   .rb-end { grid-column: 2; grid-row: 3; }
-  .rb-test-foot { display: none; }
+  .rb-page .rb-test-foot { display: none; }       /* 14 Dec: one Test; the foot's came after this rule and showed beside the head's */
 }
 @media (max-width: 760px) { .rb-reads-card { margin: 0 -2px; } .rb-head-actions .rb-test, .rb-head-actions .rb-test-why { display: none; } }
 @media (min-width: 600px) and (max-width: 760px) { .rb-head-actions { margin-left: auto; } }
