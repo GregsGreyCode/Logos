@@ -15,7 +15,8 @@ function worker(wins) {
   const self = {
     addEventListener: (t, f) => { listeners[t] = f; }, skipWaiting: () => {}, location: { origin: 'https://logos.test' },
     clients: { matchAll: async () => wins, claim: async () => {}, openWindow: async (u) => { opened.push(u); } },
-    registration: { showNotification: async (title, o) => { shown.push({ title, ...o }); } },
+    registration: { showNotification: async (title, o) => { shown.push({ title, ...o }); },
+      getNotifications: async (q) => shown.filter((n) => !n.closed && (!q || !q.tag || n.tag === q.tag)).map((n) => ({ tag: n.tag, close: () => { n.closed = true; } })) },
   };
   vm.runInNewContext(src, { self, caches: {}, fetch: () => {}, URL, MessageChannel, setTimeout, Promise, console });
   return { api: self.__logosPush, shown, opened, click: async (data) => { let p = null, closed = false;
@@ -66,6 +67,16 @@ const jump = { ...msg, link: '#/chat/room/!dm:test?event=%24e2', event: '$e2' };
   await click({ link: jump.link, room: '!dm:test' });
   ok(!opened.length && front.focusCalls === 1 && !back.focusCalls, 'Logos open: the window in front is brought forward, no second window');
   ok(front.got.length === 1 && front.got[0].type === 'logos-open' && front.got[0].link === jump.link, 'and told to go to the message (logos-open with its link)');
+}
+
+// 14 Dec: a push that takes a draft's alert back closes the notification with that tag, shows nothing, tells no page.
+{ const w = win('visible', { showing: false }); const { api, shown } = worker([w]);
+  await api.onPush({ title: 'A reply to Sam is ready to send', room: 'n-maildraft:k1', link: '#/settings/email/draft-k1' });
+  await api.onPush({ title: 'Other', room: 'n-maildraft:k2', link: '#/settings/email/draft-k2' });
+  const told = w.got.length;
+  ok(await api.onPush({ clear: 'n-maildraft:k1' }) === false && shown.length === 2, 'clear: nothing new is shown');
+  ok(shown[0].closed === true && !shown[1].closed, 'clear: only the notification with that tag is closed');
+  ok(w.got.length === told, 'clear: no page is told a push came');
 }
 
 // The page's side, in a real browser: it answers yes only for the chat it shows, and only while it has the focus.

@@ -88,7 +88,16 @@ function ask(win, m) {
     setTimeout(() => finish(null), ASK_MS);
   });
 }
+// A push that takes an alert back (14 Dec: a draft sent from the mail app is no longer "ready to send"):
+// `clear` is the tag of the notification to close. Nothing is shown.
+async function onClear(m) {
+  const tag = String(m.clear || '');
+  if (!tag) return false;
+  for (const n of await self.registration.getNotifications({ tag }).catch(() => [])) n.close();
+  return false;
+}
 async function onPush(m) {
+  if (m && m.clear) return onClear(m);
   const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => []);
   const front = wins.filter((w) => w.visibilityState === 'visible');
   // An open page is told too: the chat should be getting that message, and if it is not, it starts over (mx.js pushed).
@@ -107,7 +116,7 @@ async function onPush(m) {
   });
   return true;
 }
-self.__logosPush = { shouldShow, tagOf, onPush };          // for the checks (tests/ui/checks/sw_push.mjs)
+self.__logosPush = { shouldShow, tagOf, onPush, onClear };          // for the checks (tests/ui/checks/sw_push.mjs)
 
 self.addEventListener('push', (e) => {
   let m = {};

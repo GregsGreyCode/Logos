@@ -489,6 +489,8 @@ def draft_items(drafts: Any, now: float) -> list:
     for d in drafts if isinstance(drafts, list) else []:
         if not isinstance(d, dict) or d.get("state") not in DRAFT_WAITS or not d.get("key"):
             continue
+        if d.get("answered") and d.get("state") in ("saved", "failed"):
+            continue                       # 14 Dec: they replied in that conversation since (from their mail app, say)
         try:
             ts = datetime.fromisoformat(str(d.get("saved") or "").replace("Z", "+00:00")).timestamp()
         except ValueError:
@@ -530,7 +532,10 @@ async def drafts_notifications(app: Any, runtime: Any, username: str, now: float
             status, out = await asyncio.to_thread(_service_drafts, runtime, env, username, {"op": "list"})
     except Exception:
         status, out = 503, {}
-    items = draft_items(out.get("drafts"), now) if status == 200 and isinstance(out, dict) else []
+    answered = status == 200 and isinstance(out, dict)
+    items = draft_items(out.get("drafts"), now) if answered else []
+    # 14 Dec: whether these items are the mail service's answer (the phone-alert watch withdraws a draft's alert only then)
+    app.setdefault("mail_drafts_answered", {})[username] = answered
     since = app.setdefault("mail_not_sent_since", {}).setdefault(username, {})      # a failure is news from when it is first seen
     for i in items:
         if i["kind"] == "mail_not_sent":
@@ -545,7 +550,9 @@ async def _drafts_call(request: web.Request, op: str, **more: Any) -> web.Respon
     """Always as the signed-in person themselves: there is no way to name anyone else."""
     person = _user(request)["username"]
     status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": op, **more})
-    if op not in ("view", "inbox", "read", "search", "html", "files", "pictures_always"):        # a list is fresh news too; a change makes the Notifications' copy stale
+    # A list is fresh news too; a change makes the Notifications' copy stale, and so may opening a draft (14 Dec: one
+    # found gone is marked so then).
+    if op not in ("inbox", "read", "search", "html", "files", "pictures_always"):
         request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
     if op in ("send", "send_now", "discard", "undo", "edit", "write", "send_retry"):
         logger.info("mail: %s %s a draft (%s)", person, op, status)
@@ -681,6 +688,23 @@ async def handle_outbox_now(request: web.Request) -> web.Response:
     return await _drafts_call(request, "send_now", key=request.match_info["key"])
 
 
+async def handle_outbox_check(request: web.Request) -> web.Response:
+    """POST /api/v2/mail/outbox/{key}/check: you came back to Logos after opening your mail app at this draft (14 Dec):
+    is it still in your Drafts? The mail service looks now; one sent or deleted there stops being a notification here,
+    and its phone alert is taken back. ``pending``: still a draft waiting for you."""
+    person = _user(request)["username"]
+    key = request.match_info["key"]
+    status, out = await asyncio.to_thread(_service_drafts, _runtime(request), _env(request), person, {"op": "check", "key": key})
+    request.app.setdefault("mail_drafts_cache", {}).pop(person, None)
+    if status == 200 and isinstance(out, dict) and not out.get("pending", True):
+        from gateway import notify_watch
+        try:
+            await notify_watch.withdraw(request.app, person, [f"maildraft:{key}", f"maildraft:{key}:failed"])
+        except Exception as e:
+            logger.info("mail: a draft's phone alert was not taken back (%s)", type(e).__name__)
+    return web.json_response(out, status=status if status in (200, 400, 409, 503) else 502)
+
+
 async def handle_outbox_undo(request: web.Request) -> web.Response:
     """POST /api/v2/mail/outbox/{key}/undo: within the few seconds after Send: do not send it after all."""
     return await _drafts_call(request, "undo", key=request.match_info["key"])
@@ -742,6 +766,7 @@ def register(app: web.Application) -> None:
     app.router.add_delete("/api/v2/mail/outbox/{key}", require_csrf(handle_outbox_discard))
     app.router.add_post("/api/v2/mail/outbox/{key}/send", require_csrf(handle_outbox_send))
     app.router.add_post("/api/v2/mail/outbox/{key}/undo", require_csrf(handle_outbox_undo))
+    app.router.add_post("/api/v2/mail/outbox/{key}/check", require_csrf(handle_outbox_check))
     app.router.add_post("/api/v2/mail/outbox/{key}/now", require_csrf(handle_outbox_now))
     app.router.add_post("/api/v2/mail/send-again", require_csrf(handle_send_again))
     app.router.add_put("/api/v2/mail/outlook-app", require_csrf(handle_outlook_app))

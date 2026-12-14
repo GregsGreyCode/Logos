@@ -84,6 +84,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 PROTOCOL_VERSION = "2025-06-18"
 DAYS = 90                         # how much mail is kept
 SYNC_SECONDS = 300
+DRAFT_MISS_S = 240                 # a draft missing from the mailbox is called gone only when missing this long (two refreshes)
 UNREAD_PAGES = 25                 # of 200: an Inbox with more unread than that keeps the copy's own marks
 READ_DAYS = 30                    # how far back the copy follows what was read in the mail app
 BODY_MAX = 20000                  # characters of body text kept per message
@@ -604,6 +605,24 @@ class Outlook:
                 "subject": str(d.get("subject") or ""),
                 "text": str((d.get("body") or {}).get("content") or "").replace("\r\n", "\n").strip()}
 
+    def drafts_present(self, wanted: Iterable[Tuple[str, Iterable[str]]]) -> Dict[str, dict]:
+        """14 Dec, at each refresh: whether each draft Logos saved (``ref``) is still a draft here, and its conversation
+        (``thread``, to find it in Sent once it was sent). Graph keeps a draft's id when it is edited in Outlook; once
+        sent or deleted it is no longer a draft under that id. A draft Graph did not answer about is left out."""
+        out: Dict[str, dict] = {}
+        for ref, _threads in wanted:
+            url = self._draft_url(ref) + "?$select=isDraft,conversationId"
+            status, raw = self.http("GET", url, {"Authorization": "Bearer " + self.token()})
+            if status == 401:
+                self.access = ""
+                status, raw = self.http("GET", url, {"Authorization": "Bearer " + self.token()})
+            if status == 404:
+                out[ref] = {"found": False, "thread": ""}
+            elif status == 200:
+                d = json.loads(raw or b"{}")
+                out[ref] = {"found": d.get("isDraft") is not False, "thread": str(d.get("conversationId") or "")}
+        return out
+
     def edit_draft(self, ref: str, subject: str, text: str, to: Optional[List[str]] = None,
                    cc: Optional[List[str]] = None) -> None:
         change: Dict[str, Any] = {"subject": subject, "body": {"contentType": "HTML", "content": as_html(text)}}
@@ -1060,6 +1079,46 @@ class Gmail:
         status, _ = imap.uid("EXPUNGE", uid)                 # that one message only (UIDPLUS)
         if status != "OK":
             raise Refused("Gmail did not remove the draft from Drafts.")
+
+    def drafts_present(self, wanted: Iterable[Tuple[str, Iterable[str]]]) -> Dict[str, dict]:
+        """14 Dec, at each refresh, in one IMAP session: whether each draft Logos saved (``ref``, its Message-ID) is
+        still in Drafts, and its Gmail conversation (X-GM-THRID, to find it in Sent once it was sent). A draft changed
+        in Gmail itself may come back under another Message-ID (and without X-Logos-Draft), so one not found by its
+        Message-ID still counts as there while Drafts holds a draft in one of its conversations (``threads``: the one
+        it answers, and its own as last seen)."""
+        wanted = [(str(ref), [str(t) for t in threads if str(t or "").isdigit()]) for ref, threads in wanted]
+        if not wanted:
+            return {}
+
+        def work(imap) -> Dict[str, dict]:
+            drafts = self._special(imap, "\\Drafts", '"[Gmail]/Drafts"')
+            status, _ = imap.select(drafts, readonly=True)
+            if status != "OK":
+                return {}
+            out: Dict[str, dict] = {}
+            for ref, threads in wanted:
+                mark = ref.replace('"', "").replace("\\", "").replace("\r", "").replace("\n", "")
+                status, data = imap.uid("SEARCH", None, "HEADER", "Message-ID", f'"{mark}"')
+                if status != "OK" or not mark:
+                    continue
+                uids = (data[0] or b"").split() if data else []
+                if uids:
+                    uid = uids[-1].decode() if isinstance(uids[-1], bytes) else str(uids[-1])
+                    status, parts = imap.uid("FETCH", uid, "(X-GM-THRID)")
+                    meta = b" ".join(p[0] if isinstance(p, tuple) else p for p in parts or []
+                                     if isinstance(p, (bytes, tuple))) if status == "OK" else b""
+                    found = re.search(rb"X-GM-THRID (\d+)", meta or b"")
+                    out[ref] = {"found": True, "thread": found.group(1).decode() if found else ""}
+                    continue
+                kin = False
+                for t in threads:
+                    status, data = imap.uid("SEARCH", None, "X-GM-THRID", t)
+                    if status == "OK" and data and (data[0] or b"").split():
+                        kin = True
+                        break
+                out[ref] = {"found": False, "kin": kin, "thread": ""}
+            return out
+        return self._session(work)
 
     def read_draft(self, ref: str) -> Optional[dict]:
         def work(imap) -> Optional[dict]:
@@ -1535,6 +1594,9 @@ class Service:
         # 13 Dec: how each draft an agent saved stood when it was saved (``mark``: Gmail, a hash of what it says;
         # Outlook, its changeKey), so the agent may replace it only while its person has not changed it.
         self.store.execute("CREATE TABLE IF NOT EXISTS draft_marks (key TEXT PRIMARY KEY, mark TEXT)")
+        # 14 Dec: what each refresh found of an open draft in its mailbox (:meth:`_check_drafts`): its own conversation
+        # there (``thread``: a new email's too, to find it in Sent once sent), and since when it is missing (``missed``).
+        self.store.execute("CREATE TABLE IF NOT EXISTS draft_checks (key TEXT PRIMARY KEY, thread TEXT, missed TEXT)")
         # A restart while one waited (4 Dec: the wait is minutes now, so a deploy must not drop a send its person
         # believes is on its way). What waits is in the table (key, person, the version shown, when; never its text):
         # one whose time is still ahead is taken up again; one whose time passed while Logos was down is NOT sent
@@ -1688,6 +1750,10 @@ class Service:
         n = len(rows) + self._backfill(bid, box, exclude)
         self.store.prune(bid)
         self._follow_read(bid, box)
+        try:                                            # after Sent is copied: a draft sent from the mail app is found there
+            self._check_drafts(bid)
+        except Exception as e:                          # never the copy's failure
+            self.log(f"sync {bid}: drafts not checked ({type(e).__name__})")
         self.meta(bid, "synced", iso(now()))
         return n
 
@@ -2284,6 +2350,97 @@ class Service:
         live["version"] = draft_version(live)
         return live
 
+    def _answered(self, row: Mapping[str, Any], threads: Iterable[str] = ()) -> bool:
+        """Something was sent in the draft's conversation (the one it answers, or ``threads``: its own as the mailbox
+        gave it) after it was saved: copied from Sent, so sent from the mail app."""
+        want = sorted({str(t) for t in [row["thread"] if row["reply_to"] else "", *threads] if t})
+        if not want:
+            return False
+        marks = ",".join("?" * len(want))
+        return bool(self.store.query(f"SELECT 1 AS x FROM messages WHERE box = ? AND thread IN ({marks}) AND "
+                                     "folder = 'sent' AND date > ? LIMIT 1", (row["box"], *want, row["at"])))
+
+    def _check_drafts(self, bid: str, keys: Optional[Iterable[str]] = None) -> Dict[str, str]:
+        """14 Dec (a draft sent from Gmail stayed "ready to send" in Logos): each draft of this mailbox still open here
+        ('saved' or 'failed'; one being sent from Logos is left alone) is looked for in the mailbox. Found: it stays.
+        Not found: 'sent' when its conversation has something in Sent since it was saved, else 'gone', but only when it
+        was also missing at a check DRAFT_MISS_S or more before (a Gmail draft changed in Gmail may be found again
+        under another Message-ID: one with a draft in its conversation still in Drafts is not missing). Returns key ->
+        what was found: "present", "missed" (once), "sent", "gone"; a draft the mailbox did not answer about is left
+        out, unchanged."""
+        client = self.mailboxes[bid]["client"]
+        rows = self.store.query("SELECT d.*, c.thread AS own_thread, c.missed AS missed FROM drafts d LEFT JOIN "
+                                "draft_checks c ON c.key = d.key WHERE d.box = ? AND d.state IN ('saved','failed')", (bid,))
+        if keys is not None:
+            keys = set(keys)
+            rows = [r for r in rows if r["key"] in keys]
+        rows = [r for r in rows if r["ref"]]
+        if not rows:
+            return {}
+        if hasattr(client, "drafts_present"):
+            seen = client.drafts_present([(r["ref"], [t for t in (r["thread"], r["own_thread"]) if t]) for r in rows])
+        elif hasattr(client, "read_draft"):
+            seen = {}
+            for r in rows:
+                try:
+                    seen[r["ref"]] = {"found": client.read_draft(r["ref"]) is not None, "thread": ""}
+                except Refused:
+                    pass
+        else:
+            return {}
+        out: Dict[str, str] = {}
+        stamp = now()
+        for r in rows:
+            got = seen.get(r["ref"])
+            if not isinstance(got, Mapping):
+                continue
+            thread = str(got.get("thread") or "") or (r["own_thread"] or "")
+            if got.get("found"):
+                self.store.execute("INSERT OR REPLACE INTO draft_checks (key, thread, missed) VALUES (?, ?, NULL)",
+                                   (r["key"], thread))
+                out[r["key"]] = "present"
+                continue
+            if self._answered(r, [thread]):
+                state = "sent"
+            elif got.get("kin"):                        # perhaps changed in Gmail: still there in its conversation
+                self.store.execute("INSERT OR REPLACE INTO draft_checks (key, thread, missed) VALUES (?, ?, NULL)",
+                                   (r["key"], thread))
+                out[r["key"]] = "present"
+                continue
+            else:
+                try:
+                    first = datetime.fromisoformat(str(r["missed"] or "").replace("Z", "+00:00"))
+                except ValueError:
+                    first = None
+                if first is None or (stamp - first).total_seconds() < DRAFT_MISS_S:
+                    if first is None:
+                        self.store.execute("INSERT OR REPLACE INTO draft_checks (key, thread, missed) VALUES (?, ?, ?)",
+                                           (r["key"], thread, iso(stamp)))
+                    out[r["key"]] = "missed"
+                    continue
+                state = "gone"
+            with self.send_lock:                        # only if nothing else took it up meanwhile
+                changed = self.store.execute("UPDATE drafts SET state = ?, done_at = ?, due = NULL, why = ? WHERE key = ? "
+                                             "AND state IN ('saved','failed')",
+                                             (state, iso(stamp), "" if state == "sent" else r["why"], r["key"]))
+            if changed:
+                self.store.execute("DELETE FROM draft_checks WHERE key = ?", (r["key"],))
+                self.log(f"sync {bid}: a draft left Drafts ({state})")
+                out[r["key"]] = state
+        return out
+
+    def draft_check(self, person: str, key: Any) -> dict:
+        """14 Dec: the person comes back to Logos after opening their mail app at this draft: it is looked for in the
+        mailbox now. Missing, the mailbox is copied again first (its Sent: was it sent?), then looked at again."""
+        row = self._draft_row(person, key)
+        if row["state"] in ("saved", "failed"):
+            found = self._check_drafts(row["box"], [row["key"]]).get(row["key"])
+            if found == "missed":
+                self._sync_one(row["box"])
+            row = self._draft_row(person, key)
+        answered = bool(row["reply_to"]) and row["state"] in ("saved", "failed") and self._answered(row)
+        return {"key": row["key"], "state": row["state"], "pending": row["state"] in self.DRAFT_OPEN and not answered}
+
     def _outside(self, row: Mapping[str, Any], live: Mapping[str, Any]) -> List[str]:
         """Who the draft goes to that is not in the conversation it answers (nor one of the person's own addresses)."""
         known = set(self.own(row["person"]))
@@ -2308,10 +2465,7 @@ class Service:
         rows = self.store.query("SELECT * FROM drafts WHERE person = ? AND (state IN ('saved','waiting','sending','failed') "
                                 "OR (state = 'sent' AND done_at >= ?)) ORDER BY at DESC, rowid DESC LIMIT 50", (person, since))
         def answered(r) -> bool:       # they replied in that conversation after it was saved (from their mail app, say)
-            if not r["reply_to"] or not r["thread"] or r["state"] not in ("saved", "failed"):
-                return False
-            return bool(self.store.query("SELECT 1 AS x FROM messages WHERE box = ? AND thread = ? AND folder = 'sent' AND date > ? LIMIT 1",
-                                         (r["box"], r["thread"], r["at"])))
+            return bool(r["reply_to"]) and bool(r["thread"]) and r["state"] in ("saved", "failed") and self._answered(r)
 
         def sender(r) -> str:          # the name on the email it answers (for "A reply to Sam is ready"), never an address
             orig = self.store.query("SELECT from_name FROM messages WHERE box = ? AND id = ?", (r["box"], r["reply_to"]))
@@ -3021,6 +3175,7 @@ def make_handler(svc: Service):
                      "files": lambda: svc.message_files(person, req.get("id"), req.get("n")),
                      "pictures_always": lambda: svc.pictures_always(person, req.get("id"), req.get("on")),
                      "view": lambda: svc.draft_view(person, key),
+                     "check": lambda: svc.draft_check(person, key),
                      "edit": lambda: svc.draft_edit(person, key, req.get("version"), req.get("subject"), req.get("text"),
                                                     req.get("to"), req.get("cc")),
                      "search": lambda: svc.search(person, req.get("q")),

@@ -16,6 +16,10 @@ Two parts:
   what is there: no flood after an update. A widget, or an agent, alerts at most once in ``COOLDOWN_SECONDS``
   (30 Nov): a service that keeps dropping out does not buzz the phone every time. The Backups widget is looked at
   here too, hourly (widgets.check_in_background), so a failed or late backup alerts though nobody opens Home.
+
+* ``withdraw`` (14 Dec): a draft's alert ("A reply to X is ready to send") is taken off the phone once the draft no
+  longer waits (sent or deleted in the mail app, sent, discarded, replaced): a push that shows nothing, which the
+  service worker answers by closing the notification with that tag. Not to Apple's push service (push.clear_on).
 """
 from __future__ import annotations
 
@@ -37,6 +41,7 @@ FIRST_SEEN_KEEP = 30 * 86400
 YEARLY = {"birthdays": "Birthday", "anniversaries": "Anniversary"}
 WATCHED = ("calendar_suggestions", "birthdays", "agent_problems", "homelab", "mail_drafts", "mail_not_sent")
 COOLDOWN_SECONDS = 30 * 60
+WITHDRAWN = "maildraft:"           # 14 Dec: the alerts taken back from the phone once what they were about is over
 
 
 # ── what is kept ─────────────────────────────────────────────────────────────────────────────
@@ -57,7 +62,8 @@ def state(app: Any) -> Dict[str, Any]:
         loaded = loaded if isinstance(loaded, dict) else {}
         app["notify_watch_state"] = {"first_seen": dict(loaded.get("first_seen") or {}),
                                      "alerted": dict(loaded.get("alerted") or {}),
-                                     "cooldown": dict(loaded.get("cooldown") or {})}
+                                     "cooldown": dict(loaded.get("cooldown") or {}),
+                                     "pushed": dict(loaded.get("pushed") or {})}
     return app["notify_watch_state"]
 
 
@@ -232,11 +238,36 @@ async def watch_once(app: Any, now: Optional[float] = None) -> int:
                 sent += n
                 if n and cool:
                     last[cool] = now
+                if n and key.startswith(WITHDRAWN):
+                    state(app)["pushed"].setdefault(username, {})[key] = group
             except Exception as e:                                 # one failed alert never stops the others
                 logger.warning("notifications: phone alert failed: %s", type(e).__name__)
         alerted[username] = sorted(done)
+        # 14 Dec: a draft's alert whose draft no longer waits (sent or deleted in the mail app, sent, discarded or
+        # replaced) is taken off the phone, once the mail service has said so (not when it did not answer).
+        left = [k for k in (state(app)["pushed"].get(username) or {}) if k not in current]
+        if left and (app.get("mail_drafts_answered") or {}).get(username):
+            await withdraw(app, username, left)
         if username in cooling:
             cooling[username] = {k: t for k, t in cooling[username].items() if now - float(t) < COOLDOWN_SECONDS}
+    save(app)
+    return sent
+
+
+async def withdraw(app: Any, username: str, keys: List[str]) -> int:
+    """Take back the phone alerts these items sent (only those this watch pushed: ``pushed``), with a push that shows
+    nothing (push.clear_on). Returns how many were sent."""
+    from gateway import push
+    mine = state(app)["pushed"].get(username) or {}
+    sent = 0
+    for key in [k for k in keys if k in mine]:
+        mine.pop(key)
+        try:
+            sent += await push.clear_on(app, username, f"n-{key}"[:120])
+        except Exception as e:                           # one failed withdrawal never stops the others
+            logger.info("notifications: an alert was not taken back (%s)", type(e).__name__)
+    if not mine:
+        state(app)["pushed"].pop(username, None)
     save(app)
     return sent
 

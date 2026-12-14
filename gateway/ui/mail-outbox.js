@@ -114,9 +114,28 @@ export function openDraft(key, { onClose = () => {}, reconnect = null, boxes = [
 // `inline`: no Close buttons of its own. Returns { node, stop } (stop(): the caller took it off the page).
 export function draftPane(key, { close = () => {}, reconnect = null, boxes = [], inline = false } = {}) {
   const body = h('div', { class: 'mail-draft st-form' }, h('p', { class: 'when' }, 'Opening your draft…'));
-  let closed = false, tick = null;
-  const gone = (text) => body.replaceChildren(h('p', { class: 'none mail-draft-gone', role: 'status' }, text),
-    h('div', { class: 'mail-draft-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Close')));
+  let closed = false, tick = null, away = false;
+  // A draft no longer waiting takes its phone notification with it (14 Dec), and Notifications look again.
+  const over = () => {
+    import('./push.js').then((p) => { p.clearRoom(`n-maildraft:${key}`); p.clearRoom(`n-maildraft:${key}:failed`); }).catch(() => {});
+    window.dispatchEvent(new CustomEvent('logos-mail-drafts'));
+  };
+  const gone = (text) => { over(); body.replaceChildren(h('p', { class: 'none mail-draft-gone', role: 'status' }, text),
+    h('div', { class: 'mail-draft-actions' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Close'))); };
+  // 14 Dec: back from the mail app (Open Gmail / Outlook): is the draft still in Drafts? Sent or deleted there, it
+  // stops waiting here at once, not at the next refresh of the mailbox.
+  const back = async () => {
+    if (!away || closed || document.visibilityState !== 'visible') return;
+    away = false;
+    const r = await call(`/${encodeURIComponent(key)}/check`, 'POST');
+    if (closed || !r || !r.ok) return;
+    const d = await r.json().catch(() => ({}));
+    if (d.pending !== false) return;
+    clearInterval(tick);
+    gone(d.state === 'sent' ? 'Sent from your mail app.' : d.state === 'gone' ? 'No longer in your Drafts.' : 'You replied from your mail app.');
+  };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('focus', back);
 
   async function show(note = '') {
     const r = await call(`/${encodeURIComponent(key)}`);
@@ -161,7 +180,7 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
     // 11 Dec: no mailbox sends from Logos any more, so this is every draft, also one whose mailbox was connected
     // without permission to send (nothing to reconnect for).
     const inApp = v.send_in_app ? mailAppLink(v.kind, v.inbox) : null;
-    if (inApp) { send.hidden = true; actions.append(inApp); }
+    if (inApp) { send.hidden = true; actions.append(inApp); inApp.addEventListener('click', () => { away = true; }); }
 
     // The draft changed since it was shown (in your mail app, or by your agent saving again): show it as it is now.
     const refused = async (r) => {
@@ -289,7 +308,7 @@ export function draftPane(key, { close = () => {}, reconnect = null, boxes = [],
     else if (v.state === 'sending') { busy(true); msg.textContent = 'Sending…'; settle(); }
   }
   show();
-  return { node: body, stop: () => { closed = true; clearInterval(tick); } };
+  return { node: body, stop: () => { closed = true; clearInterval(tick); document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); } };
 }
 
 // The chat's own line (4 Dec): while a reply this agent saved waits in your Drafts, the conversation with it says so

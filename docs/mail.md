@@ -239,7 +239,7 @@ it, not the agent's instructions.
   (`POST /api/v2/mail/outbox/<key>/now`: no more waiting, the same check at sending), the sheet has
   the same two, and the Notifications item says it is waiting to be sent. One send per draft:
   Send on one that waits is refused; changing or discarding one that waits cancels the send.
-- **Only the person's own screens.** The service's `POST /drafts` (ops `list`, `view`, `edit`,
+- **Only the person's own screens.** The service's `POST /drafts` (ops `list`, `view`, `check`, `edit`,
   `discard`, `send`, `send_now`, `undo`) takes one credential: the token of Logos's own screens for one person
   (`mail_host.person_token`: an HMAC of Logos's own key, which never enters a sandbox, in `people`
   of the service's config). **Every agent token is refused there (401)**, and a person's token is
@@ -293,6 +293,24 @@ it, not the agent's instructions.
   access for the household agent, an agent without email, or one whose reading or drafting was
   turned off. Private senders are untouched: the agent never sees their email, so it never drafts
   to them.
+- **Sent or deleted in the mail app** (14 Dec). Each refresh of a mailbox (`sync`, after Inbox and
+  Sent are copied) looks for its open drafts (`saved`, `failed`; never one being sent, replaced or
+  discarded) in the mailbox (`_check_drafts`; Gmail: one IMAP session, by Message-ID; Outlook: a
+  Graph GET per draft). Found: it stays. Missing: **sent** when its conversation has something in
+  Sent since it was saved (a new email's own conversation is learned while it is still found),
+  else **gone**, but only when it was missing at two checks at least `DRAFT_MISS_S` (4 min) apart.
+  A Gmail draft changed in Gmail itself may come back under another Message-ID and without
+  `X-Logos-Draft`: while Drafts holds a draft in its conversation (`X-GM-THRID`: the one it
+  answers, or its own as last seen) it counts as there. A saved draft whose conversation was
+  answered since (`answered`) is no Notifications item. Pressing **Open Gmail / Outlook** on a
+  draft, then coming back to Logos, checks that draft at once (op `check`,
+  `POST /api/v2/mail/outbox/<key>/check`: missing, the mailbox is copied again first); the sheet
+  then says "Sent from your mail app." and Notifications look again. The draft's phone alert is
+  taken back once it no longer waits: a push of `{"clear": "n-maildraft:<key>"}` that the service
+  worker answers by closing that tag (`push.clear_on`, `notify_watch.withdraw`); none to Apple's
+  push service, which ends subscriptions whose pushes show nothing (there the page closes it when
+  Logos opens the draft). Tests: `tests/unit/test_mail_drafts_gone.py`, screen check
+  `mail_draft_back_from_app`.
 - **Tests.** `tests/unit/test_mail_send.py` (an agent token refused at `/drafts` for every op; only
   the owner; a changed draft refused at Send and after the wait; outside recipients; Undo; restart;
   Outlook without `Mail.Send`; Gmail's threading headers and removal from Drafts; a failure keeps

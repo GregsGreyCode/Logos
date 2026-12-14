@@ -413,10 +413,12 @@ function live(load) {
   const onVis = () => { if (document.visibilityState === 'visible') { load(); start(); } else stop(); };
   const onPush = (e) => { if (e.data && e.data.type === 'logos-push' && document.visibilityState === 'visible') load(); };
   const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+  const onMail = () => load();                // a draft stopped waiting (mail-outbox.js, 14 Dec)
   document.addEventListener('visibilitychange', onVis);
+  window.addEventListener('logos-mail-drafts', onMail);
   if (sw) sw.addEventListener('message', onPush);
   if (document.visibilityState === 'visible') start();
-  return () => { stop(); document.removeEventListener('visibilitychange', onVis); if (sw) sw.removeEventListener('message', onPush); };
+  return () => { stop(); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('logos-mail-drafts', onMail); if (sw) sw.removeEventListener('message', onPush); };
 }
 // An answer being typed is not wiped by a refresh: that one waits for the next.
 // (1 Dec: also with the cursor in it before the first letter, and words left in a box without the cursor.)

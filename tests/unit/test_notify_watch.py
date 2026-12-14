@@ -341,3 +341,69 @@ def test_each_round_also_looks_at_the_background_widgets(watch):
     run(app)
     run(app)
     assert len(rounds) == 2
+
+
+# ── a draft's alert taken back (14 Dec) ──────────────────────────────────────────────────────
+
+class Devices(Store):
+    def __init__(self, folder, endpoints):
+        self.folder, self.endpoints = folder, endpoints
+
+    def devices(self, username):
+        return [{"pushkey": f"k{i}"} for i in range(len(self.endpoints))]
+
+    def get(self, pushkey):
+        return {"endpoint": self.endpoints[int(pushkey[1:])], "p256dh": "x", "auth": "y"}
+
+    def vapid_key(self):
+        return "key"
+
+
+def test_a_drafts_alert_is_taken_back_once_it_no_longer_waits(watch, monkeypatch):
+    app, feed, sent = watch
+    app["push_store"] = Devices(app["push_store"].folder, ["https://fcm.googleapis.com/fcm/send/a",
+                                                           "https://web.push.apple.com/b"])
+    app["push_session"] = object()
+    cleared = []
+
+    async def send(session, sub, message, key):
+        cleared.append((sub["endpoint"], message))
+        return 201
+    monkeypatch.setattr(push, "send", send)
+    run(app)                                                                # the first look only notes
+    draft = {"id": "maildraft:k1", "kind": "mail_draft", "type": "needs", "title": "A reply to Sam is ready to send"}
+    feed["items"] = [draft]
+    app["mail_drafts_answered"] = {"alex": True}
+    run(app)
+    assert sent == [("mail_drafts", "A reply to Sam is ready to send")] and cleared == []
+    feed["items"] = []
+    app["mail_drafts_answered"] = {"alex": False}                           # the mail service did not answer: kept
+    run(app)
+    assert cleared == []
+    app["mail_drafts_answered"] = {"alex": True}                            # it answered: the draft no longer waits
+    run(app)
+    # Only to the phone that is not Apple's (WebKit ends a subscription whose pushes show nothing); once.
+    assert cleared == [("https://fcm.googleapis.com/fcm/send/a", {"clear": "n-maildraft:k1"})]
+    run(app)
+    assert len(cleared) == 1
+    # Only alerts that reached a phone are taken back: one noted at the first look never is.
+    assert asyncio.run(nw.withdraw(app, "alex", ["maildraft:never"])) == 0
+
+
+def test_withdraw_right_away_for_a_draft_found_gone(watch, monkeypatch):
+    app, feed, sent = watch
+    app["push_store"] = Devices(app["push_store"].folder, ["https://fcm.googleapis.com/fcm/send/a"])
+    app["push_session"] = object()
+    cleared = []
+
+    async def send(session, sub, message, key):
+        cleared.append(message)
+        return 201
+    monkeypatch.setattr(push, "send", send)
+    run(app)
+    feed["items"] = [{"id": "maildraft:k2:failed", "kind": "mail_not_sent", "type": "problem", "title": "Not sent"}]
+    run(app)
+    assert asyncio.run(nw.withdraw(app, "alex", ["maildraft:k2", "maildraft:k2:failed"])) == 1
+    assert cleared == [{"clear": "n-maildraft:k2:failed"}]
+    kept = json.loads((app["push_store"].folder / "notify-watch.json").read_text())
+    assert "alex" not in kept.get("pushed", {})

@@ -497,3 +497,44 @@ def test_mail_open_sends_only_the_owner_on_to_their_own_mail_app(client):
     for path in (f"/mail/open?box={gm}", "/mail/open?box=ffffffff", "/mail/open?box=../gary", "/mail/open"):
         s, loc, text, _ = get(path, DESKTOP)
         assert s == 404 and loc == "" and "example" not in text and gm not in text
+
+
+# ── 14 Dec: a draft sent from the mail app stops waiting here ─────────────────────────────────────────────────────
+
+def test_a_saved_draft_answered_since_is_no_notification():
+    answered = [{**DRAFTS[0], "answered": True}, {**DRAFTS[1], "answered": True}, {**DRAFTS[2], "answered": True}]
+    assert [i["id"] for i in mc.draft_items(answered, 1000.0)] == ["maildraft:k3"]      # one being sent stays
+
+
+def test_check_after_the_mail_app_drops_the_copy_and_takes_the_alert_back(client, monkeypatch):
+    from gateway import notify_watch
+    make, env, who, restarts = client
+    seen, taken = [], []
+    answer = {"pending": True}
+
+    def service(rt, env_, person, body):
+        seen.append((person, body))
+        return 200, {"key": body.get("key"), "state": "sent", **answer}
+    monkeypatch.setattr(mc, "_service_drafts", service)
+
+    async def withdraw(app, username, keys):
+        taken.append((username, keys))
+        return 1
+    monkeypatch.setattr(notify_watch, "withdraw", withdraw)
+    made = []
+
+    def app():
+        a = web.Application()
+        a["mail_drafts_cache"] = {"gary": (0, [])}
+        a.router.add_post("/o/{key}/check", mc.handle_outbox_check)
+        a.router.add_get("/o/{key}", mc.handle_outbox_one)
+        made.append(a)
+        return a
+    s, out = call(app, "POST", "/o/k1/check", {"person": "bela"})
+    assert s == 200 and seen[-1] == ("gary", {"op": "check", "key": "k1"}) and taken == []
+    assert "gary" not in made[-1]["mail_drafts_cache"]
+    answer["pending"] = False
+    call(app, "POST", "/o/k1/check")
+    assert taken == [("gary", ["maildraft:k1", "maildraft:k1:failed"])]
+    call(app, "GET", "/o/k1")                                        # opening a draft may find it gone: no stale copy
+    assert "gary" not in made[-1]["mail_drafts_cache"]

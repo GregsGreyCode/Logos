@@ -267,6 +267,29 @@ async def send_to(app: Any, username: str, group: str, message: Dict[str, Any]) 
     return sent
 
 
+def _apple(endpoint: str) -> bool:
+    """A Safari / iPhone subscription: WebKit ends a subscription whose pushes show nothing."""
+    host = (urlsplit(str(endpoint or "")).hostname or "").lower()
+    return host == "push.apple.com" or host.endswith(".push.apple.com")
+
+
+async def clear_on(app: Any, username: str, tag: str) -> int:
+    """Take an alert back (14 Dec: a draft no longer waiting): a push that shows nothing, ``{"clear": tag}``, which the
+    service worker answers by closing the notification with that tag (sw.js). It carries no words, so it goes
+    whatever the person muted or paused (it never buzzes), private alerts or not; never to Apple's push service (see
+    ``_apple``: there the page takes the alert away when Logos is opened, push.js clearRoom). Returns how many were sent."""
+    store, session = app.get("push_store"), app.get("push_session")
+    if store is None or session is None or not tag:
+        return 0
+    key, sent = store.vapid_key(), 0
+    for d in store.devices(username):
+        sub = store.get(d["pushkey"])
+        if sub and not _apple(sub.get("endpoint") or ""):
+            await send(session, sub, {"clear": str(tag)[:120]}, key)
+            sent += 1
+    return sent
+
+
 # ── a chat muted but for mentions ────────────────────────────────────────────────────────────
 # Messages are end-to-end encrypted, so the Matrix server cannot tell whether one names you (its own mention rules
 # see only ciphertext). Logos knows it three ways: the server's own highlight (an unencrypted room), an agent's words
