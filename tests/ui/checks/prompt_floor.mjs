@@ -103,17 +103,17 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
 }
 await reset();
 
-// ── Activity: the agent at a glance ──
+// ── Agent settings: the agent at a glance (13 Dec: moved here from Activity, admins only) ──
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`${BASE}/#/agents/gary/activity`); await page.waitForSelector('.act-glance:not([hidden])'); await page.waitForTimeout(500);
+  await page.goto(`${BASE}/#/agents/gary/settings`); await page.waitForSelector('.act-glance:not([hidden])'); await page.waitForTimeout(500);
   const glance = (await page.locator('.act-glance').innerText()).replace(/\s+/g, ' ');
-  ok(/50k/.test(glance) && /tokens before every request/.test(glance), `Activity: the glance shows the fixed prompt (${glance})`);
+  ok(/50k/.test(glance) && /tokens before every request/.test(glance), `Settings: the glance shows the fixed prompt (${glance})`);
   const info = page.locator('.act-glance .st-info');
   await info.click(); await page.waitForTimeout(150);
-  ok(await info.getAttribute('aria-expanded') === 'true' && /window of at least 86,016 tokens/.test(await page.locator('.act-glance .st-more').innerText()), 'Activity: the (i) opens and names the window it needs');
-  ok(errs.length === 0, `Activity: no page errors ${errs.join('|')}`);
+  ok(await info.getAttribute('aria-expanded') === 'true' && /window of at least 86,016 tokens/.test(await page.locator('.act-glance .st-more').innerText()), 'Settings: the (i) opens and names the window it needs');
+  ok(errs.length === 0, `Settings: no page errors ${errs.join('|')}`);
   await ctx.close();
 }
 await browser.close();

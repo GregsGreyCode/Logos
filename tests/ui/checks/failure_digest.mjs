@@ -68,6 +68,8 @@ try {
   const rows = (await desk.locator('.run-row').allInnerTexts()).map(flat);
   ok(rows.length === 1 && /Not answered: the AI computer was busy with a game/.test(rows[0]), `only the rows behind the line are listed (${rows.length})`);
   ok(/Runs that match \(1\)/.test(await desk.locator('.act-list-head').innerText()), 'the list says it is filtered');
+  ok(/^Filters · 2$/.test((await desk.locator('.act-fold').innerText()).trim()), 'the Filters button counts the kind and the reason that are on');
+  if (!await desk.locator('.act-filter-more').isVisible()) await desk.locator('.act-fold').click();  // the chips sit behind Filters (13 Dec)
   const one = desk.locator('.act-chip', { hasText: 'One reason only' });
   ok(await one.count() === 1 && await one.getAttribute('aria-pressed') === 'true', 'the filter shows as a chip that is on');
   await one.click(); await desk.waitForTimeout(400);
