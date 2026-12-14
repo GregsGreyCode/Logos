@@ -126,14 +126,13 @@ for (const [w, hgt, hand] of [[412, 915, null], [360, 780, 'left']]) {
   const c = await at();
   ok(Math.abs(c.x - 0.25 * 412) <= 2 && Math.abs(c.y - 0.5 * 915) <= 2, `Routines: the + is where it was left (${Math.round(c.x)}, ${Math.round(c.y)})`);
   await page.locator('.rc-new').tap(); await page.waitForTimeout(400);
-  ok(await page.locator('.rc-kinds').count() === 1, 'Routines: a tap opens New routine');
-  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
-  if (await page.locator('.rc-kinds').count()) { await page.goBack(); await page.waitForTimeout(400); }
+  ok(/#\/agents\/[^/]+\/routines\/new$/.test(page.url()), 'Routines: a tap opens New routine (the builder, 14 Dec: no sheet first)');
+  await page.goBack(); await page.waitForSelector('.rc-card'); await page.waitForTimeout(400);
   await hold(page, c, { x: 300, y: 300 });
   ok(await page.locator('.rc-new.moving').count() === 1, 'Routines: held, it comes loose');
   await page.mouse.up(); await page.waitForTimeout(400);
   const d = await at();
-  ok(Math.abs(d.x - 300) <= 2 && Math.abs(d.y - 300) <= 2 && await page.locator('.rc-kinds').count() === 0, `Routines: let go, it stays there and nothing opens (${Math.round(d.x)}, ${Math.round(d.y)})`);
+  ok(Math.abs(d.x - 300) <= 2 && Math.abs(d.y - 300) <= 2 && /#\/agents$/.test(page.url()), `Routines: let go, it stays there and nothing opens (${Math.round(d.x)}, ${Math.round(d.y)})`);
   const saved = sent.length && sent[sent.length - 1].calendar_add_at;
   ok(saved && Math.abs(saved.x - 300 / 412) < 0.01, `Routines: the one saved place moves with it (${JSON.stringify(saved)})`);
   await page.screenshot({ path: `${OUT}/routines-add-moved.png` });

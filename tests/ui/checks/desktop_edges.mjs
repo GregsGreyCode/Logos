@@ -32,7 +32,8 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
 
   await page.goto(`${BASE}/#/agents`); await page.waitForTimeout(2200);
   // (7 Dec: one page for every agent: the filter, the title band's New and the lists share their edges.)
-  const filter = await box(page, '.rc-tools'), lists = await box(page, '.rc-lists'), first = await box(page, '.rc-card');
+  // 14 Dec: the tabs lead the bar and the first section is a card on the same edge (its rows are inset by its padding).
+  const filter = await box(page, '.rc-bar'), lists = await box(page, '.rc-lists'), first = await box(page, '.rc-group');
   ok(Math.abs(filter.l - lists.l) <= 2 && Math.abs(first.l - lists.l) <= 2, `${n}: Routines' filter and cards start on one edge (${Math.round(filter.l)}, ${Math.round(first.l)}, ${Math.round(lists.l)})`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: Routines: nothing spills sideways`);
   await page.screenshot({ path: `${OUT}/edges-routines-${n}.png` });
