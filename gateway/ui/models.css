@@ -462,7 +462,7 @@ button.pc-chip { cursor: pointer; }
 .pc-running-t h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-1); }
 .md-panel .pc-notice { margin: 0; }
 .pc-games > h4 { margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--text-3); }
-@media (pointer: coarse), (max-width: 599px) { .tg-show, .mk-set .btn, .md-panel .btn.small { min-height: 44px; } }
+@media (pointer: coarse), (max-width: 599px) { .tg-show, .tg-rows .st-row .st-control > .btn.ghost, .mk-set .btn, .md-panel .btn.small { min-height: 44px; } }
 .pc-chip { gap: 4px; }
 .ml-alert .btn { background: transparent; }
 .models-page .tg-day { color: var(--text-2); }
