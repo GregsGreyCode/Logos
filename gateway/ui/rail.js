@@ -9,6 +9,7 @@ const html = document.documentElement;
 const BIG = window.matchMedia('(min-width: 1100px)');
 const KEY = 'logos.rail', OLD_KEY = 'logos.side.wide';
 let want = null;                              // the conversations asked for before their row is drawn
+let nestWait = 0;
 let aside = null, list = null, agentsKept = null, stamp = 0, ready = Promise.resolve(), nestEl = null, nestRoom = '', last = false;
 let actsEl = null, actsRoom = '', wantActs = null;     // the open chat's ⋯ and panel buttons, on its lit row
 
@@ -52,6 +53,18 @@ export function nest(roomPath, nodes) {
   if (!rowOf(roomPath)) { want = { room: roomPath, nodes }; return true; }   // the list is not drawn yet: placed when it is
   want = null;
   if (!nestEl) nestEl = h('div', { class: 'rail-nest', role: 'group', 'aria-label': 'Conversations' });
+  // Another thread of the same agent (14 Dec: "when I jump between threads the dropdown reloads"): the new chat's list
+  // starts empty and fills a moment later; the one on screen stays until it has its rows, then gives way in one step.
+  const fresh = nodes[0];
+  if (nestRoom === roomPath && nestEl.childElementCount && fresh && !fresh.childElementCount) {
+    const mine = ++nestWait;
+    const swap = () => { if (mine !== nestWait || nestRoom !== roomPath) return; obs.disconnect(); nestEl.replaceChildren(...nodes); place(); };
+    const obs = new MutationObserver(() => { if (fresh.childElementCount) swap(); });
+    obs.observe(fresh, { childList: true });
+    setTimeout(swap, 1500);
+    return true;
+  }
+  nestWait++;
   nestRoom = roomPath;
   nestEl.replaceChildren(...nodes);
   place();
