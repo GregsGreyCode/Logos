@@ -450,13 +450,13 @@ def deploy(info, progress=None):
     refresh_models_catalogue()
     failed = []
     # 14 Dec: `up` marks the agent as being restarted by Logos, with this reason (gateway/agent_outages.py): the
-    # Notifications say "restarting for an update", not "not running", and send no phone alert.
-    os.environ["LOGOS_RESTART_REASON"] = "update"
+    # Notifications say "restarting for an update", not "not running", and send no phone alert. Passed to `up`
+    # itself: the runtime copied the environment when it was made, so setting it here came too late.
     for n in p["agents"]:
         at(f"Recreate agent {n} ")
         print(f"Recreating {n}…", flush=True)
         try:
-            if rt.up(n) != 0:
+            if rt.up(n, reason="update") != 0:
                 failed.append(n)
         except Exception as e:
             print(f"  {n}: FAILED: {e}", flush=True); failed.append(n)
