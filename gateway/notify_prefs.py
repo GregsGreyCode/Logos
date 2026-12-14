@@ -160,7 +160,7 @@ FEED_KIND = {
     "speaker_claim": "speaker",
     "voiceprint": "voice",
     "permissions": "permissions", "account": "account",
-    "agent_down": "agent_problems", "ai": "agent_problems",
+    "agent_down": "agent_problems", "agent_restarting": "agent_problems", "agent_outage": "agent_problems", "ai": "agent_problems",
     "widget": "homelab",
     "calendar_draft": "calendar_suggestions", "birthday": "birthdays", "timer": "timers",
     "mail_draft": "mail_drafts", "mail_not_sent": "mail_not_sent",

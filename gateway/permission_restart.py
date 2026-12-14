@@ -174,7 +174,7 @@ async def run(app: Any, runtime: Any, name: str, waited: Mapping[str, Any], job:
             sure = False
             await asyncio.sleep(A.POLL_S)
         job.update(state="restarting", message=f"Restarting {shown} with the new permissions: about a minute without replies.")
-        rc = await up(runtime, name, job, TAKE)
+        rc = await up(runtime, name, job, TAKE, reason="permissions")
         if rc == 0:
             if told is not None:                # before it reads "done": the page then finds its people told
                 try:
@@ -186,7 +186,7 @@ async def run(app: Any, runtime: Any, name: str, waited: Mapping[str, Any], job:
         else:
             why = _why(job)
             job.update(message=f"{shown} did not come back with the changes. Setting it up again as it was…")
-            back = await up(runtime, name, job, AS_BUILT)
+            back = await up(runtime, name, job, AS_BUILT, reason="permissions")
             job.update(state="failed", reason="failed", message=(
                 f"{shown} did not come back with the changes, so Logos set it up again as it was. The changes are "
                 f"still waiting. Why: {why}" if back == 0 else

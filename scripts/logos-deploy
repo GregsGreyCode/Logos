@@ -449,6 +449,9 @@ def deploy(info, progress=None):
     at("Refresh the agents' copy")
     refresh_models_catalogue()
     failed = []
+    # 14 Dec: `up` marks the agent as being restarted by Logos, with this reason (gateway/agent_outages.py): the
+    # Notifications say "restarting for an update", not "not running", and send no phone alert.
+    os.environ["LOGOS_RESTART_REASON"] = "update"
     for n in p["agents"]:
         at(f"Recreate agent {n} ")
         print(f"Recreating {n}…", flush=True)

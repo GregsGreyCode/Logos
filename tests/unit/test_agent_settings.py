@@ -228,7 +228,7 @@ def client(repo, env, monkeypatch):
     monkeypatch.setattr(api, "POLL_S", 0.01)
     ups = []
 
-    async def run_up(runtime, name, job):
+    async def run_up(runtime, name, job, extra=(), reason=""):
         ups.append(name)
         job["lines"].append(f"{name}: Ready")
         return 0
@@ -430,7 +430,7 @@ def test_two_applies_at_once_recreate_it_once(client, monkeypatch):
 
     # The restart lasts until both presses are answered (13 Dec: the stand-in `up` ended at once, so on a busy
     # machine the second press, still in its wait, came after the first restart had finished and was rightly let in).
-    async def run_up(runtime, name, job):
+    async def run_up(runtime, name, job, extra=(), reason=""):
         ups.append(name)
         await gate["open"].wait()
         job["lines"].append(f"{name}: Ready")

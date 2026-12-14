@@ -3098,6 +3098,57 @@ async def handle_notifications(request: web.Request) -> web.Response:
                               "hidden": notify_prefs.hidden_groups(prefs)})
 
 
+def _agent_down_items(app: Any, runtime: Any, agents: Mapping[str, Any], states: Mapping[str, Any],
+                      stopped: set, now: float, since: float) -> List[Dict[str, Any]]:
+    """Agents that should be running and are not (blocking). While Logos itself is recreating one (the marker of
+    gateway/agent_outages.py: a deploy, a settings change...) it says so, as an ``update`` that sends no phone alert;
+    otherwise it is a problem until the agent is back. Each look also keeps the outage record (when it went down,
+    when it came back, why), shown afterwards as one history line each. Times are those of the looks (the feed's
+    and the phone-alert watch's, every two minutes at best)."""
+    from gateway import agent_outages as ao
+    env = getattr(runtime, "env", None)
+    env = env if isinstance(env, Mapping) else os.environ
+    seen = app.setdefault("agent_outages_seen", {})
+    out: List[Dict[str, Any]] = []
+    for name, a in agents.items():
+        if name in stopped or a["definition"].get("role") == "test":      # F12: stopped on purpose; a test agent
+            seen.pop(name, None)
+            continue
+        shown = str(a["definition"].get("display_name") or name)
+        down = bool(states) and not (states.get(name) and states[name].running)    # as the agent list says
+        ao.observe(env, seen, name, down, now)
+        if not down:
+            continue
+        mark = ao.planned(env, name, now)
+        if mark:
+            out.append({"id": f"restarting:{name}", "kind": "agent_restarting", "type": "update", "ts": mark["since"],
+                        "agent": name, "title": f"{shown} is restarting for {ao.REASONS[mark['reason']]}",
+                        "text": "It answers again in a minute or so.", "link": f"#/agents/{name}/settings"})
+        else:
+            out.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
+                        "title": f"{shown} is not running",
+                        "text": "It cannot answer or run its jobs. The Household Admin can start it again.",
+                        "link": f"#/agents/{name}/settings"})
+    names = {n: str(a["definition"].get("display_name") or n) for n, a in agents.items()}
+    for h in ao.history(env, now):
+        if h["agent"] not in names or h["agent"] in stopped or float(h["end"]) < since:
+            continue
+        why = "stopped unexpectedly" if h["reason"] == ao.UNEXPECTED else ao.REASONS.get(h["reason"], ao.REASONS[ao.DEFAULT]).split(" ", 1)[-1]
+        tz = _local_zone(agents[h["agent"]])
+        out.append({"id": f"outage:{h['agent']}:{int(h['start'])}", "kind": "agent_outage", "type": "update",
+                    "ts": float(h["end"]), "agent": h["agent"],
+                    "title": f"{names[h['agent']]} was not running {ao.clock(h['start'], tz)}\u2013{ao.clock(h['end'], tz)} ({why})",
+                    "text": "It is back.", "link": f"#/agents/{h['agent']}/settings"})
+    return out
+
+
+def _local_zone(agent: Mapping[str, Any]) -> Any:
+    try:
+        return ZoneInfo(str((agent.get("definition") or {}).get("timezone") or "UTC"))
+    except Exception:
+        return None
+
+
 async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: bool = False) -> List[Dict[str, Any]]:
     """Everything for this person's Notifications, newest first, before their muting. ``request`` may be anything
     with an ``app`` (the phone-alert watch, notify_watch.py, asks with no request, ``for_alerts``: without the
@@ -3141,14 +3192,7 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
     except Exception:
         states = {}
     stopped = await asyncio.to_thread(_stopped, runtime)
-    for name, a in agents.items():
-        st = states.get(name)
-        if name in stopped:
-            continue                    # F12: stopped on purpose, not a problem
-        if states and not (st and st.running) and a["definition"].get("role") != "test":   # as the agent list says
-            items.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
-                          "title": f"{a['definition'].get('display_name') or name} is not running",
-                          "text": "It cannot answer or run its jobs. The Household Admin can start it again.", "link": f"#/agents/{name}/settings"})
+    items.extend(await asyncio.to_thread(_agent_down_items, request.app, runtime, agents, states, stopped, now, since))
     events = ai_events(request.app)
     for e in events:
         if e["ts"] >= since:

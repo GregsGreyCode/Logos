@@ -145,6 +145,31 @@ sees only `m.room.encrypted`, so the notices reached phones like any message. No
   message cannot be taken out of a chat. A notice was never counted as unread there; a late answer is.
 - **Without the note** (an older agent, Logos not reached in time): an agent's message, as before.
 
+## An agent that is down: planned or not, and its history (14 Dec 2026)
+
+Before, an agent being recreated (a deploy takes about a minute for each) showed "is not running" as a problem,
+alerted the phone, and left no trace once it was back.
+
+- **The marker.** `gateway/agent_outages.py` keeps `agent-outages.json` beside `routines.json`. `AgentRuntime.up`
+  sets `{agent: {reason, since}}` as it starts to recreate a sandbox and clears it when it ends, so every path that
+  recreates an agent is covered: the deploy (`scripts/logos-deploy` sets `LOGOS_RESTART_REASON=update`), Apply on the
+  agent's settings (`settings`), Settings › Permissions restart (`permissions`), the testing ground's model switch
+  (`model`), the revive after a reboot (`reboot`), Start of a stopped agent (`start`); anything else is `restart`.
+  `scripts/logos-agent up` reads the reason from `LOGOS_RESTART_REASON`. A marker expires after 10 minutes: an
+  agent still down then is a problem again, and alerts, so a crashed deploy cannot hide a real outage.
+- **In Notifications.** While the marker holds: "Gary's agent is restarting for an update" (`agent_restarting`,
+  type `update`, id `restarting:<agent>`): not a problem, not under Needs you, no phone alert (the watch alerts only
+  for type `problem`). Otherwise as before: "is not running", `agent_down`, a problem, alerted.
+- **History.** When a restart Logos made works, `up` writes the line itself (start = marker time, end = Ready).
+  An outage nobody explained is written by the gateway when it sees the agent back. Notifications then shows one
+  `update` item, id `outage:<agent>:<start>`, linking to the agent's settings: "Gary's agent was not running
+  18:13-18:14 (update)", or "(stopped unexpectedly)". Kept 30 days, at most 100 lines, in the same file, so a
+  gateway restart keeps them.
+- **Resolution.** An unexplained outage is timed by looks (the feed when it is open, the phone-alert watch every two
+  minutes): its start and end are good to about two minutes. A planned one has the runtime's own times.
+- Agents stopped on purpose (F12) and test-role agents produce nothing. Muting: all three kinds follow
+  "Agent problems" in Settings › Notifications.
+
 ## The Matrix server's setting
 
 Continuwuity refuses to call private addresses by default (`ip_range_denylist`). Logos keeps that

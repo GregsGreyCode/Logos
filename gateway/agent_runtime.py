@@ -1973,7 +1973,7 @@ class AgentRuntime:
                 continue
             print(f"revive: {name} was in Error after a restart; recreating it", flush=True)
             try:
-                if self.up(name) == 0:
+                if self.up(name, reason="reboot") == 0:
                     revived.append(name)
             except AgentRuntimeError as e:
                 print(f"revive: {name}: {e}", flush=True)
@@ -2036,7 +2036,7 @@ class AgentRuntime:
                 if ph == "Ready":
                     return 0
             print(f"{name}: did not start as it was ({ph}); recreating it", flush=True)
-        return self.up(name)
+        return self.up(name, reason="start")
 
     def policy_path(self, name: str, agent: Mapping[str, Any]) -> Path:
         """The policy file to create the sandbox with.
@@ -2504,7 +2504,24 @@ class AgentRuntime:
                 continue
         return bool((agent.get("house") or {}).get("enabled"))
 
-    def up(self, name: str, load_model: bool = True, as_built: bool = False) -> int:
+    def up(self, name: str, load_model: bool = True, as_built: bool = False, reason: str = "") -> int:
+        """Recreate the sandbox (:meth:`_up`), with the marker "Logos is restarting this agent" set meanwhile and
+        the outage kept in the history when it worked (gateway/agent_outages.py, 14 Dec). ``reason``: why (a key of
+        ``agent_outages.REASONS``), else ``$LOGOS_RESTART_REASON``, else a plain restart."""
+        if self.is_stopped(name):
+            return self._up(name, load_model, as_built)           # refuses, below
+        ao = _sibling("agent_outages")
+        env = {**self.env, **({ao.ENV_REASON: reason} if reason else {})}
+        ao.begin(env, name)
+        ok = False
+        try:
+            code = self._up(name, load_model, as_built)
+            ok = code == 0
+            return code
+        finally:
+            ao.finish(env, name, ok)
+
+    def _up(self, name: str, load_model: bool = True, as_built: bool = False) -> int:
         """Create or recreate the sandbox from its definition. 0 when it reaches Ready.
         ``load_model=False`` (``--no-model-load``) leaves the model server alone: the model guard loads the
         model (on LM Studio at its window) when the agent next asks for it. On llama-swap nothing is loaded either way.

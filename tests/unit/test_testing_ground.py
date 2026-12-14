@@ -406,7 +406,7 @@ def test_approval_recreates_the_agents_one_at_a_time_when_idle(store, tmp_path, 
             return True
         return False
 
-    async def run_up(runtime, name, job, extra=()):
+    async def run_up(runtime, name, job, extra=(), reason=""):
         order.append(("up", name))
         return 0
 

@@ -39,7 +39,7 @@ class Site:
         monkeypatch.setattr(A, "POLL_S", 0.01)
         self.app = None
 
-    async def up(self, runtime, name, job, extra=()):
+    async def up(self, runtime, name, job, extra=(), reason=""):
         self.ups.append((name, tuple(extra)))
         rc = self.rc.get(tuple(extra), 0)
         job["lines"].append(f"{name}: Ready" if rc == 0 else f"{name}: the sandbox did not get ready")

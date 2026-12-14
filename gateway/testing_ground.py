@@ -2353,7 +2353,7 @@ async def switch_agents(app: Any, store: Store, p: Dict[str, Any]) -> None:
             await asyncio.sleep(A.POLL_S)
         else:
             job: Dict[str, Any] = {"lines": []}
-            rc = await A.run_up(runtime, name, job)
+            rc = await A.run_up(runtime, name, job, reason="model")
             mark(name, "switched" if rc == 0 else "did not come back: start it again from Agents")
             continue
         mark(name, "busy all along: restart it from Agents to switch it")

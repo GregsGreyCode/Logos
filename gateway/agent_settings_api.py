@@ -725,11 +725,12 @@ async def is_busy(app: web.Application, runtime: Any, name: str) -> bool:
     return bool(progress.get("live"))
 
 
-async def run_up(runtime: Any, name: str, job: dict, extra: tuple = ()) -> int:
+async def run_up(runtime: Any, name: str, job: dict, extra: tuple = (), reason: str = "settings") -> int:
     """``scripts/logos-agent up <name> --no-model-load``, its output into ``job["lines"]``. ``extra``: further
-    arguments (the Permissions page passes ``--permissions-as-built`` to put an agent back)."""
+    arguments (the Permissions page passes ``--permissions-as-built`` to put an agent back). ``reason``: why Logos
+    restarts it, for the marker and the outage history (gateway/agent_outages.py REASONS)."""
     script = Path(runtime.repo) / "scripts" / "logos-agent"
-    env = None if runtime.env is os.environ else {**os.environ, **dict(runtime.env)}
+    env = {**os.environ, **({} if runtime.env is os.environ else dict(runtime.env)), "LOGOS_RESTART_REASON": reason}
     proc = await asyncio.create_subprocess_exec(
         sys.executable, str(script), "up", name, "--no-model-load", *extra, cwd=str(runtime.repo), env=env,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
