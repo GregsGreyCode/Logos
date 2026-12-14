@@ -181,6 +181,18 @@ class TestGuard:
         assert "GUARD_UPSTREAM=http://10.0.0.5:1234" in run and "172.17.0.1:8094:8094" in run
         assert run[-3:] == ["python3", "logos-agent:1", "/app/model_guard.py"] and "--read-only" in run
 
+    def test_guard_gets_the_pc_thinking_levels(self, monkeypatch):
+        from gateway import model_pc
+        monkeypatch.setattr(model_pc, "thinking_levels", lambda: {"qwen/four-low": "low"})
+        rt = self.Rt()
+        mg.ModelGateway(rt).guard_up("http://10.0.0.5:1234/v1", "logos-agent:1")
+        run = next(c for c in rt.calls if c[:3] == ["docker", "run", "-d"])
+        assert 'GUARD_PC_THINKING={"qwen/four-low": "low"}' in run
+        monkeypatch.setattr(model_pc, "thinking_levels", lambda: {})
+        rt = self.Rt()
+        mg.ModelGateway(rt).guard_up("http://10.0.0.5:1234/v1", "logos-agent:1")
+        assert not [x for x in next(c for c in rt.calls if c[:3] == ["docker", "run", "-d"]) if "GUARD_PC_THINKING" in x]
+
     def test_guard_is_left_alone_when_nothing_changed(self):
         first = self.Rt()
         mg.ModelGateway(first).guard_up("http://10.0.0.5:1234/v1", "logos-agent:1")

@@ -1604,3 +1604,11 @@ def test_watcher_11_is_honest_about_its_task_and_replaces_a_stuck_copy():
     for step in ("find-game", "downloads", "sync", "model", "update"):
         assert f"Set-Step '{step}'" in loop, step
     assert "Write-Alive" in loop and "slow pass:" in loop and "-gt 30" in loop
+
+
+def test_thinking_levels_name_only_models_not_set_to_default(tmp_path):
+    p = tmp_path / "model-pc.json"
+    assert model_pc.thinking_levels(p) == {}                       # no settings yet
+    p.write_text(json.dumps({"models": [{"id": "qwen/a", "thinking": "default"}, {"id": "qwen/a-low", "thinking": "low"},
+                                       {"id": "qwen/b", "thinking": "off"}, {"id": "qwen/c"}, {"id": "odd", "thinking": "lots"}]}))
+    assert model_pc.thinking_levels(p) == {"qwen/a-low": "low", "qwen/b": "off"}

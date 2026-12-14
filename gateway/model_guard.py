@@ -1310,7 +1310,7 @@ def is_full(first: bytes) -> bool:
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")     # reasoning levels, least to most
 
 
-def fix_reasoning(path: str, body: bytes, options_for) -> bytes:
+def fix_reasoning(path: str, body: bytes, options_for, pc_level=lambda model: "default") -> bytes:
     """Make a chat request's ``reasoning_effort`` one the model can take.
 
     hermes asks for a level ("medium"). A model whose reasoning is only on or off (LM Studio
@@ -1321,7 +1321,14 @@ def fix_reasoning(path: str, body: bytes, options_for) -> bytes:
     warning. A model whose template takes only some levels (llama-server publishes them: Qwen4 takes
     low, high and xhigh, and answers 400 to "medium") gets the nearest one it takes, the higher of
     two equally near (6 Dec). Anything else passes untouched. ``options_for(model)`` returns the
-    published options, or [] when unknown."""
+    published options, or [] when unknown.
+
+    The model PC's thinking level wins over the agent's ask (14 Dec): ``pc_level(model)`` is the model's
+    ``thinking`` on the PC (``default``, ``off``, ``low``, ``high``, ``xhigh``; docs/model-pc.md). llama-server
+    gives a request's ``reasoning_effort`` precedence over its own ``--chat-template-kwargs``, so hermes'
+    "medium" (made "high" above) would undo a copy set to think low. For a model set to anything but
+    ``default`` the request gets that level ("none" for ``off``), or none at all when the model's published
+    levels leave it out (the server's own setting then stands). A request asking for "none" (or "off") keeps it."""
     if not path.split("?", 1)[0].endswith("/chat/completions") or b"reasoning_effort" not in body:
         return body
     try:
@@ -1331,7 +1338,18 @@ def fix_reasoning(path: str, body: bytes, options_for) -> bytes:
     effort = req.get("reasoning_effort") if isinstance(req, dict) else None
     if not isinstance(effort, str) or effort == "none":
         return body
-    options = set(options_for(str(req.get("model") or "")) or [])
+    model = str(req.get("model") or "")
+    options = set(options_for(model) or [])
+    pc = pc_level(model) or "default"
+    if pc != "default" and effort != "off":
+        want = "none" if pc == "off" else pc
+        if want == effort:
+            return body
+        if want == "none" or not options or want in options:
+            req["reasoning_effort"] = want
+        else:
+            del req["reasoning_effort"]
+        return json.dumps(req).encode()
     if not options:
         return body
     if options <= {"off", "on"}:
@@ -1343,6 +1361,15 @@ def fix_reasoning(path: str, body: bytes, options_for) -> bytes:
     at = EFFORTS.index(effort)
     req["reasoning_effort"] = min(levels, key=lambda e: (abs(EFFORTS.index(e) - at), -EFFORTS.index(e)))
     return json.dumps(req).encode()
+
+
+def thinking_in(cmd: str) -> str:
+    """The thinking level a llama-server command line sets, as the PC watcher writes it (``--reasoning-budget 0``
+    for off, ``--chat-template-kwargs {"reasoning_effort": …}`` for a level), else "default"."""
+    if re.search(r"--reasoning-budget[\s=]+0(?!\d)", cmd):
+        return "off"
+    m = re.search(r'reasoning_effort\\*"\s*:\s*\\*"(\w+)', cmd)
+    return m.group(1) if m else "default"
 
 
 def quick_for_speaker(path: str, body: bytes) -> bytes:
@@ -1632,10 +1659,13 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                  speaker_wait: float = SPEAKER_MAX_WAIT, age_bump: float = AGE_BUMP, state_dir: str = "",
                  test_agents=(), test_yield: float = TEST_YIELD, drop_gone: str = "test",
                  hold_watchdog: float = HOLD_WATCHDOG, hold_max: float = HOLD_MAX, wall=time.time,
-                 line_bound: float = LINE_BOUND, line_free: float = LINE_FREE, test_model_keep: float = TEST_MODEL_KEEP):
+                 line_bound: float = LINE_BOUND, line_free: float = LINE_FREE, test_model_keep: float = TEST_MODEL_KEEP,
+                 pc_thinking: dict = None):
     """``test_agents``: the names (as their instructions give them) of the agents the model test uses: their
     requests are :data:`TEST`. ``drop_gone``: whose requests are dropped when their caller hangs up while they wait
-    or while the model reads the prompt: "test" (the model test's only), "all", or "off"."""
+    or while the model reads the prompt: "test" (the model test's only), "all", or "off". ``pc_thinking``: the
+    model PC's thinking level of each model not set to ``default`` (:func:`fix_reasoning`; the running model's own
+    command line, when llama-swap shows it, says it afresh)."""
     import select
     test_names = {" ".join(str(n).split()).lower() for n in test_agents or () if str(n).strip()}
     target = urllib.parse.urlsplit(upstream)
@@ -1659,7 +1689,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
     turns: dict = {}     # agent -> {"started", "n", "mark", "at"}: its turn's requests, counted (see turn_step)
     recent: list = load_recent(state_dir)
     stopped: dict = {}                      # body key -> when someone stopped it (STOP_MEMORY)
-    options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0}
+    options = {"at": -OPTIONS_TTL, "by_model": {}, "window": 0, "parallel": 0, "pc": {}}
+    pc_set = {str(k): str(v) for k, v in (pc_thinking or {}).items()}
 
     def give_way(tickets) -> None:
         """Cut the running test requests named (Gate._give_way): the model server stops when its connection closes,
@@ -1735,6 +1766,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             except (OSError, ValueError, AttributeError, TypeError, http.client.HTTPException):
                 total = 0
             par.append(total or (int(m.group(1)) if m else 1))
+            options["pc"][str(r.get("model"))] = thinking_in(str(r.get("cmd") or ""))
         options["by_model"] = efforts
         options["window"] = max(windows or [0])
         options["parallel"] = max(par or [0])
@@ -1775,6 +1807,14 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
         if model not in known:                          # the model gateway may put its provider's name first
             model = next((k for k in known if model.endswith("/" + k)), model)
         return known.get(model, [])
+
+    def pc_level(model: str) -> str:
+        """The model PC's thinking level for ``model``: its running command line's, else the PC's settings."""
+        for known in (options["pc"], pc_set):
+            name = model if model in known else next((k for k in known if model.endswith("/" + k)), None)
+            if name is not None:
+                return known[name]
+        return "default"
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -2006,7 +2046,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             if self.command == "POST" and via_test:
                 self._key = body_key(body)           # passed on as sent: the test measures the model, not the guard
             elif self.command == "POST":
-                full = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for))
+                full = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for, pc_level))
                 body = short_for_speaker(self.path, full)   # a short speaker turn: its own prompt, its tools
                 short = body is not full
                 now = time.monotonic()
@@ -2371,6 +2411,7 @@ def main() -> int:
         test_yield=float(os.environ.get("GUARD_TEST_YIELD", str(TEST_YIELD))),
         drop_gone=os.environ.get("GUARD_DROP_GONE", "test"),
         hold_watchdog=float(os.environ.get("GUARD_HOLD_WATCHDOG", str(HOLD_WATCHDOG))),
+        pc_thinking=json.loads(os.environ.get("GUARD_PC_THINKING") or "{}"),
         line_bound=float(os.environ.get("GUARD_LINE_BOUND", str(LINE_BOUND)))))
     server.daemon_threads = True
     if warm_every > 0:

@@ -539,7 +539,10 @@ class ModelGateway:
         warm = os.environ.get(WARM_ENV, "").strip()
         # The test agents' names (role: test): the guard serves their requests after the household's (model_guard.TEST).
         tests = "|".join(sorted({" ".join(str(t).split()) for t in tests or () if str(t).strip()}))
-        stamp = hashlib.sha256((upstream + GUARD_FILE.read_text() + image + load + warm + tests).encode()).hexdigest()[:16]
+        # The model PC's thinking level of each model not set to "default": it wins over the agent's ask (model_guard.fix_reasoning).
+        from gateway import model_pc
+        thinking = json.dumps(model_pc.thinking_levels(), sort_keys=True)
+        stamp = hashlib.sha256((upstream + GUARD_FILE.read_text() + image + load + warm + tests + thinking).encode()).hexdigest()[:16]
         names = self.rt.run(["docker", "ps", "--filter", f"name=^{GUARD_CONTAINER}$", "--format", "{{.Names}}"],
                             check=False).split()
         label = self.rt.run(["docker", "inspect", GUARD_CONTAINER, "-f",
@@ -560,6 +563,7 @@ class ModelGateway:
                      "-e", f"GUARD_LOAD={load}",                # each model's window (model_guard.Loader)
                      *(["-e", f"GUARD_WARM_EVERY={warm}"] if warm else []),
                      *(["-e", f"GUARD_TEST_AGENTS={tests}"] if tests else []),
+                     *(["-e", f"GUARD_PC_THINKING={thinking}"] if thinking != "{}" else []),
                      "--entrypoint", "python3", image, "/app/model_guard.py"])
         return url
 

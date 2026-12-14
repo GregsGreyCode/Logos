@@ -307,6 +307,49 @@ def test_the_guard_drops_a_level_an_on_off_model_cannot_take(guard):
     assert path == "/v1/chat/completions" and "reasoning_effort" not in sent and sent["model"] == "qwen/q"
 
 
+def test_the_pc_thinking_level_wins_over_the_agents_ask():
+    """A model the PC runs at a set thinking level keeps it: llama-server lets a request's reasoning_effort
+    override its own --chat-template-kwargs, so hermes' "medium" (made "high") would undo a "-low" copy (14 Dec)."""
+    path = "/v1/chat/completions"
+    pc = {"qwen/four-low": "low", "qwen/four-off": "off", "qwen/four-x": "xhigh"}
+
+    def fix(model, effort, levels=("low", "high", "xhigh")):
+        body = {"model": model, "reasoning_effort": effort, "messages": []}
+        out = json.loads(model_guard.fix_reasoning(path, json.dumps(body).encode(), lambda m: list(levels),
+                                                   lambda m: pc.get(m, "default")))
+        return out.get("reasoning_effort", "(dropped)")
+    assert fix("qwen/four-low", "medium") == "low"           # hermes' ask: the PC's level instead
+    assert fix("qwen/four-low", "high") == "low" and fix("qwen/four-x", "medium") == "xhigh"
+    assert fix("qwen/four-off", "medium") == "none"          # off on the PC: no thinking
+    assert fix("qwen/four-low", "none") == "none"            # a request asking for no thinking keeps it
+    assert fix("qwen/four", "medium") == "high"              # "default": as before
+    assert fix("qwen/four-low", "medium", ()) == "low"       # levels unknown: the PC's level all the same
+    assert fix("qwen/four-low", "medium", ("off", "on")) == "(dropped)"   # a level it cannot take: the server's own
+    # the guard itself: from its settings, and from the running model's command line as llama-swap shows it
+    assert model_guard.thinking_in('llama-server.exe -m "a.gguf" --jinja --metrics '
+                                   '--chat-template-kwargs "{\\"reasoning_effort\\":\\"low\\"}"\n') == "low"
+    assert model_guard.thinking_in('llama-server --chat-template-kwargs "{\"reasoning_effort\":\"xhigh\"}"') == "xhigh"
+    assert model_guard.thinking_in("llama-server --jinja --reasoning-budget 0") == "off"
+    assert model_guard.thinking_in("llama-server --jinja --reasoning-budget 0512 --metrics") == "default"
+    assert model_guard.thinking_in("llama-server --jinja --metrics") == "default"
+
+
+def test_the_guard_sends_the_pc_thinking_level():
+    Upstream.seen.clear()
+    up = serve(Upstream)
+    g = serve(model_guard.make_handler(f"http://127.0.0.1:{up.server_address[1]}", connect_timeout=1,
+                                       pc_thinking={"qwen/low": "low"}))
+    try:
+        for model in ("qwen/low", "lm-studio/qwen/low"):        # the gateway may put its provider's name first
+            conn = http.client.HTTPConnection("127.0.0.1", g.server_address[1], timeout=5)
+            conn.request("POST", "/v1/chat/completions", body=json.dumps(
+                {"model": model, "reasoning_effort": "medium", "messages": []}), headers={"Content-Type": "application/json"})
+            conn.getresponse().read()
+        assert [sent["reasoning_effort"] for _p, _a, sent in Upstream.seen] == ["low", "low"]
+    finally:
+        g.shutdown(); up.shutdown()
+
+
 def test_add_presence_penalty_only_when_unset():
     path = "/v1/chat/completions"
     out = json.loads(model_guard.add_presence_penalty(path, json.dumps({"model": "m", "messages": []}).encode()))

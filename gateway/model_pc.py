@@ -605,6 +605,17 @@ def load(path: Optional[Path] = None) -> Dict[str, Any]:
         return {}
 
 
+def thinking_levels(path: Optional[Path] = None) -> Dict[str, str]:
+    """Each model's ``thinking`` on the PC, for those not set to ``default``: the model guard lets it stand over
+    the agent's own ask (gateway/model_guard.py fix_reasoning)."""
+    out = {}
+    for m in load(path).get("models") or []:
+        th = str(m.get("thinking") or "default") if isinstance(m, dict) else "default"
+        if th != "default" and th in THINKING and m.get("id"):
+            out[str(m["id"])] = th
+    return out
+
+
 def save(data: Mapping[str, Any], path: Optional[Path] = None) -> None:
     path = path or config_path()
     path.parent.mkdir(parents=True, exist_ok=True)

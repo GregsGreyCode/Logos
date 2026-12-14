@@ -521,6 +521,11 @@ A model's settings:
 | `kv_cache` | `q8_0`, `q4_0` or `f16` (`-ctk`, `-ctv`) | q8_0 |
 | `thinking` | `default` (the model's own), `off`, or `low`, `high`, `xhigh` for a model whose template takes a reasoning effort | default |
 
+The PC's thinking level wins over the agent's ask (14 Dec). hermes asks for a level on every request, and
+llama-server lets a request's level override its own `--chat-template-kwargs`, so for a model set to anything
+but `default` the model guard sends the PC's level instead (`none` for `off`); a request asking for no thinking
+keeps that. A model at `default` gets what the agent asks, made a level it takes (`fix_reasoning`).
+
 A change restarts llama-swap, so the loaded model is dropped and a reply in progress is lost: check
 on the Models page that no agent is busy. While a game runs on the PC the new settings are written and
 used when the model comes back. A model whose file is not on the PC is left out and the PC says so
