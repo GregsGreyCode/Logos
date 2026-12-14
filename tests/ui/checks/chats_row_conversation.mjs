@@ -1,7 +1,8 @@
 // An agent's row in the Chats list, when its newest message is in a conversation other than the main one (10 Dec: "the
 // most recent message being shown on the agent page... should it default to showing the most recent message of main
-// only?"): the row keeps the newest message, names the conversation it is in, has the dot while it is not seen, and a
-// tap opens that conversation; once seen, the row opens the main conversation again.
+// only?"): the row keeps the newest message, has the dot while it is not seen. 14 Dec ("sometimes chats in the wrong
+// threads"): the row always opens the MAIN conversation; the thread with the new reply is opened from its own row in the
+// list under the agent (or the Email chip), and a pressed notification still goes to its thread (notification_jump).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -23,10 +24,14 @@ const id = await page.evaluate(() => window.__mx.addThread('!dm:test', 'Email', 
 await page.goto(BASE + '#/chat'); await page.waitForTimeout(2000);
 r = await read();
 ok(r.last === 0 && r.conv === 0, `the compact row has no last line (${JSON.stringify(r)})`);
-ok(r.dot === 1 && r.href === `#/chat/gary/thread/${encodeURIComponent(id)}`, `not seen yet: the dot, and the row opens that conversation (${r.href})`);
+ok(r.dot === 1 && r.href === '#/chat/gary', `not seen yet: the dot stays, and the row opens the main conversation (${r.href})`);
 await page.screenshot({ path: `${process.argv[2]}/chats-row-conversation.png` });
 await row().tap(); await page.waitForTimeout(1500);
-ok(await page.locator('.mx-topics .mx-chip.on .chip-text').innerText() === 'Email', 'a tap opens the Email conversation');
+ok(/#\/chat\/gary$/.test(page.url()) && await page.locator('.mx-topics .mx-chip.on .chip-text', { hasText: 'Email' }).count() === 0, `a tap opens the main conversation, not the Email one (${page.url().split('#')[1]})`);
+const email = page.locator('.mx-topics .mx-chip', { hasText: 'Email' }).first();
+ok(await email.getAttribute('href') === `#/chat/gary/thread/${encodeURIComponent(id)}`, 'the Email conversation is one chip away, and links to its own thread');
+await email.tap(); await page.waitForTimeout(1500);
+ok(await page.locator('.mx-topics .mx-chip.on .chip-text').innerText() === 'Email', 'its own entry opens the Email conversation');
 await page.waitForTimeout(900);
 await page.goto(BASE + '#/chat'); await page.waitForTimeout(2000);
 r = await read();
