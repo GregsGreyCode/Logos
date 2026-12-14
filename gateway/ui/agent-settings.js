@@ -468,7 +468,8 @@ export async function agentSettingsView(root, name) {
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
       v.shared ? intro({ title: v.display_name, short: 'Shared: everyone it belongs to can change these.' }) : null,
-      personality, model, chat, look, history, power, isAdmin() ? block('agent-glance', glanceRow(name).el) : null, made)))));     // disk and prompt figures: whoever manages Logos only (13 Dec)
+      h('div', { class: 'agent-col' }, personality, model, history, power),
+      h('div', { class: 'agent-col' }, chat, look, isAdmin() ? block('agent-glance', glanceRow(name).el) : null, made))))));     // disk and prompt figures: whoever manages Logos only (13 Dec)
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));

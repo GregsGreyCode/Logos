@@ -51,7 +51,8 @@ const measure = () => {
   for (const host of document.querySelectorAll('.st-blocks')) {
     if (!vis(host)) continue;
     const hr = host.getBoundingClientRect();
-    const kids = [...host.children].filter((k) => vis(k) && k.getBoundingClientRect().width < hr.width * 0.8);
+    // A "More …" fold button is a row of its own under the columns (it spans them), not a block in one (14 Dec).
+    const kids = [...host.children].filter((k) => vis(k) && !k.matches('.st-fold') && k.getBoundingClientRect().width < hr.width * 0.8);
     const byX = new Map();
     for (const k of kids) { const r = k.getBoundingClientRect(); const x = Math.round(r.left / 8); if (!byX.has(x)) byX.set(x, []); byX.get(x).push(r); }
     if (byX.size < 2) continue;
@@ -69,6 +70,9 @@ const measure = () => {
     const tr = []; const tw = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
     for (let t; (t = tw.nextNode());) { if (!t.textContent.trim() || !vis(t.parentElement)) continue; const rg = document.createRange(); rg.selectNodeContents(t); tr.push(...[...rg.getClientRects()].filter((r) => r.width > 1)); }
     if (!tr.length) continue;
+    // A row no wider than a phone-to-laptop list (label left, control right) cannot strand its control: only rows a wide screen
+    // stretches count (14 Dec: with the descriptions gone from the rows, a short label in a 680 px list is a long gap by design).
+    if (row.getBoundingClientRect().width <= 700) continue;
     const c = ctl.getBoundingClientRect();
     if (Math.abs(c.top - tr[0].top) > 60) continue;           // under the words: not side by side
     rows.push({ gap: Math.round(c.left - Math.max(...tr.map((r) => r.right))), title: (row.querySelector('.st-title')?.textContent || '').slice(0, 30) });

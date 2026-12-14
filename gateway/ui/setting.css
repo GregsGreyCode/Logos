@@ -510,14 +510,18 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
    tall, its Changes one row), which CSS columns cannot balance as a block is never split. So the agent page and Settings ›
    Appearance place theirs by name, on a desktop only; the DOM order, the phone's, is untouched. Rows have no gap of their
    own (the blocks carry it) so a column's empty rows cost nothing; the last row takes what a tall neighbour adds.
-   Agent settings: everything but Chat look in the first column, Chat look beside it. */
+   Agent settings (14 Dec, after the density clean-up made Chat look one row): two columns built by the page itself (.agent-col),
+   Personality, Model, Changes and Running in the first, Chat, Chat look, the figures and Definition in the second. On a
+   phone the columns dissolve and `order` keeps the one list in its old order. */
+.agent-settings .agent-col { display: contents; }
+.agent-settings .agent-soul { order: 1; } .agent-settings .agent-model { order: 2; } .agent-settings .agent-chat { order: 3; }
+.agent-settings .agent-look { order: 4; } .agent-settings .agent-history { order: 5; } .agent-settings .agent-power-group { order: 6; }
+.agent-settings .agent-glance { order: 7; } .agent-settings .agent-made { order: 8; }
 @container st-page (min-width: 868px) {
-  .agent-settings .st-blocks.st-blocks { display: grid; columns: auto; max-width: 1108px; --r0: 1;
-    grid-template-columns: repeat(2, minmax(0, 540px)); grid-template-rows: repeat(6, auto) 1fr; gap: 0 28px; align-items: start; }
-  .agent-settings .st-blocks.st-blocks:has(> .st-intro) { --r0: 2; }
-  .agent-settings .st-blocks.st-blocks > * { margin: 0 0 28px; grid-column: 1; }
-  .agent-settings .st-blocks.st-blocks > .st-intro { grid-column: 1 / -1; grid-row: 1; }
-  .agent-settings .st-blocks.st-blocks > .agent-look { grid-column: 2; grid-row: var(--r0) / -1; margin: 0; }
+  .agent-settings .st-blocks.st-blocks { display: grid; columns: auto; max-width: 1108px; grid-template-columns: repeat(2, minmax(0, 540px)); gap: 0 28px; align-items: start; }
+  .agent-settings .st-blocks.st-blocks > .st-intro { grid-column: 1 / -1; margin: 0 0 28px; }
+  .agent-settings .agent-col { display: block; min-width: 0; }
+  .agent-settings .agent-col > * { margin: 0 0 28px; }
   .appearance-page.appearance-page.st-blocks { display: grid; columns: auto; max-width: 1108px;
     grid-template-columns: repeat(2, minmax(0, 540px)); grid-template-rows: repeat(3, auto) 1fr; gap: 0 28px; align-items: start; }
   .appearance-page.st-blocks > * { margin: 0 0 28px; grid-column: 1; }
@@ -529,12 +533,10 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
   .agent-settings .st-layout > .settings-cards { container: st-agent / inline-size; }
 }
 @container st-agent (min-width: 760px) {
-  .agent-settings .st-blocks.st-blocks { display: grid; columns: auto; --r0: 1;
-    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(6, auto) 1fr; gap: 0 28px; align-items: start; }
-  .agent-settings .st-blocks.st-blocks:has(> .st-intro) { --r0: 2; }
-  .agent-settings .st-blocks.st-blocks > * { margin: 0 0 28px; grid-column: 1; }
-  .agent-settings .st-blocks.st-blocks > .st-intro { grid-column: 1 / -1; grid-row: 1; }
-  .agent-settings .st-blocks.st-blocks > .agent-look { grid-column: 2; grid-row: var(--r0) / -1; margin: 0; }
+  .agent-settings .st-blocks.st-blocks { display: grid; columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; align-items: start; }
+  .agent-settings .st-blocks.st-blocks > .st-intro { grid-column: 1 / -1; margin: 0 0 28px; }
+  .agent-settings .agent-col { display: block; min-width: 0; }
+  .agent-settings .agent-col > * { margin: 0 0 28px; }
 }
 /* A choice's words are not cut: the dropdown is as wide as its longest, up to its row */
 .agent-model .st-select { width: auto; min-width: 13em; max-width: 100%; }
