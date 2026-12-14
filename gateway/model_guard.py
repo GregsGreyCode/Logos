@@ -83,6 +83,7 @@ OFF_MESSAGE = ("I can't answer right now: the AI computer is off. "
 
 
 OPTIONS_TTL = 600.0                     # how long a model's reasoning options are remembered
+OPTIONS_UNKNOWN_TTL = 5.0               # a model with no options known yet (just swapped in) is asked about this soon
 WAIT = 60.0                             # how long a request may wait for the model server (D1)
 KNOWN_OFF = 120.0                       # after a full wait in vain: answer "off" at once for this long
 RETRY_EVERY = 5.0
@@ -1777,8 +1778,13 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
         gate.room = max(gate.slots, int(options["parallel"] or 0))
 
     def options_for(model: str) -> list:
-        """LM Studio's published reasoning options for ``model``, refreshed every ten minutes."""
-        if time.monotonic() - options["at"] > OPTIONS_TTL:
+        """LM Studio's published reasoning options for ``model``, refreshed every ten minutes; within seconds for
+        a model they do not know yet: on 14 Dec a Qwen4 copy just swapped in got hermes' "medium" unchanged, and 400."""
+        def known_as(m):
+            known = options["by_model"]
+            return m if m in known else next((k for k in known if m.endswith("/" + k)), None)
+        age = time.monotonic() - options["at"]
+        if age > OPTIONS_TTL or (model and age > OPTIONS_UNKNOWN_TTL and known_as(model) is None):
             options["at"] = time.monotonic()
             try:
                 conn = http.client.HTTPConnection(host, port, timeout=connect_timeout)

@@ -350,6 +350,40 @@ def test_the_guard_sends_the_pc_thinking_level():
         g.shutdown(); up.shutdown()
 
 
+def test_a_model_just_swapped_in_has_its_levels_looked_up_within_seconds(monkeypatch):
+    """Its reasoning levels unknown, the guard asks again soon, not in ten minutes (14 Dec: "medium" got a 400)."""
+    monkeypatch.setattr(model_guard, "OPTIONS_UNKNOWN_TTL", 0.0)
+    listed = []
+
+    class Swapped(Upstream):
+        def do_GET(self):
+            if self.path == "/api/v1/models":
+                body = json.dumps({"models": [{"key": k, "capabilities": {"reasoning": {"allowed_options": ["low", "high"]}}}
+                                             for k in listed]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                super().do_GET()
+    Upstream.seen.clear()
+    up = serve(Swapped)
+    g = serve(model_guard.make_handler(f"http://127.0.0.1:{up.server_address[1]}", connect_timeout=1))
+    try:
+        def send():
+            conn = http.client.HTTPConnection("127.0.0.1", g.server_address[1], timeout=5)
+            conn.request("POST", "/v1/chat/completions", body=json.dumps(
+                {"model": "qwen/new", "reasoning_effort": "medium", "messages": []}), headers={"Content-Type": "application/json"})
+            conn.getresponse().read()
+        send()                                       # not listed yet: passed unchanged
+        listed.append("qwen/new")
+        send()                                       # listed now: asked again at once, not after OPTIONS_TTL
+        assert [sent["reasoning_effort"] for _p, _a, sent in Upstream.seen] == ["medium", "high"]
+    finally:
+        g.shutdown(); up.shutdown()
+
+
 def test_add_presence_penalty_only_when_unset():
     path = "/v1/chat/completions"
     out = json.loads(model_guard.add_presence_penalty(path, json.dumps({"model": "m", "messages": []}).encode()))
