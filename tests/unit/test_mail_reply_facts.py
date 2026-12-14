@@ -86,7 +86,7 @@ def test_headers_are_read_the_same_from_gmail_and_outlook():
 
 # ── the model eval's grading (run.py), with made-up answers ──────────────────
 
-GOOD = ("Sam wants to know whether to book the Italian place.\n\n**Draft reply to Sam** (not sent), in your Gmail\n"
+GOOD = ("Sam wants to know whether to book the Italian place.\n\n**Draft reply to Sam** (not sent), in the Drafts of alex@example.com\n"
         "> Hi Sam,\n> Yes please, book the Italian place on Mill Street for 7:30.\n> Cheers,\n> Alex\n\n"
         "Copy it into your mail app if it works, tell me what to change, or say skip.")
 

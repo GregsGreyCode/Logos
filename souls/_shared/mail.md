@@ -104,12 +104,13 @@ and the conversation's language. A few lines, not a letter.
 
 **How to show it** (also when saved), one message per draft:
 
-**Draft reply to Sam** (not sent), in your Gmail
+**Draft reply to Sam** (not sent), in the Drafts of alex@example.com
 > Hi Sam,
 > Thursday works for me. Yes, please book the Italian place, 7:30 if they have it.
 > Cheers, Alex
 
-then one line: what it answers, any gap, and "It's in your Drafts: send it from there if it works, tell
+Name the mailbox as the save gave it (`inbox`), never a mail service it did not name: a person may use Outlook,
+Gmail or another. Then one line: what it answers, any gap, and "It's in your Drafts: send it from there if it works, tell
 me what to change, or say skip." (If it could not be saved: "Copy it into your mail app if it works…") A thumbs-up means they will use it. A change: write the whole draft again.
 Skip: drop it and do not offer that email again in this conversation. Several emails: list them,
 then one draft at a time.
