@@ -1196,12 +1196,12 @@ dialog.appearance .label { margin: 16px 0 8px; }
   .mx-picker .mx-act { flex: 1; }
 }
 /* No text selection where a tap means "open" or "press" (F35): notification rows, cards' headers, the
-   chat's chips, links and footers. Message text stays selectable with a mouse; on a touch screen a
-   long press opens the emoji row instead, which has Copy. */
+   chat's chips, links and footers. Message text stays selectable, on a touch screen too (14 Dec: a long press selects
+   words to copy; a tap opens the emoji row, which has Copy for the whole message). */
 .feed-item, .feed-item *, .card-head, .mx-chip, .mx-chips, .mx-reactions, .mx-foot, .mx-thread-link, .conv-link, .mx-picker, .mx-react-open {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 @media (pointer: coarse) {
-  .mx-turn .msg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  .mx-turn .msg { -webkit-tap-highlight-color: transparent; }
   .mx-react-open { display: none; }
 }
 .mx-think { max-width: min(640px, 92%); font-size: var(--t-sm); color: var(--muted); }
@@ -2599,11 +2599,15 @@ html.dialog-open { overflow: hidden; }
   .home > .home-head:has(.home-edit-link.done) .home-date-row { margin: 0; }
 }
 /* On a touch screen (23 Nov): no text getting selected or copied by a press: the app is tapped, held
-   and dragged, not read like a page. What you type, and a brain page you read, can still be selected; a
-   chat message has its own Copy (press and hold). */
+   and dragged, not read like a page. What you type, a brain page you read and a chat message's words can still
+   be selected. */
 @media (pointer: coarse) {
   body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   input, textarea, [contenteditable], .doc-body, .doc-body * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  /* 14 Dec ("hard to copy sections of responses"): a chat message's words too; a tap opens its row (Copy: all of it).
+     Not a voice message's heard words: a tap on one fixes it, and its long press opens the row. */
+  .mx-turn .msg, .mx-turn .msg * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  .mx-turn .msg .mx-voice-words, .mx-turn .msg .mx-voice-words *, .mx-turn .msg button, .mx-turn .msg button * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 }
 /* The weather says all of it: its lines wrap instead of being cut off with "…". */
 .home-weather-text > span { white-space: normal; overflow: visible; text-overflow: clip; }

@@ -1377,7 +1377,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (canReact && !(mine && ev.status === 'not_sent')) {
       const open = () => { pickerFor = pickerFor === ev.getId() ? null : ev.getId(); draw(false); };
       bubble.append(h('button', { type: 'button', class: 'mx-react-open', 'aria-label': 'React to this message', title: 'React', onclick: (e) => { e.stopPropagation(); open(); } }, '☺'));
-      longPress(bubble, open);
+      // 14 Dec ("hard to copy sections of responses on mobile"): a long press is the phone's own, selecting words to copy,
+      // and a tap opens this row. Only a voice message keeps the long press: a tap on one of its words fixes that word.
+      if (heardText !== null) longPress(bubble, open);
       // A tap (or click) on the message brings the reactions too (28 Nov), not only ☺ and a long press;
       // not on a link or a button in it, nor when text is being selected to copy.
       bubble.classList.add('tappable');
