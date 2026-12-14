@@ -537,7 +537,7 @@ export function bandStrip(sync, spans = [], events = [], { label = 'Availability
     }
     cursorG = S('g', { class: 'vz-cursor', hidden: true, transform: `translate(0 ${G})` }); svg.append(cursorG);
     legend.replaceChildren(...KINDS.filter((k) => used.has(k)).map((k) => h('span', {}, S('svg', { class: 'vz-sw', width: 12, height: 10, 'aria-hidden': 'true' }, S('rect', { y: 1, width: 12, height: 8, rx: 2, class: `vz-span vz-span-${k}` })), BAND_WORDS[k])),
-      ...EVENT_KINDS.filter((k) => evIn.some((e) => e.k === k)).map((k) => h('span', {}, S('svg', { class: 'vz-sw', width: 10, height: 10, 'aria-hidden': 'true' }, S('path', { d: glyphD(k, 5, 1.5), class: `vz-glyph vz-ev-${k}` })), EVENT_WORDS[k])));
+      ...EVENT_KINDS.filter((k) => evIn.some((e) => e.k === k)).map((k) => h('span', { class: 'vz-key-ev' }, S('svg', { class: 'vz-sw', width: 10, height: 10, 'aria-hidden': 'true' }, S('path', { d: glyphD(k, 5, 1.5), class: `vz-glyph vz-ev-${k}` })), EVENT_WORDS[k])));
     const total = all.reduce((a, b) => a + b[1] - b[0], 0) || 1;
     const share = (k) => Math.round((all.filter((b) => b[2] === k).reduce((a, b) => a + b[1] - b[0], 0) / total) * 100);
     plot.setAttribute('aria-label', `${label}: ready ${share('ready')}% of the time, off ${share('off')}%, game ${share('game')}%`);

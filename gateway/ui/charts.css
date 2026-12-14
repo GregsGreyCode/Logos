@@ -211,3 +211,7 @@
   .vz-seg { background: CanvasText; box-shadow: inset -2px 0 0 Canvas; } .vz-seg.vz-c-cat-2 { background: GrayText; } .vz-seg.vz-c-cat-4 { background: Highlight; }
   .vz-stack-bar { outline: 1px solid CanvasText; } .vz-stk-sw { background: CanvasText; }
 }
+
+/* Availability with its marks off (14 Dec): only the coloured spans, to read ready, loading, off and test night. */
+.no-marks .vz-ev-strip, .no-marks .vz-spans .vz-glyph, .no-marks .vz-key-ev, .no-marks .vz-ev, .no-marks .vz-cursor .vz-glyph, .no-marks .vz-tip-ev { display: none; }
+.md-marks[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }

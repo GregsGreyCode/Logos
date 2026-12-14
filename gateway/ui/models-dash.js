@@ -28,7 +28,7 @@ function money(n, cur) {
 
 // A chart panel (models-ui.js `panel`, with the Table switch): `setChart` swaps the chart (the window-fill chart is drawn again
 // when the agents it names change).
-function panel({ id, title, why, cols, sub = '', chart = null }) {
+function panel({ id, title, why, cols, sub = '', chart = null, acts = [] }) {
   const slot = h('div', { class: 'md-slot' });
   const p = box({ id, title, cols, sub, why, body: [slot] });
   let cur = null;
@@ -37,7 +37,7 @@ function panel({ id, title, why, cols, sub = '', chart = null }) {
     setChart(c) {
       if (cur && cur !== c) cur.destroy();
       cur = c;
-      p.acts.replaceChildren(...(p.info ? [p.info.btn] : []), ...(c.tableData ? [tableView(c)] : []));
+      p.acts.replaceChildren(...acts, ...(p.info ? [p.info.btn] : []), ...(c.tableData ? [tableView(c)] : []));
       slot.replaceChildren(c.node);
     },
     get chart() { return cur; },
@@ -129,8 +129,17 @@ export function modelsDash({ names = {}, admin = false, model = null } = {}) {
     cost: admin ? panel({ id: 'cost', title: 'Local vs cloud', cols: 6, chart: cCost, why: 'Electricity at home against what the same tokens would cost on Claude, by whole days.' }) : null,
   };
   P.heat.node.hidden = true;
-  const bandPanel = panel({ id: 'availability', title: 'Availability', cols: 12, chart: band, why: 'Green is ready; grey is off, hatched is game time. Marks show model loads, updates and test runs.' });
+  // Marks on or off (14 Dec: "so we can see the colours … properly"): the event lines and their key, kept on this device.
+  const MARKS = 'logos.models.band-marks';
+  let marksOn = true; try { marksOn = localStorage.getItem(MARKS) !== 'off'; } catch (e) { /* on */ }
+  const marksBtn = h('button', { type: 'button', class: 'vz-tbtn md-marks', 'aria-pressed': String(marksOn), title: 'Show or hide the marks for model loads, updates and test runs' }, 'Marks');
+  const bandPanel = panel({ id: 'availability', title: 'Availability', cols: 12, chart: band, acts: [marksBtn], why: 'Green is ready; grey is off, hatched is game time. Marks show model loads, updates and test runs.' });
   bandPanel.node.classList.add('md-band');
+  bandPanel.node.classList.toggle('no-marks', !marksOn);
+  marksBtn.addEventListener('click', () => {
+    marksOn = !marksOn; marksBtn.setAttribute('aria-pressed', String(marksOn)); bandPanel.node.classList.toggle('no-marks', !marksOn);
+    try { localStorage.setItem(MARKS, marksOn ? 'on' : 'off'); } catch (e) { /* this time only */ }
+  });
 
   const grid = h('div', { class: 'md-groups' },
     group('dash-replies', 'Replies', [P.req, P.wait, P.line, P.speed, P.busy, P.prompt, P.ctx]),
