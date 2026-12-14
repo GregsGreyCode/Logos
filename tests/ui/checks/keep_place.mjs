@@ -13,10 +13,11 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}#/settings/notifications`); await page.waitForTimeout(3000);
 const kind = page.locator('.notify-kind', { hasText: 'Birthdays' });
 const at = () => kind.evaluate((e) => Math.round(e.getBoundingClientRect().top));
-await page.evaluate(() => window.scrollTo(0, 1400)); await page.waitForTimeout(300);
+// Scroll to the row itself (a fixed 1400 px overshoots now the page is shorter, 13 Dec), with room under it for the page to move.
+await kind.evaluate((e) => window.scrollTo(0, window.scrollY + e.getBoundingClientRect().top - 300)); await page.waitForTimeout(300);
 const y0 = await at();
 await kind.locator('button').last().tap(); await page.waitForTimeout(600);
-ok(await page.locator('[role=dialog]').count() > 0 && Math.abs(await at() - y0) <= 2, `phone: the sheet opens over the page where it was (Birthdays at ${y0}, now ${await at()})`);
+ok(y0 > 100 && y0 < 700 && await page.locator('[role=dialog]').count() > 0 && Math.abs(await at() - y0) <= 2, `phone: the sheet opens over the page where it was (Birthdays at ${y0}, now ${await at()})`);
 ok(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY) === 'hidden', 'phone: the page under the sheet is held still');
 await page.locator('[role=dialog] label').filter({ hasText: 'Alert' }).first().tap(); await page.waitForTimeout(900);
 ok(Math.abs(await at() - y0) <= 2 && !(await page.locator('[role=dialog]').first().isVisible().catch(() => false)), `phone: after choosing, still in the same place (${await at()})`);
