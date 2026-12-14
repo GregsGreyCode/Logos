@@ -203,7 +203,7 @@ def pc(args):
             return 0
         elif args[:1] == ["download"] and len(args) <= 2:
             if len(args) == 1:
-                for k, c in mp.CATALOGUE.items():
+                for k, c in {**mp.CATALOGUE, **mp.TRIALS}.items():
                     print(f"{k}: {c['name']}. {c['note']}")
                 return 0
             mp.ask_download(args[1]); print("asked: the PC starts within about 10 seconds; `scripts/logos-models pc` shows how far it is")

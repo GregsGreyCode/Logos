@@ -349,6 +349,28 @@ def test_a_model_gets_its_own_cards_sampling_not_another_models():
     assert old["presence_penalty"] == model_guard.PRESENCE_PENALTY and "temperature" not in old and "top_k" not in old
 
 
+def test_the_qwen4_copy_with_a_penalty_gets_the_card_and_the_penalty_while_thinking():
+    """14 Dec: a copy of Qwen4 on the PC for the testing ground, "qwen/qwen4-35b-a3b-pp", is a Qwen4 to the pattern
+    but must think with presence_penalty 1.5 (workaround guard-sampling-qwen4-pp); every other figure is the card's,
+    and the plain Qwen4 and its smaller copy keep none."""
+    path = "/v1/chat/completions"
+    go = lambda req: json.loads(model_guard.add_presence_penalty(path, json.dumps(req).encode()))
+    for model in ("qwen/qwen4-35b-a3b-pp", "lm-studio/qwen/qwen4-35b-a3b-pp"):
+        out = go({"model": model, "messages": []})
+        assert (out["temperature"], out["top_p"], out["top_k"], out["presence_penalty"]) == (1.0, 0.95, 20, 1.5), model
+        quick = go({"model": model, "messages": [], "reasoning_effort": "none"})
+        assert (quick["temperature"], quick["top_p"], quick["top_k"], quick["presence_penalty"]) == (0.7, 0.8, 20, 1.5)
+        own = go({"model": model, "messages": [], "presence_penalty": 0.5})
+        assert own["presence_penalty"] == 0.5
+    for model in ("qwen/qwen4-35b-a3b", "qwen/qwen4-35b-a3b-iq3"):
+        assert go({"model": model, "messages": []})["presence_penalty"] == 0.0, model
+    assert model_guard.sampling_for("qwen/qwen4-35b-a3b")["presence_penalty"] == 0.0     # the copy changed nothing shared
+    from gateway import testing_ground
+    reg = {e["id"]: e for e in testing_ground.load_registry()}
+    assert testing_ground.applies(reg["guard-sampling-qwen4-pp"], "qwen/qwen4-35b-a3b-pp")
+    assert not testing_ground.applies(reg["guard-sampling-qwen4-pp"], "qwen/qwen4-35b-a3b")
+
+
 # ── the queue ────────────────────────────────────────────────────────────────
 
 def run_in_thread(fn, *args):

@@ -46,6 +46,13 @@
   models: ["qwen/qwen4*"]
   since: 11 Dec, it had been tried with Qwen3.6's presence penalty and the server's default temperature
 
+- id: guard-sampling-qwen4-pp
+  what: The model guard gives the Qwen4 copy "-pp" its card's sampling, but presence_penalty 1.5 while thinking too (Qwen3.6's figure against repeating itself)
+  where: gateway/model_guard.py SAMPLING
+  kind: guard
+  models: ["qwen/qwen4-35b-a3b-pp"]
+  since: 14 Dec, one Qwen4 request thought for over 11 minutes in the testing ground, wandering without repeating itself word for word
+
 - id: guard-loop-watch
   what: The model guard cuts a reply whose thinking goes round in circles, and asks again a little warmer
   where: gateway/model_guard.py, the loop watch (F33)

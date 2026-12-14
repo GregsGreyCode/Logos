@@ -1444,10 +1444,16 @@ PRESENCE_PENALTY = 1.5
 # presence penalty that Qwen3.6 needs against looping, and whatever temperature the server defaults to; its card
 # asks for none of the first and its own figures for the rest, different with thinking off). Patterns as the model
 # server names models ("qwen/qwen4*"); an id with its provider first ("lm-studio/qwen/qwen4-...") matches too.
-# Each field is only ever added: a request that sets one keeps its own.
+# Each field is only ever added: a request that sets one keeps its own. The first pattern that matches counts, so a
+# more particular one goes before the pattern it is a case of.
+_QWEN4 = {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0},
+          "no_thinking": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}}
 SAMPLING = [
-    ("qwen/qwen4*", {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0},
-                     "no_thinking": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}}),
+    # 14 Dec, for the testing ground: a copy of Qwen4 on the PC (`pc copy`) with the card's figures and Qwen3.6's
+    # presence penalty while thinking too. On the night of 13-14 Dec one Qwen4 request ran over 11 minutes in the
+    # judgement checks, thinking that wandered without repeating itself word for word (which the loop watch misses).
+    ("qwen/qwen4-35b-a3b-pp", {**_QWEN4, "thinking": {**_QWEN4["thinking"], "presence_penalty": PRESENCE_PENALTY}}),
+    ("qwen/qwen4*", _QWEN4),
 ]
 
 

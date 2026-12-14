@@ -189,6 +189,12 @@ the one the entry was made for, check **Experts kept on the CPU** after the down
 4. Run `tests/unit/test_model_pc.py`: it says when the entry does not fit the tier it claims. Keep the shelf to
    about ten entries: it is what a household reads first.
 
+**Candidates on trial (14 Dec).** `TRIALS` in `gateway/model_pc.py` holds entries in the same form for the testing
+ground: `scripts/logos-models pc download <id>` asks the PC for one and it is added with its settings, but it is not
+on the shelf and never the first model offered. The first: `qwen/qwen4-35b-a3b-iq3`, `bartowski/Qwen4-35B-A3B-GGUF`
+IQ3_XXS (28 GB, of which an 11 GB table that stays in memory), with the experts of 14 layers on the CPU on a 16 GB
+card. Unsloth's Qwen4 files all come in two parts, which the PC cannot fetch yet.
+
 ### The first model (11 Dec)
 
 The owner: other households have smaller and better cards than his, so the first model of a newly linked PC is

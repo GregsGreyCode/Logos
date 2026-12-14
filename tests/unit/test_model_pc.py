@@ -921,7 +921,7 @@ def test_both_watchers_read_the_hardware_and_say_it_rarely():
 def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
     from gateway import model_fit
     assert len(model_pc.CATALOGUE) <= 10                                              # a shelf, not a catalogue: few
-    for mid, c in model_pc.CATALOGUE.items():
+    for mid, c in {**model_pc.CATALOGUE, **model_pc.TRIALS}.items():                  # and the candidates on trial alike
         assert c["tier"] in model_pc.TIERS and set(c["for"]) <= set(model_pc.PURPOSES) and c["quant"] and c["kv"] > 0, mid
         assert c["quant"] in c["model"]["file"] and len(c["note"]) <= 140, mid
         s = c["settings"]
@@ -941,7 +941,7 @@ def test_every_shelf_entry_is_whole_and_fits_the_card_it_is_for():
                 assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.gguf", model_pc._saved(c[part])), mid
     # Two projects' picture parts are never one file on the PC: the same name only for the same file.
     kept = {}
-    for c in model_pc.CATALOGUE.values():
+    for c in {**model_pc.CATALOGUE, **model_pc.TRIALS}.values():
         if c.get("mmproj"):
             assert kept.setdefault(model_pc._saved(c["mmproj"]), (c["repo"], c["mmproj"]["size"])) == (c["repo"], c["mmproj"]["size"])
     for tier in model_pc.TIERS:                                                       # something for every size of PC
@@ -1171,6 +1171,30 @@ def test_the_owners_pc_rates_the_35b_it_runs_as_fitting_well_and_a_dense_model_s
     # A PC that has the model already is offered the next one.
     have = model_pc.shelf({"models": [{"id": "qwen/qwen4-35b-a3b"}]}, {"hardware": CARD16})
     assert model_fit.first_offer(have, True, 0)["id"] == "qwen/qwen3.6-35b-a3b-q4"
+
+
+def test_a_candidate_on_trial_can_be_downloaded_but_is_not_on_the_shelf_nor_offered_first(tmp_path):
+    """14 Dec: a smaller Qwen4 for the testing ground. The PC can be asked for it and it is added with its own
+    settings once its files are there, but no household is offered it before the testing ground has measured it."""
+    trial = "qwen/qwen4-35b-a3b-iq3"
+    c = model_pc.TRIALS[trial]
+    assert trial not in model_pc.CATALOGUE and trial in model_pc.catalogue({})
+    for hw in (card(8, 32), card(12, 32), card(16, 16), card(16, 32), CARD16, card(24, 64)):
+        rows = model_pc.shelf({}, {"hardware": hw})
+        assert trial not in {r["id"] for r in rows}
+        p = tmp_path / f"first-{id(hw)}.json"
+        model_pc.new_token(p, "windows", True)
+        model_pc.sync({"watcher": "8", "hardware": hw}, p)
+        assert trial not in [d["id"] for d in model_pc.view(p)["downloads"]]
+    p = tmp_path / "pc.json"
+    model_pc.new_token(p, "windows")
+    model_pc.ask_download(trial, p)
+    assert [d["id"] for d in model_pc.view(p)["downloads"]] == [trial]
+    after = model_pc.sync({"watcher": "8", "hardware": CARD16,
+                           "downloads": [{"file": c[k]["file"], "got": 1, "state": "done"} for k in ("model", "mmproj")]}, p)
+    (m,) = after["models"]
+    assert m["id"] == trial and m["model"] == "C:\\llama\\models\\Qwen4-35B-A3B-IQ3_XXS.gguf" and after["downloads"] == []
+    assert (m["window"], m["n_cpu_moe"], m["kv_cache"]) == (135168, 14, "q8_0")
 
 
 def test_two_cards_are_rated_by_the_larger_one(tmp_path):

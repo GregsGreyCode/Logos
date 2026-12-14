@@ -173,4 +173,9 @@ penalty of 1.5 alone, which was added for Qwen3.6's loops. Before this, Qwen4 ha
 the server's default temperature. A request that sets a field keeps its own. When a new model is added to the
 candidates, read its card and add its line there first.
 
+14 Dec: `qwen/qwen4-35b-a3b-pp`, a copy of Qwen4 on the PC (`scripts/logos-models pc copy`), gets the same figures but
+presence penalty 1.5 while thinking too: its own line comes before the `qwen/qwen4*` pattern, as the first line that
+matches counts (`infra/model-workarounds.yaml` `guard-sampling-qwen4-pp`). It tests whether the penalty keeps Qwen4's
+thinking from wandering, after one request thought for over 11 minutes on the night of 13-14 Dec.
+
 Every result is also copied to `~/.config/logos/eval-results/`, outside the checkout.

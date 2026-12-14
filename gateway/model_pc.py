@@ -396,10 +396,33 @@ def _watcher_state(seen: Mapping[str, Any], served: str, heard: bool, now: float
 MAX_FOUND = 30                         # models found on huggingface.co and asked for, kept with their sizes
 
 
+# Candidates for the testing ground (docs/model-testing-ground.md), in the catalogue's own form: the PC can be asked for
+# one (`scripts/logos-models pc download <id>`) and it is added with these settings, but it is not on the shelf and
+# never offered first, until the testing ground has shown it is worth offering.
+TRIALS: Dict[str, Dict[str, Any]] = {
+    # A smaller Qwen4 (14 Dec, the owner: try one in the testing ground). No Unsloth one comes in one file (each keeps
+    # its 11 GB table apart, "-00002-of-00002"), which the PC cannot fetch yet; bartowski's IQ3_XXS does, and has the
+    # very chat template of the Q4_K_M above. 10.7 GiB of its 26 GiB is that table (per_layer_token_embd), which
+    # llama.cpp keeps in memory like the token table; the experts are 12.7 GiB over 41 layers. With those of 14 layers
+    # on the CPU the card holds about 10.4 GiB of it, as the Qwen3.6 IQ3_XXS above does with 4 (10.9 GiB).
+    "qwen/qwen4-35b-a3b-iq3": {
+        "name": "Qwen4 35B A3B, smaller", "note": "IQ3_XXS, a 28 GB file: faster than Q4_K_M on a 16 GB graphics card, "
+                                                  "and less accurate. On trial in the testing ground.",
+        "repo": "bartowski/Qwen4-35B-A3B-GGUF",
+        "model": {"file": "Qwen4-35B-A3B-IQ3_XXS.gguf", "size": 27_919_995_168},
+        "mmproj": {"file": "mmproj-Qwen4-35B-A3B-bf16.gguf", "size": 902_822_112},
+        "settings": {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 14, "kv_cache": "q8_0",
+                     "thinking": "default"},
+        "tier": 16, "partly": True, "for": ("everyday",), "quant": "IQ3_XXS", "kv": 41_984,
+    },
+}
+
+
 def catalogue(conf: Optional[Mapping[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
-    """What can be downloaded: Logos's own two, and the models someone found on huggingface.co (``found``)."""
+    """What can be downloaded: Logos's own shelf, its candidates on trial (``TRIALS``), and the models someone found
+    on huggingface.co (``found``)."""
     found = (conf or {}).get("found")
-    return {**(found if isinstance(found, dict) else {}), **CATALOGUE}
+    return {**(found if isinstance(found, dict) else {}), **TRIALS, **CATALOGUE}
 
 
 def add_found(found: Mapping[str, Any], file: str, picture: bool = True, path: Optional[Path] = None,
