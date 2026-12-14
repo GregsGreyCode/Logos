@@ -129,12 +129,13 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1280, height: 900 } 
   const ctx = await browser.newContext(opts); const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(BASE + '#/agents/gary/settings'); await page.waitForSelector('.agent-look .chat-mine-row');
-  const prev = page.locator('.agent-look .mine-preview:not(.mine-sample)');
-  ok(await prev.count() === 1 && await page.locator('.agent-look a[href="#/settings/appearance"]').count() === 0, `${tag}: the agent's settings have Your messages with its picture, and no row that only leads to Appearance (11 Dec)`);
-  if (tag === 'desktop') await page.locator('.agent-look .chat-mine-row select').selectOption('pill');
-  else { await page.locator('.agent-look #set-chat-mine-pick').tap(); await page.locator('.st-option', { has: page.locator('input[value="pill"]') }).tap(); }
+  // 13 Dec (density): one row naming the style, its button opening the gallery (the pictures are there).
+  ok(await page.locator('.agent-look .chat-mine-row button').count() === 1 && await page.locator('.agent-look a[href="#/settings/appearance"]').count() === 0, `${tag}: the agent's settings have Your messages, opening its pictures, and no row that only leads to Appearance (11 Dec)`);
+  await page.locator('.agent-look .chat-mine-row button').click(); await page.waitForSelector('.mine-sheet .mine-tile');
+  await page.locator('.mine-sheet .mine-tile[data-value="pill"]').click();
   await page.waitForFunction(() => document.documentElement.dataset.mine === 'pill');
-  ok(await prev.getAttribute('data-mine') === 'pill', `${tag}: choosing there changes the chat's look at once, and the picture`);
+  ok(await page.locator('.mine-sheet .mine-tile[aria-checked="true"]').getAttribute('data-value') === 'pill', `${tag}: choosing there changes the chat's look at once, and marks the picture`);
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.mine-sheet'));
   await page.locator('.agent-look .chat-mine-row').scrollIntoViewIfNeeded(); await page.waitForTimeout(900);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1) && errs.length === 0, `${tag}: nothing wider than the screen, no page errors ${errs.join(' | ')}`);
   await page.screenshot({ path: `${OUT}/agent-settings-chat-look-${tag}.png` });
