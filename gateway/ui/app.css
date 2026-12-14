@@ -1635,6 +1635,15 @@ form.recording > :not(.rec-bar) { display: none !important; }
 @media (min-width: 600px) and (max-width: 1099px) and (max-height: 860px) {
   .nav-links a { min-height: 54px; padding: 5px 2px !important; gap: 3px; }
 }
+/* An opened folding phone (14 Dec: "on my fold this ui doesn't look so good"; Models ran off the foot of the menu): the
+   rail's items close up further on a window under 900 px tall, so its fourteen items and the logo fit. */
+@media (min-width: 600px) and (max-width: 1099px) and (max-height: 900px) {
+  .nav-links { gap: 1px; }
+  .nav-links a { min-height: 46px; padding: 3px 2px !important; gap: 2px; border-radius: 12px; }
+  .nav-links a .icon { width: 20px; height: 20px; }
+  .nav-links a .nav-label { font-size: 10.5px; }
+  .brand-row { height: 56px; }
+}
 
 /* A conversation, and Brain and About, read at a comfortable width on a wide screen. */
 @media (min-width: 600px) {
@@ -2512,6 +2521,12 @@ html.dialog-open { overflow: hidden; }
   .chat.void > .void-field { position: relative; inset: auto; flex: none; height: clamp(220px, 34vh, 320px); width: auto; max-width: 760px; margin: 0 40px; }
   .chat.void > .void-groups { position: static; max-height: none; overflow: visible; width: 100%; max-width: 840px;
     margin: 8px 0 40px; padding: 0 40px; box-sizing: border-box; }   /* border-box: it overflowed by 80 px (on a foldable, 23 Nov) */
+}
+/* Between a phone and a desktop (14 Dec, an opened Fold): the agents' stage is a centred box, not the whole width, so two
+   agents sit together rather than at the two edges, and a little smaller, with less empty stage under them. */
+@media (min-width: 600px) and (max-width: 1099px) {
+  .chat.void > .void-field { width: calc(100% - 48px); max-width: 400px; margin: 0 auto; height: clamp(196px, 27vh, 230px); }
+  .chat.void > .void-field .agent-mark.big { --glyph: 76px; }
 }
 /* An invitation: Join and Decline together at its end, not one in the middle. */
 .void-invite-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
