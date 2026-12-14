@@ -57,6 +57,8 @@ for (const [w, hgt, mobile, tag] of [[412, 915, true, 'phone'], [1440, 900, fals
   // Its one way in: Settings › Notifications, at the top of the Agent conversations group (its switches under it).
   await page.goto(`${base}/#/settings/notifications`); await page.waitForTimeout(1500);
   const sec = page.locator('section[aria-label="Agent conversations"]');
+  ok(!await sec.isVisible(), `${tag}: the group waits behind More kinds`);
+  await page.getByRole('button', { name: /^More kinds/ }).click(); await page.waitForTimeout(200);
   const feedLink = sec.locator('.convo-feed a');
   ok(await feedLink.isVisible() && (await sec.locator('.st-row').first().getAttribute('class')).includes('convo-feed'), `${tag}: Settings › Notifications opens the conversations, first in its group`);
   ok(await sec.locator('.notify-kind').count() === 4, `${tag}: the switches stay under it`);
